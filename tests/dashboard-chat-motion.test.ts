@@ -34,7 +34,7 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
   await page.route('**/fixture', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div>',
+      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div><div id="modal-root"></div>',
     }),
   );
   await page.goto(`http://127.0.0.1:${addr.port}/fixture`);
