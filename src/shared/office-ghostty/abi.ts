@@ -62,6 +62,7 @@ export const TERM_OPT_CLIPBOARD_WRITE = 27;
 export const TERM_OPT_SCROLLBACK_MAX_BYTES = 28;
 export const TERM_OPT_SCROLLBACK_MAX_LINES = 29;
 export const TERM_OPT_CONTINUATION_MAX_BYTES = 32;
+export const TERM_OPT_MODE = 35;
 export const TERM_OPT_RENDER_HOLD = 42;
 export const TERM_OPT_SEMANTIC_PROMPT = 43;
 export const TERM_OPT_RESET = 44;

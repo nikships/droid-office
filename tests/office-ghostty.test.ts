@@ -484,7 +484,7 @@ test('scrollback, discarded count, row IDs across scrolls, trackPosition, and fi
     core.writeString('\x1b[?1049hALT');
     assert.equal(tracked.resolve(), null);
     core.writeString('\x1b[?1049l');
-    assert.deepEqual(tracked.resolve(), { row: pinnedRow, col: 2 });
+    assert.equal(tracked.resolve(), null);
     tracked.dispose();
     assert.equal(tracked.resolve(), null);
 
@@ -658,5 +658,176 @@ test('inactive normal screen and scrollback remain readable while alternate scre
     }
   } finally {
     core.dispose();
+  }
+});
+
+test('geometry-changing resize preserves open mode 2026 via TERM_OPT_MODE without VT injection or bumping sync generation', () => {
+  const core = makeCore(20, 6);
+  try {
+    // Resize when mode 2026 is closed must keep it closed.
+    core.resize(16, 6);
+    assert.equal(core.synchronizedOutput(), false);
+    assert.equal(core.synchronizedOutputGeneration(), 0);
+
+    // Open sync block and leave an unfinished SGR sequence in the parser.
+    core.writeString('\x1b[?2026hhello\x1b[38;2;');
+    assert.equal(core.synchronizedOutput(), true);
+    assert.equal(core.synchronizedOutputGeneration(), 1);
+
+    // Geometry change must preserve mode 2026, keep _syncGen at 1, and preserve parser continuation.
+    core.resize(12, 8);
+    assert.equal(core.getCols(), 12);
+    assert.equal(core.getRows(), 8);
+    assert.equal(core.synchronizedOutput(), true);
+    assert.equal(core.synchronizedOutputGeneration(), 1);
+
+    // Completing the split SGR proves zero VT bytes were injected into the unfinished parser.
+    core.writeString('10;20;30mX');
+    const cellX = core.getCell(0, 5);
+    assert.equal(cellX.char, 'X'.codePointAt(0));
+    assert.equal(cellX.fgRgb, 0x0a141e);
+
+    // Redundant DECSET 2026 keeps generation unchanged; DECRQM sees mode 2026 set.
+    core.writeString('\x1b[?2026h\x1b[?2026$p');
+    assert.equal(core.synchronizedOutput(), true);
+    assert.equal(core.synchronizedOutputGeneration(), 1);
+    assert.equal(drainResponses(core), '\x1b[?2026;1$y');
+
+    // Checkpoint/restore carries identical mode 2026 state to another core instance.
+    const snap = core.checkpoint();
+    const peer = makeCore(40, 12);
+    try {
+      peer.restore(snap, { cols: 12, rows: 8 });
+      assert.equal(peer.synchronizedOutput(), true);
+      peer.writeString('\x1b[?2026l');
+      assert.equal(peer.synchronizedOutput(), false);
+    } finally {
+      peer.dispose();
+    }
+
+    // Replacing the block bumps generation cleanly, and closing ends it.
+    core.writeString('\x1b[?2026l\x1b[?2026h');
+    assert.equal(core.synchronizedOutput(), true);
+    assert.equal(core.synchronizedOutputGeneration(), 2);
+    core.writeString('\x1b[?2026l');
+    assert.equal(core.synchronizedOutput(), false);
+
+    // Alternate screen resize with open mode 2026 and unfinished OSC also preserves both.
+    core.writeString('\x1b[?1049h\x1b[?2026hALT\x1b]0;split-');
+    const altGen = core.synchronizedOutputGeneration();
+    core.resize(18, 6);
+    assert.equal(core.usingAltScreen(), true);
+    assert.equal(core.synchronizedOutput(), true);
+    assert.equal(core.synchronizedOutputGeneration(), altGen);
+    core.writeString('osc\x07\x1b[?2026l');
+    assert.equal(core.getTitle(), 'split-osc');
+    assert.equal(core.synchronizedOutput(), false);
+  } finally {
+    core.dispose();
+  }
+});
+
+test('tracked positions never resurrect after logical cap eviction + reflow, setScrollbackLines, RIS, or cross-write screen switches', () => {
+  // 1. Write eviction past logical scrollbackLines must not resurrect on later widening reflow or cap raise,
+  // even when resolve() was never called before reflow.
+  const writeEvict = makeCore(10, 4, { scrollbackLines: 4 });
+  try {
+    writeEvict.writeString('0123456789abcdefghij\r\n'); // wraps to 2 rows at width 10
+    const evicted = writeEvict.trackPosition({ row: 0, col: 0 });
+    assert.ok(evicted);
+    writeEvict.writeString('a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n'); // pushes row 0 past cap=4
+    // Widen immediately without calling resolve() first.
+    writeEvict.resize(24, 4);
+    assert.equal(evicted.resolve(), null);
+    writeEvict.setScrollbackLines(100);
+    assert.equal(evicted.resolve(), null);
+    evicted.dispose();
+  } finally {
+    writeEvict.dispose();
+  }
+
+  // 2. Narrowing reflow eviction past scrollbackLines must not resurrect when widened back.
+  const reflowEvict = makeCore(20, 4, { scrollbackLines: 4 });
+  try {
+    reflowEvict.writeString('FIRST_LINE_123456789\r\n');
+    const pin = reflowEvict.trackPosition({ row: 0, col: 0 });
+    assert.ok(pin);
+    reflowEvict.writeString('L2_12345678901234567\r\nL3_12345678901234567\r\nL4_12345678901234567\r\nL5');
+    assert.deepEqual(pin.resolve(), { row: 0, col: 0 });
+    reflowEvict.resize(10, 4);
+    assert.equal(pin.resolve(), null);
+    reflowEvict.resize(20, 4);
+    assert.equal(pin.resolve(), null);
+    pin.dispose();
+  } finally {
+    reflowEvict.dispose();
+  }
+
+  // 3. Lowering setScrollbackLines permanently invalidates evicted handles even if raised later.
+  const capEvict = makeCore(20, 4, { scrollbackLines: 10 });
+  try {
+    for (let i = 0; i < 8; i++) capEvict.writeString(`row-${i}\r\n`);
+    const pin = capEvict.trackPosition({ row: 0, col: 0 });
+    assert.ok(pin);
+    capEvict.setScrollbackLines(2);
+    capEvict.setScrollbackLines(20);
+    assert.equal(pin.resolve(), null);
+    pin.dispose();
+  } finally {
+    capEvict.dispose();
+  }
+
+  // 4. RIS (ESC c) invalidates all tracked handles and frees their slots immediately.
+  const resetCore = makeCore(20, 4, { scrollbackLines: 16 });
+  try {
+    resetCore.writeString('hello\r\nworld');
+    const handles = Array.from({ length: 64 }, () => resetCore.trackPosition({ row: 0, col: 0 }));
+    assert.ok(handles.every(Boolean));
+    resetCore.writeString('\x1bc');
+    assert.equal(handles[0]!.resolve(), null);
+    const fresh = resetCore.trackPosition({ row: 0, col: 0 });
+    assert.ok(fresh);
+    // Disposing stale handles must not touch newly allocated handles.
+    for (const h of handles) h!.dispose();
+    assert.deepEqual(fresh.resolve(), { row: 0, col: 0 });
+    fresh.dispose();
+  } finally {
+    resetCore.dispose();
+  }
+
+  // 5. Cross-write screen switch invalidates unobserved handles and frees slots even after returning to primary.
+  const altCore = makeCore(20, 4, { scrollbackLines: 16 });
+  try {
+    altCore.writeString('normal-row');
+    const handles = Array.from({ length: 64 }, () => altCore.trackPosition({ row: 0, col: 0 }));
+    assert.ok(handles.every(Boolean));
+    altCore.writeString('\x1b[?1049h');
+    altCore.writeString('\x1b[?1049l');
+    assert.equal(handles[0]!.resolve(), null);
+    const fresh = altCore.trackPosition({ row: 0, col: 0 });
+    assert.ok(fresh);
+    for (const h of handles) h!.dispose();
+    assert.deepEqual(fresh.resolve(), { row: 0, col: 0 });
+    fresh.dispose();
+  } finally {
+    altCore.dispose();
+  }
+
+  // 6. Scrollback-evicted handles keep occupying their slot until dispose() (matching @wterm/ghostty).
+  const slotCore = makeCore(10, 4, { scrollbackLines: 4 });
+  try {
+    slotCore.writeString('row0\r\n');
+    const handles = Array.from({ length: 64 }, () => slotCore.trackPosition({ row: 0, col: 0 }));
+    assert.ok(handles.every(Boolean));
+    slotCore.writeString('\r\n'.repeat(20));
+    assert.equal(handles[0]!.resolve(), null);
+    assert.equal(slotCore.trackPosition({ row: 4, col: 0 }), null);
+    handles[0]!.dispose();
+    const reopened = slotCore.trackPosition({ row: 4, col: 0 });
+    assert.ok(reopened);
+    reopened.dispose();
+    for (const h of handles) h!.dispose();
+  } finally {
+    slotCore.dispose();
   }
 });

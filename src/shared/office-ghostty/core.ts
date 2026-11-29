@@ -101,6 +101,7 @@ import {
   TERM_OPT_COLOR_PALETTE,
   TERM_OPT_COLOR_SCHEME,
   TERM_OPT_CONTINUATION_MAX_BYTES,
+  TERM_OPT_MODE,
   TERM_OPT_PWD_CHANGED,
   TERM_OPT_RENDER_HOLD,
   TERM_OPT_RESET,
@@ -198,6 +199,15 @@ interface CallbackSlots {
   all: number[];
 }
 
+interface TrackedSlot {
+  /** Native `GhosttyTrackedGridRef` handle, or `0` once pruned while awaiting caller `dispose()`. */
+  handle: number;
+  /** Screen on which the position was tracked (`true` = alternate, `false` = primary). */
+  altScreen: boolean;
+  /** Permanently invalidated so evicted positions can never resurrect on later reflow or cap increases. */
+  dead: boolean;
+}
+
 /**
  * Shared libghostty-vt 1.0.2 terminal core for Node (PTY host/server) and
  * browser/WebView clients. Implements `@wterm/core`'s `TerminalCore`, atomic
@@ -238,6 +248,7 @@ export class OfficeGhosttyCore implements TerminalCore {
   private _shellState: ShellIntegrationState = { phase: 'unknown', exitCode: null };
   private _shellDirty = false;
   private _syncGen = 0;
+  private _suppressSyncGen = false;
   private _sawResetInWrite = false;
 
   // Viewport render cache & monotonic row identities.
@@ -263,9 +274,9 @@ export class OfficeGhosttyCore implements TerminalCore {
   private _discardedBias = 0;
   private _logicalDiscarded = 0;
 
-  // Active TrackedTerminalPosition handles (invalidated on restore/init/dispose).
+  // Active TrackedTerminalPosition slots (invalidated on reset/screen-switch/restore/init/dispose).
   private _positionOwner: object = {};
-  private _trackedHandles = new Set<number>();
+  private _trackedSlots = new Set<TrackedSlot>();
 
   // Lazily-materialized read-only primary-screen clone when on alternate screen.
   private _primaryClone = 0;
@@ -323,8 +334,20 @@ export class OfficeGhosttyCore implements TerminalCore {
     // Same-grid resize is a strict no-op: preserves pending wrap, continuation,
     // synchronized output, and avoids spurious mode 2048 size reports.
     if (targetCols === this._cols && targetRows === this._rows) return;
+    const wasSyncOutput = this.getMode(DEC_MODE_SYNC_OUTPUT);
     const rc = this._exports.ghostty_terminal_resize(this._term, targetCols, targetRows, this._cellWidthPx, this._cellHeightPx);
     if (rc !== RESULT_SUCCESS) throw new Error(`OfficeGhosttyCore: resize failed (${rc})`);
+    if (wasSyncOutput && !this.getMode(DEC_MODE_SYNC_OUTPUT)) {
+      // Upstream `ghostty_terminal_resize` clears DEC mode 2026 on geometry change.
+      // Restore it directly via `GHOSTTY_TERMINAL_OPT_MODE` without injecting VT
+      // bytes into an unfinished parser state or incrementing `_syncGen`.
+      this._suppressSyncGen = true;
+      try {
+        this._setMode(DEC_MODE_SYNC_OUTPUT, true);
+      } finally {
+        this._suppressSyncGen = false;
+      }
+    }
     this._cols = this._readU16Data(this._term, TERM_DATA_COLS);
     this._rows = this._readU16Data(this._term, TERM_DATA_ROWS);
     this._applyScrollbackLimit(this._term, this._scrollbackLines, this._cols);
@@ -333,6 +356,7 @@ export class OfficeGhosttyCore implements TerminalCore {
     // Reflow changes physical history row count without discarding lines;
     // keep the logical discarded counter continuous across the resize.
     this._reanchorWithoutDiscarding();
+    this._pruneTrackedPositions(false);
     this._invalidateCaches();
   }
 
@@ -686,6 +710,7 @@ export class OfficeGhosttyCore implements TerminalCore {
     if (this._term !== 0) {
       this._applyScrollbackLimit(this._term, lines, this._cols);
       this._updateScrollbackDiscardedAfterWrite();
+      this._pruneTrackedPositions(false);
       this._invalidateCaches();
     }
   }
@@ -717,7 +742,7 @@ export class OfficeGhosttyCore implements TerminalCore {
     if (
       this._disposed ||
       this._term === 0 ||
-      this._trackedHandles.size >= MAX_TRACKED_POSITIONS ||
+      this._trackedSlots.size >= MAX_TRACKED_POSITIONS ||
       !Number.isInteger(position.row) ||
       position.row < 0 ||
       position.row > MAX_U32 ||
@@ -741,33 +766,44 @@ export class OfficeGhosttyCore implements TerminalCore {
     if (handle === 0) return null;
 
     const owner = this._positionOwner;
-    const trackedScreen = this.usingAltScreen();
-    this._trackedHandles.add(handle);
+    const slot: TrackedSlot = { handle, altScreen: this.usingAltScreen(), dead: false };
+    this._trackedSlots.add(slot);
     let disposed = false;
 
     return {
       resolve: () => {
-        if (disposed || this._disposed || owner !== this._positionOwner) return null;
-        // Match `@wterm/core`: null after a screen switch away from the tracked screen.
-        if (this.usingAltScreen() !== trackedScreen) return null;
-        if (this._exports.ghostty_tracked_grid_ref_has_value(handle) === 0) return null;
+        if (disposed || this._disposed || owner !== this._positionOwner || slot.dead || slot.handle === 0) return null;
+        if (this.usingAltScreen() !== slot.altScreen) {
+          this._killTrackedSlot(slot);
+          return null;
+        }
+        if (this._exports.ghostty_tracked_grid_ref_has_value(slot.handle) === 0) {
+          this._killTrackedSlot(slot);
+          return null;
+        }
         const coordPtr = this._scratch;
-        const pointRc = this._exports.ghostty_tracked_grid_ref_point(handle, POINT_SCREEN, coordPtr);
-        if (pointRc !== RESULT_SUCCESS) return null;
+        const pointRc = this._exports.ghostty_tracked_grid_ref_point(slot.handle, POINT_SCREEN, coordPtr);
+        if (pointRc !== RESULT_SUCCESS) {
+          this._killTrackedSlot(slot);
+          return null;
+        }
         const view = this._view();
         const col = view.getUint16(coordPtr, true);
         const physRow = view.getUint32(coordPtr + 4, true);
         const curPhysSb = this._physicalScrollbackCount();
         const curHidden = curPhysSb - Math.min(curPhysSb, this._scrollbackLines);
         const logicalRow = physRow - curHidden;
-        if (logicalRow < 0) return null;
+        if (logicalRow < 0) {
+          this._killTrackedSlot(slot);
+          return null;
+        }
         return { row: logicalRow, col };
       },
       dispose: () => {
         if (disposed) return;
         disposed = true;
-        if (owner === this._positionOwner && this._trackedHandles.delete(handle)) {
-          this._exports.ghostty_tracked_grid_ref_free(handle);
+        if (owner === this._positionOwner && this._trackedSlots.delete(slot)) {
+          this._killTrackedSlot(slot);
         }
       },
     };
@@ -1026,7 +1062,7 @@ export class OfficeGhosttyCore implements TerminalCore {
 
     const renderHold = register(3, false, (term, _ud, held) => {
       if (term !== this._term || this._disposed) return;
-      if (held !== 0) this._syncGen++;
+      if (held !== 0 && !this._suppressSyncGen) this._syncGen++;
     });
 
     const reset = register(2, false, (term) => {
@@ -1220,6 +1256,15 @@ export class OfficeGhosttyCore implements TerminalCore {
     this._updateListener?.();
   }
 
+  private _setMode(mode: number, value: boolean, ansi = false): void {
+    const packed = (mode & 0x7fff) | (ansi ? 0x8000 : 0);
+    const ptr = this._scratch;
+    const view = this._view();
+    view.setUint16(ptr, packed, true);
+    view.setUint8(ptr + 2, value ? 1 : 0);
+    this._exports.ghostty_terminal_set(this._term, TERM_OPT_MODE, ptr);
+  }
+
   private _writeChunk(chunk: Uint8Array): void {
     const ptr = this._alloc(chunk.byteLength);
     this._sawResetInWrite = false;
@@ -1229,7 +1274,10 @@ export class OfficeGhosttyCore implements TerminalCore {
     } finally {
       this._exports.ghostty_wasm_free(ptr, chunk.byteLength);
     }
+    const sawReset = this._sawResetInWrite;
     this._updateScrollbackDiscardedAfterWrite();
+    this._pruneTrackedPositions(sawReset);
+    this._sawResetInWrite = false;
   }
 
   private _invalidateCaches(): void {
@@ -1248,12 +1296,56 @@ export class OfficeGhosttyCore implements TerminalCore {
     return Math.min(this._physicalScrollbackCount(), this._scrollbackLines);
   }
 
+  private _killTrackedSlot(slot: TrackedSlot): void {
+    slot.dead = true;
+    if (slot.handle !== 0) {
+      this._exports.ghostty_tracked_grid_ref_free(slot.handle);
+      slot.handle = 0;
+    }
+  }
+
   private _releaseTrackedHandles(): void {
     this._positionOwner = {};
-    for (const handle of this._trackedHandles) {
-      this._exports.ghostty_tracked_grid_ref_free(handle);
+    for (const slot of this._trackedSlots) {
+      this._killTrackedSlot(slot);
     }
-    this._trackedHandles.clear();
+    this._trackedSlots.clear();
+  }
+
+  /**
+   * Permanently invalidates tracked positions after `RIS`, cross-write screen
+   * switches, or logical eviction past `scrollbackLines` so pruned handles
+   * cannot resurrect across later widening reflows or `setScrollbackLines()`.
+   */
+  private _pruneTrackedPositions(afterReset: boolean): void {
+    if (this._trackedSlots.size === 0) return;
+    if (afterReset) {
+      this._releaseTrackedHandles();
+      return;
+    }
+    const curAlt = this.usingAltScreen();
+    for (const slot of this._trackedSlots) {
+      if (slot.altScreen !== curAlt) {
+        this._releaseTrackedHandles();
+        return;
+      }
+    }
+    const physSb = this._physicalScrollbackCount();
+    const curHidden = physSb - Math.min(physSb, this._scrollbackLines);
+    const coordPtr = this._scratch;
+    for (const slot of this._trackedSlots) {
+      if (slot.dead || slot.handle === 0) continue;
+      if (this._exports.ghostty_tracked_grid_ref_has_value(slot.handle) === 0) {
+        this._killTrackedSlot(slot);
+        continue;
+      }
+      if (curHidden > 0) {
+        const pointRc = this._exports.ghostty_tracked_grid_ref_point(slot.handle, POINT_SCREEN, coordPtr);
+        if (pointRc !== RESULT_SUCCESS || this._view().getUint32(coordPtr + 4, true) < curHidden) {
+          this._killTrackedSlot(slot);
+        }
+      }
+    }
   }
 
   private _freeScrollbackAnchor(): void {
