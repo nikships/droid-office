@@ -3,6 +3,8 @@ import type { Config } from '../config.js';
 import { serveDeepLinkBounce } from '../deep-links.js';
 import { DEEP_LINK_OPEN_PREFIX } from '../../shared/deep-links.js';
 import { COMPANION_OFF } from '../../shared/devices.js';
+import { CHAT_PICTURE_MAX, CHAT_PROFILE_PATH } from '../../shared/floor-chat.js';
+import { parseChatProfile, type ChatProfile } from '../chat-profile.js';
 import { isGuestRequest, isLocalRequest, lanAllowed } from '../lan.js';
 import type { DevicesStore } from '../devices.js';
 import type { WebCompanion } from '../web-companion.js';
@@ -62,6 +64,7 @@ interface HttpContext extends ReturnType<typeof createAccess>, ReturnType<typeof
   floorRequest: ReturnType<typeof createFloorHttp>;
   /** Share-link management (`/api/guest-links*`): everything for the office's own page; read, revoke and off for other owner requests. */
   guestOwnerRequest: ReturnType<typeof createGuestHttp>['ownerRequest'];
+  chatProfile: ChatProfile;
 }
 
 /** Ordered public bootstrap, authentication, office-wide APIs, floor APIs, then static fallback. */
@@ -254,6 +257,19 @@ export function createHttpHandler(ctx: HttpContext) {
         const manage = !gate.device && ownPage(req) ? 'full' : 'limited';
         if (manage === 'limited' && req.method !== 'GET' && !ownRequest()) return send(res, 403, { error: 'Forbidden' });
         return await guestOwnerRequest(req, res, p, url, manage);
+      }
+      if (p === CHAT_PROFILE_PATH) {
+        if (req.method === 'GET') return send(res, 200, ctx.chatProfile.get());
+        if (req.method !== 'PUT') return send(res, 405, { error: 'Use GET or PUT' });
+        if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
+        const body: unknown = await readBody(req, CHAT_PICTURE_MAX + 1024)
+          .then((text) => JSON.parse(text))
+          .catch(() => null);
+        const profile = parseChatProfile(body);
+        if (!profile) return send(res, 400, { error: 'Invalid chat profile. Check your name and picture.' });
+        ctx.chatProfile.set(profile);
+        for (const floor of floors.values()) floor.chat.ownerChanged();
+        return send(res, 200, profile);
       }
       // External workers' MCP on the tailnet. Its state holds every bot's credential, so only the office's own page.
       if (p === '/api/remote-mcp') {

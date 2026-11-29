@@ -1073,7 +1073,7 @@ net.onMessage((msg) => {
     if (msg.arrival?.removed) notice = 'The floor you were on was removed. This is the office’s current floor.';
   }
   store.apply(msg);
-  if (msg.t === 'chat.snapshot' || msg.t === 'chat.message' || msg.t === 'chat.presence') {
+  if (msg.t === 'chat.snapshot' || msg.t === 'chat.owner' || msg.t === 'chat.message' || msg.t === 'chat.presence') {
     chat.receive(msg, store.floors.find((f) => f.id === floor)?.name ?? 'Floor');
     return;
   }

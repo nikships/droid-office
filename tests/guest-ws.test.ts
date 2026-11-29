@@ -14,9 +14,10 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { loadConfig } from '../src/server/config.js';
+import { ChatProfile } from '../src/server/chat-profile.js';
 import { startServer } from '../src/server/server.js';
 import { readMenu } from '../src/shared/asks.js';
-import { CHAT_ATTACHMENT_PATH, type ChatAttachment } from '../src/shared/floor-chat.js';
+import { CHAT_ATTACHMENT_PATH, CHAT_PROFILE_PATH, type ChatAttachment, type ChatOwnerProfile } from '../src/shared/floor-chat.js';
 import { GUEST_WS_PROTOCOL, type GuestAuditPage, type GuestLinkCreated, type GuestLinksState, type GuestPreset } from '../src/shared/guest-links.js';
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../src/shared/protocol.js';
 
@@ -192,8 +193,38 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
     return { id: r.body.link.id, token: new URL(r.body.url).hash.slice('#g='.length) };
   };
   const guest = (token: string, query = 'client=dashboard') => watch(t, new WebSocket(`ws://127.0.0.1:${backend}/ws?${query}`, [GUEST_WS_PROTOCOL, token], { headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN } }));
-  return { office, root, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
+  return { office, root, dataDir: cfg.dataDir, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
 }
+
+test('the owner can save and clear an office-wide chat profile, but a guest cannot edit it', async (t) => {
+  const r = await rig(t);
+  const link = await r.link('Guest', 'edit-office');
+  const guest = r.guest(link.token);
+  assert.deepEqual((await guest.wait('chat.owner')).profile, { name: 'Owner' });
+  const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY5QAAAAASUVORK5CYII=';
+  assert.equal((await r.api('PUT', CHAT_PROFILE_PATH, { name: 'Jones', picture: 'https://example.com/avatar.png' })).status, 400);
+  const saved = { name: 'Jones', picture };
+  assert.deepEqual(await r.api<ChatOwnerProfile>('PUT', CHAT_PROFILE_PATH, { ...saved, name: ' Jones ' }), { status: 200, body: saved });
+  assert.deepEqual((await guest.wait('chat.owner', (m) => m.profile.name === 'Jones')).profile, saved);
+  assert.deepEqual((await r.api('GET', CHAT_PROFILE_PATH)).body, saved);
+  assert.deepEqual(new ChatProfile(r.dataDir).get(), saved, 'a new store reads the saved profile');
+  assert.ok((await r.owner.act({ t: 'chat.send', floor: r.alphaId, text: 'Hello' })).ok);
+  assert.deepEqual((await guest.wait('chat.message')).message.from, { id: 'owner', name: 'Jones' });
+  guest.send({ t: 'floor.go', floor: r.betaId });
+  assert.deepEqual((await guest.wait('chat.owner', (m) => m.floor === r.betaId)).profile, saved);
+  const req = request(`http://127.0.0.1:${r.backend}${CHAT_PROFILE_PATH}`, {
+    method: 'PUT',
+    headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${link.token}`, 'content-type': 'application/json' },
+  });
+  const response = once(req, 'response');
+  req.end(JSON.stringify({ name: 'Not the owner' }));
+  const [res] = (await response) as [IncomingMessage];
+  assert.equal(res.statusCode, 404);
+  res.resume();
+  assert.deepEqual((await r.api('GET', CHAT_PROFILE_PATH)).body, saved);
+  assert.deepEqual((await r.api('PUT', CHAT_PROFILE_PATH, { name: '' })).body, { name: 'Owner' });
+  assert.deepEqual(new ChatProfile(r.dataDir).get(), { name: 'Owner' });
+});
 
 test('an edit-office guest cannot read or change the office-wide shell integration switch', async (t) => {
   const r = await rig(t);

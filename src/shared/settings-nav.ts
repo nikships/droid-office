@@ -1,5 +1,5 @@
 /** The categories down the side of Settings, grouped so a setting's place can be guessed: what is only yours, what workers do, and what the whole office shares. */
-export type SettingsPane = 'you' | 'sound' | 'graphics' | 'appearance' | 'thread' | 'terminal' | 'workers' | 'models' | 'subagents' | 'orchestrator' | 'connections' | 'office' | 'phone';
+export type SettingsPane = 'you' | 'sound' | 'graphics' | 'appearance' | 'thread' | 'terminal' | 'workers' | 'models' | 'subagents' | 'orchestrator' | 'connections' | 'office' | 'phone' | 'sharing';
 
 /** The sidebar groups, in order. Every pane belongs to exactly one. */
 export type SettingsSection = 'Personal' | 'Workers' | 'Office';
@@ -20,8 +20,6 @@ export interface PaneDef {
   blurb: string;
   /** The blurb in a companion, where the pane holds less. */
   companionBlurb?: string;
-  /** The blurb in a browser's companion (not the Mac app's), where it holds less again. */
-  browserBlurb?: string;
 }
 
 export const SETTINGS_PANES: PaneDef[] = [
@@ -87,8 +85,15 @@ export const SETTINGS_PANES: PaneDef[] = [
     label: 'Phone & web',
     section: 'Office',
     scope: 'Your devices',
-    blurb: 'Droid Office for Android, the web companion, share links for people outside your tailnet, and bots on your Tailscale devices.',
-    browserBlurb: 'Share links for people outside your tailnet: who has one, what it reaches, and what guests changed.',
+    blurb: 'Droid Office for Android, the web companion, and bots on your Tailscale devices.',
+  },
+  {
+    id: 'sharing',
+    icon: '🔗',
+    label: 'Sharing & chat',
+    section: 'Office',
+    scope: 'Office-wide',
+    blurb: 'Share links for guests and how you appear in floor chat.',
   },
 ];
 
@@ -201,8 +206,9 @@ export const SETTINGS_CARDS = [
   { pane: 'office', title: 'Source hot reload', keywords: 'source hot reload development build reload local vite developer', on: OFFICE },
   { pane: 'phone', title: 'Droid Office for Android', keywords: 'android phone pair pairing qr app mobile', on: OWN_COMPUTER },
   { pane: 'phone', title: 'Web companion', keywords: 'web companion dashboard browser pair desktop link', on: OWN_COMPUTER },
-  { pane: 'phone', title: 'Share links', keywords: 'share sharing link guest external collaborator invite funnel revoke audit activity' },
   { pane: 'phone', title: 'Tailscale MCP', keywords: 'tailscale mcp external remote bot openclaw grok grokbot agent serve url key connection', on: OWN_COMPUTER },
+  { pane: 'sharing', title: 'Share links', keywords: 'share sharing link guest external collaborator invite funnel revoke audit activity' },
+  { pane: 'sharing', title: 'Chat profile', keywords: 'floor chat owner profile display name picture photo avatar identity' },
 ] as const satisfies readonly CardDef[];
 
 export type SettingsCardTitle = (typeof SETTINGS_CARDS)[number]['title'];
@@ -218,7 +224,6 @@ export function settingsCards(surface: SettingsSurface = 'office'): (typeof SETT
 export function settingsPanes(surface: SettingsSurface = 'office'): PaneDef[] {
   const cards = settingsCards(surface);
   return SETTINGS_PANES.filter((p) => cards.some((c) => c.pane === p.id)).map((p) => {
-    if (surface === 'companion' && p.browserBlurb) return { ...p, blurb: p.browserBlurb };
     return surface !== 'office' && p.companionBlurb ? { ...p, blurb: p.companionBlurb } : p;
   });
 }

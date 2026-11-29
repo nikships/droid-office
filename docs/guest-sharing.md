@@ -22,7 +22,7 @@ remote MCP, share-link management and the sharing toggle, floor management, the 
 decor and the jukebox stay owner-only for every preset, including `edit-office`. The presets and their
 words are in `src/shared/guest-links.ts`.
 
-- **Floor chat.** The companion sidebar shows the people on your current floor, who is typing, and their messages. One link in multiple tabs counts as one person on that floor. Single-worker links join their worker’s floor chat while the worker is there; they do not gain access to other workers. Tell teammates which floor you are sharing before posting sensitive content. There is no per-worker chat or notification. Each floor keeps its latest 100 messages in memory, and up to 24 MiB of attachments (8 MiB each, oldest evicted first). Closing the floor or restarting the office clears both.
+- **Floor chat.** The companion sidebar shows the people on your current floor, who is typing, and their messages. One link in multiple tabs counts as one person on that floor. Single-worker links join their worker’s floor chat while the worker is there; they do not gain access to other workers. Tell teammates which floor you are sharing before posting sensitive content. The owner can set a display name and picture in **Settings → Sharing & chat → Chat profile**. Guests in the chat see both. There is no per-worker chat or notification. Each floor keeps its latest 100 messages in memory, and up to 24 MiB of attachments (8 MiB each, oldest evicted first). Closing the floor or restarting the office clears both.
 - **Worker inputs.** The Thread composer and permission controls are separate from chat. Recent inputs in that worker’s Thread name who prompted, answered, approved or declined. This is a human-facing receipt, not part of Droid’s conversation. The guest audit records accepted worker writes under the guest’s name, never floor chat, typing or chat attachments.
 - **Single-floor links leave out cross-repository workers.** A `view-floor` or `edit-floor` link does not
   show a worker that also works in another floor's repository (its `repos`), because its Thread, Changes
@@ -282,7 +282,7 @@ No status screen names the office's address, paths or anything else about it.
 
 ## Owner management
 
-The **🔗 Share** window opens from **Settings → Phone & web → Share links** on every Settings surface: the
+The **🔗 Share** window opens from **Settings → Sharing & chat → Share links** on every Settings surface: the
 3D office, the Mac app's companion and the web companion in a browser. In a browser, Phone & web holds only
 Share links. Android has no Share UI: guests use the web companion only.
 
@@ -391,8 +391,7 @@ Refused attempts, and writes the forge or the office turned down, are not logged
   answers, and only as a success when the change happened.
 - `tests/guest-links-model.test.ts`: the Share window's states, the `limited` page, the lock, expiry
   countdowns, the create form and audit paging.
-- `tests/settings-nav.test.ts`: a browser's Phone & web holds only Share links, and companions list only
-  what they show.
+- `tests/settings-nav.test.ts`: Sharing & chat holds Share links and Chat profile on every settings surface.
 - `tests/dashboard-guest.test.ts`: what each preset shows, hello and close outcomes, status screens, the
   per-tab token, the guest-origin screen, the badge, credential isolation and write-only routes.
 - `tests/dashboard-guest-pane.test.ts`: a view-only pane offers no work and a write link keeps it, and

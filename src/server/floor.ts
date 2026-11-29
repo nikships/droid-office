@@ -24,6 +24,7 @@ import { Docs } from './docs.js';
 import { FloorJira, type JiraOffice } from './jira.js';
 import { FloorLinear, type LinearOffice } from './linear.js';
 import { FloorChat } from './floor-chat.js';
+import type { ChatOwnerProfile } from '../shared/floor-chat.js';
 import { landedWorkers } from './leave-on-merge.js';
 import type { Capacity } from './machine.js';
 import type { PromptSource } from './prompts.js';
@@ -57,6 +58,7 @@ export function workerLeft(id: string, building: Pick<BuildingAgents, 'identity'
 
 /** What a floor needs from the building around it. */
 export interface FloorContext {
+  chatProfile?(): ChatOwnerProfile;
   /** The building's agents, who lead subagents on any floor from Mission Control (docs/mission-control.md). */
   building?: BuildingAgents;
   agentCmd: string;
@@ -243,7 +245,7 @@ export class Floor {
     private ctx: FloorContext,
   ) {
     this.id = def.id;
-    this.chat = new FloorChat(def.id);
+    this.chat = new FloorChat(def.id, ctx.chatProfile);
     this.dir = def.dir;
     this.plain = !isCheckout(def.dir);
     const dataDir = path.join(def.dir, '.droid-office');
