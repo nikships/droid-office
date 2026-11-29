@@ -1,10 +1,12 @@
+import { PROMPT_IMAGE_TYPES } from '../shared/drops';
 import { CHAT_ATTACHMENT_PATH, CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat';
 import type { ServerMsg } from '../shared/protocol';
 import type { Net } from './net';
 import { withToken } from './token';
-import { h } from './ui/dom';
+import { h, type Modal } from './ui/dom';
 import { formatFilePreviewBytes } from './ui/file-preview';
 import { icon } from './ui/icons';
+import { openImageLightbox } from './ui/thread-md-lightbox';
 
 function face(person: ChatPerson, picture?: string) {
   const initials = person.name
@@ -26,6 +28,9 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   let available = true;
   let busy = false;
   let generation = 0;
+  let draft: File | undefined;
+  let draftUrl: string | undefined;
+  let viewer: Modal | undefined;
   const title = h('strong');
   const count = h('span.fc-count');
   const faces = h('span.fc-faces');
@@ -39,16 +44,18 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   const pick = h('input', { type: 'file', hidden: true, 'aria-label': 'Floor chat attachment' });
   const attach = h('button.btn.sm.icon.ghost', { type: 'button', 'aria-label': 'Attach a file to floor chat', title: 'Attach a file (up to 8 MB)', onclick: () => pick.click() }, icon('paperclip', 15));
   const send = h('button.btn.sm.icon.accent', { type: 'submit', 'aria-label': 'Send to floor chat', title: 'Send to floor chat' }, icon('arrowUp', 15));
+  const preview = h('div.fc-draft');
   const selected = h('button.fc-selected', {
     type: 'button',
     hidden: true,
     title: 'Remove attachment',
     onclick: () => {
-      pick.value = '';
-      controls();
+      setDraft();
+      error.textContent = '';
+      input.focus();
     },
   });
-  const form = h('form.fc-compose', {}, pick, selected, input, h('div.fc-tools', {}, attach, identity, send));
+  const form = h('form.fc-compose', {}, pick, h('div.fc-draft-row', {}, preview, selected), input, h('div.fc-tools', {}, attach, identity, send));
   const toggle = h(
     'button.btn.sm.ghost.dash-top-btn.fc-toggle',
     { type: 'button', hidden: true, 'aria-label': 'Floor chat', 'aria-controls': 'floor-chat', onclick: () => togglePanel() },
@@ -97,23 +104,45 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
     else net.send({ t: 'chat.typing', floor: room, typing: false });
   }
   function controls() {
-    const file = pick.files?.[0];
-    send.disabled = busy || (!input.value.trim() && !file);
+    send.disabled = busy || (!input.value.trim() && !draft);
     input.readOnly = attach.disabled = selected.disabled = busy;
+    preview.inert = busy;
+  }
+  function imageButton(src: string, name: string, sent = false) {
+    return h(
+      'button.fc-image-button',
+      { type: 'button', 'aria-label': `Open ${name}`, title: `Open ${name}`, onclick: () => (viewer = openImageLightbox([{ src, alt: name, filename: name }])) },
+      h('img.fc-image', { src, alt: name, loading: sent ? 'lazy' : undefined, referrerpolicy: 'no-referrer' }),
+    );
+  }
+  function setDraft(file?: File) {
+    if (draftUrl) URL.revokeObjectURL(draftUrl);
+    draft = file;
+    draftUrl = file && PROMPT_IMAGE_TYPES.includes(file.type) ? URL.createObjectURL(file) : undefined;
+    preview.replaceChildren(...(draftUrl && file ? [imageButton(draftUrl, file.name)] : []));
     selected.hidden = !file;
     selected.textContent = file ? `${file.name}  ×` : '';
+    selected.setAttribute('aria-label', file ? `Remove ${file.name}` : 'Remove attachment');
+    controls();
+  }
+  function chooseFile(file: File) {
+    if (busy) return;
+    error.textContent = file.size > CHAT_FILE_BYTES ? 'Attach a file of 8 MB or less.' : '';
+    if (!error.textContent) setDraft(file);
   }
   function reset() {
+    viewer?.close();
+    viewer = undefined;
     room = '';
     you = undefined;
     owner = undefined;
     together = busy = false;
     generation++;
     input.value = pick.value = error.textContent = typing.textContent = '';
+    setDraft();
     log.replaceChildren();
     faces.replaceChildren();
     count.textContent = online.textContent = identity.textContent = '';
-    controls();
     layout();
   }
   function append(message: ChatMessage) {
@@ -139,7 +168,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
         h('span', {}, attachment.name),
         h('small', {}, formatFilePreviewBytes(attachment.size)),
       );
-      if (attachment.image) body.append(h('img.fc-image', { src: url, alt: attachment.name, loading: 'lazy', referrerpolicy: 'no-referrer' }));
+      if (attachment.image) body.append(imageButton(url, attachment.name, true));
       body.append(a);
     }
     empty.remove();
@@ -147,12 +176,22 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
     if (log.childElementCount > CHAT_MESSAGES_MAX) log.firstElementChild?.remove();
   }
   pick.addEventListener('change', () => {
-    error.textContent = '';
-    if ((pick.files?.[0]?.size ?? 0) > CHAT_FILE_BYTES) {
-      error.textContent = 'Attach a file of 8 MB or less.';
-      pick.value = '';
+    const file = pick.files?.[0];
+    pick.value = '';
+    if (file) chooseFile(file);
+  });
+  input.addEventListener('paste', (e) => {
+    const clipboard = e.clipboardData;
+    if (!clipboard || clipboard.getData('text/plain')) return;
+    const image = [...clipboard.files].find((file) => file.type.startsWith('image/'));
+    if (!image) return;
+    e.preventDefault();
+    if (busy) return;
+    if (!PROMPT_IMAGE_TYPES.includes(image.type)) {
+      error.textContent = 'Paste a PNG, JPEG, GIF or WebP image.';
+      return;
     }
-    controls();
+    chooseFile(image);
   });
   input.addEventListener('input', () => {
     controls();
@@ -174,7 +213,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
     controls();
     error.textContent = '';
     try {
-      const file = pick.files?.[0];
+      const file = draft;
       let attachment: string | undefined;
       if (file) {
         const response = await fetch(withToken(`${CHAT_ATTACHMENT_PATH}?${new URLSearchParams({ floor: room, name: file.name })}`), { method: 'POST', body: file, signal: AbortSignal.timeout(30_000) });
@@ -185,7 +224,8 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
       const result = await net.request({ t: 'chat.send', floor: room, text: input.value, attachment });
       if (generation !== started) return;
       if (!result.ok) throw new Error(result.error ?? 'Message not sent.');
-      input.value = pick.value = '';
+      input.value = '';
+      setDraft();
       log.scrollTop = log.scrollHeight;
       input.focus();
     } catch (err) {

@@ -56,7 +56,7 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
   let scale = 1;
   let fitWidth = 0;
 
-  const img = h('img.wt-lightbox-img', { alt: images[at]?.alt ?? '', draggable: 'false' });
+  const img = h('img.wt-lightbox-img', { alt: images[at]?.alt ?? '', draggable: 'false', referrerpolicy: 'no-referrer' });
   const stage = h('div.wt-lightbox-stage', {}, img);
   const pct = h('button.wt-lightbox-btn.wt-lightbox-pct', { type: 'button', 'aria-label': 'Reset zoom', title: 'Reset zoom' }, '100%');
   const counter = h('span.wt-lightbox-count', { role: 'status' });
