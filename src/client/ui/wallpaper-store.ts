@@ -6,8 +6,14 @@ export type CustomWallpaper = { kind: 'file'; blob: Blob; name: string } | { kin
 
 const DB_NAME = 'droid-office-companion';
 const STORE = 'wallpaper';
-const KEY = 'custom';
-const CHANNEL = 'droid-office.companion-wallpaper';
+let key = 'custom';
+let channelName = 'droid-office.companion-wallpaper';
+
+/** Pick the guest's own slot before the companion opens the store or starts listening. */
+export function useSharedWallpaper(): void {
+  key = 'shared-custom';
+  channelName = 'droid-office.shared-wallpaper';
+}
 
 const listeners = new Set<() => void>();
 let channel: BroadcastChannel | null | undefined;
@@ -28,7 +34,7 @@ function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
 function bus(): BroadcastChannel | null {
   if (channel !== undefined) return channel;
   try {
-    channel = new BroadcastChannel(CHANNEL);
+    channel = new BroadcastChannel(channelName);
     channel.onmessage = () => {
       for (const fn of listeners) fn();
     };
@@ -91,7 +97,7 @@ export function wallpaperUrlError(url: string): string | null {
 
 export async function loadWallpaper(): Promise<CustomWallpaper | null> {
   try {
-    const value = await run<unknown>('readonly', (s) => s.get(KEY));
+    const value = await run<unknown>('readonly', (s) => s.get(key));
     if (!value || typeof value !== 'object') return null;
     const w = value as Partial<{ kind: string; blob: unknown; name: unknown; url: unknown }>;
     if (w.kind === 'file' && w.blob instanceof Blob) return { kind: 'file', blob: w.blob, name: typeof w.name === 'string' ? w.name : 'Wallpaper' };
@@ -123,7 +129,7 @@ export async function saveWallpaperFile(file: File): Promise<void> {
   }
   await enqueueWrite(async () => {
     if (mine !== latest) return;
-    await run('readwrite', (s) => s.put({ kind: 'file', blob: file, name: file.name }, KEY));
+    await run('readwrite', (s) => s.put({ kind: 'file', blob: file, name: file.name }, key));
   });
   if (mine !== latest) return;
   announce();
@@ -137,7 +143,7 @@ export async function saveWallpaperUrl(url: string): Promise<void> {
   if (!(await drawable(value))) throw new Error('That link didn’t load as a picture. Check it opens in a new tab.');
   await enqueueWrite(async () => {
     if (mine !== latest) return;
-    await run('readwrite', (s) => s.put({ kind: 'url', url: value }, KEY));
+    await run('readwrite', (s) => s.put({ kind: 'url', url: value }, key));
   });
   if (mine !== latest) return;
   announce();
@@ -145,7 +151,7 @@ export async function saveWallpaperUrl(url: string): Promise<void> {
 
 export async function clearWallpaper(): Promise<void> {
   latest++;
-  await enqueueWrite(() => run('readwrite', (s) => s.delete(KEY)));
+  await enqueueWrite(() => run('readwrite', (s) => s.delete(key)));
   announce();
 }
 

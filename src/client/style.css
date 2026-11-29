@@ -3393,10 +3393,6 @@ body.themed { background: transparent; }
 .worker-thread { --wt-measure: 768px; --bg: #000000; --surface: #0c0b0a; --surface-raised: #100e0d; --surface-hover: #151311; --border: #1d1a18; --border-strong: #2e2926; --text: #fdfcfb; --text-secondary: #b5ada7; --text-tertiary: #80756f; --wt-user-bubble: #282523; --wt-code-bg: #151311; --wt-link: #50acf2; --wt-tool-label: #b5ada7; --wt-input-border: #463f3c; --wt-input-hover: #564e4a; --wt-input-focus: #80756f; --wt-add: #6fae5d; --wt-del: #f0442e; --wt-add-row: color-mix(in srgb, var(--bg) 84%, #4f8f41 16%); --wt-del-row: color-mix(in srgb, var(--bg) 84%, #d72d17 16%); --wt-add-gutter: color-mix(in srgb, var(--bg) 78%, #4f8f41 22%); --wt-del-gutter: color-mix(in srgb, var(--bg) 78%, #d72d17 22%); --wt-add-word: color-mix(in srgb, var(--bg) 68%, #4f8f41 32%); --wt-del-word: color-mix(in srgb, var(--bg) 68%, #d72d17 32%); flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--bg); color: var(--text); letter-spacing: -.13px; }
 /* Outside the companion's page too (a cloud worker's window): kit buttons set their own display. */
 .worker-thread [hidden] { display: none !important; }
-.wt-view-detail { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: var(--space-2); height: var(--space-8); padding-inline: var(--space-3); color: var(--text-secondary); font-size: var(--text-small); }
-.wt-view-detail > .select { min-height: var(--control-h-sm); color: var(--text-secondary); }
-.wt-shared-view > .wt-pin { top: calc(var(--space-8) + var(--space-2)); }
-.wt-shared-view > .wt-search { top: calc(var(--space-8) + var(--space-3)); }
 .wt-reply > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); color: var(--text-secondary); cursor: pointer; list-style: none; }
 .wt-reply > summary::-webkit-details-marker { display: none; }
 .wt-reply > summary:hover { color: var(--text); }

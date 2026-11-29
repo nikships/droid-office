@@ -36,7 +36,7 @@ import { attachComposerAssist } from './composer-assist';
 import { insertQuote } from './thread-compose';
 import { renderTurnChanges, setDisclosureOpen, type ThreadCardRenderContext } from './thread-diff-view';
 import { refreshLiveOutput, renderThreadActivity } from './thread-tool-activity';
-import { onThreadViewPrefs, SHARED_THREAD_LEVELS, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
+import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
 import { openImageLightbox } from './thread-md-lightbox';
 import { attachQuoteReply } from './thread-md-quote';
 import { threadMarkdown, threadUserMarkdown, type WorkspacePathRef } from './thread-markdown';
@@ -576,20 +576,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const progress = mountThreadStatusRow();
   const blockedText = h('p.wt-blocked-text');
   const blockedNote = h('div.wt-blocked.note.warn', { role: 'status', hidden: true }, icon('lock', 15), blockedText, opts.blockedAction ?? null);
-  const detail = opts.sharedView
-    ? h(
-        'select.select',
-        {
-          'aria-label': 'Thread detail',
-          onchange: (event: Event) => sharedThreadView.set({ level: SHARED_THREAD_LEVELS[(event.currentTarget as HTMLSelectElement).selectedIndex] }),
-        },
-        ...SHARED_THREAD_LEVELS.map((level) => h('option', { selected: level === sharedLevel() }, level)),
-      )
-    : null;
   const element = h(
     'section.worker-thread',
-    { 'aria-label': `${worker.name} thread`, class: detail ? 'wt-shared-view' : undefined },
-    detail && h('label.wt-view-detail', {}, 'Thread detail', detail),
+    { 'aria-label': `${worker.name} thread` },
     teamSection,
     pin,
     search.element,
@@ -1790,8 +1779,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   // Text, font, spacing and width are CSS variables. Fold, tool and thinking choices change how rows are built, and each row's paint key carries them.
   const offViewPrefs = (opts.sharedView ? sharedThreadView.on : onThreadViewPrefs)(() => {
     if (disposed) return;
-    if (detail) {
-      detail.value = sharedThreadView.get().level;
+    if (opts.sharedView) {
       userToggles.clear();
       for (const card of teamNodes.values()) card.toggles.clear();
     }

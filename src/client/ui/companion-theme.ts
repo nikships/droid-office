@@ -22,7 +22,7 @@ import { setTermThemeColors } from '../term-theme';
 import { savedPrefs, type PrefOptions } from './saved-prefs';
 import { renderSideCardFx } from './side-card';
 import { createThemeStage, type ThemeStage } from './theme-stage';
-import { loadWallpaper, onWallpaper } from './wallpaper-store';
+import { loadWallpaper, onWallpaper, useSharedWallpaper } from './wallpaper-store';
 
 export const APPEARANCE_MOTION = ['live', 'still'] as const;
 export const WALLPAPER_SOURCES = ['theme', 'custom', 'none'] as const;
@@ -54,13 +54,15 @@ const OPTIONS: PrefOptions<AppearancePrefs> = {
 };
 
 const prefs = savedPrefs('droid-office.companion-appearance', APPEARANCE_DEFAULTS, OPTIONS);
+const sharedPrefs = savedPrefs('droid-office.shared-appearance', { ...APPEARANCE_DEFAULTS, theme: OG_THEME_ID }, OPTIONS);
+let activePrefs = prefs;
 
 export const normalizeAppearancePrefs = prefs.normalize;
-export const isDefaultAppearancePrefs = prefs.isDefault;
-export const appearancePrefs = prefs.get;
-export const setAppearancePrefs = prefs.set;
-export const resetAppearancePrefs = prefs.reset;
-export const onAppearancePrefs = prefs.on;
+export const isDefaultAppearancePrefs = (value: AppearancePrefs) => activePrefs.isDefault(value);
+export const appearancePrefs = () => activePrefs.get();
+export const setAppearancePrefs = (patch: Partial<AppearancePrefs>) => activePrefs.set(patch);
+export const resetAppearancePrefs = () => activePrefs.reset();
+export const onAppearancePrefs = (fn: (value: AppearancePrefs) => void) => activePrefs.on(fn);
 
 export const DIM_ALPHA: Record<AppearancePrefs['dim'], number> = { none: 0, low: 0.2, medium: 0.4, high: 0.6 };
 export const BLUR_PX: Record<AppearancePrefs['blur'], number> = { none: 0, soft: 12, strong: 32 };
@@ -338,9 +340,13 @@ export function mountCompanionSideCard(host: HTMLElement): () => void {
 }
 
 /** Themes this page from now on: paints the saved look and follows every change, here or in another tab. */
-export function startCompanionTheme(): void {
+export function startCompanionTheme(shared = false): void {
   if (started) return;
   started = true;
+  if (shared) {
+    activePrefs = sharedPrefs;
+    useSharedWallpaper();
+  }
   reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const now = appearancePrefs();
   lastTheme = now.theme;
