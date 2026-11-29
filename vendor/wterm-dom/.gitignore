@@ -1,0 +1,3 @@
+# Override root .gitignore `dist` so the vendored package is tracked in git.
+!dist/
+!dist/**
