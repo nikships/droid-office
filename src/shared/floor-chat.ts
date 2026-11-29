@@ -3,6 +3,14 @@ export const CHAT_ATTACHMENT_PATH = '/api/chat/attachment';
 export const CHAT_FILE_BYTES = 8 * 1024 * 1024;
 export const CHAT_TEXT_MAX = 4000;
 export const CHAT_MESSAGES_MAX = 100;
+export const CHAT_PROFILE_PATH = '/api/chat/profile';
+export const CHAT_NAME_MAX = 48;
+export const CHAT_PICTURE_MAX = 32 * 1024; // Data URL characters, not the original upload size.
+
+export interface ChatOwnerProfile {
+  name: string;
+  picture?: string;
+}
 
 export interface ChatPerson {
   /** The owner or the link id, never a link credential. Multiple tabs are one person. */

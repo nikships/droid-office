@@ -2982,6 +2982,8 @@ body.themed { background: transparent; }
 .fc-face[data-color="1"] { background: #244257; color: #b7e2ff; }
 .fc-face[data-color="2"] { background: #264a3b; color: #c2f7df; }
 .fc-face[data-color="3"] { background: #4b2e42; color: #f7cbe9; }
+.fc-face img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.chat-profile-preview { width: 40px; height: 40px; }
 .fc-faces { display: inline-flex; padding-left: 4px; }
 .fc-faces .fc-face { width: 22px; height: 22px; margin-left: -4px; border: 2px solid var(--bg); font-size: 9px; }
 .fc-online, .fc-byline small, .fc-byline time, .fc-identity, .fc-file small { font: 500 10px/1.4 var(--font-mono); color: var(--text-secondary); }

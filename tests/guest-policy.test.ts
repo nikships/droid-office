@@ -240,7 +240,7 @@ test('all five presets can chat on their current open floor; a worker link loses
       for (const here of ['A', 'B', null]) {
         const allowed = visible && here === floor;
         for (const t of ['chat.send', 'chat.typing']) assert.equal(!!guestAdmit(grant, { t, floor }, here, world), allowed, `${preset} ${t} ${here} to ${floor}`);
-        for (const t of ['chat.snapshot', 'chat.presence', 'chat.message']) assert.equal(!!out(preset, { t, floor }, ctx({ here })), allowed, `${preset} ${t} ${here} from ${floor}`);
+        for (const t of ['chat.snapshot', 'chat.owner', 'chat.presence', 'chat.message']) assert.equal(!!out(preset, { t, floor }, ctx({ here })), allowed, `${preset} ${t} ${here} from ${floor}`);
       }
     }
   }

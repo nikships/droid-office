@@ -2,7 +2,7 @@
 
 import type { Look } from './avatar.js';
 import type { Forge } from './floors.js';
-import type { ChatMessage, ChatPerson } from './floor-chat.js';
+import type { ChatMessage, ChatOwnerProfile, ChatPerson } from './floor-chat.js';
 import type { GuestSession } from './guest-links.js';
 import type { DecorPlacement, Decoration } from './decor.js';
 import type { FactoryFeatureId, FactoryState } from './factory.js';
@@ -1142,6 +1142,7 @@ export interface ThreadReceipt {
 
 export type ServerMsg =
   | { t: 'chat.snapshot'; floor: string; you: ChatPerson; messages: ChatMessage[] }
+  | { t: 'chat.owner'; floor: string; profile: ChatOwnerProfile }
   | { t: 'chat.message'; floor: string; message: ChatMessage }
   | { t: 'chat.presence'; floor: string; members: (ChatPerson & { typing: boolean })[] }
   | { t: 'thread.receipts'; workerId: string; receipts: ThreadReceipt[] }

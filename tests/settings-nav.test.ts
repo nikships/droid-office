@@ -2,18 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SETTINGS_CARDS, SETTINGS_PANES, initialSettingsPane, resolveSettingsPane, searchSettings, settingsCards, settingsPaneAfter, settingsPanes, type SettingsPane } from '../src/shared/settings-nav.js';
 
-test('settings has the thirteen categories, grouped Personal / Workers / Office, in order', () => {
+test('settings has the fourteen categories, grouped Personal / Workers / Office, in order', () => {
   assert.deepEqual(
     SETTINGS_PANES.map((p) => p.label),
-    ['You', 'Sound & alerts', 'Display', 'Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Phone & web'],
+    ['You', 'Sound & alerts', 'Display', 'Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Phone & web', 'Sharing & chat'],
   );
   assert.deepEqual(
     SETTINGS_PANES.map((p) => p.id),
-    ['you', 'sound', 'graphics', 'appearance', 'thread', 'terminal', 'workers', 'models', 'subagents', 'orchestrator', 'connections', 'office', 'phone'],
+    ['you', 'sound', 'graphics', 'appearance', 'thread', 'terminal', 'workers', 'models', 'subagents', 'orchestrator', 'connections', 'office', 'phone', 'sharing'],
   );
   assert.deepEqual(
     SETTINGS_PANES.map((p) => p.section),
-    ['Personal', 'Personal', 'Personal', 'Personal', 'Personal', 'Personal', 'Workers', 'Workers', 'Workers', 'Workers', 'Office', 'Office', 'Office'],
+    ['Personal', 'Personal', 'Personal', 'Personal', 'Personal', 'Personal', 'Workers', 'Workers', 'Workers', 'Workers', 'Office', 'Office', 'Office', 'Office'],
   );
   for (const pane of SETTINGS_PANES) {
     assert.ok(pane.scope, `${pane.id} says who it applies to`);
@@ -103,8 +103,9 @@ test('every setting is in a category', () => {
     ['Source hot reload', 'office'],
     ['Droid Office for Android', 'phone'],
     ['Web companion', 'phone'],
-    ['Share links', 'phone'],
     ['Tailscale MCP', 'phone'],
+    ['Share links', 'sharing'],
+    ['Chat profile', 'sharing'],
   ];
   assert.equal(byTitle.size, expect.length);
   for (const [title, pane] of expect) {
@@ -187,13 +188,13 @@ test('search finds a setting by name, pane or keyword, every word required', () 
 test('arrow keys move between categories and wrap, Home and End jump', () => {
   assert.equal(settingsPaneAfter('you', 'ArrowDown'), 'sound');
   assert.equal(settingsPaneAfter('you', 'ArrowRight'), 'sound');
-  assert.equal(settingsPaneAfter('you', 'ArrowUp'), 'phone');
-  assert.equal(settingsPaneAfter('you', 'ArrowLeft'), 'phone');
+  assert.equal(settingsPaneAfter('you', 'ArrowUp'), 'sharing');
+  assert.equal(settingsPaneAfter('you', 'ArrowLeft'), 'sharing');
   assert.equal(settingsPaneAfter('workers', 'ArrowDown'), 'models');
   assert.equal(settingsPaneAfter('models', 'ArrowDown'), 'subagents');
   assert.equal(settingsPaneAfter('subagents', 'ArrowDown'), 'orchestrator');
   assert.equal(settingsPaneAfter('orchestrator', 'ArrowDown'), 'connections');
-  assert.equal(settingsPaneAfter('phone', 'ArrowDown'), 'you');
+  assert.equal(settingsPaneAfter('phone', 'ArrowDown'), 'sharing');
   assert.equal(settingsPaneAfter('connections', 'ArrowDown'), 'office');
   assert.equal(settingsPaneAfter('office', 'ArrowDown'), 'phone');
   assert.equal(settingsPaneAfter('workers', 'ArrowUp'), 'terminal');
@@ -202,24 +203,24 @@ test('arrow keys move between categories and wrap, Home and End jump', () => {
   assert.equal(settingsPaneAfter('thread', 'ArrowDown'), 'terminal');
   assert.equal(settingsPaneAfter('terminal', 'ArrowDown'), 'workers');
   assert.equal(settingsPaneAfter('sound', 'Home'), 'you');
-  assert.equal(settingsPaneAfter('sound', 'End'), 'phone');
+  assert.equal(settingsPaneAfter('sound', 'End'), 'sharing');
   assert.equal(settingsPaneAfter('you', 'Enter'), null);
   assert.equal(settingsPaneAfter('you', 'Escape'), null);
   assert.equal(settingsPaneAfter('models', 'a'), null);
 });
 
-test('the companions leave out what only the 3D office has, and a browser’s Phone & web holds only share links', () => {
+test('the companions leave out what only the 3D office has, and only a local office shows Phone & web', () => {
   assert.deepEqual(
     settingsPanes('office').map((p) => p.id),
     SETTINGS_PANES.map((p) => p.id).filter((id) => id !== 'appearance'),
   );
   assert.deepEqual(
     settingsPanes('companion').map((p) => p.label),
-    ['Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Phone & web'],
+    ['Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Sharing & chat'],
   );
   assert.deepEqual(
     settingsPanes('mac-companion').map((p) => p.label),
-    ['Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Phone & web'],
+    ['Appearance', 'Thread', 'Terminal', 'Workers', 'Models', 'Subagents & visits', 'Orchestrator', 'Connections', 'Office & floors', 'Phone & web', 'Sharing & chat'],
   );
   const officeOnly = [
     'Your character',
@@ -283,9 +284,9 @@ test('the companions leave out what only the 3D office has, and a browser’s Ph
     assert.ok(titles('companion').includes(kept), kept);
   assert.deepEqual(
     settingsCards('companion')
-      .filter((c) => c.pane === 'phone')
+      .filter((c) => c.pane === 'sharing')
       .map((c) => c.title),
-    ['Share links'],
+    ['Share links', 'Chat profile'],
   );
   for (const surface of ['office', 'mac-companion'] as const) assert.ok(titles(surface).includes('Share links'), surface);
 });
@@ -298,8 +299,7 @@ test('a companion’s blurbs only promise what it shows', () => {
     assert.equal(blurb.get('workers'), SETTINGS_PANES.find((p) => p.id === 'workers')?.blurb);
   }
   const phone = (surface: 'office' | 'companion' | 'mac-companion') => settingsPanes(surface).find((p) => p.id === 'phone')?.blurb ?? '';
-  assert.doesNotMatch(phone('companion'), /android|tailscale devices|bots/i);
-  assert.match(phone('companion'), /share links/i);
+  assert.equal(phone('companion'), '');
   assert.match(phone('mac-companion'), /Android/);
   assert.match(settingsPanes('office').find((p) => p.id === 'connections')?.blurb ?? '', /Jira/);
 });
@@ -315,8 +315,8 @@ test('a companion’s search and arrow keys stay among its own settings', () => 
   ]);
   assert.deepEqual(searchSettings('host update', 'companion'), [{ pane: 'office', title: 'Host desktop app' }]);
   assert.deepEqual(searchSettings('openclaw', 'companion'), []);
-  assert.deepEqual(searchSettings('guest link', 'companion'), [{ pane: 'phone', title: 'Share links' }]);
-  assert.deepEqual(searchSettings('revoke share'), [{ pane: 'phone', title: 'Share links' }]);
+  assert.deepEqual(searchSettings('guest link', 'companion'), [{ pane: 'sharing', title: 'Share links' }]);
+  assert.deepEqual(searchSettings('revoke share'), [{ pane: 'sharing', title: 'Share links' }]);
   assert.deepEqual(searchSettings('wallpaper', 'companion'), [
     { pane: 'appearance', title: 'Wallpaper' },
     { pane: 'appearance', title: 'Restore Appearance defaults' },
@@ -328,14 +328,14 @@ test('a companion’s search and arrow keys stay among its own settings', () => 
 
   assert.equal(settingsPaneAfter('workers', 'ArrowUp', 'companion'), 'terminal');
   assert.equal(settingsPaneAfter('thread', 'ArrowUp', 'companion'), 'appearance');
-  assert.equal(settingsPaneAfter('appearance', 'ArrowUp', 'companion'), 'phone');
-  assert.equal(settingsPaneAfter('office', 'ArrowDown', 'companion'), 'phone');
-  assert.equal(settingsPaneAfter('phone', 'ArrowDown', 'companion'), 'appearance');
+  assert.equal(settingsPaneAfter('appearance', 'ArrowUp', 'companion'), 'sharing');
+  assert.equal(settingsPaneAfter('office', 'ArrowDown', 'companion'), 'sharing');
+  assert.equal(settingsPaneAfter('sharing', 'ArrowDown', 'companion'), 'appearance');
   assert.equal(settingsPaneAfter('office', 'ArrowDown', 'mac-companion'), 'phone');
-  assert.equal(settingsPaneAfter('phone', 'ArrowDown', 'mac-companion'), 'appearance');
+  assert.equal(settingsPaneAfter('phone', 'ArrowDown', 'mac-companion'), 'sharing');
   assert.equal(settingsPaneAfter('models', 'Home', 'companion'), 'appearance');
-  assert.equal(settingsPaneAfter('models', 'End', 'companion'), 'phone');
-  assert.equal(settingsPaneAfter('models', 'End', 'mac-companion'), 'phone');
+  assert.equal(settingsPaneAfter('models', 'End', 'companion'), 'sharing');
+  assert.equal(settingsPaneAfter('models', 'End', 'mac-companion'), 'sharing');
   assert.equal(settingsPaneAfter('you', 'ArrowDown', 'companion'), null, 'a pane the surface lacks moves nowhere');
   assert.equal(settingsPaneAfter('you', 'ArrowUp', 'companion'), null);
 });

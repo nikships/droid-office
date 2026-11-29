@@ -374,7 +374,7 @@ const ABOUT_WORKER: GuestOutbound<{ workerId: string }> = { pass: 'worker', work
 const FLOOR_CONTENT = { pass: 'floor' } as const;
 const ON_FLOOR: GuestOutbound<{ floor: string }> = { pass: 'floor', floor: (m) => m.floor };
 const redact = <M>(fn: (m: M, v: GuestView) => GuestServerMsg | undefined): GuestOutbound<M> => ({ pass: 'redact', redact: fn });
-const CHAT = redact<Out<'chat.snapshot' | 'chat.message' | 'chat.presence'>>((m, { grant, world, ctx }) => (ctx.here === m.floor && guestSeesChat(grant, m.floor, world) ? m : undefined));
+const CHAT = redact<Out<'chat.snapshot' | 'chat.owner' | 'chat.message' | 'chat.presence'>>((m, { grant, world, ctx }) => (ctx.here === m.floor && guestSeesChat(grant, m.floor, world) ? m : undefined));
 
 const EMPTY_GH = { items: [], fetchedAt: 0, loading: false };
 
@@ -446,6 +446,7 @@ const arrivalFor = (arrival: WelcomeMsg['arrival'], view: FloorView): WelcomeMsg
 /** Every message the office sends, classified for guests. */
 export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out<K>> } = {
   'chat.snapshot': CHAT,
+  'chat.owner': CHAT,
   'chat.message': CHAT,
   'chat.presence': CHAT,
   'thread.receipts': ABOUT_WORKER,

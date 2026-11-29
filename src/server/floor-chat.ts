@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatPerson } from '../shared/floor-chat.js';
+import { CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat.js';
 import type { ClientMsg, ServerMsg } from '../shared/protocol.js';
 import { dropName, pictureType } from './drops.js';
 import type { Client, SendTo } from './server-runtime/client.js';
@@ -12,11 +12,24 @@ export class FloorChat {
   private messages: ChatMessage[] = [];
   private files = new Map<string, { meta: ChatAttachment; bytes: Buffer; type: string; posted: boolean }>();
 
-  constructor(private floor: string) {}
+  constructor(
+    private floor: string,
+    private ownerProfile: () => ChatOwnerProfile = () => ({ name: 'Owner' }),
+  ) {}
+
+  private person(c: Client): ChatPerson {
+    return c.guest ? chatPerson(c) : { id: 'owner', name: this.ownerProfile().name };
+  }
 
   join(c: Client, send: SendTo) {
     this.members.set(c, { send });
-    send(c, { t: 'chat.snapshot', floor: this.floor, you: chatPerson(c), messages: this.messages });
+    send(c, { t: 'chat.snapshot', floor: this.floor, you: this.person(c), messages: this.messages });
+    send(c, { t: 'chat.owner', floor: this.floor, profile: this.ownerProfile() });
+    this.presence();
+  }
+
+  ownerChanged() {
+    this.tell({ t: 'chat.owner', floor: this.floor, profile: this.ownerProfile() });
     this.presence();
   }
 
@@ -25,14 +38,14 @@ export class FloorChat {
     if (this.members.delete(c)) this.presence();
   }
 
-  private tell(msg: Extract<ServerMsg, { t: 'chat.message' | 'chat.presence' }>) {
+  private tell(msg: Extract<ServerMsg, { t: 'chat.owner' | 'chat.message' | 'chat.presence' }>) {
     for (const [c, member] of this.members) member.send(c, msg);
   }
 
   private presence() {
     const roster = new Map<string, ChatPerson & { typing: boolean }>();
     for (const [c, member] of this.members) {
-      const p = chatPerson(c);
+      const p = this.person(c);
       roster.set(p.id, { ...p, typing: !!member.typing || !!roster.get(p.id)?.typing });
     }
     this.tell({ t: 'chat.presence', floor: this.floor, members: [...roster.values()] });
@@ -55,7 +68,7 @@ export class FloorChat {
     if (msg.attachment !== undefined && (!file || file.posted)) return 'That attachment is no longer available. Attach it again.';
     if (!text && !file) return 'Write a message or attach a file.';
     if (file) file.posted = true;
-    const message: ChatMessage = { id: randomUUID(), at: Date.now(), from: chatPerson(c), text, ...(file ? { attachment: file.meta } : {}) };
+    const message: ChatMessage = { id: randomUUID(), at: Date.now(), from: this.person(c), text, ...(file ? { attachment: file.meta } : {}) };
     this.messages.push(message);
     if (this.messages.length > CHAT_MESSAGES_MAX) {
       const old = this.messages.shift()?.attachment;

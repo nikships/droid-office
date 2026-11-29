@@ -1,4 +1,4 @@
-import { CHAT_ATTACHMENT_PATH, CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatPerson } from '../shared/floor-chat';
+import { CHAT_ATTACHMENT_PATH, CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat';
 import type { ServerMsg } from '../shared/protocol';
 import type { Net } from './net';
 import { withToken } from './token';
@@ -6,7 +6,7 @@ import { h } from './ui/dom';
 import { formatFilePreviewBytes } from './ui/file-preview';
 import { icon } from './ui/icons';
 
-function face(person: ChatPerson) {
+function face(person: ChatPerson, picture?: string) {
   const initials = person.name
     .trim()
     .split(/\s+/u)
@@ -14,12 +14,13 @@ function face(person: ChatPerson) {
     .map((word) => Array.from(word)[0])
     .join('');
   const color = Array.from(person.id).reduce((hash, ch) => hash + ch.charCodeAt(0), 0) % 4;
-  return h('span.fc-face', { title: person.name, 'aria-hidden': 'true', 'data-color': person.id === 'owner' ? 'owner' : color }, initials);
+  return h('span.fc-face', { title: person.name, 'aria-hidden': 'true', 'data-color': person.id === 'owner' ? 'owner' : color }, picture ? h('img', { src: picture, alt: '' }) : initials);
 }
 
 export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) {
   let room = '';
   let you: ChatPerson | undefined;
+  let owner: ChatOwnerProfile | undefined;
   let open: boolean | undefined;
   let together = false;
   let available = true;
@@ -105,6 +106,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   function reset() {
     room = '';
     you = undefined;
+    owner = undefined;
     together = busy = false;
     generation++;
     input.value = pick.value = error.textContent = typing.textContent = '';
@@ -116,13 +118,15 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   }
   function append(message: ChatMessage) {
     const { from, at, attachment } = message;
+    const isOwner = from.id === 'owner';
+    const person = isOwner && owner ? { id: from.id, name: owner.name } : from;
     const time = new Date(at);
     const heading = h(
       'div.fc-byline',
       {},
-      h('b', { title: from.name }, from.name),
+      h('b', { title: person.name }, person.name),
       from.id === you?.id && h('small', {}, 'you'),
-      from.id === 'owner' && h('small', {}, 'owner'),
+      isOwner && h('small', {}, 'owner'),
       h('time', { datetime: time.toISOString(), title: time.toLocaleString() }, time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
     );
     const body = h('div.fc-body', {}, heading, message.text && h('p', {}, message.text));
@@ -139,7 +143,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
       body.append(a);
     }
     empty.remove();
-    log.append(h('article.fc-message', {}, face(from), body));
+    log.append(h('article.fc-message', { 'data-owner': isOwner }, face(person, isOwner ? owner?.picture : undefined), body));
     if (log.childElementCount > CHAT_MESSAGES_MAX) log.firstElementChild?.remove();
   }
   pick.addEventListener('change', () => {
@@ -211,6 +215,15 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
         if (!msg.messages.length) log.append(empty);
         layout();
         log.scrollTop = log.scrollHeight;
+      } else if (msg.t === 'chat.owner' && msg.floor === room) {
+        owner = msg.profile;
+        const person = { id: 'owner', name: owner.name };
+        if (you?.id === 'owner') identity.textContent = `Chatting as ${owner.name}`;
+        for (const article of log.querySelectorAll('.fc-message[data-owner]')) {
+          article.firstElementChild?.replaceWith(face(person, owner.picture));
+          const byline = article.querySelector('.fc-byline b');
+          if (byline instanceof HTMLElement) byline.textContent = byline.title = owner.name;
+        }
       } else if (msg.t === 'chat.message' && msg.floor === room) {
         const nearEnd = log.scrollHeight - log.clientHeight - log.scrollTop < 40;
         append(msg.message);
@@ -218,7 +231,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
       } else if (msg.t === 'chat.presence' && msg.floor === room) {
         together = msg.members.length > 1;
         const names = msg.members.map((p) => p.name).join(', ');
-        faces.replaceChildren(...msg.members.slice(0, 5).map(face));
+        faces.replaceChildren(...msg.members.slice(0, 5).map((p) => face(p, p.id === 'owner' ? owner?.picture : undefined)));
         online.title = toggle.title = names;
         online.textContent = `${msg.members.length} online`;
         online.setAttribute('aria-label', `${online.textContent}: ${names}`);

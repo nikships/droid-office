@@ -38,6 +38,7 @@ import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from './machine.js';
 import { Building, type FloorDef } from './building.js';
 import { FloorActivity } from './floor-activity.js';
 import { chatPerson } from './floor-chat.js';
+import { ChatProfile } from './chat-profile.js';
 import { Floor, type FloorContext } from './floor.js';
 import { Sky } from './sky.js';
 import { LeaveOnMerge } from './leave-on-merge.js';
@@ -235,6 +236,7 @@ export async function startServer(cfg: Config) {
     if (err) console.error(`droid-office: --projects: ${err}`);
   }
   const floorActivity = new FloorActivity(cfg.dataDir);
+  const chatProfile = new ChatProfile(cfg.dataDir);
   const remoteWorkers = new RemoteWorkers(cfg.dataDir, () => missionChanged());
   let remoteMcp: RemoteMcp | undefined;
   let tailnetHttps: TailnetHttps | undefined;
@@ -771,6 +773,7 @@ export async function startServer(cfg: Config) {
   machine.start();
 
   const floorContext: FloorContext = {
+    chatProfile: () => chatProfile.get(),
     building: buildingAgents,
     agentCmd: cfg.agentCmd,
     agentArgs: cfg.agentArgs,
@@ -1035,6 +1038,7 @@ export async function startServer(cfg: Config) {
     serveCard,
     floorRequest,
     guestOwnerRequest: guestHttp.ownerRequest,
+    chatProfile,
     remoteMcp: () => remoteMcp,
     tailnetHttps: () => httpsGateway,
     ...accessRuntime,
