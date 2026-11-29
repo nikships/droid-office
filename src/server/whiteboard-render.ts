@@ -680,9 +680,9 @@ async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptions): Pr
     const cap = o.tileHeight * o.maxTiles;
     const covered = Math.min(total, cap);
     const count = Math.max(1, Math.ceil(covered / o.tileHeight));
-    await page.evaluate(([m, pad]) => (window as unknown as HarnessWindow).__wb.draw(m as Draw[], pad as number), [marks, count * o.tileHeight] as const);
+    await page.evaluate(([m, pad]) => (globalThis as unknown as HarnessWindow).__wb.draw(m as Draw[], pad as number), [marks, count * o.tileHeight] as const);
     await within(
-      page.evaluate(() => (window as unknown as HarnessWindow).__wb.images()),
+      page.evaluate(() => (globalThis as unknown as HarnessWindow).__wb.images()),
       5000,
     );
     const tiles: Buffer[] = [];
@@ -691,7 +691,7 @@ async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptions): Pr
       aborted(o.signal);
       const y = i * o.tileHeight;
       await within(
-        page.evaluate((top) => (window as unknown as HarnessWindow).__wb.scrollTo(top), y),
+        page.evaluate((top) => (globalThis as unknown as HarnessWindow).__wb.scrollTo(top), y),
         2000,
       );
       if (!plan) await quiet(net, NET_QUIET_MS, 1500);
@@ -938,7 +938,7 @@ async function thumbnail(page: Page, width: number, tileH: number): Promise<Buff
   const outH = Math.max(1, Math.round((srcH * outW) / srcW));
   if (outW === srcW) return top;
   const b64 = await within(
-    page.evaluate(([b, w, h]) => (window as unknown as HarnessWindow).__wb.shrink(b as string, w as number, h as number), [top.toString('base64'), outW, outH] as const),
+    page.evaluate(([b, w, h]) => (globalThis as unknown as HarnessWindow).__wb.shrink(b as string, w as number, h as number), [top.toString('base64'), outW, outH] as const),
     5000,
   );
   return typeof b64 === 'string' ? Buffer.from(b64, 'base64') : undefined;
@@ -993,7 +993,7 @@ async function settle(page: Page, net: NetWatch, o: CaptureOptions): Promise<{ s
   const left = () => Math.max(0, end - Date.now());
   const state = () =>
     within(
-      page.evaluate(() => (window as unknown as HarnessWindow).__wb.state()),
+      page.evaluate(() => (globalThis as unknown as HarnessWindow).__wb.state()),
       2000,
     );
   let s = await state();
@@ -1041,7 +1041,7 @@ async function growFrame(page: Page, o: CaptureOptions, reported: number): Promi
   for (let round = 0; round < 3 && height > frameH && frameH < cap; round++) {
     aborted(o.signal);
     frameH = Math.min(Math.ceil(height), cap);
-    await page.evaluate((h) => (window as unknown as HarnessWindow).__wb.setHeight(h), frameH);
+    await page.evaluate((h) => (globalThis as unknown as HarnessWindow).__wb.setHeight(h), frameH);
     const frame = await cardFrame(page);
     if (frame) await within(frame.evaluate(FRAME_TWO_FRAMES), 1000);
     const next = await measure();
@@ -1063,7 +1063,7 @@ async function locate(page: Page, card: Card, nonce: string): Promise<Map<string
   const anchors = [...card.threads, ...card.stickies, ...card.pictures].map((m) => ({ id: m.id, anchor: m.anchor }));
   if (!anchors.length) return new Map();
   const raw = await within(
-    page.evaluate((a) => (window as unknown as HarnessWindow).__wb.locate(a), anchors),
+    page.evaluate((a) => (globalThis as unknown as HarnessWindow).__wb.locate(a), anchors),
     4000,
   );
   if (raw === TIMEOUT || raw === null) return undefined;

@@ -4,7 +4,7 @@
     "outDir": "dist/server",
     "rootDir": "src",
     "types": ["node"],
-    "lib": ["ES2022"]
+    "lib": ["ES2022", "WebWorker"]
   },
   "include": ["src/server/**/*.ts", "src/shared/**/*.ts"]
 }
