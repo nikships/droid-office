@@ -36,7 +36,7 @@ import { attachComposerAssist } from './composer-assist';
 import { insertQuote } from './thread-compose';
 import { renderTurnChanges, setDisclosureOpen, type ThreadCardRenderContext } from './thread-diff-view';
 import { refreshLiveOutput, renderThreadActivity } from './thread-tool-activity';
-import { onThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
+import { onThreadViewPrefs, SHARED_THREAD_LEVELS, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
 import { openImageLightbox } from './thread-md-lightbox';
 import { attachQuoteReply } from './thread-md-quote';
 import { threadMarkdown, threadUserMarkdown, type WorkspacePathRef } from './thread-markdown';
@@ -88,6 +88,8 @@ export interface ThreadOptions {
   readOnly?: boolean;
   /** The page shows no terminal (a share link): no Raw TTY to fall back on, and slash commands that open one of Droid's dialogs are refused. */
   noTerminal?: boolean;
+  /** Share links use a browser-local preset instead of the owner's Thread settings. */
+  sharedView?: boolean;
 }
 
 const RECONCILE_INTERVAL_MS = 15_000;
@@ -134,6 +136,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   let worker = opts.worker;
   const cloud = !!worker.cloud;
   const readOnly = !!opts.readOnly;
+  const sharedLevel = () => (opts.sharedView ? sharedThreadView.get().level : undefined);
+  const viewPrefs = (): ThreadViewPrefs => {
+    const level = sharedLevel();
+    if (!level) return threadViewPrefs();
+    return { ...THREAD_VIEW_DEFAULTS, work: level === 'Detailed' ? 'steps' : 'fold' };
+  };
+  const viewRowKey = () => sharedLevel() ?? threadViewRowKey(viewPrefs());
   const screen = cloud ? undefined : opts.screen;
   const fallback = cloud ? 'open it in Factory' : opts.noTerminal ? '' : 'open Raw TTY';
   const orFallback = fallback ? `, or ${fallback}` : '';
@@ -567,9 +576,20 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const progress = mountThreadStatusRow();
   const blockedText = h('p.wt-blocked-text');
   const blockedNote = h('div.wt-blocked.note.warn', { role: 'status', hidden: true }, icon('lock', 15), blockedText, opts.blockedAction ?? null);
+  const detail = opts.sharedView
+    ? h(
+        'select.select',
+        {
+          'aria-label': 'Thread detail',
+          onchange: (event: Event) => sharedThreadView.set({ level: SHARED_THREAD_LEVELS[(event.currentTarget as HTMLSelectElement).selectedIndex] }),
+        },
+        ...SHARED_THREAD_LEVELS.map((level) => h('option', { selected: level === sharedLevel() }, level)),
+      )
+    : null;
   const element = h(
     'section.worker-thread',
-    { 'aria-label': `${worker.name} thread` },
+    { 'aria-label': `${worker.name} thread`, class: detail ? 'wt-shared-view' : undefined },
+    detail && h('label.wt-view-detail', {}, 'Thread detail', detail),
     teamSection,
     pin,
     search.element,
@@ -584,7 +604,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     form,
   );
   const applyViewPrefs = () => {
-    for (const [name, value] of Object.entries(threadViewVars(threadViewPrefs()))) element.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(threadViewVars(viewPrefs()))) element.style.setProperty(name, value);
   };
   applyViewPrefs();
   element.addEventListener('keydown', (event) => {
@@ -791,7 +811,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
   const chevron = () => h('span.wt-chevron', { 'aria-hidden': true }, icon('chevron', 14));
   const thought = (block: Extract<ThreadBlock, { kind: 'thought' }>, entry: ThreadEntry | undefined, toggles: ReadonlyMap<string, boolean>) => {
-    const { thinking } = threadViewPrefs();
+    const { thinking } = viewPrefs();
     if (thinking === 'hidden') return null;
     const label = thoughtLabel(entryTook(entry));
     const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-thought-label', {}, label), chevron());
@@ -880,8 +900,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         openChanges,
         ...(opts.sendToWhiteboard && canOpenFiles(author) ? { sendToWhiteboard: (path: string) => opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
-      const { work, tools } = threadViewPrefs();
-      renderThreadActivity(node, row, loaded, asking, { ...cardCtx, thought: (block, entry) => thought(block, entry, toggles), live: (id) => liveTools.get(id), toolsOpen: tools === 'open' });
+      const { work, tools } = viewPrefs();
+      renderThreadActivity(node, row, loaded, asking, { ...cardCtx, thought: (block, entry) => thought(block, entry, toggles), live: (id) => liveTools.get(id), toolsOpen: tools === 'open', flatTools: sharedLevel() === 'Detailed' });
       // Hidden thinking can leave a stretch of nothing but thoughts with nothing to show: no fold, and no row to take a gap in the list.
       if (!node.childElementCount) {
         node.hidden = true;
@@ -918,8 +938,17 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         onOpenPath: onOpenPathFor(author),
         ...(canOpenFiles(author) ? { imageUrl: (path: string) => threadFileImageUrl({ floor: opts.floor ?? '', workerId: author.id, path }) } : {}),
       });
-      node.append(body);
-      if (renderOpts.turnEnd) node.append(threadMessageActions({ text: () => text, at: entryAt(entry) }));
+      const actions = renderOpts.turnEnd ? threadMessageActions({ text: () => text, at: entryAt(entry) }) : null;
+      if (sharedLevel() === 'Compact' && !streaming) {
+        const key = `reply:${row.id}`;
+        const preview = text.trim().split(/\r?\n/, 1)[0].slice(0, 180) || 'Response';
+        const summary = h('summary', {}, h('span.wt-reply-preview', {}, preview), chevron());
+        const reply = h('details.wt-reply', { 'data-disclosure': key }, summary, body, actions);
+        node.append(setDisclosureOpen(reply, toggles.get(key) ?? false));
+      } else {
+        node.append(body);
+        if (actions) node.append(actions);
+      }
       return node;
     }
 
@@ -1021,7 +1050,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       }
     }
     const rosterKey = (opts.team?.() ?? []).map((w) => `${w.id}:${w.name}:${w.lead ?? ''}`).join(',');
-    const viewKey = threadViewRowKey(threadViewPrefs());
+    const viewKey = viewRowKey();
     for (const [id, member] of team.members) {
       const child = member.worker;
       let card = teamNodes.get(id);
@@ -1238,7 +1267,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     streamNode.hidden = !showStream && !pendingTools.length;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
-    const thinkingHidden = threadViewPrefs().thinking === 'hidden';
+    const thinkingHidden = viewPrefs().thinking === 'hidden';
     const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
@@ -1251,7 +1280,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
           children.push(
             h(
               'details.wt-thinking.wt-live-thinking',
-              { open: !thinkingHidden, class: thinkingHidden ? 'is-textless' : '' },
+              { open: !thinkingHidden && !opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
               h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
               thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
             ),
@@ -1261,17 +1290,14 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         }
       }
       for (const tool of pendingTools) {
-        children.push(
-          h(
-            'div.wt-live-tool',
-            {},
-            h('span.spinner', { 'aria-hidden': 'true' }),
-            h('span.wt-live-tool-name', {}, tool.name),
-            h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt)),
-            tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null,
-            tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null,
-          ),
-        );
+        const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
+        const output = tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null;
+        const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
+        if (opts.sharedView && (output || more)) {
+          const key = `pending:${tool.startedAt}:${tool.name}`;
+          const pending = h('details.wt-reply', { 'data-disclosure': key }, h('summary.wt-live-tool', {}, ...line, chevron()), output, more);
+          children.push(setDisclosureOpen(pending, userToggles.get(key) ?? false));
+        } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
       streamNode.replaceChildren(...children);
     } else if (streamNode.dataset.liveText !== textKey && showStream && stream) {
@@ -1307,7 +1333,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const loaded = new Map(history.entries.map((entry) => [entry.id, entry]));
     const asking = worker.status === 'needs_input';
     const rosterKey = (opts.team?.() ?? []).map((w) => `${w.id}:${w.name}:${w.lead ?? ''}`).join(',');
-    const viewKey = threadViewRowKey(threadViewPrefs());
+    const viewKey = viewRowKey();
 
     for (const [rowIndex, row] of rows.entries()) {
       const isLastRow = row === lastRow;
@@ -1762,8 +1788,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
   document.addEventListener('visibilitychange', visibility);
   // Text, font, spacing and width are CSS variables. Fold, tool and thinking choices change how rows are built, and each row's paint key carries them.
-  const offViewPrefs = onThreadViewPrefs(() => {
+  const offViewPrefs = (opts.sharedView ? sharedThreadView.on : onThreadViewPrefs)(() => {
     if (disposed) return;
+    if (detail) {
+      detail.value = sharedThreadView.get().level;
+      userToggles.clear();
+      for (const card of teamNodes.values()) card.toggles.clear();
+    }
     applyViewPrefs();
     if (received) paintEntries(false);
     paintLive();

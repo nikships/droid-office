@@ -136,6 +136,41 @@ test('a share link’s view-only pane watches its worker without offering any wo
     assert.equal(await pane.locator('.office-wterm').count(), 0);
   }
 
+  // The top-of-thread control is local to the browser and works even on a read-only link.
+  const detail = view.getByRole('combobox', { name: 'Thread detail' });
+  const editDetail = edit.getByRole('combobox', { name: 'Thread detail' });
+  const activities = view.locator('.wt-list .wt-entry.activity');
+  const replies = view.locator('.wt-list .wt-entry.assistant.text');
+  assert.deepEqual(await detail.locator('option').allTextContents(), ['Compact', 'Balanced', 'Detailed']);
+  assert.equal(await detail.inputValue(), 'Balanced');
+  assert.ok((await activities.locator('details.wt-activity:not([open])').count()) > 0);
+  assert.ok((await replies.count()) > 0);
+  assert.equal(await replies.locator('details.wt-reply').count(), 0);
+
+  await detail.selectOption('Compact');
+  assert.equal(await editDetail.inputValue(), 'Compact');
+  assert.equal(await replies.locator('details.wt-reply:not([open])').count(), await replies.count());
+  const reply = replies.locator('details.wt-reply').last();
+  await reply.locator('summary').click();
+  assert.equal(await reply.getAttribute('open'), '');
+  await reply.locator('summary').press('Enter');
+  assert.equal(await reply.getAttribute('open'), null);
+
+  await editDetail.selectOption('Detailed');
+  assert.equal(await detail.inputValue(), 'Detailed');
+  assert.equal(await activities.locator('.wt-activity, .wt-sg').count(), 0);
+  const tools = activities.locator('.wt-tr');
+  const expectedTools = captured.expected.filter((row: { kind: string }) => row.kind === 'activity').flatMap((row: { blocks: { kind: string; actions?: unknown[] }[] }) => row.blocks.flatMap((block) => block.actions ?? [])).length;
+  assert.ok(expectedTools > 0);
+  assert.equal(await tools.count(), expectedTools);
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0);
+  const tool = tools.locator('.wt-tr-trigger[aria-expanded=false]').last();
+  await tool.click();
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 1);
+  await detail.selectOption('Balanced');
+  await detail.selectOption('Detailed');
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0, 'changing levels restores the folded tool defaults');
+
   // A question: the view-only pane says so and offers no way to answer; the write pane offers its answer button.
   await page.evaluate(() => {
     const w = window as any;
@@ -241,6 +276,7 @@ test('the Orchestrator’s start screen offers its suggested dispatches only to 
   });
   const [owner, edit, view] = [0, 1, 2].map((i) => page.locator('.dash-pane').nth(i));
   for (const pane of [owner, edit, view]) await pane.locator('.orc-intro').waitFor();
+  assert.equal(await owner.getByRole('combobox', { name: 'Thread detail' }).count(), 0);
   const examples = await page.evaluate(() => (window as any).PaneUI.ORCHESTRATOR_EXAMPLES.map((e: { prompt: string }) => e.prompt));
 
   // The owner and an edit guest get the suggestions, and one fills the draft.
