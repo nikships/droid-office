@@ -52,8 +52,6 @@ export interface ThreadCardRenderContext {
   openWorker?: (id: string) => void;
   pictures: (entry: ThreadEntry | undefined, title: string, about?: string, owner?: WorkerInfo) => HTMLElement | null;
   onLayoutChange?: () => void;
-  /** Opens the worker's Changes window. */
-  openChanges?: () => void;
   /** Puts a workspace file on the floor's Whiteboard as a card. */
   sendToWhiteboard?: (path: string) => void;
 }

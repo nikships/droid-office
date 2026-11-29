@@ -571,12 +571,6 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
         return s && Array.from({ length: s.rows }, (_, i) => (s.lines[i] ?? []).map((run) => run[0]).join(''));
       },
       raw: () => setThreadView('raw'),
-      openChanges: onChanges
-        ? () => {
-            onChanges();
-            modal.close();
-          }
-        : undefined,
       openWorker: (id) => openTeammate(id),
       team: () => [...store.workers.values()],
       floor: store.floor ?? undefined,

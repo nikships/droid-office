@@ -433,7 +433,6 @@ export function createPane(host: PaneHost, index: number): Pane {
         sharedView: !owns,
         floor: intended,
         ...(works ? {} : { readOnly: true }),
-        ...(works && host.changes && !w.cloud ? { openChanges: (id: string) => host.changes?.(id) } : {}),
         ...(works && host.toWhiteboard && !w.cloud ? { sendToWhiteboard: (id: string, path: string) => host.toWhiteboard?.(id, path, intended) } : {}),
         ...(orchestrator
           ? {
@@ -715,7 +714,8 @@ export function createPane(host: PaneHost, index: number): Pane {
   function paintActions(w: WorkerInfo | undefined) {
     const enabled = !!w && host.live() && !host.busy(w.id);
     const started = orchestratorStarted(host.mission());
-    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started] : null);
+    const plain = !!store.floors.find((f) => f.id === host.floor())?.plain;
+    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started, plain] : null);
     if (key === actionsKey) return;
     actionsKey = key;
     if (!w) return actions.replaceChildren();
@@ -754,7 +754,7 @@ export function createPane(host: PaneHost, index: number): Pane {
           ]
         : []),
       ...pull,
-      ...(local && host.changes ? [btn('Changes', 'diff', !w.lost, () => host.changes?.(w.id), 'dash-changes', w.lost ? 'Its worktree is missing' : 'Review what it changed')] : []),
+      ...(local && !plain && host.changes ? [btn('Changes', 'diff', !w.lost, () => host.changes?.(w.id), 'dash-changes', w.lost ? 'Its worktree is missing' : 'Review what it changed')] : []),
       ...(fork !== 'none'
         ? [
             btn(

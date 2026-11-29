@@ -69,8 +69,6 @@ export interface ThreadOptions {
   team?(): readonly WorkerInfo[];
   /** Open this child's Thread view, without starting or resuming a worker. */
   openWorker?(id: string): void;
-  /** Opens a worker's Changes window. Absent where there is none. */
-  openChanges?(id: string): void;
   /** Puts a file from a worker's workspace on the floor's Whiteboard. */
   sendToWhiteboard?(workerId: string, path: string): void;
   /** The floor the worker is on: its pictures and workspace files are fetched from there. */
@@ -847,8 +845,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     turnEnd?: boolean;
   }
 
-  const changesOf = (author: WorkerInfo) => (opts.openChanges && !author.cloud ? () => opts.openChanges?.(author.id) : undefined);
-
   /** A finished stretch of work as one disclosure: its summary line, and the steps inside. */
   const foldActivity = (node: HTMLElement, row: Extract<ThreadRow, { kind: 'activity' }>, toggles: ReadonlyMap<string, boolean>) => {
     const label = row.label;
@@ -867,7 +863,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const diffs = renderOpts.diffs ?? expandedDiffs;
 
     const node = h('article.wt-entry', { 'data-entry': row.id });
-    const openChanges = changesOf(author);
     if (row.kind === 'activity') {
       node.setAttribute('data-response-message-id', row.id);
       const cardCtx: ThreadCardRenderContext = {
@@ -880,7 +875,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         openWorker: opts.openWorker,
         pictures,
         onLayoutChange: () => updateLatest(),
-        openChanges,
         ...(opts.sendToWhiteboard && canOpenFiles(author) ? { sendToWhiteboard: (path: string) => opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
       const { work, tools } = viewPrefs();

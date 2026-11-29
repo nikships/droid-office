@@ -60,7 +60,6 @@ async function mountV3Thread(t: TestContext, mounted: WorkerInfo = baseWorker, f
       w.actions = [];
       w.fetches = [];
       w.openedWorkers = [];
-      w.openedChanges = [];
       w.sentToBoard = [];
       w.team = [];
       w.filesPayload = {
@@ -152,7 +151,6 @@ async function mountV3Thread(t: TestContext, mounted: WorkerInfo = baseWorker, f
         intro: withIntro ? () => w.intro : undefined,
         team: () => w.team,
         openWorker: (id: string) => w.openedWorkers.push(id),
-        openChanges: (id: string) => w.openedChanges.push(id),
         sendToWhiteboard: (id: string, path: string) => w.sentToBoard.push([id, path]),
         floor,
       });

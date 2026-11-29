@@ -3335,7 +3335,7 @@ body.themed { background: transparent; }
 }
 @container pane (max-width: 340px) {
   .dash-pane-head { gap: var(--space-1); }
-  .dash-pane-actions, .dash-team-chip-role { display: none; }
+  .dash-team-chip-role, .dash-pane-actions > :not(.dash-changes) { display: none; }
 }
 @container pane (max-width: 240px) {
   .dash-pane-who, .dash-pane-close { display: none; }
