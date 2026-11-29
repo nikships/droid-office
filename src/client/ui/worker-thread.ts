@@ -1263,7 +1263,16 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     if (streamNode.hidden) return;
     const shared = opts.sharedView;
     const thinkingHidden = viewPrefs().thinking === 'hidden';
-    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, pendingTools.map((tool) => (shared ? [tool.name, tool.startedAt] : [tool.name, tool.output, tool.more])), thinkingHidden]);
+    const occurrences = new Map<string, number>();
+    const pendingKeys = shared
+      ? pendingTools.map((tool) => {
+          const identity = JSON.stringify([tool.session, tool.name, tool.startedAt]);
+          const occurrence = occurrences.get(identity) ?? 0;
+          occurrences.set(identity, occurrence + 1);
+          return `pending:${identity}:${occurrence}`;
+        })
+      : [];
+    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
@@ -1291,12 +1300,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
           keepLive(`reply:${stream.since}`, () => h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
         }
       }
-      for (const tool of pendingTools) {
+      for (const [i, tool] of pendingTools.entries()) {
         const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
         const output = tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null;
         const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
         if (shared) {
-          const key = `pending:${tool.startedAt}:${tool.name}`;
+          const key = pendingKeys[i];
           keepLive(key, () =>
             setDisclosureOpen(
               h(

@@ -76,7 +76,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
             working: 'executing_tool',
             after: captured.entries.at(-1).id,
             stream: { kind: 'thinking', text: 'Checking release logs', since: 100 },
-            tools: [...(extra ? [{ name: 'Read', phase: 'running', startedAt: 101 }] : []), { name: 'Execute', phase: 'running', startedAt: 100, output }],
+            tools: [...(extra ? [{ name: 'Execute', session: 'other-child', phase: 'running', startedAt: 100 }] : []), { name: 'Execute', session: 'child', phase: 'running', startedAt: 100, output }],
           },
         });
     };
@@ -253,7 +253,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
   assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0, 'changing levels restores the folded tool defaults');
 
   await page.evaluate(() => (window as any).liveOutput(1));
-  const pending = view.locator('.wt-pending-tool > summary').filter({ hasText: 'Execute' });
+  const pending = view.locator('.wt-pending-tool[data-disclosure*="\\"child\\""] > summary');
   await view.locator('.wt-live-thinking > summary').click();
   await pending.click();
   await page.evaluate(() => (window as any).liveOutput(2, 'First output'));

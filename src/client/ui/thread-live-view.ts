@@ -6,6 +6,7 @@ import type { ThreadEntry } from '../../shared/worker-thread';
  */
 export interface LiveTool {
   id?: string;
+  session?: string;
   name: string;
   startedAt: number;
   phase: 'running' | 'waiting_permission';
@@ -79,7 +80,8 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
         const name = str(t?.name);
         const startedAt = num(t?.startedAt);
         if (!t || !name || startedAt === undefined) return [];
-        return [{ id: str(t.id), name, startedAt, phase: t.phase === 'waiting_permission' ? 'waiting_permission' : 'running', output: str(t.output), more: num(t.more) }];
+        const session = str(t.session);
+        return [{ id: str(t.id), ...(session ? { session } : {}), name, startedAt, phase: t.phase === 'waiting_permission' ? 'waiting_permission' : 'running', output: str(t.output), more: num(t.more) }];
       })
     : [];
   return {
