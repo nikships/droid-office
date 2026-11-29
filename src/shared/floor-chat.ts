@@ -1,6 +1,11 @@
 /** Floor chat is a web companion conversation between people, not a worker input. */
 export const CHAT_ATTACHMENT_PATH = '/api/chat/attachment';
 export const CHAT_FILE_BYTES = 8 * 1024 * 1024;
+export const CHAT_BATCH_BYTES = 12 * 1024 * 1024;
+export const CHAT_BATCH_MAX = 10;
+export const CHAT_ROOM_BYTES = 24 * 1024 * 1024;
+export const CHAT_ROOM_FILES = 100;
+export const CHAT_LIMITS_TEXT = `Attach up to ${CHAT_BATCH_MAX} files, ${CHAT_FILE_BYTES / 1024 ** 2} MiB each and ${CHAT_BATCH_BYTES / 1024 ** 2} MiB total.`;
 export const CHAT_TEXT_MAX = 4000;
 export const CHAT_MESSAGES_MAX = 100;
 export const CHAT_PROFILE_PATH = '/api/chat/profile';
@@ -30,5 +35,5 @@ export interface ChatMessage {
   at: number;
   from: ChatPerson;
   text: string;
-  attachment?: ChatAttachment;
+  attachments?: ChatAttachment[];
 }

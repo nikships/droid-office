@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { browserStatus, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 
-test('floor chat slides without squeezing and stays accessible', { skip: !browserStatus().installed }, async (t) => {
+test('floor chat panel and image previews', { skip: !browserStatus().installed }, async (t) => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'office-chat-motion-'));
   const vite = await createServer({
     root: fileURLToPath(new URL('../src/client', import.meta.url)),
@@ -34,7 +34,7 @@ test('floor chat slides without squeezing and stays accessible', { skip: !browse
   await page.route('**/fixture', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div>',
+      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div><div id="modal-root"></div>',
     }),
   );
   await page.goto(`http://127.0.0.1:${addr.port}/fixture`);
@@ -130,5 +130,59 @@ test('floor chat slides without squeezing and stays accessible', { skip: !browse
     await page.evaluate(() => (window as any).chat.reset());
     assert.equal(await toggle.isVisible(), false);
     assert.equal(await panel.evaluate((el) => el.inert), true);
+  });
+
+  await t.test('pasted pictures can be previewed or removed, and sent pictures open at original resolution', async () => {
+    await page.evaluate(() => (window as any).chat.receive({ t: 'chat.snapshot', floor: 'home', you: { id: 'owner', name: 'Demo' }, messages: [] }, 'Home'));
+    const input = page.getByRole('textbox', { name: 'Message the floor' });
+    await input.fill('A caption');
+    const png = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 400;
+      const png = canvas.toDataURL('image/png');
+      const blob = await (await fetch(png)).blob();
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([blob], 'screenshot.png', { type: blob.type }));
+      clipboardData.items.add(new File([blob], 'another.png', { type: blob.type }));
+      document.querySelector('.fc-compose textarea')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+      return png;
+    });
+    const picture = page.getByRole('button', { name: 'Open screenshot.png' });
+    const viewer = page.getByRole('dialog', { name: 'screenshot.png' });
+    await picture.click();
+    await viewer.waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await picture.evaluate((el) => document.activeElement === el), true);
+    await page.getByRole('button', { name: 'Remove screenshot.png' }).click();
+    assert.equal(await picture.count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Open another.png' }).count(), 1);
+    assert.equal(await input.inputValue(), 'A caption');
+
+    await page.route('**/api/chat/attachment?*', (r) => r.fulfill({ contentType: 'image/png', body: Buffer.from(png.split(',')[1], 'base64') }));
+    await page.evaluate(() =>
+      (window as any).chat.receive(
+        {
+          t: 'chat.message',
+          floor: 'home',
+          message: {
+            id: 'posted',
+            at: Date.now(),
+            from: { id: 'owner', name: 'Demo' },
+            text: '',
+            attachments: Array.from({ length: 5 }, (_, i) => ({ id: `picture${i}`, name: `screenshot${i}.png`, size: 128, image: true })),
+          },
+        },
+        'Home',
+      ),
+    );
+    assert.equal(await page.locator('.fc-gallery button').count(), 4);
+    await page.getByRole('button', { name: 'Open gallery (5 images)' }).click();
+    await page.getByRole('button', { name: 'Next image' }).click();
+    const last = page.getByRole('dialog', { name: 'screenshot4.png' });
+    await last.waitFor();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.wt-lightbox-img')?.naturalWidth === 800);
+    await page.getByRole('button', { name: 'Close preview' }).click();
+    assert.equal(await last.count(), 0);
   });
 });

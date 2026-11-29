@@ -878,6 +878,7 @@ export type ClientMsg = ClientMessage & {
 
 type ClientMessage =
   | { t: 'profile'; name: string; color: string; look: Look }
+  /** `attachment` is the staged upload ID, which can identify a batch. */
   | { t: 'chat.send'; floor: string; text: string; attachment?: string }
   | { t: 'chat.typing'; floor: string; typing: boolean }
   /**

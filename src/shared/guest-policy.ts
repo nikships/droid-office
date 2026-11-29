@@ -327,7 +327,7 @@ type Out<K extends ServerMsg['t']> = Extract<ServerMsg, { t: K }>;
 type WelcomeMsg = Out<'welcome'>;
 
 /** The welcome a guest connection gets: in-scope floors, workers, Whiteboard and Mission Control, and its session. */
-export type GuestWelcome = Pick<WelcomeMsg, 't' | 'connection' | 'arrival' | 'floors' | 'version' | 'workerAnswerMultiSelect' | 'threadActions' | 'missionControl' | 'building' | 'guest'> & FloorView;
+export type GuestWelcome = Pick<WelcomeMsg, 't' | 'connection' | 'arrival' | 'floors' | 'version' | 'workerAnswerMultiSelect' | 'threadActions' | 'missionControl' | 'building' | 'guest' | 'hiddenModels' | 'hideNativeModels'> & FloorView;
 
 /** What a guest connection can receive. */
 export type GuestServerMsg = Exclude<ServerMsg, { t: 'welcome' }> | GuestWelcome;
@@ -468,6 +468,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
       ...(mission ? { missionControl: mission } : {}),
       ...(m.building ? { building: guestBuilding(m.building, grant, world) } : {}),
       ...(m.guest ? { guest: m.guest } : {}),
+      ...(canWrite(grant) ? { hiddenModels: m.hiddenModels, hideNativeModels: m.hideNativeModels } : {}),
       ...view,
     };
     return welcome;
@@ -546,7 +547,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   shellIntegration: DROP,
   subagents: DROP,
   bundledSkills: DROP,
-  'models.hidden': DROP,
+  'models.hidden': redact((m, { grant }) => (canWrite(grant) ? m : undefined)),
   workerLabels: DROP,
   visits: redact((m, { grant, world, ctx }) => {
     const floor = ctx.floor ?? ctx.here ?? undefined;
