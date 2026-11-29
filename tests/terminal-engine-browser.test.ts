@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,8 @@ import test from 'node:test';
 import type { CDPSession } from 'playwright-core';
 import { createServer } from 'vite';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
+import { TERMINAL_CHECKPOINT_FORMAT } from '../src/shared/terminal-snapshot.js';
 
 const status = browserStatus();
 async function wasmBytes(cdp: CDPSession) {
@@ -25,7 +27,7 @@ test('real wterm dev asset, same-view retry and WASM disposal', { skip: status.i
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();
@@ -93,6 +95,54 @@ test('real wterm dev asset, same-view retry and WASM disposal', { skip: status.i
       }),
       ['user'],
     );
+  });
+  await t.test('the browser restores both screens and continues the host parser without sending replies', async () => {
+    const bin = await readFile(new URL('../src/client/public/terminal/ghostty-vt.wasm', import.meta.url));
+    const core = new OfficeGhosttyCore(new WebAssembly.Module(bin), { scrollbackLines: 100 });
+    core.init(36, 8);
+    try {
+      core.writeString(`${'shell history\r\n'.repeat(16)}shell 🇺🇸 restored`);
+      core.writeString('\x1b[?1049h\x1b[?1h\x1b[>3u\x1b]10;#a1b2c3\x07\x1b[HALTERNATE\r\n\x1b[38;2;');
+      const checkpoint = { format: TERMINAL_CHECKPOINT_FORMAT, data: Buffer.from(core.checkpoint()).toString('base64'), cols: 36, rows: 8 };
+      const result = await page.evaluate(async (checkpoint) => {
+        const adapter = '/term-engine/wterm.ts',
+          mirror = '/term-mirror.ts';
+        const [{ WTermAdapter }, { applyTerminalSnapshot }] = await Promise.all([import(adapter), import(mirror)]);
+        const term = new WTermAdapter({});
+        const input: string[] = [];
+        term.onData((bytes: string) => input.push(bytes));
+        try {
+          term.beginSnapshot();
+          await term.open(document.getElementById('host'));
+          term.holdSnapshot();
+          await new Promise<void>((done) => applyTerminalSnapshot(term, checkpoint, done));
+          term.endSnapshot();
+          const initial = {
+            alternate: term.core.usingAltScreen(),
+            applicationKeys: term.core.cursorKeysApp(),
+            kitty: term.core.kittyKeyboardFlags(),
+            applicationForeground: term.core.getColorOverrides().foreground,
+            top: term.core.getCell(0, 0).char,
+          };
+          term.write('17;34;51mCOLOR\x1b[6n');
+          const color = term.core.getCell(1, 0).fgRgb;
+          term.write('\x1b[?1049l');
+          const history = term.core.getScrollbackCount();
+          const restored = await term.native.readText();
+          return { ...initial, color, history, restored, input };
+        } finally {
+          term.dispose();
+        }
+      }, checkpoint);
+      assert.deepEqual(
+        { alternate: result.alternate, applicationKeys: result.applicationKeys, kitty: result.kitty, applicationForeground: result.applicationForeground, top: result.top, color: result.color, input: result.input },
+        { alternate: true, applicationKeys: true, kitty: 3, applicationForeground: 0xa1b2c3, top: 'A'.charCodeAt(0), color: 0x112233, input: [] },
+      );
+      assert.ok(result.history >= 9);
+      assert.match(result.restored, /shell 🇺🇸 restored/);
+    } finally {
+      core.dispose();
+    }
   });
   await t.test('idle warmup and concurrent panes share a single WASM request but not memory', async () => {
     const p = await context.newPage();

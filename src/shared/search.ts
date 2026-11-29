@@ -12,7 +12,7 @@ export function searchKey(text: string): string {
   return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-/** The part of a terminal buffer a search reads (the headless one on the server, xterm.js in the browser). */
+/** The terminal rows a search reads. A wrapped row continues the previous line. */
 export interface BufferLike {
   readonly length: number;
   getLine(y: number): { readonly isWrapped: boolean; translateToString(trimRight?: boolean): string } | undefined;

@@ -80,7 +80,7 @@ function key(over: Partial<KeyboardEvent> = {}) {
   return { event, calls };
 }
 
-test('Command+Left/Right consumes navigation before xterm and browser history', () => {
+test('Command+Left/Right consumes navigation before terminal input and browser history', () => {
   for (const [arrow, direction] of [
     ['ArrowLeft', -1],
     ['ArrowRight', 1],

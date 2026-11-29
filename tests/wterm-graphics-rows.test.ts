@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { GhosttyCore } from '@wterm/ghostty';
 import { graphicsAnchors, placeholderCells } from '../src/client/term-engine/wterm-graphics-cells.js';
 import { KITTY_DIACRITICS, KITTY_PLACEHOLDER_CHAR } from '../src/shared/kitty.js';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
 import { VtScanner } from '../src/shared/vt-scanner.js';
 
-const wasmPath = `data:application/wasm;base64,${(await readFile(new URL(import.meta.resolve('@wterm/ghostty/ghostty-vt.wasm')))).toString('base64')}`;
+const module = new WebAssembly.Module(await readFile(new URL('../src/client/public/terminal/ghostty-vt.wasm', import.meta.url)));
 const cs = '\x1b[';
 const ph = KITTY_PLACEHOLDER_CHAR;
 const load = async (cols: number, rows: number) => {
-  const c = await GhosttyCore.load({ wasmPath, scrollbackLines: 16, imageStorageLimit: 0 });
+  const c = new OfficeGhosttyCore(module, { scrollbackLines: 16 });
   c.init(cols, rows);
   return c;
 };
@@ -42,7 +42,8 @@ test('tracks follow history and reflow, reserve four slots and refuse to resurre
     core.writeString('\r\n'.repeat(8));
     core.resize(12, 6);
     assert.equal(core.getScrollbackCell(core.getScrollbackCount() - pinned.line - 1, 0).char, 72);
-    core.writeString('\x1b[?1049h\x1b[?1049l');
+    core.writeString('\x1b[?1049h');
+    core.writeString('\x1b[?1049l');
     assert.equal(pinned.line, -1);
   } finally {
     anchors.dispose();
@@ -106,7 +107,7 @@ test('a restored pin cannot survive an ambiguous right-edge ED0 followed by eras
   }
 });
 
-test('live and history placeholders retain graphemes, inherited column and RGB underline placement ID; palette indices are unavailable', async () => {
+test('live and history placeholders retain graphemes, column inheritance and exact color IDs', async () => {
   const core = await load(20, 4);
   try {
     core.writeString(`${cs}38;2;0;2;3;58;2;1;2;3m${ph}${String.fromCodePoint(KITTY_DIACRITICS[2], KITTY_DIACRITICS[3])}${ph}`);
@@ -121,8 +122,15 @@ test('live and history placeholders retain graphemes, inherited column and RGB u
         ],
       );
     }
-    core.writeString(`\x1bc${cs}38;5;196;58;5;196m${ph}${cs}38;2;255;0;0;58;2;255;0;0m${ph}`);
-    assert.deepEqual(core.getCell(0, 0), core.getCell(0, 1));
+    core.writeString(`\x1bc\x1b]4;196;#123456\x07${cs}38;5;196;58;5;196m${ph}${cs}38;2;18;52;86;58;2;18;52;86m${ph}`);
+    const cells = placeholderCells(core, 0).map!;
+    assert.deepEqual(
+      Array.from(cells.values(), ({ imageId, placementId }) => [imageId, placementId]),
+      [
+        [196, 196],
+        [0x123456, 0x123456],
+      ],
+    );
   } finally {
     core.dispose();
   }

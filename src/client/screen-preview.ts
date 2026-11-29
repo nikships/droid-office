@@ -25,7 +25,7 @@ const BASE16 = [
 const CUBE = [0, 95, 135, 175, 215, 255];
 const hex = (r: number, g: number, b: number) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
-/** A run's color as CSS: undefined for the terminal's default, else the theme's 16, xterm's 256 or a 24-bit color. */
+/** A run's color as CSS: the terminal default, a palette entry, or a 24-bit color. */
 export function runColor(c: number): string | undefined {
   if (!Number.isInteger(c) || c < 0) return undefined;
   if (c >= RGB_FLAG) return `#${(c & 0xffffff).toString(16).padStart(6, '0')}`;

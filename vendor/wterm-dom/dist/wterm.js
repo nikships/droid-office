@@ -128,6 +128,7 @@ export class WTerm {
         this._scrollIdleTimer = null;
         this._tailRunwayReady = true;
         this._tailRunwayTimer = null;
+        this._tailRunwayRenderOnly = false;
         this._lastOutputAt = 0;
         this._rowHeight = 0;
         this._charWidth = 0;
@@ -485,6 +486,7 @@ export class WTerm {
     }
     _markOutputActivity() {
         this._tailRunwayReady = false;
+        this._tailRunwayRenderOnly = false;
         this._lastOutputAt = performance.now();
         if (this._tailRunwayTimer !== null)
             return;
@@ -501,8 +503,12 @@ export class WTerm {
                 }
                 this._tailRunwayTimer = null;
                 this._tailRunwayReady = true;
-                if (this._shouldScrollToBottom && this.bridge && this.bridge.getScrollbackCount() > 10)
+                if (this._shouldScrollToBottom && this.bridge && this.bridge.getScrollbackCount() > 10) {
+                    const runwayOnly = !pendingRenders.has(this);
                     this._scheduleRender();
+                    if (runwayOnly && pendingRenders.has(this))
+                        this._tailRunwayRenderOnly = true;
+                }
             }, delay);
         };
         schedule(150);
@@ -1368,6 +1374,7 @@ export class WTerm {
             discardedCount,
             dirtyCount,
             followOutput: this._shouldScrollToBottom,
+            skipFollowScroll: this._tailRunwayRenderOnly,
             restoreScroll: this._pendingResizeScrollTop !== null || discardedDelta > 0,
         };
     }
@@ -1406,7 +1413,8 @@ export class WTerm {
     }
     _scrollRender(frame) {
         this._pendingResizeScrollTop = null;
-        if (frame.followOutput) {
+        this._tailRunwayRenderOnly = false;
+        if (frame.followOutput && !frame.skipFollowScroll) {
             this._setScrollTop(frame.maxScrollTop, frame);
         }
         else if (frame.restoreScroll) {

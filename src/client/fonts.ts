@@ -5,10 +5,10 @@ export const SANS = "'Geist', ui-sans-serif, system-ui, -apple-system, sans-seri
 export const MONO = "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 /**
- * The terminals' font stack (the xterm windows and the 3D laptop screens painting them).
+ * The font stack shared by terminal windows and 3D laptop screens.
  * Geist Mono for text, then the bundled OFL-derived symbols fitted to its 0.6em cells.
  * The original Symbols Nerd Font Mono has 1em advances and outlines: using it as a fallback
- * made xterm clip icons against the next cell's background and made canvas prompts drift.
+ * clipped icons against the next cell's background and made canvas prompts drift.
  * System Nerd Fonts and symbol/emoji fonts remain fallbacks for other glyphs.
  */
 export const TERM_FONT = [

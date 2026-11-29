@@ -1,4 +1,4 @@
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import { findLine } from '../../shared/search';
 import type { TerminalFind } from './types';
 import type { WTermAdapter } from './wterm';

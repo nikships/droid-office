@@ -166,7 +166,7 @@ export async function startServer(cfg: Config) {
   const threadReceipts = new Map<string, ThreadReceipt[]>();
   let closed = false;
   const transport = createClientTransport({ clients, floors });
-  const { sendTo, broadcast, toFloor, termData, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
+  const { sendTo, broadcast, toFloor, termData, termGeometry, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
   // Share links for external guests (see guest-links.ts): token hashes only, sharing off until the owner turns it on.
   const guestLinks = new GuestLinks({
     dataDir: cfg.dataDir,
@@ -410,6 +410,7 @@ export async function startServer(cfg: Config) {
       missionChanged();
     },
     data: termData,
+    resize: termGeometry,
     screen: (workerId, frame) => {
       threadWatches?.screenChanged(workerId);
       broadcast({ t: 'screen', workerId, ...frame }, undefined, true);
@@ -791,6 +792,7 @@ export async function startServer(cfg: Config) {
     emit: toFloor,
     toast: toastFloor,
     termData,
+    termGeometry,
     changes: (state, ids) => {
       for (const id of ids) {
         const c = clients.get(id);
@@ -1216,7 +1218,7 @@ export async function startServer(cfg: Config) {
       clients.delete(id);
       floorOf(client)?.chat.leave(client);
       unregisterGuest?.();
-      for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.get(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
+      for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.targetSize(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
       orchestrator.workers.detachAll(id);
       automation.disconnect(id);
       for (const f of floors.values()) {
@@ -1676,11 +1678,11 @@ export async function startServer(cfg: Config) {
           if (!c.attached.has(ORCHESTRATOR_ID)) return done('Open the Orchestrator first. Nothing was typed.');
           return done(orch.write(ORCHESTRATOR_ID, str(msg.data, 64 * 1024)) ? undefined : 'The Orchestrator is not running. Nothing was typed.');
         case 'term.resize': {
-          const before = orch.get(ORCHESTRATOR_ID);
+          const before = orch.targetSize(ORCHESTRATOR_ID);
           if (!c.attached.has(ORCHESTRATOR_ID) || !before) return unanswered();
           const size = { cols: before.cols, rows: before.rows };
           orch.resize(ORCHESTRATOR_ID, num(msg.cols), num(msg.rows));
-          const after = orch.get(ORCHESTRATOR_ID);
+          const after = orch.targetSize(ORCHESTRATOR_ID);
           if (after) c.phoneSizes?.resized(ORCHESTRATOR_ID, size, after);
           return unanswered();
         }
@@ -2051,6 +2053,7 @@ export async function startServer(cfg: Config) {
         const snap = attachTerminal(wid, c);
         if (snap) {
           c.attached.add(wid);
+          c.stale.delete(wid);
           sendTo(c, { t: 'term.snapshot', workerId: wid, ...snap });
         }
         break;
@@ -2066,7 +2069,8 @@ export async function startServer(cfg: Config) {
         const snap = floor?.shell.attach(c.id);
         if (!snap) break;
         c.attached.add(OFFICE_SHELL_ID);
-        sendTo(c, { t: 'term.snapshot', workerId: OFFICE_SHELL_ID, data: snap.data, cols: snap.cols, rows: snap.rows, shared: snap.shared });
+        c.stale.delete(OFFICE_SHELL_ID);
+        sendTo(c, { t: 'term.snapshot', workerId: OFFICE_SHELL_ID, ...snap });
         break;
       }
       case 'shell.detach':
@@ -2282,9 +2286,9 @@ export async function startServer(cfg: Config) {
       case 'term.resize': {
         const w = c.attached.has(msg.workerId) ? worker(msg.workerId) : undefined;
         if (!w) break;
-        const before = { cols: w.info.cols, rows: w.info.rows };
+        const before = w.floor.workers.targetSize(w.wid) ?? { cols: w.info.cols, rows: w.info.rows };
         w.floor.workers.resize(w.wid, num(msg.cols), num(msg.rows));
-        const after = w.floor.workers.get(w.wid);
+        const after = w.floor.workers.targetSize(w.wid);
         if (after) c.phoneSizes?.resized(w.wid, before, after);
         break;
       }
@@ -2812,7 +2816,7 @@ export async function startServer(cfg: Config) {
     isCustomModel: (id) => Boolean((droidModels.peek() ?? readDroidModels()).models.find((m) => m.id === id)?.custom || readDroidModels().models.find((m) => m.id === id)?.custom),
   });
 
-  const stopClientTimers = transport.startTimers(attachTerminal, devices);
+  const stopClientTimers = transport.startTimers((wid, c) => (wid === OFFICE_SHELL_ID ? floorOf(c)?.shell.attach(c.id) : attachTerminal(wid, c)), devices);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

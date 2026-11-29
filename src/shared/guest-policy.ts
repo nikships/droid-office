@@ -505,6 +505,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   // Guests read a worker through its Thread: a terminal's screen is laid out for the owner's window.
   'term.snapshot': DROP,
   'term.data': DROP,
+  'term.geometry': DROP,
   'gh.issues': FLOOR_CONTENT,
   'gh.pulls': FLOOR_CONTENT,
   'gh.merged': FLOOR_CONTENT,

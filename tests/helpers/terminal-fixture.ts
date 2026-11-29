@@ -17,7 +17,7 @@ export async function terminalFixture(t: TestContext) {
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();

@@ -6,7 +6,7 @@ import type { Net } from '../net';
 import { store } from '../state';
 import { guestTokenOn, withToken } from '../token';
 import { onTermTheme, termTheme } from '../term-theme';
-import { isFocusReport, snapshotFocusReport, suppressMirrorQueries, TerminalMirror } from '../term-mirror';
+import { isFocusReport, snapshotFocusReport, TerminalMirror } from '../term-mirror';
 import { h, hintToast, openModal, STATUS_LABEL, toast, type Modal } from './dom';
 import { orchestratorIcon } from './icons';
 import { colorDot } from './kit';
@@ -309,7 +309,8 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   let alive = true;
   const expanded = { modal: null as Modal | null };
   let lastSentSize = '';
-  let lastPtySize = '';
+  let ptyCols = 0;
+  let ptyRows = 0;
   const pendingSizes: string[] = [];
   let paneSizeChanged = false;
   const workspace = inline?.mount.closest('.dash-workspace');
@@ -324,16 +325,13 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   const sendSize = (claim: boolean, dimensions: () => typeof term.observedDimensions) => {
     if (readOnly) {
       dimensions(); // Apply a queued font, but retain the shared PTY grid.
-      const w = store.worker(workerId);
-      if (w && w.cols > 0 && w.rows > 0 && (w.cols !== term.cols || w.rows !== term.rows)) term.resize(w.cols, w.rows);
       return;
     }
     if (!mirror.ready || !opened || !net.up) return;
     if (claim || paneSizeChanged) adoptSharedSize = false;
     paneSizeChanged = false;
     if (adoptSharedSize) {
-      const w = store.worker(workerId);
-      if (w && (w.cols !== term.cols || w.rows !== term.rows)) term.resize(w.cols, w.rows);
+      term.resize(ptyCols, ptyRows);
       return;
     }
     const size = dimensions();
@@ -341,8 +339,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     // Match WorkerManager.resize's limits so the server can acknowledge the exact request.
     term.resize(Math.max(20, Math.min(400, size.cols)), Math.max(5, Math.min(200, size.rows)));
     const key = `${term.cols}x${term.rows}`;
-    const w = store.worker(workerId);
-    if (w && (pendingSizes.length || w.cols !== term.cols || w.rows !== term.rows) && key !== lastSentSize) {
+    if ((pendingSizes.length || ptyCols !== term.cols || ptyRows !== term.rows) && key !== lastSentSize) {
       lastSentSize = key;
       pendingSizes.push(key);
       net.send({ t: 'term.resize', workerId, cols: term.cols, rows: term.rows });
@@ -377,19 +374,6 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
         } else if (!asking) question.replaceChildren();
       }
     }
-    // Status updates can still carry the old size while our resize is in flight. Only a new
-    // PTY size not acknowledging one of our requests means another window claimed it.
-    const ptySize = `${w.cols}x${w.rows}`;
-    const changed = ptySize !== lastPtySize;
-    lastPtySize = ptySize;
-    const acknowledged = changed ? pendingSizes.indexOf(ptySize) : -1;
-    if (acknowledged >= 0) pendingSizes.splice(0, acknowledged + 1);
-    if (mirror.ready && changed && acknowledged < 0 && ptySize !== `${term.cols}x${term.rows}` && ptySize !== lastSentSize) {
-      adoptSharedSize = true;
-      term.resize(w.cols, w.rows);
-      lastSentSize = '';
-      pendingSizes.length = 0;
-    }
   };
 
   const jumpTo = (hit: TerminalFind) => {
@@ -400,15 +384,11 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   let restoreReader: ReturnType<typeof term.saveReader>;
   let captureRawReader = false;
 
-  const offQueries = suppressMirrorQueries(term);
   const mirror = new TerminalMirror(
     term,
-    (snapshot) => {
-      adoptSharedSize = snapshot.shared ?? adoptSharedSize;
+    () => {
       const focusIn = snapshotFocusReport(document.hasFocus() && document.activeElement === term.textarea, term.modes.sendFocusMode);
       if (focusIn && !term.options.disableStdin) net.send({ t: 'term.input', workerId, data: focusIn });
-      lastSentSize = '';
-      pendingSizes.length = 0;
       disconnected.classList.add('hidden');
       requestFit();
       if (pendingFind) restoreReader = undefined;
@@ -428,6 +408,22 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     },
     () => net.send({ t: 'worker.attach', workerId }),
     (ready) => (term.options.disableStdin = !ready || readOnly || !net.up),
+    () => toast('Could not restore the terminal. Reopen it to try again.', 'error'),
+    (cols, rows) => {
+      if (cols === ptyCols && rows === ptyRows) return;
+      ptyCols = cols;
+      ptyRows = rows;
+      const key = `${cols}x${rows}`;
+      const acknowledged = pendingSizes.indexOf(key);
+      if (acknowledged >= 0) {
+        pendingSizes.splice(0, acknowledged + 1);
+      } else if (key !== lastSentSize && (cols !== term.cols || rows !== term.rows)) {
+        adoptSharedSize = true;
+        term.resize(cols, rows);
+        lastSentSize = '';
+        pendingSizes.length = 0;
+      }
+    },
   );
   const offPrefs = followTerminalPrefs(term);
   term.attachCustomKeyEventHandler((e) => {
@@ -451,7 +447,6 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     net.send({ t: 'term.input', workerId, data });
   });
   const unbind = () => {
-    offQueries();
     offPrefs();
     mirror.disconnect();
   };
@@ -470,12 +465,18 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   const onMsg = (msg: ServerMsg) => {
     if (!opened || threadView) return;
     if (msg.t === 'term.data' && msg.workerId === workerId) mirror.data(msg.data);
+    else if (msg.t === 'term.geometry' && msg.workerId === workerId) mirror.geometry(msg.cols, msg.rows);
     else if (msg.t === 'term.snapshot' && msg.workerId === workerId) {
       if (captureRawReader) {
         // The retained grid stays navigable until this first snapshot replaces it.
         restoreReader = term.saveReader({ pending: restoreReader });
         captureRawReader = false;
       }
+      adoptSharedSize = msg.shared ?? adoptSharedSize;
+      ptyCols = msg.cols;
+      ptyRows = msg.rows;
+      lastSentSize = '';
+      pendingSizes.length = 0;
       mirror.snapshot(msg);
     }
   };
@@ -780,23 +781,33 @@ export function openOfficeShell(net: Net) {
     }
   };
 
-  const offQueries = suppressMirrorQueries(term);
   const mirror = new TerminalMirror(
     term,
-    (snapshot) => {
-      shared = snapshot.shared === true;
+    () => {
       const focusIn = snapshotFocusReport(document.hasFocus() && document.activeElement === term.textarea, term.modes.sendFocusMode);
       if (focusIn && !term.options.disableStdin) net.send({ t: 'shell.input', data: focusIn });
-      ptyCols = snapshot.cols;
-      ptyRows = snapshot.rows;
-      lastSentSize = '';
-      pendingSizes.length = 0;
       requestFit();
       term.scrollToBottom();
       term.endSnapshot();
     },
     () => net.send({ t: 'shell.attach' }),
     (ready) => (term.options.disableStdin = !ready || !net.up || guestTokenOn()),
+    () => toast('Could not restore Boss Shell. Reopen it to try again.', 'error'),
+    (cols, rows) => {
+      if (cols === ptyCols && rows === ptyRows) return;
+      ptyCols = cols;
+      ptyRows = rows;
+      const key = `${cols}x${rows}`;
+      const acknowledged = pendingSizes.indexOf(key);
+      if (acknowledged >= 0) {
+        pendingSizes.splice(0, acknowledged + 1);
+      } else if (key !== lastSentSize) {
+        shared = true;
+        term.resize(cols, rows);
+        lastSentSize = '';
+        pendingSizes.length = 0;
+      }
+    },
   );
   const offPrefs = followTerminalPrefs(term);
   term.attachCustomKeyEventHandler((e) => {
@@ -817,40 +828,23 @@ export function openOfficeShell(net: Net) {
   });
   const unbind = () => {
     offStatus();
-    offQueries();
     offPrefs();
     mirror.disconnect();
   };
   const onMsg = (msg: ServerMsg) => {
     if (!opened) return;
     if (msg.t === 'term.data' && msg.workerId === OFFICE_SHELL_ID) mirror.data(msg.data);
+    else if (msg.t === 'term.geometry' && msg.workerId === OFFICE_SHELL_ID) mirror.geometry(msg.cols, msg.rows);
     else if (msg.t === 'term.snapshot' && msg.workerId === OFFICE_SHELL_ID) {
       shared = msg.shared === true;
       ptyCols = msg.cols;
       ptyRows = msg.rows;
+      lastSentSize = '';
+      pendingSizes.length = 0;
       mirror.snapshot(msg);
     }
   };
   listeners.add(onMsg);
-  // Another window typed and changed the size: follow it, unless this one just sent that size.
-  const unsub = store.on('screens', (changedId) => {
-    if (changedId && changedId !== OFFICE_SHELL_ID) return;
-    const s = store.screens.get(OFFICE_SHELL_ID);
-    if (!s || !mirror.ready) return;
-    if (s.cols === ptyCols && s.rows === ptyRows) return;
-    ptyCols = s.cols;
-    ptyRows = s.rows;
-    const acknowledged = pendingSizes.indexOf(`${ptyCols}x${ptyRows}`);
-    if (acknowledged >= 0) {
-      pendingSizes.splice(0, acknowledged + 1);
-      return;
-    }
-    if (`${ptyCols}x${ptyRows}` === lastSentSize) return;
-    shared = true;
-    term.resize(ptyCols, ptyRows);
-    lastSentSize = '';
-    pendingSizes.length = 0;
-  });
   const { requestFit, setFontSize, requestedFontSize } = followTerminalFit(term, () => (boxChanged = true), sendSize);
 
   const modal = openModal(el, {
@@ -867,7 +861,6 @@ export function openOfficeShell(net: Net) {
     onClose: () => {
       shellAlive = false;
       listeners.delete(onMsg);
-      unsub();
       unbind();
       offFont();
       offTheme();

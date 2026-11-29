@@ -1,4 +1,4 @@
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import { parseTerminalPathRefs } from '../../shared/path-links';
 import { type Point, retainedRows } from './wterm-links-lines';
 
@@ -9,7 +9,7 @@ export interface Target {
   range: { start: Point; end: Point };
 }
 
-// Same boundaries and URL canonicalization check as @xterm/addon-web-links.
+// Preserve the existing URL boundaries and reject hosts changed by URL normalization.
 const web = /(?:https?|HTTPS?):\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
 function validWeb(text: string) {
   const url = URL.parse(text);

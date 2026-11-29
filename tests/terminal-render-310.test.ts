@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { browserStatus } from '../src/server/whiteboard-browser.js';
 import { run310Trial, startFixtureServer } from '../tools/terminal-render-bench.mjs';
-import { checkVendorPackage, VENDOR_DIR } from '../tools/vendor-wterm-dom.mjs';
+import { checkVendorPackage, isSelfSymlink, VENDOR_DIR } from '../tools/vendor-wterm-dom.mjs';
 
 const status = browserStatus();
 
@@ -30,7 +30,8 @@ describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
   });
 
   test('eliminates blank bands during real Chromium native scrollbar drags and fast wheel with bounded DOM and unchanged scroll deltas', { skip: !status.installed && 'Whiteboard Chromium not installed' }, async (t) => {
-    const stockServer = await startFixtureServer('');
+    const compareStock = !isSelfSymlink();
+    const stockServer = compareStock ? await startFixtureServer('') : undefined;
     const vendorServer = await startFixtureServer(VENDOR_DIR);
     const browser = await chromium.launch({
       executablePath: status.executable,
@@ -40,20 +41,12 @@ describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
     });
     t.after(async () => {
       await browser.close();
-      await stockServer.close();
+      if (stockServer) await stockServer.close();
       await vendorServer.close();
     });
 
-    const stock = await run310Trial(browser, stockServer, { officeCss: true });
+    const stock = stockServer ? await run310Trial(browser, stockServer, { officeCss: true }) : undefined;
     const vendor = await run310Trial(browser, vendorServer, { officeCss: true });
-
-    // Stock baseline reproduces the #310 blank-band flashes across all 5 real gestures.
-    const stockTotalBlank = stock.dragUp.topBlankFrameCount + stock.dragDown.bottomBlankFrameCount + stock.wheel420.topBlankFrameCount + stock.wheel680.topBlankFrameCount + stock.dragUpStreaming.topBlankFrameCount;
-    assert.ok(stock.dragUp.topBlankFrameCount >= 10, `expected stock dragUp blanks >= 10, got ${stock.dragUp.topBlankFrameCount}`);
-    assert.ok(stock.dragDown.bottomBlankFrameCount >= 6, `expected stock dragDown blanks >= 6, got ${stock.dragDown.bottomBlankFrameCount}`);
-    assert.ok(stock.wheel420.topBlankFrameCount >= 4, `expected stock wheel420 blanks >= 4, got ${stock.wheel420.topBlankFrameCount}`);
-    assert.ok(stock.wheel680.topBlankFrameCount >= 4, `expected stock wheel680 blanks >= 4, got ${stock.wheel680.topBlankFrameCount}`);
-    assert.ok(stock.dragUpStreaming.topBlankFrameCount >= 10, `expected stock dragUpStreaming blanks >= 10, got ${stock.dragUpStreaming.topBlankFrameCount}`);
 
     // Vendored #310 eliminates dragDown/wheel420/wheel680 blanks completely and cuts dragUp/dragUpStreaming >= 90%.
     assert.equal(vendor.dragDown.bottomBlankFrameCount, 0, 'vendor dragDown should have 0 blank frames');
@@ -67,14 +60,29 @@ describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
     assert.equal(vendor.wheel680.fullBlankFrameCount, 0);
     assert.equal(vendor.dragUpStreaming.fullBlankFrameCount, 0);
 
-    const vendorTotalBlank = vendor.dragUp.topBlankFrameCount + vendor.dragDown.bottomBlankFrameCount + vendor.wheel420.topBlankFrameCount + vendor.wheel680.topBlankFrameCount + vendor.dragUpStreaming.topBlankFrameCount;
-    assert.ok(vendorTotalBlank * 10 <= stockTotalBlank, `expected >=90% total blank reduction (${stockTotalBlank} -> ${vendorTotalBlank})`);
+    // Native trusted gestures travel full distance without interception.
+    assert.ok(vendor.dragUp.scrollDeltaPx < -4000, `unexpected dragUp delta: ${vendor.dragUp.scrollDeltaPx}`);
+    assert.ok(vendor.dragDown.scrollDeltaPx > 3000, `unexpected dragDown delta: ${vendor.dragDown.scrollDeltaPx}`);
+    assert.equal(vendor.wheel420.scrollDeltaPx, -2520);
+    assert.equal(vendor.wheel680.scrollDeltaPx, -4080);
 
-    // Native trusted scroll distances must be pixel-identical to stock.
-    assert.equal(vendor.dragUp.scrollDeltaPx, stock.dragUp.scrollDeltaPx);
-    assert.equal(vendor.dragDown.scrollDeltaPx, stock.dragDown.scrollDeltaPx);
-    assert.equal(vendor.wheel420.scrollDeltaPx, stock.wheel420.scrollDeltaPx);
-    assert.equal(vendor.wheel680.scrollDeltaPx, stock.wheel680.scrollDeltaPx);
+    if (stock) {
+      const stockTotalBlank = stock.dragUp.topBlankFrameCount + stock.dragDown.bottomBlankFrameCount + stock.wheel420.topBlankFrameCount + stock.wheel680.topBlankFrameCount + stock.dragUpStreaming.topBlankFrameCount;
+      assert.ok(stock.dragUp.topBlankFrameCount >= 10, `expected stock dragUp blanks >= 10, got ${stock.dragUp.topBlankFrameCount}`);
+      assert.ok(stock.dragDown.bottomBlankFrameCount >= 6, `expected stock dragDown blanks >= 6, got ${stock.dragDown.bottomBlankFrameCount}`);
+      assert.ok(stock.wheel420.topBlankFrameCount >= 4, `expected stock wheel420 blanks >= 4, got ${stock.wheel420.topBlankFrameCount}`);
+      assert.ok(stock.wheel680.topBlankFrameCount >= 4, `expected stock wheel680 blanks >= 4, got ${stock.wheel680.topBlankFrameCount}`);
+      assert.ok(stock.dragUpStreaming.topBlankFrameCount >= 10, `expected stock dragUpStreaming blanks >= 10, got ${stock.dragUpStreaming.topBlankFrameCount}`);
+
+      const vendorTotalBlank = vendor.dragUp.topBlankFrameCount + vendor.dragDown.bottomBlankFrameCount + vendor.wheel420.topBlankFrameCount + vendor.wheel680.topBlankFrameCount + vendor.dragUpStreaming.topBlankFrameCount;
+      assert.ok(vendorTotalBlank * 10 <= stockTotalBlank, `expected >=90% total blank reduction (${stockTotalBlank} -> ${vendorTotalBlank})`);
+
+      // Native trusted scroll distances must be pixel-identical to stock.
+      assert.equal(vendor.dragUp.scrollDeltaPx, stock.dragUp.scrollDeltaPx);
+      assert.equal(vendor.dragDown.scrollDeltaPx, stock.dragDown.scrollDeltaPx);
+      assert.equal(vendor.wheel420.scrollDeltaPx, stock.wheel420.scrollDeltaPx);
+      assert.equal(vendor.wheel680.scrollDeltaPx, stock.wheel680.scrollDeltaPx);
+    }
 
     // Mounted DOM stays bounded during fast drags and shrinks back after idle.
     for (const g of [vendor.dragUp, vendor.dragDown, vendor.wheel420, vendor.wheel680, vendor.dragUpStreaming]) {
@@ -100,8 +108,7 @@ describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
       '/regressions.js',
       `
 import { WTerm } from '@wterm/dom';
-import { GhosttyCore } from '@wterm/ghostty';
-import wasmPath from '@wterm/ghostty/ghostty-vt.wasm?url';
+import { OfficeGhosttyCore } from '/src/shared/office-ghostty/index.ts';
 import '@wterm/dom/css';
 
 const waitFrames = (n = 2) => new Promise((resolve) => {
@@ -110,8 +117,9 @@ const waitFrames = (n = 2) => new Promise((resolve) => {
   requestAnimationFrame(step);
 });
 
+const wasmModule = await WebAssembly.compileStreaming(fetch('/src/client/public/terminal/ghostty-vt.wasm'));
 const el = document.querySelector('#term');
-const core = await GhosttyCore.load({ wasmPath, scrollbackLines: 120 });
+const core = new OfficeGhosttyCore(wasmModule, { scrollbackLines: 120 });
 const term = new WTerm(el, { core, rows: 20, cols: 60, autoResize: false, scrollbackLines: 120, renderer: 'dom', cursorBlink: false });
 await term.init();
 

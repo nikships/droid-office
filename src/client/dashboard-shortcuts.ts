@@ -76,7 +76,7 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
   }
 }
 
-/** Run in window capture, before xterm or a composer can consume or send the chord. */
+/** Run in window capture, before the terminal or a composer can consume the chord. */
 export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' = 'workspace'): boolean {
   const command = workspaceCommand(e, nativeCompanion);
   if (!command) return false;

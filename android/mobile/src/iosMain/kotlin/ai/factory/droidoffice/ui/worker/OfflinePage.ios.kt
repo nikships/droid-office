@@ -51,7 +51,6 @@ internal enum class OfflineAssets(val directory: String, private val files: Set<
         if (path.startsWith("fonts/")) return path.removePrefix("fonts/").takeIf { it in fonts }?.let { "res/font/$it" }
         if (!path.startsWith(prefix)) return null
         val name = path.removePrefix(prefix)
-        if (this == Terminal && name == "vendor/ghostty-vt.wasm?url") return prefix + "vendor/ghostty-vt.wasm"
         return path.takeIf { name in files || (this == Rich && katexFont.matches(name)) }
     }
 }

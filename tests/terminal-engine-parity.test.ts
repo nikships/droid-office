@@ -1,23 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { GhosttyCore } from '@wterm/ghostty';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
 
-// The shipped WASM, via GhosttyCore.load's public URL API. No browser globals or fake terminal.
-const binary = new URL(import.meta.resolve('@wterm/ghostty/ghostty-vt.wasm'));
-const loadWasmUrl = async () => `data:application/wasm;base64,${(await readFile(binary)).toString('base64')}`;
+const module = new WebAssembly.Module(await readFile(new URL('../src/client/public/terminal/ghostty-vt.wasm', import.meta.url)));
 
-const rowText = (core: GhosttyCore, row: number, cols: number) =>
+const rowText = (core: OfficeGhosttyCore, row: number, cols: number) =>
   Array.from({ length: cols }, (_, col) => core.getCell(row, col))
     .filter((c) => c.width !== 0)
     .map((c) => c.chars ?? String.fromCodePoint(c.char || 32))
     .join('')
     .trimEnd();
 
-// Golden VT attach payloads captured from the unchanged baseline serializer (commit bdc7df09)
-// with explicit spec expectations for GhosttyCore under legacy width mode (\x1b[?2027l).
-// Note: under \x1b[?2027l, regional-indicator flags ('🇺🇸') occupy 4 columns in GhosttyCore 0.6.0
-// (grapheme-cluster mode \x1b[?2027h or newer libghostty grapheme tables may change cluster widths).
+// ANSI examples from the old serializer (bdc7df09), as can still appear in a saved history prelude.
+// These widths use legacy width mode (\x1b[?2027l), not grapheme-cluster mode.
 const GOLDEN_ATTACH_CASES = [
   {
     label: 'VT cursor moves and styled text',
@@ -35,11 +31,10 @@ const GOLDEN_ATTACH_CASES = [
   { label: 'variation selector', wire: '❤️', cursor: { row: 0, col: 1 } },
 ] as const;
 
-test('baseline attach VT snapshots replay in the Ghostty core with expected cursor, cells and styles', async (t) => {
-  const url = await loadWasmUrl();
+test('saved ANSI history retains its cursor, cells and styles', async (t) => {
   for (const entry of GOLDEN_ATTACH_CASES) {
-    await t.test(entry.label, async () => {
-      const ghost = await GhosttyCore.load({ wasmPath: url });
+    await t.test(entry.label, () => {
+      const ghost = new OfficeGhosttyCore(module);
       ghost.init(40, 8);
       try {
         ghost.writeString('\x1b[?2027l');
@@ -59,12 +54,8 @@ test('baseline attach VT snapshots replay in the Ghostty core with expected curs
         }
         if (entry.label === 'VT cursor moves and styled text') {
           // Green ANSI SGR 32 on b, r, a, o (cols 0, 1, 2, 4); default fg on Z (col 3).
-          const green = ghost.getCell(1, 0).fgRgb;
-          assert.notEqual(green, undefined);
-          assert.equal(ghost.getCell(1, 1).fgRgb, green);
-          assert.equal(ghost.getCell(1, 2).fgRgb, green);
+          for (const col of [0, 1, 2, 4]) assert.equal(ghost.getCell(1, col).fg, 2);
           assert.equal(ghost.getCell(1, 3).fgRgb, undefined);
-          assert.equal(ghost.getCell(1, 4).fgRgb, green);
         }
       } finally {
         ghost.dispose();
@@ -73,19 +64,21 @@ test('baseline attach VT snapshots replay in the Ghostty core with expected curs
   }
 });
 
-test('wire snapshot followed by a live VT suffix preserves grid, scrollback, styles and cursor', async () => {
-  const url = await loadWasmUrl();
-  const ghost = await GhosttyCore.load({ wasmPath: url, scrollbackLines: 32 });
-  ghost.init(40, 6);
+test('a binary checkpoint followed by a live VT suffix preserves grid, scrollback, styles and cursor', () => {
+  const host = new OfficeGhosttyCore(module, { scrollbackLines: 32 });
+  const ghost = new OfficeGhosttyCore(module, { scrollbackLines: 32 });
   try {
-    // Wire snapshot with scrollback rows, styled text, and mid-line cursor.
-    const wire = ['hist-0', 'hist-1', 'alpha', '\x1b[38;2;12;34;56mbra\x1b[0mZ\x1b[38;2;12;34;56mo\x1b[1D\x1b[0m'].join('\r\n');
+    host.init(40, 6);
+    ghost.init(80, 24);
+    // Earlier output with scrollback rows, styled text, and a mid-line cursor.
+    const earlier = ['hist-0', 'hist-1', 'alpha', '\x1b[38;2;12;34;56mbra\x1b[0mZ\x1b[38;2;12;34;56mo\x1b[1D\x1b[0m'].join('\r\n');
     // Live suffix arriving immediately after snapshot attach: overwrite at cursor,
     // push history via newlines, enter/leave alt screen, and print final bold RGB text.
     const liveSuffix = '!\r\nline-4\r\nline-5\r\nline-6\r\n\x1b[?1049hALT-ONLY\x1b[?1049l\x1b[1;38;2;200;100;50mDONE\x1b[0m';
 
-    ghost.writeString('\x1b[?2027l');
-    ghost.writeString(wire);
+    host.writeString(earlier);
+    ghost.restore(host.checkpoint());
+    assert.deepEqual([ghost.getCols(), ghost.getRows()], [40, 6]);
     const before = ghost.getCursor();
     assert.deepEqual({ row: before.row, col: before.col }, { row: 3, col: 4 });
     assert.equal(rowText(ghost, 3, 40), 'braZo');
@@ -111,6 +104,7 @@ test('wire snapshot followed by a live VT suffix preserves grid, scrollback, sty
     assert.equal(ghost.getCell(5, 0).fgRgb, (200 << 16) | (100 << 8) | 50);
     assert.ok((ghost.getCell(5, 0).flags & 1) !== 0, 'SGR 1 bold flag set');
   } finally {
+    host.dispose();
     ghost.dispose();
   }
 });

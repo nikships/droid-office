@@ -902,7 +902,7 @@ test('inline terminals follow pane geometry without focus or stale size rollback
     const sizes = await page.evaluate(() => (window as any).sizes());
     assert.equal(sizes.length, 2);
     assert.deepEqual(sizes[1], original);
-    await page.evaluate(() => (window as any).update());
+    await page.evaluate(() => (window as any).workerStatus());
     for (const size of sizes) {
       await page.evaluate((size) => (window as any).update(...size), size);
       assert.deepEqual(await page.evaluate(() => [(window as any).term.cols, (window as any).term.rows]), original);

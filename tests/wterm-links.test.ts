@@ -17,7 +17,7 @@ test('wterm links, path resolution and find in Chromium', { skip: !browserStatus
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await vite.close();

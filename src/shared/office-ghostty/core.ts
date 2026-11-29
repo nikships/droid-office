@@ -142,6 +142,9 @@ const SCRATCH_BYTES = 2048;
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+const fatalUtf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const CLIPBOARD_LOCATION_STANDARD = 0;
+const MAX_CLIPBOARD_BYTES = 65536;
 
 // Cancels any unfinished escape/OSC/DCS/APC/CSI/UTF-8 state and switches active screen to primary
 // without altering primary screen cells, cursor, or scrollback.
@@ -334,6 +337,8 @@ export class OfficeGhosttyCore implements TerminalCore {
     // Same-grid resize is a strict no-op: preserves pending wrap, continuation,
     // synchronized output, and avoids spurious mode 2048 size reports.
     if (targetCols === this._cols && targetRows === this._rows) return;
+    const prevCols = this._cols;
+    const prevRows = this._rows;
     const wasSyncOutput = this.getMode(DEC_MODE_SYNC_OUTPUT);
     const rc = this._exports.ghostty_terminal_resize(this._term, targetCols, targetRows, this._cellWidthPx, this._cellHeightPx);
     if (rc !== RESULT_SUCCESS) throw new Error(`OfficeGhosttyCore: resize failed (${rc})`);
@@ -353,9 +358,15 @@ export class OfficeGhosttyCore implements TerminalCore {
     this._applyScrollbackLimit(this._term, this._scrollbackLines, this._cols);
     this._forceFullDirty = true;
     this._rowCellsById.clear();
-    // Reflow changes physical history row count without discarding lines;
-    // keep the logical discarded counter continuous across the resize.
-    this._reanchorWithoutDiscarding();
+    // A rows-only shrink pushes viewport lines into scrollback without reflow,
+    // which genuinely evicts oldest logical lines at the scrollback cap.
+    if (this._cols === prevCols && this._rows < prevRows) {
+      this._updateScrollbackDiscardedAfterWrite();
+    } else {
+      // Column reflow changes physical history row count without discarding lines;
+      // keep the logical discarded counter continuous across the resize.
+      this._reanchorWithoutDiscarding();
+    }
     this._pruneTrackedPositions(false);
     this._invalidateCaches();
   }
@@ -1009,6 +1020,8 @@ export class OfficeGhosttyCore implements TerminalCore {
     const clipboardWrite = register(3, false, (term, _ud, reqPtr) => {
       if (term !== this._term || this._disposed || reqPtr === 0) return;
       const view = this._view();
+      // Only honor standard clipboard ('c'); ignore primary/selection selectors.
+      if (view.getInt32(reqPtr, true) !== CLIPBOARD_LOCATION_STANDARD) return;
       const contentsPtr = view.getUint32(reqPtr + 4, true);
       const contentsLen = view.getUint32(reqPtr + 8, true);
       if (contentsPtr === 0 || contentsLen === 0) {
@@ -1036,7 +1049,16 @@ export class OfficeGhosttyCore implements TerminalCore {
           }
         }
       }
-      this._pendingClipboard = chosenDataPtr !== 0 && chosenDataLen > 0 ? utf8Decoder.decode(new Uint8Array(this._exports.memory.buffer, chosenDataPtr, chosenDataLen)) : '';
+      if (chosenDataLen > MAX_CLIPBOARD_BYTES) return;
+      if (chosenDataPtr === 0 || chosenDataLen === 0) {
+        this._pendingClipboard = '';
+        return;
+      }
+      try {
+        this._pendingClipboard = fatalUtf8Decoder.decode(new Uint8Array(this._exports.memory.buffer, chosenDataPtr, chosenDataLen));
+      } catch {
+        // Reject invalid UTF-8 payloads rather than substituting replacement characters.
+      }
     });
 
     const semanticPrompt = register(3, false, (term, _ud, evPtr) => {
@@ -1068,6 +1090,7 @@ export class OfficeGhosttyCore implements TerminalCore {
     const reset = register(2, false, (term) => {
       if (term !== this._term || this._disposed) return;
       this._sawResetInWrite = true;
+      this._pwdDirty = true;
       this._shellState = { phase: 'unknown', exitCode: null };
       this._shellDirty = true;
     });
@@ -1384,24 +1407,28 @@ export class OfficeGhosttyCore implements TerminalCore {
 
   private _updateScrollbackDiscardedAfterWrite(): void {
     if (this._term === 0) return;
+    const physSb = this.usingAltScreen() ? 0 : this._physicalScrollbackCount();
+    let clearedByEd3 = false;
     if (this._scrollbackAnchor !== 0) {
       if (this._exports.ghostty_tracked_grid_ref_has_value(this._scrollbackAnchor) !== 0) {
         const coordPtr = this._scratch;
         if (this._exports.ghostty_tracked_grid_ref_point(this._scrollbackAnchor, POINT_SCREEN, coordPtr) === RESULT_SUCCESS) {
           const newY = this._view().getUint32(coordPtr + 4, true);
           if (newY < this._scrollbackAnchorY) {
-            this._physDiscarded += this._scrollbackAnchorY - newY;
+            // Only cap eviction (at/above logical limit) discards history; ED3 clears scrollback below cap.
+            if (!this.usingAltScreen() && physSb < this._scrollbackLines) clearedByEd3 = true;
+            else this._physDiscarded += this._scrollbackAnchorY - newY;
           }
         }
       } else if (!this._sawResetInWrite && this._scrollbackAnchorY > 0) {
-        this._physDiscarded += this._scrollbackAnchorY;
+        if (!this.usingAltScreen() && physSb < this._scrollbackLines) clearedByEd3 = true;
+        else this._physDiscarded += this._scrollbackAnchorY;
       }
     }
     if (!this.usingAltScreen()) {
-      const physSb = this._physicalScrollbackCount();
       const hiddenPrefix = physSb - Math.min(physSb, this._scrollbackLines);
-      if (this._sawResetInWrite) {
-        // RIS resets scrollback; keep the logical discarded counter monotonic.
+      if (this._sawResetInWrite || clearedByEd3) {
+        // RIS / ED3 clear scrollback rather than evicting lines past the cap; keep discarded monotonic.
         this._discardedBias = this._physDiscarded + hiddenPrefix - this._logicalDiscarded;
       } else {
         const nextLogical = this._physDiscarded + hiddenPrefix - this._discardedBias;

@@ -253,7 +253,7 @@ export function decodePlaceholderCell(chars: string, fgLow24: number, underlineL
 /** Kitty uses a palette index as an ID, not the RGB color it resolves to. */
 export function decodeTerminalPlaceholder(cell: { char: number; chars?: string; fg: number; fgRgb?: number; underlineRgb?: number; underlineColorIndex?: number }, prev?: DecodedPlaceholder): DecodedPlaceholder | undefined {
   if (cell.char !== KITTY_PLACEHOLDER_CHAR.codePointAt(0)) return;
-  const fg = cell.fgRgb ?? (cell.fg >= 0 && cell.fg < 256 ? cell.fg : 0);
+  const fg = cell.fg >= 0 && cell.fg < 256 ? cell.fg : (cell.fgRgb ?? 0);
   return decodePlaceholderCell(cell.chars ?? KITTY_PLACEHOLDER_CHAR, fg, cell.underlineColorIndex ?? cell.underlineRgb, prev);
 }
 

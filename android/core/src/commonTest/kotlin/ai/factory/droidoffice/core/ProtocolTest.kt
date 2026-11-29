@@ -227,6 +227,23 @@ class ProtocolTest {
             Protocol.decode("""{"t":"term.snapshot","workerId":"w1","data":"\u001b[1mhi\u001b[?1006h","cols":120,"rows":40}"""),
         )
         assertEquals(ServerMsg.TermData("w1", TermEvent.Data("more")), Protocol.decode("""{"t":"term.data","workerId":"w1","data":"more"}"""))
+        assertEquals(ServerMsg.TermGeometry("w1", TermEvent.Resize(TermSize(47, 42))), Protocol.decode("""{"t":"term.geometry","workerId":"w1","cols":47,"rows":42}"""))
+    }
+
+    @Test
+    fun readsTheCheckpointAndItsContinuation() {
+        val continuation = """{"state":"csi","sequence":"\u001b[38;","oversized":false,"stPending":false,"kittyLimit":0}"""
+        val message = Protocol.decode(
+            """{"t":"term.snapshot","workerId":"w1","format":"ghostty-v1","data":"YWJj","cols":120,"rows":40,"graphics":"{}","continuation":$continuation}""",
+        ) as ServerMsg.TermSnapshot
+        assertEquals("w1", message.workerId)
+        assertEquals("ghostty-v1", message.event.format)
+        assertEquals("YWJj", message.event.data)
+        assertEquals("{}", message.event.graphics)
+        assertEquals(
+            OfficeJson.parseToJsonElement(continuation).jsonObject,
+            message.event.continuation,
+        )
     }
 
     @Test

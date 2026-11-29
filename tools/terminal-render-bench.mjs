@@ -144,7 +144,7 @@ export async function startFixtureServer(domPath) {
     logLevel: 'error',
     appType: 'custom',
     resolve: { alias },
-    optimizeDeps: { exclude: ['@wterm/dom', '@wterm/core', '@wterm/ghostty'] },
+    optimizeDeps: { exclude: ['@wterm/dom', '@wterm/core'] },
     plugins: [
       {
         name: 'bench-fixtures',
@@ -272,10 +272,10 @@ async function run305Trial(browser, server, { officeCss }) {
   await cdp.send('Performance.enable');
   const script = `
 import { WTerm } from '@wterm/dom';
-import { GhosttyCore } from '@wterm/ghostty';
-import wasmPath from '@wterm/ghostty/ghostty-vt.wasm?url';
+import { OfficeGhosttyCore } from '/src/shared/office-ghostty/index.ts';
 import '@wterm/dom/css';
 
+const wasmModule = await WebAssembly.compileStreaming(fetch('/src/client/public/terminal/ghostty-vt.wasm'));
 document.body.style.cssText = 'display:grid;grid-template-columns:566px 566px;gap:8px;margin:0;padding:0;background:#141416';
 const terminals = [];
 for (let i = 0; i < 3; i++) {
@@ -288,7 +288,7 @@ for (let i = 0; i < 3; i++) {
   } else {
     el.style.cssText = 'box-sizing:border-box;width:100%;height:100%!important;--term-font-size:14px;--term-row-height:19px';
   }
-  const core = await GhosttyCore.load({ wasmPath });
+  const core = new OfficeGhosttyCore(wasmModule);
   const term = new WTerm(el, { core, cols: 67, rows: i ? 18 : 39, autoResize: false, renderer: 'dom', cursorBlink: false });
   await term.init();
   terminals.push(term);
@@ -380,13 +380,13 @@ export async function run310Trial(browser, server, { officeCss = false } = {}) {
   const cdp = await page.context().newCDPSession(page);
   const script = `
 import { WTerm } from '@wterm/dom';
-import { GhosttyCore } from '@wterm/ghostty';
-import wasmPath from '@wterm/ghostty/ghostty-vt.wasm?url';
+import { OfficeGhosttyCore } from '/src/shared/office-ghostty/index.ts';
 import '@wterm/dom/css';
 
+const wasmModule = await WebAssembly.compileStreaming(fetch('/src/client/public/terminal/ghostty-vt.wasm'));
 const el = document.querySelector('#term');
 const stamp = document.querySelector('#stamp');
-const core = await GhosttyCore.load({ wasmPath, scrollbackLines: 3000 });
+const core = new OfficeGhosttyCore(wasmModule, { scrollbackLines: 3000 });
 const term = new WTerm(el, { core, rows: 30, cols: 80, autoResize: false, scrollbackLines: 3000, renderer: 'dom', cursorBlink: false });
 await term.init();
 term.write(Array.from({ length: 1600 }, (_, i) => \`\${i.toString().padStart(4, '0')} \${'history '.repeat(8)}\\r\\n\`).join(''));

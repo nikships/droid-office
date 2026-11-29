@@ -50,6 +50,7 @@ export interface OrchestratorOptions {
   /** Its state changed: Mission Control is due a broadcast. */
   changed(): void;
   data(workerId: string, data: string, connectionIds: string[]): void;
+  resize?(workerId: string, cols: number, rows: number, connectionIds: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;
   toast(text: string, level: 'info' | 'warn' | 'error'): void;
 }
@@ -100,6 +101,7 @@ export class Orchestrator {
           opts.changed();
         },
         data: (id, data, ids) => opts.data(id, data, ids),
+        resize: (id, cols, rows, ids) => opts.resize?.(id, cols, rows, ids),
         screen: (id, frame) => opts.screen(id, frame),
         toast: (text, level) => opts.toast(text, level),
       },

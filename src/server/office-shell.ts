@@ -43,6 +43,7 @@ export class OfficeShell {
   private term?: ServerTerminal;
   private cols = COLS;
   private rows = ROWS;
+  private requestedSize?: { cols: number; rows: number };
   private readonly subscribers = new Set<string>();
   private screenDirty = false;
   private lastLines: string[] = [];
@@ -156,21 +157,24 @@ export class OfficeShell {
     if (!this.pty || !this.term) return;
     cols = clamp(Math.floor(cols), 20, 400);
     rows = clamp(Math.floor(rows), 5, 200);
-    if (cols === this.cols && rows === this.rows) return;
-    this.cols = cols;
-    this.rows = rows;
+    const cur = this.requestedSize ?? { cols: this.cols, rows: this.rows };
+    if (cols === cur.cols && rows === cur.rows) return;
+    this.requestedSize = { cols, rows };
     try {
       this.pty.resize(cols, rows);
       if (!this.pty.onResize) {
+        this.cols = cols;
+        this.rows = rows;
+        this.requestedSize = undefined;
         this.term.resize(cols, rows);
         if (this.subscribers.size) this.events.resize?.(cols, rows, [...this.subscribers]);
+        this.markDirty();
+        this.lastLines = [];
+        this.saveState();
       }
     } catch {
       // it may have exited between the checks
     }
-    this.markDirty();
-    this.lastLines = [];
-    this.saveState();
   }
 
   /** A file dropped or pasted into the open shell, kept for the shell to open by path. */
@@ -217,6 +221,7 @@ export class OfficeShell {
     });
     this.term?.dispose();
     this.term = term;
+    this.requestedSize = undefined;
     this.lastLines = [];
     this.needsKeyframe = false;
     clearTimeout(this.keyframeTimer);
@@ -236,10 +241,14 @@ export class OfficeShell {
     }
     proc.onResize?.((cols, rows) => {
       if (this.pty !== proc || !this.term) return;
+      this.cols = cols;
+      this.rows = rows;
+      if (this.requestedSize && this.requestedSize.cols === cols && this.requestedSize.rows === rows) this.requestedSize = undefined;
       this.term.resize(cols, rows);
       this.markDirty();
       this.lastLines = [];
       if (this.subscribers.size) this.events.resize?.(cols, rows, [...this.subscribers]);
+      this.saveState();
     });
     proc.onData((data) => {
       this.term?.write(data);

@@ -126,6 +126,7 @@ export function patchWtermJs(source) {
         this._scrollIdleTimer = null;
         this._tailRunwayReady = true;
         this._tailRunwayTimer = null;
+        this._tailRunwayRenderOnly = false;
         this._lastOutputAt = 0;`,
   );
 
@@ -218,6 +219,7 @@ export function patchWtermJs(source) {
     `    _isScrolledToBottom() {`,
     `    _markOutputActivity() {
         this._tailRunwayReady = false;
+        this._tailRunwayRenderOnly = false;
         this._lastOutputAt = performance.now();
         if (this._tailRunwayTimer !== null)
             return;
@@ -234,8 +236,12 @@ export function patchWtermJs(source) {
                 }
                 this._tailRunwayTimer = null;
                 this._tailRunwayReady = true;
-                if (this._shouldScrollToBottom && this.bridge && this.bridge.getScrollbackCount() > 10)
+                if (this._shouldScrollToBottom && this.bridge && this.bridge.getScrollbackCount() > 10) {
+                    const runwayOnly = !pendingRenders.has(this);
                     this._scheduleRender();
+                    if (runwayOnly && pendingRenders.has(this))
+                        this._tailRunwayRenderOnly = true;
+                }
             }, delay);
         };
         schedule(150);
@@ -316,6 +322,34 @@ export function patchWtermJs(source) {
 
   out = replaceExact(
     out,
+    'wterm.js _readRender skipFollowScroll',
+    `            followOutput: this._shouldScrollToBottom,
+            restoreScroll: this._pendingResizeScrollTop !== null || discardedDelta > 0,
+        };`,
+    `            followOutput: this._shouldScrollToBottom,
+            skipFollowScroll: this._tailRunwayRenderOnly,
+            restoreScroll: this._pendingResizeScrollTop !== null || discardedDelta > 0,
+        };`,
+  );
+
+  out = replaceExact(
+    out,
+    'wterm.js _scrollRender skipFollowScroll',
+    `    _scrollRender(frame) {
+        this._pendingResizeScrollTop = null;
+        if (frame.followOutput) {
+            this._setScrollTop(frame.maxScrollTop, frame);
+        }`,
+    `    _scrollRender(frame) {
+        this._pendingResizeScrollTop = null;
+        this._tailRunwayRenderOnly = false;
+        if (frame.followOutput && !frame.skipFollowScroll) {
+            this._setScrollTop(frame.maxScrollTop, frame);
+        }`,
+  );
+
+  out = replaceExact(
+    out,
     'wterm.js destroy() timer cleanup',
     `        if (this._textSyncTimer !== null)
             clearTimeout(this._textSyncTimer);
@@ -346,6 +380,7 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
    - Adds directional overscan (\`overscanBefore\`, \`overscanAfter\`, \`marginBefore\`, \`marginAfter\`) to \`DOMRenderer.syncScrollback\`.
    - Tracks passive \`scroll\` velocity and direction in \`WTerm\`, expanding mounted scrollback ahead of travel (40-row base runway, up to 120 rows in the active scroll direction) and shrinking back to the bounded base window after 250 ms idle.
    - Keeps stock 10-row overscan during active live-tail streaming (\`followOutput\`), warming the 40-row bottom runway once output settles for 150 ms so streaming CPU cost is unchanged while initial fast wheel scrolls up from the bottom stay blank-free.
+   - Keeps that quiet-tail runway repaint from moving a fractional reader position. The repaint is tagged only when a new render was actually scheduled, so a paused fit cannot suppress the settled tail follow.
    - Leaves native scroll mechanics untouched (\`scroll\` remains passive; no \`wheel\` or \`pointerdown\` interception).
    - Preserves all Droid Office internal hooks (\`_pendingResizeScrollTop\`, \`_shouldScrollToBottom\`, \`clearDirty\`).
 
@@ -357,7 +392,7 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
 To wire this vendored package into the root build (web, Electron, and Android \`tools/android-terminal.mjs\`):
 
-1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.0"\` and \`"@wterm/ghostty"\` unchanged).
+1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.0"\` unchanged).
 2. Refresh \`package-lock.json\` with \`npm install --package-lock-only\` (or \`npm install\`).
 3. Verify fresh install and parity with \`npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build\`.
 `;

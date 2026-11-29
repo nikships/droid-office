@@ -8,6 +8,7 @@ import test from 'node:test';
 import { createServer } from 'vite';
 import { browserStatus, closeBrowser, launchBrowser } from '../src/server/whiteboard-browser.js';
 import { KITTY_DIACRITICS, KITTY_PLACEHOLDER_CHAR } from '../src/shared/kitty.js';
+import { hostCheckpoint } from './oracle/host-snapshot.js';
 
 const apc = (s: string) => `\x1b_G${s}\x1b\\`;
 const red = 0xff0000ff,
@@ -22,7 +23,7 @@ test('wterm Kitty placements on real Chromium', { skip: !browserStatus().install
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();
@@ -106,7 +107,7 @@ test('wterm Kitty placements on real Chromium', { skip: !browserStatus().install
     assert.deepEqual(
       await page.evaluate(() => {
         const { wt } = window as any;
-        return [wt.core.getCursor().col, wt.core.getResourceState().graphics.used];
+        return [wt.core.getCursor().col, wt.core.getResourceState().graphics?.used ?? 0];
       }),
       [1, 0],
     );
@@ -234,6 +235,19 @@ test('wterm Kitty placements on real Chromium', { skip: !browserStatus().install
         return !c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some(Boolean);
       });
     }
+  });
+
+  await t.test('an alternate-screen checkpoint restores a parked image and completes a split upload', async () => {
+    await reset();
+    const normal = `\x1b[2;2H${apc('a=T,i=991,f=32,s=1,v=1,c=2,r=1,C=1;/wAA/w==')}`;
+    const upload = `${apc('a=t,i=992,f=32,s=1,v=1,m=1;AAD/')}\x1b_Gm=0;/w`;
+    const checkpoint = hostCheckpoint(`${normal}\x1b[?1049h\x1b[H${upload}`, 40, 8);
+    await page.evaluate((snap) => (window as any).wt.restoreCheckpoint(snap), checkpoint);
+    await expectPixel(1, 1, 0);
+    await write(`==\x1b\\\x1b[?1049l\x1b[2;5H${apc('a=p,i=992,c=1,r=1,C=1')}`);
+    await expectPixel(1, 1, red);
+    await expectPixel(4, 1, blue);
+    await reset();
   });
 
   await t.test('an alternate-screen direct placement advances the cursor for subsequent text', async () => {

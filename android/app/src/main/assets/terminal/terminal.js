@@ -27,7 +27,7 @@ async function expandImage({ blob, width, height }) {
 }
 
 export async function start() {
-  const [{ createAndroidTerminal, TERM_THEME, attachWtermClipboard, createWtermSearch, useNativeSearchControls }] = await Promise.all([
+  const [{ createAndroidTerminal, TERM_THEME, attachWtermClipboard, applyTerminalSnapshot, createWtermSearch, useNativeSearchControls }] = await Promise.all([
     import('./vendor/android-terminal.js'),
     Promise.allSettled([document.fonts.load(`400 ${READABLE_PX}px 'Geist Mono'`), document.fonts.load(`400 ${READABLE_PX}px 'Droid Office Terminal Symbols'`, '\ue0b0')]),
   ]);
@@ -37,6 +37,9 @@ export async function start() {
   let find;
   let closingSearch = false;
   let clipboardWritable = false;
+  let snapshotVersion = 0;
+  let snapshotRejected = false;
+  let snapshotReady = false;
   useNativeSearchControls(term);
   term.onOpen((native, signal) => {
     search = createWtermSearch(term, native, signal, {
@@ -112,6 +115,7 @@ export async function start() {
   };
   root.addEventListener('scroll', bottom, { passive: true });
   let hasMarks = false;
+  let checkMarks = false;
   let prompts = false;
   function updatePrompts(alternate) {
     const available = hasMarks && !alternate;
@@ -124,10 +128,18 @@ export async function start() {
     if (lastFlags !== flags) post({ t: 'kitty', flags });
     lastFlags = flags;
     const alternate = core.usingAltScreen();
+    if (!alternate && checkMarks) {
+      checkMarks = false;
+      hasMarks ||= term.hasPromptMarks();
+    }
     root.classList.toggle('program-swipe', alternate || !!core.mouseTracking());
     updatePrompts(alternate);
   }
   term.onWriteParsed(modes);
+  term.onReset(() => {
+    hasMarks = false;
+    checkMarks = true;
+  });
   modes();
   native.onShellIntegration = (state) => {
     hasMarks = state.phase !== 'unknown';
@@ -153,7 +165,7 @@ export async function start() {
       accumulator.reset();
       const p = e.touches[0];
       tap = e.touches.length === 1 && performance.now() - lastScroll > 80 ? { x: p.clientX, y: p.clientY, time: e.timeStamp } : null;
-      touch = e.touches.length === 1 && root.classList.contains('program-swipe') ? e.touches[0] : null;
+      touch = snapshotReady && e.touches.length === 1 && root.classList.contains('program-swipe') ? e.touches[0] : null;
     },
     { passive: true },
   );
@@ -162,7 +174,7 @@ export async function start() {
     (e) => {
       const pos = e.touches[0];
       if (tap && (e.touches.length !== 1 || Math.hypot(pos.clientX - tap.x, pos.clientY - tap.y) > 8)) tap = null;
-      if (!touch || e.touches.length !== 1) {
+      if (!snapshotReady || !touch || e.touches.length !== 1) {
         touch = null;
         return;
       }
@@ -240,17 +252,28 @@ export async function start() {
           break;
         case 'snapshot': {
           const restore = term.saveReader();
-          term.reset();
-          term.resize(msg.cols, msg.rows);
-          term.write(msg.data, () => {
-            layout();
-            if (restore) restore();
-            else term.scrollToBottom();
-            post({ t: 'drawn' });
-          });
+          const version = ++snapshotVersion;
+          snapshotReady = false;
+          const release = term.holdSnapshot();
+          try {
+            applyTerminalSnapshot(term, msg, () => {
+              if (version !== snapshotVersion) return;
+              layout();
+              if (!restore) term.scrollToBottom();
+              term.endSnapshot(restore);
+              snapshotReady = true;
+              post({ t: 'drawn' });
+            });
+            snapshotRejected = false;
+          } catch {
+            snapshotRejected = true;
+            release();
+            post({ t: 'unavailable' });
+          }
           break;
         }
         case 'data':
+          if (snapshotRejected) break;
           clipboardWritable = msg.writable === true;
           try {
             term.write(msg.data);
@@ -259,7 +282,7 @@ export async function start() {
           }
           break;
         case 'size':
-          term.resize(msg.cols, msg.rows);
+          if (!snapshotRejected) term.resize(msg.cols, msg.rows);
           break;
         case 'bottom':
           term.scrollToBottom();

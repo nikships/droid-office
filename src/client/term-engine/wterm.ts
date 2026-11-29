@@ -1,11 +1,12 @@
 import type { WTerm } from '@wterm/dom';
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore } from '../../shared/office-ghostty/index';
+import { decodeBase64, type KittyGraphicsCheckpoint } from '../../shared/kitty';
+import type { TerminalCheckpoint } from '../../shared/terminal-snapshot';
 import { VtScanner } from '../../shared/vt-scanner';
 import { TERM_THEME } from '../term-theme';
 import type { ClientTerminalOptions } from './types';
 import { retainedRows } from './wterm-links-lines';
 
-const widths = '\x1b[?2027l';
 const palette = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const;
 
 function event<T>() {
@@ -31,12 +32,13 @@ export class WTermAdapter {
   readonly options: ClientTerminalOptions;
   readonly parser = new VtScanner();
   native?: WTerm;
-  core?: GhosttyCore;
+  core?: OfficeGhosttyCore;
   private readonly opened = event<WTerm>();
   private readonly before = event<string>();
   private readonly parsed = event<void>();
   private readonly nativeParsed = event<string>();
   private readonly resetting = event<void>();
+  private readonly restoringGraphics = event<KittyGraphicsCheckpoint | undefined>();
   private readonly resized = event<{ cols: number; rows: number }>();
   private readonly fit = event<boolean>();
   private proposal?: { cols: number; rows: number };
@@ -86,19 +88,11 @@ export class WTermAdapter {
         },
       },
     );
-    for (const final of ['h', 'l'])
-      this.parser.registerCsiHandler({ prefix: '?', final }, (params) => {
-        if (!params.includes(2027)) return false;
-        const modes = params.filter((mode) => mode !== 2027).map((mode) => (Array.isArray(mode) ? mode.join(':') : mode));
-        if (modes.length) this.writeNative(`\x1b[?${modes.join(';')}${final}`);
-        return true;
-      });
     this.parser.registerEscHandler({ final: 'c' }, () => {
       this.scheduleViewport(null);
       this.redrawReader = undefined;
       this.native?.clearSelection();
-      this.writeNative(`\x1bc${widths}`);
-      return true;
+      return false;
     });
     this.parser.registerCsiHandler({ final: 'J' }, ([mode]) => {
       // Some programs respond to SIGWINCH by erasing and reprinting their entire
@@ -270,7 +264,7 @@ export class WTermAdapter {
     };
     return Object.assign(restore, { revision: savedRevision });
   }
-  private findRedrawnRow(core: GhosttyCore, context: string[], start: number) {
+  private findRedrawnRow(core: OfficeGhosttyCore, context: string[], start: number) {
     const compact = (s: string) => s.replace(/\s/g, '');
     const needle = compact(context.join(''));
     if (!needle) return;
@@ -547,7 +541,6 @@ export class WTermAdapter {
       this.applyOption('theme');
       this.applyOption('cursorBlink');
       this.applyOption('cursorStyle');
-      native.write(widths);
       for (const phase of ['keydown', 'keyup', 'keypress'] as const)
         root.addEventListener(
           phase,
@@ -719,6 +712,9 @@ export class WTermAdapter {
   onReset(fn: () => void) {
     return this.resetting.on(fn);
   }
+  onRestoreGraphics(fn: (graphics: KittyGraphicsCheckpoint | undefined) => void) {
+    return this.restoringGraphics.on(fn);
+  }
   onResize(fn: (size: { cols: number; rows: number }) => void) {
     return this.resized.on(fn);
   }
@@ -751,17 +747,48 @@ export class WTermAdapter {
         if (!this.lifetime.signal.aborted) done();
       });
   }
-  reset() {
+  private resetDisplayState() {
     this.scheduleViewport(null);
     this.redrawReader = this.reflowCell = undefined;
     this.readerRow = undefined;
     this.resetting.fire();
-    this.parser.reset();
     this.native?.clearSelection();
     this.native?.clearSearch();
-    this.native?.write(`\x1bc\x1b[3J${widths}`);
+  }
+  reset() {
+    this.resetDisplayState();
+    this.parser.restore();
+    this.native?.write('\x1bc\x1b[3J');
     this.applyOption('cursorStyle');
     this.followTail();
+  }
+  restoreCheckpoint(checkpoint: TerminalCheckpoint) {
+    const { core, native } = this;
+    if (!core || !native) throw new Error('Terminal renderer is not open');
+    const graphics: KittyGraphicsCheckpoint | undefined = checkpoint.graphics ? JSON.parse(checkpoint.graphics) : undefined;
+    if (graphics && (!Array.isArray(graphics.placements) || (graphics.store && !Array.isArray(graphics.store.images)))) {
+      throw new Error('Invalid terminal graphics checkpoint');
+    }
+    core.restore(decodeBase64(checkpoint.data), checkpoint);
+    this.resetDisplayState();
+    this.parser.restore(checkpoint.continuation);
+    // A clipboard sequence that began before attach is never a live write.
+    this.parser.suppressOscInWrite(52, 0);
+    const changed = native.cols !== checkpoint.cols || native.rows !== checkpoint.rows;
+    this.paintPending = true;
+    // Rebuild even at the same size: all virtual rows belong to the new core.
+    native.resize(checkpoint.cols, checkpoint.rows);
+    this.applyOption('theme');
+    this.followTail();
+    this.restoringGraphics.fire(graphics);
+    if (changed) this.resized.fire({ cols: native.cols, rows: native.rows });
+    // Read restored shell/cwd/mode state through wterm without feeding VT bytes.
+    native.write('');
+    this.parsed.fire();
+  }
+  hasPromptMarks() {
+    const core = this.core;
+    return !!core && core.findPrompt(core.getScrollbackCount() + core.getRows(), -1) !== null;
   }
   resize(cols: number, rows: number) {
     const t = this.native;
@@ -866,6 +893,6 @@ export class WTermAdapter {
     this.root = this.native = this.core = undefined;
     this.parser.reset();
     this.keyHandler = undefined;
-    for (const e of [this.before, this.changed, this.opened, this.parsed, this.nativeParsed, this.resetting, this.resized, this.fit, this.data]) e.clear();
+    for (const e of [this.before, this.changed, this.opened, this.parsed, this.nativeParsed, this.resetting, this.restoringGraphics, this.resized, this.fit, this.data]) e.clear();
   }
 }

@@ -2,6 +2,7 @@ package ai.factory.droidoffice.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,5 +122,17 @@ class TermPageTest {
         assertEquals(Json.parseToJsonElement("""{"t":"view","view":"phone"}"""), message(TermPage.view(TermView.Phone)))
         assertEquals(Json.parseToJsonElement("""{"t":"config","fontScale":1.5,"view":"desktop"}"""), message(TermPage.config(1.5f, TermView.Desktop)))
         assertEquals(Json.parseToJsonElement("""{"t":"bottom"}"""), message(TermPage.scrollToBottom()))
+    }
+
+    @Test
+    fun checkpointPreservesTheWirePayloadWithoutClipboardAuthority() {
+        val continuation = Json.parseToJsonElement("""{"state":"csi","sequence":"\u001b[38","oversized":false,"stPending":false,"kittyLimit":0}""").jsonObject
+        val checkpoint = TermEvent.Snapshot("R0hPU1RTTlA=", 80, 24, "ghostty-v1", """{"placements":[]}""", continuation)
+        val sent = message(TermPage.event(checkpoint, writable = true))
+        assertEquals(JsonPrimitive("ghostty-v1"), sent["format"])
+        assertEquals(JsonPrimitive("R0hPU1RTTlA="), sent["data"])
+        assertEquals(continuation, sent["continuation"])
+        assertEquals(JsonPrimitive("""{"placements":[]}"""), sent["graphics"])
+        assertNull(sent["writable"])
     }
 }

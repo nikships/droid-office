@@ -129,7 +129,7 @@ export function createHttpHandler(ctx: HttpContext) {
       // so a cached copy is checked every load; an immutable one would hide new props after an update.
       // The companion's theme artwork is drawn from CSS and <img>, which can't append the LAN token
       // either. A release can repaint a theme under the same name, so cached copies revalidate.
-      if (p.startsWith('/props/') || p.startsWith('/themes/')) {
+      if (p.startsWith('/props/') || p.startsWith('/themes/') || p === '/terminal/ghostty-vt.wasm') {
         const file = publicFile(p);
         if (file) return serveFile(res, file, 'revalidate', req);
         res.writeHead(404).end();

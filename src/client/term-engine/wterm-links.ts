@@ -1,4 +1,4 @@
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import { toast } from '../ui/dom';
 import type { TerminalPaths } from '../ui/terminal-path-links';
 import type { TerminalFind } from './types';
@@ -113,8 +113,8 @@ function installPointer(adapter: WTermAdapter, core: GhosttyCore, grid: HTMLElem
     if (press && !same(press.target, targetAt(core, point(press.at)))) press = undefined;
     if (pointer && modifier) hover();
   });
-  // Chromium on macOS sends Ctrl+mousedown/up but no click. xterm also
-  // activates on mouseup; keep native selection/drag behavior on ordinary presses.
+  // Chromium on macOS sends Ctrl+mousedown/up but no click. Use mouseup
+  // for links while keeping native selection and drag for ordinary presses.
   root.addEventListener(
     'mouseup',
     (e) => {

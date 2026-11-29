@@ -7,15 +7,21 @@ import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-test('no terminal client, including the Android bundle entry, imports xterm', async () => {
+test('xterm is absent from runtime, test harnesses and the dependency graph', async () => {
   const imports: string[] = [];
-  const client = join(root, 'src/client');
-  for (const entry of await readdir(client, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(?:[cm]?[jt]s|css)$/.test(entry.name)) continue;
-    const path = join(entry.parentPath, entry.name);
-    if (/(?:\bfrom\s*|\bimport(?:\s+type)?\s*\(?\s*|\brequire\s*\(\s*)['"]@xterm\//.test(await readFile(path, 'utf8'))) imports.push(relative(root, path));
+  for (const dir of ['src', 'tests', 'tools']) {
+    for (const entry of await readdir(join(root, dir), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.(?:[cm]?[jt]s|css)$/.test(entry.name)) continue;
+      const path = join(entry.parentPath, entry.name);
+      if (/(?:\bfrom\s*|\bimport(?:\s+type)?\s*\(?\s*|\brequire\s*\(\s*)['"](?:@xterm\/|xterm\b)/.test(await readFile(path, 'utf8'))) imports.push(relative(root, path));
+    }
   }
   assert.deepEqual(imports, []);
+  const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8')) as { packages: Record<string, unknown> };
+  assert.deepEqual(
+    Object.keys(lock.packages).filter((name) => /(?:^|\/)node_modules\/(?:@xterm\/|xterm(?:-|$))/.test(name)),
+    [],
+  );
 });
 
 test('a bare adapter entry does not include desktop features or CSS', async () => {

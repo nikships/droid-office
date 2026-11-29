@@ -30,3 +30,4 @@ export function createAndroidTerminal(images: KittyTerminalOptions) {
 
 export { TERM_THEME };
 export { attachWtermClipboard, createWtermSearch, useNativeSearchControls };
+export { applyTerminalSnapshot } from '../term-mirror';

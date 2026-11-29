@@ -171,12 +171,13 @@ internal fun Terminal(
                         if (feed == null || !feed.listen(p.listener)) connection.resnapshot(workerId)
                     }
                     PageMsg.Drawn -> {
+                        unavailable = false
                         drawn = true
                         navigation.onDrawn()
                     }
                     is PageMsg.Matches -> if (navigation.page === p) navigation.accept(msg)
                     is PageMsg.SearchClosed -> if (navigation.page === p) navigation.closed(msg.request)
-                    is PageMsg.ClipboardWrite -> p.writeClipboard(msg.text)
+                    is PageMsg.ClipboardWrite -> if (!unavailable) p.writeClipboard(msg.text)
                     is PageMsg.Prompts -> navigation.prompts = msg.available
                     PageMsg.Unavailable -> unavailable = true
                     is PageMsg.Bottom -> atBottom = msg.at

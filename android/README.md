@@ -92,6 +92,7 @@ The release check goes only to the office, with the phone's device token. The AP
 - The terminal is a WebView showing a page bundled in the app (`assets/terminal/`), served by `WebViewAssetLoader`. Every other request it makes is answered with a 404, it can't navigate away, and it has no file or content access. Terminal output reaches it through the app, never from the network. Direct typing uses a native Android input connection; terminal-query replies are never forwarded to the PTY.
 - A program in a live, writable owner terminal can copy up to 64 KiB of text to the phone with OSC 52. Reopening history and receiving buffered or read-only output never change the clipboard. The bridge can write but cannot read, and the app adds no prompt, toast or notification. Android may show its own clipboard confirmation.
 - Raw TTY needs an Android System WebView that can compile the bundled Ghostty WebAssembly module. The factory WebView on Android 9 (Chrome 66) cannot; update System WebView to use Raw TTY. Neither the WASM nor terminal text comes from a CDN.
+- Keep the office and the companion on the same release. Raw TTY restores a binary Ghostty checkpoint on attach, then applies the live output in order. That preserves the active full-screen program, its keyboard modes and the shell history behind it.
 
 ## Build it
 
@@ -204,6 +205,6 @@ The keystore and its passwords are kept outside the repository by the maintainer
 | `update/` | Release checks through the office, verified private-cache APK downloads and package identity checks |
 | `notify/` | Notifications, direct replies and the Stay connected foreground service |
 | `ui/` | Compose screens: `onboarding/`, `home/`, `worker/`, `board/`, `offices/`, plus the theme and shared components |
-| `app/src/main/assets/` | The WebView pages: `terminal/` (xterm.js) and `whiteboard/` (the live card: the sandboxed frame, the office's bridge and the marks over it) |
+| `app/src/main/assets/` | The WebView pages: `terminal/` (wterm and Ghostty) and `whiteboard/` (the live card: the sandboxed frame, the office's bridge and the marks over it) |
 | `app/src/test/` | JUnit tests for the app's own code, including the Android-only `core` files |
 | `docs/` | The screenshots on this page |

@@ -1,12 +1,24 @@
 import type { WTermAdapter } from './term-engine/wterm';
+import { TERMINAL_CHECKPOINT_FORMAT, type TerminalCheckpoint, type TerminalSnapshot } from '../shared/terminal-snapshot';
 
-interface Snapshot {
-  data: string;
-  cols: number;
-  rows: number;
-  shared?: boolean;
+type Sink = Pick<WTermAdapter, 'reset' | 'resize' | 'write'> & {
+  holdSnapshot?: () => () => void;
+  restoreCheckpoint?: (checkpoint: TerminalCheckpoint) => void;
+};
+type Geometry = { cols: number; rows: number };
+
+export function applyTerminalSnapshot(term: Sink, snapshot: TerminalSnapshot, done: () => void) {
+  if (snapshot.format === TERMINAL_CHECKPOINT_FORMAT) {
+    if (!term.restoreCheckpoint) throw new Error('Terminal checkpoint restore is unavailable');
+    term.restoreCheckpoint(snapshot);
+    term.write('', done);
+  } else {
+    if (snapshot.format !== undefined && snapshot.format !== 'text') throw new Error('Unsupported terminal checkpoint');
+    term.reset();
+    term.resize(snapshot.cols, snapshot.rows);
+    term.write(snapshot.data, done);
+  }
 }
-type Sink = Pick<WTermAdapter, 'reset' | 'resize' | 'write'> & Partial<Pick<WTermAdapter, 'holdSnapshot'>>;
 
 /** Terminal writes stay ordered across snapshots, reconnects and disposal. Never retain an
  * unbounded stream while a snapshot is parsing; request a newer snapshot instead. */
@@ -15,15 +27,17 @@ export class TerminalMirror {
   private generation = 0;
   private cancelHold?: () => void;
   private waiting = true;
-  private pending: string[] = [];
+  private pending: (string | Geometry)[] = [];
   private bytes = 0;
   private visible = true;
 
   constructor(
     private term: Sink,
-    private onReady: (snapshot: Snapshot) => void,
+    private onReady: (snapshot: TerminalSnapshot) => void,
     private resnapshot: () => void,
     private inputReady?: (ready: boolean) => void,
+    private onSnapshotError?: () => void,
+    private onGeometry: (cols: number, rows: number) => void = (cols, rows) => term.resize(cols, rows),
   ) {}
 
   disconnect() {
@@ -46,7 +60,7 @@ export class TerminalMirror {
     return true;
   }
 
-  snapshot(snapshot: Snapshot) {
+  snapshot(snapshot: TerminalSnapshot) {
     if (!this.visible) return;
     this.disconnect();
     this.cancelHold = this.term.holdSnapshot?.();
@@ -55,34 +69,56 @@ export class TerminalMirror {
     // Drain old async writes *before* clearing them. Live data arriving meanwhile waits below.
     this.term.write('', () => {
       if (generation !== this.generation) return;
-      this.term.reset();
-      this.term.resize(snapshot.cols, snapshot.rows);
-      this.term.write(snapshot.data, () => {
+      const applied = () => {
         if (generation !== this.generation) return;
+        let next = 0;
         const flush = () => {
           if (generation !== this.generation) return;
-          if (this.pending.length) {
-            const data = this.pending.join('');
-            this.pending = [];
-            this.bytes = 0;
-            this.term.write(data, flush);
+          let event = this.pending[next];
+          while (event !== undefined && typeof event !== 'string') {
+            next++;
+            this.onGeometry(event.cols, event.rows);
+            event = this.pending[next];
+          }
+          if (typeof event === 'string') {
+            const first = next;
+            while (typeof this.pending[next] === 'string') next++;
+            this.term.write(this.pending.slice(first, next).join(''), flush);
             return;
           }
+          this.pending = [];
+          this.bytes = 0;
           this.ready = true;
           this.cancelHold = undefined;
           this.inputReady?.(true);
           this.onReady(snapshot);
         };
         flush();
-      });
+      };
+      try {
+        applyTerminalSnapshot(this.term, snapshot, applied);
+      } catch {
+        this.disconnect();
+        this.onSnapshotError?.();
+      }
     });
   }
 
   data(data: string) {
     if (this.waiting) return;
     if (this.ready) return this.term.write(data);
-    this.pending.push(data);
-    this.bytes += data.length;
+    if (data.length) this.enqueue(data, data.length + 1);
+  }
+
+  geometry(cols: number, rows: number) {
+    if (this.waiting) return;
+    if (this.ready) return this.onGeometry(cols, rows);
+    this.enqueue({ cols, rows }, 32);
+  }
+
+  private enqueue(event: string | Geometry, size: number) {
+    this.pending.push(event);
+    this.bytes += size;
     if (this.bytes > 1024 * 1024) {
       this.disconnect();
       this.resnapshot();
@@ -101,20 +137,4 @@ export function isFocusReport(data: string): boolean {
 /** Replay lost any live focus transition: reassert focus only if the program requested it. */
 export function snapshotFocusReport(hasFocus: boolean, reporting: boolean): string | undefined {
   return hasFocus && reporting ? FOCUS_IN : undefined;
-}
-
-/** The server's headless terminal already answers TUI queries. A passive mirror must not send
- * duplicate replies through onData or seize PTY sizing merely by rendering a query. */
-export function suppressMirrorQueries(term: Pick<WTermAdapter, 'parser'>) {
-  const handlers = [
-    ...['', '?', '>'].flatMap((prefix) => ['n', 'c'].map((final) => term.parser.registerCsiHandler({ ...(prefix ? { prefix } : {}), final }, () => true))),
-    term.parser.registerCsiHandler({ prefix: '?', final: 'u' }, () => true),
-    term.parser.registerCsiHandler({ prefix: '>', final: 'q' }, () => true),
-    term.parser.registerCsiHandler({ intermediates: '$', final: 'p' }, () => true),
-    term.parser.registerCsiHandler({ prefix: '?', intermediates: '$', final: 'p' }, () => true),
-    term.parser.registerCsiHandler({ final: 't' }, (params) => typeof params[0] === 'number' && params[0] >= 14),
-    term.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, () => true),
-    ...[4, 10, 11, 12].map((n) => term.parser.registerOscHandler(n, (data) => data.includes('?'))),
-  ];
-  return () => handlers.forEach((handler) => handler.dispose());
 }

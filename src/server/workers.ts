@@ -514,6 +514,13 @@ export class WorkerManager {
     return this.workers.get(id)?.info;
   }
 
+  /** Latest requested grid size for this worker, or its current committed grid when settled. */
+  targetSize(id: string): { cols: number; rows: number } | undefined {
+    const w = this.workers.get(id);
+    if (!w) return undefined;
+    return w.requestedSize ?? { cols: w.info.cols, rows: w.info.rows };
+  }
+
   /** A building agent (the Orchestrator or an external bot): it leads subagents here from Mission Control, at no desk of this floor. */
   buildingIdentity(id: string): WorkerInfo | undefined {
     return this.workers.has(id) ? undefined : this.building?.agents.identity(id);
@@ -1955,24 +1962,27 @@ export class WorkerManager {
     if (!w?.pty || !w.term) return;
     cols = clamp(Math.floor(cols), 20, 400);
     rows = clamp(Math.floor(rows), 5, 200);
-    if (cols === w.info.cols && rows === w.info.rows) return;
-    w.info.cols = cols;
-    w.info.rows = rows;
+    const cur = w.requestedSize ?? w.info;
+    if (cols === cur.cols && rows === cur.rows) return;
+    w.requestedSize = { cols, rows };
     try {
       w.pty.resize(cols, rows);
       // Hosted PTYs emit an ordered `resized` event in the same stream so earlier output
-      // parsed by the host at the old grid lands here before the mirror resizes.
+      // parsed by the host at the old grid lands here before the mirror and WorkerInfo resize.
       if (!w.pty.onResize) {
+        w.info.cols = cols;
+        w.info.rows = rows;
+        w.requestedSize = undefined;
         w.term.resize(cols, rows);
         const subs = this.subscribers.get(id);
         if (subs?.size) this.events.resize?.(id, cols, rows, [...subs]);
+        w.screenDirty = true;
+        w.lastLines = [];
+        this.emitUpdate(w);
       }
     } catch {
       // pty may have exited between checks
     }
-    w.screenDirty = true;
-    w.lastLines = [];
-    this.emitUpdate(w);
   }
 
   /**
@@ -2298,6 +2308,7 @@ export class WorkerManager {
     w.lastLines = [];
     w.screenDirty = true;
     w.needsKeyframe = false;
+    w.requestedSize = undefined;
     return term;
   }
 
@@ -2320,11 +2331,15 @@ export class WorkerManager {
     }
     proc.onResize?.((cols, rows) => {
       if (w.pty !== proc || w.term !== term) return;
+      w.info.cols = cols;
+      w.info.rows = rows;
+      if (w.requestedSize && w.requestedSize.cols === cols && w.requestedSize.rows === rows) w.requestedSize = undefined;
       term.resize(cols, rows);
       w.screenDirty = true;
       w.lastLines = [];
       const subs = this.subscribers.get(info.id);
       if (subs?.size) this.events.resize?.(info.id, cols, rows, [...subs]);
+      this.emitUpdate(w);
     });
     proc.onData((data) => {
       term.write(data);

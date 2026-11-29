@@ -67,12 +67,26 @@ export function attachWtermPrompts(adapter: WTermAdapter) {
       );
     }
     let marked = false;
+    let checkMarks = false;
     const updateVisibility = () => {
-      const hidden = !marked || !!adapter.core?.usingAltScreen();
+      const alternate = !!adapter.core?.usingAltScreen();
+      if (!alternate && checkMarks) {
+        checkMarks = false;
+        if (!marked && adapter.hasPromptMarks()) {
+          marked = true;
+          label.textContent = 'Prompts';
+          chip.dataset.state = 'ready';
+        }
+      }
+      const hidden = !marked || alternate;
       if (chip.hidden !== hidden) chip.hidden = hidden;
     };
     // Entering or leaving a full-screen app need not emit another shell mark.
     const parsed = adapter.onWriteParsed(updateVisibility);
+    const resetting = adapter.onReset(() => {
+      marked = false;
+      checkMarks = true;
+    });
     native.onShellIntegration = ({ phase, exitCode }) => {
       marked = phase !== 'unknown';
       updateVisibility();
@@ -84,6 +98,7 @@ export function attachWtermPrompts(adapter: WTermAdapter) {
       'abort',
       () => {
         parsed.dispose();
+        resetting.dispose();
         native.onShellIntegration = null;
         overlay.remove();
       },
