@@ -1,6 +1,6 @@
 # Droid Office for iOS
 
-The iPhone and iPad companion (iOS 17+) runs the Android app’s Compose screens: **Office**, **Workers**, **Board** and **Me**. Pair it with your Mac to move between floors, hire workers, answer questions, use Thread or Raw TTY, and open Whiteboard cards. **Me → Appearance** has the same artwork and typography as Android.
+The iPhone and iPad companion (iOS 17+) runs the Android app’s Compose screens: **Office**, **Workers**, **Board** and **Me**. Pair it with your Mac to move between floors, hire workers, answer questions, use Thread or Raw TTY, open a worker’s existing pull request, and open Whiteboard cards. **Me → Appearance** has the same artwork and typography as Android.
 
 ## Pair a device
 
