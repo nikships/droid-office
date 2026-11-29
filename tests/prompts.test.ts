@@ -21,7 +21,6 @@ import {
   placeholders,
   promptText,
   pullPromptVars,
-  shipPromptVars,
   withoutReminders,
   workerBranchPolicy,
   workerMessageVars,
@@ -104,30 +103,6 @@ test('automatic notices label the office as their source', () => {
     assert.match(PROMPTS[id].text, /^Droid Office notice:/, id);
   }
   assert.match(PROMPTS['subagent.nudge'].text, /not a message from a worker/);
-});
-
-test('Commit & open PR asks the worker to ship its checkout, from its task card, on either forge', () => {
-  const github = fillPrompt(PROMPTS['changes.ship'].text, shipPromptVars('github', { title: 'Fix Login Redirect', summary: 'Tracing why expired sessions still reach the dashboard', branch: 'office/pixel-1', base: 'main' }));
-  assert.equal(
-    github,
-    [
-      'Commit your work in your checkout and open a pull request for it.',
-      '',
-      'Your task, as the card above your desk sums it up: "Fix Login Redirect"',
-      '',
-      'Tracing why expired sessions still reach the dashboard',
-      '',
-      '1. Look over what is uncommitted (`git status`, `git diff`) and commit it on `office/pixel-1` with a message that says what changed and why. Leave out anything that should not be committed, like build output or secrets, and say what you left out.',
-      '2. Push `office/pixel-1` to origin.',
-      '3. Open a pull request against `main` with `gh`. Title it after the task, and say in the description what changed, why, and how you checked it.',
-      '4. Reply with its link.',
-    ].join('\n'),
-  );
-
-  // Across repositories, with a merge request already open and no summary: the empty line goes.
-  const gitlab = fillPrompt(PROMPTS['changes.ship'].text, shipPromptVars('gitlab', { title: 'Add Dark Mode', branch: 'office/nova-2', base: 'develop', folder: 'web', pr: 9 }));
-  assert.match(gitlab, /^Commit your work in the `web` folder of your workspace and open a merge request for it\.\n\nYour task, as the card above your desk sums it up: "Add Dark Mode"\n\n1\. /);
-  assert.match(gitlab, /3\. Merge request !9 is already open for `office\/nova-2`, so the push updates it\. If its description no longer says what the branch does, update it with `glab`\./);
 });
 
 // What the boards sent before their prompts could be rewritten, word for word, on each forge.

@@ -2,8 +2,6 @@ import { openTerminalRenderer } from './terminal-renderer';
 import type { WTermAdapter } from '../term-engine/wterm';
 import { createWebTerminal } from '../term-engine/web-terminal';
 import { changedImageType, type ChangedFile, type ChangesState, type ServerMsg } from '../../shared/protocol';
-import { shipPromptVars } from '../../shared/prompts';
-import { isAsleep } from '../../shared/status';
 import { loadFonts, TERM_FONT } from '../fonts';
 import type { Net } from '../net';
 import { store, words } from '../state';
@@ -11,14 +9,12 @@ import { withToken } from '../token';
 import { onTermTheme, termTheme } from '../term-theme';
 import { h, openModal, toast, type Modal } from './dom';
 import { colorDot, emptyState } from './kit';
-import { confirmDialog, openPrompt } from './prompt';
-import { officePrompt } from './prompts';
 import { onTermFontSize, termFontSize } from './term-font';
 import { followTerminalPrefs, terminalOptions } from './terminal-prefs';
 
 // The Changes window at a desk: the files a worker changed and their diff against the branch the
-// office was opened on, refreshed while the worker works, with commit / discard / view an existing PR, and
-// Commit & open PR, which asks the worker itself to do both. T swaps the diff for its terminal.
+// office was opened on, refreshed while the worker works, read-only apart from a link to an existing PR.
+// T swaps the diff for its terminal.
 
 let current: { workerId: string; repo(): string | undefined; show(repo?: string): void; logging(): boolean; modal: Modal } | null = null;
 const listeners = new Set<(msg: ServerMsg) => void>();
@@ -128,14 +124,6 @@ function renderPreview(workerId: string, repo: string | undefined, f: ChangedFil
   );
 }
 
-/** Why Commit & open PR can't be asked for in this checkout now, or '' when it can. */
-function shipBlocker(s: ChangesState, name: string, asleep: boolean, uncommitted: number): string {
-  if (asleep) return `${name} is asleep: press R at its desk first`;
-  if (!s.branch || !s.prBase) return "This checkout isn't on a branch of its own";
-  if (s.pr) return uncommitted ? '' : `Nothing uncommitted to add to ${words().pr} ${words().ref(s.pr.number)}`;
-  return uncommitted || s.ahead ? '' : `Nothing on ${s.branch} that ${s.prBase} lacks yet`;
-}
-
 /**
  * The Changes window for a worker. A worker across repositories (see WorkerInfo.repos) gets a tab per
  * repository, its own floor's first; `repo` opens on another floor's one. `log: false` (a share link,
@@ -171,11 +159,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   const changesBody = h('div.changes-body', {}, files, diff);
   const logHost = h('div.changes-log.hidden', { tabindex: '0', 'aria-label': `${info.name}'s terminal` });
   const summary = h('span.grow');
-  const discardBtn = h('button.btn', { type: 'button', title: 'Throw away every uncommitted change in this checkout' }, 'Discard all');
-  const commitBtn = h('button.btn', { type: 'button', title: 'git add -A && git commit' }, 'Commit…');
   const prSlot = h('span.pr-slot');
-  // Only an agent can be asked to ship its work; a shell would run the prompt as a command.
-  const shipBtn = info.kind === 'agent' ? h('button.btn.accent', { type: 'button' }, `Commit & open ${words().pr}`) : null;
   const tabs = h('nav.tabs.changes-tabs', { role: 'tablist', 'aria-label': 'Repositories' });
   const el = h(
     'div.modal.full.desk-changes',
@@ -184,7 +168,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     tabs,
     changesBody,
     logHost,
-    h('footer', {}, summary, discardBtn, commitBtn, prSlot, shipBtn),
+    h('footer', {}, summary, prSlot),
   );
 
   /** The worker's terminal, read-only, made the first time T shows it and attached until the window closes. */
@@ -257,12 +241,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   diffViewBtn.addEventListener('click', () => setView('diff'));
   logViewBtn.addEventListener('click', () => setView('log'));
 
-  /** The task card as a commit message or pull request text: its name, then its summary. */
-  const taskText = () => {
-    const task = store.workers.get(workerId)?.task;
-    return task ? [task.name.trim(), task.summary.trim()].filter(Boolean).join('\n\n') : '';
-  };
-
   const where = () => (state?.dir ? state.dir : 'the project folder');
 
   const requestDiff = () => {
@@ -320,19 +298,12 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   const renderDiffHead = () => {
     const f = state?.files.find((x) => x.path === selected);
     if (!f) return diffHead.replaceChildren();
-    const discardOne = h('button.btn.sm', { type: 'button', title: 'Throw away the uncommitted changes to this file' }, 'Discard');
-    discardOne.addEventListener('click', () =>
-      confirmDialog(`Discard the changes to ${f.path.split('/').pop()}?`, `This puts ${f.path} back to the last commit in ${where()}. ${f.status === '?' ? 'The file is deleted.' : 'Committed changes stay.'}`, 'Discard', () =>
-        net.send({ t: 'changes.discard', workerId, path: f.path, repo }),
-      ),
-    );
     diffHead.replaceChildren(
       statusLetter(f),
       f.from ? h('span.path', { title: `${f.from} → ${f.path}` }, `${f.from} → ${f.path}`) : pathLabel(f.path),
       h('span.word', {}, f.uncommitted ? `${STATUS_WORD[f.status]} · not committed` : STATUS_WORD[f.status]),
       plusMinus(f.additions, f.deletions, f.binary),
     );
-    if (f.uncommitted && !state?.busy) diffHead.append(discardOne);
   };
 
   const renderFooter = () => {
@@ -351,17 +322,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
       if (!s.dir) bits.push(h('span', { title: "This worker works in the project folder itself, so this is everything uncommitted there — everyone's edits, not just its own." }, 'shared project folder'));
       else bits.push(h('span.where', { title: `Its own worktree at ${s.dir}` }, s.dir));
       summary.append(...bits.filter(Boolean).map((b) => (typeof b === 'string' ? h('span', {}, b) : b)));
-    }
-    discardBtn.disabled = busy || !uncommitted;
-    commitBtn.disabled = busy || !uncommitted;
-    commitBtn.textContent = uncommitted ? `Commit ${uncommitted} file${uncommitted > 1 ? 's' : ''}…` : 'Commit…';
-    if (shipBtn) {
-      const w = store.workers.get(workerId) ?? info;
-      const why = s && !busy && !s.error ? shipBlocker(s, w.name, isAsleep(w.status), uncommitted) : '';
-      shipBtn.disabled = !s || busy || !!s.error || !!why;
-      shipBtn.textContent = s?.pr ? `Commit & push to ${words().ref(s.pr.number)}` : `Commit & open ${words().pr}`;
-      shipBtn.title =
-        why || `Asks ${w.name} to commit everything here and ${s?.pr ? `push it to ${words().pr} ${words().ref(s.pr.number)}` : `open a ${words().pull} against ${s?.prBase ?? 'the base branch'}`}, with the message from its task card`;
     }
     prSlot.replaceChildren();
     if (s?.pr) prSlot.append(h('a.btn.primary', { href: s.pr.url, target: '_blank', rel: 'noopener', title: `Open on ${words().site}` }, `${words().pr} ${words().ref(s.pr.number)} ↗`));
@@ -436,58 +396,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     e.preventDefault();
   });
 
-  discardBtn.addEventListener('click', () => {
-    const n = state?.files.filter((f) => f.uncommitted).length ?? 0;
-    confirmDialog(
-      `Discard all uncommitted changes at ${info.name}'s desk?`,
-      `This puts ${n} file${n === 1 ? '' : 's'} in ${where()} back to the last commit and deletes new files. Commits stay.${state?.dir ? '' : " That folder is shared: anyone's uncommitted edits there go too."}`,
-      'Discard everything',
-      () => net.send({ t: 'changes.discard', workerId, repo }),
-    );
-  });
-  commitBtn.addEventListener('click', () => {
-    const n = state?.files.filter((f) => f.uncommitted).length ?? 0;
-    openPrompt({
-      title: `Commit ${n} file${n === 1 ? '' : 's'}`,
-      subtitle: `Stages everything in ${where()} and commits it${state?.branch ? ` on ${state.branch}` : ''}.`,
-      initial: taskText(),
-      placeholder: 'What changed, and why',
-      submitLabel: 'Commit',
-      recall: false,
-      onSubmit: (text) => net.send({ t: 'changes.commit', workerId, message: text, repo }),
-    });
-  });
-  shipBtn?.addEventListener('click', () => {
-    const s = state;
-    const w = store.workers.get(workerId);
-    if (!s?.branch || !s.prBase || !w) return;
-    const { branch: branchName, prBase } = s;
-    // Across repositories each checkout is a folder of the workspace the worker starts in.
-    const folder = w.repos?.length ? (repo ? w.repos.find((r) => r.floor === repo)?.name : w.worktree?.path.split(/[\\/]/).pop()) : undefined;
-    const send = (title: string, summary: string) => {
-      const prompt = officePrompt('changes.ship', shipPromptVars(store.project?.forge, { title, summary, branch: branchName, base: prBase, folder, pr: s.pr?.number }));
-      net.send({ t: 'worker.prompt', workerId, prompt, queue: w.status === 'working' });
-      toast(`🌿 Asked ${w.name} to commit${s.pr ? ` and push to ${words().pr} ${words().ref(s.pr.number)}` : ` and open a ${words().pull}`}`);
-      if (view !== 'log') {
-        setView('log');
-        term?.scrollToBottom();
-      }
-    };
-    const name = w.task?.name.trim() ?? '';
-    const about = w.task?.summary.trim() ?? '';
-    if (name && about) return send(name, about);
-    openPrompt({
-      title: s.pr ? `Commit & push to ${words().pr} ${words().ref(s.pr.number)}` : `Commit & open a ${words().pull}`,
-      subtitle: `${w.name} has no task card to write it from yet, so say what this work is. The first line is the title; the rest is the description. ${w.name} commits it, pushes ${branchName} and ${s.pr ? `updates ${words().pr} ${words().ref(s.pr.number)}` : `opens a ${words().pr} against ${prBase}`}.`,
-      initial: taskText() || (s.subject ?? ''),
-      placeholder: 'Title',
-      submitLabel: `Ask ${w.name}`,
-      onSubmit: (text) => {
-        const [first, ...rest] = text.split('\n');
-        send(first.trim(), rest.join('\n').trim());
-      },
-    });
-  });
   terminalBtn.addEventListener('click', () => {
     onTerminal?.();
     modal.close();

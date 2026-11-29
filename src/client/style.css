@@ -913,7 +913,6 @@ label.choice:has(> input:disabled) { opacity: .5; cursor: default; }
 .changes-diff .dh:empty { display: none; }
 .changes-diff .dh .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--text); text-transform: none; letter-spacing: 0; }
 .changes-diff .dh .word { color: var(--text-secondary); white-space: nowrap; }
-.changes-diff .dh .btn { padding: 3px 10px; }
 .diff-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .diff-lines { font: 12.5px/1.45 var(--font-mono); tab-size: 4; padding-bottom: 12px; }
 .dl { display: flex; min-height: 1.45em; }
@@ -937,6 +936,7 @@ label.choice:has(> input:disabled) { opacity: .5; cursor: default; }
 .changes-empty .big { font-size: 48px; line-height: 1; margin-bottom: 8px; }
 .changes-empty p { margin: 6px 0 0; }
 .changes-empty .note { font-size: 13px; }
+.modal.desk-changes footer { min-height: calc(var(--control-h) + var(--space-3) * 2 + 1px); }
 .modal.desk-changes footer .grow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font: 400 11px var(--font-mono); color: var(--text-secondary); }
 .modal.desk-changes footer .grow > * + *::before { content: '·'; margin-right: 6px; color: var(--text-tertiary); }
 .modal.desk-changes footer .grow > .spinner + *::before { content: none; }
