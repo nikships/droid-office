@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
-import { GUEST_WS_PROTOCOL, type GuestLinkCreated, type GuestLinksState, type GuestPreset } from '../src/shared/guest-links.js';
+import { readMenu } from '../src/shared/asks.js';
+import { CHAT_ATTACHMENT_PATH, type ChatAttachment } from '../src/shared/floor-chat.js';
+import { GUEST_WS_PROTOCOL, type GuestAuditPage, type GuestLinkCreated, type GuestLinksState, type GuestPreset } from '../src/shared/guest-links.js';
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../src/shared/protocol.js';
 
 const DNS = 'office.guest-test.ts.net';
@@ -116,7 +119,7 @@ function watch(t: TestContext, ws: WebSocket) {
 }
 
 /** `commits`: each project gets a first commit, so a worker can have worktrees of them. */
-async function rig(t: TestContext, { commits = false } = {}) {
+async function rig(t: TestContext, { commits = false, session = 'process.stdin.resume();' } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'guest-ws-'));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }));
   const { bin, log } = stubTailscale(root);
@@ -133,9 +136,9 @@ async function rig(t: TestContext, { commits = false } = {}) {
   assert.equal(cfg.tailscaleBin, bin);
   cfg.port = 0;
   if (commits) {
-    // A stand-in Droid: a session just waits, and the office's checks (--version, doctor) find it not installed.
+    // A stand-in Droid: checks find it not installed, while interactive sessions run inside a real PTY.
     const fake = path.join(root, 'fake-droid');
-    writeFileSync(fake, "#!/usr/bin/env node\nif (process.argv[2] === '--version' || process.argv[2] === 'doctor') process.exit(1);\nprocess.stdin.resume();\n", { mode: 0o755 });
+    writeFileSync(fake, `#!/usr/bin/env node\nif (process.argv[2] === '--version' || process.argv[2] === 'doctor') process.exit(1);\n${session}\n`, { mode: 0o755 });
     cfg.agentCmd = fake;
   }
   // Unset in tests so they never publish; this one publishes to the stub only.
@@ -153,7 +156,7 @@ async function rig(t: TestContext, { commits = false } = {}) {
     const res = await fetch(`${base}${p}`, { method, headers: { origin: base, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: res.status, body: (await res.json()) as T };
   };
-  const owner = watch(t, new WebSocket(`${base.replace('http:', 'ws:')}/ws?name=Owner`, { origin: base }));
+  const owner = watch(t, new WebSocket(`${base.replace('http:', 'ws:')}/ws?client=dashboard&name=Owner`, { origin: base }));
   const welcome = await owner.wait('welcome');
   const alphaId = welcome.floor!;
   const added = await owner.act({ t: 'floor.add', dir: beta });
@@ -189,7 +192,7 @@ async function rig(t: TestContext, { commits = false } = {}) {
     return { id: r.body.link.id, token: new URL(r.body.url).hash.slice('#g='.length) };
   };
   const guest = (token: string, query = 'client=dashboard') => watch(t, new WebSocket(`ws://127.0.0.1:${backend}/ws?${query}`, [GUEST_WS_PROTOCOL, token], { headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN } }));
-  return { office, base, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
+  return { office, root, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
 }
 
 test('an edit-office guest cannot read or change the office-wide shell integration switch', async (t) => {
@@ -331,4 +334,147 @@ test('guests read workers through their Thread: no terminal stream, no resizing,
     [],
     'no frame names a shell',
   );
+});
+
+test('a worker viewer can chat, type and share a file with their floor, but not another floor or after their worker leaves', async (t) => {
+  const r = await rig(t, { commits: true });
+  const { owner, alphaId, betaId } = r;
+  const hired = await owner.act({ t: 'worker.spawn', deskId: 'auto', kind: 'agent' });
+  assert.ok(hired.ok, hired.error);
+  const link = await r.link('Alice', 'view-worker', { floorId: alphaId, workerId: hired.workerId });
+  const worker = r.guest(link.token);
+  const betaLink = await r.link('Bob', 'view-floor', { floorId: betaId });
+  const beta = r.guest(betaLink.token);
+  assert.deepEqual((await worker.wait('chat.snapshot')).you, { id: link.id, name: 'Alice' });
+  assert.deepEqual((await beta.wait('chat.snapshot')).messages, []);
+  const secondTab = r.guest(link.token);
+  await secondTab.wait('chat.snapshot');
+  worker.send({ t: 'chat.typing', floor: alphaId, typing: true });
+  const presence = await owner.wait('chat.presence', (m) => m.members.some((p) => p.typing));
+  assert.deepEqual(
+    presence.members.map((p) => [p.name, p.typing]),
+    [
+      ['Owner', false],
+      ['Alice', true],
+    ],
+  );
+
+  const attachment = async (token: string, floor: string, query: string, bytes?: string) => {
+    const req = request(`http://127.0.0.1:${r.backend}${CHAT_ATTACHMENT_PATH}?floor=${floor}&${query}`, {
+      method: bytes === undefined ? 'GET' : 'POST',
+      headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}` },
+    });
+    const response = once(req, 'response');
+    req.end(bytes);
+    const [res] = (await response) as [IncomingMessage];
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk);
+    return { status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() };
+  };
+  const uploaded = await attachment(link.token, alphaId, 'name=agenda.txt', 'Schedule a design review');
+  assert.equal(uploaded.status, 200);
+  const file: ChatAttachment = JSON.parse(uploaded.body);
+  const query = `id=${file.id}`;
+  assert.equal((await attachment(link.token, alphaId, query)).status, 404, 'not published until sent');
+  assert.ok((await worker.act({ t: 'chat.send', floor: alphaId, text: 'Agenda for people', attachment: file.id })).ok);
+  const sent = (await owner.wait('chat.message', (m) => m.message.text === 'Agenda for people')).message;
+  assert.deepEqual(sent.from, { id: link.id, name: 'Alice' });
+  assert.deepEqual(sent.attachment, { id: file.id, name: 'agenda.txt', size: 24, image: false });
+  const downloaded = await attachment(link.token, alphaId, query);
+  assert.equal(downloaded.body, 'Schedule a design review');
+  assert.match(downloaded.headers['content-disposition']!, /^attachment;/);
+  assert.equal((await attachment(betaLink.token, alphaId, query)).status, 404);
+  assert.equal((await attachment(link.token, betaId, 'name=wrong.txt', 'elsewhere')).status, 404);
+  assert.equal((await worker.act({ t: 'chat.send', floor: betaId, text: 'wrong floor' })).ok, false);
+  assert.ok((await owner.act({ t: 'chat.send', floor: alphaId, text: 'See you there' })).ok);
+  assert.equal((await secondTab.wait('chat.message', (m) => m.message.text === 'See you there')).message.from.name, 'Owner');
+  const other = r.guest((await r.link('Casey', 'view-office')).token);
+  assert.deepEqual(
+    (await other.wait('chat.snapshot')).messages.map((m) => m.text),
+    ['Agenda for people', 'See you there'],
+  );
+  other.send({ t: 'floor.go', floor: betaId });
+  assert.deepEqual((await other.wait('chat.snapshot', (m) => m.floor === betaId)).messages, []);
+  const since = other.messages.length;
+  assert.ok((await owner.act({ t: 'worker.kill', workerId: hired.workerId!, cleanup: 'all' })).ok);
+  assert.equal((await attachment(link.token, alphaId, query)).status, 404);
+  assert.equal((await worker.act({ t: 'chat.send', floor: alphaId, text: 'no longer on this floor' })).ok, false);
+  assert.ok((await owner.act({ t: 'chat.send', floor: alphaId, text: 'After departure' })).ok);
+  for (const s of [worker, beta, other]) {
+    s.send({ t: 'ping', at: 456 });
+    await s.wait('pong', (m) => m.at === 456);
+    assert.ok(!s.messages.some((m) => m.t === 'chat.message' && m.message.text === 'After departure'));
+  }
+  for (const messages of [beta.messages, other.messages.slice(since)]) assert.ok(!messages.some((m) => (m.t === 'chat.message' || m.t === 'chat.presence') && m.floor === alphaId));
+});
+
+test('worker inputs have human receipts, the PTY gets only the prompts, and only a named editor can approve', async (t) => {
+  // The captured Droid permission screen in guest-policy.test.ts, with a harmless command. The session
+  // records its actual PTY input and reports this ask through the normal hooks after two submitted prompts.
+  const screen = ['  Execute: pwd', '', '> 1. Yes, allow', '  2. Yes, and always allow low risk commands', '  3. No, cancel', '', '  ↑↓ navigate   Enter select   Esc cancel'];
+  const session = String.raw`
+const fs = require('node:fs');
+const { DROID_OFFICE_HOOK_URL: url, DROID_OFFICE_WORKER_ID: id, DROID_OFFICE_HOOK_TOKEN: token } = process.env;
+async function hook(event, fields = {}) {
+  const res = await fetch(url + '/hooks/droid?worker=' + id + '&v=2&event=' + event, { method: 'POST', headers: { authorization: 'Bearer ' + token }, body: JSON.stringify({ session_id: 'floor-chat-test', hook_event_name: event, ...fields }) });
+  if (!res.ok) throw Error(event + ': ' + res.status);
+}
+let typed = '', asked = false;
+process.stdin.setRawMode(true);
+process.stdin.on('data', async (data) => {
+  fs.appendFileSync(__dirname + '/typed', data);
+  typed += data;
+  if (!asked && typed.split('\r').length >= 3 && typed.includes('\x1b[201~')) {
+    asked = true;
+    process.stdout.write('\x1b[2J\x1b[H' + ${JSON.stringify(screen.join('\r\n'))});
+    await hook('PreToolUse', { tool_name: 'Execute', tool_input: { command: 'pwd' } });
+    await hook('Notification', { notification_type: 'permission_prompt' });
+  } else if (asked && data.toString() === '\r') {
+    await hook('PostToolUse', { tool_name: 'Execute' });
+  }
+});
+hook('SessionStart');`;
+  const r = await rig(t, { commits: true, session });
+  const { alphaId: floor, owner } = r;
+  const hired = await owner.act({ t: 'worker.spawn', deskId: 'auto', kind: 'agent' });
+  assert.ok(hired.ok, hired.error);
+  const workerId = hired.workerId!;
+  await owner.wait('worker.update', (m) => m.worker.id === workerId && m.worker.sessionId === 'floor-chat-test');
+  const view = r.guest((await r.link('Reader', 'view-floor', { floorId: floor })).token);
+  const edit = r.guest((await r.link('Taylor', 'edit-floor', { floorId: floor })).token);
+  for (const s of [view, edit]) await s.wait('chat.snapshot');
+  await view.act({ t: 'thread.watch', workerId, on: true });
+  assert.ok((await edit.act({ t: 'chat.send', floor, text: 'Humans only: meeting at noon' })).ok);
+  const prompt = { t: 'worker.prompt', workerId, prompt: 'Check the folder.' } as const;
+  assert.equal((await view.act(prompt)).ok, false);
+  // Even identical text is attributed to the correct person.
+  for (const s of [owner, edit]) assert.ok((await s.act(prompt)).ok);
+  await owner.wait('worker.update', (m) => m.worker.id === workerId && m.worker.ask?.kind === 'permission');
+  const approve = { t: 'worker.answer', workerId, menu: readMenu(screen)!, choice: 1 } as const;
+  assert.equal((await view.act(approve)).ok, false);
+  const accepted = await edit.act(approve);
+  assert.ok(accepted.ok, accepted.error);
+  const seen = await view.wait('thread.receipts', (m) => m.workerId === workerId && m.receipts.at(-1)?.action === 'approved');
+  assert.deepEqual(
+    seen.receipts.map((r) => [r.name, r.action, r.detail]),
+    [
+      ['Owner', 'prompted', prompt.prompt],
+      ['Taylor', 'prompted', prompt.prompt],
+      ['Taylor', 'approved', 'pwd: Yes, allow'],
+    ],
+  );
+  const { body } = await r.api<GuestAuditPage>('GET', '/api/guest-links/audit');
+  assert.deepEqual(
+    body.entries.map((e) => [e.linkLabel, e.action, e.target.workerId]),
+    [
+      ['Taylor', 'permission.approve', workerId],
+      ['Taylor', 'prompt', workerId],
+    ],
+  );
+  const raw = readFileSync(path.join(r.root, 'typed'), 'utf8');
+  assert.deepEqual(
+    [...raw.matchAll(/\x1b\[200~([\s\S]*?)\x1b\[201~/g)].map((m) => m[1]),
+    [prompt.prompt, prompt.prompt],
+  );
+  assert.doesNotMatch(raw, /Taylor|Owner|Reader|Humans only|meeting at noon/);
 });

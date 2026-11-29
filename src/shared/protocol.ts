@@ -2,6 +2,7 @@
 
 import type { Look } from './avatar.js';
 import type { Forge } from './floors.js';
+import type { ChatMessage, ChatPerson } from './floor-chat.js';
 import type { GuestSession } from './guest-links.js';
 import type { DecorPlacement, Decoration } from './decor.js';
 import type { FactoryFeatureId, FactoryState } from './factory.js';
@@ -877,6 +878,8 @@ export type ClientMsg = ClientMessage & {
 
 type ClientMessage =
   | { t: 'profile'; name: string; color: string; look: Look }
+  | { t: 'chat.send'; floor: string; text: string; attachment?: string }
+  | { t: 'chat.typing'; floor: string; typing: boolean }
   /**
    * With `issue`, the worker is there for that GitHub issue: it's assigned on GitHub (so it moves to In progress).
    * `deskId` is a seat's id, or AUTO_DESK (`"auto"`) for the first free desk on the sender's floor (then the first free bean bag).
@@ -1129,7 +1132,19 @@ export interface Arrival {
   removed?: boolean;
 }
 
+/** Accepted inputs in the human-facing Thread. Never part of a Droid message or terminal. */
+export interface ThreadReceipt {
+  at: number;
+  name: string;
+  action: 'prompted' | 'approved' | 'declined' | 'answered';
+  detail: string;
+}
+
 export type ServerMsg =
+  | { t: 'chat.snapshot'; floor: string; you: ChatPerson; messages: ChatMessage[] }
+  | { t: 'chat.message'; floor: string; message: ChatMessage }
+  | { t: 'chat.presence'; floor: string; members: (ChatPerson & { typing: boolean })[] }
+  | { t: 'thread.receipts'; workerId: string; receipts: ThreadReceipt[] }
   /** `presentation` is how the clients show `entries`: the rows for them, built over everything the office has read (src/shared/thread-presentation.ts). */
   | { t: 'thread.snapshot'; workerId: string; request: string; before?: number; push?: boolean; sessionId?: string; child?: string; entries: ThreadEntry[]; hasMore: boolean; presentation?: ThreadPresentation; error?: string }
   /** The watched local worker's turn as it happens; replaces its previous live state wholesale. */

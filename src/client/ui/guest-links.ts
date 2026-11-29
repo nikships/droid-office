@@ -117,9 +117,9 @@ export function openShare(feed: ShareFeed, onChange?: (state: ShareState | strin
   const status = h('p.note.hidden', { role: 'status', 'aria-live': 'polite' });
 
   // ---- Create ----------------------------------------------------------------------------------
-  const labelInput = h('input.input', { type: 'text', maxlength: GUEST_LABEL_MAX, placeholder: 'Alex - PR review', autocomplete: 'off', spellcheck: 'false' });
+  const labelInput = h('input.input', { type: 'text', maxlength: GUEST_LABEL_MAX, placeholder: 'Alex', autocomplete: 'off', spellcheck: 'false' });
   const labelError = h('p.field-error.hidden', { role: 'alert' });
-  const labelField = field('Label', labelInput, 'Who it’s for or why. It names the link here and in guest activity.');
+  const labelField = field('Teammate’s name', labelInput, 'Create one link per person. Anyone using it appears under this name in floor chat and worker activity.');
   labelField.append(labelError);
   const presetPicker = choices(
     'share-preset',

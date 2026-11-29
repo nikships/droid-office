@@ -11,6 +11,7 @@ import {
   guestFloorView,
   guestMission,
   guestOutbound,
+  guestSeesChat,
   guestSeesFloor,
   guestSeesWorker,
   type GuestScopeGrant,
@@ -229,6 +230,22 @@ test('floors: scoped links only ever return to their own floor, office links mov
 const ctx = (over: Partial<GuestSendContext> = {}): GuestSendContext => ({ via: 'all', here: 'A', ...over });
 const out = (preset: GuestPreset, msg: unknown, c = ctx()) => guestOutbound(GRANTS[preset], msg as ServerMsg, c, world);
 const worker = (id: string) => ({ id, name: id }) as WorkerInfo;
+
+test('all five presets can chat on their current open floor; a worker link loses its room with its worker', () => {
+  for (const preset of GUEST_PRESETS) {
+    const grant = GRANTS[preset];
+    for (const floor of ['A', 'B', 'C', ROOF]) {
+      const visible = floor === 'A' || (floor === 'B' && OFFICE.has(preset));
+      assert.equal(guestSeesChat(grant, floor, world), visible, `${preset} attachments on ${floor}`);
+      for (const here of ['A', 'B', null]) {
+        const allowed = visible && here === floor;
+        for (const t of ['chat.send', 'chat.typing']) assert.equal(!!guestAdmit(grant, { t, floor }, here, world), allowed, `${preset} ${t} ${here} to ${floor}`);
+        for (const t of ['chat.snapshot', 'chat.presence', 'chat.message']) assert.equal(!!out(preset, { t, floor }, ctx({ here })), allowed, `${preset} ${t} ${here} from ${floor}`);
+      }
+    }
+  }
+  for (const workerId of ['gone', 'b1', 's1']) assert.equal(guestSeesChat({ ...GRANTS['view-worker'], workerId }, 'A', world), false);
+});
 
 test('outbound: owner-only messages never reach a guest, worker and floor messages only in scope', () => {
   const dropped = Object.entries(GUEST_OUTBOUND)

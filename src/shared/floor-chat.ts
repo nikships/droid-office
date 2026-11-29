@@ -1,0 +1,26 @@
+/** Floor chat is a web companion conversation between people, not a worker input. */
+export const CHAT_ATTACHMENT_PATH = '/api/chat/attachment';
+export const CHAT_FILE_BYTES = 8 * 1024 * 1024;
+export const CHAT_TEXT_MAX = 4000;
+export const CHAT_MESSAGES_MAX = 100;
+
+export interface ChatPerson {
+  /** The owner or the link id, never a link credential. Multiple tabs are one person. */
+  id: string;
+  name: string;
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  size: number;
+  image: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  at: number;
+  from: ChatPerson;
+  text: string;
+  attachment?: ChatAttachment;
+}

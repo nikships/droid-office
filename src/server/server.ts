@@ -37,6 +37,7 @@ import { mountSubscriptions } from './subscriptions/index.js';
 import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from './machine.js';
 import { Building, type FloorDef } from './building.js';
 import { FloorActivity } from './floor-activity.js';
+import { chatPerson } from './floor-chat.js';
 import { Floor, type FloorContext } from './floor.js';
 import { Sky } from './sky.js';
 import { LeaveOnMerge } from './leave-on-merge.js';
@@ -50,7 +51,7 @@ import { OfficePrompts } from './prompts.js';
 import { HotReload, sourceAppDir } from './hot-reload.js';
 import { TrackpadHaptics } from './haptics.js';
 import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
-import type { Arrival, ClientMsg, FloorInfo, FloorView, WorkerInfo } from '../shared/protocol.js';
+import type { Arrival, ClientMsg, FloorInfo, FloorView, ThreadReceipt, WorkerInfo } from '../shared/protocol.js';
 import { AUTO_DESK, isAgentEffort } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../shared/mission-control.js';
@@ -91,8 +92,8 @@ import { createAccess } from './server-runtime/access.js';
 import { createHttpHandler } from './server-runtime/http.js';
 import { createFloorHttp } from './server-runtime/floor-http.js';
 import { createGuestHttp } from './server-runtime/guest-http.js';
-import { createGuestGate, guestName } from './server-runtime/guest-gate.js';
-import { GUEST_ORCHESTRATOR_BLOCKED, type GuestNamed } from '../shared/guest-policy.js';
+import { createGuestGate, guestAuditDetail, guestName } from './server-runtime/guest-gate.js';
+import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, type GuestNamed } from '../shared/guest-policy.js';
 import type { Client, ToastLevel } from './server-runtime/client.js';
 import { readBody, send, sameOrigin, refuseUpgrade } from './server-runtime/http-utils.js';
 import { str, num, repoOf, imageIds } from './server-runtime/validation.js';
@@ -161,6 +162,7 @@ export async function startServer(cfg: Config) {
   const hostUpdates = new HostUpdates();
   const clients = new Map<string, Client>();
   const floors = new Map<string, Floor>();
+  const threadReceipts = new Map<string, ThreadReceipt[]>();
   let closed = false;
   const transport = createClientTransport({ clients, floors });
   const { sendTo, broadcast, toFloor, termData, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
@@ -794,8 +796,11 @@ export async function startServer(cfg: Config) {
     },
     workerChanged: (floor, w, about) => {
       answers.changed(typeof w === 'string' ? w : w.id, typeof w === 'string' ? undefined : w.status);
-      if (typeof w === 'string') threadWatches?.unwatchWorker(w);
-      else threadWatches?.notifyWorker(w.id);
+      if (typeof w === 'string') {
+        threadReceipts.delete(w);
+        threadWatches?.unwatchWorker(w);
+        for (const c of clients.values()) if (c.guest?.workerId === w) floor.chat.leave(c);
+      } else threadWatches?.notifyWorker(w.id);
       if (typeof w === 'string' || w.status !== 'needs_input') clearOffFloorThrottle(typeof w === 'string' ? w : w.id);
       if (floors.get(floor.id) === floor) {
         if (typeof w === 'string') broadcast({ t: 'building.remove', floor: floor.id, workerId: w }, undefined, false, about);
@@ -1104,6 +1109,10 @@ export async function startServer(cfg: Config) {
     return (wanted ? floors.get(wanted) : undefined) ?? floors.values().next().value;
   };
 
+  const joinChat = (c: Client, floor: Floor) => {
+    if (c.dashboard && (!c.guest || guestSeesChat(c.guest, floor.id, guestGate.world))) floor.chat.join(c, sendTo);
+  };
+
   const onConnection = (ws: WebSocket, url: URL, device?: PairedDevice, guest?: GuestGrant) => {
     const id = randomBytes(5).toString('hex');
     // Back on the floor they were on before a reload, a restart or closing the tab, else the first floor.
@@ -1180,6 +1189,7 @@ export async function startServer(cfg: Config) {
     screensOf(client, floor);
     if (floor) sendBoard(client, floor);
     if (floor) sendTo(client, { t: 'visits', visits: floor.visits.list() });
+    if (floor) joinChat(client, floor);
     floorsChanged();
     if (floor) {
       floor.arrived(!guest);
@@ -1200,6 +1210,7 @@ export async function startServer(cfg: Config) {
     });
     ws.on('close', () => {
       clients.delete(id);
+      floorOf(client)?.chat.leave(client);
       unregisterGuest?.();
       for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.get(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
       orchestrator.workers.detachAll(id);
@@ -1234,6 +1245,7 @@ export async function startServer(cfg: Config) {
     screensOf(c, floor);
     sendBoard(c, floor);
     sendTo(c, { t: 'visits', visits: floor.visits.list() });
+    joinChat(c, floor);
     floor.arrived(!c.guest);
     if (!c.guest) floor.workers.wakeAll();
     officeVibes.syncViewers(true);
@@ -1286,7 +1298,10 @@ export async function startServer(cfg: Config) {
         sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
       } else sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
-    for (const w of floor.everyone()) threadWatches?.unwatchWorker(w.id);
+    for (const w of floor.everyone()) {
+      threadReceipts.delete(w.id);
+      threadWatches?.unwatchWorker(w.id);
+    }
     floors.delete(floor.id);
     floorActivity.forget(floor.id);
     officeVibes.dropFloor(floor.id);
@@ -1300,6 +1315,7 @@ export async function startServer(cfg: Config) {
   const leave = (c: Client, at?: { x: number; y: number; z: number; rotY: number }) => {
     const was = floorOf(c);
     if (was) {
+      was.chat.leave(c);
       was.workers.detachAll(c.id);
       was.shell.detach(c.id);
       was.cloud.detachAll(c.id);
@@ -1367,12 +1383,13 @@ export async function startServer(cfg: Config) {
 
   const handleBoardCommand = createBoardCommands({ floorOf, sendTo, toastFloor });
 
+  const workerInfo = (id: string) => workersOf(id)?.get(id) ?? cloud.find(id)?.info;
   const guestGate = createGuestGate({
     floors,
     guestLinks,
     guestAudit,
     sendTo,
-    workerInfo: (workerId) => workersOf(workerId)?.get(workerId) ?? cloud.find(workerId)?.info,
+    workerInfo,
   });
 
   const handleMessage = (c: Client, msg: ClientMsg) => {
@@ -1388,9 +1405,11 @@ export async function startServer(cfg: Config) {
       settleGuest = (error) => {
         if (settled) return;
         settled = true;
-        if (!error) guestGate.record(guest, msg, admitted);
+        if (!error) guestGate.record(guest, msg, admitted, ask);
       };
     }
+    // Taking the answer can clear the live ask before its receipt. Keep what the worker actually asked.
+    const ask = msg.t === 'worker.answer' ? workerInfo(msg.workerId)?.ask : undefined;
     const who = c.peer.name;
     const requestId = str(msg.requestId, 64);
     let finished = false;
@@ -1405,6 +1424,17 @@ export async function startServer(cfg: Config) {
     };
     const done = (error?: string, workerId?: string, note?: string) => {
       if (!auditHeld) settleGuest?.(error);
+      if (!finished && !error && workerId && c.dashboard && (msg.t === 'worker.prompt' || msg.t === 'orchestrator.prompt' || msg.t === 'worker.answer' || ((msg.t === 'worker.spawn' || msg.t === 'worker.fork') && msg.prompt))) {
+        const outcome = guestAuditDetail(msg, { ask });
+        const action = msg.t !== 'worker.answer' ? 'prompted' : outcome.action === 'permission.approve' ? 'approved' : outcome.action === 'permission.deny' ? 'declined' : 'answered';
+        const detail = 'prompt' in msg ? str(msg.prompt, 20000) || 'Attached picture' : (outcome.detail ?? '');
+        const receipts = [...(threadReceipts.get(workerId) ?? []).slice(-11), { at: Date.now(), name: chatPerson(c).name, action, detail } satisfies ThreadReceipt];
+        threadReceipts.set(workerId, receipts);
+        for (const id of threadWatches?.viewers(workerId) ?? []) {
+          const viewer = clients.get(id);
+          if (viewer?.dashboard) sendTo(viewer, { t: 'thread.receipts', workerId, receipts });
+        }
+      }
       if (!requestId || finished) return;
       finished = true;
       sendTo(c, { t: 'action.result', requestId, ok: !error, ...(error ? { error } : {}), ...(workerId ? { workerId } : {}), ...(note ? { note } : {}) });
@@ -1453,6 +1483,9 @@ export async function startServer(cfg: Config) {
       if (requestId && targetFloor && targetFloor.id !== c.floor) {
         return done('That worker is not on the active floor. Nothing was sent.');
       }
+    }
+    if (msg.t === 'thread.watch' && msg.on === true && !msg.child && c.dashboard) {
+      sendTo(c, { t: 'thread.receipts', workerId: msg.workerId, receipts: threadReceipts.get(msg.workerId) ?? [] });
     }
     /** The floor `c` is on, or a note to them that they have to be on one. */
     const here = (): Floor | undefined => {
@@ -1695,6 +1728,14 @@ export async function startServer(cfg: Config) {
       return;
     }
     switch (msg.t) {
+      case 'chat.send':
+      case 'chat.typing': {
+        const room = floorOf(c)?.chat;
+        if (!c.dashboard || !room || c.floor !== msg.floor) return done('Join this floor before chatting.');
+        if (msg.t === 'chat.send') return done(room.post(c, msg));
+        room.typing(c, msg.typing === true);
+        return done();
+      }
       case 'profile': {
         // Display provenance only (see Client.peer).
         const name = str(msg.name, 24).trim();

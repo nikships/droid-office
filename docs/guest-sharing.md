@@ -1,14 +1,13 @@
 # External guest sharing
 
 Implemented. The owner can make a secret **share link** that opens the web companion for someone outside
-their tailnet. Each link is scoped by one of five presets. Guests are not accounts or teammates: they have
-no avatar, cursor, chat, voice or presence, and the office shows them nothing outside their link's scope
+their tailnet. Make one link per teammate; its label is the name everyone sees. A link isn't an account:
+anyone who has it can act under that name, within its preset. There are no calls or shared cursors
 (see [single-owner.md](single-owner.md)). Code says "guest link"; the UI says "Share" and "share link".
 
 ## Presets
 
-Every link has exactly one preset. View presets never change anything. Write presets act only inside
-their scope.
+Every link has exactly one preset. All five can chat; only write presets can change the office within their scope.
 
 | Preset | Scope | Can change things | Mission Control |
 | --- | --- | --- | --- |
@@ -23,6 +22,8 @@ remote MCP, share-link management and the sharing toggle, floor management, the 
 decor and the jukebox stay owner-only for every preset, including `edit-office`. The presets and their
 words are in `src/shared/guest-links.ts`.
 
+- **Floor chat.** The companion sidebar shows the people on your current floor, who is typing, and their messages. One link in multiple tabs counts as one person on that floor. Single-worker links join their worker’s floor chat while the worker is there; they do not gain access to other workers. Tell teammates which floor you are sharing before posting sensitive content. There is no per-worker chat or notification. Each floor keeps its latest 100 messages in memory, and up to 24 MiB of attachments (8 MiB each, oldest evicted first). Closing the floor or restarting the office clears both.
+- **Worker inputs.** The Thread composer and permission controls are separate from chat. Recent inputs in that worker’s Thread name who prompted, answered, approved or declined. This is a human-facing receipt, not part of Droid’s conversation. The guest audit records accepted worker writes under the guest’s name, never floor chat, typing or chat attachments.
 - **Single-floor links leave out cross-repository workers.** A `view-floor` or `edit-floor` link does not
   show a worker that also works in another floor's repository (its `repos`), because its Thread, Changes
   window and pull requests reach that repository. Share such a worker with a single-worker link (view-only;
@@ -157,6 +158,7 @@ Everything is checked on the server and denied by default.
 
   | Route | Presets | Scope check |
   | --- | --- | --- |
+  | `POST`/`GET /api/chat/attachment` | all, including view-only | visible open chat floor; downloads use only a posted attachment ID, never a path |
   | `GET /api/thread/image` (pictures by id), `GET /api/changes/file` (changed pictures) | all | worker in scope |
   | `GET /api/whiteboard/file`, `/render`, `/render/status`, `GET /api/gh/pull`, `/issue`, `/pull/diff` | office and floor presets | floor in scope |
   | `GET /api/thread/file`, `GET /api/thread/files` | write presets | worker in scope; `/api/thread/files` without a worker (the Hire dialog's `@` list): floor in scope, never for a single-worker link |
@@ -175,7 +177,7 @@ Everything is checked on the server and denied by default.
   `Sec-WebSocket-Protocol` entry; the office answers with `droid-office-guest`. The connection carries its
   grant on `Client`.
   - *Inbound.* Every message passes one gate before the message switch. `GUEST_INBOUND` in
-    `src/shared/guest-policy.ts` classifies every `ClientMsg` type as read, write or owner-only, typed so a
+    `src/shared/guest-policy.ts` classifies every `ClientMsg` type as read, write, floor chat or owner-only, typed so a
     new message type fails typecheck until it is classified. Unclassified and owner-only messages are
     refused, write messages need a write preset, and every target must be in scope
     (`src/server/server-runtime/guest-gate.ts`). A refused message gets the same generic refusal whatever
@@ -246,7 +248,7 @@ enforces every boundary itself; the page only avoids offering what the office wo
   permission prompts, hiring, interrupting, sending home, forking, resuming, rewinding, the queue, model
   and effort, git and pull requests, and Whiteboard edits. The Changes window opens only on edit presets
   (and not for cloud workers).
-- **View-only pages.** There is no Hire button, no composer, no terminal input and no answers to questions
+- **View-only pages.** There is no Hire button, no worker composer, no terminal input and no answers to questions
   or permission prompts. The worker menu offers only opening and copying. The Whiteboard is read-only:
   cards, marks and comments stay live, and nothing on the board can change. File links in Threads are
   inert, and the page never requests the routes the guest backend opens only to write
@@ -371,8 +373,9 @@ Refused attempts, and writes the forge or the office turned down, are not logged
   `?repo=`, card frames, the `full` and `limited` owner API, credential isolation between listeners, the
   menu bar counts, the Hire dialog's floor file list, no terminal routes and no shells.
 - `tests/office-clone.test.ts`: clones leave out `guest-funnel.json` and keep sharing locked.
-- `tests/guest-ws.test.ts`: guests get only their scope on the WebSocket, only write presets change
-  anything, a blocked Orchestrator shows guests the fixed line and refuses their prompt with it, a floor
+- `tests/guest-ws.test.ts`: named floor chat, typing, file delivery and isolation across floors, raw
+  worker inputs, and attribution of accepted prompts and permission approvals. Only write presets can
+  control workers. A blocked Orchestrator shows guests the fixed line and refuses their prompt with it, a floor
   guest's bulk rebuild on a floor of mixed scope rebuilds only the workers its link sees, a
   cross-repository worker comes and goes without a frame to a floor link, and a guest gets no terminal
   frames, cannot resize or hire a shell, and never sees a shell or a single-worker link to one.
@@ -394,4 +397,4 @@ Refused attempts, and writes the forge or the office turned down, are not logged
   per-tab token, the guest-origin screen, the badge, credential isolation and write-only routes.
 - `tests/dashboard-guest-pane.test.ts`: a view-only pane offers no work and a write link keeps it, and
   both open the Thread with no TTY switch even when TTY was remembered (runs when Chromium is installed).
-- `tests/no-media.test.ts`: guests add no media, chat or presence.
+- `tests/no-media.test.ts`: floor chat adds no media capture, calls, 3D presence or persisted chat.

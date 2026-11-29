@@ -1,8 +1,8 @@
 # Single-owner office
 
 Implemented. Droid Office belongs to one person, who works with AI agents at desks.
-There is no multiplayer, human teammate presence, chat, voice, screen sharing,
-account system, password, session cookie, or login page.
+The owner can invite named teammates to the web companion. There are no accounts,
+passwords, session cookies, voice or video calls, screen sharing, or 3D multiplayer.
 
 ## Server and browser responsibilities
 
@@ -53,11 +53,12 @@ See [the guide](guide/getting-started.md#access) for details.
 ## External guests
 
 The owner can share a scoped, secret link with someone outside the tailnet
-(see [guest-sharing.md](guest-sharing.md)). A guest is not an account or a
-teammate: there is no sign-in, profile, avatar, cursor, chat, voice or presence,
-and the office never shows one guest to another or to the owner as a person. A
-link is a credential for one preset's scope; the Share list shows only how many
-connections are open on it. Guests reach the office only through a separate
+(see [guest-sharing.md](guest-sharing.md)). One link names one teammate; whoever holds it
+appears under that name. On their current floor, web companion guests and the owner
+see each other's names, typing and chat, including images and files. A view link can
+chat but cannot direct workers. Only edit links can prompt or approve within scope.
+Workers receive neither the floor conversation nor the name attached to an input.
+There are no guest profiles, remote avatars or cursors. Guests reach the office only through a separate
 loopback guest backend that Tailscale Funnel publishes while external sharing is
 on. Every request there is a guest, never local and never the owner, and LAN,
 device and loopback credentials do not work there. Guest tokens do not work on
@@ -81,6 +82,6 @@ keep their current persistence formats.
 - `tests/guest-http.test.ts` covers the guest backend's allowlist and credential
   isolation between the main, tailnet and guest listeners.
 - `tests/no-media.test.ts` rejects capture APIs, peer signaling, voice/share UI,
-  chat, and teammate presence while preserving office sounds and the jukebox.
+  persisted chat and 3D teammate presence while preserving office sounds and the jukebox.
 - Worker, terminal, floor and pipeline suites cover the retained server
   workflows.

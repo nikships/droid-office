@@ -9,7 +9,7 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 
 | Area | Spec |
 | --- | --- |
-| Single-owner boundary (no multiplayer, accounts, voice, chat or presence; guarded by `tests/no-media.test.ts`) | [docs/single-owner.md](docs/single-owner.md) |
+| Single-owner boundary (named guest chat in the web companion only; no accounts, calls or 3D multiplayer) | [docs/single-owner.md](docs/single-owner.md) |
 | Factory: API key, computers, sessions, credits, CI, AutoWiki, cloud workers | [docs/factory.md](docs/factory.md) |
 | Linear: connection, tickets, autopilot and worker tools | [docs/linear.md](docs/linear.md) |
 | Whiteboard: cards, live iframe bridge, marks and comments, Chromium renders | [docs/whiteboard.md](docs/whiteboard.md) |

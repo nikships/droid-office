@@ -32,7 +32,8 @@ import {
   type GuestTargetFloor,
   type GuestUnavailableReason,
 } from '../../shared/guest-links.js';
-import { guestSeesWorker, repoFloors } from '../../shared/guest-policy.js';
+import { GUEST_CHAT_ROUTES, guestSeesChat, guestSeesWorker, repoFloors } from '../../shared/guest-policy.js';
+import { guestWorld } from './guest-gate.js';
 import type { createFloorHttp } from './floor-http.js';
 import type { createStaticFiles } from './static-files.js';
 import { readBody, send } from './http-utils.js';
@@ -90,6 +91,7 @@ function publicGuestPath(p: string): boolean {
 
 export function createGuestHttp(ctx: GuestHttpContext) {
   const { guestLinks, guestAudit, floors, orchestrator, workersOf, availableDroidModels, droidCommands, floorRequest, serveFile, publicFile } = ctx;
+  const world = guestWorld(floors);
 
   /** The floor a worker sits on (any worker kind on the floor's roster). */
   const floorOfWorker = (workerId: string): Floor | undefined => {
@@ -192,7 +194,8 @@ export function createGuestHttp(ctx: GuestHttpContext) {
         return serveFile(res, file, false, req);
       }
       const floorRoute = GUEST_FLOOR_ROUTES[p];
-      const known = p === '/api/guest/hello' || p === '/api/agents/droid/models' || p === '/api/agents/droid/commands' || !!floorRoute;
+      const chatRoute = GUEST_CHAT_ROUTES[p];
+      const known = p === '/api/guest/hello' || p === '/api/agents/droid/models' || p === '/api/agents/droid/commands' || !!floorRoute || !!chatRoute;
       if (!known) return send(res, 404, { error: 'Not found' });
       const method = req.method ?? 'GET';
       // Embedded pictures (<img src>) cannot send a header, so read-only GETs may carry ?g=.
@@ -201,6 +204,11 @@ export function createGuestHttp(ctx: GuestHttpContext) {
       const grant = gate.grant;
       const write = grant.session.write;
 
+      if (chatRoute) {
+        const floor = url.searchParams.get('floor');
+        if (!floor || !chatRoute.includes(method) || !guestSeesChat(grant, floor, world)) return send(res, 404, { error: 'Not found' });
+        return await floorRequest(req, res, p, url, () => method === 'POST');
+      }
       if (p === '/api/guest/hello') {
         if (method !== 'GET') return send(res, 405, { error: 'Use GET' });
         return send(res, 200, { ok: true, session: grant.session } satisfies GuestHello);

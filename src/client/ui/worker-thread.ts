@@ -195,6 +195,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const teamBody = h('div.wt-team-body');
   const teamLimit = h('p.wt-team-note', { hidden: true });
   const teamSection = h('details.wt-team', { hidden: true }, h('summary', {}, teamTitle, h('span.wt-chevron', { 'aria-hidden': true }, icon('chevron', 14))), teamBody, teamLimit);
+  const receiptTitle = h('summary');
+  const receiptList = h('ol');
+  const receipts = h('details.wt-receipts', { hidden: true, 'aria-label': 'Recent worker inputs' }, receiptTitle, receiptList);
   const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
   const scroll = h('div.wt-scroll', { tabindex: 0, 'aria-label': 'Conversation history' }, earlier, list, streamNode, empty, opts.question);
   const motion = new ThreadScrollMotion(scroll, () => {
@@ -572,6 +575,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     search.element,
     scroll,
     latestAnchor,
+    receipts,
     progress.element,
     h('div.wt-feedback', {}, notice, retry, raw, resume),
     limitsBar,
@@ -1483,6 +1487,18 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
   const receive = (msg: ServerMsg) => {
     if (disposed) return;
+    if (msg.t === 'thread.receipts' && msg.workerId === worker.id) {
+      const last = msg.receipts.at(-1);
+      receipts.hidden = !last;
+      receiptTitle.textContent = last ? `${last.name} ${last.action} · Recent inputs` : '';
+      receiptList.replaceChildren(
+        ...msg.receipts
+          .slice()
+          .reverse()
+          .map((r) => h('li', {}, h('b', {}, `${r.name} ${r.action}`), h('time', {}, new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('p', {}, r.detail))),
+      );
+      return;
+    }
     if (msg.t === 'welcome' || msg.t === 'floors') {
       floorDirs.clear();
       for (const f of msg.floors) floorDirs.set(f.id, f.dir);
@@ -1764,6 +1780,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const reconnected = online && !connected;
       const workerChanged = next.id !== worker.id;
       const sessionChanged = next.sessionId !== worker.sessionId || workerChanged;
+      if (workerChanged || !online) receipts.hidden = true;
       if (sessionChanged) {
         startupReadUntil = threadStarting(worker) || threadStarting(next) ? Infinity : 0;
         history.clear(next.sessionId);

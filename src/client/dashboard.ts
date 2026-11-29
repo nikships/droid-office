@@ -10,7 +10,8 @@ import { BROWSER_KEY, DASHBOARD_FLOOR_KEY, browserCredential, draftKey, forgetBr
 import { Net } from './net';
 import { VisiblePaint } from './visible-paint';
 import { bindFactory } from './factory';
-import { connectWhiteboard, store, words } from './state';
+import { connectWhiteboard, loadProfile, store, words } from './state';
+import { dashboardChat } from './dashboard-chat';
 import { guestFetch, setBrowserAuth, setGuestAuth, withToken } from './token';
 import {
   type CompanionAbilities,
@@ -864,7 +865,7 @@ for (const [handle, axis] of [
 // --- The connection --------------------------------------------------------------------------------
 
 const net = new Net(
-  () => ({ ...store.profile, name: guestToken ? 'Guest' : 'Owner · browser' }),
+  () => ({ ...store.profile, name: guestToken ? 'Guest' : loadProfile()?.name || 'Owner' }),
   () => null,
   {
     client: 'dashboard',
@@ -1043,9 +1044,12 @@ function locked(why: Gate) {
   paint();
 }
 connectWhiteboard((msg) => net.send(msg));
+const chat = dashboardChat(net, content, !!guestToken);
+upperDeck.querySelector('.dash-top-end')!.prepend(chat.toggle);
 net.onStatus((up) => {
   store.whiteboard.status(up);
   if (!up) {
+    chat.reset();
     fresh = false;
     switching = false;
     workerLink.arrive();
@@ -1059,6 +1063,7 @@ net.onMessage((msg) => {
   }
   const entering = msg.t === 'welcome' || msg.t === 'floor.enter';
   if (entering) {
+    chat.reset();
     fresh = true;
     switching = false;
     workerLink.arrive();
@@ -1068,6 +1073,11 @@ net.onMessage((msg) => {
     if (msg.arrival?.removed) notice = 'The floor you were on was removed. This is the office’s current floor.';
   }
   store.apply(msg);
+  if (msg.t === 'chat.snapshot' || msg.t === 'chat.message' || msg.t === 'chat.presence') {
+    chat.receive(msg, store.floors.find((f) => f.id === floor)?.name ?? 'Floor');
+    return;
+  }
+  if (msg.t === 'worker.remove' && msg.workerId === abilities.worker) chat.reset();
   terminal?.routeTerminalMessage(msg);
   whiteboard?.routeWhiteboardMessage(msg);
   promptUi?.routeWorktreeMessage(msg);
@@ -1516,6 +1526,7 @@ function paintNow() {
   // A single-worker link whose worker had already left before anything arrived: only that is shown.
   const nobody = floorClosed() || (workerAbsent() && !pinnedLast);
   content.hidden = !authorized || showingWorkers || nobody;
+  chat.available(!content.hidden && !workerAbsent());
   buildingView.el.hidden = !authorized || !showingWorkers;
   allWorkersBtn.hidden = !authorized || !abilities.building;
   allWorkersBtn.disabled = !authorized;

@@ -62,7 +62,7 @@ const clip = (s: unknown, n = 160): string => (typeof s === 'string' ? s.replace
 const DENY = /^\s*(no\b|deny|reject|cancel|don['’]?t|skip|abort)/i;
 
 /** One audit line for an accepted guest write: what it did, readable by the owner. */
-export function guestAuditDetail(msg: ClientMsg, worker: WorkerInfo | undefined): { action?: GuestAuditAction; detail?: string } {
+export function guestAuditDetail(msg: ClientMsg, worker: Pick<WorkerInfo, 'ask'> | undefined): { action?: GuestAuditAction; detail?: string } {
   switch (msg.t) {
     case 'worker.prompt':
     case 'orchestrator.prompt':
@@ -181,16 +181,15 @@ export function createGuestGate({ floors, guestLinks, guestAudit, sendTo, worker
       return admitted;
     },
     /** Writes an accepted guest write to the audit (terminal input coalesced into bursts). */
-    record(c: Client & { guest: GuestGrant }, msg: ClientMsg, admitted: GuestAdmitted) {
+    record(c: Client & { guest: GuestGrant }, msg: ClientMsg, admitted: GuestAdmitted, ask: WorkerInfo['ask']) {
       if (!admitted.write || !admitted.audit) return;
       const target = targetOf(admitted);
-      const workerId = admitted.target.kind === 'worker' ? admitted.target.workerId : admitted.target.kind === 'missionControl' && 'workerId' in msg ? msg.workerId : undefined;
       if (msg.t === 'term.input') {
         // Only an open terminal takes input; the switch refuses the rest.
         if (typeof msg.workerId === 'string' && c.attached.has(msg.workerId) && typeof msg.data === 'string') guestAudit.tty({ grant: c.guest, target }, msg.data);
         return;
       }
-      const { action, detail } = guestAuditDetail(msg, typeof workerId === 'string' ? workerInfo(workerId) : undefined);
+      const { action, detail } = guestAuditDetail(msg, { ask });
       guestAudit.record({ grant: c.guest, target, action: action ?? admitted.audit, ...(detail ? { detail } : {}) });
     },
   };

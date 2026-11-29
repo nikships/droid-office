@@ -5,6 +5,7 @@
 // anything a guest sends outside its scope or permission is refused without saying whether it exists.
 
 import type { ClientMsg, FloorInfo, FloorRoster, FloorView, GhIssue, GhPull, GhState, ServerMsg, WorkerInfo, WorkerKind } from './protocol.js';
+import { CHAT_ATTACHMENT_PATH } from './floor-chat.js';
 import { GUEST_PRESET_INFO, type GuestAuditAction, type GuestPreset } from './guest-links.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from './mission-control.js';
 import { OFFICE_SHELL_ID } from './office-shell.js';
@@ -95,6 +96,14 @@ function guestListsFloor(g: GuestScopeGrant, floorId: string): boolean {
   return officeWide(g) || floorId === g.floorId;
 }
 
+/** Chat is the only floor resource a single-worker link shares. Its worker must still sit there. */
+export function guestSeesChat(g: GuestScopeGrant, floor: string, world: Pick<GuestWorld, 'isOpen' | 'floorOf' | 'kindOf'>): boolean {
+  if (!world.isOpen(floor) || !guestListsFloor(g, floor)) return false;
+  return GUEST_PRESET_INFO[g.preset].scope !== 'worker' || (!!g.workerId && world.floorOf(g.workerId) === floor && world.kindOf(g.workerId) !== 'shell');
+}
+
+export const GUEST_CHAT_ROUTES: Readonly<Record<string, readonly string[]>> = { [CHAT_ATTACHMENT_PATH]: ['GET', 'POST'] };
+
 // --- Inbound ------------------------------------------------------------------------------------
 
 type Msg<K extends ClientMsg['t']> = Extract<ClientMsg, { t: K }>;
@@ -105,6 +114,8 @@ export type GuestTarget<M> = { kind: 'worker'; id: (m: M) => unknown } | { kind:
 export type GuestInbound<M> =
   /** Owner-only for every preset. */
   | { access: 'never' }
+  /** People-only messages, including from view links, on the sender's current floor. Never worker writes. */
+  | { access: 'chat' }
   /** Any preset, in scope. `move` (floor.go): office-wide presets go to any open floor, the rest only back to their own. */
   | { access: 'read'; target: GuestTarget<M>; move?: true }
   /** Write presets only, in scope, and audited as `audit` (null: changes nothing worth an entry, like a terminal's size). */
@@ -121,6 +132,8 @@ const write = <M>(target: GuestTarget<M>, audit: GuestAuditAction | null): Guest
 /** Every message a client can send, classified for guests. */
 export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K>> } = {
   profile: NEVER,
+  'chat.send': { access: 'chat' },
+  'chat.typing': { access: 'chat' },
   'worker.spawn': write(HERE, 'hire'),
   'worker.resume': write(WORKER, 'worker'),
   'worker.interrupt': write(WORKER, 'interrupt'),
@@ -266,6 +279,7 @@ export function guestAdmit(g: GuestScopeGrant, msg: unknown, here: string | null
   if (typeof t !== 'string' || !Object.hasOwn(GUEST_INBOUND, t)) return undefined;
   const rule = GUEST_INBOUND[t as ClientMsg['t']] as GuestInbound<Record<string, unknown>>;
   if (rule.access === 'never') return undefined;
+  if (rule.access === 'chat') return here && (msg as { floor?: unknown }).floor === here && guestSeesChat(g, here, world) ? { write: false, audit: null, target: { kind: 'floor', floorId: here } } : undefined;
   const isWrite = rule.access === 'write';
   if (isWrite && !canWrite(g)) return undefined;
   const audit = rule.access === 'write' ? rule.audit : null;
@@ -360,6 +374,7 @@ const ABOUT_WORKER: GuestOutbound<{ workerId: string }> = { pass: 'worker', work
 const FLOOR_CONTENT = { pass: 'floor' } as const;
 const ON_FLOOR: GuestOutbound<{ floor: string }> = { pass: 'floor', floor: (m) => m.floor };
 const redact = <M>(fn: (m: M, v: GuestView) => GuestServerMsg | undefined): GuestOutbound<M> => ({ pass: 'redact', redact: fn });
+const CHAT = redact<Out<'chat.snapshot' | 'chat.message' | 'chat.presence'>>((m, { grant, world, ctx }) => (ctx.here === m.floor && guestSeesChat(grant, m.floor, world) ? m : undefined));
 
 const EMPTY_GH = { items: [], fetchedAt: 0, loading: false };
 
@@ -430,6 +445,10 @@ const arrivalFor = (arrival: WelcomeMsg['arrival'], view: FloorView): WelcomeMsg
 
 /** Every message the office sends, classified for guests. */
 export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out<K>> } = {
+  'chat.snapshot': CHAT,
+  'chat.message': CHAT,
+  'chat.presence': CHAT,
+  'thread.receipts': ABOUT_WORKER,
   'thread.snapshot': ABOUT_WORKER,
   'thread.live': ABOUT_WORKER,
   'worker.rewound': ABOUT_WORKER,

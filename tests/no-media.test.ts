@@ -1,7 +1,5 @@
-// Voice chat and screen sharing are gone (single-owner track, commit A4): nothing captures
-// the microphone or the screen, no signaling rides the WebSocket, and no voice or share UI
-// remains on the desktop . Chat and teammate presence are gone too (commit A5):
-// no chat history, remote avatars, relays, whereabouts, people views or floor headcounts.
+// Web companion floor chat can transfer files and show who is typing. Nothing captures the
+// microphone or screen, relays peer media, persists chat, or puts teammates into the 3D office.
 // The jukebox and office sounds stay.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,8 +95,8 @@ test('the desktop keeps its audio: jukebox, office sounds, and their mute switch
   assert.match(file('client/ui/settings.ts'), /'music', 'musicMuted'/);
 });
 
-test('no chat or teammate presence anywhere: protocol, server, stores or UI', () => {
-  // No peer or chat shapes on the wire, and no presence or chat messages.
+test('companion floor chat does not revive legacy peer relays, persisted chat or 3D teammates', () => {
+  // No legacy movement or terminal typing broadcasts. Scoped chat.* messages are separate.
   assert.deepEqual(hits(/PeerInfo/), []);
   assert.deepEqual(hits(/ChatLine/), []);
   assert.deepEqual(hits(/\bt: '(move|doing|chat)'/), []);
@@ -110,8 +108,10 @@ test('no chat or teammate presence anywhere: protocol, server, stores or UI', ()
   assert.deepEqual(hits(/\.people\b/), []);
   assert.equal(existsSync(join(ROOT, 'client/ui/whereabouts.ts')), false);
   assert.deepEqual(hits(/whereabouts/), []);
-  // No people or chat UI on the desktop.
-  assert.deepEqual(hits(/renderPeople|renderChat|sayBubble|syncPeers|walkToPeer|sendChat|seedPeer/), []);
+  // No people or chat UI on the 3D surface. The web companion may render its own room.
+  for (const { path, src } of files.filter((f) => f.path === 'client/main.ts' || f.path.startsWith('client/world/'))) {
+    assert.doesNotMatch(src, /renderPeople|renderChat|sayBubble|syncPeers|walkToPeer|sendChat|seedPeer|dashboard-chat|['"]chat\.(send|typing|snapshot|message|presence)['"]/, path);
+  }
   assert.doesNotMatch(file('client/main.ts'), /store\.peers|store\.chat|store\.you/);
   assert.doesNotMatch(file('client/state.ts'), /\| '(peers|carrying|chat)'/);
   assert.doesNotMatch(file('client/state.ts'), / (peers|chat|you) = /);

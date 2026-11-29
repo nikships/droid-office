@@ -23,6 +23,7 @@ import { Decor } from './decor.js';
 import { Docs } from './docs.js';
 import { FloorJira, type JiraOffice } from './jira.js';
 import { FloorLinear, type LinearOffice } from './linear.js';
+import { FloorChat } from './floor-chat.js';
 import { landedWorkers } from './leave-on-merge.js';
 import type { Capacity } from './machine.js';
 import type { PromptSource } from './prompts.js';
@@ -220,6 +221,7 @@ export class Floor {
   readonly cloud: CloudWorkers;
   /** The floor's Whiteboard, in its checkout's .droid-office/whiteboard (see whiteboard.ts). */
   readonly whiteboard: WhiteboardStore;
+  readonly chat: FloorChat;
   /** Settles once the workers whose terminals outlived the last office are picked back up, and the rest woken. */
   readonly ready: Promise<void>;
   private timer: NodeJS.Timeout;
@@ -241,6 +243,7 @@ export class Floor {
     private ctx: FloorContext,
   ) {
     this.id = def.id;
+    this.chat = new FloorChat(def.id);
     this.dir = def.dir;
     this.plain = !isCheckout(def.dir);
     const dataDir = path.join(def.dir, '.droid-office');

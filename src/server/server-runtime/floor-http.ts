@@ -9,6 +9,7 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 import { AIRGAPPED_REASON } from '../../shared/setup.js';
 import { DROP_MAX_BYTES } from '../../shared/drops.js';
+import { CHAT_ATTACHMENT_PATH, CHAT_FILE_BYTES } from '../../shared/floor-chat.js';
 import { UPLOAD_MAX_BYTES } from '../../shared/decor.js';
 import { SEARCH_MAX, SEARCH_MIN, searchKey } from '../../shared/search.js';
 import type { SearchResults } from '../../shared/protocol.js';
@@ -24,6 +25,7 @@ const SEARCH_TERMINAL_HITS = 25;
 
 export function isFloorHttpPath(p: string, method: string | undefined): boolean {
   return (
+    p === CHAT_ATTACHMENT_PATH ||
     p === '/api/term/drop' ||
     p === '/api/term/paths' ||
     p === '/api/term/path/open' ||
@@ -72,6 +74,32 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
   return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, allowCwdHint = false) => {
     // Which floor a request is about: its boards and its workers.
     const floor = floors.get(url.searchParams.get('floor') ?? '');
+    if (p === CHAT_ATTACHMENT_PATH) {
+      if (!floor) return send(res, 404, { error: 'No such floor' });
+      if (req.method === 'POST') {
+        if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
+        if (Number(req.headers['content-length']) > CHAT_FILE_BYTES) return send(res, 413, { error: 'Attach a file of 8 MB or less.' });
+        try {
+          const bytes = await readBytes(req, CHAT_FILE_BYTES);
+          return send(res, 200, floor.chat.stage(str(url.searchParams.get('name'), 256), bytes));
+        } catch {
+          return send(res, 400, { error: 'Could not read that attachment (8 MB maximum).' });
+        }
+      }
+      if (req.method !== 'GET') return send(res, 405, { error: 'Use GET or POST' });
+      const file = floor.chat.attachment(url.searchParams.get('id') ?? '');
+      if (!file) return send(res, 404, { error: 'This attachment is no longer available.' });
+      res.writeHead(200, {
+        'content-type': file.type,
+        'content-disposition': `${file.meta.image ? 'inline' : 'attachment'}; filename="${file.meta.name}"`,
+        'content-length': file.bytes.length,
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; sandbox",
+        'x-content-type-options': 'nosniff',
+        'cross-origin-resource-policy': 'same-origin',
+      });
+      return res.end(file.bytes);
+    }
     if (p === '/api/term/paths' || p === '/api/term/path/open' || p === '/api/term/file') {
       const preview = p === '/api/term/file';
       if (req.method !== (preview ? 'GET' : 'POST')) return send(res, 405, { error: preview ? 'Use GET' : 'Use POST' });
