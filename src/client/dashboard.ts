@@ -347,7 +347,7 @@ const workerMenu = createWorkerMenu({
           const url = URL.canParse(w.pr.url) ? new URL(w.pr.url) : undefined;
           if (url && (url.protocol === 'https:' || url.protocol === 'http:')) window.open(url.href, '_blank', 'noopener,noreferrer');
           else toast('This pull request link is invalid.', 'warn');
-        } else void action({ t: 'worker.pr', workerId: w.id }, w.id, intended, 'Opening a pull request…').then(warn);
+        }
         break;
       case 'copy-name':
       case 'copy-branch':

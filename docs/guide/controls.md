@@ -8,11 +8,11 @@
 | Mouse drag / wheel | Orbit / zoom the camera |
 | E | Interact: hire a worker, open its terminal, read a board, take an issue's note off the board, read the docs at the bookshelf, toggle the Living 3D pedestal switch beneath the ceiling glyph, sit down (or get up), ride the elevator, climb the ladder (or get off it) |
 | P | Prompt: give a task to a new worker, or to the one at this desk |
-| C | Changes: the files the worker at this desk changed and their diff; commit, discard, open a PR, or Commit & open PR to have the worker do both (a tab per repository when the task spans several). In it, **T** switches between the diff and the worker's terminal |
+| C | Changes: the files the worker at this desk changed and their diff; commit, discard, view an existing PR, or Commit & open PR to have the worker do both (a tab per repository when the task spans several). In it, **T** switches between the diff and the worker's terminal |
 | B | Open a shell at an empty desk |
 | R | Resume a sleeping worker (or restart a shell) |
 | X | Send a worker home (frees the desk; a worker with its own worktree asks what to do with it) |
-| O | Open a pull request for a worker on its own branch, or see the one it has (a worker across several projects gets one in each) |
+| O | View a worker’s existing pull request (or its pull requests across several projects) |
 | N | Go to the worker that has waited longest on someone (the Orchestrator counts); again for the next one |
 | M | The Orchestrator, from any floor: its prompt box, or its terminal while it waits on you. At the Orchestrator in Mission Control, E is its prompt box, O its terminal and X stops its turn |
 | Command + 1–9 / 0 | Teleport to the numbered floor (0 is floor 10), keeping your position and view instead of arriving in the elevator. Works from terminals and windows too |

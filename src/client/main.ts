@@ -1212,51 +1212,25 @@ function fixLostWorktree(w: WorkerInfo) {
   });
 }
 
-/** Whether a worker's branch can become a PR: it has its own worktree, still there, and isn't mid-turn. */
-function prReady(w: WorkerInfo) {
-  return !!w.worktree && !w.lost && !isBusy(w.status);
-}
-
-/** O at a desk: see the worker's pull request, or push its branch and open one. */
+/** O at a desk: see the worker's existing pull requests. */
 function pullRequestFor(w: WorkerInfo) {
-  if (w.cloud) return toast(cloudKeyNote(w), 'warn');
+  if (w.cloud) return;
   if (w.repos?.length) return pullRequestsFor(w);
-  if (w.pr) {
-    const it = store.pulls.items.find((p) => p.number === w.pr!.number);
-    if (it) openPull(it, net, boardActions());
-    else window.open(w.pr.url, '_blank', 'noopener');
-    return;
-  }
-  if (!w.worktree) return toast(`${w.name} works in the main checkout — only workers with their own worktree can open a PR`, 'warn');
-  if (w.lost) return fixLostWorktree(w);
-  if (w.prOpening) return;
-  if (!prReady(w)) return toast(`${w.name} is still ${STATUS_LABEL[w.status]} — wait until it's done`, 'warn');
-  toast(`Pushing ${w.worktree.branch} and opening a pull request…`);
-  net.send({ t: 'worker.pr', workerId: w.id });
+  const pr = w.pr;
+  if (!pr) return;
+  const it = store.pulls.items.find((p) => p.number === pr.number);
+  if (it) openPull(it, net, boardActions());
+  else window.open(pr.url, '_blank', 'noopener');
 }
 
-/**
- * O at the desk of a worker across repositories: with no pull request yet, the office opens one in
- * each repository it committed to (and lists them all in each one). Once it has one, O shows each
- * repository's, with a button for the ones still missing.
- */
 function pullRequestsFor(w: WorkerInfo) {
-  const open = () => {
-    const now = store.workers.get(w.id);
-    if (!now || now.prOpening) return;
-    if (now.lost) return fixLostWorktree(now);
-    if (!prReady(now)) return toast(`${now.name} is still ${STATUS_LABEL[now.status]} — wait until it's done`, 'warn');
-    toast(`Pushing ${now.worktree?.branch ?? 'its branch'} in each of ${now.name}'s repositories and opening pull requests…`);
-    net.send({ t: 'worker.pr', workerId: now.id });
-  };
-  if (!workerRepos(w).some((r) => r.pr)) return open();
+  if (!workerRepos(w).some((r) => r.pr)) return;
   openRepoPulls(w.id, {
     openPull: (number, url) => {
       const it = store.pulls.items.find((p) => p.number === number);
       if (it) openPull(it, net, boardActions());
       else window.open(url, '_blank', 'noopener');
     },
-    openMissing: open,
     changes: (repo) => openWorkerChanges(w.id, repo),
   });
 }
@@ -2381,8 +2355,11 @@ function deskHint(deskId: string): Hint {
   const shell = w.kind === 'shell';
   const team = teamNote(w);
   const credits = creditsNote(store.factory.sessions, w.sessionId);
+  const repos = w.repos?.length ? workerRepos(w) : [];
+  const prs = repos.filter((r) => r.pr).length;
+  const prHint = repos.length && prs ? key('O', `${prs} of ${repos.length} PRs`) : w.pr ? key('O', `PR #${w.pr.number}`) : w.prOpening ? aside(`⏳ Opening ${repos.length ? 'PRs' : 'PR'}…`) : '';
   return {
-    k: w.status + w.id + (w.pr?.number ?? '') + (w.repos?.map((r) => r.pr?.number ?? '-').join() ?? '') + (w.prOpening ? '!' : '') + doing + team + credits,
+    k: w.status + w.id + (w.pr?.number ?? '') + repos.length + ':' + prs + (w.prOpening ? '!' : '') + doing + team + credits,
     parts: [
       h('span.title', {}, `${w.name} · ${STATUS_LABEL[w.status]}`),
       credits ? h('span.cost', { title: 'Factory credits its Droid session (and its subagents) used' }, credits) : '',
@@ -2391,7 +2368,7 @@ function deskHint(deskId: string): Hint {
       key('E', 'Open terminal'),
       key('C', 'Changes'),
       isAsleep(w.status) ? key('R', shell ? 'Restart' : 'Resume') : key('P', shell ? 'Run command' : 'Prompt'),
-      w.repos?.length ? reposKey(w) : w.pr ? key('O', `PR #${w.pr.number}`) : w.prOpening ? aside('⏳ Opening PR…') : prReady(w) ? key('O', 'Open PR') : '',
+      prHint,
       key('X', 'Send home'),
     ],
   };
@@ -2413,15 +2390,6 @@ function teamNote(w: WorkerInfo): string {
   const lead = w.lead ? anyWorker(w.lead) : undefined;
   if (lead) return `🧭 ${lead.name}'s subagent`;
   return summary ?? '';
-}
-
-/** The O in the desk hint of a worker across repositories: its pull requests so far, or opening them. */
-function reposKey(w: WorkerInfo) {
-  const repos = workerRepos(w);
-  const prs = repos.filter((r) => r.pr).length;
-  if (w.prOpening) return aside('⏳ Opening PRs…');
-  if (prs) return key('O', `${prs} of ${repos.length} PRs`);
-  return prReady(w) ? key('O', `Open PRs (${repos.length} repos)`) : '';
 }
 
 /** The spells on 1–5 as the hint and the wheel name them: Lumos is Nox while it's lit. */

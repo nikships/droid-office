@@ -7,7 +7,7 @@ export const runsOn: RunsOn[] = [
     where: 'Desk · live terminal',
     tool: 'Droid CLI',
     body: 'A Droid session in a real terminal, in the floor’s checkout or a git worktree of its own.',
-    does: ['Thread or live terminal', 'Its own branch and worktree', 'One-key pull requests'],
+    does: ['Thread or live terminal', 'Its own branch and worktree', 'View existing pull requests'],
   },
   {
     id: 'cloud',

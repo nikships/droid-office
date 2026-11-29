@@ -182,7 +182,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
               'button.btn',
               {
                 type: 'button',
-                title: 'What this worker changed: files, diff, commit, open a PR (C at the desk)',
+                title: 'What this worker changed: files, diff and commit (C at the desk)',
                 onclick: () => {
                   onChanges();
                   modal.close();

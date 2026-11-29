@@ -17,7 +17,7 @@ import { onTermFontSize, termFontSize } from './term-font';
 import { followTerminalPrefs, terminalOptions } from './terminal-prefs';
 
 // The Changes window at a desk: the files a worker changed and their diff against the branch the
-// office was opened on, refreshed while the worker works, with commit / discard / open-a-PR, and
+// office was opened on, refreshed while the worker works, with commit / discard / view an existing PR, and
 // Commit & open PR, which asks the worker itself to do both. T swaps the diff for its terminal.
 
 let current: { workerId: string; repo(): string | undefined; show(repo?: string): void; logging(): boolean; modal: Modal } | null = null;
@@ -364,28 +364,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
         why || `Asks ${w.name} to commit everything here and ${s?.pr ? `push it to ${words().pr} ${words().ref(s.pr.number)}` : `open a ${words().pull} against ${s?.prBase ?? 'the base branch'}`}, with the message from its task card`;
     }
     prSlot.replaceChildren();
-    if (!s) return;
-    if (s.pr) prSlot.append(h('a.btn.primary', { href: s.pr.url, target: '_blank', rel: 'noopener', title: `Open on ${words().site}` }, `${words().pr} ${words().ref(s.pr.number)} ↗`));
-    else if (s.prBase) {
-      const why = busy ? '' : uncommitted ? 'Commit first' : !s.ahead ? `Nothing on ${s.branch} that ${s.prBase} lacks yet` : '';
-      const pr = h('button.btn.primary', { type: 'button', title: why || `Push ${s.branch} and open a ${words().pull} against ${s.prBase}` }, `Open ${words().pr}…`);
-      pr.disabled = busy || !!why;
-      pr.addEventListener('click', () =>
-        openPrompt({
-          title: `Open a ${words().pull}`,
-          subtitle: `Pushes ${s.branch} to origin and opens a ${words().pr} against ${s.prBase}. The first line is the title; the rest is the description.`,
-          initial: taskText() || (s.subject ?? ''),
-          placeholder: 'Title',
-          submitLabel: `Open ${words().pr} ↗`,
-          recall: false,
-          onSubmit: (text) => {
-            const [first, ...rest] = text.split('\n');
-            net.send({ t: 'changes.pr', workerId, title: first.trim(), body: rest.join('\n').trim(), repo });
-          },
-        }),
-      );
-      prSlot.append(pr);
-    }
+    if (s?.pr) prSlot.append(h('a.btn.primary', { href: s.pr.url, target: '_blank', rel: 'noopener', title: `Open on ${words().site}` }, `${words().pr} ${words().ref(s.pr.number)} ↗`));
   };
 
   const renderHeader = () => {

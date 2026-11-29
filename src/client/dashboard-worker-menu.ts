@@ -41,7 +41,7 @@ export function workerMenuItems(s: WorkerMenuState): Item[] {
     const reason = forkRefusal(w);
     items.push({ action: 'fork', label: 'Fork…', icon: 'fork', section: 'Worker', disabled: !!reason, reason });
   }
-  if (w.pr || (local && w.worktree)) items.push({ action: 'pr', label: w.pr ? 'View PR' : 'Open PR', icon: 'pr', section: 'Worker', disabled: !w.pr && (!!w.lost || !!w.prOpening || isBusy(w.status)) });
+  if (w.pr) items.push({ action: 'pr', label: 'View PR', icon: 'pr', section: 'Worker' });
   items.push({ action: 'copy-name', label: 'Name', icon: 'copy', section: 'Copy' });
   if (w.worktree?.branch) items.push({ action: 'copy-branch', label: 'Branch', icon: 'branch', section: 'Copy' });
   items.push({ action: 'home', label: 'Send home…', icon: 'home', section: '', shortcut: s.native ? '⇧⌘W' : undefined });

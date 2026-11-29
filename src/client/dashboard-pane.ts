@@ -4,7 +4,7 @@
 import type { ClientMsg, WorkerInfo, WorkerStatus } from '../shared/protocol';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../shared/asks';
 import { pendingQuestions, questionPresentation, replySummary } from '../shared/ask-question';
-import { isAsleep, isBusy, needsOwnerInput, STATUS_MARK_WORD, statusMark, type StatusMark, workerActivity } from '../shared/status';
+import { isAsleep, needsOwnerInput, STATUS_MARK_WORD, statusMark, type StatusMark, workerActivity } from '../shared/status';
 import { sessionWebUrl } from '../shared/factory-sessions';
 import { forkRefusal } from '../shared/worker-fork';
 import { draftKey } from './browser-session';
@@ -714,7 +714,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   function paintActions(w: WorkerInfo | undefined) {
     const enabled = !!w && host.live() && !host.busy(w.id);
     const started = orchestratorStarted(host.mission());
-    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.prOpening, w.worktree?.branch, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started] : null);
+    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started] : null);
     if (key === actionsKey) return;
     actionsKey = key;
     if (!w) return actions.replaceChildren();
@@ -729,11 +729,8 @@ export function createPane(host: PaneHost, index: number): Pane {
         ...(owns ? [btn('Orchestrator settings', 'settings', true, () => host.settings('orchestrator'), 'dash-orc-settings', 'Settings → Orchestrator')] : []),
       );
     if (w.remote) return actions.replaceChildren();
-    if (!works)
-      return actions.replaceChildren(
-        ...find,
-        ...(w.pr ? [h('a.btn.sm.ghost.dash-pane-pr', { href: safeLink(w.pr.url), target: '_blank', rel: 'noopener noreferrer', title: `Pull request #${w.pr.number}` }, icon('pr', 13), h('span', {}, `#${w.pr.number}`))] : []),
-      );
+    const pull = w.pr ? [h('a.btn.sm.ghost.dash-pane-pr', { href: safeLink(w.pr.url), target: '_blank', rel: 'noopener noreferrer', title: `Pull request #${w.pr.number}` }, icon('pr', 13), h('span', {}, `#${w.pr.number}`))] : [];
+    if (!works) return actions.replaceChildren(...find, ...pull);
     const asleep = isAsleep(w.status);
     const local = !w.cloud;
     const intended = host.floor();
@@ -755,23 +752,7 @@ export function createPane(host: PaneHost, index: number): Pane {
             ),
           ]
         : []),
-      ...(w.pr
-        ? [h('a.btn.sm.ghost.dash-pane-pr', { href: safeLink(w.pr.url), target: '_blank', rel: 'noopener noreferrer', title: `Pull request #${w.pr.number}` }, icon('pr', 13), h('span', {}, `#${w.pr.number}`))]
-        : local && w.worktree
-          ? [
-              btn(
-                'Open PR',
-                'pr',
-                !w.lost && !w.prOpening && !isBusy(w.status),
-                () =>
-                  void host.action({ t: 'worker.pr', workerId: w.id }, w.id, intended, 'Opening a pull request…').then((error) => {
-                    if (error) toast(error, 'warn');
-                  }),
-                '',
-                'Push its branch and open a pull request',
-              ),
-            ]
-          : []),
+      ...pull,
       ...(fork !== 'none'
         ? [
             btn(

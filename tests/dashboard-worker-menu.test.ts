@@ -30,11 +30,18 @@ test('grouped menu adapts to agents, shells and cloud workers without offering i
     workerMenuItems({ ...state, worker: { ...worker, cloud: {} as WorkerInfo['cloud'] } }).some((i) => i.action === 'fork'),
     false,
   );
-  const branch = { ...state, worker: { ...worker, worktree: { branch: 'office/pixel', path: '/tmp/worktree' } } };
-  assert.ok(actions(branch).includes('copy-branch'));
-  assert.equal(workerMenuItems(branch).find((i) => i.action === 'pr')?.disabled, true);
-  assert.equal(workerMenuItems({ ...branch, worker: { ...branch.worker, status: 'done' } }).find((i) => i.action === 'pr')?.disabled, false);
   assert.equal(workerMenuItems({ ...shell, worker: { ...shell.worker, lost: true } }).find((i) => i.action === 'resume')?.disabled, true);
+});
+
+test('worker menu offers a PR action only to view an existing pull request', () => {
+  const branch = { ...worker, worktree: { branch: 'office/pixel', path: '/tmp/worktree' } };
+  const prAction = (w: WorkerInfo) => workerMenuItems({ ...state, worker: w }).find((i) => i.action === 'pr');
+  assert.ok(actions({ ...state, worker: branch }).includes('copy-branch'));
+  assert.equal(prAction(branch), undefined);
+  assert.equal(prAction({ ...branch, status: 'done' }), undefined);
+  const existing = prAction({ ...branch, pr: { number: 545, url: 'https://github.com/nikships/droid-office/pull/545' } });
+  assert.equal(existing?.label, 'View PR');
+  assert.equal(existing.disabled, false);
 });
 
 test('roster context menu targets the clicked worker, supports keyboards, bounds, dismissal and stale-state guards', { skip: !browserStatus().installed }, async (t) => {
