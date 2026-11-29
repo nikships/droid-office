@@ -63,7 +63,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
     }));
     for (const worker of w.workers) w.PaneUI.store.workers.set(worker.id, worker);
     const listeners = new Set<(msg: any) => void>();
-    w.liveOutput = (rev: number, output?: string) => {
+    w.liveOutput = (rev: number, output?: string, extra = false) => {
       for (const receive of listeners)
         receive({
           t: 'thread.live',
@@ -76,7 +76,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
             working: 'executing_tool',
             after: captured.entries.at(-1).id,
             stream: { kind: 'thinking', text: 'Checking release logs', since: 100 },
-            tools: [{ name: 'Execute', phase: 'running', startedAt: 100, output }],
+            tools: [...(extra ? [{ name: 'Read', phase: 'running', startedAt: 101 }] : []), { name: 'Execute', phase: 'running', startedAt: 100, output }],
           },
         });
     };
@@ -89,8 +89,17 @@ test('a share link’s view-only pane watches its worker without offering any wo
         w.sent.push(msg.t);
         if (msg.t === 'thread.read')
           queueMicrotask(() => {
+            const partial = msg.workerId === 'byte';
             for (const receive of listeners)
-              receive({ t: 'thread.snapshot', workerId: msg.workerId, request: msg.request, sessionId: 'captured', entries: captured.entries, hasMore: false, presentation: { version: 1, rows: captured.expected } });
+              receive({
+                t: 'thread.snapshot',
+                workerId: msg.workerId,
+                request: msg.request,
+                sessionId: 'captured',
+                entries: partial ? captured.entries.slice(6) : captured.entries,
+                hasMore: partial,
+                presentation: { version: 1, rows: partial ? captured.expected.slice(1) : captured.expected },
+              });
           });
         return true;
       },
@@ -230,6 +239,11 @@ test('a share link’s view-only pane watches its worker without offering any wo
   const expectedToolIds = captured.entries.filter((entry: { kind: string }) => entry.kind === 'tool').map((entry: { id: string }) => entry.id);
   assert.ok(expectedToolIds.length > 0);
   assert.deepEqual(await tools.evaluateAll((els) => els.map((el) => el.getAttribute('data-disclosure'))), expectedToolIds);
+  assert.deepEqual(
+    await edit.locator('.wt-list .wt-entry.activity .wt-tr').evaluateAll((els) => els.map((el) => el.getAttribute('data-disclosure'))),
+    expectedToolIds.slice(2),
+    'canonical tools from the preceding page stay before loaded tools',
+  );
   assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0);
   const tool = tools.locator('.wt-tr-trigger[aria-expanded=false]').last();
   await tool.click();
@@ -239,7 +253,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
   assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0, 'changing levels restores the folded tool defaults');
 
   await page.evaluate(() => (window as any).liveOutput(1));
-  const pending = view.locator('.wt-pending-tool > summary');
+  const pending = view.locator('.wt-pending-tool > summary').filter({ hasText: 'Execute' });
   await view.locator('.wt-live-thinking > summary').click();
   await pending.click();
   await page.evaluate(() => (window as any).liveOutput(2, 'First output'));
@@ -247,6 +261,12 @@ test('a share link’s view-only pane watches its worker without offering any wo
   assert.equal(await view.locator('.wt-live-thinking[open]').count(), 1);
   assert.equal(await view.locator('.wt-pending-tool[open] pre:visible').innerText(), 'Updated output');
   assert.equal(await pending.evaluate((el) => document.activeElement === el), true);
+  for (const extra of [true, false]) {
+    await page.evaluate((extra) => (window as any).liveOutput(extra ? 4 : 5, 'Updated output', extra), extra);
+    assert.equal(await view.locator('.wt-pending-tool').count(), extra ? 2 : 1);
+    assert.equal(await view.locator('.wt-live-thinking[open]').count(), 1);
+    assert.equal(await pending.evaluate((el) => document.activeElement === el && (el.parentElement as HTMLDetailsElement).open), true);
+  }
 
   // A question: the view-only pane says so and offers no way to answer; the write pane offers its answer button.
   await page.evaluate(() => {

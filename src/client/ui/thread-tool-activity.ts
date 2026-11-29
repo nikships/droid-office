@@ -411,8 +411,12 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     return [genericRow(action, entry, ctx, row.live, asking, nested)];
   };
 
-  const position = (segment: ThreadSegment) => loaded.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '')?.seq ?? Infinity;
-  const segments = ctx.flatTools ? plainSegments(row.blocks).sort((a, b) => position(a) - position(b)) : (row.segments ?? plainSegments(row.blocks));
+  let segments = row.segments ?? plainSegments(row.blocks);
+  if (ctx.flatTools) {
+    const order = new Map(row.sourceIds.map((id, index) => [id, index]));
+    const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
+    segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
+  }
   for (const segment of segments) {
     if (segment.kind === 'thought') {
       const block = blocks.get(segment.blockId);

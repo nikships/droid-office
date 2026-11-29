@@ -1267,12 +1267,19 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
-      streamNode.dataset.liveText = textKey;
+      const existing = shared ? new Map([...streamNode.children].map((node) => [(node as HTMLElement).dataset.liveKey, node as HTMLElement])) : undefined;
       const children: HTMLElement[] = [];
+      const keepLive = (key: string, build: () => HTMLElement) => {
+        const reused = existing?.get(key);
+        if (reused) existing?.delete(key);
+        const node = reused ?? build();
+        if (shared) node.dataset.liveKey = key;
+        children.push(node);
+      };
       if (showStream && stream) {
         if (stream.kind === 'thinking') {
           const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-          children.push(
+          keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
             h(
               'details.wt-thinking.wt-live-thinking',
               { open: !thinkingHidden && !opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
@@ -1281,7 +1288,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
             ),
           );
         } else {
-          children.push(h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
+          keepLive(`reply:${stream.since}`, () => h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
         }
       }
       for (const tool of pendingTools) {
@@ -1290,19 +1297,33 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
         if (shared) {
           const key = `pending:${tool.startedAt}:${tool.name}`;
-          const pending = h(
-            'details.wt-reply.wt-pending-tool',
-            { 'data-disclosure': key },
-            h('summary.wt-live-tool', {}, ...line, chevron()),
-            h('pre.wt-live-tool-output'),
-            h('span.wt-live-tool-more'),
-            h('span.wt-live-tool-more.wt-pending-empty', {}, 'Waiting for output…'),
+          keepLive(key, () =>
+            setDisclosureOpen(
+              h(
+                'details.wt-reply.wt-pending-tool',
+                { 'data-disclosure': key },
+                h('summary.wt-live-tool', {}, ...line, chevron()),
+                h('pre.wt-live-tool-output'),
+                h('span.wt-live-tool-more'),
+                h('span.wt-live-tool-more.wt-pending-empty', {}, 'Waiting for output…'),
+              ),
+              userToggles.get(key) ?? false,
+            ),
           );
-          children.push(setDisclosureOpen(pending, userToggles.get(key) ?? false));
         } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
-      streamNode.replaceChildren(...children);
-    } else if (streamNode.dataset.liveText !== textKey && showStream && stream) {
+      if (existing) {
+        const focus = document.activeElement;
+        for (const node of existing.values()) node.remove();
+        let next = streamNode.firstElementChild;
+        for (const child of children) {
+          if (child === next) next = next.nextElementSibling;
+          else streamNode.insertBefore(child, next);
+        }
+        if (focus instanceof HTMLElement && document.activeElement !== focus && streamNode.contains(focus)) focus.focus({ preventScroll: true });
+      } else streamNode.replaceChildren(...children);
+    }
+    if (streamNode.dataset.liveText !== textKey && showStream && stream) {
       streamNode.dataset.liveText = textKey;
       if (stream.kind === 'thinking') {
         const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
