@@ -168,6 +168,10 @@ test('a share link’s view-only pane watches its worker without offering any wo
   // Edit: the same worker's work is offered (Fork stays out: the worker has no captured fork state here).
   const editActions = await edit.locator('.dash-pane-actions > *').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.getAttribute('title')));
   assert.ok(editActions.includes('Send home'), editActions.join());
+  assert.ok(editActions.includes('Changes'), editActions.join());
+  await edit.locator('.dash-pane-actions [aria-label="Changes"]').click();
+  assert.ok(await page.evaluate(() => (window as any).calls.includes('changes')), 'the Changes button opens the Changes window');
+  await page.evaluate(() => ((window as any).calls.length = 0));
   assert.equal(await edit.locator('textarea.wt-input').count(), 1, 'a write link keeps the composer');
   assert.equal(await edit.locator('.dash-pane-close').isVisible(), true);
   // No terminal on either link: no Thread/TTY switch, no flip to the raw terminal, no Raw TTY fallback.

@@ -715,7 +715,7 @@ test('renders rich Markdown replies, sticky collapsible Plan Bar, @file workspac
   assert.deepEqual(errors, []);
 });
 
-test('keeps file and command rows flat, ends a finished turn with what it changed, and highlights commands', { skip: chromium }, async (t) => {
+test('keeps file and command rows flat, leaves the change set out of the thread, and highlights commands', { skip: chromium }, async (t) => {
   const { page, errors } = await mountV3Thread(t);
   const edit = (id: string, seq: number, file: string, from: string, to: string): ThreadEntry => ({
     id,
@@ -757,22 +757,11 @@ test('keeps file and command rows flat, ends a finished turn with what it change
   await page.waitForFunction(() => document.querySelector('.wt-tr[data-disclosure="c1"] .wt-cmd-text [class*="tok-"]'));
   assert.equal(await cmd.innerText(), 'grep -rn "TODO" docs | wc -l');
 
-  // The earlier turn ends on its summary, under its last message; the latest turn's opens its small diff.
-  const summary = page.locator('.wt-entry[data-entry="m1"] .wt-turn-changes');
-  assert.match(await summary.locator('.wt-turn-head').innerText(), /Changed 2 files[\s\S]*\+3[\s\S]*-2/);
-  assert.deepEqual(await summary.locator('.wt-turn-file .wt-change-path').allTextContents(), ['…/droid-office/docs/a.md', '…/droid-office/docs/b.md']);
-  await summary.locator('.wt-turn-review').click();
-  assert.deepEqual(await page.evaluate(() => (window as any).openedChanges), ['worker-1']);
-  await summary.locator('button.wt-change-path', { hasText: 'docs/b.md' }).click();
-  const preview = page.locator('.modal.wt-file-modal');
-  await preview.locator('.wt-file-lines').waitFor();
-  await page.keyboard.press('Escape');
+  // The overall change set lives behind the pane header's Changes button, not in the thread.
+  assert.equal(await page.locator('.wt-turn-changes').count(), 0);
   assert.equal(await page.locator('.wt-tr[data-disclosure*="docs/c.md"]').evaluate((el) => el.classList.contains('is-open')), false);
-  assert.equal(await page.locator('.wt-turn-changes').count(), 2);
-
-  // While the latest turn runs it has no summary yet.
   await push(presentThread(entries, true));
-  assert.equal(await page.locator('.wt-turn-changes').count(), 1);
+  assert.equal(await page.locator('.wt-turn-changes').count(), 0);
 
   await page.evaluate(() => (window as any).thread.dispose());
   assert.deepEqual(errors, []);

@@ -1,6 +1,6 @@
 import type { WorkerInfo } from '../../shared/protocol';
 import { intralineDiffSpans, type ThreadDiffLine, type ThreadDiffSpan, type ThreadFileChange } from '../../shared/thread-diff';
-import { activityState, type ActionKind, type ActivityState, type ThreadBlock, type ThreadDelegationMeta, type ThreadModelAction, type ThreadTurnChanges } from '../../shared/thread-presentation';
+import { activityState, type ActionKind, type ActivityState, type ThreadBlock, type ThreadDelegationMeta, type ThreadModelAction } from '../../shared/thread-presentation';
 import type { ThreadEntry } from '../../shared/worker-thread';
 import { highlightLine, MAX_HIGHLIGHT_CHARS, renderCodeFrame, resolveCodeLanguage, tokenizeCode, type CodeToken } from './code-highlight';
 import { h } from './dom';
@@ -296,32 +296,4 @@ export function renderDiffLineCode(line: ThreadDiffLine, filePath: string, intra
     });
   }
   return holder;
-}
-
-function diffStats(additions: number, deletions: number): HTMLElement {
-  return h('span.wt-diff-stats', { 'aria-label': `${additions} additions, ${deletions} deletions` }, h('span.wt-diff-add', {}, `+${additions}`), h('span.wt-diff-del', {}, `-${deletions}`));
-}
-
-const filesWord = (count: number) => (count === 1 ? '1 file' : `${count} files`);
-
-/** What a finished turn changed (`.wt-card.wt-turn-changes`), each file opening in place and the whole in the Changes window. */
-export function renderTurnChanges(changes: ThreadTurnChanges, ctx: Pick<ThreadCardRenderContext, 'floorDir' | 'onOpenPath' | 'openChanges'>): HTMLElement {
-  const files = changes.files.map((file) => {
-    const rel = ctx.onOpenPath ? toWorkspaceRelPath(file.path, ctx.floorDir) : null;
-    const name = rel ? h('button.wt-change-path.wt-file-link', { type: 'button', title: file.path, onclick: () => ctx.onOpenPath?.({ path: rel }) }, file.shortPath) : h('span.wt-change-path', { title: file.path }, file.shortPath);
-    return h('li.wt-turn-file', {}, name, diffStats(file.additions, file.deletions));
-  });
-  const more = changes.count - changes.files.length;
-  return h(
-    'section.wt-card.wt-turn-changes',
-    { 'aria-label': 'Changes in this turn' },
-    h(
-      'div.wt-turn-head',
-      {},
-      h('span.wt-turn-title', {}, `Changed ${filesWord(changes.count)}`),
-      diffStats(changes.additions, changes.deletions),
-      ctx.openChanges ? h('button.btn.sm.wt-turn-review', { type: 'button', onclick: () => ctx.openChanges?.() }, 'Review changes') : null,
-    ),
-    h('ul.wt-turn-files', {}, ...files, more > 0 ? h('li.wt-turn-more', {}, `and ${more} more`) : null),
-  );
 }

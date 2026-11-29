@@ -754,6 +754,7 @@ export function createPane(host: PaneHost, index: number): Pane {
           ]
         : []),
       ...pull,
+      ...(local && host.changes ? [btn('Changes', 'diff', !w.lost, () => host.changes?.(w.id), 'dash-changes', w.lost ? 'Its worktree is missing' : 'Review what it changed')] : []),
       ...(fork !== 'none'
         ? [
             btn(
