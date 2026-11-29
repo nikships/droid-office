@@ -17,7 +17,7 @@ import { loadConfig } from '../src/server/config.js';
 import { ChatProfile } from '../src/server/chat-profile.js';
 import { startServer } from '../src/server/server.js';
 import { readMenu } from '../src/shared/asks.js';
-import { CHAT_ATTACHMENT_PATH, CHAT_PROFILE_PATH, type ChatAttachment, type ChatOwnerProfile } from '../src/shared/floor-chat.js';
+import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_PROFILE_PATH, type ChatAttachment, type ChatOwnerProfile } from '../src/shared/floor-chat.js';
 import { GUEST_WS_PROTOCOL, type GuestAuditPage, type GuestLinkCreated, type GuestLinksState, type GuestPreset } from '../src/shared/guest-links.js';
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../src/shared/protocol.js';
 
@@ -243,6 +243,59 @@ test('an edit-office guest cannot read or change the office-wide shell integrati
   );
 });
 
+test('chat accepts a bounded batch and evicts only whole posted batches when a new one is sent', async (t) => {
+  const r = await rig(t);
+  const { token } = await r.link('Guest', 'view-floor', { floorId: r.alphaId });
+  const guest = r.guest(token);
+  await guest.wait('chat.snapshot');
+  const path = `${CHAT_ATTACHMENT_PATH}?floor=${r.alphaId}`;
+  const upload = async (...sizes: number[]) => {
+    const form = new FormData();
+    for (const [i, size] of sizes.entries()) form.append('file', new Blob([new Uint8Array(size)]), `file${i}.txt`);
+    const body = new Request(`${r.base}${path}`, { method: 'POST', body: form });
+    const req = request(`http://127.0.0.1:${r.backend}${path}`, {
+      method: 'POST',
+      headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}`, 'content-type': body.headers.get('content-type')! },
+    });
+    const response = once(req, 'response');
+    req.end(Buffer.from(await body.arrayBuffer()));
+    const [res] = (await response) as [IncomingMessage];
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk);
+    return { status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) as { id: string; attachments: ChatAttachment[] } };
+  };
+  const get = async (id: string) => {
+    const res = await fetch(`${r.base}${path}&id=${id}`);
+    await res.body?.cancel();
+    return res.status;
+  };
+  const post = (id: string) => guest.act({ t: 'chat.send', floor: r.alphaId, text: '', attachment: id });
+  assert.equal((await upload(CHAT_FILE_BYTES + 1)).status, 413);
+  assert.equal((await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2 + 1)).status, 413);
+  assert.equal((await upload(...Array<number>(CHAT_BATCH_MAX + 1).fill(1))).status, 413);
+
+  const a = await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2);
+  assert.equal(a.status, 200);
+  const ids = a.body.attachments.map((f) => f.id);
+  assert.deepEqual(
+    a.body.attachments.map((f) => f.name),
+    ['file0.txt', 'file1.txt'],
+  );
+  assert.deepEqual(await Promise.all(ids.map(get)), [404, 404]);
+  assert.ok((await post(a.body.id)).ok);
+  assert.deepEqual((await r.owner.wait('chat.message')).message.attachments, a.body.attachments);
+  assert.equal((await post(a.body.id)).ok, false, 'uploads are single use');
+
+  const b = await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2);
+  const c = await upload(...Array<number>(CHAT_BATCH_MAX).fill(1));
+  assert.equal(b.status, 200);
+  assert.equal(c.status, 200);
+  assert.ok((await post(b.body.id)).ok);
+  assert.deepEqual(await Promise.all(ids.map(get)), [200, 200], 'drafts do not evict posted files, and exactly 24 MiB fits');
+  assert.ok((await post(c.body.id)).ok);
+  assert.deepEqual(await Promise.all(ids.map(get)), [404, 404], 'crossing the byte budget evicts the whole oldest batch');
+});
+
 test('a worker across repositories comes and goes without a frame to a floor link that never saw it', { timeout: 60_000 }, async (t) => {
   const r = await rig(t, { commits: true });
   const { owner, alphaId, betaId } = r;
@@ -410,7 +463,7 @@ test('a worker viewer can chat, type and share a file with their floor, but not 
   assert.ok((await worker.act({ t: 'chat.send', floor: alphaId, text: 'Agenda for people', attachment: file.id })).ok);
   const sent = (await owner.wait('chat.message', (m) => m.message.text === 'Agenda for people')).message;
   assert.deepEqual(sent.from, { id: link.id, name: 'Alice' });
-  assert.deepEqual(sent.attachment, { id: file.id, name: 'agenda.txt', size: 24, image: false });
+  assert.deepEqual(sent.attachments, [{ id: file.id, name: 'agenda.txt', size: 24, image: false }]);
   const downloaded = await attachment(link.token, alphaId, query);
   assert.equal(downloaded.body, 'Schedule a design review');
   assert.match(downloaded.headers['content-disposition']!, /^attachment;/);

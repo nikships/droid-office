@@ -1,16 +1,38 @@
 import { randomUUID } from 'node:crypto';
-import { CHAT_FILE_BYTES, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat.js';
+import { CHAT_MESSAGES_MAX, CHAT_ROOM_BYTES, CHAT_ROOM_FILES, CHAT_TEXT_MAX, type ChatAttachment, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat.js';
 import type { ClientMsg, ServerMsg } from '../shared/protocol.js';
 import { dropName, pictureType } from './drops.js';
 import type { Client, SendTo } from './server-runtime/client.js';
 
 export const chatPerson = (c: Client): ChatPerson => (c.guest ? { id: c.guest.linkId, name: c.guest.label } : { id: 'owner', name: c.peer.name });
 
+type ChatFile = { meta: ChatAttachment; bytes: Buffer; type: string };
+type ChatBatch = { files: ChatFile[]; bytes: number };
+
+/** Keep whole batches so an upload never leaves a partly available gallery. */
+function keepBatch(batches: Map<string, ChatBatch>, id: string, batch: ChatBatch) {
+  let bytes = batch.bytes;
+  let count = batch.files.length;
+  for (const old of batches.values()) {
+    bytes += old.bytes;
+    count += old.files.length;
+  }
+  for (const [key, old] of batches) {
+    if (bytes <= CHAT_ROOM_BYTES && count <= CHAT_ROOM_FILES) break;
+    batches.delete(key);
+    bytes -= old.bytes;
+    count -= old.files.length;
+  }
+  batches.set(id, batch);
+}
+
 /** One open floor's bounded, memory-only room. It has no reference to workers, PTYs or storage. */
 export class FloorChat {
   private members = new Map<Client, { send: SendTo; typing?: NodeJS.Timeout }>();
   private messages: ChatMessage[] = [];
-  private files = new Map<string, { meta: ChatAttachment; bytes: Buffer; type: string; posted: boolean }>();
+  private drafts = new Map<string, ChatBatch>();
+  private posted = new Map<string, ChatBatch>();
+  private uploading = 0;
 
   constructor(
     private floor: string,
@@ -64,37 +86,50 @@ export class FloorChat {
     if (!this.members.has(c)) return 'Join this floor before chatting.';
     if (typeof msg.text !== 'string' || msg.text.length > CHAT_TEXT_MAX) return `Use at most ${CHAT_TEXT_MAX} characters.`;
     const text = msg.text.trim();
-    const file = msg.attachment && this.files.get(msg.attachment);
-    if (msg.attachment !== undefined && (!file || file.posted)) return 'That attachment is no longer available. Attach it again.';
-    if (!text && !file) return 'Write a message or attach a file.';
-    if (file) file.posted = true;
-    const message: ChatMessage = { id: randomUUID(), at: Date.now(), from: this.person(c), text, ...(file ? { attachment: file.meta } : {}) };
+    const batch = msg.attachment && this.drafts.get(msg.attachment);
+    if (msg.attachment !== undefined && !batch) return 'Those attachments are no longer available. Try sending again.';
+    if (!text && !batch) return 'Write a message or attach a file.';
+    const id = randomUUID();
+    if (batch && msg.attachment) {
+      this.drafts.delete(msg.attachment);
+      keepBatch(this.posted, id, batch);
+    }
+    const message: ChatMessage = { id, at: Date.now(), from: this.person(c), text, ...(batch ? { attachments: batch.files.map((f) => f.meta) } : {}) };
     this.messages.push(message);
     if (this.messages.length > CHAT_MESSAGES_MAX) {
-      const old = this.messages.shift()?.attachment;
-      if (old) this.files.delete(old.id);
+      const old = this.messages.shift();
+      if (old) this.posted.delete(old.id);
     }
     this.typing(c, false);
     this.tell({ t: 'chat.message', floor: this.floor, message });
   }
 
-  /** Unsent uploads count against the same byte and item budgets as attachments in messages. */
-  stage(name: string, bytes: Buffer): ChatAttachment {
-    let total = bytes.length;
-    for (const file of this.files.values()) total += file.bytes.length;
-    for (const [id, file] of this.files) {
-      if (total <= 3 * CHAT_FILE_BYTES && this.files.size < CHAT_MESSAGES_MAX) break;
-      total -= file.bytes.length;
-      this.files.delete(id);
+  /** Bound concurrent reads as well as the memory held by staged and posted batches. */
+  async upload<T>(read: () => Promise<T>): Promise<T | undefined> {
+    if (this.uploading >= 2) return;
+    this.uploading++;
+    try {
+      return await read();
+    } finally {
+      this.uploading--;
     }
-    const type = pictureType(bytes) ?? 'application/octet-stream';
-    const meta = { id: randomUUID(), name: dropName(name, type), size: bytes.length, image: type.startsWith('image/') };
-    this.files.set(meta.id, { meta, bytes, type, posted: false });
-    return meta;
+  }
+
+  stage(items: readonly { name: string; bytes: Buffer }[]) {
+    const files = items.map(({ name, bytes }) => {
+      const type = pictureType(bytes) ?? 'application/octet-stream';
+      const meta = { id: randomUUID(), name: dropName(name, type), size: bytes.length, image: type.startsWith('image/') };
+      return { meta, bytes, type };
+    });
+    const id = files[0].meta.id;
+    keepBatch(this.drafts, id, { files, bytes: files.reduce((n, f) => n + f.meta.size, 0) });
+    return { id, attachments: files.map((f) => f.meta) };
   }
 
   attachment(id: string) {
-    const f = this.files.get(id);
-    return f?.posted ? f : undefined;
+    for (const batch of this.posted.values()) {
+      const file = batch.files.find((f) => f.meta.id === id);
+      if (file) return file;
+    }
   }
 }

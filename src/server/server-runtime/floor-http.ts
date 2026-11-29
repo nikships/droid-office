@@ -9,7 +9,7 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 import { AIRGAPPED_REASON } from '../../shared/setup.js';
 import { DROP_MAX_BYTES } from '../../shared/drops.js';
-import { CHAT_ATTACHMENT_PATH, CHAT_FILE_BYTES } from '../../shared/floor-chat.js';
+import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_BYTES, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_LIMITS_TEXT } from '../../shared/floor-chat.js';
 import { UPLOAD_MAX_BYTES } from '../../shared/decor.js';
 import { SEARCH_MAX, SEARCH_MIN, searchKey } from '../../shared/search.js';
 import type { SearchResults } from '../../shared/protocol.js';
@@ -78,12 +78,27 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (!floor) return send(res, 404, { error: 'No such floor' });
       if (req.method === 'POST') {
         if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
-        if (Number(req.headers['content-length']) > CHAT_FILE_BYTES) return send(res, 413, { error: 'Attach a file of 8 MB or less.' });
+        const contentType = req.headers['content-type'] ?? '';
+        const multipart = contentType.toLowerCase().startsWith('multipart/form-data;');
+        const limit = multipart ? CHAT_BATCH_BYTES + 16 * 1024 : CHAT_FILE_BYTES;
+        if (Number(req.headers['content-length']) > limit) return send(res, 413, { error: CHAT_LIMITS_TEXT });
         try {
-          const bytes = await readBytes(req, CHAT_FILE_BYTES);
-          return send(res, 200, floor.chat.stage(str(url.searchParams.get('name'), 256), bytes));
+          const result = await floor.chat.upload(async () => {
+            const bytes = await readBytes(req, limit);
+            if (!multipart) return floor.chat.stage([{ name: str(url.searchParams.get('name'), 256), bytes }]).attachments[0];
+            const form = await new Request('http://localhost', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
+            const files = form.getAll('file').filter((item): item is File => item instanceof File);
+            if (!files.length || files.length !== [...form].length) return null;
+            if (files.length > CHAT_BATCH_MAX || files.some((f) => f.size > CHAT_FILE_BYTES) || files.reduce((n, f) => n + f.size, 0) > CHAT_BATCH_BYTES) return false;
+            const items = await Promise.all(files.map(async (file) => ({ name: str(file.name, 256), bytes: Buffer.from(await file.arrayBuffer()) })));
+            return floor.chat.stage(items);
+          });
+          if (result === undefined) return send(res, 429, { error: 'This floor is uploading other attachments. Try sending again.' });
+          if (result === null) return send(res, 400, { error: 'Choose at least one attachment.' });
+          if (result === false) return send(res, 413, { error: CHAT_LIMITS_TEXT });
+          return send(res, 200, result);
         } catch {
-          return send(res, 400, { error: 'Could not read that attachment (8 MB maximum).' });
+          return send(res, 400, { error: 'Could not read the attachments.' });
         }
       }
       if (req.method !== 'GET') return send(res, 405, { error: 'Use GET or POST' });

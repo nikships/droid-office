@@ -144,6 +144,7 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
       const blob = await (await fetch(png)).blob();
       const clipboardData = new DataTransfer();
       clipboardData.items.add(new File([blob], 'screenshot.png', { type: blob.type }));
+      clipboardData.items.add(new File([blob], 'another.png', { type: blob.type }));
       document.querySelector('.fc-compose textarea')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
       return png;
     });
@@ -155,6 +156,7 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
     assert.equal(await picture.evaluate((el) => document.activeElement === el), true);
     await page.getByRole('button', { name: 'Remove screenshot.png' }).click();
     assert.equal(await picture.count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Open another.png' }).count(), 1);
     assert.equal(await input.inputValue(), 'A caption');
 
     await page.route('**/api/chat/attachment?*', (r) => r.fulfill({ contentType: 'image/png', body: Buffer.from(png.split(',')[1], 'base64') }));
@@ -163,15 +165,24 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
         {
           t: 'chat.message',
           floor: 'home',
-          message: { id: 'posted', at: Date.now(), from: { id: 'owner', name: 'Demo' }, text: '', attachment: { id: 'picture', name: 'screenshot.png', size: 128, image: true } },
+          message: {
+            id: 'posted',
+            at: Date.now(),
+            from: { id: 'owner', name: 'Demo' },
+            text: '',
+            attachments: Array.from({ length: 5 }, (_, i) => ({ id: `picture${i}`, name: `screenshot${i}.png`, size: 128, image: true })),
+          },
         },
         'Home',
       ),
     );
-    await picture.click();
-    await viewer.waitFor();
+    assert.equal(await page.locator('.fc-gallery button').count(), 4);
+    await page.getByRole('button', { name: 'Open gallery (5 images)' }).click();
+    await page.getByRole('button', { name: 'Next image' }).click();
+    const last = page.getByRole('dialog', { name: 'screenshot4.png' });
+    await last.waitFor();
     await page.waitForFunction(() => document.querySelector<HTMLImageElement>('.wt-lightbox-img')?.naturalWidth === 800);
     await page.getByRole('button', { name: 'Close preview' }).click();
-    assert.equal(await viewer.count(), 0);
+    assert.equal(await last.count(), 0);
   });
 });
