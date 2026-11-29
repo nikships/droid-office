@@ -15,7 +15,7 @@ import type { Net } from '../net';
 import { recallPrompt } from '../prompt-recall';
 import { store } from '../state';
 import { TeamThread, TeamThreadPaint, teamThreadVisible } from '../team-thread';
-import { ThreadHistory } from '../thread-history';
+import { detailedThreadRows, ThreadHistory } from '../thread-history';
 import { cloudStarting, threadSnapshotError, threadStarting } from '../thread-startup';
 import { withToken } from '../token';
 import { applyHorizontalScrollCue, measureHorizontalScrollCue, type HorizontalScrollCueMeasurement } from './code-highlight';
@@ -218,6 +218,11 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     (range) => {
       followingLayout = false;
       const el = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+      const reply = el?.closest<HTMLDetailsElement>('details[data-search-fold]');
+      if (reply && !reply.open) {
+        setDisclosureOpen(reply, true);
+        if (reply.dataset.disclosure) userToggles.set(reply.dataset.disclosure, true);
+      }
       el?.scrollIntoView({ block: 'center' });
       updateLatest();
     },
@@ -931,8 +936,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       if (sharedLevel() === 'Compact' && !streaming) {
         const key = `reply:${row.id}`;
         const preview = text.trim().split(/\r?\n/, 1)[0].slice(0, 180) || 'Response';
-        const summary = h('summary', {}, h('span.wt-reply-preview', {}, preview), chevron());
-        const reply = h('details.wt-reply', { 'data-disclosure': key }, summary, body, actions);
+        const summary = h('summary', { 'data-search-skip': '' }, h('span.wt-reply-preview', {}, preview), chevron());
+        const reply = h('details.wt-reply', { 'data-disclosure': key, 'data-search-fold': '' }, summary, body, actions);
         node.append(setDisclosureOpen(reply, toggles.get(key) ?? false));
       } else {
         node.append(body);
@@ -1066,7 +1071,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       card.status.hidden = !connected;
       card.status.textContent = isAsleep(child.status) ? 'Asleep' : (STATUS_LABEL[child.status] ?? child.status);
       card.open.disabled = !connected || !opts.openWorker;
-      const rows = member.history.rows.slice(-4);
+      const rows = (sharedLevel() === 'Detailed' ? detailedThreadRows(member.history.rows, member.history.entries, isBusy(child.status)) : member.history.rows).slice(-4);
       const loaded = new Map(member.history.entries.map((entry) => [entry.id, entry]));
       const last = rows.at(-1);
       const activity = child.activity || (last?.kind === 'activity' ? last.label : last?.kind === 'message' ? loaded.get(last.id)?.text : last?.text) || child.title || 'No recent activity';
@@ -1256,8 +1261,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     streamNode.hidden = !showStream && !pendingTools.length;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
+    const shared = opts.sharedView;
     const thinkingHidden = viewPrefs().thinking === 'hidden';
-    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
+    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, pendingTools.map((tool) => (shared ? [tool.name, tool.startedAt] : [tool.name, tool.output, tool.more])), thinkingHidden]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
@@ -1282,9 +1288,16 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
         const output = tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null;
         const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
-        if (opts.sharedView && (output || more)) {
+        if (shared) {
           const key = `pending:${tool.startedAt}:${tool.name}`;
-          const pending = h('details.wt-reply', { 'data-disclosure': key }, h('summary.wt-live-tool', {}, ...line, chevron()), output, more);
+          const pending = h(
+            'details.wt-reply.wt-pending-tool',
+            { 'data-disclosure': key },
+            h('summary.wt-live-tool', {}, ...line, chevron()),
+            h('pre.wt-live-tool-output'),
+            h('span.wt-live-tool-more'),
+            h('span.wt-live-tool-more.wt-pending-empty', {}, 'Waiting for output…'),
+          );
           children.push(setDisclosureOpen(pending, userToggles.get(key) ?? false));
         } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
@@ -1298,6 +1311,21 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         const copy = streamNode.querySelector<HTMLElement>('.wt-stream-copy');
         copy?.replaceChildren(...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph)));
       }
+    }
+    if (shared) {
+      streamNode.querySelectorAll('.wt-pending-tool').forEach((node, i) => {
+        const tool = pendingTools[i];
+        const output = node.querySelector<HTMLElement>('.wt-live-tool-output')!;
+        const more = node.querySelector<HTMLElement>('.wt-live-tool-more')!;
+        const waiting = node.querySelector<HTMLElement>('.wt-pending-empty')!;
+        const text = tool.output ?? '';
+        const tail = tool.more ? `... ${tool.more} more` : '';
+        if (output.textContent !== text) output.textContent = text;
+        if (more.textContent !== tail) more.textContent = tail;
+        output.hidden = !text;
+        more.hidden = !tail;
+        waiting.hidden = Boolean(text || tail);
+      });
     }
     for (const el of streamNode.querySelectorAll<HTMLElement>('.wt-live-time[data-since]')) {
       const since = Number(el.dataset.since);
@@ -1317,7 +1345,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const keep = new Set<string>();
     const focused = document.activeElement;
     const focusedDisclosure = focused instanceof HTMLElement && focused.matches('summary') && list.contains(focused) ? focused.parentElement?.dataset.disclosure : undefined;
-    const rows = history.rows;
+    const rows = sharedLevel() === 'Detailed' ? detailedThreadRows(history.rows, history.entries, isBusy(worker.status)) : history.rows;
     const lastRow = rows.at(-1);
     const loaded = new Map(history.entries.map((entry) => [entry.id, entry]));
     const asking = worker.status === 'needs_input';

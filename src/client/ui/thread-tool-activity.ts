@@ -411,7 +411,9 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     return [genericRow(action, entry, ctx, row.live, asking, nested)];
   };
 
-  for (const segment of (ctx.flatTools ? undefined : row.segments) ?? plainSegments(row.blocks)) {
+  const position = (segment: ThreadSegment) => loaded.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '')?.seq ?? Infinity;
+  const segments = ctx.flatTools ? plainSegments(row.blocks).sort((a, b) => position(a) - position(b)) : (row.segments ?? plainSegments(row.blocks));
+  for (const segment of segments) {
     if (segment.kind === 'thought') {
       const block = blocks.get(segment.blockId);
       const thought = block?.kind === 'thought' ? ctx.thought(block, loaded.get(block.id)) : null;

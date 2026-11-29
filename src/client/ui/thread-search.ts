@@ -34,7 +34,7 @@ function publish() {
   else CSS.highlights.delete(CURRENT);
 }
 
-/** Every case-insensitive match of [query] in the visible text under [root], in document order. */
+/** Matches in visible text and folded replies (which navigation can open), in document order. */
 function findRanges(root: Element, query: string): Range[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
@@ -48,7 +48,7 @@ function findRanges(root: Element, query: string): Range[] {
     if (!parent) continue;
     let shown = visible.get(parent);
     if (shown === undefined) {
-      shown = !parent.closest('[data-search-skip]') && parent.checkVisibility();
+      shown = !parent.closest('[data-search-skip]') && (parent.checkVisibility() || (parent.closest('details[data-search-fold]:not([open])')?.checkVisibility() ?? false));
       visible.set(parent, shown);
     }
     if (!shown) continue;

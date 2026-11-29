@@ -29,6 +29,8 @@ test('a share link’s view-only pane watches its worker without offering any wo
     target: 'es2022',
   }).outputFiles[0].text;
   const captured = JSON.parse(readFileSync(FIXTURE, 'utf8')).cases.find((example: { name: string }) => example.name === 'reported_release_turn');
+  const lastReply = captured.entries.findLast((entry: { kind: string; role: string }) => entry.kind === 'text' && entry.role === 'assistant');
+  lastReply.text += '\n\nBuild artifacts are ready.';
   await page.route('http://guest.test/dashboard', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div>' }));
   await page.route('http://guest.test/term-engine/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.route('http://guest.test/themes/**', (route) => route.fulfill({ status: 404 }));
@@ -42,7 +44,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
   await page.evaluate(async (captured) => {
     const w = window as any;
-    const ownerWallpaper = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>');
+    const ownerWallpaper = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>')}`;
     localStorage.setItem('droid-office.companion-appearance', JSON.stringify({ theme: 'kyoto-firefly', wallpaper: 'custom' }));
     await w.PaneUI.saveWallpaperUrl(ownerWallpaper);
     w.PaneUI.startCompanionTheme(true);
@@ -61,6 +63,23 @@ test('a share link’s view-only pane watches its worker without offering any wo
     }));
     for (const worker of w.workers) w.PaneUI.store.workers.set(worker.id, worker);
     const listeners = new Set<(msg: any) => void>();
+    w.liveOutput = (rev: number, output?: string) => {
+      for (const receive of listeners)
+        receive({
+          t: 'thread.live',
+          workerId: 'pixel',
+          sessionId: 'captured',
+          live: {
+            rev,
+            at: Date.now(),
+            status: 'responding',
+            working: 'executing_tool',
+            after: captured.entries.at(-1).id,
+            stream: { kind: 'thinking', text: 'Checking release logs', since: 100 },
+            tools: [{ name: 'Execute', phase: 'running', startedAt: 100, output }],
+          },
+        });
+    };
     w.actions = [];
     w.sent = [];
     w.calls = [];
@@ -195,13 +214,22 @@ test('a share link’s view-only pane watches its worker without offering any wo
   assert.equal(await reply.getAttribute('open'), '');
   await reply.locator('summary').press('Enter');
   assert.equal(await reply.getAttribute('open'), null);
+  await reply.locator('summary').press('Control+f');
+  const search = view.getByRole('searchbox', { name: 'Search chat transcript' });
+  await search.fill('Build artifacts');
+  await view.getByText('1 / 1 results').waitFor();
+  assert.equal(await reply.getAttribute('open'), '');
+  await search.fill('workflow succeeded');
+  await view.getByText('1 / 1 results').waitFor();
+  assert.equal(await view.getByText('2 / 2 results').count(), 0, 'the preview is not counted twice');
+  await search.press('Escape');
 
   await chooseDetail('Detailed');
   assert.equal(await activities.locator('.wt-activity, .wt-sg').count(), 0);
   const tools = activities.locator('.wt-tr');
-  const expectedTools = captured.expected.filter((row: { kind: string }) => row.kind === 'activity').flatMap((row: { blocks: { kind: string; actions?: unknown[] }[] }) => row.blocks.flatMap((block) => block.actions ?? [])).length;
-  assert.ok(expectedTools > 0);
-  assert.equal(await tools.count(), expectedTools);
+  const expectedToolIds = captured.entries.filter((entry: { kind: string }) => entry.kind === 'tool').map((entry: { id: string }) => entry.id);
+  assert.ok(expectedToolIds.length > 0);
+  assert.deepEqual(await tools.evaluateAll((els) => els.map((el) => el.getAttribute('data-disclosure'))), expectedToolIds);
   assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0);
   const tool = tools.locator('.wt-tr-trigger[aria-expanded=false]').last();
   await tool.click();
@@ -209,6 +237,16 @@ test('a share link’s view-only pane watches its worker without offering any wo
   await chooseDetail('Balanced');
   await chooseDetail('Detailed');
   assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0, 'changing levels restores the folded tool defaults');
+
+  await page.evaluate(() => (window as any).liveOutput(1));
+  const pending = view.locator('.wt-pending-tool > summary');
+  await view.locator('.wt-live-thinking > summary').click();
+  await pending.click();
+  await page.evaluate(() => (window as any).liveOutput(2, 'First output'));
+  await page.evaluate(() => (window as any).liveOutput(3, 'Updated output'));
+  assert.equal(await view.locator('.wt-live-thinking[open]').count(), 1);
+  assert.equal(await view.locator('.wt-pending-tool[open] pre:visible').innerText(), 'Updated output');
+  assert.equal(await pending.evaluate((el) => document.activeElement === el), true);
 
   // A question: the view-only pane says so and offers no way to answer; the write pane offers its answer button.
   await page.evaluate(() => {
