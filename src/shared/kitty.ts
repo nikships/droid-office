@@ -250,6 +250,13 @@ export function decodePlaceholderCell(chars: string, fgLow24: number, underlineL
   return { imageId, placementId, row, col, msb };
 }
 
+/** Kitty uses a palette index as an ID, not the RGB color it resolves to. */
+export function decodeTerminalPlaceholder(cell: { char: number; chars?: string; fg: number; fgRgb?: number; underlineRgb?: number; underlineColorIndex?: number }, prev?: DecodedPlaceholder): DecodedPlaceholder | undefined {
+  if (cell.char !== KITTY_PLACEHOLDER_CHAR.codePointAt(0)) return;
+  const fg = cell.fgRgb ?? (cell.fg >= 0 && cell.fg < 256 ? cell.fg : 0);
+  return decodePlaceholderCell(cell.chars ?? KITTY_PLACEHOLDER_CHAR, fg, cell.underlineColorIndex ?? cell.underlineRgb, prev);
+}
+
 // --- Streaming APC G parser ---
 
 export type KittyStreamSegment = { type: 'text'; data: string } | { type: 'apc'; body: string };
@@ -320,7 +327,7 @@ export class KittyApcSplitter {
             this.apcBuf = '';
             this.state = 'apc';
           } else {
-            // Non-Kitty APC: pass back to xterm so xterm's own parser ignores it cleanly.
+            // Give non-Kitty APC back to the terminal's own parser.
             prefixText += `\x1b_${chunk[i]}`;
             textStart = i + 1;
             this.state = 'ground';
