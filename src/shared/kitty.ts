@@ -483,9 +483,46 @@ export interface KittyProcessResult {
   effect: KittyCommandEffect;
 }
 
+export interface KittyStoreCheckpoint {
+  images: readonly KittyImageRecord[];
+  nextAutoId: number;
+  pending?: {
+    params: Omit<KittyControlParams, 'rawKeys'>;
+    keys: string[];
+    data: string;
+  };
+}
+
+export interface KittyCheckpointPlacement {
+  imageId: number;
+  placementId: number;
+  /** Zero is the oldest retained row of the normal screen. */
+  row: number;
+  col: number;
+  cols: number;
+  rows: number;
+  z: number;
+  srcX?: number;
+  srcY?: number;
+  srcW?: number;
+  srcH?: number;
+  offsetX?: number;
+  offsetY?: number;
+}
+
+/** Office renders graphics itself, and these resources are outside the Ghostty checkpoint. */
+export interface KittyGraphicsCheckpoint {
+  store?: KittyStoreCheckpoint;
+  placements: KittyCheckpointPlacement[];
+  normalHistory?: number;
+  region?: boolean;
+  horizontalMargins?: boolean;
+}
+
 const MAX_STORED_IMAGES = 64;
 const MAX_IMAGE_B64_CHARS = 32 * 1024 * 1024;
 const MAX_STORE_B64_CHARS = 48 * 1024 * 1024;
+const FIRST_AUTO_IMAGE_ID = 0x7f000001;
 const CHUNK_SIZE = 4096;
 
 function formatKittyReply(params: KittyControlParams, message: string, ok: boolean): string | undefined {
@@ -527,7 +564,7 @@ function b64ChunkedApc(header: string, data: string, contPrefix = 'q=2'): string
 export class KittyGraphicsStore {
   private readonly images = new Map<number, KittyImageRecord>();
   private totalChars = 0;
-  private nextAutoId = 0x7f000001;
+  private nextAutoId = FIRST_AUTO_IMAGE_ID;
   private pendingParams: KittyControlParams | null = null;
   private pendingChunks: string[] = [];
   private pendingChars = 0;
@@ -550,6 +587,30 @@ export class KittyGraphicsStore {
 
   get size(): number {
     return this.images.size;
+  }
+
+  checkpoint(): KittyStoreCheckpoint | undefined {
+    if (!this.images.size && !this.pendingParams && this.nextAutoId === FIRST_AUTO_IMAGE_ID) return;
+    const checkpoint: KittyStoreCheckpoint = { images: Array.from(this.images.values()), nextAutoId: this.nextAutoId };
+    if (this.pendingParams) {
+      const { rawKeys, ...params } = this.pendingParams;
+      checkpoint.pending = { params, keys: Array.from(rawKeys ?? []), data: this.pendingChunks.join('') };
+    }
+    return checkpoint;
+  }
+
+  restore(checkpoint?: KittyStoreCheckpoint): void {
+    this.reset();
+    this.nextAutoId = FIRST_AUTO_IMAGE_ID;
+    if (!checkpoint) return;
+    for (const image of checkpoint.images) this.storeImage(image);
+    this.nextAutoId = checkpoint.nextAutoId;
+    const pending = checkpoint.pending;
+    if (pending) {
+      this.pendingParams = { ...pending.params, rawKeys: new Set(pending.keys) };
+      this.pendingChunks = pending.data ? [pending.data] : [];
+      this.pendingChars = pending.data.length;
+    }
   }
 
   /** Processes one complete `APC G` body (`<header>;<payload>`) and returns any PTY reply + visual effect. */
