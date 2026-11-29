@@ -70,27 +70,29 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   );
   const panel = h(
     'aside.floor-chat',
-    { id: 'floor-chat', 'aria-label': 'Floor chat', hidden: true },
+    { id: 'floor-chat', 'aria-label': 'Floor chat', 'aria-hidden': 'true', inert: true },
     h('header.fc-header', {}, h('div.fc-heading', {}, icon('message', 16), title, close), h('div.fc-private', {}, icon('lock', 12), 'People only. Never sent to a worker or its terminal.')),
     h('div.fc-presence', {}, faces, online),
     log,
     typing,
     h('footer.fc-footer', {}, error, form),
   );
-  workspace.append(panel);
+  workspace.append(h('div.fc-slot', {}, panel));
 
   function layout() {
-    const wasHidden = panel.hidden;
+    const wasOpen = workspace.classList.contains('with-chat');
     toggle.hidden = !available || !room;
-    panel.hidden = toggle.hidden || !(open ?? (guest || together));
-    workspace.classList.toggle('with-chat', !panel.hidden);
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
-    if (wasHidden && !panel.hidden) log.scrollTop = log.scrollHeight;
+    const isOpen = !toggle.hidden && (open ?? (guest || together));
+    workspace.classList.toggle('with-chat', isOpen);
+    panel.inert = !isOpen;
+    panel.setAttribute('aria-hidden', String(!isOpen));
+    toggle.setAttribute('aria-expanded', String(isOpen));
+    if (!wasOpen && isOpen) log.scrollTop = log.scrollHeight;
   }
   function togglePanel() {
-    open = !!panel.hidden;
+    open = !workspace.classList.contains('with-chat');
     layout();
-    if (open) input.focus();
+    if (open) input.focus({ preventScroll: true });
     else net.send({ t: 'chat.typing', floor: room, typing: false });
   }
   function controls() {
