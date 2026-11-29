@@ -1,31 +1,28 @@
 import { randomBytes } from 'node:crypto';
-import type headless from '@xterm/headless';
-import type serialize from '@xterm/addon-serialize';
 import type { WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { stripKittyPlaceholders } from '../../shared/kitty.js';
+import type { TerminalCheckpoint } from '../../shared/terminal-snapshot.js';
 import type { ActiveToolCall, SentPendingMessage } from '../worker-queue.js';
 import type { WorktreeOwnership } from '../worktrees.js';
 import type { WorkerToolSpan } from '../worker-status.js';
 import type { Pty } from '../ptys.js';
+import type { ServerTerminal } from '../screen.js';
 import type { DroidScreen } from '../droid-screen.js';
 import type { TodoItem } from '../../shared/todos.js';
-
-type HeadlessTerminal = InstanceType<typeof headless.Terminal>;
 
 export interface Worker {
   info: WorkerInfo;
   pty?: Pty;
-  term?: HeadlessTerminal;
-  ser?: InstanceType<typeof serialize.SerializeAddon>;
+  term?: ServerTerminal;
   /** The screen so far, for a browser opening the terminal (see screen.ts). */
-  snapshot?: () => string;
+  snapshot?: () => TerminalCheckpoint;
   screenDirty: boolean;
   lastLines: string[];
   leftNeedsInputAt: number;
   keyframeAt: number;
   needsKeyframe: boolean;
   termSeq: number;
-  screenParse?: { term: HeadlessTerminal; seq: number; state: DroidScreen | undefined };
+  screenParse?: { term: ServerTerminal; seq: number; state: DroidScreen | undefined };
   hookToken: string;
   /** Droid never reported SessionStart: it's stuck on a login or hooks screen. */
   bootBlocked?: boolean;
@@ -81,8 +78,6 @@ export interface Worker {
   interrupted?: boolean;
   /** Output since its scrollback was last saved to disk. */
   unsaved?: boolean;
-  /** Where this run's own output starts, below the scrollback carried over from before. */
-  fresh?: { readonly line: number };
   /** Its lost worktree is being put back (see rebuild): the folder coming back mustn't wake it before that's done. */
   rebuilding?: boolean;
   /** Branches present at hire time, per repository; never included in gun dismissal. */
@@ -106,10 +101,19 @@ export function midTurn({ info, bootBlocked, stopAt }: Pick<Worker, 'info' | 'bo
 }
 
 /** The rows a terminal shows now, its scrollback left out. */
-export function screenRows(term: HeadlessTerminal): string[] {
-  const buf = term.buffer.active;
+export function screenRows(term: ServerTerminal): string[] {
+  const core = term.core;
+  const cols = core.getCols();
   const rows: string[] = [];
-  for (let y = buf.baseY; y < buf.baseY + term.rows; y++) rows.push(stripKittyPlaceholders(buf.getLine(y)?.translateToString(true) ?? '').trimEnd());
+  for (let y = 0; y < core.getRows(); y++) {
+    let text = '';
+    for (let x = 0; x < cols; x++) {
+      const cell = core.getCell(y, x);
+      if (cell.width === 0 || cell.spacerHead) continue;
+      text += cell.chars ?? (cell.char ? String.fromCodePoint(cell.char) : ' ');
+    }
+    rows.push(stripKittyPlaceholders(text).trimEnd());
+  }
   return rows;
 }
 

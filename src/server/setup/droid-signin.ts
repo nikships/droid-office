@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import * as pty from '@lydell/node-pty';
-import headless from '@xterm/headless';
+import { screenBuffer } from '../history.js';
+import { ServerTerminal } from '../screen.js';
 import type { Runner } from './droid-install.js';
 
 export interface DoctorAuth {
@@ -95,7 +96,7 @@ export function startSignIn(o: SignInOptions): SignIn {
   });
   const cols = 200;
   const rows = 60;
-  const term = new headless.Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true });
+  const term = new ServerTerminal({ cols, rows, scrollback: 2000 });
   const timers = new Set<NodeJS.Timeout>();
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => {
@@ -170,7 +171,10 @@ export function startSignIn(o: SignInOptions): SignIn {
   };
 
   proc.onData((d) => {
-    if (!ended) term.write(d, look);
+    if (!ended) {
+      term.write(d);
+      look();
+    }
   });
   proc.onExit(() => {
     exited = true;
@@ -213,8 +217,8 @@ function kill(p: pty.IPty): Promise<void> {
 }
 
 /** The whole screen and scrollback as text, wrapped lines joined back up. */
-function screenText(term: InstanceType<typeof headless.Terminal>): string {
-  const b = term.buffer.active;
+function screenText(term: ServerTerminal): string {
+  const b = screenBuffer(term.screenView('active'));
   const lines: string[] = [];
   for (let i = 0; i < b.length; i++) {
     const line = b.getLine(i);

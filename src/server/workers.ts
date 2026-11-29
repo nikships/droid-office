@@ -3,10 +3,8 @@ import { existsSync, writeFileSync, readdirSync, rmdirSync, rmSync, unlinkSync }
 import { execFile, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
-import unicode11 from '@xterm/addon-unicode11';
 import type { AgentChoice, AgentEffort, GhPull, TeamBadge, TerminalHit, WorkerAsk, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus, WorkerTask } from '../shared/protocol.js';
+import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { GuestNamed } from '../shared/guest-policy.js';
 import type { ToolRefresh } from './hook-refresh.js';
 import { leadBadge, memberBadge } from '../shared/team.js';
@@ -39,7 +37,7 @@ import { DroidSessionReader } from './droid-session.js';
 import { validateWorkerEffort, validateWorkerModel } from './agents.js';
 import { ScrollbackStore, plainTail, searchTerminal, terminalTail } from './history.js';
 import { DropStore, type SharedDropImages } from './drops.js';
-import { screenSnapshot, setTerminalResponder } from './screen.js';
+import { ServerTerminal, setTerminalResponder } from './screen.js';
 import { interactiveShell } from './shell-integration.js';
 import { snapshotScreen, type ScreenFrame } from './screen-frame.js';
 import { readScreenMenu } from '../shared/asks.js';
@@ -60,7 +58,6 @@ import { truncate } from './worker-runtime/activity.js';
 
 export { STOP_GRACE_MS, HOOK_VERSION, SPOOL_MAX_BYTES, childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent, enforcedAgentArgs, syncDroidProfile, trustedRoots };
 
-type HeadlessTerminal = InstanceType<typeof headless.Terminal>;
 type Worktree = NonNullable<WorkerInfo['worktree']>;
 
 /** Widescreen default PTY dimensions matching the 3D laptop's 106:63 display at 0.6:1.25 cell aspect. */
@@ -172,6 +169,8 @@ export interface WorkerEvents {
   /** `repos` and `kind`: the other repositories it worked in and what it was, which it no longer says once it has left. */
   remove(workerId: string, shot?: boolean, repos?: WorkerInfo['repos'], kind?: WorkerInfo['kind']): void;
   data(workerId: string, data: string, connectionIds: string[]): void;
+  /** Ordered with `data` right after the office mirror resizes, before any post-resize PTY output. */
+  resize?(workerId: string, cols: number, rows: number, targets: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;
   /** `workerId` names the worker it is about, when one is (a shot worker's dismissal), and `about` workers its text names that may have left. */
   toast(text: string, level: 'info' | 'warn' | 'error', workerId?: string, about?: readonly GuestNamed[]): void;
@@ -1574,7 +1573,7 @@ export class WorkerManager {
    * Subscribes one connection to a worker's terminal; opening it acknowledges its wait for attention.
    * Without `watch` (a share link's guest) it only streams: the worker is neither open nor seen.
    */
-  attach(id: string, clientId: string, watch = true): { data: string; cols: number; rows: number; shared: boolean } | undefined {
+  attach(id: string, clientId: string, watch = true): TerminalSnapshot | undefined {
     const w = this.workers.get(id);
     if (!w) return undefined;
     let subs = this.subscribers.get(id);
@@ -1588,8 +1587,8 @@ export class WorkerManager {
       this.addViewer(id, clientId);
       this.acknowledgeOpen(w);
     }
-    const data = w.snapshot ? w.snapshot() : offlineBanner(w.info);
-    return { data, cols: w.info.cols, rows: w.info.rows, shared };
+    if (w.snapshot) return { ...w.snapshot(), shared };
+    return { format: 'text', data: offlineBanner(w.info), cols: w.info.cols, rows: w.info.rows, shared };
   }
 
   private addViewer(id: string, clientId: string) {
@@ -1961,7 +1960,13 @@ export class WorkerManager {
     w.info.rows = rows;
     try {
       w.pty.resize(cols, rows);
-      w.term.resize(cols, rows);
+      // Hosted PTYs emit an ordered `resized` event in the same stream so earlier output
+      // parsed by the host at the old grid lands here before the mirror resizes.
+      if (!w.pty.onResize) {
+        w.term.resize(cols, rows);
+        const subs = this.subscribers.get(id);
+        if (subs?.size) this.events.resize?.(id, cols, rows, [...subs]);
+      }
     } catch {
       // pty may have exited between checks
     }
@@ -2153,14 +2158,12 @@ export class WorkerManager {
     // The new terminal starts with what the last one showed (on a resume), or with what was saved
     // when the office last stopped, so earlier output is still there to scroll back to and search.
     const restarted = !w.term;
-    const before = w.term && w.ser ? terminalTail(w.term, w.ser, SCROLLBACK) : this.scrollback.load(info.id);
+    const before = w.term ? terminalTail(w.term, SCROLLBACK) : this.scrollback.load(info.id);
     const prelude = before ? `${before}\r\n${restarted ? RESTORED_NOTE : ''}` : undefined;
     const term = this.newTerm(w);
     if (prelude) {
-      // Writes are parsed in order, so this lands before anything the new process prints.
-      term.write(prelude, () => {
-        if (w.term === term) w.fresh = term.registerMarker(0);
-      });
+      // Ghostty parses synchronously, so this lands before the responder is wired or new output arrives.
+      term.write(prelude);
     }
 
     const shell = defaultShell();
@@ -2258,11 +2261,8 @@ export class WorkerManager {
     info.cols = adopted.cols;
     info.rows = adopted.rows;
     const term = this.newTerm(w);
-    // Scrollback and all, the history from before this run included: only what it prints from here
-    // on can say it's stuck on a login.
-    term.write(adopted.snapshot, () => {
-      if (w.term === term) w.fresh = term.registerMarker(0);
-    });
+    // Restore the exact Ghostty checkpoint plus scanner continuation and Kitty sidecar synchronously.
+    term.restore(adopted.snapshot);
     this.setTitle(w, adopted.title);
     // A hook that came in since the office started already says how it's doing.
     if (info.status === 'offline') {
@@ -2276,32 +2276,28 @@ export class WorkerManager {
   }
 
   /** A fresh screen for a worker's terminal, and the title off it. */
-  private newTerm(w: Worker): HeadlessTerminal {
-    const term = new headless.Terminal({ cols: w.info.cols, rows: w.info.rows, scrollback: SCROLLBACK, allowProposedApi: true });
-    const ser = new serialize.SerializeAddon();
-    term.loadAddon(ser as any);
-    // Unicode 11 widths, matching the browser terminals: powerline glyphs, emoji, CJK and
-    // combining marks wrap and serialize at the right cells.
-    term.loadAddon(new unicode11.Unicode11Addon() as any);
-    term.unicode.activeVersion = '11';
-    term.onTitleChange((title: string) => this.setTitle(w, title));
-    term.onWriteParsed(() => {
-      w.termSeq++;
-      w.screenDirty = true;
-    });
-    term.onResize(() => {
-      w.termSeq++;
+  private newTerm(w: Worker): ServerTerminal {
+    const term = new ServerTerminal({
+      cols: w.info.cols,
+      rows: w.info.rows,
+      scrollback: SCROLLBACK,
+      onTitleChange: (title) => this.setTitle(w, title),
+      onWriteParsed: () => {
+        w.termSeq++;
+        w.screenDirty = true;
+      },
+      onResize: () => {
+        w.termSeq++;
+      },
     });
     w.term?.dispose();
     w.term = term;
-    w.ser = ser;
-    w.snapshot = screenSnapshot(term, ser);
+    w.snapshot = () => term.checkpoint();
     w.termSeq++;
     w.screenParse = undefined;
     w.lastLines = [];
     w.screenDirty = true;
     w.needsKeyframe = false;
-    w.fresh = undefined;
     return term;
   }
 
@@ -2314,7 +2310,7 @@ export class WorkerManager {
   }
 
   /** Shows a worker's terminal output as it comes, and deals with the process ending. */
-  private follow(w: Worker, proc: Pty, term: HeadlessTerminal) {
+  private follow(w: Worker, proc: Pty, term: ServerTerminal) {
     const { info } = w;
     w.pty = proc;
     if (!proc.id) {
@@ -2322,6 +2318,14 @@ export class WorkerManager {
         if (w.pty === proc) proc.write(reply);
       });
     }
+    proc.onResize?.((cols, rows) => {
+      if (w.pty !== proc || w.term !== term) return;
+      term.resize(cols, rows);
+      w.screenDirty = true;
+      w.lastLines = [];
+      const subs = this.subscribers.get(info.id);
+      if (subs?.size) this.events.resize?.(info.id, cols, rows, [...subs]);
+    });
     proc.onData((data) => {
       term.write(data);
       w.outputAt = Date.now();
@@ -2548,9 +2552,9 @@ export class WorkerManager {
   }
 
   private saveScrollback(w: Worker) {
-    if (!w.term || !w.ser) return;
+    if (!w.term) return;
     w.unsaved = false;
-    this.scrollback.save(w.info.id, terminalTail(w.term, w.ser, SCROLLBACK));
+    this.scrollback.save(w.info.id, terminalTail(w.term, SCROLLBACK));
   }
 
   private persist(onShutdown = false) {

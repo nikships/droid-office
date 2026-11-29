@@ -11,7 +11,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import headless from '@xterm/headless';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { RemoteWorkers } from '../src/server/remote-workers.js';
 import { RemoteOffice, type RemoteFloor } from '../src/server/remote-office.js';
@@ -22,6 +21,7 @@ import { OWNER_TOOLS } from '../src/server/office-mcp/owner-tools.js';
 import { z } from 'zod';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
 import { plainTail } from '../src/server/history.js';
+import { ServerTerminal } from '../src/server/screen.js';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { SUBAGENT_DEFAULTS, type ServerMsg, type WorkerInfo } from '../src/shared/protocol.js';
@@ -592,14 +592,17 @@ test('owner actions from an external worker run through the owner’s own handle
   );
 });
 
-test('office_look text joins the rows a long line wrapped onto', async () => {
-  const term = new headless.Terminal({ cols: 10, rows: 5, scrollback: 1000, allowProposedApi: true });
-  await new Promise<void>((resolve) => term.write('first\r\n0123456789abcdefghij-end\r\nlast\r\n', resolve));
-  assert.equal(plainTail(term, 2), '0123456789abcdefghij-end\nlast');
-  assert.equal(plainTail(term, 10), 'first\n0123456789abcdefghij-end\nlast');
-  await new Promise<void>((resolve) => term.write(`${'y'.repeat(5000)}\r\n`, resolve));
-  const long = plainTail(term, 1);
-  assert.equal(long.length, 4001, 'one very long line is capped to its end');
-  assert.ok(long.startsWith('…y'));
-  term.dispose();
+test('office_look text joins the rows a long line wrapped onto', () => {
+  const term = new ServerTerminal({ cols: 10, rows: 5, scrollback: 1000 });
+  try {
+    term.write('first\r\n0123456789abcdefghij-end\r\nlast\r\n');
+    assert.equal(plainTail(term, 2), '0123456789abcdefghij-end\nlast');
+    assert.equal(plainTail(term, 10), 'first\n0123456789abcdefghij-end\nlast');
+    term.write(`${'y'.repeat(5000)}\r\n`);
+    const long = plainTail(term, 1);
+    assert.equal(long.length, 4001, 'one very long line is capped to its end');
+    assert.ok(long.startsWith('…y'));
+  } finally {
+    term.dispose();
+  }
 });

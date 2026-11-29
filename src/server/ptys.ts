@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as pty from '@lydell/node-pty';
+import type { TerminalCheckpoint } from '../shared/terminal-snapshot.js';
 
 /**
  * Workers' terminals live in a small host process of their own (ptyhost.ts), not in the office.
@@ -19,8 +20,9 @@ import * as pty from '@lydell/node-pty';
  * 4: the Mac app runs the host on its Helper binary; hosts started on the main binary have a Dock icon.
  * 5: the host answers Kitty keyboard/graphics, geometry and color queries and replays Kitty state in snapshots.
  * 6: the host reports 2× device-pixel cells (18×36) so CLIs send inline images at Retina resolution.
+ * 7: the host runs libghostty and sends binary ghostty-v1 checkpoints with scanner/Kitty sidecars.
  */
-export const PTY_PROTOCOL = 6;
+export const PTY_PROTOCOL = 7;
 export const SCROLLBACK = 3000;
 
 export interface SpawnOpts {
@@ -51,6 +53,8 @@ export interface Pty {
   resize(cols: number, rows: number): void;
   kill(): void;
   onData(cb: (data: string) => void): void;
+  /** Ordered with `onData` for hosted PTYs so mirrors resize at the exact host boundary. */
+  onResize?(cb: (cols: number, rows: number) => void): void;
   onExit(cb: (e: PtyExit) => void): void;
 }
 
@@ -60,8 +64,8 @@ export interface Adopted {
   cols: number;
   rows: number;
   title: string;
-  /** Scrollback and screen, to replay into a fresh terminal. */
-  snapshot: string;
+  /** Exact Ghostty checkpoint plus scanner continuation and Kitty sidecar at the attach instant. */
+  snapshot: TerminalCheckpoint;
 }
 
 export type ToHost =
@@ -79,6 +83,7 @@ export type FromHost =
   | ({ t: 'attached'; id: string; pid: number } & Omit<Adopted, 'pty'>)
   | { t: 'gone'; id: string }
   | { t: 'data'; id: string; data: string }
+  | { t: 'resized'; id: string; cols: number; rows: number }
   | { t: 'exit'; id: string; exitCode: number; error?: string };
 
 /** Calls `onMsg` with each newline-delimited JSON message on the socket. */
@@ -108,9 +113,10 @@ export function readMessages(sock: net.Socket, onMsg: (msg: any) => void) {
 class RemotePty implements Pty {
   pid = 0;
   private dataCbs: ((data: string) => void)[] = [];
+  private resizeCbs: ((cols: number, rows: number) => void)[] = [];
   private exitCbs: ((e: PtyExit) => void)[] = [];
-  /** Output that came in before anyone listened (between an attach and the worker wiring up). */
-  private held: string[] = [];
+  /** Output and resize boundaries arriving before anyone listened (between attach and follow). */
+  private held: ({ t: 'data'; data: string } | { t: 'resized'; cols: number; rows: number })[] = [];
   private exited?: PtyExit;
 
   constructor(
@@ -130,9 +136,16 @@ class RemotePty implements Pty {
     this.send({ t: 'kill', id: this.id });
   }
 
+  onResize(cb: (cols: number, rows: number) => void) {
+    this.resizeCbs.push(cb);
+  }
+
   onData(cb: (data: string) => void) {
     this.dataCbs.push(cb);
-    for (const d of this.held.splice(0)) cb(d);
+    for (const item of this.held.splice(0)) {
+      if (item.t === 'data') cb(item.data);
+      else for (const rcb of this.resizeCbs) rcb(item.cols, item.rows);
+    }
   }
 
   onExit(cb: (e: PtyExit) => void) {
@@ -141,8 +154,13 @@ class RemotePty implements Pty {
   }
 
   emitData(data: string) {
-    if (!this.dataCbs.length) this.held.push(data);
-    for (const cb of this.dataCbs) cb(data);
+    if (!this.dataCbs.length) this.held.push({ t: 'data', data });
+    else for (const cb of this.dataCbs) cb(data);
+  }
+
+  emitResize(cols: number, rows: number) {
+    if (!this.dataCbs.length) this.held.push({ t: 'resized', cols, rows });
+    else for (const cb of this.resizeCbs) cb(cols, rows);
   }
 
   emitExit(e: PtyExit) {
@@ -309,6 +327,9 @@ export class PtyHost {
         break;
       case 'data':
         this.ptys.get(msg.id)?.emitData(msg.data);
+        break;
+      case 'resized':
+        this.ptys.get(msg.id)?.emitResize(msg.cols, msg.rows);
         break;
       case 'exit': {
         const p = this.ptys.get(msg.id);
