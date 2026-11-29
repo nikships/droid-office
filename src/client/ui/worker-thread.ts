@@ -719,22 +719,19 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     labelLatest(history.historical ? 'Back to the latest' : inspecting && atBottom() ? 'Follow latest' : 'Scroll to bottom');
   };
   const updatePin = () => {
-    pinnedRow = undefined;
-    pin.classList.add('hidden');
-    if (history.historical || !received || scroll.scrollTop < 4) return;
-    const top = scroll.getBoundingClientRect().top;
     let candidate: HTMLElement | undefined;
-    for (const el of list.children) {
-      if (!(el instanceof HTMLElement) || !el.matches('.wt-entry.user.text')) continue;
-      if (el.getBoundingClientRect().top < top + 8) candidate = el;
-      else break;
+    if (!history.historical && received && scroll.scrollTop >= 4) {
+      const top = scroll.getBoundingClientRect().top;
+      for (const el of list.children) {
+        if (!(el instanceof HTMLElement) || !el.matches('.wt-entry.user.text')) continue;
+        if (el.getBoundingClientRect().top > top) break;
+        candidate = el;
+      }
     }
-    if (!candidate?.nextElementSibling) return;
-    const text = candidate.querySelector('.wt-user-content')?.textContent?.trim() ?? '';
-    if (!text) return;
-    pinnedRow = candidate;
-    pinText.textContent = text;
-    pin.classList.remove('hidden');
+    const text = candidate?.nextElementSibling && candidate.querySelector('.wt-user-content')?.textContent?.trim();
+    pinnedRow = text ? candidate : undefined;
+    pin.classList.toggle('hidden', !text);
+    if (text && pinText.textContent !== text) pinText.textContent = text;
   };
   let questionContent = '';
   const questionChanges = new MutationObserver(() => {

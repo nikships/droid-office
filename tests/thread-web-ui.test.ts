@@ -894,6 +894,9 @@ test('a Thread to raw terminal round trip keeps the reader’s scroll position a
   await frames();
   const middle = await reading();
   assert.ok(middle.top > 200 && middle.offset < -160, `reading part way into a long row: ${JSON.stringify(middle)}`);
+  const preview = await page.getByRole('button', { name: 'Scroll to pinned message' }).boundingBox();
+  const transcript = await page.getByLabel('Conversation history').boundingBox();
+  assert.ok(preview && transcript && preview.y + preview.height <= transcript.y, 'the pinned preview leaves the transcript unobstructed');
   await page.locator('textarea.wt-input').fill('half-typed draft');
   const parked = await roundTrip();
   assert.equal(parked.row, middle.row, 'same row at the top');
