@@ -5,27 +5,24 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import test from 'node:test';
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
 import { createServer } from 'vite';
-import { screenSnapshot } from '../src/server/screen.js';
 import { browserStatus, closeBrowser, launchBrowser } from '../src/server/whiteboard-browser.js';
 import { KITTY_DIACRITICS, KITTY_PLACEHOLDER_CHAR } from '../src/shared/kitty.js';
 
 const apc = (s: string) => `\x1b_G${s}\x1b\\`;
 const red = 0xff0000ff,
   blue = 0x0000ffff;
-test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus().installed }, async (t) => {
+
+test('wterm Kitty placements on real Chromium', { skip: !browserStatus().installed }, async (t) => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'office-wterm-graphics-'));
   const server = await createServer({
     root: fileURLToPath(new URL('../src/client', import.meta.url)),
     configFile: false,
-    resolve: { alias: { '/oracle': fileURLToPath(new URL('./oracle', import.meta.url)) } },
     cacheDir,
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty', '@xterm/xterm'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
   });
   t.after(async () => {
     await server.close();
@@ -42,16 +39,14 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
   page.setDefaultTimeout(3500);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<style>.host{width:420px;height:144px;position:relative;}</style><div id="w" class="host"></div><div id="x" class="host"></div>' }));
+  await page.route('**/fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<style>.host{width:420px;height:144px;position:relative;}</style><div id="w" class="host"></div>' }));
   await page.goto(`http://127.0.0.1:${addr.port}/fixture`);
   await page.addStyleTag({ url: '/style.css?direct' });
   await page.evaluate(async () => {
-    const modules = ['/oracle/terminal.ts', '/term-engine/wterm-graphics.ts', '/oracle/kitty.ts'];
-    const [{ comparisonTerminal }, { attachWtermGraphics }, { attachKittyTerminal }] = await Promise.all(modules.map((m) => import(m)));
+    const modules = ['/term-engine/wterm.ts', '/term-engine/wterm-graphics.ts'];
+    const [{ WTermAdapter }, { attachWtermGraphics }] = await Promise.all(modules.map((m) => import(m)));
     const win = window as any;
-    const opts = { fontSize: 16, fontFamily: 'monospace', lineHeight: 1.1, scrollback: 100, allowProposedApi: true };
-    const w = (win.wt = comparisonTerminal(opts, 'ghostty'));
-    const x = (win.xt = comparisonTerminal(opts, 'xterm'));
+    const w = (win.wt = new WTermAdapter({ fontSize: 16, fontFamily: 'monospace', lineHeight: 1.1, scrollback: 100 }));
     win.expandImage = async (img: { imageId: number; blob: Blob }) => {
       const bmp = await createImageBitmap(img.blob);
       win.expanded = [img.imageId, bmp.width, bmp.height];
@@ -59,81 +54,66 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
     };
     win.graphics = attachWtermGraphics(w, { onExpandImage: win.expandImage });
     if (win.graphics.expandAtClient(0, 0)) throw new Error('expanded before open');
-    attachKittyTerminal(x, { onExpandImage: win.expandImage });
-    x.open(document.querySelector('#x'));
-    const pitch = x.element.querySelector('.xterm-rows > div').getBoundingClientRect().height;
-    for (const host of document.querySelectorAll<HTMLElement>('.host')) host.style.height = `${8 * pitch}px`;
-    await w.open(document.querySelector('#w'));
-    x.resize(40, 8);
+    const host = document.querySelector<HTMLElement>('#w')!;
+    await w.open(host);
+    const pitch = parseFloat(getComputedStyle(w.native.element).getPropertyValue('--term-row-height'));
+    host.style.height = `${8 * pitch}px`;
     w.resize(40, 8);
     win.sent = [];
     w.onData((s: string) => win.sent.push(s));
-    win.pixel = (kind: string, col: number, row: number, background = false) => {
-      const screen = document.querySelector<HTMLElement>(kind === 'w' ? '.wterm-kitty-screen' : '.xterm-screen')!;
+    win.pixel = (col: number, row: number, background = false) => {
+      const screen = document.querySelector<HTMLElement>('.wterm-kitty-screen')!;
       const c = screen.querySelector<HTMLCanvasElement>(background ? 'canvas:not(.term-kitty-layer)' : 'canvas.term-kitty-layer')!;
       if (!c.width || !c.height) return 0;
       const style = getComputedStyle(w.native.element);
-      const cellW = kind === 'w' ? parseFloat(style.getPropertyValue('--term-cell-width')) : screen.clientWidth / x.cols;
-      const cellH = kind === 'w' ? parseFloat(style.getPropertyValue('--term-row-height')) : screen.clientHeight / x.rows;
+      const cellW = parseFloat(style.getPropertyValue('--term-cell-width'));
+      const cellH = parseFloat(style.getPropertyValue('--term-row-height'));
       const data = c.getContext('2d')!.getImageData(Math.floor((col + 0.5) * cellW * devicePixelRatio), Math.floor((row + 0.5) * cellH * devicePixelRatio), 1, 1).data;
       return new DataView(data.buffer).getUint32(0);
     };
   });
   const write = (data: string) =>
     page.evaluate(async (data) => {
-      const { wt, xt } = window as any;
-      await Promise.all([wt, xt].map((term) => new Promise((r) => term.write(data, r))));
+      await new Promise<void>((r) => (window as any).wt.write(data, r));
     }, data);
-  const both = (col: number, row: number, color: number) =>
-    page.waitForFunction(
-      ([c, r, v]) => {
-        const { pixel } = window as any;
-        return pixel('w', c, r) === v && pixel('x', c, r) === v;
-      },
-      [col, row, color],
-    );
+  const expectPixel = (col: number, row: number, color: number, background = false) => page.waitForFunction(([c, r, v, bg]) => (window as any).pixel(c, r, bg) === v, [col, row, color, background]);
   const reset = () =>
     page.evaluate(() => {
-      const { wt, xt } = window as any;
-      wt.reset();
-      xt.reset();
+      (window as any).wt.reset();
     });
   const packed = deflateSync(Buffer.from([255, 0, 0])).toString('base64');
+
   await t.test('split compressed RGB, placement cursor, z-order, C=1 and deletion', async () => {
     await write(`label\r\n${apc(`a=t,i=2,f=24,o=z,s=1,v=1,m=1;${packed.slice(0, 4)}`)}`);
     const end = apc(`m=0;${packed.slice(4)}`) + apc('a=p,i=2,p=7,c=4,r=3,z=-1');
     await write(end.slice(0, -1));
     await write(`${end.slice(-1)}X`);
+    // Direct placement at (row=1, col=0) of size c=4, r=3 moves cursor by +(r-1) rows, +c cols -> (3, 4), then 'X' -> (3, 5).
     assert.deepEqual(
       await page.evaluate(() => {
-        const { wt, xt } = window as any;
-        return [
-          [wt.core.getCursor().col, wt.core.getCursor().row],
-          [xt.buffer.active.cursorX, xt.buffer.active.cursorY],
-        ];
+        const c = (window as any).wt.core.getCursor();
+        return [c.col, c.row];
       }),
-      [
-        [5, 3],
-        [5, 3],
-      ],
+      [5, 3],
     );
     await page.waitForFunction(() => {
       const { pixel } = window as any;
-      return pixel('w', 1, 1, true) === pixel('x', 1, 1) && pixel('w', 1, 1, true) === 0xff0000ff && pixel('w', 1, 1) === 0;
+      return pixel(1, 1, true) === 0xff0000ff && pixel(1, 1) === 0;
     });
     await write(`\x1b[2;1H${apc('a=T,i=3,f=32,s=1,v=1,c=3,r=2,z=2,C=1;AAD//w==')}T`);
-    await both(1, 1, blue);
+    await expectPixel(1, 1, blue);
+    // C=1 suppresses placement cursor movement, so 'T' at col 0 leaves cursor at col 1; core graphics stays at 0 (overlay-owned).
     assert.deepEqual(
       await page.evaluate(() => {
-        const { wt, xt } = window as any;
-        return [wt.core.getCursor().col, xt.buffer.active.cursorX, wt.core.getResourceState().graphics.used];
+        const { wt } = window as any;
+        return [wt.core.getCursor().col, wt.core.getResourceState().graphics.used];
       }),
-      [1, 1, 0],
+      [1, 0],
     );
     await write(apc('a=d,d=i,i=3'));
     await page.waitForFunction(() => {
       const { pixel } = window as any;
-      return !pixel('w', 1, 1) && pixel('w', 1, 1, true) === pixel('x', 1, 1) && pixel('x', 1, 1) === 0xff0000ff;
+      return !pixel(1, 1) && pixel(1, 1, true) === 0xff0000ff;
     });
     // Read final composited pixels, not just the backing stores. The white T
     // must be visible over the negative placement and covered by a positive one.
@@ -166,64 +146,55 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
     const back = await ink();
     assert.ok(back.red > 0 && back.white > 0, JSON.stringify(back));
     await write(`\x1b[2;1H${apc('a=T,i=3,f=32,s=1,v=1,c=3,r=2,C=1,z=2;AAD//w==')}`);
-    await both(1, 1, blue);
+    await expectPixel(1, 1, blue);
     const front = await ink();
     assert.ok(front.blue > 0 && front.white === 0, JSON.stringify(front));
   });
+
   await t.test('61st placement stays invisible, advances the cursor and can be retried after deletion', async () => {
     await reset();
     await write(apc('a=t,i=9,f=24,s=1,v=1;/wAA') + Array.from({ length: 60 }, (_, i) => apc(`a=p,i=9,p=${i + 1},c=1,r=1,C=1`)).join(''));
-    await both(0, 0, red);
+    await expectPixel(0, 0, red);
+    // 61st placement exceeds the 60-handle graphics budget: no pixels painted, yet cursor advances (row 2 + 1 = 3, col 4 + 2 = 6).
     await write(`\x1b[3;5H${apc('a=p,i=9,p=61,c=2,r=2')}`);
-    await page.waitForFunction(() => {
-      const { pixel } = window as any;
-      return pixel('x', 4, 2) === 0xff0000ff && pixel('w', 4, 2) === 0;
-    });
+    await expectPixel(4, 2, 0);
     assert.deepEqual(
       await page.evaluate(() => {
-        const { wt, xt } = window as any;
-        return [
-          [wt.core.getCursor().row, wt.core.getCursor().col],
-          [xt.buffer.active.cursorY, xt.buffer.active.cursorX],
-        ];
+        const c = (window as any).wt.core.getCursor();
+        return [c.row, c.col];
       }),
-      [
-        [3, 6],
-        [3, 6],
-      ],
+      [3, 6],
     );
     await write(`${apc('a=d,d=i,i=9,p=1')}\x1b[3;5H${apc('a=p,i=9,p=61,c=2,r=2,C=1')}`);
-    await both(4, 2, red);
+    await expectPixel(4, 2, red);
   });
+
   await t.test('replayed direct and virtual placements, clipping, overwritten placeholder, reset', async () => {
-    const host = new headless.Terminal({ rows: 8, cols: 40, allowProposedApi: true });
-    const serializer = new serialize.SerializeAddon();
-    host.loadAddon(serializer);
-    try {
-      const snapshot = screenSnapshot(host, serializer);
-      const cell = (c: number) => KITTY_PLACEHOLDER_CHAR + String.fromCodePoint(KITTY_DIACRITICS[0], KITTY_DIACRITICS[c]);
-      await new Promise<void>((done) => host.write(`head\r\n${apc('a=T,f=32,s=1,v=1,c=4,r=2,i=4,C=1;/wAA/w==')}\x1b[4;39H${apc('a=T,i=5,U=1,c=2,r=1,f=24,s=1,v=1;AAD/')}\x1b[38;2;0;0;5m${cell(0)}${cell(1)}\x1b[0m`, done));
-      await reset();
-      await write(snapshot());
-      await both(2, 2, red);
-      await both(39, 3, blue);
-      await write('\x1b[4;40H ');
-      await both(39, 3, 0);
-      await both(38, 3, blue);
-      await write('\x1b[?1049h');
-      await both(0, 1, 0);
-      await write('\x1b[?1049l');
-      await both(38, 3, blue);
-      await both(1, 1, red);
-      await write('\x1bc');
-      await both(38, 3, 0);
-      await write(`\x1bc${apc('a=T,i=5,U=1,c=1,r=1,f=24,s=1,v=1;AAD/')}\x1b[38;2;0;0;5m${cell(0)}`);
-      await both(0, 0, blue);
-      await reset();
-    } finally {
-      host.dispose();
-    }
+    const cell = (c: number) => KITTY_PLACEHOLDER_CHAR + String.fromCodePoint(KITTY_DIACRITICS[0], KITTY_DIACRITICS[c]);
+    // Clean synthetic VT replay carrying text, a direct placement at (row=1, col=0) and a clipped virtual placement at cols 38-39.
+    const replay = `head\r\n${apc('a=T,f=32,s=1,v=1,c=4,r=2,i=4,C=1;/wAA/w==')}\x1b[4;39H${apc('a=T,i=5,U=1,c=2,r=1,f=24,s=1,v=1;AAD/')}\x1b[38;2;0;0;5m${cell(0)}${cell(1)}\x1b[0m`;
+    await reset();
+    await write(replay);
+    await expectPixel(2, 2, red);
+    await expectPixel(38, 3, blue);
+    await expectPixel(39, 3, blue);
+    await write('\x1b[4;40H ');
+    await expectPixel(39, 3, 0);
+    await expectPixel(38, 3, blue);
+    await write('\x1b[?1049h');
+    await expectPixel(0, 1, 0);
+    await expectPixel(38, 3, 0);
+    await write('\x1b[?1049l');
+    await expectPixel(38, 3, blue);
+    await expectPixel(1, 1, red);
+    await write('\x1bc');
+    await expectPixel(38, 3, 0);
+    await expectPixel(1, 1, 0);
+    await write(`\x1bc${apc('a=T,i=5,U=1,c=1,r=1,f=24,s=1,v=1;AAD/')}\x1b[38;2;0;0;5m${cell(0)}`);
+    await expectPixel(0, 0, blue);
+    await reset();
   });
+
   await t.test('alternate-screen applications preserve normal history pins unless resized, including ED 3 in alternate', async () => {
     for (const mode of [47, 1047, 1049]) {
       await reset();
@@ -231,65 +202,56 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
       await page.waitForFunction(() => (window as any).wt.native.element.scrollTop > 0);
       const scrollUp = () =>
         page.evaluate(() => {
-          const { wt, xt } = window as any;
-          wt.native.element.scrollTop = 0;
-          xt.scrollToTop();
+          (window as any).wt.native.element.scrollTop = 0;
         });
       await scrollUp();
-      await both(6, 1, red);
+      await expectPixel(6, 1, red);
       await write(`\x1b[?${mode}h${'alt\r\n'.repeat(20)}\x1b[2J\x1b[3J`);
-      await both(6, 1, 0);
+      await expectPixel(6, 1, 0);
       await write(`\x1b[?${mode}l`);
       await page.waitForFunction(() => (window as any).wt.native.element.scrollTop > 0);
       await scrollUp();
-      await both(6, 1, red);
-      assert.deepEqual(
+      await expectPixel(6, 1, red);
+      assert.equal(
         await page.evaluate(() => {
-          const { wt, xt } = window as any;
-          const c = wt.core;
-          return [Array.from({ length: 6 }, (_, i) => String.fromCodePoint(c.getScrollbackCell(c.getScrollbackCount() - 2, i).char)).join(''), xt.buffer.active.getLine(1).translateToString(true)];
+          const c = (window as any).wt.core;
+          return Array.from({ length: 6 }, (_, i) => String.fromCodePoint(c.getScrollbackCell(c.getScrollbackCount() - 2, i).char)).join('');
         }),
-        ['UNIQUE', 'UNIQUE'],
+        'UNIQUE',
       );
       // The final grid and history count match: the intermediate resize is the
       // only reason the recorded row is unsafe, even with no intervening paint.
       await write(`\x1b[?${mode}h`);
       await page.evaluate(() => {
-        const { wt, xt } = window as any;
-        for (const term of [wt, xt]) {
-          term.resize(33, 7);
-          term.resize(40, 8);
-        }
+        const { wt } = window as any;
+        wt.resize(33, 7);
+        wt.resize(40, 8);
       });
       await write(`\x1b[?${mode}l`);
       await scrollUp();
       await page.waitForFunction(() => {
-        const { pixel } = window as any;
         const c = document.querySelector<HTMLCanvasElement>('.wterm .term-kitty-layer')!;
-        return !c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some(Boolean) && pixel('x', 6, 1) === 0xff0000ff;
+        return !c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some(Boolean);
       });
     }
   });
-  await t.test('an alternate-screen direct placement leaves subsequent text in the same cell as xterm', async () => {
+
+  await t.test('an alternate-screen direct placement advances the cursor for subsequent text', async () => {
     await reset();
     try {
+      // Placement at (row=2, col=4) with c=3, r=2 moves cursor to (row=3, col=7); 'X' lands at (3, 7) and advances cursor to (3, 8).
       await write(`\x1b[?1049h\x1b[3;5H${apc('a=T,i=47,c=3,r=2,f=24,s=1,v=1;/wAA')}X`);
       const values = await page.evaluate(() => {
-        const { wt, xt } = window as any;
-        const xc = xt.buffer.active.cursorX - 1,
-          xr = xt.buffer.active.cursorY;
-        return [
-          [wt.core.getCursor().row, wt.core.getCursor().col, wt.core.getCell(xr, xc).char],
-          [xt.buffer.active.cursorY, xt.buffer.active.cursorX, xt.buffer.active.getLine(xr).getCell(xc).getCode()],
-        ];
+        const { wt } = window as any;
+        const c = wt.core.getCursor();
+        return [c.row, c.col, wt.core.getCell(3, 7).char];
       });
-      t.diagnostic(JSON.stringify(values));
-      assert.equal(values[1][2], 88);
-      assert.deepEqual(values[0], values[1]);
+      assert.deepEqual(values, [3, 8, 88]);
     } finally {
       await write('\x1b[?1049l');
     }
   });
+
   await t.test('PNG, animation frame, plain / modified click, button, mouse reporting outside image', async () => {
     await reset();
     const png = await page.evaluate(() => {
@@ -301,7 +263,7 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
       return c.toDataURL().split(',')[1];
     });
     await write(`\x1b_Ga=T,i=7,f=100,c=9,r=5,C=1;${png}\x07`);
-    await both(1, 1, red);
+    await expectPixel(1, 1, red);
     const point = await page.evaluate(() => {
       const root = document.querySelector<HTMLElement>('.wterm')!,
         r = document.querySelector('.wterm-kitty-screen')!.getBoundingClientRect(),
@@ -337,29 +299,27 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
     await page.mouse.click(point.x + 190, point.y);
     assert.ok(await page.evaluate(() => (window as any).sent.some((s: string) => s.startsWith('\x1b[<'))));
     await write(`\x1b[?1000l\x1b[?1006l${apc('a=f,i=7,f=24,s=1,v=1,z=400;AAD/')}`);
-    await both(1, 1, blue);
+    await expectPixel(1, 1, blue);
     await write(apc('a=d,d=A'));
-    await both(1, 1, 0);
+    await expectPixel(1, 1, 0);
   });
-  await t.test('alternate-screen image parity: both overlays draw a placeholder but not a new direct placement', async () => {
+
+  await t.test('alternate-screen image policy: overlay draws a placeholder but not a new direct placement', async () => {
     await reset();
     const cell = KITTY_PLACEHOLDER_CHAR + String.fromCodePoint(KITTY_DIACRITICS[0], KITTY_DIACRITICS[0]);
     await write(`\x1b[?1049h\x1b[2;3H${apc('a=T,i=40,c=2,r=1,C=1,f=24,s=1,v=1;/wAA')}\x1b[4;7H${apc('a=T,i=41,U=1,c=1,r=1,f=24,s=1,v=1;AAD/')}\x1b[38;2;0;0;41m${cell}\x1b[0m`);
-    await both(6, 3, blue);
-    const pixels = await page.evaluate(() => ['x', 'w'].map((k) => [(window as any).pixel(k, 2, 1), (window as any).pixel(k, 6, 3)]));
-    t.diagnostic(JSON.stringify({ xterm: pixels[0], wterm: pixels[1] }));
-    assert.deepEqual(pixels, [
-      [0, blue],
-      [0, blue],
-    ]);
+    await expectPixel(6, 3, blue);
+    const pixels = await page.evaluate(() => [(window as any).pixel(2, 1), (window as any).pixel(6, 3)]);
+    assert.deepEqual(pixels, [0, blue]);
     await write(`\x1b[?1049l\x1b[2;3H${apc('a=p,i=40,c=2,r=1,C=1')}`);
-    await both(2, 1, red);
+    await expectPixel(2, 1, red);
   });
+
   await t.test('native tap uses painted coordinates and not desktop mouse policy', async () => {
     await reset();
     const cell = KITTY_PLACEHOLDER_CHAR + String.fromCodePoint(KITTY_DIACRITICS[0], KITTY_DIACRITICS[0]);
     await write(`\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[3;14H${apc('a=T,i=41,U=1,c=1,r=1,f=24,s=1,v=1;/wAA')}\x1b[38;2;0;0;41m${cell}\x1b[0m`);
-    await page.waitForFunction(() => (window as any).pixel('w', 13, 2) === 0xff0000ff);
+    await expectPixel(13, 2, red);
     const tapped = await page.evaluate(() => {
       const w = window as any,
         host = document.querySelector<HTMLElement>('#w')!;
@@ -396,10 +356,10 @@ test('wterm and xterm Kitty placements on real Chromium', { skip: !browserStatus
       document.querySelector<HTMLElement>('#w')!.style.transform = '';
     });
   });
+
   await page.evaluate(() => {
-    const { wt, xt } = window as any;
+    const { wt } = window as any;
     wt.dispose();
-    xt.dispose();
     if ((window as any).graphics.expandAtClient(0, 0)) throw new Error('expanded after dispose');
   });
   assert.equal(await page.locator('canvas.term-kitty-layer,.wterm-kitty-screen').count(), 0);
