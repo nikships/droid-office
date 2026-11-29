@@ -2391,7 +2391,8 @@ body.themed { background: transparent; }
 .themed .dash-quiet-act { background: transparent; }
 .themed .dash-banner[data-tone=accent] { border-bottom-color: color-mix(in srgb, var(--accent) 30%, transparent); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 3%, transparent)); }
 
-.themed .dash-side { background: var(--th-side); backdrop-filter: blur(var(--th-blur)) saturate(var(--th-saturate)); }
+.themed :is(.dash-side, .floor-chat) { background: var(--th-side); backdrop-filter: blur(var(--th-blur)) saturate(var(--th-saturate)); }
+.themed :is(.fc-presence, .fc-compose) { background: var(--th-hover); }
 .themed .dash-roster-caption, .themed .dash-row-meta { color: var(--text-tertiary); }
 .themed .dash-row-meta-sep { color: color-mix(in srgb, var(--text) 30%, transparent); }
 .themed .dash-worker-team { background: color-mix(in srgb, var(--text) 3%, transparent); }
@@ -2412,7 +2413,7 @@ body.themed { background: transparent; }
 .themed .dash-workspace[data-layout=single] .dash-pane[data-mode=empty] { background: transparent; box-shadow: none; backdrop-filter: none; }
 /* That pane shows the whole picture, so its message sits on its own glass to stay readable over a bright one. */
 .themed .dash-workspace[data-layout=single] .dash-pane[data-mode=empty] .dash-empty { flex: none; max-height: calc(100% - 2 * var(--space-6)); margin: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--th-pane); backdrop-filter: blur(var(--th-blur)) saturate(var(--th-pane-saturate)); }
-.themed[data-glass=solid] :is(.dash-top, .dash-side, .dash-building, .dash-pane, .dash-workspace[data-layout=single] .dash-pane[data-mode=empty] .dash-empty) { backdrop-filter: none; }
+.themed[data-glass=solid] :is(.dash-top, .dash-side, .floor-chat, .dash-building, .dash-pane, .dash-workspace[data-layout=single] .dash-pane[data-mode=empty] .dash-empty) { backdrop-filter: none; }
 .themed .dash-pane-head { border-bottom-color: var(--border); }
 .themed .dash-pane.focused .dash-pane-no { color: var(--th-accent-ink); }
 .themed .dash-pane-head .dash-pane-views.seg > .btn:is(.on, [aria-pressed=true]) { color: var(--text); }
