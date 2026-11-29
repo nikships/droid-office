@@ -15,7 +15,7 @@ import type { Net } from '../net';
 import { recallPrompt } from '../prompt-recall';
 import { store } from '../state';
 import { TeamThread, TeamThreadPaint, teamThreadVisible } from '../team-thread';
-import { ThreadHistory } from '../thread-history';
+import { detailedThreadRows, ThreadHistory } from '../thread-history';
 import { cloudStarting, threadSnapshotError, threadStarting } from '../thread-startup';
 import { withToken } from '../token';
 import { applyHorizontalScrollCue, measureHorizontalScrollCue, type HorizontalScrollCueMeasurement } from './code-highlight';
@@ -36,7 +36,7 @@ import { attachComposerAssist } from './composer-assist';
 import { insertQuote } from './thread-compose';
 import { renderTurnChanges, setDisclosureOpen, type ThreadCardRenderContext } from './thread-diff-view';
 import { refreshLiveOutput, renderThreadActivity } from './thread-tool-activity';
-import { onThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
+import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
 import { openImageLightbox } from './thread-md-lightbox';
 import { attachQuoteReply } from './thread-md-quote';
 import { threadMarkdown, threadUserMarkdown, type WorkspacePathRef } from './thread-markdown';
@@ -88,6 +88,8 @@ export interface ThreadOptions {
   readOnly?: boolean;
   /** The page shows no terminal (a share link): no Raw TTY to fall back on, and slash commands that open one of Droid's dialogs are refused. */
   noTerminal?: boolean;
+  /** Share links use a browser-local preset instead of the owner's Thread settings. */
+  sharedView?: boolean;
 }
 
 const RECONCILE_INTERVAL_MS = 15_000;
@@ -134,6 +136,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   let worker = opts.worker;
   const cloud = !!worker.cloud;
   const readOnly = !!opts.readOnly;
+  const sharedLevel = () => (opts.sharedView ? sharedThreadView.get().level : undefined);
+  const viewPrefs = (): ThreadViewPrefs => {
+    const level = sharedLevel();
+    if (!level) return threadViewPrefs();
+    return { ...THREAD_VIEW_DEFAULTS, work: level === 'Detailed' ? 'steps' : 'fold' };
+  };
+  const viewRowKey = () => sharedLevel() ?? threadViewRowKey(viewPrefs());
   const screen = cloud ? undefined : opts.screen;
   const fallback = cloud ? 'open it in Factory' : opts.noTerminal ? '' : 'open Raw TTY';
   const orFallback = fallback ? `, or ${fallback}` : '';
@@ -209,6 +218,11 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     (range) => {
       followingLayout = false;
       const el = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+      const reply = el?.closest<HTMLDetailsElement>('details[data-search-fold]');
+      if (reply && !reply.open) {
+        setDisclosureOpen(reply, true);
+        if (reply.dataset.disclosure) userToggles.set(reply.dataset.disclosure, true);
+      }
       el?.scrollIntoView({ block: 'center' });
       updateLatest();
     },
@@ -584,7 +598,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     form,
   );
   const applyViewPrefs = () => {
-    for (const [name, value] of Object.entries(threadViewVars(threadViewPrefs()))) element.style.setProperty(name, value);
+    for (const [name, value] of Object.entries(threadViewVars(viewPrefs()))) element.style.setProperty(name, value);
   };
   applyViewPrefs();
   element.addEventListener('keydown', (event) => {
@@ -791,7 +805,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
   const chevron = () => h('span.wt-chevron', { 'aria-hidden': true }, icon('chevron', 14));
   const thought = (block: Extract<ThreadBlock, { kind: 'thought' }>, entry: ThreadEntry | undefined, toggles: ReadonlyMap<string, boolean>) => {
-    const { thinking } = threadViewPrefs();
+    const { thinking } = viewPrefs();
     if (thinking === 'hidden') return null;
     const label = thoughtLabel(entryTook(entry));
     const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-thought-label', {}, label), chevron());
@@ -880,8 +894,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         openChanges,
         ...(opts.sendToWhiteboard && canOpenFiles(author) ? { sendToWhiteboard: (path: string) => opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
-      const { work, tools } = threadViewPrefs();
-      renderThreadActivity(node, row, loaded, asking, { ...cardCtx, thought: (block, entry) => thought(block, entry, toggles), live: (id) => liveTools.get(id), toolsOpen: tools === 'open' });
+      const { work, tools } = viewPrefs();
+      renderThreadActivity(node, row, loaded, asking, { ...cardCtx, thought: (block, entry) => thought(block, entry, toggles), live: (id) => liveTools.get(id), toolsOpen: tools === 'open', flatTools: sharedLevel() === 'Detailed' });
       // Hidden thinking can leave a stretch of nothing but thoughts with nothing to show: no fold, and no row to take a gap in the list.
       if (!node.childElementCount) {
         node.hidden = true;
@@ -918,8 +932,17 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         onOpenPath: onOpenPathFor(author),
         ...(canOpenFiles(author) ? { imageUrl: (path: string) => threadFileImageUrl({ floor: opts.floor ?? '', workerId: author.id, path }) } : {}),
       });
-      node.append(body);
-      if (renderOpts.turnEnd) node.append(threadMessageActions({ text: () => text, at: entryAt(entry) }));
+      const actions = renderOpts.turnEnd ? threadMessageActions({ text: () => text, at: entryAt(entry) }) : null;
+      if (sharedLevel() === 'Compact' && !streaming) {
+        const key = `reply:${row.id}`;
+        const preview = text.trim().split(/\r?\n/, 1)[0].slice(0, 180) || 'Response';
+        const summary = h('summary', { 'data-search-skip': '' }, h('span.wt-reply-preview', {}, preview), chevron());
+        const reply = h('details.wt-reply', { 'data-disclosure': key, 'data-search-fold': '' }, summary, body, actions);
+        node.append(setDisclosureOpen(reply, toggles.get(key) ?? false));
+      } else {
+        node.append(body);
+        if (actions) node.append(actions);
+      }
       return node;
     }
 
@@ -1021,7 +1044,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       }
     }
     const rosterKey = (opts.team?.() ?? []).map((w) => `${w.id}:${w.name}:${w.lead ?? ''}`).join(',');
-    const viewKey = threadViewRowKey(threadViewPrefs());
+    const viewKey = viewRowKey();
     for (const [id, member] of team.members) {
       const child = member.worker;
       let card = teamNodes.get(id);
@@ -1048,7 +1071,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       card.status.hidden = !connected;
       card.status.textContent = isAsleep(child.status) ? 'Asleep' : (STATUS_LABEL[child.status] ?? child.status);
       card.open.disabled = !connected || !opts.openWorker;
-      const rows = member.history.rows.slice(-4);
+      const rows = (sharedLevel() === 'Detailed' ? detailedThreadRows(member.history.rows, member.history.entries, isBusy(child.status)) : member.history.rows).slice(-4);
       const loaded = new Map(member.history.entries.map((entry) => [entry.id, entry]));
       const last = rows.at(-1);
       const activity = child.activity || (last?.kind === 'activity' ? last.label : last?.kind === 'message' ? loaded.get(last.id)?.text : last?.text) || child.title || 'No recent activity';
@@ -1238,43 +1261,78 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     streamNode.hidden = !showStream && !pendingTools.length;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
-    const thinkingHidden = threadViewPrefs().thinking === 'hidden';
-    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
+    const shared = opts.sharedView;
+    const thinkingHidden = viewPrefs().thinking === 'hidden';
+    const occurrences = new Map<string, number>();
+    const pendingKeys = shared
+      ? pendingTools.map((tool) => {
+          const identity = JSON.stringify([tool.session, tool.name, tool.startedAt]);
+          const occurrence = occurrences.get(identity) ?? 0;
+          occurrences.set(identity, occurrence + 1);
+          return `pending:${identity}:${occurrence}`;
+        })
+      : [];
+    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
-      streamNode.dataset.liveText = textKey;
+      const existing = shared ? new Map([...streamNode.children].map((node) => [(node as HTMLElement).dataset.liveKey, node as HTMLElement])) : undefined;
       const children: HTMLElement[] = [];
+      const keepLive = (key: string, build: () => HTMLElement) => {
+        const reused = existing?.get(key);
+        if (reused) existing?.delete(key);
+        const node = reused ?? build();
+        if (shared) node.dataset.liveKey = key;
+        children.push(node);
+      };
       if (showStream && stream) {
         if (stream.kind === 'thinking') {
           const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-          children.push(
+          keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
             h(
               'details.wt-thinking.wt-live-thinking',
-              { open: !thinkingHidden, class: thinkingHidden ? 'is-textless' : '' },
+              { open: !thinkingHidden && !opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
               h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
               thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
             ),
           );
         } else {
-          children.push(h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
+          keepLive(`reply:${stream.since}`, () => h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
         }
       }
-      for (const tool of pendingTools) {
-        children.push(
-          h(
-            'div.wt-live-tool',
-            {},
-            h('span.spinner', { 'aria-hidden': 'true' }),
-            h('span.wt-live-tool-name', {}, tool.name),
-            h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt)),
-            tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null,
-            tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null,
-          ),
-        );
+      for (const [i, tool] of pendingTools.entries()) {
+        const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
+        const output = tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null;
+        const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
+        if (shared) {
+          const key = pendingKeys[i];
+          keepLive(key, () =>
+            setDisclosureOpen(
+              h(
+                'details.wt-reply.wt-pending-tool',
+                { 'data-disclosure': key },
+                h('summary.wt-live-tool', {}, ...line, chevron()),
+                h('pre.wt-live-tool-output'),
+                h('span.wt-live-tool-more'),
+                h('span.wt-live-tool-more.wt-pending-empty', {}, 'Waiting for output…'),
+              ),
+              userToggles.get(key) ?? false,
+            ),
+          );
+        } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
-      streamNode.replaceChildren(...children);
-    } else if (streamNode.dataset.liveText !== textKey && showStream && stream) {
+      if (existing) {
+        const focus = document.activeElement;
+        for (const node of existing.values()) node.remove();
+        let next = streamNode.firstElementChild;
+        for (const child of children) {
+          if (child === next) next = next.nextElementSibling;
+          else streamNode.insertBefore(child, next);
+        }
+        if (focus instanceof HTMLElement && document.activeElement !== focus && streamNode.contains(focus)) focus.focus({ preventScroll: true });
+      } else streamNode.replaceChildren(...children);
+    }
+    if (streamNode.dataset.liveText !== textKey && showStream && stream) {
       streamNode.dataset.liveText = textKey;
       if (stream.kind === 'thinking') {
         const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
@@ -1283,6 +1341,21 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         const copy = streamNode.querySelector<HTMLElement>('.wt-stream-copy');
         copy?.replaceChildren(...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph)));
       }
+    }
+    if (shared) {
+      streamNode.querySelectorAll('.wt-pending-tool').forEach((node, i) => {
+        const tool = pendingTools[i];
+        const output = node.querySelector<HTMLElement>('.wt-live-tool-output')!;
+        const more = node.querySelector<HTMLElement>('.wt-live-tool-more')!;
+        const waiting = node.querySelector<HTMLElement>('.wt-pending-empty')!;
+        const text = tool.output ?? '';
+        const tail = tool.more ? `... ${tool.more} more` : '';
+        if (output.textContent !== text) output.textContent = text;
+        if (more.textContent !== tail) more.textContent = tail;
+        output.hidden = !text;
+        more.hidden = !tail;
+        waiting.hidden = Boolean(text || tail);
+      });
     }
     for (const el of streamNode.querySelectorAll<HTMLElement>('.wt-live-time[data-since]')) {
       const since = Number(el.dataset.since);
@@ -1302,12 +1375,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const keep = new Set<string>();
     const focused = document.activeElement;
     const focusedDisclosure = focused instanceof HTMLElement && focused.matches('summary') && list.contains(focused) ? focused.parentElement?.dataset.disclosure : undefined;
-    const rows = history.rows;
+    const rows = sharedLevel() === 'Detailed' ? detailedThreadRows(history.rows, history.entries, isBusy(worker.status)) : history.rows;
     const lastRow = rows.at(-1);
     const loaded = new Map(history.entries.map((entry) => [entry.id, entry]));
     const asking = worker.status === 'needs_input';
     const rosterKey = (opts.team?.() ?? []).map((w) => `${w.id}:${w.name}:${w.lead ?? ''}`).join(',');
-    const viewKey = threadViewRowKey(threadViewPrefs());
+    const viewKey = viewRowKey();
 
     for (const [rowIndex, row] of rows.entries()) {
       const isLastRow = row === lastRow;
@@ -1762,8 +1835,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
   document.addEventListener('visibilitychange', visibility);
   // Text, font, spacing and width are CSS variables. Fold, tool and thinking choices change how rows are built, and each row's paint key carries them.
-  const offViewPrefs = onThreadViewPrefs(() => {
+  const offViewPrefs = (opts.sharedView ? sharedThreadView.on : onThreadViewPrefs)(() => {
     if (disposed) return;
+    if (opts.sharedView) {
+      userToggles.clear();
+      for (const card of teamNodes.values()) card.toggles.clear();
+    }
     applyViewPrefs();
     if (received) paintEntries(false);
     paintLive();

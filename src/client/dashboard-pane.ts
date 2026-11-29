@@ -430,6 +430,7 @@ export function createPane(host: PaneHost, index: number): Pane {
                 if (!orchestrator || orchestratorAwake(host.mission())) host.setView(w.id, 'terminal');
               },
         ...(tty ? {} : { noTerminal: true }),
+        sharedView: !owns,
         floor: intended,
         ...(works ? {} : { readOnly: true }),
         ...(works && host.changes && !w.cloud ? { openChanges: (id: string) => host.changes?.(id) } : {}),

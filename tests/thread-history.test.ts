@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ThreadHistory } from '../src/client/thread-history.js';
+import { detailedThreadRows, ThreadHistory } from '../src/client/thread-history.js';
 import { pageRows, presentThread, type ThreadPresentation, type ThreadRow } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 
 const entry = (seq: number, extra: Partial<ThreadEntry> = {}): ThreadEntry => ({ id: `e-${seq}`, seq, role: 'assistant', kind: 'text', text: `Message ${seq}`, ...extra });
+
+test('Detailed retains a tool-only run with no ordinary presentation row', () => {
+  const entries = [entry(1), entry(2, { kind: 'tool', name: 'Skill', output: 'Loaded' }), entry(3)];
+  const normal = presentThread(entries, false);
+  assert.deepEqual(
+    normal.map((row) => row.id),
+    ['e-1', 'e-3'],
+  );
+  const detailed = detailedThreadRows(normal, entries, false);
+  assert.deepEqual(
+    detailed.map((row) => row.id),
+    ['e-1', 'detail:e-2', 'e-3'],
+  );
+  const row = detailed[1];
+  assert.equal(row.kind === 'activity' && row.blocks[0].kind === 'tools' && row.blocks[0].actions[0].id, 'e-2');
+});
 
 test('latest pages update tool results without losing loaded history', () => {
   const h = new ThreadHistory();

@@ -28,6 +28,8 @@ export interface ThreadActivityContext extends ThreadCardRenderContext {
   thought: (block: ThoughtBlock, entry: ThreadEntry | undefined) => HTMLElement | null;
   /** Tool rows and summary groups start open (the owner's Tool calls choice); a row they opened or closed by hand still wins. */
   toolsOpen?: boolean;
+  /** Show every call directly, without hiding it inside an exploration, repeated command or task group. */
+  flatTools?: boolean;
   /** The live overlay for a canonical tool id, while it runs. */
   live?: (id: string) => ThreadLiveToolView | undefined;
 }
@@ -385,13 +387,37 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     if (action.state === 'working') working = true;
     const entry = loaded.get(action.id);
     const card = action.card ?? block.card;
+    if (ctx.flatTools && card === 'change' && (action.changes?.length ?? 0) > 1) {
+      return [
+        toolRow({
+          id: action.id,
+          scope: ctx.owner.id,
+          toggles: ctx.userToggles,
+          open: false,
+          onLayoutChange: ctx.onLayoutChange,
+          icon: action.icon ?? 'edit',
+          verb: action.verb ?? action.title,
+          subject: `${action.changes?.length} files`,
+          state: rowState(action, row.live, ctx.live?.(action.id)),
+          failedLabel: action.failedLabel,
+          body: () => h('div', {}, ...changeRows(action, entry, ctx, row.live, true)),
+          testId: 'change-row',
+        }),
+      ];
+    }
     if (card === 'change') return changeRows(action, entry, ctx, row.live, nested);
     if (card === 'command') return [executeRow(action, entry, ctx, row.live, nested)];
     if (card === 'delegate') return [taskRow(action, entry, ctx, row.live, nested)];
     return [genericRow(action, entry, ctx, row.live, asking, nested)];
   };
 
-  for (const segment of row.segments ?? plainSegments(row.blocks)) {
+  let segments = row.segments ?? plainSegments(row.blocks);
+  if (ctx.flatTools) {
+    const order = new Map(row.sourceIds.map((id, index) => [id, index]));
+    const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
+    segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
+  }
+  for (const segment of segments) {
     if (segment.kind === 'thought') {
       const block = blocks.get(segment.blockId);
       const thought = block?.kind === 'thought' ? ctx.thought(block, loaded.get(block.id)) : null;

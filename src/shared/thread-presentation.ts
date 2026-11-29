@@ -602,6 +602,11 @@ function cardKindFor(category: ActionKind): ThreadCardKind | undefined {
   return undefined;
 }
 
+/** A fallback for a tool entry the usual transcript deliberately omits. */
+export function detailedThreadAction(entry: ThreadEntry, live: boolean): ThreadModelAction {
+  return modelAction(threadAction(entry, live, false));
+}
+
 function modelAction(action: ThreadAction, fileText?: ThreadFileText): ThreadModelAction {
   // A Read that returned a picture shows just the picture: its path is already in the title.
   const args = leaf(action.entry.name) === 'read' && action.entry.images?.length ? undefined : threadArguments(action.entry);

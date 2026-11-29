@@ -1,7 +1,38 @@
-import { activityState, THREAD_MODEL_VERSION, type ThreadBlock, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation';
+import { activityState, detailedThreadAction, THREAD_MODEL_VERSION, type ThreadBlock, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation';
 import type { ThreadEntry } from '../shared/worker-thread';
 
 const EARLIER_ACTIVITY = 'Earlier activity';
+
+/** Add calls the normal presentation hides, including runs with no presentation row at all. */
+export function detailedThreadRows(rows: readonly ThreadRow[], entries: readonly ThreadEntry[], busy: boolean): ThreadRow[] {
+  const result: ThreadRow[] = [];
+  let at = 0;
+  const toolBlock = (entry: ThreadEntry, live: boolean): Extract<ThreadBlock, { kind: 'tools' }> => {
+    const action = detailedThreadAction(entry, live);
+    return { kind: 'tools', id: `detail:${entry.id}`, label: action.title, state: activityState([action], live), live, open: false, actions: [action] };
+  };
+  const addGap = (before: number) => {
+    while (at < entries.length && entries[at].seq < before) {
+      const entry = entries[at++];
+      if (entry.kind !== 'tool') continue;
+      const live = busy && entry === entries.at(-1);
+      const block = toolBlock(entry, live);
+      result.push({ kind: 'activity', id: block.id, from: entry.seq, to: entry.seq, sourceIds: [entry.id], label: block.label, state: block.state, live, open: false, failed: [], blocks: [block] });
+    }
+  };
+  for (const row of rows) {
+    addGap(row.from);
+    const modeled = new Set(row.kind === 'activity' ? row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((action) => action.id) : [])) : []);
+    const extra: ThreadBlock[] = [];
+    while (at < entries.length && entries[at].seq <= row.to) {
+      const entry = entries[at++];
+      if (entry.kind === 'tool' && !modeled.has(entry.id)) extra.push(toolBlock(entry, row.kind === 'activity' && row.live));
+    }
+    result.push(row.kind === 'activity' && extra.length ? { ...row, blocks: [...row.blocks, ...extra] } : row);
+  }
+  addGap(Infinity);
+  return result;
+}
 
 /**
  * The rows that still stand for one of these entries. Judged by id, not by seq range: a cache that

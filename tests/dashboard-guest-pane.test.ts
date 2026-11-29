@@ -17,7 +17,11 @@ test('a share link’s view-only pane watches its worker without offering any wo
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const bundle = buildSync({
-    stdin: { contents: "export { createPane } from './dashboard-pane'; export { store } from './state';", resolveDir: fileURLToPath(new URL('../src/client', import.meta.url)) },
+    stdin: {
+      contents:
+        "export { createPane } from './dashboard-pane'; export { store } from './state'; export { openSharedSettings } from './ui/shared-settings'; export { startCompanionTheme } from './ui/companion-theme'; export { loadWallpaper, saveWallpaperUrl } from './ui/wallpaper-store';",
+      resolveDir: fileURLToPath(new URL('../src/client', import.meta.url)),
+    },
     bundle: true,
     format: 'iife',
     globalName: 'PaneUI',
@@ -25,7 +29,12 @@ test('a share link’s view-only pane watches its worker without offering any wo
     target: 'es2022',
   }).outputFiles[0].text;
   const captured = JSON.parse(readFileSync(FIXTURE, 'utf8')).cases.find((example: { name: string }) => example.name === 'reported_release_turn');
-  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div>');
+  const lastReply = captured.entries.findLast((entry: { kind: string; role: string }) => entry.kind === 'text' && entry.role === 'assistant');
+  lastReply.text += '\n\nBuild artifacts are ready.';
+  await page.route('http://guest.test/dashboard', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div>' }));
+  await page.route('http://guest.test/term-engine/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
+  await page.route('http://guest.test/themes/**', (route) => route.fulfill({ status: 404 }));
+  await page.goto('http://guest.test/dashboard');
   await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
   await page.addStyleTag({
     content:
@@ -33,8 +42,13 @@ test('a share link’s view-only pane watches its worker without offering any wo
   });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
-  await page.evaluate((captured) => {
+  await page.evaluate(async (captured) => {
     const w = window as any;
+    const ownerWallpaper = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>')}`;
+    localStorage.setItem('droid-office.companion-appearance', JSON.stringify({ theme: 'kyoto-firefly', wallpaper: 'custom' }));
+    await w.PaneUI.saveWallpaperUrl(ownerWallpaper);
+    w.PaneUI.startCompanionTheme(true);
+    w.guestWallpaperAtBoot = await w.PaneUI.loadWallpaper();
     // Pixel is watched through a view-only single-worker link; Byte through a floor link that can edit.
     w.workers = ['Pixel', 'Byte'].map((name) => ({
       id: name.toLowerCase(),
@@ -49,6 +63,23 @@ test('a share link’s view-only pane watches its worker without offering any wo
     }));
     for (const worker of w.workers) w.PaneUI.store.workers.set(worker.id, worker);
     const listeners = new Set<(msg: any) => void>();
+    w.liveOutput = (rev: number, output?: string, extra = false) => {
+      for (const receive of listeners)
+        receive({
+          t: 'thread.live',
+          workerId: 'pixel',
+          sessionId: 'captured',
+          live: {
+            rev,
+            at: Date.now(),
+            status: 'responding',
+            working: 'executing_tool',
+            after: captured.entries.at(-1).id,
+            stream: { kind: 'thinking', text: 'Checking release logs', since: 100 },
+            tools: [...(extra ? [{ name: 'Execute', session: 'other-child', phase: 'running', startedAt: 100 }] : []), { name: 'Execute', session: 'child', phase: 'running', startedAt: 100, output }],
+          },
+        });
+    };
     w.actions = [];
     w.sent = [];
     w.calls = [];
@@ -58,8 +89,17 @@ test('a share link’s view-only pane watches its worker without offering any wo
         w.sent.push(msg.t);
         if (msg.t === 'thread.read')
           queueMicrotask(() => {
+            const partial = msg.workerId === 'byte';
             for (const receive of listeners)
-              receive({ t: 'thread.snapshot', workerId: msg.workerId, request: msg.request, sessionId: 'captured', entries: captured.entries, hasMore: false, presentation: { version: 1, rows: captured.expected } });
+              receive({
+                t: 'thread.snapshot',
+                workerId: msg.workerId,
+                request: msg.request,
+                sessionId: 'captured',
+                entries: partial ? captured.entries.slice(6) : captured.entries,
+                hasMore: partial,
+                presentation: { version: 1, rows: partial ? captured.expected.slice(1) : captured.expected },
+              });
           });
         return true;
       },
@@ -105,6 +145,8 @@ test('a share link’s view-only pane watches its worker without offering any wo
   const edit = page.locator('.dash-pane').nth(1);
   await view.locator('.wt-entry').first().waitFor();
   await edit.locator('.wt-entry').first().waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-theme'), 'og');
+  assert.equal(await page.evaluate(() => (window as any).guestWallpaperAtBoot), null);
 
   // View only: the thread arrives, nothing to type into, no worker actions beyond the PR link, no close or drag.
   // Only the conversation search box is visible; the composer stays in the DOM, hidden.
@@ -134,6 +176,96 @@ test('a share link’s view-only pane watches its worker without offering any wo
     assert.equal(await pane.locator('.dash-pane-views:visible, .dash-pane-flip:visible').count(), 0);
     assert.equal(await pane.locator('button:has-text("Raw TTY"):visible, button:has-text("TTY"):visible').count(), 0);
     assert.equal(await pane.locator('.office-wterm').count(), 0);
+  }
+
+  // Browser-local settings apply to both panes without placing controls in the transcript.
+  assert.equal(await page.getByRole('combobox', { name: 'Thread detail' }).count(), 0);
+  const openSettings = () => page.evaluate(() => (window as any).PaneUI.openSharedSettings());
+  const settings = page.getByRole('dialog', { name: 'Shared view settings' });
+  const detail = settings.getByRole('combobox', { name: 'Thread detail' });
+  const closeSettings = () => settings.getByRole('button', { name: 'Close', exact: true }).click();
+  const chooseDetail = async (level: string) => {
+    await openSettings();
+    await detail.selectOption(level);
+    await closeSettings();
+  };
+  await openSettings();
+  await openSettings();
+  assert.equal(await settings.count(), 1);
+  const themes = settings.locator('.theme-tile');
+  assert.ok((await themes.count()) > 2);
+  const tokyo = themes.filter({ hasText: 'Neo Tokyo' });
+  await tokyo.click();
+  assert.equal(await tokyo.getAttribute('aria-checked'), 'true');
+  await page.waitForFunction(() => document.body.dataset.theme === 'neo-tokyo');
+  const saved = await page.evaluate(() => ({
+    owner: JSON.parse(localStorage.getItem('droid-office.companion-appearance') ?? '{}'),
+    guest: JSON.parse(localStorage.getItem('droid-office.shared-appearance') ?? '{}'),
+  }));
+  assert.deepEqual(saved.owner, { theme: 'kyoto-firefly', wallpaper: 'custom' });
+  assert.equal(saved.guest.theme, 'neo-tokyo');
+  assert.equal(await settings.getByRole('button', { name: /Share links|Connections|Subscriptions/ }).count(), 0);
+  const activities = view.locator('.wt-list .wt-entry.activity');
+  const replies = view.locator('.wt-list .wt-entry.assistant.text');
+  assert.deepEqual(await detail.locator('option').allTextContents(), ['Compact', 'Balanced', 'Detailed']);
+  assert.equal(await detail.inputValue(), 'Balanced');
+  assert.ok((await activities.locator('details.wt-activity:not([open])').count()) > 0);
+  assert.ok((await replies.count()) > 0);
+  assert.equal(await replies.locator('details.wt-reply').count(), 0);
+
+  await detail.selectOption('Compact');
+  await detail.press('Escape');
+  assert.equal(await settings.count(), 0);
+  assert.equal(await replies.locator('details.wt-reply:not([open])').count(), await replies.count());
+  assert.ok((await edit.locator('details.wt-reply:not([open])').count()) > 0);
+  const reply = replies.locator('details.wt-reply').last();
+  await reply.locator('summary').click();
+  assert.equal(await reply.getAttribute('open'), '');
+  await reply.locator('summary').press('Enter');
+  assert.equal(await reply.getAttribute('open'), null);
+  await reply.locator('summary').press('Control+f');
+  const search = view.getByRole('searchbox', { name: 'Search chat transcript' });
+  await search.fill('Build artifacts');
+  await view.getByText('1 / 1 results').waitFor();
+  assert.equal(await reply.getAttribute('open'), '');
+  await search.fill('workflow succeeded');
+  await view.getByText('1 / 1 results').waitFor();
+  assert.equal(await view.getByText('2 / 2 results').count(), 0, 'the preview is not counted twice');
+  await search.press('Escape');
+
+  await chooseDetail('Detailed');
+  assert.equal(await activities.locator('.wt-activity, .wt-sg').count(), 0);
+  const tools = activities.locator('.wt-tr');
+  const expectedToolIds = captured.entries.filter((entry: { kind: string }) => entry.kind === 'tool').map((entry: { id: string }) => entry.id);
+  assert.ok(expectedToolIds.length > 0);
+  assert.deepEqual(await tools.evaluateAll((els) => els.map((el) => el.getAttribute('data-disclosure'))), expectedToolIds);
+  assert.deepEqual(
+    await edit.locator('.wt-list .wt-entry.activity .wt-tr').evaluateAll((els) => els.map((el) => el.getAttribute('data-disclosure'))),
+    expectedToolIds.slice(2),
+    'canonical tools from the preceding page stay before loaded tools',
+  );
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0);
+  const tool = tools.locator('.wt-tr-trigger[aria-expanded=false]').last();
+  await tool.click();
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 1);
+  await chooseDetail('Balanced');
+  await chooseDetail('Detailed');
+  assert.equal(await tools.locator('.wt-tr-trigger[aria-expanded=true]').count(), 0, 'changing levels restores the folded tool defaults');
+
+  await page.evaluate(() => (window as any).liveOutput(1));
+  const pending = view.locator('.wt-pending-tool[data-disclosure*="\\"child\\""] > summary');
+  await view.locator('.wt-live-thinking > summary').click();
+  await pending.click();
+  await page.evaluate(() => (window as any).liveOutput(2, 'First output'));
+  await page.evaluate(() => (window as any).liveOutput(3, 'Updated output'));
+  assert.equal(await view.locator('.wt-live-thinking[open]').count(), 1);
+  assert.equal(await view.locator('.wt-pending-tool[open] pre:visible').innerText(), 'Updated output');
+  assert.equal(await pending.evaluate((el) => document.activeElement === el), true);
+  for (const extra of [true, false]) {
+    await page.evaluate((extra) => (window as any).liveOutput(extra ? 4 : 5, 'Updated output', extra), extra);
+    assert.equal(await view.locator('.wt-pending-tool').count(), extra ? 2 : 1);
+    assert.equal(await view.locator('.wt-live-thinking[open]').count(), 1);
+    assert.equal(await pending.evaluate((el) => document.activeElement === el && (el.parentElement as HTMLDetailsElement).open), true);
   }
 
   // A question: the view-only pane says so and offers no way to answer; the write pane offers its answer button.

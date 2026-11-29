@@ -92,7 +92,6 @@ import { createMissionRoster } from './dashboard-mission';
 import { missionWorker } from './mission';
 import { mountCompanionSideCard, startCompanionTheme } from './ui/companion-theme';
 store.decodeBitmaps = false;
-startCompanionTheme();
 const read = (key: string) => {
   try {
     return localStorage.getItem(key) ?? '';
@@ -131,6 +130,7 @@ if (guestToken) {
  * It shows the guest status screens and never the owner's pairing ones.
  */
 let guestOrigin = !guestToken && guestOriginMarked(guestTab());
+startCompanionTheme(Boolean(guestToken || guestOrigin));
 /** The link's session once the office has said what it allows. */
 let session: GuestSession | undefined;
 /** What this page shows and offers: everything for the owner, what the link allows for a guest. */
@@ -1538,7 +1538,8 @@ function paintNow() {
   lowerDeck.hidden = !authorized || !abilities.roster;
   topSep.hidden = !authorized;
   board.hidden = !authorized || !abilities.whiteboard;
-  subscriptions.hidden = settingsBtn.hidden = !authorized || !abilities.owner;
+  subscriptions.hidden = !authorized || !abilities.owner;
+  settingsBtn.hidden = !authorized;
   paintBanner();
   if (nobody) {
     gitPill.hidden = pulse.hidden = true;
@@ -1938,7 +1939,12 @@ function sendHome(w: WorkerInfo) {
 }
 /** The office's Settings, less what only the 3D office has (see SETTINGS_CARDS); the Mac app's companion also gets Phone & web. */
 async function showSettings(pane?: SettingsPane) {
-  if (!abilities.owner) return;
+  if (!abilities.owner) {
+    if (pane || !authorized || !session) return;
+    const { openSharedSettings } = await import('./ui/shared-settings');
+    if (authorized && session && !abilities.owner) openSharedSettings();
+    return;
+  }
   [settingsUi, folderUi] = await Promise.all([settingsUi ?? import('./ui/settings'), folderUi ?? import('./ui/folder-browser')]);
   if (!live()) return;
   settingsUi.openSettings(net, { surface: nativeCompanion ? 'mac-companion' : 'companion', first: pane, hireForSetup: hireForWorktreeSetup });

@@ -232,13 +232,21 @@ enforces every boundary itself; the page only avoids offering what the office wo
 | `edit-floor` | what `view-floor` shows, plus work on that floor | floor tabs, All workers, Mission Control |
 | `edit-office` | what `view-office` shows, plus work on every open floor and Mission Control's composer, Stop and New conversation | nothing beyond the owner-only list |
 
-- **Every guest.** The **Shell** button is hidden. Settings, usage, Orchestrator settings, pairing, setup,
+- **Every guest.** The **Shell** button is hidden. Office settings, usage, Orchestrator settings, pairing, setup,
   update prompts and adding, reordering or removing floors never appear.
 - **Thread only.** Every pane opens its worker's Thread, even one this browser last showed in TTY. There is
   no Thread/TTY switch, no **Open Raw TTY** fallback, and the Changes window has no Log view.
   `CompanionAbilities.tty` is false for every preset. A slash command that opens one of Droid's dialogs
   (`/model`, `/settings` and the like) is refused in the composer, since only the terminal shows it, and
   a question only the terminal can answer says the owner answers it there.
+- **Shared view settings.** The Settings gear opens a browser-local modal for view and edit links.
+  Its **Appearance** controls include the same themes, wallpaper, glass and motion as the owner's
+  web companion. Guests start with OLED black and can save their own theme and wallpaper without
+  inheriting or changing the owner's choices. **Thread detail** applies to all shared Threads in this browser.
+  **Compact** folds completed replies into one-line previews and completed work into summaries.
+  **Balanced** (the default) shows full replies with completed work folded. **Detailed** puts every
+  tool call on its own row without opening its output or diffs. Open any folded row to read more.
+  The browser remembers this choice separately from the owner's Thread settings.
 - **Notices and visits.** A floor link shows a notice only when it sees every worker the notice names, and
   shows visits only between two workers it sees. A single-worker link shows no visits. A floor's own news
   that names no worker, its Linear and Jira notices included, appears on links that see that floor.

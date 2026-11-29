@@ -43,6 +43,9 @@ export const setThreadViewPrefs = prefs.set;
 export const resetThreadViewPrefs = prefs.reset;
 export const onThreadViewPrefs = prefs.on;
 
+export const SHARED_THREAD_LEVELS = ['Compact', 'Balanced', 'Detailed'] as const;
+export const sharedThreadView = savedPrefs<{ level: (typeof SHARED_THREAD_LEVELS)[number] }>('droid-office.shared-thread-view', { level: 'Balanced' }, { level: SHARED_THREAD_LEVELS });
+
 const SCALE: Record<ThreadViewPrefs['textSize'], string> = { sm: '0.93', md: '1', lg: '1.14', xl: '1.29' };
 const FONT: Record<ThreadViewPrefs['font'], string> = { sans: 'var(--font-sans)', serif: "ui-serif, Georgia, 'Times New Roman', serif", mono: 'var(--font-mono)' };
 const GAP: Record<ThreadViewPrefs['spacing'], string> = { compact: 'var(--space-3)', default: 'var(--space-5)', relaxed: 'var(--space-7)' };
