@@ -194,7 +194,7 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
     });
     assert.equal(blocked, false);
   });
-  await t.test('asking a worker to ship opens its Changes Log at the new output, not the historical reader', async () => {
+  await t.test('the Changes Log keeps its painted grid through a same-size resync', async () => {
     const pane = await context.newPage();
     try {
       await pane.route('**/command-fixture', (r) => r.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/style.css"><div id="modal-root"></div><div id="toasts"></div>' }));
@@ -209,12 +209,10 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
         store.workers.set(workerId, { id: workerId, name: 'Reader', kind: 'agent', status: 'idle', deskId: 'desk', color: '#89d9ed', cols: 80, rows: 24, task: { name: 'Local check', summary: 'Test the log' } });
         const w = window as any;
         w.attached = false;
-        w.asked = 0;
         openChanges(
           {
             send(m: { t: string }) {
               if (m.t === 'worker.attach') w.attached = true;
-              if (m.t === 'worker.prompt') w.asked++;
               return true;
             },
           },
@@ -231,7 +229,6 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
               .concat('END-OF-LOG')
               .join('\r\n'),
           });
-        w.hiddenOutput = () => routeChangesMessage({ t: 'term.data', workerId, data: `${'\r\nhidden output'.repeat(80)}\r\nNEW-LOG-TAIL` });
         w.tailVisible = (label = 'END-OF-LOG') => {
           const port = document.querySelector('.changes-log .office-wterm,.changes-log .xterm-screen');
           if (!port) return false;
@@ -256,14 +253,6 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
         return true;
       });
       assert.equal(resync, true, 'Changes Log keeps its painted grid throughout a same-size resync');
-      await pane.locator('.changes-log .office-wterm,.changes-log .xterm-screen').hover();
-      await pane.mouse.wheel(0, -1000);
-      await pane.waitForFunction(() => !(window as any).tailVisible());
-      await pane.getByRole('button', { name: /^Diff/ }).click();
-      await pane.evaluate(() => (window as any).hiddenOutput());
-      await pane.getByRole('button', { name: /^Commit & open/ }).click();
-      await pane.waitForFunction(() => (window as any).asked === 1);
-      await pane.waitForFunction(() => (window as any).tailVisible('NEW-LOG-TAIL'), undefined, { timeout: 1500 });
     } finally {
       await pane.close();
     }

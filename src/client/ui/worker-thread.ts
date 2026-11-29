@@ -34,7 +34,7 @@ import { icon } from './icons';
 import { promptImages } from './images';
 import { attachComposerAssist } from './composer-assist';
 import { insertQuote } from './thread-compose';
-import { renderTurnChanges, setDisclosureOpen, type ThreadCardRenderContext } from './thread-diff-view';
+import { setDisclosureOpen, type ThreadCardRenderContext } from './thread-diff-view';
 import { refreshLiveOutput, renderThreadActivity } from './thread-tool-activity';
 import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
 import { openImageLightbox } from './thread-md-lightbox';
@@ -69,8 +69,6 @@ export interface ThreadOptions {
   team?(): readonly WorkerInfo[];
   /** Open this child's Thread view, without starting or resuming a worker. */
   openWorker?(id: string): void;
-  /** Opens a worker's Changes window. Absent where there is none. */
-  openChanges?(id: string): void;
   /** Puts a file from a worker's workspace on the floor's Whiteboard. */
   sendToWhiteboard?(workerId: string, path: string): void;
   /** The floor the worker is on: its pictures and workspace files are fetched from there. */
@@ -847,19 +845,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     turnEnd?: boolean;
   }
 
-  const changesOf = (author: WorkerInfo) => (opts.openChanges && !author.cloud ? () => opts.openChanges?.(author.id) : undefined);
-
-  /** A row, and below it what its turn changed when it is the turn's last. */
-  const render = (row: ThreadRow, loaded: ReadonlyMap<string, ThreadEntry>, asking: boolean, renderOpts: RenderOptions = {}) => {
-    const node = renderRow(row, loaded, asking, renderOpts);
-    if (row.kind !== 'notice' && row.turnChanges) {
-      const author = renderOpts.author ?? worker;
-      node.append(renderTurnChanges(row.turnChanges, { floorDir: resolveFloorDir(), onOpenPath: onOpenPathFor(author), openChanges: changesOf(author) }));
-      node.hidden = false;
-    }
-    return node;
-  };
-
   /** A finished stretch of work as one disclosure: its summary line, and the steps inside. */
   const foldActivity = (node: HTMLElement, row: Extract<ThreadRow, { kind: 'activity' }>, toggles: ReadonlyMap<string, boolean>) => {
     const label = row.label;
@@ -878,7 +863,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     const diffs = renderOpts.diffs ?? expandedDiffs;
 
     const node = h('article.wt-entry', { 'data-entry': row.id });
-    const openChanges = changesOf(author);
     if (row.kind === 'activity') {
       node.setAttribute('data-response-message-id', row.id);
       const cardCtx: ThreadCardRenderContext = {
@@ -891,7 +875,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         openWorker: opts.openWorker,
         pictures,
         onLayoutChange: () => updateLatest(),
-        openChanges,
         ...(opts.sendToWhiteboard && canOpenFiles(author) ? { sendToWhiteboard: (path: string) => opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
       const { work, tools } = viewPrefs();
@@ -1111,7 +1094,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
           const focus = focused instanceof HTMLElement && had?.node.contains(focused) ? focused : undefined;
           const disclosure = focus?.closest<HTMLDetailsElement>('details[data-disclosure]')?.dataset.disclosure;
           const control = focus?.matches('.wt-message-more') ? '.wt-message-more' : undefined;
-          const node = render(row, loaded, child.status === 'needs_input', {
+          const node = renderRow(row, loaded, child.status === 'needs_input', {
             author: child,
             expanded: card.expanded,
             toggles: card.toggles,
@@ -1400,7 +1383,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
           [...(had?.node.querySelectorAll<HTMLElement>('.wt-sg-scroll') ?? [])].map((content) => [content.closest<HTMLElement>('[data-disclosure]')?.dataset.disclosure, { top: content.scrollTop, touched: content.dataset.touched }]),
         );
         const positions = [...(had?.node.querySelectorAll<HTMLElement>('pre, .wt-horizontal-content') ?? [])].map((content) => [content.scrollTop, content.scrollLeft]);
-        const node = render(row, loaded, asking, { isLastRow, turnEnd });
+        const node = renderRow(row, loaded, asking, { isLastRow, turnEnd });
         for (const content of node.querySelectorAll<HTMLElement>('.wt-sg-scroll')) {
           const position = groupPositions.get(content.closest<HTMLElement>('[data-disclosure]')?.dataset.disclosure);
           if (position) {

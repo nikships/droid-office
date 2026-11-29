@@ -878,7 +878,10 @@ label.choice:has(> input:disabled) { opacity: .5; cursor: default; }
 .term-zoom { padding: 4px 8px; text-transform: none; }
 
 /* Changes window: changed files + diff at a desk */
-.modal.desk-changes { width: min(1300px, 100%); height: min(860px, calc(100vh - 32px)); outline: none; }
+.modal.desk-changes { width: min(1300px, 100%); height: min(860px, calc(100vh - 32px)); outline: none; animation: changes-in .28s cubic-bezier(.16, 1, .3, 1); transform-origin: 70% 0; }
+@keyframes changes-in { from { opacity: 0; transform: translateY(-14px) scale(.96); } }
+.backdrop:has(> .modal.desk-changes) { animation-duration: .24s; }
+@media (prefers-reduced-motion: reduce) { .modal.desk-changes { animation: fade .16s; } }
 .modal.desk-changes header .branch { font: 400 11px var(--font-mono); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
 .modal.desk-changes header .btn { padding: 4px 10px; }
 .modal.desk-changes header .close { width: 30px; padding: 0; }
@@ -910,7 +913,6 @@ label.choice:has(> input:disabled) { opacity: .5; cursor: default; }
 .changes-diff .dh:empty { display: none; }
 .changes-diff .dh .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--text); text-transform: none; letter-spacing: 0; }
 .changes-diff .dh .word { color: var(--text-secondary); white-space: nowrap; }
-.changes-diff .dh .btn { padding: 3px 10px; }
 .diff-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .diff-lines { font: 12.5px/1.45 var(--font-mono); tab-size: 4; padding-bottom: 12px; }
 .dl { display: flex; min-height: 1.45em; }
@@ -934,6 +936,7 @@ label.choice:has(> input:disabled) { opacity: .5; cursor: default; }
 .changes-empty .big { font-size: 48px; line-height: 1; margin-bottom: 8px; }
 .changes-empty p { margin: 6px 0 0; }
 .changes-empty .note { font-size: 13px; }
+.modal.desk-changes footer { min-height: calc(var(--control-h) + var(--space-3) * 2 + 1px); }
 .modal.desk-changes footer .grow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font: 400 11px var(--font-mono); color: var(--text-secondary); }
 .modal.desk-changes footer .grow > * + *::before { content: '·'; margin-right: 6px; color: var(--text-tertiary); }
 .modal.desk-changes footer .grow > .spinner + *::before { content: none; }
@@ -3332,7 +3335,7 @@ body.themed { background: transparent; }
 }
 @container pane (max-width: 340px) {
   .dash-pane-head { gap: var(--space-1); }
-  .dash-pane-actions, .dash-team-chip-role { display: none; }
+  .dash-team-chip-role, .dash-pane-actions > :not(.dash-changes) { display: none; }
 }
 @container pane (max-width: 240px) {
   .dash-pane-who, .dash-pane-close { display: none; }
@@ -3904,17 +3907,9 @@ summary:hover > .wt-chevron { color: var(--text-secondary); }
 .wt-card { min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 .wt-card.is-failed { border-color: rgba(239, 68, 68, .45); }
 
-/* A run of three or more cards folds under one disclosure; a finished turn ends on what it changed. */
-.wt-turn-changes { margin-top: var(--space-2); }
+/* A run of three or more cards folds under one disclosure. */
 .wt-file-picture { display: grid; place-items: center; min-height: 100%; padding: var(--space-4); background: repeating-conic-gradient(rgba(255, 255, 255, .04) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .wt-file-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
-.wt-turn-head { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: var(--space-1) var(--space-3); background: transparent; border-bottom: 1px solid var(--border-strong); }
-.wt-turn-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(13px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); color: var(--wt-tool-label, var(--text)); }
-.wt-turn-head > .wt-diff-stats { margin-left: 0; }
-.wt-turn-review { flex-shrink: 0; }
-.wt-turn-files { list-style: none; margin: 0; padding: var(--space-1) 0; max-height: 220px; overflow-y: auto; }
-.wt-turn-file { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 0 var(--space-3); }
-.wt-turn-more { padding: var(--space-1) var(--space-3); color: var(--text-secondary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); }
 
 /* File Change Card & Inline Unified Diffs */
 .wt-change-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-mono); letter-spacing: 0; color: var(--text); text-decoration: none; }

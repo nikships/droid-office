@@ -8,7 +8,7 @@
 | Mouse drag / wheel | Orbit / zoom the camera |
 | E | Interact: hire a worker, open its terminal, read a board, take an issue's note off the board, read the docs at the bookshelf, toggle the Living 3D pedestal switch beneath the ceiling glyph, sit down (or get up), ride the elevator, climb the ladder (or get off it) |
 | P | Prompt: give a task to a new worker, or to the one at this desk |
-| C | Changes: the files the worker at this desk changed and their diff; commit, discard, view an existing PR, or Commit & open PR to have the worker do both (a tab per repository when the task spans several). In it, **T** switches between the diff and the worker's terminal |
+| C | Changes: the files the worker at this desk changed and their diff; open its existing PR if it has one (a tab per repository when the task spans several). In it, **T** switches between the diff and the worker's terminal |
 | B | Open a shell at an empty desk |
 | R | Resume a sleeping worker (or restart a shell) |
 | X | Send a worker home (frees the desk; a worker with its own worktree asks what to do with it) |

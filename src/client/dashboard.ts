@@ -783,7 +783,7 @@ async function toBoard(workerId: string, path: string, intended: string) {
   const card = await sendWorkspaceFile(floor, workerId, path);
   if (card && live() && intended === floor && store.currentFloor()) whiteboard.openWhiteboard(net, { card, queueOffline: false });
 }
-/** A worker's Changes window: its changed files and their diff, with commit, discard and open a PR. */
+/** A worker's Changes window: its changed files and their diff, with a link to its pull request. */
 async function showChanges(id: string) {
   if (!abilities.work) return;
   const w = store.workers.get(id);
