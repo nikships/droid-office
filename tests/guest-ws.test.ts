@@ -196,6 +196,32 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
   return { office, root, dataDir: cfg.dataDir, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
 }
 
+test('guest editors receive the owner’s picker visibility on connect and live, without permission to change it', async (t) => {
+  const r = await rig(t);
+  const id = 'gpt-6.1-sol';
+  assert.ok((await r.owner.act({ t: 'models.hide', id, hidden: true })).ok);
+  assert.ok((await r.owner.act({ t: 'models.hideNative', hidden: true })).ok);
+  const editor = r.guest((await r.link('Editor', 'edit-floor', { floorId: r.alphaId })).token);
+  const viewer = r.guest((await r.link('Viewer', 'view-floor', { floorId: r.alphaId })).token);
+  const welcome = await editor.wait('welcome');
+  assert.deepEqual(welcome.hiddenModels, [id]);
+  assert.equal(welcome.hideNativeModels, true);
+  const viewWelcome = await viewer.wait('welcome');
+  assert.equal('hiddenModels' in viewWelcome, false);
+  assert.equal('hideNativeModels' in viewWelcome, false);
+  assert.equal((await editor.act({ t: 'models.hide', id, hidden: false })).ok, false);
+  assert.ok((await r.owner.act({ t: 'models.hideNative', hidden: false })).ok);
+  assert.deepEqual((await editor.wait('models.hidden', (m) => m.hideNative === false)).ids, [id]);
+  assert.ok((await r.owner.act({ t: 'models.hide', id, hidden: false })).ok);
+  await editor.wait('models.hidden', (m) => m.ids.length === 0);
+  viewer.send({ t: 'ping', at: 1 });
+  await viewer.wait('pong');
+  assert.equal(
+    viewer.messages.some((m) => m.t === 'models.hidden'),
+    false,
+  );
+});
+
 test('the owner can save and clear an office-wide chat profile, but a guest cannot edit it', async (t) => {
   const r = await rig(t);
   const link = await r.link('Guest', 'edit-office');
