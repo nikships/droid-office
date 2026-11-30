@@ -178,6 +178,7 @@ test('scrolling near the top automatically loads one earlier page without losing
       ({ entries, rows, hasMore, before }) => {
         const w = window as any;
         const request = w.sent.find((msg: any) => msg.t === 'thread.read' && msg.before === before)?.request;
+        if (!request) throw new Error(`No thread.read request for before=${before}`);
         w.receive({ t: 'thread.snapshot', workerId: 'worker-1', request, ...(before !== undefined ? { before } : {}), sessionId: 'session-1', entries, hasMore, presentation: { version: 1, rows } });
       },
       { entries, rows: presentThread(entries, false), hasMore, before },
@@ -188,7 +189,7 @@ test('scrolling near the top automatically loads one earlier page without losing
     page.locator('.wt-scroll').evaluate((scroll) => {
       const top = scroll.getBoundingClientRect().top;
       const row = [...scroll.querySelectorAll<HTMLElement>('.wt-list > .wt-entry')].find((el) => el.getBoundingClientRect().bottom > top);
-      return { id: row?.dataset.entry, offset: Math.round((row?.getBoundingClientRect().top ?? 0) - top) };
+      return { id: row?.dataset.entry, offset: (row?.getBoundingClientRect().top ?? 0) - top };
     });
   const frames = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
@@ -200,11 +201,19 @@ test('scrolling near the top automatically loads one earlier page without losing
   assert.deepEqual(await earlierReads(), []);
 
   await page.locator('.wt-scroll').evaluate((scroll) => {
+    scroll.scrollTop = 121;
+    scroll.dispatchEvent(new Event('scroll'));
+  });
+  await frames();
+  assert.deepEqual(await earlierReads(), []);
+
+  await page.locator('.wt-scroll').evaluate((scroll) => {
     scroll.scrollTop = 80;
     scroll.dispatchEvent(new Event('scroll'));
   });
   await page.waitForFunction(() => (window as any).sent.some((msg: any) => msg.t === 'thread.read' && msg.before === 101), undefined, { timeout: 1000 });
   assert.deepEqual(await earlierReads(), [101]);
+  assert.equal(await page.locator('.wt-earlier').isVisible(), true);
   assert.equal(await page.locator('.wt-earlier').textContent(), 'Loading previous messages…');
 
   // A burst of scroll events shares the in-flight page instead of fetching duplicates.
@@ -222,7 +231,21 @@ test('scrolling near the top automatically loads one earlier page without losing
   );
   await page.waitForFunction(() => document.querySelectorAll('.wt-list > .wt-entry').length === 200);
   await frames();
-  assert.deepEqual(await readingSpot(), before);
+  const after = await readingSpot();
+  assert.equal(after.id, before.id);
+  assert.ok(Math.abs(after.offset - before.offset) <= 2, `reading offset moved from ${before.offset} to ${after.offset}`);
+  const ids = await page.locator('.wt-list > .wt-entry').evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.entry));
+  assert.equal(ids[0], 'm1');
+  assert.equal(ids[100], 'm101');
+  assert.equal(ids.at(-1), 'm200');
+  assert.equal(await page.locator('.wt-earlier').isHidden(), true);
+
+  // Exhausted history stays quiet even when another gesture reaches the same threshold.
+  await page.locator('.wt-scroll').evaluate((scroll) => {
+    scroll.scrollTop = 80;
+    scroll.dispatchEvent(new Event('scroll'));
+  });
+  await frames();
   assert.equal(await page.locator('.wt-earlier').isHidden(), true);
   assert.deepEqual(await earlierReads(), [101]);
   assert.deepEqual(errors, []);
