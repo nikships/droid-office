@@ -52,7 +52,7 @@ Prefer a workspace without the walk? Switch to **Office Companion** from the Mac
 <img src="docs/assets/readme/mac-companion-workspace.jpg" alt="Mac companion showing two worker terminals side by side, with project floors, Mission Control and workers in the sidebar" width="960">
 </div>
 
-- **Work across sessions.** Hire, prompt and steer workers, switch floors, search all workers and resize or rearrange panes.
+- **Work across sessions.** Hire, prompt and steer workers, switch floors, see every task on the Crew deck and resize or rearrange panes.
 - **Keep the building in view.** Mission Control and its teams stay in the sidebar. The Orchestrator can plan and delegate work across floors.
 - **Make it yours.** Choose an artwork theme or your own wallpaper, adjust the glass and background, and use keyboard shortcuts to move around.
 - **Stay informed.** Close the window to the menu bar while workers keep running. The Mac app shows status counts and can notify you when a worker needs you.

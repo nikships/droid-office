@@ -109,6 +109,7 @@ data class OfficeData(
     val synced: Boolean = false,
     /** Only a welcome that explicitly advertises the checkbox-answer contract enables it. */
     val workerAnswerMultiSelect: Boolean = false,
+    val labelsOn: Boolean = false,
     /** The office answers rewind, queue, model and side-chat actions in a worker's terminal; an older one leaves them unanswered. */
     val threadActions: Boolean = false,
     /** The building's agents, the same on every floor; null from an office that predates Mission Control. */
@@ -754,6 +755,7 @@ class OfficeConnection(
                 _data.update {
                     it.copy(
                         workerAnswerMultiSelect = msg.workerAnswerMultiSelect,
+                        labelsOn = msg.labelsOn,
                         threadActions = msg.threadActions,
                         buildingWorkers = bWorkers ?: emptyMap(),
                         buildingPulls = bPulls ?: emptyMap(),
@@ -794,6 +796,7 @@ class OfficeConnection(
                 _availability.value = msg.availability
                 _subscriptions.value = msg.state
             }
+            is ServerMsg.WorkerLabels -> _data.update { it.copy(labelsOn = msg.on) }
             is ServerMsg.MissionControl -> mission(msg.state)
             is ServerMsg.BuildingWorker -> {
                 val w = msg.worker

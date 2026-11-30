@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type BuildingFilter, type BuildingWorkerRow, buildingCounts, buildingRoster, filterBuildingRows, MISSION_FLOOR, repoBesideFloor } from '../src/client/dashboard-building.js';
+import { type BuildingWorkerRow, buildingCounts, buildingRoster, MISSION_FLOOR, repoBesideFloor } from '../src/client/dashboard-building.js';
 import { type MissionControlState, ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import type { FloorInfo, FloorRoster, WorkerInfo } from '../src/shared/protocol.js';
 
@@ -197,7 +197,7 @@ test('self links, missing leads, cycles and nested descendants never hide or rep
   assert.deepEqual(ids(roster([...workers].reverse())), ids(rows));
 });
 
-test('counts and status filters distinguish actionable input, all done, startup, idle and asleep', () => {
+test('counts distinguish actionable input, all done, startup, idle and asleep', () => {
   const rows = buildingRoster({
     floors: [floor('office')],
     building: building([
@@ -225,73 +225,8 @@ test('counts and status filters distinguish actionable input, all done, startup,
     }),
   });
   assert.deepEqual(buildingCounts(rows), { all: 12, needs_input: 1, working: 2, done: 5, asleep: 2 });
-  const expected: Record<BuildingFilter, string[]> = {
-    all: ids(rows).sort(),
-    needs_input: ['ask'],
-    working: ['starting', 'working'],
-    done: ['bot-done', 'bot-sub', 'done-new', 'done-read', 'done-sub'],
-    asleep: ['exited', 'offline'],
-  };
-  for (const filter of Object.keys(expected) as BuildingFilter[]) assert.deepEqual(ids(filterBuildingRows(rows, '', '', filter)).sort(), expected[filter]);
   assert.deepEqual(buildingCounts([]), { all: 0, needs_input: 0, working: 0, done: 0, asleep: 0 });
   assert.equal(rows[0].worker.id, 'lead', 'a bot request must not outrank a desk request');
-});
-
-test('search matches every supported field, multiple words across fields, and no nonmatching ancestors', () => {
-  const rows = buildingRoster({
-    floors: [floor('web', { name: 'Public website', repo: 'nikships/droid-office' })],
-    building: new Map(),
-    currentFloor: 'web',
-    workers: [
-      worker('lead', { name: 'Pixel' }),
-      worker('sub', {
-        name: 'Nibble',
-        lead: 'lead',
-        title: 'Companion roster',
-        task: { name: 'Aggregation', summary: 'Cross-floor workers' },
-        activity: 'Running tests',
-        prompt: 'Ship carefully',
-        model: 'requested-model',
-        activeModel: 'active-model',
-        status: 'working',
-        worktree: { path: 'worktree', branch: 'office/roster', base: 'abc' },
-        repos: [{ floor: 'android', name: 'phone-folder', repo: 'nikships/mobile', dir: '/projects/mobile', path: 'mobile', branch: 'office/phone', base: 'abc' }],
-      }),
-    ],
-  });
-  for (const query of ['NIBBLE', 'companion', 'aggregation', 'cross-floor', 'tests', 'carefully', 'requested-model', 'active-model', 'phone-folder', 'nikships/mobile', 'office/phone', 'office/roster']) {
-    const filtered = filterBuildingRows(rows, query, '', 'all');
-    assert.deepEqual(ids(filtered), ['sub'], query);
-    assert.equal(filtered[0].leadName, 'Pixel');
-    assert.equal(filtered[0].depth, 0);
-  }
-  assert.deepEqual(ids(filterBuildingRows(rows, '  PUBLIC   pixel   OFFICE/ROSTER  ', 'web', 'working')), ['sub']);
-  assert.deepEqual(ids(filterBuildingRows(rows, 'nikships/droid-office', 'all', 'all')), ['lead', 'sub']);
-  assert.deepEqual(filterBuildingRows(rows, 'missing', '', 'all'), []);
-  assert.deepEqual(filterBuildingRows(rows, 'Nibble', 'android', 'all'), []);
-  assert.deepEqual(filterBuildingRows(rows, 'Nibble', 'web', 'done'), []);
-  assert.equal(rows[1].depth, 1, 'filtering must not mutate source rows');
-});
-
-test('filtering by floor resets hidden ancestors while keeping visible team links', () => {
-  const rows = buildingRoster({
-    floors: [floor('web'), floor('android')],
-    building: building(['web', [worker('lead')]], ['android', [worker('sub', { lead: 'lead' }), worker('child', { lead: 'sub' })]]),
-    currentFloor: null,
-    workers: [],
-  });
-  assert.deepEqual(
-    filterBuildingRows(rows, '', 'android', 'all').map((row) => [row.worker.id, row.depth, row.leadName]),
-    [
-      ['sub', 0, 'lead'],
-      ['child', 1, 'sub'],
-    ],
-  );
-  assert.deepEqual(
-    filterBuildingRows(rows, 'child', '', 'all').map((row) => [row.worker.id, row.depth]),
-    [['child', 0]],
-  );
-  assert.deepEqual(filterBuildingRows(rows, '', 'all', 'all'), rows);
 });
 
 test('repo labels match Android home, folder, slug and distinct checkout name fallbacks', () => {
