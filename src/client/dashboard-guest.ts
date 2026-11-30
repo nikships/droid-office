@@ -3,7 +3,18 @@
 // it without a page. The office enforces every boundary; this only keeps the page from offering what the
 // office would refuse, or showing what its link doesn't cover.
 
-import { GUEST_CLOSE_DISABLED, GUEST_CLOSE_ENDED, GUEST_FRAGMENT_KEY, GUEST_PRESET_INFO, GUEST_UNAVAILABLE_TEXT, guestTokenFromHash, isGuestPreset, type GuestSession, type GuestUnavailableReason } from '../shared/guest-links';
+import {
+  GUEST_CLOSE_DISABLED,
+  GUEST_CLOSE_ENDED,
+  GUEST_FRAGMENT_KEY,
+  GUEST_PRESET_INFO,
+  GUEST_UNAVAILABLE_TEXT,
+  guestFloorIds,
+  guestTokenFromHash,
+  isGuestPreset,
+  type GuestSession,
+  type GuestUnavailableReason,
+} from '../shared/guest-links';
 
 /** What the companion shows and offers. The owner's page has all of it. */
 export interface CompanionAbilities {
@@ -37,8 +48,10 @@ export interface CompanionAbilities {
   tty: boolean;
   /** The one worker a single-worker link shows, alone in one pane. */
   worker?: string;
-  /** The one floor a floor or worker link covers. */
+  /** The first floor a floor or worker link covers. */
   floor?: string;
+  /** All floors a floor or worker link covers. */
+  floors?: readonly string[];
 }
 
 export const OWNER_ABILITIES: Readonly<CompanionAbilities> = {
@@ -61,21 +74,24 @@ export function guestAbilities(session: GuestSession): CompanionAbilities {
   const write = info.write && session.write;
   const office = info.scope === 'office';
   const single = info.scope === 'worker';
+  const floorIds = office ? [] : guestFloorIds(session);
+  const multiFloor = office || (info.scope === 'floor' && floorIds.length > 1);
   const mission = office && session.missionControl;
   return {
     guest: true,
     work: write,
     missionControl: mission,
     missionWork: mission && write,
-    floorSwitch: office,
+    floorSwitch: multiFloor,
     floorAdmin: false,
-    building: office,
+    building: multiFloor,
     roster: !single,
     whiteboard: !single,
     owner: false,
     tty: false,
     ...(single && session.workerId ? { worker: session.workerId } : {}),
-    ...(!office && session.floorId ? { floor: session.floorId } : {}),
+    ...(!office && floorIds[0] ? { floor: floorIds[0] } : {}),
+    ...(!office && floorIds.length ? { floors: floorIds } : {}),
   };
 }
 
@@ -87,16 +103,18 @@ export function parseGuestSession(value: unknown): GuestSession | undefined {
   const info = GUEST_PRESET_INFO[s.preset];
   const id = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
   const floorId = id(s.floorId);
+  const rawFloorIds = Array.isArray(s.floorIds) ? s.floorIds.filter((x): x is string => typeof x === 'string' && x.length > 0) : undefined;
+  const floorIds = info.scope === 'floor' ? guestFloorIds({ floorId, floorIds: rawFloorIds }) : undefined;
   const workerId = id(s.workerId);
-  if (info.scope !== 'office' && !floorId) return undefined;
-  if (info.scope === 'worker' && !workerId) return undefined;
+  if (info.scope === 'floor' && !floorIds?.length) return undefined;
+  if (info.scope === 'worker' && (!floorId || !workerId)) return undefined;
   const expires = typeof s.expiresAt === 'string' && Number.isFinite(Date.parse(s.expiresAt)) ? s.expiresAt : undefined;
   return {
     preset: s.preset,
     write: info.write && s.write === true,
     scope: info.scope,
-    ...(info.scope !== 'office' ? { floorId } : {}),
-    ...(info.scope === 'worker' ? { workerId } : {}),
+    ...(info.scope === 'floor' && floorIds ? { floorId: floorIds[0], floorIds } : {}),
+    ...(info.scope === 'worker' ? { floorId, workerId } : {}),
     missionControl: info.scope === 'office' && s.missionControl === true,
     ...(expires ? { expiresAt: expires } : {}),
   };
@@ -267,7 +285,8 @@ export function hashWithoutGuestToken(hash: string): string {
 export function guestBadge(session: GuestSession, format: (iso: string) => string = defaultExpiry): { label: string; mode: string; expires?: string; title: string } {
   const mode = session.write ? 'Can edit' : 'View only';
   const expires = session.expiresAt ? `Until ${format(session.expiresAt)}` : undefined;
-  const scope = session.scope === 'worker' ? 'one worker' : session.scope === 'floor' ? 'one floor' : 'the office';
+  const floorCount = session.scope === 'floor' ? guestFloorIds(session).length : 0;
+  const scope = session.scope === 'worker' ? 'one worker' : session.scope === 'floor' ? (floorCount > 1 ? `${floorCount} floors` : 'one floor') : 'the office';
   return {
     label: 'Shared view',
     mode,

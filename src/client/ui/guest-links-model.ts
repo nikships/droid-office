@@ -8,10 +8,12 @@ import {
   type GuestExpiry,
   type GuestLinkCreate,
   type GuestLinkItem,
+  type GuestLinkUpdate,
   type GuestLinksState,
   type GuestPreset,
   type GuestTargetFloor,
   type GuestTransportState,
+  guestFloorIds,
   guestScope,
 } from '../../shared/guest-links';
 
@@ -125,15 +127,48 @@ export function tickDelay(links: Pick<GuestLinkItem, 'status' | 'expiresAt'>[], 
   return soonest === undefined ? undefined : Math.max(250, soonest + 50);
 }
 
-/** What a link reaches: its preset, plus the floor or worker, or that the floor closed or the worker left. */
-export function scopeText(link: Pick<GuestLinkItem, 'preset' | 'floorId' | 'floorName' | 'workerId' | 'workerName'>): string {
+/** What a link reaches: its preset, plus the floor(s) or worker, or that the floor closed or the worker left. */
+export function scopeText(link: Pick<GuestLinkItem, 'preset' | 'floorId' | 'floorName' | 'floorIds' | 'floors' | 'workerId' | 'workerName'>): string {
   const preset = GUEST_PRESET_INFO[link.preset].label;
   const scope = guestScope(link.preset);
   if (scope === 'office') return preset;
+  if (scope === 'floor') {
+    const list = link.floors?.length ? link.floors : guestFloorIds(link).map((id, i) => ({ id, ...(i === 0 && link.floorName !== undefined ? { name: link.floorName } : {}) }));
+    if (list.length <= 1) return `${preset} · ${list[0]?.name ?? link.floorName ?? 'floor closed'}`;
+    const open = list.filter((f) => f.name !== undefined).map((f) => f.name!);
+    const closed = list.length - open.length;
+    if (!open.length) return `${preset} · ${list.length} floors closed`;
+    const parts = closed ? [...open, `${closed} closed`] : open;
+    return `${preset} · ${parts.join(', ')}`;
+  }
   const floor = link.floorName ?? 'floor closed';
-  if (scope === 'floor') return `${preset} · ${floor}`;
   const worker = link.workerName ?? 'worker left';
   return `${preset} · ${worker}${link.floorName ? ` on ${link.floorName}` : ` (${floor})`}`;
+}
+
+export interface FloorPickerOption {
+  id: string;
+  name: string;
+  closed?: boolean;
+}
+
+/** Label and tooltip for the multi-select floor dropdown trigger. */
+export function floorPickerSummary(selectedIds: readonly string[], options: readonly FloorPickerOption[]): { text: string; title: string; empty: boolean } {
+  const chosen = new Set(selectedIds);
+  const picked = options.filter((o) => chosen.has(o.id));
+  if (!picked.length) return { text: options.length ? 'Select floors…' : 'No open floors', title: '', empty: true };
+  const names = picked.map((o) => (o.closed ? `${o.name} (closed)` : o.name));
+  const title = names.join(', ');
+  if (names.length === 1) return { text: names[0], title, empty: false };
+  if (names.length === 2) return { text: `${names[0]}, ${names[1]}`, title, empty: false };
+  const openOptions = options.filter((o) => !o.closed);
+  const allOpen = openOptions.length >= 3 && picked.length === openOptions.length && openOptions.every((o) => chosen.has(o.id));
+  return { text: allOpen ? `All ${names.length} floors` : `${names.length} floors selected`, title, empty: false };
+}
+
+/** Whether an owner page can edit a link's floors in place. */
+export function canEditLinkFloors(state: Pick<ShareState, 'manage'>, link: Pick<GuestLinkItem, 'preset' | 'status' | 'expiresAt'>, now = Date.now()): boolean {
+  return !limitedPage(state) && !linkEnded(link, now) && guestScope(link.preset) === 'floor';
 }
 
 /** Live guests on a link, or across all of them. */
@@ -146,6 +181,7 @@ export interface ShareDraft {
   label: string;
   preset: GuestPreset | '';
   floorId: string;
+  floorIds?: readonly string[];
   workerId: string;
   expiry: GuestExpiry;
 }
@@ -161,12 +197,28 @@ export function checkDraft(draft: ShareDraft, targets: GuestTargetFloor[]): Draf
   const expiry = GUEST_EXPIRY_CHOICES.some((c) => c.id === draft.expiry) ? draft.expiry : 'never';
   const scope = guestScope(draft.preset);
   if (scope === 'office') return { ok: true, body: { label, preset: draft.preset, expiry } };
+  if (scope === 'floor') {
+    if (!targets.length) return { ok: false, field: 'floor', error: 'No floor is open to share.' };
+    const open = new Set(targets.map((f) => f.id));
+    const chosen = guestFloorIds(draft).filter((id) => open.has(id));
+    if (!chosen.length) return { ok: false, field: 'floor', error: 'Choose at least one floor.' };
+    return { ok: true, body: { label, preset: draft.preset, floorId: chosen[0], floorIds: chosen, expiry } };
+  }
   const floor = targets.find((f) => f.id === draft.floorId);
   if (!floor) return { ok: false, field: 'floor', error: targets.length ? 'Choose a floor.' : 'No floor is open to share.' };
-  if (scope === 'floor') return { ok: true, body: { label, preset: draft.preset, floorId: floor.id, expiry } };
   const worker = floor.workers.find((w) => w.id === draft.workerId);
   if (!worker) return { ok: false, field: 'worker', error: floor.workers.length ? 'Choose a worker.' : `No workers are on ${floor.name}.` };
   return { ok: true, body: { label, preset: draft.preset, floorId: floor.id, workerId: worker.id, expiry } };
+}
+
+export type FloorUpdateCheck = { ok: true; body: GuestLinkUpdate } | { ok: false; error: string };
+
+/** Checks an active floor link's updated floor selection before sending PATCH /api/guest-links/<id>. */
+export function checkFloorUpdate(selectedIds: readonly string[], link: Pick<GuestLinkItem, 'floorId' | 'floorIds'>, targets: GuestTargetFloor[]): FloorUpdateCheck {
+  const allowed = new Set([...targets.map((f) => f.id), ...guestFloorIds(link)]);
+  const chosen = guestFloorIds({ floorIds: selectedIds }).filter((id) => allowed.has(id));
+  if (!chosen.length) return { ok: false, error: 'Choose at least one floor.' };
+  return { ok: true, body: { floorIds: chosen } };
 }
 
 /** The floor or worker or Mission Control an audited action touched, by name. */

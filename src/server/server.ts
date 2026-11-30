@@ -14,7 +14,7 @@ import { TailscaleWatch, useTailscaleBinary } from './tailscale.js';
 import { WebCompanion } from './web-companion.js';
 import { TailnetHttps } from './tailnet-https.js';
 import { GuestLinks, type GuestGrant } from './guest-links.js';
-import { GUEST_WS_PROTOCOL } from '../shared/guest-links.js';
+import { GUEST_WS_PROTOCOL, guestFloorIds } from '../shared/guest-links.js';
 import { GuestAudit } from './guest-audit.js';
 import { GuestFunnel } from './guest-funnel.js';
 import type { PairedDevice } from '../shared/devices.js';
@@ -94,7 +94,7 @@ import { createHttpHandler } from './server-runtime/http.js';
 import { createFloorHttp } from './server-runtime/floor-http.js';
 import { createGuestHttp } from './server-runtime/guest-http.js';
 import { createGuestGate, guestAuditDetail, guestName } from './server-runtime/guest-gate.js';
-import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, type GuestNamed } from '../shared/guest-policy.js';
+import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../shared/guest-policy.js';
 import type { Client, ToastLevel } from './server-runtime/client.js';
 import { readBody, send, sameOrigin, refuseUpgrade } from './server-runtime/http-utils.js';
 import { str, num, repoOf, imageIds } from './server-runtime/validation.js';
@@ -922,8 +922,8 @@ export async function startServer(cfg: Config) {
         if (worker.status === 'needs_input') broadcastOffFloorScreen(floor, worker.id);
       }
       if (floor.board.pulls.items.length) broadcast({ t: 'building.pulls', floor: floor.id, pulls: floor.board.pulls.items });
-      // A floor or single-worker link waiting in the lobby for its floor is back on it.
-      for (const c of clients.values()) if (c.guest && c.guest.session.scope !== 'office' && c.floor === null && c.guest.floorId === floor.id) goToFloor(c, floor);
+      // A floor or single-worker link waiting in the lobby for one of its floors is back on it.
+      for (const c of clients.values()) if (c.guest && c.guest.session.scope !== 'office' && c.floor === null && guestFloorIds(c.guest).includes(floor.id)) goToFloor(c, floor);
       return floor;
     } catch (err) {
       console.error(`droid-office: couldn't open the ${def.name} floor: ${(err as Error).message}`);
@@ -1107,16 +1107,105 @@ export async function startServer(cfg: Config) {
   });
 
   /**
-   * Where a guest arrives: a floor or single-worker link on its own floor (the lobby when that floor is
-   * closed), an office-wide link on the floor it asks for when that is open, else the first floor. Never the roof.
+   * Where a guest arrives: a single-worker link on its own floor, a floor link on the floor it asks for when
+   * that is in its scope and open (else its first open floor), an office-wide link on the floor it asks for
+   * when that is open (else the first floor). Never the roof; lobby when none of its floors are open.
    */
   const guestLanding = (grant: GuestGrant, wanted: string | null): Floor | undefined => {
-    if (grant.session.scope !== 'office') return grant.floorId ? floors.get(grant.floorId) : undefined;
+    if (grant.session.scope === 'worker') return grant.floorId ? floors.get(grant.floorId) : undefined;
+    if (grant.session.scope === 'floor') {
+      const allowed = guestFloorIds(grant);
+      if (wanted && allowed.includes(wanted) && floors.has(wanted)) return floors.get(wanted);
+      for (const id of allowed) {
+        const f = floors.get(id);
+        if (f) return f;
+      }
+      return undefined;
+    }
     return (wanted ? floors.get(wanted) : undefined) ?? floors.values().next().value;
   };
 
   const joinChat = (c: Client, floor: Floor) => {
     if (c.dashboard && (!c.guest || guestSeesChat(c.guest, floor.id, guestGate.world))) floor.chat.join(c, sendTo);
+  };
+
+  const sendWelcome = (client: Client, floor: Floor | undefined, onRoof: boolean, arrival: Arrival) => {
+    sendTo(client, {
+      t: 'welcome',
+      connection: client.id,
+      arrival,
+      floors: floorInfos(),
+      projectsDir: building.projectsDirState(),
+      version: upgrader.version,
+      upgrade: upgrader.state,
+      machine: machine.state(),
+      sky: sky.state,
+      jukebox: jukebox.state(),
+      leaveOnMerge: leaveOnMerge.state(),
+      freshMain: freshMain.state(),
+      shellIntegration: shellIntegration.state(),
+      subagents: subagents.state(),
+      bundledSkills: bundledSkills.state(),
+      hiddenModels: hiddenModels.state(),
+      hideNativeModels: hiddenModels.hideNative(),
+      workerLabels: workerLabels.state(),
+      workerAnswerMultiSelect: true,
+      threadActions: true,
+      prompts: prompts.state(),
+      factory: factory.state(),
+      gemini: officeVibes.geminiState(),
+      benchmarks: benchmarks.state(),
+      setup: setup.state(),
+      subscriptions: subscriptions.state(),
+      missionControl: missionState(),
+      building: buildingRoster(),
+      ...(client.guest ? { guest: client.guest.session } : {}),
+      ...(onRoof ? roofView() : floorView(floor)),
+    });
+  };
+
+  /** Applies an updated floor list to a live guest socket without dropping the connection. */
+  const resyncGuest = (client: Client, nextGrant: GuestGrant) => {
+    const prevFloor = client.floor;
+    client.guest = nextGrant;
+    const keepFloor = prevFloor !== null && floors.has(prevFloor) && guestSeesFloor(nextGrant, prevFloor) ? floors.get(prevFloor) : undefined;
+    const targetFloor = keepFloor ?? guestLanding(nextGrant, null);
+    const moved = prevFloor !== (targetFloor?.id ?? null);
+    if (moved) {
+      leave(client);
+      client.floor = targetFloor?.id ?? null;
+    } else {
+      targetFloor?.changes.unwatchAll(client.id);
+      threadWatches?.unwatchClient(client.id, true);
+      for (const wid of [...client.attached]) {
+        if (guestGate.sees(client, wid)) continue;
+        workersOf(wid)?.detach(wid, client.id);
+        client.attached.delete(wid);
+      }
+    }
+    const spot = { ...elevatorSpot(), y: 0, rotY: 0 };
+    const arrival: Arrival = {
+      floor: targetFloor?.id ?? null,
+      ...(targetFloor ? { at: spot } : {}),
+      via: !targetFloor ? 'lobby' : moved ? 'elevator' : 'saved',
+    };
+    sendWelcome(client, targetFloor, false, arrival);
+    screensOf(client, targetFloor);
+    if (targetFloor) {
+      sendBoard(client, targetFloor);
+      sendTo(client, { t: 'visits', visits: targetFloor.visits.list() });
+      joinChat(client, targetFloor);
+    }
+    if (moved) {
+      if (prevFloor !== null && !keepFloor) {
+        sendTo(client, {
+          t: 'toast',
+          text: targetFloor ? `Access for this link was updated, so you moved to ${targetFloor.def.name}.` : 'This floor is no longer shared.',
+          level: 'warn',
+        });
+      }
+      floorsChanged();
+    }
   };
 
   const onConnection = (ws: WebSocket, url: URL, device?: PairedDevice, guest?: GuestGrant) => {
@@ -1156,42 +1245,18 @@ export async function startServer(cfg: Config) {
     };
     clients.set(id, client);
     ws.on('pong', () => (client.isAlive = true));
-    // Revoking the link, its expiry or turning sharing off closes this socket with the contract's code.
-    const unregisterGuest = guest ? guestLinks.register(guest, (code, reason) => ws.close(code, reason)) : undefined;
+    // Revoking the link, its expiry or turning sharing off closes this socket with the contract's code;
+    // editing the link's floors pushes a live update without disconnecting.
+    const unregisterGuest = guest
+      ? guestLinks.register(
+          guest,
+          (code, reason) => ws.close(code, reason),
+          (nextGrant) => resyncGuest(client, nextGrant),
+        )
+      : undefined;
     if (floor && !guest) floorActivity.visited(floor.id);
 
-    sendTo(client, {
-      t: 'welcome',
-      connection: id,
-      arrival,
-      floors: floorInfos(),
-      projectsDir: building.projectsDirState(),
-      version: upgrader.version,
-      upgrade: upgrader.state,
-      machine: machine.state(),
-      sky: sky.state,
-      jukebox: jukebox.state(),
-      leaveOnMerge: leaveOnMerge.state(),
-      freshMain: freshMain.state(),
-      shellIntegration: shellIntegration.state(),
-      subagents: subagents.state(),
-      bundledSkills: bundledSkills.state(),
-      hiddenModels: hiddenModels.state(),
-      hideNativeModels: hiddenModels.hideNative(),
-      workerLabels: workerLabels.state(),
-      workerAnswerMultiSelect: true,
-      threadActions: true,
-      prompts: prompts.state(),
-      factory: factory.state(),
-      gemini: officeVibes.geminiState(),
-      benchmarks: benchmarks.state(),
-      setup: setup.state(),
-      subscriptions: subscriptions.state(),
-      missionControl: missionState(),
-      building: buildingRoster(),
-      ...(guest ? { guest: guest.session } : {}),
-      ...(onRoof ? roofView() : floorView(floor)),
-    });
+    sendWelcome(client, floor, onRoof, arrival);
     screensOf(client, floor);
     if (floor) sendBoard(client, floor);
     if (floor) sendTo(client, { t: 'visits', visits: floor.visits.list() });
@@ -1289,12 +1354,23 @@ export async function startServer(cfg: Config) {
     floorsSent = JSON.stringify(list);
     broadcast({ t: 'floors', floors: list });
     for (const c of clients.values()) {
-      // A floor or single-worker link reaches nothing else: its guests wait in the lobby, told nothing about other floors.
+      // A floor or single-worker link reaches nothing outside its scope: move to another open shared floor if any, else wait in the lobby.
       const scoped = !!c.guest && c.guest.session.scope !== 'office';
       if (scoped) {
         if (c.floor === floor.id) {
-          toLobby(c);
-          sendTo(c, { t: 'toast', text: 'This floor is no longer shared.', level: 'warn' });
+          const other =
+            c.guest!.session.scope === 'floor'
+              ? guestFloorIds(c.guest!)
+                  .map((id) => (id !== floor.id ? floors.get(id) : undefined))
+                  .find((f): f is Floor => !!f)
+              : undefined;
+          if (other) {
+            goToFloor(c, other);
+            sendTo(c, { t: 'toast', text: `This floor closed, so you moved to ${other.def.name}.`, level: 'warn' });
+          } else {
+            toLobby(c);
+            sendTo(c, { t: 'toast', text: 'This floor is no longer shared.', level: 'warn' });
+          }
         }
         continue;
       }

@@ -22,6 +22,11 @@
 //                                            400 { error } bad label/preset/target/expiry
 //                                            403 { error } limited
 //                                            409 { error } sharing off, Funnel not serving, or GUEST_LINKS_MAX active links
+//   PATCH  /api/guest-links/<id>             GuestLinkUpdate -> 200 GuestLinksState          (full only)
+//                                            Updates scoped floors on an active floor link and pushes live updates to its guests.
+//                                            400 { error } bad floorIds or non-floor preset
+//                                            403 { error } limited
+//                                            404 { error } no such active link
 //   DELETE /api/guest-links/<id>             -> 200 GuestLinksState                          (full, limited)
 //                                            Revoked is permanent; its guests disconnect at once.
 //                                            404 { error } no such link
@@ -93,15 +98,15 @@ export const GUEST_PRESET_INFO: Readonly<Record<GuestPreset, GuestPresetInfo>> =
   },
   'view-floor': {
     id: 'view-floor',
-    label: 'View only (single floor)',
-    description: 'Watch one floor’s workers and Whiteboard, and chat with the people there.',
+    label: 'View only (selected floors)',
+    description: 'Watch selected floors’ workers and Whiteboards, and chat with the people there.',
     scope: 'floor',
     write: false,
   },
   'edit-floor': {
     id: 'edit-floor',
-    label: 'Single floor (full read & write)',
-    description: 'Chat and work on one floor: prompt workers, approve requests, hire, use git and edit its Whiteboard.',
+    label: 'Selected floors (full read & write)',
+    description: 'Chat and work on selected floors: prompt workers, approve requests, hire, use git and edit Whiteboards.',
     scope: 'floor',
     write: true,
   },
@@ -151,15 +156,41 @@ export const GUEST_AUDIT_PAGE_MAX = 100;
 
 export type GuestLinkStatus = 'active' | 'expired' | 'revoked';
 
+/** One floor scoped to a floor share link, with its current name when open. */
+export interface GuestLinkFloor {
+  id: string;
+  /** Absent when the floor is closed or gone. */
+  name?: string;
+}
+
+/** Normalized, deduplicated floor IDs a floor- or worker-scoped link covers. */
+export function guestFloorIds(link: { floorId?: string; floorIds?: readonly string[] }): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (id: unknown) => {
+    if (typeof id === 'string' && id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  };
+  if (Array.isArray(link.floorIds)) for (const id of link.floorIds) add(id);
+  if (!out.length) add(link.floorId);
+  return out;
+}
+
 /** One link in the owner's Share list. Never carries the token or its hash. Times are ISO strings. */
 export interface GuestLinkItem {
   id: string;
   label: string;
   preset: GuestPreset;
-  /** The scoped floor (view-floor, edit-floor, view-worker). */
+  /** The scoped floor (view-worker, or the first floor of a floor link). */
   floorId?: string;
   /** Its current name; absent when the floor is closed or gone (the link then exposes nothing else). */
   floorName?: string;
+  /** All scoped floors (view-floor, edit-floor), in selection order. */
+  floorIds?: string[];
+  /** Scoped floors with their current names (view-floor, edit-floor). */
+  floors?: GuestLinkFloor[];
   /** The scoped worker (view-worker). */
   workerId?: string;
   /** Its current name; absent when the worker left. */
@@ -222,11 +253,18 @@ export const GUEST_ENDED_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export interface GuestLinkCreate {
   label: string;
   preset: GuestPreset;
-  /** Required for view-floor, edit-floor and view-worker. */
+  /** Required for view-worker; also accepted as shorthand for a single floor on view-floor/edit-floor. */
   floorId?: string;
+  /** Selected open floors for view-floor and edit-floor (at least one). */
+  floorIds?: string[];
   /** Required for view-worker. */
   workerId?: string;
   expiry: GuestExpiry;
+}
+
+/** `PATCH /api/guest-links/<id>` body: update the scoped floors of an active floor link. */
+export interface GuestLinkUpdate {
+  floorIds: string[];
 }
 
 export interface GuestLinkCreated {
@@ -301,8 +339,10 @@ export interface GuestSession {
   preset: GuestPreset;
   write: boolean;
   scope: GuestScope;
-  /** The scoped floor (floor and worker presets). */
+  /** The scoped floor (worker preset, or the first floor of a floor preset). */
   floorId?: string;
+  /** All scoped floors (view-floor, edit-floor). */
+  floorIds?: string[];
   /** The scoped worker (view-worker). */
   workerId?: string;
   missionControl: boolean;
@@ -351,13 +391,15 @@ export function guestTokenFromHash(hash: string): string | undefined {
 }
 
 /** The session a link grants, as the guest page sees it. */
-export function guestSessionOf(link: { preset: GuestPreset; floorId?: string; workerId?: string; expiresAt?: string }): GuestSession {
+export function guestSessionOf(link: { preset: GuestPreset; floorId?: string; floorIds?: readonly string[]; workerId?: string; expiresAt?: string }): GuestSession {
   const scope = guestScope(link.preset);
+  const ids = scope === 'office' ? [] : guestFloorIds(link);
   return {
     preset: link.preset,
     write: guestCanWrite(link.preset),
     scope,
-    ...(scope !== 'office' && link.floorId ? { floorId: link.floorId } : {}),
+    ...(scope === 'floor' && ids.length ? { floorId: ids[0], floorIds: ids } : {}),
+    ...(scope === 'worker' && ids[0] ? { floorId: ids[0] } : {}),
     ...(scope === 'worker' && link.workerId ? { workerId: link.workerId } : {}),
     missionControl: guestIncludesMissionControl(link.preset),
     ...(link.expiresAt ? { expiresAt: link.expiresAt } : {}),

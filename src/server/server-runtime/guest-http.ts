@@ -22,6 +22,7 @@ import {
   GUEST_LINKS_MAX,
   GUEST_PRESET_INFO,
   GUEST_UNAVAILABLE_TEXT,
+  guestFloorIds,
   guestShareUrl,
   type GuestAuditTarget,
   type GuestHello,
@@ -98,7 +99,7 @@ export function createGuestHttp(ctx: GuestHttpContext) {
     for (const f of floors.values()) if (f.everyone().some((w) => w.id === workerId)) return f;
     return undefined;
   };
-  const floorInScope = (grant: GuestGrant, floorId: string): boolean => !!floors.get(floorId) && (grant.session.scope === 'office' || floorId === grant.floorId);
+  const floorInScope = (grant: GuestGrant, floorId: string): boolean => !!floors.get(floorId) && (grant.session.scope === 'office' || guestFloorIds(grant).includes(floorId));
   /** Whether a worker (or the Orchestrator) is inside a grant's scope right now. */
   const workerInScope = (grant: GuestGrant, workerId: string): boolean => {
     if (!workerId) return false;
@@ -155,7 +156,7 @@ export function createGuestHttp(ctx: GuestHttpContext) {
     if (grant) return grant.session.scope !== 'worker' && floorInScope(grant, floorId);
     return guestLinks.list().some((l) => {
       const scope = GUEST_PRESET_INFO[l.preset].scope;
-      return l.status === 'active' && (scope === 'office' || (scope === 'floor' && l.floorId === floorId));
+      return l.status === 'active' && (scope === 'office' || (scope === 'floor' && guestFloorIds(l).includes(floorId)));
     });
   };
 
@@ -321,8 +322,22 @@ export function createGuestHttp(ctx: GuestHttpContext) {
       return send(res, 200, guestAudit.read({ before: str(url.searchParams.get('before'), 64) || undefined, limit: Number.isFinite(limit) ? Math.min(GUEST_AUDIT_PAGE_MAX, limit) : 50 }));
     }
     if (p.startsWith('/api/guest-links/')) {
-      if (method !== 'DELETE') return send(res, 405, { error: 'Use DELETE' });
       const id = p.slice('/api/guest-links/'.length);
+      if (method === 'PATCH') {
+        if (manage !== 'full') return send(res, 403, ownMachineOnly);
+        let body: Record<string, unknown>;
+        try {
+          const raw: unknown = JSON.parse(await readBody(req, 4096));
+          body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+        } catch {
+          return send(res, 400, { error: 'Send JSON' });
+        }
+        const updated = guestLinks.updateFloors(id, body.floorIds);
+        if (!updated.ok) return send(res, updated.status, { error: updated.error });
+        console.log(`  🔗  Share link “${updated.link.label}” updated`);
+        return send(res, 200, state(manage));
+      }
+      if (method !== 'DELETE') return send(res, 405, { error: 'Use PATCH or DELETE' });
       const label = guestLinks.get(id)?.label;
       if (!guestLinks.revoke(id)) return send(res, 404, { error: 'No such active share link' });
       console.log(`  🔗  Share link “${label}” revoked`);
@@ -352,7 +367,7 @@ export function createGuestHttp(ctx: GuestHttpContext) {
         const t = ctx.guestFunnel().state();
         return send(res, 409, { error: t.reason ? `Sharing isn’t reachable yet: ${t.reason}` : 'Sharing isn’t reachable yet. Wait for Tailscale Funnel to start.' });
       }
-      const made = guestLinks.create({ label: body.label, preset: body.preset, floorId: body.floorId, workerId: body.workerId, expiry: body.expiry ?? 'never' });
+      const made = guestLinks.create({ label: body.label, preset: body.preset, floorId: body.floorId, floorIds: body.floorIds, workerId: body.workerId, expiry: body.expiry ?? 'never' });
       if (!made.ok) return send(res, made.status, { error: made.error });
       console.log(`  🔗  Share link “${made.link.label}” created`);
       return send(res, 200, { link: made.link, url: guestShareUrl(origin, made.token), state: state(manage) } satisfies GuestLinkCreated);

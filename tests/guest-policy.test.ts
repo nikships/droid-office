@@ -595,3 +595,58 @@ test('audit lines name what a guest did, and permission answers say approve or d
   assert.deepEqual(guestAuditDetail({ t: 'worker.prompt', workerId: 'a1', prompt: `  fix\n${'x'.repeat(500)}` }, undefined).detail?.length, 160);
   assert.deepEqual(guestAuditDetail({ t: 'worker.spawn', deskId: 'auto', kind: 'shell' } as ClientMsg, undefined), { detail: 'Shell' });
 });
+
+test('multi-floor links scope floor switching, building roster, chat, and cross-repo workers to their selected floors', () => {
+  const multiWorld: GuestWorld = {
+    floorOf: (id) => ({ a1: 'A', b1: 'B', c1: 'C', ab: 'A', ac: 'A' })[id],
+    isOpen: (id) => id === 'A' || id === 'B' || id === 'C',
+    reposOf: (id) => (id === 'ab' ? ['B'] : id === 'ac' ? ['C'] : undefined),
+    kindOf: (id) => (id ? 'agent' : undefined),
+    visitOf: () => undefined,
+  };
+  const grant: GuestScopeGrant = { preset: 'edit-floor', floorId: 'A', floorIds: ['A', 'B'] };
+  const viewGrant: GuestScopeGrant = { preset: 'view-floor', floorId: 'A', floorIds: ['A', 'B'] };
+
+  // Can switch between A and B, never C.
+  assert.ok(guestAdmit(grant, { t: 'floor.go', floor: 'A' }, 'B', multiWorld));
+  assert.ok(guestAdmit(grant, { t: 'floor.go', floor: 'B' }, 'A', multiWorld));
+  assert.equal(guestAdmit(grant, { t: 'floor.go', floor: 'C' }, 'A', multiWorld), undefined);
+
+  // Workers on A, B, and A+B are visible; C and A+C are hidden.
+  assert.equal(guestSeesWorker(grant, 'a1', 'A', undefined, 'agent'), true);
+  assert.equal(guestSeesWorker(grant, 'b1', 'B', undefined, 'agent'), true);
+  assert.equal(guestSeesWorker(grant, 'ab', 'A', ['B'], 'agent'), true);
+  assert.equal(guestSeesWorker(grant, 'ac', 'A', ['C'], 'agent'), false);
+  assert.equal(guestSeesWorker(grant, 'c1', 'C', undefined, 'agent'), false);
+
+  // View vs edit write gating across both shared floors; chat works on both shared floors, not C.
+  assert.ok(guestAdmit(grant, { t: 'worker.prompt', workerId: 'b1', prompt: 'hi' }, 'B', multiWorld));
+  assert.equal(guestAdmit(viewGrant, { t: 'worker.prompt', workerId: 'b1', prompt: 'hi' }, 'B', multiWorld), undefined);
+  assert.equal(guestAdmit(grant, { t: 'worker.prompt', workerId: 'c1', prompt: 'hi' }, 'A', multiWorld), undefined);
+  assert.equal(guestSeesChat(viewGrant, 'A', multiWorld), true);
+  assert.equal(guestSeesChat(viewGrant, 'B', multiWorld), true);
+  assert.equal(guestSeesChat(viewGrant, 'C', multiWorld), false);
+
+  // Floors and building roster include only A and B (and hide A+C).
+  const allFloors = ['A', 'B', 'C'].map((id) => ({ id, name: id, dir: `/${id}`, workers: 1, busy: 0, waiting: 0 }) as FloorInfo);
+  assert.deepEqual(
+    guestFloors(allFloors, grant).map((f) => f.id),
+    ['A', 'B'],
+  );
+  const roster = guestBuilding(
+    [
+      { floor: 'A', workers: [worker('a1'), { ...worker('ab'), repos: [{ floor: 'B', name: 'B', branch: 'main' }] }, { ...worker('ac'), repos: [{ floor: 'C', name: 'C', branch: 'main' }] }], pulls: [] },
+      { floor: 'B', workers: [worker('b1')], pulls: [] },
+      { floor: 'C', workers: [worker('c1')], pulls: [] },
+    ],
+    grant,
+    multiWorld,
+  );
+  assert.deepEqual(
+    roster.map((r) => [r.floor, r.workers.map((w) => w.id)]),
+    [
+      ['A', ['a1', 'ab']],
+      ['B', ['b1']],
+    ],
+  );
+});

@@ -556,3 +556,57 @@ test('in a running office, guest tokens work only on the guest backend and manag
   assert.equal((await call(marked, '/api/health', { headers: { host: HOST } })).status, 404);
   assert.equal((await call(marked, `/api/mobile/pairing?t=${office.lanToken}`, { headers: { host: HOST } })).status, 404);
 });
+
+test('multi-floor links reach selected floors over HTTP and PATCH updates them on full owner pages only', async (t) => {
+  const { http } = unitRig(t);
+  const guest = await listen(t, http.guestRequest, ORIGIN);
+  const full = await listen(t, (req, res) => http.ownerRequest(req, res, new URL(req.url ?? '/', 'http://x').pathname, new URL(req.url ?? '/', 'http://x'), 'full'));
+  const limited = await listen(t, (req, res) => http.ownerRequest(req, res, new URL(req.url ?? '/', 'http://x').pathname, new URL(req.url ?? '/', 'http://x'), 'limited'));
+
+  // Create a link for floor-a only, then expand it to [floor-a, floor-b], then narrow to [floor-b].
+  const created = await call(full, '/api/guest-links', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ label: 'Multi', preset: 'view-floor', floorIds: ['floor-a'], expiry: 'never' }),
+  });
+  assert.equal(created.status, 200);
+  const linkId = created.json().link.id as string;
+  const token = new URL(created.json().url as string).hash.slice('#g='.length);
+
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-a&number=1', { headers: auth(token) })).status, 200);
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-b&number=1', { headers: auth(token) })).status, 404);
+
+  // Limited owner pages cannot edit floors.
+  assert.equal(
+    (
+      await call(limited, `/api/guest-links/${linkId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ floorIds: ['floor-a', 'floor-b'] }),
+      })
+    ).status,
+    403,
+  );
+
+  // Full owner page expands to both floors: both now answer 200, including Whiteboard card frames.
+  const expanded = await call(full, `/api/guest-links/${linkId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ floorIds: ['floor-a', 'floor-b'] }),
+  });
+  assert.equal(expanded.status, 200);
+  assert.deepEqual((expanded.json() as GuestLinksState).links.find((l) => l.id === linkId)?.floorIds, ['floor-a', 'floor-b']);
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-a&number=1', { headers: auth(token) })).status, 200);
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-b&number=1', { headers: auth(token) })).status, 200);
+  assert.equal((await call(guest, `/whiteboard/c/k${'b'.repeat(30)}/index.html`, { headers: auth(token) })).status, 200);
+
+  // Narrowing to floor-b revokes HTTP access to floor-a immediately.
+  const narrowed = await call(full, `/api/guest-links/${linkId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ floorIds: ['floor-b'] }),
+  });
+  assert.equal(narrowed.status, 200);
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-a&number=1', { headers: auth(token) })).status, 404);
+  assert.equal((await call(guest, '/api/gh/pull?floor=floor-b&number=1', { headers: auth(token) })).status, 200);
+});

@@ -13,8 +13,8 @@ Every link has exactly one preset. All five can chat; only write presets can cha
 | --- | --- | --- | --- |
 | `view-office` View only (entire office) | every open floor | no | watch |
 | `view-worker` View only (single worker) | one worker on one floor | no | hidden |
-| `view-floor` View only (single floor) | one floor | no | hidden |
-| `edit-floor` Single floor (full read & write) | one floor | yes | hidden |
+| `view-floor` View only (selected floors) | one or more selected floors | no | hidden |
+| `edit-floor` Selected floors (full read & write) | one or more selected floors | yes | hidden |
 | `edit-office` Complete access overall | every open floor | yes | watch and drive |
 
 Settings and their actions (connections, prompts, models, setup, limits, upgrades), pairing and devices,
@@ -24,14 +24,14 @@ words are in `src/shared/guest-links.ts`.
 
 - **Floor chat.** The companion sidebar shows the people on your current floor, who is typing, and their messages. One link in multiple tabs counts as one person on that floor. Single-worker links join their worker’s floor chat while the worker is there; they do not gain access to other workers. Tell teammates which floor you are sharing before posting sensitive content. The owner can set a display name and picture in **Settings → Sharing & chat → Chat profile**. Guests in the chat see both. Paste pictures or pick files, up to 10 attachments per message (8 MiB each, 12 MiB combined). Pictures can be previewed before sending and open from the inline gallery in the full-screen viewer. There is no per-worker chat or notification. Each floor keeps its latest 100 messages and up to 100 posted attachments (24 MiB) in memory. Sending over the budget evicts the oldest whole attachment batches. Unsent uploads have a separate budget and don't evict posted attachments. Closing the floor or restarting the office clears the chat.
 - **Worker inputs.** The Thread composer and permission controls are separate from chat. Recent inputs in that worker’s Thread name who prompted, answered, approved or declined. This is a human-facing receipt, not part of Droid’s conversation. The guest audit records accepted worker writes under the guest’s name, never floor chat, typing or chat attachments.
-- **Single-floor links leave out cross-repository workers.** A `view-floor` or `edit-floor` link does not
-  show a worker that also works in another floor's repository (its `repos`), because its Thread, Changes
-  window and pull requests reach that repository. Share such a worker with a single-worker link (view-only;
-  the worker arrives without its entries for other floors) or an office link. An HTTP request that names
-  another floor's repository with `?repo=` answers 404 unless the link reaches that floor, and a guest's
-  hire can add only repositories on floors the link reaches. Such a worker comes and goes without any
-  frame to a floor link, its departure included: the office sends a departure with the floors the worker
-  worked in, so only links that could see it hear that it left.
+- **Floor links leave out workers touching unshared floors.** A `view-floor` or `edit-floor` link shows
+  workers on its selected floors only when every repository the worker works in (its `repos`) is also in
+  that link's selected floors. A worker that reaches an unshared floor is left out; share such a worker with
+  a single-worker link (view-only; the worker arrives without its entries for other floors) or an office link.
+  An HTTP request that names another floor's repository with `?repo=` answers 404 unless the link reaches that
+  floor, and a guest's hire can add only repositories on floors the link reaches. Such a worker comes and goes
+  without any frame to a floor link, its departure included: the office sends a departure with the floors the
+  worker worked in, so only links that could see it hear that it left.
 - **Threads, never terminals.** A worker's terminal (its PTY) has one size, the owner's window's, so a
   guest reads every worker through its Thread, which lays out for any screen. The office never streams a
   terminal to a guest (`term.snapshot` and `term.data` are dropped, and a guest's `worker.attach` only
@@ -204,8 +204,13 @@ Everything is checked on the server and denied by default.
     last-visited floors, board polling, wake-ups, and Jira or Linear refreshes ignore guests. A guest is not
     one of the owner's browsers: the web companion switch does not close guest sockets, and the Mac menu
     bar's device counts leave guests out.
-  - *Closed floors.* A floor or single-worker guest whose floor closes waits in a lobby and returns when the
-    floor reopens, without a new link or connection.
+  - *Closed floors.* When one floor of a multi-floor link closes, guests on it move to another open floor on
+    that link. A floor or single-worker guest whose shared floors are all closed waits in a lobby and returns
+    when one reopens, without a new link or connection.
+  - *Live floor edits.* Editing an active `view-floor` or `edit-floor` link's floors (`PATCH /api/guest-links/<id>`,
+    `full` owner pages only) updates its grant immediately and pushes a fresh `welcome` to connected guests
+    without dropping their socket. A guest whose current floor was removed moves to another open floor on the
+    link (or the lobby if none are open) and loses access to removed floors at once.
   - *Close codes.* 4410 when the link expired or was revoked (the close reason says which), 4411 when the
     owner turned sharing off. They do not collide with 4401 (device unpaired) or 4403 (web companion off).
 
@@ -227,9 +232,9 @@ enforces every boundary itself; the page only avoids offering what the office wo
 | Preset | Shows | Leaves out |
 | --- | --- | --- |
 | `view-office` | floor tabs for every open floor, All workers and the building pulse, each floor's workers and Whiteboard, Mission Control (watch only) | all work |
-| `view-floor` | one floor's workers and its Whiteboard | floor tabs, All workers, Mission Control, all work |
+| `view-floor` | selected floors' workers and Whiteboards; when 2+ floors are selected, floor tabs, All workers and the building pulse (scoped to those floors) | Mission Control, all work; floor tabs, All workers and building pulse when only 1 floor is selected |
 | `view-worker` | one worker alone in one pane | the worker sidebar, layouts, floor tabs, All workers, Whiteboard, Mission Control, all work |
-| `edit-floor` | what `view-floor` shows, plus work on that floor | floor tabs, All workers, Mission Control |
+| `edit-floor` | what `view-floor` shows, plus work on those floors | Mission Control; floor tabs, All workers and building pulse when only 1 floor is selected |
 | `edit-office` | what `view-office` shows, plus work on every open floor and Mission Control's composer, Stop and New conversation | nothing beyond the owner-only list |
 
 - **Every guest.** The **Shell** button is hidden. Office settings, usage, Orchestrator settings, pairing, setup,
@@ -297,8 +302,9 @@ The **🔗 Share** window opens from **Settings → Sharing & chat → Share lin
 Share links. Android has no Share UI: guests use the web companion only.
 
 - **What it holds.** The **External sharing** switch with the Funnel state and guest address, a form to
-  create a link (label, preset, the floor or worker it needs, expiry), the links with their scope, expiry
-  countdown and live guest count, and what guests changed.
+  create a link (label, preset, a multi-select floor dropdown for floor presets or floor/worker selectors for
+  single-worker links, expiry), the links with their scope, expiry countdown, inline **Floors** editor for
+  active floor links, and live guest count, and what guests changed.
 - **The link is shown once.** After creation the window shows the full URL with **Copy link** and "Copy it
   now: this link won’t be shown again." The page keeps it in the window only while it shows it, never in
   storage or logs.

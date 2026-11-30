@@ -44,6 +44,7 @@ export class FloorChat {
   }
 
   join(c: Client, send: SendTo) {
+    clearTimeout(this.members.get(c)?.typing);
     this.members.set(c, { send });
     send(c, { t: 'chat.snapshot', floor: this.floor, you: this.person(c), messages: this.messages });
     send(c, { t: 'chat.owner', floor: this.floor, profile: this.ownerProfile() });
