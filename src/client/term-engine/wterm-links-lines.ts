@@ -1,4 +1,4 @@
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 
 export interface Point {
   x: number;
@@ -17,8 +17,8 @@ export function retainedRows(core: GhosttyCore) {
     let text = '';
     for (let col = 0; col < count; col++) {
       const c = cell(row, col);
-      // xterm's search buffer includes the blank right-margin cell left by an
-      // early-wrapped wide character. It is not part of a link or tracked text.
+      // Match server search text at an early wrap before a wide character.
+      // The blank right-margin cell isn't part of a link or tracked text.
       if (c.spacerHead && search) text += ' ';
       if (c.width === 0 || c.spacerHead) continue;
       const chars = c.chars ?? String.fromCodePoint(c.char || 32);

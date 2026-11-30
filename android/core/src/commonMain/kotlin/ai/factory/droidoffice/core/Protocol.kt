@@ -273,10 +273,11 @@ sealed interface ServerMsg {
     data class WorkerRemove(val workerId: String) : ServerMsg
     data class Worktree(val workerId: String, val state: WorktreeState) : ServerMsg
     data class Screen(val workerId: String, val cols: Int, val rows: Int, val lines: Map<Int, List<Run>>, val full: Boolean, val cursor: Pair<Int, Int>) : ServerMsg
-    /** An attached terminal from the top: its scrollback and screen, serialized, at the PTY's size. */
+    /** A full terminal checkpoint, or text for a terminal with no live session. */
     data class TermSnapshot(val workerId: String, val event: TermEvent.Snapshot) : ServerMsg
     /** What an attached terminal's program printed since. */
     data class TermData(val workerId: String, val event: TermEvent.Data) : ServerMsg
+    data class TermGeometry(val workerId: String, val event: TermEvent.Resize) : ServerMsg
     data class Toast(val text: String, val level: String, val workerId: String?) : ServerMsg
     data class Pulls(val state: GhPulls) : ServerMsg
     data class Pong(val at: Long, val now: Long) : ServerMsg
@@ -365,8 +366,19 @@ object Protocol {
         "worker.remove" -> ServerMsg.WorkerRemove(o.str("workerId").orEmpty())
         "worker.worktree" -> ServerMsg.Worktree(o.str("workerId").orEmpty(), o.obj("state")?.let { OfficeJson.decodeFromJsonElement<WorktreeState>(it) } ?: WorktreeState())
         "screen" -> screen(o)
-        "term.snapshot" -> ServerMsg.TermSnapshot(o.str("workerId").orEmpty(), TermEvent.Snapshot(o.str("data").orEmpty(), o.int("cols") ?: 80, o.int("rows") ?: 24))
+        "term.snapshot" -> ServerMsg.TermSnapshot(
+            o.str("workerId").orEmpty(),
+            TermEvent.Snapshot(
+                data = o.str("data").orEmpty(),
+                cols = o.int("cols") ?: 80,
+                rows = o.int("rows") ?: 24,
+                format = o.str("format"),
+                graphics = o.str("graphics"),
+                continuation = o.obj("continuation"),
+            ),
+        )
         "term.data" -> ServerMsg.TermData(o.str("workerId").orEmpty(), TermEvent.Data(o.str("data").orEmpty()))
+        "term.geometry" -> ServerMsg.TermGeometry(o.str("workerId").orEmpty(), TermEvent.Resize(TermSize(o.int("cols") ?: 80, o.int("rows") ?: 24)))
         "toast" -> ServerMsg.Toast(o.str("text").orEmpty(), o.str("level") ?: "info", o.str("workerId"))
         "gh.pulls" -> ServerMsg.Pulls(o.obj("state")?.let { OfficeJson.decodeFromJsonElement<GhPulls>(it) } ?: GhPulls())
         "pong" -> ServerMsg.Pong(o.long("at") ?: 0, o.long("now") ?: 0)

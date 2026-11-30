@@ -5,18 +5,15 @@ import test, { type TestContext } from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { FIXTURE } from '../tools/thread-fixture.mjs';
-import headless from '@xterm/headless';
-import unicode11 from '@xterm/addon-unicode11';
+import { ServerTerminal } from '../src/server/screen.js';
 import { snapshotScreen } from '../src/server/screen-frame.js';
 
 const status = browserStatus();
 
 async function previewFixture(t: TestContext, data: string) {
-  const term = new headless.Terminal({ cols: 40, rows: 10, allowProposedApi: true });
+  const term = new ServerTerminal({ cols: 40, rows: 10 });
   t.after(() => term.dispose());
-  term.loadAddon(new unicode11.Unicode11Addon());
-  term.unicode.activeVersion = '11';
-  await new Promise<void>((done) => term.write(data, done));
+  term.write(data);
   const frame = snapshotScreen(term, [])!;
   const browser = await launchBrowser();
   t.after(closeBrowser);

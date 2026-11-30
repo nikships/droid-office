@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
-import { hostSnapshot } from './oracle/host-snapshot.js';
+import { hostCheckpoint, hostSnapshot } from './oracle/host-snapshot.js';
 
 test('OSC 133 state and navigation follow real marks, never a reconstructed prompt', { skip: !browserStatus().installed }, async (t) => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'office-shell-features-'));
@@ -17,7 +17,7 @@ test('OSC 133 state and navigation follow real marks, never a reconstructed prom
     appType: 'custom',
     logLevel: 'error',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();
@@ -186,7 +186,7 @@ test('OSC 133 state and navigation follow real marks, never a reconstructed prom
   await write('\x1bc');
   assert.equal(await chip.isVisible(), false);
 
-  // Exercise the actual PTY host serialization path, not stripped output invented by this test.
+  // Saved history for a new process does not invent prompt marks.
   const replay = await hostSnapshot(first + second);
   assert.ok(replay.includes('first>'));
   assert.ok(!replay.includes('133;'));
@@ -195,6 +195,20 @@ test('OSC 133 state and navigation follow real marks, never a reconstructed prom
   assert.equal(await chip.isVisible(), false);
   assert.equal(await page.evaluate(() => (window as any).term.native.scrollToPrompt(-1)), false);
   assert.deepEqual(await page.evaluate(() => (window as any).sent), []);
+
+  await t.test('normal prompt navigation is restored even when reconnecting in the alternate screen', async () => {
+    const checkpoint = hostCheckpoint(first + second + '\x1b[?1049hfull screen');
+    await page.evaluate((snapshot) => (window as any).term.restoreCheckpoint(snapshot), checkpoint);
+    assert.equal(await chip.isVisible(), false);
+    await write('\x1b[?1049l');
+    assert.equal(await status.textContent(), 'Prompts');
+    assert.equal(await chip.isVisible(), true);
+    await page.waitForFunction(() => (window as any).term.isAtTail());
+    const before = await viewport();
+    await chip.getByRole('button', { name: 'Previous prompt' }).click();
+    assert.ok((await viewport()) < before);
+    assert.deepEqual(await page.evaluate(() => (window as any).sent), []);
+  });
 
   await t.test('Option-drag copies a rectangle; Shift+Option overrides app mouse tracking', async () => {
     await page.evaluate(() => {

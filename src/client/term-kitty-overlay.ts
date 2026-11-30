@@ -161,7 +161,7 @@ export function shouldExpandKittyClick(input: KittyClickInput): boolean {
 }
 
 /**
- * Hit-tests `(px, py)` (in CSS pixels relative to `.xterm-screen`) against drawn Kitty image rects.
+ * Hit-tests `(px, py)` in CSS pixels relative to the graphics layer.
  * Picks the topmost rect: highest `z`, breaking ties by later draw order.
  */
 export function hitTestKittyRect(rects: readonly DrawnKittyRect[], px: number, py: number): DrawnKittyRect | undefined {
@@ -886,6 +886,9 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     schedulePaint,
     clearPlacements,
     clearDecoded,
+    restorePlacement: (placement: Omit<DirectPlacement, 'marker'>, marker: KittyRowAnchor) => {
+      directPlacements.push({ ...placement, marker });
+    },
     expandAtClient,
     needsPaint: () => view.hasPlaceholder() || graphics.size > 0 || directPlacements.length > 0 || drawnRects.length > 0,
   };

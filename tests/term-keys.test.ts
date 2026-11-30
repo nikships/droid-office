@@ -33,7 +33,7 @@ test('the DOM key handler sends on keydown and swallows the matching keypress/ke
   assert.deepEqual(enterKeyAction(true, key('keydown', { shiftKey: true })), { do: 'send', data: SHIFT_ENTER });
 });
 
-test('the DOM key handler leaves plain, Alt, IME and non-agent Enter to xterm', () => {
+test('the DOM key handler leaves plain, Alt, IME and non-agent Enter to the terminal', () => {
   assert.deepEqual(enterKeyAction(true, key('keydown')), { do: 'default' });
   assert.deepEqual(enterKeyAction(true, key('keydown', { altKey: true })), { do: 'default' });
   assert.deepEqual(enterKeyAction(true, key('keydown', { ctrlKey: true, isComposing: true })), { do: 'default' });

@@ -1,16 +1,24 @@
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
-import { screenSnapshot } from '../../src/server/screen.js';
+import { terminalTail } from '../../src/server/history.js';
+import { ServerTerminal } from '../../src/server/screen.js';
+import type { TerminalCheckpoint } from '../../src/shared/terminal-snapshot.js';
 
-/** Serialize real host state rather than approximating snapshot replay in browser tests. */
-export async function hostSnapshot(data: string) {
-  const term = new headless.Terminal({ cols: 24, rows: 8, allowProposedApi: true });
+/** Serialize real host scrollback text rather than approximating text replay in browser tests. */
+export async function hostSnapshot(data: string): Promise<string> {
+  const term = new ServerTerminal({ cols: 24, rows: 8 });
   try {
-    const serializer = new serialize.SerializeAddon();
-    term.loadAddon(serializer);
-    const snapshot = screenSnapshot(term, serializer);
-    await new Promise<void>((done) => term.write(data, done));
-    return snapshot();
+    term.write(data);
+    return terminalTail(term, 1000);
+  } finally {
+    term.dispose();
+  }
+}
+
+/** Capture a real host binary Ghostty checkpoint for live-attach browser tests. */
+export function hostCheckpoint(data: string, cols = 24, rows = 8): TerminalCheckpoint {
+  const term = new ServerTerminal({ cols, rows });
+  try {
+    term.write(data);
+    return term.checkpoint();
   } finally {
     term.dispose();
   }

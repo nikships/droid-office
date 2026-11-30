@@ -1,19 +1,14 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
-import unicode11 from '@xterm/addon-unicode11';
 import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
+import type { TerminalCheckpoint, TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import { DropStore } from './drops.js';
 import { plainTail, terminalTail } from './history.js';
 import { type PtyHost, SCROLLBACK, type Pty } from './ptys.js';
-import { screenSnapshot, setTerminalResponder } from './screen.js';
+import { ServerTerminal, setTerminalResponder } from './screen.js';
 import { interactiveShell } from './shell-integration.js';
 import { snapshotScreen, type ScreenFrame } from './screen-frame.js';
 import { childEnv, DEFAULT_COLS, DEFAULT_ROWS, defaultShell } from './workers.js';
-
-type HeadlessTerminal = InstanceType<typeof headless.Terminal>;
-type Serializer = InstanceType<typeof serialize.SerializeAddon>;
 
 const COLS = DEFAULT_COLS;
 const ROWS = DEFAULT_ROWS;
@@ -29,6 +24,8 @@ export type ShellFrame = ScreenFrame;
 export interface ShellEvents {
   screen(frame: ShellFrame): unknown;
   data(data: string, connectionIds: string[]): void;
+  /** Ordered with `data` right after the shell mirror resizes, before any post-resize PTY output. */
+  resize?(cols: number, rows: number, targets: string[]): void;
 }
 
 /**
@@ -43,11 +40,10 @@ export class OfficeShell {
   }
 
   private pty?: Pty;
-  private term?: HeadlessTerminal;
-  private ser?: Serializer;
-  private snapshot?: () => string;
+  private term?: ServerTerminal;
   private cols = COLS;
   private rows = ROWS;
+  private requestedSize?: { cols: number; rows: number };
   private readonly subscribers = new Set<string>();
   private screenDirty = false;
   private lastLines: string[] = [];
@@ -137,11 +133,11 @@ export class OfficeShell {
   }
 
   /** Subscribes one connection. `shared` means someone already had it open, so this window should take that size. */
-  attach(clientId: string): { data: string; cols: number; rows: number; shared: boolean } | undefined {
-    if (!this.snapshot || !this.term) return undefined;
+  attach(clientId: string): TerminalSnapshot | undefined {
+    if (!this.term) return undefined;
     const shared = [...this.subscribers].some((id) => id !== clientId);
     this.subscribers.add(clientId);
-    return { data: this.snapshot(), cols: this.cols, rows: this.rows, shared };
+    return { ...this.term.checkpoint(), shared };
   }
 
   detach(clientId: string) {
@@ -161,18 +157,24 @@ export class OfficeShell {
     if (!this.pty || !this.term) return;
     cols = clamp(Math.floor(cols), 20, 400);
     rows = clamp(Math.floor(rows), 5, 200);
-    if (cols === this.cols && rows === this.rows) return;
-    this.cols = cols;
-    this.rows = rows;
+    const cur = this.requestedSize ?? { cols: this.cols, rows: this.rows };
+    if (cols === cur.cols && rows === cur.rows) return;
+    this.requestedSize = { cols, rows };
     try {
       this.pty.resize(cols, rows);
-      this.term.resize(cols, rows);
+      if (!this.pty.onResize) {
+        this.cols = cols;
+        this.rows = rows;
+        this.requestedSize = undefined;
+        this.term.resize(cols, rows);
+        if (this.subscribers.size) this.events.resize?.(cols, rows, [...this.subscribers]);
+        this.markDirty();
+        this.lastLines = [];
+        this.saveState();
+      }
     } catch {
       // it may have exited between the checks
     }
-    this.markDirty();
-    this.lastLines = [];
-    this.saveState();
   }
 
   /** A file dropped or pasted into the open shell, kept for the shell to open by path. */
@@ -204,29 +206,29 @@ export class OfficeShell {
 
   private respawn() {
     if (this.closing) return;
-    const before = this.term && this.ser ? terminalTail(this.term, this.ser, SCROLLBACK) : this.loadScroll();
+    const before = this.term ? terminalTail(this.term, SCROLLBACK) : this.loadScroll();
     this.spawn(before ? `${before}\r\n` : undefined);
   }
 
-  private openTerm(prelude?: string) {
-    const term = new headless.Terminal({ cols: this.cols, rows: this.rows, scrollback: SCROLLBACK, allowProposedApi: true });
-    const ser = new serialize.SerializeAddon();
-    term.loadAddon(ser as any);
-    term.loadAddon(new unicode11.Unicode11Addon() as any);
-    term.unicode.activeVersion = '11';
-    term.onWriteParsed(() => {
-      this.markDirty();
+  private openTerm(initial?: string | TerminalCheckpoint) {
+    const term = new ServerTerminal({
+      cols: this.cols,
+      rows: this.rows,
+      scrollback: SCROLLBACK,
+      onWriteParsed: () => {
+        this.markDirty();
+      },
     });
     this.term?.dispose();
     this.term = term;
-    this.ser = ser;
-    this.snapshot = screenSnapshot(term, ser);
+    this.requestedSize = undefined;
     this.lastLines = [];
     this.needsKeyframe = false;
     clearTimeout(this.keyframeTimer);
     this.keyframeTimer = undefined;
     this.markDirty();
-    if (prelude) term.write(prelude);
+    if (typeof initial === 'string') term.write(initial);
+    else if (initial) term.restore(initial);
   }
 
   private follow(proc: Pty) {
@@ -237,6 +239,17 @@ export class OfficeShell {
         if (this.pty === proc) proc.write(reply);
       });
     }
+    proc.onResize?.((cols, rows) => {
+      if (this.pty !== proc || !this.term) return;
+      this.cols = cols;
+      this.rows = rows;
+      if (this.requestedSize && this.requestedSize.cols === cols && this.requestedSize.rows === rows) this.requestedSize = undefined;
+      this.term.resize(cols, rows);
+      this.markDirty();
+      this.lastLines = [];
+      if (this.subscribers.size) this.events.resize?.(cols, rows, [...this.subscribers]);
+      this.saveState();
+    });
     proc.onData((data) => {
       this.term?.write(data);
       this.markDirty();
@@ -329,10 +342,10 @@ export class OfficeShell {
   }
 
   private saveScrollback() {
-    if (!this.term || !this.ser) return;
+    if (!this.term) return;
     this.unsaved = false;
     try {
-      const data = terminalTail(this.term, this.ser, SCROLLBACK);
+      const data = terminalTail(this.term, SCROLLBACK);
       if (data) writeFileSync(this.scrollPath, data, { mode: 0o600 });
       else rmSync(this.scrollPath, { force: true });
     } catch {

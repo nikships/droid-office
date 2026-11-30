@@ -1,46 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
-import unicode11 from '@xterm/addon-unicode11';
 import { KITTY_CELL_PX_H, KITTY_CELL_PX_W, KITTY_DIACRITICS, KITTY_PLACEHOLDER_CHAR } from '../src/shared/kitty.js';
 import { FLAG_INVERSE, FLAG_INVISIBLE, FLAG_ITALIC, FLAG_OVERLINE, FLAG_STRIKE, FLAG_UNDERLINE, screenHistoryRows, type Run } from '../src/shared/protocol.js';
 import { plainTail, searchTerminal } from '../src/server/history.js';
-import { screenSnapshot } from '../src/server/screen.js';
+import { ServerTerminal } from '../src/server/screen.js';
 import { snapshotScreen } from '../src/server/screen-frame.js';
 
-function terminal(cols: number, rows: number) {
-  const term = new headless.Terminal({ cols, rows, scrollback: 200, allowProposedApi: true });
-  const write = (data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+function terminal(cols: number, rows: number, scrollback = 200) {
+  const term = new ServerTerminal({ cols, rows, scrollback });
+  const write = (data: string) => term.write(data);
   return { term, write };
 }
 
 const numbered = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `line ${from + i}`).join('\r\n');
 const texts = (rows: Run[][] | undefined) => rows?.map((runs) => runs.map((r) => r[0]).join(''));
 
-test('conceal drops ink-only flags and retains inverse background', async (t) => {
+test('conceal drops ink-only flags and retains inverse background', (t) => {
   const { term, write } = terminal(20, 3);
   t.after(() => term.dispose());
-  await write('\x1b[1;2;3;4;8;9;53mhidden\r\n\x1b[7mX');
+  write('\x1b[1;2;3;4;8;9;53mhidden\r\n\x1b[7mX');
   const lines = snapshotScreen(term, [])!.lines;
   assert.deepEqual(lines[0], []);
   assert.deepEqual(lines[1], [[' ', -1, -1, FLAG_INVISIBLE | FLAG_INVERSE]]);
 });
 
-test('trim preserves trailing whitespace inside a width-bearing grapheme', async (t) => {
-  const { term, write } = terminal(2, 2);
+test('trim preserves trailing whitespace inside a width-bearing grapheme', (t) => {
+  const { term, write } = terminal(4, 2);
   t.after(() => term.dispose());
-  term.loadAddon(new unicode11.Unicode11Addon());
-  term.unicode.activeVersion = '11';
-  await write('A\u0600\u00a0');
-  assert.deepEqual(snapshotScreen(term, [])!.lines[0].at(-1), ['\u0600\u00a0', -1, -1, 0, 1]);
+  write('A\u0600\u00a0');
+  assert.deepEqual(snapshotScreen(term, [])!.lines[0].at(-1), ['\u0600\u00a0', -1, -1, 0, 2]);
 });
 
-test('Kitty keeps backgrounds on concealed and decorated spaces after a placeholder', async (t) => {
+test('Kitty keeps backgrounds on concealed and decorated spaces after a placeholder', (t) => {
   const { term, write } = terminal(20, 3);
   t.after(() => term.dispose());
   const ph = `\x1b[38;2;0;0;9m${KITTY_PLACEHOLDER_CHAR}${String.fromCodePoint(KITTY_DIACRITICS[0]).repeat(2)}`;
-  await write(`${ph}\x1b[0;100m   \x1b[0;8;41m \x1b[0;4;42m `);
+  write(`${ph}\x1b[0;100m   \x1b[0;8;41m \x1b[0;4;42m `);
   assert.deepEqual(snapshotScreen(term, [])!.lines[0], [
     ['    ', -1, -1, 0],
     [' ', -1, 1, FLAG_INVISIBLE],
@@ -48,31 +43,27 @@ test('Kitty keeps backgrounds on concealed and decorated spaces after a placehol
   ]);
 });
 
-test('a 120×40 Han screen sends one exact fixed-stride run per row', async (t) => {
+test('a 120×40 Han screen sends one exact fixed-stride run per row', (t) => {
   const { term, write } = terminal(120, 40);
   t.after(() => term.dispose());
-  term.loadAddon(new unicode11.Unicode11Addon());
-  term.unicode.activeVersion = '11';
   const row = Array.from({ length: 60 }, (_, i) => String.fromCodePoint(0x4e00 + i)).join('');
-  await write(Array(40).fill(row).join('\r\n'));
+  write(Array(40).fill(row).join('\r\n'));
   const frame = snapshotScreen(term, [])!;
   assert.equal(Object.keys(frame.lines).length, 40);
   for (const runs of Object.values(frame.lines)) assert.deepEqual(runs, [[row, -1, -1, 0, 120, 2]]);
-  assert.deepEqual(frame.cursor, [120, 39]);
+  assert.deepEqual(frame.cursor, [119, 39]);
 });
 
 for (const [label, cluster, cols] of [
-  ['regional indicator flag', '🇯🇵', 2],
+  ['regional indicator flag', '🇯🇵', 4],
   ['combining accent', 'é', 1],
   ['variation selector', '🖥️', 1],
   ['joined emoji', '👩‍💻', 4],
 ] as const) {
-  test(`never marks a ${label} cluster as fixed-stride`, async (t) => {
+  test(`never marks a ${label} cluster as fixed-stride`, (t) => {
     const { term, write } = terminal(40, 2);
     t.after(() => term.dispose());
-    term.loadAddon(new unicode11.Unicode11Addon());
-    term.unicode.activeVersion = '11';
-    await write(`界語${cluster}${cluster}語界éà\x1b[3m界語`);
+    write(`界語${cluster}${cluster}語界éà\x1b[3m界語`);
     assert.deepEqual(snapshotScreen(term, [])!.lines[0], [
       ['界語', -1, -1, 0, 4, 2],
       [cluster, -1, -1, 0, cols],
@@ -84,27 +75,25 @@ for (const [label, cluster, cols] of [
   });
 }
 
-test('joined and RTL words carry their total advance without a fixed stride', async (t) => {
+test('joined and RTL words carry their total advance without a fixed stride', (t) => {
   const { term, write } = terminal(40, 2);
   t.after(() => term.dispose());
-  await write('سلامZ\r\nשלוםZ');
+  write('سلامZ\r\nשלוםZ');
   const frame = snapshotScreen(term, [])!;
   for (const [i, word] of ['سلام', 'שלום'].entries()) {
     assert.deepEqual(frame.lines[i], [
       [word, -1, -1, 0, 4],
       ['Z', -1, -1, 0],
     ]);
-    assert.equal(term.buffer.active.getLine(i)?.getCell(4)?.getChars(), 'Z');
+    assert.equal(String.fromCodePoint(term.core.getCell(i, 4).char), 'Z');
   }
 });
 
-test('compact frames retain terminal widths and SGR without leaking concealed text', async () => {
+test('compact frames retain terminal widths and SGR without leaking concealed text', () => {
   const { term, write } = terminal(40, 4);
-  term.loadAddon(new unicode11.Unicode11Addon());
-  term.unicode.activeVersion = '11';
   try {
     const last: string[] = [];
-    await write('x界👩‍💻éZ\r\n\x1b[3;4;9;53m   \x1b[0m\r\n\x1b[8;41msecret界\x1b[0m');
+    write('x界👩‍💻éZ\r\n\x1b[3;4;9;53m   \x1b[0m\r\n\x1b[8;41msecret界\x1b[0m');
     const f = snapshotScreen(term, last)!;
     assert.deepEqual(f.lines[0], [
       ['x', -1, -1, 0],
@@ -116,7 +105,7 @@ test('compact frames retain terminal widths and SGR without leaking concealed te
     assert.deepEqual(f.lines[1], [['   ', -1, -1, FLAG_ITALIC | FLAG_UNDERLINE | FLAG_STRIKE | FLAG_OVERLINE]]);
     assert.deepEqual(f.lines[2], [['        ', -1, 1, FLAG_INVISIBLE]]);
     assert.deepEqual(f.cursor, [8, 2]);
-    await write('\x1b[H');
+    write('\x1b[H');
     assert.equal(snapshotScreen(term, last), null, 'a cursor-only move does not send a visual update');
     term.resize(44, 4);
     assert.equal(snapshotScreen(term, last)?.full, true, 'a column-only resize resets the frame');
@@ -125,9 +114,10 @@ test('compact frames retain terminal widths and SGR without leaking concealed te
   }
 });
 
-test('a terminal wider than a laptop sends the scrollback rows just above its screen', async () => {
+test('a terminal wider than a laptop sends the scrollback rows just above its screen', (t) => {
   const { term, write } = terminal(150, 30);
-  await write(numbered(0, 80));
+  t.after(() => term.dispose());
+  write(numbered(0, 80));
   const n = screenHistoryRows(150, 30);
   assert.equal(n, 20);
   const last: string[] = [];
@@ -137,28 +127,31 @@ test('a terminal wider than a laptop sends the scrollback rows just above its sc
   assert.deepEqual(frame.lines[0], [['line 50', -1, -1, 0]]);
 
   assert.equal(snapshotScreen(term, last), null, 'nothing changed, nothing sent');
-  await write('\r\nline 80');
+  write('\r\nline 80');
   const scrolled = snapshotScreen(term, last);
   assert.equal(scrolled?.full, false);
   assert.deepEqual(texts(scrolled?.above)?.at(-1), 'line 50', 'the row that scrolled off the screen is now the last one above it');
-  await write('\x1b[1;1H\x1b[2Ksame scrollback');
+  write('\x1b[1;1H\x1b[2Ksame scrollback');
   const edited = snapshotScreen(term, last);
   assert.ok(edited && !('above' in edited), 'a change on the screen alone leaves the rows above out');
 });
 
-test('a terminal a laptop fits, a short scrollback and the alternate screen send what they have', async () => {
+test('a terminal a laptop fits, a short scrollback and the alternate screen send what they have', (t) => {
   const narrow = terminal(80, 30);
-  await narrow.write(numbered(0, 80));
+  t.after(() => narrow.term.dispose());
+  narrow.write(numbered(0, 80));
   assert.equal(screenHistoryRows(80, 30), 0);
   assert.deepEqual(snapshotScreen(narrow.term, [])?.above, []);
 
   const young = terminal(150, 30);
-  await young.write(numbered(0, 35));
+  t.after(() => young.term.dispose());
+  young.write(numbered(0, 35));
   assert.deepEqual(texts(snapshotScreen(young.term, [])?.above), numbered(0, 5).split('\r\n'));
 
   const alt = terminal(150, 30);
-  await alt.write(numbered(0, 80));
-  await alt.write('\x1b[?1049h\x1b[Hfull-screen app');
+  t.after(() => alt.term.dispose());
+  alt.write(numbered(0, 80));
+  alt.write('\x1b[?1049h\x1b[Hfull-screen app');
   assert.deepEqual(snapshotScreen(alt.term, [])?.above, [], 'the alternate screen has no scrollback');
 });
 
@@ -169,18 +162,13 @@ test('screenHistoryRows covers a laptop and stays within the screen it extends',
   assert.equal(screenHistoryRows(56, 22), 0);
 });
 
-test('snapshotScreen coalesces Kitty U=1 placeholders, strips U+10EEEE from text runs and diffs image payloads once', async () => {
-  const term = new headless.Terminal({ cols: 40, rows: 6, scrollback: 50, allowProposedApi: true });
-  const ser = new serialize.SerializeAddon();
-  term.loadAddon(ser as any);
-  term.loadAddon(new unicode11.Unicode11Addon() as any);
-  term.unicode.activeVersion = '11';
-  screenSnapshot(term, ser);
-  const write = (data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+test('snapshotScreen coalesces Kitty U=1 placeholders, strips U+10EEEE from text runs and diffs image payloads once', (t) => {
+  const { term, write } = terminal(40, 6, 50);
+  t.after(() => term.dispose());
 
   const d0 = String.fromCodePoint(KITTY_DIACRITICS[0]);
   const d1 = String.fromCodePoint(KITTY_DIACRITICS[1]);
-  await write(
+  write(
     `header\r\n` +
       `\x1b_Ga=T,U=1,q=2,f=32,s=18,v=36,i=7,c=2,r=2;AAAAAAAAAAAAAAAA\x1b\\` +
       `\x1b[38;2;0;0;7m${KITTY_PLACEHOLDER_CHAR}${d0}${d0}${KITTY_PLACEHOLDER_CHAR}${d0}${d1}\x1b[39m\r\n` +
@@ -197,14 +185,14 @@ test('snapshotScreen coalesces Kitty U=1 placeholders, strips U+10EEEE from text
   assert.equal(first.images?.[7]?.data, 'AAAAAAAAAAAAAAAA');
 
   // Subsequent text updates do not re-transmit unchanged image bytes.
-  await write('footer');
+  write('footer');
   const next = snapshotScreen(term, last);
   assert.ok(next);
   assert.equal(next.images, undefined);
   assert.equal(next.placements, undefined);
 
   // Re-uploading the same image ID with equal-length different bytes delivers the updated payload.
-  await write('\x1b_Ga=T,U=1,q=2,f=32,s=18,v=36,i=7,c=2,r=2;////////////////\x1b\\');
+  write('\x1b_Ga=T,U=1,q=2,f=32,s=18,v=36,i=7,c=2,r=2;////////////////\x1b\\');
   const updated = snapshotScreen(term, last);
   assert.equal(updated?.images?.[7]?.data, '////////////////');
 
@@ -213,22 +201,26 @@ test('snapshotScreen coalesces Kitty U=1 placeholders, strips U+10EEEE from text
   const search = searchTerminal(term, 'caption', 5);
   assert.equal(search.hits.length, 1);
   assert.equal(search.hits[0].text, 'caption');
-  term.dispose();
 });
 
-test("laptop placements use an image's explicit c/r, and size images without them from the reported cells", async () => {
-  const term = new headless.Terminal({ cols: 40, rows: 4, scrollback: 20, allowProposedApi: true });
-  const ser = new serialize.SerializeAddon();
-  term.loadAddon(ser as any);
-  term.loadAddon(new unicode11.Unicode11Addon() as any);
-  term.unicode.activeVersion = '11';
-  screenSnapshot(term, ser);
-  const write = (data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+test('snapshotScreen decodes indexed Kitty U=1 placeholder IDs via palette index instead of resolved RGB', (t) => {
+  const { term, write } = terminal(40, 4, 20);
+  t.after(() => term.dispose());
+  const d0 = String.fromCodePoint(KITTY_DIACRITICS[0]);
+  write(`\x1b_Ga=T,U=1,q=2,f=32,s=18,v=36,i=9,c=1,r=1;AAAA\x1b\\\x1b[38;5;9m${KITTY_PLACEHOLDER_CHAR}${d0}${d0}\x1b[39m`);
+  const frame = snapshotScreen(term, []);
+  assert.deepEqual(frame?.placements, [{ id: 9, x: 0, y: 0, cols: 1, rows: 1, srcCol: 0, srcRow: 0, totalCols: 1, totalRows: 1 }]);
+  assert.equal(frame?.images?.[9]?.data, 'AAAA');
+});
+
+test("laptop placements use an image's explicit c/r, and size images without them from the reported cells", (t) => {
+  const { term, write } = terminal(40, 4, 20);
+  t.after(() => term.dispose());
   const d0 = String.fromCodePoint(KITTY_DIACRITICS[0]);
   const cell = (id: number) => `\x1b[38;2;0;0;${id}m${KITTY_PLACEHOLDER_CHAR}${d0}${d0}\x1b[39m`;
   // What Droid sends for a 2400×1640 screenshot: 35×12 cells, 630×431 px. Only its top-left cell is on screen.
-  await write(`\x1b_Ga=T,U=1,q=2,f=32,s=630,v=431,i=11,c=35,r=12;AAAA\x1b\\${cell(11)}\r\n`);
-  await write(`\x1b_Ga=T,U=1,q=2,f=32,s=${KITTY_CELL_PX_W * 4},v=${KITTY_CELL_PX_H * 3},i=12;AAAA\x1b\\${cell(12)}`);
+  write(`\x1b_Ga=T,U=1,q=2,f=32,s=630,v=431,i=11,c=35,r=12;AAAA\x1b\\${cell(11)}\r\n`);
+  write(`\x1b_Ga=T,U=1,q=2,f=32,s=${KITTY_CELL_PX_W * 4},v=${KITTY_CELL_PX_H * 3},i=12;AAAA\x1b\\${cell(12)}`);
   const frame = snapshotScreen(term, []);
   assert.deepEqual(
     frame?.placements?.map((p) => [p.id, p.totalCols, p.totalRows]),
@@ -237,23 +229,17 @@ test("laptop placements use an image's explicit c/r, and size images without the
       [12, 4, 3],
     ],
   );
-  term.dispose();
 });
 
-test('snapshotScreen clears grey container background beside and behind inline Kitty images while keeping prompt accent bars', async () => {
-  const term = new headless.Terminal({ cols: 30, rows: 4, scrollback: 20, allowProposedApi: true });
-  const ser = new serialize.SerializeAddon();
-  term.loadAddon(ser as any);
-  term.loadAddon(new unicode11.Unicode11Addon() as any);
-  term.unicode.activeVersion = '11';
-  screenSnapshot(term, ser);
-  const write = (data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+test('snapshotScreen clears grey container background beside and behind inline Kitty images while keeping prompt accent bars', (t) => {
+  const { term, write } = terminal(30, 4, 20);
+  t.after(() => term.dispose());
 
   const d0 = String.fromCodePoint(KITTY_DIACRITICS[0]);
   const d1 = String.fromCodePoint(KITTY_DIACRITICS[1]);
   // Row 0: 1-col orange prompt border (#d75f00) + 2-col grey margin (#262626) + 2-col Kitty U=1 image + 25-col grey padding.
   // Row 1: same border + 2-col image + caption on #262626 + trailing grey padding.
-  await write(
+  write(
     `\x1b_Ga=T,U=1,q=2,f=32,s=18,v=36,i=9,c=2,r=2;AAAAAAAAAAAAAAAA\x1b\\` +
       `\x1b[48;2;215;95;0m \x1b[48;2;38;38;38m  \x1b[38;2;0;0;9m${KITTY_PLACEHOLDER_CHAR}${d0}${d0}${KITTY_PLACEHOLDER_CHAR}${d0}${d1}\x1b[39m${' '.repeat(25)}\x1b[0m\r\n` +
       `\x1b[48;2;215;95;0m \x1b[48;2;38;38;38m  \x1b[38;2;0;0;9m${KITTY_PLACEHOLDER_CHAR}${d1}${d0}${KITTY_PLACEHOLDER_CHAR}${d1}${d1}\x1b[38;2;220;220;220m tag${' '.repeat(21)}\x1b[0m`,
@@ -272,7 +258,6 @@ test('snapshotScreen clears grey container background beside and behind inline K
     ],
     'visible caption text keeps its background while trailing grey spaces to the right clear to black',
   );
-  term.dispose();
 });
 
 test('client store skips redundant screen repaints when incoming frames match existing state', async () => {

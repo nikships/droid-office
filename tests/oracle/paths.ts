@@ -1,8 +1,50 @@
-import type { IBuffer, ILink, ILinkHandler, ITerminalAddon, Terminal } from '@xterm/xterm';
 import { parseTerminalPathRefs, terminalPathRef, type WorkspacePathMatch, type WorkspacePathRef } from '../../src/shared/path-links';
 import { guestTokenOn, withToken } from '../../src/client/token';
 import { toast } from '../../src/client/ui/dom';
 import { openFilePreviewModal } from '../../src/client/ui/file-preview';
+
+interface BufferCellLike {
+  getWidth(): number;
+  getChars(): string;
+}
+
+interface BufferLineLike {
+  readonly isWrapped: boolean;
+  translateToString(trimRight?: boolean): string;
+  getCell(x: number, cell?: BufferCellLike): BufferCellLike | undefined;
+}
+
+interface BufferLike {
+  readonly length: number;
+  getLine(y: number): BufferLineLike | undefined;
+  getNullCell?: () => BufferCellLike;
+}
+
+interface LinkRangeLike {
+  start: Position;
+  end: Position;
+}
+
+interface LinkLike {
+  text: string;
+  range: LinkRangeLike;
+  activate(event: MouseEvent, text: string): void;
+}
+
+interface LinkHandlerLike {
+  allowNonHttpProtocols?: boolean;
+  activate(event: MouseEvent, text: string, range: LinkRangeLike): void;
+}
+
+interface LinkProviderLike {
+  provideLinks(bufferLineNumber: number, callback: (links: LinkLike[] | undefined) => void): void;
+}
+
+interface TerminalLike {
+  readonly buffer: { readonly active: BufferLike };
+  readonly cols: number;
+  registerLinkProvider(provider: LinkProviderLike): { dispose(): void };
+}
 
 interface Position {
   x: number;
@@ -14,8 +56,8 @@ interface LookupResult {
   local: boolean;
 }
 
-/** Read a soft-wrapped logical line, mapping UTF-16 offsets back to xterm's actual cell widths. */
-export function terminalLogicalLine(buffer: IBuffer, row: number, cols: number): { text: string; cells: Position[] } {
+/** Read a soft-wrapped logical line, mapping UTF-16 offsets back to cell widths. */
+export function terminalLogicalLine(buffer: BufferLike, row: number, cols: number): { text: string; cells: Position[] } {
   let first = row - 1;
   while (first > 0 && row - first < 16 && buffer.getLine(first)?.isWrapped) first--;
   let text = '';
@@ -39,13 +81,13 @@ export function terminalLogicalLine(buffer: IBuffer, row: number, cols: number):
   return { text, cells };
 }
 
-export class TerminalPathLinksAddon implements ITerminalAddon {
+export class TerminalPathLinksAddon {
   private readonly controller = new AbortController();
   private provider?: { dispose(): void };
   private readonly cache = new Map<string, { at: number; value?: LookupResult; pending: Promise<LookupResult> }>();
 
   /** Unifies OSC 8 hyperlinks (`file://` and `http(s)://`) with modifier-gated terminal links. */
-  readonly linkHandler: ILinkHandler = {
+  readonly linkHandler: LinkHandlerLike = {
     allowNonHttpProtocols: true,
     activate: (event, text) => {
       if (!(event.metaKey || event.ctrlKey)) return;
@@ -150,8 +192,8 @@ export class TerminalPathLinksAddon implements ITerminalAddon {
     return entry.pending;
   }
 
-  private buildLinks(row: number, line: { cells: Position[] }, candidates: WorkspacePathMatch[], { paths, local }: LookupResult): ILink[] {
-    const links: ILink[] = [];
+  private buildLinks(row: number, line: { cells: Position[] }, candidates: WorkspacePathMatch[], { paths, local }: LookupResult): LinkLike[] {
+    const links: LinkLike[] = [];
     candidates.forEach((candidate, index) => {
       const resolved = paths[index];
       const start = line.cells[candidate.start];
@@ -172,7 +214,7 @@ export class TerminalPathLinksAddon implements ITerminalAddon {
 
   /** Resolve the same logical line for either engine. Re-read after an async lookup: the
    * buffer may have switched or the line may have scrolled away. Coordinates are one-based. */
-  providePathLinks(row: number, readLine: () => { text: string; cells: Position[] } | undefined, callback: (links: ILink[] | undefined) => void): void {
+  providePathLinks(row: number, readLine: () => { text: string; cells: Position[] } | undefined, callback: (links: LinkLike[] | undefined) => void): void {
     const line = readLine();
     if (this.context.inert || !line) {
       callback(undefined);
@@ -200,7 +242,7 @@ export class TerminalPathLinksAddon implements ITerminalAddon {
       .catch(() => callback(undefined));
   }
 
-  activate(term: Terminal): void {
+  activate(term: TerminalLike): void {
     if (this.context.inert) return;
     this.provider = term.registerLinkProvider({
       provideLinks: (row, callback) => {

@@ -10,17 +10,16 @@ import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '
 import { blockRow, checkBlockPixels, glassTheme } from './wterm-block-pixels.js';
 
 const status = browserStatus();
-test('wterm scroll and appearance against xterm in Chromium', { skip: !status.installed && `No Chromium in ${status.path}` }, async (t) => {
+test('wterm scroll and appearance in Chromium', { skip: !status.installed && `No Chromium in ${status.path}` }, async (t) => {
   const cacheDir = await mkdtemp(join(tmpdir(), 'wterm-scroll-'));
   const server = await createServer({
     root: fileURLToPath(new URL('../src/client', import.meta.url)),
     cacheDir,
     configFile: false,
-    resolve: { alias: { '/oracle': fileURLToPath(new URL('./oracle', import.meta.url)) } },
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@xterm/xterm'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();
@@ -38,56 +37,44 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
   page.setDefaultTimeout(4000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/style.css"><div id="x"></div><div id="w" style="width:600px;height:128px"></div>' }));
+  await page.route('**/fixture', (route) => route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/style.css"><div id="w" style="width:600px;height:128px"></div>' }));
   await page.goto(`http://127.0.0.1:${address.port}/fixture`);
   await page.evaluate(async () => {
     const w = window as any;
-    const path = '/oracle/terminal.ts',
+    const engine = '/term-engine/wterm.ts',
       scrolling = '/term-engine/wterm-scroll.ts',
-      pixel = '/oracle/pixel-scroll.ts',
       theme = '/term-theme.ts';
-    const { comparisonTerminal } = await import(path);
+    const { WTermAdapter } = await import(engine);
     const options = {
-      allowProposedApi: true,
       allowTransparency: true,
       fontFamily: '"Geist Mono", "Droid Office Terminal Symbols", monospace',
       fontSize: 14,
       lineHeight: 1.1,
-      smoothScrollDuration: 125,
       scrollback: 64,
       theme: (await import(theme)).TERM_THEME,
     };
     await Promise.all([document.fonts.load('14px "Geist Mono"'), document.fonts.load('14px "Droid Office Terminal Symbols"', '\ue0b0')]);
-    const a = (w.a = comparisonTerminal(options, 'ghostty'));
-    const x = (w.x = comparisonTerminal(options, 'xterm'));
+    const a = (w.a = new WTermAdapter(options));
     w.scrollApi = (await import(scrolling)).attachWtermScroll(a);
     await a.open(document.querySelector('#w'));
-    x.open(document.querySelector('#x'));
-    w.pitch = () => x.element.querySelector('.xterm-rows > div').getBoundingClientRect().height;
+    w.pitch = () => parseFloat(getComputedStyle(a.native.element).getPropertyValue('--term-row-height'));
     a.native.element.parentElement.style.height = `${8 * w.pitch()}px`;
-    const xp = (await import(pixel)).attachPixelScroll(x);
-    for (const [term, controls] of [
-      [a, w.scrollApi],
-      [x, xp],
-    ]) {
-      term.resize(40, 8);
-      term.attachCustomKeyEventHandler((e: KeyboardEvent) => !controls.handleKey(e));
-    }
-    w.input = [[], []];
-    [a, x].forEach((term, i) => term.onData((d: string) => w.input[i].push(d)));
+    a.resize(40, 8);
+    a.attachCustomKeyEventHandler((e: KeyboardEvent) => !w.scrollApi.handleKey(e));
+    w.input = [];
+    a.onData((d: string) => w.input.push(d));
     w.frame = async () => {
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
     };
-    // Both grids must have painted the initial resize before testing the visible reader.
     await w.frame();
     w.write = async (s: string) => {
-      await Promise.all([a, x].map((term) => new Promise((resolve) => term.write(s, resolve))));
+      await new Promise((resolve) => a.write(s, resolve));
       await w.frame();
     };
     w.el = a.native.element;
     w.wheel = (term: any, deltaY: number, opts: WheelEventInit = {}) => {
-      const node = term === a ? w.el.querySelector('.term-row:not(.term-scrollback-row)') : x.element.querySelector('.xterm-screen');
+      const node = term.native.element.querySelector('.term-row:not(.term-scrollback-row)');
       const rect = node.getBoundingClientRect();
       node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: rect.left + 1, clientY: rect.top + 1, deltaY, ...opts }));
     };
@@ -594,46 +581,46 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
   });
   await t.test('holds retained content through cap, resize and new output; typing and paste follow again', async () => {
     const result = await page.evaluate(async () => {
-      const { a, x, write, frame, el } = window as any;
-      const positions = () => [a, x].map((t) => [t.buffer.active.viewportY, t.buffer.active.baseY]);
+      const { a, write, frame, el } = window as any;
+      const position = () => [a.buffer.active.viewportY, a.buffer.active.baseY];
       await write(Array.from({ length: 55 }, (_, i) => `row ${i}\r\n`).join(''));
-      const bottom = positions();
+      const bottom = position();
       const top = 36;
       el.scrollTop = top * (window as any).pitch();
-      x.options.smoothScrollDuration = 0;
-      x.scrollToLine(top);
       await frame();
-      x.options.smoothScrollDuration = 125;
-      const rowText = () => [
+      const rowText = () =>
         document
           .elementFromPoint(el.getBoundingClientRect().left + 1, el.getBoundingClientRect().top + 1)
           ?.closest('.term-row')
-          ?.textContent?.trim(),
-        x.buffer.active.getLine(x.buffer.active.viewportY).translateToString(true),
-      ];
+          ?.textContent?.trim();
       const before = rowText();
       await write('another\r\n'.repeat(22));
-      const capped = positions(),
+      const capped = position(),
         after = rowText();
       el.parentElement.style.height = `${10 * (window as any).pitch()}px`;
-      for (const term of [a, x]) term.resize(40, 10);
+      a.resize(40, 10);
       await frame();
       const resized = rowText();
       const reading = a.buffer.active;
       el.parentElement.style.display = 'none';
       const hidden = a.buffer.active;
       el.parentElement.style.display = '';
-      for (const term of [a, x]) term.paste('paste');
+      a.paste('paste');
       await frame();
-      return { bottom, before, capped, after, resized, reading, hidden, pasted: positions() };
+      return { bottom, before, capped, after, resized, reading, hidden, pasted: position() };
     });
     t.diagnostic(JSON.stringify(result));
-    assert.deepEqual(result.bottom[0], result.bottom[1]);
-    assert.deepEqual(result.before, ['row 36', 'row 36']);
-    assert.deepEqual(result.after, result.before);
-    assert.equal(result.resized[0], result.resized[1]);
-    assert.deepEqual(result.capped[0], result.capped[1]);
-    for (const [v, b] of result.pasted) assert.equal(v, b);
+    // 55 lines + trailing cursor row = 56 rows on an 8-row viewport -> baseY = 48.
+    assert.deepEqual(result.bottom, [48, 48]);
+    assert.equal(result.before, 'row 36');
+    // 22 more lines push 6 rows past the 64-line scrollback cap -> baseY = 64, row 36 shifts to viewportY = 30.
+    assert.deepEqual(result.capped, [30, 64]);
+    assert.equal(result.after, 'row 36');
+    // Growing from 8 to 10 rows reveals two earlier lines above row 36.
+    assert.equal(result.resized, 'row 34');
+    assert.deepEqual(result.reading, { baseY: 64, viewportY: 30 });
+    assert.deepEqual(result.hidden, result.reading);
+    assert.deepEqual(result.pasted, [64, 64]);
     await page.evaluate(() => {
       const { el, a } = window as any;
       el.scrollTop = 0;
@@ -694,9 +681,9 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
     const result = await page.evaluate(async () => {
       const { a, write, wheel, input, pitch } = window as any;
       await write('\x1bc\x1b[?1049h');
-      input[0].length = 0;
+      input.length = 0;
       wheel(a, -1);
-      const partial = input[0].splice(0);
+      const partial = input.splice(0);
       wheel(a, -(pitch() - 1));
       await write('\x1b[?1h');
       wheel(a, 2, { deltaMode: 1 });
@@ -706,7 +693,7 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
       wheel(a, 80, { altKey: true });
       await write('\x1b[?1016h');
       wheel(a, 1, { deltaMode: 1 });
-      return { partial, sent: input[0].splice(0) };
+      return { partial, sent: input.splice(0) };
     });
     assert.deepEqual(result.partial, []);
     assert.deepEqual(result.sent, ['\x1b[A', '\x1bOB\x1bOB', '\x1b[<64;1;1M', '\x1b[<73;1;1M', '\x1b[<65;2;2M']);
@@ -717,18 +704,18 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
       const { a, write, input } = window as any;
       await write(`\x1bc${'history\r\n'.repeat(60)}\x1b[?1000;1006h`);
       a.scrollToBottom();
-      input[0].length = 0;
+      input.length = 0;
     });
     await root.hover();
     await page.mouse.wheel(0, -20);
-    await page.waitForFunction(() => (window as any).input[0].length > 0);
+    await page.waitForFunction(() => (window as any).input.length > 0);
     for (const readOnly of [false, true]) {
       const start = await page.evaluate((readOnly) => {
         const { a, el, input, pitch } = window as any;
         a.options.disableStdin = readOnly;
         a.scrollToBottom();
         if (!readOnly) el.scrollTop -= pitch() + 5;
-        input[0].length = 0;
+        input.length = 0;
         return el.scrollTop;
       }, readOnly);
       await page.mouse.wheel(1, -12);
@@ -741,7 +728,7 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
       await page.evaluate(() => {
         (window as any).a.options.scrollSensitivity = 1;
       });
-      assert.deepEqual(await page.evaluate(() => (window as any).input[0]), []);
+      assert.deepEqual(await page.evaluate(() => (window as any).input), []);
     }
     await page.evaluate(async () => {
       const { a, write } = window as any;
@@ -848,50 +835,48 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
       );
     }
   });
-  await t.test('tracked wheel chooses the same cell as xterm at a fractional column boundary', async () => {
+  await t.test('tracked wheel chooses the exact cell across a fractional column boundary', async () => {
     const reports = await page.evaluate(async () => {
-      const { a, x, input, write } = window as any;
+      const { a, input, write } = window as any;
       await write('\x1b[?1000;1006h');
-      const result = [];
       a.scrollToBottom();
-      for (const [i, t] of [a, x].entries()) {
-        const node = i ? x.element.querySelector('.xterm-screen') : a.native.element.querySelector('.term-row:not(.term-scrollback-row)');
-        const before = node.getBoundingClientRect();
-        const pitch = i ? before.width / t.cols : parseFloat(a.native.element.style.getPropertyValue('--term-cell-width'));
-        const offset = (pitch + Math.ceil(pitch)) / 2;
-        const clientX = Math.ceil(before.left + offset);
-        const previous = node.style.translate;
-        node.style.translate = `${clientX - before.left - offset}px 0px`;
-        try {
+      const node = a.native.element.querySelector('.term-row:not(.term-scrollback-row)');
+      const before = node.getBoundingClientRect();
+      const pitch = parseFloat(a.native.element.style.getPropertyValue('--term-cell-width'));
+      const previous = node.style.translate;
+      const result = [];
+      try {
+        for (const offset of [pitch - 0.15, (pitch + Math.ceil(pitch)) / 2]) {
+          const clientX = Math.ceil(before.left + offset);
+          node.style.translate = `${clientX - before.left - offset}px 0px`;
           const rect = node.getBoundingClientRect();
-          input[i].length = 0;
+          input.length = 0;
           node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaMode: 1, deltaY: -1, clientX, clientY: rect.top + 3 }));
-          result.push({ pitch, offset: clientX - rect.left, report: input[i].join('') });
-        } finally {
-          node.style.translate = previous;
+          result.push({ pitch, offset: clientX - rect.left, report: input.join('') });
         }
+      } finally {
+        node.style.translate = previous;
       }
       await write('\x1b[?1000;1006l');
       return result;
     });
     t.diagnostic(JSON.stringify(reports));
+    assert.equal(reports[0].report, '\x1b[<64;1;1M');
     assert.equal(reports[1].report, '\x1b[<64;2;1M');
-    assert.equal(reports[0].report, reports[1].report);
   });
   await t.test('negotiated mouse wheel reports at byte-coordinate boundaries', async () => {
     const comparisons = await page.evaluate(async () => {
-      const { a, x, el, frame, write, input } = window as any;
-      const binary: string[] = [];
-      const sub = x.onBinary((s: string) => binary.push(s));
+      const { a, el, frame, write, input } = window as any;
       const report = [];
       el.parentElement.style.width = '2600px';
       el.parentElement.style.height = `${100 * (window as any).pitch()}px`;
-      for (const t of [a, x]) t.resize(240, 100);
+      a.resize(240, 100);
       for (const [tracking, encoding] of [
         [1000, 0],
         [1002, 0],
         [1003, 0],
         [1000, 1005],
+        [1000, 1006],
         [1000, 1015],
       ]) {
         const modes = `\x1bc\x1b[?${tracking}h${encoding ? `\x1b[?${encoding}h` : ''}`;
@@ -907,66 +892,67 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
           [1, 96],
         ])
           for (const direction of [-1, 1]) {
-            for (const out of [...input, binary]) out.length = 0;
-            for (const t of [a, x]) {
-              const node = t === x ? x.element.querySelector('.xterm-screen') : t.native.element.querySelector('.term-row:not(.term-scrollback-row)');
-              const rect = node.getBoundingClientRect();
-              const width = t === x ? rect.width / t.cols : parseFloat(t.native.element.style.getPropertyValue('--term-cell-width'));
-              const height = t === x ? rect.height / t.rows : rect.height;
-              node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaMode: 1, deltaY: direction, clientX: rect.left + (col - 0.5) * width, clientY: rect.top + height * (row - 0.5) }));
-            }
-            caps.push({ col, row, direction, adapter: input[0].join(''), xData: input[1].join(''), xBinary: binary.join('') });
+            input.length = 0;
+            const node = a.native.element.querySelector('.term-row:not(.term-scrollback-row)');
+            const rect = node.getBoundingClientRect();
+            const width = parseFloat(a.native.element.style.getPropertyValue('--term-cell-width'));
+            const height = rect.height;
+            node.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaMode: 1, deltaY: direction, clientX: rect.left + (col - 0.5) * width, clientY: rect.top + height * (row - 0.5) }));
+            caps.push({ col, row, direction, adapter: input.join('') });
           }
         report.push({ tracking, encoding, caps });
       }
-      sub.dispose();
       el.parentElement.style.width = '';
       el.parentElement.style.height = `${10 * (window as any).pitch()}px`;
-      for (const t of [a, x]) t.resize(40, 10);
+      a.resize(40, 10);
       await frame();
       return report;
     });
     for (const { tracking, encoding, caps } of comparisons)
-      for (const { col, row, direction, xBinary, xData, adapter } of caps) {
+      for (const { col, row, direction, adapter } of caps) {
         const label = `tracking ${tracking}, encoding ${encoding}, (${col},${row}), wheel ${direction}`;
-        const binary = col > 223 ? '' : `\x1b[M${String.fromCharCode(direction < 0 ? 96 : 97, col + 32, row + 32)}`;
-        assert.equal(xData, '', label);
-        assert.equal(xBinary, binary, label);
         const code = direction < 0 ? 96 : 97;
-        const expected = encoding === 1015 ? `\x1b[${code};${col};${row}M` : encoding === 1005 ? `\x1b[M${String.fromCodePoint(code, col + 32, row + 32)}` : Math.max(col, row) <= 95 ? xBinary : '';
+        const sgrCode = direction < 0 ? 64 : 65;
+        // X10 over UTF-8 transport caps single-byte coords at 95 (95 + 32 = 127); 1005 encodes UTF-8 code points; 1006/1015 use decimal coords.
+        const expected =
+          encoding === 1006
+            ? `\x1b[<${sgrCode};${col};${row}M`
+            : encoding === 1015
+              ? `\x1b[${code};${col};${row}M`
+              : encoding === 1005
+                ? `\x1b[M${String.fromCodePoint(code, col + 32, row + 32)}`
+                : Math.max(col, row) <= 95
+                  ? `\x1b[M${String.fromCharCode(code, col + 32, row + 32)}`
+                  : '';
         assert.equal(adapter, expected, label);
       }
   });
   await t.test('keeps application RGB values including low contrast and reverse video', async () => {
     const rows = await page.evaluate(async () => {
-      const { a, x, write } = window as any;
+      const { a, write } = window as any;
       a.reset();
-      x.reset();
       await write('\x1b[2J\x1b[H');
       const entries = ['38;2;40;40;40', '38;2;210;210;210;48;2;255;255;255', '7;38;2;40;40;40;48;2;30;30;30', '38;2;188;220;188', '1', '3', '2', '4:1', '4:2', '4:3', '4:4', '4:5', '4;58;2;7;133;245'];
       await write(`${entries.map((s, i) => `\x1b[0;${s}m${String.fromCharCode(65 + i)}`).join('')}\x1b[0m`);
-      return [a.native.element, x.element].map((el, i) =>
-        entries.map((_, j) => {
-          const nodes = el.querySelectorAll(i ? '.xterm-rows span' : '.term-row span');
-          const n = Array.from(nodes as NodeListOf<HTMLElement>).find((n) => n.textContent === String.fromCharCode(65 + j))!;
-          const s = getComputedStyle(n);
-          return [s.color, s.fontWeight, s.fontStyle, s.opacity, s.textDecorationStyle, s.textDecorationColor];
-        }),
-      );
+      return entries.map((_, j) => {
+        const nodes = a.native.element.querySelectorAll('.term-row span');
+        const n = Array.from(nodes as NodeListOf<HTMLElement>).find((n) => n.textContent === String.fromCharCode(65 + j))!;
+        const s = getComputedStyle(n);
+        return [s.color, s.fontWeight, s.fontStyle, s.opacity, s.textDecorationStyle, s.textDecorationColor];
+      });
     });
     assert.deepEqual(
-      rows[0].slice(0, 4).map((r) => r[0]),
+      rows.slice(0, 4).map((r) => r[0]),
       ['rgb(40, 40, 40)', 'rgb(210, 210, 210)', 'rgb(30, 30, 30)', 'rgb(188, 220, 188)'],
     );
-    assert.equal(rows[0][4][1], rows[1][4][1]);
-    assert.equal(rows[0][5][2], rows[1][5][2]);
-    assert.equal(rows[0][6][3], '0.5');
-    assert.match(rows[1][6][0], /0\.5\)/);
+    assert.equal(rows[4][1], '700');
+    assert.equal(rows[5][2], 'italic');
+    assert.equal(rows[6][3], '0.5');
     assert.deepEqual(
-      rows[0].slice(7, 12).map((r) => r[4]),
+      rows.slice(7, 12).map((r) => r[4]),
       ['solid', 'double', 'wavy', 'dotted', 'dashed'],
     );
-    assert.equal(rows[0][12][5], 'rgb(7, 133, 245)');
+    assert.equal(rows[12][5], 'rgb(7, 133, 245)');
   });
   await t.test('display-only link and combining Kitty masks on screen and in retained history', async () => {
     const result = await page.evaluate(async () => {
@@ -991,18 +977,16 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
   });
   await t.test('live theme recolors existing text; transparent glass, selection, cursor and font metrics', async () => {
     const observed = await page.evaluate(async () => {
-      const { a, x, write, el, frame } = window as any;
+      const { a, write, el, frame } = window as any;
       await write('\x1bc\x1b[HA\x1b[31mR\x1b[0m\ue0b0漢🙂\x1b[7mI\x1b[0m');
       const spans = () => [...el.querySelectorAll('.term-row:not(.term-scrollback-row) span')] as HTMLElement[];
       const colors = () =>
-        [el, x.element].map((root, i) =>
-          ['A', 'R'].map((cp) => {
-            const span = Array.from(root.querySelectorAll(i ? '.xterm-rows span' : '.term-row:not(.term-scrollback-row) span') as NodeListOf<HTMLElement>).find((n) => n.textContent === cp)!;
-            return getComputedStyle(span).color;
-          }),
-        );
+        ['A', 'R'].map((cp) => {
+          const span = spans().find((n) => n.textContent === cp)!;
+          return getComputedStyle(span).color;
+        });
       const initial = colors();
-      for (const term of [a, x]) term.options.theme = { ...term.options.theme, background: 'rgba(0, 0, 0, 0)', foreground: '#12de80', red: '#89abcd', selectionBackground: '#123456' };
+      a.options.theme = { ...a.options.theme, background: 'rgba(0, 0, 0, 0)', foreground: '#12de80', red: '#89abcd', selectionBackground: '#123456' };
       await frame();
       const live = colors();
       const inverseInk = getComputedStyle(spans().find((n) => n.textContent === 'I')!).color;
@@ -1026,9 +1010,9 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
         }
       return { initial, live, inverseInk, font, selection, metrics, cursor, glass: getComputedStyle(el).backgroundColor };
     });
-    assert.deepEqual(observed.initial[0], observed.initial[1]);
-    assert.deepEqual(observed.live[0], observed.live[1]);
-    assert.notDeepEqual(observed.initial, observed.live);
+    // Initial colors come from TERM_THEME (#eeeeee foreground, #ff5c7a red); updated theme applies live.
+    assert.deepEqual(observed.initial, ['rgb(238, 238, 238)', 'rgb(255, 92, 122)']);
+    assert.deepEqual(observed.live, ['rgb(18, 222, 128)', 'rgb(137, 171, 205)']);
     assert.equal(observed.glass, 'rgba(0, 0, 0, 0)');
     assert.equal(observed.inverseInk, 'rgb(0, 0, 0)');
     assert.equal(observed.selection, 'rgb(18, 52, 86)');
@@ -1127,9 +1111,7 @@ test('wterm scroll and appearance against xterm in Chromium', { skip: !status.in
     }
   });
   await page.evaluate(() => {
-    const { a, x } = window as any;
-    a.dispose();
-    x.dispose();
+    (window as any).a.dispose();
   });
   assert.deepEqual(errors, []);
 });

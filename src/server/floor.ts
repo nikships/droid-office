@@ -84,6 +84,8 @@ export interface FloorContext {
   toast(floor: Floor, text: string, level?: ToastLevel, workerId?: string, about?: readonly GuestNamed[]): void;
   /** A worker's terminal output, for whoever has that terminal open. */
   termData(workerId: string, data: string, connectionIds: string[]): void;
+  /** A PTY resize in the same stream as terminal output. */
+  termGeometry?(workerId: string, cols: number, rows: number, connectionIds: string[]): void;
   /** What a worker changed, for whoever has its Changes window open. */
   changes(state: ChangesState, clients: string[]): void;
   /** A worker on this floor changed, or left (then just its id, and `about` it with the floors it worked in). */
@@ -332,6 +334,7 @@ export class Floor {
           void this.linear?.sync(this.board.pulls.items);
         },
         data: (workerId, data, connectionIds) => ctx.termData(workerId, data, connectionIds),
+        resize: (workerId, cols, rows, connectionIds) => ctx.termGeometry?.(workerId, cols, rows, connectionIds),
         screen: (workerId, frame) => {
           ctx.screenChanged?.(workerId);
           const dropped = ctx.emit(this, { t: 'screen', workerId, ...frame }, true);
@@ -581,6 +584,7 @@ export class Floor {
       {
         screen: (frame) => ctx.emit(this, { t: 'screen', workerId: OFFICE_SHELL_ID, ...frame }, true),
         data: (data, ids) => ctx.termData(OFFICE_SHELL_ID, data, ids),
+        resize: (cols, rows, ids) => ctx.termGeometry?.(OFFICE_SHELL_ID, cols, rows, ids),
       },
       ctx.shellIntegration,
     );

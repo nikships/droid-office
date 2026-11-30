@@ -23,6 +23,7 @@ import type { SubscriptionProviderKey, SubscriptionsState } from './subscription
 import type { ThreadPresentation } from './thread-presentation.js';
 import type { ThreadLive } from './thread-live.js';
 import type { ThreadEntry } from './worker-thread.js';
+import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
 import type { FloorVibesState, GeminiConnectionState } from './gemini-vibes.js';
 import type { BenchmarksState } from './benchmarks.js';
@@ -1244,8 +1245,9 @@ export type ServerMsg =
       images?: Record<number, ScreenImage>;
     }
   /** `shared`: someone already had this terminal open, so the new window takes its size instead of changing it. */
-  | { t: 'term.snapshot'; workerId: string; data: string; cols: number; rows: number; shared?: boolean }
+  | ({ t: 'term.snapshot'; workerId: string } & TerminalSnapshot)
   | { t: 'term.data'; workerId: string; data: string }
+  | { t: 'term.geometry'; workerId: string; cols: number; rows: number }
   | { t: 'gh.issues'; state: GhState<GhIssue> }
   | { t: 'gh.pulls'; state: GhState<GhPull> }
   /** Sent to whoever asked for the merge. */

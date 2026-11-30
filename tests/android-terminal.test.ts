@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fitFont, fitGrid, fitScale, MAX_STEPS, RowAccumulator, SGR, swipeInput, URXVT, UTF8 } from '../android/app/src/main/assets/terminal/input.js';
 import { builtFiles, vendoredPaths } from '../tools/android-terminal.mjs';
 
-test("the phone's vendored Ghostty core matches the installed packages (node tools/android-terminal.mjs)", () => {
+test("the phone's vendored terminal assets match the shipped core and licenses (node tools/android-terminal.mjs)", () => {
   for (const [from, to] of vendoredPaths()) assert.ok(readFileSync(from).equals(readFileSync(to)), `${to} is stale: run node tools/android-terminal.mjs`);
 });
 

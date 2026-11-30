@@ -25,7 +25,6 @@ import ai.factory.droidoffice.core.ScreenState
 import ai.factory.droidoffice.core.ServerMsg
 import ai.factory.droidoffice.core.TermEvent
 import ai.factory.droidoffice.core.TermFeed
-import ai.factory.droidoffice.core.TermSize
 import ai.factory.droidoffice.core.WbFetched
 import ai.factory.droidoffice.core.WbFileRef
 import ai.factory.droidoffice.core.WbFloor
@@ -813,9 +812,6 @@ class OfficeConnection(
                         hasBuildingRoster = true,
                     )
                 }
-                if (msg.floor != activeFloor && knownBefore != null && (knownBefore.cols != w.cols || knownBefore.rows != w.rows)) {
-                    feeds[w.id]?.push(TermEvent.Resize(TermSize(w.cols, w.rows)))
-                }
                 if (msg.floor != activeFloor && w.state != WorkerStatus.NeedsInput && w.id !in attached) {
                     _screens.update { it - w.id }
                 }
@@ -852,7 +848,6 @@ class OfficeConnection(
                     return
                 }
                 if (!MissionControl.isDeskWorker(w, _data.value.mission)) return
-                val before = _data.value.workers
                 if (_data.value.deskWorker(w.id) == null && w.createdBy == officeName && nowMs() - hireAskedAt < HIRE_WINDOW_MS) {
                     hireAskedAt = 0
                     _hired.tryEmit(w)
@@ -863,8 +858,6 @@ class OfficeConnection(
                     } else d.buildingWorkers
                     d.copy(workers = d.workers + (w.id to w), buildingWorkers = nextBuilding)
                 }
-                val was = before[w.id]
-                if (was != null && (was.cols != w.cols || was.rows != w.rows)) feeds[w.id]?.push(TermEvent.Resize(TermSize(w.cols, w.rows)))
             }
             is ServerMsg.WorkerRemove -> {
                 _data.update { d ->
@@ -880,6 +873,7 @@ class OfficeConnection(
             is ServerMsg.Screen -> _screens.update { it + (msg.workerId to ScreenState.apply(it[msg.workerId], msg)) }
             is ServerMsg.TermSnapshot -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.TermData -> feeds[msg.workerId]?.push(msg.event)
+            is ServerMsg.TermGeometry -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.Toast -> _toasts.tryEmit(msg)
             is ServerMsg.Pulls -> _data.update { d ->
                 val nextPulls = if (d.hasBuildingRoster && d.floorId != null) d.buildingPulls + (d.floorId to msg.state.items) else d.buildingPulls
@@ -909,8 +903,7 @@ class OfficeConnection(
                 // A screen still holding its terminal gets a feed with none of the old session in it.
                 if (feeds.containsKey(ORCHESTRATOR_ID)) feeds[ORCHESTRATOR_ID] = TermFeed()
             }
-            MissionControl.Session.Resized -> now?.let { feeds[it.id]?.push(TermEvent.Resize(TermSize(it.cols, it.rows))) }
-            MissionControl.Session.Same -> Unit
+            MissionControl.Session.Resized, MissionControl.Session.Same -> Unit
         }
     }
 

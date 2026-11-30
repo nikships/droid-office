@@ -17,7 +17,7 @@ test('OSC 52 writes silently on a live owner mirror and never reads the clipboar
     appType: 'custom',
     logLevel: 'error',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();

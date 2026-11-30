@@ -109,6 +109,19 @@ export function attachWtermGraphics(adapter: WTermAdapter, images: KittyTerminal
         if (overlay.needsPaint()) overlay.schedulePaint();
       }),
       adapter.onReset(reset),
+      adapter.onRestoreGraphics((checkpoint) => {
+        overlay.graphics.restore(checkpoint?.store);
+        if (!checkpoint) return;
+        anchors.restore(checkpoint);
+        virtual = Array.from(overlay.graphics.values()).some((image) => image.unicode);
+        for (const { row, ...placement } of checkpoint.placements) {
+          if (!overlay.graphics.get(placement.imageId)) continue;
+          const anchor = anchors.restoreAnchor(row);
+          if (anchor) overlay.restorePlacement(placement, anchor);
+        }
+        screen.hidden = overlay.graphics.size === 0;
+        overlay.schedulePaint();
+      }),
       adapter.parser.registerEscHandler({ final: 'c' }, () => {
         reset();
         return false;

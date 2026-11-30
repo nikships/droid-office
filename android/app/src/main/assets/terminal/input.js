@@ -48,7 +48,7 @@ export function fitFont(ideal, measureFits) {
 /**
  * The bytes for scrolling a program by `rows` (negative is up, toward older lines), at cell
  * `col`, `row` (1-based): wheel events in the program's mouse encoding when it reports the mouse,
- * otherwise arrow keys, as xterm.js itself does for a wheel over the alternate screen.
+ * otherwise arrow keys when the alternate screen is active.
  */
 export function swipeInput(rows, state, col, row) {
   const n = Math.min(MAX_STEPS, Math.abs(Math.trunc(rows)));

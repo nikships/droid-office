@@ -166,6 +166,9 @@ object TermPage {
             put("data", e.data)
             put("cols", e.cols)
             put("rows", e.rows)
+            e.format?.let { put("format", it) }
+            e.graphics?.let { put("graphics", it) }
+            e.continuation?.let { put("continuation", it) }
         }
         is TermEvent.Data -> call("data") {
             put("data", e.data)

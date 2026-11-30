@@ -1,10 +1,9 @@
-import type { GhosttyCore } from '@wterm/ghostty';
+import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import type { TerminalPosition, TrackedTerminalPosition } from '@wterm/core';
-import { decodePlaceholderCell, KITTY_PLACEHOLDER_CHAR, type DecodedPlaceholder } from '../../shared/kitty';
+import { decodeTerminalPlaceholder, type DecodedPlaceholder, type KittyGraphicsCheckpoint } from '../../shared/kitty';
 import type { VtScanner } from '../../shared/vt-scanner';
 import type { KittyRowAnchor } from '../term-kitty-overlay';
 
-const placeholder = KITTY_PLACEHOLDER_CHAR.codePointAt(0);
 const graphicsHandleLimit = 60; // Four of the core's 64 slots are reserved for other features.
 
 export function placeholderCells(core: GhosttyCore, line: number) {
@@ -16,7 +15,7 @@ export function placeholderCells(core: GhosttyCore, line: number) {
   for (let col = 0; col < cols; col++) {
     const cell = offset >= 0 ? core.getScrollbackCell(offset, col) : core.getCell(line - history, col);
     if (cell.width === 0) continue;
-    previous = cell.char === placeholder ? decodePlaceholderCell(cell.chars ?? KITTY_PLACEHOLDER_CHAR, cell.fgRgb ?? 0, cell.underlineRgb, previous) : undefined;
+    previous = decodeTerminalPlaceholder(cell, previous);
     if (previous) (map ??= new Map()).set(col, previous);
   }
   return { mutated: false, map };
@@ -35,6 +34,23 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
   };
   let region = false;
   let horizontalMargins = false;
+  const makeAnchor = (handle: TrackedTerminalPosition | null): KittyRowAnchor => {
+    const anchor: KittyRowAnchor = {
+      get line() {
+        return anchors.get(anchor)?.resolve()?.row ?? -1;
+      },
+      get isDisposed() {
+        return !anchors.has(anchor);
+      },
+      dispose() {
+        saved?.positions.delete(anchor);
+        anchors.get(anchor)?.dispose();
+        anchors.delete(anchor);
+      },
+    };
+    anchors.set(anchor, handle);
+    return anchor;
+  };
   const dropLive = (start = 0) => {
     if (saved) return false;
     const first = core.getScrollbackCount() + start;
@@ -50,8 +66,7 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
         if (anchors.size && !saved) {
           const history = core.getScrollbackCount();
           const cursor = core.getCursor();
-          // ED0 at the right edge cancels a pending wrap in wterm but not
-          // xterm. A subsequent ED1 may then erase xterm's cursor-row marker.
+          // At a pending wrap, do not keep a cursor-row anchor across ED0.
           const firstErased = cursor.row + (cursor.col === core.getCols() - 1 ? 0 : 1);
           for (const a of anchors.keys()) {
             const row = a.line - history;
@@ -100,6 +115,27 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
   ];
   return {
     resized: discardSaved,
+    restore(checkpoint: KittyGraphicsCheckpoint) {
+      region = !!checkpoint.region;
+      horizontalMargins = !!checkpoint.horizontalMargins;
+      if (core.usingAltScreen() && checkpoint.normalHistory !== undefined && checkpoint.placements.length) {
+        saved = { cols: core.getCols(), rows: core.getRows(), history: checkpoint.normalHistory, positions: new Map() };
+        returning = false;
+      }
+    },
+    restoreAnchor(row: number) {
+      if (anchors.size >= graphicsHandleLimit || !Number.isInteger(row) || row < 0) return;
+      const position = { row, col: 0 };
+      if (saved) {
+        if (row >= saved.history + saved.rows) return;
+        const anchor = makeAnchor(null);
+        saved.positions.set(anchor, position);
+        return anchor;
+      }
+      if (core.usingAltScreen()) return;
+      const pin = core.trackPosition(position);
+      if (pin) return makeAnchor(pin);
+    },
     parsed() {
       if (!saved || core.usingAltScreen()) return;
       if (!returning || saved.cols !== core.getCols() || saved.rows !== core.getRows() || saved.history !== core.getScrollbackCount()) return discardSaved();
@@ -127,21 +163,7 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
         handle = core.trackPosition(position);
       }
       if (!handle) return;
-      const anchor: KittyRowAnchor = {
-        get line() {
-          return anchors.get(anchor)?.resolve()?.row ?? -1;
-        },
-        get isDisposed() {
-          return !anchors.has(anchor);
-        },
-        dispose() {
-          saved?.positions.delete(anchor);
-          anchors.get(anchor)?.dispose();
-          anchors.delete(anchor);
-        },
-      };
-      anchors.set(anchor, handle);
-      return anchor;
+      return makeAnchor(handle);
     },
     reset() {
       region = horizontalMargins = false;

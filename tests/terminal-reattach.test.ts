@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
+import { TERMINAL_CHECKPOINT_FORMAT } from '../src/shared/terminal-snapshot.js';
 import { terminalFixture } from './helpers/terminal-fixture.js';
 
 test('Raw TTY reattaches with a visible reader', { skip: !browserStatus().installed }, async (t) => {
+  const module = new WebAssembly.Module(await readFile(new URL('../src/client/public/terminal/ghostty-vt.wasm', import.meta.url)));
+  const data = Array.from({ length: 160 }, (_, i) => (i < 90 ? `prefix ${i} ${'x'.repeat(60)}` : `anchor ${i}`)).join('\r\n');
+  const checkpoint = (cols: number) => {
+    const core = new OfficeGhosttyCore(module);
+    try {
+      core.init(cols, 40);
+      core.writeString(data);
+      return { format: TERMINAL_CHECKPOINT_FORMAT, cols, rows: 40, shared: true, data: Buffer.from(core.checkpoint()).toString('base64') };
+    } finally {
+      core.dispose();
+    }
+  };
+  const snapshots = { 120: checkpoint(120), 40: checkpoint(40) };
   const browser = await launchBrowser();
   t.after(closeBrowser);
   const context = await newIsolatedContext(browser);
@@ -12,17 +28,16 @@ test('Raw TTY reattaches with a visible reader', { skip: !browserStatus().instal
   const desk = async () => {
     const page = await context.newPage();
     await mount(page, '<div id="modal-root"></div><div id="toasts"></div>');
-    await page.evaluate(() => {
+    await page.evaluate((snapshots) => {
       const w = window as any,
         { openTerminal, routeTerminalMessage, store } = w.TerminalUI;
       const worker = { id: 'pixel', name: 'Pixel', kind: 'agent', deskId: 'desk', color: '#89d9ed', status: 'idle', sessionId: 'session', cols: 120, rows: 40, open: true };
       store.workers.set(worker.id, worker);
-      const lines = Array.from({ length: 160 }, (_, i) => (i < 90 ? `prefix ${i} ${'x'.repeat(60)}` : `anchor ${i}`));
       w.snapshots = 0;
       w.resync = () => {
         w.snapshots++;
-        const { cols, rows } = store.worker(worker.id);
-        routeTerminalMessage({ t: 'term.snapshot', workerId: worker.id, data: lines.join('\r\n'), cols, rows, shared: true });
+        const { cols } = store.worker(worker.id);
+        routeTerminalMessage({ t: 'term.snapshot', workerId: worker.id, ...snapshots[cols === 120 ? 120 : 40] });
       };
       w.inputs = [];
       w.net = {
@@ -42,7 +57,7 @@ test('Raw TTY reattaches with a visible reader', { skip: !browserStatus().instal
       };
       w.narrow = () => store.apply({ t: 'worker.update', worker: { ...worker, cols: 40 } });
       openTerminal(w.net, worker.id);
-    });
+    }, snapshots);
     await page.locator('.office-wterm textarea').waitFor({ state: 'attached' });
     await page.getByRole('button', { name: 'Raw TTY', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.office-wterm:not(.replaying)')?.textContent?.includes('anchor 159'));

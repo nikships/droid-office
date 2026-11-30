@@ -1,11 +1,10 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { BROWSER_KEY, browserCredential, draftKey, forgetBrowserCredential, saveBrowserCredential } from '../src/client/browser-session.js';
 import { Net } from '../src/client/net.js';
 import { store } from '../src/client/state.js';
 import { setBrowserAuth, withToken } from '../src/client/token.js';
-import { TerminalMirror, suppressMirrorQueries } from '../src/client/term-mirror.js';
+import { TerminalMirror } from '../src/client/term-mirror.js';
 
 test('browser credentials persist without minting devices; local forget is only local storage', () => {
   const data = new Map<string, string>();
@@ -265,20 +264,4 @@ test('terminal snapshots drain old writes, preserve stream order, and invalidate
   assert.equal(mirror.ready, false);
   callbacks.shift()!();
   assert.ok(!writes.includes('slow snapshot'));
-});
-
-test('a terminal mirror renders full-screen output without forwarding emulator query replies', async () => {
-  const { Terminal } = createRequire(import.meta.url)('@xterm/headless');
-  const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
-  const replies: string[] = [];
-  term.onData((data: string) => replies.push(data));
-  const off = suppressMirrorQueries(term);
-  try {
-    await new Promise<void>((resolve) => term.write('\x1b[6n\x1b[c\x1b[>c\x1b[?6n\x1b[18t\x1bP$qm\x1b\\\x1b]10;?\x07\x1b[?1049hhello\x1b[?1049l', resolve));
-    assert.deepEqual(replies, []);
-    assert.equal(term.buffer.active.type, 'normal');
-  } finally {
-    off();
-    term.dispose();
-  }
 });

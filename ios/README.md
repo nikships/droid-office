@@ -2,6 +2,8 @@
 
 The iPhone and iPad companion (iOS 17+) runs the Android app’s Compose screens: **Office**, **Workers**, **Board** and **Me**. Pair it with your Mac to move between floors, hire workers, answer questions, use Thread or Raw TTY, open a worker’s existing pull request, and open Whiteboard cards. **Me → Appearance** has the same artwork and typography as Android.
 
+Raw TTY uses the same bundled Ghostty core as Android. Keep the office and the companion on the same release to restore live terminal checkpoints.
+
 ## Pair a device
 
 1. Connect your Mac and phone to the same Tailscale network and keep the Mac awake. In Droid Office on the Mac, open **Settings → Phone & web → Pair a phone**.

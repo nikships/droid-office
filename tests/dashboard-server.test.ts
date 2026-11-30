@@ -85,6 +85,34 @@ function socket(t: TestContext, base: string, query: string, origin = base) {
   return { ws, messages, wait, send };
 }
 
+test('a passive dashboard gets the exact terminal checkpoint and ordered output across another window’s resize', async (t) => {
+  const { base } = await office(t);
+  const owner = socket(t, base, 'client=dashboard');
+  await owner.wait('welcome');
+  owner.send({ t: 'worker.spawn', deskId: 'auto', kind: 'shell', requestId: 'geometry' });
+  const { workerId } = await owner.wait('action.result', (msg) => msg.requestId === 'geometry');
+  assert.ok(workerId);
+  owner.send({ t: 'worker.attach', workerId });
+  await owner.wait('term.snapshot', (msg) => msg.workerId === workerId);
+
+  owner.send({ t: 'term.input', workerId, data: "stty -echo; printf '\\033[?1049hBEF%s\\033[38;2;' 'ORE'; IFS= read -r _; stty size; stty echo\r" });
+  await owner.wait('term.data', (msg) => msg.workerId === workerId && msg.data.includes('\x1b[38;2;'));
+  const passive = socket(t, base, 'client=dashboard');
+  await passive.wait('welcome');
+  passive.send({ t: 'worker.attach', workerId });
+  const checkpoint = await passive.wait('term.snapshot', (msg) => msg.workerId === workerId);
+  assert.equal(checkpoint.format, 'ghostty-v1');
+  assert.equal(checkpoint.shared, true);
+  assert.equal(checkpoint.continuation?.sequence, '\x1b[38;2;');
+
+  owner.send({ t: 'term.resize', workerId, cols: 69, rows: 17 });
+  const size = await passive.wait('term.geometry', (msg) => msg.workerId === workerId && msg.cols === 69 && msg.rows === 17);
+  owner.send({ t: 'term.input', workerId, data: '\r' });
+  const output = await passive.wait('term.data', (msg) => msg.workerId === workerId && msg.data.includes('17 69'));
+  const index = (msg: ServerMsg) => passive.messages.indexOf(msg);
+  assert.ok(index(checkpoint) < index(size) && index(size) < index(output));
+});
+
 test('shell integration broadcasts to owners, persists across restart, and reads the switch at launch', async (t) => {
   const zsh = '/bin/zsh';
   const hasZsh = existsSync(zsh);
@@ -359,6 +387,7 @@ test('a read of the Orchestrator’s conversation and a resize of its terminal e
   assert.equal((await owner.wait('action.result', (m) => m.requestId === 'open')).ok, true);
   owner.send({ t: 'term.resize', workerId: ORCHESTRATOR_ID, cols: 100, rows: 30, requestId: 'size' });
   await owner.wait('action.result', (m) => m.requestId === 'size');
+  await owner.wait('term.geometry', (m) => m.workerId === ORCHESTRATOR_ID && m.cols === 100 && m.rows === 30);
   const [{ worker }] = o.server.owner.mission();
   assert.deepEqual([worker.cols, worker.rows], [100, 30]);
   // Through the Office MCP the read is the office's answer at once, not a wait for a receipt that never comes.
@@ -682,7 +711,7 @@ test('production terminal Retry recovers rendering and styles after a failed ass
   // is fetched lazily, fail its first request as well as the first WASM load.
   await page.route(/\/assets\/wterm[^/]*\.css$/, (route) => route.abort(), { times: 1 });
   let blocked = 0;
-  const wasm = /\/assets\/ghostty-vt-[^/]+\.wasm$/;
+  const wasm = /\/terminal\/ghostty-vt\.wasm$/;
   await page.route(wasm, (route) => {
     blocked++;
     return route.abort();
@@ -800,10 +829,14 @@ test('production dashboard has a public data-free bootstrap, gated APIs and no 3
   );
   // Check every chunk: neither entry nor any lazy feature may ship xterm.
   const allModules = [...chunks.values()].flatMap((chunk) => Object.keys(chunk.modules));
-  assert.ok(allModules.some((id) => id.includes('/@wterm/dom/')));
-  assert.ok(allModules.some((id) => id.includes('/@wterm/ghostty/')));
+  assert.ok(allModules.some((id) => id.includes('/@wterm/dom/') || id.includes('/vendor/wterm-dom/')));
+  assert.ok(allModules.some((id) => id.includes('/shared/office-ghostty/')));
+  const wasm = await fetch(`${base}/terminal/ghostty-vt.wasm`);
+  assert.equal(wasm.status, 200);
+  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+  assert.equal(wasm.headers.get('cache-control'), 'no-cache');
   assert.deepEqual(
-    allModules.filter((id) => id.includes('/@xterm/') || id.endsWith('/term-pixel-scroll.ts')),
+    allModules.filter((id) => id.includes('/@xterm/') || id.includes('/@wterm/ghostty/') || id.endsWith('/term-pixel-scroll.ts')),
     [],
   );
 });

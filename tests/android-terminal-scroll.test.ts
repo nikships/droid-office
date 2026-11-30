@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import { browserStatus, closeBrowser, launchBrowser } from '../src/server/whiteboard-browser.js';
 import { COMPANION_THEMES } from '../src/shared/companion-themes.js';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
+import { TERMINAL_CHECKPOINT_FORMAT } from '../src/shared/terminal-snapshot.js';
 import { blockRow, checkBlockPixels, glassTheme } from './wterm-block-pixels.js';
 
 const status = browserStatus();
@@ -44,6 +46,59 @@ async function openPhone(t: TestContext, missing?: 'fonts' | 'renderer', deviceS
   await page.waitForFunction(() => (window as any).posted.some((m: any) => m.t === 'ready' || m.t === 'unavailable'));
   return { context, page };
 }
+
+test('the bundled mobile terminal restores a host checkpoint and sees the same continuation', browserTest, async (t) => {
+  const wasm = await readFile(path.join(assets, 'terminal/vendor/ghostty-vt.wasm'));
+  const core = new OfficeGhosttyCore(new WebAssembly.Module(wasm), { scrollbackLines: 100 });
+  t.after(() => core.dispose());
+  core.init(34, 7);
+  core.writeString(`${'retained\r\n'.repeat(12)}\x1b]133;A\x07NORMAL-SHELL`);
+  core.writeString('\x1b[?1049h\x1b[>3u\x1b[HALTERNATE-APP\r\n\x1b[38;2;');
+  const { page } = await openPhone(t);
+  await page.evaluate((snapshot) => (window as any).office.receive(snapshot), {
+    t: 'snapshot',
+    format: TERMINAL_CHECKPOINT_FORMAT,
+    data: Buffer.from(core.checkpoint()).toString('base64'),
+    cols: 34,
+    rows: 7,
+  });
+  await page.waitForFunction(() => (window as any).posted.some((m: any) => m.t === 'drawn'));
+  await page.waitForFunction(() => document.querySelector('.term-grid')?.textContent?.includes('ALTERNATE-APP'));
+  assert.ok(await page.evaluate(() => (window as any).posted.some((m: any) => m.t === 'kitty' && m.flags === 3)));
+  await page.evaluate(() => (window as any).office.receive({ t: 'data', data: '17;34;51mCOLOR' }));
+  const ink = page.locator('.term-grid span').filter({ hasText: 'COLOR' }).first();
+  await ink.waitFor();
+  assert.equal(await ink.evaluate((span) => getComputedStyle(span).color), 'rgb(17, 34, 51)');
+  await page.evaluate(() => (window as any).office.receive({ t: 'data', data: '\x1b[?1049l' }));
+  await page.waitForFunction(() => document.querySelector('.term-grid')?.textContent?.includes('NORMAL-SHELL'));
+  assert.equal(await page.locator('.term-grid').filter({ hasText: 'ALTERNATE-APP' }).count(), 0);
+  await page.waitForFunction(() => (window as any).posted.some((m: any) => m.t === 'prompts' && m.available));
+});
+
+test('the mobile renderer ignores a rejected checkpoint and recovers only on replacement', browserTest, async (t) => {
+  const { page } = await openPhone(t);
+  await page.evaluate(() => {
+    const w = window as any;
+    const receive = w.office.receive;
+    receive({ t: 'snapshot', format: 'text', cols: 30, rows: 5, data: 'Last good frame' });
+  });
+  await page.locator('.term-grid').getByText('Last good frame').waitFor();
+  await page.evaluate(() => {
+    const w = window as any;
+    const receive = w.office.receive;
+    receive({ t: 'snapshot', format: 'ghostty-v1', cols: 30, rows: 5, data: 'YmFk' });
+    receive({ t: 'data', data: '\r\nMust not paint' });
+  });
+  assert.ok(await page.evaluate(() => (window as any).posted.some((m: any) => m.t === 'unavailable')));
+  assert.equal(await page.locator('.term-grid').getByText('Last good frame').count(), 1);
+  assert.equal(await page.locator('.term-grid').getByText('Must not paint').count(), 0);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.office.receive({ t: 'snapshot', format: 'text', cols: 30, rows: 5, data: 'Recovered' });
+    w.office.receive({ t: 'data', data: ' and live' });
+  });
+  await page.locator('.term-grid').getByText('Recovered and live').waitFor();
+});
 
 test('a streamed RIS drops pre-reset Find results and queued navigation', browserTest, async (t) => {
   const { page } = await openPhone(t);

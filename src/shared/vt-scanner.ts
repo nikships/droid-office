@@ -17,6 +17,15 @@ const c1: Record<string, State> = { '\x90': 'dcs', '\x98': 'opaque', '\x9b': 'cs
 const idKey = (id: Id) => (id.prefix ?? '') + (id.intermediates ?? '') + id.final;
 const header = /^([<=>?]?)([\d;:]*)([ -/]*)([@-~])/;
 
+/** Unfinished input not yet passed to the terminal. Handlers are not serialized. */
+export interface VtContinuation {
+  state: Exclude<State, 'text'>;
+  sequence: string;
+  oversized: boolean;
+  stPending: boolean;
+  kittyLimit: number;
+}
+
 export class VtScanner {
   private handlers = new Map<string, Handler[]>();
   private state: State = 'text';
@@ -70,6 +79,23 @@ export class VtScanner {
     this.oversized = false;
   }
 
+  checkpoint(): VtContinuation | undefined {
+    if (this.state === 'text') return;
+    return { state: this.state, sequence: this.sequence, oversized: this.oversized, stPending: this.stPending, kittyLimit: this.kittyLimit };
+  }
+
+  restore(pending?: VtContinuation) {
+    this.reset();
+    this.suppressOscBefore.clear();
+    if (!pending) return;
+    this.state = pending.state;
+    this.sequence = pending.sequence;
+    this.oversized = pending.oversized;
+    this.stPending = pending.stPending;
+    this.kittyLimit = pending.kittyLimit;
+    this.sequenceStart = this.offset - 1;
+  }
+
   private dispatch(terminator: number, flush: () => void) {
     const body = this.sequence.slice(this.sequence.startsWith(ESC) && this.state !== 'esc' ? 2 : 1, terminator ? -terminator : undefined);
     let key: string = this.state;
@@ -81,7 +107,8 @@ export class VtScanner {
       const code = split < 0 ? body : body.slice(0, split);
       if (!/^\d+$/.test(code)) return;
       const id = Number(code);
-      if (this.sequenceStart < (this.suppressOscBefore.get(id) ?? 0)) return true;
+      const suppressBefore = this.suppressOscBefore.get(id);
+      if (suppressBefore !== undefined && this.sequenceStart < suppressBefore) return true;
       key += id;
       data = split < 0 ? '' : body.slice(split + 1);
     } else if (this.state === 'csi' || this.state === 'dcs') {

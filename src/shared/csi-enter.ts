@@ -44,9 +44,8 @@ export interface KeyEventLike {
 export type KeyAction = { do: 'send'; data: string } | { do: 'swallow' } | { do: 'default' };
 
 /**
- * What xterm.js's custom key handler should do with a key event: `send` the replacement bytes
- * (on keydown), `swallow` it (the keypress/keyup of a replaced Enter, so xterm doesn't add its
- * own CR), or `default` to let xterm handle it.
+ * `send` the replacement bytes on keydown, `swallow` the matching keypress/keyup so the
+ * terminal doesn't send another Return, or let the terminal handle the event.
  */
 export function enterKeyAction(csiEnter: boolean, e: KeyEventLike): KeyAction {
   // Enter while an IME is composing commits the composition; it isn't a keystroke for the PTY.

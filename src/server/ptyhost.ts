@@ -1,19 +1,16 @@
 /**
  * The workers' terminal host: owns every worker's PTY so a restarting office doesn't take its
  * agents down with it. The office starts it detached (see ptys.ts) and talks to it over a Unix socket
- * that only its own token opens. It keeps a headless copy of each screen, so the next office
- * gets the scrollback back, and ends everything once no office has come back for a while.
+ * that only its own token opens. It keeps a headless Ghostty copy of each screen, so the next office
+ * restores an exact checkpoint, and ends everything once no office has come back for a while.
  *
  *   node ptyhost.js <socket> <info.json>
  */
 import { readFileSync, unlinkSync } from 'node:fs';
 import net from 'node:net';
 import * as pty from '@lydell/node-pty';
-import headless from '@xterm/headless';
-import serialize from '@xterm/addon-serialize';
-import unicode11 from '@xterm/addon-unicode11';
 import { PTY_PROTOCOL, SCROLLBACK, readMessages, type FromHost, type SpawnOpts, type ToHost } from './ptys.js';
-import { screenSnapshot, setTerminalResponder } from './screen.js';
+import { ServerTerminal, setTerminalResponder } from './screen.js';
 
 /** How long terminals keep running with no office connected before the host gives up on it. */
 const ORPHAN_MS = 30 * 60_000;
@@ -23,15 +20,12 @@ const UNCLAIMED_MS = 30_000;
 interface Session {
   id: string;
   proc: pty.IPty;
-  term: InstanceType<typeof headless.Terminal>;
-  snapshot: () => string;
+  term: ServerTerminal;
   cols: number;
   rows: number;
   title: string;
   /** The connected office knows this one: its output goes there. */
   attached: boolean;
-  /** Output held back while an attach snapshot is being taken. */
-  held?: string[];
   exitCode?: number;
 }
 
@@ -93,16 +87,26 @@ function spawn(id: string, opts: SpawnOpts) {
     send({ t: 'exit', id, exitCode: -1, error: (err as Error).message });
     return;
   }
-  const term = new headless.Terminal({ cols: opts.cols, rows: opts.rows, scrollback: SCROLLBACK, allowProposedApi: true });
-  const ser = new serialize.SerializeAddon();
-  term.loadAddon(ser as any);
-  // Unicode 11 widths, matching the browser terminals: powerline glyphs, emoji, CJK and
-  // combining marks wrap and serialize at the right cells.
-  term.loadAddon(new unicode11.Unicode11Addon() as any);
-  term.unicode.activeVersion = '11';
-  const snapshot = screenSnapshot(term, ser);
+  const s: Session = {
+    id,
+    proc,
+    term: undefined as unknown as ServerTerminal,
+    cols: opts.cols,
+    rows: opts.rows,
+    title: '',
+    attached: true,
+  };
+  const term = new ServerTerminal({
+    cols: opts.cols,
+    rows: opts.rows,
+    scrollback: SCROLLBACK,
+    onTitleChange: (title) => {
+      s.title = title;
+    },
+  });
+  s.term = term;
+  // Saved scrollback prelude parses synchronously before the responder is wired, so its queries never reply.
   if (opts.prelude) term.write(opts.prelude);
-  const s: Session = { id, proc, term, snapshot, cols: opts.cols, rows: opts.rows, title: '', attached: true };
   setTerminalResponder(term, (reply) => {
     if (s.exitCode === undefined) {
       try {
@@ -113,16 +117,13 @@ function spawn(id: string, opts: SpawnOpts) {
     }
   });
   sessions.set(id, s);
-  term.onTitleChange((title: string) => (s.title = title));
   proc.onData((data) => {
     term.write(data);
-    if (!s.attached) return;
-    if (s.held) s.held.push(data);
-    else send({ t: 'data', id, data });
+    if (s.attached) send({ t: 'data', id, data });
   });
   proc.onExit(({ exitCode }) => {
     s.exitCode = exitCode;
-    if (s.attached && !s.held) {
+    if (s.attached) {
       send({ t: 'exit', id, exitCode });
       drop(s);
     }
@@ -131,7 +132,7 @@ function spawn(id: string, opts: SpawnOpts) {
   send({ t: 'spawned', id, pid: proc.pid });
 }
 
-/** Hands a running terminal to the office: a snapshot of it so far, then its output as it comes. */
+/** Hands a running terminal to the office: one exact checkpoint, then only bytes arriving after it. */
 function attach(id: string) {
   const s = sessions.get(id);
   if (!s || s.exitCode !== undefined) {
@@ -139,22 +140,11 @@ function attach(id: string) {
     send({ t: 'gone', id });
     return;
   }
-  const to = office;
+  // Ghostty parses synchronously, so every byte received so far is already in `s.term`,
+  // and setting `attached = true` right here ensures only strictly later bytes stream as `data`.
   s.attached = true;
-  s.held = [];
-  // Written output is parsed asynchronously; the callback runs once everything so far is on screen.
-  s.term.write('', () => {
-    const held = s.held ?? [];
-    s.held = undefined;
-    if (office !== to) return;
-    const snapshot = s.snapshot();
-    send({ t: 'attached', id, pid: s.proc.pid, cols: s.cols, rows: s.rows, title: s.title, snapshot });
-    for (const data of held) send({ t: 'data', id, data });
-    if (s.exitCode !== undefined) {
-      send({ t: 'exit', id, exitCode: s.exitCode });
-      drop(s);
-    }
-  });
+  const snapshot = s.term.checkpoint();
+  send({ t: 'attached', id, pid: s.proc.pid, cols: s.cols, rows: s.rows, title: s.title, snapshot });
 }
 
 function onMessage(msg: ToHost) {
@@ -176,6 +166,7 @@ function onMessage(msg: ToHost) {
         s.term.resize(msg.cols, msg.rows);
         s.cols = msg.cols;
         s.rows = msg.rows;
+        if (s.attached) send({ t: 'resized', id: msg.id, cols: msg.cols, rows: msg.rows });
       } catch {
         // exited between checks
       }
@@ -217,10 +208,7 @@ const server = net.createServer((sock) => {
     if (office && office !== sock) office.destroy();
     office = sock;
     clearTimeout(idleTimer);
-    for (const s of sessions.values()) {
-      s.attached = false;
-      s.held = undefined;
-    }
+    for (const s of sessions.values()) s.attached = false;
     send({ t: 'ready', version: PTY_PROTOCOL, sessions: [...sessions.keys()] });
   });
   sock.on('close', () => {

@@ -5,15 +5,53 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import headless from '@xterm/headless';
-import unicode11 from '@xterm/addon-unicode11';
-import type { IBuffer, ILink, ILinkProvider, Terminal } from '@xterm/xterm';
 import { TerminalPathLinksAddon, terminalLogicalLine } from './oracle/paths.js';
 import { threadFileImageUrl, threadFilePreviewUrl } from '../src/client/ui/file-preview.js';
+import { ServerTerminal } from '../src/server/screen.js';
 import { createFloorHttp, isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
 import { openTerminalFile, REVEAL_ONLY_EXTENSIONS, revealOnly, TerminalPaths } from '../src/server/terminal-paths.js';
 import { OFFICE_SHELL_ID } from '../src/shared/office-shell.js';
 import { parseTerminalPathRefs, terminalPathRef } from '../src/shared/path-links.js';
+
+function asOracleBuffer(term: ServerTerminal) {
+  const view = term.screenView('active');
+  const history = view.getScrollbackCount();
+  const length = history + view.getRows();
+  return {
+    length,
+    getLine(y: number) {
+      if (y < 0 || y >= length) return undefined;
+      const inHistory = y < history;
+      const offset = history - 1 - y;
+      const liveRow = y - history;
+      const lineLen = inHistory ? view.getScrollbackLineLen(offset) : view.getCols();
+      const meta = inHistory ? view.getScrollbackRowMetadata?.(offset) : view.getRowMetadata?.(liveRow);
+      const cellAt = (x: number) => (inHistory ? view.getScrollbackCell(offset, x) : view.getCell(liveRow, x));
+      return {
+        isWrapped: !!meta?.continuesPrevious,
+        translateToString(trimRight = false) {
+          let text = '';
+          for (let x = 0; x < lineLen; x++) {
+            const c = cellAt(x);
+            if (c.width === 0 || c.spacerHead) continue;
+            text += c.chars || (c.char ? String.fromCodePoint(c.char) : ' ');
+          }
+          return trimRight ? text.trimEnd() : text;
+        },
+        getCell(x: number) {
+          if (x < 0 || x >= lineLen) return undefined;
+          const c = cellAt(x);
+          const width = c.spacerHead ? 0 : (c.width ?? 1);
+          const chars = c.chars || (c.char ? String.fromCodePoint(c.char) : '');
+          return {
+            getWidth: () => width,
+            getChars: () => chars,
+          };
+        },
+      };
+    },
+  };
+}
 
 async function fixture(t: TestContext) {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'office-path-links-'));
@@ -69,14 +107,13 @@ test('terminal candidates parse tool output, quotes, punctuation, locations and 
   );
 });
 
-test('terminal soft wraps preserve path and cell ranges after emoji and CJK', async (t) => {
-  const term = new headless.Terminal({ cols: 24, rows: 8, allowProposedApi: true });
-  term.loadAddon(new unicode11.Unicode11Addon());
-  term.unicode.activeVersion = '11';
+test('terminal soft wraps preserve path and cell ranges after emoji and CJK', (t) => {
+  const term = new ServerTerminal({ cols: 24, rows: 8 });
   t.after(() => term.dispose());
-  await new Promise<void>((resolve) => term.write('好 😀 Create tests/tailnet-https.test.ts:120:3\r\n', resolve));
-  const first = terminalLogicalLine(term.buffer.active as IBuffer, 1, term.cols);
-  const second = terminalLogicalLine(term.buffer.active as IBuffer, 2, term.cols);
+  term.write('好 😀 Create tests/tailnet-https.test.ts:120:3\r\n');
+  const buf = asOracleBuffer(term) as Parameters<typeof terminalLogicalLine>[0];
+  const first = terminalLogicalLine(buf, 1, term.cols);
+  const second = terminalLogicalLine(buf, 2, term.cols);
   assert.equal(first.text, '好 😀 Create tests/tailnet-https.test.ts:120:3');
   assert.equal(second.text, first.text);
   const [ref] = parseTerminalPathRefs(first.text);
@@ -196,10 +233,12 @@ test('opening a terminal path reveals anything LaunchServices could execute and 
 });
 
 test('terminal link provider batches and caches a logical line, exposes only existing files and requires modifier', async (t) => {
-  const term = new headless.Terminal({ cols: 50, rows: 8, allowProposedApi: true });
+  const term = new ServerTerminal({ cols: 50, rows: 8 });
   t.after(() => term.dispose());
-  await new Promise<void>((resolve) => term.write('Edit src/server.ts:120:3 missing.ts\r\n', resolve));
-  let provider: ILinkProvider | undefined;
+  term.write('Edit src/server.ts:120:3 missing.ts\r\n');
+  type TestLink = { text: string; activate(event: MouseEvent, text: string): void };
+  type TestLinkProvider = { provideLinks(row: number, callback: (links: TestLink[] | undefined) => void): void };
+  let provider: TestLinkProvider | undefined;
   let disposed = false;
   const requests: { url: string; body: unknown }[] = [];
   let failNext = false;
@@ -214,9 +253,9 @@ test('terminal link provider batches and caches a logical line, exposes only exi
   });
   const addon = new TerminalPathLinksAddon({ floor: () => 'f1', workerId: 'w1' });
   addon.activate({
-    buffer: term.buffer,
+    buffer: { active: asOracleBuffer(term) },
     cols: term.cols,
-    registerLinkProvider: (value: ILinkProvider) => {
+    registerLinkProvider: (value: TestLinkProvider) => {
       provider = value;
       return {
         dispose: () => {
@@ -224,14 +263,14 @@ test('terminal link provider batches and caches a logical line, exposes only exi
         },
       };
     },
-  } as Terminal);
-  const get = () => new Promise<ILink[] | undefined>((resolve) => provider!.provideLinks(1, resolve));
+  } as Parameters<TerminalPathLinksAddon['activate']>[0]);
+  const get = () => new Promise<TestLink[] | undefined>((resolve) => provider!.provideLinks(1, resolve));
   failNext = true;
   assert.equal(await get(), undefined);
   const links = await get();
   assert.equal(links?.length, 1);
   assert.deepEqual(requests[0].body, { paths: ['src/server.ts:120:3', 'missing.ts'] });
-  let syncCached: ILink[] | undefined;
+  let syncCached: TestLink[] | undefined;
   provider!.provideLinks(1, (resolved) => {
     syncCached = resolved;
   });

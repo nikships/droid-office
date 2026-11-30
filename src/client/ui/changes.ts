@@ -1,5 +1,6 @@
 import { openTerminalRenderer } from './terminal-renderer';
 import type { WTermAdapter } from '../term-engine/wterm';
+import { TerminalMirror } from '../term-mirror';
 import { createWebTerminal } from '../term-engine/web-terminal';
 import { changedImageType, type ChangedFile, type ChangesState, type ServerMsg } from '../../shared/protocol';
 import { loadFonts, TERM_FONT } from '../fonts';
@@ -173,6 +174,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
 
   /** The worker's terminal, read-only, made the first time T shows it and attached until the window closes. */
   let term: WTermAdapter | null = null;
+  let logMirror: TerminalMirror | undefined;
   let unfollow = () => {};
   let attached = false;
   let view: 'diff' | 'log' = 'diff';
@@ -212,7 +214,18 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
         const w = store.workers.get(workerId);
         if (w) t.resize(w.cols, w.rows);
         attached = true;
-        net.send({ t: 'worker.attach', workerId });
+        const attach = () => net.send({ t: 'worker.attach', workerId });
+        logMirror = new TerminalMirror(
+          t,
+          () => {
+            t.scrollToBottom();
+            t.endSnapshot();
+          },
+          attach,
+          undefined,
+          () => toast('Could not restore the terminal log. Reopen it to try again.', 'error'),
+        );
+        attach();
       })
       .catch((error: unknown) => {
         if (term === t) {
@@ -355,17 +368,10 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   };
 
   const onMsg = (msg: ServerMsg) => {
-    if (msg.t === 'term.data' && msg.workerId === workerId && attached) term?.write(msg.data);
-    else if (msg.t === 'term.snapshot' && msg.workerId === workerId && attached && term) {
-      const t = term;
-      t.holdSnapshot();
-      t.reset();
-      t.resize(msg.cols, msg.rows);
-      t.write(msg.data, () => {
-        t.scrollToBottom();
-        t.endSnapshot();
-      });
-    } else if (msg.t === 'changes' && msg.state.workerId === workerId && msg.state.repo === repo) onState(msg.state);
+    if (msg.t === 'term.data' && msg.workerId === workerId) logMirror?.data(msg.data);
+    else if (msg.t === 'term.snapshot' && msg.workerId === workerId) logMirror?.snapshot(msg);
+    else if (msg.t === 'term.geometry' && msg.workerId === workerId) logMirror?.geometry(msg.cols, msg.rows);
+    else if (msg.t === 'changes' && msg.state.workerId === workerId && msg.state.repo === repo) onState(msg.state);
     else if (msg.t === 'changes.diff' && msg.workerId === workerId && msg.repo === repo && msg.path === selected) {
       loading = false;
       shownSig = requestedSig;

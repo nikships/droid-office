@@ -1,17 +1,34 @@
 import { WTerm } from '@wterm/dom';
-import { GhosttyCore } from '@wterm/ghostty';
-import wasmPath from '@wterm/ghostty/ghostty-vt.wasm?url';
+import { OfficeGhosttyCore } from '../../shared/office-ghostty/index';
 import { wtermAppearance } from './wterm-appearance';
 import type { WTermAdapter, WTermFeature } from './wterm';
 
-/** Prime the public loader's compiled module cache; do not retain an instance. */
+/** Mobile packages the same binary under its offline WebView's asset origin. */
+declare const __OFFICE_GHOSTTY_WASM_URL__: string;
+const wasmPath = typeof __OFFICE_GHOSTTY_WASM_URL__ === 'string' ? __OFFICE_GHOSTTY_WASM_URL__ : '/terminal/ghostty-vt.wasm';
+let wasmModule: Promise<WebAssembly.Module> | undefined;
+
+function compileWasm() {
+  return (wasmModule ??= fetch(wasmPath)
+    .then((response) => {
+      if (!response.ok) throw new Error(`Ghostty WASM request failed (${response.status})`);
+      return typeof WebAssembly.compileStreaming === 'function' && response.headers.get('content-type')?.startsWith('application/wasm')
+        ? WebAssembly.compileStreaming(response)
+        : response.arrayBuffer().then((bytes) => WebAssembly.compile(bytes));
+    })
+    .catch((error: unknown) => {
+      wasmModule = undefined; // Explicit Retry can retry failed fetches or compilation.
+      throw error;
+    }));
+}
+
+/** Warm the compiled binary, not a terminal instance. */
 export async function warmWterm() {
-  const core = await GhosttyCore.load({ wasmPath });
-  core.dispose();
+  await compileWasm();
 }
 
 export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onData: (data: string) => void, features: readonly WTermFeature[], onPaint: (discarded: number) => void) {
-  const core = await GhosttyCore.load({ wasmPath, scrollbackLines: adapter.options.scrollback, imageStorageLimit: 0 });
+  const core = new OfficeGhosttyCore(await compileWasm(), { scrollbackLines: adapter.options.scrollback });
   try {
     const mirror = wtermAppearance(core);
     // The adapter forwards actual focus transitions without wterm treating them as follow-to-tail input.
@@ -22,7 +39,8 @@ export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onD
       onPaint(core.getScrollbackDiscardedCount());
       core.clearDirty();
     };
-    // Always drain (not just hide) pending replies, including asynchronous paint/theme drains.
+    // Suppress replies, not the VT input: one OSC can query and change the palette.
+    // Drain even when wterm asks outside its synchronous write or theme call.
     mirror.getResponse = () => {
       while (core.getResponse() !== null) {
         /* The PTY host already answered. */

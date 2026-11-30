@@ -71,12 +71,16 @@ export async function terminalResizeFixture(t: TestContext) {
           onMessage: () => () => {},
         };
         w.snapshot = (data = '') => routeTerminalMessage({ t: 'term.snapshot', workerId: mode === 'shell' ? OFFICE_SHELL_ID : worker.id, data, cols: worker.cols, rows: worker.rows, shared });
-        w.update = (cols = worker.cols, rows = worker.rows) => {
+        w.workerStatus = (cols = worker.cols, rows = worker.rows) => {
           Object.assign(worker, { cols, rows });
           if (mode === 'shell') {
             store.screens.set(OFFICE_SHELL_ID, { cols, rows });
             store.emit('screens');
           } else store.apply({ t: 'worker.update', worker: { ...worker } });
+        };
+        w.update = (cols = worker.cols, rows = worker.rows) => {
+          w.workerStatus(cols, rows);
+          routeTerminalMessage({ t: 'term.geometry', workerId: mode === 'shell' ? OFFICE_SHELL_ID : worker.id, cols, rows });
         };
         w.resize = (width: number, height: number) => {
           mount.style.width = `${width}px`;

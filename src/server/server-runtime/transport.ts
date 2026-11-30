@@ -63,8 +63,9 @@ export function createClientTransport({ clients, floors }: TransportContext) {
     }
     return dropped;
   };
-  const termData = (workerId: string, data: string, connectionIds: string[]) => {
-    const json = JSON.stringify({ t: 'term.data', workerId, data } satisfies ServerMsg);
+  const termEvent = (event: Extract<ServerMsg, { t: 'term.data' | 'term.geometry' }>, connectionIds: string[]) => {
+    const { workerId } = event;
+    const json = JSON.stringify(event);
     for (const id of connectionIds) {
       const c = clients.get(id);
       // Guests have no terminal stream (see shared/guest-policy.ts).
@@ -75,6 +76,8 @@ export function createClientTransport({ clients, floors }: TransportContext) {
       else c.ws.send(json);
     }
   };
+  const termData = (workerId: string, data: string, ids: string[]) => termEvent({ t: 'term.data', workerId, data }, ids);
+  const termGeometry = (workerId: string, cols: number, rows: number, ids: string[]) => termEvent({ t: 'term.geometry', workerId, cols, rows }, ids);
   const offFloorThrottle = new Map<string, { lastAt: number; timer?: ReturnType<typeof setTimeout> }>();
   const clearOffFloorThrottle = (workerId: string) => {
     const entry = offFloorThrottle.get(workerId);
@@ -123,6 +126,7 @@ export function createClientTransport({ clients, floors }: TransportContext) {
     broadcast,
     toFloor,
     termData,
+    termGeometry,
     clearOffFloorThrottle,
     broadcastOffFloorScreen,
     clearOffFloorScreens() {
@@ -136,8 +140,11 @@ export function createClientTransport({ clients, floors }: TransportContext) {
           for (const wid of c.stale) {
             const snap = c.attached.has(wid) ? attachTerminal(wid, c) : undefined;
             if (snap) sendTo(c, { t: 'term.snapshot', workerId: wid, ...snap });
+            c.stale.delete(wid);
+            // A single checkpoint can fill the socket on its own. Leave the other
+            // streams stale until the link has capacity for their checkpoints.
+            if (c.ws.bufferedAmount > SLOW_CLIENT_BYTES / 8) break;
           }
-          c.stale.clear();
         }
       }, 1000);
 

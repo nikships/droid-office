@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { GhosttyCore } from '@wterm/ghostty';
+import { OfficeGhosttyCore } from '../src/shared/office-ghostty/index.js';
 import test from 'node:test';
 import { VtScanner } from '../src/shared/vt-scanner.js';
-import { suppressMirrorQueries } from '../src/client/term-mirror.js';
 
 const esc = '\x1b';
 test('ESC and CSI hooks match native actions across C0, DEL and transport splits', async (t) => {
-  const binary = await readFile(new URL(import.meta.resolve('@wterm/ghostty/ghostty-vt.wasm')));
-  const core = await GhosttyCore.load({ wasmPath: `data:application/wasm;base64,${binary.toString('base64')}` });
+  const binary = await readFile(new URL('../src/client/public/terminal/ghostty-vt.wasm', import.meta.url));
+  const core = new OfficeGhosttyCore(new WebAssembly.Module(binary));
   core.init(20, 8);
   t.after(() => core.dispose());
   const controls = [...Array.from({ length: 32 }, (_, i) => i), 0x7f];
@@ -113,23 +112,6 @@ test('split VT hooks observe the previous text, newest first; true swallows only
     assert.deepEqual(events, ['before', [1, 2, [3, -1, 4]], ';https://example.org', 'hello', [1], 'G;data', 'charset']);
     assert.equal(output, `before${esc}(B${esc}[31mafter`);
   }
-});
-
-test('query suppression handles ST, BEL and C1; OSC assignments, ordinary SGR and disconnected hooks pass through', () => {
-  const parser = new VtScanner();
-  const off = suppressMirrorQueries({ parser });
-  const chunks: string[] = [];
-  const put = (s: string) => chunks.push(s);
-  parser.write(`a${esc}[6n${esc}[?u\x9b>c${esc}[?12$p${esc}[18t${esc}]4;2;?\x07\x9d10;?\x9c${esc}P$qm${esc}\\z`, put);
-  assert.equal(chunks.join(''), 'az');
-  const ordinary = `${esc}]10;#eeddaa\x07${esc}[31mred${esc}[0m`;
-  chunks.length = 0;
-  parser.write(ordinary, put);
-  assert.equal(chunks.join(''), ordinary);
-  off();
-  chunks.length = 0;
-  parser.write(`${esc}[6n`, put);
-  assert.deepEqual(chunks, [`${esc}[6n`]);
 });
 
 test('OSC replay cutoff follows the introducing ESC even when it replaces a string', () => {

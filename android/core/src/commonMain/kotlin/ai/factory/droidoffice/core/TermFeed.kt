@@ -1,8 +1,17 @@
 package ai.factory.droidoffice.core
 
+import kotlinx.serialization.json.JsonObject
+
 /** What an attached terminal's stream carries: a snapshot to start from, then output and resizes. */
 sealed interface TermEvent {
-    data class Snapshot(val data: String, val cols: Int, val rows: Int) : TermEvent
+    data class Snapshot(
+        val data: String,
+        val cols: Int,
+        val rows: Int,
+        val format: String? = null,
+        val graphics: String? = null,
+        val continuation: JsonObject? = null,
+    ) : TermEvent
     data class Data(val data: String, val replayed: Boolean = false) : TermEvent
     /** The PTY changed size. It travels with the output, so a program's redraw lands on the new grid. */
     data class Resize(val size: TermSize) : TermEvent
@@ -30,7 +39,7 @@ class TermFeed(private val maxPendingChars: Int = MAX_PENDING_CHARS) {
             return
         }
         if (snapshot == null) return
-        val chars = (e as? TermEvent.Data)?.data?.length ?: 0
+        val chars = (e as? TermEvent.Data)?.data?.length ?: 32
         if (pendingChars + chars > maxPendingChars) {
             // Too much to replay: start over from a fresh snapshot instead.
             snapshot = null

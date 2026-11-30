@@ -16,7 +16,7 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
     logLevel: 'error',
     appType: 'custom',
     server: { host: '127.0.0.1', port: 0, hmr: false },
-    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom', '@wterm/ghostty'] },
+    optimizeDeps: { noDiscovery: true, include: ['@wterm/dom'] },
   });
   t.after(async () => {
     await server.close();
@@ -70,7 +70,8 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
       [42, 8, 42, 8],
       [40, 8, 40, 8],
     ],
-    widths: [4, 4, 4, 4, 4],
+    // Explicit mode 2027 uses one two-cell grapheme. Legacy mode and RIS use codepoint widths.
+    widths: [4, 2, 4, 4, 2],
     children: 0,
   });
   await t.test('OSC 8 output cannot create a tab stop or navigation target in any web terminal', async () => {
@@ -230,10 +231,10 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
               .join('\r\n'),
           });
         w.tailVisible = (label = 'END-OF-LOG') => {
-          const port = document.querySelector('.changes-log .office-wterm,.changes-log .xterm-screen');
+          const port = document.querySelector('.changes-log .office-wterm');
           if (!port) return false;
           const rect = port.getBoundingClientRect();
-          return [...port.querySelectorAll('.term-row,.xterm-rows > div')].some((n) => n.textContent?.includes(label) && n.getBoundingClientRect().top >= rect.top - 1 && n.getBoundingClientRect().top < rect.bottom);
+          return [...port.querySelectorAll('.term-row')].some((n) => n.textContent?.includes(label) && n.getBoundingClientRect().top >= rect.top - 1 && n.getBoundingClientRect().top < rect.bottom);
         };
       });
       const log = pane.getByRole('button', { name: /^Log/ });
@@ -444,10 +445,8 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
   });
   await t.test('every whole and split query and unsolicited theme report is silent; real input still arrives', async () => {
     const queryCount = await page.evaluate(async () => {
-      const mod = '/term-engine/wterm.ts',
-        mirror = '/term-mirror.ts';
-      const { WTermAdapter } = await import(mod),
-        { suppressMirrorQueries } = await import(mirror);
+      const mod = '/term-engine/wterm.ts';
+      const { WTermAdapter } = await import(mod);
       const a = new WTermAdapter({});
       const sent: string[] = [];
       a.onData((d: string) => sent.push(d));
@@ -473,21 +472,21 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
         '\x1bP$qm\x1b\\',
       ];
       let cases = 0;
-      for (const scanner of [false, true]) {
-        if (scanner) suppressMirrorQueries(a);
-        for (const q of queries)
-          for (let i = 0; i < q.length; i++) {
-            a.write(q.slice(0, i));
-            a.write(q.slice(i));
-            if (sent.length) throw Error(JSON.stringify({ q, i, scanner, sent }));
-            cases++;
-          }
-        a.write('\x1b[?2031h');
-        a.options.theme = { background: '#ffffff' };
-        a.options.theme = { background: '#000000' };
-        await new Promise(requestAnimationFrame);
-        if (sent.length) throw Error(`theme report: ${JSON.stringify(sent)}`);
-      }
+      for (const q of queries)
+        for (let i = 0; i <= q.length; i++) {
+          a.write(q.slice(0, i));
+          a.write(q.slice(i));
+          if (sent.length) throw Error(JSON.stringify({ q, i, sent }));
+          cases++;
+        }
+      a.write('\x1b[?2031h');
+      a.options.theme = { background: '#ffffff' };
+      a.options.theme = { background: '#000000' };
+      await new Promise(requestAnimationFrame);
+      if (sent.length) throw Error(`theme report: ${JSON.stringify(sent)}`);
+      // Reply bytes must be dropped without swallowing an assignment in the same OSC.
+      a.write('\x1b]4;2;?;1;#123456\x1b\\\x1b[31mR\x1b[0m');
+      if (a.core.getCell(0, 0).fgRgb !== 0x123456 || sent.length) throw Error('Mixed OSC query lost its palette assignment or replied');
       Object.assign(window, { a, sent });
       a.write('\x1b[?1004;1000;1006h');
       a.focus();
@@ -521,16 +520,29 @@ test('wterm real WASM: open, ordered write/drain, reset, fixed-size resize and c
       try {
         await a.open(document.getElementById('host'));
         a.options.theme = { foreground: '#a1b2c37f', background: '#12345680', red: '#33445599', cursor: '#fedcba00' };
-        a.core.writeString('\x1b[31mR\x1b]10;?\x07\x1b]11;?\x07');
+        await new Promise<void>((done) => a.write('\x1b[31mR', done));
+        await new Promise(requestAnimationFrame);
+        // Read the native replies without the passive renderer draining them.
+        a.core.setUpdateListener(null);
+        a.core.writeString('\x1b]10;?\x07\x1b]11;?\x07');
         let replies = '';
         for (let reply = a.core.getResponse(); reply !== null; reply = a.core.getResponse()) replies += reply;
-        return { attached, replies, red: a.core.getCell(0, 0).fgRgb, background: getComputedStyle(a.native.element).backgroundColor, cursor: a.native.element.style.getPropertyValue('--term-cursor') };
+        const red = [...a.native.element.querySelectorAll('.term-grid span')].find((span) => span.textContent === 'R');
+        return {
+          attached,
+          replies,
+          index: a.core.getCell(0, 0).fg,
+          red: red && getComputedStyle(red).color,
+          background: getComputedStyle(a.native.element).backgroundColor,
+          cursor: a.native.element.style.getPropertyValue('--term-cursor'),
+        };
       } finally {
         a.dispose();
       }
     });
     assert.deepEqual(result.attached, ['first', 'second']);
-    assert.equal(result.red, 0x334455);
+    assert.equal(result.index, 1);
+    assert.equal(result.red, 'rgb(51, 68, 85)');
     assert.equal(result.background, 'rgba(18, 52, 86, 0.5)');
     assert.equal(result.cursor, '#fedcba');
     for (const rgb of ['a1a1/b2b2/c3c3', '1212/3434/5656']) assert.match(result.replies, new RegExp(`rgb:${rgb}`, 'i'));
