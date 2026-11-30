@@ -290,6 +290,8 @@ No status screen names the office's address, paths or anything else about it.
 
 ## Owner management
 
+In the web companion, **Floor chat → Invites** lets the owner turn sharing on, create and copy a named link, invite another person, or manage and revoke the office’s links without leaving the sidebar. Opening an empty chat alone starts on Invites; an existing conversation opens on Messages. Invites default to view and chat on the current floor for 24 hours. **Link access** changes permission, target and expiry. Switching back to Messages clears the one-time URL and preserves the message draft. A paired browser has the same limited management rights here as in Settings; a guest sees only chat.
+
 The **🔗 Share** window opens from **Settings → Sharing & chat → Share links** on every Settings surface: the
 3D office, the Mac app's companion and the web companion in a browser. In a browser, Phone & web holds only
 Share links. Android has no Share UI: guests use the web companion only.

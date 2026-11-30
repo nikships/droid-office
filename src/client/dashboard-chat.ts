@@ -5,6 +5,7 @@ import type { Net } from './net';
 import { withToken } from './token';
 import { h, type Modal } from './ui/dom';
 import { formatFilePreviewBytes } from './ui/file-preview';
+import { shareControls } from './ui/guest-links';
 import { icon } from './ui/icons';
 import { openImageLightbox, type LightboxImage } from './ui/thread-md-lightbox';
 
@@ -50,6 +51,12 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
   const preview = h('div.fc-draft');
   const progress = h('div.fc-progress', { role: 'status' });
   const form = h('form.fc-compose', {}, pick, preview, input, progress, h('div.fc-tools', {}, attach, identity, send));
+  const footer = h('footer.fc-footer', {}, error, form);
+  const invites = h('div.fc-invites.hidden', { role: 'region', 'aria-label': 'Invites' });
+  let sharing: ReturnType<typeof shareControls> | undefined;
+  const messagesBtn = h('button.btn.sm', { type: 'button', onclick: () => showInvites(false) }, 'Messages');
+  const invitesBtn = h('button.btn.sm', { type: 'button', onclick: () => showInvites(true) }, icon('link', 13), 'Invites');
+  const views = h('div.seg', { role: 'group', 'aria-label': 'Floor chat view' }, messagesBtn, invitesBtn);
   const toggle = h(
     'button.btn.sm.ghost.dash-top-btn.fc-toggle',
     { type: 'button', hidden: true, 'aria-label': 'Floor chat', 'aria-controls': 'floor-chat', onclick: () => togglePanel() },
@@ -74,12 +81,31 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
     'aside.floor-chat',
     { id: 'floor-chat', 'aria-label': 'Floor chat', 'aria-hidden': 'true', inert: true },
     h('header.fc-header', {}, h('div.fc-heading', {}, icon('message', 16), title, close), h('div.fc-private', {}, icon('lock', 12), 'People only. Never sent to a worker or its terminal.')),
-    h('div.fc-presence', {}, faces, online),
+    h('div.fc-presence', {}, !guest && views, faces, online),
     log,
     typing,
-    h('footer.fc-footer', {}, error, form),
+    footer,
+    invites,
   );
   workspace.append(h('div.fc-slot', {}, panel));
+
+  function showInvites(show: boolean) {
+    if (show && !guest && !sharing) {
+      sharing = shareControls(net, room);
+      invites.replaceChildren(sharing.el);
+      invites.scrollTop = 0;
+    } else if (!show && sharing) {
+      sharing.dispose();
+      sharing = undefined;
+      invites.replaceChildren();
+    }
+    invites.classList.toggle('hidden', !sharing);
+    for (const el of [log, typing, footer]) el.classList.toggle('hidden', !!sharing);
+    messagesBtn.classList.toggle('on', !sharing);
+    invitesBtn.classList.toggle('on', !!sharing);
+    messagesBtn.setAttribute('aria-pressed', String(!sharing));
+    invitesBtn.setAttribute('aria-pressed', String(!!sharing));
+  }
 
   function layout() {
     const wasOpen = workspace.classList.contains('with-chat');
@@ -89,12 +115,15 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
     panel.inert = !isOpen;
     panel.setAttribute('aria-hidden', String(!isOpen));
     toggle.setAttribute('aria-expanded', String(isOpen));
-    if (!wasOpen && isOpen) log.scrollTop = log.scrollHeight;
+    if (!wasOpen && isOpen) {
+      showInvites(!guest && !together && log.contains(empty) && !input.value && !draft.length);
+      log.scrollTop = log.scrollHeight;
+    } else if (wasOpen && !isOpen) showInvites(false);
   }
   function togglePanel() {
     open = !workspace.classList.contains('with-chat');
     layout();
-    if (open) input.focus({ preventScroll: true });
+    if (open) (sharing ? invitesBtn : input).focus({ preventScroll: true });
     else net.send({ t: 'chat.typing', floor: room, typing: false });
   }
   function controls() {
