@@ -96,7 +96,11 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
 
   await t.test('chat also slides with the floor sidebar closed', async () => {
     const side = page.locator('.dash-side');
-    const width = await side.evaluate((el) => el.getBoundingClientRect().width);
+    const width = await side.evaluate(async (el) => {
+      // Closing chat also restores the sidebar width; its grid slot can round to zero first.
+      await Promise.all(el.getAnimations().map((animation) => animation.finished));
+      return el.getBoundingClientRect().width;
+    });
     const halfway = await page.locator('.dash-body').evaluate((el) => {
       el.classList.add('side-closed');
       const motion = el.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-columns')!;
