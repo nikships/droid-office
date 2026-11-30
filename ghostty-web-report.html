@@ -1,0 +1,2048 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Terminal Engine Evaluation: xterm.js vs ghostty-web vs wterm</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --surface: #12151a;
+      --surface-subtle: #1a1f27;
+      --surface-tint: #161a21;
+      --ink: #eef2f6;
+      --ink-muted: #9aa4b2;
+      --border: #252b35;
+      --border-strong: #3a4352;
+      --accent: #f0642c;
+      --accent-soft: rgba(240, 100, 44, 0.14);
+      --accent-ink: #ff8652;
+      --good: #4ade80;
+      --good-soft: rgba(74, 222, 128, 0.13);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.13);
+      --bad: #f87171;
+      --bad-soft: rgba(248, 113, 113, 0.14);
+      --info: #60a5fa;
+      --info-soft: rgba(96, 165, 250, 0.14);
+      --term-bg: #07090b;
+      --term-surface: #101318;
+      --term-border: #262d38;
+      --term-fg: #e7ecf2;
+      --term-muted: #8b95a5;
+      --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+      --text-h2: 1.5rem;
+      --text-body: 1rem;
+      --text-sm: 0.875rem;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --max-w: 1140px;
+      --nav-h: 56px;
+      color-scheme: dark;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: calc(var(--nav-h) + 24px);
+    }
+
+    body {
+      margin: 0;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.62;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      font-variant-numeric: tabular-nums;
+    }
+
+    a {
+      color: var(--accent-ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-color: rgba(255, 134, 82, 0.4);
+      transition: color 160ms var(--ease-out), text-decoration-color 160ms var(--ease-out);
+    }
+
+    a:hover {
+      color: var(--accent);
+      text-decoration-color: var(--accent);
+    }
+
+    code, pre {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+    }
+
+    code {
+      background-color: var(--surface-subtle);
+      color: #dce3ec;
+      padding: 0.1em 0.36em;
+      border-radius: 3px;
+      overflow-wrap: anywhere;
+    }
+
+    .nowrap {
+      white-space: nowrap;
+    }
+
+    /* Sticky single-line header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: var(--nav-h);
+      background-color: rgba(11, 13, 16, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid transparent;
+      transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+    }
+
+    .topbar.scrolled {
+      border-bottom-color: var(--border);
+      background-color: rgba(18, 21, 26, 0.94);
+    }
+
+    .topbar-inner {
+      max-width: var(--max-w);
+      height: 100%;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      font-size: 1.0625rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      text-decoration: none;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      background-color: var(--accent);
+      border-radius: 2px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .topbar nav {
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .topbar nav::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .nav-links li {
+      margin-bottom: 0;
+    }
+
+    .nav-links a {
+      display: block;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--ink-muted);
+      text-decoration: none;
+      white-space: nowrap;
+      padding: 6px 0;
+      border-bottom: 2px solid transparent;
+      transition: color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+    }
+
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--ink);
+      border-bottom-color: var(--accent);
+    }
+
+    /* Main layout */
+    main {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 36px 24px 88px;
+    }
+
+    .report-header {
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: clamp(2.125rem, 4.1vw, 3.25rem);
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.032em;
+      color: var(--ink);
+      max-width: 28ch;
+    }
+
+    .header-deck {
+      margin: 0 0 22px;
+      font-size: var(--text-body);
+      color: var(--ink-muted);
+      max-width: 65ch;
+    }
+
+    .report-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 28px;
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .report-meta strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Sections */
+    section {
+      padding: 48px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-of-type {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: var(--text-h2);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: var(--text-body);
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+
+    .section-intro {
+      margin: 0 0 28px;
+      color: var(--ink-muted);
+      max-width: 65ch;
+    }
+
+    p {
+      margin: 0 0 14px;
+      max-width: 65ch;
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    ul, ol {
+      margin: 0 0 16px;
+      padding-left: 20px;
+      max-width: 65ch;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    li:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Executive Verdict Band */
+    .verdict-band {
+      margin-top: 28px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 6px;
+      padding: 24px 28px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    .verdict-summary h2 {
+      margin-bottom: 10px;
+    }
+
+    .verdict-summary p {
+      color: var(--ink-muted);
+    }
+
+    .verdict-summary p strong {
+      color: var(--ink);
+    }
+
+    .verdict-facts {
+      border-left: 1px solid var(--border);
+      padding-left: 24px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .fact-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .fact-label {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .fact-value {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Connected segmented control */
+    .segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      background-color: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px;
+      gap: 2px;
+      margin-bottom: 24px;
+      max-width: 100%;
+    }
+
+    .segmented [role="tab"] {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+    }
+
+    .segmented [role="tab"]:hover {
+      color: var(--ink);
+    }
+
+    .segmented [role="tab"][aria-selected="true"] {
+      background-color: #252c37;
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+
+    .segmented [role="tab"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Prevent horizontal blowouts */
+    .arch-stage,
+    .table-wrap,
+    .term-window,
+    .workbench-copy,
+    .blocker-item,
+    .phase {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    /* Data tables */
+    .table-wrap {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: var(--text-sm);
+    }
+
+    thead {
+      background-color: var(--surface-tint);
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      padding: 12px 16px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--ink-muted);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    td strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .col-highlight {
+      background-color: rgba(240, 100, 44, 0.04);
+    }
+
+    .status {
+      display: inline-block;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+      margin-bottom: 4px;
+    }
+
+    .status.good {
+      color: var(--good);
+      background-color: var(--good-soft);
+    }
+
+    .status.warn {
+      color: var(--warn);
+      background-color: var(--warn-soft);
+    }
+
+    .status.bad {
+      color: var(--bad);
+      background-color: var(--bad-soft);
+    }
+
+    .status.info {
+      color: var(--info);
+      background-color: var(--info-soft);
+    }
+
+    .status.neutral {
+      color: var(--ink);
+      background-color: var(--surface-subtle);
+    }
+
+    /* Architecture stage */
+    .arch-stage {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .arch-diagram-wrap {
+      padding: 24px;
+      background-color: #0e1116;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .arch-diagram-wrap svg {
+      display: block;
+      width: 100%;
+      min-width: 700px;
+      height: auto;
+    }
+
+    .arch-notes {
+      padding: 24px 28px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .arch-note p {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    /* Advantages two-column structured list */
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 40px;
+      border-top: 1px solid var(--border);
+    }
+
+    .advantage-item {
+      padding: 24px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .advantage-item p {
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+    }
+
+    .advantage-evidence {
+      font-size: var(--text-sm);
+      font-family: var(--font-mono);
+      color: var(--ink);
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    /* Interactive Feature Workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    .term-window {
+      background-color: var(--term-bg);
+      color: var(--term-fg);
+      border: 1px solid var(--term-border);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .term-chrome {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background-color: var(--term-surface);
+      border-bottom: 1px solid var(--term-border);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--term-muted);
+    }
+
+    .term-title-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .term-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background-color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .term-title-text {
+      color: var(--term-fg);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .term-progress-bar {
+      height: 3px;
+      background-color: #232830;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .term-progress-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--accent);
+      transition: width 240ms var(--ease-out);
+    }
+
+    .term-body {
+      padding: 16px 18px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.65;
+      min-height: 304px;
+      position: relative;
+    }
+
+    .term-line {
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding: 1px 6px;
+      border-radius: 3px;
+      border-left: 2px solid transparent;
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+    }
+
+    .term-line.prompt-active {
+      background-color: rgba(240, 100, 44, 0.14);
+      border-left-color: var(--accent);
+    }
+
+    .term-line.block-member {
+      background-color: rgba(255, 255, 255, 0.04);
+      border-left-color: rgba(240, 100, 44, 0.45);
+    }
+
+    .t-dim { color: #7b8494; }
+    .t-green { color: #7cf29a; }
+    .t-blue { color: #6cb6ff; }
+    .t-yellow { color: #ffd166; }
+    .t-red { color: #ff6b81; }
+    .t-purple { color: #d69cff; }
+    .t-cyan { color: #72ddf7; }
+    .t-orange { color: #ff8c5a; }
+
+    .u-curly-red {
+      text-decoration: underline wavy #ff5c7a;
+      text-underline-offset: 3px;
+    }
+
+    .u-dotted-yellow {
+      text-decoration: underline dotted #ffd166;
+      text-underline-offset: 3px;
+    }
+
+    .u-double-cyan {
+      text-decoration: underline double #72ddf7;
+      text-underline-offset: 3px;
+    }
+
+    .term-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background-color: var(--term-surface);
+      border-top: 1px solid var(--term-border);
+      font-size: var(--text-sm);
+      color: var(--term-muted);
+    }
+
+    .term-control {
+      appearance: none;
+      background-color: #252a33;
+      color: var(--term-fg);
+      border: 1px solid #38404d;
+      border-radius: 4px;
+      padding: 5px 11px;
+      font-family: var(--font-sans);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+    }
+
+    .term-control:hover {
+      background-color: #303744;
+      border-color: #4f596b;
+    }
+
+    .workbench-copy {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+    }
+
+    .workbench-copy h3 {
+      margin-bottom: 10px;
+    }
+
+    .workbench-copy p {
+      color: var(--ink-muted);
+    }
+
+    .workbench-detail-list {
+      margin: 16px 0 0;
+      padding: 16px 0 0;
+      border-top: 1px solid var(--border);
+      list-style: none;
+      display: grid;
+      gap: 10px;
+      font-size: var(--text-sm);
+    }
+
+    .workbench-detail-list li {
+      margin: 0;
+      color: var(--ink-muted);
+    }
+
+    .workbench-detail-list strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Extra feature rows */
+    .feature-rows {
+      margin-top: 32px;
+      border-top: 1px solid var(--border);
+    }
+
+    .feature-row {
+      display: grid;
+      grid-template-columns: minmax(0, 270px) minmax(0, 1fr);
+      gap: 12px 32px;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+      align-items: baseline;
+    }
+
+    .feature-row p {
+      margin: 0;
+      color: var(--ink-muted);
+    }
+
+    /* Blockers grid */
+    .blocker-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .blocker-item {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--bad);
+      border-radius: 6px;
+      padding: 20px 22px;
+    }
+
+    .blocker-item.warn-top {
+      border-top-color: var(--warn);
+    }
+
+    .blocker-item.info-top {
+      border-top-color: var(--info);
+    }
+
+    .blocker-item p {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      margin-bottom: 10px;
+    }
+
+    .blocker-ref {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    /* Ordered Roadmap */
+    .roadmap {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .phase {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .phase-step {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--accent-ink);
+    }
+
+    .phase p {
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    .phase ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .phase li {
+      margin-bottom: 6px;
+    }
+
+    .phase-gate {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: var(--text-sm);
+      color: var(--ink);
+    }
+
+    .decision-note {
+      margin-top: 28px;
+      padding: 20px 24px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .decision-note strong {
+      color: var(--ink);
+    }
+
+    footer {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 28px 24px 48px;
+      border-top: 1px solid var(--border);
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px 24px;
+    }
+
+    @media (max-width: 960px) {
+      .verdict-band,
+      .workbench,
+      .roadmap {
+        grid-template-columns: 1fr;
+      }
+
+      .verdict-facts {
+        border-left: none;
+        border-top: 1px solid var(--border);
+        padding-left: 0;
+        padding-top: 18px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .arch-notes,
+      .split-grid,
+      .blocker-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .feature-row {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 0 16px;
+        gap: 12px;
+      }
+
+      main {
+        padding: 24px 16px 64px;
+      }
+
+      .verdict-band {
+        padding: 20px;
+      }
+
+      .verdict-facts {
+        grid-template-columns: 1fr;
+      }
+
+      section {
+        padding: 36px 0;
+      }
+
+      .nav-links {
+        gap: 14px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Droid Office Architecture</span>
+      </a>
+      <nav aria-label="Report sections">
+        <ul class="nav-links">
+          <li><a href="#verdict">Verdict</a></li>
+          <li><a href="#comparison">Comparison</a></li>
+          <li><a href="#architecture">Architecture</a></li>
+          <li><a href="#features">New features</a></li>
+          <li><a href="#blockers">Blockers</a></li>
+          <li><a href="#audit">Audit</a></li>
+          <li><a href="#roadmap">Roadmap</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="report-header">
+      <h1>Comparing xterm.js, <span class="nowrap">ghostty-web</span>, and wterm for Droid Office</h1>
+      <p class="header-deck">
+        A source-level technical comparison of Droid Office's 5,286-line <code>@xterm/xterm</code> stack against
+        <a href="https://github.com/coder/ghostty-web" target="_blank" rel="noopener noreferrer">coder/ghostty-web</a>
+        and
+        <a href="https://github.com/vercel-labs/wterm" target="_blank" rel="noopener noreferrer">vercel-labs/wterm</a>
+        (including its <code>@wterm/ghostty</code> core), grounded in each project's live codebase, WASM architecture, and open issues as of November 2026.
+      </p>
+      <div class="report-meta">
+        <span><strong>Baseline:</strong> <code>@xterm/xterm@6.0.0</code> + <code>@xterm/headless@6.0.0</code></span>
+        <span><strong>Candidate A:</strong> <code>coder/ghostty-web</code> (<code>v0.4.0</code>, Dec 2025, MIT, 404 KB WASM)</span>
+        <span><strong>Candidate B:</strong> <code>vercel-labs/wterm</code> (<code>v0.6.0</code>, Nov 2026, Apache-2.0, 49 KB / 580 KB Ghostty v1.3.1 WASM)</span>
+      </div>
+
+      <section id="verdict" class="verdict-band" style="padding-bottom: 24px; border-bottom: 1px solid var(--border);">
+        <div class="verdict-summary">
+          <h2>Choose wterm with @wterm/ghostty over coder/ghostty-web</h2>
+          <p>
+            <strong><code>vercel-labs/wterm</code> paired with <code>@wterm/ghostty</code> is dramatically ahead of <code>coder/ghostty-web</code>.</strong> It already ships almost every Ghostty capability you would otherwise have to fork and build yourself: demand-driven shared-frame scheduling with <code>renderingPaused</code>, an opt-in shared WebGL2 renderer backed by accessible DOM text, live <code>setThemeColors()</code> with CSS variables and Mode 2031 dark/light reports, native <code>OSC 133</code> prompt jumping, <code>OSC 7</code> live CWD, <code>Mode 2026</code> synchronized output, curly colored underlines, built-in scrollback search, rectangular selection, and Ghostty v1.3.1 WASM with upstream's page-zeroing fix.
+          </p>
+          <p>
+            <strong>The trade-off is an explicit adapter layer instead of a drop-in xterm import.</strong> Unlike <code>coder/ghostty-web</code>, <code>wterm</code> has its own API (no <code>loadAddon</code> or <code>registerLinkProvider</code>), currently limits Kitty graphics to direct PNG/RGB/RGBA (no <code>U=1</code> Unicode placeholders or animations), and requires a passive-mirror response gate plus a thin DOM click layer for Droid Office's workspace file path links. Keep <code>@xterm/headless</code> on <code>ptyhost.ts</code> during Phase 1 so the client migration stays reversible.
+          </p>
+        </div>
+        <div class="verdict-facts">
+          <div class="fact-row">
+            <span class="fact-label">Frontrunner for Droid Office</span>
+            <span class="fact-value">@wterm/dom + @wterm/ghostty</span>
+          </div>
+          <div class="fact-row">
+            <span class="fact-label">Release health (Nov 2026)</span>
+            <span class="fact-value">wterm v0.6.0 (last wk) vs ghostty-web v0.4.0 (11 mo)</span>
+          </div>
+          <div class="fact-row">
+            <span class="fact-label">Open GitHub issues</span>
+            <span class="fact-value">wterm: 13 open · ghostty-web: 39 open</span>
+          </div>
+          <div class="fact-row">
+            <span class="fact-label">Fragile xterm _core hacks removed</span>
+            <span class="fact-value">~698 lines (pixel scroll + scrollbar)</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section id="comparison">
+      <h2>Head-to-head comparison across every Droid Office requirement</h2>
+      <p class="section-intro">
+        Every row reflects verified source behavior across <code>src/client/ui/terminal.ts</code>, <code>coder/ghostty-web</code>'s <code>main</code> branch, and <code>vercel-labs/wterm@0.6.0</code> (evaluating both its 49 KB built-in Zig core and its 580 KB <code>@wterm/ghostty</code> core).
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Filter comparison criteria" id="cmp-tabs">
+        <button role="tab" type="button" aria-selected="true" data-cmp="all">All criteria (15)</button>
+        <button role="tab" type="button" aria-selected="false" data-cmp="render">Rendering &amp; thermals</button>
+        <button role="tab" type="button" aria-selected="false" data-cmp="vt">VT, Unicode &amp; Kitty</button>
+        <button role="tab" type="button" aria-selected="false" data-cmp="ux">Droid Office UX &amp; API</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Current: xterm.js 6.0</th>
+              <th>coder/ghostty-web (v0.4.0)</th>
+              <th class="col-highlight">vercel-labs/wterm (v0.6.0 + @wterm/ghostty)</th>
+            </tr>
+          </thead>
+          <tbody id="cmp-body">
+            <tr data-cmp="render">
+              <td><strong>VT parser &amp; WASM core</strong></td>
+              <td><span class="status neutral">Pure JS</span><br>Separate <code>@xterm/xterm</code> + <code>@xterm/headless</code> JS engines.</td>
+              <td><span class="status warn">Older Ghostty</span><br>404 KB Zig WASM pinned to Dec 2025 commit <code>5714ed0</code>.</td>
+              <td class="col-highlight"><span class="status good">Pluggable Zig WASM</span><br>49 KB inlined core or 580 KB Ghostty v1.3.1 WASM with upstream page-zeroing fix. Optional <code>WorkerCore</code> off main thread.</td>
+            </tr>
+            <tr data-cmp="render">
+              <td><strong>Renderer &amp; Mac thermals</strong></td>
+              <td><span class="status warn">DOM only</span><br>No WebGL addon enabled; DOM spans cause layout work during heavy agent output.</td>
+              <td><span class="status bad">Busy 60/120Hz rAF</span><br>2D Canvas only, but runs unconditional idle <code>rAF</code> (<code>#208</code>) and repaints every frame at fractional DPR (<code>#198</code>).</td>
+              <td class="col-highlight"><span class="status good">Shared frame + WebGL2</span><br>Demand-driven shared animation frame, <code>renderingPaused</code> for hidden panes, plus opt-in shared-context WebGL2 with DOM text sync.</td>
+            </tr>
+            <tr data-cmp="render">
+              <td><strong>Smooth pixel scroll &amp; scrollbar</strong></td>
+              <td><span class="status warn">698 lines of _core hacks</span><br><code>term-pixel-scroll.ts</code> + <code>term-scrollbar.ts</code> patch xterm internals.</td>
+              <td><span class="status good">Built-in canvas scroll</span><br>Native smooth scroll and fading canvas scrollbar (floors fractional row draw).</td>
+              <td class="col-highlight"><span class="status good">Native browser scroll</span><br>Virtualized DOM scroll container gives native macOS trackpad inertia and CSS scrollbars with zero private-API hacks.</td>
+            </tr>
+            <tr data-cmp="render">
+              <td><strong>Synchronized output (Mode 2026)</strong></td>
+              <td><span class="status bad">Not supported</span><br>Rapid agent TUI box redraws can flash mid-frame.</td>
+              <td><span class="status warn">Mode tracked only</span><br>WASM tracks Mode 2026, but renderer does not hold paints until block close.</td>
+              <td class="col-highlight"><span class="status good">Shipped atomic frames</span><br>Both cores expose Mode 2026 + generation counter; DOM and WebGL hold intermediate frames (1s safety ceiling).</td>
+            </tr>
+            <tr data-cmp="vt">
+              <td><strong>Unicode &amp; grapheme clusters</strong></td>
+              <td><span class="status warn">Unicode 11 addon</span><br>Requires <code>@xterm/addon-unicode11</code>; struggles with ZWJ emoji and Devanagari.</td>
+              <td><span class="status good">Unicode 15.1</span><br>Native Mode 2027 grapheme clusters in WASM + two-pass canvas draw (buffer API still truncates, <code>#200</code>).</td>
+              <td class="col-highlight"><span class="status good">Full graphemes + VS15</span><br>Both cores keep full grapheme clusters, ZWJ families, and VS15 text-presentation narrowing intact through selection, copy, and search.</td>
+            </tr>
+            <tr data-cmp="vt">
+              <td><strong>Kitty Graphics Protocol (APC G)</strong></td>
+              <td><span class="status good">Custom 1,137 lines</span><br><code>term-kitty.ts</code> supports direct placements, <code>U=1</code> placeholders, animations, and click-to-expand.</td>
+              <td><span class="status bad">Ignored in WASM</span><br><code>terminal.zig</code> no-ops APC; requires keeping full <code>term-kitty.ts</code> splitter + overlay.</td>
+              <td class="col-highlight"><span class="status warn">Direct PNG/RGB/RGBA built-in</span><br><code>@wterm/ghostty</code> natively renders direct Kitty images + <code>CSI 14/16 t</code> geometry (32 MiB cap), but omits <code>U=1</code> placeholders and animations.</td>
+            </tr>
+            <tr data-cmp="vt">
+              <td><strong>Kitty Keyboard &amp; modifyOtherKeys</strong></td>
+              <td><span class="status warn">Custom ~500 lines</span><br><code>src/shared/kitty.ts</code> tracks CSI u stacks in TS; no <code>modifyOtherKeys</code> level 2.</td>
+              <td><span class="status warn">WASM KeyEncoder</span><br>Parses CSI u in WASM, but drops <code>Alt+&lt;key&gt;</code> Meta prefix (<code>#203</code>) and misses <code>Ctrl+V</code> (<code>#148</code>).</td>
+              <td class="col-highlight"><span class="status good">Native Kitty + level 2</span><br>Reads Ghostty's active CSI u stacks natively, supports <code>modifyOtherKeys</code> level 2, and encodes Alt as ESC prefix (note macOS <code>Ctrl+V</code> bug <code>#267</code>).</td>
+            </tr>
+            <tr data-cmp="vt">
+              <td><strong>Shell integration (OSC 133) &amp; CWD (OSC 7)</strong></td>
+              <td><span class="status bad">None built in</span><br>Would require custom OSC parser hooks and marker tracking.</td>
+              <td><span class="status warn">Parsed, not exposed</span><br>WASM marks <code>semantic_prompt</code> internally but exports no JS API; drops <code>OSC 7</code>.</td>
+              <td class="col-highlight"><span class="status good">Shipped APIs</span><br><code>onShellIntegration({ phase, exitCode })</code>, <code>scrollToPrompt(-1 | 1)</code>, and <code>onWorkingDirectory(uri)</code> work out of the box with <code>@wterm/ghostty</code>.</td>
+            </tr>
+            <tr data-cmp="vt">
+              <td><strong>SGR underline styles &amp; colors</strong></td>
+              <td><span class="status warn">Basic underline</span><br>Single underline; 3D laptop frames strip underline/italic entirely.</td>
+              <td><span class="status warn">Single bit only</span><br><code>GhosttyCell</code> collapses underline styles to 1 bit; no underline RGB.</td>
+              <td class="col-highlight"><span class="status good">5 styles + SGR 58 RGB</span><br><code>@wterm/ghostty</code> renders single, double, curly, dotted, and dashed colored underlines across viewport, scrollback, and reflow.</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>Live themes, glass bg &amp; lineHeight</strong></td>
+              <td><span class="status good">All supported</span><br><code>term.options.theme</code>, <code>allowTransparency</code>, <code>lineHeight</code>, and <code>minimumContrastRatio: 4.5</code>.</td>
+              <td><span class="status bad">Mostly missing</span><br>Live theme updates log a warning; no <code>lineHeight</code> (<code>#216</code>) or min contrast (<code>#217</code>).</td>
+              <td class="col-highlight"><span class="status good">CSS vars + Mode 2031</span><br>Live <code>setThemeColors()</code>, transparent CSS backgrounds, <code>--term-line-height</code>, OSC 10/11/12 overrides, and Mode 2031 dark/light reports. Still lacks <code>minimumContrastRatio</code>.</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>File path links &amp; OSC 8</strong></td>
+              <td><span class="status good">Full custom support</span><br><code>registerLinkProvider</code> + <code>linkHandler</code> power <code>TerminalPathLinksAddon</code>.</td>
+              <td><span class="status warn">Provider API, buggy buffer</span><br>Has <code>registerLinkProvider</code> + OSC 8, but <code>buffer.ts</code> hardcodes scrollback <code>isWrapped = false</code> and drops empty spaces (<code>#205</code>).</td>
+              <td class="col-highlight"><span class="status warn">OSC 8 HTTP(S) only</span><br>Native <code>&lt;a&gt;</code> anchors for HTTP(S) OSC 8, but no <code>registerLinkProvider</code> or <code>file://</code> handler; needs a thin DOM click/hover layer for workspace paths.</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>Search, selection &amp; accessibility</strong></td>
+              <td><span class="status warn">Basic selection</span><br>No built-in search UI; screen-reader mode is heavy DOM opt-in.</td>
+              <td><span class="status bad">No search or a11y</span><br>Canvas-only selection; no search API; no screen-reader DOM (<code>#187</code>).</td>
+              <td class="col-highlight"><span class="status good">Best-in-class built in</span><br>Incremental scrollback <code>search()</code>, Alt-drag <code>selectRectangle()</code>, reflow-tracked selection, <code>readText()</code>, ARIA textbox, <code>announceOutput</code>, and <code>WebMCP</code>.</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>Passive mirror query suppression</strong></td>
+              <td><span class="status good">Parser hooks</span><br><code>term.parser.registerCsiHandler</code> silences mirror replies cleanly.</td>
+              <td><span class="status bad">No parser API</span><br>Unconditionally emits DSR/DA replies to <code>onData</code>; needs fork flag.</td>
+              <td class="col-highlight"><span class="status warn">Needs thin response gate</span><br>Drains core replies to <code>onData</code> automatically; Droid Office must add a passive-mirror flag or wrap <code>core.getResponse()</code> to return <code>null</code>.</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>Server headless &amp; snapshot replay</strong></td>
+              <td><span class="status good">@xterm/headless</span><br><code>SerializeAddon</code> powers reconnect snapshots in <code>ptyhost.ts</code>.</td>
+              <td><span class="status warn">Node WASM, no serializer</span><br>Runs in Node, but no <code>SerializeAddon</code> equivalent; memory bugs on free (<code>#141</code>, <code>#210</code>).</td>
+              <td class="col-highlight"><span class="status warn">Headless core, no serializer</span><br><code>@wterm/core</code> and <code>@wterm/ghostty</code> run headless with clean row-wrap metadata, but lack ANSI serialization (defer <code>ptyhost</code> to Phase 3).</td>
+            </tr>
+            <tr data-cmp="ux">
+              <td><strong>API migration effort &amp; velocity</strong></td>
+              <td><span class="status neutral">Status quo</span><br>Mature, stable, slow to adopt modern terminal specs.</td>
+              <td><span class="status bad">Easy import, stalled repo</span><br>xterm-like API, but last npm release Dec 2025 (<code>v0.4.0</code>), 39 open issues, unanswered roadmap (<code>#156</code>).</td>
+              <td class="col-highlight"><span class="status info">New API, high velocity</span><br>Non-xterm API requires an adapter module, but ships actively (31 releases, <code>v0.6.0</code> Nov 16 2026, 13 open issues, Apache-2.0).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>How the terminal pipeline changes under each architecture</h2>
+      <p class="section-intro">
+        Droid Office runs four coordinated terminal surfaces: the detached Node <code>ptyhost.ts</code> daemon, Electron + Web Companion terminals, 3D desk laptop textures, and the offline Android WebView. Switch topologies below to inspect how each candidate fits.
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Architecture topology view" id="arch-tabs">
+        <button role="tab" type="button" aria-selected="true" data-arch="current">Current xterm.js</button>
+        <button role="tab" type="button" aria-selected="false" data-arch="wterm">Recommended: wterm + @wterm/ghostty</button>
+        <button role="tab" type="button" aria-selected="false" data-arch="ghosttyweb">Alternative: coder/ghostty-web</button>
+        <button role="tab" type="button" aria-selected="false" data-arch="unified">Phase 3: Unified Ghostty WASM</button>
+      </div>
+
+      <div class="arch-stage">
+        <div class="arch-diagram-wrap" id="arch-diagram"></div>
+        <div class="arch-notes" id="arch-notes"></div>
+      </div>
+    </section>
+
+    <section id="advantages">
+      <h2>Why wterm's design solves problems ghostty-web still struggles with</h2>
+      <p class="section-intro">
+        Both <code>coder/ghostty-web</code> and <code>@wterm/ghostty</code> compile upstream Ghostty into WebAssembly. The real architectural divide is everything built around the WASM boundary: scheduling, rendering, theming, memory safety, and browser ergonomics.
+      </p>
+
+      <div class="split-grid">
+        <article class="advantage-item">
+          <h3>Hybrid WebGL2 + DOM gives speed without sacrificing native browser UX</h3>
+          <p>
+            <code>coder/ghostty-web</code> draws solely to a 2D canvas, which forces it to reimplement text selection, copy, scrollbars, and links from scratch (and leaves screen readers blind, <code>#187</code>). <code>wterm</code> defaults to a virtualized DOM with a single canvas behind it for backgrounds/blocks, and offers <code>renderer: "webgl"</code> (one shared WebGL2 context across all panes!) that syncs DOM text on idle or pointer/wheel contact.
+          </p>
+          <div class="advantage-evidence">@wterm/dom PR #250: shared WebGL2 glyph atlas across panes<br>PR #257: shared animation frame cuts 64-pane style recalc 18% -> 6%</div>
+        </article>
+
+        <article class="advantage-item">
+          <h3>Demand-driven frames + renderingPaused protect Electron 120 FPS thermals</h3>
+          <p>
+            <code>coder/ghostty-web</code> runs an infinite <code>requestAnimationFrame</code> loop even when idle or hidden (<code>#208</code>). <code>wterm</code> schedules a single shared frame only when bytes arrive, automatically pauses when <code>document.hidden</code>, and exposes <code>renderingPaused</code> so Droid Office can freeze painting on Thread View or off-screen Web Companion tabs while keeping PTY state current.
+          </p>
+          <div class="advantage-evidence">wterm.setRenderingPaused(true) · auto-pauses on hidden tab<br>Compare: ghostty-web open #208 (idle burn) + #198 (fractional DPR repaint)</div>
+        </article>
+
+        <article class="advantage-item">
+          <h3>CSS custom properties + Mode 2031 match Droid Office Companion themes</h3>
+          <p>
+            Droid Office retints open terminals dynamically for transparent Companion glass themes (<code>term-theme.ts</code>) and lets users change <code>lineHeight</code> live (<code>terminal-prefs.ts</code>). <code>wterm</code> drives every color and line height from CSS custom properties plus live <code>setThemeColors()</code>, and adds <code>Mode 2031</code> dark/light notifications so Claude Code and Droid CLI adapt their palettes automatically.
+          </p>
+          <div class="advantage-evidence">PR #277 (v0.6.0): CSI ? 996 n / CSI ? 997 ; 1|2 n dark/light scheme<br>CSS vars: --term-bg, --term-fg, --term-line-height, --term-color-0..15</div>
+        </article>
+
+        <article class="advantage-item">
+          <h3>Ghostty v1.3.1 WASM already fixes upstream memory bugs</h3>
+          <p>
+            <code>@wterm/ghostty</code> compiles Ghostty v1.3.1 reproducibly from source (verified byte-for-byte in CI via Docker) and already includes Ghostty's upstream WASM page-zeroing commit (<code>420de12</code>), plus tracked cell pins (<code>trackPosition</code>) and bounded 32 MiB Kitty graphics storage. <code>coder/ghostty-web</code> remains pinned to a Dec 2025 Ghostty commit with open WASM trap issues (<code>#141</code>, <code>#210</code>, <code>#215</code>).
+          </p>
+          <div class="advantage-evidence">@wterm/ghostty: ghostty v1.3.1 + Wuffs freestanding PNG decoder<br>Built-in core fallback: ~49 KB base64-inlined WASM (zero asset config)</div>
+        </article>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>New product features unlocked for Droid Office</h2>
+      <p class="section-intro">
+        Moving off xterm.js unlocks a wave of modern terminal features. With <code>coder/ghostty-web</code>, almost all of these require custom WASM patches; with <code>vercel-labs/wterm</code> + <code>@wterm/ghostty</code>, four of the five are already shipped in <code>v0.6.0</code>.
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Feature preview tabs" id="feature-tabs">
+        <button role="tab" type="button" aria-selected="true" data-feature="osc133">OSC 133 &amp; Thread sync</button>
+        <button role="tab" type="button" aria-selected="false" data-feature="mode2026">Mode 2026 TUI frames</button>
+        <button role="tab" type="button" aria-selected="false" data-feature="osc94">CWD, Mode 2031 &amp; OSC 9;4</button>
+        <button role="tab" type="button" aria-selected="false" data-feature="underlines">Underlines &amp; Unicode 15.1</button>
+        <button role="tab" type="button" aria-selected="false" data-feature="wtermExclusive">WebGL2, search &amp; WebMCP</button>
+      </div>
+
+      <div class="workbench">
+        <div class="term-window" aria-live="polite">
+          <div class="term-chrome">
+            <span class="term-title-group">
+              <span class="term-dot" aria-hidden="true"></span>
+              <span class="term-title-text" id="wb-title">Droid · Atlas · Raw TTY</span>
+            </span>
+            <span id="wb-status">OSC 133 active</span>
+          </div>
+          <div class="term-progress-bar">
+            <div class="term-progress-fill" id="wb-progress"></div>
+          </div>
+          <div class="term-body" id="wb-screen"></div>
+          <div class="term-footer">
+            <span id="wb-hint">Jump cleanly between commands in Raw TTY</span>
+            <button type="button" class="term-control" id="wb-action">Jump to next prompt</button>
+          </div>
+        </div>
+
+        <div class="workbench-copy" id="wb-copy"></div>
+      </div>
+
+      <div class="feature-rows">
+        <div class="feature-row">
+          <h3>Higher-fidelity 3D desk screens and Mission Control live tiles</h3>
+          <p>
+            Today <code>src/server/screen-frame.ts</code> strips italic, underline, and strikethrough and emits only <code>FLAG_BOLD | FLAG_DIM | FLAG_INVERSE</code> runs for 3D laptops. Unifying on a Ghostty WASM core in Phase 3 lets 3D monitors and companion overview cards render full RGB, underline styles, and real-time shell phase badges (Ready, Running, Exit N).
+          </p>
+        </div>
+        <div class="feature-row">
+          <h3>Rectangular column selection &amp; OSC 52 clipboard review</h3>
+          <p>
+            <code>@wterm/dom</code> + <code>@wterm/ghostty</code> ships Alt/Option-drag rectangular selection (for copying columns out of tables or log prefixes) and opt-in <code>onClipboardWrite</code> for <code>OSC 52</code>, so remote SSH or cloud workers inside Droid Office can propose clipboard copies safely through a review toast.
+          </p>
+        </div>
+        <div class="feature-row">
+          <h3>WebMCP &amp; structured readText() for Orchestrator / eval tooling</h3>
+          <p>
+            <code>wterm</code> ships <code>term.readText()</code> (soft-wrap joined plain text across retained history) and optional <code>webmcp</code> tool registration (including <code>readOnly: true</code>). That fits naturally alongside Droid Office's <code>window.office</code> automation harness and Mission Control Orchestrator inspection workflows.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="blockers">
+      <h2>Critical gaps and open bugs verified in both repositories</h2>
+      <p class="section-intro">
+        Neither candidate is a zero-risk swap. Switch views below to inspect the exact source-level gaps in <code>vercel-labs/wterm</code> versus <code>coder/ghostty-web</code> before committing engineering time.
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Blockers view selector" id="blocker-tabs">
+        <button role="tab" type="button" aria-selected="true" data-blocker="wterm">wterm gaps &amp; bugs (6)</button>
+        <button role="tab" type="button" aria-selected="false" data-blocker="ghosttyweb">coder/ghostty-web gaps &amp; bugs (6)</button>
+      </div>
+
+      <div class="blocker-grid" id="blocker-grid"></div>
+      <p id="blocker-footnote"></p>
+    </section>
+
+    <section id="audit">
+      <h2>File-by-file Droid Office impact matrix</h2>
+      <p class="section-intro">
+        Every xterm-touching module in Droid Office compared side-by-side under <code>coder/ghostty-web</code> and <code>vercel-labs/wterm</code> (<code>@wterm/dom</code> + <code>@wterm/ghostty</code>).
+      </p>
+
+      <div class="segmented" role="tablist" aria-label="Filter codebase audit table" id="audit-tabs">
+        <button role="tab" type="button" aria-selected="true" data-filter="all">All modules (11)</button>
+        <button role="tab" type="button" aria-selected="false" data-filter="wterm-win">wterm clear win (5)</button>
+        <button role="tab" type="button" aria-selected="false" data-filter="shared-work">Adapter work needed (4)</button>
+        <button role="tab" type="button" aria-selected="false" data-filter="defer">Defer to Phase 3 (2)</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Droid Office module</th>
+              <th>Lines</th>
+              <th>Under coder/ghostty-web</th>
+              <th class="col-highlight">Under vercel-labs/wterm (@wterm/ghostty)</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body">
+            <tr data-cat="wterm-win">
+              <td><strong><code>src/client/term-pixel-scroll.ts</code> &amp; <code>term-scrollbar.ts</code></strong></td>
+              <td>698</td>
+              <td><span class="status good">Remove / shrink</span><br>Built-in smooth canvas scroll + fading scrollbar, though canvas floors fractional row draws.</td>
+              <td class="col-highlight"><span class="status good">Delete entirely</span><br>Native virtualized DOM scroll gives real macOS trackpad inertia and standard CSS scrollbars with zero <code>_core</code> hacks.</td>
+            </tr>
+            <tr data-cat="wterm-win">
+              <td><strong><code>src/client/ui/terminal-prefs.ts</code> &amp; <code>term-theme.ts</code></strong></td>
+              <td>155</td>
+              <td><span class="status bad">Blocker</span><br>Missing live theme updates, <code>lineHeight</code> (<code>#216</code>), <code>minimumContrastRatio</code> (<code>#217</code>), and <code>optionIsMeta</code> (<code>#203</code>).</td>
+              <td class="col-highlight"><span class="status good">Mostly native</span><br>CSS <code>--term-line-height</code>, transparent glass bg, live <code>setThemeColors()</code>, and Mode 2031 work today. Only <code>minimumContrastRatio</code> and optional <code>optionIsMeta=false</code> need small shims.</td>
+            </tr>
+            <tr data-cat="wterm-win">
+              <td><strong><code>src/shared/kitty.ts</code> (keyboard half)</strong></td>
+              <td>~500</td>
+              <td><span class="status warn">Partial simplify</span><br>WASM parses CSI u, but input handler still drops Alt Meta (<code>#203</code>) and Ctrl+V (<code>#148</code>).</td>
+              <td class="col-highlight"><span class="status good">Delete custom TS stack</span><br><code>@wterm/ghostty</code> reads Ghostty's CSI u stacks directly and adds <code>modifyOtherKeys</code> level 2. Watch macOS <code>Ctrl+V</code> fix (<code>#267</code>).</td>
+            </tr>
+            <tr data-cat="wterm-win">
+              <td><strong>Unicode, search &amp; accessibility</strong></td>
+              <td>All clients</td>
+              <td><span class="status warn">Unicode 15.1 only</span><br>Fixes complex scripts, but adds no search and breaks screen readers (<code>#187</code>).</td>
+              <td class="col-highlight"><span class="status good">Complete upgrade</span><br>Full graphemes + VS15, incremental scrollback <code>search()</code>, rectangular selection, ARIA textbox, and <code>announceOutput</code>.</td>
+            </tr>
+            <tr data-cat="wterm-win">
+              <td><strong><code>tools/android-terminal.mjs</code></strong></td>
+              <td>48</td>
+              <td><span class="status warn">Verify CSP / WASM</span><br>Must work around <code>data:</code> WASM loading (<code>#188</code>) and mobile touch bugs.</td>
+              <td class="col-highlight"><span class="status good">Touch-tested + clean</span><br>Built-in core is 49 KB base64-inlined (zero asset fetch) or serve <code>@wterm/ghostty/ghostty-vt.wasm</code>; iOS/touch backspace and IME preedit already hardened in <code>input.ts</code>.</td>
+            </tr>
+            <tr data-cat="shared-work">
+              <td><strong><code>src/client/ui/terminal.ts</code></strong></td>
+              <td>1,046</td>
+              <td><span class="status bad">API traps</span><br>Similar API shape, but inverted custom key handler (<code>#192</code>), idle <code>rAF</code> burn (<code>#208</code>), and WASM teardown traps (<code>#141</code>).</td>
+              <td class="col-highlight"><span class="status warn">Write WTerm adapter</span><br>Replace xterm calls with a clean adapter wrapping <code>WTerm</code>, capture-phase keydown for <code>Ctrl+]</code> / <code>Shift+Esc</code>, and <code>setRenderingPaused(threadView)</code>.</td>
+            </tr>
+            <tr data-cat="shared-work">
+              <td><strong><code>src/client/term-mirror.ts</code></strong></td>
+              <td>134</td>
+              <td><span class="status bad">Blocker</span><br>No <code>term.parser</code> for <code>suppressMirrorQueries</code>; <code>term.write('', cb)</code> throws (<code>#199</code>).</td>
+              <td class="col-highlight"><span class="status warn">Wrap core.getResponse()</span><br>Create a thin proxy around <code>GhosttyCore</code> whose <code>getResponse()</code> returns <code>null</code> on passive mirrors so <code>ptyhost.ts</code> remains the sole query responder.</td>
+            </tr>
+            <tr data-cat="shared-work">
+              <td><strong><code>src/client/ui/terminal-path-links.ts</code></strong></td>
+              <td>194</td>
+              <td><span class="status bad">Buffer bugs</span><br>Has <code>registerLinkProvider</code>, but <code>buffer.ts</code> hardcodes scrollback <code>isWrapped = false</code> and drops empty spaces (<code>#205</code>).</td>
+              <td class="col-highlight"><span class="status warn">DOM link overlay</span><br>No <code>registerLinkProvider</code>; attach Cmd/Ctrl hover+click handler on <code>.term-row</code> DOM nodes using <code>getRowMetadata()</code> soft-wrap flags to resolve paths against <code>/api/term/paths</code>.</td>
+            </tr>
+            <tr data-cat="shared-work">
+              <td><strong><code>src/client/term-kitty.ts</code> (graphics half)</strong></td>
+              <td>1,137</td>
+              <td><span class="status neutral">Keep full overlay</span><br>Ghostty WASM ignores APC G; keep splitter + canvas overlay.</td>
+              <td class="col-highlight"><span class="status warn">Decide U=1 / animation</span><br>Direct PNG/RGB/RGBA works natively in <code>@wterm/ghostty</code> (deletes ~70% of file), unless Droid Office needs <code>U=1</code> Unicode placeholders and animated frames.</td>
+            </tr>
+            <tr data-cat="defer">
+              <td><strong><code>src/server/screen.ts</code> &amp; <code>ptyhost.ts</code></strong></td>
+              <td>389</td>
+              <td><span class="status warn">Defer to Phase 3</span><br>No <code>SerializeAddon</code>; memory safety issues make daemon use risky today.</td>
+              <td class="col-highlight"><span class="status warn">Defer to Phase 3</span><br>Keep <code>@xterm/headless</code> + <code>SerializeAddon</code> during client pilot so zero <code>PTY_PROTOCOL</code> bump or reconnect risk.</td>
+            </tr>
+            <tr data-cat="defer">
+              <td><strong><code>src/server/screen-frame.ts</code></strong></td>
+              <td>339</td>
+              <td><span class="status neutral">Phase 3 win</span><br>16-byte packed cells can feed richer 3D laptop frames later.</td>
+              <td class="col-highlight"><span class="status neutral">Phase 3 win</span><br><code>GhosttyCore</code> headless cell reads include RGB, 5 underline styles, wrap flags, and shell phase for 3D laptops and Mission Control.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="roadmap">
+      <h2>Recommended three-phase migration plan</h2>
+      <p class="section-intro">
+        Target <code>@wterm/dom</code> + <code>@wterm/ghostty</code> as the primary replacement engine. Keep the detached PTY host on <code>@xterm/headless</code> during the pilot so every step is benchmarked with real Electron thermals and remains instantly reversible.
+      </p>
+
+      <div class="roadmap">
+        <article class="phase">
+          <span class="phase-step">Phase 1 · 1 to 2 weeks</span>
+          <h3>Build the Droid Office WTerm adapter</h3>
+          <p>
+            Wrap <code>@wterm/dom</code> + <code>@wterm/ghostty</code> behind a clean <code>TerminalEngine</code> interface alongside xterm.js in <code>src/client/</code>.
+          </p>
+          <ul>
+            <li>Proxy <code>GhosttyCore.getResponse()</code> to return <code>null</code> on passive mirrors so <code>ptyhost.ts</code> stays the sole PTY query responder.</li>
+            <li>Port <code>TerminalPathLinksAddon</code> to a Cmd/Ctrl hover+click DOM handler over <code>.term-row</code> using <code>getRowMetadata()</code> soft-wrap flags.</li>
+            <li>Wire capture-phase shortcuts (<code>Ctrl+]</code>, <code>Shift+Esc</code>, macOS <code>Ctrl+V</code> workaround for <code>#267</code>), live <code>setThemeColors()</code>, and <code>setRenderingPaused(threadView)</code>.</li>
+          </ul>
+          <div class="phase-gate"><strong>Exit gate:</strong> Toggle between xterm and wterm in Settings with full parity on themes, path links, drag-drop uploads, and Kitty direct images.</div>
+        </article>
+
+        <article class="phase">
+          <span class="phase-step">Phase 2 · 1 week</span>
+          <h3>Benchmark thermals &amp; ship immediate UX wins</h3>
+          <p>
+            Measure real-world Electron performance and unlock the features <code>@wterm/ghostty</code> already gives you for free.
+          </p>
+          <ul>
+            <li>Run counterbalanced ABBA trials in <code>tools/frame-bench/</code> (<code>office-thermals</code> + <code>performance-proof</code>) comparing xterm DOM vs wterm DOM vs wterm WebGL2 (monitoring <code>#296</code> and <code>#302</code>).</li>
+            <li>Ship built-in Cmd+F scrollback search, Alt-drag rectangular selection, Mode 2026 tear-free TUI frames, Mode 2031 dark/light reports, and curly colored underlines.</li>
+            <li>Wire <code>onShellIntegration</code> + <code>scrollToPrompt()</code> to jump between commands and link Thread View cards to Raw TTY rows, plus <code>onWorkingDirectory</code> for relative path links.</li>
+          </ul>
+          <div class="phase-gate"><strong>Exit gate:</strong> Verified lower or equal Mac CPU/GPU thermals at 120 FPS and clean soak testing across Electron and Web Companion.</div>
+        </article>
+
+        <article class="phase">
+          <span class="phase-step">Phase 3 · 2+ weeks</span>
+          <h3>Retire xterm across Android and ptyhost.ts</h3>
+          <p>
+            Once the desktop client pilot replaces xterm as the default, consolidate the remaining two surfaces onto the same Ghostty WASM core.
+          </p>
+          <ul>
+            <li>Migrate Android WebView (<code>android/app/src/main/assets/terminal/</code>) onto <code>@wterm/dom</code> + <code>@wterm/ghostty</code> (or 49 KB built-in core for ultra-fast cold start), dropping <code>xterm.mjs</code> and <code>pixel-scroll.js</code>.</li>
+            <li>Replace <code>@xterm/headless</code> in <code>ptyhost.ts</code> with headless <code>@wterm/ghostty</code> + binary viewport snapshots (bumping <code>PTY_PROTOCOL</code> once) and feed richer RGB/underline/phase data to 3D laptops.</li>
+            <li>Remove all six <code>@xterm/*</code> packages and ~700+ lines of private-API shims.</li>
+          </ul>
+          <div class="phase-gate"><strong>Exit gate:</strong> Single Ghostty v1.3.1 WASM core across all 4 surfaces; zero <code>@xterm/*</code> dependencies left in <code>package.json</code>.</div>
+        </article>
+      </div>
+
+      <div class="decision-note">
+        <strong>When would coder/ghostty-web still make sense instead of wterm?</strong> Only if you want minimal TypeScript churn in <code>src/client/ui/terminal.ts</code> and are willing to fork <code>coder/ghostty-web</code> to fix its 7 blockers yourself (idle <code>rAF</code> burn, live themes, <code>lineHeight</code>, <code>optionIsMeta</code>, WASM teardown bugs, and buffer wrap flags). For Droid Office, writing a clean ~350-line adapter around actively maintained <code>vercel-labs/wterm</code> costs less engineering effort than maintaining a divergent fork of <code>coder/ghostty-web</code>, and ships far more user-facing capabilities on day one.
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Prepared for Droid Office from local codebase audit, <code>coder/ghostty-web</code> (<code>main</code>), and <code>vercel-labs/wterm</code> (<code>v0.6.0</code>, Nov 2026).</span>
+    <span>Key references: <code>src/client/ui/terminal.ts</code>, <code>src/server/screen.ts</code>, <code>wterm.dev/ghostty</code>, <code>patches/ghostty-wasm-api.patch</code></span>
+  </footer>
+
+  <script>
+    (() => {
+      // Sticky topbar separation & active section link
+      const topbar = document.getElementById('topbar');
+      const navLinks = Array.from(document.querySelectorAll('.nav-links a'));
+      const sections = navLinks
+        .map((a) => document.querySelector(a.getAttribute('href')))
+        .filter(Boolean);
+
+      const onScroll = () => {
+        topbar.classList.toggle('scrolled', window.scrollY > 12);
+        const offset = window.scrollY + 120;
+        let currentId = sections[0]?.id || '';
+        for (const sec of sections) {
+          if (sec.offsetTop <= offset) currentId = sec.id;
+        }
+        for (const link of navLinks) {
+          link.classList.toggle('active', link.getAttribute('href') === `#${currentId}`);
+        }
+      };
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // 1. Head-to-head Comparison Filter
+      const cmpTabs = document.getElementById('cmp-tabs');
+      const cmpRows = Array.from(document.querySelectorAll('#cmp-body tr'));
+      cmpTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        const filter = btn.dataset.cmp;
+        for (const tab of cmpTabs.querySelectorAll('[role="tab"]')) {
+          tab.setAttribute('aria-selected', String(tab === btn));
+        }
+        for (const row of cmpRows) {
+          row.hidden = filter !== 'all' && row.dataset.cmp !== filter;
+        }
+      });
+
+      // 2. Architecture Switcher (4 topologies)
+      const archData = {
+        current: {
+          svg: `
+            <svg viewBox="0 0 960 280" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Current xterm.js 4-surface architecture">
+              <defs>
+                <marker id="arr-cur" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c8798"/>
+                </marker>
+              </defs>
+              <rect x="16" y="88" width="160" height="104" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="32" y="116" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">node-pty</text>
+              <text x="32" y="138" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Droid CLI / shells</text>
+              <text x="32" y="158" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Raw ANSI + APC G</text>
+              <text x="32" y="176" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">OSC 8 / CSI u</text>
+
+              <line x1="176" y1="140" x2="226" y2="140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-cur)"/>
+
+              <rect x="232" y="42" width="232" height="196" rx="6" fill="#151921" stroke="#f0642c" stroke-width="1.5"/>
+              <text x="248" y="70" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">ptyhost.ts (Node daemon)</text>
+              <text x="248" y="94" fill="#ff8652" font-family="IBM Plex Mono, monospace" font-size="12">@xterm/headless@6.0.0</text>
+              <text x="248" y="114" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">+ addon-serialize</text>
+              <text x="248" y="134" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">+ addon-unicode11</text>
+              <line x1="248" y1="150" x2="448" y2="150" stroke="#28303d"/>
+              <text x="248" y="172" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">screen.ts: custom CSI/OSC</text>
+              <text x="248" y="192" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">screen-frame.ts: Run[]</text>
+              <text x="248" y="212" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">ANSI replay snapshots</text>
+
+              <path d="M 464 80 C 510 80, 510 56, 560 56" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-cur)"/>
+              <path d="M 464 140 L 560 140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-cur)"/>
+              <path d="M 464 200 C 510 200, 510 226, 560 226" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-cur)"/>
+
+              <rect x="566" y="16" width="378" height="78" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="42" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Electron 3D Office &amp; Web Companion</text>
+              <text x="582" y="64" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">@xterm/xterm DOM + fit + web-links + unicode11</text>
+              <text x="582" y="82" fill="#fbbf24" font-family="IBM Plex Mono, monospace" font-size="12">+ 2,029 lines custom Kitty / _core scroll hacks</text>
+
+              <rect x="566" y="106" width="378" height="68" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="132" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">3D Desk Laptops &amp; Companion Previews</text>
+              <text x="582" y="154" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Stripped Run[] frames (bold/dim/inverse only)</text>
+
+              <rect x="566" y="186" width="378" height="78" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="212" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Android WebView Companion</text>
+              <text x="582" y="234" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Vendored xterm.mjs + xterm.css + unicode11</text>
+              <text x="582" y="252" fill="#fbbf24" font-family="IBM Plex Mono, monospace" font-size="12">+ esbuild bundle of term-pixel-scroll.ts</text>
+            </svg>
+          `,
+          notes: [
+            { title: 'Two JS emulators in lockstep', body: 'The server runs @xterm/headless while clients run @xterm/xterm DOM, synchronized via SerializeAddon ANSI string replay plus custom Kitty suffixes.' },
+            { title: 'Heavy private-API maintenance', body: 'Pixel-smooth scrolling and auto-hide scrollbars hook xterm internals (_core._viewport and _rowFactory), creating upgrade fragility on every major xterm release.' },
+            { title: 'DOM layout pressure', body: 'Every visible terminal row produces DOM spans that force Chromium style and layout passes during rapid agent streaming, competing with Three.js in Electron.' }
+          ]
+        },
+        wterm: {
+          svg: `
+            <svg viewBox="0 0 960 280" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Recommended Phase 1 wterm with @wterm/ghostty client architecture">
+              <defs>
+                <marker id="arr-wt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c8798"/>
+                </marker>
+                <marker id="arr-wt-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+                </marker>
+              </defs>
+              <rect x="16" y="88" width="160" height="104" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="32" y="116" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">node-pty</text>
+              <text x="32" y="138" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Droid CLI / shells</text>
+              <text x="32" y="158" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">OSC 133 / 7 / 52</text>
+              <text x="32" y="176" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Mode 2026 &amp; 2031</text>
+
+              <line x1="176" y1="140" x2="226" y2="140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-wt)"/>
+
+              <rect x="232" y="54" width="232" height="172" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="248" y="82" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">ptyhost.ts (Unchanged)</text>
+              <text x="248" y="106" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">@xterm/headless stays</text>
+              <text x="248" y="126" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Sole PTY query responder</text>
+              <text x="248" y="146" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">SerializeAddon snapshots</text>
+              <text x="248" y="176" fill="#4ade80" font-family="IBM Plex Mono, monospace" font-size="12">Instant Settings rollback</text>
+
+              <path d="M 464 80 C 510 80, 510 56, 560 56" stroke="#4ade80" stroke-width="1.75" marker-end="url(#arr-wt-g)"/>
+              <path d="M 464 140 L 560 140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-wt)"/>
+              <path d="M 464 200 C 510 200, 510 226, 560 226" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-wt)"/>
+
+              <rect x="566" y="12" width="378" height="86" rx="6" fill="rgba(74, 222, 128, 0.1)" stroke="#4ade80" stroke-width="1.5"/>
+              <text x="582" y="38" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Electron &amp; Web Companion (@wterm/dom)</text>
+              <text x="582" y="59" fill="#4ade80" font-family="IBM Plex Mono, monospace" font-size="12">@wterm/ghostty v1.3.1 + shared WebGL2 / DOM</text>
+              <text x="582" y="78" fill="#dce3ec" font-family="IBM Plex Mono, monospace" font-size="12">OSC 133, Mode 2026/2031, Search, CSS Themes</text>
+
+              <rect x="566" y="108" width="378" height="66" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="134" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">3D Desk Laptops &amp; Companion Previews</text>
+              <text x="582" y="156" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Unchanged Run[] pipeline during client pilot</text>
+
+              <rect x="566" y="186" width="378" height="78" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="212" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Android WebView Companion</text>
+              <text x="582" y="234" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Migrates in Phase 3 (49 KB or Ghostty WASM)</text>
+              <text x="582" y="252" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Zero APK risk during desktop validation</text>
+            </svg>
+          `,
+          notes: [
+            { title: 'Zero upstream fork required', body: 'Demand-driven shared frames, renderingPaused, live CSS themes, Mode 2026/2031, OSC 133, OSC 7, search, and direct Kitty images all ship out of the box in v0.6.0.' },
+            { title: 'Clean response-suppression proxy', body: 'Wrapping GhosttyCore.getResponse() to return null on passive mirrors keeps ptyhost.ts as the single query responder without touching upstream WASM.' },
+            { title: 'Native browser ergonomics preserved', body: 'Because DOM rows remain the accessibility and selection source (even with renderer: "webgl"), trackpad scrolling, copy, and Cmd/Ctrl path-link overlays stay native.' }
+          ]
+        },
+        ghosttyweb: {
+          svg: `
+            <svg viewBox="0 0 960 280" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Alternative coder/ghostty-web architecture">
+              <defs>
+                <marker id="arr-gw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c8798"/>
+                </marker>
+                <marker id="arr-gw-w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+                </marker>
+              </defs>
+              <rect x="16" y="88" width="160" height="104" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="32" y="116" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">node-pty</text>
+              <text x="32" y="138" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Droid CLI / shells</text>
+              <text x="32" y="158" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Raw ANSI + APC G</text>
+              <text x="32" y="176" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Unchanged host</text>
+
+              <line x1="176" y1="140" x2="226" y2="140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-gw)"/>
+
+              <rect x="232" y="54" width="232" height="172" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="248" y="82" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">ptyhost.ts (Unchanged)</text>
+              <text x="248" y="106" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">@xterm/headless stays</text>
+              <text x="248" y="126" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Answers all PTY queries</text>
+              <text x="248" y="146" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">SerializeAddon snapshots</text>
+              <text x="248" y="176" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Shields WASM bugs</text>
+
+              <path d="M 464 80 C 510 80, 510 56, 560 56" stroke="#fbbf24" stroke-width="1.75" marker-end="url(#arr-gw-w)"/>
+              <path d="M 464 140 L 560 140" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-gw)"/>
+              <path d="M 464 200 C 510 200, 510 226, 560 226" stroke="#7c8798" stroke-width="1.5" marker-end="url(#arr-gw)"/>
+
+              <rect x="566" y="12" width="378" height="86" rx="6" fill="rgba(251, 191, 36, 0.1)" stroke="#fbbf24" stroke-width="1.5"/>
+              <text x="582" y="38" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Electron &amp; Web (Forked ghostty-web)</text>
+              <text x="582" y="59" fill="#fbbf24" font-family="IBM Plex Mono, monospace" font-size="12">404 KB WASM + 2D Canvas (xterm-like API)</text>
+              <text x="582" y="78" fill="#dce3ec" font-family="IBM Plex Mono, monospace" font-size="12">Must fork to fix #208, #198, #203, themes, a11y</text>
+
+              <rect x="566" y="108" width="378" height="66" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="134" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">3D Desk Laptops &amp; Companion Previews</text>
+              <text x="582" y="156" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Unchanged Run[] pipeline</text>
+
+              <rect x="566" y="186" width="378" height="78" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="582" y="212" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Android WebView Companion</text>
+              <text x="582" y="234" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Needs CSP/WASM loader patch (#188)</text>
+              <text x="582" y="252" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Less mobile touch polish than wterm</text>
+            </svg>
+          `,
+          notes: [
+            { title: 'Smaller initial API diff', body: 'Because ghostty-web mimics xterm.js methods (open, loadAddon, registerLinkProvider), terminal.ts changes fewer lines up front.' },
+            { title: 'High ongoing fork burden', body: 'You inherit 7 immediate blockers (idle rAF burn, live theme gap, lineHeight, Alt Meta key bug, WASM teardown traps) plus an upstream repo that has not published since Dec 2025.' },
+            { title: 'Canvas-only trade-offs', body: 'No WebGL2 path yet (#155), no screen-reader accessibility (#187), no built-in search, and no exposed OSC 133 / OSC 7 / curly underline APIs without Zig patches.' }
+          ]
+        },
+        unified: {
+          svg: `
+            <svg viewBox="0 0 960 280" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 3 unified Ghostty WASM architecture">
+              <defs>
+                <marker id="arr-uni" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#f0642c"/>
+                </marker>
+              </defs>
+              <rect x="16" y="88" width="160" height="104" rx="6" fill="#151921" stroke="#3a4352" stroke-width="1.5"/>
+              <text x="32" y="116" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">node-pty</text>
+              <text x="32" y="138" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Droid CLI / shells</text>
+              <text x="32" y="158" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">OSC 133 / 7 / 9;4</text>
+              <text x="32" y="176" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Mode 2026 &amp; 2031</text>
+
+              <line x1="176" y1="140" x2="226" y2="140" stroke="#f0642c" stroke-width="1.75" marker-end="url(#arr-uni)"/>
+
+              <rect x="232" y="38" width="232" height="204" rx="6" fill="rgba(240, 100, 44, 0.12)" stroke="#f0642c" stroke-width="1.5"/>
+              <text x="248" y="66" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">ptyhost.ts (Headless WASM)</text>
+              <text x="248" y="90" fill="#ff8652" font-family="IBM Plex Mono, monospace" font-size="12">@wterm/ghostty v1.3.1</text>
+              <text x="248" y="110" fill="#dce3ec" font-family="IBM Plex Mono, monospace" font-size="12">RGB + 5 underline styles</text>
+              <text x="248" y="130" fill="#dce3ec" font-family="IBM Plex Mono, monospace" font-size="12">OSC 133 shell phase</text>
+              <text x="248" y="150" fill="#dce3ec" font-family="IBM Plex Mono, monospace" font-size="12">OSC 7 CWD + wrap flags</text>
+              <line x1="248" y1="166" x2="448" y2="166" stroke="rgba(240, 100, 44, 0.3)"/>
+              <text x="248" y="188" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Binary viewport snapshots</text>
+              <text x="248" y="208" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Zero @xterm/* deps</text>
+
+              <path d="M 464 80 C 510 80, 510 56, 560 56" stroke="#f0642c" stroke-width="1.75" marker-end="url(#arr-uni)"/>
+              <path d="M 464 140 L 560 140" stroke="#f0642c" stroke-width="1.75" marker-end="url(#arr-uni)"/>
+              <path d="M 464 200 C 510 200, 510 226, 560 226" stroke="#f0642c" stroke-width="1.75" marker-end="url(#arr-uni)"/>
+
+              <rect x="566" y="16" width="378" height="78" rx="6" fill="#151921" stroke="#f0642c" stroke-width="1.5"/>
+              <text x="582" y="42" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Electron 3D Office &amp; Web Companion</text>
+              <text x="582" y="64" fill="#ff8652" font-family="IBM Plex Mono, monospace" font-size="12">@wterm/dom + @wterm/ghostty (WebGL2/DOM)</text>
+              <text x="582" y="82" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Prompt jumps, Cmd+F, curly underlines, WebMCP</text>
+
+              <rect x="566" y="106" width="378" height="68" rx="6" fill="#151921" stroke="#f0642c" stroke-width="1.5"/>
+              <text x="582" y="132" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">3D Desk Laptops &amp; Mission Control Tiles</text>
+              <text x="582" y="154" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Full RGB + underlines + live Ready/Running/Exit N</text>
+
+              <rect x="566" y="186" width="378" height="78" rx="6" fill="#151921" stroke="#f0642c" stroke-width="1.5"/>
+              <text x="582" y="212" fill="#eef2f6" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">Android WebView Companion</text>
+              <text x="582" y="234" fill="#ff8652" font-family="IBM Plex Mono, monospace" font-size="12">@wterm/dom + @wterm/ghostty (or 49 KB core)</text>
+              <text x="582" y="252" fill="#9aa4b2" font-family="IBM Plex Mono, monospace" font-size="12">Native touch scroll, zero pixel-scroll.js bundle</text>
+            </svg>
+          `,
+          notes: [
+            { title: 'Byte-for-byte VT parity everywhere', body: 'One Ghostty v1.3.1 WASM module runs in Node, Electron, browser, and Android WebView. Every client sees identical graphemes, colors, and wrap boundaries.' },
+            { title: 'Ambient metadata straight from ptyhost', body: 'OSC 133 shell phase and exit codes, OSC 7 working directories, and Mode 2031 scheme awareness reach 3D desks and Companion cards even when no terminal modal is open.' },
+            { title: 'Cleaner dependency tree', body: 'Drops all six @xterm/* packages and ~700 lines of private-API scroll shims, replacing slow ANSI string replay on reconnect with compact cell hydration.' }
+          ]
+        }
+      };
+
+      const archDiagram = document.getElementById('arch-diagram');
+      const archNotes = document.getElementById('arch-notes');
+      const archTabs = document.getElementById('arch-tabs');
+
+      function renderArch(key) {
+        const entry = archData[key];
+        archDiagram.innerHTML = entry.svg;
+        archNotes.innerHTML = entry.notes
+          .map((n) => `<div class="arch-note"><h3>${n.title}</h3><p>${n.body}</p></div>`)
+          .join('');
+      }
+
+      archTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        for (const tab of archTabs.querySelectorAll('[role="tab"]')) {
+          tab.setAttribute('aria-selected', String(tab === btn));
+        }
+        renderArch(btn.dataset.arch);
+      });
+      renderArch('current');
+
+      // 3. Interactive Feature Workbench (5 tabs)
+      let promptIndex = 0;
+      let syncModeOn = true;
+      let buildStep = 0;
+      let unicodeMode = 'ghostty';
+      let wtermMode = 'webgl';
+
+      const wbTitle = document.getElementById('wb-title');
+      const wbStatus = document.getElementById('wb-status');
+      const wbProgress = document.getElementById('wb-progress');
+      const wbScreen = document.getElementById('wb-screen');
+      const wbHint = document.getElementById('wb-hint');
+      const wbAction = document.getElementById('wb-action');
+      const wbCopy = document.getElementById('wb-copy');
+      const featureTabs = document.getElementById('feature-tabs');
+      let activeFeature = 'osc133';
+
+      function renderFeature() {
+        if (activeFeature === 'osc133') {
+          const blocks = [
+            {
+              prompt: '❯ npm run typecheck',
+              exit: 'Exit 0',
+              lines: [
+                '  bun check -p tsconfig.server.json  <span class="t-green">✓ 0 errors</span>',
+                '  bun check -p tsconfig.client.json  <span class="t-green">✓ 0 errors</span>'
+              ]
+            },
+            {
+              prompt: '❯ node --import tsx --test tests/term-mirror.test.ts',
+              exit: 'Exit 0',
+              lines: [
+                '  <span class="t-green">✔</span> drains queued writes before snapshot reset (4.1ms)',
+                '  <span class="t-green">✔</span> suppresses passive mirror DSR replies (1.8ms)'
+              ]
+            },
+            {
+              prompt: '❯ git diff --stat src/client/ui/terminal.ts',
+              exit: 'Ready',
+              lines: [
+                '  src/client/ui/terminal.ts | <span class="t-green">84 +++++++</span><span class="t-red">---</span>',
+                '  <span class="t-dim">1 file changed, 61 insertions(+), 23 deletions(-)</span>'
+              ]
+            }
+          ];
+          wbTitle.textContent = 'Droid · Atlas · Raw TTY';
+          wbStatus.textContent = `Prompt ${promptIndex + 1}/3 · ${blocks[promptIndex].exit}`;
+          wbProgress.style.width = '0%';
+          wbHint.textContent = 'Shipped in @wterm/ghostty via scrollToPrompt(-1 | 1)';
+          wbAction.textContent = 'Jump to next prompt';
+
+          wbScreen.innerHTML = blocks.map((b, i) => {
+            const active = i === promptIndex;
+            const head = `<div class="term-line ${active ? 'prompt-active' : ''}"><span class="t-orange">${b.prompt}</span>${active ? '  <span class="t-dim">[OSC 133 · ' + b.exit + ']</span>' : ''}</div>`;
+            const body = b.lines.map((l) => `<div class="term-line ${active ? 'block-member' : ''}">${l}</div>`).join('');
+            return head + body + '<div class="term-line"> </div>';
+          }).join('');
+
+          wbCopy.innerHTML = `
+            <h3>Command blocks and Thread-to-TTY anchoring</h3>
+            <p>
+              <strong>wterm status: Shipped today in <code>@wterm/ghostty</code>.</strong> <code>onShellIntegration({ phase, exitCode })</code> reports prompt, input, running, and completion states (including exit codes), and <code>term.scrollToPrompt(-1 | 1)</code> jumps across retained history even through reflow.
+            </p>
+            <p>
+              <strong>ghostty-web status: Requires WASM patch.</strong> Ghostty's Zig core parses OSC 133 internally, but <code>coder/ghostty-web</code> exports no JS API for it.
+            </p>
+            <ul class="workbench-detail-list">
+              <li><strong>Thread View deep links:</strong> Clicking a tool call card in Thread View can jump Raw TTY straight to the matching prompt block.</li>
+              <li><strong>Ambient exit badges:</strong> Show Ready, Running, or Exit N per worker without scraping terminal text.</li>
+            </ul>
+          `;
+        } else if (activeFeature === 'mode2026') {
+          wbTitle.textContent = 'Droid · Nova · Streaming TUI';
+          wbStatus.textContent = syncModeOn ? 'DEC 2026: Atomic flush' : 'Unsynced: Mid-frame tear';
+          wbProgress.style.width = '0%';
+          wbHint.textContent = syncModeOn ? 'Shipped in wterm (DOM + WebGL2) with 1s recovery ceiling' : 'Half-erased TUI box flashes during rapid redraw';
+          wbAction.textContent = syncModeOn ? 'Simulate unsynced tear' : 'Enable Mode 2026 sync';
+
+          wbScreen.innerHTML = syncModeOn ? `
+            <div class="term-line"><span class="t-cyan">┌─ Droid · Thinking (1.4s) ───────────────────────────────┐</span></div>
+            <div class="term-line"><span class="t-cyan">│</span> <span class="t-green">●</span> Read src/client/term-mirror.ts (134 lines)            <span class="t-cyan">│</span></div>
+            <div class="term-line"><span class="t-cyan">│</span> <span class="t-green">●</span> Edit passive mirror response gate                     <span class="t-cyan">│</span></div>
+            <div class="term-line"><span class="t-cyan">│</span> <span class="t-yellow">◐</span> Running tests/term-mirror.test.ts...                  <span class="t-cyan">│</span></div>
+            <div class="term-line"><span class="t-cyan">└─────────────────────────────────────────────────────────┘</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-dim">CSI ? 2026 h  -> WASM mutates buffer silently</span></div>
+            <div class="term-line"><span class="t-dim">CSI ? 2026 l  -> one atomic composite on next animation frame</span></div>
+          ` : `
+            <div class="term-line"><span class="t-cyan">┌─ Droid · Thinking (1.3s) ───────────────────────────────┐</span></div>
+            <div class="term-line"><span class="t-cyan">│</span> <span class="t-green">●</span> Read src/client/term-mirror.ts (134 lines)            <span class="t-cyan">│</span></div>
+            <div class="term-line"><span class="t-dim">  [row cleared mid-frame before box border redrawn...]</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-cyan">│</span> <span class="t-yellow">◐</span> Running tests/term-mirror.test.t</div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-red">Visual flicker: painted halfway through agent TUI repaint</span></div>
+          `;
+
+          wbCopy.innerHTML = `
+            <h3>Flicker-free AI agent TUIs with Synchronized Output</h3>
+            <p>
+              <strong>wterm status: Shipped today on both cores.</strong> Both the built-in core and <code>@wterm/ghostty</code> expose <code>synchronizedOutput()</code> and generation counters so intermediate frames stay hidden until the agent closes the batch.
+            </p>
+            <p>
+              <strong>ghostty-web status: Requires renderer change.</strong> WASM tracks Mode 2026, but <code>CanvasRenderer</code> does not pause painting while it is active.
+            </p>
+            <ul class="workbench-detail-list">
+              <li><strong>Zero border flicker:</strong> Droid CLI, Claude Code, Codex, and OpenCode status panels redraw cleanly in one shot.</li>
+              <li><strong>Less GPU waste:</strong> Skips half-drawn intermediate frames under heavy streaming output.</li>
+            </ul>
+          `;
+        } else if (activeFeature === 'osc94') {
+          const steps = [
+            { pct: 25, scheme: 'Dark (CSI ? 997;1n)', label: 'OSC 9;4;1;25 · Compiling server', cwd: '/repo/src/server', path: 'screen.ts:278' },
+            { pct: 68, scheme: 'Dark (CSI ? 997;1n)', label: 'OSC 9;4;1;68 · Bundling Vite client', cwd: '/repo/src/client/ui', path: 'terminal.ts:310' },
+            { pct: 100, scheme: 'Light (CSI ? 997;2n)', label: 'OSC 9;4;0 · Build green', cwd: '/repo/android', path: 'core/Protocol.kt:42' }
+          ];
+          const s = steps[buildStep];
+          wbTitle.textContent = `Droid · Atlas · ${s.cwd}`;
+          wbStatus.textContent = `${s.pct}% · ${s.scheme}`;
+          wbProgress.style.width = `${s.pct}%`;
+          wbHint.textContent = `OSC 7 live CWD resolves: ${s.path}`;
+          wbAction.textContent = 'Advance build & scheme';
+
+          wbScreen.innerHTML = `
+            <div class="term-line"><span class="t-orange">❯</span> cd ${s.cwd}</div>
+            <div class="term-line"><span class="t-dim">OSC 7  -> onWorkingDirectory("file://mac${s.cwd}")</span></div>
+            <div class="term-line"><span class="t-dim">Mode 2031 -> ${s.scheme}</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-blue">${s.label}</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line">  Changed: <span class="t-cyan" style="text-decoration: underline;">${s.path}</span>  <span class="t-dim">-> ${s.cwd}/${s.path}</span></div>
+            <div class="term-line">  Companion theme switch automatically notifies TUI apps via Mode 2031.</div>
+          `;
+
+          wbCopy.innerHTML = `
+            <h3>Live working directories, dark/light sync, and build progress</h3>
+            <p>
+              <strong>wterm status: <code>OSC 7</code> and <code>Mode 2031</code> shipped in v0.6.0.</strong> <code>onWorkingDirectory(uri)</code> feeds live CWD directly to Droid Office's path resolver, while <code>Mode 2031</code> tells Claude Code and Neovim immediately when Companion themes cross between dark and light.
+            </p>
+            <p>
+              <strong>OSC 9;4 progress bars:</strong> Parsed inside Ghostty's Zig core, not yet exposed in either library; a tiny WASM callback would drive live build progress rings on 3D worker desks.
+            </p>
+            <ul class="workbench-detail-list">
+              <li><strong>Accurate relative path clicks:</strong> Clicking <code>screen.ts:278</code> works even after a worker runs <code>cd src/server</code>.</li>
+              <li><strong>Zero palette mismatch:</strong> TUI themes follow Companion light/dark themes automatically via <code>CSI ? 997</code>.</li>
+            </ul>
+          `;
+        } else if (activeFeature === 'underlines') {
+          wbTitle.textContent = 'Droid · Diagnostics & Graphemes';
+          wbStatus.textContent = unicodeMode === 'ghostty' ? '@wterm/ghostty SGR + Unicode 15.1' : 'xterm Unicode 11 baseline';
+          wbProgress.style.width = '0%';
+          wbHint.textContent = unicodeMode === 'ghostty' ? '5 underline styles + SGR 58 RGB shipped in @wterm/ghostty' : 'Single underline style + broken ZWJ/Devanagari alignment';
+          wbAction.textContent = unicodeMode === 'ghostty' ? 'Compare xterm baseline' : 'Show Ghostty rendering';
+
+          wbScreen.innerHTML = unicodeMode === 'ghostty' ? `
+            <div class="term-line"><span class="t-dim">14 │</span> const reply = <span class="u-curly-red">suppressMirrorQueries</span>(term);  <span class="t-red">■ curly error (SGR 4:3)</span></div>
+            <div class="term-line"><span class="t-dim">15 │</span> const stale = <span class="u-dotted-yellow">unusedScrollOffset</span>;          <span class="t-yellow">■ dotted warn (SGR 4:4)</span></div>
+            <div class="term-line"><span class="t-dim">16 │</span> const uri   = <span class="u-double-cyan">osc8HyperlinkTarget</span>;        <span class="t-cyan">■ double link (SGR 4:2)</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-green">Unicode 15.1 graphemes + VS15 narrowing:</span></div>
+            <div class="term-line">  Hindi / Devanagari : नमस्ते कवि   <span class="t-dim">(complete grapheme in selection &amp; copy)</span></div>
+            <div class="term-line">  ZWJ Emoji clusters : 👨‍👩‍👧‍👦 👩🏽‍💻 🏳️‍🌈   <span class="t-dim">(2-cell width; VS15 ⚡︎ narrows to 1 cell)</span></div>
+          ` : `
+            <div class="term-line"><span class="t-dim">14 │</span> const reply = <span style="text-decoration: underline;">suppressMirrorQueries</span>(term);  <span class="t-dim">■ flat monochrome line</span></div>
+            <div class="term-line"><span class="t-dim">15 │</span> const stale = <span style="text-decoration: underline;">unusedScrollOffset</span>;          <span class="t-dim">■ same flat line</span></div>
+            <div class="term-line"><span class="t-dim">16 │</span> const uri   = <span style="text-decoration: underline;">osc8HyperlinkTarget</span>;        <span class="t-dim">■ same flat line</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-yellow">Unicode 11 baseline:</span></div>
+            <div class="term-line">  Hindi / Devanagari : न म स ् त े  <span class="t-red">(combining marks clip across cells)</span></div>
+            <div class="term-line">  ZWJ Emoji clusters : 👨 👩 👧 👦  <span class="t-red">(splits or drifts column alignment)</span></div>
+          `;
+
+          wbCopy.innerHTML = `
+            <h3>Colored curly underlines and lossless Unicode 15.1</h3>
+            <p>
+              <strong>wterm status: Shipped today in <code>@wterm/ghostty</code>.</strong> <code>CellData.underlineStyle</code> (single, double, curly, dotted, dashed) and <code>underlineRgb</code> (SGR 58) work across viewport, scrollback, and reflow, alongside VS15 emoji narrowing (v0.6.0).
+            </p>
+            <p>
+              <strong>ghostty-web status: Partial.</strong> Graphemes render on canvas, but <code>GhosttyCell</code> collapses underlines to 1 bit and <code>buffer.ts</code> truncates multi-codepoint graphemes (<code>#200</code>).
+            </p>
+            <ul class="workbench-detail-list">
+              <li><strong>Editor-grade diagnostics:</strong> Neovim, Helix, <code>tsc</code>, and Rust errors show colored squiggles in worker terminals.</li>
+              <li><strong>Connected box drawing:</strong> Procedural strokes prevent gaps in TUI borders without relying on Nerd Font hacks.</li>
+            </ul>
+          `;
+        } else {
+          wbTitle.textContent = 'wterm Exclusive · Multi-Pane & Agent Tools';
+          wbStatus.textContent = wtermMode === 'webgl' ? 'Shared WebGL2 + DOM' : 'WebMCP + Search';
+          wbProgress.style.width = '0%';
+          wbHint.textContent = wtermMode === 'webgl' ? 'All panes share 1 WebGL2 context; DOM catches up on pointer/idle' : 'In-page agents call read_terminal / type_command cleanly';
+          wbAction.textContent = wtermMode === 'webgl' ? 'Show WebMCP & Search' : 'Show Shared WebGL2';
+
+          wbScreen.innerHTML = wtermMode === 'webgl' ? `
+            <div class="term-line"><span class="t-green">Shared WebGL2 Context (renderer: "webgl"):</span></div>
+            <div class="term-line">  Pane 1 (Atlas)  [instanced atlas tile 0]  <span class="t-cyan">streaming 60 FPS</span></div>
+            <div class="term-line">  Pane 2 (Nova)   [instanced atlas tile 1]  <span class="t-cyan">streaming 60 FPS</span></div>
+            <div class="term-line">  Pane 3 (Vega)   [renderingPaused: true]   <span class="t-dim">0 paints · parsing live</span></div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-yellow">Pointer hover / wheel / Cmd+F:</span></div>
+            <div class="term-line">  DOM layer syncs instantly -> native browser selection, copy &amp; a11y</div>
+          ` : `
+            <div class="term-line"><span class="t-orange">Cmd+F Search:</span> "connection refused"  <span class="t-dim">(match 2 of 14 · 4ms slices)</span></div>
+            <div class="term-line">  08:14:02 retry: <span style="background: rgba(240,100,44,0.35); color: #fff; padding: 0 3px;">connection refused</span> on 127.0.0.1:4600</div>
+            <div class="term-line"> </div>
+            <div class="term-line"><span class="t-purple">WebMCP (webmcp: { name: "atlas", readOnly: true }):</span></div>
+            <div class="term-line">  <span class="t-dim">-></span> list_terminals()   -> [{ name: "atlas", cols: 120, rows: 36 }]</div>
+            <div class="term-line">  <span class="t-dim">-></span> read_terminal()    -> soft-wrap joined plain text snapshot</div>
+            <div class="term-line">  <span class="t-dim">-></span> Alt+drag rectangle -> copies exact column slice from logs</div>
+          `;
+
+          wbCopy.innerHTML = `
+            <h3>Capabilities unique to vercel-labs/wterm</h3>
+            <p>
+              Neither xterm.js DOM nor <code>coder/ghostty-web</code> combines a single shared WebGL2 renderer across multi-pane workspaces with an always-available DOM text layer for selection, search, and accessibility.
+            </p>
+            <ul class="workbench-detail-list">
+              <li><strong>No WebGL context cap:</strong> Split layouts in the Web Companion can show 4 to 16 live terminals on one GPU context.</li>
+              <li><strong>Built-in incremental search:</strong> 4ms time-sliced search across unmounted history without freezing input.</li>
+              <li><strong>Native WebMCP + readText():</strong> Clean structured terminal reads for eval rigs and browser-side agents.</li>
+            </ul>
+          `;
+        }
+      }
+
+      featureTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        for (const tab of featureTabs.querySelectorAll('[role="tab"]')) {
+          tab.setAttribute('aria-selected', String(tab === btn));
+        }
+        activeFeature = btn.dataset.feature;
+        renderFeature();
+      });
+
+      wbAction.addEventListener('click', () => {
+        if (activeFeature === 'osc133') promptIndex = (promptIndex + 1) % 3;
+        else if (activeFeature === 'mode2026') syncModeOn = !syncModeOn;
+        else if (activeFeature === 'osc94') buildStep = (buildStep + 1) % 3;
+        else if (activeFeature === 'underlines') unicodeMode = unicodeMode === 'ghostty' ? 'xterm' : 'ghostty';
+        else wtermMode = wtermMode === 'webgl' ? 'webmcp' : 'webgl';
+        renderFeature();
+      });
+
+      renderFeature();
+
+      // 4. Blockers Switcher (wterm vs ghostty-web)
+      const blockerData = {
+        wterm: {
+          items: [
+            {
+              tone: 'bad',
+              title: 'Not xterm.js API-compatible (requires adapter module)',
+              body: 'WTerm uses constructor callbacks (onData, onResize) and destroy() instead of xterm events, addons, or term.parser. Requires a clean ~350-line Droid Office adapter plus a GhosttyCore proxy to silence passive-mirror query responses.',
+              ref: 'src/client/ui/terminal.ts · src/client/term-mirror.ts'
+            },
+            {
+              tone: 'bad',
+              title: 'No registerLinkProvider for workspace file path links',
+              body: 'wterm renders HTTP(S) OSC 8 hyperlinks as native &lt;a&gt; anchors, but provides no link-provider API for plain-text file paths (src/server/screen.ts:278) or file:// OSC 8 URIs. Needs a thin Cmd/Ctrl hover+click layer over .term-row DOM nodes.',
+              ref: 'src/client/ui/terminal-path-links.ts · packages/@wterm/dom/src/hyperlink.ts'
+            },
+            {
+              tone: 'warn',
+              title: 'Kitty graphics omit U=1 Unicode placeholders and animations',
+              body: '@wterm/ghostty natively renders direct Kitty PNG/RGB/RGBA placements (32 MiB cap), but explicitly leaves U=1 virtual placeholders and animation frames out of scope. Keep term-kitty.ts if Droid Office needs those modes.',
+              ref: 'wterm.dev/ghostty · src/client/term-kitty.ts · #285'
+            },
+            {
+              tone: 'warn',
+              title: 'macOS Ctrl+V swallowed and no optionIsMeta toggle',
+              body: 'input.ts treats Ctrl+V as browser paste on macOS (#267, breaking Vim visual block and Codex/Droid Ctrl+V), and always sends ESC prefix on Alt+&lt;key&gt; without an optionIsMeta=false toggle or attachCustomKeyEventHandler.',
+              ref: 'packages/@wterm/dom/src/input.ts · GitHub #267'
+            },
+            {
+              tone: 'warn',
+              title: 'Active WebGL2 & GhosttyCore scroll perf issues',
+              body: 'GhosttyCore currently lacks getRowId so scrolling DOM frames rebuild all live rows (#296), and the new WebGL2 renderer has wide-cell width + sync-redraw scroll glitches (#302). Also check ancestor CSS transforms on modals (#246).',
+              ref: 'vercel-labs/wterm GitHub #296, #302, #246, #297'
+            },
+            {
+              tone: 'info',
+              title: 'No minimumContrastRatio, no SerializeAddon, Labs experiment',
+              body: 'Does not auto-adjust dim text contrast like xterm minimumContrastRatio: 4.5, has no ANSI serializer for ptyhost reconnects, and carries the Vercel Labs Experiment badge (though it has 31 releases and active weekly commits).',
+              ref: 'src/client/ui/terminal.ts · src/server/screen.ts'
+            }
+          ],
+          footnote: '<strong>Summary on wterm risk:</strong> Every wterm blocker is a bounded adapter or integration task rather than a broken core engine. Only 13 issues are open across the monorepo, and maintainers are shipping fixes weekly.'
+        },
+        ghosttyweb: {
+          items: [
+            {
+              tone: 'bad',
+              title: 'Unconditional 60/120 Hz idle render loop burns Mac thermals',
+              body: 'Terminal.startRenderLoop() schedules requestAnimationFrame forever even when zero bytes arrive or the terminal is hidden (#208). Combined with fractional DPR resizing every frame (#198), this threatens Electron thermal and 120 FPS budgets.',
+              ref: 'lib/terminal.ts · GitHub #208, #198'
+            },
+            {
+              tone: 'bad',
+              title: 'No parser hooks and unconditional query replies break mirroring',
+              body: 'Has no term.parser API for suppressMirrorQueries() and unconditionally emits DSR/DA replies via onData. terminal.zig ignores Kitty Graphics (APC G), XTVERSION, CSI 14/16/18 t, and OSC 10/11.',
+              ref: 'src/client/term-mirror.ts · patches/ghostty-wasm-api.patch'
+            },
+            {
+              tone: 'bad',
+              title: 'Active Droid Office prefs and live companion themes missing',
+              body: 'Live term.options.theme changes log a warning and do nothing, Alt+&lt;key&gt; drops the ESC prefix (#203), and neither lineHeight (#216), scrollSensitivity, nor minimumContrastRatio (#217) exist yet.',
+              ref: 'src/client/ui/terminal-prefs.ts · GitHub #203, #216, #217'
+            },
+            {
+              tone: 'bad',
+              title: 'Drop-in API traps crash TerminalMirror and swallow keys',
+              body: 'TerminalMirror.snapshot() calls term.write(\'\', cb) to drain writes, which throws "offset is out of bounds" (#199). attachCustomKeyEventHandler inverts xterm\'s boolean contract (#192), silently swallowing all input.',
+              ref: 'src/client/term-mirror.ts · GitHub #192, #199'
+            },
+            {
+              tone: 'warn',
+              title: 'WASM memory corruption on terminal free and grapheme reuse',
+              body: 'Open issues document WASM out-of-bounds traps when freeing a terminal that processed multi-codepoint graphemes (#141), creating a terminal at another width after free (#210), or switching alt-screen after RIS (#215).',
+              ref: 'lib/ghostty.ts · GitHub #141, #210, #215'
+            },
+            {
+              tone: 'warn',
+              title: 'Buffer API inaccuracies break path links; stalled npm releases',
+              body: 'lib/buffer.ts hardcodes scrollback isWrapped = false, returns 0 for viewportY/baseY, collapses empty cells (#205), and truncates graphemes (#200). Last npm publish v0.4.0 was Dec 2025 with 39 open issues and an unanswered roadmap (#156).',
+              ref: 'lib/buffer.ts · GitHub #200, #205, #156'
+            }
+          ],
+          footnote: '<strong>Summary on ghostty-web risk:</strong> Adopting coder/ghostty-web today effectively means maintaining a permanent Droid Office fork to fix rendering, theming, memory safety, and input regressions that wterm has already solved upstream.'
+        }
+      };
+
+      const blockerTabs = document.getElementById('blocker-tabs');
+      const blockerGrid = document.getElementById('blocker-grid');
+      const blockerFootnote = document.getElementById('blocker-footnote');
+
+      function renderBlockers(key) {
+        const entry = blockerData[key];
+        blockerGrid.innerHTML = entry.items.map((item) => {
+          const cls = item.tone === 'warn' ? 'blocker-item warn-top' : item.tone === 'info' ? 'blocker-item info-top' : 'blocker-item';
+          return `
+            <article class="${cls}">
+              <h3>${item.title}</h3>
+              <p>${item.body}</p>
+              <div class="blocker-ref">${item.ref}</div>
+            </article>
+          `;
+        }).join('');
+        blockerFootnote.innerHTML = entry.footnote;
+      }
+
+      blockerTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        for (const tab of blockerTabs.querySelectorAll('[role="tab"]')) {
+          tab.setAttribute('aria-selected', String(tab === btn));
+        }
+        renderBlockers(btn.dataset.blocker);
+      });
+      renderBlockers('wterm');
+
+      // 5. Codebase Audit Filter
+      const auditTabs = document.getElementById('audit-tabs');
+      const auditRows = Array.from(document.querySelectorAll('#audit-body tr'));
+
+      auditTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[role="tab"]');
+        if (!btn) return;
+        const filter = btn.dataset.filter;
+        for (const tab of auditTabs.querySelectorAll('[role="tab"]')) {
+          tab.setAttribute('aria-selected', String(tab === btn));
+        }
+        for (const row of auditRows) {
+          row.hidden = filter !== 'all' && row.dataset.cat !== filter;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
