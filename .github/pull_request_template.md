@@ -14,7 +14,7 @@
 
 ## CI checks
 
-These are the checks `.github/workflows/release.yml` runs on this PR, in order. Run the first four locally before you push.
+Run the first four locally before you push. For the full end-to-end checks, install Chromium with `node bin/droid-office.js browser install` and run `npm test` on a quiet Mac before merging. Release coverage excludes the `local-e2e:` cases.
 
 - [ ] `npm ci` (its `prepare` script runs `npm run build`, building the client and the server)
 - [ ] `npm run lint`

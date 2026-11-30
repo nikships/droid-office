@@ -305,7 +305,7 @@ test('paired web companion lists repos, browses folders, validates errors, and a
 
 const chromium = browserStatus();
 
-test('web companion UI drives the full Add floor flow live against the real server without a reload', { skip: chromium.installed ? false : `Chromium is not installed in ${chromium.path}` }, async (t) => {
+test('local-e2e: web companion UI drives the full Add floor flow live against the real server without a reload', { skip: chromium.installed ? false : `Chromium is not installed in ${chromium.path}` }, async (t) => {
   const fx = await startFixtureOffice(t);
   const browser = await launchBrowser();
   const context = await newIsolatedContext(browser);

@@ -651,8 +651,7 @@ window.start = function () {
 </script></body></html>`;
 }
 
-const skipFullscreen = skip || (process.env.GITHUB_ACTIONS === 'true' && 'Local Chromium check: native fullscreen and layout race on CI runners');
-test("a card's own full screen (its video's control) is the card's: its keys stay in the page and the card's view is untouched", { skip: skipFullscreen, timeout: 60_000 }, async (t) => {
+test("local-e2e: a card's own full screen (its video's control) is the card's: its keys stay in the page and the card's view is untouched", { skip, timeout: 60_000 }, async (t) => {
   const browser = await launchBrowser();
   t.after(() => closeBrowser());
   const context = await newIsolatedContext(browser, { viewport: { width: 1280, height: 800 } });

@@ -77,7 +77,7 @@ function host(cap: string, allow: string): string {
   return `<!doctype html><html><body style="margin:0"><iframe ${attrs} style="width:1000px;height:600px;border:0" src="/whiteboard/c/${cap}/#wb=${'n'.repeat(24)}"></iframe></body></html>`;
 }
 
-test("a card's video plays from a click on it, and its full-screen control works", { skip, timeout: 90_000 }, async (t) => {
+test("local-e2e: a card's video plays from a click on it, and its full-screen control works", { skip, timeout: 90_000 }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'droid-office-wb-media-'));
   const project = path.join(root, 'project');
   const home = path.join(root, 'home');

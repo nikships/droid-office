@@ -463,7 +463,7 @@ test('CI caches hosted Chromium, isolates Mac Mini PR installs and checks render
   assert.match(smoke, /finally \{[\s\S]*?await closeBrowser\(\)/);
   assert.doesNotMatch(smoke, /if:|continue-on-error|\|\| true/);
   assert.ok(steps.indexOf(cache) < steps.indexOf(install) && steps.indexOf(install) < steps.indexOf(smoke));
-  assert.ok(steps.indexOf(smoke) < steps.findIndex((step) => step.includes('name: Test with coverage')));
+  assert.ok(steps.indexOf(smoke) < steps.findIndex((step) => step.includes('run: npm run test:coverage')));
 });
 
 test('the toolchain check reports every kind of drift instead of dying on it', () => {
@@ -535,9 +535,12 @@ test('jobs that can run at once do not fight over a port or a Gradle daemon', ()
   assert.doesNotMatch(workflow, /gradlew --no-daemon/);
 });
 
-test('the full Node suite runs on main and manual builds; PR checkout smoke uses a temporary home', () => {
+test('release coverage excludes local E2E on main and manual builds; PR checkout smoke uses a temporary home', () => {
   const steps = jobSteps('release');
   const coverage = steps.find((s) => s.includes('run: npm run test:coverage'))!;
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(scripts['test:coverage'], /--test-skip-pattern=local-e2e:/);
+  assert.doesNotMatch(scripts.test, /--test-skip-pattern/);
   assert.equal(stepRuns(coverage), false);
   assert.equal(stepRuns(coverage, 'push', 'refs/heads/main'), true);
   assert.equal(stepRuns(coverage, 'workflow_dispatch'), true);

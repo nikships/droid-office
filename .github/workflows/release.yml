@@ -12,8 +12,8 @@ name: Release
 # PRs compile and test, but never version, package, sign or upload release artifacts.
 # Test/docs-only changes publish nothing. Manual runs check everything, releasing only on main.
 #
-# The Node suite runs on the Mac Mini for same-repository PRs except Dependabot's.
-# Fork and Dependabot PRs use the slower GitHub-hosted macos-26, where timing-sensitive tests may fail.
+# Node checks run on the Mac Mini for same-repository PRs except Dependabot's.
+# Fork and Dependabot PRs use GitHub-hosted macos-26.
 # All PRs use hosted macos-26 for presenter and shared-core iOS checks, and ubuntu-latest for
 # changes, website and Android.
 # Actual merges to main, building the Mac app and Android app, signing, notarizing, and publishing
@@ -222,7 +222,7 @@ jobs:
           }
           JS
 
-      - name: Test with coverage
+      - name: Test release contracts with coverage
         if: github.event_name != 'pull_request'
         run: npm run test:coverage
 

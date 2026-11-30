@@ -29,7 +29,7 @@ describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
     assert.match(patches, /file:vendor\/wterm-dom/);
   });
 
-  test('eliminates blank bands during real Chromium native scrollbar drags and fast wheel with bounded DOM and unchanged scroll deltas', { skip: !status.installed && 'Whiteboard Chromium not installed' }, async (t) => {
+  test('local-e2e: eliminates blank bands during real Chromium native scrollbar drags and fast wheel with bounded DOM and unchanged scroll deltas', { skip: !status.installed && 'Whiteboard Chromium not installed' }, async (t) => {
     const compareStock = !isSelfSymlink();
     const stockServer = compareStock ? await startFixtureServer('') : undefined;
     const vendorServer = await startFixtureServer(VENDOR_DIR);

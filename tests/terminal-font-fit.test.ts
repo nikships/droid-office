@@ -445,8 +445,8 @@ test('terminal font changes keep the grid, live output and reading position in s
   }
 
   for (const stream of ['reopen every third frame', 'remain open', 'replace every third frame'] as const) {
-    const skipDeadline = process.env.GITHUB_ACTIONS === 'true' && stream !== 'reopen every third frame' && 'Local Chromium check: deadline timing varies on CI runners';
-    await t.test(`a queued font step has one synchronized-output deadline: ${stream}`, { skip: skipDeadline }, async () => {
+    const tier = stream === 'reopen every third frame' ? '' : 'local-e2e: ';
+    await t.test(`${tier}a queued font step has one synchronized-output deadline: ${stream}`, async () => {
       const page = await rig(false);
       const result = await page.evaluate(async (stream) => {
         const w = window as any;

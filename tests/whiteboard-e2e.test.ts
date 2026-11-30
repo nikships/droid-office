@@ -40,7 +40,7 @@ async function waitFor<T>(read: () => T | undefined, what: string, ms = 15_000):
   }
 }
 
-test('an agent and the owner share a floor Whiteboard end to end: MCP, the window, card routes, pings and buttons', { timeout: 90_000 }, async (t) => {
+test('local-e2e: an agent and the owner share a floor Whiteboard end to end: MCP, the window, card routes, pings and buttons', { timeout: 90_000 }, async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'droid-office-wb-e2e-'));
   const project = path.join(root, 'project');
   const home = path.join(root, 'home');
