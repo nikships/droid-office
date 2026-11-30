@@ -69,7 +69,6 @@ import ai.factory.droidoffice.core.Choices
 import ai.factory.droidoffice.core.EffortDial
 import ai.factory.droidoffice.core.FloorInfo
 import ai.factory.droidoffice.core.Menu
-import ai.factory.droidoffice.core.MissionAgent
 import ai.factory.droidoffice.core.MissionControl
 import ai.factory.droidoffice.core.Models
 import ai.factory.droidoffice.core.ORCHESTRATOR_ID
@@ -362,6 +361,7 @@ private fun WorkersRosterPane(
                         items(view.rows, key = { "${it.kind.name}:${it.worker.id}" }) { row ->
                             BuildingWorkerCard(
                                 row = row,
+                                labelsOn = data.labelsOn,
                                 floorNumber = row.floorId?.let { floorOrder[it] },
                                 multiFloor = data.floors.size > 1,
                                 activeFloorId = data.floorId,
@@ -589,6 +589,7 @@ private fun AnsweredReceiptRow(
 @Composable
 private fun BuildingWorkerCard(
     row: BuildingWorkerRow,
+    labelsOn: Boolean,
     floorNumber: Int?,
     multiFloor: Boolean,
     activeFloorId: String?,
@@ -638,80 +639,54 @@ private fun BuildingWorkerCard(
                 .tagged(Tags.Workers.card(w.id))
                 .padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
         ) {
-            // Top row: avatar/dot, name, kind badges, status pill
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            val look = statusLook(state, w.acked)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatusIcon(state, acked = w.acked, tag = Tags.Workers.CARD_STATUS, blocked = row.blocked != null)
+                Text(if (row.blocked != null) "Blocked" else look.label, color = if (row.blocked != null) Palette.Warning else look.color, style = MaterialTheme.typography.labelLarge)
+            }
+            val subject = Workers.title(w) ?: w.prompt?.takeIf { it.isNotBlank() } ?: when {
+                w.isShell -> "Shell session"
+                isBot -> "External bot"
+                else -> "Waiting for a task"
+            }
+            Text(subject, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).tagged(Tags.Workers.CARD_TITLE))
+            val summary = w.task?.takeIf { labelsOn && it.generated }?.summary?.takeIf { it.isNotBlank() }
+            if (summary != null) {
+                Text(summary, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp).tagged(Tags.Workers.CARD_DETAIL))
+            }
+            val blocker = row.blocked ?: when {
+                w.lost != null -> "Worktree missing"
+                w.cloud?.error != null -> w.cloud?.error
+                state == WorkerStatus.NeedsInput -> w.activity
+                else -> null
+            }
+            if (!blocker.isNullOrBlank() && blocker != subject && blocker != summary) {
+                Text(blocker, style = MaterialTheme.typography.bodyMedium, color = Palette.Warning, modifier = Modifier.padding(top = 4.dp))
+            }
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     isOrchestrator -> OrchestratorTile(if (loud) Palette.Danger else OrchestratorTint, small = true, animated = row.blocked == null)
                     isBot -> BotTile(row.grokBot, if (state.asleep) Palette.TextSecondary else statusLook(state).color, small = true)
                     else -> WorkerDot(parseColor(w.color), state, 10.dp)
                 }
-                Column(Modifier.weight(1f).padding(start = if (isOrchestrator || isBot) 10.dp else 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (isOrchestrator) ORCHESTRATOR_NAME else w.name.ifBlank { w.id },
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).tagged(Tags.Workers.CARD_NAME),
-                        )
-                        if (w.isShell) CardMark(OfficeIcons.Shell, "Shell")
-                        if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
-                        // The Grok Bot wears its logo; any other bot only an antenna, so it still says what it is.
-                        if (isBot && !row.grokBot) MicroTag("EXTERNAL")
-                        val subCount = if (row.subagents > 0) row.subagents else row.teamCount
-                        if (subCount > 0) CardMark(OfficeIcons.Workers, if (subCount == 1) "1 subagent" else "$subCount subagents", count = subCount)
-                        Spacer(Modifier.width(8.dp))
-                        StatusIcon(state, acked = w.acked, tag = Tags.Workers.CARD_STATUS, blocked = row.blocked != null)
-                    }
-
-                    // Model + effort dial + duration line
-                    val model = if (isBot) null else Workers.modelId(w)?.let(catalogue::nameOf)
-                    val effort = Workers.effort(w)?.takeIf { !w.isShell && !isBot && (model != null || isOrchestrator) }
-                    val rest = cardMeta(row, now)
-                    val shownModel = when {
-                        w.isShell || isBot -> null
-                        model != null -> Models.plainName(model).uppercase()
-                        isOrchestrator -> MissionControl.OFFICE_DEFAULT.uppercase()
-                        else -> null
-                    }
-                    val spoken = listOfNotNull(
-                        (model ?: if (isOrchestrator) MissionControl.OFFICE_DEFAULT else null)
-                            ?.takeIf { !w.isShell && !isBot }
-                            ?.let { it + (effort?.let { e -> " · ${EffortDial.label(e)}" } ?: "") },
-                        rest.takeIf { it.isNotEmpty() },
-                    ).joinToString(" · ")
-                    if (shownModel != null || rest.isNotEmpty()) {
-                        val metaStyle = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp)
-                        Row(
-                            Modifier.padding(top = 2.dp)
-                                .tagged(Tags.Workers.CARD_META)
-                                .clearAndSetSemantics { text = AnnotatedString(spoken) },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (!isOrchestrator && !isBot) {
-                                WorkerModelLogo(w, catalogue, modifier = Modifier.size(14.dp))
-                            }
-                            if (shownModel != null) {
-                                Text(shownModel, style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            }
-                            if (effort != null) EffortDialMark(effort)
-                            if (rest.isNotEmpty()) {
-                                Text(
-                                    if (shownModel != null) "· $rest" else rest,
-                                    style = metaStyle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                            }
-                        }
-                    }
+                Row(Modifier.weight(1f).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (isOrchestrator) ORCHESTRATOR_NAME else w.name.ifBlank { w.id },
+                        style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).tagged(Tags.Workers.CARD_NAME),
+                    )
+                    if (w.isShell) CardMark(OfficeIcons.Shell, "Shell")
+                    if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
+                    // The Grok Bot wears its logo; any other bot only an antenna, so it still says what it is.
+                    if (isBot && !row.grokBot) MicroTag("EXTERNAL")
+                    val subCount = if (row.subagents > 0) row.subagents else row.teamCount
+                    if (subCount > 0) CardMark(OfficeIcons.Workers, if (subCount == 1) "1 subagent" else "$subCount subagents", count = subCount)
                 }
             }
 
             // Floor + Repo + Seat / Team context strip
-            val bodyIndent = if (isOrchestrator || isBot) 36.dp else 26.dp
             val floor = row.floor
             val floorName = when {
                 isOrchestrator || isBot -> "Mission Control"
@@ -740,7 +715,7 @@ private fun BuildingWorkerCard(
             val onCurrentFloor = row.kind == RosterKind.Desk && row.floorId != null && row.floorId == activeFloorId && multiFloor
 
             FlowRow(
-                Modifier.padding(start = bodyIndent, top = 7.dp).fillMaxWidth(),
+                Modifier.padding(top = 7.dp).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -779,46 +754,12 @@ private fun BuildingWorkerCard(
                 }
             }
 
-            // Task title & summary / blocked state
-            val (title, detail) = when {
-                isBot -> null to MissionControl.botLine(MissionAgent(w, lastUsedAt = row.botLastUsedAt))
-                isOrchestrator -> Workers.headline(Workers.title(w), Workers.detail(w) ?: if (row.blocked == null) MissionControl.READY else null)
-                else -> Workers.headline(w)
-            }
-            if (title != null || detail != null || row.blocked != null) {
-                Column(Modifier.padding(start = bodyIndent, top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (title != null) {
-                        Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.tagged(Tags.Workers.CARD_TITLE))
-                    }
-                    if (detail != null) {
-                        Text(
-                            detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (loud) Palette.Text.copy(alpha = 0.9f) else Palette.TextSecondary,
-                            maxLines = if (loud) 3 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.tagged(Tags.Workers.CARD_DETAIL),
-                        )
-                    }
-                    val blocked = row.blocked
-                    if (blocked != null) {
-                        Text(
-                            blocked,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Palette.Warning,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
             // Todo progress
             val todos = Workers.todos(w)
             if (todos != null) {
                 val line = Workers.todoLine(todos)
                 Row(
-                    Modifier.padding(start = bodyIndent, top = 8.dp)
+                    Modifier.padding(top = 8.dp)
                         .fillMaxWidth()
                         .tagged(Tags.Workers.CARD_TODOS)
                         .semantics(mergeDescendants = true) { contentDescription = "Todo list $line" },
@@ -843,7 +784,7 @@ private fun BuildingWorkerCard(
             val branch = w.worktree?.branch?.takeIf { it.isNotBlank() }
             if (pr != null || branch != null) {
                 Row(
-                    Modifier.padding(start = bodyIndent, top = 8.dp),
+                    Modifier.padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -858,6 +799,50 @@ private fun BuildingWorkerCard(
                             Workers.PrState.Opening -> Palette.Warning to "opening PR…"
                         }
                         CardBadgeChip(OfficeIcons.PullRequest, label, c)
+                    }
+                }
+            }
+
+            // Model + effort dial + duration line
+            val model = if (isBot) null else Workers.modelId(w)?.let(catalogue::nameOf)
+            val effort = Workers.effort(w)?.takeIf { !w.isShell && !isBot && (model != null || isOrchestrator) }
+            val rest = cardMeta(row, now)
+            val shownModel = when {
+                w.isShell || isBot -> null
+                model != null -> Models.plainName(model)
+                isOrchestrator -> MissionControl.OFFICE_DEFAULT
+                else -> null
+            }
+            val spoken = listOfNotNull(
+                (model ?: if (isOrchestrator) MissionControl.OFFICE_DEFAULT else null)
+                    ?.takeIf { !w.isShell && !isBot }
+                    ?.let { it + (effort?.let { e -> " · ${EffortDial.label(e)}" } ?: "") },
+                rest.takeIf { it.isNotEmpty() },
+            ).joinToString(" · ")
+            if (shownModel != null || rest.isNotEmpty()) {
+                val metaStyle = MaterialTheme.typography.bodyMedium
+                Row(
+                    Modifier.padding(top = 12.dp)
+                        .tagged(Tags.Workers.CARD_META)
+                        .clearAndSetSemantics { text = AnnotatedString(spoken) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (model != null) {
+                        WorkerModelLogo(w, catalogue, modifier = Modifier.size(24.dp))
+                    }
+                    if (shownModel != null) {
+                        Text(shownModel, style = metaStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    }
+                    if (effort != null) EffortDialMark(effort)
+                    if (rest.isNotEmpty()) {
+                        Text(
+                            if (shownModel != null) "· $rest" else rest,
+                            style = metaStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                     }
                 }
             }

@@ -18,8 +18,6 @@ export interface BuildingWorkerRow {
   depth: number;
 }
 
-export type BuildingFilter = 'all' | 'needs_input' | 'working' | 'done' | 'asleep';
-
 function repoLabel(floor: FloorInfo | undefined): string | undefined {
   if (!floor) return undefined;
   if (floor.home) return 'Home';
@@ -175,61 +173,14 @@ function arrangeRows(rows: BuildingWorkerRow[], floorRank: ReadonlyMap<string, n
   return groups.flatMap((group) => group.members);
 }
 
-function matchesFilter(row: BuildingWorkerRow, filter: BuildingFilter): boolean {
-  switch (filter) {
-    case 'all':
-      return true;
-    case 'needs_input':
-      return actionable(row) && needsOwnerInput(row.worker);
-    case 'working':
-      return row.worker.status === 'working' || row.worker.status === 'starting';
-    case 'done':
-      return row.worker.status === 'done';
-    case 'asleep':
-      return isAsleep(row.worker.status);
-  }
-}
-
-/** Search never adds nonmatching ancestors; a team whose lead is hidden starts at depth zero. */
-export function filterBuildingRows(rows: readonly BuildingWorkerRow[], query: string, floorId: string, filter: BuildingFilter): BuildingWorkerRow[] {
-  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const visible = rows.filter((row) => {
-    if ((floorId && floorId !== 'all' && row.floorId !== floorId) || !matchesFilter(row, filter)) return false;
-    const w = row.worker;
-    const text = [
-      w.name,
-      w.title,
-      w.task?.name,
-      w.task?.summary,
-      w.activity,
-      w.prompt,
-      w.model,
-      w.activeModel,
-      row.leadName,
-      row.floorName,
-      row.repo,
-      w.worktree?.branch,
-      ...(w.repos ?? []).flatMap((repo) => [repo.name, repo.repo, repo.branch]),
-    ]
-      .join(' ')
-      .toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-  const depths = new Map<string, number>();
-  return visible.map((row) => {
-    const parentDepth = row.worker.lead ? depths.get(row.worker.lead) : undefined;
-    const depth = row.depth > 0 && parentDepth !== undefined ? Math.min(parentDepth + 1, 2) : 0;
-    depths.set(row.worker.id, depth);
-    return { ...row, depth };
-  });
-}
-
-export function buildingCounts(rows: readonly BuildingWorkerRow[]): Record<BuildingFilter, number> {
-  const counts: Record<BuildingFilter, number> = { all: rows.length, needs_input: 0, working: 0, done: 0, asleep: 0 };
+export function buildingCounts(rows: readonly BuildingWorkerRow[]) {
+  const counts = { all: rows.length, needs_input: 0, working: 0, done: 0, asleep: 0 };
   for (const row of rows) {
-    for (const filter of ['needs_input', 'working', 'done', 'asleep'] as const) {
-      if (matchesFilter(row, filter)) counts[filter]++;
-    }
+    const w = row.worker;
+    if (actionable(row) && needsOwnerInput(w)) counts.needs_input++;
+    else if (w.status === 'working' || w.status === 'starting') counts.working++;
+    else if (w.status === 'done') counts.done++;
+    else if (isAsleep(w.status)) counts.asleep++;
   }
   return counts;
 }

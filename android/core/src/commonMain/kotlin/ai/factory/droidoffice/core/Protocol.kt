@@ -62,7 +62,7 @@ enum class Effort(val wire: String, val label: String) {
 }
 
 @Serializable
-data class WorkerTask(val name: String = "", val summary: String = "")
+data class WorkerTask(val name: String = "", val summary: String = "", val generated: Boolean = false)
 
 /** Its todo list from its latest TodoWrite (src/shared/protocol.ts TodoProgress): items done, of how many, and the one in progress. */
 @Serializable
@@ -252,8 +252,9 @@ data class FloorRoster(
 )
 
 sealed interface ServerMsg {
-    data class Welcome(val connection: String, val arrival: Arrival, val floors: List<FloorInfo>, val version: String, val view: FloorView, val availability: Map<String, ModelAvailability> = emptyMap(), val subscriptions: SubscriptionState? = null, val hiddenModels: Set<String> = emptySet(), val hideNativeModels: Boolean = false, val workerAnswerMultiSelect: Boolean = false, val threadActions: Boolean = false, val factory: FactoryState? = null, val missionControl: MissionControlState? = null, val building: List<FloorRoster>? = null) : ServerMsg
+    data class Welcome(val connection: String, val arrival: Arrival, val floors: List<FloorInfo>, val version: String, val view: FloorView, val availability: Map<String, ModelAvailability> = emptyMap(), val subscriptions: SubscriptionState? = null, val hiddenModels: Set<String> = emptySet(), val hideNativeModels: Boolean = false, val workerAnswerMultiSelect: Boolean = false, val threadActions: Boolean = false, val factory: FactoryState? = null, val missionControl: MissionControlState? = null, val building: List<FloorRoster>? = null, val labelsOn: Boolean = false) : ServerMsg
     data class ActionResult(val requestId: String, val ok: Boolean, val error: String?) : ServerMsg
+    data class WorkerLabels(val on: Boolean) : ServerMsg
     data class HiddenModels(val ids: Set<String>, val hideNative: Boolean = false) : ServerMsg
     /** Raw Factory state, including token-limit windows; OfficeJson tolerates newer unknown fields. */
     data class Factory(val state: FactoryState) : ServerMsg
@@ -339,12 +340,14 @@ object Protocol {
             factory = FactoryCloud.parse(o["factory"]),
             missionControl = MissionControl.parse(o["missionControl"]),
             building = building(o["building"]),
+            labelsOn = o.obj("workerLabels")?.obj("settings")?.bool("on") == true,
         )
         "floor.enter" -> ServerMsg.FloorEnter(
             arrival = o.obj("arrival")?.let { OfficeJson.decodeFromJsonElement<Arrival>(it) } ?: Arrival(),
             view = floorView(o),
         )
         "floors" -> ServerMsg.Floors(floors(o["floors"]))
+        "workerLabels" -> ServerMsg.WorkerLabels(o.obj("state")?.obj("settings")?.bool("on") == true)
         "missionControl" -> MissionControl.parse(o["state"])?.let { ServerMsg.MissionControl(it) } ?: ServerMsg.Ignored(t)
         "building.worker" -> {
             val floor = o.str("floor")?.takeIf { it.isNotBlank() } ?: return ServerMsg.Ignored(t)
