@@ -77,6 +77,8 @@ export interface PaneHost {
   pinned?(): boolean;
   /** False on a share link: workers open in their Thread, with no terminal. Absent means true. */
   tty?(): boolean;
+  /** True inside the Mac Electron companion, where ⌘W / ⇧⌘W close panes or send workers home. */
+  native?(): boolean;
 }
 
 export interface PaneState {
@@ -213,6 +215,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   const owns = host.owner?.() !== false;
   const pinned = host.pinned?.() === true;
   const tty = host.tty?.() !== false;
+  const native = host.native?.() === true;
   // The pane's number is its handle: drag it onto another pane to swap them.
   const badge = h('span.dash-pane-no', { title: 'Drag to swap panes' }, String(index + 1));
   const who = h('span.dash-pane-who');
@@ -223,7 +226,8 @@ export function createPane(host: PaneHost, index: number): Pane {
   const views = h('div.seg.dash-pane-views', { role: 'group' });
   const flip = h('button.btn.icon.sm.ghost.dash-pane-flip', { type: 'button' });
   const actions = h('div.dash-pane-actions', { role: 'group', 'aria-label': 'Worker actions' });
-  const findShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘F' : 'Ctrl+Shift+F';
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const findShortcut = isMac ? '⌘F' : 'Ctrl+Shift+F';
   const findLabel = `Find in terminal (${findShortcut})`;
   let pendingFind = false;
   const findBtn = h(
@@ -233,6 +237,8 @@ export function createPane(host: PaneHost, index: number): Pane {
       title: findLabel,
       'aria-label': findLabel,
       'aria-pressed': 'false',
+      'data-meta-hint': isMac ? '⌘F' : undefined,
+      'data-meta-scope': isMac ? 'terminal' : undefined,
       onclick: () => {
         if (term) term.toggleFind();
         else if (mode === 'terminal') pendingFind = !pendingFind;
@@ -244,8 +250,19 @@ export function createPane(host: PaneHost, index: number): Pane {
     findBtn.classList.toggle('on', open);
     findBtn.setAttribute('aria-pressed', String(open));
   };
-  const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', onclick: () => host.toggleMax(index) });
-  const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
+  const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', 'data-meta-hint': '⌘↵', 'data-meta-scope': 'focused-pane', onclick: () => host.toggleMax(index) });
+  const closeBtn = h(
+    'button.btn.icon.sm.ghost.dash-pane-close',
+    {
+      type: 'button',
+      'aria-label': 'Close pane',
+      title: native ? 'Close pane (⌘ W)' : 'Close pane',
+      'data-meta-hint': native ? '⌘W' : undefined,
+      'data-meta-scope': native ? 'pane' : undefined,
+      onclick: () => host.close(index),
+    },
+    icon('x', 14),
+  );
   const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
@@ -769,7 +786,19 @@ export function createPane(host: PaneHost, index: number): Pane {
             ),
           ]
         : []),
-      btn('Send home', 'home', true, () => host.sendHome(w), 'dash-home', 'Send it home'),
+      h(
+        'button.btn.icon.sm.ghost.dash-home',
+        {
+          type: 'button',
+          title: native ? 'Send it home (⇧ ⌘ W)' : 'Send it home',
+          'aria-label': 'Send home',
+          disabled: !enabled,
+          'data-meta-hint': native ? '⇧⌘W' : undefined,
+          'data-meta-scope': native ? 'pane' : undefined,
+          onclick: () => host.sendHome(w),
+        },
+        icon('home', 14),
+      ),
     );
   }
 
@@ -806,7 +835,14 @@ export function createPane(host: PaneHost, index: number): Pane {
         ),
         chips.length ? h('div.dash-picks', {}, ...chips) : null,
         // The floor's one orange call to action when nobody works here yet; beside other panes the sidebar's Hire is.
-        works ? h(s.anyone ? 'button.btn' : 'button.btn.accent', { type: 'button', disabled: !host.live(), onclick: () => host.hire(index) }, icon('plus', 14), 'Hire Droid here') : null,
+        works
+          ? h(
+              s.anyone ? 'button.btn' : 'button.btn.accent',
+              { type: 'button', disabled: !host.live(), title: 'Hire a Droid here (⌘ N)', 'data-meta-hint': '⌘ N', 'data-meta-scope': 'focused-pane', onclick: () => host.hire(index) },
+              icon('plus', 14),
+              h('span', {}, 'Hire Droid here'),
+            )
+          : null,
       ),
     );
   }

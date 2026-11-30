@@ -220,11 +220,15 @@ export function openBookshelf(deps: ShelfDeps) {
   // Reader / Editor bar controls.
   const crumbs = h('div.bs-crumbs');
   const modePreviewBtn = h('button.btn.sm.on', { type: 'button', role: 'radio', 'aria-checked': 'true', 'data-mode': 'preview', title: 'Rendered Markdown preview' }, 'Preview') as HTMLButtonElement;
-  const modeEditBtn = h('button.btn.sm', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-mode': 'edit', title: `Edit file (${modKey}E)` }, 'Edit') as HTMLButtonElement;
+  const modeEditBtn = h(
+    'button.btn.sm',
+    { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-mode': 'edit', title: `Edit file (${modKey}E)`, 'data-meta-hint': isMac ? '⌘E' : undefined },
+    h('span', {}, 'Edit'),
+  ) as HTMLButtonElement;
   const modeSplitBtn = h('button.btn.sm', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-mode': 'split', title: 'Side-by-side editor and live preview' }, 'Split') as HTMLButtonElement;
   const modeGroup = h('div.seg.bs-mode', { role: 'radiogroup', 'aria-label': 'View mode', hidden: true }, modePreviewBtn, modeEditBtn, modeSplitBtn);
 
-  const findBtn = h('button.btn.sm.ghost.bs-find-btn', { type: 'button', title: `Find & replace in file (${modKey}F)`, hidden: true }, 'Find') as HTMLButtonElement;
+  const findBtn = h('button.btn.sm.ghost.bs-find-btn', { type: 'button', title: `Find & replace in file (${modKey}F)`, 'data-meta-hint': isMac ? '⌘F' : undefined, hidden: true }, h('span', {}, 'Find')) as HTMLButtonElement;
   const discardBtn = h('button.btn.sm.ghost.bs-discard-btn', { type: 'button', title: 'Revert unsaved changes', hidden: true }, 'Discard') as HTMLButtonElement;
   const saveBtn = h('button.btn.sm.accent.bs-save-btn', { type: 'button', title: `Save to disk (${modKey}S)`, disabled: true, hidden: true }, 'Save ', h('span.key', {}, `${modKey}S`)) as HTMLButtonElement;
 

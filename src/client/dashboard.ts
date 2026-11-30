@@ -42,6 +42,7 @@ import { onTermFontSize, setTermFontSize, stepTermFont, termFontSize, TERM_FONT_
 import { parseWorkerLink } from './worker-link';
 import { DashboardWorkerLink } from './dashboard-worker-link';
 import { adjacentFloor, sideStep, WORKSPACE_KEY_HINTS, workspaceShortcut } from './dashboard-shortcuts';
+import { mountMetaShortcutHints } from './shortcut-hints';
 import {
   assign,
   autoLayout,
@@ -212,7 +213,7 @@ const pulseDone = h('span.dash-pulse-done', { hidden: true });
 const pulse = h('div.dash-pulse', { hidden: true }, pulseNeedsBtn, pulseCalm, pulseWork, pulseDone);
 const topSep = h('span.dash-top-sep', { 'aria-hidden': 'true', hidden: true });
 
-const sideToggle = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', onclick: () => toggleSide() }, icon('panel', 14));
+const sideToggle = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', 'data-meta-hint': '⌘\\', 'data-meta-scope': 'workspace', onclick: () => toggleSide() }, icon('panel', 14));
 const sideToggleBay = h('div.dash-side-toggle-bay', {}, sideToggle);
 const floors = h('nav.dash-floor-bays', { 'aria-label': 'Floors' });
 const quietLabel = h('span.dash-quiet-label');
@@ -291,13 +292,13 @@ const allWorkersBtn = h(
   h('span.dash-all-label', {}, 'All'),
   allWorkersCount,
 );
-const board = h('button.btn.sm.ghost.dash-top-btn.dash-board', { type: 'button', title: 'The floor’s Whiteboard (⌘ B)', onclick: () => void openBoard() }, icon('board', 14), boardCount);
+const board = h('button.btn.sm.ghost.dash-top-btn.dash-board', { type: 'button', title: 'The floor’s Whiteboard (⌘ B)', 'data-meta-hint': '⌘B', onclick: () => void openBoard() }, icon('board', 14), boardCount);
 const subscriptions = h(
   'button.btn.icon.sm.ghost.dash-top-btn',
   { type: 'button', 'aria-label': 'Usage and subscriptions', title: 'Usage and subscriptions', onclick: () => void import('./ui/subscriptions-status').then(({ openSubscriptionsStatus }) => openSubscriptionsStatus()) },
   icon('usage', 14),
 );
-const settingsBtn = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', 'aria-label': 'Settings', title: 'Settings (⌘ ,)', onclick: () => void showSettings() }, icon('settings', 14));
+const settingsBtn = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', 'aria-label': 'Settings', title: 'Settings (⌘ ,)', 'data-meta-hint': '⌘,', onclick: () => void showSettings() }, icon('settings', 14));
 
 const bannerIcon = h('span.dash-banner-icon');
 const bannerText = h('p.dash-banner-text');
@@ -308,7 +309,7 @@ const authPanel = h('section.dash-gate', { hidden: true });
 
 const sideTitle = h('h2.dash-side-title');
 const sideSub = h('p.dash-side-sub');
-const agentBtn = h('button.btn.accent.dash-hire', { type: 'button', title: 'Hire a Droid on this floor (⌘ N)', onclick: () => hire() }, icon('plus', 14), h('span', {}, 'Hire Droid'));
+const agentBtn = h('button.btn.accent.dash-hire', { type: 'button', title: 'Hire a Droid on this floor (⌘ N)', 'data-meta-hint': '⌘ N', onclick: () => hire() }, icon('plus', 14), h('span', {}, 'Hire Droid'));
 const shellBtn = h('button.btn.dash-hire', { type: 'button', title: 'Open a plain shell at the next free desk', onclick: () => openShell() }, icon('terminal', 14), h('span', {}, 'Shell'));
 const workerList = h('nav.dash-workers', { 'aria-label': 'Workers' });
 const missionList = h('nav.dash-mission', { 'aria-label': 'Mission Control', hidden: true });
@@ -359,6 +360,7 @@ const workerMenu = createWorkerMenu({
         break;
     }
   },
+  onChange: () => syncShortcutScope(),
 });
 const roster = createWorkerRoster(
   workerList,
@@ -374,6 +376,7 @@ onModalChange((open) => {
     showLayouts(false);
     showQuiet(false);
   }
+  syncShortcutScope();
 });
 const sideHead = h('div.dash-side-head', {}, sideTitle, sideSub);
 mountCompanionSideCard(sideHead);
@@ -432,7 +435,16 @@ const autoButton = h(
 const layoutButtons = LAYOUT_ORDER.map((mode, i) =>
   h(
     'button.dash-layout',
-    { type: 'button', role: 'radio', 'aria-label': LAYOUT_LABEL[mode], title: `${LAYOUT_LABEL[mode]} (⌘ ${i + 1})`, onclick: () => changeLayout(mode) },
+    {
+      type: 'button',
+      role: 'radio',
+      'aria-label': LAYOUT_LABEL[mode],
+      title: `${LAYOUT_LABEL[mode]} (⌘ ${i + 1})`,
+      'data-meta-hint': `⌘ ${i + 1}`,
+      'data-meta-hint-pos': 'end',
+      'data-meta-scope': 'workspace',
+      onclick: () => changeLayout(mode),
+    },
     layoutGlyph(mode),
     h('span.dash-layout-label', { 'aria-hidden': 'true' }, LAYOUT_LABEL[mode]),
   ),
@@ -447,7 +459,16 @@ const layoutNow = h('span.dash-layout-now');
 const layoutName = h('span.dash-layout-name');
 const layoutTrigger = h(
   'button.btn.sm.ghost.dash-layout-trigger.dash-top-btn',
-  { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'dash-layout-pop', title: 'Pane layout (⌘ 1–8)', onclick: () => showLayouts(!!layoutPop.hidden) },
+  {
+    type: 'button',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': 'false',
+    'aria-controls': 'dash-layout-pop',
+    title: 'Pane layout (⌘ 1–8)',
+    'data-meta-hint': '⌘ 1–8',
+    'data-meta-scope': 'workspace',
+    onclick: () => showLayouts(!!layoutPop.hidden),
+  },
   layoutNow,
   layoutName,
   h('span.dash-layout-caret', { 'aria-hidden': 'true' }, icon('chevron', 11)),
@@ -465,6 +486,7 @@ function showLayouts(open: boolean, refocus = false) {
   layoutPop.hidden = !open;
   layoutTrigger.setAttribute('aria-expanded', String(open));
   layoutTrigger.classList.toggle('on', open);
+  syncShortcutScope();
   if (open) (layouts.querySelector<HTMLElement>('[aria-checked=true]') ?? autoButton).focus({ preventScroll: true });
   else if (refocus) layoutTrigger.focus({ preventScroll: true });
 }
@@ -488,6 +510,7 @@ function showQuiet(open: boolean, refocus = false) {
   quietPop.hidden = !open;
   quietTrigger.setAttribute('aria-expanded', String(open));
   quietTrigger.classList.toggle('open', open);
+  syncShortcutScope();
   if (open) {
     paintQuietPop(live());
     positionQuietPop();
@@ -566,7 +589,14 @@ const buildingView = createBuildingView({
   hire: () => hire(),
 });
 
-$('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, content, buildingView.el, live$);
+const dashRoot = $('dashboard');
+dashRoot.replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, content, buildingView.el, live$);
+function syncShortcutScope() {
+  const scope = !live() || modalOpen() || workerMenu.isOpen() ? 'none' : showingWorkers || quietOpen ? 'directory' : 'workspace';
+  dashRoot.dataset.shortcutScope = scope;
+  dashRoot.toggleAttribute('data-layout-pop-open', !layoutPop.hidden);
+}
+mountMetaShortcutHints();
 
 function showWorkers(show: boolean) {
   showingWorkers = show;
@@ -773,6 +803,7 @@ const paneHost: PaneHost = {
   owner: () => abilities.owner,
   pinned: () => !!abilities.worker,
   tty: () => abilities.tty,
+  native: () => nativeCompanion,
 };
 /** A file a worker made, as a card on this floor's Whiteboard, opened there. */
 async function toBoard(workerId: string, path: string, intended: string) {
@@ -1455,6 +1486,8 @@ function paintConsole(up: boolean, buildingRows: readonly BuildingWorkerRow[]) {
             type: 'button',
             'data-floor': item.floor.id,
             'data-triage': item.triage,
+            'data-meta-hint': item.chord ? item.chord.replace(/\s+/g, '') : undefined,
+            'data-meta-hint-pos': item.chord ? 'end' : undefined,
             title: [`F${item.number} ${item.floor.name}`, item.floor.repo ?? (item.floor.plain ? 'plain folder' : 'git'), item.branch ? `⎇ ${item.branch}` : '', waitingSummary, item.chord ? `(${item.chord})` : '']
               .filter(Boolean)
               .join(' · '),
@@ -1507,6 +1540,8 @@ function paintNow() {
   agentBtn.hidden = !abilities.work;
   shellBtn.hidden = abilities.guest;
   layouts.hidden = layoutTitle.hidden = !!abilities.worker;
+  if (abilities.worker) layoutTrigger.removeAttribute('data-meta-hint');
+  else layoutTrigger.setAttribute('data-meta-hint', '⌘ 1–8');
   paintGuestBadge();
   agentBtn.disabled = shellBtn.disabled = !up || !here || busy.has('hire');
   // An empty floor's pane carries the orange Hire; once someone works here the sidebar's does.
@@ -1517,6 +1552,7 @@ function paintNow() {
   sideToggle.hidden = !authorized || showingWorkers || !abilities.roster;
   layoutMenu.hidden = !authorized || showingWorkers;
   if (!abilities.building) showingWorkers = false;
+  syncShortcutScope();
   const link = up ? 'Connected' : authorized && !net.up ? 'Disconnected' : 'Connecting';
   linkDot.dataset.state = up ? 'up' : authorized && !net.up ? 'down' : 'wait';
   linkDot.setAttribute('aria-label', link);
