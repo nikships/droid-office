@@ -29,7 +29,7 @@ The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/c
 
 Floor chat uses the same glass tint and blur as the floor sidebar, including when chat sits below the workspace on narrow screens.
 
-Live keeps the full device-pixel buffer and follows the display's refresh rate without a frame cap. The stage updates only the clock on steady frames, and the fragment shaders skip particle work outside exact silhouettes or where the light is far below one 8-bit color step. Compare matched frames at the same shader times and measure the running companion at the same resolution, glass level and actual drawn frame rate.
+Live keeps the full device-pixel buffer and follows the display's refresh rate without a frame cap. The stage updates only the clock on steady frames, folds `plus-lighter` and `screen` overlays into premultiplied normal compositing, skips drawing when opaque `Solid` panels cover the full viewport, and stops on macOS whenever the companion window is occluded or on an inactive Space (`OcclusionWatcher` + `CompanionOcclusion`). When workspace panels cover the viewport (or on `Crystal`), glass blur and saturation are applied once to the static backdrop layer rather than via per-frame `backdrop-filter` passes, and the fragment shaders skip particle work outside exact silhouettes or where the light is far below one 8-bit color step. Compare matched frames at the same shader times and measure the running companion at the same resolution, glass level and actual drawn frame rate.
 
 ## Restraint Budget
 

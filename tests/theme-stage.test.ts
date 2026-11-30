@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { COMPANION_THEMES, THEME_SHADERS, type ThemeStageSpec } from '../src/shared/companion-themes.js';
 import { THEME_FRAGMENT_SHADERS, THEME_VERTEX_SHADER } from '../src/client/ui/theme-shaders.js';
-import { STILL_TIMES, colorCount, colorUniforms, createThemeStage, observedSize, stageSize } from '../src/client/ui/theme-stage.js';
+import { STILL_TIMES, colorCount, colorUniforms, createThemeStage, observedSize, stageAlphaScale, stageCssBlend, stageSize } from '../src/client/ui/theme-stage.js';
 
 const close = (actual: ArrayLike<number>, expected: number[]) => {
   assert.equal(actual.length, expected.length);
@@ -303,6 +303,16 @@ test('switching shaders swaps cached programs, and null clears to transparent', 
   assert.equal(r.clears, clears + 1);
   stage.destroy();
   assert.deepEqual(r.deleted.sort(), ['context', 'p1', 'p2', 'vao']);
+});
+
+test('stageAlphaScale and stageCssBlend fold plus-lighter and screen into premultiplied normal blending', () => {
+  assert.equal(stageAlphaScale('plus-lighter'), 0);
+  assert.equal(stageAlphaScale('screen'), 0.65);
+  assert.equal(stageAlphaScale('normal'), 1);
+  assert.equal(stageCssBlend('plus-lighter'), 'normal');
+  assert.equal(stageCssBlend('screen'), 'normal');
+  assert.equal(stageCssBlend('normal'), 'normal');
+  assert.equal(stageCssBlend('soft-light'), 'soft-light');
 });
 
 test('a lost context stops drawing until it is restored, then rebuilds', (t) => {

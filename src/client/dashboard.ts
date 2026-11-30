@@ -90,7 +90,7 @@ import { INCLUDE_FILE, SETUP_FILE, describeSetup } from '../shared/worktree-setu
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
 import { createMissionRoster } from './dashboard-mission';
 import { missionWorker } from './mission';
-import { mountCompanionSideCard, startCompanionTheme } from './ui/companion-theme';
+import { mountCompanionSideCard, setBackdropCovered, startCompanionTheme } from './ui/companion-theme';
 store.decodeBitmaps = false;
 const read = (key: string) => {
   try {
@@ -1543,11 +1543,13 @@ function paintNow() {
   settingsBtn.hidden = !authorized;
   paintBanner();
   if (nobody) {
+    setBackdropCovered(false);
     gitPill.hidden = pulse.hidden = true;
     disposePanes();
     return paintGate();
   }
   if (!authorized) {
+    setBackdropCovered(false);
     document.title = companionDocumentTitle(officeName, 0, nativeCompanion);
     gitPill.hidden = true;
     pulse.hidden = true;
@@ -1581,6 +1583,7 @@ function paintNow() {
   for (const w of store.workers.values()) names.set(w.id, w.name);
   paintSide();
   paintWorkspace();
+  setBackdropCovered(showingWorkers || ws.layout !== 'single' || Boolean(workerOf(ws.slots[0] ?? '')));
 }
 
 let bannerKey = '';

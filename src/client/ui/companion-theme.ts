@@ -7,6 +7,7 @@ import {
   COMPANION_THEME_IDS,
   DEFAULT_THEME_ID,
   GLASS_LEVELS,
+  GLASS_SPECS,
   OG_THEME_ID,
   brightGray,
   companionTerminalColors,
@@ -21,7 +22,7 @@ import {
 import { setTermThemeColors } from '../term-theme';
 import { savedPrefs, type PrefOptions } from './saved-prefs';
 import { renderSideCardFx } from './side-card';
-import { createThemeStage, type ThemeStage } from './theme-stage';
+import { createThemeStage, stageCssBlend, type ThemeStage } from './theme-stage';
 import { loadWallpaper, onWallpaper, useSharedWallpaper } from './wallpaper-store';
 
 export const APPEARANCE_MOTION = ['live', 'still'] as const;
@@ -69,6 +70,24 @@ export const BLUR_PX: Record<AppearancePrefs['blur'], number> = { none: 0, soft:
 /** The page's theme-color as dashboard.html ships it (tests/pwa.test.ts). */
 const OG_THEME_COLOR = '#020202';
 
+/**
+ * Static CSS filter applied once to the wallpaper layer when glass panes cover the entire viewport
+ * (or on `crystal` where blur is 0). Moving the blur+saturation onto the static backdrop lets
+ * Chromium rasterize it once into a cached texture instead of running per-frame `backdrop-filter`
+ * passes across every glass panel.
+ */
+export function staticBackdropFilter(prefs: Pick<AppearancePrefs, 'glass' | 'blur'>, covered: boolean): { filter: string; blurred: boolean } {
+  const wallBlur = BLUR_PX[prefs.blur];
+  const glass = GLASS_SPECS[prefs.glass];
+  const glassBlur = covered ? glass.blur : 0;
+  const totalBlur = wallBlur && glassBlur ? Math.round(Math.hypot(wallBlur, glassBlur) * 10) / 10 : wallBlur + glassBlur;
+  const saturate = covered || prefs.glass === 'crystal' ? glass.paneSaturate : 1;
+  const parts: string[] = [];
+  if (totalBlur > 0) parts.push(`blur(${totalBlur}px)`);
+  if (saturate !== 1) parts.push(`saturate(${saturate})`);
+  return { filter: parts.join(' '), blurred: totalBlur > 0 };
+}
+
 /** The picture a look shows behind the glass, if any. */
 export function backdropPicture(p: Pick<AppearancePrefs, 'wallpaper'>, theme: Pick<CompanionTheme, 'backdrop'>, custom: string | null): string | null {
   if (p.wallpaper === 'none') return null;
@@ -88,6 +107,7 @@ interface Backdrop {
 
 let started = false;
 let backdrop: Backdrop | undefined;
+let backdropCovered = false;
 let sideCardHost: HTMLElement | null = null;
 let applied: string[] = [];
 let wallSrc: string | null = null;
@@ -171,9 +191,11 @@ function paint(p: AppearancePrefs) {
   if (og) {
     delete body.dataset.glass;
     delete body.dataset.motion;
+    delete body.dataset.backdrop;
   } else {
     body.dataset.glass = p.glass;
     body.dataset.motion = liveMotion ? 'live' : 'still';
+    body.dataset.backdrop = backdropCovered ? 'covered' : 'exposed';
   }
   body.classList.toggle('themed', !og);
   paintTreatments(theme);
@@ -200,17 +222,22 @@ function paint(p: AppearancePrefs) {
   b.base.style.background = theme.backdrop.gradient;
   const picture = backdropPicture(p, theme, wallSrc);
   showPicture(b, picture, theme.backdrop.position ?? '50% 50%');
-  const blur = BLUR_PX[p.blur];
-  b.art.style.filter = blur ? `blur(${blur}px)` : '';
-  b.art.classList.toggle('blurred', blur > 0);
+  const { filter, blurred } = staticBackdropFilter(p, backdropCovered);
+  b.art.style.filter = filter;
+  b.art.classList.toggle('blurred', blurred);
+  b.base.style.filter = picture ? '' : filter;
+  b.base.classList.toggle('blurred', !picture && blurred);
   const dim = Math.max(DIM_ALPHA[p.dim], picture ? pictureShade(theme, p.glass, pictureGrays.get(picture) ?? 255) : 0);
   b.dim.style.background = dim ? `rgba(0, 0, 0, ${dim})` : 'transparent';
   b.veil.style.background = theme.backdrop.veil ?? 'none';
-  const spec = b.stage ? (theme.backdrop.stage ?? null) : null;
+  // Solid glass paints opaque panes (alpha = 1) over the whole viewport when covered, so the ambient
+  // WebGL canvas is completely occluded and does not need to render until the backdrop is exposed again.
+  const occludedBySolid = p.glass === 'solid' && backdropCovered;
+  const spec = b.stage && !occludedBySolid ? (theme.backdrop.stage ?? null) : null;
   b.canvas.hidden = !spec;
   if (spec) {
     b.canvas.style.opacity = String(spec.opacity);
-    b.canvas.style.mixBlendMode = spec.blend;
+    b.canvas.style.mixBlendMode = stageCssBlend(spec.blend);
   }
   b.stage?.show(spec, liveMotion);
 }
@@ -327,6 +354,13 @@ async function reloadWallpaper() {
     if (old.startsWith('blob:')) URL.revokeObjectURL(old);
   }
   for (const fn of wallListeners) fn(wallSrc);
+}
+
+/** Tells the theme whether opaque/glass workspace panels cover the full viewport (vs the centered empty-pane showcase). */
+export function setBackdropCovered(covered: boolean): void {
+  if (backdropCovered === covered) return;
+  backdropCovered = covered;
+  if (started) paint(appearancePrefs());
 }
 
 /** Attaches the companion's animated per-theme artwork layer to the sidebar floor nameplate. */

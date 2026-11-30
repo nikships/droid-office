@@ -59,12 +59,25 @@ export const STILL_TIMES: Record<ThemeShader, number> = {
 /** The longest gap one frame advances the clock by, so a stalled tab never jumps the picture. */
 const MAX_STEP = 0.1;
 
+/** Premultiplied alpha multiplier for `blend` when drawn with `mix-blend-mode: normal` (avoids a full-window compositor readback pass). */
+export function stageAlphaScale(blend: ThemeStageSpec['blend']): number {
+  if (blend === 'plus-lighter') return 0;
+  if (blend === 'screen') return 0.65;
+  return 1;
+}
+
+/** CSS `mix-blend-mode` for `blend`: `plus-lighter` and `screen` composite directly via premultiplied alpha without an isolation pass. */
+export function stageCssBlend(blend: ThemeStageSpec['blend']): ThemeStageSpec['blend'] {
+  return blend === 'plus-lighter' || blend === 'screen' ? 'normal' : blend;
+}
+
 interface Program {
   program: WebGLProgram;
   uRes: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
   uColors: WebGLUniformLocation | null;
   uColorCount: WebGLUniformLocation | null;
+  uAlphaScale: WebGLUniformLocation | null;
 }
 
 /** A stage on `canvas`, or null where WebGL2 isn't available (the gradient and artwork still show). */
@@ -92,6 +105,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   let specKey = '';
   let colors: Float32Array = new Float32Array(12);
   let count = 1;
+  let alphaScale = 1;
   let animate = false;
   let time = 0;
   let last: number | null = null;
@@ -135,6 +149,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
           uTime: gl.getUniformLocation(program, 'uTime'),
           uColors: gl.getUniformLocation(program, 'uColors'),
           uColorCount: gl.getUniformLocation(program, 'uColorCount'),
+          uAlphaScale: gl.getUniformLocation(program, 'uAlphaScale'),
         };
       } else {
         if (!gl.isContextLost()) console.error(`theme-stage: ${shader} failed to link\n${gl.getProgramInfoLog(program) ?? ''}`);
@@ -166,6 +181,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
       gl.uniform2f(p.uRes, w, h);
       gl.uniform3fv(p.uColors, colors);
       gl.uniform1i(p.uColorCount, count);
+      if (p.uAlphaScale) gl.uniform1f(p.uAlphaScale, alphaScale);
       gl.bindVertexArray(vao);
       bound = p;
     }
@@ -252,7 +268,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   return {
     show(next, nextAnimate) {
       if (destroyed) return;
-      const key = next ? `${next.shader}|${next.colors.join(',')}|${next.speed}` : '';
+      const key = next ? `${next.shader}|${next.colors.join(',')}|${next.speed}|${next.blend}` : '';
       if (key === specKey && nextAnimate === animate) {
         if (!running() && !raf) draw();
         return;
@@ -261,6 +277,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
       if (next && key !== specKey) {
         colors = colorUniforms(next.colors);
         count = colorCount(next.colors);
+        alphaScale = stageAlphaScale(next.blend);
       }
       if (key !== specKey) bound = null;
       // A still stage holds its composed moment rather than wherever the clock last stopped.

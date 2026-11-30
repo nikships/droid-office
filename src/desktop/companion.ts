@@ -2,11 +2,18 @@ import { app, BrowserWindow, clipboard, dialog, Menu, type MessageBoxOptions, sc
 import { COMPANION_MIN_HEIGHT, COMPANION_MIN_WIDTH, type CompanionBounds, type ResolvedCompanionBounds, resolveCompanionBounds } from './companion-bounds.js';
 import { COMPANION_CHROME } from './companion-chrome.js';
 import { companionCommand, sendCompanionCommand } from './companion-commands.js';
+import { CompanionOcclusion, companionVisibilityScript } from './companion-occlusion.js';
 import { contextMenu } from './edit-menu.js';
 import { companionNavigation, companionWindowOpenAction } from './links.js';
+import { requirePresenter } from './native.js';
 import { CrashPolicy } from './presenter-recovery.js';
 import { rendererCrashFailure } from './startup-failure.js';
 import { logStartupFailure } from './startup.js';
+
+export interface OcclusionHandle {
+  isVisible(): boolean;
+  close(): void;
+}
 
 export interface CompanionWindowOptions {
   officeUrl: () => string | undefined;
@@ -14,6 +21,21 @@ export interface CompanionWindowOptions {
   isSwitching?: () => boolean;
   bounds?: CompanionBounds;
   onBoundsChange?: (bounds: CompanionBounds) => void;
+  /** Watches native macOS window occlusion (`NSWindowDidChangeOcclusionStateNotification`). Defaults to `OcclusionWatcher` from `presenter.node`. */
+  watchOcclusion?: (win: BrowserWindow, onVisible: (visible: boolean) => void) => OcclusionHandle | undefined;
+}
+
+type NativeOcclusionCtor = new (handle: Buffer, onVisible: (visible: boolean) => void) => OcclusionHandle;
+
+function defaultWatchOcclusion(win: BrowserWindow, onVisible: (visible: boolean) => void): OcclusionHandle | undefined {
+  if (process.platform !== 'darwin' || typeof win.getNativeWindowHandle !== 'function' || typeof app.getAppPath !== 'function') return undefined;
+  try {
+    const mod = requirePresenter(app.getAppPath()) as { OcclusionWatcher?: NativeOcclusionCtor };
+    if (typeof mod.OcclusionWatcher !== 'function') return undefined;
+    return new mod.OcclusionWatcher(win.getNativeWindowHandle(), onVisible);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The dashboard in an ordinary Electron window, without the walkable office's Metal presenter. `main.ts` loads the page and owns the window. */
@@ -92,8 +114,75 @@ export function createCompanionWindow(optionsOrUrl: CompanionWindowOptions | (()
     if (contents.getZoomFactor() !== 1) contents.setZoomFactor(1);
   });
   trackCompanionBounds(win, { fullScreen, maximized, ...frame }, options);
+  trackCompanionOcclusion(win, options);
   recoverCompanion(win, options);
   return win;
+}
+
+function trackCompanionOcclusion(win: BrowserWindow, options: CompanionWindowOptions): void {
+  const contents = win.webContents;
+  const gone = () => win.isDestroyed() || contents.isDestroyed();
+  const watch = options.watchOcclusion ?? defaultWatchOcclusion;
+  let shown = false;
+  let watcher: OcclusionHandle | undefined;
+  const readVisible = (): boolean => {
+    if (!watcher || win.isDestroyed()) return true;
+    try {
+      return watcher.isVisible();
+    } catch {
+      return true;
+    }
+  };
+  const occlusion = new CompanionOcclusion({
+    apply: (occluded) => {
+      if (gone()) return;
+      void contents.executeJavaScript(companionVisibilityScript(occluded)).catch(() => {});
+    },
+    readVisible,
+    repeat: (fn, ms) => {
+      const id = setInterval(fn, ms);
+      id.unref();
+      return () => clearInterval(id);
+    },
+  });
+  const ensureWatcher = () => {
+    if (watcher || win.isDestroyed()) return;
+    try {
+      watcher = watch(win, (visible) => {
+        if (shown) occlusion.setVisible(visible);
+      });
+    } catch {
+      watcher = undefined;
+    }
+  };
+  win.once('ready-to-show', () => {
+    if (options.isQuitting?.() || options.isSwitching?.()) return;
+    shown = true;
+    ensureWatcher();
+  });
+  win.on('show', () => {
+    shown = true;
+    ensureWatcher();
+    occlusion.setHidden(false);
+    if (watcher && !win.isDestroyed()) occlusion.setVisible(readVisible());
+  });
+  win.on('hide', () => occlusion.setHidden(true));
+  win.on('minimize', () => occlusion.setMinimized(true));
+  win.on('restore', () => {
+    occlusion.setMinimized(false);
+    if (watcher && !win.isDestroyed()) occlusion.setVisible(readVisible());
+  });
+  contents.on('dom-ready', () => occlusion.reapply());
+  contents.on('did-finish-load', () => occlusion.reapply());
+  win.once('closed', () => {
+    occlusion.dispose();
+    try {
+      watcher?.close();
+    } catch {
+      // ignore teardown errors on a destroyed window
+    }
+    watcher = undefined;
+  });
 }
 
 function trackCompanionBounds(win: BrowserWindow, restored: ResolvedCompanionBounds, { onBoundsChange, isQuitting, isSwitching }: CompanionWindowOptions): void {

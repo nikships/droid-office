@@ -26,7 +26,7 @@ import {
   rgba,
   themePreview,
 } from '../src/shared/companion-themes.js';
-import { APPEARANCE_DEFAULTS, backdropPicture, normalizeAppearancePrefs } from '../src/client/ui/companion-theme.js';
+import { APPEARANCE_DEFAULTS, backdropPicture, normalizeAppearancePrefs, staticBackdropFilter } from '../src/client/ui/companion-theme.js';
 import { SIDE_CARD_BUILDERS, SIDE_CARD_THEME_IDS, renderSideCardFx } from '../src/client/ui/side-card.js';
 import { TERM_THEME, onTermTheme, setTermThemeColors, termTheme } from '../src/client/term-theme.js';
 
@@ -326,6 +326,15 @@ test('each selector consuming an immersive treatment requires that exact key on 
     }
   }
   assert.deepEqual([...used].sort(), [...IMMERSIVE_KEYS].sort());
+});
+
+test('staticBackdropFilter folds glass blur and saturation onto the static backdrop when covered or crystal', () => {
+  assert.deepEqual(staticBackdropFilter({ glass: 'clear', blur: 'none' }, false), { filter: '', blurred: false });
+  assert.deepEqual(staticBackdropFilter({ glass: 'clear', blur: 'none' }, true), { filter: 'blur(5px) saturate(1.18)', blurred: true });
+  assert.deepEqual(staticBackdropFilter({ glass: 'frosted', blur: 'soft' }, true), { filter: 'blur(25.1px) saturate(1.5)', blurred: true });
+  assert.deepEqual(staticBackdropFilter({ glass: 'crystal', blur: 'none' }, false), { filter: 'saturate(1.06)', blurred: false });
+  assert.deepEqual(staticBackdropFilter({ glass: 'solid', blur: 'none' }, true), { filter: '', blurred: false });
+  assert.deepEqual(staticBackdropFilter({ glass: 'solid', blur: 'strong' }, true), { filter: 'blur(32px)', blurred: true });
 });
 
 test('Orbital Foundry uses the standard headings and badges and names its temper-edged plate', () => {

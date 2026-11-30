@@ -17,6 +17,7 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform vec3 uColors[4];
 uniform int uColorCount;
+uniform float uAlphaScale;
 out vec4 outColor;
 
 // Dave Hoskins' sine-free hashes: identical on every GPU and stable at large coordinates.
@@ -106,11 +107,12 @@ vec3 starCell(vec2 p, float scale, float chance, float t, float spikes) {
   vec3 tint = mix(vec3(1.0), tone(int(h.y * 3.0)), 0.25 + 0.6 * fract(h.z * 31.0));
   return tint * (core + halo + spike) * twinkle * mix(0.3, 1.15, mag);
 }
-// Light over transparency, premultiplied: alpha is the light's strength, the color its hue.
+// Light over transparency, premultiplied: alpha is the light's strength scaled by uAlphaScale
+// (0 for pure additive plus-lighter, 0.65 for screen-equivalent over dark artwork, 1 for normal).
 vec4 lightColor(vec3 c) {
   c = max(c + dither(), 0.0);
   float a = clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0);
-  return vec4(min(c, vec3(a)), a);
+  return vec4(min(c, vec3(a)), a * uAlphaScale);
 }
 `;
 

@@ -404,3 +404,86 @@ test('Cmd+W closes the window when the companion is showing a non-dashboard page
   assert.equal(press(false), true);
   assert.deepEqual(win.calls, ['close']);
 });
+
+test('companion window syncs native occlusion, minimize and reload visibility to the page', { skip }, async () => {
+  let onVisible: ((visible: boolean) => void) | undefined;
+  let visible = true;
+  let closed = 0;
+  const win = await create({
+    officeUrl: () => office,
+    watchOcclusion: (_w, cb) => {
+      onVisible = cb;
+      return {
+        isVisible: () => visible,
+        close: () => {
+          closed++;
+        },
+      };
+    },
+  });
+  const visibilityScripts = () =>
+    win.webContents.scripts.flatMap((source) => {
+      const m = source.match(/state\.occluded = (true|false);/);
+      return m ? [m[1] === 'true'] : [];
+    });
+
+  // Visible load runs no occlusion scripts.
+  win.emit('ready-to-show');
+  win.webContents.emit('dom-ready');
+  assert.deepEqual(visibilityScripts(), []);
+  assert.ok(onVisible, 'occlusion watcher attached after ready-to-show');
+
+  // Occluded (covered or another Space) pushes hidden=true and reapplies on reload.
+  visible = false;
+  onVisible!(false);
+  assert.deepEqual(visibilityScripts(), [true]);
+  win.webContents.emit('did-finish-load');
+  assert.deepEqual(visibilityScripts(), [true, true]);
+
+  // Revealed again pushes hidden=false.
+  visible = true;
+  onVisible!(true);
+  assert.deepEqual(visibilityScripts(), [true, true, false]);
+
+  // Minimize pauses; restore resumes.
+  win.emit('minimize');
+  assert.deepEqual(visibilityScripts(), [true, true, false, true]);
+  win.emit('restore');
+  assert.deepEqual(visibilityScripts(), [true, true, false, true, false]);
+
+  // Closing disposes the native watcher.
+  win.emit('closed');
+  assert.equal(closed, 1);
+
+  // A throwing native watcher or throwing isVisible() falls back to visible without breaking window lifecycle.
+  const broken = await create({
+    officeUrl: () => office,
+    watchOcclusion: () => {
+      throw new Error('native unavailable');
+    },
+  });
+  assert.doesNotThrow(() => {
+    broken.emit('ready-to-show');
+    broken.emit('show');
+    broken.emit('closed');
+  });
+
+  const flaky = await create({
+    officeUrl: () => office,
+    watchOcclusion: () => ({
+      isVisible: () => {
+        throw new Error('window gone');
+      },
+      close: () => {
+        throw new Error('already closed');
+      },
+    }),
+  });
+  assert.doesNotThrow(() => {
+    flaky.emit('ready-to-show');
+    flaky.emit('show');
+    flaky.emit('minimize');
+    flaky.emit('restore');
+    flaky.emit('closed');
+  });
+});
