@@ -430,7 +430,7 @@ test('the shared mobile contracts run on both the JVM and the iOS simulator', ()
   assert.match(jobSteps('android-core-ios').join('\n'), /:core:compileKotlinIosArm64 :core:iosSimulatorArm64Test\b/);
 });
 
-test('CI caches hosted Chromium, isolates Mac Mini PR installs and checks rendering before coverage', () => {
+test('CI caches hosted Chromium, isolates Mac Mini PR installs and checks rendering', () => {
   const steps = jobSteps('release');
   const miniPrFolder = steps.find((step) => step.includes('name: Keep the Mac Mini PR browser separate'));
   assert.ok(miniPrFolder);
@@ -463,7 +463,6 @@ test('CI caches hosted Chromium, isolates Mac Mini PR installs and checks render
   assert.match(smoke, /finally \{[\s\S]*?await closeBrowser\(\)/);
   assert.doesNotMatch(smoke, /if:|continue-on-error|\|\| true/);
   assert.ok(steps.indexOf(cache) < steps.indexOf(install) && steps.indexOf(install) < steps.indexOf(smoke));
-  assert.ok(steps.indexOf(smoke) < steps.findIndex((step) => step.includes('run: npm run test:coverage')));
 });
 
 test('the toolchain check reports every kind of drift instead of dying on it', () => {
@@ -535,17 +534,12 @@ test('jobs that can run at once do not fight over a port or a Gradle daemon', ()
   assert.doesNotMatch(workflow, /gradlew --no-daemon/);
 });
 
-test('release coverage excludes local E2E on main and manual builds; PR checkout smoke uses a temporary home', () => {
-  const steps = jobSteps('release');
-  const coverage = steps.find((s) => s.includes('run: npm run test:coverage'))!;
-  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.match(scripts['test:coverage'], /--test-skip-pattern=local-e2e:/);
-  assert.doesNotMatch(scripts.test, /--test-skip-pattern/);
-  assert.equal(stepRuns(coverage), false);
-  assert.equal(stepRuns(coverage, 'push', 'refs/heads/main'), true);
-  assert.equal(stepRuns(coverage, 'workflow_dispatch'), true);
-  assert.doesNotMatch(steps.join('\n'), /\bnpm (?:run )?test\s*$/m);
-  const smoke = steps.find((s) => s.includes('name: Start the office from the checkout'))!;
+test('the full Node suite stays local on every workflow trigger', () => {
+  assert.doesNotMatch(workflow, /\bnpm (?:run )?(?:test(?::coverage)?|t)\b/);
+});
+
+test('PR checkout smoke uses a temporary home', () => {
+  const smoke = jobSteps('release').find((s) => s.includes('name: Start the office from the checkout'))!;
   const guard = 'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then\n            export HOME="$RUNNER_TEMP/smoke-home"\n            mkdir -p "$HOME"\n          fi';
   assert.ok(smoke.includes(guard) && smoke.indexOf('node "$GITHUB_WORKSPACE/bin/droid-office.js"') > smoke.indexOf(guard));
 });

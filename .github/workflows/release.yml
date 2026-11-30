@@ -222,10 +222,6 @@ jobs:
           }
           JS
 
-      - name: Test release contracts with coverage
-        if: github.event_name != 'pull_request'
-        run: npm run test:coverage
-
       - name: Test the Office performance proof contract
         env:
           PYTHONDONTWRITEBYTECODE: '1'

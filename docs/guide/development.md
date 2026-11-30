@@ -12,7 +12,7 @@ npm run lint         # Oxlint + Biome policy and formatting checks, fails on any
 npm run format       # Biome: rewrite the files in the house format
 npm run typecheck    # npm-locked Bun: all five TypeScript projects
 npm test             # full local suite, one file at a time, including end-to-end checks
-npm run test:coverage  # parallel release checks with coverage; needs Node 22.8+
+npm run test:coverage  # local parallel checks with coverage; needs Node 22.8+
 node bin/droid-office.js /path/to/project
 npm run desktop      # builds, then runs the Mac app from the checkout (it doesn't update itself)
 npm run package:mac  # builds release/Droid Office.app, a dmg and a zip; signs with your Developer ID if the keychain has it
@@ -32,7 +32,7 @@ A worktree the office cuts of this repository sets itself up from [`.droid-offic
 
 **Local end-to-end checks.** Run `node bin/droid-office.js browser install` and then `npm test` on a quiet Mac before merging. Test files run one at a time so other tests do not compete with Chromium for frames. This includes the Add floor and Whiteboard journeys, native media controls, font deadlines and scrollbar frame measurements.
 
-**Release gate.** `npm run test:coverage` skips tests prefixed with `local-e2e:` and runs the rest in parallel. Use the prefix for full user journeys or measurements that depend on compositor or OS timing; keep deterministic browser and protocol assertions untagged, even in the same file. Main and manual builds enforce the line and function coverage thresholds in `package.json`. The checkout, sandboxed Chromium and signed-app startup smoke checks stay in CI. PRs do not run the Node coverage suite.
+**Local coverage.** `npm run test:coverage` skips `local-e2e:` tests, runs the rest in parallel, and enforces the coverage thresholds in `package.json`. Neither this command nor `npm test` runs in GitHub Actions on PRs, main pushes, or manual releases. CI still checks checkout startup, sandboxed Chromium rendering, and signed-app startup.
 
 `npm run dev` runs Vite with hot reload on :5173 and proxies to the server on :4600. Server edits restart the server, not the workers.
 

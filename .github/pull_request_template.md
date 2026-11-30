@@ -14,7 +14,7 @@
 
 ## CI checks
 
-Run the first four locally before you push. For the full end-to-end checks, install Chromium with `node bin/droid-office.js browser install` and run `npm test` on a quiet Mac before merging. Release coverage excludes the `local-e2e:` cases.
+Run the first four locally before you push. For the full end-to-end checks, install Chromium with `node bin/droid-office.js browser install` and run `npm test` on a quiet Mac before merging. The full Node suite and coverage checks are local only; neither runs in PR or release CI.
 
 - [ ] `npm ci` (its `prepare` script runs `npm run build`, building the client and the server)
 - [ ] `npm run lint`
