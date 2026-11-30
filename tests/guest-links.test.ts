@@ -357,3 +357,69 @@ test('terminal input is coalesced into one entry per burst per link and worker',
   );
   assert.equal(entries.find((e) => e.id === pixel.id)?.until, new Date(Date.parse('2026-11-25T12:00:00.200Z')).toISOString());
 });
+
+test('multi-floor links persist, reload legacy single-floor files, and update live sessions', (t) => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'guest-links-multi-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const open = new Map<string, string>([
+    ['floor-a', 'Alpha'],
+    ['floor-b', 'Beta'],
+    ['floor-c', 'Gamma'],
+  ]);
+  const lookup: GuestNames = ({ floorId }) => (floorId && open.has(floorId) ? { floorName: open.get(floorId) } : {});
+  const links = new GuestLinks({ dataDir, names: lookup, timers: false });
+  links.setOn(true);
+
+  const made = links.create({ label: 'Alex', preset: 'edit-floor', floorIds: ['floor-a', 'floor-b', 'floor-a'], expiry: 'never' });
+  assert.ok(made.ok);
+  assert.deepEqual(made.link.floorIds, ['floor-a', 'floor-b']);
+  assert.equal(made.link.floorId, 'floor-a');
+  assert.deepEqual(made.link.floors, [
+    { id: 'floor-a', name: 'Alpha' },
+    { id: 'floor-b', name: 'Beta' },
+  ]);
+  const v = links.verify(made.token);
+  assert.ok(v.ok);
+  assert.deepEqual(v.grant.floorIds, ['floor-a', 'floor-b']);
+  assert.deepEqual(v.grant.session.floorIds, ['floor-a', 'floor-b']);
+
+  const updates: (string[] | undefined)[] = [];
+  const off = links.register(
+    v.grant,
+    () => undefined,
+    (next) => updates.push(next.floorIds),
+  );
+  // Reject invalid floor edits without touching the link.
+  assert.equal(links.updateFloors(made.link.id, []).ok, false);
+  assert.equal(links.updateFloors(made.link.id, ['missing']).ok, false);
+  // Close floor-b: keeping an already-assigned closed floor while adding floor-c succeeds.
+  open.delete('floor-b');
+  const updated = links.updateFloors(made.link.id, ['floor-b', 'floor-c']);
+  assert.ok(updated.ok);
+  assert.deepEqual(updated.link.floorIds, ['floor-b', 'floor-c']);
+  assert.deepEqual(updated.link.floors, [{ id: 'floor-b' }, { id: 'floor-c', name: 'Gamma' }]);
+  assert.deepEqual(updates, [['floor-b', 'floor-c']]);
+  off();
+
+  // Office links cannot edit floors; revoked links return 404.
+  const office = links.create({ label: 'Boss', preset: 'view-office', expiry: 'never' });
+  assert.ok(office.ok);
+  assert.equal(links.updateFloors(office.link.id, ['floor-a']).ok, false);
+  assert.equal(links.revoke(made.link.id), true);
+  const afterRevoke = links.updateFloors(made.link.id, ['floor-a']);
+  assert.equal(afterRevoke.ok, false);
+  if (!afterRevoke.ok) assert.equal(afterRevoke.status, 404);
+
+  // Reloading preserves multi-floor links and upgrades legacy single-floor records.
+  const legacy = links.create({ label: 'Legacy', preset: 'view-floor', floorId: 'floor-a', expiry: 'never' });
+  assert.ok(legacy.ok);
+  const raw = JSON.parse(readFileSync(path.join(dataDir, GUEST_LINKS_FILE), 'utf8')) as { on: boolean; links: Record<string, unknown>[] };
+  const legacyRec = raw.links.find((l) => l.id === legacy.link.id)!;
+  delete legacyRec.floorIds;
+  writeFileSync(path.join(dataDir, GUEST_LINKS_FILE), JSON.stringify(raw, null, 2));
+  const reloaded = new GuestLinks({ dataDir, names: lookup, timers: false });
+  const vLegacy = reloaded.verify(legacy.token);
+  assert.ok(vLegacy.ok);
+  assert.deepEqual(vLegacy.grant.floorIds, ['floor-a']);
+  assert.deepEqual(vLegacy.grant.session.floorIds, ['floor-a']);
+});

@@ -6,7 +6,7 @@
 
 import type { ClientMsg, FloorInfo, FloorRoster, FloorView, GhIssue, GhPull, GhState, ServerMsg, WorkerInfo, WorkerKind } from './protocol.js';
 import { CHAT_ATTACHMENT_PATH } from './floor-chat.js';
-import { GUEST_PRESET_INFO, type GuestAuditAction, type GuestPreset } from './guest-links.js';
+import { GUEST_PRESET_INFO, guestFloorIds, type GuestAuditAction, type GuestPreset } from './guest-links.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from './mission-control.js';
 import { OFFICE_SHELL_ID } from './office-shell.js';
 import { ROOF } from './rooftop.js';
@@ -16,8 +16,10 @@ import { DEFAULT_AUTOPILOT } from './linear.js';
 /** The part of a share link's grant that decides scope. */
 export interface GuestScopeGrant {
   preset: GuestPreset;
-  /** The scoped floor (view-floor, edit-floor, view-worker). */
+  /** The scoped floor (view-worker, or the first floor of a floor link). */
   floorId?: string;
+  /** The scoped floors (view-floor, edit-floor). */
+  floorIds?: readonly string[];
   /** The scoped worker (view-worker). */
   workerId?: string;
 }
@@ -61,14 +63,17 @@ export function guestSeesWorker(g: GuestScopeGrant, workerId: string, floorId: s
   const scope = GUEST_PRESET_INFO[g.preset].scope;
   if (scope === 'worker') return workerId === g.workerId && (floorId === undefined || floorId === g.floorId);
   if (floorId === undefined || floorId === ROOF) return false;
-  return scope === 'office' || (floorId === g.floorId && !repos?.some((r) => r !== g.floorId));
+  if (scope === 'office') return true;
+  const allowed = guestFloorIds(g);
+  return allowed.includes(floorId) && !repos?.some((r) => !allowed.includes(r));
 }
 
 /** A worker's card as a guest receives it: without its repositories on floors the link doesn't reach. */
 export function guestWorkerInfo(w: WorkerInfo, g: GuestScopeGrant): WorkerInfo {
   if (!w.repos || officeWide(g)) return w;
   const { repos, ...rest } = w;
-  const kept = repos.filter((r) => r.floor === g.floorId);
+  const allowed = guestFloorIds(g);
+  const kept = repos.filter((r) => allowed.includes(r.floor));
   return kept.length ? { ...rest, repos: kept } : rest;
 }
 
@@ -87,13 +92,14 @@ function scopedWorker(w: WorkerInfo, g: GuestScopeGrant, floorId: string | undef
 export function guestSeesFloor(g: GuestScopeGrant, floorId: string | null | undefined): boolean {
   if (!floorId || floorId === ROOF) return false;
   const scope = GUEST_PRESET_INFO[g.preset].scope;
-  return scope === 'office' || (scope === 'floor' && floorId === g.floorId);
+  return scope === 'office' || (scope === 'floor' && guestFloorIds(g).includes(floorId));
 }
 
 /** Whether a floor appears to the guest at all (its name and its in-scope workers). */
 function guestListsFloor(g: GuestScopeGrant, floorId: string): boolean {
   if (floorId === ROOF) return false;
-  return officeWide(g) || floorId === g.floorId;
+  const scope = GUEST_PRESET_INFO[g.preset].scope;
+  return scope === 'office' || (scope === 'floor' ? guestFloorIds(g).includes(floorId) : floorId === g.floorId);
 }
 
 /** Chat is the only floor resource a single-worker link shares. Its worker must still sit there. */
@@ -306,7 +312,7 @@ export function guestAdmit(g: GuestScopeGrant, msg: unknown, here: string | null
     case 'floor': {
       const id = idOf(target.id(m));
       if (!id || id === ROOF || !world.isOpen(id)) return undefined;
-      const allowed = rule.access === 'read' && rule.move ? officeWide(g) || id === g.floorId : guestSeesFloor(g, id);
+      const allowed = rule.access === 'read' && rule.move ? guestListsFloor(g, id) : guestSeesFloor(g, id);
       if (!allowed) return undefined;
       return ok({ kind: 'floor', floorId: id });
     }

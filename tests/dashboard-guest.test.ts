@@ -49,8 +49,31 @@ test('each preset shows only its scope and offers work only when it writes', () 
   assert.deepEqual(office, { guest: true, work: false, missionControl: true, missionWork: false, floorSwitch: true, floorAdmin: false, building: true, roster: true, whiteboard: true, owner: false, tty: false });
   assert.deepEqual(guestAbilities(session('edit-office')), { ...office, work: true, missionWork: true });
   const floor = guestAbilities(session('view-floor'));
-  assert.deepEqual(floor, { guest: true, work: false, missionControl: false, missionWork: false, floorSwitch: false, floorAdmin: false, building: false, roster: true, whiteboard: true, owner: false, tty: false, floor: 'floor-a' });
+  assert.deepEqual(floor, {
+    guest: true,
+    work: false,
+    missionControl: false,
+    missionWork: false,
+    floorSwitch: false,
+    floorAdmin: false,
+    building: false,
+    roster: true,
+    whiteboard: true,
+    owner: false,
+    tty: false,
+    floor: 'floor-a',
+    floors: ['floor-a'],
+  });
   assert.deepEqual(guestAbilities(session('edit-floor')), { ...floor, work: true });
+  const multiFloor = guestAbilities(guestSessionOf({ preset: 'view-floor', floorIds: ['floor-a', 'floor-b'] }));
+  assert.deepEqual(multiFloor, {
+    ...floor,
+    floorSwitch: true,
+    building: true,
+    floor: 'floor-a',
+    floors: ['floor-a', 'floor-b'],
+  });
+  assert.deepEqual(guestAbilities(guestSessionOf({ preset: 'edit-floor', floorIds: ['floor-a', 'floor-b'] })), { ...multiFloor, work: true });
   assert.deepEqual(guestAbilities(session('view-worker')), {
     guest: true,
     work: false,
@@ -65,6 +88,7 @@ test('each preset shows only its scope and offers work only when it writes', () 
     tty: false,
     worker: 'pixel',
     floor: 'floor-a',
+    floors: ['floor-a'],
   });
   for (const preset of GUEST_PRESETS) {
     const a = guestAbilities(session(preset));
@@ -87,8 +111,19 @@ test('a session from the office is checked against its preset', () => {
     write: false,
     scope: 'floor',
     floorId: 'f',
+    floorIds: ['f'],
     missionControl: false,
   });
+  assert.deepEqual(parseGuestSession({ preset: 'edit-floor', write: true, floorIds: ['f1', 'f2', 'f1', ''], missionControl: true }), {
+    preset: 'edit-floor',
+    write: true,
+    scope: 'floor',
+    floorId: 'f1',
+    floorIds: ['f1', 'f2'],
+    missionControl: false,
+  });
+  assert.equal(parseGuestSession({ preset: 'edit-floor', write: true, floorIds: [] }), undefined, 'an empty floorIds list is rejected');
+  assert.match(guestBadge(guestSessionOf({ preset: 'view-floor', floorIds: ['f1', 'f2'] })).title, /2 floors/);
   assert.deepEqual(parseGuestSession({ preset: 'edit-office', write: true, missionControl: true, expiresAt: '2030-01-01T00:00:00.000Z' }), {
     preset: 'edit-office',
     write: true,

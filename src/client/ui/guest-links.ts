@@ -4,6 +4,7 @@ import {
   GUEST_LABEL_MAX,
   GUEST_PRESETS,
   GUEST_PRESET_INFO,
+  guestFloorIds,
   guestScope,
   type GuestAuditEntry,
   type GuestAuditPage,
@@ -25,15 +26,19 @@ import {
   appendAudit,
   auditActionText,
   auditTargetText,
+  canEditLinkFloors,
   checkDraft,
+  checkFloorUpdate,
   createBlocked,
   expiryView,
+  floorPickerSummary,
   guestCountText,
   linkEnded,
   refreshAudit,
   scopeText,
   tickDelay,
   transportView,
+  type FloorPickerOption,
   type ShareDraft,
   type ShareState,
 } from './guest-links-model';
@@ -74,7 +79,7 @@ export async function shareState(): Promise<ShareState | string> {
 type Fail = { ok: false; status: number; error: string };
 type Reply<T> = { ok: true; data: T } | Fail;
 
-async function call<T>(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<Reply<T>> {
+async function call<T>(method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Reply<T>> {
   try {
     const res = await fetch(withToken(path), {
       method,
@@ -88,6 +93,138 @@ async function call<T>(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, 
   } catch {
     return { ok: false, status: 0, error: 'Could not reach the office.' };
   }
+}
+
+interface FloorMultiSelect {
+  el: HTMLElement;
+  trigger: HTMLButtonElement;
+  setOptions(options: FloorPickerOption[], nextSelected?: readonly string[]): void;
+  selected(): string[];
+  setDisabled(disabled: boolean): void;
+  close(): void;
+  dispose(): void;
+}
+
+/** Accessible checkbox dropdown for selecting one or more floors. */
+function createFloorMultiSelect(opts: { ariaLabel: string; onChange: (ids: string[]) => void }): FloorMultiSelect {
+  const triggerText = h('span.share-floor-trigger-text');
+  const trigger = h('button.select.share-floor-trigger', { type: 'button', 'aria-label': opts.ariaLabel, 'aria-haspopup': 'true', 'aria-expanded': 'false' }, triggerText) as HTMLButtonElement;
+  const menuCount = h('span.share-floor-menu-count');
+  const selectAllBtn = h('button.btn.ghost.sm.share-floor-all', { type: 'button' }, 'Select all') as HTMLButtonElement;
+  const menuHead = h('div.share-floor-menu-head', {}, menuCount, selectAllBtn);
+  const menuList = h('div.share-floor-menu-list');
+  const menu = h('div.share-floor-menu.hidden', { role: 'group', 'aria-label': opts.ariaLabel }, menuHead, menuList);
+  const el = h('div.share-floor-picker', {}, trigger, menu);
+
+  let options: FloorPickerOption[] = [];
+  let chosen = new Set<string>();
+  let open = false;
+  let disabled = false;
+
+  const orderedSelected = () => options.filter((o) => chosen.has(o.id)).map((o) => o.id);
+
+  const paintTrigger = () => {
+    const ids = orderedSelected();
+    const summary = floorPickerSummary(ids, options);
+    triggerText.textContent = summary.text;
+    trigger.title = summary.title;
+    trigger.classList.toggle('empty', summary.empty);
+    trigger.disabled = disabled || !options.length;
+    if (trigger.disabled && open) close();
+    const openOpts = options.filter((o) => !o.closed);
+    const allOpenPicked = openOpts.length > 0 && openOpts.every((o) => chosen.has(o.id));
+    menuCount.textContent = `${ids.length} of ${options.length} selected`;
+    selectAllBtn.textContent = allOpenPicked ? 'Clear' : 'Select all';
+    menuHead.classList.toggle('hidden', options.length < 2);
+  };
+
+  const paintOptions = () => {
+    menuList.replaceChildren(
+      ...options.map((o) => {
+        const input = h('input', { type: 'checkbox', value: o.id }) as HTMLInputElement;
+        input.checked = chosen.has(o.id);
+        input.addEventListener('change', () => {
+          if (input.checked) chosen.add(o.id);
+          else chosen.delete(o.id);
+          paintTrigger();
+          opts.onChange(orderedSelected());
+        });
+        return h(
+          'label.share-floor-opt',
+          { class: o.closed ? 'closed' : '', title: o.closed ? `${o.name} (closed)` : o.name },
+          input,
+          h('span.share-floor-opt-name', {}, o.name),
+          o.closed ? h('span.share-floor-opt-badge', {}, 'closed') : null,
+        );
+      }),
+    );
+    paintTrigger();
+  };
+
+  selectAllBtn.addEventListener('click', () => {
+    const openOpts = options.filter((o) => !o.closed);
+    const allOpenPicked = openOpts.length > 0 && openOpts.every((o) => chosen.has(o.id));
+    if (allOpenPicked) chosen.clear();
+    else for (const o of openOpts) chosen.add(o.id);
+    paintOptions();
+    opts.onChange(orderedSelected());
+  });
+
+  const onOutside = (e: Event) => {
+    if (!open) return;
+    if (!el.contains(e.target as Node)) close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (!open || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    trigger.focus();
+  };
+
+  const setOpen = (next: boolean) => {
+    if (open === next) return;
+    open = next;
+    menu.classList.toggle('hidden', !open);
+    trigger.setAttribute('aria-expanded', String(open));
+    el.classList.toggle('open', open);
+    if (open) {
+      document.addEventListener('pointerdown', onOutside, true);
+      document.addEventListener('keydown', onKey, true);
+      menu.scrollIntoView({ block: 'nearest' });
+    } else {
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+  };
+  const close = () => setOpen(false);
+
+  trigger.addEventListener('click', () => {
+    if (!trigger.disabled) setOpen(!open);
+  });
+
+  return {
+    el,
+    trigger,
+    setOptions(nextOptions, nextSelected) {
+      options = nextOptions;
+      if (nextSelected !== undefined) chosen = new Set(nextSelected);
+      else {
+        const valid = new Set(options.map((o) => o.id));
+        chosen = new Set([...chosen].filter((id) => valid.has(id)));
+      }
+      paintOptions();
+    },
+    selected: orderedSelected,
+    setDisabled(next) {
+      disabled = next;
+      paintTrigger();
+    },
+    close,
+    dispose() {
+      close();
+    },
+  };
 }
 
 /** Opens the Share window. `onChange` hears the state whenever it's read again. */
@@ -150,10 +287,22 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
   const floorError = h('p.field-error.hidden', { role: 'alert' });
   const floorField = field('Floor', floorSelect);
   floorField.append(floorError);
+  const floorsError = h('p.field-error.hidden', { role: 'alert' });
+  const floorPicker = createFloorMultiSelect({
+    ariaLabel: 'Floors',
+    onChange: () => {
+      floorsPicked = true;
+      floorsError.textContent = '';
+      floorsError.classList.add('hidden');
+      paintOptionsMeta();
+    },
+  });
+  const floorsField = field('Floors', floorPicker.el);
+  floorsField.append(floorsError);
   const workerError = h('p.field-error.hidden', { role: 'alert' });
   const workerField = field('Worker', workerSelect);
   workerField.append(workerError);
-  const targetRow = h('div.share-targets', {}, floorField, workerField);
+  const targetRow = h('div.share-targets', {}, floorsField, floorField, workerField);
   const expirySelect = h('select.select', {}, ...GUEST_EXPIRY_CHOICES.map((c) => h('option', { value: c.id }, c.label))) as HTMLSelectElement;
   if (floorId) expirySelect.value = '24h';
   const expiryField = field('Expires', expirySelect);
@@ -199,6 +348,11 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
 
   let last: ShareState | undefined;
   let floorPicked = false;
+  let floorsPicked = false;
+  let editingLinkId: string | undefined;
+  let editingSelected: string[] | undefined;
+  let editingError = '';
+  let editPicker: FloorMultiSelect | undefined;
   let disposed = false;
   let stopped = false;
   let busy = false;
@@ -231,10 +385,21 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
 
   const preset = () => (presetPicker?.value() ?? access.value) as GuestPreset;
 
+  const paintOptionsMeta = () => {
+    if (!options) return;
+    const scope = guestScope(preset());
+    const targets = last?.targets ?? [];
+    const target = scope === 'worker' ? workerSelect.selectedOptions[0]?.text : scope === 'floor' ? floorPickerSummary(floorPicker.selected(), targets).text : 'All floors';
+    options.meta.textContent = `${GUEST_PRESET_INFO[preset()].write ? 'Work & chat' : 'View & chat'} · ${target || 'Choose a target'} · ${expirySelect.selectedOptions[0].text}`;
+  };
+
   const paintTargets = () => {
     const targets = last?.targets ?? [];
     const scope = guestScope(preset());
     accessHint.textContent = GUEST_PRESET_INFO[preset()].description;
+    const floorOptions: FloorPickerOption[] = targets.map((f) => ({ id: f.id, name: f.name }));
+    const initialFloors = !floorsPicked ? (floorId && targets.some((f) => f.id === floorId) ? [floorId] : targets[0] ? [targets[0].id] : []) : undefined;
+    floorPicker.setOptions(floorOptions, initialFloors);
     const keepFloor = floorSelect.value || floorId;
     floorSelect.replaceChildren(...(targets.length ? targets.map((f) => h('option', { value: f.id, title: f.name }, f.name)) : [h('option', { value: '' }, 'No open floors')]));
     if (keepFloor && (floorId || targets.some((f) => f.id === keepFloor))) floorSelect.value = keepFloor;
@@ -251,13 +416,12 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     if (workers.some((w) => w.id === keepWorker)) workerSelect.value = keepWorker;
     workerSelect.disabled = !workers.length;
     // Kit layouts set display, which beats the hidden attribute, so hide with the class.
-    floorField.classList.toggle('hidden', scope === 'office');
+    floorsField.classList.toggle('hidden', scope !== 'floor');
+    floorField.classList.toggle('hidden', scope !== 'worker');
     workerField.classList.toggle('hidden', scope !== 'worker');
     targetRow.classList.toggle('hidden', scope === 'office');
-    if (options) {
-      const target = scope === 'worker' ? workerSelect.selectedOptions[0]?.text : scope === 'floor' ? floorSelect.selectedOptions[0]?.text : 'All floors';
-      options.meta.textContent = `${GUEST_PRESET_INFO[preset()].write ? 'Work & chat' : 'View & chat'} · ${target || 'Choose a target'} · ${expirySelect.selectedOptions[0].text}`;
-    }
+    if (scope !== 'floor') floorPicker.close();
+    paintOptionsMeta();
   };
   floorSelect.addEventListener('change', () => {
     floorPicked = true;
@@ -269,7 +433,7 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
   }
 
   const clearErrors = () => {
-    for (const e of [labelError, floorError, workerError, createError]) {
+    for (const e of [labelError, floorError, floorsError, workerError, createError]) {
       e.textContent = '';
       e.classList.add('hidden');
     }
@@ -332,6 +496,39 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     paint(r.data);
   };
 
+  const saveFloors = async (link: GuestLinkItem, ids: string[], saveBtn: HTMLButtonElement) => {
+    if (!last || busy) return;
+    const check = checkFloorUpdate(ids, link, last.targets);
+    if (!check.ok) {
+      editingError = check.error;
+      paintLinks(last);
+      return;
+    }
+    busy = true;
+    saveBtn.disabled = true;
+    const r = await call<ShareState>('PATCH', `/api/guest-links/${encodeURIComponent(link.id)}`, check.body);
+    busy = false;
+    if (disposed) return;
+    if (!r.ok) {
+      if (!finalFail(r)) {
+        editingError = r.error;
+        if (r.status === 404) {
+          editingLinkId = undefined;
+          editingSelected = undefined;
+          editingError = '';
+          toast('That link is no longer active.', 'error');
+          void load();
+        } else if (last) paintLinks(last);
+      }
+      return;
+    }
+    editingLinkId = undefined;
+    editingSelected = undefined;
+    editingError = '';
+    toast(`🔗 Updated floors for “${link.label}”`, 'info');
+    paint(r.data);
+  };
+
   const paintLinks = (state: ShareState) => {
     const now = Date.now();
     const active = state.links.filter((l) => !linkEnded(l, now)).length;
@@ -339,6 +536,13 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     manageLinks.meta.textContent = `${active} active`;
     manageLinks.classList.toggle('hidden', !state.links.length);
     expiryCells.clear();
+    editPicker?.dispose();
+    editPicker = undefined;
+    if (editingLinkId && !state.links.some((l) => l.id === editingLinkId && canEditLinkFloors(state, l, now))) {
+      editingLinkId = undefined;
+      editingSelected = undefined;
+      editingError = '';
+    }
     if (!state.links.length) {
       linksList.replaceChildren(
         h(
@@ -358,11 +562,64 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
         expiryCells.set(l.id, { cell, link: l });
         const scope = scopeText(l);
         const guests = h('span.share-guests', { class: l.guests ? 'live' : '' }, guestCountText(exp.ended ? 0 : l.guests));
+        const editable = canEditLinkFloors(state, l, now);
+        const editing = editable && editingLinkId === l.id;
+        const editBtn = editable
+          ? (h(
+              'button.btn.sm',
+              { type: 'button', 'aria-expanded': String(editing), 'aria-label': `Edit floors for ${l.label}`, title: 'Change which floors this link can access. Connected guests update live.' },
+              editing ? 'Close' : 'Floors',
+            ) as HTMLButtonElement)
+          : null;
+        editBtn?.addEventListener('click', () => {
+          if (editing) {
+            editingLinkId = undefined;
+            editingSelected = undefined;
+            editingError = '';
+          } else {
+            editingLinkId = l.id;
+            editingSelected = [...guestFloorIds(l)];
+            editingError = '';
+          }
+          if (last) paintLinks(last);
+        });
         const b = exp.ended ? null : (h('button.btn.sm.danger', { type: 'button', 'aria-label': `Revoke ${l.label}`, title: 'Turn this link off for good. Its guests disconnect at once.' }, 'Revoke') as HTMLButtonElement);
         b?.addEventListener('click', () => void revoke(l, b));
+        let editor: HTMLElement | null = null;
+        if (editing) {
+          const openIds = new Set(state.targets.map((t) => t.id));
+          const closedOpts: FloorPickerOption[] = guestFloorIds(l)
+            .filter((id) => !openIds.has(id))
+            .map((id) => ({ id, name: l.floors?.find((f) => f.id === id)?.name ?? id, closed: true }));
+          const opts: FloorPickerOption[] = [...state.targets.map((t) => ({ id: t.id, name: t.name })), ...closedOpts];
+          const errEl = h('p.field-error', { class: editingError ? '' : 'hidden', role: 'alert' }, editingError);
+          const saveBtn = h('button.btn.sm.primary', { type: 'button' }, 'Save') as HTMLButtonElement;
+          const cancelBtn = h('button.btn.sm.ghost', { type: 'button' }, 'Cancel') as HTMLButtonElement;
+          const picker = createFloorMultiSelect({
+            ariaLabel: `Floors for ${l.label}`,
+            onChange: (ids) => {
+              editingSelected = ids;
+              editingError = '';
+              errEl.textContent = '';
+              errEl.classList.add('hidden');
+              saveBtn.disabled = busy || !ids.length;
+            },
+          });
+          picker.setOptions(opts, editingSelected ?? guestFloorIds(l));
+          editPicker = picker;
+          saveBtn.disabled = busy || !picker.selected().length;
+          saveBtn.addEventListener('click', () => void saveFloors(l, picker.selected(), saveBtn));
+          cancelBtn.addEventListener('click', () => {
+            editingLinkId = undefined;
+            editingSelected = undefined;
+            editingError = '';
+            if (last) paintLinks(last);
+          });
+          editor = h('div.share-link-edit', {}, picker.el, h('div.row.share-link-edit-actions', {}, cancelBtn, saveBtn), errEl);
+        }
         return h(
           'li.list-row.share-link',
-          { class: exp.ended ? 'ended' : '' },
+          { class: `${exp.ended ? 'ended' : ''}${editing ? ' editing' : ''}`.trim() },
           h('span.list-icon.share-link-icon', { 'aria-hidden': 'true' }, GUEST_PRESET_INFO[l.preset].write ? '✏️' : '👁'),
           h(
             'div.list-main',
@@ -377,7 +634,8 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
               guests,
             ),
           ),
-          h('div.list-end', {}, b),
+          h('div.list-end', {}, editBtn, b),
+          editor,
         );
       }),
     );
@@ -558,7 +816,15 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     clearErrors();
     const why = createBlocked(last);
     if (why) return showError(createError, why);
-    const draft: ShareDraft = { label: labelInput.value, preset: preset(), floorId: floorSelect.value, workerId: workerSelect.value, expiry: expirySelect.value as GuestExpiry };
+    const currentPreset = preset();
+    const draft: ShareDraft = {
+      label: labelInput.value,
+      preset: currentPreset,
+      floorId: guestScope(currentPreset) === 'floor' ? (floorPicker.selected()[0] ?? '') : floorSelect.value,
+      ...(guestScope(currentPreset) === 'floor' ? { floorIds: floorPicker.selected() } : {}),
+      workerId: workerSelect.value,
+      expiry: expirySelect.value as GuestExpiry,
+    };
     const check = checkDraft(draft, last.targets);
     if (!check.ok) {
       if (check.field === 'label') {
@@ -567,8 +833,13 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
         labelInput.focus();
       } else if (check.field === 'floor') {
         if (options) options.open = true;
-        showError(floorError, check.error);
-        floorSelect.focus();
+        if (guestScope(currentPreset) === 'floor') {
+          showError(floorsError, check.error);
+          floorPicker.trigger.focus();
+        } else {
+          showError(floorError, check.error);
+          floorSelect.focus();
+        }
       } else if (check.field === 'worker') {
         if (options) options.open = true;
         showError(workerError, check.error);
@@ -616,6 +887,8 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
       off();
       clearTimeout(tick);
       clearTimeout(poll);
+      floorPicker.dispose();
+      editPicker?.dispose();
       // Drop the one-time link with the window.
       created.replaceChildren();
     },

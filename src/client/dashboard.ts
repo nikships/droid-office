@@ -33,7 +33,7 @@ import {
   parseGuestSession,
   tokenlessGuestHello,
 } from './dashboard-guest';
-import { guestTokenFromHash, guestWsProtocols, type GuestSession, type GuestUnavailableReason } from '../shared/guest-links';
+import { guestFloorIds, guestTokenFromHash, guestWsProtocols, type GuestSession, type GuestUnavailableReason } from '../shared/guest-links';
 import { $, closeAllModals, closeTopModal, h, modalOpen, onModalChange, openModal, toast } from './ui/dom';
 import { windowHeader } from './ui/kit';
 import { icon, type IconName } from './ui/icons';
@@ -658,9 +658,9 @@ let pinnedLast: WorkerInfo | undefined;
 function workerAbsent() {
   return !!abilities.worker && authorized && fresh && !floorClosed() && !store.workers.has(abilities.worker);
 }
-/** A floor or single-worker link whose floor isn't open: the office holds it in the lobby and brings it back when the floor opens. */
+/** A floor or single-worker link whose shared floors aren't open: the office holds it in the lobby and brings it back when one opens. */
 function floorClosed() {
-  return !!abilities.floor && authorized && fresh && floor !== abilities.floor;
+  return !!abilities.floors?.length && authorized && fresh && (!floor || !abilities.floors.includes(floor));
 }
 /** A single-worker link's workspace: that worker, alone in one pane. */
 function pinWorkspace(id: string) {
@@ -870,7 +870,14 @@ const net = new Net(
   {
     client: 'dashboard',
     device: () => credential?.token ?? '',
-    floor: () => (guestToken && session?.floorId) || (store.floor ?? read(DASHBOARD_FLOOR_KEY)) || null,
+    floor: () => {
+      const remembered = store.floor ?? read(DASHBOARD_FLOOR_KEY);
+      if (guestToken && session && session.scope !== 'office') {
+        const allowed = guestFloorIds(session);
+        return (remembered && allowed.includes(remembered) ? remembered : allowed[0]) ?? null;
+      }
+      return remembered || null;
+    },
     ...(guestToken
       ? {
           protocols: () => guestWsProtocols(guestToken),
@@ -1015,7 +1022,10 @@ function adoptSession(next: GuestSession) {
   const changedScope = JSON.stringify(next) !== JSON.stringify(session);
   session = next;
   abilities = guestAbilities(next);
-  if (changedScope && panes.length) disposePanes();
+  if (changedScope) {
+    if (panes.length) disposePanes();
+    wsFloor = '';
+  }
 }
 /** A share link that opens nothing any more: its status screen, and no reconnecting. */
 function guestEnded(reason: GuestUnavailableReason) {
@@ -1665,9 +1675,14 @@ function paintGuestGate() {
   );
   let view: { gate: string; children: (HTMLElement | null)[] };
   if (floorClosed()) {
+    const multi = (abilities.floors?.length ?? 0) > 1;
     view = {
       gate: 'closed',
-      children: [h('div.dash-gate-icon', {}, icon('power', 28)), h('h2', {}, 'This floor isn’t open right now'), h('p', {}, 'The shared view comes back by itself when the floor opens again.')],
+      children: [
+        h('div.dash-gate-icon', {}, icon('power', 28)),
+        h('h2', {}, multi ? 'None of these floors are open right now' : 'This floor isn’t open right now'),
+        h('p', {}, multi ? 'The shared view comes back by itself when one of the shared floors opens again.' : 'The shared view comes back by itself when the floor opens again.'),
+      ],
     };
   } else if (workerAbsent()) {
     view = {

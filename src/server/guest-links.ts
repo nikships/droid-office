@@ -22,10 +22,12 @@ import {
   GUEST_QUERY_KEY,
   GUEST_WS_PROTOCOL,
   guestExpiryMs,
+  guestFloorIds,
   guestScope,
   guestSessionOf,
   isGuestExpiry,
   isGuestPreset,
+  type GuestLinkFloor,
   type GuestLinkItem,
   type GuestLinkStatus,
   type GuestPreset,
@@ -48,6 +50,7 @@ interface LinkRecord {
   label: string;
   preset: GuestPreset;
   floorId?: string;
+  floorIds?: string[];
   workerId?: string;
   /** SHA-256 of the token, hex. The token itself is never written down. */
   hash: string;
@@ -63,6 +66,7 @@ export interface GuestGrant {
   label: string;
   preset: GuestPreset;
   floorId?: string;
+  floorIds?: string[];
   workerId?: string;
   /** Epoch ms, when the link expires. */
   expiresAt?: number;
@@ -78,11 +82,13 @@ export interface GuestLinkInput {
   label: unknown;
   preset: unknown;
   floorId?: unknown;
+  floorIds?: unknown;
   workerId?: unknown;
   expiry: unknown;
 }
 
 export type GuestCreateResult = { ok: true; link: GuestLinkItem; token: string } | { ok: false; status: 400 | 409; error: string };
+export type GuestUpdateResult = { ok: true; link: GuestLinkItem } | { ok: false; status: 400 | 404 | 409; error: string };
 
 export interface GuestLinksOptions {
   dataDir: string;
@@ -94,6 +100,29 @@ export interface GuestLinksOptions {
 
 interface Session {
   close(code: number, reason: string): void;
+  update?(grant: GuestGrant): void;
+}
+
+function parseFloorIds(rawIds: unknown, rawId: unknown): string[] | undefined {
+  if (rawIds !== undefined) {
+    if (!Array.isArray(rawIds)) return undefined;
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of rawIds) {
+      if (typeof item !== 'string') return undefined;
+      const id = item.slice(0, 64);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
+  }
+  if (typeof rawId === 'string') {
+    const id = rawId.slice(0, 64);
+    return id ? [id] : [];
+  }
+  return [];
 }
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
@@ -221,12 +250,21 @@ export class GuestLinks {
     if (!isGuestExpiry(input.expiry)) return { ok: false, status: 400, error: 'Pick an expiry: until revoked, 1 hour, 24 hours or 7 days.' };
     const preset = input.preset;
     const scope = guestScope(preset);
-    const floorId = scope !== 'office' && typeof input.floorId === 'string' ? input.floorId.slice(0, 64) : undefined;
-    const workerId = scope === 'worker' && typeof input.workerId === 'string' ? input.workerId.slice(0, 32) : undefined;
-    if (scope !== 'office') {
+    let floorId: string | undefined;
+    let floorIds: string[] | undefined;
+    let workerId: string | undefined;
+    if (scope === 'floor') {
+      const parsed = parseFloorIds(input.floorIds, input.floorId);
+      if (!parsed?.length) return { ok: false, status: 400, error: 'Pick at least one open floor for this link.' };
+      if (parsed.some((id) => this.names({ floorId: id }).floorName === undefined)) return { ok: false, status: 400, error: 'Pick open floors for this link.' };
+      floorIds = parsed;
+      floorId = parsed[0];
+    } else if (scope === 'worker') {
+      floorId = typeof input.floorId === 'string' ? input.floorId.slice(0, 64) : undefined;
+      workerId = typeof input.workerId === 'string' ? input.workerId.slice(0, 32) : undefined;
       const names = floorId ? this.names({ floorId, workerId }) : {};
       if (!floorId || names.floorName === undefined) return { ok: false, status: 400, error: 'Pick an open floor for this link.' };
-      if (scope === 'worker' && (!workerId || names.workerName === undefined)) return { ok: false, status: 400, error: 'Pick a worker on that floor for this link.' };
+      if (!workerId || names.workerName === undefined) return { ok: false, status: 400, error: 'Pick a worker on that floor for this link.' };
     }
     this.prune();
     if (!this.sharing) return { ok: false, status: 409, error: 'Turn on external sharing first.' };
@@ -242,6 +280,7 @@ export class GuestLinks {
       label,
       preset,
       ...(floorId ? { floorId } : {}),
+      ...(floorIds ? { floorIds } : {}),
       ...(workerId ? { workerId } : {}),
       hash: sha256(token).toString('hex'),
       createdAt: now,
@@ -255,6 +294,42 @@ export class GuestLinks {
     this.schedule();
     this.emit();
     return { ok: true, link: this.item(record), token };
+  }
+
+  /** Updates the scoped floors of an active floor link and pushes the new grant to live connections. */
+  updateFloors(id: string, rawFloorIds: unknown): GuestUpdateResult {
+    const link = this.links.find((l) => l.id === id);
+    if (!link || this.ended(link)) return { ok: false, status: 404, error: 'No such active share link.' };
+    if (guestScope(link.preset) !== 'floor') return { ok: false, status: 400, error: 'Only floor share links can change their floors.' };
+    if (!Array.isArray(rawFloorIds)) return { ok: false, status: 400, error: 'Pick at least one floor for this link.' };
+    const parsed = parseFloorIds(rawFloorIds, undefined);
+    if (!parsed?.length) return { ok: false, status: 400, error: 'Pick at least one floor for this link.' };
+    const existing = new Set(guestFloorIds(link));
+    if (parsed.some((fid) => !existing.has(fid) && this.names({ floorId: fid }).floorName === undefined)) {
+      return { ok: false, status: 400, error: 'Pick open floors for this link.' };
+    }
+    const prevId = link.floorId;
+    const prevIds = link.floorIds;
+    link.floorId = parsed[0];
+    link.floorIds = parsed;
+    if (!this.save()) {
+      link.floorId = prevId;
+      link.floorIds = prevIds;
+      return { ok: false, status: 409, error: 'The office couldn’t save the link. Check the disk and try again.' };
+    }
+    const nextGrant = grantOf(link);
+    const set = this.sessions.get(id);
+    if (set) {
+      for (const s of [...set]) {
+        try {
+          s.update?.(nextGrant);
+        } catch (err) {
+          console.error('droid-office: guest link session update failed:', err);
+        }
+      }
+    }
+    this.emit();
+    return { ok: true, link: this.item(link) };
   }
 
   /** Revokes a link for good: its token stops working and its guests disconnect at once. False when there's no such active link. */
@@ -283,10 +358,11 @@ export class GuestLinks {
 
   /**
    * An open guest connection on a granted link. `close` runs when the link is revoked or expires, or
-   * sharing is turned off; the returned function unregisters it (call it when the socket closes).
+   * sharing is turned off; `update` runs when the owner edits the link's floors; the returned function
+   * unregisters it (call it when the socket closes).
    */
-  register(grant: Pick<GuestGrant, 'linkId'>, close: (code: number, reason: string) => void): () => void {
-    const session: Session = { close };
+  register(grant: Pick<GuestGrant, 'linkId'>, close: (code: number, reason: string) => void, update?: (grant: GuestGrant) => void): () => void {
+    const session: Session = { close, ...(update ? { update } : {}) };
     const reason = this.check(grant.linkId);
     if (reason) {
       close(reason === 'disabled' ? GUEST_CLOSE_DISABLED : GUEST_CLOSE_ENDED, reason);
@@ -351,6 +427,28 @@ export class GuestLinks {
   }
 
   private item(l: LinkRecord): GuestLinkItem {
+    const scope = guestScope(l.preset);
+    if (scope === 'floor') {
+      const ids = guestFloorIds(l);
+      const floors: GuestLinkFloor[] = ids.map((id) => {
+        const floorName = this.names({ floorId: id }).floorName;
+        return floorName !== undefined ? { id, name: floorName } : { id };
+      });
+      return {
+        id: l.id,
+        label: l.label,
+        preset: l.preset,
+        ...(ids[0] ? { floorId: ids[0] } : {}),
+        ...(floors[0]?.name !== undefined ? { floorName: floors[0].name } : {}),
+        floorIds: ids,
+        floors,
+        createdAt: new Date(l.createdAt).toISOString(),
+        ...(l.expiresAt !== undefined ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}),
+        ...(l.revokedAt !== undefined ? { revokedAt: new Date(l.revokedAt).toISOString() } : {}),
+        status: this.status(l),
+        guests: this.liveCount(l.id),
+      };
+    }
     const names = l.floorId ? this.names({ floorId: l.floorId, workerId: l.workerId }) : {};
     return {
       id: l.id,
@@ -420,9 +518,10 @@ export class GuestLinks {
       for (const r of raw.links as Partial<LinkRecord>[]) {
         if (typeof r?.id !== 'string' || !/^[0-9a-f]{12}$/.test(r.id) || typeof r.hash !== 'string' || !/^[0-9a-f]{64}$/.test(r.hash) || !isGuestPreset(r.preset)) continue;
         const scope = guestScope(r.preset);
-        const floorId = typeof r.floorId === 'string' ? r.floorId : undefined;
+        const floorIds = scope === 'floor' ? guestFloorIds({ floorId: typeof r.floorId === 'string' ? r.floorId : undefined, floorIds: Array.isArray(r.floorIds) ? r.floorIds : undefined }) : undefined;
+        const floorId = scope === 'floor' ? floorIds?.[0] : typeof r.floorId === 'string' ? r.floorId : undefined;
         const workerId = typeof r.workerId === 'string' ? r.workerId : undefined;
-        if ((scope !== 'office' && !floorId) || (scope === 'worker' && !workerId)) continue;
+        if ((scope === 'floor' && !floorIds?.length) || (scope === 'worker' && (!floorId || !workerId))) continue;
         const createdAt = num(r.createdAt) ?? 0;
         const expiresAt = num(r.expiresAt);
         const revokedAt = num(r.revokedAt);
@@ -430,8 +529,8 @@ export class GuestLinks {
           id: r.id,
           label: cleanGuestLabel(r.label) || 'Share link',
           preset: r.preset,
-          ...(scope !== 'office' ? { floorId } : {}),
-          ...(scope === 'worker' ? { workerId } : {}),
+          ...(scope === 'floor' && floorIds ? { floorId: floorIds[0], floorIds } : {}),
+          ...(scope === 'worker' ? { floorId, workerId } : {}),
           hash: r.hash,
           createdAt,
           ...(expiresAt !== undefined ? { expiresAt } : {}),
@@ -457,13 +556,17 @@ export class GuestLinks {
 }
 
 function grantOf(l: LinkRecord): GuestGrant {
+  const scope = guestScope(l.preset);
+  const floorIds = scope === 'floor' ? guestFloorIds(l) : undefined;
+  const floorId = scope === 'floor' ? floorIds?.[0] : l.floorId;
   return {
     linkId: l.id,
     label: l.label,
     preset: l.preset,
-    ...(l.floorId ? { floorId: l.floorId } : {}),
+    ...(floorId ? { floorId } : {}),
+    ...(floorIds?.length ? { floorIds } : {}),
     ...(l.workerId ? { workerId: l.workerId } : {}),
     ...(l.expiresAt !== undefined ? { expiresAt: l.expiresAt } : {}),
-    session: guestSessionOf({ preset: l.preset, floorId: l.floorId, workerId: l.workerId, ...(l.expiresAt !== undefined ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}) }),
+    session: guestSessionOf({ preset: l.preset, floorId, floorIds, workerId: l.workerId, ...(l.expiresAt !== undefined ? { expiresAt: new Date(l.expiresAt).toISOString() } : {}) }),
   };
 }

@@ -187,7 +187,7 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
   const backend = (JSON.parse(readFileSync(path.join(cfg.dataDir, 'guest-funnel.json'), 'utf8')) as { backendPort: number }).backendPort;
   assert.ok(tailscaleCalls(log).includes(`funnel --bg --yes --https=10000 http://127.0.0.1:${backend}`));
 
-  const link = async (label: string, preset: GuestPreset, extra: { floorId?: string; workerId?: string } = {}) => {
+  const link = async (label: string, preset: GuestPreset, extra: { floorId?: string; floorIds?: string[]; workerId?: string } = {}) => {
     const r = await api<GuestLinkCreated>('POST', '/api/guest-links', { label, preset, expiry: 'never', ...extra });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return { id: r.body.link.id, token: new URL(r.body.url).hash.slice('#g='.length) };
@@ -587,4 +587,53 @@ hook('SessionStart');`;
     [prompt.prompt, prompt.prompt],
   );
   assert.doesNotMatch(raw, /Taylor|Owner|Reader|Humans only|meeting at noon/);
+});
+
+test('multi-floor links switch only across selected floors, update live on PATCH, and fall back when a shared floor closes', async (t) => {
+  const r = await rig(t);
+  const { owner, alphaId, betaId } = r;
+  const gamma = path.join(r.root, 'projects', 'gamma');
+  mkdirSync(gamma, { recursive: true });
+  execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: gamma });
+  owner.send({ t: 'floor.add', dir: gamma });
+  const gammaId = (await owner.wait('floor.added', (m) => m.dir === gamma)).floor!;
+
+  const { id: linkId, token } = await r.link('Multi', 'view-floor', { floorIds: [alphaId, betaId] });
+  const guest = r.guest(token);
+  const w1 = await guest.wait('welcome');
+  assert.equal(w1.floor, alphaId);
+  assert.deepEqual(w1.guest?.floorIds, [alphaId, betaId]);
+  assert.deepEqual(
+    w1.floors.map((f) => f.id),
+    [alphaId, betaId],
+  );
+  assert.deepEqual(
+    w1.building?.map((b) => b.floor),
+    [alphaId, betaId],
+  );
+
+  // Switching to beta succeeds; gamma is refused.
+  assert.equal((await guest.act({ t: 'floor.go', floor: gammaId })).ok, false);
+  guest.send({ t: 'floor.go', floor: betaId });
+  const enteredBeta = await guest.wait('floor.enter', (m) => m.floor === betaId);
+  assert.equal(enteredBeta.floor, betaId);
+
+  // Live edit removes beta (where guest currently sits) and adds gamma: guest stays connected, moves to alpha, and sees [alpha, gamma].
+  const patched = await r.api<GuestLinksState>('PATCH', `/api/guest-links/${linkId}`, { floorIds: [alphaId, gammaId] });
+  assert.equal(patched.status, 200);
+  const w2 = await guest.wait('welcome', (m) => m.guest?.floorIds?.includes(gammaId) === true);
+  assert.equal(w2.floor, alphaId);
+  assert.deepEqual(w2.guest?.floorIds, [alphaId, gammaId]);
+  assert.deepEqual(
+    w2.floors.map((f) => f.id),
+    [alphaId, gammaId],
+  );
+  assert.equal((await guest.act({ t: 'floor.go', floor: betaId })).ok, false);
+  guest.send({ t: 'floor.go', floor: gammaId });
+  await guest.wait('floor.enter', (m) => m.floor === gammaId);
+
+  // Closing gamma while alpha is still open moves the guest to alpha instead of the lobby.
+  owner.send({ t: 'floor.remove', floor: gammaId });
+  const fallback = await guest.wait('floor.enter', (m) => m.floor === alphaId);
+  assert.equal(fallback.floor, alphaId);
 });

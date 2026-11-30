@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import {
   auditActionText,
   auditTargetText,
+  canEditLinkFloors,
   checkDraft,
+  checkFloorUpdate,
   countdown,
   createBlocked,
   expiryView,
+  floorPickerSummary,
   guestCountText,
   linkEnded,
   appendAudit,
@@ -117,11 +120,60 @@ test('tick delay lands on the next visible change', () => {
 test('scope names the preset and its floor or worker, or that they are gone', () => {
   assert.equal(scopeText(link()), 'View only (entire office)');
   assert.equal(scopeText(link({ preset: 'edit-office' })), 'Complete access overall');
-  assert.equal(scopeText(link({ preset: 'view-floor', floorId: 'f1', floorName: 'Main' })), 'View only (single floor) · Main');
-  assert.equal(scopeText(link({ preset: 'edit-floor', floorId: 'f1' })), 'Single floor (full read & write) · floor closed');
+  assert.equal(scopeText(link({ preset: 'view-floor', floorId: 'f1', floorName: 'Main' })), 'View only (selected floors) · Main');
+  assert.equal(scopeText(link({ preset: 'edit-floor', floorId: 'f1' })), 'Selected floors (full read & write) · floor closed');
+  assert.equal(
+    scopeText(
+      link({
+        preset: 'edit-floor',
+        floorId: 'f1',
+        floorIds: ['f1', 'f2'],
+        floors: [
+          { id: 'f1', name: 'Main' },
+          { id: 'f2', name: 'API' },
+        ],
+      }),
+    ),
+    'Selected floors (full read & write) · Main, API',
+  );
+  assert.equal(
+    scopeText(
+      link({
+        preset: 'view-floor',
+        floorId: 'f1',
+        floorIds: ['f1', 'f2'],
+        floors: [{ id: 'f1', name: 'Main' }, { id: 'f2' }],
+      }),
+    ),
+    'View only (selected floors) · Main, 1 closed',
+  );
+  assert.equal(scopeText(link({ preset: 'view-floor', floorId: 'f1', floorIds: ['f1', 'f2'], floors: [{ id: 'f1' }, { id: 'f2' }] })), 'View only (selected floors) · 2 floors closed');
   assert.equal(scopeText(link({ preset: 'view-worker', floorId: 'f1', floorName: 'Main', workerId: 'w1', workerName: 'Ada' })), 'View only (single worker) · Ada on Main');
   assert.equal(scopeText(link({ preset: 'view-worker', floorId: 'f1', floorName: 'Main', workerId: 'w1' })), 'View only (single worker) · worker left on Main');
   assert.equal(scopeText(link({ preset: 'view-worker', floorId: 'f1', workerId: 'w1' })), 'View only (single worker) · worker left (floor closed)');
+});
+
+test('floor picker summary and inline floor edit checks handle multi-floor selection', () => {
+  const opts = [
+    { id: 'f1', name: 'Main' },
+    { id: 'f2', name: 'API' },
+    { id: 'f3', name: 'Web' },
+  ];
+  assert.deepEqual(floorPickerSummary([], opts), { text: 'Select floors…', title: '', empty: true });
+  assert.deepEqual(floorPickerSummary([], []), { text: 'No open floors', title: '', empty: true });
+  assert.deepEqual(floorPickerSummary(['f1'], opts), { text: 'Main', title: 'Main', empty: false });
+  assert.deepEqual(floorPickerSummary(['f1', 'f2'], opts), { text: 'Main, API', title: 'Main, API', empty: false });
+  assert.deepEqual(floorPickerSummary(['f1', 'f2', 'f3'], opts), { text: 'All 3 floors', title: 'Main, API, Web', empty: false });
+  assert.deepEqual(floorPickerSummary(['f1', 'f2', 'f3'], [...opts, { id: 'f4', name: 'Docs' }]), { text: '3 floors selected', title: 'Main, API, Web', empty: false });
+
+  assert.equal(canEditLinkFloors({ manage: 'full' }, link({ preset: 'view-floor' }), NOW), true);
+  assert.equal(canEditLinkFloors({ manage: 'limited' }, link({ preset: 'view-floor' }), NOW), false);
+  assert.equal(canEditLinkFloors({ manage: 'full' }, link({ preset: 'view-office' }), NOW), false);
+  assert.equal(canEditLinkFloors({ manage: 'full' }, link({ preset: 'view-floor', status: 'revoked' }), NOW), false);
+
+  assert.deepEqual(checkFloorUpdate([], link({ floorId: 'f1', floorIds: ['f1'] }), targets), { ok: false, error: 'Choose at least one floor.' });
+  assert.deepEqual(checkFloorUpdate(['f1', 'f2', 'f1'], link({ floorId: 'f1', floorIds: ['f1'] }), targets), { ok: true, body: { floorIds: ['f1', 'f2'] } });
+  assert.deepEqual(checkFloorUpdate(['closed-f', 'f2'], link({ floorId: 'closed-f', floorIds: ['closed-f'] }), targets), { ok: true, body: { floorIds: ['closed-f', 'f2'] } });
 });
 
 test('guest counts read naturally', () => {
@@ -137,9 +189,13 @@ test('the create form needs a label, a preset and the targets that preset needs'
   assert.equal(checkDraft({ ...draft, label: 'x'.repeat(GUEST_LABEL_MAX) }, targets).ok, true);
   assert.deepEqual(checkDraft({ ...draft, label: 'x'.repeat(GUEST_LABEL_MAX + 1) }, targets), { ok: false, field: 'label', error: `Keep the label to ${GUEST_LABEL_MAX} characters.` });
   assert.equal(checkDraft({ ...draft, preset: '' }, targets).ok, false);
-  // Floor presets need an open floor, and drop any worker.
-  assert.deepEqual(checkDraft({ ...draft, preset: 'view-floor' }, targets), { ok: false, field: 'floor', error: 'Choose a floor.' });
-  assert.deepEqual(checkDraft({ ...draft, preset: 'edit-floor', floorId: 'f1', workerId: 'w1' }, targets), { ok: true, body: { label: 'Alex - PR review', preset: 'edit-floor', floorId: 'f1', expiry: '24h' } });
+  // Floor presets need at least one open floor, accept multiple floors, and drop any worker.
+  assert.deepEqual(checkDraft({ ...draft, preset: 'view-floor' }, targets), { ok: false, field: 'floor', error: 'Choose at least one floor.' });
+  assert.deepEqual(checkDraft({ ...draft, preset: 'edit-floor', floorId: 'f1', workerId: 'w1' }, targets), { ok: true, body: { label: 'Alex - PR review', preset: 'edit-floor', floorId: 'f1', floorIds: ['f1'], expiry: '24h' } });
+  assert.deepEqual(checkDraft({ ...draft, preset: 'edit-floor', floorId: 'f1', floorIds: ['f1', 'f2', 'f1'], workerId: 'w1' }, targets), {
+    ok: true,
+    body: { label: 'Alex - PR review', preset: 'edit-floor', floorId: 'f1', floorIds: ['f1', 'f2'], expiry: '24h' },
+  });
   assert.deepEqual(checkDraft({ ...draft, preset: 'view-floor', floorId: 'gone' }, []), { ok: false, field: 'floor', error: 'No floor is open to share.' });
   // The single-worker preset needs a worker that is on the chosen floor right now.
   assert.deepEqual(checkDraft({ ...draft, preset: 'view-worker', floorId: 'f1' }, targets), { ok: false, field: 'worker', error: 'Choose a worker.' });
