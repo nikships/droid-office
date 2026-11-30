@@ -86,14 +86,7 @@ gh pr create --repo nikships/droid-office --base main
 
 ## Validation before a PR
 
-Run the CI suite in order until all four pass:
-
-```bash
-npm ci
-npm run lint
-npm run typecheck
-npm run test:coverage
-```
+Build from the lockfile (`npm ci`), lint, typecheck, and run the tests for the changed behavior and its affected callers locally. Record the commands and results in the PR. Use `npm test` or `npm run test:coverage` locally when broader verification is needed or requested; neither is a PR or release CI gate.
 
 - **Server startup changes**: run the "Start the office from the checkout" smoke step from `.github/workflows/release.yml` locally.
 - **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main` on the self-hosted Mac Mini runner; see [docs/guide/development.md](docs/guide/development.md#ci-on-the-mac-mini)).

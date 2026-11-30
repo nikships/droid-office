@@ -203,10 +203,19 @@ test('OSC 133 state and navigation follow real marks, never a reconstructed prom
     await write('\x1b[?1049l');
     assert.equal(await status.textContent(), 'Prompts');
     assert.equal(await chip.isVisible(), true);
-    await page.waitForFunction(() => (window as any).term.isAtTail());
-    const before = await viewport();
+    // The alternate screen can still be at its own tail before the restored history paints.
+    await page.waitForFunction(() => {
+      const term = (window as any).term;
+      return term.native.element.classList.contains('has-scrollback') && term.isAtTail();
+    });
     await chip.getByRole('button', { name: 'Previous prompt' }).click();
-    assert.ok((await viewport()) < before);
+    await page.waitForFunction(() => {
+      const pane = document.querySelector('#host .wterm')!;
+      const row = [...pane.querySelectorAll('.term-row')].find((row) => row.textContent?.startsWith('second>'))?.getBoundingClientRect();
+      if (!row) return false;
+      const firstLine = pane.getBoundingClientRect().top + pane.clientTop + row.height / 2;
+      return row.top <= firstLine && firstLine < row.bottom;
+    });
     assert.deepEqual(await page.evaluate(() => (window as any).sent), []);
   });
 
