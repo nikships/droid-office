@@ -2959,15 +2959,12 @@ body.themed { background: transparent; }
 .dash-banner-actions { display: flex; gap: var(--space-2); }
 
 /* The floor down the side: stable worker teams, their activity, and hiring. */
-.dash-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); transition: grid-template-columns .24s var(--ease); }
-.dash-body.side-closed { grid-template-columns: 0 minmax(0, 1fr); }
-.dash-body.side-closed .dash-side { visibility: hidden; }
+.dash-body { --dash-side-width: 280px; --side-track: var(--dash-side-width); --panel-motion: .34s cubic-bezier(.22, 1, .36, 1); flex: 1; min-height: 0; display: grid; overflow-x: clip; grid-template-columns: var(--side-track) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); transition: grid-template-columns var(--panel-motion); }
+.dash-body.side-closed { --side-track: 0px; }
 /* Floor chat belongs to the workspace, not to the focused worker pane. */
 @media (min-width: 901px) {
-  .dashboard .dash-body { --chat-width: clamp(320px, 24vw, 344px); grid-template-columns: var(--dash-side-width, 280px) minmax(0, 1fr) 0px; transition: grid-template-columns .34s cubic-bezier(.22, 1, .36, 1); }
-  .dashboard .dash-body.side-closed { grid-template-columns: 0px minmax(0, 1fr) 0px; }
-  .dashboard .dash-body.with-chat { grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr) var(--chat-width); }
-  .dashboard .dash-body.side-closed.with-chat { grid-template-columns: 0px minmax(0, 1fr) var(--chat-width); }
+  .dashboard .dash-body { --chat-width: clamp(320px, 24vw, 344px); grid-template-columns: var(--side-track) minmax(0, 1fr) var(--chat-track, 0px); }
+  .dash-body.with-chat { --dash-side-width: clamp(220px, 20vw, 280px); --chat-track: var(--chat-width); }
   .fc-slot { position: relative; min-width: 0; overflow: hidden; }
   .fc-slot .floor-chat { position: absolute; inset: 0 auto 0 0; width: var(--chat-width); }
 }
@@ -3102,8 +3099,7 @@ body.themed { background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .dash-building-worker, .dash-building-filter { transition: none; }
 }
-.dash-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--border); background: var(--bg); }
-.dash-body.side-closed .dash-side { border-right: 0; }
+.dash-side { justify-self: end; width: var(--dash-side-width); transition: width var(--panel-motion); display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--border); background: var(--bg); }
 .dash-side-head { flex: none; padding: var(--space-3) var(--space-4); }
 .dash-side-title { margin: 0; overflow: hidden; font: 500 17px/1.3 var(--font-sans); letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
 .dash-side-sub { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 2px 0 0; font: 400 11.5px/1.4 var(--font-mono); color: var(--text-secondary); }
@@ -4364,13 +4360,13 @@ button.wt-change-path:hover { color: var(--accent); text-decoration: underline; 
 @media (max-width: 1100px) {
   .dash-banner { padding-left: var(--space-4); padding-right: var(--space-4); }
   .dash-brand { width: auto; padding-right: var(--space-2); }
-  .dash-body { --dash-side-width: 248px; grid-template-columns: 248px minmax(0, 1fr); }
+  .dash-body { --dash-side-width: 248px; }
 }
 @media (max-width: 900px) {
   .dash-top-upper, .dash-pulse { gap: var(--space-2); }
   .dash-brand { flex: 0 1 auto; padding-right: 0; }
   .dash-git-pill { max-width: 160px; }
-  .dash-body { grid-template-columns: 220px minmax(0, 1fr); }
+  .dash-body { --dash-side-width: 220px; }
   .dash-keys > span { white-space: normal; }
   .dash-keys .key { flex: none; }
   @container pane (min-width: 160px) and (max-width: 240px) {
@@ -4384,7 +4380,7 @@ button.wt-change-path:hover { color: var(--accent); text-decoration: underline; 
 }
 @media (prefers-reduced-motion: reduce) {
   .dash-banner, .dash-gate-card, .dash-question-card, .dash-pane, .dash-pick { animation: none; }
-  .dash-pane, .dash-handle, .dash-body, .dashboard .dash-body { transition: none; }
+  .dash-pane, .dash-handle, .dash-body, .dash-side { transition: none; }
   .dash-link::after, .dash-dot::after, .dash-status * { animation: none; }
 }
 

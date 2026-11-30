@@ -95,10 +95,22 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
   }
 
   await t.test('chat also slides with the floor sidebar closed', async () => {
-    await page.locator('.dash-body').evaluate((el) => el.classList.add('side-closed'));
+    const side = page.locator('.dash-side');
+    const width = await side.evaluate((el) => el.getBoundingClientRect().width);
+    const halfway = await page.locator('.dash-body').evaluate((el) => {
+      el.classList.add('side-closed');
+      const motion = el.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-columns')!;
+      motion.currentTime = 100;
+      const side = el.querySelector('.dash-side')!;
+      const { width, right } = side.getBoundingClientRect();
+      return { width, right, visible: getComputedStyle(side).visibility };
+    });
+    assert.equal(halfway.visible, 'visible');
+    assert.equal(halfway.width, width);
+    assert.ok(halfway.right > 0 && halfway.right < width);
     await toggle.click();
     await page.waitForFunction(() => document.querySelector('.fc-slot')!.getBoundingClientRect().width >= 320);
-    assert.equal(await page.locator('.dash-side').evaluate((el) => el.getBoundingClientRect().width), 0);
+    assert.equal(await side.evaluate((el) => el.getBoundingClientRect().right), 0);
     await close.click();
     await page.waitForFunction(() => document.querySelector('.fc-slot')!.getBoundingClientRect().width === 0);
     await page.locator('.dash-body').evaluate((el) => el.classList.remove('side-closed'));

@@ -1522,7 +1522,8 @@ function paintNow() {
   linkDot.setAttribute('aria-label', link);
   linkDot.title = link;
   content.classList.toggle('dash-stale', !up);
-  content.classList.toggle('side-closed', !sideOpen || !abilities.roster);
+  side.inert = !sideOpen || !abilities.roster;
+  content.classList.toggle('side-closed', side.inert);
   // A single-worker link whose worker had already left before anything arrived: only that is shown.
   const nobody = floorClosed() || (workerAbsent() && !pinnedLast);
   content.hidden = !authorized || showingWorkers || nobody;
