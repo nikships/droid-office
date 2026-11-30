@@ -21,6 +21,17 @@ class ProtocolTest {
     }
 
     @Test
+    fun crewUpdatesDistinguishGeneratedLabelsFromLocalPreviews() {
+        assertFalse((Protocol.decode(welcome) as ServerMsg.Welcome).labelsOn)
+        val enabled = welcome.replace(""""pulls":""", """"workerLabels":{"settings":{"on":true}},"pulls":""")
+        assertTrue((Protocol.decode(enabled) as ServerMsg.Welcome).labelsOn)
+        assertFalse((Protocol.decode("""{"t":"workerLabels","state":{"settings":{"on":false}}}""") as ServerMsg.WorkerLabels).on)
+        val local = """{"t":"worker.update","worker":{"id":"worker","task":{"name":"Task","summary":"Current work"}}}"""
+        assertFalse((Protocol.decode(local) as ServerMsg.WorkerUpdate).worker.task!!.generated)
+        assertTrue((Protocol.decode(local.replace("\"name\":", "\"generated\":true,\"name\":")) as ServerMsg.WorkerUpdate).worker.task!!.generated)
+    }
+
+    @Test
     fun checkboxAnswersRequireAnExplicitWelcomeCapabilityNotAVersionGuess() {
         assertFalse((Protocol.decode(welcome) as ServerMsg.Welcome).workerAnswerMultiSelect)
         val supported = welcome.replace(""""pulls":""", """"workerAnswerMultiSelect":true,"pulls":""")

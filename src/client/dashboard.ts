@@ -1105,7 +1105,7 @@ net.onMessage((msg) => {
   }
   if (entering || msg.t === 'floors' || msg.t === 'worker.update') followWorkerLink();
 });
-for (const topic of ['floors', 'workers', 'building', 'pulls', 'whiteboard', 'project', 'missionControl'] as const) store.on(topic, () => paints.schedule());
+for (const topic of ['floors', 'workers', 'building', 'pulls', 'whiteboard', 'project', 'missionControl', 'workerLabels'] as const) store.on(topic, () => paints.schedule());
 store.on('screens', (changedId) => {
   if (document.hidden) return;
   for (const p of panes) if (!changedId || p?.workerId() === changedId) p?.paintQuestion();
@@ -1567,7 +1567,8 @@ function paintNow() {
   if (!abilities.roster) gitPill.hidden = true;
   allWorkersCount.textContent = String(buildingRows.length);
   allWorkersBtn.setAttribute('aria-label', `All workers, ${buildingRows.length}`);
-  if (showingWorkers) buildingView.update({ rows: buildingRows, floors: store.floors, live: up, canHire: !!here, mission, work: abilities.work });
+  // Shared links do not receive the owner's Worker labels setting.
+  if (showingWorkers) buildingView.update({ rows: buildingRows, labelsOn: abilities.owner && store.workerLabels.settings.on, live: up, canHire: !!here, mission, work: abilities.work });
   const b = store.floor && store.whiteboard.board(store.floor);
   const unread = b ? cardsNewestFirst(b).filter((c) => cardChanged(b, OWNER, c.id)).length : 0;
   boardCount.textContent = String(unread);

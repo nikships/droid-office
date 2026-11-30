@@ -8,6 +8,7 @@ The owner walks to a free desk and hires a worker there: a Droid with a task and
 - `hire-run` runs a command in a Shell through its P window (`🐚 Run in <name>`).
 - `hire-terminal` opens the worker's live terminal with E and shows the command's output.
 - `hire-companion` lists the worker in the web companion at `/dashboard`.
+- `crew-deck` opens the same worker from another floor via **All workers**.
 - `hire-send-home` sends the worker home with X and frees the desk.
 - `hire-droid-dialog` opens the Droid hire window (`✨ Hire a worker at <desk>`, `✨ New task at <desk>`) with E or P at a free desk.
 
@@ -30,6 +31,7 @@ Preconditions:
 - **Run a command.** `office.interact('P')` opens `[role=dialog][aria-label="🐚 Run in <name>"]`. Remove the previous probe file, fill `textarea[aria-label=Prompt]` with `echo <marker> | tee "$VERIFY_OUT/shell-wrote.txt"` (substitute the shell-quoted absolute output path), and click `button[type=submit]` (`Run ▶`). The window closes, and `shell-wrote.txt` holds the current marker within 15 s.
 - **Read the terminal.** `office.interact('E')` resolves with `terminal.workerId` equal to the worker's id and a modal labelled `<name> terminal`. `.office-wterm .term-grid` contains the marker. Shot `04-terminal.png`.
 - **Second view.** Open `/dashboard` in a second page and click `button.dash-floor-chip[data-floor="<floor id>"]` to select the worker's floor. `button.dash-row-open[data-worker="<id>"]` appears, with an `aria-label` that starts `Open <name>, ready: echo <marker>`. Shot `05-web-companion.png` records the companion view.
+- **Crew deck.** From a different floor in `/dashboard`, click `.dash-all-workers` and then `.dash-building-worker[data-worker="<id>"]`. The active floor changes to the shell's floor and `.dash-pane-name` shows its name. Open **All workers** again, then **Workspace**; the pane remains. After the last worker goes home, the deck says **No workers in the building yet**. A shell has no model or generated update.
 - **Send home.** `office.goTo(desk)`, `office.interact('X')` opens `[role=alertdialog][aria-label="Send <name> home?"]`. Click its `Send home` button. The worker leaves `state().workers` within 30 s. Shot `07-desk-free.png`.
 - **Droid hire window.** At a free desk, `office.interact('P')` opens `[role=dialog][aria-label="✨ New task at <desk label>"]` with a model picker and a `Hire & start` submit. Close it with `office.closeAll()` unless the owner asked for a real Droid hire.
 
