@@ -98,6 +98,7 @@ export function backdropPicture(p: Pick<AppearancePrefs, 'wallpaper'>, theme: Pi
 interface Backdrop {
   root: HTMLElement;
   base: HTMLElement;
+  bleed: HTMLElement;
   art: HTMLImageElement;
   canvas: HTMLCanvasElement;
   dim: HTMLElement;
@@ -143,6 +144,7 @@ function makeBackdrop(): Backdrop {
   root.className = 'theme-backdrop';
   root.setAttribute('aria-hidden', 'true');
   const base = layer('base');
+  const bleed = layer('bleed');
   const art = document.createElement('img');
   art.className = 'theme-backdrop-art';
   art.alt = '';
@@ -156,9 +158,9 @@ function makeBackdrop(): Backdrop {
   canvas.className = 'theme-backdrop-stage';
   const dim = layer('dim');
   const veil = layer('veil');
-  root.append(base, art, canvas, dim, veil);
+  root.append(base, bleed, art, canvas, dim, veil);
   document.body.prepend(root);
-  return { root, base, art, canvas, dim, veil, stage: createThemeStage(canvas) };
+  return { root, base, bleed, art, canvas, dim, veil, stage: createThemeStage(canvas) };
 }
 
 function showPicture(b: Backdrop, src: string | null, position: string) {
@@ -175,6 +177,9 @@ function showPicture(b: Backdrop, src: string | null, position: string) {
   b.art.src = src;
   if (b.art.complete && b.art.naturalWidth) b.art.classList.add('ready');
 }
+
+/** A picture as a CSS image value, with the characters a quoted URL must escape. */
+const cssUrl = (src: string) => `url("${src.replace(/[\\"]/g, '\\$&')}")`;
 
 function paintTreatments(theme: CompanionTheme) {
   const treatments = immersiveEntries(theme).map(([key]) => key);
@@ -221,12 +226,17 @@ function paint(p: AppearancePrefs) {
   b.root.hidden = false;
   b.base.style.background = theme.backdrop.gradient;
   const picture = backdropPicture(p, theme, wallSrc);
-  showPicture(b, picture, theme.backdrop.position ?? '50% 50%');
+  const position = theme.backdrop.position ?? '50% 50%';
+  showPicture(b, picture, position);
   const { filter, blurred } = staticBackdropFilter(p, backdropCovered);
   b.art.style.filter = filter;
-  b.art.classList.toggle('blurred', blurred);
   b.base.style.filter = picture ? '' : filter;
-  b.base.classList.toggle('blurred', !picture && blurred);
+  // The base and art keep the viewport-sized crop, so choosing a glass level never rescales the
+  // backdrop. The bleed layer repeats the same picture (or gradient) oversized behind a blurred
+  // layer, so its soft edge fades into matching pixels instead of a hard edge.
+  b.bleed.style.background = picture ? `${cssUrl(picture)} ${position} / cover no-repeat` : theme.backdrop.gradient;
+  b.bleed.style.filter = filter;
+  b.bleed.hidden = !blurred;
   const dim = Math.max(DIM_ALPHA[p.dim], picture ? pictureShade(theme, p.glass, pictureGrays.get(picture) ?? 255) : 0);
   b.dim.style.background = dim ? `rgba(0, 0, 0, ${dim})` : 'transparent';
   b.veil.style.background = theme.backdrop.veil ?? 'none';

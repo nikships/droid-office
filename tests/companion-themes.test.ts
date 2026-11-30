@@ -337,6 +337,18 @@ test('staticBackdropFilter folds glass blur and saturation onto the static backd
   assert.deepEqual(staticBackdropFilter({ glass: 'solid', blur: 'strong' }, true), { filter: 'blur(32px)', blurred: true });
 });
 
+test('a blurred backdrop bleeds on its own layer so the artwork keeps the viewport crop', () => {
+  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const declarations = (selector: string) => new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const bleed = declarations('.theme-backdrop-bleed');
+  assert.match(bleed, /inset:\s*-64px/);
+  assert.match(bleed, /width:\s*calc\(100% \+ 128px\)/);
+  assert.match(bleed, /height:\s*calc\(100% \+ 128px\)/);
+  for (const layer of ['.theme-backdrop-art', '.theme-backdrop-base']) {
+    assert.doesNotMatch(declarations(layer), /-64px|calc\(100% \+ 128px\)/, `${layer} must keep the viewport crop`);
+  }
+});
+
 test('Orbital Foundry uses the standard headings and badges and names its temper-edged plate', () => {
   const theme = companionTheme('orbital-foundry');
   assert.equal(theme.immersive?.imprint, '"ORBITAL FOUNDRY" / ""');
