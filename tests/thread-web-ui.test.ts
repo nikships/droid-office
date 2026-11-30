@@ -169,6 +169,65 @@ async function mountV3Thread(t: TestContext, mounted: WorkerInfo = baseWorker, f
   return { page, errors };
 }
 
+test('scrolling near the top automatically loads one earlier page without losing the reading spot', { skip: chromium }, async (t) => {
+  const { page, errors } = await mountV3Thread(t, { ...baseWorker, status: 'idle' });
+  await page.setViewportSize({ width: 800, height: 500 });
+  const entry = (seq: number): ThreadEntry => ({ id: `m${seq}`, seq, role: 'assistant', kind: 'text', text: `Message ${seq}` });
+  const reply = async (entries: ThreadEntry[], hasMore: boolean, before?: number) => {
+    await page.evaluate(
+      ({ entries, rows, hasMore, before }) => {
+        const w = window as any;
+        const request = w.sent.find((msg: any) => msg.t === 'thread.read' && msg.before === before)?.request;
+        w.receive({ t: 'thread.snapshot', workerId: 'worker-1', request, ...(before !== undefined ? { before } : {}), sessionId: 'session-1', entries, hasMore, presentation: { version: 1, rows } });
+      },
+      { entries, rows: presentThread(entries, false), hasMore, before },
+    );
+  };
+  const earlierReads = () => page.evaluate(() => (window as any).sent.filter((msg: any) => msg.t === 'thread.read' && msg.before !== undefined).map((msg: any) => msg.before));
+  const readingSpot = () =>
+    page.locator('.wt-scroll').evaluate((scroll) => {
+      const top = scroll.getBoundingClientRect().top;
+      const row = [...scroll.querySelectorAll<HTMLElement>('.wt-list > .wt-entry')].find((el) => el.getBoundingClientRect().bottom > top);
+      return { id: row?.dataset.entry, offset: Math.round((row?.getBoundingClientRect().top ?? 0) - top) };
+    });
+  const frames = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  await reply(
+    Array.from({ length: 100 }, (_, i) => entry(i + 101)),
+    true,
+  );
+  await page.waitForFunction(() => document.querySelectorAll('.wt-list > .wt-entry').length === 100);
+  assert.deepEqual(await earlierReads(), []);
+
+  await page.locator('.wt-scroll').evaluate((scroll) => {
+    scroll.scrollTop = 80;
+    scroll.dispatchEvent(new Event('scroll'));
+  });
+  await page.waitForFunction(() => (window as any).sent.some((msg: any) => msg.t === 'thread.read' && msg.before === 101), undefined, { timeout: 1000 });
+  assert.deepEqual(await earlierReads(), [101]);
+  assert.equal(await page.locator('.wt-earlier').textContent(), 'Loading previous messages…');
+
+  // A burst of scroll events shares the in-flight page instead of fetching duplicates.
+  await page.locator('.wt-scroll').evaluate((scroll) => {
+    for (let i = 0; i < 3; i++) scroll.dispatchEvent(new Event('scroll'));
+  });
+  await frames();
+  assert.deepEqual(await earlierReads(), [101]);
+  const before = await readingSpot();
+
+  await reply(
+    Array.from({ length: 100 }, (_, i) => entry(i + 1)),
+    false,
+    101,
+  );
+  await page.waitForFunction(() => document.querySelectorAll('.wt-list > .wt-entry').length === 200);
+  await frames();
+  assert.deepEqual(await readingSpot(), before);
+  assert.equal(await page.locator('.wt-earlier').isHidden(), true);
+  assert.deepEqual(await earlierReads(), [101]);
+  assert.deepEqual(errors, []);
+});
+
 test('clearing an inspected conversation starts the intro at the top and follows its next messages', { skip: chromium }, async (t) => {
   const { page, errors } = await mountV3Thread(t, { ...baseWorker, id: 'orchestrator', status: 'idle' }, 'floor-1', true);
   await page.setViewportSize({ width: 800, height: 340 });

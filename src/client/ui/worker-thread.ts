@@ -92,6 +92,7 @@ export interface ThreadOptions {
 
 const RECONCILE_INTERVAL_MS = 15_000;
 const STARTUP_RETRY_MS = 1_500;
+const EARLIER_SCROLL_PX = 120;
 
 /**
  * A digest of the fields a row renders from, cached per entry. The office re-sends a page's entries as
@@ -765,6 +766,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     }
     updateLatest();
     updatePin();
+    if (!showingIntro() && top <= EARLIER_SCROLL_PX && history.hasMore && history.entries.length) read(history.entries[0].seq, 0);
   });
   scroll.addEventListener('click', (event) => {
     const toolTrigger = event.target instanceof Element ? event.target.closest('.wt-tr-trigger, .wt-sg-trigger') : null;
@@ -1504,6 +1506,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     else if (worker.kind === 'agent') hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('@', 'files'), shortcut('/', 'commands'));
     else hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('/', 'commands'));
     earlier.disabled = !!pending || !connected;
+    earlier.textContent = pending?.before !== undefined ? 'Loading previous messages…' : 'Load previous messages';
     retry.classList.toggle('hidden', !error);
     retry.disabled = !connected || !!pending;
     empty.classList.toggle('error', !!error && !history.entries.length);
