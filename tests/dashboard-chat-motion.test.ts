@@ -31,10 +31,19 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
   const context = await newIsolatedContext(browser);
   t.after(() => context.close());
   const page = await context.newPage();
+  const targets = [
+    { id: 'droid-office', name: 'droid-office', workers: [] },
+    { id: 'home', name: 'Home', workers: [] },
+  ];
+  let shareOn = false;
+  await page.route('**/api/guest-links', (r) => {
+    if (r.request().method() === 'PUT') shareOn = r.request().postDataJSON().on;
+    return r.fulfill({ json: { manage: 'full', on: shareOn, transport: shareOn ? { status: 'serving', origin: 'https://office.guest-test.ts.net:10000' } : { status: 'off' }, links: [], guests: 0, max: 32, targets } });
+  });
   await page.route('**/fixture', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div><div id="modal-root"></div>',
+      body: '<!doctype html><link rel="stylesheet" href="/style.css"><div class="dashboard" style="height:100vh;display:flex;flex-direction:column"><header id="controls"></header><div class="dash-body"><aside class="dash-side"></aside><main class="dash-main"></main></div></div><div id="modal-root"></div><div id="toasts"></div>',
     }),
   );
   await page.goto(`http://127.0.0.1:${addr.port}/fixture`);
@@ -43,7 +52,7 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
     const path = '/dashboard-chat.ts';
     const { dashboardChat } = await import(path);
     const w = window as any;
-    w.chat = dashboardChat({ send: () => {} }, document.querySelector('.dash-body'), false);
+    w.chat = dashboardChat({ send: () => {}, onMessage: () => () => {} }, document.querySelector('.dash-body'), false);
     document.getElementById('controls')!.append(w.chat.toggle);
     w.chat.receive({ t: 'chat.snapshot', floor: 'home', you: { id: 'owner', name: 'Demo' }, messages: [] }, 'Home');
   });
@@ -52,6 +61,19 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
   const slot = page.locator('.fc-slot');
   const close = page.getByRole('button', { name: 'Close floor chat' });
 
+  await t.test('a solo owner can enable sharing in chat, with temporary view access to this floor rather than the first floor', async () => {
+    await toggle.click();
+    await page.getByRole('button', { name: 'Turn on sharing' }).click();
+    await page.getByText('Link access', { exact: true }).click();
+    assert.equal(await page.getByLabel('Floor', { exact: true }).inputValue(), 'home');
+    assert.equal(await page.getByLabel('Permission', { exact: true }).inputValue(), 'view-floor');
+    assert.equal(await page.getByLabel('Expires').inputValue(), '24h');
+    await close.click();
+    await page.waitForFunction(() => document.querySelector('.fc-slot')!.getBoundingClientRect().width === 0);
+  });
+
+  // Once there is a conversation, opening chat still focuses the composer.
+  await page.evaluate(() => (window as any).chat.receive({ t: 'chat.message', floor: 'home', message: { id: 'hello', from: { id: 'owner', name: 'Demo' }, at: Date.now(), text: 'Hello' } }, 'Home'));
   for (const width of [1440, 1024]) {
     await t.test(`${width}px: opening, closing and reversing`, async () => {
       await page.setViewportSize({ width, height: 700 });
@@ -150,6 +172,7 @@ test('floor chat panel and image previews', { skip: !browserStatus().installed }
 
   await t.test('pasted pictures can be previewed or removed, and sent pictures open at original resolution', async () => {
     await page.evaluate(() => (window as any).chat.receive({ t: 'chat.snapshot', floor: 'home', you: { id: 'owner', name: 'Demo' }, messages: [] }, 'Home'));
+    await page.getByRole('button', { name: 'Messages', exact: true }).click();
     const input = page.getByRole('textbox', { name: 'Message the floor' });
     await input.fill('A caption');
     const png = await page.evaluate(async () => {

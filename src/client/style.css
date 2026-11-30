@@ -2982,6 +2982,21 @@ body.themed { background: transparent; }
 .fc-private { align-items: baseline; margin-top: var(--space-1); font-size: var(--text-small); color: var(--text-secondary); }
 .fc-private svg { flex: none; }
 .fc-presence { padding-block: var(--space-2); border-block: 1px solid var(--border); background: var(--bg); }
+.fc-presence:has(.seg) { flex-wrap: wrap; }
+.fc-presence .seg { margin-right: auto; }
+.fc-invites { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4); }
+.fc-invites .share-hero { padding: var(--space-3); gap: var(--space-3); flex-wrap: wrap; }
+.fc-invites .share-hero-icon { display: none; }
+.fc-invites .share-hero-text { flex-basis: 65%; }
+.fc-invites .share-hero > .btn { width: 100%; }
+.fc-invites .share-form-actions .btn { flex: 1; }
+.fc-invites .share-form summary { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-2); padding-block: var(--space-2); }
+.fc-invites .share-form .disclosure-meta { grid-column: 2; overflow-wrap: anywhere; }
+.fc-invites .disclosure-body { display: grid; gap: var(--space-2); }
+.fc-invites .share-url-row .share-url { min-width: 0; }
+.fc-invites .share-link { padding-inline: var(--space-2); }
+.fc-invites .share-link-icon { display: none; }
+.fc-invites .share-link .list-meta { white-space: normal; overflow-wrap: anywhere; }
 .fc-face { display: inline-grid; flex: none; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #393051; color: #ddcfff; font: 600 11px/1 var(--font-mono); text-transform: uppercase; }
 .fc-face[data-color=owner] { background: #533322; color: #ffc8a9; }
 .fc-face[data-color="1"] { background: #244257; color: #b7e2ff; }
@@ -3033,6 +3048,7 @@ body.themed { background: transparent; }
 .fc-progress { font-size: var(--text-small); color: var(--text-secondary); }
 @media (max-width: 900px) {
   .dash-body.with-chat { grid-template-rows: minmax(0, 1fr) minmax(0, 46%); }
+  .dash-body.with-chat:has(.fc-invites:not(.hidden)) { grid-template-rows: minmax(0, 1fr) minmax(0, 75%); }
   .fc-slot { grid-column: 1 / -1; min-height: 0; }
   .dash-body:not(.with-chat) .fc-slot { display: none; }
   .floor-chat { height: 100%; border-left: 0; border-top: 1px solid var(--border-strong); }
