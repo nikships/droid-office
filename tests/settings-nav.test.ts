@@ -162,7 +162,11 @@ test('search finds a setting by name, pane or keyword, every word required', () 
     { pane: 'phone', title: 'Tailscale MCP' },
   ]);
   assert.deepEqual(searchSettings('openclaw'), [{ pane: 'phone', title: 'Tailscale MCP' }]);
-  assert.deepEqual(searchSettings('whiteboard'), [{ pane: 'subagents', title: 'Office MCP' }]);
+  assert.deepEqual(searchSettings('whiteboard'), [
+    { pane: 'workers', title: 'Bundled skills' },
+    { pane: 'subagents', title: 'Office MCP' },
+  ]);
+  assert.deepEqual(searchSettings('whiteboard-droid-office'), [{ pane: 'workers', title: 'Bundled skills' }]);
   assert.deepEqual(searchSettings('skill'), [{ pane: 'workers', title: 'Bundled skills' }]);
   assert.deepEqual(searchSettings('mouse'), [
     { pane: 'you', title: 'Look sensitivity' },

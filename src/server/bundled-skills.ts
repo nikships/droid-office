@@ -22,6 +22,7 @@ export interface BundledSkillSpec {
   name: string;
   description: string;
   userInvocable: boolean;
+  disableModelInvocation: boolean;
   files: BundledSkillFile[];
 }
 
@@ -48,13 +49,14 @@ export function findBundledSkillsDir(url = import.meta.url): string | undefined 
   return undefined;
 }
 
-/** Parse the frontmatter fields Droid reads (`name`, `description`, `user-invocable`) from a SKILL.md document. */
-export function parseSkillFrontmatter(markdown: string): { name: string; description: string; userInvocable: boolean; bodyOffset: number } | undefined {
+/** Parse the frontmatter fields Droid reads (`name`, `description`, `user-invocable`, `disable-model-invocation`) from a SKILL.md document. */
+export function parseSkillFrontmatter(markdown: string): { name: string; description: string; userInvocable: boolean; disableModelInvocation: boolean; bodyOffset: number } | undefined {
   const match = FRONTMATTER_RE.exec(markdown);
   if (!match) return undefined;
   let name = '';
   let description = '';
   let userInvocable = true;
+  let disableModelInvocation = false;
   for (const rawLine of match[1].split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
@@ -65,9 +67,10 @@ export function parseSkillFrontmatter(markdown: string): { name: string; descrip
     if (key === 'name') name = value;
     else if (key === 'description') description = value;
     else if (key === 'user-invocable') userInvocable = value.toLowerCase() !== 'false';
+    else if (key === 'disable-model-invocation') disableModelInvocation = value.toLowerCase() === 'true';
   }
   if (!name || !description) return undefined;
-  return { name, description, userInvocable, bodyOffset: match[0].length };
+  return { name, description, userInvocable, disableModelInvocation, bodyOffset: match[0].length };
 }
 
 function stripYamlQuotes(value: string): string {
@@ -125,6 +128,7 @@ export function discoverBundledSkills(sourceDir = findBundledSkillsDir()): Bundl
       name: parsed.name,
       description: parsed.description,
       userInvocable: parsed.userInvocable,
+      disableModelInvocation: parsed.disableModelInvocation,
       files: collectFiles(skillDir),
     });
   }
