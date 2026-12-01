@@ -174,6 +174,77 @@ function manager(f: Fixture, updates: WorkerInfo[], args = ['--from-test']) {
   return managed(f, f.root, f.data, f.droid, args, { url: 'http://127.0.0.1:1', token: '' }, events(updates));
 }
 
+test('SSH starts at the attached pane’s latest size even when it was fitted during staging', async (t) => {
+  const f = fixture();
+  isolateAgentEnvironment(f, t);
+  t.after(() => f.close());
+  const ready = path.join(f.root, 'staging');
+  const release = path.join(f.root, 'release');
+  writeFileSync(
+    f.droid,
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+process.stdin.resume();
+process.stdin.on('end', () => {
+  fs.writeFileSync(${JSON.stringify(ready)}, '');
+  const timer = setInterval(() => {
+    if (!fs.existsSync(${JSON.stringify(f.root)})) return process.exit(1);
+    if (!fs.existsSync(${JSON.stringify(release)})) return;
+    clearInterval(timer);
+    console.log(JSON.stringify({ dir: '/home/factory-user/.droid-office/workers/test', user: 'factory-user', droid: '/usr/local/bin/droid' }));
+  }, 10);
+});
+`,
+  );
+  writeFileSync(path.join(path.dirname(f.droid), 'ssh'), '#!/bin/sh\nprintf "initial: "; stty size\nwhile read -r line; do printf "resized: "; stty size; done\n', { mode: 0o700 });
+  let output = '';
+  const sizes: [number, number, string[]][] = [];
+  const workers = managed(
+    f,
+    f.root,
+    f.data,
+    f.droid,
+    [],
+    { url: 'http://127.0.0.1:1', token: '' },
+    {
+      ...events([]),
+      data: (_id, data) => (output += data),
+      resize: (_id, cols, rows, targets) => sizes.push([cols, rows, targets]),
+    },
+  );
+  const worker = workers.spawn('desk-1', 'owner', undefined, false, 'agent', undefined, undefined, [], undefined, undefined, undefined, undefined, {
+    computerId: 'computer-1',
+    computerName: 'orb',
+    provider: 'e2b',
+  });
+  assert.notEqual(typeof worker, 'string');
+  if (typeof worker === 'string') return;
+  await waitFor(() => existsSync(ready), Boolean);
+  assert.ok(workers.attach(worker.id, 'pane'));
+  workers.resize(worker.id, 100, 30);
+  workers.resize(worker.id, 149, 43);
+  writeFileSync(release, '');
+
+  await waitFor(
+    () => output,
+    (value) => /initial: \d+ \d+/.test(value),
+  );
+  assert.match(output, /initial: 43 149/);
+  assert.deepEqual(sizes, [
+    [100, 30, ['pane']],
+    [149, 43, ['pane']],
+  ]);
+  assert.deepEqual(workers.targetSize(worker.id), { cols: 149, rows: 43 });
+  assert.equal(workers.attach(worker.id, 'second-pane')?.cols, 149);
+  workers.resize(worker.id, 80, 24);
+  assert.ok(workers.write(worker.id, '\r'));
+  await waitFor(
+    () => output,
+    (value) => /resized: \d+ \d+/.test(value),
+  );
+  assert.match(output, /resized: 24 80/);
+});
+
 test('airgapped worker launches pin a configured custom model and reject hosted defaults before taking a seat', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);

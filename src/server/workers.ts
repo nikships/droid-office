@@ -1976,30 +1976,41 @@ export class WorkerManager {
 
   resize(id: string, cols: number, rows: number) {
     const w = this.workers.get(id);
-    if (!w?.pty || !w.term) return;
+    if (!w?.term || (!w.pty && !w.sshPreparing)) return;
     cols = clamp(Math.floor(cols), 20, 400);
     rows = clamp(Math.floor(rows), 5, 200);
     const cur = w.requestedSize ?? w.info;
     if (cols === cur.cols && rows === cur.rows) return;
+    if (!w.pty) {
+      // SSH staging has an attachable screen but no process yet. Fit that screen now
+      // so OpenSSH requests the same grid when it allocates the remote PTY.
+      this.commitSize(w, w.term, cols, rows);
+      return;
+    }
     w.requestedSize = { cols, rows };
     try {
       w.pty.resize(cols, rows);
       // Hosted PTYs emit an ordered `resized` event in the same stream so earlier output
       // parsed by the host at the old grid lands here before the mirror and WorkerInfo resize.
       if (!w.pty.onResize) {
-        w.info.cols = cols;
-        w.info.rows = rows;
         w.requestedSize = undefined;
-        w.term.resize(cols, rows);
-        const subs = this.subscribers.get(id);
-        if (subs?.size) this.events.resize?.(id, cols, rows, [...subs]);
-        w.screenDirty = true;
-        w.lastLines = [];
-        this.emitUpdate(w);
+        this.commitSize(w, w.term, cols, rows);
       }
     } catch {
       // pty may have exited between checks
     }
+  }
+
+  private commitSize(w: Worker, term: ServerTerminal, cols: number, rows: number) {
+    const { info } = w;
+    info.cols = cols;
+    info.rows = rows;
+    term.resize(cols, rows);
+    w.screenDirty = true;
+    w.lastLines = [];
+    const subs = this.subscribers.get(info.id);
+    if (subs?.size) this.events.resize?.(info.id, cols, rows, [...subs]);
+    this.emitUpdate(w);
   }
 
   /**
@@ -2248,11 +2259,11 @@ export class WorkerManager {
     // A plain folder can sit inside someone else's checkout: git run in it must not find that one.
     else if (this.trees.ceiling) env.GIT_CEILING_DIRECTORIES = [this.trees.ceiling, env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
     // The host keeps its own copy of the screen for the next office: it starts with the same history.
-    const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
     if (info.ssh) {
-      this.startSsh(w, args, where, system);
+      this.startSsh(w, args, { cwd, env, prelude }, system);
       return;
     }
+    const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
     const launch = isShell ? interactiveShell(shell, args, this.shellIntegration()) : { file: commandPath ?? command, args };
     // Only a new worktree's first terminal: a resume finds it ready.
     const plan = resumeSessionId ? undefined : w.setupPlan;
@@ -2284,7 +2295,7 @@ export class WorkerManager {
   }
 
   /** Stages launch settings, then joins the remote Droid CLI to this floor's ordinary PTY and hooks. */
-  private startSsh(w: Worker, args: string[], where: { cwd: string; env: Record<string, string>; cols: number; rows: number; prelude?: string }, systemFile?: string) {
+  private startSsh(w: Worker, args: string[], where: { cwd: string; env: Record<string, string>; prelude?: string }, systemFile?: string) {
     const { info } = w;
     const target = info.ssh!;
     if (w.sshPreparing) return;
@@ -2317,7 +2328,7 @@ export class WorkerManager {
         w.sshPreparing = false;
         if (this.workers.get(info.id) !== w || this.closing) return;
         try {
-          const proc = this.host.spawn({ ...launch, ...where });
+          const proc = this.host.spawn({ ...launch, ...where, cols: info.cols, rows: info.rows });
           this.follow(w, proc, w.term!);
           this.emitUpdate(w);
           this.persist();
@@ -2403,15 +2414,8 @@ export class WorkerManager {
     }
     proc.onResize?.((cols, rows) => {
       if (w.pty !== proc || w.term !== term) return;
-      w.info.cols = cols;
-      w.info.rows = rows;
       if (w.requestedSize && w.requestedSize.cols === cols && w.requestedSize.rows === rows) w.requestedSize = undefined;
-      term.resize(cols, rows);
-      w.screenDirty = true;
-      w.lastLines = [];
-      const subs = this.subscribers.get(info.id);
-      if (subs?.size) this.events.resize?.(info.id, cols, rows, [...subs]);
-      this.emitUpdate(w);
+      this.commitSize(w, term, cols, rows);
     });
     proc.onData((data) => {
       term.write(data);
