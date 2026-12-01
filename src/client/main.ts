@@ -1811,7 +1811,7 @@ function openPane(target: Interactable, runId?: number): boolean {
   else if (target.kind === 'computers') showComputers();
   else if (target.kind === 'actions') showPipelines(runId !== undefined ? { runId } : {});
   else if (target.kind === 'ci') showCi();
-  else if (target.kind === 'whiteboard') openWhiteboard(net, { card: wallCard()?.id });
+  else if (target.kind === 'whiteboard') openWhiteboard(net);
   else if (target.kind === 'jukebox') showJukebox();
   else if (target.kind === 'bookshelf') showBookshelf();
   else if (target.kind === 'decor' && target.decorId) hanger.view(target.decorId);
@@ -2185,7 +2185,7 @@ function hintFor(it: Interactable): Hint {
       const card = wallCard();
       const sum = board && gridSummary(board);
       const about = card ? clip(card.title || 'Untitled', 40) : sum ? (sum.changed ? `${sum.cards} · ${sum.changed} changed` : board.cards.length ? sum.cards : 'nothing on it yet') : '';
-      return { k: about, parts: [title('🗒️ Whiteboard'), about ? aside(about) : '', key('E', card ? 'Open this card' : 'Open')] };
+      return { k: about, parts: [title('🗒️ Whiteboard'), about ? aside(about) : '', key('E', 'Open')] };
     }
     case 'computers': {
       const about = computeWall.view ? wallSummary(computeWall.view) : '';
