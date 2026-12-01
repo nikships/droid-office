@@ -587,11 +587,11 @@ fun WorkerScreen(
                         if (sent && action == "edit") composerFill = item.text
                         if (!sent) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
                     } else null,
-                    onSent = { prompt ->
+                    onSent = { prompt, queue ->
                         sent++
                         // A slash command that opens one of Droid's dialogs is answered there: show it.
                         val slash = SlashCommands.of(prompt)
-                        if (!tty && slash != null) {
+                        if (!tty && !queue && slash != null) {
                             if (slash.second?.kind == SlashCommands.Kind.Tty && !cloud) {
                                 ttyChoice = true
                                 scope.launch { snackbar.showSnackbar("/${slash.first} opens in Raw TTY, where Droid shows it.") }
@@ -612,15 +612,16 @@ fun WorkerScreen(
                         }
                     } else null,
                     // Slash commands go to Droid's input box like a message, except one that would end
-                    // the CLI, and while a turn runs one Droid would not run mid-turn.
-                    intercept = if (tty) null else { prompt ->
+                    // the CLI, and while a turn runs one Droid would not run mid-turn. Skills, custom
+                    // commands, and unmatched leading slashes can still be queued behind a running turn.
+                    intercept = if (tty) null else { prompt, queue ->
                         val slash = SlashCommands.of(prompt)
                         when {
-                            SlashCommands.nativeLimits(prompt, ai.factory.droidoffice.core.FactoryLimits.connected(factory)) -> {
+                            !queue && SlashCommands.nativeLimits(prompt, ai.factory.droidoffice.core.FactoryLimits.connected(factory)) -> {
                                 factoryLimits = true
                                 true
                             }
-                            !cloud && SlashCommands.nativeCopy(prompt) -> {
+                            !queue && !cloud && SlashCommands.nativeCopy(prompt) -> {
                                 copying = true
                                 true
                             }
@@ -628,6 +629,13 @@ fun WorkerScreen(
                             slash.second?.kind == SlashCommands.Kind.Blocked -> {
                                 scope.launch { snackbar.showSnackbar(if (mission) "/${slash.first} would end the Orchestrator’s Droid. Start a new conversation from its menu instead." else "/${slash.first} would end ${worker.name}’s Droid. Send it home instead.") }
                                 true
+                            }
+                            queue -> {
+                                val refused = SlashCommands.refusal(prompt, worker.name, busy = worker.state.busy, queue = true)
+                                if (refused != null) {
+                                    scope.launch { snackbar.showSnackbar(refused) }
+                                    true
+                                } else false
                             }
                             // Its dialogs would open on the Factory computer, where nobody can see them.
                             cloud && slash.second?.kind == SlashCommands.Kind.Tty -> {

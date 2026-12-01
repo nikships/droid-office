@@ -127,13 +127,13 @@ fun Composer(
     draft: String? = null,
     visible: Boolean = true,
     focusRequest: Int = 0,
-    intercept: ((String) -> Boolean)? = null,
+    intercept: ((prompt: String, queue: Boolean) -> Boolean)? = null,
     thread: Boolean = false,
     onArtwork: Boolean = false,
     queueState: ThreadQueue? = null,
     onQueued: () -> Unit = {},
     /** After the office took a message from here, queued or not, with what was sent. */
-    onSent: (String) -> Unit = {},
+    onSent: (prompt: String, queue: Boolean) -> Unit = { _, _ -> },
     connected: Boolean = true,
     onStop: (() -> Unit)? = null,
     /** Nothing sent would reach the worker (a cloud worker's session is gone): Send is off, the draft stays. */
@@ -283,7 +283,7 @@ fun Composer(
             return
         }
         // The draft and pictures stay as they are for whatever took the prompt instead.
-        if (intercept?.invoke(prompt) == true) return
+        if (intercept?.invoke(prompt, queue) == true) return
         // Offline, Send is off: a message held for the reconnect would land later, unseen, maybe
         // into a different turn. The draft stays until the owner sends it again.
         if (!connected || blocked) return
@@ -299,7 +299,7 @@ fun Composer(
             value = TextFieldValue("")
             pastes.clear()
             images.clear()
-            onSent(prompt)
+            onSent(prompt, queue)
         } else scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing was sent; your message is still here.") }
     }
 
@@ -381,7 +381,8 @@ fun Composer(
             else -> "Reply to ${w.name}…"
         }
         val ready = (text.isNotBlank() || images.isNotEmpty()) && !uploading && connected && !blocked
-        val canQueue = ready && SlashCommands.of(text) == null
+        val expandedText = if (pastes.isEmpty()) text else ThreadCompose.expandPastes(text, pastes)
+        val canQueue = ready && SlashCommands.canQueue(expandedText)
         val keys = Modifier.onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when {

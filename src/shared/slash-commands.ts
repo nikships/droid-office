@@ -134,14 +134,29 @@ export function sideQuestion(draft: string): string | undefined {
 }
 
 /**
+ * Whether `draft` can be queued behind a running turn (Ctrl+Enter): plain messages, skills, custom
+ * commands, and unmatched leading-slash prompts (such as `/tmp ...`) can be queued; Droid's built-in
+ * CLI commands (dialogs, session controls, and blocked `/quit`/`/exit`) cannot.
+ */
+export function canQueueSlash(draft: string): boolean {
+  return !slashOf(draft)?.command;
+}
+
+/**
  * Why a slash draft can't be sent now, or undefined when it can: a command that would end the CLI
  * never, and while a turn runs only those Droid runs mid-turn; any other one Droid would refuse, or
- * ask in the terminal to stop the turn.
+ * ask in the terminal to stop the turn. When `queue` is true (Ctrl+Enter behind a running turn),
+ * skills, custom commands, and unmatched leading-slash prompts are allowed while built-in CLI
+ * commands cannot be queued.
  */
-export function slashRefusal(draft: string, name: string, busy: boolean, commands: readonly SlashCommand[] = SLASH_COMMANDS): string | undefined {
+export function slashRefusal(draft: string, name: string, busy: boolean, commands: readonly SlashCommand[] = SLASH_COMMANDS, queue = false): string | undefined {
   const slash = slashOf(draft, commands);
   if (!slash) return undefined;
   if (slash.command?.kind === 'blocked') return `/${slash.name} would end ${name}’s Droid. Send it home instead.`;
+  if (queue) {
+    if (!canQueueSlash(draft)) return `/${slash.name} is a Droid command and can’t be queued.`;
+    return undefined;
+  }
   if (busy && !slash.command?.midTurn) return `/${slash.name} runs once ${name} finishes this turn. Stop it to run it now.`;
   return undefined;
 }

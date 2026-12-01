@@ -40,6 +40,15 @@ test('a multiline input box cannot push a running spinner out of the live area',
   // Queued messages or a todo list between the spinner and the box don't hide it either.
   const between = Array.from({ length: 5 }, (_, i) => `   ☐ step ${i}`);
   assert.equal(readDroidScreen([...history, ' ⠋ Executing...  (Press ESC to stop)', ...between, ' Auto (Off) · all actions require approval        Sonnet 5.5 (High)', ...box(''), ...footer]), 'busy');
+  // Planning spinner with "(Please wait)" and background-process notice between the input box and the footer.
+  assert.equal(
+    readDroidScreen([...history, ' ⠆ Planning 2 actions  (Please wait)', '', ' Auto (High) · DroidProxy: GPT 6.2 Astra (Extra High)', ...box('Enter to steer · Ctrl+Enter to queue'), ' (2) processes running (press ↓ to view)', ...footer]),
+    'busy',
+  );
+  // Spec mode input box keeps the spinner in view and still excludes quoted input text.
+  const specBox = ['╭── Spec ──────────────────────────────────────────────────────╮', `│ > ${''.padEnd(59)}│`, '╰──────────────────────────────────────────────────────────────╯'];
+  assert.equal(readDroidScreen([...history, ' ⠋ Executing...  (Press ESC to stop)', '', ' Spec · Sonnet 5.5 (High)', ...specBox, ...footer]), 'busy');
+  assert.equal(readDroidScreen([...history, 'Assistant: (Please wait) is a status hint.', '', ' Auto (Off) · Sonnet 5.5 (High)', ...box(''), ...footer]), 'idle', 'prose mentioning (Please wait) without a spinner is not busy');
 });
 
 test('only the bottom of the screen counts, not what scrolled by above it', () => {

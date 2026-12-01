@@ -27,11 +27,11 @@ const ABOVE_BOX_ROWS = 8;
 
 /** A permission prompt ("Alt/Option+E to inspect approval details") or an AskUser dialog. */
 const ASKING = /inspect approval details|ESC stop agent/i;
-/** The spinner line of a turn: "Thinking...", "Streaming...", "Executing...". */
-const BUSY = /Press ESC to stop/i;
+/** The spinner line of a turn: "Thinking... (Press ESC to stop)", "Planning 2 actions (Please wait)". */
+const BUSY = /Press ESC to stop|^\s*[\u2800-\u28ff]\s+.+\(Please wait\)\s*$/i;
 /** The footer under the input box, shown only when no dialog covers it (a dialog's key hints are its last row instead). */
 const AT_REST = /\? for help/;
-const BOX_TOP = /^\s*╭─+╮\s*$/;
+const BOX_TOP = /^\s*╭─+(?: [^─]+ ─+)?╮\s*$/;
 const BOX_BOTTOM = /^\s*╰─+╯\s*$/;
 const BOX_ROW = /^\s*│.*│\s*$/;
 
@@ -42,8 +42,11 @@ export function readDroidScreen(rows: readonly string[]): DroidScreen | undefine
   // prompt otherwise pushes the spinner above the eight-row window, leaving only the idle footer.
   let footerRow = nonempty.length - 1;
   while (footerRow >= 0 && !AT_REST.test(nonempty[footerRow])) footerRow--;
-  let top = footerRow - 2;
-  const hasBottom = BOX_BOTTOM.test(nonempty[footerRow - 1] ?? '');
+  // Background-process notices (e.g. "(2) processes running") can sit between the input box and the footer.
+  let bottom = footerRow - 1;
+  while (bottom >= 0 && footerRow - bottom <= 3 && !BOX_BOTTOM.test(nonempty[bottom])) bottom--;
+  const hasBottom = bottom >= 0 && BOX_BOTTOM.test(nonempty[bottom]);
+  let top = bottom - 1;
   if (hasBottom) {
     while (top >= 0 && BOX_ROW.test(nonempty[top])) top--;
   }

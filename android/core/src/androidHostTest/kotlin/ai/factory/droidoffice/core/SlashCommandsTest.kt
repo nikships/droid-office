@@ -131,6 +131,26 @@ class SlashCommandsTest {
     }
 
     @Test
+    fun skillsCustomCommandsAndUnmatchedSlashesCanQueueWhileBuiltInsCannot() {
+        val all = SlashCommands.all(
+            listOf(
+                DroidCommand("egt-rs", "Run egt-rs skill", "skill"),
+                DroidCommand("deploy", "Ship it", "command"),
+            ),
+        )
+        for (draft in listOf("hello", "/etc/hosts is wrong", "/tmp is where logs are", "/egt-rs simplify", "  /egt-rs simplify", "/deploy prod", "/unknown-skill now")) {
+            assertEquals(draft, true, SlashCommands.canQueue(draft))
+            assertNull(draft, SlashCommands.refusal(draft, "Pixel", busy = true, commands = all, queue = true))
+        }
+        for (draft in listOf("/quit", "/exit", "/model", "/model gpt", "/compact", "/compress", "/clear", "/new", "/handoff", "/btw why?", "/copy", "/limits", "/settings")) {
+            assertEquals(draft, false, SlashCommands.canQueue(draft))
+            assertEquals(draft, true, SlashCommands.refusal(draft, "Pixel", busy = true, commands = all, queue = true) != null)
+        }
+        assertEquals("/exit would end Pixel’s Droid. Send it home instead.", SlashCommands.refusal("/exit", "Pixel", busy = true, commands = all, queue = true))
+        assertEquals("/compact is a Droid command and can’t be queued.", SlashCommands.refusal("/compact", "Pixel", busy = true, commands = all, queue = true))
+    }
+
+    @Test
     fun bareCopyAndSideQuestionsStayInTheThread() {
         assertEquals(true, SlashCommands.nativeCopy(" /copy "))
         assertEquals(false, SlashCommands.nativeCopy("/copy 2"))

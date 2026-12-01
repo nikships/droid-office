@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySlash, findSlashQuery, nativeCopy, nativeLimits, sideQuestion, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
+import { applySlash, canQueueSlash, findSlashQuery, nativeCopy, nativeLimits, sideQuestion, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
 
 test('the Android app lists the same slash commands', () => {
   const kotlin = readFileSync(new URL('../android/core/src/commonMain/kotlin/ai/factory/droidoffice/core/SlashCommands.kt', import.meta.url), 'utf8');
@@ -93,6 +93,23 @@ test('refuses ending the CLI, and while a turn runs every command Droid would no
   for (const draft of ['/tree', '/fast', '/archive', '/compress', '/rewind-conversation', '/cd ..', '/handoff']) assert.ok(slashRefusal(draft, 'Byte', true), draft);
   const custom = slashCommands([{ name: 'deploy', description: 'Ship it', source: 'command' }]);
   assert.ok(slashRefusal('/deploy', 'Byte', true, custom));
+});
+
+test('allows queueing skills, custom commands, and unmatched leading slashes while blocking built-in CLI commands', () => {
+  const custom = slashCommands([
+    { name: 'egt-rs', description: 'Run egt-rs skill', source: 'skill' },
+    { name: 'deploy', description: 'Ship it', source: 'command' },
+  ]);
+  for (const draft of ['hello', '/etc/hosts is wrong', '/tmp is where logs are', '/egt-rs simplify', '  /egt-rs simplify', '/deploy prod', '/unknown-skill now']) {
+    assert.equal(canQueueSlash(draft), true, `canQueueSlash(${JSON.stringify(draft)})`);
+    assert.equal(slashRefusal(draft, 'Pixel', true, custom, true), undefined, `slashRefusal queue(${JSON.stringify(draft)})`);
+  }
+  for (const draft of ['/quit', '/exit', '/model', '/model gpt', '/compact', '/compress', '/clear', '/new', '/handoff', '/btw why?', '/copy', '/limits', '/settings']) {
+    assert.equal(canQueueSlash(draft), false, `canQueueSlash(${JSON.stringify(draft)})`);
+    assert.ok(slashRefusal(draft, 'Pixel', true, custom, true), `slashRefusal queue(${JSON.stringify(draft)})`);
+  }
+  assert.match(slashRefusal('/exit', 'Pixel', true, custom, true) ?? '', /^\/exit would end Pixel’s Droid/);
+  assert.equal(slashRefusal('/compact', 'Pixel', true, custom, true), '/compact is a Droid command and can’t be queued.');
 });
 
 test('a bare /copy opens the Thread’s copy menu and /btw asks its side question', () => {
