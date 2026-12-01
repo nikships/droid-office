@@ -78,6 +78,7 @@ export async function prepareSshLaunch(request: SshLaunchRequest, stage: Stage =
       'ServerAliveCountMax=3',
       '-R',
       `127.0.0.1:${port}:127.0.0.1:${hookPort}`,
+      '--',
       `${remote.user}@localhost`,
       remoteCommand,
     ],
@@ -121,11 +122,30 @@ async function stageRemote(request: SshLaunchRequest, port: number): Promise<Sta
   const result = await run(droid, ['computer', 'ssh', request.target.computerName, '--', command], payload);
   try {
     const staged = JSON.parse(result.trim().split('\n').pop()!) as Partial<Staged>;
-    if (!staged.dir || !staged.user || !staged.droid) throw new Error('incomplete response');
-    return { dir: staged.dir, user: staged.user, droid: staged.droid };
+    return validateStaged(staged);
   } catch {
     throw new Error(`SSH staging on ${request.target.computerName} returned an unreadable response`);
   }
+}
+
+const SAFE_SSH_USER = /^[a-z_][a-z0-9_.-]*$/i;
+const UNSAFE_STAGED_PATH = /[\0\r\n]/;
+
+/** Rejects malformed remote staging payloads before they reach OpenSSH arguments or shell quoting. */
+export function validateStaged(staged: Partial<Staged>): Staged {
+  if (
+    typeof staged.dir !== 'string' ||
+    !staged.dir ||
+    UNSAFE_STAGED_PATH.test(staged.dir) ||
+    typeof staged.user !== 'string' ||
+    !SAFE_SSH_USER.test(staged.user) ||
+    typeof staged.droid !== 'string' ||
+    !staged.droid ||
+    UNSAFE_STAGED_PATH.test(staged.droid)
+  ) {
+    throw new Error('incomplete response');
+  }
+  return { dir: staged.dir, user: staged.user, droid: staged.droid };
 }
 
 function run(file: string, args: readonly string[], input: string): Promise<string> {

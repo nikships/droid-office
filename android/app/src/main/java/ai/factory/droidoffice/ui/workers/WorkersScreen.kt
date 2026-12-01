@@ -678,8 +678,8 @@ private fun BuildingWorkerCard(
                         modifier = Modifier.weight(1f).tagged(Tags.Workers.CARD_NAME),
                     )
                     if (w.isShell) CardMark(OfficeIcons.Shell, "Shell")
-                    if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
                     if (w.isSsh) CardMark(OfficeIcons.Cloud, "SSH worker")
+                    else if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
                     // The Grok Bot wears its logo; any other bot only an antenna, so it still says what it is.
                     if (isBot && !row.grokBot) MicroTag("EXTERNAL")
                     val subCount = if (row.subagents > 0) row.subagents else row.teamCount

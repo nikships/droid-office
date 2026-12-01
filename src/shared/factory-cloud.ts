@@ -134,6 +134,18 @@ export const cloudSessionUrl = (sessionId: string) => `https://app.factory.ai/se
 /** The badge a cloud worker wears on its card, its desk hint and the Workers panel: ☁ and its Environment, else its computer. */
 export const cloudBadge = (c: Pick<CloudWorker, 'computerName' | 'environmentName'>) => `☁ ${c.environmentName || c.computerName}`;
 
+/** The short name of an SSH worker's remote home: its Environment when started from one, else its computer. */
+export const sshWhere = (s: Pick<SshWorker, 'computerName' | 'environmentName'>) => s.environmentName || s.computerName;
+
+/** What sending an SSH worker home does, matching Android's FactoryCloud.sendHome copy. */
+export function sshSendHomeCopy(name: string, ssh: Pick<SshWorker, 'computerName' | 'environmentName' | 'instance'>): string {
+  const where = ssh.computerName || 'its computer';
+  if (ssh.instance) {
+    return `${name} leaves the desk, and the computer the office started for it from ${ssh.environmentName || 'its Environment'} (${where}) is deleted.`;
+  }
+  return `This stops ${name}'s remote Droid CLI on ${where} and frees the desk. Its checkout and Droid session stay there.`;
+}
+
 /**
  * What the office remembers of a cloud worker's turns between polls, to tell a turn that ended from
  * one that hasn't started yet: right after a message is sent, Factory can still say `idle` with the

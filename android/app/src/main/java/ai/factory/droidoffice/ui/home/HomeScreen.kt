@@ -663,8 +663,8 @@ internal fun WorkerCard(row: WorkerRow, pulls: List<GhPull>, now: Long, selected
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(w.name.ifBlank { w.id }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).tagged(Tags.Home.CARD_NAME))
                         if (w.isShell) CardMark(OfficeIcons.Shell, "Shell")
-                        if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
                         if (w.isSsh) CardMark(OfficeIcons.Cloud, "SSH worker")
+                        else if (w.isCloud) CardMark(OfficeIcons.Cloud, "Cloud worker")
                         if (row.subagents > 0) CardMark(OfficeIcons.Workers, if (row.subagents == 1) "1 subagent" else "${row.subagents} subagents", count = row.subagents)
                         Spacer(Modifier.width(8.dp))
                         StatusIcon(state, acked = w.acked, tag = Tags.Home.CARD_STATUS)

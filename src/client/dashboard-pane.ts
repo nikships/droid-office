@@ -5,6 +5,7 @@ import type { ClientMsg, WorkerInfo, WorkerStatus } from '../shared/protocol';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../shared/asks';
 import { pendingQuestions, questionPresentation, replySummary } from '../shared/ask-question';
 import { isAsleep, needsOwnerInput, STATUS_MARK_WORD, statusMark, type StatusMark, workerActivity } from '../shared/status';
+import { sshWhere } from '../shared/factory-cloud';
 import { sessionWebUrl } from '../shared/factory-sessions';
 import { forkRefusal } from '../shared/worker-fork';
 import { draftKey } from './browser-session';
@@ -881,7 +882,7 @@ export function createPane(host: PaneHost, index: number): Pane {
           : w.cloud
             ? `On Factory · ${w.cloud.computerName}. No local terminal.`
             : w.ssh
-              ? `On ${w.ssh.computerName} over SSH. Resume it for Raw TTY.`
+              ? `On ${sshWhere(w.ssh)} over SSH. Resume it for Raw TTY.`
               : isAsleep(w.status)
                 ? 'Asleep. Resume it to see its terminal and prompt it.'
                 : 'A local terminal',

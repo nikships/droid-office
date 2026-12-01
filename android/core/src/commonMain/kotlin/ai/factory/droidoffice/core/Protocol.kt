@@ -511,6 +511,7 @@ object ClientMsg {
      */
     fun spawn(deskId: String, prompt: String?, worktree: Boolean, kind: String, model: String?, effort: String?, cloud: CloudHire? = null, repos: List<String> = emptyList(), ssh: Boolean = false): String = obj("worker.spawn") {
         val inCloud = cloud != null && kind == "agent"
+        require(!ssh || inCloud) { "SSH spawn requires kind == \"agent\" and a Factory target" }
         put("deskId", deskId)
         if (!prompt.isNullOrBlank()) put("prompt", prompt)
         put("worktree", worktree && !inCloud)

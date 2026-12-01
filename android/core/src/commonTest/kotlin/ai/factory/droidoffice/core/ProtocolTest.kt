@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -446,6 +447,8 @@ class ProtocolTest {
         assertEquals("~/proj", ssh["ssh"]!!.jsonObject["cwd"]!!.jsonPrimitive.content)
         assertFalse("cloud" in ssh || "repos" in ssh)
         assertEquals("false", ssh["worktree"]!!.jsonPrimitive.content)
+        assertFailsWith<IllegalArgumentException> { ClientMsg.spawn("auto", "fix it", worktree = false, kind = "agent", model = "m", effort = null, cloud = null, ssh = true) }
+        assertFailsWith<IllegalArgumentException> { ClientMsg.spawn("auto", "fix it", worktree = false, kind = "shell", model = null, effort = null, cloud = remote, ssh = true) }
     }
 
     @Test

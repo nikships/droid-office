@@ -395,7 +395,7 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
-        val tty = !cloud && (worker.isSsh || (ttyChoice ?: if (threadable && store.settings.threadView) false else (link.phase != Phase.Connected || !Asks.canAnswer(worker, screen))))
+        val tty = worker.isSsh || (!cloud && (ttyChoice ?: if (threadable && store.settings.threadView) false else (link.phase != Phase.Connected || !Asks.canAnswer(worker, screen))))
         val terminalNav = remember(workerId, tty) { TerminalNavigation() }
         LaunchedEffect(workerId, screen, store.loaded) {
             if (ttyChoice == null && screen != null && store.loaded) ttyChoice = tty
@@ -684,8 +684,7 @@ private fun Header(w: WorkerInfo, embedded: Boolean, connected: Boolean, onBack:
             var modelAt = -1
             val parts = buildList {
                 if (mission) add("Mission Control")
-                w.cloud?.where?.let { add("☁ $it") }
-                w.ssh?.where?.let { add("☁ $it · SSH") }
+                (w.ssh?.where?.let { "☁ $it · SSH" } ?: w.cloud?.where?.let { "☁ $it" })?.let(::add)
                 if (w.isShell) add("Shell") else Workers.modelId(w)?.let {
                     modelAt = size
                     add(Models.plainName(catalogue.nameOf(it)))

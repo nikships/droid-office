@@ -1952,15 +1952,20 @@ export async function startServer(cfg: Config) {
           if (kind === 'shell') return refuse('A shell runs on this machine: only a Droid can work on a Factory computer');
           if (images.length) return refuse('Pictures are not available to SSH workers yet');
           const wanted = str(msg.deskId, 32);
-          const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
-          if (!deskId) return refuse('Every desk and bean bag on this floor is taken');
-          const computerId = typeof ssh.computerId === 'string' ? ssh.computerId : '';
+          if (!wanted || (wanted === AUTO_DESK && !floor.workers.pickSeat(nextFreeSeat))) return refuse('Every desk and bean bag on this floor is taken');
+          const computerId = str(ssh.computerId, 128);
           if (computerId) {
             const conflict = computerHires.claim(computerId);
             if (conflict) return refuse(conflict);
           }
           defer();
-          const body = { floor: floor.id, computerId: ssh.computerId, environmentId: ssh.environmentId, cwd: ssh.cwd, model };
+          const body = {
+            floor: floor.id,
+            computerId: computerId || undefined,
+            environmentId: typeof ssh.environmentId === 'string' ? ssh.environmentId : undefined,
+            cwd: typeof ssh.cwd === 'string' ? ssh.cwd : undefined,
+            model,
+          };
           void cloud
             .prepareSsh(body)
             .then(async (target) => {
@@ -1972,6 +1977,12 @@ export async function startServer(cfg: Config) {
               if (c.floor !== floor.id) {
                 await cleanup();
                 return done('The active floor changed before hiring. No worker was hired.');
+              }
+              // Pick AUTO_DESK after async preparation so concurrent hires never collide on one seat.
+              const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
+              if (!deskId) {
+                await cleanup();
+                return refuse('Every desk and bean bag on this floor is taken');
               }
               const conflict = computerHires.conflict(target.computerId);
               if (conflict) {
@@ -1986,7 +1997,9 @@ export async function startServer(cfg: Config) {
               toastFloor(floor, `${who} hired ${r.name} on ${target.computerName} over SSH`, 'info', r.id);
               done(undefined, r.id);
             }, refuse)
-            .finally(() => computerHires.release(computerId));
+            .finally(() => {
+              if (computerId) computerHires.release(computerId);
+            });
           break;
         }
         // On a Factory computer (factory/cloud.ts). A hire that fails leaves its pictures staged, as the hire route does.
@@ -1997,17 +2010,19 @@ export async function startServer(cfg: Config) {
           const wanted = str(msg.deskId, 32);
           const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
           if (!deskId) return refuse('Every desk and bean bag on this floor is taken');
-          const computerId = typeof where.computerId === 'string' ? where.computerId : '';
+          const computerId = str(where.computerId, 128);
           if (computerId) {
             const conflict = computerHires.claim(computerId);
             if (conflict) return refuse(conflict);
           }
           defer();
-          const body = { floor: floor.id, deskId, computerId: where.computerId, environmentId: where.environmentId, cwd: where.cwd, prompt: msg.prompt, model, effort, images };
+          const body = { floor: floor.id, deskId, computerId: computerId || undefined, environmentId: where.environmentId, cwd: where.cwd, prompt: msg.prompt, model, effort, images };
           void cloud
             .hire(body, who)
             .then((r) => (typeof r === 'string' ? refuse(r) : done(undefined, r.id)))
-            .finally(() => computerHires.release(computerId));
+            .finally(() => {
+              if (computerId) computerHires.release(computerId);
+            });
           break;
         }
         // Other floors' projects to work in too, each in a worktree of its own.
@@ -2097,12 +2112,9 @@ export async function startServer(cfg: Config) {
         const remote = w.info.ssh;
         const shot = w.floor.team.sendingHome(w.wid, 'owner', () => w.floor.workers.shoot(w.wid, msg.superShot === true));
         warn(c, shot);
-        if (remote && msg.superShot === true)
-          void Promise.resolve(shot)
-            .catch((error: unknown) => {
-              toastFloor(w.floor, error instanceof Error ? error.message : String(error), 'warn', undefined, [w.info]);
-            })
-            .then(() => cloud.releaseSsh(remote))
+        if (remote && msg.superShot === true && !shot)
+          void cloud
+            .releaseSsh(remote)
             .then((error) => {
               if (error) toastFloor(w.floor, error, 'warn', undefined, [w.info]);
             })

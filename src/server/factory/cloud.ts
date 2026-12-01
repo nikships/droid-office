@@ -553,36 +553,41 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (imageIds(body.images).length) throw badRequest('Pictures are not available to SSH workers yet');
     const environmentId = str(body.environmentId, 128);
     const env = environmentId ? this.opts.environments?.()?.items.find((e) => e.id === environmentId) : undefined;
-    let computer = environmentId ? undefined : this.computer(str(body.computerId, 128));
+    const existing = environmentId ? undefined : this.computer(str(body.computerId, 128));
     if (environmentId) {
       if (!env) throw badRequest("That Environment isn't on Factory any more");
       if (!canStartFrom(env)) throw badRequest(`${env.name} is ${ENV_PHASE_WORD[environmentPhase(env)].toLowerCase()}: a computer starts from an Environment once it has built`);
     } else {
-      if (!computer) throw badRequest("That computer isn't on Factory any more");
-      if (!canHost(computer)) throw badRequest(`${computer.name} is ${computer.status}: only an active computer can take a worker`);
+      if (!existing) throw badRequest("That computer isn't on Factory any more");
+      if (!canHost(existing)) throw badRequest(`${existing.name} is ${existing.status}: only an active computer can take a worker`);
     }
     const model = str(body.model, MODEL_MAX + 1) || undefined;
+    if (model && (model.length > MODEL_MAX || /[\s\p{Cc}]/u.test(model))) throw badRequest('That model id is not valid');
     if (model?.startsWith('custom:')) throw badRequest("Your own (BYOK) models only run on this machine: pick one of Factory's for an SSH worker");
     const typedCwd = str(body.cwd, 5000);
-    const typedWhere = sessionCwd(typedCwd, computer ?? { name: env!.name, providerType: 'e2b', remoteUser: 'factory-user' });
+    const probe = existing ?? (env ? { name: env.name, providerType: 'e2b', remoteUser: 'factory-user' } : undefined);
+    if (!probe) throw badRequest("That computer isn't on Factory any more");
+    const typedWhere = sessionCwd(typedCwd, probe);
     if (typeof typedWhere === 'string') throw badRequest(typedWhere);
     let where = typedWhere;
     let instance: FactoryComputer | undefined;
     try {
+      let resolved = existing;
       if (env) {
         instance = await this.startInstance(api, env.id, env.name);
-        computer = { id: instance.id, name: instance.name, providerType: instance.providerType, status: instance.status, remoteUser: instance.remoteUser };
-        const typed = sessionCwd(typedCwd, computer);
+        resolved = { id: instance.id, name: instance.name, providerType: instance.providerType, status: instance.status, remoteUser: instance.remoteUser };
+        const typed = sessionCwd(typedCwd, resolved);
         if (typeof typed === 'string') throw badRequest(typed);
         const dir = typed.cwd ? undefined : repoFolder(instance.repos, floor.repo);
         where = dir ? { cwd: dir } : typed;
       }
+      if (!resolved) throw badRequest("That computer isn't on Factory any more");
       return {
-        computerId: computer!.id,
-        computerName: computer!.name,
-        provider: computer!.providerType,
+        computerId: resolved.id,
+        computerName: resolved.name,
+        provider: resolved.providerType,
         ...where,
-        ...(computer!.remoteUser ? { remoteUser: computer!.remoteUser } : {}),
+        ...(resolved.remoteUser ? { remoteUser: resolved.remoteUser } : {}),
         ...(env ? { environmentId: env.id, environmentName: env.name, instance: true } : {}),
       };
     } catch (err) {

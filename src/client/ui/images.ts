@@ -22,6 +22,8 @@ export interface PromptImages {
   take(): string[];
   /** Throws away what was never sent: the box was closed. */
   discard(): void;
+  /** Enables or disables pasting, dropping, and adding pictures (for example when switching to an SSH target). */
+  setEnabled(enabled: boolean): void;
   /** Takes pictures dropped on `zone`, which gets the `dropping` class while one is held over it. */
   dropZone(zone: HTMLElement, mark?: HTMLElement): void;
 }
@@ -43,6 +45,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
   const floor = store.floor ?? '';
   const items: Item[] = [];
   const waiting: (() => void)[] = [];
+  let enabled = true;
   const element = h('div.pimgs', { role: 'list', 'aria-label': 'Attached pictures' });
 
   const query = (extra: Record<string, string>) => new URLSearchParams({ floor, ...(worker ? { worker } : {}), ...extra });
@@ -86,6 +89,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
   };
 
   const add = (files: File[]) => {
+    if (!enabled) return;
     for (const file of files) {
       if (!PROMPT_IMAGE_TYPES.includes(file.type)) {
         toast(`${file.name || 'That file'} isn't a PNG, JPEG, GIF or WebP picture`, 'warn');
@@ -125,6 +129,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
 
   // A picture on the clipboard with no text (a screenshot) is attached; anything with text pastes as text.
   textarea.addEventListener('paste', (e) => {
+    if (!enabled) return;
     const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
     if (!files.length || e.clipboardData?.getData('text/plain')) return;
     e.preventDefault();
@@ -154,8 +159,11 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       }
       release();
     },
+    setEnabled(next) {
+      enabled = next;
+    },
     dropZone(zone, mark = zone) {
-      const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+      const hasFiles = (e: DragEvent) => enabled && !!e.dataTransfer?.types.includes('Files');
       let depth = 0;
       const end = () => {
         depth = 0;
@@ -173,6 +181,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
         e.dataTransfer!.dropEffect = 'copy';
       });
       zone.addEventListener('dragleave', (e) => {
+        if (!enabled) return end();
         if (hasFiles(e) && --depth <= 0) end();
       });
       zone.addEventListener('drop', (e) => {

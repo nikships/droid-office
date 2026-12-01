@@ -1,5 +1,6 @@
 // How the companion words a worker on its cards and rows.
 
+import { sshWhere } from '../shared/factory-cloud';
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
 import type { WorkerInfo } from '../shared/protocol';
 import { workerActivity } from '../shared/status';
@@ -8,7 +9,7 @@ import { workerActivity } from '../shared/status';
 export function workerKind(w: WorkerInfo): string {
   if (w.id === ORCHESTRATOR_ID) return 'Orchestrator · Mission Control';
   if (w.remote) return 'External bot · Mission Control';
-  return w.cloud ? 'Droid · Factory' : w.ssh ? `Droid · SSH ${w.ssh.computerName}` : w.kind === 'shell' ? 'Shell' : 'Droid';
+  return w.cloud ? 'Droid · Factory' : w.ssh ? `Droid · SSH ${sshWhere(w.ssh)}` : w.kind === 'shell' ? 'Shell' : 'Droid';
 }
 
 /** One line on what it's doing: the question when it needs you, else its task, title or activity. */

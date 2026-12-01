@@ -19,6 +19,7 @@ export interface AskWorker {
   color: string;
   status: WorkerStatus;
   cloud?: boolean;
+  ssh?: boolean;
 }
 
 export interface AskOptions {
@@ -51,17 +52,21 @@ export function openAsk(opts: AskOptions) {
   const ta = h('textarea.input', { id: 'ask-prompt', rows: opts.initial ? 9 : 5, placeholder: opts.placeholder ?? 'What should the worker do?', 'aria-label': 'Prompt' }) as HTMLTextAreaElement;
   ta.value = opts.initial ?? '';
   const refusedNote = h('p.note.bad.hidden', { role: 'alert' });
-  const targetIsCloud = () => Boolean(to && opts.workers.find((w) => w.id === to)?.cloud);
+  const targetWorker = () => (to ? opts.workers.find((w) => w.id === to) : undefined);
+  const targetIsRemote = () => {
+    const target = targetWorker();
+    return Boolean(target?.cloud || target?.ssh);
+  };
   const assist = attachComposerAssist({
     input: ta,
     scope: () => {
-      const cloud = targetIsCloud();
+      const remote = targetIsRemote();
       return {
         floor: opts.floor,
         workerId: to ?? undefined,
-        slash: !cloud,
+        slash: !remote,
         inlineOnly: Boolean(opts.context?.trim()),
-        mentions: !cloud && Boolean(to || opts.floor),
+        mentions: !remote && Boolean(to || opts.floor),
         pastes: true,
       };
     },
@@ -76,6 +81,7 @@ export function openAsk(opts: AskOptions) {
   };
   ta.addEventListener('input', syncInput);
   const images = promptImages(ta);
+  const picHint = pictureHint();
   const extras = promptExtras(ta, { onRecall: syncInput });
   let remembered = false;
   try {
@@ -98,6 +104,11 @@ export function openAsk(opts: AskOptions) {
     repos.element?.classList.toggle('hidden', !!id);
     modelRow?.classList.toggle('hidden', !!id);
     newOpts.classList.toggle('hidden', !!id || (!models && !opts.worktreeOption));
+    const ssh = Boolean(targetWorker()?.ssh);
+    picHint.classList.toggle('hidden', ssh);
+    images.element.classList.toggle('hidden', ssh);
+    images.setEnabled(!ssh);
+    if (ssh && (images.ids().length || images.busy())) images.discard();
     submit.textContent = id ? 'Send' : 'Hire & start';
     submit.classList.toggle('accent', !id);
     submit.classList.toggle('primary', !!id);
@@ -120,7 +131,7 @@ export function openAsk(opts: AskOptions) {
       {},
       h('div.field', {}, h('label', {}, 'Send to'), choices),
       opts.context ? h('details.ask-context', {}, h('summary', {}, 'The worker is told first…'), h('pre', {}, opts.context)) : null,
-      h('div.field', {}, h('label', { for: 'ask-prompt' }, 'Prompt'), h('div.prompt-composer', {}, h('div.prompt-input', {}, assist.pasteChips, extras.element, pictureHint(), images.element), assist.mentionMenu, assist.slashMenu)),
+      h('div.field', {}, h('label', { for: 'ask-prompt' }, 'Prompt'), h('div.prompt-composer', {}, h('div.prompt-input', {}, assist.pasteChips, extras.element, picHint, images.element), assist.mentionMenu, assist.slashMenu)),
       newOpts,
       refusedNote,
     ),
@@ -155,9 +166,9 @@ export function openAsk(opts: AskOptions) {
       refusedNote.classList.remove('hidden');
       return;
     }
-    const target = to ? opts.workers.find((w) => w.id === to) : undefined;
+    const target = targetWorker();
     const fullPrompt = opts.context ? `${opts.context}\n\n${text}` : text;
-    if (!target?.cloud) {
+    if (!target?.cloud && !target?.ssh) {
       const slashError = slashRefusal(fullPrompt, target?.name ?? (to ? 'this worker' : 'the new worker'), false, assist.slashList());
       if (slashError) {
         refusedNote.textContent = slashError;
@@ -180,7 +191,7 @@ export function openAsk(opts: AskOptions) {
       refusedNote.classList.remove('hidden');
       return;
     }
-    const picked = images.take();
+    const picked = target?.ssh ? [] : images.take();
     if (text) extras.sent(text);
     modal.close();
     if (!to && opts.worktreeOption) {

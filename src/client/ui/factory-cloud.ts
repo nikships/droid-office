@@ -30,7 +30,7 @@ export interface RunsOn {
   rows: HTMLElement[];
   /** The computer picked, or undefined for this machine. */
   choice(): CloudChoice | undefined;
-  /** Hears the choice change between this machine (false) and a computer (true). */
+  /** Hears the choice change: `(cloud, ssh)`, where `ssh` is true only when a Factory target uses Droid CLI over SSH. */
   onChange(fn: (cloud: boolean, ssh: boolean) => void): void;
 }
 
@@ -105,16 +105,17 @@ export function runsOnPicker(): RunsOn | null {
   const listeners: ((cloud: boolean, ssh: boolean) => void)[] = [];
   const pickedEnv = () => (select.value.startsWith('env:') ? envs.find((e) => `env:${e.id}` === select.value) : undefined);
   const picked = () => computers.find((c) => c.id === select.value);
-  const paint = () => {
+  const paint = (restoreFolder = true) => {
     const c = picked();
     const e = pickedEnv();
-    cloudRow.classList.toggle('hidden', !c && !e);
-    modeRow.classList.toggle('hidden', !c && !e);
-    const ssh = mode.value === 'ssh';
+    const isCloud = !!c || !!e;
+    cloudRow.classList.toggle('hidden', !isCloud);
+    modeRow.classList.toggle('hidden', !isCloud);
+    const ssh = isCloud && mode.value === 'ssh';
     if (e) {
       // The same pick the server makes for an empty folder (repoFolder): this floor's repository, else the only one.
       const clone = e.repositories.find((r) => !!repo && repoName(r.url) === repoName(repo)) ?? (e.repositories.length === 1 ? e.repositories[0] : undefined);
-      folder.value = savedCwds()[`env:${e.id}`] ?? '';
+      if (restoreFolder) folder.value = savedCwds()[`env:${e.id}`] ?? '';
       folder.placeholder = clone
         ? `Empty for its clone of ${clone.url
             .replace(/\.git$/, '')
@@ -126,17 +127,17 @@ export function runsOnPicker(): RunsOn | null {
         : `A computer of its own starts from ${e.name} with everything installed (about 10 seconds), and is deleted when it goes home. Its Droid session runs in auto mode through Factory: no worktree or terminal here.`;
     } else if (c) {
       const home = computerHome(c);
-      folder.value = savedCwds()[c.id] ?? '';
+      if (restoreFolder) folder.value = savedCwds()[c.id] ?? '';
       folder.placeholder = home ? `Empty for its home folder (${home}), or ~/repo` : `Empty for its home folder, or a full path on ${c.name}`;
       note.textContent = ssh
         ? `Droid CLI opens on ${c.name} in Raw TTY, with live office hooks and MCP over a private SSH reverse tunnel. Its folder is used as-is: no worktree, Thread or pictures.`
         : `Its Droid session runs on ${c.name}, in auto mode, through Factory: no worktree or terminal here. Clone the repository there first if it isn't.`;
     }
-    for (const fn of listeners) fn(!!c || !!e, ssh);
+    for (const fn of listeners) fn(isCloud, ssh);
   };
-  select.addEventListener('change', paint);
-  mode.addEventListener('change', paint);
-  paint();
+  select.addEventListener('change', () => paint(true));
+  mode.addEventListener('change', () => paint(false));
+  paint(true);
   return {
     rows: [runsRow, modeRow, cloudRow],
     choice: () => {
@@ -147,7 +148,8 @@ export function runsOnPicker(): RunsOn | null {
     },
     onChange: (fn) => {
       listeners.push(fn);
-      fn(!!picked() || !!pickedEnv(), mode.value === 'ssh');
+      const isCloud = !!picked() || !!pickedEnv();
+      fn(isCloud, isCloud && mode.value === 'ssh');
     },
   };
 }
@@ -157,7 +159,7 @@ export function cloudSpawn(deskId: string, text: string, o: { model?: string; ef
   saveCwd(o.cloud.environmentId ? `env:${o.cloud.environmentId}` : o.cloud.computerId, o.cloud.cwd);
   const remote = cloudHire(o.cloud);
   return o.cloud.mode === 'ssh'
-    ? { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, images: o.images.length ? o.images : undefined, ssh: remote }
+    ? { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, ssh: remote }
     : { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, images: o.images.length ? o.images : undefined, cloud: remote };
 }
 

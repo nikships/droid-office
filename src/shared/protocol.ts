@@ -901,6 +901,7 @@ type ClientMessage =
       repos?: string[];
       images?: string[];
       cloud?: CloudHire;
+      /** SSH hire payload; mutually exclusive with `cloud`. */
       ssh?: CloudHire;
     }
   | { t: 'worker.resume'; workerId: string }

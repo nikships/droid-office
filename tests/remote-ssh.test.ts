@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { prepareSshLaunch, REMOTE_STAGE_SCRIPT, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
+import { prepareSshLaunch, REMOTE_STAGE_SCRIPT, validateStaged, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
+import { sshSendHomeCopy, sshWhere } from '../src/shared/factory-cloud.js';
 import { SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
 import { newWorker, type Worker } from '../src/server/worker-runtime/state.js';
 import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
@@ -43,6 +44,7 @@ test('SSH launch uses Factory proxy, a private reverse tunnel, remote settings, 
   assert.ok(launch.args.includes('HostKeyAlias=factory-orb'));
   const forward = launch.args[launch.args.indexOf('-R') + 1];
   assert.equal(forward, `127.0.0.1:${stagedPort}:127.0.0.1:45678`);
+  assert.equal(launch.args.at(-3), '--');
   assert.equal(launch.args.at(-2), 'factory-user@localhost');
   const command = launch.args.at(-1)!;
   assert.ok(command.startsWith("cd '/srv/owner'\\''s project' && . "));
@@ -150,11 +152,27 @@ test('the hire payload keeps Factory sessions and SSH workers on their own proto
   assert.deepEqual(session.cloud, { computerId: 'computer-1', cwd: '~/project' });
   assert.equal('ssh' in session, false);
   assert.equal(session.kind, undefined);
-  const ssh = cloudSpawn('desk-1', 'fix it', { model: 'claude-haiku-5-5', effort: 'low', images: [], cloud: { ...base, mode: 'ssh' } });
+  const ssh = cloudSpawn('desk-1', 'fix it', { model: 'claude-haiku-5-5', effort: 'low', images: ['0123456789abcdef'], cloud: { ...base, mode: 'ssh' } });
   assert.deepEqual(ssh.ssh, { computerId: 'computer-1', cwd: '~/project' });
   assert.equal('cloud' in ssh, false);
   assert.equal(ssh.worktree, undefined);
-  assert.equal(ssh.images, undefined);
+  assert.equal('images' in ssh, false);
+});
+
+test('validateStaged rejects option-like SSH users and control characters in remote paths', () => {
+  assert.deepEqual(validateStaged({ dir: '/home/u/.droid-office/workers/abcdef123456', user: 'factory-user', droid: '/usr/local/bin/droid' }), {
+    dir: '/home/u/.droid-office/workers/abcdef123456',
+    user: 'factory-user',
+    droid: '/usr/local/bin/droid',
+  });
+  assert.throws(() => validateStaged({ dir: '/tmp/a', user: '-oProxyCommand=evil', droid: 'droid' }));
+  assert.throws(() => validateStaged({ dir: '/tmp/a', user: 'bad user', droid: 'droid' }));
+  assert.throws(() => validateStaged({ dir: '/tmp/a\nb', user: 'factory-user', droid: 'droid' }));
+  assert.throws(() => validateStaged({ dir: '/tmp/a', user: 'factory-user', droid: 'droid\nrm -rf /' }));
+  assert.equal(sshWhere({ computerName: 'web-1', environmentName: 'web' }), 'web');
+  assert.equal(sshWhere({ computerName: 'orb' }), 'orb');
+  assert.match(sshSendHomeCopy('Byte', { computerName: 'orb' }), /remote Droid CLI on orb/);
+  assert.match(sshSendHomeCopy('Byte', { computerName: 'web-1', environmentName: 'web', instance: true }), /web \(web-1\) is deleted/);
 });
 
 test('worker persistence restores SSH metadata and its hosted PTY claim', (t) => {

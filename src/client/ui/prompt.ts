@@ -154,6 +154,7 @@ export function openPrompt(opts: PromptOptions) {
     file.value = '';
   });
   const add = images ? h('button.btn.sm', { type: 'button', onclick: () => file?.click() }, 'Attach pictures') : null;
+  const attachRow = images ? h('div.prompt-attach', {}, pictureHint(), add) : null;
   const queue = opts.queueOption ? h('button.btn', { type: 'button', title: 'Send once the current turn is over', onclick: () => send(true) }, 'Queue') : null;
   const extras = opts.recall === false ? null : promptExtras(ta, { onRecall: syncInput });
   const wt = worktreeRow('wt-toggle', opts.worktreeChecked ?? worktreePref());
@@ -167,14 +168,17 @@ export function openPrompt(opts: PromptOptions) {
   // A worker on a Factory computer works in a folder there: no worktree here, no other floors.
   opts.runsOn?.onChange((cloud, ssh) => {
     isCloud = cloud;
+    const noPictures = cloud && ssh;
     wtRow?.classList.toggle('hidden', cloud);
     repos.element?.classList.toggle('hidden', cloud);
-    add?.classList.toggle('hidden', cloud && ssh);
-    if (cloud && ssh && images?.ids().length) images.discard();
+    attachRow?.classList.toggle('hidden', noPictures);
+    images?.element.classList.toggle('hidden', noPictures);
+    images?.setEnabled(!noPictures);
+    if (noPictures && images && (images.ids().length || images.busy())) images.discard();
     assist?.syncScope();
   });
   const rows = [models ? h('div.group-row.block', {}, models.element) : null, ...(opts.runsOn?.rows ?? []), wtRow, repos.element].filter((r): r is HTMLElement => !!r);
-  const promptInput = h('div.prompt-input', {}, assist?.pasteChips ?? null, extras?.element ?? ta, images ? h('div.prompt-attach', {}, pictureHint(), add) : null, file, images?.element ?? null);
+  const promptInput = h('div.prompt-input', {}, assist?.pasteChips ?? null, extras?.element ?? ta, attachRow, file, images?.element ?? null);
   const composer = assist ? h('div.prompt-composer', {}, promptInput, assist.mentionMenu, assist.slashMenu) : promptInput;
   const form = h(
     'form.modal.prompt-box',

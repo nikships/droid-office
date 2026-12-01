@@ -6,6 +6,7 @@ import { ROOF } from '../shared/rooftop';
 import { repoChoices, repoWebUrl } from '../shared/floors';
 import { DESK_BY_ID } from '../shared/layout';
 import { originKind, type OriginKind } from '../shared/devices';
+import { sshSendHomeCopy } from '../shared/factory-cloud';
 import { BROWSER_KEY, DASHBOARD_FLOOR_KEY, browserCredential, draftKey, forgetBrowserCredential, isBrowserCredential, saveBrowserCredential, type BrowserCredential } from './browser-session';
 import { Net } from './net';
 import { VisiblePaint } from './visible-paint';
@@ -1933,7 +1934,7 @@ function sendHome(w: WorkerInfo) {
   const confirm = (cleanup: 'keep' | 'worktree' | 'all' = 'keep') => void action({ t: 'worker.kill', workerId: w.id, cleanup, deleteSession: false }, w.id, intended, `${w.name} went home.`).then(warn);
   void (promptUi ? Promise.resolve(promptUi) : import('./ui/prompt')).then((loadedPrompt) => {
     promptUi = loadedPrompt;
-    if (w.worktree && !w.cloud)
+    if (w.worktree && !w.cloud && !w.ssh)
       promptUi.sendHomeDialog({
         workerId: w.id,
         name: w.name,
@@ -1947,7 +1948,11 @@ function sendHome(w: WorkerInfo) {
     else
       promptUi.confirmDialog(
         `Send ${w.name} home?`,
-        w.cloud ? 'This frees its desk. Its Factory session stays archived; a computer this worker made is deleted, as in the office.' : 'This stops its terminal for every window and frees its desk. Work in the checkout is kept.',
+        w.cloud
+          ? 'This frees its desk. Its Factory session stays archived; a computer this worker made is deleted, as in the office.'
+          : w.ssh
+            ? sshSendHomeCopy(w.name, w.ssh)
+            : 'This stops its terminal for every window and frees its desk. Work in the checkout is kept.',
         'Send home',
         () => confirm(),
       );

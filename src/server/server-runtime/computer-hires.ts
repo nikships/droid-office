@@ -31,6 +31,7 @@ export class ComputerHires {
   }
 
   release(computerId: string): void {
+    if (!computerId) return;
     this.holds.delete(computerId);
   }
 }

@@ -422,6 +422,7 @@ test('SSH target: validates an existing computer without making a Factory sessio
   const target = await r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, cwd: '~/proj', model: 'claude-haiku-5-5' });
   assert.deepEqual(target, { computerId: ORB.id, computerName: ORB.name, provider: 'e2b', cwd: '/home/factory-user/proj', remoteUser: 'factory-user' });
   assert.equal(f.calls.length, 0);
+  await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, model: 'bad model' }), /not valid/);
   await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, model: 'custom:mine' }), /BYOK/);
   await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, images: ['0123456789abcdef'] }), /Pictures/);
   await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: SLEEPY.id }), /only an active computer/);

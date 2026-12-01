@@ -267,6 +267,10 @@ fun Composer(
         }
     }
 
+    LaunchedEffect(images.size) {
+        if (images.isEmpty() && told == "Pictures are not available to SSH workers yet") told = null
+    }
+
     fun send(queue: Boolean) {
         val prompt = ThreadCompose.expandPastes(text, pastes).trim()
         if (w.isSsh && images.isNotEmpty()) {

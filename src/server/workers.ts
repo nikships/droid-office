@@ -2208,7 +2208,7 @@ export class WorkerManager {
         return;
       }
       if (resumeSessionId) args.push('--resume', resumeSessionId);
-      else if (w.pendingFork) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
+      else if (w.pendingFork && !info.ssh) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
     }
     // Typed in at SessionStart rather than passed as `droid -- <prompt>`: droid started with a
     // prompt argument never opens /rewind-conversation for the rest of that run.
@@ -2288,7 +2288,15 @@ export class WorkerManager {
     w.sshPreparing = true;
     info.activity = `Preparing SSH on ${target.computerName}`;
     this.emitUpdate(w);
-    const systemPrompt = `${systemFile ? readFileSync(systemFile, 'utf8') : ''}\n\nYou are running on Factory computer ${target.computerName} through Droid Office's SSH transport. Your working directory and Git credentials are on that computer. Do not use paths from the office machine. You cannot hire subagents or use office-managed worktrees in this mode.`;
+    let systemText = '';
+    if (systemFile) {
+      try {
+        systemText = readFileSync(systemFile, 'utf8');
+      } catch {
+        systemText = '';
+      }
+    }
+    const systemPrompt = `${systemText}\n\nYou are running on Factory computer ${target.computerName} through Droid Office's SSH transport. Your working directory and Git credentials are on that computer. Do not use paths from the office machine. You cannot hire subagents or use office-managed worktrees in this mode.`;
     void prepareSshLaunch({
       target,
       workerId: info.id,
