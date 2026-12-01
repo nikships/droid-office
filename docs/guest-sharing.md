@@ -82,9 +82,12 @@ refuses Funnel traffic.
   socket at once (close code 4411), closes the listener and runs `tailscale funnel --yes --https=<port> off`.
   Once that succeeds, nothing public remains. Until it does, the office keeps retrying and the Share window
   says so (see [Known risks](#known-risks)).
-- **Ports.** Funnel allows only 443, 8443 and 10000. The office tries 10000, then 8443, then 443. It never
-  takes a port another mapping uses: Serve and Funnel cannot share a port, so the tailnet HTTPS gateway
-  keeps its own. The chosen ports are saved so the guest URL stays the same across restarts.
+- **Ports.** Funnel allows only 443, 8443 and 10000. The office tries 443, then 8443, then 10000, since
+  firewalls that block 8443 and 10000 (corporate VPNs among them) still pass 443. It never takes a port
+  another mapping uses: Serve and Funnel cannot share a port, so the tailnet HTTPS gateway keeps its own.
+  The chosen ports are saved so the guest URL stays the same across restarts. The one exception is 10000:
+  a guest URL saved there moves to 443 or 8443 once one is free (removing the office's own leftover
+  mapping on 10000 first), which ends links made for the old URL.
 - **Requirements.** Funnel needs Tailscale v1.38.3 or later, MagicDNS, HTTPS certificates and the `funnel`
   node attribute in the tailnet policy. When Tailscale is not running, or Funnel needs approval, the Share
   list shows the reason and the admin link, and the office retries in the background.

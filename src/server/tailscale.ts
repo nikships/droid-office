@@ -91,8 +91,8 @@ export function planServe(routes: readonly ServeRoute[], target: string, preferr
   return planPort(routes, target, SERVE_PORTS, preferred, previousTarget, () => true);
 }
 
-/** The only public ports Funnel listens on (https://tailscale.com/kb/1223/funnel), least commonly used first. */
-export const FUNNEL_PORTS = [10000, 8443, 443];
+/** The only public ports Funnel listens on (https://tailscale.com/kb/1223/funnel), most reachable first: firewalls that block 8443 and 10000 still pass 443. */
+export const FUNNEL_PORTS = [443, 8443, 10000];
 
 /** planServe for the guest backend's Funnel mapping: only Funnel's ports, and an existing mapping counts only when it is public. */
 export function planFunnel(routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): { port: number; existing: boolean } | undefined {

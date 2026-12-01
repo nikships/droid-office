@@ -85,13 +85,13 @@ function get(backend: string, headers: Record<string, string>): Promise<{ code: 
 }
 
 test('planFunnel uses only Funnel ports and never takes a port another mapping uses', () => {
-  assert.deepEqual(FUNNEL_PORTS, [10000, 8443, 443]);
+  assert.deepEqual(FUNNEL_PORTS, [443, 8443, 10000]);
   const target = 'http://127.0.0.1:5000';
-  assert.deepEqual(planFunnel([], target), { port: 10000, existing: false });
-  assert.deepEqual(planFunnel([{ port: 10000, proxy: 'http://127.0.0.1:3000', funnel: true }], target), { port: 8443, existing: false });
+  assert.deepEqual(planFunnel([], target), { port: 443, existing: false });
+  assert.deepEqual(planFunnel([{ port: 443, proxy: 'http://127.0.0.1:3000', funnel: true }], target), { port: 8443, existing: false });
   assert.deepEqual(planFunnel([{ port: 8443, proxy: target, funnel: true }], target), { port: 8443, existing: true });
   assert.deepEqual(planFunnel([{ port: 8443, proxy: target, funnel: false }], target), { port: 8443, existing: false }, 'a private mapping to our target is made public again');
-  assert.deepEqual(planFunnel([], target, 8444), { port: 10000, existing: false }, 'a saved non-Funnel port is ignored');
+  assert.deepEqual(planFunnel([], target, 8444), { port: 443, existing: false }, 'a saved non-Funnel port is ignored');
   assert.equal(
     planFunnel(
       FUNNEL_PORTS.map((port) => ({ port, proxy: 'http://127.0.0.1:1', funnel: false })),
@@ -115,27 +115,27 @@ test('sharing on publishes a Funnel next to the tailnet Serve mapping without to
   assert.deepEqual(funnel.state(), { status: 'off' });
   const on = await funnel.set(true);
   assert.equal(on.status, 'serving');
-  assert.equal(on.origin, `https://${DNS}:10000`);
+  assert.equal(on.origin, `https://${DNS}`);
   assert.equal(funnel.origin(), on.origin);
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.equal(saved.httpsPort, 10000);
+  assert.equal(saved.httpsPort, 443);
   assert.deepEqual(
     cli.mappings.map((r) => [r.port, r.funnel]),
     [
       [8443, false],
-      [10000, true],
+      [443, true],
     ],
   );
   const backend = `http://127.0.0.1:${saved.backendPort}`;
-  const host = `${DNS}:10000`;
+  const host = DNS;
   const ok = await get(backend, { host, 'tailscale-funnel-request': '?1', 'x-forwarded-host': 'evil.test' });
   assert.equal(ok.code, 200);
   assert.deepEqual(JSON.parse(ok.body), { guest: true, local: false, lan: false }, 'a guest is never local and never takes the LAN token');
   assert.equal((await get(`${backend}/?t=tok`, { host })).code, 200);
   assert.equal(JSON.parse((await get(`${backend}/?t=tok`, { host })).body).lan, false);
   assert.equal((await get(backend, { host, 'tailscale-user-login': 'owner@example.com' })).code, 200, 'tailnet visitors on the guest URL are guests too');
-  for (const headers of [{ host: 'localhost' }, { host: `${DNS}:8443` }, { host, origin: `http://${DNS}:10000` }, { host, origin: 'https://evil.test' }]) {
+  for (const headers of [{ host: 'localhost' }, { host: `${DNS}:8443` }, { host, origin: `http://${DNS}` }, { host, origin: 'https://evil.test' }]) {
     assert.equal((await get(backend, headers)).code, 403, JSON.stringify(headers));
   }
   // The tailnet listener keeps refusing Funnel traffic.
@@ -152,7 +152,7 @@ test('sharing on publishes a Funnel next to the tailnet Serve mapping without to
   t.after(() => again.stop());
   assert.equal((await again.set(true)).origin, on.origin, 'the URL is the same after a restart');
   assert.equal((await again.set(false)).status, 'off');
-  assert.deepEqual(cli.calls, ['serve:8443', 'funnel:10000', 'funnel-off:10000', 'funnel:10000', 'funnel-off:10000']);
+  assert.deepEqual(cli.calls, ['serve:8443', 'funnel:443', 'funnel-off:443', 'funnel:443', 'funnel-off:443']);
   assert.deepEqual(
     cli.mappings.map((r) => r.port),
     [8443],
@@ -162,7 +162,7 @@ test('sharing on publishes a Funnel next to the tailnet Serve mapping without to
 
 test('an outside replacement of the guest port is never removed, and taken ports move the guest URL', async (t) => {
   const { cli, funnel, file } = rig(t);
-  cli.mappings = [{ port: 10000, proxy: 'http://127.0.0.1:3000', funnel: true }];
+  cli.mappings = [{ port: 443, proxy: 'http://127.0.0.1:3000', funnel: true }];
   assert.equal((await funnel.set(true)).origin, `https://${DNS}:8443`);
   const port = JSON.parse(readFileSync(file, 'utf8')).httpsPort;
   cli.mappings.find((r) => r.port === port)!.proxy = 'http://127.0.0.1:3999';
@@ -203,7 +203,7 @@ test('turning sharing off closes open guest WebSockets immediately, even while t
   t.after(() => wss.close());
   await funnel.set(true);
   const { backendPort } = JSON.parse(readFileSync(file, 'utf8'));
-  const ws = new WebSocket(`ws://127.0.0.1:${backendPort}/ws`, { headers: { host: `${DNS}:10000` }, origin: `https://${DNS}:10000` });
+  const ws = new WebSocket(`ws://127.0.0.1:${backendPort}/ws`, { headers: { host: DNS }, origin: `https://${DNS}` });
   await once(ws, 'open');
   let release!: () => void;
   const self = cli.self.bind(cli);
@@ -239,7 +239,7 @@ test('turning sharing off while Tailscale is unreachable says so and retries unt
   const off = await funnel.set(false);
   assert.equal(off.status, 'off');
   assert.match(off.reason!, /could not be removed yet/);
-  assert.match(off.reason!, /tailscale funnel --https=10000 off/);
+  assert.match(off.reason!, /tailscale funnel --https=443 off/);
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).published, true);
   cli.up = true;
   await until(() => !cli.mappings.length && funnel.state().reason === undefined);
@@ -267,8 +267,8 @@ test('a mapping left by an unclean exit is reclaimed or removed at the next star
   const { make, file, dataDir } = rig(t, cli);
   const office = realpathSync(dataDir);
   const leftover = (owner: string) => {
-    writeFileSync(file, JSON.stringify({ office: owner, backendPort: 45678, httpsPort: 10000, published: true }));
-    cli.mappings = [{ port: 10000, proxy: 'http://127.0.0.1:45678', funnel: true }];
+    writeFileSync(file, JSON.stringify({ office: owner, backendPort: 45678, httpsPort: 443, published: true }));
+    cli.mappings = [{ port: 443, proxy: 'http://127.0.0.1:45678', funnel: true }];
     cli.calls = [];
   };
 
@@ -276,7 +276,7 @@ test('a mapping left by an unclean exit is reclaimed or removed at the next star
   const off = make();
   t.after(() => off.stop());
   assert.equal((await off.start(false)).status, 'off');
-  assert.deepEqual(cli.calls, ['funnel-off:10000'], 'sharing off removes its own leftover mapping');
+  assert.deepEqual(cli.calls, ['funnel-off:443'], 'sharing off removes its own leftover mapping');
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).published, false);
   await off.stop();
 
@@ -284,9 +284,9 @@ test('a mapping left by an unclean exit is reclaimed or removed at the next star
   const on = make();
   t.after(() => on.stop());
   const back = await on.start(true);
-  assert.equal(back.origin, `https://${DNS}:10000`, 'sharing on keeps its URL');
+  assert.equal(back.origin, `https://${DNS}`, 'sharing on keeps its URL');
   const { backendPort } = JSON.parse(readFileSync(file, 'utf8'));
-  assert.deepEqual(cli.mappings, [{ port: 10000, proxy: `http://127.0.0.1:${backendPort}`, funnel: true }], 'the mapping points at the live backend');
+  assert.deepEqual(cli.mappings, [{ port: 443, proxy: `http://127.0.0.1:${backendPort}`, funnel: true }], 'the mapping points at the live backend');
   await on.stop();
   assert.deepEqual(cli.mappings, []);
 
@@ -298,7 +298,7 @@ test('a mapping left by an unclean exit is reclaimed or removed at the next star
   assert.deepEqual(cli.calls, []);
   assert.equal((await copy.start(true)).origin, `https://${DNS}:8443`, 'it takes a free port instead');
   await copy.stop();
-  assert.deepEqual(cli.mappings, [{ port: 10000, proxy: 'http://127.0.0.1:45678', funnel: true }], 'the other office’s mapping is untouched');
+  assert.deepEqual(cli.mappings, [{ port: 443, proxy: 'http://127.0.0.1:45678', funnel: true }], 'the other office’s mapping is untouched');
 
   // Locked never runs the CLI; it tells the owner how to remove its own leftover.
   leftover(office);
@@ -308,7 +308,50 @@ test('a mapping left by an unclean exit is reclaimed or removed at the next star
   await locked.stop();
   assert.deepEqual(cli.calls, []);
   assert.equal(cli.mappings.length, 1, 'the leftover stays for the owner to remove');
-  assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /tailscale funnel --https=10000 off/);
+  assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /tailscale funnel --https=443 off/);
+});
+
+test('a guest URL saved on 10000 moves to 443 once a better port is free, removing only its own old mapping', async (t) => {
+  const cli = new FunnelCli();
+  const { make, file, dataDir } = rig(t, cli);
+  const office = realpathSync(dataDir);
+  const other = 'http://127.0.0.1:3000';
+  const start = async (published: boolean, mappings: ServeRoute[]) => {
+    writeFileSync(file, JSON.stringify({ office, backendPort: 45678, httpsPort: 10000, published }));
+    cli.mappings = mappings;
+    cli.calls = [];
+    const funnel = make();
+    t.after(() => funnel.stop());
+    return { funnel, state: await funnel.start(true) };
+  };
+
+  const clean = await start(false, []);
+  assert.equal(clean.state.origin, `https://${DNS}`, 'after a clean exit it publishes on 443');
+  assert.deepEqual(cli.calls, ['funnel:443']);
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).httpsPort, 443, 'the new port is saved');
+  await clean.funnel.stop();
+
+  const unclean = await start(true, [{ port: 10000, proxy: 'http://127.0.0.1:45678', funnel: true }]);
+  assert.equal(unclean.state.origin, `https://${DNS}`);
+  assert.deepEqual(cli.calls, ['funnel-off:10000', 'funnel:443'], 'its own leftover on 10000 is removed first');
+  assert.deepEqual(
+    cli.mappings.map((r) => r.port),
+    [443],
+  );
+  await unclean.funnel.stop();
+
+  const someoneElse = await start(false, [{ port: 10000, proxy: other, funnel: true }]);
+  assert.equal(someoneElse.state.origin, `https://${DNS}`);
+  assert.deepEqual(cli.calls, ['funnel:443'], 'another mapping on 10000 is never removed');
+  await someoneElse.funnel.stop();
+  assert.deepEqual(cli.mappings, [{ port: 10000, proxy: other, funnel: true }]);
+
+  const taken = await start(false, [
+    { port: 443, proxy: other, funnel: true },
+    { port: 8443, proxy: other, funnel: false },
+  ]);
+  assert.equal(taken.state.origin, `https://${DNS}:10000`, 'it stays on 10000 while 443 and 8443 are taken');
+  assert.deepEqual(cli.calls, ['funnel:10000']);
 });
 
 test('DROID_OFFICE_TAILSCALE_BIN pins every call to one executable, with no fallback to an installed CLI', { skip: process.platform === 'win32' }, async (t) => {

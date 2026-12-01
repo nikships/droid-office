@@ -22,10 +22,10 @@ import { GUEST_WS_PROTOCOL, type GuestAuditPage, type GuestLinkCreated, type Gue
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../src/shared/protocol.js';
 
 const DNS = 'office.guest-test.ts.net';
-const GUEST_ORIGIN = `https://${DNS}:10000`;
+const GUEST_ORIGIN = `https://${DNS}`;
 
 /** The `tailscale` calls the office makes for guest sharing; the stub answers only these. */
-const EXPECTED_TAILSCALE = [/^status --json$/, /^(serve|funnel) status --json$/, /^funnel --bg --yes --https=10000 http:\/\/127\.0\.0\.1:\d+$/, /^funnel --yes --https=10000 off$/];
+const EXPECTED_TAILSCALE = [/^status --json$/, /^(serve|funnel) status --json$/, /^funnel --bg --yes --https=443 http:\/\/127\.0\.0\.1:\d+$/, /^funnel --yes --https=443 off$/];
 
 /**
  * A `tailscale` that answers like a signed-in machine (status trimmed from the real capture in
@@ -38,18 +38,18 @@ function stubTailscale(dir: string): { bin: string; log: string } {
   const log = path.join(dir, 'tailscale.log');
   const mapping = path.join(dir, 'tailscale-serve.json');
   const status = JSON.stringify({ BackendState: 'Running', Self: { DNSName: `${DNS}.`, TailscaleIPs: ['100.101.102.103'] }, CurrentTailnet: { MagicDNSEnabled: true } });
-  const key = `${DNS}:10000`;
+  const key = `${DNS}:443`;
   writeFileSync(
     bin,
     `#!/bin/sh
 case "$*" in
   "status --json") echo "$*" >> '${log}'; printf '%s' '${status}'; exit 0 ;;
   "serve status --json"|"funnel status --json") echo "$*" >> '${log}'; if [ -f '${mapping}' ]; then cat '${mapping}'; else printf '{}'; fi; exit 0 ;;
-  "funnel --bg --yes --https=10000 http://127.0.0.1:"*)
+  "funnel --bg --yes --https=443 http://127.0.0.1:"*)
     echo "$*" >> '${log}'
-    printf '{"TCP":{"10000":{"HTTPS":true}},"Web":{"${key}":{"Handlers":{"/":{"Proxy":"%s"}}}},"AllowFunnel":{"${key}":true}}' "$5" > '${mapping}'
+    printf '{"TCP":{"443":{"HTTPS":true}},"Web":{"${key}":{"Handlers":{"/":{"Proxy":"%s"}}}},"AllowFunnel":{"${key}":true}}' "$5" > '${mapping}'
     exit 0 ;;
-  "funnel --yes --https=10000 off") echo "$*" >> '${log}'; rm -f '${mapping}'; exit 0 ;;
+  "funnel --yes --https=443 off") echo "$*" >> '${log}'; rm -f '${mapping}'; exit 0 ;;
 esac
 echo "UNEXPECTED $*" >> '${log}'
 echo "tailscale stub: unexpected call: $*" >&2
@@ -185,14 +185,14 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
     await delay(50);
   }
   const backend = (JSON.parse(readFileSync(path.join(cfg.dataDir, 'guest-funnel.json'), 'utf8')) as { backendPort: number }).backendPort;
-  assert.ok(tailscaleCalls(log).includes(`funnel --bg --yes --https=10000 http://127.0.0.1:${backend}`));
+  assert.ok(tailscaleCalls(log).includes(`funnel --bg --yes --https=443 http://127.0.0.1:${backend}`));
 
   const link = async (label: string, preset: GuestPreset, extra: { floorId?: string; floorIds?: string[]; workerId?: string } = {}) => {
     const r = await api<GuestLinkCreated>('POST', '/api/guest-links', { label, preset, expiry: 'never', ...extra });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return { id: r.body.link.id, token: new URL(r.body.url).hash.slice('#g='.length) };
   };
-  const guest = (token: string, query = 'client=dashboard') => watch(t, new WebSocket(`ws://127.0.0.1:${backend}/ws?${query}`, [GUEST_WS_PROTOCOL, token], { headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN } }));
+  const guest = (token: string, query = 'client=dashboard') => watch(t, new WebSocket(`ws://127.0.0.1:${backend}/ws?${query}`, [GUEST_WS_PROTOCOL, token], { headers: { host: `${DNS}`, origin: GUEST_ORIGIN } }));
   return { office, root, dataDir: cfg.dataDir, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
 }
 
@@ -240,7 +240,7 @@ test('the owner can save and clear an office-wide chat profile, but a guest cann
   assert.deepEqual((await guest.wait('chat.owner', (m) => m.floor === r.betaId)).profile, saved);
   const req = request(`http://127.0.0.1:${r.backend}${CHAT_PROFILE_PATH}`, {
     method: 'PUT',
-    headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${link.token}`, 'content-type': 'application/json' },
+    headers: { host: `${DNS}`, origin: GUEST_ORIGIN, authorization: `Bearer ${link.token}`, 'content-type': 'application/json' },
   });
   const response = once(req, 'response');
   req.end(JSON.stringify({ name: 'Not the owner' }));
@@ -281,7 +281,7 @@ test('chat accepts a bounded batch and evicts only whole posted batches when a n
     const body = new Request(`${r.base}${path}`, { method: 'POST', body: form });
     const req = request(`http://127.0.0.1:${r.backend}${path}`, {
       method: 'POST',
-      headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}`, 'content-type': body.headers.get('content-type')! },
+      headers: { host: `${DNS}`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}`, 'content-type': body.headers.get('content-type')! },
     });
     const response = once(req, 'response');
     req.end(Buffer.from(await body.arrayBuffer()));
@@ -472,7 +472,7 @@ test('a worker viewer can chat, type and share a file with their floor, but not 
   const attachment = async (token: string, floor: string, query: string, bytes?: string) => {
     const req = request(`http://127.0.0.1:${r.backend}${CHAT_ATTACHMENT_PATH}?floor=${floor}&${query}`, {
       method: bytes === undefined ? 'GET' : 'POST',
-      headers: { host: `${DNS}:10000`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}` },
+      headers: { host: `${DNS}`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}` },
     });
     const response = once(req, 'response');
     req.end(bytes);

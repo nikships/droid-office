@@ -219,7 +219,18 @@ export class GuestFunnel {
       const backendPort = (this.listener.server.address() as AddressInfo).port;
       const target = `http://127.0.0.1:${backendPort}`;
       const previous = this.saved.backendPort ? `http://127.0.0.1:${this.saved.backendPort}` : undefined;
-      const plan = planFunnel(routes, target, this.saved.httpsPort, previous);
+      const saved = this.saved.httpsPort;
+      let preferred = saved;
+      let free = routes;
+      // Corporate firewalls often block the last-resort port, so a URL saved there moves up once a better port is free.
+      if (saved !== undefined && saved === FUNNEL_PORTS.at(-1) && FUNNEL_PORTS.some((p) => p !== saved && !routes.some((r) => r.port === p))) {
+        const stale = routes.find((r) => r.port === saved && (r.proxy === target || r.proxy === previous));
+        if (stale && !(await this.cli.unfunnel(saved))) throw new Error(`Could not move the public address off port ${saved}. To remove it now, run: tailscale funnel --https=${saved} off`);
+        if (!this.active()) return;
+        free = routes.filter((r) => r !== stale);
+        preferred = undefined;
+      }
+      const plan = planFunnel(free, target, preferred, previous);
       if (!plan) throw new Error('No free Tailscale Funnel port. Funnel can only use ports 443, 8443 and 10000; free one of them and retry.');
       // Remember ownership before the CLI runs, so turning sharing off also cleans up an interrupted enable.
       this.save({ backendPort, httpsPort: plan.port, published: true });
