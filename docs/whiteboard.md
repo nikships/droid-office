@@ -17,7 +17,7 @@ Status: **implemented**, apart from the renderer checks on Linux, Windows, the E
 - **Agents are not limited.** Anything the owner can do on the board, an agent can do through Office MCP tools, and more: create, update, rename, delete, reply to and resolve comments, manage stickies and pictures, read and set state, and choose what the wall shows.
 - **One board per floor.** Floor workers read and edit their own floor's cards. The Orchestrator can read and edit cards on any open floor; external bots can read them.
 - **Feedback is never sent.** The owner tells an agent to look. The window has one helper for that: a **Ping a worker** button. You pick an active worker on the floor, and the office types a line into its terminal telling it to read the board. A card's own buttons can do it too: a `data-wb-ping` button tells the worker who made the page, once (see [Buttons that tell a worker](#buttons-that-tell-a-worker)). There is no blocking `wait` command.
-- **The wall mirrors the window.** If you left the board on the grid, the wall shows the grid of thumbnails. If you left it on one artifact (opened it, did something, walked away without going back to the grid), the wall keeps that artifact up large, live.
+- **The wall keeps its selection until you navigate.** Opening a card or going back to the grid changes what the wall shows. Closing or reopening the window does not.
 - **You work on artifacts in a full-size window inside the office**, like the PR or terminal window. There is no separate browser page.
 - **Only the current state is kept.** There are no versions and no change log. The "changed since you last looked" marks come from revision stamps, not history (see [Reading the board](#reading-the-board)).
 - **Agents learn about it from the [Office MCP](office-mcp.md)**, whose tool descriptions explain the Whiteboard.
@@ -55,7 +55,7 @@ Cloud workers are excluded, and the window and the guide say so:
 - The east-wall slot is where the Services board was (`BOARDS.services` in `src/shared/layout.ts`, renamed `whiteboard`), with the label `WHITEBOARD`. It is 6 m wide and 4.8 m tall, as tall as the wall allows under the ceiling purlin over it.
 - **Grid view:** up to nine thumbnails (3×3), each with its title, its author's color and name, and a dot when it changed since the owner last opened it. When there are more cards, the last tile reads `+N`. An empty board says how to start: ask a worker to put something on it.
 - **Artifact view:** the selected card fills the wall, blown up and readable: the region of the page the owner last looked at in the window (their scroll and zoom, cropped to the wall's 5:4 shape), or the top of the page at a readable scale if they never did. It comes from the latest render, with stickies, pictures and comment pins drawn on it, and refreshes when the card or its marks change. Agents still get the full page.
-- Walking up and pressing **E** opens the window on whatever the wall shows.
+- Walking up and pressing **E** opens the window on the grid of all cards, even when the wall shows an artifact.
 
 ### What the wall shows
 
@@ -66,7 +66,7 @@ Cloud workers are excluded, and the window and the guide say so:
 
 ### The window
 
-- A `.full` window, opened from the wall, the **☰** menu (`whiteboard`, with a count of cards changed since you looked) and `office.open('whiteboard')`.
+- A `.full` window, opened on the grid from the wall, the **☰** menu (`whiteboard`, with a count of cards changed since you looked), `office.open('whiteboard')` and the companion's Whiteboard button. Links to a specific card still open that card.
 - **Grid:** cards newest-first, with their thumbnail, format badge (**MD**, **VIDEO**, **IMG**, **HTML**, **CANVAS**), title, author, an "updated 2m ago" time and a changed dot. A live search bar (**/**) and filter chips (**All**, **Changed**, **Open comments**, **Markdown**, **Video**, **HTML**, **Images**, **Canvas**) narrow the grid; dropping or pasting `.md`, video, image or `.html` files onto the grid adds cards directly. Actions: **New canvas**, **Add card** (Markdown editor or `.md` file, Video or Image with optional poster, surface mood and caption, pasted HTML with a **Load Factory starter** template, `.html` file, or folder package), **Ping a worker**, and **Select**.
   - **Select** (or ⌘/Ctrl- or Shift-clicking a card) puts the grid in selection mode: a click ticks or unticks a card instead of opening it, the header counts the selection and has **Select all** / **Select none**, **Cancel** (or **Esc**) and **Delete N**. One confirm lists the cards, and they go in one batch of `card.rm`, so workers see a single change. A card a worker deletes meanwhile drops out of the selection.
 - **Artifact:** the card large in its sandbox, a toolbar and a side panel.

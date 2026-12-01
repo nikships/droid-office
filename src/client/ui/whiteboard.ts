@@ -41,8 +41,8 @@ import {
 
 interface WindowCtl {
   floor: string;
-  /** Opens a card (or the grid), as the owner's own navigation. */
-  go(card: string | null): void;
+  /** Opens the requested card, or resets to the grid without changing the wall. */
+  showWindow(card?: string): void;
   /** A worker put a card on the wall. */
   shown(by: string, card: string): void;
 }
@@ -81,7 +81,7 @@ export function routeWhiteboardMessage(msg: ServerMsg) {
 /** `readOnly` watches the board: cards, marks and comments stay live, and nothing on the board can change from here. */
 export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: boolean; readOnly?: boolean } = {}): void {
   if (open) {
-    if (opts.card) open.go(opts.card);
+    open.showWindow(opts.card);
     return;
   }
   const here = store.floor;
@@ -1009,7 +1009,20 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
 
   open = {
     floor,
-    go: (id) => go(id),
+    showWindow(id) {
+      if (id) go(id);
+      else {
+        searchInput.value = '';
+        gridQuery = '';
+        gridFilter = 'all';
+        stopSelecting(false);
+        if (card) go(null, false);
+        else {
+          paintGrid();
+          paintHeader();
+        }
+      }
+    },
     shown(by, id) {
       if (card === id) return;
       if (notice) clearTimeout(notice.timer);
@@ -1025,11 +1038,9 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
     },
   };
 
-  // With no card asked for, the window opens on what the wall shows.
+  // Opening the grid by default leaves the wall's selection alone.
   const b = board();
-  const start = opts.card ?? (b?.selection.kind === 'card' ? b.selection.id : null);
-  card = null;
-  if (start && b && findCard(b, start)) go(start, opts.card !== undefined);
+  if (opts.card && b && findCard(b, opts.card)) go(opts.card);
   else {
     paintGrid();
     paintHeader();
