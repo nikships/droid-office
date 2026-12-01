@@ -66,6 +66,8 @@ export interface FloorContext {
   beforeLaunch?(): void;
   /** The connected Factory key, used only to authenticate a remote SSH Droid child. */
   sshApiKey?(): string | undefined;
+  /** Path to the owner's local Droid settings.json, merged into staged SSH launch settings. */
+  droidSettingsFile?: string;
   hook: HookEnv;
   /** The office's worker limit, across every floor. */
   capacity: Capacity;
@@ -411,6 +413,7 @@ export class Floor {
     };
     this.workers.officeMcpOn = () => ctx.subagents().officeMcp;
     this.workers.sshApiKey = () => ctx.sshApiKey?.();
+    this.workers.droidSettingsFile = ctx.droidSettingsFile;
     this.workers.beforeLaunch = () => ctx.beforeLaunch?.();
     this.workers.beforeStop = (info) => this.team.beforeStop(info);
     this.workers.nextTurn = (info) => this.team.nextTurn(info.id);

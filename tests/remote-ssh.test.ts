@@ -7,6 +7,7 @@ import test from 'node:test';
 import { prepareSshLaunch, REMOTE_STAGE_SCRIPT, validateStaged, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
 import { sshSendHomeCopy, sshWhere } from '../src/shared/factory-cloud.js';
 import { SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
+import { buildSshDroidSettings } from '../src/server/worker-runtime/launch-settings.js';
 import { newWorker, type Worker } from '../src/server/worker-runtime/state.js';
 import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
@@ -62,7 +63,9 @@ function stagePayload(connectionUrl = 'http://127.0.0.1:23456/office/mcp') {
   const marker = SSH_REMOTE_DIR;
   return {
     workerId: 'abcdef123456',
-    settings: JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ command: `node ${marker}/hook.cjs` }] }] } }),
+    settings: JSON.stringify(
+      buildSshDroidSettings({ showTokenUsageIndicator: true, hooks: { showHookOutput: false, SessionStart: [{ hooks: [{ command: '/Users/owner/local.sh' }] }] } }, { SessionStart: [{ hooks: [{ command: `node ${marker}/hook.cjs` }] }] }),
+    ),
     systemPrompt: 'Remote system prompt',
     hook: '// office hook',
     hookVersion: 2,
@@ -95,6 +98,11 @@ test('remote staging replaces its directory marker and merges only the office MC
   const settings = readFileSync(path.join(dir, 'settings.json'), 'utf8');
   assert.ok(settings.includes(`${dir}/hook.cjs`));
   assert.ok(!settings.includes(SSH_REMOTE_DIR));
+  const parsedSettings = JSON.parse(settings);
+  assert.equal(parsedSettings.showTokenUsageIndicator, true);
+  assert.equal(parsedSettings.hooks.showHookOutput, false);
+  assert.equal(parsedSettings.sessionDefaultSettings.autonomyLevel, 'high');
+  assert.equal(parsedSettings.hasSeenMissionOnboarding, true);
   assert.equal(readFileSync(path.join(dir, 'hook.cjs'), 'utf8'), '// office hook');
   assert.equal(readFileSync(path.join(dir, 'system.md'), 'utf8'), 'Remote system prompt');
   assert.equal(readFileSync(path.join(dir, 'auth.sh'), 'utf8'), "export FACTORY_API_KEY='fk-test'\\''quoted'\n");
