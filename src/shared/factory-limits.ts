@@ -134,16 +134,10 @@ export function factoryModelAvailability(factory: FactoryState, model: Model, no
   return { ...base, state: 'exhausted', window: first.name, until: first.resetsAt, reason: `Factory ${label} ${exhausted.map((w) => w.name).join(', ')} limit reached.${reset} ${overageHint}` };
 }
 
-/** A spawn refusal that offers only alternatives the same Factory state allows. */
-export function factoryModelGate(factory: FactoryState, model: Model, alternatives: readonly Model[], now: number): string | undefined {
+/** A short refusal for a spawn or model change; the pickers and Settings keep the reset, overage and runnable models. */
+export function factoryModelGate(factory: FactoryState, model: Model, now: number): string | undefined {
   const availability = factoryModelAvailability(factory, model, now);
   if (!availability || availability.state === 'ok') return undefined;
-  const runnable = alternatives
-    .filter((m) => {
-      if (m.id === model.id) return false;
-      const alt = factoryModelAvailability(factory, m, now);
-      return !alt || alt.state === 'ok';
-    })
-    .slice(0, 5);
-  return `${availability.reason}${runnable.length ? ` Runnable alternatives: ${runnable.map((m) => m.id).join(', ')}.` : ' Choose a custom model or check Factory limits in Settings → Connections.'}`;
+  if (availability.state === 'unavailable') return availability.reason;
+  return `Factory ${availability.window.toLowerCase()} limit reached.`;
 }

@@ -211,12 +211,7 @@ export async function startServer(cfg: Config) {
     const existing = airgappedModelError(setup.state().airgapped, model, settings) ?? subscriptions.gate(modelId);
     if (existing || !modelId) return existing;
     const descriptor = settings.models.find((m) => m.id === modelId && m.custom) ?? catalogue.models.find((m) => m.id === modelId) ?? catalogue.disabledModels?.find((m) => m.id === modelId) ?? { id: modelId };
-    return factoryModelGate(
-      factory.state(),
-      descriptor,
-      catalogue.models.filter((m) => !subscriptions.gate(m.id)),
-      Date.now(),
-    );
+    return factoryModelGate(factory.state(), descriptor, Date.now());
   };
   // And the skills and custom commands it offers as slash commands, in each worker's own folder.
   const droidCommands = createDroidCommandCatalogue({ command: () => agentPath ?? cfg.agentCmd });

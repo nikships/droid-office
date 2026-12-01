@@ -79,7 +79,7 @@ test('unknown, disconnected, rejected, failed and Enterprise limits fail open', 
   assert.equal(factoryModelAvailability(factory, standard, NOW), undefined);
 });
 
-test('each Standard window gates at 100%, with the earliest exhausted reset and runnable Core alternatives', () => {
+test('each Standard window gates at 100% with the earliest exhausted reset and a bare refusal', () => {
   for (const key of ['fiveHour', 'weekly', 'monthly'] as const) {
     const factory = account();
     factory.limits.limits.standard![key].usedPercent = 99.999;
@@ -90,7 +90,7 @@ test('each Standard window gates at 100%, with the earliest exhausted reset and 
     assert.equal(availability.until, Date.parse(factory.limits.limits.standard![key].windowEnd!));
     assert.match(availability.reason, /Droid Core fallback/);
     assert.equal(factoryModelAvailability(factory, core, NOW)?.state, 'ok');
-    assert.match(factoryModelGate(factory, standard, [standard, core, { id: 'custom:local' }], NOW)!, /Runnable alternatives: glm-5.3-flash, custom:local/);
+    assert.equal(factoryModelGate(factory, standard, NOW), `Factory ${availability.window.toLowerCase()} limit reached.`);
   }
   const factory = account();
   factory.limits.limits.standard!.fiveHour.usedPercent = 100;
@@ -133,7 +133,7 @@ test('no active subscription blocks only hosted models, and missing Core data is
   factory.limits.hasActiveSubscription = true;
   delete factory.limits.limits.core;
   assert.equal(factoryModelAvailability(factory, core, NOW), undefined);
-  assert.equal(factoryModelGate(factory, standard, [], NOW), undefined);
+  assert.equal(factoryModelGate(factory, standard, NOW), undefined);
 });
 
 test('Android coreModels stays identical to FACTORY_CORE_MODELS and missing ids fail open safely', () => {
