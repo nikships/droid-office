@@ -179,6 +179,19 @@ class ProtocolTest {
     }
 
     @Test
+    fun readsAnSshWorker() {
+        val w = (Protocol.decode(
+            """{"t":"worker.update","worker":{"id":"w-ssh","kind":"agent","status":"idle","sessionId":"remote-session","ssh":{"computerId":"c1","computerName":"orb","provider":"e2b","cwd":"/srv/project","remoteUser":"factory-user","environmentId":"e1","environmentName":"web","instance":true}}}""",
+        ) as ServerMsg.WorkerUpdate).worker
+        assertTrue(w.isSsh)
+        assertFalse(w.isCloud)
+        assertEquals("orb", w.ssh?.computerName)
+        assertEquals("web", w.ssh?.where)
+        assertEquals("/srv/project", w.ssh?.cwd)
+        assertEquals(true, w.ssh?.instance)
+    }
+
+    @Test
     fun knowsASubagentByItsLeadOrItsTeam() {
         fun decode(json: String) = (Protocol.decode("""{"t":"worker.update","worker":$json}""") as ServerMsg.WorkerUpdate).worker
         assertFalse(decode("""{"id":"w1","team":{"id":"w1","role":"lead","accent":"#fff","emblem":"star","leadName":"Ada"}}""").isSubagent)
@@ -420,6 +433,19 @@ class ProtocolTest {
         assertEquals(listOf("atlas", "sabre"), o["repos"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertFalse("repos" in json(ClientMsg.spawn("auto", "fix it", worktree = false, kind = "agent", model = "m", effort = null, repos = listOf("atlas"))))
         assertFalse("repos" in json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null)))
+    }
+
+    @Test
+    fun aRemoteHireUsesItsSelectedInterfaceAndNoWorktree() {
+        val remote = CloudHire(computerId = "c1", cwd = "~/proj")
+        val session = json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null, cloud = remote))
+        assertEquals("c1", session["cloud"]!!.jsonObject["computerId"]!!.jsonPrimitive.content)
+        assertFalse("ssh" in session)
+        assertEquals("false", session["worktree"]!!.jsonPrimitive.content)
+        val ssh = json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null, cloud = remote, ssh = true))
+        assertEquals("~/proj", ssh["ssh"]!!.jsonObject["cwd"]!!.jsonPrimitive.content)
+        assertFalse("cloud" in ssh || "repos" in ssh)
+        assertEquals("false", ssh["worktree"]!!.jsonPrimitive.content)
     }
 
     @Test

@@ -64,6 +64,8 @@ export interface FloorContext {
   agentCmd: string;
   agentArgs: string[];
   beforeLaunch?(): void;
+  /** The connected Factory key, used only to authenticate a remote SSH Droid child. */
+  sshApiKey?(): string | undefined;
   hook: HookEnv;
   /** The office's worker limit, across every floor. */
   capacity: Capacity;
@@ -407,6 +409,8 @@ export class Floor {
       const s = ctx.subagents();
       return s.denyTask && s.on && s.officeMcp;
     };
+    this.workers.officeMcpOn = () => ctx.subagents().officeMcp;
+    this.workers.sshApiKey = () => ctx.sshApiKey?.();
     this.workers.beforeLaunch = () => ctx.beforeLaunch?.();
     this.workers.beforeStop = (info) => this.team.beforeStop(info);
     this.workers.nextTurn = (info) => this.team.nextTurn(info.id);
@@ -492,7 +496,7 @@ export class Floor {
     );
 
     workers.subagentContext = (w) => (w.lead ? this.team.siblingSnapshot(w.lead, w.id) : undefined);
-    workers.canHire = (w) => !this.team.cannotHire(w);
+    workers.canHire = (w) => !w.ssh && !this.team.cannotHire(w);
     workers.isLeading = (id) => this.team.isManaging(id);
 
     this.visits = new Visits(
@@ -521,7 +525,7 @@ export class Floor {
       (workerId, repo) => {
         const w = this.workers.get(workerId);
         // Nothing to diff, and git there could answer for a checkout the folder is inside.
-        if (!w || this.plain) return undefined;
+        if (!w || w.ssh || this.plain) return undefined;
         // Against the branch its worktree was cut from (which may not be the one the checkout is on), else the checkout's.
         if (!repo)
           return {

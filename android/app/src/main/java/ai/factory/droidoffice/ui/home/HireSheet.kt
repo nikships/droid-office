@@ -148,6 +148,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
     var effort by rememberSaveable { mutableStateOf<String?>(null) }
     var placeKey by rememberSaveable { mutableStateOf("") }
     var folder by rememberSaveable(placeKey) { mutableStateOf("") }
+    var remoteInterface by rememberSaveable(placeKey) { mutableStateOf("session") }
     var failed by remember { mutableStateOf(false) }
     var catalogue by remember { mutableStateOf<ModelCatalogue?>(null) }
     var loadingModels by remember { mutableStateOf(true) }
@@ -197,6 +198,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
     // A computer or Environment that went away falls back to this machine.
     val place = places.firstOrNull { it.key == placeKey } ?: RunsOn.ThisMachine
     val cloud = place != RunsOn.ThisMachine
+    val ssh = cloud && remoteInterface == "ssh"
     val cloudBlocked = cloud && !FactoryCloud.runsInCloud(modelId)
     val pickable = if (!cloud) availability else availability + catalogue?.models.orEmpty().filterNot { FactoryCloud.runsInCloud(it.id) }.associate { it.id to ModelAvailability.NotInCloud }
     val connected = link.phase == Phase.Connected
@@ -235,7 +237,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
         val e = effort?.takeIf { w -> efforts.isEmpty() || efforts.any { it.wire == w } }
         val ownWorktree = worktreeOption && worktree && !cloud
         val also = if (ownWorktree) repos.filter { id -> otherRepos.any { it.id == id } } else emptyList()
-        val ok = connection.hire(expanded.takeIf { it.isNotBlank() }, "agent", modelId, e, ownWorktree, deskId, if (cloud) FactoryCloud.hire(place, folder) else null, also)
+        val ok = connection.hire(expanded.takeIf { it.isNotBlank() }, "agent", modelId, e, ownWorktree, deskId, if (cloud) FactoryCloud.hire(place, folder) else null, also, ssh)
         if (ok) {
             promptDraft = ""
             if (modelId != null) graph.scope.launch { graph.store.settings { it.copy(hireModel = modelId, hireEffort = e) } }
@@ -329,6 +331,12 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
                         modifier = Modifier.padding(top = 8.dp).tagged(Tags.Hire.CLOUD_MODEL),
                     )
                 }
+                if (cloud) Field("Remote interface") {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Factory session", remoteInterface == "session", { remoteInterface = "session" }, Modifier.tagged(Tags.Hire.remoteInterface("session")))
+                        Chip("Droid CLI over SSH", remoteInterface == "ssh", { remoteInterface = "ssh" }, Modifier.tagged(Tags.Hire.remoteInterface("ssh")))
+                    }
+                }
                 if (cloud) Field("Folder") {
                     OutlinedTextField(
                         value = folder,
@@ -341,7 +349,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                         colors = fieldColors(),
                     )
-                    FactoryCloud.note(place)?.let {
+                    FactoryCloud.note(place, ssh)?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.TextTertiary, modifier = Modifier.padding(top = 4.dp, start = 16.dp).tagged(Tags.Hire.FOLDER_NOTE))
                     }
                 }

@@ -106,6 +106,21 @@ data class CloudRef(
     val where: String? get() = environmentName?.ifBlank { null } ?: computerName.ifBlank { null }
 }
 
+/** A Droid CLI attached to the office's PTY over SSH (src/shared/factory-cloud.ts SshWorker). */
+@Serializable
+data class SshRef(
+    val computerId: String = "",
+    val computerName: String = "",
+    val provider: String? = null,
+    val cwd: String? = null,
+    val remoteUser: String? = null,
+    val environmentId: String? = null,
+    val environmentName: String? = null,
+    val instance: Boolean = false,
+) {
+    val where: String? get() = environmentName?.ifBlank { null } ?: computerName.ifBlank { null }
+}
+
 /** One question of an AskUser questionnaire (src/shared/protocol.ts AskedQuestion). */
 @Serializable
 data class AskedQuestion(val question: String = "", val topic: String? = null, val options: List<String> = emptyList(), val multiSelect: Boolean = false)
@@ -169,6 +184,8 @@ data class WorkerInfo(
     val workedMs: Long? = null,
     val workingSince: Long? = null,
     val cloud: CloudRef? = null,
+    /** Its interactive Droid runs on this Factory computer through the office's ordinary Raw TTY. */
+    val ssh: SshRef? = null,
     /** Its worktree was deleted; the office says where its branch still is. */
     val lost: JsonObject? = null,
 ) {
@@ -176,6 +193,8 @@ data class WorkerInfo(
     val isShell: Boolean get() = kind == "shell"
     /** It works on a Factory computer: no terminal to show, but it takes prompts. */
     val isCloud: Boolean get() = kind == "cloud" || cloud != null
+    /** It has a remote working directory but a live terminal here; Thread and local checkout actions stay off. */
+    val isSsh: Boolean get() = ssh != null
     /** Hired by another worker with the Office MCP's `team_hire`. `lead` is dropped when its lead leaves; the team badge isn't. */
     val isSubagent: Boolean get() = lead != null || team?.role == "member"
 }
@@ -490,7 +509,7 @@ object ClientMsg {
      * With [cloud], an agent is hired on a Factory computer instead of this machine: no worktree there.
      * [repos] are other floors an agent in its own worktree works in too (WorkerInfo.repos on the office).
      */
-    fun spawn(deskId: String, prompt: String?, worktree: Boolean, kind: String, model: String?, effort: String?, cloud: CloudHire? = null, repos: List<String> = emptyList()): String = obj("worker.spawn") {
+    fun spawn(deskId: String, prompt: String?, worktree: Boolean, kind: String, model: String?, effort: String?, cloud: CloudHire? = null, repos: List<String> = emptyList(), ssh: Boolean = false): String = obj("worker.spawn") {
         val inCloud = cloud != null && kind == "agent"
         put("deskId", deskId)
         if (!prompt.isNullOrBlank()) put("prompt", prompt)
@@ -499,7 +518,7 @@ object ClientMsg {
         put("kind", kind)
         if (kind == "agent" && model != null) put("model", model)
         if (kind == "agent" && effort != null) put("effort", effort)
-        if (inCloud) put("cloud", buildJsonObject {
+        if (inCloud) put(if (ssh) "ssh" else "cloud", buildJsonObject {
             cloud.computerId?.let { put("computerId", it) }
             cloud.environmentId?.let { put("environmentId", it) }
             cloud.cwd?.let { put("cwd", it) }

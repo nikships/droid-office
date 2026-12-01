@@ -81,7 +81,17 @@ function resolvePaths(ops: Record<string, unknown>[], cwd: string): Op[] {
   });
 }
 
+function usesDisk(op: Record<string, unknown>): boolean {
+  if (op.op === 'card.linkTo') return true;
+  if (record(op.file) && typeof op.file.load === 'string') return true;
+  const content = op.content;
+  if (!record(content) || !record(content.load)) return false;
+  const load = content.load;
+  return ['file', 'markdownFile', 'dir', 'video', 'poster', 'image', 'link'].some((key) => load[key] !== undefined);
+}
+
 function applyOnFloor(floor: { id: string; dir: string; whiteboard: WhiteboardStore }, caller: OfficeMcpCaller, ops: Record<string, unknown>[], extra: Record<string, unknown> = {}, linkBase?: string) {
+  if (caller.worker.ssh && ops.some(usesDisk)) return officeError('SSH workers can use inline Whiteboard content, but the office cannot read files from the remote checkout.');
   const store = floor.whiteboard;
   const out = store.apply({ epoch: store.issueEpoch(), seq: 1, ops: resolvePaths(ops, caller.cwd ?? floor.dir) }, workerAuthor(caller.worker), 'agent');
   if (out.kind !== 'ack') return officeError(out.reason === 'invalid' ? printable(out.error.message) : 'The batch expired. Read the board before retrying.');
@@ -235,6 +245,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const topic = args.topic ?? 'all';
       let exported: string[] | undefined;
       if (args.exportLogosTo !== undefined) {
+        if (caller.worker.ssh) return officeError('The office cannot export files into an SSH worker’s remote checkout. Use the inline SVG marks instead.');
         const res = exportBrandLogos(args.exportLogosTo, caller.cwd ?? ownFloor(caller).dir);
         if (typeof res === 'string') return officeError(res);
         exported = res.files;
@@ -350,6 +361,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (!card) return officeError('Give the card id. whiteboard_read lists cards.');
       const picked = args.source ? sourceOf(args.source) : undefined;
       if (typeof picked === 'string') return officeError(picked);
+      if (caller.worker.ssh && picked && !['html', 'markdown', 'canvas'].includes(picked.kind)) {
+        return officeError('SSH workers can use inline HTML, Markdown or canvas Whiteboard content; the office cannot read remote files.');
+      }
       const content = picked && picked.kind !== 'canvas' ? { load: picked.load } : undefined;
       const cwd = caller.cwd ?? floor.dir;
       if (args.action === 'create') {

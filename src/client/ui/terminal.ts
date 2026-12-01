@@ -159,7 +159,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   const info = store.worker(workerId);
   // An external bot runs elsewhere and has no terminal here: its card in Mission Control stands in.
   if (!info || info.remote) return;
-  const canThread = !inline && info.kind === 'agent' && !info.cloud;
+  const canThread = !inline && info.kind === 'agent' && !info.cloud && !info.ssh;
   const readOnly = !!inline?.readOnly;
   let thread: WorkerThread | undefined;
   let threadView: boolean | undefined;
@@ -177,20 +177,21 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
         const smaller = h('button.btn.icon', { type: 'button', title: 'Smaller text', 'aria-label': 'Smaller terminal text', onclick: () => zoomBy(-1) }, 'A−');
         const bigger = h('button.btn.icon', { type: 'button', title: 'Bigger text', 'aria-label': 'Bigger terminal text', onclick: () => zoomBy(1) }, 'A+');
         const zoom = h('span.seg.term-zoom', { role: 'group', 'aria-label': 'Terminal text size' }, smaller, bigger);
-        const changes = onChanges
-          ? h(
-              'button.btn',
-              {
-                type: 'button',
-                title: 'What this worker changed: files, diff and commit (C at the desk)',
-                onclick: () => {
-                  onChanges();
-                  modal.close();
+        const changes =
+          onChanges && !info.ssh
+            ? h(
+                'button.btn',
+                {
+                  type: 'button',
+                  title: 'What this worker changed: files, diff and commit (C at the desk)',
+                  onclick: () => {
+                    onChanges();
+                    modal.close();
+                  },
                 },
-              },
-              '🌿 Changes',
-            )
-          : null;
+                '🌿 Changes',
+              )
+            : null;
         // A building agent has no desk for a fork to sit at.
         const fork = info.kind === 'agent' && info.deskId ? h('button.btn', { type: 'button', onclick: () => openForkWorker(net, workerId) }, 'Fork') : null;
         const close = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close', onclick: () => modal.close() }, '✕');
@@ -217,6 +218,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
               w.task?.name ?? w.title,
               w.forkedFrom && `Fork of ${w.forkedFrom.name}`,
               w.worktree && `🌿 ${w.worktree.branch}`,
+              w.ssh && `☁ ${w.ssh.computerName}${w.ssh.cwd ? ` · ${w.ssh.cwd}` : ''}`,
               creditsNote(store.factory.sessions, w.sessionId),
               w.repos?.length && `🗂️ ${[w.worktree?.path.split(/[\\/]/).pop(), ...w.repos.map((r) => r.name)].join(' + ')}`,
             ]

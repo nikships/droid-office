@@ -303,10 +303,11 @@ fun WorkerScreen(
         // after the owner picks one.
         val scope = rememberCoroutineScope()
         val snackbarHost = LocalSnackbar.current
-        val threadable = !worker.isShell
+        val threadable = !worker.isShell && !worker.isSsh
         // A cloud worker has no terminal here: its Thread is all there is to show.
         val cloud = worker.isCloud
         val initialTtyChoice = when {
+            worker.isSsh -> true
             draft != null -> true
             initialView == WorkerLinkView.Tty -> true
             initialView == WorkerLinkView.Thread -> false
@@ -394,7 +395,7 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
-        val tty = !cloud && (ttyChoice ?: if (threadable && store.settings.threadView) false else (link.phase != Phase.Connected || !Asks.canAnswer(worker, screen)))
+        val tty = !cloud && (worker.isSsh || (ttyChoice ?: if (threadable && store.settings.threadView) false else (link.phase != Phase.Connected || !Asks.canAnswer(worker, screen))))
         val terminalNav = remember(workerId, tty) { TerminalNavigation() }
         LaunchedEffect(workerId, screen, store.loaded) {
             if (ttyChoice == null && screen != null && store.loaded) ttyChoice = tty
@@ -684,6 +685,7 @@ private fun Header(w: WorkerInfo, embedded: Boolean, connected: Boolean, onBack:
             val parts = buildList {
                 if (mission) add("Mission Control")
                 w.cloud?.where?.let { add("☁ $it") }
+                w.ssh?.where?.let { add("☁ $it · SSH") }
                 if (w.isShell) add("Shell") else Workers.modelId(w)?.let {
                     modelAt = size
                     add(Models.plainName(catalogue.nameOf(it)))

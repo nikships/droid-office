@@ -61,6 +61,7 @@ class WorkerActionsTest {
             assertEquals("Only local Droid workers can be forked", WorkerActions.forkRefusal(ready.copy(kind = it)))
         }
         assertEquals("Only local Droid workers can be forked", WorkerActions.forkRefusal(ready.copy(remote = true)))
+        assertEquals("Only local Droid workers can be forked", WorkerActions.forkRefusal(ready.copy(ssh = SshRef(computerName = "orb"))))
     }
 
     @Test

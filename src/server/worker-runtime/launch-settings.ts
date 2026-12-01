@@ -5,7 +5,7 @@ import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { PROMPTS, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../shared/prompts.js';
 import type { Worktrees } from '../worktrees.js';
-import { hookScript, HOOK_EVENTS, HOOK_VERSION } from './hook-transport.js';
+import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { runAsNode, shq } from './process.js';
 
 const LEGACY_WORKER_TEAM_LEAD =
@@ -179,29 +179,32 @@ export class WorkerLaunchSettings {
     const nodeHook = path.join(this.dataDir, 'hook.cjs');
     writeFileSync(nodeHook, hookScript(), { mode: 0o600 });
     const node = `${runAsNode().sh}${shq(process.execPath)} ${shq(nodeHook)}`;
-    this.hookCommand = (event: string) => {
-      const curl =
-        `curl -sSf --connect-timeout 0.5 -m 2 -X POST -H "Authorization: Bearer $DROID_OFFICE_HOOK_TOKEN" -H "Content-Type: application/json" ` +
-        `--data-binary @- "$DROID_OFFICE_HOOK_URL/hooks/droid?worker=$DROID_OFFICE_WORKER_ID&event=${event}&v=${HOOK_VERSION}" 2>/dev/null`;
-      return (
-        `if [ -z "$DROID_OFFICE_WORKER_ID" ] || [ -z "$DROID_OFFICE_HOOK_URL" ]; then exit 0; fi; ` +
-        `body=$(cat); ` +
-        // curl's 28 is a timeout after connecting (a loopback connect is refused at once, never slow):
-        // the office has the hook, so it isn't spooled to be taken twice.
-        `if command -v curl >/dev/null 2>&1; then printf '%s' "$body" | ${curl}; c=$?; if [ $c -eq 0 ] || [ $c -eq 28 ]; then exit 0; fi; printf '%s' "$body" | ${node} ${event} spool >/dev/null 2>&1; ` +
-        `else printf '%s' "$body" | ${node} ${event} reply 2>/dev/null; fi; true`
-      );
-    };
+    this.hookCommand = (event) => this.hookCommandFor(node, event);
     this.writeDroidSettings();
   }
 
   private hookCommand: (event: string) => string = () => 'true';
 
+  /** One hook command, with the node executable and hook script for this launch's machine. */
+  private hookCommandFor(node: string, event: string): string {
+    const curl =
+      `curl -sSf --connect-timeout 0.5 -m 2 -X POST -H "Authorization: Bearer $DROID_OFFICE_HOOK_TOKEN" -H "Content-Type: application/json" ` +
+      `--data-binary @- "$DROID_OFFICE_HOOK_URL/hooks/droid?worker=$DROID_OFFICE_WORKER_ID&event=${event}&v=${HOOK_VERSION}" 2>/dev/null`;
+    return (
+      `if [ -z "$DROID_OFFICE_WORKER_ID" ] || [ -z "$DROID_OFFICE_HOOK_URL" ]; then exit 0; fi; ` +
+      `body=$(cat); ` +
+      // curl's 28 is a timeout after connecting (a loopback connect is refused at once, never slow):
+      // the office has the hook, so it isn't spooled to be taken twice.
+      `if command -v curl >/dev/null 2>&1; then printf '%s' "$body" | ${curl}; c=$?; if [ $c -eq 0 ] || [ $c -eq 28 ]; then exit 0; fi; printf '%s' "$body" | ${node} ${event} spool >/dev/null 2>&1; ` +
+      `else printf '%s' "$body" | ${node} ${event} reply 2>/dev/null; fi; true`
+    );
+  }
+
   /** The hooks a worker's droid starts with: every event to the office, and Task refused unless Settings allow it. */
-  private hookEntries(): Record<string, unknown[]> {
+  private hookEntries(hookCommand = this.hookCommand, taskRefusal?: string): Record<string, unknown[]> {
     const hooks: Record<string, unknown[]> = {};
-    for (const event of HOOK_EVENTS) hooks[event] = [{ hooks: [{ type: 'command', command: this.hookCommand(event) }] }];
-    if (this.context.denyTask()) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `printf '%s' ${shq(TASK_DENY)}` }] });
+    for (const event of HOOK_EVENTS) hooks[event] = [{ hooks: [{ type: 'command', command: hookCommand(event) }] }];
+    if (taskRefusal || this.context.denyTask()) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `printf '%s' ${shq(taskRefusal ?? TASK_DENY)}` }] });
     const allowTools = this.context.allowTools();
     if (allowTools) hooks.PreToolUse.unshift({ matcher: allowTools.matcher, hooks: [{ type: 'command', command: `printf '%s' ${shq(toolDecision('allow', allowTools.reason))}` }] });
     return hooks;
@@ -228,6 +231,15 @@ export class WorkerLaunchSettings {
     return file;
   }
 
+  /** The same per-worker settings for an SSH launch; staging replaces the remote-directory marker. */
+  sshDroidSettings(info: WorkerInfo): string {
+    const node = `node ${shq(`${SSH_REMOTE_DIR}/hook.cjs`)}`;
+    const sessionDefaultSettings: Record<string, string> = { ...ENFORCED_SESSION_DEFAULTS };
+    if (info.model !== undefined) sessionDefaultSettings.model = info.model;
+    if (info.effort !== undefined) sessionDefaultSettings.reasoningEffort = info.effort;
+    return JSON.stringify({ hooks: this.hookEntries((event) => this.hookCommandFor(node, event), SSH_TASK_DENY), sessionDefaultSettings, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2);
+  }
+
   /**
    * Writes the worker.system prompt for `info` into the data dir and returns the file, or nothing when
    * the prompt is empty or can't be written (the worker then starts without it). Rewritten on every
@@ -238,7 +250,7 @@ export class WorkerLaunchSettings {
     const systemPrompt = this.context.systemPrompt();
     if (systemPrompt) return this.writeSystem(file, systemPrompt(info));
     // A plain folder has no branches to keep in sync.
-    const branchPolicy = this.context.plain ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch(), this.context.trees.branchFile);
+    const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch(), this.context.trees.branchFile);
     const template = this.context.prompts?.text('worker.system') ?? PROMPTS['worker.system'].text;
     let team = '';
     if (info.lead) team = WORKER_TEAM_SUBAGENT;
@@ -300,6 +312,9 @@ export class WorkerLaunchSettings {
 function toolDecision(permissionDecision: 'allow' | 'deny', permissionDecisionReason: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
 }
+
+/** SSH workers do focused work themselves; neither Office MCP nor Droid's built-in Task can hire. */
+const SSH_TASK_DENY = toolDecision('deny', 'Subagents are not available to SSH workers. Do the focused task yourself in the remote checkout.');
 
 /** What Droid's built-in Task tool is refused with (see hookEntries). */
 const TASK_DENY = toolDecision('deny', "Droid Office refuses Droid's built-in Task tool. To delegate, hire a subagent with team_hire (Office MCP): it gets its own desk, terminal and worktree the owner can watch.");

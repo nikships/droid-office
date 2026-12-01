@@ -366,6 +366,8 @@ object Tags {
 
         /** Where a Droid runs, shown while the office is connected to Factory and has a computer or Environment to offer. */
         const val RUNS_ON = "hire.runs_on"
+        /** Factory's headless session or the interactive Droid CLI over SSH. */
+        fun remoteInterface(mode: String) = "hire.remote_interface/$mode"
         /** The folder on that computer, and the note under it. */
         const val FOLDER = "hire.folder"
         const val FOLDER_NOTE = "hire.folder_note"

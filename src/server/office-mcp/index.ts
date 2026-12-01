@@ -491,8 +491,9 @@ export class OfficeMcpServer {
     const floor = this.deps.floor(id);
     const worker = floor?.workers.authenticate(id, token);
     if (!floor || !worker || worker.kind !== 'agent' || worker.cloud || worker.remote) return undefined;
-    const relative = workspaceOf(worker);
-    return { caller: { worker, floor, building: false, settings, cwd: relative ? path.join(floor.dir, relative) : floor.dir } };
+    const relative = worker.ssh ? undefined : workspaceOf(worker);
+    const cwd = worker.ssh ? worker.ssh.cwd : relative ? path.join(floor.dir, relative) : floor.dir;
+    return { caller: { worker, floor, building: false, settings, cwd } };
   }
 }
 

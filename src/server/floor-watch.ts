@@ -74,6 +74,7 @@ export function readHeadBranch(dir: string): { found: true; branch?: string } | 
 /** Working directory, active branch, and whether a local agent sits directly in the floor's shared checkout. */
 export function workerLocation(w: WorkerInfo, floor: FloorTreeContext): { cwd?: string; branch?: string; sharedCheckout?: true } {
   if (w.remote) return {};
+  if (w.ssh) return w.ssh.cwd ? { cwd: w.ssh.cwd } : {};
   if (w.cloud) return w.cloud.cwd ? { cwd: w.cloud.cwd } : {};
   const rel = workspaceOf(w);
   const cwd = floor.dir ? (rel ? path.resolve(floor.dir, rel) : path.resolve(floor.dir)) : undefined;
@@ -95,7 +96,7 @@ export function workerLocation(w: WorkerInfo, floor: FloorTreeContext): { cwd?: 
 
 /** Live local agent sessions can edit files and switch/commit git state in their working tree. */
 function isLiveWriter(w: WorkerInfo): boolean {
-  return w.kind === 'agent' && !w.remote && !w.cloud && !isAsleep(w.status);
+  return w.kind === 'agent' && !w.remote && !w.cloud && !w.ssh && !isAsleep(w.status);
 }
 
 export function isProtectedBaseBranch(branch: string | undefined, baseBranch?: string): boolean {

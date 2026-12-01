@@ -1111,7 +1111,7 @@ function promptAtDesk(deskId: string) {
       subtitle: w.status === 'working' ? `${w.name} is busy — your message will be queued in their input box.` : undefined,
       floor: store.floor ?? undefined,
       workerId: w.id,
-      imagesOption: true,
+      imagesOption: !w.ssh,
       onSubmit: (text, o) => net.send({ t: 'worker.prompt', workerId: w.id, prompt: text, images: o.images.length ? o.images : undefined }),
     });
   }
@@ -1214,7 +1214,7 @@ function fixLostWorktree(w: WorkerInfo) {
 
 /** O at a desk: see the worker's existing pull requests. */
 function pullRequestFor(w: WorkerInfo) {
-  if (w.cloud) return;
+  if (w.cloud || w.ssh) return;
   if (w.repos?.length) return pullRequestsFor(w);
   const pr = w.pr;
   if (!pr) return;
@@ -1444,7 +1444,7 @@ function showSearch() {
 function openWorkerChanges(id: string, repo?: string) {
   const w = store.workers.get(id);
   if (!w) return;
-  if (w.cloud) return toast(cloudKeyNote(w), 'warn');
+  if (w.cloud || w.ssh) return toast(cloudKeyNote(w), 'warn');
   if (w.lost) return fixLostWorktree(w);
   if (plainFloor()) return toast('This floor is a plain folder, not a git checkout, so there are no changes to show', 'warn');
   openChanges(net, id, () => openWorkerTerminal(id), repo);
@@ -2376,7 +2376,7 @@ function deskHint(deskId: string): Hint {
 
 /** Why the office doesn't do something of a local worker's to a cloud one: its session isn't on this machine. */
 function cloudKeyNote(w: WorkerInfo): string {
-  return `${w.name} works on ${w.cloud ? cloudBadge(w.cloud) : 'a Factory computer'}, not in a checkout here: ask it to commit and open the pull request itself`;
+  return `${w.name} works on ${w.cloud ? cloudBadge(w.cloud) : w.ssh ? `☁ ${w.ssh.computerName}` : 'a Factory computer'}, not in a checkout here: ask it to commit and open the pull request itself`;
 }
 
 /**

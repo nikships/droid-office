@@ -8,6 +8,8 @@ import type { Worker } from './state.js';
  * that says 2 prints the office's reply and spools the events it can't deliver (see writeHookSettings).
  */
 export const HOOK_VERSION = 2;
+/** Replaced with the worker's remote launch directory while staging SSH settings. */
+export const SSH_REMOTE_DIR = '__DROID_OFFICE_REMOTE_DIR__';
 /** The events the office subscribes its workers' droids to. */
 export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SubagentStop', 'PreCompact'];
 /** The most a worker's hook spool holds (see hook.cjs); the oldest events go first. */

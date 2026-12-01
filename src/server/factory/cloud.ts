@@ -14,6 +14,7 @@ import {
   type CloudComputer,
   type CloudTurn,
   type CloudWorker,
+  type SshWorker,
 } from '../../shared/factory-cloud.js';
 import { anyComputer, computerOf, type FactoryComputer, type FactoryComputersState } from '../../shared/factory-computers.js';
 import { ENV_PHASE_WORD, canStartFrom, environmentPhase, instanceName, repoFolder, type FactoryEnvironmentsState } from '../../shared/factory-environments.js';
@@ -545,6 +546,56 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     return true;
   }
 
+  /** Resolves an SSH worker's computer, starting its Environment instance when requested. */
+  async prepareSsh(api: FactoryApi, body: Record<string, unknown>): Promise<SshWorker> {
+    const floor = [...this.opts.floors()].find((f) => f.id === str(body.floor, 64));
+    if (!floor) throw badRequest('That floor is no longer in the building');
+    if (imageIds(body.images).length) throw badRequest('Pictures are not available to SSH workers yet');
+    const environmentId = str(body.environmentId, 128);
+    const env = environmentId ? this.opts.environments?.()?.items.find((e) => e.id === environmentId) : undefined;
+    let computer = environmentId ? undefined : this.computer(str(body.computerId, 128));
+    if (environmentId) {
+      if (!env) throw badRequest("That Environment isn't on Factory any more");
+      if (!canStartFrom(env)) throw badRequest(`${env.name} is ${ENV_PHASE_WORD[environmentPhase(env)].toLowerCase()}: a computer starts from an Environment once it has built`);
+    } else {
+      if (!computer) throw badRequest("That computer isn't on Factory any more");
+      if (!canHost(computer)) throw badRequest(`${computer.name} is ${computer.status}: only an active computer can take a worker`);
+    }
+    const model = str(body.model, MODEL_MAX + 1) || undefined;
+    if (model?.startsWith('custom:')) throw badRequest("Your own (BYOK) models only run on this machine: pick one of Factory's for an SSH worker");
+    const typedCwd = str(body.cwd, 5000);
+    const typedWhere = sessionCwd(typedCwd, computer ?? { name: env!.name, providerType: 'e2b', remoteUser: 'factory-user' });
+    if (typeof typedWhere === 'string') throw badRequest(typedWhere);
+    let where = typedWhere;
+    let instance: FactoryComputer | undefined;
+    try {
+      if (env) {
+        instance = await this.startInstance(api, env.id, env.name);
+        computer = { id: instance.id, name: instance.name, providerType: instance.providerType, status: instance.status, remoteUser: instance.remoteUser };
+        const typed = sessionCwd(typedCwd, computer);
+        if (typeof typed === 'string') throw badRequest(typed);
+        const dir = typed.cwd ? undefined : repoFolder(instance.repos, floor.repo);
+        where = dir ? { cwd: dir } : typed;
+      }
+      return {
+        computerId: computer!.id,
+        computerName: computer!.name,
+        provider: computer!.providerType,
+        ...where,
+        ...(computer!.remoteUser ? { remoteUser: computer!.remoteUser } : {}),
+        ...(env ? { environmentId: env.id, environmentName: env.name, instance: true } : {}),
+      };
+    } catch (err) {
+      if (instance) await this.deleteInstance(api, instance.id);
+      throw err;
+    }
+  }
+
+  /** Deletes an Environment instance owned by an SSH worker. */
+  async releaseSsh(api: FactoryApi, target: SshWorker): Promise<boolean> {
+    return !target.instance || this.deleteInstance(api, target.computerId);
+  }
+
   /** Makes the session on the computer, seats the worker, then sends it its first prompt. */
   async hire(api: FactoryApi, body: Record<string, unknown>, by: string): Promise<WorkerInfo> {
     const floor = [...this.opts.floors()].find((f) => f.id === str(body.floor, 64));
@@ -1053,7 +1104,22 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
     }
   };
 
-  return { feature, message, hire, find: (id: string) => feature.find(id), thread: (id: string, before?: number) => feature.thread(id, before) };
+  const prepareSsh = async (body: Record<string, unknown>): Promise<SshWorker | string> => {
+    const api = feature.api();
+    if (!api) return "The office isn't connected to Factory: connect it in ⚙️ Settings → Connections";
+    try {
+      return await feature.prepareSsh(api, body);
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Factory did not answer';
+    }
+  };
+  const releaseSsh = async (target: SshWorker): Promise<string | undefined> => {
+    if (!target.instance) return undefined;
+    const api = feature.api();
+    if (!api) return `☁ ${target.computerName} is still there: connect the office to Factory and delete the computer`;
+    return (await feature.releaseSsh(api, target)) ? undefined : `☁ Couldn't delete ${target.computerName} on Factory`;
+  };
+  return { feature, message, hire, prepareSsh, releaseSsh, find: (id: string) => feature.find(id), thread: (id: string, before?: number) => feature.thread(id, before) };
 }
 
 /** Why something the office does with a local worker isn't done to a cloud one. */

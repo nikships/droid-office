@@ -53,6 +53,7 @@ export class WorkerStateStore {
         createdAt: info.createdAt,
         prompt: info.prompt,
         worktree: info.worktree,
+        ssh: info.ssh,
         worktreeOwnership,
         repos: info.repos,
         title: info.title,
@@ -116,6 +117,7 @@ export class WorkerStateStore {
           createdAt: s.createdAt ?? Date.now(),
           prompt: s.prompt,
           worktree: s.worktree,
+          ssh: validSsh(s.ssh),
           repos: s.worktree ? validRepos(s.repos) : undefined,
           title: s.title,
           sessionId: s.sessionId,
@@ -171,6 +173,20 @@ export class WorkerStateStore {
       // corrupt state file: start fresh
     }
   }
+}
+
+function validSsh(value: WorkerInfo['ssh']): WorkerInfo['ssh'] {
+  if (!value || typeof value.computerId !== 'string' || !value.computerId || typeof value.computerName !== 'string' || !value.computerName) return undefined;
+  return {
+    computerId: value.computerId,
+    computerName: value.computerName,
+    ...(typeof value.provider === 'string' ? { provider: value.provider } : {}),
+    ...(typeof value.cwd === 'string' && value.cwd ? { cwd: value.cwd } : {}),
+    ...(typeof value.remoteUser === 'string' && value.remoteUser ? { remoteUser: value.remoteUser } : {}),
+    ...(typeof value.environmentId === 'string' ? { environmentId: value.environmentId } : {}),
+    ...(typeof value.environmentName === 'string' ? { environmentName: value.environmentName } : {}),
+    ...(value.instance === true ? { instance: true } : {}),
+  };
 }
 
 /** What a worker with a live terminal can be doing. */

@@ -145,10 +145,12 @@ object FactoryCloud {
     }
 
     /** The note under the folder field. */
-    fun note(choice: RunsOn): String? = when (choice) {
+    fun note(choice: RunsOn, ssh: Boolean = false): String? = when (choice) {
         RunsOn.ThisMachine -> null
-        is RunsOn.Environment -> "A computer of its own starts from ${choice.env.name} with everything installed (about 10 seconds), and is deleted when it goes home. Its Droid session runs in auto mode through Factory: no worktree or terminal here."
-        is RunsOn.Computer -> "Its Droid session runs on ${choice.computer.name}, in auto mode, through Factory: no worktree or terminal here. Clone the repository there first if it isn't."
+        is RunsOn.Environment -> if (ssh) "A computer of its own starts from ${choice.env.name}, and is deleted when it goes home. Droid CLI opens in Raw TTY with office hooks and MCP. Its folder is used as-is: no worktree, Thread or pictures."
+            else "A computer of its own starts from ${choice.env.name} with everything installed (about 10 seconds), and is deleted when it goes home. Its Droid session runs in auto mode through Factory: no worktree or terminal here."
+        is RunsOn.Computer -> if (ssh) "Droid CLI opens on ${choice.computer.name} in Raw TTY, with live office hooks and MCP over a private SSH reverse tunnel. Its folder is used as-is: no worktree, Thread or pictures."
+            else "Its Droid session runs on ${choice.computer.name}, in auto mode, through Factory: no worktree or terminal here. Clone the repository there first if it isn't."
     }
 
     fun hire(choice: RunsOn, cwd: String): CloudHire? {
@@ -160,8 +162,13 @@ object FactoryCloud {
         }
     }
 
-    /** What sending a cloud worker home does, as the office's own dialog says it (sendCloudHome). */
+    /** What sending a Factory-session or SSH worker home does. */
     fun sendHome(w: WorkerInfo): String {
+        w.ssh?.let { ssh ->
+            val where = ssh.computerName.ifBlank { "its computer" }
+            if (ssh.instance) return "${w.name} leaves the desk, and the computer the office started for it from ${ssh.environmentName?.ifBlank { null } ?: "its Environment"} ($where) is deleted."
+            return "This stops ${w.name}'s remote Droid CLI on $where and frees the desk. Its checkout and Droid session stay there."
+        }
         val c = w.cloud ?: return ""
         val where = c.computerName.ifBlank { "Factory" }
         if (c.instance) return "${w.name} leaves the desk, and the computer the office started for it from ${c.environmentName?.ifBlank { null } ?: "its Environment"} ($where) is deleted. Its session stays archived in Factory unless you delete it."

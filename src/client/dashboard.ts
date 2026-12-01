@@ -787,7 +787,7 @@ async function toBoard(workerId: string, path: string, intended: string) {
 async function showChanges(id: string) {
   if (!abilities.work) return;
   const w = store.workers.get(id);
-  if (!w || w.cloud) return;
+  if (!w || w.cloud || w.ssh) return;
   if (w.lost) return toast(`${w.name}'s worktree is missing, so there are no changes to show`, 'warn');
   changesUi ??= await import('./ui/changes');
   changesUi.openChanges(net, id, undefined, undefined, { log: abilities.tty });

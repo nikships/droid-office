@@ -165,10 +165,12 @@ export function openPrompt(opts: PromptOptions) {
   const submit = h(opts.modelOption ? 'button.btn.accent' : 'button.btn.primary', { type: 'submit' }, opts.submitLabel ?? 'Send');
   const cancel = h('button.btn.ghost', { type: 'button' }, 'Cancel');
   // A worker on a Factory computer works in a folder there: no worktree here, no other floors.
-  opts.runsOn?.onChange((cloud) => {
+  opts.runsOn?.onChange((cloud, ssh) => {
     isCloud = cloud;
     wtRow?.classList.toggle('hidden', cloud);
     repos.element?.classList.toggle('hidden', cloud);
+    add?.classList.toggle('hidden', cloud && ssh);
+    if (cloud && ssh && images?.ids().length) images.discard();
     assist?.syncScope();
   });
   const rows = [models ? h('div.group-row.block', {}, models.element) : null, ...(opts.runsOn?.rows ?? []), wtRow, repos.element].filter((r): r is HTMLElement => !!r);
@@ -231,6 +233,11 @@ export function openPrompt(opts: PromptOptions) {
     }
     const cloud = opts.onCloud && opts.runsOn?.choice();
     if (cloud && opts.onCloud) {
+      if (cloud.mode === 'ssh' && images?.ids().length) {
+        failed.textContent = 'Pictures are not available to SSH workers yet. Remove them or choose Factory session.';
+        failed.classList.remove('hidden');
+        return;
+      }
       // Making the session takes a while, and when Factory says no the box stays open saying why.
       waiting = true;
       submitted = true;

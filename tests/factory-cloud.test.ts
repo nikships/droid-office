@@ -416,6 +416,44 @@ const INSTANCE = {
 const envs = (raw: Record<string, unknown>[] = [REAL_ENV]): FactoryEnvironmentsState => ({ ...emptyEnvironments(), items: raw.map((e) => environmentOf(e)!), fetchedAt: 1 });
 const envHire = (extra: Record<string, unknown> = {}) => hireBody({ computerId: undefined, environmentId: ENV_ID, cwd: '', ...extra });
 
+test('SSH target: validates an existing computer without making a Factory session', async (t) => {
+  const f = factory({});
+  const r = rig(t, f);
+  const target = await r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, cwd: '~/proj', model: 'claude-haiku-5-5' });
+  assert.deepEqual(target, { computerId: ORB.id, computerName: ORB.name, provider: 'e2b', cwd: '/home/factory-user/proj', remoteUser: 'factory-user' });
+  assert.equal(f.calls.length, 0);
+  await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, model: 'custom:mine' }), /BYOK/);
+  await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: ORB.id, images: ['0123456789abcdef'] }), /Pictures/);
+  await assert.rejects(r.feature.prepareSsh(f.api, { floor: 'f1', computerId: SLEEPY.id }), /only an active computer/);
+  assert.equal(await r.feature.releaseSsh(f.api, target), true);
+  assert.equal(f.calls.length, 0, 'an existing computer is never deleted');
+});
+
+test('SSH target: an Environment gets one unlisted instance, its repository folder and cleanup', async (t) => {
+  const f = factory({
+    'POST /computers': () => json(201, { ...INSTANCE, status: 'active' }),
+    [`DELETE /computers/${INSTANCE.id}`]: () => new Response(null, { status: 204 }),
+  });
+  const r = rig(t, f, { environments: () => envs(), repo: 'nikships/droid-office' });
+  const target = await r.feature.prepareSsh(f.api, envHire());
+  assert.deepEqual(target, {
+    computerId: INSTANCE.id,
+    computerName: INSTANCE.name,
+    provider: 'e2b',
+    cwd: '/home/factory-user/repos/droid-office',
+    remoteUser: 'factory-user',
+    environmentId: ENV_ID,
+    environmentName: 'droid-office-default',
+    instance: true,
+  });
+  assert.equal(
+    f.calls.some((c) => c.path === '/sessions'),
+    false,
+  );
+  assert.equal(await r.feature.releaseSsh(f.api, target), true);
+  assert.deepEqual(r.deleted, [INSTANCE.id]);
+});
+
 test('hire on an Environment: a computer of its own, waited for, the session in the floor’s clone; home deletes the computer', async (t) => {
   let polls = 0;
   const f = factory({

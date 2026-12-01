@@ -47,6 +47,21 @@ export interface CloudHire {
   cwd?: string;
 }
 
+/** An ordinary Droid CLI worker launched on a Factory computer over SSH. */
+export interface SshWorker {
+  computerId: string;
+  computerName: string;
+  provider?: string;
+  /** The remote working folder; unset for the remote user's home. */
+  cwd?: string;
+  /** Factory's remote SSH user, when it lists one. Staging confirms it with `whoami`. */
+  remoteUser?: string;
+  /** Set when this worker alone owns a computer started from an Environment. */
+  environmentId?: string;
+  environmentName?: string;
+  instance?: boolean;
+}
+
 /** The `cloud` of a `worker.spawn` for a hire dialog's pick: the Environment, else the computer, and the folder typed (none for its home). */
 export function cloudHire(pick: { computerId: string; environmentId?: string; cwd: string }): CloudHire {
   const cwd = pick.cwd.trim();
