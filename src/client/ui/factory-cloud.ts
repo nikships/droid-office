@@ -97,8 +97,8 @@ export function runsOnPicker(): RunsOn | null {
   const mode = h(
     'select.select',
     { id: 'remote-interface', 'aria-label': 'Remote interface' },
-    h('option', { value: 'session' }, 'Factory session · Thread only'),
     h('option', { value: 'ssh' }, 'Droid CLI over SSH · Raw TTY + Office tools'),
+    h('option', { value: 'session' }, 'Factory session · Thread only'),
   ) as HTMLSelectElement;
   const modeRow = groupRow('Remote interface', 'How Droid runs on the selected computer', mode);
   modeRow.classList.add('hidden');

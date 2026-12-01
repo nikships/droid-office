@@ -148,7 +148,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
     var effort by rememberSaveable { mutableStateOf<String?>(null) }
     var placeKey by rememberSaveable { mutableStateOf("") }
     var folder by rememberSaveable(placeKey) { mutableStateOf("") }
-    var remoteInterface by rememberSaveable(placeKey) { mutableStateOf("session") }
+    var remoteInterface by rememberSaveable(placeKey) { mutableStateOf("ssh") }
     var failed by remember { mutableStateOf(false) }
     var catalogue by remember { mutableStateOf<ModelCatalogue?>(null) }
     var loadingModels by remember { mutableStateOf(true) }
