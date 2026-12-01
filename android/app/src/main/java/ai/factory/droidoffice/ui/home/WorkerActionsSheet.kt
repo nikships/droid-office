@@ -90,6 +90,7 @@ fun WorkerActionsSheet(worker: WorkerInfo, onDismiss: () -> Unit) {
                         Text(display.name.ifBlank { display.id }, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.tagged(Tags.WorkerActions.NAME))
                         val kind = when {
                             display.isShell -> "Shell"
+                            display.isSsh -> "SSH Droid"
                             display.isCloud -> "Cloud Droid"
                             else -> "Local Droid"
                         }

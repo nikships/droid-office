@@ -688,3 +688,36 @@ test('MCP team_report and team_review surface structured results and review verd
   assert.equal(mcpArtifactUrl.body.result.artifacts.prNumber, 414);
   assert.equal((await r.call(r.lead, 'team_report_get', { worker: 'Pixel' })).body.report.result.artifacts.prNumber, 414);
 });
+
+test('Office MCP authenticates SSH workers without exposing local hiring or file operations', async (t) => {
+  const r = await rig(t);
+  r.people.set('remote', worker('remote', { name: 'Remote', ssh: { computerId: 'computer-1', computerName: 'orb', cwd: '/remote/checkout' } }));
+  const client = await r.connect('remote');
+  const tools = await client.listTools();
+  assert.equal(
+    tools.tools.some((tool) => tool.name === 'team_hire'),
+    false,
+  );
+  assert.equal(
+    tools.tools.some((tool) => tool.name === 'whiteboard_card'),
+    true,
+  );
+
+  const who = await r.call(client, 'office_whoami');
+  assert.equal(who.isError, undefined);
+  assert.equal(who.body.canHire, false);
+  assert.equal(who.body.cwd, '/remote/checkout');
+  const hire = await r.call(client, 'team_hire', { title: 'Nested', brief: 'Must not run locally.' });
+  assert.equal(hire.isError, true);
+  assert.equal(hire.body.code, 'permission_denied');
+  assert.equal(r.hired.length, 0);
+
+  const card = await r.call(client, 'whiteboard_card', { action: 'create', title: 'Remote report', source: { markdown: '# Remote report\nVerified over SSH.' } });
+  assert.equal(card.isError, undefined);
+  const file = await r.call(client, 'whiteboard_card', { action: 'create', title: 'Remote file', source: { markdownFile: 'report.md' } });
+  assert.equal(file.isError, true);
+  assert.match(file.output, /cannot read remote files/);
+  const apply = await r.call(client, 'whiteboard_apply', { ops: [{ op: 'card.linkTo', card: 'card-1', path: '/remote/checkout/report.html' }] });
+  assert.equal(apply.isError, true);
+  assert.match(apply.output, /cannot read files from the remote checkout/);
+});

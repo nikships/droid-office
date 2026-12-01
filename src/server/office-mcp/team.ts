@@ -810,6 +810,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   const fallbackStores = new WeakMap<object, OfficeImageStore>();
   const resolveSubagentImages = (caller: OfficeMcpCaller, explicit: readonly string[] | undefined, reportText: string | undefined): { ok: true; images: StoredImageMeta[]; store: OfficeImageStore } | { ok: false; error: string } => {
     const floor = ownFloor(caller);
+    if (caller.worker.ssh && explicit?.length) return { ok: false, error: 'Picture attachments are not available to SSH workers yet.' };
     let store = deps.images ?? deps.remote?.images ?? fallbackStores.get(floor);
     if (!store) {
       store = new OfficeImageStore(path.join(floor.dir, '.droid-office'));
@@ -818,7 +819,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     const drops = floor.workers.stagedPicture ? { stagedPicture: (id: string) => floor.workers.stagedPicture!(id) } : undefined;
     const res = store.ingestWorkerReportImages({
       explicit,
-      text: reportText,
+      text: caller.worker.ssh ? undefined : reportText,
       cwd: caller.cwd ?? floor.dir,
       floorDir: floor.dir,
       workerId: caller.worker.id,

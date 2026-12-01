@@ -1237,6 +1237,33 @@ test('every ordinary root worker may hire, and its subagents cannot hire nested 
   assert.match(off.body.error, /Subagents are turned off/);
 });
 
+test('an SSH worker cannot hire an office subagent', async (t) => {
+  const r = rig(t);
+  r.fake.add(worker({ id: 'remote', name: 'Remote', ssh: { computerId: 'computer-1', computerName: 'orb' } }));
+  assert.equal((await r.call('remote', { action: 'whoami' })).body.canHire, false);
+  const res = await r.call('remote', { action: 'hire', task: 'nested helper' });
+  assert.equal(res.status, 403);
+  assert.match(res.body.error, /focused task itself/);
+  assert.equal((await r.call('remote', { action: 'models' })).status, 403);
+  assert.equal(r.fake.hired.length, 0);
+});
+
+test('Team merge and PR actions refuse SSH callers and remote targets before local Git access', async (t) => {
+  const r = rig(t);
+  r.fake.add(worker({ id: 'remote', name: 'Remote', lead: 'lead', ssh: { computerId: 'computer-1', computerName: 'orb' } }));
+  for (const action of ['diff', 'merge', 'pr']) {
+    const res = await r.call('lead', { action, worker: 'remote', title: 'Remote work' });
+    assert.equal(res.status, 409, action);
+    assert.match(res.body.error ?? res.body.summary, /remote checkout|remote diff|works on orb/, action);
+  }
+  r.fake.add(worker({ id: 'local', name: 'Local', lead: 'remote', worktree: { path: '.droid-office/worktrees/local', branch: 'office/local', base: 'abc' } }));
+  for (const action of ['merge', 'pr']) {
+    const res = await r.call('remote', { action, worker: 'local', title: 'Local work' });
+    assert.equal(res.status, 409, action);
+    assert.match(res.body.error, /SSH workers cannot/, action);
+  }
+});
+
 test("a turn about to end hears what it's missing: a subagent that hasn't reported, a lead its team's news", async (t) => {
   const r = rig(t, { nudgeDelayMs: 60_000 });
   await r.call('lead', { action: 'hire', task: 'a' });

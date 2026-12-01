@@ -5,6 +5,7 @@ import type { ClientMsg, WorkerInfo, WorkerStatus } from '../shared/protocol';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../shared/asks';
 import { pendingQuestions, questionPresentation, replySummary } from '../shared/ask-question';
 import { isAsleep, needsOwnerInput, STATUS_MARK_WORD, statusMark, type StatusMark, workerActivity } from '../shared/status';
+import { sshWhere } from '../shared/factory-cloud';
 import { sessionWebUrl } from '../shared/factory-sessions';
 import { forkRefusal } from '../shared/worker-fork';
 import { draftKey } from './browser-session';
@@ -364,8 +365,9 @@ export function createPane(host: PaneHost, index: number): Pane {
     if (w.remote) return 'info';
     // Before its first prompt, or asleep, the Orchestrator has no terminal: its Thread is where a prompt starts it.
     if (w.id === ORCHESTRATOR_ID) return tty && view === 'terminal' && orchestratorAwake(host.mission()) ? 'terminal' : 'thread';
-    // A cloud worker has no terminal here: its Thread is its Factory session.
+    // A cloud worker has no terminal here. An SSH worker has a PTY but no local transcript.
     if (w.cloud) return 'thread';
+    if (w.ssh) return tty && !isAsleep(w.status) ? 'terminal' : 'info';
     if (w.kind === 'agent' && (view === 'thread' || !tty)) return 'thread';
     return tty && !isAsleep(w.status) ? 'terminal' : 'info';
   }
@@ -648,7 +650,7 @@ export function createPane(host: PaneHost, index: number): Pane {
 
   function paintHead(s: PaneState) {
     const w = s.worker;
-    const local = !!w && !w.cloud && !w.remote;
+    const local = !!w && !w.cloud && !w.ssh && !w.remote;
     const threaded = mode === 'thread';
     // The Orchestrator has a terminal only while a session it started is awake.
     const bot = w?.remote ? missionAgent(host.mission(), w.id) : undefined;
@@ -715,7 +717,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     const enabled = !!w && host.live() && !host.busy(w.id);
     const started = orchestratorStarted(host.mission());
     const plain = !!store.floors.find((f) => f.id === host.floor())?.plain;
-    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started, plain] : null);
+    const key = JSON.stringify(w ? [w.id, w.name, w.kind, w.status, w.cloud ? 1 : 0, w.ssh ? 1 : 0, w.remote ? 1 : 0, w.sessionId, w.pr, w.lost ? 1 : 0, forkRefusal(w), mode, enabled, started, plain] : null);
     if (key === actionsKey) return;
     actionsKey = key;
     if (!w) return actions.replaceChildren();
@@ -733,7 +735,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     const pull = w.pr ? [h('a.btn.sm.ghost.dash-pane-pr', { href: safeLink(w.pr.url), target: '_blank', rel: 'noopener noreferrer', title: `Pull request #${w.pr.number}` }, icon('pr', 13), h('span', {}, `#${w.pr.number}`))] : [];
     if (!works) return actions.replaceChildren(...find, ...pull);
     const asleep = isAsleep(w.status);
-    const local = !w.cloud;
+    const local = !w.cloud && !w.ssh;
     const intended = host.floor();
     const fork = local && w.kind === 'agent' ? forkRefusal(w) : 'none';
     actions.replaceChildren(
@@ -879,9 +881,11 @@ export function createPane(host: PaneHost, index: number): Pane {
           ? 'Its worktree is missing, so it can’t resume or take prompts.'
           : w.cloud
             ? `On Factory · ${w.cloud.computerName}. No local terminal.`
-            : isAsleep(w.status)
-              ? 'Asleep. Resume it to see its terminal and prompt it.'
-              : 'A local terminal',
+            : w.ssh
+              ? `On ${sshWhere(w.ssh)} over SSH. Resume it for Raw TTY.`
+              : isAsleep(w.status)
+                ? 'Asleep. Resume it to see its terminal and prompt it.'
+                : 'A local terminal',
       ],
       ['Lead', lead ? lead.name : w.lead ? 'No longer on this floor' : undefined],
       ['Subagents', team.length ? team.map((m) => m.name).join(', ') : undefined],

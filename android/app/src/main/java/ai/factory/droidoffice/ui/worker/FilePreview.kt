@@ -82,7 +82,7 @@ internal fun ProvideFilePreview(w: WorkerInfo, content: @Composable () -> Unit) 
     val data by LocalGraph.current.connection.data.collectAsStateWithLifecycle()
     val floor = if (w.id == ORCHESTRATOR_ID) null else data.workerFloorId(w.id) ?: data.floorId
     // The office reads files only from the folder a local Droid works in (`resolveThreadCwd`).
-    val readable = !w.isCloud && !w.isShell && (floor != null || w.id == ORCHESTRATOR_ID)
+    val readable = !w.isCloud && !w.isSsh && !w.isShell && (floor != null || w.id == ORCHESTRATOR_ID)
     var showing by remember(w.id) { mutableStateOf<WorkspacePaths.Ref?>(null) }
     val preview = remember(w.id, readable) { if (readable) FilePreview { showing = it } else null }
     CompositionLocalProvider(LocalFilePreview provides preview, content = content)

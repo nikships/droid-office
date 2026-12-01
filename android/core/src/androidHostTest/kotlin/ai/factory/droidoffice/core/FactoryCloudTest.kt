@@ -78,6 +78,7 @@ class FactoryCloudTest {
         assertEquals("Empty for its home folder, or a full path on mac", FactoryCloud.folderPlaceholder(mac, null))
         assertNull(FactoryCloud.folderPlaceholder(RunsOn.ThisMachine, null))
         assertTrue(FactoryCloud.note(orb)!!.startsWith("Its Droid session runs on orb"))
+        assertTrue(FactoryCloud.note(orb, ssh = true)!!.contains("Raw TTY"))
     }
 
     @Test
@@ -114,6 +115,9 @@ class FactoryCloudTest {
         assertEquals("Pixel leaves the desk. The session stays in Factory unless you delete it.", FactoryCloud.sendHome(w.copy(status = "done")))
         val env = w.copy(cloud = CloudRef(computerName = "web-1a2b", environmentName = "web", instance = true))
         assertEquals("Pixel leaves the desk, and the computer the office started for it from web (web-1a2b) is deleted. Its session stays archived in Factory unless you delete it.", FactoryCloud.sendHome(env))
+        val ssh = WorkerInfo(id = "s", name = "Byte", kind = "agent", ssh = SshRef(computerName = "orb"))
+        assertEquals("This stops Byte's remote Droid CLI on orb and frees the desk. Its checkout and Droid session stay there.", FactoryCloud.sendHome(ssh))
+        assertTrue(FactoryCloud.sendHome(ssh.copy(ssh = SshRef(computerName = "web-1", environmentName = "web", instance = true))).contains("web (web-1) is deleted"))
         assertEquals(Json.parseToJsonElement("""{"t":"worker.kill","workerId":"w","deleteSession":true}"""), Json.parseToJsonElement(ClientMsg.kill("w", null, deleteSession = true)))
         assertFalse("deleteSession" in Json.parseToJsonElement(ClientMsg.kill("w", null)).jsonObject)
     }

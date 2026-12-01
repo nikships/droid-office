@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -176,6 +177,19 @@ class ProtocolTest {
         assertFalse(m.worker.isShell)
         assertEquals("orb", m.worker.cloud?.computerName)
         assertEquals(WorkerStatus.Working, m.worker.state)
+    }
+
+    @Test
+    fun readsAnSshWorker() {
+        val w = (Protocol.decode(
+            """{"t":"worker.update","worker":{"id":"w-ssh","kind":"agent","status":"idle","sessionId":"remote-session","ssh":{"computerId":"c1","computerName":"orb","provider":"e2b","cwd":"/srv/project","remoteUser":"factory-user","environmentId":"e1","environmentName":"web","instance":true}}}""",
+        ) as ServerMsg.WorkerUpdate).worker
+        assertTrue(w.isSsh)
+        assertFalse(w.isCloud)
+        assertEquals("orb", w.ssh?.computerName)
+        assertEquals("web", w.ssh?.where)
+        assertEquals("/srv/project", w.ssh?.cwd)
+        assertEquals(true, w.ssh?.instance)
     }
 
     @Test
@@ -420,6 +434,21 @@ class ProtocolTest {
         assertEquals(listOf("atlas", "sabre"), o["repos"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertFalse("repos" in json(ClientMsg.spawn("auto", "fix it", worktree = false, kind = "agent", model = "m", effort = null, repos = listOf("atlas"))))
         assertFalse("repos" in json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null)))
+    }
+
+    @Test
+    fun aRemoteHireUsesItsSelectedInterfaceAndNoWorktree() {
+        val remote = CloudHire(computerId = "c1", cwd = "~/proj")
+        val session = json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null, cloud = remote))
+        assertEquals("c1", session["cloud"]!!.jsonObject["computerId"]!!.jsonPrimitive.content)
+        assertFalse("ssh" in session)
+        assertEquals("false", session["worktree"]!!.jsonPrimitive.content)
+        val ssh = json(ClientMsg.spawn("auto", "fix it", worktree = true, kind = "agent", model = "m", effort = null, cloud = remote, ssh = true))
+        assertEquals("~/proj", ssh["ssh"]!!.jsonObject["cwd"]!!.jsonPrimitive.content)
+        assertFalse("cloud" in ssh || "repos" in ssh)
+        assertEquals("false", ssh["worktree"]!!.jsonPrimitive.content)
+        assertFailsWith<IllegalArgumentException> { ClientMsg.spawn("auto", "fix it", worktree = false, kind = "agent", model = "m", effort = null, cloud = null, ssh = true) }
+        assertFailsWith<IllegalArgumentException> { ClientMsg.spawn("auto", "fix it", worktree = false, kind = "shell", model = null, effort = null, cloud = remote, ssh = true) }
     }
 
     @Test

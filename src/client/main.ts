@@ -125,7 +125,7 @@ import { isLive, pipelinePolicy, stateWord } from '../shared/pipelines';
 import { openUpgrade, restarting, showRestarting, showUpgraded } from './ui/upgrade';
 import { openHelp, renderWorkers } from './ui/hud';
 import { cloudLine, hireCloud, openCloudWindow, runsOnPicker, sendCloudHome } from './ui/factory-cloud';
-import { cloudBadge } from '../shared/factory-cloud';
+import { cloudBadge, sshSendHomeCopy, sshWhere } from '../shared/factory-cloud';
 import { Compass, type Bearing } from './ui/compass';
 import { openCharacter } from './ui/character';
 import { openSettings, type SettingsPane } from './ui/settings';
@@ -1111,7 +1111,7 @@ function promptAtDesk(deskId: string) {
       subtitle: w.status === 'working' ? `${w.name} is busy — your message will be queued in their input box.` : undefined,
       floor: store.floor ?? undefined,
       workerId: w.id,
-      imagesOption: true,
+      imagesOption: !w.ssh,
       onSubmit: (text, o) => net.send({ t: 'worker.prompt', workerId: w.id, prompt: text, images: o.images.length ? o.images : undefined }),
     });
   }
@@ -1165,6 +1165,10 @@ function killWorker(id: string) {
   const w = store.workers.get(id);
   if (!w) return;
   if (w.cloud) return sendCloudHome(net, w);
+  if (w.ssh) {
+    confirmDialog(`Send ${w.name} home?`, sshSendHomeCopy(w.name, w.ssh), 'Send home', () => net.send({ t: 'worker.kill', workerId: id }));
+    return;
+  }
   const where = DESK_BY_ID.get(w.deskId)?.label ?? 'the desk';
   const session = w.kind === 'shell' ? 'shared shell' : 'Droid session';
   if (w.worktree) {
@@ -1214,7 +1218,7 @@ function fixLostWorktree(w: WorkerInfo) {
 
 /** O at a desk: see the worker's existing pull requests. */
 function pullRequestFor(w: WorkerInfo) {
-  if (w.cloud) return;
+  if (w.cloud || w.ssh) return;
   if (w.repos?.length) return pullRequestsFor(w);
   const pr = w.pr;
   if (!pr) return;
@@ -1444,7 +1448,7 @@ function showSearch() {
 function openWorkerChanges(id: string, repo?: string) {
   const w = store.workers.get(id);
   if (!w) return;
-  if (w.cloud) return toast(cloudKeyNote(w), 'warn');
+  if (w.cloud || w.ssh) return toast(cloudKeyNote(w), 'warn');
   if (w.lost) return fixLostWorktree(w);
   if (plainFloor()) return toast('This floor is a plain folder, not a git checkout, so there are no changes to show', 'warn');
   openChanges(net, id, () => openWorkerTerminal(id), repo);
@@ -1493,10 +1497,10 @@ function paletteEntries(): PaletteEntry[] {
     const pose = desk && deskApproach(desk);
     const open = () => openWorkerTerminal(w.id);
     out.push({
-      icon: w.kind === 'shell' ? '🐚' : w.cloud ? '☁️' : '🧑‍💻',
+      icon: w.kind === 'shell' ? '🐚' : w.cloud || w.ssh ? '☁️' : '🧑‍💻',
       kind: 'Worker',
       title: w.name,
-      detail: [w.task?.name, desk?.label, STATUS_LABEL[w.status] ?? w.status, w.cloud && cloudBadge(w.cloud)].filter(Boolean).join(' · '),
+      detail: [w.task?.name, desk?.label, STATUS_LABEL[w.status] ?? w.status, w.cloud ? cloudBadge(w.cloud) : w.ssh ? `☁ SSH ${sshWhere(w.ssh)}` : undefined].filter(Boolean).join(' · '),
       keywords: [w.title, w.worktree?.branch],
       open,
       walk: desk && pose ? () => walkThen(pose.at, `${w.name} at ${desk.label}`, open, pose) : undefined,
@@ -1733,7 +1737,7 @@ function sendToWorker(title: string, text: { context?: string; initial?: string 
     title,
     ...text,
     newDesk: desk ? DESK_BY_ID.get(desk)!.label : undefined,
-    workers: awake.map((w) => ({ id: w.id, name: w.name, color: w.color, status: w.status, cloud: !!w.cloud })),
+    workers: awake.map((w) => ({ id: w.id, name: w.name, color: w.color, status: w.status, cloud: !!w.cloud, ssh: !!w.ssh })),
     worktreeOption: !store.currentFloor()?.home && !!store.project?.branch,
     modelOption: true,
     repoOptions: repoChoices(),
@@ -2352,9 +2356,25 @@ function deskHint(deskId: string): Hint {
     };
   }
   const doing = w.activity ? clip(w.activity, 48) : '';
-  const shell = w.kind === 'shell';
   const team = teamNote(w);
   const credits = creditsNote(store.factory.sessions, w.sessionId);
+  if (w.ssh) {
+    const remote = `☁ SSH ${sshWhere(w.ssh)}`;
+    return {
+      k: `ssh|${w.id}|${w.status}|${remote}|${doing}|${team}|${credits}`,
+      parts: [
+        h('span.title', {}, `${w.name} · ${STATUS_LABEL[w.status]}`),
+        credits ? h('span.cost', { title: 'Factory credits its Droid session (and its subagents) used' }, credits) : '',
+        aside(remote),
+        team ? aside(team) : '',
+        doing ? aside(doing) : '',
+        key('E', 'Open terminal'),
+        isAsleep(w.status) ? key('R', 'Resume') : key('P', 'Prompt'),
+        key('X', 'Send home'),
+      ],
+    };
+  }
+  const shell = w.kind === 'shell';
   const repos = w.repos?.length ? workerRepos(w) : [];
   const prs = repos.filter((r) => r.pr).length;
   const prHint = repos.length && prs ? key('O', `${prs} of ${repos.length} PRs`) : w.pr ? key('O', `PR #${w.pr.number}`) : w.prOpening ? aside(`⏳ Opening ${repos.length ? 'PRs' : 'PR'}…`) : '';
@@ -2376,7 +2396,7 @@ function deskHint(deskId: string): Hint {
 
 /** Why the office doesn't do something of a local worker's to a cloud one: its session isn't on this machine. */
 function cloudKeyNote(w: WorkerInfo): string {
-  return `${w.name} works on ${w.cloud ? cloudBadge(w.cloud) : 'a Factory computer'}, not in a checkout here: ask it to commit and open the pull request itself`;
+  return `${w.name} works on ${w.cloud ? cloudBadge(w.cloud) : w.ssh ? `☁ ${sshWhere(w.ssh)}` : 'a Factory computer'}, not in a checkout here: ask it to commit and open the pull request itself`;
 }
 
 /**

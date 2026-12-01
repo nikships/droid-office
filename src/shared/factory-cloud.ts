@@ -47,6 +47,21 @@ export interface CloudHire {
   cwd?: string;
 }
 
+/** An ordinary Droid CLI worker launched on a Factory computer over SSH. */
+export interface SshWorker {
+  computerId: string;
+  computerName: string;
+  provider?: string;
+  /** The remote working folder; unset for the remote user's home. */
+  cwd?: string;
+  /** Factory's remote SSH user, when it lists one. Staging confirms it with `whoami`. */
+  remoteUser?: string;
+  /** Set when this worker alone owns a computer started from an Environment. */
+  environmentId?: string;
+  environmentName?: string;
+  instance?: boolean;
+}
+
 /** The `cloud` of a `worker.spawn` for a hire dialog's pick: the Environment, else the computer, and the folder typed (none for its home). */
 export function cloudHire(pick: { computerId: string; environmentId?: string; cwd: string }): CloudHire {
   const cwd = pick.cwd.trim();
@@ -118,6 +133,18 @@ export const cloudSessionUrl = (sessionId: string) => `https://app.factory.ai/se
 
 /** The badge a cloud worker wears on its card, its desk hint and the Workers panel: ☁ and its Environment, else its computer. */
 export const cloudBadge = (c: Pick<CloudWorker, 'computerName' | 'environmentName'>) => `☁ ${c.environmentName || c.computerName}`;
+
+/** The short name of an SSH worker's remote home: its Environment when started from one, else its computer. */
+export const sshWhere = (s: Pick<SshWorker, 'computerName' | 'environmentName'>) => s.environmentName || s.computerName;
+
+/** What sending an SSH worker home does, matching Android's FactoryCloud.sendHome copy. */
+export function sshSendHomeCopy(name: string, ssh: Pick<SshWorker, 'computerName' | 'environmentName' | 'instance'>): string {
+  const where = ssh.computerName || 'its computer';
+  if (ssh.instance) {
+    return `${name} leaves the desk, and the computer the office started for it from ${ssh.environmentName || 'its Environment'} (${where}) is deleted.`;
+  }
+  return `This stops ${name}'s remote Droid CLI on ${where} and frees the desk. Its checkout and Droid session stay there.`;
+}
 
 /**
  * What the office remembers of a cloud worker's turns between polls, to tell a turn that ended from

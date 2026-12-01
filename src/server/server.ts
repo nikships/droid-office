@@ -101,6 +101,7 @@ import { str, num, repoOf, imageIds } from './server-runtime/validation.js';
 import { createStaticFiles } from './server-runtime/static-files.js';
 import { createAutomation } from './server-runtime/automation.js';
 import { createWhiteboardRuntime } from './server-runtime/whiteboard.js';
+import { ComputerHires } from './server-runtime/computer-hires.js';
 
 const CLEANUPS = new Set(['keep', 'worktree', 'all']);
 
@@ -569,6 +570,8 @@ export async function startServer(cfg: Config) {
     },
   });
   const cloud = factory.cloud!;
+  // Either remote-worker mode reserves an existing computer before its first await.
+  const computerHires = new ComputerHires(() => [...floors.values()].flatMap((f) => f.everyone()));
   threadWatches = new ThreadWatchHub({
     workerThreads,
     resolveWorker: (workerId) => {
@@ -774,6 +777,7 @@ export async function startServer(cfg: Config) {
     agentCmd: cfg.agentCmd,
     agentArgs: cfg.agentArgs,
     beforeLaunch: syncDroidSettings,
+    sshApiKey: () => factory.office.key(),
     hook: { url: `http://127.0.0.1:${hookPort}`, token: '' },
     capacity: machine,
     jira,
@@ -1941,6 +1945,63 @@ export async function startServer(cfg: Config) {
         const kind = msg.kind === 'shell' ? 'shell' : 'agent';
         const model = msg.model === undefined ? undefined : str(msg.model, MODEL_MAX + 1);
         const effort = isAgentEffort(msg.effort) ? msg.effort : undefined;
+        // A Droid CLI on a Factory computer, attached to this floor's ordinary PTY and hooks over SSH.
+        const ssh = msg.ssh && typeof msg.ssh === 'object' ? msg.ssh : undefined;
+        if (ssh) {
+          if (setup.state().airgapped) return refuse(AIRGAPPED_REASON);
+          if (kind === 'shell') return refuse('A shell runs on this machine: only a Droid can work on a Factory computer');
+          if (images.length) return refuse('Pictures are not available to SSH workers yet');
+          const wanted = str(msg.deskId, 32);
+          if (!wanted || (wanted === AUTO_DESK && !floor.workers.pickSeat(nextFreeSeat))) return refuse('Every desk and bean bag on this floor is taken');
+          const computerId = str(ssh.computerId, 128);
+          if (computerId) {
+            const conflict = computerHires.claim(computerId);
+            if (conflict) return refuse(conflict);
+          }
+          defer();
+          const body = {
+            floor: floor.id,
+            computerId: computerId || undefined,
+            environmentId: typeof ssh.environmentId === 'string' ? ssh.environmentId : undefined,
+            cwd: typeof ssh.cwd === 'string' ? ssh.cwd : undefined,
+            model,
+          };
+          void cloud
+            .prepareSsh(body)
+            .then(async (target) => {
+              if (typeof target === 'string') return refuse(target);
+              const cleanup = async () => {
+                const error = await cloud.releaseSsh(target).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
+                if (error) toastFloor(floor, error, 'warn');
+              };
+              if (c.floor !== floor.id) {
+                await cleanup();
+                return done('The active floor changed before hiring. No worker was hired.');
+              }
+              // Pick AUTO_DESK after async preparation so concurrent hires never collide on one seat.
+              const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
+              if (!deskId) {
+                await cleanup();
+                return refuse('Every desk and bean bag on this floor is taken');
+              }
+              const conflict = computerHires.conflict(target.computerId);
+              if (conflict) {
+                await cleanup();
+                return refuse(conflict);
+              }
+              const r = floor.workers.spawn(deskId, who, str(msg.prompt, 20000) || undefined, false, kind, model, effort, [], undefined, [], undefined, undefined, target);
+              if (typeof r === 'string') {
+                await cleanup();
+                return refuse(r);
+              }
+              toastFloor(floor, `${who} hired ${r.name} on ${target.computerName} over SSH`, 'info', r.id);
+              done(undefined, r.id);
+            }, refuse)
+            .finally(() => {
+              if (computerId) computerHires.release(computerId);
+            });
+          break;
+        }
         // On a Factory computer (factory/cloud.ts). A hire that fails leaves its pictures staged, as the hire route does.
         const where = msg.cloud && typeof msg.cloud === 'object' ? msg.cloud : undefined;
         if (where) {
@@ -1949,9 +2010,19 @@ export async function startServer(cfg: Config) {
           const wanted = str(msg.deskId, 32);
           const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
           if (!deskId) return refuse('Every desk and bean bag on this floor is taken');
+          const computerId = str(where.computerId, 128);
+          if (computerId) {
+            const conflict = computerHires.claim(computerId);
+            if (conflict) return refuse(conflict);
+          }
           defer();
-          const body = { floor: floor.id, deskId, computerId: where.computerId, environmentId: where.environmentId, cwd: where.cwd, prompt: msg.prompt, model, effort, images };
-          void cloud.hire(body, who).then((r) => (typeof r === 'string' ? refuse(r) : done(undefined, r.id)));
+          const body = { floor: floor.id, deskId, computerId: computerId || undefined, environmentId: where.environmentId, cwd: where.cwd, prompt: msg.prompt, model, effort, images };
+          void cloud
+            .hire(body, who)
+            .then((r) => (typeof r === 'string' ? refuse(r) : done(undefined, r.id)))
+            .finally(() => {
+              if (computerId) computerHires.release(computerId);
+            });
           break;
         }
         // Other floors' projects to work in too, each in a worktree of its own.
@@ -2038,10 +2109,16 @@ export async function startServer(cfg: Config) {
       case 'worker.shoot': {
         const w = worker(msg.workerId);
         if (!w) break;
-        warn(
-          c,
-          w.floor.team.sendingHome(w.wid, 'owner', () => w.floor.workers.shoot(w.wid, msg.superShot === true)),
-        );
+        const remote = w.info.ssh;
+        const shot = w.floor.team.sendingHome(w.wid, 'owner', () => w.floor.workers.shoot(w.wid, msg.superShot === true));
+        warn(c, shot);
+        if (remote && msg.superShot === true && !shot)
+          void cloud
+            .releaseSsh(remote)
+            .then((error) => {
+              if (error) toastFloor(w.floor, error, 'warn', undefined, [w.info]);
+            })
+            .catch((error: unknown) => toastFloor(w.floor, error instanceof Error ? error.message : String(error), 'warn', undefined, [w.info]));
         break;
       }
       case 'worker.kill': {
@@ -2055,12 +2132,18 @@ export async function startServer(cfg: Config) {
         toastFloor(floor, `${who} sent ${info.name} home`, 'info', undefined, [info]);
         defer();
         void cleanup.then(
-          ({ note, error }) => {
+          async ({ note, error }) => {
             if (note) toastFloor(floor, note, 'info', undefined, [info]);
             if (error) toastFloor(floor, error, 'warn', undefined, [info]);
-            done(error, info.id);
+            const remoteError = info.ssh ? await cloud.releaseSsh(info.ssh).catch((err: unknown) => (err instanceof Error ? err.message : String(err))) : undefined;
+            if (remoteError) toastFloor(floor, remoteError, 'warn', undefined, [info]);
+            done(error ?? remoteError, info.id);
           },
-          (error: unknown) => refuse(error instanceof Error ? error.message : 'The office could not confirm sending the worker home.'),
+          async (error: unknown) => {
+            const remoteError = info.ssh ? await cloud.releaseSsh(info.ssh).catch((err: unknown) => (err instanceof Error ? err.message : String(err))) : undefined;
+            if (remoteError) toastFloor(floor, remoteError, 'warn', undefined, [info]);
+            refuse(error instanceof Error ? error.message : (remoteError ?? 'The office could not confirm sending the worker home.'));
+          },
         );
         break;
       }

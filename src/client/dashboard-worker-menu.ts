@@ -28,7 +28,7 @@ interface Item {
 export function workerMenuItems(s: WorkerMenuState): Item[] {
   const w = s.worker;
   const open = s.pane >= 0;
-  const local = !w.cloud;
+  const local = !w.cloud && !w.ssh;
   const asleep = isAsleep(w.status);
   const items: Item[] = [
     { action: 'open', label: open ? 'Focus its pane' : 'Open', icon: 'external', section: 'Workspace' },

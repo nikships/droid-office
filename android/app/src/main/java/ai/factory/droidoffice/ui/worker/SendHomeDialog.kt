@@ -118,7 +118,7 @@ fun SendHomeDialog(w: WorkerInfo, onDismiss: () -> Unit, onSent: () -> Unit) {
             // Scrolls so the choices stay reachable at a large font size or in landscape.
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    if (w.isCloud) FactoryCloud.sendHome(w)
+                    if (w.isCloud || w.isSsh) FactoryCloud.sendHome(w)
                     else "This stops the session at ${deskLabel(w.deskId)} for everyone and frees the desk." + if (wt != null) " ${w.name} worked in its own worktree on 🌿 ${wt.branch}:" else "",
                     style = MaterialTheme.typography.bodyMedium,
                 )

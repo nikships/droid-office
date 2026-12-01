@@ -787,6 +787,7 @@ export class Team {
       case 'diff': {
         const resolved = this.resolveWithFormer(caller, b.worker);
         if ('status' in resolved) return resolved;
+        if (resolved.live?.ssh) return no(409, `${resolved.live.name} works on ${resolved.live.ssh.computerName}. Ask it for its remote diff; the office cannot read that checkout.`);
         if (!this.opts.git) return no(400, 'Worker diffs require a Git floor; plain folders cannot inspect an enclosing checkout.');
         if (b.commits !== undefined && (typeof b.commits !== 'number' || !Number.isInteger(b.commits) || b.commits < 1 || b.commits > 1000)) return no(400, 'commits takes the last 1–1000 commits through HEAD.');
         if (b.base !== undefined && typeof b.base !== 'string') return no(400, 'base takes a branch, tag or commit.');
@@ -843,6 +844,7 @@ export class Team {
       const boss = this.workers.get(w.lead)?.name ?? 'your lead';
       return `You're a subagent of ${boss}, and subagents can't hire their own: do your task yourself, or ask ${boss} with team_report and question: true`;
     }
+    if (w.ssh) return 'SSH workers cannot hire office subagents: do the focused task itself in the remote checkout, or ask the owner to hire a local worker';
     // Building agents have the owner's access, and the owner hires whatever the Subagents settings say.
     if (isBuildingAgent(w)) return undefined;
     const s = this.opts.settings();
@@ -1739,8 +1741,10 @@ export class Team {
   }
 
   private async merge(lead: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {
+    if (lead.ssh) return no(409, 'SSH workers cannot integrate through the office: ask for the remote branch and integrate it from a local checkout.');
     const w = this.resolve(lead, b.worker);
     if (typeof w === 'string') return no(404, w);
+    if (w.ssh) return no(409, `${w.name} works on ${w.ssh.computerName}. Ask it for its remote branch; the office cannot read or merge that checkout.`);
     if (w.lead !== lead.id && !this.canControlWatched(lead)) {
       return no(403, `${w.name} is an independent floor worker: floor peers can watch and inspect it, while only its lead or a building agent can integrate it.`);
     }
@@ -1762,8 +1766,10 @@ export class Team {
   }
 
   private async openPull(lead: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {
+    if (lead.ssh) return no(409, 'SSH workers cannot open PRs through the office: commit and open the PR from the remote checkout instead.');
     const w = this.resolve(lead, b.worker);
     if (typeof w === 'string') return no(404, w);
+    if (w.ssh) return no(409, `${w.name} works on ${w.ssh.computerName}. Ask it to commit and open the PR from that remote checkout.`);
     if (w.lead !== lead.id && !this.canControlWatched(lead)) {
       return no(403, `${w.name} is an independent floor worker: floor peers can watch and inspect it, while only its lead or a building agent can open PRs for it.`);
     }

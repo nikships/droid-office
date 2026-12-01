@@ -6,7 +6,7 @@ import type { VisitKind } from '../../shared/visits';
 import { workerActivity, workerPr } from '../../shared/status';
 import { forkLinks } from '../../shared/worker-fork';
 import { teamLinks } from '../../shared/team';
-import { cloudBadge } from '../../shared/factory-cloud';
+import { cloudBadge, sshWhere } from '../../shared/factory-cloud';
 import { missionWorker } from '../mission';
 import { missionBadge, missionLinks, missionTeamBadge, missionView } from '../mission-office';
 import { waitingOnSomeone, type DesktopNotifier } from '../notify';
@@ -181,7 +181,7 @@ export function createWorkerScene(host: WorkerSceneHost) {
       if (deskDef) sound.setTyping(w.id, deskDef.x, deskDef.z, w.status === 'working' && (!w.action || w.action === 'edit'));
       const again = w.kind === 'shell' ? 'restart' : 'resume';
       const lost = `🌿 ${w.name}'s worktree was deleted — press E to fix it`;
-      const outside = w.cloud && (w.cloud.error ? `☁ ${w.cloud.error}` : `☁ Running on ${w.cloud.computerName} · E to open`);
+      const outside = w.cloud ? (w.cloud.error ? `☁ ${w.cloud.error}` : `☁ Running on ${w.cloud.computerName} · E to open`) : w.ssh && `☁ SSH ${sshWhere(w.ssh)} · E for Raw TTY`;
       v.laptop.setPlaceholder(outside ? outside : w.lost ? lost : w.status === 'offline' ? `💤 ${w.name} is asleep — press R to ${again}` : w.status === 'exited' ? `${w.name} exited` : 'booting…');
     }
     for (const [id, v] of workerViews) {
@@ -227,7 +227,7 @@ export function createWorkerScene(host: WorkerSceneHost) {
 
   /** The engine on a card: a cloud worker's computer, an agent's model and effort. */
   function engineOf(w: WorkerInfo): string | undefined {
-    return w.cloud ? cloudBadge(w.cloud) : w.kind === 'agent' ? host.modelBadge(w.activeModel ?? w.model, w.activeEffort ?? w.effort) : undefined;
+    return w.cloud ? cloudBadge(w.cloud) : w.ssh ? `☁ SSH ${sshWhere(w.ssh)}` : w.kind === 'agent' ? host.modelBadge(w.activeModel ?? w.model, w.activeEffort ?? w.effort) : undefined;
   }
 
   /** Who's in Mission Control and what its screens say, the same on every floor. */

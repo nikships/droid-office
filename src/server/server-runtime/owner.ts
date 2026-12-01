@@ -151,7 +151,7 @@ export function createOwnerOffice({
       // A building agent's hire gets the model list its team_hire gets: here is the one way in for its owner-level actions.
       if (msg.t === 'worker.spawn' && msg.kind !== 'shell' && !opts.owner) {
         const model = typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : undefined;
-        const cloudSpawn = msg.kind === 'cloud' || Boolean(msg.cloud && typeof msg.cloud === 'object');
+        const cloudSpawn = msg.kind === 'cloud' || Boolean(msg.cloud && typeof msg.cloud === 'object') || Boolean(msg.ssh && typeof msg.ssh === 'object');
         const at = floors.get(opts.floor ?? (typeof msg.floor === 'string' ? msg.floor : ''));
         const refused = at ? await at.team.refuseSpawnModel(by, model, cloudSpawn) : undefined;
         if (refused) return { error: refused, notes: [] };

@@ -8,7 +8,7 @@ import { CTRL_ENTER } from '../src/shared/csi-enter.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import { WorkerDelivery } from '../src/server/worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from '../src/server/worker-runtime/hooks.js';
-import { WorkerHookSpool, HOOK_VERSION } from '../src/server/worker-runtime/hook-transport.js';
+import { WorkerHookSpool, HOOK_VERSION, SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from '../src/server/worker-runtime/launch-settings.js';
 import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
 import { midTurn, newWorker, type Worker } from '../src/server/worker-runtime/state.js';
@@ -349,6 +349,14 @@ test('launch settings read current policies each launch, enforce high autonomy, 
     false,
   );
   assert.match(overlay.hooks.SessionStart[0].hooks[0].command, new RegExp(`v=${HOOK_VERSION}`));
+  worker.ssh = { computerId: 'computer-1', computerName: 'orb' };
+  const ssh = JSON.parse(settings.sshDroidSettings(worker));
+  assert.deepEqual(ssh.sessionDefaultSettings, overlay.sessionDefaultSettings);
+  assert.ok(ssh.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Read'));
+  const task = ssh.hooks.PreToolUse.find((entry: { matcher?: string }) => entry.matcher === 'Task');
+  assert.match(task.hooks[0].command, /Subagents are not available to SSH workers/);
+  assert.ok(ssh.hooks.SessionStart[0].hooks[0].command.includes(`${SSH_REMOTE_DIR}/hook.cjs`));
+  assert.ok(!ssh.hooks.SessionStart[0].hooks[0].command.includes(root));
   const prompt = settings.systemPromptFile(worker)!;
   assert.equal(readFileSync(prompt, 'utf8'), 'system brief\n');
   system = undefined;

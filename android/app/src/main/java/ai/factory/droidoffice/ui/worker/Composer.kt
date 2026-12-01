@@ -267,8 +267,16 @@ fun Composer(
         }
     }
 
+    LaunchedEffect(images.size) {
+        if (images.isEmpty() && told == "Pictures are not available to SSH workers yet") told = null
+    }
+
     fun send(queue: Boolean) {
         val prompt = ThreadCompose.expandPastes(text, pastes).trim()
+        if (w.isSsh && images.isNotEmpty()) {
+            told = "Pictures are not available to SSH workers yet"
+            return
+        }
         if ((prompt.isEmpty() && images.isEmpty()) || uploading) return
         ThreadCompose.tooLong(prompt)?.let {
             told = it
@@ -423,7 +431,7 @@ fun Composer(
                 }
                 // One row keeps the composer short: the draft grows upward and the buttons stay on its last line.
                 val controls: @Composable RowScope.() -> Unit = {
-                    if (!w.isShell) {
+                    if (!w.isShell && !w.isSsh) {
                         Box(
                             Modifier.size(hit).clip(control).clickable(onClick = pickPictures).tagged(Tags.Worker.ATTACH),
                             contentAlignment = Alignment.Center,
@@ -488,7 +496,7 @@ fun Composer(
             Modifier.fillMaxWidth().then(fieldFace).padding(horizontal = if (onArtwork) 2.dp else 6.dp, vertical = if (onArtwork) 0.dp else 6.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            if (!w.isShell) {
+            if (!w.isShell && !w.isSsh) {
                 Box(
                     Modifier.size(hit).clip(control).clickable(onClick = pickPictures).tagged(Tags.Worker.ATTACH),
                     contentAlignment = Alignment.Center,

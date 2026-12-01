@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, writeFileSync, readdirSync, rmdirSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, readdirSync, rmdirSync, rmSync, unlinkSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AgentChoice, AgentEffort, GhPull, TeamBadge, TerminalHit, WorkerAsk, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus, WorkerTask } from '../shared/protocol.js';
 import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
+import type { SshWorker } from '../shared/factory-cloud.js';
+import { prepareSshLaunch } from './worker-runtime/remote-ssh.js';
 import type { GuestNamed } from '../shared/guest-policy.js';
 import type { ToolRefresh } from './hook-refresh.js';
 import { leadBadge, memberBadge } from '../shared/team.js';
@@ -218,6 +220,10 @@ export class WorkerManager {
   denyTask?: () => boolean;
   /** Whether `info` may hire subagents on this floor (see Team.cannotHire). */
   canHire?: (info: WorkerInfo) => boolean;
+  /** Whether Office MCP is enabled for SSH profile staging. */
+  officeMcpOn?: () => boolean;
+  /** The connected Factory key, staged one-shot for an SSH worker's remote Droid process. */
+  sshApiKey?: () => string | undefined;
   /** Whether `id` currently manages subagents or watched workers on this floor (see Team.isManaging; standalone fallback checks active subagents). */
   isLeading?: (id: string) => boolean;
   /**
@@ -546,13 +552,13 @@ export class WorkerManager {
   /** The folder an agent's droid runs in, where its project skills and commands come from. */
   agentFolder(id: string): string | undefined {
     const info = this.workers.get(id)?.info;
-    return info?.kind === 'agent' && !info.cloud && !info.remote ? this.cwd(info) : undefined;
+    return info?.kind === 'agent' && !info.cloud && !info.ssh && !info.remote ? this.cwd(info) : undefined;
   }
 
   /** Server-owned base directory and process for terminal path links, including shell workers. */
   terminalContext(id: string): { cwd: string; pid?: number } | undefined {
     const worker = this.workers.get(id);
-    if (!worker || worker.info.cloud || worker.info.remote) return undefined;
+    if (!worker || worker.info.cloud || worker.info.ssh || worker.info.remote) return undefined;
     return { cwd: this.cwd(worker.info), pid: worker.pty?.pid };
   }
 
@@ -563,7 +569,7 @@ export class WorkerManager {
   threadSession(id: string): { sessionId: string; cwd: string; drops?: string; transcript?: string } | undefined {
     const w = this.workers.get(id);
     const info = w?.info;
-    if (!w || info?.kind !== 'agent' || info.cloud || !info.sessionId) return undefined;
+    if (!w || info?.kind !== 'agent' || info.cloud || info.ssh || !info.sessionId) return undefined;
     return { sessionId: info.sessionId, cwd: this.cwd(info), drops: this.drops.folder(id), ...(w.transcript ? { transcript: w.transcript } : {}) };
   }
 
@@ -571,7 +577,7 @@ export class WorkerManager {
   threadLive(id: string): ThreadLiveInputs | undefined {
     const w = this.workers.get(id);
     const info = w?.info;
-    if (!w || info?.kind !== 'agent' || info.cloud || info.remote) return undefined;
+    if (!w || info?.kind !== 'agent' || info.cloud || info.ssh || info.remote) return undefined;
     return {
       ...(info.sessionId ? { sessionId: info.sessionId } : {}),
       status: info.status,
@@ -639,7 +645,10 @@ export class WorkerManager {
     images?: readonly string[],
     from?: string,
     branch?: string,
+    ssh?: SshWorker,
   ): WorkerInfo | string {
+    if (ssh && (kind !== 'agent' || worktree || repos.length || lead !== undefined || from !== undefined || branch !== undefined)) return 'An SSH worker uses one existing remote folder, without worktrees or subagents';
+    if (ssh && images?.length) return 'Pictures are not available to SSH workers yet: send text, or paste the picture on the remote computer';
     if (this.selectingBranch) return 'Wait for the floor branch switch to finish before hiring';
     // Nobody picked a model: the office's default worker, model and effort included.
     const picked = kind === 'agent' && model === undefined ? this.officeDefault : undefined;
@@ -680,7 +689,7 @@ export class WorkerManager {
     const id = randomBytes(6).toString('hex');
     let wt: WorkerInfo['worktree'];
     let others: WorkerRepo[] | undefined;
-    if (!worktree && fresh && kind === 'agent' && lead === undefined) this.freshenCheckout(name);
+    if (!worktree && fresh && kind === 'agent' && lead === undefined && !ssh) this.freshenCheckout(name);
     if (worktree) {
       const slug = `${name.toLowerCase()}-${id.slice(0, 4)}`;
       const made = repos.length ? this.makeWorkspace(slug, repos, start) : this.trees.create(slug, undefined, this.dir, start, branch);
@@ -713,6 +722,7 @@ export class WorkerManager {
       prompt: kind === 'shell' ? undefined : shown,
       worktree: wt,
       repos: others,
+      ...(ssh ? { ssh } : {}),
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
       open: false,
@@ -868,7 +878,7 @@ export class WorkerManager {
    * work has landed (`delivered`).
    */
   private freshenWith(delivered: boolean, target?: string) {
-    const there = [...this.workers.values()].filter((w) => w.pty && !w.info.worktree);
+    const there = [...this.workers.values()].filter((w) => w.pty && !w.info.worktree && !w.info.ssh);
     const active = there.filter((w) => isBusy(w.info.status)).map((w) => w.info.name);
     const resting = delivered ? [] : there.filter((w) => !isBusy(w.info.status)).map((w) => w.info.name);
     return this.trees.freshen(active, resting, target);
@@ -1059,7 +1069,8 @@ export class WorkerManager {
     if (this.buildingIdentity(id)) return prompt ? this.prompt(id, prompt) : 'A building agent is not started from a floor';
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
-    if (w.pty) return 'Worker is already running';
+    if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
+    if (w.pty || w.sshPreparing) return 'Worker is already running';
     const modelError = w.info.kind === 'agent' ? this.modelGate?.(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (this.checkLost(w, true)) return lostMessage(w.info);
@@ -1711,6 +1722,7 @@ export class WorkerManager {
    * Droid queues the message behind its current turn.
    */
   prompt(id: string, text: string, images?: readonly string[], queue = false): string | undefined {
+    if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
     if (this.building && this.buildingIdentity(id)) {
       if (images?.length) return 'Building agents take text, not pictures, from a floor';
       return this.building.agents.tell(id, text, this.building.floor);
@@ -1731,6 +1743,7 @@ export class WorkerManager {
 
   /** Stops a running turn before delivering a prompt, never answering an interactive dialog. */
   async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
+    if (this.workers.get(id)?.info.ssh && images?.length) return { error: 'Pictures are not available to SSH workers yet' };
     if (this.building && this.buildingIdentity(id)) return { error: this.prompt(id, text, images, false) };
     return this.delivery.urgentPrompt(id, text, images);
   }
@@ -1841,6 +1854,7 @@ export class WorkerManager {
     const { info } = w;
     const wt = info.worktree;
     const words = forgeWords(this.forge);
+    if (info.ssh) return `${info.name} works on ${info.ssh.computerName}: ask it to commit and open the ${words.pr} there`;
     if (!wt) return `${info.name} works in the main checkout — only workers with their own worktree can open a ${words.pr}`;
     if (info.prOpening) return `${info.name}'s ${words.pull} is already being opened`;
     if (isBusy(info.status)) {
@@ -2105,7 +2119,7 @@ export class WorkerManager {
   /** Looks up the model and effort droid says the worker's session runs, which no hook reports. */
   private refreshDroidModel(w: Worker) {
     const { sessionId } = w.info;
-    if (w.info.kind !== 'agent' || !sessionId) return;
+    if (w.info.kind !== 'agent' || w.info.ssh || !sessionId) return;
     void this.droidSessions.read(sessionId, this.cwd(w.info), w.transcript).then((seen) => {
       if (!seen || this.workers.get(w.info.id) !== w || w.info.sessionId !== sessionId) return;
       if (seen.model === w.info.activeModel && seen.effort === w.info.activeEffort) return;
@@ -2181,18 +2195,20 @@ export class WorkerManager {
     const command = this.command(info);
     const commandPath = isShell ? undefined : this.agentPath;
     const args = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : enforcedAgentArgs(this.agentArgs);
+    let system: string | undefined;
     if (!isShell) {
       try {
         this.beforeLaunch?.();
         // Interactive droid takes no --model flag: the model is pinned in its settings overlay.
-        const system = this.settings.systemPromptFile(info);
-        args.unshift('--settings', this.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
+        system = this.settings.systemPromptFile(info);
+        if (info.ssh) args.unshift('--auto', 'high');
+        else args.unshift('--settings', this.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
       } catch (err) {
         this.startFailed(w, (err as Error).message);
         return;
       }
       if (resumeSessionId) args.push('--resume', resumeSessionId);
-      else if (w.pendingFork) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
+      else if (w.pendingFork && !info.ssh) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
     }
     // Typed in at SessionStart rather than passed as `droid -- <prompt>`: droid started with a
     // prompt argument never opens /rewind-conversation for the rest of that run.
@@ -2230,6 +2246,10 @@ export class WorkerManager {
     else if (this.trees.ceiling) env.GIT_CEILING_DIRECTORIES = [this.trees.ceiling, env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
     // The host keeps its own copy of the screen for the next office: it starts with the same history.
     const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
+    if (info.ssh) {
+      this.startSsh(w, args, where, system);
+      return;
+    }
     const launch = isShell ? interactiveShell(shell, args, this.shellIntegration()) : { file: commandPath ?? command, args };
     // Only a new worktree's first terminal: a resume finds it ready.
     const plan = resumeSessionId ? undefined : w.setupPlan;
@@ -2258,6 +2278,55 @@ export class WorkerManager {
     this.follow(w, proc, term);
     this.emitUpdate(w);
     this.persist();
+  }
+
+  /** Stages launch settings, then joins the remote Droid CLI to this floor's ordinary PTY and hooks. */
+  private startSsh(w: Worker, args: string[], where: { cwd: string; env: Record<string, string>; cols: number; rows: number; prelude?: string }, systemFile?: string) {
+    const { info } = w;
+    const target = info.ssh!;
+    if (w.sshPreparing) return;
+    w.sshPreparing = true;
+    info.activity = `Preparing SSH on ${target.computerName}`;
+    this.emitUpdate(w);
+    let systemText = '';
+    if (systemFile) {
+      try {
+        systemText = readFileSync(systemFile, 'utf8');
+      } catch {
+        systemText = '';
+      }
+    }
+    const systemPrompt = `${systemText}\n\nYou are running on Factory computer ${target.computerName} through Droid Office's SSH transport. Your working directory and Git credentials are on that computer. Do not use paths from the office machine. You cannot hire subagents or use office-managed worktrees in this mode.`;
+    void prepareSshLaunch({
+      target,
+      workerId: info.id,
+      hookUrl: this.hook.url,
+      hookToken: w.hookToken,
+      agentCmd: this.agentCmd,
+      agentPath: this.agentPath,
+      args,
+      settings: this.settings.sshDroidSettings(info),
+      officeMcp: this.officeMcpOn?.() ?? true,
+      apiKey: this.sshApiKey?.(),
+      systemPrompt,
+    }).then(
+      (launch) => {
+        w.sshPreparing = false;
+        if (this.workers.get(info.id) !== w || this.closing) return;
+        try {
+          const proc = this.host.spawn({ ...launch, ...where });
+          this.follow(w, proc, w.term!);
+          this.emitUpdate(w);
+          this.persist();
+        } catch (err) {
+          this.startFailed(w, (err as Error).message);
+        }
+      },
+      (err: unknown) => {
+        w.sshPreparing = false;
+        if (this.workers.get(info.id) === w && !this.closing) this.startFailed(w, err instanceof Error ? err.message : String(err));
+      },
+    );
   }
 
   /** Takes back a terminal the host kept running while the office was down. */
