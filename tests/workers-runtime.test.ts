@@ -552,8 +552,28 @@ test('SSH launch settings carry portable user preferences underneath enforced of
   assert.equal(updated.showTokenUsageIndicator, false);
   assert.equal(updated.hooks.showHookOutput, true);
 
+  const userHooksPath = path.join(root, 'hooks.json');
+  writeFileSync(userHooksPath, JSON.stringify({ showHookOutput: false, hooksDisabled: true, SessionStart: [{ hooks: [{ type: 'command', command: '/Users/owner/local.sh' }] }] }));
+  const standalone = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal(standalone.hooks.showHookOutput, false, 'standalone hooks.json takes precedence over settings.json');
+  assert.equal('hooksDisabled' in standalone.hooks, false);
+  assert.deepEqual(standalone.hooks.SessionStart, updated.hooks.SessionStart, 'only the display preference is forwarded');
+
+  writeFileSync(userSettingsPath, '{not valid json');
+  assert.equal(JSON.parse(settings.sshDroidSettings(worker)).hooks.showHookOutput, false);
+
+  writeFileSync(userHooksPath, JSON.stringify({ showHookOutput: true }));
+  assert.equal(JSON.parse(settings.sshDroidSettings(worker)).hooks.showHookOutput, true, 'the preference is reread on each launch');
+
+  writeFileSync(userSettingsPath, JSON.stringify({ hooks: { showHookOutput: false } }));
+  for (const invalid of ['{not valid json', '{"showHookOutput":"true"}']) {
+    writeFileSync(userHooksPath, invalid);
+    assert.equal(JSON.parse(settings.sshDroidSettings(worker)).hooks.showHookOutput, false);
+  }
+
   writeFileSync(userSettingsPath, '{not valid json');
   const fallback = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal('showHookOutput' in fallback.hooks, false);
   assert.equal(fallback.subagentAutonomyLevel, 'high');
   assert.equal(fallback.hasSeenMissionOnboarding, true);
   assert.equal(fallback.sessionDefaultSettings.model, 'claude-sonnet-5-5');

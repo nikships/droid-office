@@ -86,15 +86,21 @@ function filterModelMap(record: Record<string, unknown>, filterValues: boolean):
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Reads the owner's local Droid `settings.json`, returning undefined when absent or unreadable. */
-function readUserDroidSettings(file: string | undefined): Record<string, unknown> | undefined {
-  if (!file) return undefined;
+function readJsonRecord(file: string): Record<string, unknown> | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
     return isPlainRecord(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Read the portable settings and only the visibility preference from the standalone hook file. */
+function readSshUserSettings(file: string | undefined): Record<string, unknown> | undefined {
+  if (!file) return undefined;
+  const settings = readJsonRecord(file);
+  const showHookOutput = readJsonRecord(path.join(path.dirname(file), 'hooks.json'))?.showHookOutput;
+  return typeof showHookOutput === 'boolean' ? { ...settings, hooks: { showHookOutput } } : settings;
 }
 
 /**
@@ -396,12 +402,13 @@ export class WorkerLaunchSettings {
 
   /**
    * Per-worker runtime settings for an SSH launch: portable preferences from the owner's Droid
-   * `settings.json` merged underneath the office's hooks, high-autonomy defaults and pinned model/effort.
+   * `settings.json` and hook visibility from `hooks.json`, merged underneath the office's hooks,
+   * high-autonomy defaults and pinned model/effort.
    * Staging replaces the remote-directory marker.
    */
   sshDroidSettings(info: WorkerInfo): string {
     const node = `node ${shq(`${SSH_REMOTE_DIR}/hook.cjs`)}`;
-    const userSettings = readUserDroidSettings(this.context.userSettingsFile?.());
+    const userSettings = readSshUserSettings(this.context.userSettingsFile?.());
     const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event), SSH_TASK_DENY);
     const merged = buildSshDroidSettings(userSettings, officeHooks, { model: info.model, effort: info.effort });
     return JSON.stringify(merged, null, 2);
