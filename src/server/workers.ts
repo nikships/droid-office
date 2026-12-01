@@ -224,6 +224,8 @@ export class WorkerManager {
   officeMcpOn?: () => boolean;
   /** The connected Factory key, staged one-shot for an SSH worker's remote Droid process. */
   sshApiKey?: () => string | undefined;
+  /** Path to the owner's local Droid settings.json, merged into staged SSH launch settings. */
+  droidSettingsFile?: string;
   /** Whether `id` currently manages subagents or watched workers on this floor (see Team.isManaging; standalone fallback checks active subagents). */
   isLeading?: (id: string) => boolean;
   /**
@@ -324,6 +326,7 @@ export class WorkerManager {
       allowTools: () => this.allowTools,
       systemPrompt: () => this.systemPrompt,
       visitsOn: () => this.visitsOn?.() ?? false,
+      userSettingsFile: () => this.droidSettingsFile,
       plain,
       trees: this.trees,
       prompts,

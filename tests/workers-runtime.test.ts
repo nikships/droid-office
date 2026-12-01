@@ -9,7 +9,7 @@ import { Worktrees } from '../src/server/worktrees.js';
 import { WorkerDelivery } from '../src/server/worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from '../src/server/worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
-import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from '../src/server/worker-runtime/launch-settings.js';
+import { WorkerLaunchSettings, buildSshDroidSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from '../src/server/worker-runtime/launch-settings.js';
 import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
 import { midTurn, newWorker, type Worker } from '../src/server/worker-runtime/state.js';
 
@@ -362,6 +362,201 @@ test('launch settings read current policies each launch, enforce high autonomy, 
   system = undefined;
   assert.equal(settings.systemPromptFile(worker), undefined);
   assert.equal(existsSync(prompt), false);
+});
+
+test('SSH launch settings carry portable user preferences underneath enforced office overrides', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'worker-ssh-settings-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const userSettingsPath = path.join(root, 'user-settings.json');
+  writeFileSync(
+    userSettingsPath,
+    JSON.stringify({
+      showTokenUsageIndicator: true,
+      showThinkingInMainView: true,
+      streamAssistantResponses: true,
+      diffMode: 'unified',
+      theme: 'factory-dark',
+      vimMode: true,
+      logoAnimation: 'off',
+      outputStyle: 'concise',
+      completionSound: 'off',
+      awaitingInputSound: '/Users/owner/sounds/ping.wav',
+      specSaveDir: '~/.factory/specs',
+      worktreeDirectory: '/Users/owner/worktrees',
+      statusLine: { command: '/Users/owner/bin/status.sh' },
+      trustedFolders: { '/Users/owner/repo': { trustedAt: '2026-01-01T00:00:00.000Z' } },
+      ideAutoConnect: true,
+      remoteAccessEnabled: true,
+      keepSystemAwakeDuringMissions: false,
+      apiKey: 'fk-secret',
+      customModels: [{ id: 'custom:dp:opus', baseUrl: 'http://127.0.0.1:8317', apiKey: 'sk-secret' }],
+      hooksDisabled: true,
+      hooks: {
+        hooksDisabled: true,
+        showHookOutput: false,
+        PreToolUse: [{ matcher: 'Execute', hooks: [{ type: 'command', command: '/Users/owner/local-hook.sh' }] }],
+      },
+      sessionDefaultSettings: {
+        interactionMode: 'spec',
+        autonomyLevel: 'low',
+        model: 'claude-sonnet-5-5',
+        reasoningEffort: 'high',
+        specModeModel: 'custom:dp:opus',
+        specModeReasoningEffort: 'max',
+      },
+      subagentAutonomyLevel: 'low',
+      compactionTokenLimit: 300_000,
+      compactionTokenLimitPerModel: { 'claude-opus-5-5': 500_000, 'custom:dp:opus': 400_000 },
+      compactionModel: 'custom:dp:opus',
+      modelFallbacks: { 'claude-opus-5-5': 'claude-sonnet-5-5', 'claude-haiku-5-5': 'custom:dp:opus' },
+      subagentModelSettings: {
+        lightModel: 'claude-haiku-5-5',
+        lightReasoningEffort: 'low',
+        heavyModel: 'custom:dp:opus',
+        heavyReasoningEffort: 'max',
+      },
+      missionModelSettings: {
+        workerModel: 'claude-sonnet-5-5',
+        workerReasoningEffort: 'medium',
+        validationWorkerModel: 'custom:dp:opus',
+        validationWorkerReasoningEffort: 'high',
+        skipScrutiny: true,
+      },
+      missionOrchestratorModel: 'custom:dp:opus',
+      missionOrchestratorReasoningEffort: 'high',
+      legacyModelOverrides: ['claude-sonnet-4-5', 'custom:dp:old'],
+    }),
+  );
+
+  const settings = new WorkerLaunchSettings(root, {
+    denyTask: () => false,
+    allowTools: () => undefined,
+    systemPrompt: () => undefined,
+    visitsOn: () => false,
+    userSettingsFile: () => userSettingsPath,
+    plain: true,
+    trees: new Worktrees(root, true),
+  });
+
+  const worker = info();
+  worker.ssh = { computerId: 'computer-1', computerName: 'orb' };
+  const merged = JSON.parse(settings.sshDroidSettings(worker));
+
+  // Portable display, UI, compaction, and policy preferences make it over.
+  assert.equal(merged.showTokenUsageIndicator, true);
+  assert.equal(merged.showThinkingInMainView, true);
+  assert.equal(merged.streamAssistantResponses, true);
+  assert.equal(merged.diffMode, 'unified');
+  assert.equal(merged.theme, 'factory-dark');
+  assert.equal(merged.vimMode, true);
+  assert.equal(merged.logoAnimation, 'off');
+  assert.equal(merged.outputStyle, 'concise');
+  assert.equal(merged.completionSound, 'off');
+  assert.equal(merged.specSaveDir, '~/.factory/specs');
+  assert.equal(merged.compactionTokenLimit, 300_000);
+  assert.deepEqual(merged.compactionTokenLimitPerModel, { 'claude-opus-5-5': 500_000 });
+  assert.deepEqual(merged.modelFallbacks, { 'claude-opus-5-5': 'claude-sonnet-5-5' });
+  assert.deepEqual(merged.subagentModelSettings, { lightModel: 'claude-haiku-5-5', lightReasoningEffort: 'low' });
+  assert.deepEqual(merged.missionModelSettings, { workerModel: 'claude-sonnet-5-5', workerReasoningEffort: 'medium', skipScrutiny: true });
+  assert.deepEqual(merged.legacyModelOverrides, ['claude-sonnet-4-5']);
+
+  // Local-only, credential, and BYOK fields are stripped.
+  for (const omitted of [
+    'apiKey',
+    'customModels',
+    'trustedFolders',
+    'statusLine',
+    'worktreeDirectory',
+    'awaitingInputSound',
+    'ideAutoConnect',
+    'remoteAccessEnabled',
+    'keepSystemAwakeDuringMissions',
+    'hooksDisabled',
+    'compactionModel',
+    'missionOrchestratorModel',
+    'missionOrchestratorReasoningEffort',
+  ]) {
+    assert.equal(omitted in merged, false, `${omitted} must be omitted from SSH settings`);
+  }
+
+  // Hooks keep showHookOutput while replacing local user hook commands and stripping hooksDisabled.
+  assert.equal(merged.hooks.showHookOutput, false);
+  assert.equal('hooksDisabled' in merged.hooks, false);
+  assert.equal(
+    merged.hooks.PreToolUse.some((entry: { hooks?: { command?: string }[] }) => entry.hooks?.some((h) => h.command?.includes('/Users/owner'))),
+    false,
+  );
+  assert.ok(merged.hooks.SessionStart[0].hooks[0].command.includes(`${SSH_REMOTE_DIR}/hook.cjs`));
+
+  // Office overrides win over user defaults, while keeping portable native model/effort defaults.
+  assert.deepEqual(merged.sessionDefaultSettings, {
+    model: 'claude-sonnet-5-5',
+    reasoningEffort: 'high',
+    interactionMode: 'auto',
+    autonomyLevel: 'high',
+  });
+  assert.equal(merged.subagentAutonomyLevel, 'high');
+  assert.equal(merged.hasSeenMissionOnboarding, true);
+
+  // Pinning a different model without pinning effort drops the user's effort from their other default model.
+  worker.model = 'claude-haiku-5-5';
+  const pinnedModel = JSON.parse(settings.sshDroidSettings(worker));
+  assert.deepEqual(pinnedModel.sessionDefaultSettings, {
+    model: 'claude-haiku-5-5',
+    interactionMode: 'auto',
+    autonomyLevel: 'high',
+  });
+
+  // Pinning the same model keeps the user's effort; pinning an explicit effort overrides it.
+  worker.model = 'claude-sonnet-5-5';
+  const sameModel = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal(sameModel.sessionDefaultSettings.reasoningEffort, 'high');
+  worker.effort = 'low';
+  const pinnedEffort = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal(pinnedEffort.sessionDefaultSettings.reasoningEffort, 'low');
+
+  // Top-level model/reasoningEffort and absolute specSaveDir are also sanitized cleanly.
+  const topLevel = buildSshDroidSettings(
+    {
+      model: 'claude-opus-5-5',
+      reasoningEffort: 'max',
+      specSaveDir: '/Users/owner/specs',
+      legacyModelOverrides: ['custom:dp:only'],
+      modelFallbacks: { 'custom:dp:a': 'claude-opus-5-5' },
+      compactionTokenLimitPerModel: { 'custom:dp:a': 100_000 },
+      subagentModelSettings: { lightModel: 'custom:dp:a', lightReasoningEffort: 'low' },
+      missionModelSettings: { workerModel: 'custom:dp:a', workerReasoningEffort: 'high' },
+    },
+    { SessionStart: [] },
+    { model: 'claude-haiku-5-5' },
+  );
+  assert.equal('model' in topLevel, false);
+  assert.equal('reasoningEffort' in topLevel, false);
+  assert.equal('specSaveDir' in topLevel, false);
+  assert.equal('legacyModelOverrides' in topLevel, false);
+  assert.equal('modelFallbacks' in topLevel, false);
+  assert.equal('compactionTokenLimitPerModel' in topLevel, false);
+  assert.equal('subagentModelSettings' in topLevel, false);
+  assert.equal('missionModelSettings' in topLevel, false);
+  assert.deepEqual(topLevel.sessionDefaultSettings, { model: 'claude-haiku-5-5', interactionMode: 'auto', autonomyLevel: 'high' });
+
+  // Custom top-level default model is dropped when no model is pinned.
+  const customTop = buildSshDroidSettings({ model: 'custom:dp:opus', reasoningEffort: 'max', showTokenUsageIndicator: true }, { SessionStart: [] });
+  assert.equal('model' in customTop, false);
+  assert.equal('reasoningEffort' in customTop, false);
+  assert.equal(customTop.showTokenUsageIndicator, true);
+
+  // Changes to the user's settings.json take effect on the next SSH launch/resume, and malformed JSON fails open.
+  writeFileSync(userSettingsPath, JSON.stringify({ showTokenUsageIndicator: false, hooks: { showHookOutput: true } }));
+  const updated = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal(updated.showTokenUsageIndicator, false);
+  assert.equal(updated.hooks.showHookOutput, true);
+
+  writeFileSync(userSettingsPath, '{not valid json');
+  const fallback = JSON.parse(settings.sshDroidSettings(worker));
+  assert.equal(fallback.subagentAutonomyLevel, 'high');
+  assert.equal(fallback.hasSeenMissionOnboarding, true);
+  assert.equal(fallback.sessionDefaultSettings.model, 'claude-sonnet-5-5');
 });
 
 test('Droid profile sync trusts all directories, enforces high autonomy, preserves user settings, and skips unchanged writes', (t) => {
