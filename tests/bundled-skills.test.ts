@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { BUNDLED_SKILL_MARK, BundledSkills, defaultCompatSkillDirs, discoverBundledSkills, findBundledSkillsDir, parseSkillFrontmatter, removeManagedSkill, syncBundledSkills, withManagedMark } from '../src/server/bundled-skills.js';
 import type { BundledSkillsState } from '../src/shared/protocol.js';
 
-const EXPECTED_SKILLS = ['babysit-pr', 'council', 'file-pr', 'full-send', 'full-stop', 'leaving-pr-comments', 'modernize', 'sol-loop', 'takeover'] as const;
+const EXPECTED_SKILLS = ['babysit-pr', 'council', 'file-pr', 'full-send', 'full-stop', 'leaving-pr-comments', 'modernize', 'sol-loop', 'takeover', 'whiteboard-droid-office'] as const;
 
 function tempRig(t: { after(fn: () => void): void }) {
   const root = mkdtempSync(path.join(tmpdir(), 'droid-office-bundled-skills-'));
@@ -21,7 +21,7 @@ function tempRig(t: { after(fn: () => void): void }) {
   return { root, dataDir, home, skillsDir, agentsSkillsDir, agentSkillsDir };
 }
 
-test('bundled skills directory ships all nine skills with valid frontmatter and executable pr-wait', () => {
+test('bundled skills directory ships all ten skills with valid frontmatter and executable pr-wait', () => {
   const sourceDir = findBundledSkillsDir();
   assert.ok(sourceDir, 'skills/ directory should be found next to package.json');
 
@@ -34,6 +34,7 @@ test('bundled skills directory ships all nine skills with valid frontmatter and 
   for (const spec of specs) {
     assert.ok(spec.description.length > 10, `${spec.name} has a routing description`);
     assert.equal(spec.userInvocable, spec.name !== 'leaving-pr-comments', `${spec.name} userInvocable`);
+    assert.equal(spec.disableModelInvocation, spec.name === 'whiteboard-droid-office', `${spec.name} disableModelInvocation`);
     const skillMd = spec.files.find((f) => f.relPath === 'SKILL.md');
     assert.ok(skillMd, `${spec.name} ships SKILL.md`);
     const text = skillMd.content.toString('utf8');
@@ -60,17 +61,19 @@ test('packaging manifests include bundled skills', () => {
 });
 
 test('parseSkillFrontmatter and withManagedMark preserve line-1 frontmatter cleanly', () => {
-  const raw = '---\nname: sample\ndescription: "Run sample workflow."\nuser-invocable: false\n---\n\n# Sample\nBody\n';
+  const raw = '---\nname: sample\ndescription: "Run sample workflow."\nuser-invocable: false\ndisable-model-invocation: true\n---\n\n# Sample\nBody\n';
   const parsed = parseSkillFrontmatter(raw);
   assert.ok(parsed);
   assert.equal(parsed.name, 'sample');
   assert.equal(parsed.description, 'Run sample workflow.');
   assert.equal(parsed.userInvocable, false);
+  assert.equal(parsed.disableModelInvocation, true);
 
   const marked = withManagedMark(raw);
   assert.ok(marked.startsWith('---\n'));
   assert.equal(withManagedMark(marked), marked, 'marking is idempotent');
   assert.equal(parseSkillFrontmatter(marked)?.name, 'sample');
+  assert.equal(parseSkillFrontmatter(marked)?.disableModelInvocation, true);
 });
 
 test('syncBundledSkills installs all skills, preserves +x on pr-wait, and is idempotent', (t) => {
