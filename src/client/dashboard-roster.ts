@@ -42,6 +42,8 @@ interface RosterState {
   workers: WorkerInfo[];
   focused: string;
   live: boolean;
+  /** A floor switch is in flight: its last floor still shows, so an empty one keeps its own words. */
+  switching?: boolean;
   pane(id: string): number;
   /** Mission Control lists a building agent's subagents itself, so the roster leaves them out. */
   mission?: MissionControlState;
@@ -225,7 +227,7 @@ export function createWorkerRoster(el: HTMLElement, open: (id: string) => void, 
         collapsed.delete(id);
       }
     if (!listed.length) {
-      empty.textContent = next.live ? 'No workers yet.' : 'Waiting for the office…';
+      empty.textContent = next.live || next.switching ? 'No workers yet.' : 'Waiting for the office…';
       content.push(empty);
     }
     reconcileChildren(el, content);

@@ -1615,10 +1615,6 @@ function paintBanner() {
     tone = 'info';
     glyph = 'home';
     text = `${pinnedLast.name} has left. This is the last of its work this link showed.`;
-  } else if (switching) {
-    tone = 'info';
-    glyph = 'refresh';
-    text = 'Loading the floor…';
   } else if (notice) {
     tone = 'info';
     text = notice;
@@ -1801,7 +1797,7 @@ function paintSide() {
     sideSubKey = nextSubKey;
     sideSub.replaceChildren(icon('branch', 12), h('span', { title: where }, subText));
   }
-  roster.update({ floor, workers: [...store.workers.values()], focused: focusedWorker(ws) ?? '', live: live(), pane: (id) => paneOf(ws, id), mission: store.missionControl });
+  roster.update({ floor, workers: [...store.workers.values()], focused: focusedWorker(ws) ?? '', live: live(), switching, pane: (id) => paneOf(ws, id), mission: store.missionControl });
   missionRoster.update({
     mission: abilities.missionControl ? store.missionControl : undefined,
     floor,
