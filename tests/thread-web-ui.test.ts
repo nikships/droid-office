@@ -984,3 +984,88 @@ test('a Thread to raw terminal round trip keeps the reader’s scroll position a
   await page.evaluate(() => (window as any).thread.dispose());
   assert.deepEqual(errors, []);
 });
+
+test('clustered Script steps collapse to their top-level statement, expand to show edits and commands, and switch live to individual calls', { skip: chromium }, async (t) => {
+  const { page, errors } = await mountV3Thread(t, { ...baseWorker, status: 'done' });
+  const entries: ThreadEntry[] = [
+    { id: 'u1', seq: 1, role: 'user', kind: 'text', text: 'Patch helper and test' },
+    { id: 'tool:sc1', seq: 2, role: 'assistant', kind: 'tool', name: 'Script', input: JSON.stringify({ script: '// Update helper and run tests' }), output: '[Script completed]', error: false, resultSeq: 5 },
+    {
+      id: 'tool:e1',
+      seq: 3,
+      role: 'assistant',
+      kind: 'tool',
+      name: 'Edit',
+      input: JSON.stringify({ file_path: '/repo/src/helper.ts', old_str: 'const x = 1;', new_str: 'const x = 2;' }),
+      output: 'Updated /repo/src/helper.ts',
+      error: false,
+      resultSeq: 5,
+      scriptId: 'tool:sc1',
+      stepId: 'sc1:0',
+      stepText: 'Update helper and run tests',
+    },
+    {
+      id: 'tool:x1',
+      seq: 4,
+      role: 'assistant',
+      kind: 'tool',
+      name: 'Execute',
+      input: JSON.stringify({ command: 'npm test', summary: 'Run tests' }),
+      output: '1 test failed',
+      error: true,
+      resultSeq: 5,
+      scriptId: 'tool:sc1',
+      stepId: 'sc1:0',
+      stepText: 'Update helper and run tests',
+    },
+    { id: 'a1', seq: 5, role: 'assistant', kind: 'text', text: 'Updated helper; one test failed.' },
+  ];
+  await page.evaluate(
+    ({ entries, rows }) => {
+      const w = window as any;
+      const req = w.sent.find((m: any) => m.t === 'thread.read')?.request ?? 'r1';
+      w.receive({ t: 'thread.snapshot', workerId: 'worker-1', request: req, sessionId: 'session-1', entries, hasMore: false, presentation: { version: 1, rows } });
+    },
+    { entries, rows: presentThread(entries, false) },
+  );
+
+  // Default mode: one collapsed step-group row with top-level statement + failure count.
+  const stepGroup = page.locator('[data-testid="step-group"]');
+  assert.equal(await stepGroup.count(), 1);
+  assert.match((await stepGroup.locator('.wt-sg-action').textContent()) ?? '', /Update helper and run tests/);
+  assert.match((await stepGroup.locator('.wt-sg-failed').textContent()) ?? '', /1 failed/);
+  assert.equal(await stepGroup.locator('.wt-sg-content').isVisible(), false, 'step starts collapsed');
+
+  // Click expands the step and reveals the nested Edit diff row and Execute row.
+  await stepGroup.locator('.wt-sg-trigger').click();
+  assert.equal(await stepGroup.locator('.wt-sg-trigger').getAttribute('aria-expanded'), 'true');
+  await stepGroup.locator('.wt-sg-content').waitFor({ state: 'visible' });
+  assert.equal(await stepGroup.locator('[data-testid="change-row"]').count(), 1);
+  assert.equal(await stepGroup.locator('[data-testid="execute-row"]').count(), 1);
+  // Opening the nested Edit row inside the step shows its diff table cleanly.
+  await stepGroup.locator('[data-testid="change-row"] .wt-tr-trigger').click();
+  await stepGroup.locator('.wt-diff-table').waitFor({ state: 'visible' });
+  // Turn-end file change summary is preserved on the presented reply row.
+  assert.equal(presentThread(entries, false).at(-1)?.kind === 'message' && (presentThread(entries, false).at(-1) as any).turnChanges?.count, 1);
+
+  // Switching the Thread setting to Individual calls updates live without reload.
+  await page.evaluate(() => {
+    const next = JSON.stringify({ steps: 'calls' });
+    const store = new Map<string, string>([['droid-office.thread-view', next]]);
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    window.dispatchEvent(new StorageEvent('storage', { key: 'droid-office.thread-view', newValue: next }));
+  });
+  assert.equal(await page.locator('[data-testid="step-group"]').count(), 0);
+  assert.equal(await page.locator('[data-testid="change-row"]').count(), 1);
+  assert.equal(await page.locator('[data-testid="execute-row"]').count(), 1);
+
+  await page.evaluate(() => (window as any).thread.dispose());
+  assert.deepEqual(errors, []);
+});

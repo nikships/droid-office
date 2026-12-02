@@ -151,6 +151,7 @@ private class Cards(
     val onFlip: (String, Boolean) -> Unit,
     val live: ((String) -> ToolCards.Live?)?,
     val livePhaseSince: Long?,
+    val groupToolSteps: Boolean,
 )
 
 /**
@@ -172,9 +173,10 @@ internal fun Activity(
     onFlip: (String, Boolean) -> Unit,
     live: ((String) -> ToolCards.Live?)? = null,
     livePhaseSince: Long? = null,
+    groupToolSteps: Boolean = true,
 ) {
     val first = a.id.removePrefix("activity:")
-    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onFlip, live, livePhaseSince)
+    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onFlip, live, livePhaseSince, groupToolSteps)
     Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
         if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
         a.turnChanges?.let { TurnChanges(a.id, it, floorDir, Modifier.padding(top = 8.dp)) }
@@ -187,7 +189,8 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
     val actions = remember(a) {
         a.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { b -> b.actions.map { it.id to (b to it) } }.toMap()
     }
-    for (seg in a.segments) key(seg.id) {
+    val segments = if (c.groupToolSteps && a.stepSegments.isNotEmpty()) a.stepSegments else a.segments
+    for (seg in segments) key(seg.id) {
         when (seg) {
             is ThreadSegment.Explore -> {
                 val isOpen = c.open[seg.id] ?: seg.open
@@ -236,6 +239,32 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
                     },
                 ) {
                     for (id in seg.actionIds) actions[id]?.let { (b, act) -> Tool(b, act, c, nested = true) }
+                }
+            }
+            is ThreadSegment.Step -> {
+                val hasPending = seg.actionIds.any { c.live?.invoke(it)?.waitingPermission == true }
+                val isOpen = c.open[seg.id] ?: ((seg.open || hasPending) && !c.asking)
+                SummaryGroup(
+                    action = seg.label, details = "", live = seg.live && !c.asking, isOpen = isOpen, onToggle = { c.onFlip(seg.id, isOpen) },
+                    toggleTag = Tags.Worker.threadCardGroupToggle(seg.id), tag = Tags.Worker.threadCardGroup(seg.id),
+                    capped = false, follows = seg.live,
+                    end = if (seg.failed > 0) {
+                        { Text("${seg.failed} failed", style = endStyle().copy(color = ThreadPalette.Danger)) }
+                    } else null,
+                ) {
+                    val shownPlans = mutableSetOf<String>()
+                    val rail = ThreadPalette.Border
+                    Column(
+                        Modifier.fillMaxWidth().padding(start = 6.dp).drawBehind {
+                            drawLine(rail, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
+                        }.padding(start = 12.dp),
+                    ) {
+                        for (id in seg.actionIds) {
+                            val (b, act) = actions[id] ?: continue
+                            val block = if (b.plan != null && shownPlans.add(b.id)) b else b.copy(plan = null)
+                            Tool(block, act, c, nested = true)
+                        }
+                    }
                 }
             }
         }

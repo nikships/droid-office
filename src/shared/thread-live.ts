@@ -95,9 +95,13 @@ const PLAN = /^Plan · \d+\/\d+/;
 const QUEUE_HEADING = /^\s*(?:Queued|Steering) messages:\s*$/;
 const MESSAGE = /^⛬\s*/;
 const THOUGHT = /^ {0,3}Thinking:\s*$/;
+const STEP_HEADER = /^ {0,3}╭ /;
 const RESULT = /^ {4}↳ ?/;
 const MORE = /^ {4}\.\.\. (\d+) more, Ctrl\+O to view/;
 const CONTINUED_ARGS = /^ {5,}&& /;
+const RAIL_RESULT = /^ {0,3}│ {2}↳ ?/;
+const RAIL_MORE = /^ {0,3}│ {2}\.\.\. (\d+) more, Ctrl\+O to view/;
+const RAIL_CONTINUED_ARGS = /^ {0,3}│ {4,}/;
 /** How far above the input box the spinner, plan and queue can reach. */
 const CHROME_REACH = 60;
 
@@ -207,12 +211,20 @@ export function effortId(label: string): string | undefined {
   return Object.keys(EFFORT_LABEL).find((id) => id !== 'off' && id !== 'none' && EFFORT_LABEL[id].toLowerCase() === wanted);
 }
 
-/** A tool call's first line: its name at the message's indent, its result lines under it. */
+const TOOL_HEADER_VARIANTS = [
+  { head: /^ {3}[A-Z][\w.:-]*(?: |$)/, result: RESULT, continued: CONTINUED_ARGS, lookahead: 8 },
+  { head: /^ {0,3}│ [A-Z][\w.:-]*(?: |$)/, result: RAIL_RESULT, continued: RAIL_CONTINUED_ARGS, lookahead: 16 },
+] as const;
+
+/** A tool call's first line: its name at the message's indent (or inside a Script step rail), its result lines under it. */
 function toolHeader(lines: readonly string[], i: number): boolean {
-  if (!/^ {3}[A-Z][\w.:-]*(?: |$)/.test(lines[i])) return false;
-  for (let j = i + 1; j < lines.length && j <= i + 8; j++) {
-    if (RESULT.test(lines[j])) return true;
-    if (!CONTINUED_ARGS.test(lines[j])) return false;
+  for (const variant of TOOL_HEADER_VARIANTS) {
+    if (!variant.head.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && j <= i + variant.lookahead; j++) {
+      if (variant.result.test(lines[j])) return true;
+      if (!variant.continued.test(lines[j])) return false;
+    }
+    return false;
   }
   return false;
 }
@@ -240,7 +252,7 @@ export function readScreenStream(transcript: readonly string[]): { kind: 'thinki
   const body: string[] = [];
   if (start === message && start !== thought) body.push(transcript[start].replace(MESSAGE, ''));
   for (let i = start + 1; i < transcript.length; i++) {
-    if (toolHeader(transcript, i) || MESSAGE.test(transcript[i]) || THOUGHT.test(transcript[i])) break;
+    if (STEP_HEADER.test(transcript[i]) || toolHeader(transcript, i) || MESSAGE.test(transcript[i]) || THOUGHT.test(transcript[i])) break;
     body.push(transcript[i]);
   }
   const text = paragraphs(body);
@@ -250,25 +262,31 @@ export function readScreenStream(transcript: readonly string[]): { kind: 'thinki
 
 /** The output the terminal shows under the last call of `name` whose arguments `matches` accepts. */
 export function readScreenToolOutput(transcript: readonly string[], name: string, matches: (args: string) => boolean = () => true): { output: string; more?: number } | undefined {
-  const head = new RegExp(`^ {3}${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: (.*))?$`);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const head = new RegExp(`^( {3}| {0,3}│ )${escaped}(?: (.*))?$`);
   for (let i = transcript.length - 1; i >= 0; i--) {
     const m = head.exec(transcript[i]);
     if (!m) continue;
+    const railed = m[1].includes('│');
     let j = i + 1;
-    const args = [m[1] ?? ''];
-    for (; j < transcript.length && CONTINUED_ARGS.test(transcript[j]); j++) args.push(transcript[j].trim());
+    const args = [m[2] ?? ''];
+    const argCont = railed ? RAIL_CONTINUED_ARGS : CONTINUED_ARGS;
+    const resPat = railed ? RAIL_RESULT : RESULT;
+    const morePat = railed ? RAIL_MORE : MORE;
+    const outCont = railed ? /^ {0,3}│ {4}/ : /^ {6}/;
+    for (; j < transcript.length && argCont.test(transcript[j]); j++) args.push(transcript[j].replace(/^ {0,3}│/, '').trim());
     if (!matches(args.join(' '))) continue;
     const out: string[] = [];
     let more: number | undefined;
     for (; j < transcript.length; j++) {
       const line = transcript[j];
-      const hidden = MORE.exec(line);
+      const hidden = morePat.exec(line);
       if (hidden) {
         more = Number(hidden[1]);
         break;
       }
-      if (RESULT.test(line)) out.push(line.replace(RESULT, ''));
-      else if (out.length && /^ {6}/.test(line)) out.push(line.slice(6));
+      if (resPat.test(line)) out.push(line.replace(resPat, ''));
+      else if (out.length && outCont.test(line)) out.push(line.replace(outCont, ''));
       else break;
     }
     if (!out.length) return undefined;

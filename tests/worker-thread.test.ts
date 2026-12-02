@@ -867,3 +867,71 @@ test("a Task call names its subagent's session, which reads like the worker's ow
     ['Found three files'],
   );
 });
+
+test('nested Script calls record scriptId, stepId and stepText from Droid 1.25 script_execution and scriptCalls', async (t) => {
+  const { reader, source } = await rig(t, [
+    text('prompt', 'Inspect and update the helper', 'user'),
+    message('outer', 'assistant', [{ type: 'tool_use', id: 'script-1', name: 'Script', input: { script: '// Read and edit helper\nawait tools.Read(...);\nawait tools.Edit(...);' } }]),
+    message(
+      'repl-1',
+      'assistant',
+      [
+        {
+          type: 'tool_use',
+          id: 'nested-1',
+          name: 'Read',
+          input: { file_path: '/repo/helper.ts' },
+          script_execution: { run_id: 'script-1', outer_tool_use_id: 'script-1', seen: 0 },
+        },
+        {
+          type: 'tool_use',
+          id: 'nested-2',
+          name: 'Edit',
+          input: { file_path: '/repo/helper.ts', old_str: 'a = 1', new_str: 'a = 2' },
+          script_execution: { run_id: 'script-1', outer_tool_use_id: 'script-1', seen: 1 },
+        },
+      ],
+      {
+        visibility: 'user_only',
+        scriptCalls: {
+          'nested-1': { site: 1, step: { offset: 0, text: 'Read and edit helper' } },
+          'nested-2': { site: 2, step: { offset: 0, text: 'Read and edit helper' } },
+        },
+      },
+    ),
+    message(
+      'repl-1-res',
+      'user',
+      [
+        { type: 'tool_result', tool_use_id: 'nested-1', content: 'const a = 1;' },
+        { type: 'tool_result', tool_use_id: 'nested-2', content: 'Updated /repo/helper.ts' },
+      ],
+      { visibility: 'user_only' },
+    ),
+    message('outer-res', 'user', [{ type: 'tool_result', tool_use_id: 'script-1', content: '[Script completed]' }]),
+  ]);
+  const page = await reader.read(source, undefined, false);
+  const readEntry = page.entries.find((e) => e.id === 'tool:nested-1');
+  const editEntry = page.entries.find((e) => e.id === 'tool:nested-2');
+  assert.equal(readEntry?.scriptId, 'tool:script-1');
+  assert.equal(readEntry?.stepId, 'script-1:0');
+  assert.equal(readEntry?.stepText, 'Read and edit helper');
+  assert.equal(editEntry?.scriptId, 'tool:script-1');
+  assert.equal(editEntry?.stepId, 'script-1:0');
+  assert.equal(editEntry?.stepText, 'Read and edit helper');
+  const activity = page.presentation?.rows.find((row) => row.kind === 'activity');
+  assert.ok(activity?.kind === 'activity');
+  assert.deepEqual(activity.stepSegments, [
+    {
+      kind: 'step',
+      id: 'step:script-1:0',
+      actionIds: ['tool:nested-1', 'tool:nested-2'],
+      label: 'Read and edit helper',
+      count: 2,
+      failed: 0,
+      live: false,
+      open: false,
+    },
+  ]);
+  assert.equal(activity.turnChanges?.count, 1);
+});

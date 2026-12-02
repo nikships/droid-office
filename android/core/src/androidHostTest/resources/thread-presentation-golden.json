@@ -6,8 +6,8 @@
     "presentation": "{ version: 1, rows: ThreadRow[] } on thread.snapshot. A client that gets a version it doesn't know, or none, says so and offers Raw TTY instead of guessing.",
     "message": "{ kind: 'message', id: entry id, from, to: its seq, role: 'user' | 'assistant', startsTurn: boolean (first assistant message after the owner's, or the first one: the only one that carries the worker's name), turnChanges?: TurnChanges }",
     "notice": "{ kind: 'notice', id: entry id, from, to: its seq, role, text: string (the copy shown), tone: 'quiet' | 'danger' | 'attachment' }",
-    "activity": "{ kind: 'activity', id: 'activity:' + first entry id, from, to: seqs of its first and last entry (hidden ones included), sourceIds: every entry it stands for, label: the closed line, state, live: newest while busy, open: false (the default disclosure), status?: cancellation and missing-result counts only, running?: newest working action's title while live, failed: { id, title, preview }[] (diagnostic metadata, never a callout), blocks: Block[], segments: Segment[], turnChanges?: TurnChanges }",
-    "segment": "Factory rows for the Activity, in order: { kind: 'explore', id, blockIds, actionIds, action, details, providers?, live, open } for exploration tools and their thoughts; { kind: 'thought', blockId }; { kind: 'tool', blockId, actionId }; { kind: 'repeat', id, actionIds, summaries, times, live, open } for repeating Execute summaries; or { kind: 'tasks', id, actionIds, label, settled, failed, live, open } for five or more consecutive Task calls. A live explore/repeat/tasks tail opens and later closes itself; tasks also start open when settled.",
+    "activity": "{ kind: 'activity', id: 'activity:' + first entry id, from, to: seqs of its first and last entry (hidden ones included), sourceIds: every entry it stands for, label: the closed line, state, live: newest while busy, open: false (the default disclosure), status?: cancellation and missing-result counts only, running?: newest working action's title while live, failed: { id, title, preview }[] (diagnostic metadata, never a callout), blocks: Block[], segments: Segment[], stepSegments?: Segment[], turnChanges?: TurnChanges }",
+    "segment": "Factory rows for the Activity, in order: { kind: 'explore', id, blockIds, actionIds, action, details, providers?, live, open } for exploration tools and their thoughts; { kind: 'thought', blockId }; { kind: 'tool', blockId, actionId }; { kind: 'repeat', id, actionIds, summaries, times, live, open } for repeating Execute summaries; { kind: 'tasks', id, actionIds, label, settled, failed, live, open } for five or more consecutive Task calls; or (in stepSegments only) { kind: 'step', id, actionIds, label, count, failed, live, open } for a Droid CLI 1.25+ top-level Script statement clustering all calls (including edits and commands) under it. A live explore/repeat/tasks tail opens and later closes itself; tasks also start open when settled; step rows start closed and shimmer while live.",
     "turnChanges": "{ count: files the turn's finished change cards changed, each counted once, additions, deletions, files: { path, shortPath, additions, deletions }[] (the first 20, in first-changed order) }, on the last message or Activity row of a turn that changed files, absent on the latest turn while busy",
     "thought": "{ kind: 'thought', id: entry id, preview: first non-blank line, asterisks stripped, clipped to 120, live: busy and the last entry, open: false }",
     "tools": "{ kind: 'tools', id: 'tools:' + first visible entry id of the block, label, state, live, open: false, card?: 'change' | 'command' | 'delegate' (single-action V3 card block; absent on grouped exploration blocks), actions: Action[], plan?: { done, active, text }[] (the run's plan, only when it changed since the last one shown) }",
@@ -4216,6 +4216,380 @@
           "to": 2,
           "role": "assistant",
           "startsTurn": true
+        }
+      ]
+    },
+    {
+      "name": "droid_1_25_script_steps",
+      "busy": false,
+      "entries": [
+        {
+          "id": "u1:0",
+          "seq": 0,
+          "role": "user",
+          "kind": "text",
+          "text": "Update helper and run tests"
+        },
+        {
+          "id": "th1:0",
+          "seq": 1,
+          "role": "assistant",
+          "kind": "thinking",
+          "text": "Read the helper first."
+        },
+        {
+          "id": "tool:sc1",
+          "seq": 2,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Script",
+          "input": "{\n  \"script\": \"// Read helper files\\nawait tools.Read(...);\"\n}",
+          "output": "[Script completed]",
+          "error": false,
+          "resultSeq": 5
+        },
+        {
+          "id": "tool:r1",
+          "seq": 3,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Read",
+          "input": "{\n  \"file_path\": \"/repo/src/helper.ts\"\n}",
+          "output": "export const x = 1;",
+          "error": false,
+          "resultSeq": 5,
+          "scriptId": "tool:sc1",
+          "stepId": "sc1:0",
+          "stepText": "Read helper files"
+        },
+        {
+          "id": "tool:g1",
+          "seq": 4,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Grep",
+          "input": "{\n  \"pattern\": \"helper\",\n  \"path\": \"/repo/src\"\n}",
+          "output": "src/helper.ts:1",
+          "error": false,
+          "resultSeq": 5,
+          "scriptId": "tool:sc1",
+          "stepId": "sc1:0",
+          "stepText": "Read helper files"
+        },
+        {
+          "id": "th2:0",
+          "seq": 5,
+          "role": "assistant",
+          "kind": "thinking",
+          "text": "Now patch and verify."
+        },
+        {
+          "id": "tool:sc2",
+          "seq": 6,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Script",
+          "input": "{\n  \"script\": \"// Edit helper and run tests\\n...\"\n}",
+          "output": "[Script completed]",
+          "error": false,
+          "resultSeq": 9
+        },
+        {
+          "id": "tool:e1",
+          "seq": 7,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Edit",
+          "input": "{\n  \"file_path\": \"/repo/src/helper.ts\",\n  \"old_str\": \"export const x = 1;\",\n  \"new_str\": \"export const x = 2;\"\n}",
+          "output": "Updated /repo/src/helper.ts",
+          "error": false,
+          "resultSeq": 9,
+          "scriptId": "tool:sc2",
+          "stepId": "sc2:0",
+          "stepText": "Edit helper and run tests"
+        },
+        {
+          "id": "tool:x1",
+          "seq": 8,
+          "role": "assistant",
+          "kind": "tool",
+          "name": "Execute",
+          "input": "{\n  \"command\": \"npm test\",\n  \"summary\": \"Run test suite\"\n}",
+          "output": "ok 1",
+          "error": false,
+          "resultSeq": 9,
+          "scriptId": "tool:sc2",
+          "stepId": "sc2:0",
+          "stepText": "Edit helper and run tests"
+        },
+        {
+          "id": "a1:0",
+          "seq": 9,
+          "role": "assistant",
+          "kind": "text",
+          "text": "Updated helper.ts and tests pass."
+        }
+      ],
+      "expected": [
+        {
+          "kind": "message",
+          "id": "u1:0",
+          "from": 0,
+          "to": 0,
+          "role": "user",
+          "startsTurn": false
+        },
+        {
+          "kind": "activity",
+          "id": "activity:th1:0",
+          "from": 1,
+          "to": 8,
+          "sourceIds": [
+            "th1:0",
+            "tool:sc1",
+            "tool:r1",
+            "tool:g1",
+            "th2:0",
+            "tool:sc2",
+            "tool:e1",
+            "tool:x1"
+          ],
+          "label": "Read a file · Searched the code · Edited a file · 1 more",
+          "state": "complete",
+          "live": false,
+          "open": false,
+          "failed": [],
+          "blocks": [
+            {
+              "kind": "thought",
+              "id": "th1:0",
+              "preview": "Read the helper first.",
+              "live": false,
+              "open": false
+            },
+            {
+              "kind": "tools",
+              "id": "tools:tool:r1",
+              "label": "Read a file · Searched the code",
+              "state": "complete",
+              "live": false,
+              "open": false,
+              "actions": [
+                {
+                  "id": "tool:r1",
+                  "title": "Read helper.ts",
+                  "detail": "/repo/src/helper.ts",
+                  "category": "read",
+                  "state": "complete",
+                  "status": "",
+                  "arguments": {
+                    "label": "Arguments"
+                  },
+                  "result": "Result",
+                  "open": false,
+                  "icon": "read",
+                  "verb": "Read",
+                  "subject": ".../repo/src/helper.ts"
+                },
+                {
+                  "id": "tool:g1",
+                  "title": "Searched for “helper”",
+                  "detail": "/repo/src",
+                  "category": "search",
+                  "state": "complete",
+                  "status": "",
+                  "arguments": {
+                    "label": "Arguments"
+                  },
+                  "result": "Result",
+                  "open": false,
+                  "icon": "search",
+                  "verb": "Grepped for",
+                  "subject": "\"helper\" in /repo/src"
+                }
+              ]
+            },
+            {
+              "kind": "thought",
+              "id": "th2:0",
+              "preview": "Now patch and verify.",
+              "live": false,
+              "open": false
+            },
+            {
+              "kind": "tools",
+              "id": "tools:tool:e1",
+              "label": "Edited a file",
+              "state": "complete",
+              "live": false,
+              "open": false,
+              "card": "change",
+              "actions": [
+                {
+                  "id": "tool:e1",
+                  "title": "Edited helper.ts",
+                  "detail": "/repo/src/helper.ts",
+                  "category": "edit",
+                  "state": "complete",
+                  "status": "",
+                  "arguments": {
+                    "label": "Arguments"
+                  },
+                  "result": "Result",
+                  "open": false,
+                  "card": "change",
+                  "changes": [
+                    {
+                      "path": "/repo/src/helper.ts",
+                      "shortPath": "/repo/src/helper.ts",
+                      "kind": "modified",
+                      "additions": 1,
+                      "deletions": 1,
+                      "generated": false,
+                      "lines": [
+                        {
+                          "kind": "hunk",
+                          "text": "@@"
+                        },
+                        {
+                          "kind": "del",
+                          "text": "export const x = 1;"
+                        },
+                        {
+                          "kind": "add",
+                          "text": "export const x = 2;"
+                        }
+                      ],
+                      "open": false
+                    }
+                  ],
+                  "icon": "edit",
+                  "verb": "Edit 2 lines",
+                  "subject": "helper.ts",
+                  "failedLabel": "Error editing file"
+                }
+              ]
+            },
+            {
+              "kind": "tools",
+              "id": "tools:tool:x1",
+              "label": "Ran a command",
+              "state": "complete",
+              "live": false,
+              "open": false,
+              "card": "command",
+              "actions": [
+                {
+                  "id": "tool:x1",
+                  "title": "Run test suite",
+                  "category": "command",
+                  "state": "complete",
+                  "status": "",
+                  "arguments": {
+                    "label": "Command",
+                    "field": "command"
+                  },
+                  "result": "Result",
+                  "open": false,
+                  "card": "command",
+                  "command": {
+                    "command": "npm test",
+                    "summary": "Run test suite"
+                  },
+                  "icon": "terminal",
+                  "verb": "",
+                  "subject": "Run test suite",
+                  "failedLabel": "Command failed"
+                }
+              ]
+            }
+          ],
+          "segments": [
+            {
+              "kind": "explore",
+              "id": "explore:th1:0",
+              "blockIds": [
+                "th1:0",
+                "tools:tool:r1",
+                "th2:0"
+              ],
+              "actionIds": [
+                "tool:r1",
+                "tool:g1"
+              ],
+              "action": "Explored",
+              "details": "2 searches and thought 2 times",
+              "live": false,
+              "open": false
+            },
+            {
+              "kind": "tool",
+              "blockId": "tools:tool:e1",
+              "actionId": "tool:e1"
+            },
+            {
+              "kind": "tool",
+              "blockId": "tools:tool:x1",
+              "actionId": "tool:x1"
+            }
+          ],
+          "stepSegments": [
+            {
+              "kind": "thought",
+              "blockId": "th1:0"
+            },
+            {
+              "kind": "step",
+              "id": "step:sc1:0",
+              "actionIds": [
+                "tool:r1",
+                "tool:g1"
+              ],
+              "label": "Read helper files",
+              "count": 2,
+              "failed": 0,
+              "live": false,
+              "open": false
+            },
+            {
+              "kind": "thought",
+              "blockId": "th2:0"
+            },
+            {
+              "kind": "step",
+              "id": "step:sc2:0",
+              "actionIds": [
+                "tool:e1",
+                "tool:x1"
+              ],
+              "label": "Edit helper and run tests",
+              "count": 2,
+              "failed": 0,
+              "live": false,
+              "open": false
+            }
+          ]
+        },
+        {
+          "kind": "message",
+          "id": "a1:0",
+          "from": 9,
+          "to": 9,
+          "role": "assistant",
+          "startsTurn": true,
+          "turnChanges": {
+            "count": 1,
+            "additions": 1,
+            "deletions": 1,
+            "files": [
+              {
+                "path": "/repo/src/helper.ts",
+                "shortPath": "/repo/src/helper.ts",
+                "additions": 1,
+                "deletions": 1
+              }
+            ]
+          }
         }
       ]
     }

@@ -21,12 +21,14 @@ const PERMISSION = [
   '  ↑↓ navigate   Enter select   Esc cancel   Alt/Option+E to inspect approval details',
 ];
 const QUESTION = [...history, '   Ask User', '   Which do you pick: red or blue?', '', '   1. Red', '   2. Blue', '   Or type your own answer...', '', '   ↑/↓ Navigate • Space/Enter/1–9 Select • ESC stop agent'];
+const QUESTION_125 = [...history, '   Ask User', '   Review your answers', '', '   Which view?', '   → Top-level statements', '', '   ❯ Submit answers', '', '   Enter submit   ⇧Tab edit   Esc stop Droid'];
 
 test("Droid's screen says whether it's busy, asking or at rest", () => {
   assert.equal(readDroidScreen(BUSY), 'busy');
   assert.equal(readDroidScreen(IDLE), 'idle');
   assert.equal(readDroidScreen(PERMISSION), 'asking');
   assert.equal(readDroidScreen(QUESTION), 'asking');
+  assert.equal(readDroidScreen(QUESTION_125), 'asking');
   // Trailing blank rows under the cursor don't push its live area out of view.
   assert.equal(readDroidScreen([...BUSY, '', '', '', '', '', '', '', '', '', '']), 'busy');
 });

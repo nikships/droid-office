@@ -31,6 +31,12 @@ export interface ThreadEntry {
   tookMs?: number;
   /** A Task call's: the session of the subagent it started (`thread.read` with `child`). */
   child?: string;
+  /** A nested Script call's: its parent Script entry id (`tool:<outer_tool_use_id>`). */
+  scriptId?: string;
+  /** A nested Script call's: stable id for the top-level statement cluster it ran under. */
+  stepId?: string;
+  /** A nested Script call's: the top-level statement label Droid CLI clustered it under. */
+  stepText?: string;
 }
 
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;

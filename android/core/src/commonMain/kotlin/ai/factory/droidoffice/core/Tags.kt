@@ -687,6 +687,7 @@ object Tags {
         const val STAY_CONNECTED = "settings.stay_connected"
         const val NOTIFY_NEEDS_INPUT = "settings.notify_needs_input"
         const val NOTIFY_DONE = "settings.notify_done"
+        const val GROUP_TOOL_STEPS = "settings.group_tool_steps"
         const val HAPTICS = "settings.haptics"
         const val FORGET_DIALOG = "forget.dialog"
         const val FORGET_CONFIRM = "forget.confirm"

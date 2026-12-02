@@ -178,6 +178,7 @@ class ThreadGoldenTest {
                         })
                     }
                     if (r.segments.isNotEmpty()) put("segments", buildJsonArray { r.segments.forEach { add(encode(it)) } })
+                    if (r.stepSegments.isNotEmpty()) put("stepSegments", buildJsonArray { r.stepSegments.forEach { add(encode(it)) } })
                     r.turnChanges?.let { put("turnChanges", encode(it)) }
                 }
             }
@@ -222,6 +223,16 @@ class ThreadGoldenTest {
                     put("actionIds", strings(s.actionIds))
                     put("label", s.label)
                     put("settled", s.settled)
+                    put("failed", s.failed)
+                    put("live", s.live)
+                    put("open", s.open)
+                }
+                is ThreadSegment.Step -> {
+                    put("kind", "step")
+                    put("id", s.id)
+                    put("actionIds", strings(s.actionIds))
+                    put("label", s.label)
+                    put("count", s.count)
                     put("failed", s.failed)
                     put("live", s.live)
                     put("open", s.open)

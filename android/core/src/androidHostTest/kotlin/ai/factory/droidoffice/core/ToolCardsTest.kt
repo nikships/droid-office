@@ -180,4 +180,30 @@ class ToolCardsTest {
         assertEquals(ToolCards.Glyph.Bot, ToolCards.glyph("delegate"))
         assertEquals(ToolCards.Glyph.File, ToolCards.glyph("anything else"))
     }
+
+    @Test
+    fun activitiesDecodeClusteredStepSegmentsAlongsideStandardSegments() {
+        val row = ThreadPresentation.row(
+            OfficeJson.parseToJsonElement(
+                """
+                {"kind":"activity","id":"activity:t1","from":1,"to":3,"sourceIds":["t1","t2"],"label":"x","state":"failed","live":false,"open":false,
+                 "blocks":[{"kind":"tools","id":"tools:t1","label":"x","state":"failed","live":false,"open":false,
+                   "actions":[{"id":"t1","title":"Read a.ts","category":"read","state":"complete","status":"","result":"Result"},
+                              {"id":"t2","title":"Ran","category":"command","state":"failed","status":"","result":"Error","card":"command"}]}],
+                 "segments":[{"kind":"explore","id":"explore:t1","blockIds":["tools:t1"],"actionIds":["t1"],"action":"Explored","details":"1 file","live":false,"open":false},
+                             {"kind":"tool","blockId":"tools:t1","actionId":"t2"}],
+                 "stepSegments":[{"kind":"step","id":"step:sc1:0","actionIds":["t1","t2"],"label":"Inspect a.ts and run tests","count":2,"failed":1,"live":false,"open":false}]}
+                """.trimIndent(),
+            ),
+        ) as ThreadRow.Activity
+        assertEquals(2, row.segments.size)
+        val step = row.stepSegments.single() as ThreadSegment.Step
+        assertEquals("step:sc1:0", step.id)
+        assertEquals(listOf("t1", "t2"), step.actionIds)
+        assertEquals("Inspect a.ts and run tests", step.label)
+        assertEquals(2, step.count)
+        assertEquals(1, step.failed)
+        assertEquals(false, step.live)
+        assertEquals(false, step.open)
+    }
 }

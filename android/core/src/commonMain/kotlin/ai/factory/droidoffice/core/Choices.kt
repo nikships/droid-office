@@ -28,8 +28,8 @@ object Choices {
     private const val QUESTION_REACH = 48
     private val QUESTION_BOUNDARY = Regex("""Ask User|[→●○]|\[question]|^(?:[~/]|https?://)""", RegexOption.IGNORE_CASE)
     private val QUESTION_MARK = Regex("""\?(\s|$)""")
-    private val REVIEW_FOOTER = Regex("""^←/⇧Tab Edit answers\s*[•·]\s*Enter Submit\s*(?:[•·]\s*)?ESC stop agent$""", RegexOption.IGNORE_CASE)
-    private val REVIEW_SUBMIT = Regex("""^❯\s+Submit answers$""")
+    private val REVIEW_FOOTER = Regex("""^(?:←/⇧Tab Edit answers\s*[•·]\s*Enter Submit\s*(?:[•·]\s*)?ESC stop agent|Enter submit(?:(?:\s*[•·]\s*|\s+)(?:(?:←/)?⇧Tab edit|← edit|Esc (?:stop Droid|stop agent|back)|Ctrl\+X skip))+)$""", RegexOption.IGNORE_CASE)
+    private val REVIEW_SUBMIT = Regex("""^[❯›>]\s+Submit answers$""")
 
     private fun questionBoundary(line: String): Boolean =
         line.isBlank() || OPTION.matches(line) || QUESTION_BOUNDARY.containsMatchIn(line) || line.none(Char::isLetter)
@@ -150,7 +150,7 @@ object Choices {
     }
 
     /** Droid's key hints once its own-answer row has the highlight: "Enter Submit answer • ← back to options". */
-    private val TEXT_ROW = Regex("""Enter (Submit|Add) answer|back to options""", RegexOption.IGNORE_CASE)
+    private val TEXT_ROW = Regex("""Enter (Submit|Add) answer|back to options|\bEnter add\b|⇧Enter newline""", RegexOption.IGNORE_CASE)
     private val ACTION_ROW = Regex("""^([>❯›▸▶→●◉]\s*)?(Next|Submit)(\s.*)?$""", RegexOption.IGNORE_CASE)
 
     /**
