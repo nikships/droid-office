@@ -20,6 +20,7 @@ import ai.factory.droidoffice.session.OfficeConnection
 import ai.factory.droidoffice.session.Pairer
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.update.GitHubUpdates
+import ai.factory.droidoffice.update.PackageSessionInstaller
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +68,7 @@ class AppGraph(val app: Application) {
     val visibility = AppVisibility()
     val answers = Answers(connection)
     val alerts = Alerts(app, scope, connection, store, visibility)
-    val updates = UpdateController(scope, GitHubUpdates(app, connection::appRelease))
+    val updates = UpdateController(scope, GitHubUpdates(app, connection::appRelease), PackageSessionInstaller(app))
     val appVersion = BuildConfig.VERSION_NAME
     val backgroundConnectionNote = "Keep the connection open in the background, so alerts come even with the app closed. Shows a quiet ongoing notification."
 
@@ -94,6 +95,7 @@ class AppGraph(val app: Application) {
             override fun onStart(owner: LifecycleOwner) {
                 visibility.set(true)
                 connection.hold(UI_HOLD)
+                updates.reconcileInstall()
                 if (store.snapshot.value.settings.stayConnected) StayConnectedService.start(app)
             }
 
