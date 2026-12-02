@@ -1,0 +1,15 @@
+   Ask User
+   ● Display mode → ● Default → ● Edits & cmds → Submit
+
+   Review your answers
+
+   How should clustered steps render in top-level statement mode?
+   → Collapsible step row (Recommended)
+   Which view should be the default in Thread view?
+   → Top-level statements (Recommended)
+   How should edits and commands inside a clustered step behave in top-level statement mode?
+   → Cluster all tools in step (Recommended)
+
+   ❯ Submit answers
+
+   Enter submit   ⇧Tab edit   Esc stop Droid

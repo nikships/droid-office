@@ -8,6 +8,7 @@ export const THREAD_FONTS = ['sans', 'serif', 'mono'] as const;
 export const THREAD_SPACINGS = ['compact', 'default', 'relaxed'] as const;
 export const THREAD_WIDTHS = ['narrow', 'default', 'wide', 'full'] as const;
 export const THREAD_WORK = ['steps', 'fold'] as const;
+export const THREAD_STEPS = ['statements', 'calls'] as const;
 export const THREAD_TOOLS = ['folded', 'open'] as const;
 export const THREAD_THINKING = ['hidden', 'folded', 'open'] as const;
 
@@ -18,11 +19,13 @@ export interface ThreadViewPrefs {
   width: (typeof THREAD_WIDTHS)[number];
   /** Whether the tool calls and thoughts between assistant messages show each step or fold into one line. */
   work: (typeof THREAD_WORK)[number];
+  /** Whether Droid's grouped Script steps show as one collapsible top-level statement or as individual tool calls. */
+  steps: (typeof THREAD_STEPS)[number];
   tools: (typeof THREAD_TOOLS)[number];
   thinking: (typeof THREAD_THINKING)[number];
 }
 
-export const THREAD_VIEW_DEFAULTS: Readonly<ThreadViewPrefs> = Object.freeze({ textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'steps', tools: 'folded', thinking: 'folded' });
+export const THREAD_VIEW_DEFAULTS: Readonly<ThreadViewPrefs> = Object.freeze({ textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'steps', steps: 'statements', tools: 'folded', thinking: 'folded' });
 
 const OPTIONS: PrefOptions<ThreadViewPrefs> = {
   textSize: THREAD_TEXT_SIZES,
@@ -30,6 +33,7 @@ const OPTIONS: PrefOptions<ThreadViewPrefs> = {
   spacing: THREAD_SPACINGS,
   width: THREAD_WIDTHS,
   work: THREAD_WORK,
+  steps: THREAD_STEPS,
   tools: THREAD_TOOLS,
   thinking: THREAD_THINKING,
 };
@@ -65,4 +69,4 @@ export function threadViewVars(prefs: ThreadViewPrefs): Record<string, string> {
 }
 
 /** What the choices that change how a row is built come to; a row painted under another key is painted again. */
-export const threadViewRowKey = (prefs: ThreadViewPrefs): string => `${prefs.work}:${prefs.tools}:${prefs.thinking}`;
+export const threadViewRowKey = (prefs: ThreadViewPrefs): string => `${prefs.work}:${prefs.steps}:${prefs.tools}:${prefs.thinking}`;

@@ -205,6 +205,7 @@ internal fun Thread(
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val data by connection.data.collectAsStateWithLifecycle()
+    val store by graph.store.snapshot.collectAsStateWithLifecycle()
     val effectiveFloor = data.workerFloorId(w.id) ?: data.floorId
     // A new feed per office, floor and worker (the Orchestrator's is the building's): its request ids are its own, so no other's answers land here.
     val floorScope = MissionControl.floorScope(effectiveFloor, w.id)
@@ -597,6 +598,7 @@ internal fun Thread(
                                         { id: String -> ToolCards.live(snapshot.tools, id) }
                                     },
                                     livePhaseSince = live?.phaseSince,
+                                    groupToolSteps = store.settings.groupToolSteps,
                                 )
                             }
                         }

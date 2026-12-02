@@ -34,6 +34,8 @@ const MAX_TRAILING = 6;
 const MAX_GAP = 24;
 const QUESTION_REACH = 48;
 const QUESTION_BOUNDARY = /Ask User|[→●○]|\[question\]|^(?:[~/]|https?:\/\/)/i;
+const REVIEW_SUBMIT = /^[❯›>]\s+Submit answers$/;
+const REVIEW_FOOTER = /^(?:←\/⇧Tab Edit answers\s*[•·]\s*Enter Submit\s*(?:[•·]\s*)?ESC stop agent|Enter submit(?:(?:\s*[•·]\s*|\s+)(?:(?:←\/)?⇧Tab edit|← edit|Esc (?:stop Droid|stop agent|back)|Ctrl\+X skip))+)$/i;
 
 function questionBoundary(line: string): boolean {
   return !line || OPTION.test(line) || QUESTION_BOUNDARY.test(line) || !/\p{L}/u.test(line);
@@ -73,14 +75,14 @@ export function readMenu(lines: readonly string[]): Menu | undefined {
   if (lastContent < 0) return undefined;
   const review = clean.lastIndexOf('Review your answers');
   if (review >= 0) {
-    const submit = clean.map((line) => /^❯\s+Submit answers$/.test(line)).lastIndexOf(true);
+    const submit = clean.map((line) => REVIEW_SUBMIT.test(line)).lastIndexOf(true);
     const summary = clean.slice(review + 1, submit).filter((line) => line.trim());
     // Droid wraps the footer at phone widths and drops the separator at the line break.
     const footer = clean
       .slice(submit + 1, lastContent + 1)
       .filter((line) => line.trim())
       .join(' ');
-    if (submit > review && summary.some((line) => /^→\s+\S/.test(line)) && /^←\/⇧Tab Edit answers\s*[•·]\s*Enter Submit\s*(?:[•·]\s*)?ESC stop agent$/i.test(footer))
+    if (submit > review && summary.some((line) => /^→\s+\S/.test(line)) && REVIEW_FOOTER.test(footer))
       return { question: 'Review your answers', choices: [{ number: 1, label: 'Submit answers' }], pointer: 0, freeText: false, review: summary };
   }
   let last = -1;
@@ -204,7 +206,7 @@ export function menuTextKeys(menu: Menu, text: string): string | undefined {
   return ASK_KEYS.DOWN.repeat(menu.choices.length - from) + line + ASK_KEYS.ENTER;
 }
 
-const TEXT_ROW = /Enter (?:Submit|Add) answer|back to options/i;
+const TEXT_ROW = /Enter (?:Submit|Add) answer|back to options|\bEnter add\b|⇧Enter newline/i;
 /** Whether the bottom of the screen shows Droid's hints for typing an answer. */
 export function menuOnTextRow(lines: readonly string[]): boolean {
   return lines

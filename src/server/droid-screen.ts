@@ -26,7 +26,7 @@ const LIVE_ROWS = 8;
 const ABOVE_BOX_ROWS = 8;
 
 /** A permission prompt ("Alt/Option+E to inspect approval details") or an AskUser dialog. */
-const ASKING = /inspect approval details|ESC stop agent/i;
+const ASKING = /inspect approval details|ESC stop (?:agent|droid)/i;
 /** The spinner line of a turn: "Thinking... (Press ESC to stop)", "Planning 2 actions (Please wait)". */
 const BUSY = /Press ESC to stop|^\s*[\u2800-\u28ff]\s+.+\(Please wait\)\s*$/i;
 /** The footer under the input box, shown only when no dialog covers it (a dialog's key hints are its last row instead). */

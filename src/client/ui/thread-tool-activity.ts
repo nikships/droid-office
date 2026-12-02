@@ -28,6 +28,8 @@ export interface ThreadActivityContext extends ThreadCardRenderContext {
   thought: (block: ThoughtBlock, entry: ThreadEntry | undefined) => HTMLElement | null;
   /** Tool rows and summary groups start open (the owner's Tool calls choice); a row they opened or closed by hand still wins. */
   toolsOpen?: boolean;
+  /** Group Droid's Script tool calls under their collapsible top-level statements (default true). */
+  clusterSteps?: boolean;
   /** Show every call directly, without hiding it inside an exploration, repeated command or task group. */
   flatTools?: boolean;
   /** The live overlay for a canonical tool id, while it runs. */
@@ -411,7 +413,7 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     return [genericRow(action, entry, ctx, row.live, asking, nested)];
   };
 
-  let segments = row.segments ?? plainSegments(row.blocks);
+  let segments = (ctx.clusterSteps !== false && row.stepSegments?.length ? row.stepSegments : row.segments) ?? plainSegments(row.blocks);
   if (ctx.flatTools) {
     const order = new Map(row.sourceIds.map((id, index) => [id, index]));
     const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
@@ -446,11 +448,16 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
       node.append(summaryGroup({ ...group, action: segment.action, details: segment.details, lead: providers, rows, testId: 'explore-group' }));
     } else if (segment.kind === 'repeat') {
       const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
-      node.append(summaryGroup({ ...group, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: toolGlyph('terminal', 14), rows, testId: 'repeat-group' }));
+      node.append(summaryGroup({ ...group, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: toolGlyph('terminal', 14), rows, capped: false, testId: 'repeat-group' }));
+    } else if (segment.kind === 'step') {
+      const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
+      const pending = segment.actionIds.some((id) => ctx.live?.(id)?.phase === 'waiting_permission');
+      const end = segment.failed ? h('span.wt-sg-meta', {}, h('span.wt-sg-failed', {}, `${segment.failed} failed`)) : null;
+      node.append(summaryGroup({ ...group, open: (segment.open || pending) && !asking, action: segment.label, details: '', headerEnd: end, rows, capped: false, testId: 'step-group' }));
     } else {
       const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
       const end = h('span.wt-sg-meta', {}, segment.failed ? h('span.wt-sg-failed', {}, `${segment.failed} failed`) : null, h('span.wt-sg-count', {}, `${segment.settled}/${segment.actionIds.length}`));
-      node.append(summaryGroup({ ...group, action: segment.label, details: '', lead: toolGlyph('bot', 14), headerEnd: end, rows, testId: 'tasks-group' }));
+      node.append(summaryGroup({ ...group, action: segment.label, details: '', lead: toolGlyph('bot', 14), headerEnd: end, rows, capped: false, testId: 'tasks-group' }));
     }
   }
 

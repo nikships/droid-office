@@ -126,7 +126,8 @@ export type ThreadSegment =
   | { kind: 'thought'; blockId: string }
   | { kind: 'tool'; blockId: string; actionId: string }
   | { kind: 'repeat'; id: string; actionIds: string[]; summaries: string[]; times: number; live: boolean; open: boolean }
-  | { kind: 'tasks'; id: string; actionIds: string[]; label: string; settled: number; failed: number; live: boolean; open: boolean };
+  | { kind: 'tasks'; id: string; actionIds: string[]; label: string; settled: number; failed: number; live: boolean; open: boolean }
+  | { kind: 'step'; id: string; actionIds: string[]; label: string; count: number; failed: number; live: boolean; open: boolean };
 export interface ThreadFailure {
   id: string;
   title: string;
@@ -192,6 +193,8 @@ export type ThreadRow =
       /** No longer produced: segments say how blocks group. Kept for older offices' snapshots. */
       groups?: ThreadToolGroup[];
       segments?: ThreadSegment[];
+      /** Clustered Script steps in order, present only when the Activity contains top-level Script statements. */
+      stepSegments?: ThreadSegment[];
       turnChanges?: ThreadTurnChanges;
     };
 
@@ -471,6 +474,11 @@ function scriptFailureCause(entry: ThreadEntry, children: ThreadEntry[]): string
 }
 
 function scriptChildren(source: ThreadEntry[], at: number): ThreadEntry[] {
+  const scriptId = source[at]?.id;
+  if (scriptId) {
+    const owned = source.filter((entry) => entry.kind === 'tool' && entry.scriptId === scriptId);
+    if (owned.length) return owned;
+  }
   const following = source.slice(at + 1);
   const nextScript = following.findIndex((entry) => entry.kind === 'tool' && leaf(entry.name) === 'script');
   return (nextScript < 0 ? following : following.slice(0, nextScript)).filter((entry) => entry.kind === 'tool');
@@ -864,6 +872,111 @@ function activitySegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap
   return folded;
 }
 
+/**
+ * The Activity's blocks grouped by Droid CLI 1.25+ top-level Script statements (`stepSegments`).
+ * Consecutive actions sharing a step collapse into one `step` segment (including edits, commands and
+ * any failed Script wrapper repeating a child's error); non-step calls and thoughts between steps keep
+ * their normal `explore` / `thought` / `tool` / `repeat` / `tasks` segments. Returns undefined when
+ * the Activity has no Script steps so older snapshots stay compact.
+ */
+function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, live: boolean): ThreadSegment[] | undefined {
+  const raws = new Map([...actionsOf.values()].flat().map((action) => [action.entry.id, action] as const));
+  const stepOf = (action: ThreadAction | undefined): { id: string; text: string } | undefined => {
+    if (!action) return undefined;
+    if (action.entry.stepId && action.entry.stepText) return { id: action.entry.stepId, text: action.entry.stepText };
+    if (action.causedBy) {
+      const cause = raws.get(action.causedBy);
+      if (cause?.entry.stepId && cause.entry.stepText) return { id: cause.entry.stepId, text: cause.entry.stepText };
+    }
+    return undefined;
+  };
+  if (![...raws.values()].some((action) => stepOf(action))) return undefined;
+
+  const segments: ThreadSegment[] = [];
+  const seenStepIds = new Set<string>();
+  let plainBlocks: ThreadBlock[] = [];
+  let plainActions = new Map<string, ThreadAction[]>();
+  let currentStep: { stepId: string; label: string; items: { action: ThreadAction; model: ThreadModelAction }[] } | undefined;
+
+  const flushPlain = () => {
+    if (!plainBlocks.length) return;
+    segments.push(...activitySegments(plainBlocks, plainActions, false));
+    plainBlocks = [];
+    plainActions = new Map();
+  };
+
+  const flushStep = () => {
+    if (!currentStep) return;
+    const { stepId, label, items } = currentStep;
+    currentStep = undefined;
+    const baseId = `step:${stepId}`;
+    const id = seenStepIds.has(baseId) ? `${baseId}:${items[0].model.id}` : baseId;
+    seenStepIds.add(id);
+    const real = items.filter((item) => !item.model.causedBy);
+    const working = live && items.some((item) => item.model.state === 'working');
+    segments.push({
+      kind: 'step',
+      id,
+      actionIds: items.map((item) => item.model.id),
+      label,
+      count: real.length || items.length,
+      failed: real.filter((item) => item.model.state === 'failed').length,
+      live: working,
+      open: false,
+    });
+  };
+
+  for (const block of blocks) {
+    if (block.kind === 'thought') {
+      flushStep();
+      plainBlocks.push(block);
+      continue;
+    }
+    const raw = actionsOf.get(block.id) ?? [];
+    let pendingModels: ThreadModelAction[] = [];
+    let pendingRaw: ThreadAction[] = [];
+    const flushPendingPlain = () => {
+      if (!pendingModels.length) return;
+      plainBlocks.push({ ...block, actions: pendingModels });
+      plainActions.set(block.id, pendingRaw);
+      pendingModels = [];
+      pendingRaw = [];
+    };
+    for (const [index, model] of block.actions.entries()) {
+      const action = raw[index];
+      const step = stepOf(action);
+      if (!step || !action) {
+        flushStep();
+        pendingModels.push(model);
+        if (action) pendingRaw.push(action);
+        continue;
+      }
+      flushPendingPlain();
+      flushPlain();
+      if (currentStep?.stepId !== step.id) {
+        flushStep();
+        currentStep = { stepId: step.id, label: step.text, items: [] };
+      }
+      currentStep.items.push({ action, model });
+    }
+    flushPendingPlain();
+  }
+  flushStep();
+  flushPlain();
+
+  const tail = segments.at(-1);
+  if (live && tail && (tail.kind === 'explore' || tail.kind === 'repeat' || tail.kind === 'tasks')) {
+    tail.live = true;
+    tail.open = true;
+    if (tail.kind === 'explore') {
+      const calls = tail.actionIds.map((id) => raws.get(id)).filter((action): action is ThreadAction => !!action);
+      const thoughts = tail.blockIds.filter((id) => blocks.find((block) => block.id === id)?.kind === 'thought').length;
+      Object.assign(tail, exploreLabel(calls, thoughts, true));
+    }
+  }
+  return segments;
+}
+
 /** Repeating Execute summaries and long runs of Task calls fold into one row each. */
 function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, ThreadModelAction>, raws: ReadonlyMap<string, ThreadAction>, live: boolean): ThreadSegment[] {
   const out: ThreadSegment[] = [];
@@ -1055,6 +1168,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
     const shown = blocks;
     const all = actions;
     const segments = activitySegments(shown, blockActions, live);
+    const stepSegments = activityStepSegments(shown, blockActions, live);
     section = [];
     blocks = [];
     blockActions = new Map();
@@ -1093,6 +1207,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
       })),
       blocks: shown,
       segments,
+      ...(stepSegments ? { stepSegments } : {}),
     });
   };
   const last = entries.at(-1);

@@ -181,6 +181,9 @@ sealed interface ThreadSegment {
 
     /** Five or more subagent calls in a row: "Running|Ran <summary>" with how many settled and failed. */
     data class Tasks(override val id: String, val actionIds: List<String>, val label: String, val settled: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
+
+    /** A Droid CLI 1.25+ top-level Script statement clustering all calls (including edits and commands) under it. */
+    data class Step(override val id: String, val actionIds: List<String>, val label: String, val count: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
 }
 
 data class ThreadFailure(val id: String, val title: String, val preview: String)
@@ -286,6 +289,8 @@ sealed interface ThreadRow {
         val turnChanges: ThreadTurnChanges? = null,
         /** The app's grouping of [blocks]; empty from an office that sends only blocks and groups. */
         val segments: List<ThreadSegment> = emptyList(),
+        /** Clustered Script steps in order, present only when the Activity contains top-level Script statements. */
+        val stepSegments: List<ThreadSegment> = emptyList(),
     ) : ThreadRow
 }
 
@@ -335,6 +340,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     groups = (o["groups"] as? JsonArray)?.mapNotNull(::group).orEmpty(),
                     turnChanges = (o["turnChanges"] as? JsonObject)?.let(::turnChanges),
                     segments = (o["segments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
+                    stepSegments = (o["stepSegments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                 )
                 else -> null
             }
@@ -372,6 +378,15 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     actionIds = o.strings("actionIds"),
                     label = o.str("label").orEmpty(),
                     settled = o.int("settled") ?: 0,
+                    failed = o.int("failed") ?: 0,
+                    live = o.bool("live") ?: false,
+                    open = o.bool("open") ?: false,
+                )
+                "step" -> ThreadSegment.Step(
+                    id = id() ?: return null,
+                    actionIds = o.strings("actionIds"),
+                    label = o.str("label").orEmpty(),
+                    count = o.int("count") ?: 0,
                     failed = o.int("failed") ?: 0,
                     live = o.bool("live") ?: false,
                     open = o.bool("open") ?: false,

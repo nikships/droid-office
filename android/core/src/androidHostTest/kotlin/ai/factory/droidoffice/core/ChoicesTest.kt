@@ -32,6 +32,42 @@ class ChoicesTest {
     }
 
     @Test
+    fun capturedDroid1250ReviewAndCustomHintsAreRecognized() {
+        val lines = javaClass.getResource("/askuser-1.25.0-review.txt")!!.readText().lines()
+        val menu = Choices.read(lines)!!
+        assertEquals("Review your answers", menu.question)
+        assertEquals(listOf(Choice(1, "Submit answers")), menu.choices)
+        assertEquals(
+            listOf(
+                "How should clustered steps render in top-level statement mode?",
+                "→ Collapsible step row (Recommended)",
+                "Which view should be the default in Thread view?",
+                "→ Top-level statements (Recommended)",
+                "How should edits and commands inside a clustered step behave in top-level statement mode?",
+                "→ Cluster all tools in step (Recommended)",
+            ),
+            menu.review,
+        )
+        assertEquals(Keys.ENTER, Choices.keys(menu, menu.choices.single()))
+        assertFalse(Choices.takesText(menu))
+        for (footer in listOf(
+            "   Enter submit · ⇧Tab edit · Esc stop Droid",
+            "   Enter submit · ← edit · Esc stop Droid",
+            "   Enter submit · ⇧Tab edit · Esc back · Ctrl+X skip",
+            "   Enter submit · ⇧Tab edit",
+        )) {
+            assertEquals(menu, Choices.read(lines.dropLast(2) + footer + ""))
+        }
+        assertNull(Choices.read(lines + "The worker continued."))
+        assertNull(Choices.read(lines.map { it.replace("❯ Submit answers", "Submit answers") }))
+        assertNull(Choices.read(lines.map { it.replace("Enter submit   ⇧Tab edit   Esc stop Droid", "Enter submit") }))
+        assertTrue(Choices.onTextRow(listOf("   Enter submit · Tab questions · Esc stop Droid · ⇧Enter newline")))
+        assertTrue(Choices.onTextRow(listOf("   Enter add · Tab questions · Esc stop Droid")))
+        assertFalse(Choices.onTextRow(listOf("   Enter choose · Tab questions · Esc stop Droid · Space/1–3")))
+        assertFalse(Choices.onTextRow(listOf("   Enter submit   ⇧Tab edit   Esc stop Droid")))
+    }
+
+    @Test
     fun preservesTheQuestionAndExplanationWithoutThreadHistory() {
         val header = listOf("  Ask User", "  ● Memories → ● Sessions → ○ Analytics → ○ CI-and-Appwrite", "")
         val answers = listOf("", "  1. Yes, install it", "  2. No, skip", "  Or type your own answer...", "", "  Space/Enter/1-9 Select")

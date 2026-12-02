@@ -883,8 +883,15 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         onLayoutChange: () => updateLatest(),
         ...(opts.sendToWhiteboard && canOpenFiles(author) ? { sendToWhiteboard: (path: string) => opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
-      const { work, tools } = viewPrefs();
-      renderThreadActivity(node, row, loaded, asking, { ...cardCtx, thought: (block, entry) => thought(block, entry, toggles), live: (id) => liveTools.get(id), toolsOpen: tools === 'open', flatTools: sharedLevel() === 'Detailed' });
+      const { work, steps, tools } = viewPrefs();
+      renderThreadActivity(node, row, loaded, asking, {
+        ...cardCtx,
+        thought: (block, entry) => thought(block, entry, toggles),
+        live: (id) => liveTools.get(id),
+        toolsOpen: tools === 'open',
+        clusterSteps: steps === 'statements',
+        flatTools: sharedLevel() === 'Detailed',
+      });
       // Hidden thinking can leave a stretch of nothing but thoughts with nothing to show: no fold, and no row to take a gap in the list.
       if (!node.childElementCount) {
         node.hidden = true;

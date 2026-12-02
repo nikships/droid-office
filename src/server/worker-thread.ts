@@ -617,6 +617,7 @@ export class WorkerThreadReader {
       return;
     }
     if (!Array.isArray(message.content)) return;
+    const scriptCalls = object(message.scriptCalls);
     for (const [index, value] of message.content.slice(0, 1024).entries()) {
       const part = object(value);
       const partId = `${id}:${index}`;
@@ -644,7 +645,21 @@ export class WorkerThreadReader {
       } else if (part.type === 'tool_use') {
         const toolId = clean(part.id, 160);
         if (!toolId) continue;
-        this.add(state, { id: `tool:${toolId}`, role: 'assistant', kind: 'tool', name: clean(part.name, 160), input: pretty(part.input), ...when });
+        const exec = object(part.script_execution);
+        const outerId = clean(exec.outer_tool_use_id, 160) || clean(exec.run_id, 160);
+        const step = object(object(scriptCalls[toolId]).step);
+        const stepText = clean(step.text, 500).replace(/\s+/g, ' ');
+        const stepOffset = Number.isFinite(step.offset) ? (step.offset as number) : 0;
+        this.add(state, {
+          id: `tool:${toolId}`,
+          role: 'assistant',
+          kind: 'tool',
+          name: clean(part.name, 160),
+          input: pretty(part.input),
+          ...(outerId ? { scriptId: `tool:${outerId}` } : {}),
+          ...(stepText ? { stepId: `${outerId || id}:${stepOffset}`, stepText } : {}),
+          ...when,
+        });
       } else if (part.type === 'image') {
         const image = imageRef(part, `${offset}.${index}.x`);
         this.add(state, { id: partId, role, kind: 'notice', text: IMAGE_PLACEHOLDER, ...(image ? { images: [image] } : {}), ...when });
@@ -664,9 +679,13 @@ export class WorkerThreadReader {
    * returned a picture: one each when the counts match, otherwise all of them to the last such call.
    */
   private givePictures(state: Projection, script: ThreadEntry, images: ThreadImage[]): void {
-    const after = state.entries.slice(state.entries.indexOf(script) + 1);
-    const next = after.findIndex((entry) => entry.kind === 'tool' && leaf(entry.name) === 'script');
-    const calls = (next < 0 ? after : after.slice(0, next)).filter((entry) => entry.kind === 'tool' && !entry.images && entry.output === IMAGE_PLACEHOLDER);
+    let scope = state.entries.filter((entry) => entry.kind === 'tool' && entry.scriptId === script.id);
+    if (!scope.length) {
+      const after = state.entries.slice(state.entries.indexOf(script) + 1);
+      const next = after.findIndex((entry) => entry.kind === 'tool' && leaf(entry.name) === 'script');
+      scope = next < 0 ? after : after.slice(0, next);
+    }
+    const calls = scope.filter((entry) => entry.kind === 'tool' && !entry.images && entry.output === IMAGE_PLACEHOLDER);
     if (!calls.length) return;
     const give = (entry: ThreadEntry, pictures: ThreadImage[]) => {
       state.bytes -= entryBytes(entry);

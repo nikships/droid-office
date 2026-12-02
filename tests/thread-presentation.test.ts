@@ -737,3 +737,60 @@ test('a failed edit changed nothing the turn counts', () => {
   const [row] = presentThread([tool('e1', 'Edit', { file_path: '/repo/a.ts', old_str: 'a', new_str: 'b' }, { seq: 1, error: true, output: 'String not found' })], false);
   assert.equal(row.kind === 'activity' && row.turnChanges, undefined);
 });
+
+test('stepSegments clusters Script steps across edits and commands while preserving segments and turnChanges', () => {
+  const entries: ThreadEntry[] = [
+    { id: 't1', seq: 1, role: 'assistant', kind: 'thinking', text: 'Plan the change' },
+    tool('s1', 'Script', { script: '// Inspect and patch' }, { seq: 2, output: '[Script completed]' }),
+    tool('r1', 'Read', { file_path: '/repo/a.ts' }, { seq: 3, output: 'old', scriptId: 's1', stepId: 's1:0', stepText: 'Inspect and patch a.ts' }),
+    tool('e1', 'Edit', { file_path: '/repo/a.ts', old_str: 'old', new_str: 'new' }, { seq: 4, output: 'ok', scriptId: 's1', stepId: 's1:0', stepText: 'Inspect and patch a.ts' }),
+    tool('x1', 'Execute', { command: 'npm test', summary: 'Run tests' }, { seq: 5, output: 'pass', scriptId: 's1', stepId: 's1:1', stepText: 'Run tests' }),
+    { id: 't2', seq: 6, role: 'assistant', kind: 'thinking', text: 'Check error case' },
+    tool(
+      's2',
+      'Script',
+      { script: '// Failing step' },
+      { seq: 7, error: true, output: '[Script failed · 0.1 s · after call 1 (tools.Execute) · log: /tmp/s2.log]\n{"error":"Error: tools.Execute: exit 1","status":"failed","toolCallId":"s2"}' },
+    ),
+    tool('x2', 'Execute', { command: 'false', summary: 'Check failure' }, { seq: 8, error: true, output: 'exit 1', scriptId: 's2', stepId: 's2:0', stepText: 'Check failure' }),
+    tool('r2', 'Read', { file_path: '/repo/b.ts' }, { seq: 9, output: 'b' }),
+  ];
+  const [row] = presentThread(entries, false);
+  assert.ok(row?.kind === 'activity');
+  // Standard segments still contain no 'step' segments (backward-compatible & Individual tool calls mode).
+  assert.equal(
+    row.segments?.some((s) => s.kind === 'step'),
+    false,
+  );
+  assert.equal(row.turnChanges?.count, 1);
+  assert.deepEqual(row.stepSegments, [
+    { kind: 'thought', blockId: 't1' },
+    { kind: 'step', id: 'step:s1:0', actionIds: ['r1', 'e1'], label: 'Inspect and patch a.ts', count: 2, failed: 0, live: false, open: false },
+    { kind: 'step', id: 'step:s1:1', actionIds: ['x1'], label: 'Run tests', count: 1, failed: 0, live: false, open: false },
+    { kind: 'thought', blockId: 't2' },
+    { kind: 'step', id: 'step:s2:0', actionIds: ['s2', 'x2'], label: 'Check failure', count: 1, failed: 1, live: false, open: false },
+    {
+      kind: 'explore',
+      id: 'explore:r2',
+      blockIds: ['tools:r2'],
+      actionIds: ['r2'],
+      action: 'Explored',
+      details: '1 file',
+      live: false,
+      open: false,
+    },
+  ]);
+  // Legacy entries without steps omit stepSegments completely.
+  const [legacy] = presentThread([tool('plain', 'Read', { file_path: '/repo/a.ts' }, { seq: 1, output: 'ok' })], false);
+  assert.equal(legacy?.kind === 'activity' && legacy.stepSegments, undefined);
+});
+
+test('a running Script step shimmers (live: true) while starting collapsed (open: false)', () => {
+  const entries: ThreadEntry[] = [
+    tool('s1', 'Script', { script: '// Run tests' }, { seq: 1, output: undefined }),
+    tool('x1', 'Execute', { command: 'npm test', summary: 'Run tests' }, { seq: 2, output: undefined, scriptId: 's1', stepId: 's1:0', stepText: 'Run tests' }),
+  ];
+  const [row] = presentThread(entries, true);
+  assert.ok(row?.kind === 'activity');
+  assert.deepEqual(row.stepSegments, [{ kind: 'step', id: 'step:s1:0', actionIds: ['x1'], label: 'Run tests', count: 1, failed: 0, live: true, open: false }]);
+});

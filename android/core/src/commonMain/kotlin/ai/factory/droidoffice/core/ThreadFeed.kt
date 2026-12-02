@@ -79,6 +79,12 @@ data class ThreadEntry(
     val tookMs: Long? = null,
     /** A Task call's: the subagent session running it. */
     val child: String? = null,
+    /** A nested Script call's: its parent Script entry id (`tool:<outer_tool_use_id>`). */
+    val scriptId: String? = null,
+    /** A nested Script call's: stable id for the top-level statement cluster it ran under. */
+    val stepId: String? = null,
+    /** A nested Script call's: the top-level statement label Droid CLI clustered it under. */
+    val stepText: String? = null,
 ) {
     companion object {
         /** An entry with no id, no seq, or a role or kind this app doesn't know is skipped rather than guessed at. */
@@ -104,6 +110,9 @@ data class ThreadEntry(
                 doneAt = o.long("doneAt")?.takeIf { it > 0 },
                 tookMs = o.long("tookMs")?.takeIf { it >= 0 },
                 child = o.str("child")?.takeIf { it.isNotEmpty() },
+                scriptId = o.str("scriptId")?.takeIf { it.isNotEmpty() },
+                stepId = o.str("stepId")?.takeIf { it.isNotEmpty() },
+                stepText = o.str("stepText")?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -396,6 +405,7 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
                 running = null,
                 failed = row.failed.filter { held(it.id) },
                 blocks = blocks,
+                stepSegments = emptyList(),
             )
         }
         return rows

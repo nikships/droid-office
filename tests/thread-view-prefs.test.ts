@@ -6,7 +6,7 @@ test('nothing saved, or something that is not an object, is the defaults', () =>
   for (const raw of [undefined, null, 'md', 7, [], [{ textSize: 'xl' }]]) {
     assert.deepEqual(normalizeThreadViewPrefs(raw), THREAD_VIEW_DEFAULTS);
   }
-  assert.deepEqual(THREAD_VIEW_DEFAULTS, { textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'steps', tools: 'folded', thinking: 'folded' });
+  assert.deepEqual(THREAD_VIEW_DEFAULTS, { textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'steps', steps: 'statements', tools: 'folded', thinking: 'folded' });
 });
 
 test('a partial save keeps what it names and defaults the rest', () => {
@@ -14,8 +14,8 @@ test('a partial save keeps what it names and defaults the rest', () => {
 });
 
 test('values that are unknown, mistyped or for another setting fall back to their default', () => {
-  const prefs = normalizeThreadViewPrefs({ textSize: 'huge', font: 'serif', spacing: 3, width: 'wide', work: 'fold', tools: 'hidden', thinking: null, extra: 'x' });
-  assert.deepEqual(prefs, { textSize: 'md', font: 'serif', spacing: 'default', width: 'wide', work: 'fold', tools: 'folded', thinking: 'folded' });
+  const prefs = normalizeThreadViewPrefs({ textSize: 'huge', font: 'serif', spacing: 3, width: 'wide', work: 'fold', steps: 'invalid', tools: 'hidden', thinking: null, extra: 'x' });
+  assert.deepEqual(prefs, { textSize: 'md', font: 'serif', spacing: 'default', width: 'wide', work: 'fold', steps: 'statements', tools: 'folded', thinking: 'folded' });
   assert.equal('extra' in prefs, false);
 });
 
@@ -25,6 +25,7 @@ test('every option of every setting is accepted as it is', () => {
   for (const spacing of ['compact', 'default', 'relaxed'] as const) assert.equal(normalizeThreadViewPrefs({ spacing }).spacing, spacing);
   for (const width of ['narrow', 'default', 'wide', 'full'] as const) assert.equal(normalizeThreadViewPrefs({ width }).width, width);
   for (const work of ['steps', 'fold'] as const) assert.equal(normalizeThreadViewPrefs({ work }).work, work);
+  for (const steps of ['statements', 'calls'] as const) assert.equal(normalizeThreadViewPrefs({ steps }).steps, steps);
   for (const tools of ['folded', 'open'] as const) assert.equal(normalizeThreadViewPrefs({ tools }).tools, tools);
   for (const thinking of ['hidden', 'folded', 'open'] as const) assert.equal(normalizeThreadViewPrefs({ thinking }).thinking, thinking);
 });
@@ -64,6 +65,6 @@ test('only the choices that change how a row is built change its paint key', () 
   for (const patch of [{ textSize: 'xl' }, { font: 'serif' }, { spacing: 'compact' }, { width: 'full' }]) {
     assert.equal(threadViewRowKey(normalizeThreadViewPrefs(patch)), base);
   }
-  const keys = [{ work: 'fold' }, { tools: 'open' }, { thinking: 'hidden' }, { thinking: 'open' }].map((patch) => threadViewRowKey(normalizeThreadViewPrefs(patch)));
-  assert.equal(new Set([base, ...keys]).size, 5);
+  const keys = [{ work: 'fold' }, { steps: 'calls' }, { tools: 'open' }, { thinking: 'hidden' }, { thinking: 'open' }].map((patch) => threadViewRowKey(normalizeThreadViewPrefs(patch)));
+  assert.equal(new Set([base, ...keys]).size, 6);
 });

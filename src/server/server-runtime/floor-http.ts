@@ -15,7 +15,7 @@ import { SEARCH_MAX, SEARCH_MIN, searchKey } from '../../shared/search.js';
 import type { SearchResults } from '../../shared/protocol.js';
 import { loopbackHost } from '../lan.js';
 import { DROP_IMAGE_ID } from '../thread-images.js';
-import { isEnvSecretPath, ThreadWorkspace } from '../thread-workspace.js';
+import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, repoOf, str } from './validation.js';
@@ -71,7 +71,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     return { q, terminals: shown.hits, more: shown.more };
   };
 
-  return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, allowCwdHint = false) => {
+  return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, isOwner = false) => {
     // Which floor a request is about: its boards and its workers.
     const floor = floors.get(url.searchParams.get('floor') ?? '');
     if (p === CHAT_ATTACHMENT_PATH) {
@@ -147,7 +147,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const ownerPage = ownPage() && loopbackHost(req.headers.host);
       const local = ownerPage && process.platform === 'darwin';
       if (p === '/api/term/path/open' && !local) return send(res, 403, { error: 'Host applications can be opened only from the office on its own Mac.' });
-      const paths = await terminalPaths.resolve(context, candidates, { allowOutside: ownerPage, cwdHint: allowCwdHint ? cwdHint : undefined });
+      const paths = await terminalPaths.resolve(context, candidates, { allowOutside: ownerPage, cwdHint: isOwner ? cwdHint : undefined });
       if (p === '/api/term/paths') return send(res, 200, { paths, local });
       const target = paths[0];
       if (!target) return send(res, 404, { error: 'File not found in the terminal workspace.' });
@@ -160,13 +160,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
         }
       }
       // Reuse the bounded, syntax-highlighted Thread preview and its private-file restrictions.
-      const parts = target.path.toLowerCase().split(path.sep);
-      const leaf = parts[parts.length - 1] ?? '';
-      const officeIndex = parts.lastIndexOf('.droid-office');
-      const inPrivateDir = parts.some((part) => part === '.git' || part === '.ssh' || part === '.aws' || part === '.gnupg' || part === '.kube' || part === '.docker' || part === 'keychains');
-      const isPrivateFile = leaf === '.netrc' || leaf === '.npmrc' || leaf === '.pypirc' || leaf === '.bash_history' || leaf === '.zsh_history';
-      const outsideWorktrees = officeIndex >= 0 && parts[officeIndex + 1] !== 'worktrees';
-      if (isEnvSecretPath(target.path) || inPrivateDir || isPrivateFile || outsideWorktrees) return send(res, 403, { error: 'Private files cannot be previewed.' });
+      if (isPrivateMachinePath(target.path)) return send(res, 403, { error: 'Private files cannot be previewed.' });
       const cwd = path.dirname(target.path);
       const filename = path.basename(target.path);
       if (url.searchParams.get('raw') === 'image') {
@@ -223,7 +217,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       }
       const relPath = str(url.searchParams.get('path'), 4096);
       if (url.searchParams.get('raw') === 'image') {
-        const image = await threadWorkspace.readImage(cwd, relPath);
+        const image = await threadWorkspace.readImage(cwd, relPath, { allowOutside: isOwner });
         if ('error' in image) return send(res, image.status, { error: image.error });
         res.writeHead(200, {
           'content-type': image.type,
@@ -237,7 +231,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
         res.end(image.body);
         return;
       }
-      const r = await threadWorkspace.readPreview(cwd, relPath);
+      const r = await threadWorkspace.readPreview(cwd, relPath, { allowOutside: isOwner });
       return 'error' in r ? send(res, r.status, { error: r.error, ...(r.binary ? { binary: true } : {}) }) : send(res, 200, r);
     }
     if (p === '/api/term/drop') {

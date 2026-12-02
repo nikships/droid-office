@@ -201,6 +201,18 @@ fun OfficesScreen(onBack: () -> Unit, onPairNew: () -> Unit, onSwitched: () -> U
                         settings { it.copy(notifyDone = on) }
                     }
                 }
+                Eyebrow("Thread", Modifier.padding(start = 4.dp, top = 26.dp, bottom = 8.dp))
+                Column(Modifier.fillMaxWidth().panel()) {
+                    Toggle(
+                        OfficeIcons.Layers,
+                        "Group tool steps",
+                        "Show one collapsible line per step instead of individual tool calls.",
+                        store.settings.groupToolSteps,
+                        Tags.Offices.GROUP_TOOL_STEPS,
+                    ) { on ->
+                        settings { it.copy(groupToolSteps = on) }
+                    }
+                }
                 Eyebrow("Feel", Modifier.padding(start = 4.dp, top = 26.dp, bottom = 8.dp))
                 Column(Modifier.fillMaxWidth().panel()) {
                     Toggle(OfficeIcons.Keyboard, "Haptics", "A light tap on keys, sends and alerts.", store.settings.haptics, Tags.Offices.HAPTICS) { on ->

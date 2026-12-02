@@ -7,6 +7,8 @@ import { Answers, type AnswerHost } from '../src/server/answers.js';
 
 // Real installed Droid 1.7.1, three-question AskUser, captured via tuistory at 110×45.
 const REVIEW = readFileSync(new URL('../android/core/src/androidHostTest/resources/askuser-1.7.1-review.txt', import.meta.url), 'utf8').split('\n');
+// Real installed Droid 1.25.0, three-question AskUser review confirmation.
+const REVIEW_125 = readFileSync(new URL('../android/core/src/androidHostTest/resources/askuser-1.25.0-review.txt', import.meta.url), 'utf8').split('\n');
 
 test('Droid 1.7.1 review is an explicit Enter submission bound to every answer', async () => {
   const menu = readMenu(REVIEW)!;
@@ -33,6 +35,40 @@ test('Droid 1.7.1 review is an explicit Enter submission bound to every answer',
   assert.match((await answers.answer('review', current, { choice: 1 }, host))!, /already/);
 });
 
+test('Droid 1.25.0 review confirmation and custom-row hints are recognized', () => {
+  const menu = readMenu(REVIEW_125)!;
+  assert.equal(menu.question, 'Review your answers');
+  assert.deepEqual(menu.choices, [{ number: 1, label: 'Submit answers' }]);
+  assert.deepEqual(menu.review, [
+    'How should clustered steps render in top-level statement mode?',
+    '→ Collapsible step row (Recommended)',
+    'Which view should be the default in Thread view?',
+    '→ Top-level statements (Recommended)',
+    'How should edits and commands inside a clustered step behave in top-level statement mode?',
+    '→ Cluster all tools in step (Recommended)',
+  ]);
+  assert.equal(menuTakesText(menu), false);
+  assert.equal(replyKeys(menu, '1'), '\r');
+  assert.equal(canAnswer({ kind: 'agent', status: 'needs_input' }, REVIEW_125), true);
+  for (const footer of [
+    '   Enter submit · ⇧Tab edit · Esc stop Droid',
+    '   Enter submit · ← edit · Esc stop Droid',
+    '   Enter submit · ⇧Tab edit · Esc back · Ctrl+X skip',
+    '   Enter submit · ⇧Tab edit',
+    '   Enter submit\n   ⇧Tab edit   Esc stop Droid',
+  ]) {
+    const variant = [...REVIEW_125.slice(0, -2), ...footer.split('\n'), ''];
+    assert.deepEqual(readMenu(variant), menu, footer);
+  }
+  assert.equal(readMenu(REVIEW_125.map((line) => line.replace('❯ Submit answers', '› Submit answers')))?.question, 'Review your answers');
+  // Droid 1.25.0 custom-answer row hints (single-select and multi-select) vs option/submit/review hints.
+  assert.equal(menuOnTextRow(['   Enter submit · Tab questions · Esc stop Droid · ⇧Enter newline']), true);
+  assert.equal(menuOnTextRow(['   Enter next · Tab questions · Esc stop Droid · ⇧Enter newline']), true);
+  assert.equal(menuOnTextRow(['   Enter add · Tab questions · Esc stop Droid']), true);
+  assert.equal(menuOnTextRow(['   Enter choose · Tab questions · Esc stop Droid · Space/1–3']), false);
+  assert.equal(menuOnTextRow(['   Enter submit   ⇧Tab edit   Esc stop Droid']), false);
+});
+
 test('review parsing refuses incomplete, unfocused or historical review text', () => {
   for (const lines of [
     REVIEW.filter((line) => !line.includes('Submit answers')),
@@ -40,6 +76,10 @@ test('review parsing refuses incomplete, unfocused or historical review text', (
     REVIEW.map((line) => line.replace('❯ Submit answers', 'Submit answers')),
     [...REVIEW, 'The worker continued.'],
     REVIEW.filter((line) => !line.includes('Enter Submit')),
+    [...REVIEW_125, 'The worker continued.'],
+    REVIEW_125.map((line) => line.replace('❯ Submit answers', 'Submit answers')),
+    REVIEW_125.map((line) => line.replace('Enter submit   ⇧Tab edit   Esc stop Droid', 'Enter submit')),
+    REVIEW_125.map((line) => line.replace('Enter submit   ⇧Tab edit   Esc stop Droid', '⇧Tab edit   Esc stop Droid')),
   ])
     assert.equal(readMenu(lines), undefined);
 });

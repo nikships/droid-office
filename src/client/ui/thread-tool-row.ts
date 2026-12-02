@@ -104,6 +104,8 @@ export interface SummaryGroupOptions extends DisclosureState {
   lead?: Node | null;
   headerEnd?: Node | null;
   rows: Node[];
+  /** Caps the group's scroll box to seven dense rows (default true). Uncap groups that can hold expanded diffs or commands. */
+  capped?: boolean;
   testId?: string;
 }
 
@@ -120,7 +122,8 @@ export function summaryGroup(opts: SummaryGroupOptions): HTMLElement {
   );
   const rows = h('div.wt-sg-rows', {}, ...opts.rows.map((row, index) => h(`div.wt-sg-row.is-i${Math.min(index, 4)}` as `div.${string}`, {}, row)));
   const content = h('div.wt-sg-content', {}, h('div.wt-sg-scroll', {}, rows));
-  const root = h('div.wt-sg', { 'data-disclosure': opts.id, class: opts.live ? 'is-live' : '', ...(opts.testId ? { 'data-testid': opts.testId } : {}) }, trigger, content);
+  const cls = [opts.live ? 'is-live' : '', opts.capped === false ? 'is-uncapped' : ''].filter(Boolean).join(' ');
+  const root = h('div.wt-sg', { 'data-disclosure': opts.id, class: cls, ...(opts.testId ? { 'data-testid': opts.testId } : {}) }, trigger, content);
   const open = wireDisclosure(root, trigger, content, opts, () => label);
   root.classList.toggle('is-staggered', opts.live && open);
   trigger.addEventListener('click', () => root.classList.remove('is-staggered'));

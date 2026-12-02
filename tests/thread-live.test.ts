@@ -131,3 +131,33 @@ test('a screen without the input box is all transcript', () => {
   assert.deepEqual(readLiveScreen(['a', 'b']).transcript, ['a', 'b']);
   assert.equal(textSignature('**Sea** otters — 1 million!'), 'seaotters1million');
 });
+
+test('Droid 1.25 clustered Script steps stop stream text at the step header and read railed Execute output', () => {
+  const clustered = screen(`
+   Thinking:
+   Checking the repository files first.
+ ╭ Inspect recent logs and run tests
+ │ Execute npm test -- --grep thread
+ │  ↳ ok 1 - parses steps
+ │    ok 2 - renders rows
+ │  ... 14 more, Ctrl+O to view
+ │
+ │ Read 2 files
+ │  ↳ .../src/server/worker-thread.ts
+ │    .../src/shared/thread-presentation.ts
+
+ ⠙ Executing...  (Press ESC to stop)
+
+ Auto (High) · allow all commands                                                                       Haiku 5.5 (Low)
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ > Enter to steer · Ctrl+Enter to queue                                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+`);
+  const live = readLiveScreen(clustered);
+  assert.equal(live.working, 'executing_tool');
+  assert.deepEqual(readScreenStream(live.transcript), { kind: 'thinking', text: 'Checking the repository files first.' });
+  assert.deepEqual(
+    readScreenToolOutput(live.transcript, 'Execute', (args) => sameCommand(args, 'npm test -- --grep thread')),
+    { output: 'ok 1 - parses steps\nok 2 - renders rows', more: 14 },
+  );
+});

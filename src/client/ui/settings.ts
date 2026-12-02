@@ -161,6 +161,10 @@ function threadRows() {
     ['steps', 'Show each step'],
     ['fold', 'Fold into one line'],
   ]);
+  const steps = choose('steps', 'Tool steps', [
+    ['statements', 'Top-level statements'],
+    ['calls', 'Individual calls'],
+  ]);
   const tools = choose('tools', 'Tool calls', [
     ['folded', 'Folded'],
     ['open', 'Open'],
@@ -172,7 +176,7 @@ function threadRows() {
   ]);
   const restore = h('button.btn', { type: 'button', onclick: resetThreadViewPrefs }, 'Restore defaults') as HTMLButtonElement;
   const paint = () => {
-    for (const radio of [textSize, font, spacing, width, work, tools, thinking]) radio.paint();
+    for (const radio of [textSize, font, spacing, width, work, steps, tools, thinking]) radio.paint();
     restore.disabled = isDefaultThreadViewPrefs(threadViewPrefs());
   };
   paint();
@@ -191,6 +195,10 @@ function threadRows() {
         card('Work between replies', {
           desc: desc('The tool calls and thoughts a worker runs between its messages. Folded, each stretch is one line you can open. Work still running, or waiting on you, stays open.'),
           control: work.row,
+        }),
+        card('Tool steps', {
+          desc: desc('When Droid groups tool calls under a statement, show one line you can open instead of each call underneath.'),
+          control: steps.row,
         }),
         card('Tool calls', { desc: desc('Whether commands, edits and subagent results start open or folded. A row you open or close yourself stays as you left it.'), control: tools.row }),
         card('Thinking', { desc: desc('Whether a finished thought starts hidden, folded or open. Hidden, a live thought shows only how long it has run.'), control: thinking.row }),

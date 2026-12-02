@@ -115,7 +115,11 @@ export function openFilePreviewModal(opts: FilePreviewOptions): Modal {
 
   const lineSub = formatLineSubtitle(startLine, stopLine);
   const langLabel = codeLanguageLabel(opts.path);
-  const subtitleParts = [lineSub, opts.workerName ? `${opts.workerName} workspace` : '', langLabel !== 'code' ? langLabel : ''].filter(Boolean);
+  const trimmedPath = opts.path.trim();
+  const externalPath = trimmedPath.startsWith('/') || trimmedPath.startsWith('~/');
+  let scopeLabel = '';
+  if (opts.workerName) scopeLabel = externalPath ? opts.workerName : `${opts.workerName} workspace`;
+  const subtitleParts = [lineSub, scopeLabel, langLabel !== 'code' ? langLabel : ''].filter(Boolean);
 
   const copyPathBtn = h('button.btn.sm.ghost.wt-code-copy.wt-file-copy-path', { type: 'button' }, 'Copy path');
   const resetCopyPath = attachCopyFeedback(copyPathBtn, () => opts.path, 'Copy path');

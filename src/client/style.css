@@ -3841,6 +3841,8 @@ summary:hover > .wt-chevron { color: var(--text-secondary); }
 @keyframes wt-tool-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .wt-sg-content { position: relative; min-width: 0; }
 .wt-sg-scroll { max-height: calc(7 * 28px + 4px); overflow-y: auto; overscroll-behavior: contain; padding: 0 0 4px; scrollbar-width: none; }
+.wt-sg.is-uncapped > .wt-sg-content > .wt-sg-scroll { max-height: none; overflow: visible; }
+.wt-sg[data-testid="step-group"] > .wt-sg-content > .wt-sg-scroll { border-left: 1px solid var(--border); margin-left: 6px; padding-left: 14px; }
 .wt-sg-content[data-top-fade] > .wt-sg-scroll { mask-image: linear-gradient(transparent, #000 36px); }
 .wt-sg-content[data-bottom-fade] > .wt-sg-scroll { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
 .wt-sg-content[data-top-fade][data-bottom-fade] > .wt-sg-scroll { mask-image: linear-gradient(transparent, #000 36px, #000 calc(100% - 36px), transparent); }

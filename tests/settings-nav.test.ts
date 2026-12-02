@@ -50,6 +50,7 @@ test('every setting is in a category', () => {
     ['Spacing', 'thread'],
     ['Column width', 'thread'],
     ['Work between replies', 'thread'],
+    ['Tool steps', 'thread'],
     ['Tool calls', 'thread'],
     ['Thinking', 'thread'],
     ['Restore Thread defaults', 'thread'],
