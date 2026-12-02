@@ -294,7 +294,7 @@ test('ThreadWorkspace.readImage serves absolute and ~/ image paths: workspace ru
   });
 
   const ws = new ThreadWorkspace();
-  const read = (p: string) => ws.readImage(root, p);
+  const read = (p: string) => ws.readImage(root, p, { allowOutside: true });
   const status = async (p: string) => {
     const r = await read(p);
     return 'error' in r ? r.status : 200;
@@ -317,4 +317,90 @@ test('ThreadWorkspace.readImage serves absolute and ~/ image paths: workspace ru
   assert.equal(await status(path.join(outside, 'designs/missing.png')), 404);
   assert.equal(await status(path.join(outside, 'designs')), 415);
   assert.equal(await status('/etc/passwd'), 415);
+  const guestImg = await ws.readImage(root, path.join(outside, 'designs/02-cozy-media-den.png'));
+  assert.ok('error' in guestImg && guestImg.status === 403);
+});
+
+test('ThreadWorkspace.readPreview allows non-private absolute and ~/ paths outside workspace when allowOutside is true', async (t) => {
+  const root = await tempDir(t, 'office-thread-ext-ws-');
+  const outside = await tempDir(t, 'office-thread-ext-out-');
+  await mkdir(path.join(root, 'src'), { recursive: true });
+  await writeFile(path.join(root, 'src/in.ts'), 'export const inside = 1;\n');
+  await writeFile(path.join(outside, 'graded-answers.html'), '<h1>Graded</h1>\n');
+  await mkdir(path.join(outside, '.ssh'), { recursive: true });
+  await writeFile(path.join(outside, '.ssh/id_rsa'), 'PRIVATE\n');
+  await mkdir(path.join(outside, '.droid-office/worktrees/w1'), { recursive: true });
+  await writeFile(path.join(outside, '.droid-office/state.json'), '{"secret":true}\n');
+  await writeFile(path.join(outside, '.droid-office/worktrees/w1/out.txt'), 'worktree ok\n');
+  await writeFile(path.join(outside, '.env'), 'SECRET=1\n');
+  await writeFile(path.join(outside, '.npmrc'), 'registry=https://example.test/\n');
+
+  const home = process.env.HOME;
+  process.env.HOME = outside;
+  t.after(() => {
+    process.env.HOME = home;
+  });
+
+  const ws = new ThreadWorkspace();
+  const htmlPath = path.join(outside, 'graded-answers.html');
+
+  // Default (guest / confined) refuses outside absolute paths.
+  const denied = await ws.readPreview(root, htmlPath);
+  assert.ok('error' in denied && denied.status === 403);
+
+  // Owner (allowOutside: true) previews outside absolute and ~/ files, plus absolute paths inside workspace.
+  const html = await ws.readPreview(root, htmlPath, { allowOutside: true });
+  assert.deepEqual(html, { path: htmlPath, text: '<h1>Graded</h1>\n', totalLines: 1, truncated: false });
+
+  const homeHtml = await ws.readPreview(root, '~/graded-answers.html', { allowOutside: true });
+  assert.deepEqual(homeHtml, { path: '~/graded-answers.html', text: '<h1>Graded</h1>\n', totalLines: 1, truncated: false });
+
+  const insideAbs = await ws.readPreview(root, path.join(root, 'src/in.ts'), { allowOutside: true });
+  assert.deepEqual(insideAbs, { path: 'src/in.ts', text: 'export const inside = 1;\n', totalLines: 1, truncated: false });
+
+  const wtFile = await ws.readPreview(root, path.join(outside, '.droid-office/worktrees/w1/out.txt'), { allowOutside: true });
+  assert.ok(!('error' in wtFile) && wtFile.text === 'worktree ok\n');
+
+  // Private/secret files outside workspace are still refused even for owners.
+  for (const secret of [path.join(outside, '.ssh/id_rsa'), path.join(outside, '.droid-office/state.json'), path.join(outside, '.env'), path.join(outside, '.npmrc'), '~/.ssh/id_rsa']) {
+    const r = await ws.readPreview(root, secret, { allowOutside: true });
+    assert.ok('error' in r && r.status === 403, secret);
+  }
+
+  // HTTP owner vs guest gate on /api/thread/file.
+  const fakeFloor = { id: 'f1', dir: root, workers: { agentFolder: (id: string) => (id === 'agent-1' ? root : undefined) } };
+  const handler = createFloorHttp({
+    floors: new Map([['f1', fakeFloor as never]]),
+    orchestrator: { cwd: root } as never,
+    workerFloor: () => fakeFloor as never,
+    workerThreads: {} as never,
+    factory: {} as never,
+    setup: {} as never,
+    whiteboardRequest: (() => {}) as never,
+  });
+  let isOwner = true;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    void handler(
+      req,
+      res,
+      url.pathname,
+      url,
+      () => true,
+      () => false,
+      isOwner,
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const port = (server.address() as AddressInfo).port;
+  const q = new URLSearchParams({ floor: 'f1', worker: 'agent-1', path: htmlPath });
+
+  const ownerRes = await fetch(`http://127.0.0.1:${port}/api/thread/file?${q}`);
+  assert.equal(ownerRes.status, 200);
+  assert.equal((await ownerRes.json()).text, '<h1>Graded</h1>\n');
+
+  isOwner = false;
+  const guestRes = await fetch(`http://127.0.0.1:${port}/api/thread/file?${q}`);
+  assert.equal(guestRes.status, 403);
 });

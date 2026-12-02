@@ -274,22 +274,68 @@ async function workspaceRelative(cwd: string, filePath: string, knownRoots?: rea
   return undefined;
 }
 
-const SECRET_DIRS = new Set(['.git', '.ssh', '.gnupg', '.aws']);
+const PRIVATE_DIRS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker', 'keychains']);
+const PRIVATE_FILES = new Set(['.netrc', '.npmrc', '.pypirc', '.bash_history', '.zsh_history']);
 
-/** A picture outside every workspace: a regular raster image by its bytes, never in a secret folder or the office's own state. */
-async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
+/** Whether a resolved filesystem path points at a secret or office-internal location that should never be previewed. */
+export function isPrivateMachinePath(filePath: string): boolean {
+  // Lowercased: macOS folders match names case-insensitively, so `.SSH` is `.ssh`.
+  const parts = filePath.toLowerCase().split(/[\\/]/);
+  const leaf = parts[parts.length - 1] ?? '';
+  const office = parts.lastIndexOf('.droid-office');
+  return isEnvSecretPath(filePath) || parts.some((seg) => PRIVATE_DIRS.has(seg)) || PRIVATE_FILES.has(leaf) || (office >= 0 && parts[office + 1] !== 'worktrees');
+}
+
+async function readTextPreviewFile(abs: string, displayPath: string, notFoundMessage: string): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
+  try {
+    const info = await stat(abs);
+    if (!info.isFile()) return { status: 404, error: 'That path is not a regular file.' };
+    if (info.size > MAX_STAT_BYTES) return { status: 413, error: 'File exceeds the 2 MB preview limit.' };
+
+    const raw = await readFile(abs);
+    if (isBinaryBuffer(raw)) {
+      return { status: 415, error: 'Binary files cannot be previewed as text.', binary: true };
+    }
+
+    const totalLines = countLines(raw);
+    const truncated = raw.length > MAX_READ_BYTES;
+    const text = sliceUtf8Clean(raw, MAX_READ_BYTES);
+    return {
+      path: displayPath,
+      text,
+      totalLines,
+      truncated,
+    };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { status: 404, error: notFoundMessage };
+    return { status: 500, error: (err as Error).message };
+  }
+}
+
+async function resolvePublicMachinePath(abs: string, privateError: string): Promise<string | ThreadWorkspaceFailure> {
   let real: string;
   try {
     real = await realpath(abs);
   } catch {
     return { status: 404, error: 'File not found.' };
   }
-  // Lowercased: macOS folders match names case-insensitively, so `.SSH` is `.ssh`.
-  const parts = real.toLowerCase().split(path.sep);
-  const office = parts.lastIndexOf('.droid-office');
-  if (parts.some((seg) => SECRET_DIRS.has(seg)) || (office >= 0 && parts[office + 1] !== 'worktrees')) {
-    return { status: 403, error: 'Pictures in private folders cannot be shown.' };
+  if (isPrivateMachinePath(real)) {
+    return { status: 403, error: privateError };
   }
+  return real;
+}
+
+/** A regular text file outside the worker's workspace, bounded and guarded against private/secret paths. */
+async function readMachinePreview(abs: string, displayPath: string): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
+  const real = await resolvePublicMachinePath(abs, 'Private files cannot be previewed.');
+  if (typeof real !== 'string') return real;
+  return readTextPreviewFile(real, displayPath, 'File not found.');
+}
+
+/** A picture outside every workspace: a regular raster image by its bytes, never in a secret folder or the office's own state. */
+async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
+  const real = await resolvePublicMachinePath(abs, 'Pictures in private folders cannot be shown.');
+  if (typeof real !== 'string') return real;
   try {
     const info = await stat(real);
     if (!info.isFile()) return { status: 404, error: 'That path is not a regular file.' };
@@ -422,34 +468,20 @@ export class ThreadWorkspace {
     };
   }
 
-  async readPreview(cwd: string, rawPath: string): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
+  async readPreview(cwd: string, rawPath: string, opts: { allowOutside?: boolean } = {}): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
+    const trimmed = rawPath.trim();
+    if (!trimmed) return { status: 400, error: 'Missing file path.' };
+    if (opts.allowOutside && !trimmed.includes('\0')) {
+      const expanded = trimmed.startsWith('~/') ? path.join(homedir(), trimmed.slice(2)) : trimmed;
+      if (path.isAbsolute(expanded)) {
+        const rel = await workspaceRelative(cwd, expanded);
+        if (!rel) return readMachinePreview(expanded, trimmed);
+        rawPath = rel;
+      }
+    }
     const resolved = await resolveWorkspaceFile(cwd, rawPath);
     if ('error' in resolved) return resolved;
-    const { abs, rel: cleanRelPath } = resolved;
-
-    try {
-      const info = await stat(abs);
-      if (!info.isFile()) return { status: 404, error: 'That path is not a regular file.' };
-      if (info.size > MAX_STAT_BYTES) return { status: 413, error: 'File exceeds the 2 MB preview limit.' };
-
-      const raw = await readFile(abs);
-      if (isBinaryBuffer(raw)) {
-        return { status: 415, error: 'Binary files cannot be previewed as text.', binary: true };
-      }
-
-      const totalLines = countLines(raw);
-      const truncated = raw.length > MAX_READ_BYTES;
-      const text = sliceUtf8Clean(raw, MAX_READ_BYTES);
-      return {
-        path: cleanRelPath,
-        text,
-        totalLines,
-        truncated,
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { status: 404, error: 'File not found in workspace.' };
-      return { status: 500, error: (err as Error).message };
-    }
+    return readTextPreviewFile(resolved.abs, resolved.rel, 'File not found in workspace.');
   }
 
   /**
@@ -457,12 +489,13 @@ export class ThreadWorkspace {
    * Markdown image) inside the workspace is read as that workspace file; elsewhere on this machine only a
    * real PNG, JPEG, GIF or WebP outside secret folders is served.
    */
-  async readImage(cwd: string, rawPath: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
+  async readImage(cwd: string, rawPath: string, opts: { allowOutside?: boolean } = {}): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
     const type = IMAGE_TYPES[/\.([a-z0-9]+)$/i.exec(rawPath.trim())?.[1]?.toLowerCase() ?? ''];
     if (!type) return { status: 415, error: 'Only PNG, JPEG, GIF, WebP and SVG pictures can be shown.' };
     const trimmed = rawPath.trim();
+    if (trimmed.includes('\0')) return { status: 403, error: 'Path is outside the worker workspace.' };
     const expanded = trimmed.startsWith('~/') ? path.join(homedir(), trimmed.slice(2)) : trimmed;
-    if (path.isAbsolute(expanded)) {
+    if (opts.allowOutside === true && path.isAbsolute(expanded)) {
       const rel = await workspaceRelative(cwd, expanded);
       if (!rel) return readMachineImage(expanded);
       rawPath = rel;
