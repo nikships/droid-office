@@ -1,7 +1,7 @@
 package ai.factory.droidoffice.ui.components
 
+import android.app.Activity
 import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,14 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.factory.droidoffice.BuildConfig
@@ -49,7 +47,32 @@ val LocalOpenUpdates = staticCompositionLocalOf<() -> Unit> { error("no update d
 @Composable
 internal fun UpdateNotice(graph: ai.factory.droidoffice.AppGraph, snackbar: androidx.compose.material3.SnackbarHostState, open: () -> Unit) {
     var announced by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeConfirmSession by rememberSaveable { mutableStateOf<Int?>(null) }
     val update by graph.updates.state.collectAsStateWithLifecycle()
+
+    val confirmation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val sessionId = activeConfirmSession
+        activeConfirmSession = null
+        if (sessionId != null) {
+            graph.updates.onConfirmationFinished(sessionId, result.resultCode == Activity.RESULT_CANCELED)
+        }
+    }
+
+    LaunchedEffect(update.pendingAction?.id) {
+        val pending = update.pendingAction ?: return@LaunchedEffect
+        graph.updates.clearPendingAction(pending.id)
+        fun failInstaller() = graph.updates.installFailed("Couldn't open Android's installer. Download the update from GitHub instead.")
+        val intent = (pending.action as? Intent)?.let { Intent(it).apply { removeFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } }
+            ?: return@LaunchedEffect failInstaller()
+        try {
+            activeConfirmSession = pending.sessionId
+            confirmation.launch(intent)
+        } catch (_: Exception) {
+            activeConfirmSession = null
+            failInstaller()
+        }
+    }
+
     LaunchedEffect(update.release?.version) {
         val version = update.release?.version ?: return@LaunchedEffect
         if (announced != version) {
@@ -103,53 +126,26 @@ fun UpdateDialog(onDismiss: () -> Unit) {
     val updates = LocalGraph.current.updates
     val state by updates.state.collectAsStateWithLifecycle()
     var installAfterDownload by rememberSaveable { mutableStateOf(false) }
-    var openingInstaller by remember { mutableStateOf(false) }
     val selfUpdate = BuildConfig.APPLICATION_ID == AppUpdates.PACKAGE
 
-    val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        openingInstaller = false
-        // A cancelled installer leaves the verified APK ready for another tap, not a fresh download.
+    LaunchedEffect(Unit) {
+        updates.reconcileInstall()
     }
 
-    fun install() {
+    fun startInstall() {
         val file = updates.state.value.file
         if (file == null || !file.isFile) {
             installAfterDownload = true
             updates.download()
             return
         }
-        try {
-            updates.clearError()
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
-            openingInstaller = true
-            installer.launch(
-                Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-            )
-        } catch (_: Exception) {
-            openingInstaller = false
-            updates.installFailed("Couldn't open Android's installer. Download the update from GitHub instead.")
-        }
-    }
-
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (context.packageManager.canRequestPackageInstalls()) install()
-        else updates.installFailed("Allow Droid Office to install updates, or download the APK from GitHub instead.")
-    }
-
-    fun requestInstall() {
-        if (context.packageManager.canRequestPackageInstalls()) install()
-        else try {
-            permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
-        } catch (_: Exception) {
-            updates.installFailed("Couldn't open the install permission settings. Download the update from GitHub instead.")
-        }
+        updates.install()
     }
 
     LaunchedEffect(state.phase, installAfterDownload) {
         if (installAfterDownload && state.phase == UpdatePhase.Ready) {
             installAfterDownload = false
-            requestInstall()
+            startInstall()
         } else if (state.phase == UpdatePhase.Idle && state.error != null) {
             installAfterDownload = false
         }
@@ -174,11 +170,21 @@ fun UpdateDialog(onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Installed: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
                 Text(status(state), modifier = Modifier.tagged(Tags.Update.DIALOG_STATUS))
-                if (state.release != null) {
+                if (state.phase == UpdatePhase.Installing) {
+                    Text(
+                        "Droid Office closes in a moment while Android finishes the update.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().tagged(Tags.Update.PROGRESS),
+                        color = Palette.Accent,
+                        trackColor = Palette.SurfaceHigh,
+                    )
+                } else if (state.release != null) {
                     Text(
                         if (!selfUpdate) "Debug builds can't install release updates. Download the release APK instead."
                         else if (!direct) "This release isn't ready for in-app installation. Download its APK from GitHub instead."
-                        else "Your paired offices stay on this phone. Android may ask you to allow installs from Droid Office, then confirm the update. Reopen the app after installing.",
+                        else "Your paired offices stay on this phone. Android may ask you to allow installs from Droid Office, either just once or always. Reopen the app after installing.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -193,7 +199,7 @@ fun UpdateDialog(onDismiss: () -> Unit) {
                     Text("${mb(state.bytes)} / ${mb(total)} MB", style = MaterialTheme.typography.bodySmall)
                 }
                 state.error?.let { Text(it, color = Palette.Warning, modifier = Modifier.tagged(Tags.Update.ERROR)) }
-                if ((state.release != null && direct) || (state.release == null && state.error != null)) {
+                if ((state.release != null && direct && state.phase != UpdatePhase.Installing) || (state.release == null && state.error != null)) {
                     TextButton(onClick = ::browser, modifier = Modifier.tagged(Tags.Update.BROWSER)) { Text("Download newest version") }
                 }
             }
@@ -204,15 +210,20 @@ fun UpdateDialog(onDismiss: () -> Unit) {
                     installAfterDownload = false
                     updates.cancelDownload()
                 }, modifier = Modifier.tagged(Tags.Update.CANCEL)) { Text("Cancel download") }
+                state.phase == UpdatePhase.Installing -> TextButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.tagged(Tags.Update.INSTALL),
+                ) { Text("Installing…") }
                 state.release != null && direct -> TextButton(
                     onClick = {
-                        if (state.phase == UpdatePhase.Ready) requestInstall()
+                        if (state.phase == UpdatePhase.Ready) startInstall()
                         else {
                             installAfterDownload = true
                             updates.download()
                         }
                     },
-                    enabled = !state.busy && !openingInstaller,
+                    enabled = !state.busy,
                     modifier = Modifier.tagged(Tags.Update.INSTALL),
                 ) { Text(if (state.phase == UpdatePhase.Ready) "Install update" else "Update now") }
                 state.release != null -> TextButton(onClick = ::browser, modifier = Modifier.tagged(Tags.Update.DOWNLOAD)) { Text("Download newest version") }
@@ -225,7 +236,7 @@ fun UpdateDialog(onDismiss: () -> Unit) {
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.tagged(Tags.Update.DISMISS)) {
-                Text(if (state.phase == UpdatePhase.Downloading) "Keep using app" else "Not now", color = Palette.TextSecondary)
+                Text(if (state.phase == UpdatePhase.Downloading || state.phase == UpdatePhase.Installing) "Keep using app" else "Not now", color = Palette.TextSecondary)
             }
         },
     )
@@ -235,6 +246,7 @@ private fun status(state: UpdateState): String = when (state.phase) {
     UpdatePhase.Checking -> "Checking for updates…"
     UpdatePhase.Downloading -> "Downloading Droid Office ${state.release?.version}…"
     UpdatePhase.Ready -> "Droid Office ${state.release?.version} is ready to install."
+    UpdatePhase.Installing -> "Updating Droid Office ${state.release?.version}…"
     UpdatePhase.Idle -> when {
         state.release != null -> "Droid Office ${state.release.version} is available."
         state.error != null -> "Couldn't check for updates."

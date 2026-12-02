@@ -111,3 +111,23 @@ interface UpdateSource {
     suspend fun latest(): AppRelease?
     suspend fun download(release: AppRelease, progress: (Long) -> Unit): File
 }
+
+sealed interface InstallOutcome {
+    data class PendingUserAction(val action: Any) : InstallOutcome
+    data object Succeeded : InstallOutcome
+    data object Aborted : InstallOutcome
+    data class Failed(val message: String) : InstallOutcome
+}
+
+data class PendingInstallAction(val id: Long, val sessionId: Int, val action: Any)
+
+class MissingUpdateFileException(message: String) : IOException(message)
+
+interface UpdateInstaller {
+    /**
+     * Stages and commits a verified APK into a PackageInstaller session.
+     * Calls [onSessionCreated] before committing so status broadcasts can match the active session.
+     */
+    suspend fun install(file: File, onSessionCreated: (Int) -> Unit): Int
+    suspend fun hasSession(sessionId: Int): Boolean
+}
