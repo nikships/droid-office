@@ -2,7 +2,7 @@ import { readDroidPending } from '../../shared/droid-queue';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control';
 import { PROMPT_MAX } from '../../shared/prompts';
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../../shared/protocol';
-import { nativeCopy, nativeLimits, slashOf, slashRefusal } from '../../shared/slash-commands';
+import { canQueueSlash, nativeCopy, nativeLimits, slashOf, slashRefusal } from '../../shared/slash-commands';
 import { isAsleep, isBusy, needsOwnerInput } from '../../shared/status';
 import { latestThreadPlan, type ActivePlan, type ThreadBlock, type ThreadRow } from '../../shared/thread-presentation';
 import { statusMode, thinkingSeconds, thoughtLabel } from '../../shared/thread-status';
@@ -276,16 +276,20 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     if (queueActionBusy || !connected || cloud) return '';
     queueActionBusy = true;
     updateControls();
-    const msg = {
-      t: 'worker.queue',
-      id: worker.id,
-      workerId: worker.id,
-      action,
-      ...(item ? { index: item.index, group: item.group, ...(item.text ? { text: item.text } : {}) } : {}),
-    } as unknown as ClientMsg;
-    const why = await opts.send(msg);
-    queueActionBusy = false;
-    if (!why && action === 'clear') queued.clear();
+    let why: string | undefined;
+    try {
+      const msg = {
+        t: 'worker.queue',
+        id: worker.id,
+        workerId: worker.id,
+        action,
+        ...(item ? { index: item.index, group: item.group, ...(item.text ? { text: item.text } : {}) } : {}),
+      } as unknown as ClientMsg;
+      why = await opts.send(msg);
+      if (!why && action === 'clear') queued.clear();
+    } finally {
+      queueActionBusy = false;
+    }
     told = why ?? '';
     queueKey = '';
     updateControls();
@@ -1484,7 +1488,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     send.hidden = (busy || waiting) && !input.value.trim() && !images.ids().length;
     // Factory holds a cloud worker's message until its turn is over: there's nothing to steer with.
     queue.hidden = !busy || cloud;
-    queue.disabled = input.disabled || !received || !!slashOf(input.value) || queueActionBusy;
+    queue.disabled = input.disabled || !canQueueSlash(draftText()) || queueActionBusy;
     stop.hidden = !busy && !waiting;
     stop.disabled = !allowed || sending || stopping;
     const label = sending ? 'Sending…' : busy ? (cloud ? 'Queue' : 'Send now') : 'Send';
@@ -1670,12 +1674,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       updateControls();
       return;
     }
-    const dialog = !cloud && opts.noTerminal ? slashOf(text)?.command : undefined;
+    const dialog = !cloud && opts.noTerminal && !queueSend ? slashOf(text)?.command : undefined;
     const refused = cloud
       ? undefined
       : dialog?.kind === 'tty'
         ? `/${dialog.name} opens one of Droid’s dialogs, which only its terminal shows. The owner can run it.`
-        : slashRefusal(text, worker.name, isBusy(worker.status), assist.slashList());
+        : slashRefusal(text, worker.name, isBusy(worker.status), assist.slashList(), queueSend);
     if (refused) {
       told = refused;
       updateControls();
@@ -1696,7 +1700,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       return;
     }
     const queueReceipt = (queueSend || cloud) && isBusy(worker.status);
-    const after = queued.sequence;
+    // Without a loaded history fence, no old matching message can prove delivery when the screen reconciles the queue.
+    const after = received || !screen ? queued.sequence : Number.MAX_SAFE_INTEGER;
     const hasImage = images.ids().length > 0;
     const result = await opts.send({ t: 'worker.prompt', workerId: worker.id, prompt: text, images: images.ids(), queue: queueSend });
     sending = false;
@@ -1711,7 +1716,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     error = result ?? '';
     updateControls();
     // Droid answers most of its slash commands with a dialog, which only its terminal shows.
-    if (!result && !cloud && slashOf(text)?.command?.kind === 'tty') opts.raw?.();
+    if (!result && !cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') opts.raw?.();
   };
 
   const rewindConversation = (entryId: string) => {

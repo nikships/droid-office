@@ -122,12 +122,25 @@ object SlashCommands {
     }
 
     /**
-     * Why a slash draft can't be sent now, or null when it can: a command that would end the CLI never,
-     * and while a turn runs only those Droid runs mid-turn ([Command.midTurn]).
+     * Whether [draft] can be queued behind a running turn (Ctrl+Enter): plain messages, skills,
+     * custom commands, and unmatched leading-slash prompts (such as `/tmp ...`) can be queued;
+     * Droid's built-in CLI commands (dialogs, session controls, and blocked `/quit`/`/exit`) cannot.
      */
-    fun refusal(draft: String, name: String, busy: Boolean, commands: List<Command> = ALL): String? {
+    fun canQueue(draft: String): Boolean = of(draft)?.second == null
+
+    /**
+     * Why a slash draft can't be sent now, or null when it can: a command that would end the CLI never,
+     * and while a turn runs only those Droid runs mid-turn ([Command.midTurn]). When [queue] is true
+     * (Ctrl+Enter behind a running turn), skills, custom commands, and unmatched leading-slash prompts
+     * are allowed while built-in CLI commands cannot be queued.
+     */
+    fun refusal(draft: String, name: String, busy: Boolean, commands: List<Command> = ALL, queue: Boolean = false): String? {
         val (typed, command) = of(draft, commands) ?: return null
         if (command?.kind == Kind.Blocked) return "/$typed would end $name’s Droid. Send it home instead."
+        if (queue) {
+            if (!canQueue(draft)) return "/$typed is a Droid command and can’t be queued."
+            return null
+        }
         if (busy && command?.midTurn != true) return "/$typed runs once $name finishes this turn. Stop it to run it now."
         return null
     }

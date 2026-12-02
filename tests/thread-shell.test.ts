@@ -426,3 +426,26 @@ test('slash commands: /copy opens the copy menu, mid-turn ones send and the side
   assert.deepEqual(errors, []);
   await page.evaluate(() => (window as any).thread.dispose());
 });
+
+test('busy Thread composer queues slash skills, unmatched leading slashes, and pre-snapshot prompts while keeping built-in commands disabled', { skip: chromium }, async (t) => {
+  const { page, errors } = await mountShell(t);
+  // Before the first thread.snapshot arrives (!received), Queue is already enabled for a busy worker.
+  await page.locator('.wt-input').fill('/egt-rs simplify');
+  assert.equal(await page.locator('.wt-queue').isVisible(), true);
+  assert.equal(await page.locator('.wt-queue').isDisabled(), false, 'slash skill can be queued before first snapshot');
+  await page.locator('.wt-queue').click();
+  await page.waitForFunction(() => (window as any).actions.some((msg: any) => msg.t === 'worker.prompt' && msg.prompt === '/egt-rs simplify' && msg.queue === true));
+  assert.match(await page.locator('.wt-queued').innerText(), /\/egt-rs simplify/);
+
+  // Built-in CLI commands stay non-queueable, while unmatched leading slashes (e.g. /tmp) queue cleanly via Ctrl+Enter.
+  await page.locator('.wt-input').fill('/compact');
+  assert.equal(await page.locator('.wt-queue').isDisabled(), true, 'built-in /compact cannot be queued');
+  await page.locator('.wt-input').fill('/exit');
+  assert.equal(await page.locator('.wt-queue').isDisabled(), true, 'blocked /exit cannot be queued');
+  await page.locator('.wt-input').fill('/tmp has the logs');
+  assert.equal(await page.locator('.wt-queue').isDisabled(), false, 'unmatched leading slash can be queued');
+  await page.locator('.wt-input').press('Control+Enter');
+  await page.waitForFunction(() => (window as any).actions.some((msg: any) => msg.t === 'worker.prompt' && msg.prompt === '/tmp has the logs' && msg.queue === true));
+  assert.deepEqual(errors, []);
+  await page.evaluate(() => (window as any).thread.dispose());
+});
