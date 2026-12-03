@@ -1,6 +1,7 @@
 import './term-engine/warm';
 import './style.css';
 import './scrollbars';
+import { mountMetaShortcutHints } from './shortcut-hints';
 import * as THREE from 'three';
 import { OutlineEffect } from './outline-effect';
 import {
@@ -1618,6 +1619,7 @@ function paletteEntries(): PaletteEntry[] {
 
 // Ctrl+K (⌘K on a Mac), from anywhere but a text box or a terminal, where the key is theirs.
 // In the palette's own box it puts the palette away.
+mountMetaShortcutHints();
 window.addEventListener('keydown', (e) => {
   if (!isPaletteKey(e, IS_MAC)) return;
   const inPalette = paletteOpen() && !!(e.target as HTMLElement | null)?.closest?.('.modal.palette');

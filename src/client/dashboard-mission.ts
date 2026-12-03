@@ -192,6 +192,13 @@ export function createMissionRoster(el: HTMLElement, host: MissionRosterHost) {
       const meta = orchestrator ? [modelBadgeLabel(model, effort) ?? 'Office default model', team.length ? plural(team.length, 'subagent') : ''] : [agent.grokBot ? 'Webhook push' : 'Runs externally', lastUsed];
       r.open.title = [w.name, role, status, line, ...meta].filter(Boolean).join(' · ');
       r.open.setAttribute('aria-label', `Open ${w.name}, ${role}, ${status}: ${line}`);
+      if (orchestrator && s.shortcut) {
+        r.open.setAttribute('data-meta-hint', s.shortcut);
+        r.open.setAttribute('data-meta-hint-pos', 'top-right');
+      } else {
+        r.open.removeAttribute('data-meta-hint');
+        r.open.removeAttribute('data-meta-hint-pos');
+      }
       r.split?.setAttribute('aria-label', `Open ${w.name} in a new pane`);
       let mark: Element;
       if (orchestrator) mark = orchestratorIcon(13, { animated: !blocked });
@@ -290,6 +297,13 @@ export function createMissionRoster(el: HTMLElement, host: MissionRosterHost) {
       seen.add(ORCHESTRATOR_ID);
     } else if (next.owner !== false) {
       off.disabled = !next.live;
+      if (next.shortcut) {
+        off.setAttribute('data-meta-hint', next.shortcut);
+        off.setAttribute('data-meta-hint-pos', 'end');
+      } else {
+        off.removeAttribute('data-meta-hint');
+        off.removeAttribute('data-meta-hint-pos');
+      }
       children.push(off);
     }
     for (const bot of mc.bots) {

@@ -22,7 +22,7 @@ export function createBuildingView(host: { open(row: BuildingWorkerRow): void; w
   const nodes = new Map<string, { button: HTMLButtonElement; item: HTMLElement; key: string }>();
   const heading = h('h1', { id: 'all-workers-heading', tabindex: '-1' }, 'Crew deck');
   const back = h('button.btn.ghost.sm', { type: 'button', onclick: host.workspace }, icon('back', 14), 'Workspace');
-  const hire = h('button.btn.primary', { type: 'button', onclick: host.hire }, icon('plus', 14), 'Hire Droid');
+  const hire = h('button.btn.primary', { type: 'button', 'data-meta-hint': '⌘ N', onclick: host.hire }, icon('plus', 14), h('span', {}, 'Hire Droid'));
   const result = h('p.dash-building-result', { role: 'status', 'aria-atomic': 'true' });
   const tally = h('span.dash-building-tally');
   const list = h('div.dash-building-list', { role: 'list', 'aria-label': 'All workers' });
@@ -57,7 +57,7 @@ export function createBuildingView(host: { open(row: BuildingWorkerRow): void; w
     tally.textContent = `${waiting} ${waiting === 1 ? 'worker needs' : 'workers need'} you`;
     hire.hidden = state.work === false;
     hire.disabled = !state.live || !state.canHire;
-    hire.title = state.canHire ? 'Hire a Droid on the current floor' : 'Choose a project floor above to hire a Droid';
+    hire.title = state.canHire ? 'Hire a Droid on the current floor (⌘ N)' : 'Choose a project floor above to hire a Droid';
     const content: HTMLElement[] = [];
     for (const row of state.rows) {
       const w = row.worker;

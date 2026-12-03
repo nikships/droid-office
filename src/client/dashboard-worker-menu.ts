@@ -49,7 +49,7 @@ export function workerMenuItems(s: WorkerMenuState): Item[] {
   return offered.map((item) => ({ ...item, disabled: !!item.disabled || !s.live || (s.busy && item.section === 'Worker') || (s.busy && item.action === 'home') }));
 }
 
-export function createWorkerMenu(host: { state(id: string): WorkerMenuState | undefined; run(action: WorkerMenuAction, state: WorkerMenuState): void }) {
+export function createWorkerMenu(host: { state(id: string): WorkerMenuState | undefined; run(action: WorkerMenuAction, state: WorkerMenuState): void; onChange?(): void }) {
   let shown: { el: HTMLElement; anchor: HTMLElement; id: string; key: string; release(): void } | undefined;
   const stateKey = (s: WorkerMenuState) => JSON.stringify([s.floor, s.worker.name, s.worker.color, s.worker.status, s.worker.worktree?.branch, s.pane, workerMenuItems(s)]);
   function close(refocus = false): boolean {
@@ -60,6 +60,7 @@ export function createWorkerMenu(host: { state(id: string): WorkerMenuState | un
     el.remove();
     anchor.removeAttribute('aria-expanded');
     if (refocus && anchor.isConnected) anchor.focus({ preventScroll: true });
+    host.onChange?.();
     return true;
   }
   function refresh() {
@@ -145,6 +146,7 @@ export function createWorkerMenu(host: { state(id: string): WorkerMenuState | un
         window.removeEventListener('resize', dismiss);
       },
     };
+    host.onChange?.();
     buttons[0]?.focus({ preventScroll: true });
   }
   return { open, close, refresh, isOpen: () => !!shown };
