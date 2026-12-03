@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { SshWorker } from '../../shared/factory-cloud.js';
+import { DROP_NAME, dropName } from '../drops.js';
 import { hookScript, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { resolveCommand, shq } from './process.js';
 
-const STAGE_TIMEOUT_MS = 90_000;
+const SSH_TIMEOUT_MS = 90_000;
 
 export interface SshLaunchRequest {
   target: SshWorker;
@@ -97,7 +98,6 @@ function remoteDroidCommand(request: SshLaunchRequest, remote: Staged, port: num
 
 /** One throwaway CLI SSH connection stages files and reports the remote user/home/Droid path. */
 async function stageRemote(request: SshLaunchRequest, port: number): Promise<Staged> {
-  const droid = request.agentPath ?? resolveCommand(request.agentCmd) ?? request.agentCmd;
   const connection = {
     type: 'http',
     url: `http://127.0.0.1:${port}/office/mcp`,
@@ -118,14 +118,28 @@ async function stageRemote(request: SshLaunchRequest, port: number): Promise<Sta
     apiKey: request.apiKey,
     connection: request.officeMcp === false ? undefined : connection,
   });
-  const command = `node -e ${shq(REMOTE_STAGE_SCRIPT)}`;
-  const result = await run(droid, ['computer', 'ssh', request.target.computerName, '--', command], payload);
+  const result = await runRemote(request, `node -e ${shq(REMOTE_STAGE_SCRIPT)}`, payload, 'prepare the SSH worker');
   try {
     const staged = JSON.parse(result.trim().split('\n').pop()!) as Partial<Staged>;
     return validateStaged(staged);
   } catch {
     throw new Error(`SSH staging on ${request.target.computerName} returned an unreadable response`);
   }
+}
+
+/** Store a terminal drop on the host that can open it, independently of the worker's PTY tunnel. */
+export async function dropOnSshWorker(request: Pick<SshLaunchRequest, 'target' | 'workerId' | 'agentPath' | 'agentCmd'>, name: string, type: string, body: Buffer): Promise<string> {
+  const file = `${randomBytes(4).toString('hex')}-${dropName(name, type)}`;
+  const command = `node -e ${shq(REMOTE_DROP_SCRIPT)} ${shq(request.workerId)} ${shq(file)} ${body.length}`;
+  const result = await runRemote(request, command, body, 'drop a file into the SSH terminal');
+  const expected = `/.droid-office/workers/${request.workerId}/drops/${file}`;
+  try {
+    const kept: unknown = JSON.parse(result.trim().split('\n').pop()!);
+    if (typeof kept === 'string' && path.posix.isAbsolute(kept) && path.posix.normalize(kept) === kept && kept.endsWith(expected) && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(kept)) return kept;
+  } catch {
+    // A malformed reply must never be pasted into the terminal.
+  }
+  throw new Error('SSH terminal drop returned an invalid file path');
 }
 
 const SAFE_SSH_USER = /^[a-z_][a-z0-9_.-]*$/i;
@@ -148,17 +162,40 @@ export function validateStaged(staged: Partial<Staged>): Staged {
   return { dir: staged.dir, user: staged.user, droid: staged.droid };
 }
 
-function run(file: string, args: readonly string[], input: string): Promise<string> {
+function runRemote({ target, agentPath, agentCmd }: Pick<SshLaunchRequest, 'target' | 'agentPath' | 'agentCmd'>, command: string, input: string | Buffer, action: string): Promise<string> {
+  const droid = agentPath ?? resolveCommand(agentCmd) ?? agentCmd;
+  const args = ['computer', 'ssh', target.computerName, '--', command];
   return new Promise((resolve, reject) => {
-    const child = execFile(file, [...args], { timeout: STAGE_TIMEOUT_MS, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
+    const child = execFile(droid, args, { timeout: SSH_TIMEOUT_MS, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         const detail = stderr.trim().split('\n').slice(-12).join('\n') || `exit ${String(error.code ?? 'unknown')}`;
-        reject(new Error(`Could not prepare the SSH worker: ${detail}`));
+        reject(new Error(`Could not ${action}: ${detail}`));
       } else resolve(stdout);
     });
+    // A failed connection can close the pipe during a large upload. execFile reports the exit.
+    child.stdin?.on('error', () => {});
     child.stdin?.end(input);
   });
 }
+
+const REMOTE_DROP_SCRIPT = String.raw`
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const [id, name, size] = process.argv.slice(1);
+if (!/^[a-f0-9]{12}$/.test(id || '') || !/^${DROP_NAME}$/.test(name || '')) throw new Error('Invalid terminal drop destination');
+const chunks = [];
+process.stdin.on('data', (chunk) => chunks.push(chunk));
+process.stdin.on('end', () => {
+  const bytes = Buffer.concat(chunks);
+  if (bytes.length !== Number(size)) throw new Error('Incomplete terminal drop');
+  const dir = path.join(os.homedir(), '.droid-office', 'workers', id, 'drops');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+  process.stdout.write(JSON.stringify(file) + '\n');
+});
+`;
 
 /** Runs remotely with Node; no repository files are read or changed. */
 export const REMOTE_STAGE_SCRIPT = String.raw`
