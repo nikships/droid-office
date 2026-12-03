@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { AXIS_PROBE_GLSL, axisProbeTexture, axisProbeUniforms, type ProbeAtlas } from '../src/client/world/probe-axis.js';
 import { type BakeStore, ProbeGI, type SavedBake } from '../src/client/world/remaster.js';
+import { FLOOR, WALL_HEIGHT } from '../src/shared/layout.js';
 import { toonUnique } from '../src/client/world/toon.js';
 
 const NORMALS = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
@@ -204,11 +205,29 @@ test('lit materials share the ready uniform, curved fallback and unchanged sampl
   assert.equal((shader.uniforms as typeof axisProbeUniforms).rmAxisSH, axisProbeUniforms.rmAxisSH);
   assert.equal((shader.uniforms as typeof axisProbeUniforms).rmAxisReady, axisProbeUniforms.rmAxisReady);
   assert.ok(shader.fragmentShader.includes(AXIS_PROBE_GLSL));
-  assert.match(AXIS_PROBE_GLSL, /return getLightProbeGridIrradiance\( worldPos, worldNormal \)/);
-  assert.match(AXIS_PROBE_GLSL, /worldPos \+ worldNormal \* \( gridRange \/ \( res - 1.0 \) \) \* 0.5/);
+  assert.match(AXIS_PROBE_GLSL, /return getLightProbeGridIrradiance\( probesSH, probesMin, probesMax, probesResolution, worldPos, worldNormal \)/);
+  assert.match(AXIS_PROBE_GLSL, /worldPos \+ worldNormal \* \( gridRange \/ res \) \* 0\.5/);
   const key = material.customProgramCacheKey();
   axisProbeUniforms.rmAxisReady.value = 1;
   assert.equal(material.customProgramCacheKey(), key);
   axisProbeUniforms.rmAxisReady.value = 0;
   material.dispose();
+});
+
+test('the probe grid keeps its outermost probes on the wall box and every lit shader takes its faded light', () => {
+  const gi = new ProbeGI(new THREE.Scene(), null);
+  gi.configure(true, 1.5, 0);
+  const grid = gi.grid!;
+  const r = grid.resolution;
+  // three.js centres each probe in its cell; the grid reaches past the box so the end probes still sit on it.
+  const first = grid.getProbePosition(0, 0, 0, new THREE.Vector3());
+  const last = grid.getProbePosition(r.x - 1, r.y - 1, r.z - 1, new THREE.Vector3());
+  const close = (a: THREE.Vector3, b: THREE.Vector3) => assert.ok(a.distanceTo(b) < 1e-9, `${a.toArray()} vs ${b.toArray()}`);
+  close(first, new THREE.Vector3(FLOOR.minX + 0.3, 0.2, FLOOR.minZ + 0.3));
+  close(last, new THREE.Vector3(FLOOR.maxX - 0.3, WALL_HEIGHT - 0.6, FLOOR.maxZ - 0.3));
+  gi.configure(false, 1.5, 0);
+  // world/sky.ts rewrites three.js's probe lines; a three.js update that moves them must not quietly drop the fade.
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  assert.match(chunk, /rmProbeIrr = rmProbeWeight \* getLightProbeGridIrradiance\( probesSH\[ i \]/);
+  assert.doesNotMatch(chunk, /isInsideLightProbeGrid\(/);
 });
