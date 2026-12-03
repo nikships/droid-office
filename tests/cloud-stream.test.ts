@@ -961,6 +961,19 @@ test('cloud feature: a resolved replacement permission supersedes the snapshot f
   await r.feature.stream!.sync();
   assert.notEqual(r.cloud.get(r.worker.id)!.status, 'needs_input');
   assert.deepEqual(r.client.responses, []);
+
+  // A parent can relay requests from two different children that used the same tool ID.
+  r.client.closed();
+  r.clock(300_000);
+  r.client.snapshot.pendingPermissions = [{ requestId: 'old', workerSessionId: 'child-1', toolUses }];
+  r.client.duringLoad = () => {
+    r.client.message({ type: 'request', method: 'daemon.request_permission', id: 'new', params: { sessionId: 'session', workerSessionId: 'child-2', toolUses } });
+    r.client.notify({ type: 'permission_resolved', requestId: 'new' });
+  };
+  await r.feature.stream!.sync();
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  r.client.notify({ type: 'permission_resolved', requestId: 'old' });
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'working');
 });
 
 test('cloud feature: a disconnected relay sends the complete owner answer once by REST, even during reconnect', async (t) => {

@@ -61,8 +61,14 @@ const supersedes = (type: unknown): keyof Superseded => (type === 'settings_upda
 
 type Blockers = Map<string, string[]>;
 
-function blockerTools(p: Record<string, unknown>): string[] {
-  return typeof p.toolCallId === 'string' ? [p.toolCallId] : (Array.isArray(p.toolUses) ? p.toolUses : []).map((t) => record(record(t).toolUse).id).filter((id): id is string => typeof id === 'string');
+const toolKey = (sessionId: string, toolId: string) => JSON.stringify([sessionId, toolId]);
+
+function blockerTools(sessionId: string, p: Record<string, unknown>): string[] {
+  // A parent relays permissions on behalf of its children. Tool IDs are local to the issuing worker.
+  const worker = typeof p.workerSessionId === 'string' ? p.workerSessionId : sessionId;
+  if (!p.workerSessionId && Array.isArray(p.associatedSessionIds) && p.associatedSessionIds.some((id) => id !== sessionId)) return []; // ambiguous owner: match by request ID only
+  const ids = typeof p.toolCallId === 'string' ? [p.toolCallId] : (Array.isArray(p.toolUses) ? p.toolUses : []).map((t) => record(record(t).toolUse).id).filter((id): id is string => typeof id === 'string');
+  return ids.map((id) => toolKey(worker, id));
 }
 
 interface Loading extends Superseded {
@@ -280,7 +286,7 @@ export class CloudStream {
           if (typeof id !== 'string' || !c.sessions.has(id)) return;
           const loading = c.loading?.sessionId === id ? c.loading : undefined;
           if (message.type === 'request' && (message.method === 'daemon.request_permission' || message.method === 'daemon.pick_options') && params.blocking !== false && typeof message.id === 'string') {
-            const tools = blockerTools(params);
+            const tools = blockerTools(id, params);
             if (loading?.resolved.has(message.id) || tools.some((t) => loading?.endedTools.has(t))) return;
             const blockers = c.blockers.get(id) ?? new Map<string, string[]>();
             blockers.set(message.id, tools);
@@ -296,8 +302,9 @@ export class CloudStream {
             const ask = cloudAsk(message.id, params);
             if (ask) {
               if (loading) {
-                if (loading.resolved.has(ask.requestId) || loading.endedTools.has(ask.toolCallId)) return;
-                if (ask.toolCallId) recordIssued(loading, ask.requestId, [ask.toolCallId]);
+                const tool = toolKey(id, ask.toolCallId);
+                if (loading.resolved.has(ask.requestId) || loading.endedTools.has(tool)) return;
+                if (ask.toolCallId) recordIssued(loading, ask.requestId, [tool]);
                 loading.liveAsk = ask;
                 loading.state = true;
               }
@@ -314,11 +321,10 @@ export class CloudStream {
           }
           const ended = n.type === 'session_closed' || n.type === 'agent_turn_completed' || (n.type === 'droid_working_state_changed' && typeof n.newState === 'string' && n.newState !== 'waiting_for_tool_confirmation');
           const blockers = c.blockers.get(id);
+          const endedTool = n.type === 'tool_result' && typeof n.toolUseId === 'string' ? toolKey(id, n.toolUseId) : undefined;
           if (blockers?.size) {
             if (ended) blockers.clear();
-            else
-              for (const [request, tools] of blockers)
-                if ((n.type === 'permission_resolved' && n.requestId === request) || (n.type === 'tool_result' && typeof n.toolUseId === 'string' && tools.includes(n.toolUseId))) blockers.delete(request);
+            else for (const [request, tools] of blockers) if ((n.type === 'permission_resolved' && n.requestId === request) || (endedTool && tools.includes(endedTool))) blockers.delete(request);
             if (!blockers.size) this.opts.otherWait?.(id, false);
           }
           if (['session_process_exited', 'session_inactivity', 'session_closed', 'session_unsubscribed'].includes(String(n.type))) {
@@ -332,7 +338,7 @@ export class CloudStream {
               if (Array.isArray(n.requestIds)) for (const requestId of n.requestIds) if (typeof requestId === 'string') loading.resolved.add(requestId);
             } else if (n.type === 'permission_resolved' && typeof n.requestId === 'string') loading.resolved.add(n.requestId);
             else loading[supersedes(n.type)] = true;
-            if (n.type === 'tool_result' && typeof n.toolUseId === 'string') loading.endedTools.add(n.toolUseId);
+            if (endedTool) loading.endedTools.add(endedTool);
             if (ended) {
               loading.ended = true;
               loading.liveAsk = undefined;
@@ -365,19 +371,20 @@ export class CloudStream {
           const p = record(raw);
           const candidate = cloudAsk(p.requestId, p);
           if (!candidate) continue;
-          const issued = loading.issued.get(candidate.toolCallId);
-          if ((issued && issued !== candidate.requestId) || loading.resolved.has(candidate.requestId) || loading.endedTools.has(candidate.toolCallId)) settled = true;
+          const tool = toolKey(sessionId, candidate.toolCallId);
+          const issued = loading.issued.get(tool);
+          if ((issued && issued !== candidate.requestId) || loading.resolved.has(candidate.requestId) || loading.endedTools.has(tool)) settled = true;
           else ask = candidate;
         }
         // A resolved question invalidates only its own wait, not one for a separate permission or picker.
         const liveAsk = loading.liveAsk;
-        if (liveAsk && !loading.resolved.has(liveAsk.requestId) && !loading.endedTools.has(liveAsk.toolCallId)) ask = liveAsk;
+        if (liveAsk && !loading.resolved.has(liveAsk.requestId) && !loading.endedTools.has(toolKey(sessionId, liveAsk.toolCallId))) ask = liveAsk;
         const blockers = loading.blockers;
         if (!loading.ended)
           for (const items of [loaded.pendingPermissions, loaded.pendingPickOptionsRequests]) {
             for (const raw of Array.isArray(items) ? items : []) {
               const p = record(raw);
-              if (typeof p.requestId === 'string' && p.blocking !== false && !blockers.has(p.requestId)) blockers.set(p.requestId, blockerTools(p));
+              if (typeof p.requestId === 'string' && p.blocking !== false && !blockers.has(p.requestId)) blockers.set(p.requestId, blockerTools(sessionId, p));
             }
           }
         for (const [request, tools] of blockers)
