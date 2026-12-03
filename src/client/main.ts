@@ -14,7 +14,6 @@ import {
   LOFT,
   SEATING_BY_ID,
   SLAB,
-  VIBES_SWITCH,
   WALL_HEIGHT,
   inElevator,
   nextFreeSeat,
@@ -31,24 +30,6 @@ import { ORCHESTRATOR_ID, ORCHESTRATOR_NAME } from '../shared/mission-control';
 import { botLine, missionWaiting, missionWorker, orchestratorBlocked, orchestratorLine, orchestratorWorker } from './mission';
 import { ORCHESTRATOR_SPOT, PHASE_WORD, missionStand, missionTeamLine, orchestratorAwake, orchestratorPhase, orchestratorWaiting } from './mission-office';
 import type { AgentEffort, CarriedIssue, FloorInfo, GhIssue, GongWhy, ServerMsg, WorkerInfo } from '../shared/protocol';
-import {
-  DESK_MOMENT_FX,
-  type DeskMoment,
-  FLOOR_EVENT_FX,
-  FLOOR_MOOD_LIGHTING,
-  type FloorEvent,
-  isFloorEvent,
-  isFloorMood,
-  isMonitorSpillTone,
-  isWorkerMicroReaction,
-  MICRO_REACTION_FX,
-  MONITOR_SPILL_HEX,
-  MONITOR_SPILL_POWER,
-  type MonitorSpillTone,
-  resolveVibesSwitchState,
-  VibesSwitchToggle,
-  type WorkerMicroReaction,
-} from '../shared/gemini-vibes';
 import { ciForFloor } from '../shared/factory-ci';
 import { wikiShelfLine } from '../shared/factory-wiki';
 import { isPaletteKey } from '../shared/palette';
@@ -88,13 +69,11 @@ import { openBot, openOrchestrator } from './ui/mission-control';
 import { stopOrchestrator } from './ui/orchestrator';
 
 import { TEAM_MARK, teamStanding, teamSummary } from '../shared/team';
-import { Puff } from './world/gun';
 import { GUN_TRICKS } from './world/gun-motion';
 
 import { WAND_SPELLS } from './world/wand-motion';
 
 import { Confetti, type Area } from './world/confetti';
-import { VibeFx } from './world/vibe-fx';
 import { Hanger } from './hanging';
 import { redrawText } from './world/toon';
 import { OfficeSound } from './sound';
@@ -133,7 +112,7 @@ import { openFactoryLimits } from './ui/factory-limits';
 import { openSubscriptionsStatus } from './ui/subscriptions-status';
 import { openWelcome, watchWelcome } from './ui/welcome';
 import { OPEN_SETTINGS_EVENT } from './ui/model-picker';
-import { resolveSettingsPane, type SettingsCardTitle } from '../shared/settings-nav';
+import { resolveSettingsPane } from '../shared/settings-nav';
 import { officePrompt } from './ui/prompts';
 import { forgeVars } from '../shared/prompts';
 import { INCLUDE_FILE, SETUP_FILE, describeSetup } from '../shared/worktree-setup';
@@ -177,7 +156,7 @@ import { installRoofPlanters } from './world/rooftop-planter';
 import { installCityFacades } from './world/city-facades';
 import { DYNAMIC_WARMUP_PROPS, loadOfficeModels } from './runtime/prop-models';
 import { createSidearm } from './runtime/sidearm';
-import { createWorkerScene, WORKER_HEAD, type WorkerView } from './runtime/worker-scene';
+import { createWorkerScene } from './runtime/worker-scene';
 import { createFloorTravel } from './runtime/floor-travel';
 
 // Up from the first paint (index.html) until the office has drawn a frame. Props and shaders are waited on below.
@@ -300,17 +279,6 @@ store.on('decor', () => gallery.sync(store.decor));
 // Confetti for merges, landing on whatever it falls on
 const confetti = new Confetti((x, z, y) => groundAt(office.colliders, x, z, y, false));
 scene.add(confetti.mesh);
-
-// Living 3D's ceiling rays, soft glow pools, filaments and motes (Gemini Decision 1).
-const vibeFx = new VibeFx();
-scene.add(vibeFx.group);
-let vibeFxMoving = false;
-let lastFloorEventSeq = 0;
-/** The last room-wide event and desk moment this view played (for automation). */
-let lastRoomEvent: FloorEvent | 'ship_it' | null = null;
-let lastDeskMoment: { kind: DeskMoment; worker: string } | null = null;
-/** Whether Living 3D was on at the last `gemini` update, to play the switch-on and switch-off sweeps; null before the first. */
-let vibesWasOn: boolean | null = null;
 
 // The lounge TV: the Factory sessions dashboard while the office is connected to Factory, else its
 // standby screen (world/factory-tv.ts). It is a board only: nothing opens from it. The same slice
@@ -508,13 +476,10 @@ const workerScene = createWorkerScene({
   mission,
   teamLines,
   screenGlows,
-  sky,
   noOutline,
   words,
   liftOnto,
   burstOver,
-  deskMomentFx,
-  shippedFx,
   renderWorkers: () => renderWorkers((id) => openWorkerTerminal(id)),
   modelBadge,
   renderWaiting,
@@ -523,9 +488,6 @@ const workerScene = createWorkerScene({
   wandOut: () => wandOut(),
   get lastWandShip() {
     return lastWandShip;
-  },
-  get vibeFxMoving() {
-    return vibeFxMoving;
   },
   screenVisible: (laptop) => !upTop && laptop.screenInView(viewFrustum, camera.position),
 });
@@ -611,7 +573,6 @@ const {
   wandTipAt,
   gunCues,
   wandCues,
-  addEffect,
   fireGun,
 } = sidearm;
 let firstWelcome = true;
@@ -920,7 +881,6 @@ const floorTravel = createFloorTravel({
   holsterGun,
   renderWake,
   liftOnto,
-  syncVibesWatch,
   renderProject,
   syncStack,
   showElevator,
@@ -1617,28 +1577,6 @@ function paletteEntries(): PaletteEntry[] {
   out.push(
     atSpot('bookshelf', 'the bookshelf', { icon: '🏭', kind: 'Board', title: 'AutoWiki', detail: "Factory's wiki of this repository, on the bookshelf", keywords: ['wiki', 'factory', 'documentation'], open: () => showBookshelf('wiki') }),
   );
-  {
-    const sw = vibesSwitchStateNow();
-    const detail =
-      sw === 'on'
-        ? `On${store.vibes ? ` · ${FLOOR_MOOD_LIGHTING[store.vibes.mood]?.label ?? 'active'}` : ''}`
-        : sw === 'off'
-          ? 'Off · Living 3D pulses paused'
-          : sw === 'rejected'
-            ? 'Key rejected · fix in Settings'
-            : 'Connect Gemini Decisions API in Settings';
-    out.push(
-      atSpot('vibes', 'the Living 3D switch', {
-        icon: sw === 'on' ? '🟢' : sw === 'off' ? '🔴' : '✨',
-        kind: 'Action',
-        title: 'Living 3D reactions & mood lighting',
-        detail,
-        keywords: ['gemini', 'decisions', 'mood', 'lighting', 'vibes', 'switch', 'button', 'pedestal'],
-        open: () => useVibesSwitch('E'),
-      }),
-    );
-  }
-
   for (const pr of store.pulls.items) {
     out.push(
       atSpot('pulls', `the ${prWord} board`, {
@@ -1777,7 +1715,6 @@ function interact(target: Interactable | null, key: DeskKey, note = aimedNote, s
     return;
   }
   if (target.kind === 'orchestrator') return useOrchestrator(key);
-  if (target.kind === 'vibes') return useVibesSwitch(key);
   if (target.kind === 'bot' && target.agentId) {
     if (key === 'E') showBot(target.agentId);
     return;
@@ -1957,77 +1894,6 @@ function hitGong() {
   net.send({ t: 'gong' });
 }
 
-// ---- The Living 3D reactions & mood lighting pedestal switch --------------------------------------
-const vibesToggle = new VibesSwitchToggle();
-
-function vibesSwitchStateNow() {
-  return resolveVibesSwitchState(store.gemini);
-}
-
-function syncVibesSwitch() {
-  office.vibesSwitch.setState(vibesSwitchStateNow());
-  hintKey = '';
-  activeAt = performance.now();
-  renderWake();
-}
-
-function useVibesSwitch(key: DeskKey) {
-  if (key === 'O') {
-    showSettings(undefined, 'Gemini Decisions API');
-    return;
-  }
-  if (key !== 'E') return;
-  const now = performance.now();
-  const outcome = vibesToggle.press(store.gemini, { netUp: net.up });
-  if (outcome.kind === 'open-settings') {
-    office.vibesSwitch.press('blocked');
-    sound.vibesSwitch('blocked');
-    activeAt = now;
-    renderWake();
-    showSettings(undefined, 'Gemini Decisions API');
-    return;
-  }
-  if (outcome.kind === 'offline') {
-    office.vibesSwitch.press('blocked');
-    sound.vibesSwitch('blocked');
-    activeAt = now;
-    renderWake();
-    toast('Reconnecting to the office — try again in a moment', 'warn');
-    return;
-  }
-  if (outcome.kind === 'busy') {
-    office.vibesSwitch.depress();
-    sound.vibesSwitch('blocked');
-    activeAt = now;
-    renderWake();
-    return;
-  }
-  office.vibesSwitch.depress();
-  sound.vibesSwitch('press');
-  hintKey = '';
-  activeAt = now;
-  renderWake();
-  void net.request({ t: 'gemini.vibes', on: outcome.target }, 5000).then((receipt) => {
-    const settled = vibesToggle.settle(outcome.token, receipt, store.gemini);
-    hintKey = '';
-    if (settled.kind === 'stale') return;
-    office.vibesSwitch.setState(settled.state);
-    activeAt = performance.now();
-    renderWake();
-    if (settled.kind === 'confirmed') {
-      office.vibesSwitch.ripple(settled.state);
-      sound.vibesSwitch(settled.state);
-      toast(settled.state === 'on' ? '🟢 Living 3D reactions & mood lighting on' : '🔴 Living 3D reactions & mood lighting off');
-      return;
-    }
-    office.vibesSwitch.ripple('blocked');
-    sound.vibesSwitch('blocked');
-    if (settled.error && (!net.up || /not confirm|timed out|Disconnected|active floor changed/i.test(settled.error))) {
-      toast(settled.error, 'warn');
-    }
-  });
-}
-
 /** Where confetti comes from over a desk: above the worker's head. */
 function burstOver(deskId: string, n: number) {
   const d = DESK_BY_ID.get(deskId);
@@ -2199,26 +2065,6 @@ function hintFor(it: Interactable): Hint {
     }
     case 'gong':
       return { k: '', parts: [title('🎉 Merge gong'), aside('rings when a PR merges'), key('E', 'Bang it')] };
-    case 'vibes': {
-      const state = vibesSwitchStateNow();
-      if (state === 'disconnected') {
-        return { k: 'disconnected', parts: [title('✨ Living 3D · not connected'), aside('needs Gemini Decisions API'), key('E', 'Connect in Settings')] };
-      }
-      if (state === 'rejected') {
-        return { k: `rejected|${store.gemini.rejected}`, parts: [title('⚠️ Living 3D · key rejected'), aside('paused until key is fixed'), key('E', 'Fix in Settings')] };
-      }
-      const pending = vibesToggle.pendingTarget;
-      if (pending !== null) {
-        const label = state === 'on' ? '🟢 Living 3D · ON' : '🔴 Living 3D · OFF';
-        return { k: `pending|${state}|${pending}`, parts: [title(label), aside(pending ? 'switching on…' : 'switching off…'), key('O', 'Settings')] };
-      }
-      if (state === 'on') {
-        const mood = store.vibes ? FLOOR_MOOD_LIGHTING[store.vibes.mood]?.label : undefined;
-        const about = mood ?? 'reactions & mood lighting';
-        return { k: `on|${about}`, parts: [title('🟢 Living 3D · ON'), aside(about), key('E', 'Turn off'), key('O', 'Settings')] };
-      }
-      return { k: 'off', parts: [title('🔴 Living 3D · OFF'), aside('Living 3D pulses paused'), key('E', 'Turn on'), key('O', 'Settings')] };
-    }
     case 'jukebox': {
       const j = store.jukebox;
       const what = j.on ? trackTitle(j) : '';
@@ -2719,7 +2565,6 @@ const REACH: Record<InteractKind, number> = {
   decor: 9,
   elevator: 4.5,
   gong: 3.5,
-  vibes: 3.5,
   jukebox: 4,
   seat: 3,
   ladder: 3,
@@ -2992,11 +2837,10 @@ function startHanging() {
   if (upTop) return toast('No walls to hang pictures on up here — take the elevator down to a floor', 'warn');
   hanger.start();
 }
-function showSettings(pane?: SettingsPane, focusCard?: SettingsCardTitle) {
+function showSettings(pane?: SettingsPane) {
   openSettings(net, {
     surface: 'office',
     first: pane,
-    focusCard,
     hireForSetup: hireForWorktreeSetup,
     office: {
       settings,
@@ -3060,7 +2904,6 @@ resize();
 let spotSavedAt = 0;
 const lookDir = new THREE.Vector3();
 const workerPos = new THREE.Vector3();
-const deskFloor = new THREE.Vector3();
 
 const fpsEl = $('fps');
 let fpsFrames = 0;
@@ -3172,7 +3015,7 @@ const remaster = new Remaster(
 );
 // Who is on this floor (the workers, their laptops, the free-seat signs, the bean bags and team lines) changes from
 // floor to floor; the room around them doesn't, so the bounce light is baked without them and fits every floor.
-remaster.gi.hideWhileBaking = () => [...office.occupants, teamLines.group, mission.group, vibeFx.group, ...office.vibesSwitch.bakeHidden];
+remaster.gi.hideWhileBaking = () => [...office.occupants, teamLines.group, mission.group];
 let remasterSavedAt = 0;
 let remasterSaveTimer = 0;
 function applyRemaster() {
@@ -3393,7 +3236,6 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   let screens = workerScene.updateWorkers(dt, t, camPos);
   const bossGlow = (screenGlows[screens] ??= { pos: new THREE.Vector3(), dir: new THREE.Vector3(), power: 0 });
   bossGlow.power = bossLaptop.glow(bossGlow.pos, bossGlow.dir);
-  bossGlow.color = undefined;
   if (bossGlow.power > 0.01) screens++;
   workerScene.updateMission(dt, t, camPos);
   sky.setScreens(screenGlows, screens, camPos);
@@ -3420,7 +3262,6 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   }
   smoke.update(dt, camera);
   confetti.update(dt);
-  vibeFxMoving = !upTop && vibeFx.update(dt);
   if (!upTop) teamLines.update(reduceMotion.matches ? 0 : dt);
   hanger.update();
   sky.update(dt, t, camera);
@@ -3523,207 +3364,14 @@ async function startWhenReady() {
   startLoop();
 }
 
-/** Strict view-aware cost gating for Gemini Decision 1: active only while this 3D canvas is open, visible, and on an indoor floor. */
-const indoorHere = () => !upTop && Boolean(store.floor && store.floor !== ROOF);
-let vibesWatching = false;
-function syncVibesWatch() {
-  if (!net.up) {
-    vibesWatching = false;
-    return;
-  }
-  const want = document.visibilityState === 'visible' && indoorHere();
-  if (want === vibesWatching) return;
-  vibesWatching = want;
-  net.send({ t: 'vibes.watch', active: want });
-}
-/** Living 3D runs here: connected, switched on, key accepted, and standing on an indoor floor. */
-function vibesLiveHere(): boolean {
-  const g = store.gemini;
-  return g.connected && g.vibesOn && !g.rejected && indoorHere();
-}
-
-sky.calmMotion = vibeFx.calmMotion = reduceMotion.matches;
-reduceMotion.addEventListener('change', () => {
-  sky.calmMotion = vibeFx.calmMotion = reduceMotion.matches;
-});
-
-/** Where a worker's head is, and the floor under its desk. */
-function deskPoints(v: WorkerView): { head: THREE.Vector3; feet: THREE.Vector3 } {
-  const feet = v.model.root.getWorldPosition(new THREE.Vector3());
-  const deskView = office.desks.get(v.deskId);
-  const head = feet.clone().setY(feet.y + WORKER_HEAD);
-  if (deskView) feet.setY(deskFloor.setFromMatrixPosition(deskView.group.matrixWorld).y);
-  return { head, feet };
-}
-
-/** A worker's micro-reaction, around it: delicate motes, a soft desk glow, and gentle confetti, smoke or warm room tint. */
-function vibeReactionFx(_id: string, v: WorkerView, kind: WorkerMicroReaction) {
-  if (!vibeFx.enabled) return;
-  const { head, feet } = deskPoints(v);
-  const fx = MICRO_REACTION_FX[kind];
-  const down = kind === 'setback' || kind === 'frustrated' || kind === 'corner_cut';
-  vibeFx.react(fx.hex, head, feet, { sparks: kind === 'breakthrough' || kind === 'eureka' ? 28 : 16, lift: down ? -0.45 : 0.8 });
-  if (kind === 'breakthrough') burstOver(v.deskId, 36);
-  else if (kind === 'risky_move') sky.flashRoom(fx.hex, 1.6, 1, 0.45);
-  else if (down && !reduceMotion.matches) addEffect(new Puff(head, new THREE.Vector3(0, 1, 0)));
-}
-
-/**
- * Something the office knows happened at a desk, played without Gemini while Living 3D is on: a
- * feathered ceiling ray for a hire or PR, or a soft stationary glow and motes for finishing or leaving.
- */
-function deskMomentFx(id: string, v: WorkerView, kind: DeskMoment) {
-  if (!vibeFx.enabled) return;
-  const { head, feet } = deskPoints(v);
-  const fx = DESK_MOMENT_FX[kind];
-  vibeFx.deskMoment(fx.hex, head, feet, { beam: kind === 'hired' || kind === 'shipped', implode: kind === 'sent_home' || kind === 'shot', sparks: kind === 'shot' ? 24 : 22 });
-  if (kind === 'shot') sky.flashRoom(fx.hex, 1.8, 1, 0.32);
-  lastDeskMoment = { kind, worker: id };
-  activeAt = performance.now();
-  renderWake();
-}
-
-/** A worker on this floor opened a pull request: a chair spin, a golden ceiling ray, desk confetti and a warm gold swell. */
-function shippedFx(id: string, v: WorkerView) {
-  if (!vibeFx.enabled) return;
-  v.model.triggerReaction('shipped');
-  burstOver(v.deskId, 72);
-  deskMomentFx(id, v, 'shipped');
-  playFloorEvent('ship_it');
-}
-
-/** Pairs of graded desks at odds for a collision: the struggling or drifting ones when there are two, else every graded desk, chained left to right. */
-function collisionPairs(points: { id: string; head: THREE.Vector3 }[]): [THREE.Vector3, THREE.Vector3][] {
-  const graded = store.vibes?.workers ?? {};
-  const atOdds = points.filter((p) => {
-    const w = graded[p.id];
-    return w && (w.spill === 'amber' || w.spill === 'crimson' || w.posture === 'struggling');
-  });
-  const chain = (atOdds.length >= 2 ? atOdds : points).slice().sort((a, b) => a.head.x - b.head.x);
-  const pairs: [THREE.Vector3, THREE.Vector3][] = [];
-  for (let i = 1; i < chain.length; i++) pairs.push([chain[i - 1].head, chain[i].head]);
-  return pairs;
-}
-
-/**
- * A room-wide moment: the room's fill swells gently in its color and each graded desk blooms in
- * turn outward from the center. A collision links the desks at odds with shimmering arcs; a crisis
- * highlights the desks in trouble; things coming together cast a soft ceiling ray over each desk.
- */
-function playFloorEvent(kind: FloorEvent | 'ship_it') {
-  const fx = FLOOR_EVENT_FX[kind];
-  sky.flashRoom(fx.hex, kind === 'crisis' || kind === 'collision' ? 2.8 : 2.4, fx.pulses, kind === 'ship_it' ? 0.65 : 0.55);
-  const center = new THREE.Vector3((FLOOR.minX + FLOOR.maxX) / 2, 0, (FLOOR.minZ + FLOOR.maxZ) / 2);
-  const graded = store.vibes?.workers ?? {};
-  const troubled = (id: string) => graded[id]?.spill === 'crimson' || graded[id]?.posture === 'struggling';
-  const anyTroubled = Object.keys(graded).some(troubled);
-  const heads: { id: string; head: THREE.Vector3; feet: THREE.Vector3 }[] = [];
-  for (const [id, v] of workerViews) {
-    if (!graded[id]) continue;
-    if (kind === 'crisis' && anyTroubled && !troubled(id)) continue;
-    heads.push({ id, ...deskPoints(v) });
-  }
-  vibeFx.roomWave(center, fx.hex, heads);
-  if (kind === 'collision') vibeFx.links(collisionPairs(heads), fx.hex);
-  if (kind === 'convergence') for (const h of heads) vibeFx.deskMoment(fx.hex, h.head, h.feet, { beam: true, sparks: 14 });
-  lastRoomEvent = kind;
-}
-
-function syncFloorVibes(snap = false) {
-  const vibes = store.vibes;
-  const live = vibesLiveHere();
-  vibeFx.setEnabled(live);
-  const nextMood = vibes && isFloorMood(vibes.mood) ? vibes.mood : 'calm_planning';
-  let changed = snap || nextMood !== sky.currentMood;
-  sky.setMood(nextMood, snap);
-  sky.setMoodStakes(vibes?.stakes ?? 0.5);
-  const nowMs = store.officeNow();
-  for (const [wid, v] of workerViews) {
-    const wVibe = vibes?.workers[wid];
-    const tone: MonitorSpillTone = wVibe && isMonitorSpillTone(wVibe.spill) ? wVibe.spill : 'neutral';
-    if (tone !== v.spillTone) changed = true;
-    v.spillTone = tone;
-    v.spillTarget.set(MONITOR_SPILL_HEX[tone]);
-    v.spillPowerTarget = MONITOR_SPILL_POWER[tone];
-    if (snap) {
-      v.spillColor.copy(v.spillTarget);
-      v.spillPower = v.spillPowerTarget;
-    }
-    const prevPosture = v.model.activeVibePosture;
-    const prevReaction = v.model.activeReaction;
-    v.model.applyVibe(wVibe, nowMs);
-    const reaction = v.model.activeReaction;
-    if (reaction && reaction !== prevReaction && isWorkerMicroReaction(reaction)) vibeReactionFx(wid, v, reaction);
-    if (v.model.activeVibePosture !== prevPosture || reaction !== prevReaction) changed = true;
-  }
-  const ev = vibes?.event;
-  if (ev && isFloorEvent(ev.kind) && ev.seq !== lastFloorEventSeq) {
-    lastFloorEventSeq = ev.seq;
-    if (live && nowMs - ev.at <= 10_000) {
-      playFloorEvent(ev.kind);
-      changed = true;
-    }
-  }
-  if (changed || vibeFx.enabled) {
-    activeAt = performance.now();
-    renderWake();
-  }
-}
-
-/** Living 3D switched on or off (here, from Settings, or from another window): a subtle warm ray and room breath. */
-function syncVibesPower() {
-  const g = store.gemini;
-  const on = g.connected && g.vibesOn && !g.rejected;
-  vibeFx.setEnabled(on && indoorHere());
-  if (vibesWasOn !== null && on !== vibesWasOn && g.connected && indoorHere()) {
-    const switchY = groundAt(office.colliders, VIBES_SWITCH.x, VIBES_SWITCH.z, player.pos.y + 0.5, false);
-    const from = new THREE.Vector3(VIBES_SWITCH.x, Number.isFinite(switchY) ? switchY : 0, VIBES_SWITCH.z);
-    vibeFx.power(on, from);
-    sky.flashRoom(on ? '#ff8a3d' : '#94a3b8', on ? 1.6 : 1.0, 1, on ? 0.42 : 0.18);
-    // The pedestal switch toasts its own press once the server confirms it.
-    if (vibesToggle.pendingTarget === null) toast(on ? 'Living 3D on: the room now reacts to your workers' : 'Living 3D off: lighting and postures are back to neutral');
-    activeAt = performance.now();
-    renderWake();
-  }
-  vibesWasOn = on;
-}
-
-net.onStatus((up) => {
-  if (!up) vibesWatching = false;
-  syncVibesWatch();
-});
-store.on('floor', () => {
-  vibeFx.clear();
-  syncFloorVibes(true);
-  syncVibesWatch();
-  syncVibesSwitch();
-});
-store.on('vibes', () => {
-  syncFloorVibes(false);
-  if (target?.kind === 'vibes') hintKey = '';
-});
-store.on('gemini', () => {
-  syncVibesSwitch();
-  syncVibesPower();
-});
-syncVibesSwitch();
-
 // A background tab and a fully covered window both show up as visibilityState "hidden".
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') activeAt = performance.now();
-  syncVibesWatch();
   renderWake();
 });
 window.addEventListener('pageshow', () => {
   activeAt = performance.now();
-  syncVibesWatch();
   renderWake();
-});
-window.addEventListener('pagehide', () => {
-  if (vibesWatching && net.up) {
-    vibesWatching = false;
-    net.send({ t: 'vibes.watch', active: false });
-  }
 });
 // Typing in a window is the terminal's canvas, not the 3D scene.
 window.addEventListener('keydown', () => {
@@ -3882,34 +3530,6 @@ const automation = createAutomation({
     gun: sidearm.gunOut,
     gunMove: sidearm.drawnArm === 'wand' ? wandMotion.doing : gunMotion.doing,
     sidearm: settings.sidearm,
-    ...(upTop || !store.floor ? {} : { vibesSwitch: office.vibesSwitch.state }),
-    ...(store.gemini.connected
-      ? {
-          vibes: {
-            on: store.gemini.vibesOn,
-            live: vibesLiveHere(),
-            watching3d: store.gemini.watching3d,
-            calls: store.gemini.calls,
-            inputTokens: store.gemini.inputTokens,
-            mood: sky.currentMood,
-            stakes: store.vibes?.stakes ?? 0.5,
-            event: lastRoomEvent,
-            moment: lastDeskMoment,
-            roomFlash: sky.roomFlash,
-            workers: [...store.workers.values()].map((w) => {
-              const v = workerViews.get(w.id);
-              return {
-                id: w.id,
-                name: w.name,
-                posture: v?.model.activeVibePosture ?? 'steady',
-                spill: v?.spillTone ?? 'neutral',
-                stakes: v?.model.activeVibeStakes ?? 0.5,
-                reaction: v?.model.activeReaction ?? null,
-              };
-            }),
-          },
-        }
-      : {}),
   }),
   busy: () => (floorTravel.trip ? 'riding to another floor' : climber.active ? 'on the ladder: interact("E") gets off it' : !store.floor ? 'not on a floor yet: ride the elevator first' : null),
   blocked: (x, z, y) => player.blockedAt(x, z, y),

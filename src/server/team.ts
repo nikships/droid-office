@@ -46,7 +46,7 @@ import {
   type WorkerTaskLabel,
 } from './worker-status.js';
 import { formatBlockingSteerWarning, type BlockingToolState, type WorkerQueueState } from './worker-queue.js';
-import type { WakeTraffic } from '../shared/gemini-vibes.js';
+import type { WakeTraffic } from '../shared/gemini-decisions.js';
 import { isActiveTeammate, type WakeGate, type WakeLeadView, type WakePacket, type WakeTeammate, type WakeVerdict } from './wake-filter.js';
 
 /** What the team needs from the floor's workers. Narrow on purpose, so a test can fake it. */

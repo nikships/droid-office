@@ -458,7 +458,6 @@ export function createSidearm(host: SidearmHost) {
     wandTipAt,
     gunCues,
     wandCues,
-    addEffect,
     fireGun,
     get gunOut() {
       return gunOut;

@@ -38,7 +38,6 @@ export interface FloorTravelHost {
   renderWake(): void;
   clearLinkedWorker(): void;
   liftOnto(appeared: Collider[]): void;
-  syncVibesWatch(): void;
   invalidateHint(): void;
   renderProject(): void;
   syncStack(): void;
@@ -215,7 +214,6 @@ export function createFloorTravel(host: FloorTravelHost) {
     camera.far = up ? 700 : host.far;
     camera.updateProjectionMatrix();
     if (host.hanger.active) host.hanger.cancel();
-    host.syncVibesWatch();
     host.invalidateHint();
   }
 

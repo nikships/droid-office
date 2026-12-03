@@ -83,7 +83,7 @@ import { Orchestrator } from './orchestrator.js';
 import { missionTeam, type BuildingAgents } from './building-agent.js';
 import { GeminiDecisionsStore } from './gemini-decisions.js';
 import { Benchmarks } from './benchmarks.js';
-import { OfficeVibes, type VibesFloorView } from './office-vibes.js';
+import { GeminiConnection } from './gemini-connection.js';
 import { WakeFilter } from './wake-filter.js';
 import { createBoardCommands } from './server-runtime/board-commands.js';
 import { createClientTransport } from './server-runtime/transport.js';
@@ -470,7 +470,7 @@ export async function startServer(cfg: Config) {
     onChange: () => {
       wakeTelemetryTimer ??= setTimeout(() => {
         wakeTelemetryTimer = undefined;
-        broadcast({ t: 'gemini', state: officeVibes.geminiState() });
+        broadcast({ t: 'gemini', state: gemini.state() });
       }, 400);
       wakeTelemetryTimer.unref?.();
     },
@@ -651,30 +651,11 @@ export async function startServer(cfg: Config) {
     },
   });
 
-  const vibesFloorView = (f: Floor): VibesFloorView => ({
-    id: f.id,
-    name: f.def.name,
-    workers: f.everyone(),
-    pulls: f.board.pulls.items,
-    pipelines: f.pipelines.state,
-    tail: (workerId, lines) => f.workers.tail(workerId, lines),
-  });
-  const officeVibes = new OfficeVibes({
+  const gemini = new GeminiConnection({
     store: geminiStore,
-    clients: () => clients.values(),
-    floors: () => [...floors.values()].map(vibesFloorView),
-    floor: (id) => {
-      const f = floors.get(id);
-      return f ? vibesFloorView(f) : undefined;
-    },
     broadcastGemini: (state) => broadcast({ t: 'gemini', state }),
     wakeTelemetry: () => wakeFilter.telemetry(),
-    emitFloorVibes: (floorId, state) => {
-      const f = floors.get(floorId);
-      if (f) toFloor(f, { t: 'vibes', state });
-    },
   });
-
   // Droid installed and signed in, and the welcome a fresh office opens with (docs/subscriptions.md).
   const setup = mountSetup({
     dataDir: cfg.dataDir,
@@ -949,7 +930,6 @@ export async function startServer(cfg: Config) {
     jiraBoard: floor?.jira.board ?? null,
     linear: floor?.linear.state() ?? { connection: linear.connection(), autopilot: DEFAULT_AUTOPILOT, working: 0 },
     linearBoard: floor?.linear.board ?? null,
-    ...(floor ? { vibes: officeVibes.floorState(floor.id) } : {}),
   });
   /** The roof: nobody works up there, so it has none of a floor's things. */
   const roofView = (): FloorView => ({ ...floorView(undefined), floor: ROOF });
@@ -1128,7 +1108,7 @@ export async function startServer(cfg: Config) {
       threadActions: true,
       prompts: prompts.state(),
       factory: factory.state(),
-      gemini: officeVibes.geminiState(),
+      gemini: gemini.state(),
       benchmarks: benchmarks.state(),
       setup: setup.state(),
       subscriptions: subscriptions.state(),
@@ -1268,7 +1248,6 @@ export async function startServer(cfg: Config) {
         f.changes.unwatchAll(id);
       }
       factory.drop(id);
-      officeVibes.dropClient(id);
       threadWatches?.unwatchClient(id);
       floorsChanged();
     });
@@ -1294,7 +1273,6 @@ export async function startServer(cfg: Config) {
     joinChat(c, floor);
     floor.arrived(!c.guest);
     if (!c.guest) floor.workers.wakeAll();
-    officeVibes.syncViewers(true);
     floorsChanged();
   };
 
@@ -1305,7 +1283,6 @@ export async function startServer(cfg: Config) {
     c.floor = ROOF;
     const spot = left.spot;
     sendTo(c, { t: 'floor.enter', arrival: { floor: ROOF, at: { x: spot.x, y: spot.y, z: spot.z, rotY: spot.rotY }, via: 'elevator' }, ...roofView() });
-    officeVibes.syncViewers(false);
     floorsChanged();
   };
 
@@ -1314,7 +1291,6 @@ export async function startServer(cfg: Config) {
     leave(c);
     c.floor = null;
     sendTo(c, { t: 'floor.enter', arrival: { floor: null, via: 'lobby' }, ...floorView(undefined) });
-    officeVibes.syncViewers(false);
   };
 
   /**
@@ -1361,7 +1337,6 @@ export async function startServer(cfg: Config) {
     }
     floors.delete(floor.id);
     floorActivity.forget(floor.id);
-    officeVibes.dropFloor(floor.id);
     remoteOffice.syncWatches();
     floor.shutdown();
     floorsChanged();
@@ -2718,10 +2693,10 @@ export async function startServer(cfg: Config) {
         factory.message(c.id, who, msg, (reply) => sendTo(c, reply));
         break;
       case 'gemini.connect':
-        void officeVibes.connect(str(msg.key, 512), who, (reply) => sendTo(c, reply)).catch(() => sendTo(c, { t: 'gemini.setup', ok: false, error: 'Gemini connection check failed.' }));
+        void gemini.connect(str(msg.key, 512), who, (reply) => sendTo(c, reply)).catch(() => sendTo(c, { t: 'gemini.setup', ok: false, error: 'Gemini connection check failed.' }));
         break;
       case 'gemini.disconnect': {
-        const err = officeVibes.disconnect();
+        const err = gemini.disconnect();
         if (err) return stop(err);
         flushWakeHolds();
         toastAll(`${who} disconnected Gemini Decisions`);
@@ -2729,18 +2704,11 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'gemini.check':
-        void officeVibes.check((reply) => sendTo(c, reply)).catch(() => sendTo(c, { t: 'gemini.setup', ok: false, error: 'Gemini connection check failed.' }));
+        void gemini.check((reply) => sendTo(c, reply)).catch(() => sendTo(c, { t: 'gemini.setup', ok: false, error: 'Gemini connection check failed.' }));
         break;
-      case 'gemini.vibes': {
-        if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-        const err = officeVibes.setVibesOn(msg.on);
-        if (err) return stop(err);
-        done();
-        break;
-      }
       case 'gemini.wakeFilter': {
         if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-        const err = officeVibes.setWakeFilterOn(msg.on);
+        const err = gemini.setWakeFilterOn(msg.on);
         if (err) return stop(err);
         if (!msg.on) flushWakeHolds();
         done();
@@ -2764,10 +2732,6 @@ export async function startServer(cfg: Config) {
         done();
         break;
       }
-      case 'vibes.watch':
-        if (typeof msg.active !== 'boolean') return stop('Send {"active": true} or {"active": false}.');
-        if (!c.dashboard) officeVibes.setWatching(c.id, msg.active);
-        break;
       case 'setup.check':
         setup.message(who, msg);
         subscriptions.message(who, { t: 'subscriptions.refresh' });
@@ -2972,7 +2936,7 @@ export async function startServer(cfg: Config) {
     machine.stop();
     sky.stop();
     factory.stop();
-    officeVibes.stop();
+    gemini.stop();
     setup.stop();
     subscriptions.stop();
     benchmarks.stop();

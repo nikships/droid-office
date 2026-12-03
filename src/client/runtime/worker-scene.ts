@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { beanbagsOut, DESK_BY_ID, vacantSeats } from '../../shared/layout';
-import { type DeskMoment, isMonitorSpillTone, MONITOR_SPILL_HEX, MONITOR_SPILL_POWER, type MonitorSpillTone } from '../../shared/gemini-vibes';
 import type { WorkerInfo } from '../../shared/protocol';
 import type { VisitKind } from '../../shared/visits';
 import { workerActivity, workerPr } from '../../shared/status';
@@ -26,7 +25,7 @@ import { focusTeamKit } from '../world/team-kit';
 import { plainLabel } from '../world/toon';
 import { sayFor, trimSay } from '../world/visit-path';
 import type { buildOffice, Collider, Interactable } from '../world/office';
-import type { ScreenGlow, Sky } from '../world/sky';
+import type { ScreenGlow } from '../world/sky';
 export interface WorkerView {
   model: Worker;
   /** Its name, still there for a send-off after the store has dropped it. */
@@ -40,14 +39,6 @@ export interface WorkerView {
   /** False until the first sync, so a failure already on screen doesn't ding when the page opens. */
   heard: boolean;
   worldReady?: boolean;
-  /** Current and target monitor bounce-light spill color and brightness from Gemini Decision 1. */
-  spillTone: MonitorSpillTone;
-  spillColor: THREE.Color;
-  spillTarget: THREE.Color;
-  spillPower: number;
-  spillPowerTarget: number;
-  /** The pull request number last seen, so a newly opened one plays once. */
-  pr?: number;
 }
 
 export interface WorkerSceneHost {
@@ -61,16 +52,12 @@ export interface WorkerSceneHost {
   mission: MissionRoom;
   teamLines: TeamLines;
   screenGlows: ScreenGlow[];
-  sky: Sky;
-  readonly vibeFxMoving: boolean;
   screenVisible?: (laptop: Laptop) => boolean;
   readonly lastWandShip: Map<string, number>;
   wandOut(): boolean;
   noOutline(object: THREE.Object3D): void;
   liftOnto(appeared: Collider[]): void;
   burstOver(deskId: string, count: number): void;
-  deskMomentFx(id: string, view: WorkerView, kind: DeskMoment): void;
-  shippedFx(id: string, view: WorkerView): void;
   renderWorkers(): void;
   modelBadge: typeof modelBadge;
   renderWaiting(): void;
@@ -81,7 +68,7 @@ export interface WorkerSceneHost {
 
 /** Owns desk occupants, visitors, departures and Mission Control's scene representation. */
 export function createWorkerScene(host: WorkerSceneHost) {
-  const { scene, office, store, player, sound, notifier, reduceMotion, mission, teamLines, screenGlows, sky, noOutline, words } = host;
+  const { scene, office, store, player, sound, notifier, reduceMotion, mission, teamLines, screenGlows, noOutline, words } = host;
   const workerViews = new Map<string, WorkerView>();
   /** Workers a `worker.remove` is taking out of the store right now. They walk out of the building; a worker that's gone because you changed floors just vanishes. */
   const sentHome = new Set<string>();
@@ -123,8 +110,6 @@ export function createWorkerScene(host: WorkerSceneHost) {
         desk.laptopAnchor.add(laptop.root);
         noOutline(desk.group);
         desk.chair.rotation.y = 0;
-        const wVibe = store.vibes?.workers[w.id];
-        const initialTone: MonitorSpillTone = wVibe && isMonitorSpillTone(wVibe.spill) ? wVibe.spill : 'neutral';
         v = {
           model,
           name: w.name,
@@ -133,16 +118,8 @@ export function createWorkerScene(host: WorkerSceneHost) {
           status: '',
           acked: true,
           heard: false,
-          spillTone: initialTone,
-          spillColor: new THREE.Color(MONITOR_SPILL_HEX[initialTone]),
-          spillTarget: new THREE.Color(MONITOR_SPILL_HEX[initialTone]),
-          spillPower: MONITOR_SPILL_POWER[initialTone],
-          spillPowerTarget: MONITOR_SPILL_POWER[initialTone],
         };
-        model.applyVibe(wVibe, store.officeNow());
-        v.pr = w.pr?.number;
         workerViews.set(w.id, v);
-        if (store.officeNow() - w.createdAt < 8000) host.deskMomentFx(w.id, v, 'hired');
       }
       if (v.status !== w.status || v.acked !== w.acked) {
         // It just finished or started waiting on you (not already so when this page first saw it): ding, and notify if you're away.
@@ -154,7 +131,6 @@ export function createWorkerScene(host: WorkerSceneHost) {
         if (w.status === 'done' && (v.status === 'working' || v.status === 'needs_input')) {
           v.model.celebrate();
           host.burstOver(w.deskId, 40);
-          host.deskMomentFx(w.id, v, 'finished');
         }
         v.status = w.status;
         v.acked = w.acked;
@@ -168,8 +144,6 @@ export function createWorkerScene(host: WorkerSceneHost) {
       v.action = w.action;
       v.heard = true;
       v.model.setPr(prBadge(w));
-      if (w.pr && w.pr.number !== v.pr && v.heard) host.shippedFx(w.id, v);
-      v.pr = w.pr?.number;
       v.model.setLost(!!w.lost);
       v.model.setTodos(w.kind === 'shell' ? undefined : w.todos);
       const engineBadge = engineOf(w);
@@ -189,8 +163,6 @@ export function createWorkerScene(host: WorkerSceneHost) {
       // Out on a visit: back in its seat first, where walking out (or the beam) starts from.
       visitors.release(id);
       const desk = office.desks.get(v.deskId);
-      if (shotWorkers.has(id)) host.deskMomentFx(id, v, 'shot');
-      else if (desk && sentHome.has(id)) host.deskMomentFx(id, v, 'sent_home');
       // A shot worker: the body ascends instead of the send-home walk-out.
       if (shotWorkers.has(id)) {
         casualties.ascend(id, v.model, v.laptop, host.wandOut() ? 'spell' : 'blood');
@@ -337,14 +309,9 @@ export function createWorkerScene(host: WorkerSceneHost) {
     view.model.speak(text, chip, said.visit, sayFor(text));
     host.renderWake();
   }
-  /** A worker walking, hopping, mid-turn, leaving, or being carried out, or room/desk mood lighting crossfading. */
+  /** A worker walking, hopping, mid-turn, leaving, or being carried out. */
   function workerMoving(): boolean {
-    if (sky.moodAnimating || host.vibeFxMoving) return true;
-    for (const v of workerViews.values()) {
-      if (v.model.animating) return true;
-      if (Math.abs(v.spillColor.r - v.spillTarget.r) + Math.abs(v.spillColor.g - v.spillTarget.g) + Math.abs(v.spillColor.b - v.spillTarget.b) > 1e-3) return true;
-      if (Math.abs(v.spillPower - v.spillPowerTarget) > 1e-3 || (v.spillTone === 'crimson' && !reduceMotion.matches)) return true;
-    }
+    for (const v of workerViews.values()) if (v.model.animating) return true;
     return departures.hasLeavers || casualties.active || visitors.moving || mission.animating;
   }
 
@@ -368,13 +335,8 @@ export function createWorkerScene(host: WorkerSceneHost) {
       v.model.update(dt, t);
       const screenVisible = host.screenVisible ? host.screenVisible(v.laptop) : true;
       v.laptop.update(dt, store.screens.get(id), Math.hypot(desk.x - camPos.x, desk.z - camPos.z), screenVisible);
-      v.spillColor.lerp(v.spillTarget, 1 - Math.exp(-dt / 0.6));
-      v.spillPower += (v.spillPowerTarget - v.spillPower) * (1 - Math.exp(-dt / 0.6));
-      // A troubled desk's screen light breathes softly like a warm ember.
-      const stutter = v.spillTone === 'crimson' && !reduceMotion.matches ? 0.9 + 0.1 * Math.sin(t * 3.4) : 1;
       const glow = (screenGlows[screens] ??= { pos: new THREE.Vector3(), dir: new THREE.Vector3(), power: 0 });
-      glow.power = v.laptop.glow(glow.pos, glow.dir) * v.spillPower * stutter;
-      glow.color = v.spillColor;
+      glow.power = v.laptop.glow(glow.pos, glow.dir);
       if (glow.power > 0.01) screens++;
     }
 

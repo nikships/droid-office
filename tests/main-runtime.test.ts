@@ -126,7 +126,6 @@ function floorRig(t: TestContext) {
     renderWake: () => events.push('wake'),
     clearLinkedWorker: () => events.push('unlink'),
     liftOnto: () => events.push('lift'),
-    syncVibesWatch: () => events.push('vibes'),
     invalidateHint: () => events.push('hint'),
     renderProject: () => events.push('project'),
     syncStack: () => events.push('stack'),
@@ -279,15 +278,11 @@ function workerRig(t: TestContext) {
     mission: { views: new Map(), group: new THREE.Group(), sync: () => false, update() {}, animating: false },
     teamLines: { set: () => events.push('links'), focus() {} },
     screenGlows: [],
-    sky: { moodAnimating: false },
-    vibeFxMoving: false,
     lastWandShip: new Map([[worker.id, 10]]),
     wandOut: () => true,
     noOutline() {},
     liftOnto() {},
     burstOver: () => events.push('burst'),
-    deskMomentFx: (_id: string, _v: unknown, kind: string) => events.push(`moment:${kind}`),
-    shippedFx: () => events.push('shipped'),
     renderWorkers: () => events.push('workers'),
     modelBadge: () => undefined,
     renderWaiting: () => events.push('waiting'),
@@ -318,7 +313,7 @@ test('worker synchronization retains models, dings once per transition and updat
   worker.status = 'done';
   worker.acked = false;
   runtime.syncWorkers();
-  assert.deepEqual(events, ['ding:done', 'alert', 'burst', 'moment:finished', 'workers', 'links', 'waiting', 'notify:sync', 'title']);
+  assert.deepEqual(events, ['ding:done', 'alert', 'burst', 'workers', 'links', 'waiting', 'notify:sync', 'title']);
   assert.equal(runtime.workerViews.get(worker.id), view);
   events.length = 0;
   runtime.syncWorkers();
@@ -330,10 +325,6 @@ test('worker synchronization retains models, dings once per transition and updat
   runtime.syncWorkers();
   runtime.syncWorkers();
   assert.equal(events.filter((e) => e === 'ding:error').length, 1);
-  worker.pr = { number: 12, state: 'open', url: 'https://github.com/nikships/droid-office/pull/12' };
-  runtime.syncWorkers();
-  runtime.syncWorkers();
-  assert.equal(events.filter((e) => e === 'shipped').length, 1);
 });
 
 test('worker removal distinguishes a floor replacement, send-home and charged dismissal, and clears sidearm cooldowns', (t) => {

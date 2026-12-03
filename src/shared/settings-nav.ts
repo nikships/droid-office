@@ -194,7 +194,7 @@ export const SETTINGS_CARDS = [
   {
     pane: 'connections',
     title: 'Gemini Decisions API',
-    keywords: 'gemini decision decisions api key google aistudio living 3d reactions postures mood lighting vibes noise gate wakeup wake filter inter-agent chatter batch hold lead nudge',
+    keywords: 'gemini decision decisions api key google aistudio benchmarks model names noise gate wakeup wake filter inter-agent chatter batch hold lead nudge',
   },
   { pane: 'connections', title: 'Linear', keywords: 'linear connect api key workspace tickets issues issue board', on: OFFICE },
   { pane: 'connections', title: "This floor's Linear team", keywords: 'linear team project floor issue board tickets', on: OFFICE },
@@ -265,17 +265,10 @@ export function settingsPaneAfter(current: SettingsPane, key: string, surface: S
   return panes[(i + step + panes.length) % panes.length].id;
 }
 
-/**
- * Resolves the category Settings opens on: `focusCard`'s registered pane when that card is offered
- * on `surface`, else `first` when offered, else `remembered` when offered, else `surface`'s first pane.
- */
-export function initialSettingsPane(opts: { surface?: SettingsSurface; first?: SettingsPane; focusCard?: SettingsCardTitle; remembered?: SettingsPane }): SettingsPane {
+/** Opens on `first` or `remembered` when offered, otherwise the surface's first pane. */
+export function initialSettingsPane(opts: { surface?: SettingsSurface; first?: SettingsPane; remembered?: SettingsPane }): SettingsPane {
   const surface = opts.surface ?? 'office';
   const panes = settingsPanes(surface);
-  if (opts.focusCard) {
-    const card = settingsCards(surface).find((c) => c.title === opts.focusCard);
-    if (card && panes.some((p) => p.id === card.pane)) return card.pane;
-  }
   if (opts.first && panes.some((p) => p.id === opts.first)) return opts.first;
   if (opts.remembered && panes.some((p) => p.id === opts.remembered)) return opts.remembered;
   return panes[0].id;

@@ -221,20 +221,6 @@ export const GONG = { x: 11.8, z: FLOOR.minZ + 0.75, width: 1.9, height: 2.45 } 
 export const CEILING_GLYPH = { x: 4.2, y: 4.95, z: -2, size: 2.9, ring: 1.62, spin: 0.32 } as const;
 
 /**
- * The Living 3D reactions & mood lighting pedestal switch: a circular button atop a thin vertical
- * column rising to waist height (1.02 m), centered directly beneath `CEILING_GLYPH`.
- */
-export const VIBES_SWITCH = {
-  x: CEILING_GLYPH.x,
-  z: CEILING_GLYPH.z,
-  height: 1.02,
-  columnRadius: 0.04,
-  buttonRadius: 0.135,
-  baseRadius: 0.2,
-  colliderRadius: 0.22,
-} as const;
-
-/**
  * The bottom floor of the building is its second storey: the street, and the open garage under the
  * office, are this far below its floor. Each floor stands one STOREY higher than the one below it,
  * so from floor `i` the street is `streetBelow(i)` down.
