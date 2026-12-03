@@ -367,7 +367,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       consider(s.id, s);
     }
     for (const id of office.keys()) if (!listed.has(id)) consider(id);
-    for (const id of this.sent.keys()) if (!listed.has(id) && !office.has(id)) consider(id);
+    const offList = new Set(this.sent.keys());
+    for (const [id, d] of this.details) if (live(d.session)) offList.add(id);
+    for (const id of offList) if (!listed.has(id) && !office.has(id)) consider(id);
     wanted.sort((a, b) => a.rank - b.rank || b.updatedAt - a.updatedAt);
     return wanted.slice(0, DETAIL_BUDGET).map((w) => w.id);
   }
@@ -442,7 +444,10 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       const missing = err instanceof FactoryError && err.status === 404;
       this.failedUntil.set(id, this.now() + (missing ? MISSING_MS : FAILED_MS));
       if (strict && !missing) throw err;
-      if (missing) return undefined;
+      if (missing) {
+        if (!strict && !this.listed.some((s) => s.id === id) && !this.opts.officeSessions?.().some((o) => o.sessionId === id) && alreadyGone(err, this.madeAt(id), this.now())) this.forget(id);
+        return undefined;
+      }
       throw err;
     }
   }
@@ -467,7 +472,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   }
 
   private observeCredits(session: FactorySession) {
-    if (session.credits !== undefined) this.ledger.observe(session.id, session.credits, session.updatedAt, session.title || undefined);
+    if (session.credits !== undefined) this.ledger.observe(session.id, session.credits, session.updatedAt, session.title || undefined, !!session.parentId || !!this.details.get(session.id)?.session.parentId);
   }
 
   /** A message just went to it: it's running until a read says otherwise. */

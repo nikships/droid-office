@@ -230,6 +230,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
         },
         notification: (id, n) => this.streamEvent(id, n),
         ask: (id, ask) => this.streamAsk(id, ask),
+        waiting: (id) => this.asks.has(id) || this.otherWait.has(id),
         otherWait: (id, waiting) => {
           if (waiting) {
             this.otherWait.add(id);

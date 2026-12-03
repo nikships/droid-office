@@ -857,7 +857,9 @@ test('cloud feature: an AskUser held from the relay is answered one question at 
 
   // A reload of the same AskUser keeps the answers given so far.
   r.client.notify({ type: 'session_process_exited' });
+  r.client.notify({ type: 'droid_working_state_changed', newState: 'idle' });
   assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
+  r.client.snapshot.workingState = 'idle';
   r.client.duringLoad = () => r.client.notify({ type: 'session_process_exited' });
   await r.feature.stream!.sync();
   assert.equal(r.feature.stream!.healthy('session'), false, 'an interrupted load does not certify the relay');
@@ -924,8 +926,9 @@ test('cloud feature: resolving a question during load wins over its pending snap
   const r = featureRig(t, async () => json({}));
   r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING] };
   r.client.duringLoad = () => {
-    r.client.notify({ type: 'ask_user_resolved', requestIds: [PENDING.requestId] });
-    r.client.message(ASK_REQUEST);
+    r.client.message({ ...ASK_REQUEST, id: 'reissued' });
+    r.client.notify({ type: 'ask_user_resolved', requestIds: ['reissued'] });
+    r.client.message({ ...ASK_REQUEST, id: 'reissued' });
   };
   await r.feature.stream!.sync();
   assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);

@@ -157,7 +157,7 @@ test('list credits skip idle detail reads and never double count a lagging detai
   const f = factory({
     '/api/v0/sessions': (url) =>
       url.searchParams.has('cursor')
-        ? json(200, { sessions: [row('other', 8), row('worker', 36)] })
+        ? json(200, { sessions: [row('other', 8), row('worker', 36), { ...row('subagent', 21), parent_session_id: 'worker' }] })
         : json(200, { sessions: [row('worker', total), row('zero', 0), row('missing'), row('busy', 4, 'pending')], pagination: { hasMore: true, nextCursor: 'next' } }),
     '/api/v0/sessions/worker': () => json(200, row('worker', 32)),
     '/api/v0/sessions/missing': () => json(200, row('missing', 7)),
@@ -170,6 +170,7 @@ test('list credits skip idle detail reads and never double count a lagging detai
   assert.deepEqual(f.seen.filter((s) => s.includes('/sessions/')).sort(), ['GET /api/v0/sessions/busy', 'GET /api/v0/sessions/missing', 'GET /api/v0/sessions/worker']);
   const initial = feature.state();
   assert.equal(initial.credits.today, 56);
+  assert.equal(initial.items.find((s) => s.id === 'subagent')?.credits, 21, 'Task spend is visible but already included in its parent');
   assert.equal(initial.office.worker.credits, 36, 'use the highest total across both fresh pages and detail');
   assert.equal(initial.items.find((s) => s.id === 'busy')?.status, 'running', 'fresh detail still decides status');
   assert.equal(initial.items.find((s) => s.id === 'zero')?.credits, 0);
@@ -186,6 +187,27 @@ test('list credits skip idle detail reads and never double count a lagging detai
   total = 80;
   await feature.poll(f.api);
   assert.equal(feature.state().credits.today, 64, 'Factory may still list a deleted session');
+});
+
+test('a newly created session omitted from the list keeps polling until its turn ends', async () => {
+  let now = T0;
+  let status = 'running';
+  const session = { sessionId: 'new1', computerId: 'orb', createdAt: T0, updatedAt: T0, factoryCredits: 0 };
+  const f = factory({
+    'POST /api/v0/sessions': () => json(201, { ...session, status: 'idle' }),
+    'POST /api/v0/sessions/new1/messages': () => json(200, { messageId: 'mm', status: 'running' }),
+    'GET /api/v0/sessions': () => json(200, { sessions: [] }),
+    'GET /api/v0/sessions/new1': () => json(200, { ...session, status }),
+  });
+  const feature = new SessionsFeature(host(), { now: () => now });
+  await call(route(feature, 'POST', ''), { api: f.api, json: async () => ({ computerId: 'orb', prompt: 'say hi' }) });
+  await feature.poll(f.api);
+  assert.equal(feature.busy(), true);
+  now += 90_000;
+  status = 'idle';
+  await feature.poll(f.api);
+  assert.equal(feature.state().items[0].status, 'idle');
+  assert.equal(feature.busy(), false);
 });
 
 test('polling: a 401 on a single session stops the poll; anything else waits for later; the list failing keeps the last data', async () => {
