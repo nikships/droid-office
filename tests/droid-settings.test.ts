@@ -39,7 +39,7 @@ const globals = globalThis as unknown as Record<string, unknown>;
 globals.Node = Element;
 globals.document = { createElement: (tag: string) => new Element(tag) };
 
-test('Droid settings sends both mode changes, replaces account facts, and preserves normal sign-in', async () => {
+test('Droid settings offers sign-in until the account is connected', async () => {
   const { store } = await import('../src/client/state.js');
   const { droidSettings } = await import('../src/client/ui/droid-settings.js');
   const sent: ClientMsg[] = [];
@@ -50,22 +50,12 @@ test('Droid settings sends both mode changes, replaces account facts, and preser
   const settings = droidSettings(net);
   const nodes = [settings.parts.desc, settings.parts.control, ...settings.parts.below] as unknown as Element[];
   const all = () => nodes.flatMap((n) => n.all());
-  const mode = all().find((n) => n.tag === 'input' && n.attrs.type === 'checkbox')!;
-  assert.ok(mode);
-  assert.ok(all().some((n) => n.tag === 'button' && n.text() === 'Sign in'));
-  mode.checked = true;
-  mode.events.get('change')!();
-  assert.deepEqual(sent.pop(), { t: 'setup.airgapped', on: true });
-  store.apply({ t: 'setup', state: { ...state, airgapped: true, droid: { ...state.droid, signedIn: true, account: 'o***@example.com' } } });
-  assert.equal(mode.checked, true);
-  assert.match(nodes[0].text(), /airgapped · no Factory account/);
-  assert.doesNotMatch(nodes[0].text(), /o\*\*\*/);
+  const signIn = all().find((n) => n.tag === 'button' && n.text() === 'Sign in');
+  assert.ok(signIn);
+  signIn.events.get('click')!();
+  assert.deepEqual(sent.pop(), { t: 'setup.droid.signIn' });
+  store.apply({ t: 'setup', state: { ...state, droid: { ...state.droid, signedIn: true, account: 'o***@example.com' } } });
+  assert.match(nodes[0].text(), /signed in as o\*\*\*@example\.com/);
   assert.ok(!all().some((n) => n.tag === 'button' && n.text() === 'Sign in'));
-  assert.match(nodes.map((n) => n.text()).join(' '), /not no outbound traffic/);
-  mode.checked = false;
-  mode.events.get('change')!();
-  assert.deepEqual(sent.pop(), { t: 'setup.airgapped', on: false });
-  store.apply({ t: 'setup', state });
-  assert.ok(all().some((n) => n.tag === 'button' && n.text() === 'Sign in'));
   settings.dispose();
 });

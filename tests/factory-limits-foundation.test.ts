@@ -256,7 +256,7 @@ test('reset during an in-flight limits read discards the old answer', async () =
   assert.deepEqual(feature.state(), emptyLimits());
 });
 
-test('mounted limits rechecks throttle failures and coalesce, and Airgap resets/refuses without losing the key', async (t) => {
+test('mounted limits rechecks throttle failures and coalesce', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'factory-limits-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'factory.json'), JSON.stringify({ key: KEY, by: 'Test', at: 1, capabilities: [] }));
@@ -294,15 +294,7 @@ test('mounted limits rechecks throttle failures and coalesce, and Airgap resets/
   assert.match(mount.state().limits.error!, /temporary/);
   await mount.recheckLimits();
   assert.equal(calls, 2, 'failed attempts are throttled too');
-  mount.setPaused(true);
-  assert.deepEqual(mount.state(), emptyFactoryState());
-  assert.deepEqual(mount.registry.state().limits, emptyLimits());
-  const response = await mount.registry.http('POST', '/limits/overage', new URLSearchParams(), async () => '{"overagePreference":"extraUsage"}', { trusted: true });
-  assert.equal(response.status, 403);
-  assert.match((response.body as { error: string }).error, /airgapped/i);
-  await mount.recheckLimits();
-  assert.equal(calls, 2);
-  mount.setPaused(false);
+  now += 60_000; // The registry backs off one polling interval after the first failure.
   fail = false;
   await mount.recheckLimits();
   assert.equal(calls, 3);

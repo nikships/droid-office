@@ -21,7 +21,7 @@ import type { PairedDevice } from '../shared/devices.js';
 import { MAX_REPOS, childEnv, resolveAgent, syncDroidProfile, type RepoSource } from './workers.js';
 import { DROID_MODEL_MAX } from './agents.js';
 import { createDroidCommandCatalogue } from './droid-commands.js';
-import { airgappedModelError, createDroidModelCatalogue, customModelCatalogue, readDroidModels } from './droid-models.js';
+import { createDroidModelCatalogue, readDroidModels } from './droid-models.js';
 import { HiddenModels } from './hidden-models.js';
 import { Upgrader } from './upgrade.js';
 import { HostUpdates } from './host-updates.js';
@@ -32,7 +32,7 @@ import { JiraOffice } from './jira.js';
 import { AUTOPILOT_NAME, LinearOffice } from './linear.js';
 import { DEFAULT_AUTOPILOT, linearIssueRef, linearPriority } from '../shared/linear.js';
 import { mountFactory } from './factory/index.js';
-import { mountSetup, readSetupFile } from './setup/index.js';
+import { mountSetup } from './setup/index.js';
 import { mountSubscriptions } from './subscriptions/index.js';
 import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from './machine.js';
 import { Building, type FloorDef } from './building.js';
@@ -56,8 +56,7 @@ import type { Arrival, ClientMsg, FloorInfo, FloorView, ThreadReceipt, WorkerInf
 import { AUTO_DESK, isAgentEffort } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../shared/mission-control.js';
-import { AIRGAPPED_REASON, droidReady } from '../shared/setup.js';
-import { cannotRun } from '../shared/subscriptions.js';
+import { droidReady } from '../shared/setup.js';
 import { factoryModelGate, factoryModelTier } from '../shared/factory-limits.js';
 import { elevatorSpot, nextFreeSeat, streetBelow } from '../shared/layout.js';
 import { STREAM } from '../shared/jukebox.js';
@@ -201,15 +200,11 @@ export async function startServer(cfg: Config) {
   let agentPath = resolveAgent(cfg.agentCmd);
   // Droid lists its own models (built-in and custom); its settings file is the fallback.
   const droidModels = createDroidModelCatalogue({ command: () => agentPath ?? cfg.agentCmd, cwd: cfg.dir });
-  const availableDroidModels = async () => {
-    const catalogue = await droidModels.get();
-    return setup.state().airgapped ? customModelCatalogue(catalogue) : catalogue;
-  };
   const modelGate = (model: string | undefined) => {
     const settings = readDroidModels();
     const catalogue = droidModels.peek() ?? settings;
     const modelId = model || settings.defaultModel || catalogue.defaultModel;
-    const existing = airgappedModelError(setup.state().airgapped, model, settings) ?? subscriptions.gate(modelId);
+    const existing = subscriptions.gate(modelId);
     if (existing || !modelId) return existing;
     const descriptor = settings.models.find((m) => m.id === modelId && m.custom) ?? catalogue.models.find((m) => m.id === modelId) ?? catalogue.disabledModels?.find((m) => m.id === modelId) ?? { id: modelId };
     return factoryModelGate(factory.state(), descriptor, Date.now());
@@ -394,7 +389,7 @@ export async function startServer(cfg: Config) {
     prompts,
     floors: () => [...floors.values()],
     unready: () => {
-      if (!droidReady(setup.state())) return { why: 'Droid isn’t ready on this computer. Install it, then sign in or add a custom model in airgapped mode from ⚙️ Settings → Connections → Droid.', pane: 'connections' };
+      if (!droidReady(setup.state())) return { why: 'Droid isn’t ready on this computer. Install it and sign in from ⚙️ Settings → Connections → Droid.', pane: 'connections' };
       if (subagents.settings.officeMcp === false) return { why: 'Office tools (the Office MCP) are off. Turn them on in ⚙️ Settings → Subagents & visits → Office MCP.', pane: 'subagents' };
       return undefined;
     },
@@ -464,7 +459,6 @@ export async function startServer(cfg: Config) {
   };
   orchestrator.workers.setSharedImages(remoteOffice.images);
   const geminiStore = new GeminiDecisionsStore(cfg.dataDir);
-  let isAirgapped = () => false;
   let wakeTelemetryTimer: NodeJS.Timeout | undefined;
   // With the gate off, nothing would ever route a held batch again.
   const flushWakeHolds = () => {
@@ -473,7 +467,6 @@ export async function startServer(cfg: Config) {
   // The inter-agent noise gate (docs/office-mcp.md#inter-agent-noise-gate): routes team traffic, failing open.
   const wakeFilter = new WakeFilter({
     store: geminiStore,
-    airgapped: () => isAirgapped(),
     onChange: () => {
       wakeTelemetryTimer ??= setTimeout(() => {
         wakeTelemetryTimer = undefined;
@@ -517,7 +510,6 @@ export async function startServer(cfg: Config) {
   // The office's Factory API key and every Factory feature read with it (⚙️ Settings → Connections, docs/factory.md).
   // AutoWiki's /wiki runs on a floor's default branch with the office's Droid command (factory/wiki-run.ts).
   const factory = mountFactory({
-    paused: readSetupFile(cfg.dataDir)?.airgapped,
     dataDir: cfg.dataDir,
     broadcast: (state) => broadcast({ t: 'factory', state }),
     toast: (text, level) => toastAll(text, level),
@@ -602,7 +594,7 @@ export async function startServer(cfg: Config) {
         local: floor.workers.threadSession(workerId),
       };
     },
-    readCloud: (workerId) => (setup.state().airgapped ? undefined : cloud.thread(workerId)),
+    readCloud: (workerId) => cloud.thread(workerId),
     live: async (workerId, entries, session) => {
       const manager = workerId === ORCHESTRATOR_ID ? orchestrator.workers : workerFloor(workerId)?.workers;
       const inputs = manager?.threadLive(workerId);
@@ -650,10 +642,7 @@ export async function startServer(cfg: Config) {
         }),
       ),
     read: (source) => labelThreads.readTextWithStamp(source),
-    generate: (input, settings, signal) => {
-      if (setup.state().airgapped && settings.implementation !== 'openai') return Promise.reject(new Error(AIRGAPPED_REASON));
-      return labelModel.generate(input, settings, signal);
-    },
+    generate: (input, settings, signal) => labelModel.generate(input, settings, signal),
     changed: (state) => {
       const next = JSON.stringify(state);
       if (next === workerLabelsSent) return;
@@ -672,7 +661,6 @@ export async function startServer(cfg: Config) {
   });
   const officeVibes = new OfficeVibes({
     store: geminiStore,
-    airgapped: () => isAirgapped(),
     clients: () => clients.values(),
     floors: () => [...floors.values()].map(vibesFloorView),
     floor: (id) => {
@@ -691,17 +679,6 @@ export async function startServer(cfg: Config) {
   const setup = mountSetup({
     dataDir: cfg.dataDir,
     agentCmd: cfg.agentCmd,
-    customModels: () =>
-      readDroidModels()
-        .models.filter((m) => m.custom && !cannotRun(subscriptions.availability(m.id)))
-        .map((m) => m.id),
-    modeChanged: (on) => {
-      factory.setPaused(on);
-      droidModels.forget();
-      workerLabels.settingsChanged();
-      officeVibes.syncViewers(!on);
-      if (on) flushWakeHolds();
-    },
     broadcast: (state) => {
       broadcast({ t: 'setup', state });
       missionChanged();
@@ -732,7 +709,6 @@ export async function startServer(cfg: Config) {
     modelsChanged: () => {
       syncDroidSettings();
       droidModels.forget();
-      setup.message('office', { t: 'setup.check' });
       missionChanged();
     },
     busyModels: () => {
@@ -755,7 +731,7 @@ export async function startServer(cfg: Config) {
     },
   });
   // Artificial Analysis benchmarks for team_models, read once a day with the owner's key.
-  const benchmarks = new Benchmarks({ dataDir: cfg.dataDir, broadcast: (state) => broadcast({ t: 'benchmarks', state }), paused: () => Boolean(setup.state().airgapped), decisions: geminiStore });
+  const benchmarks = new Benchmarks({ dataDir: cfg.dataDir, broadcast: (state) => broadcast({ t: 'benchmarks', state }), decisions: geminiStore });
 
   // The machine's CPU and memory, for the monitor on the wall and a warning before hiring, and the
   // most workers the office runs at once, across every floor (--max-workers, or ⚙️ Settings).
@@ -839,7 +815,7 @@ export async function startServer(cfg: Config) {
     freshMain: () => freshMain.on,
     shellIntegration: () => shellIntegration.on,
     subagents: () => subagents.settings,
-    droidModels: availableDroidModels,
+    droidModels: droidModels.get,
     modelGate,
     modelAvailability: (model) => subscriptions.availability(model),
     modelUsage: (model, now) => subscriptions.usage(model, now),
@@ -961,7 +937,6 @@ export async function startServer(cfg: Config) {
   }
 
   /** Everything on a floor, for whoever just arrived there. */
-  isAirgapped = () => Boolean(setup.state().airgapped);
   const floorView = (floor: Floor | undefined): FloorView => ({
     floor: floor?.id ?? null,
     project: floor?.project ?? null,
@@ -1014,8 +989,8 @@ export async function startServer(cfg: Config) {
 
   const { serveCard, whiteboardRequest, sendBoard, applyBoard, pingWorker } = createWhiteboardRuntime({ floors, prompts, sendTo, warn, sees: (c, workerId) => guestGate.sees(c, workerId) });
 
-  const floorRequest = createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, setup, whiteboardRequest });
-  const guestHttp = createGuestHttp({ guestLinks, guestAudit, guestFunnel: () => guestFunnel, floors, orchestrator, workersOf, availableDroidModels, droidCommands, floorRequest, ...staticFiles });
+  const floorRequest = createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, whiteboardRequest });
+  const guestHttp = createGuestHttp({ guestLinks, guestAudit, guestFunnel: () => guestFunnel, floors, orchestrator, workersOf, availableDroidModels: droidModels.get, droidCommands, floorRequest, ...staticFiles });
   const handler = createHttpHandler({
     cfg,
     lanToken,
@@ -1033,7 +1008,7 @@ export async function startServer(cfg: Config) {
     trackpadHaptics,
     hotReload,
     reloadScript,
-    availableDroidModels,
+    availableDroidModels: droidModels.get,
     droidCommands,
     workersOf,
     images,
@@ -1804,7 +1779,6 @@ export async function startServer(cfg: Config) {
     // A cloud worker's session runs on a Factory computer: factory/cloud.ts answers for it.
     const cloudie = typeof asked === 'string' && /^(worker|term|changes)\./.test(msg.t) ? cloud.find(asked) : undefined;
     if (cloudie) {
-      if (setup.state().airgapped) return done(AIRGAPPED_REASON);
       const floor = floors.get(cloudie.floor.id);
       cloud.message(msg as Parameters<typeof cloud.message>[0], { who, client: c.id, warn: (text) => warn(c, text), done, takeIssue: (n) => floor && takeIssue(c, floor, n) });
       return;
@@ -1949,7 +1923,6 @@ export async function startServer(cfg: Config) {
         // A Droid CLI on a Factory computer, attached to this floor's ordinary PTY and hooks over SSH.
         const ssh = msg.ssh && typeof msg.ssh === 'object' ? msg.ssh : undefined;
         if (ssh) {
-          if (setup.state().airgapped) return refuse(AIRGAPPED_REASON);
           if (kind === 'shell') return refuse('A shell runs on this machine: only a Droid can work on a Factory computer');
           if (images.length) return refuse('Pictures are not available to SSH workers yet');
           const wanted = str(msg.deskId, 32);
@@ -2006,7 +1979,6 @@ export async function startServer(cfg: Config) {
         // On a Factory computer (factory/cloud.ts). A hire that fails leaves its pictures staged, as the hire route does.
         const where = msg.cloud && typeof msg.cloud === 'object' ? msg.cloud : undefined;
         if (where) {
-          if (setup.state().airgapped) return refuse(AIRGAPPED_REASON);
           if (kind === 'shell') return refuse('A shell runs on this machine: only a Droid can work on a Factory computer');
           const wanted = str(msg.deskId, 32);
           const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
@@ -2511,7 +2483,6 @@ export async function startServer(cfg: Config) {
         const resolved = labelPreferences.resolve(msg.settings);
         if ('error' in resolved) return stop(resolved.error);
         const next = resolved.settings;
-        if (setup.state().airgapped && next.on && next.implementation !== 'openai') return stop(AIRGAPPED_REASON);
         const revision = ++labelSettingsRevision;
         const save = () => {
           if (revision !== labelSettingsRevision) return stop('Worker label settings changed while verifying this selection. Try again.');
@@ -2802,7 +2773,6 @@ export async function startServer(cfg: Config) {
         subscriptions.message(who, { t: 'subscriptions.refresh' });
         break;
       case 'setup.droid.install':
-      case 'setup.airgapped':
       case 'setup.droid.signIn':
       case 'setup.droid.signInCancel':
       case 'setup.onboarded':

@@ -39,7 +39,6 @@ export function mountThreadSettings(opts: ThreadSettingsOptions): ThreadSettings
   let open = false;
   let changing = false;
   let models: DroidModelOption[] | undefined;
-  let loadedAirgapped = Boolean(store.setup.airgapped);
   let unlisted = false;
   const modeChip = h('span.wt-setting.wt-mode', { hidden: true }, 'Spec');
   const modelChip = h('button.wt-setting.wt-model', { type: 'button', hidden: true, 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Model and reasoning effort', onclick: () => toggle() });
@@ -105,7 +104,6 @@ export function mountThreadSettings(opts: ThreadSettingsOptions): ThreadSettings
 
   const loadModels = () => {
     unlisted = false;
-    loadedAirgapped = Boolean(store.setup.airgapped);
     // A failed load is tried again the next time the menu opens.
     void droidCatalogue()
       .then(
@@ -122,7 +120,7 @@ export function mountThreadSettings(opts: ThreadSettingsOptions): ThreadSettings
   const toggle = () => {
     if (!editable || changing) return;
     open = !open;
-    if (open && (!models || Boolean(store.setup.airgapped) !== loadedAirgapped)) loadModels();
+    if (open && !models) loadModels();
     paintMenu();
   };
 
@@ -139,12 +137,6 @@ export function mountThreadSettings(opts: ThreadSettingsOptions): ThreadSettings
   document.addEventListener('pointerdown', outside, true);
   const offHidden = store.on('hiddenModels', () => {
     if (open) paintMenu();
-  });
-  const offSetup = store.on('setup', () => {
-    if (Boolean(store.setup.airgapped) !== loadedAirgapped) {
-      models = undefined;
-      if (open) loadModels();
-    }
   });
   const keys = (event: KeyboardEvent) => {
     if (!open) return;
@@ -191,7 +183,6 @@ export function mountThreadSettings(opts: ThreadSettingsOptions): ThreadSettings
     close,
     dispose() {
       offHidden();
-      offSetup();
       document.removeEventListener('pointerdown', outside, true);
       menu.removeEventListener('keydown', keys);
       modelChip.removeEventListener('keydown', keys);

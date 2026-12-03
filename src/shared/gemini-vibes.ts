@@ -219,15 +219,14 @@ export interface GeminiConnectionState {
 }
 
 /** Visual and interactive state of the in-world Living 3D pedestal switch beneath the ceiling glyph. */
-export type VibesSwitchState = 'on' | 'off' | 'disconnected' | 'rejected' | 'airgapped';
+export type VibesSwitchState = 'on' | 'off' | 'disconnected' | 'rejected';
 
 /**
- * Resolves the honest in-world switch state from the shared Gemini connection and airgapped mode.
- * Never reports `on` or `off` when Gemini Decisions is disconnected, rejected or airgapped, even
+ * Resolves the honest in-world switch state from the shared Gemini connection.
+ * Never reports `on` or `off` when Gemini Decisions is disconnected or rejected, even
  * though `vibesOn` defaults to `true` before a key is connected.
  */
-export function resolveVibesSwitchState(gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>, opts: { airgapped?: boolean } = {}): VibesSwitchState {
-  if (opts.airgapped) return 'airgapped';
+export function resolveVibesSwitchState(gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>): VibesSwitchState {
   if (!gemini.connected) return 'disconnected';
   if (gemini.rejected) return 'rejected';
   return gemini.vibesOn ? 'on' : 'off';
@@ -238,7 +237,7 @@ export interface VibesToggleReceipt {
   error?: string;
 }
 
-export type VibesSwitchPressOutcome = { kind: 'open-settings'; state: 'disconnected' | 'rejected' | 'airgapped' } | { kind: 'offline' } | { kind: 'busy'; target: boolean } | { kind: 'request'; target: boolean; token: number };
+export type VibesSwitchPressOutcome = { kind: 'open-settings'; state: 'disconnected' | 'rejected' } | { kind: 'offline' } | { kind: 'busy'; target: boolean } | { kind: 'request'; target: boolean; token: number };
 
 export type VibesSwitchSettleOutcome = { kind: 'confirmed'; state: 'on' | 'off' } | { kind: 'unconfirmed'; state: VibesSwitchState; error?: string } | { kind: 'stale' };
 
@@ -256,9 +255,9 @@ export class VibesSwitchToggle {
     return this.inflight ? this.inflight.target : null;
   }
 
-  press(gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>, opts: { airgapped?: boolean; netUp: boolean }): VibesSwitchPressOutcome {
-    const state = resolveVibesSwitchState(gemini, { airgapped: opts.airgapped });
-    if (state === 'disconnected' || state === 'rejected' || state === 'airgapped') {
+  press(gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>, opts: { netUp: boolean }): VibesSwitchPressOutcome {
+    const state = resolveVibesSwitchState(gemini);
+    if (state === 'disconnected' || state === 'rejected') {
       return { kind: 'open-settings', state };
     }
     if (!opts.netUp) {
@@ -273,11 +272,11 @@ export class VibesSwitchToggle {
     return { kind: 'request', target, token };
   }
 
-  settle(token: number, receipt: VibesToggleReceipt, gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>, opts: { airgapped?: boolean } = {}): VibesSwitchSettleOutcome {
+  settle(token: number, receipt: VibesToggleReceipt, gemini: Pick<GeminiConnectionState, 'connected' | 'vibesOn' | 'rejected'>): VibesSwitchSettleOutcome {
     if (!this.inflight || this.inflight.token !== token) return { kind: 'stale' };
     const want = this.inflight.target;
     this.inflight = null;
-    const state = resolveVibesSwitchState(gemini, opts);
+    const state = resolveVibesSwitchState(gemini);
     if (!receipt.ok) {
       return { kind: 'unconfirmed', state, error: receipt.error };
     }

@@ -117,7 +117,7 @@ function unitRig(t: TestContext) {
     floors: floors as never,
     orchestrator: { cwd: '/orchestrator' } as never,
     workersOf: (() => ({ agentFolder: () => '/projects/floor-a' })) as never,
-    availableDroidModels: (async () => ({ models: [{ id: 'm' }], customOnly: false })) as never,
+    availableDroidModels: (async () => ({ models: [{ id: 'm' }] })) as never,
     droidCommands: { get: async () => [{ name: 'review' }] } as never,
     floorRequest: async (req, res, p, url, ownRequest) => {
       floorCalls.push({ p, method: req.method ?? 'GET', own: ownRequest() });

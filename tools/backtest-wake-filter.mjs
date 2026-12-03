@@ -557,7 +557,7 @@ if (DRY) process.exit(0);
 
 class BacktestFilter extends WakeFilter {
   constructor(chatter) {
-    super({ store: { apiKey: () => key, connected: () => true, wakeFilterOn: () => true, rejected: () => undefined }, airgapped: () => false });
+    super({ store: { apiKey: () => key, connected: () => true, wakeFilterOn: () => true, rejected: () => undefined } });
     this.fixed = chatter;
   }
   chatterOf() {

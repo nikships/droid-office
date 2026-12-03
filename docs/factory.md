@@ -4,13 +4,11 @@ The office can be connected to [Factory](https://factory.ai) with a Factory API 
 
 This is the plan for that work and the contract every Factory feature follows. Status: **implemented**. The foundation (the connection, the API client, the feature registry, the Settings pane) and every feature on it are built.
 
-In [Airgapped (no-account) mode](subscriptions.md#airgapped-no-account-mode), Office pauses Factory key checks and polling, immediately publishes empty Factory account/usage state to open clients, and refuses Factory HTTP/cloud actions with an explanation. The key, cached data and Droid credentials are kept. Window watches still register and unregister without issuing requests while paused. Switching back immediately restores the cached state, resumes the connection and checks the saved key. Already-issued network requests and existing Droid turns are not a network-isolation guarantee.
-
 ## Limits and overage
 
 `FactoryState.limits` reads `GET /api/billing/limits` with the existing `fk-*` key. It preserves Standard and Droid Core `fiveHour`, `weekly`, and `monthly` windows (`usedPercent`, nullable `windowEnd` / `secondsRemaining`), subscription status, `overagePreference`, management permission, Extra Usage balance in cents and whether Extra Usage is allowed. Null reset fields mean the window has not started. Enterprise accounts (`usesTokenRateLimitsBilling: false` or no Standard windows) are not applicable, not failures.
 
-The limits feature polls every 60 seconds, or 20 seconds while watched or Factory-hosted workers are active. Model discovery, hire gates and retry inspections share a throttled on-demand recheck. Errors preserve the last displayable sample but fail open for hiring; disconnected, rejected or unknown limits never become a new quota refusal. Airgapped mode publishes empty limits and pauses reads and writes.
+The limits feature polls every 60 seconds, or 20 seconds while watched or Factory-hosted workers are active. Model discovery, hire gates and retry inspections share a throttled on-demand recheck. Errors preserve the last displayable sample but fail open for hiring; disconnected, rejected or unknown limits never become a new quota refusal.
 
 Hosted Standard models, including Router, need every Standard window below 100%, unless Extra Usage is selected, allowed and has a positive balance. Droid Core models use their own three windows. Selecting Droid Core fallback does not silently make a requested Standard model runnable. Inactive subscriptions refuse hosted models while leaving BYOK/DroidProxy untouched. Exhaustion names the affected windows and the earliest exhausted reset to recheck, plus the fallback/balance explanation; subsequent exhausted windows can still block after that reset.
 

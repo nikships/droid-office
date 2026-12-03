@@ -415,7 +415,6 @@ export function resolveWakeAnswers(p: WakePacket, guard: WakeGuard, answers: Rec
 
 export interface WakeFilterOptions {
   store: Pick<GeminiDecisionsStore, 'apiKey' | 'connected' | 'wakeFilterOn' | 'rejected'>;
-  airgapped: () => boolean;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
   now?: () => number;
@@ -445,7 +444,7 @@ export class WakeFilter implements WakeGate {
 
   active(): boolean {
     const s = this.opts.store;
-    return !this.opts.airgapped() && s.wakeFilterOn() && s.connected() && !s.rejected();
+    return s.wakeFilterOn() && s.connected() && !s.rejected();
   }
 
   telemetry(): WakeFilterTelemetry {

@@ -1,5 +1,4 @@
 import { emptyLimits, type FactoryLimitsState, type FactoryLimitWindows } from '../../shared/factory-limits.js';
-import { AIRGAPPED_REASON } from '../../shared/setup.js';
 import type { FactoryApi } from './api.js';
 import { HttpError, SliceFeature, badRequest, type FactoryRoute, type FeatureHost } from './feature.js';
 
@@ -52,7 +51,6 @@ export function limitsOf(v: unknown, now: number): FactoryLimitsState {
 
 export interface LimitsOptions {
   hostedWorkers?: () => boolean;
-  paused?: () => boolean;
   now?: () => number;
 }
 
@@ -66,7 +64,6 @@ export class LimitsFeature extends SliceFeature<'limits'> {
       method: 'POST',
       path: '/overage',
       handle: async ({ api, json }) => {
-        if (this.opts.paused?.()) throw new HttpError(403, AIRGAPPED_REASON);
         if (this.slice.error || this.slice.fetchedAt === null || !this.slice.canManageOverage) throw new HttpError(403, 'Only a Factory organization owner or manager can change overage preferences.');
         const body = await json<{ overagePreference?: unknown } | null>();
         const preference = body?.overagePreference;
@@ -92,7 +89,7 @@ export class LimitsFeature extends SliceFeature<'limits'> {
   async poll(api: FactoryApi): Promise<void> {
     const generation = this.generation;
     const raw = await api.limits();
-    if (generation !== this.generation || this.opts.paused?.()) return;
+    if (generation !== this.generation) return;
     this.set(limitsOf(raw, (this.opts.now ?? Date.now)()));
   }
 

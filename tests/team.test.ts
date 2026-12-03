@@ -139,20 +139,6 @@ function rig(t: { after(fn: () => void): void }, over: Partial<TeamOptions> = {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-test('airgapped team catalogues do not reintroduce hosted defaults or remembered allowlists', async (t) => {
-  const id = 'custom:droidproxy:gpt-6-sol';
-  const r = rig(t, { models: async () => ({ customOnly: true, models: [{ id, displayName: 'GPT 6 Sol', custom: true }], defaultModel: id }) }, { models: [{ id: 'auto' }, { id }] });
-  r.fake.officeDefault = { model: 'auto' };
-  for (const action of ['models', 'models_list']) {
-    const result = await r.call('lead', { action });
-    assert.deepEqual(
-      result.body.models.map((m: { id: string }) => m.id),
-      [id],
-    );
-    assert.equal(result.body.defaultModel, undefined, 'a hosted office override is not falsely described as running a custom model');
-  }
-});
-
 test('sibling board, notes and hire snapshots share concise live context without consuming lead news', async (t) => {
   const r = rig(t);
   await r.call('lead', { action: 'hire', title: 'Shared API', task: 'Change src/shared/api.ts' });

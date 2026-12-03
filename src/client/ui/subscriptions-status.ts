@@ -21,7 +21,7 @@ export function openSubscriptionsStatus() {
     const now = Date.now();
     const factory = store.factory;
     const online = factory.connection.connected && !factory.connection.rejected;
-    const active = !store.setup.airgapped && online && factoryLimitsActive(factory.limits);
+    const active = online && factoryLimitsActive(factory.limits);
     const quotas = active ? factory.limits : undefined;
     const base = proxyLine(s);
     proxy.textContent = active ? `Factory quotas · ${base}` : base;
@@ -43,7 +43,6 @@ export function openSubscriptionsStatus() {
   paint();
   const off = store.on('subscriptions', paint);
   const offFactory = store.on('factory', paint);
-  const offSetup = store.on('setup', paint);
   const unwatch = watchFactory('limits');
   const timer = setInterval(paint, 30_000);
   const unclaim = claimEscape(content, () => tips.dismiss());
@@ -54,7 +53,6 @@ export function openSubscriptionsStatus() {
     onClose: () => {
       off();
       offFactory();
-      offSetup();
       unwatch();
       clearInterval(timer);
       unclaim();

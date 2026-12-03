@@ -1,6 +1,5 @@
 import type { FactoryState } from '../../shared/factory';
 import { factoryLimitsActive, factoryWindows, type FactoryLimitsState, type FactoryOveragePreference } from '../../shared/factory-limits';
-import { AIRGAPPED_REASON } from '../../shared/setup';
 import { durationWords, type UsageWindow } from '../../shared/subscriptions';
 import { h } from './dom';
 import { percentLeft, usageTone } from './welcome-steps';
@@ -21,9 +20,8 @@ export function factoryReset(w: UsageWindow, now: number): string {
   return `Resets in ${durationWords(w.resetsAt - now)}`;
 }
 
-export function factoryLimitsNote(factory: FactoryState, airgapped = false): string | null {
+export function factoryLimitsNote(factory: FactoryState): string | null {
   const s = factory.limits;
-  if (airgapped) return AIRGAPPED_REASON;
   if (!factory.connection.connected) return 'Connect a Factory API key in Settings → Connections to read limits.';
   if (factory.connection.rejected) return 'Factory rejected the office’s key. Check or replace it in Settings → Connections.';
   if (s.error) return `Couldn’t read Factory limits: ${s.error}`;
@@ -64,10 +62,10 @@ function factoryTier(key: (typeof FACTORY_TIERS)[number]['key'], label: string, 
 }
 
 /** Reused in Settings and the native /limits window. No mutations are performed by this renderer. */
-export function factoryLimitsView(factory: FactoryState, now: number, airgapped = false): HTMLElement[] {
+export function factoryLimitsView(factory: FactoryState, now: number): HTMLElement[] {
   const s = factory.limits;
-  const note = factoryLimitsNote(factory, airgapped);
-  if (airgapped || !factory.connection.connected || factory.connection.rejected) return [h('p.note.info', {}, note)];
+  const note = factoryLimitsNote(factory);
+  if (!factory.connection.connected || factory.connection.rejected) return [h('p.note.info', {}, note)];
   const nodes: HTMLElement[] = [];
   if (note) nodes.push(h('p.note', { class: s.error || s.hasActiveSubscription === false ? 'warn' : 'info' }, note));
   if (!factoryLimitsActive(s)) return nodes;

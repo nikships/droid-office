@@ -1,7 +1,6 @@
 import { emptyFactoryState, type FactoryConnection, type FactoryFeatureId, type FactoryState } from '../../shared/factory.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { FactoryDownload, HttpError, badRequest, httpErrorOf, keyRejected, matchPath, notConnected, type FactoryFeature, type FactoryRoute, type FeatureHost } from './feature.js';
-import { AIRGAPPED_REASON } from '../../shared/setup.js';
 
 /** How often the registry looks for a feature that's due. */
 const TICK_MS = 1000;
@@ -33,7 +32,6 @@ export interface RegistryOptions {
   toast(text: string, level?: 'info' | 'warn' | 'error'): void;
   now?: () => number;
   broadcastMs?: number;
-  paused?: () => boolean;
 }
 
 /**
@@ -326,7 +324,6 @@ export class FactoryRegistry {
     }
     if (!route || !params) return pathMatched ? { status: 405, body: { error: 'Method not allowed' } } : { status: 404, body: { error: 'Not found' } };
     if (method !== 'GET' && !opts.trusted) return { status: 403, body: { error: 'Use Factory from the office itself' } };
-    if (this.opts.paused?.()) return { status: 403, body: { error: AIRGAPPED_REASON } };
     const bodyMax = route.bodyMax ?? BODY_MAX;
     try {
       const conn = this.opts.link.connection();

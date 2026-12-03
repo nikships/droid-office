@@ -116,7 +116,6 @@ internal fun ModelPicker(catalogue: ModelCatalogue?, loading: Boolean, selected:
     val listState = rememberLazyListState()
     LaunchedEffect(query, scope) { listState.scrollToItem(0) }
     fun choose(option: ModelOption) {
-        if (catalogue.customOnly && catalogue.models.none { it.custom && it.id == option.id }) return
         if ((hideNative && !option.custom) || option.id in hidden) return
         if (Availability.cannotRun(availability[option.id])) return
         open = false
@@ -177,7 +176,7 @@ internal fun ModelPicker(catalogue: ModelCatalogue?, loading: Boolean, selected:
                     }
                 }
                 val typed = query.trim()
-                if (!catalogue.customOnly && (!hideNative || typed.startsWith("custom:")) && ModelSearch.customId(typed) && typed !in hidden && catalogue.models.none { it.id == typed }) {
+                if ((!hideNative || typed.startsWith("custom:")) && ModelSearch.customId(typed) && typed !in hidden && catalogue.models.none { it.id == typed }) {
                     item(key = "custom") {
                         TextButton(onClick = { choose(ModelOption(typed, typed, custom = true)) }, modifier = Modifier.fillMaxWidth().tagged(Tags.Hire.MODEL_CUSTOM)) {
                             ModelLogo(typed, modifier = Modifier.size(20.dp))

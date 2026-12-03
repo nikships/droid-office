@@ -9,7 +9,6 @@ import {
   type OpenAiLabelEffort,
   type WorkerLabelSettings,
 } from '../../shared/worker-labels';
-import { AIRGAPPED_REASON } from '../../shared/setup';
 import type { Net } from '../net';
 import { store } from '../state';
 import { h } from './dom';
@@ -35,7 +34,6 @@ export function workerLabelSettings(net: Net): { element: HTMLElement; dispose: 
   const error = h('p.field-error', { role: 'alert', hidden: true });
   const testNote = h('p.note.good.hidden', { role: 'status' });
   const status = h('p.field-hint', { role: 'status' });
-  const modeNote = h('p.note.info', {}, AIRGAPPED_REASON, ' Use an OpenAI-compatible endpoint for worker labels.');
   const on = toggle({ label: 'Generate worker labels', checked: store.workerLabels.settings.on, onChange: () => changed() });
 
   const implementation = h(
@@ -258,13 +256,9 @@ export function workerLabelSettings(net: Net): { element: HTMLElement; dispose: 
   function paint() {
     if (disposed) return;
     const busy = saving || testing;
-    modeNote.classList.toggle('hidden', !store.setup.airgapped);
-    const hosted = !!store.setup.airgapped && implementation.value !== 'openai';
-    const hostedOption = implementation.querySelector<HTMLOptionElement>('option[value=droid]');
-    if (hostedOption) hostedOption.disabled = !!store.setup.airgapped;
-    on.input.disabled = busy || hosted;
-    picker.setDisabled(busy || !!store.setup.airgapped);
-    save.disabled = busy || !dirty || (hosted && on.input.checked);
+    on.input.disabled = busy;
+    picker.setDisabled(busy);
+    save.disabled = busy || !dirty;
     testBtn.disabled = busy;
     paintEndpointDetails();
 
@@ -398,14 +392,12 @@ export function workerLabelSettings(net: Net): { element: HTMLElement; dispose: 
   sync();
   paint();
   const off = store.on('workerLabels', paint);
-  const offMode = store.on('setup', paint);
   void load();
   return {
     element: h(
       'div.stack.tight',
       {},
       on,
-      modeNote,
       field('Implementation', implementation),
       droidFields,
       endpointFields,
@@ -424,7 +416,6 @@ export function workerLabelSettings(net: Net): { element: HTMLElement; dispose: 
       disposed = true;
       picker.close();
       off();
-      offMode();
     },
   };
 }
