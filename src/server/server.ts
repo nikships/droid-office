@@ -1085,6 +1085,8 @@ export async function startServer(cfg: Config) {
   };
 
   const sendWelcome = (client: Client, floor: Floor | undefined, onRoof: boolean, arrival: Arrival) => {
+    // An already-open Settings pane on the previous build formats these counters before it can see the new version and reload.
+    const legacyUsage = { calls: 0, inputTokens: 0 };
     sendTo(client, {
       t: 'welcome',
       connection: client.id,
@@ -1108,7 +1110,7 @@ export async function startServer(cfg: Config) {
       threadActions: true,
       prompts: prompts.state(),
       factory: factory.state(),
-      gemini: gemini.state(),
+      gemini: { ...gemini.state(), ...legacyUsage },
       benchmarks: benchmarks.state(),
       setup: setup.state(),
       subscriptions: subscriptions.state(),

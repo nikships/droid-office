@@ -613,6 +613,8 @@ const NO_SCENE_WAKE = new Set<ServerMsg['t']>([
   'jira.setup',
   'linear.setup',
   'factory.setup',
+  'gemini',
+  'gemini.setup',
   'whiteboard.pinged',
   'whiteboard.renderer',
   'toast',
