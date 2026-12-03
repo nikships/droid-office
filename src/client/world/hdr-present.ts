@@ -4,7 +4,7 @@
  * float16 drawing buffer (drawingBufferStorage, with EXT_color_buffer_float), the Remastered pipeline writes
  * extended-range sRGB into it (1 = the desktop's white), and once a frame is drawn it is copied into the WebGPU
  * canvas laid over it. The WebGL canvas stays underneath at opacity 0, so it keeps the mouse and pointer lock.
- * Checked in Electron 44 (Chromium 152): a 3.0 cleared into the WebGL buffer arrives as 3.0 in the WebGPU texture.
+ * Checked in Electron 44 (Chromium 152) and 45 (Chromium 156): a 3.0 cleared into the WebGL buffer arrives as 3.0 in the WebGPU texture.
  */
 export type HdrState = 'off' | 'starting' | 'on' | 'unsupported';
 
