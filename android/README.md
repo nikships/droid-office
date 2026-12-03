@@ -96,7 +96,7 @@ The release check goes only to the office, with the phone's device token. The AP
 
 ## Build it
 
-You need JDK 17 or newer (CI uses 21) and the Android SDK with platform 37. Android Studio provides both; on the command line, point `ANDROID_HOME` at the SDK or write `sdk.dir=<path>` to `android/local.properties`.
+You need JDK 17 or newer (CI uses 21) and the Android SDK with platform 37.1 (`platforms;android-37.1`, which Compose 1.13 compiles against). Android Studio provides both; on the command line, point `ANDROID_HOME` at the SDK or write `sdk.dir=<path>` to `android/local.properties`.
 
 Run from `android/`:
 

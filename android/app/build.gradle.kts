@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "ai.factory.droidoffice"
-    compileSdk = 37
+    // Compose 1.13 libraries compile against API 37.1.
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "ai.factory.droidoffice"
