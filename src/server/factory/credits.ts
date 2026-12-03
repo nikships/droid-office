@@ -55,6 +55,7 @@ export class CreditLedger {
     /** Undefined: kept in memory only. */
     private file?: string,
     private now: () => number = Date.now,
+    private officeSessions?: () => ReadonlySet<string>,
   ) {
     let data = empty();
     if (file) {
@@ -117,8 +118,9 @@ export class CreditLedger {
       }
     }
     for (const day of Object.keys(this.data.guessed)) if (day < oldest) delete this.data.guessed[day];
+    const office = this.officeSessions?.();
     for (const [id, s] of Object.entries(this.data.seen)) {
-      if (now - s.at > SEEN_MS) {
+      if (now - s.at > SEEN_MS && !office?.has(id)) {
         delete this.data.seen[id];
         this.dirty = true;
       }

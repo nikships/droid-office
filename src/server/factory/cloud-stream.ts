@@ -42,6 +42,8 @@ export interface CloudStreamOptions {
   notification(sessionId: string, notification: Record<string, unknown>): void;
   /** The AskUser a session waits on, from a `daemon.ask_user` request or its snapshot; undefined when its snapshot has none. */
   ask?(sessionId: string, ask: CloudAsk | undefined): void;
+  /** A blocking permission or picker is answered in Factory, never through Office. */
+  otherWait?(sessionId: string, waiting: boolean): void;
   reset(): void;
   now?: () => number;
   warn?: (message: string) => void;
@@ -56,13 +58,29 @@ export interface Superseded {
 
 const supersedes = (type: unknown): keyof Superseded => (type === 'settings_updated' ? 'settings' : type === 'session_title_updated' ? 'title' : 'state');
 
+type Blockers = Map<string, string[]>;
+
+function blockerTools(p: Record<string, unknown>): string[] {
+  return typeof p.toolCallId === 'string' ? [p.toolCallId] : (Array.isArray(p.toolUses) ? p.toolUses : []).map((t) => record(record(t).toolUse).id).filter((id): id is string => typeof id === 'string');
+}
+
+interface Loading extends Superseded {
+  sessionId: string;
+  liveAsk?: CloudAsk;
+  ended: boolean;
+  resolved: Set<string>;
+  endedTools: Set<string>;
+  blockers: Blockers;
+}
+
 interface Connection {
   id: string;
   sessions: Set<string>;
   loaded: Set<string>;
   client?: CloudStreamClient;
   connecting?: Promise<void>;
-  loading?: { sessionId: string; liveAsk: boolean; resolved: Set<string>; endedTools: Set<string> } & Superseded;
+  loading?: Loading;
+  blockers: Map<string, Blockers>;
   ready: boolean;
   failures: number;
   retryAt: number;
@@ -109,8 +127,9 @@ export class CloudStream {
     return !!this.ready(sessionId);
   }
 
-  private ready(sessionId: string): CloudStreamClient | undefined {
-    for (const c of this.connections.values()) if (c.ready && c.client && c.sessions.has(sessionId) && c.loaded.has(sessionId)) return c.client;
+  private ready(sessionId: string, requestId?: string): CloudStreamClient | undefined {
+    for (const c of this.connections.values())
+      if (c.ready && c.client && c.sessions.has(sessionId) && (c.loaded.has(sessionId) || (requestId && c.loading?.sessionId === sessionId && c.loading.liveAsk?.requestId === requestId))) return c.client;
     return undefined;
   }
 
@@ -119,18 +138,17 @@ export class CloudStream {
     const api = this.opts.api();
     const key = this.credential;
     if (!api || !key || key !== this.opts.key()) throw new Error('The office is not connected to Factory.');
-    const client = this.ready(sessionId);
-    if (client) {
-      client.sendAskUserResponse(requestId, { sessionId, answers });
-      return 'sent';
-    }
+    const client = this.ready(sessionId, requestId);
     let outcome: 'sent' | 'stale' = 'sent';
-    try {
-      const result = await api.post<AnswerSessionElicitationResponse>(`/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(requestId)}`, { answers });
-      if (result?.requestId !== requestId) throw new Error('Factory did not confirm the answer to this question.');
-    } catch (error) {
-      if (!(error instanceof FactoryError && error.status === 409)) throw error;
-      outcome = 'stale';
+    if (client) client.sendAskUserResponse(requestId, { sessionId, answers });
+    else {
+      try {
+        const result = await api.post<AnswerSessionElicitationResponse>(`/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(requestId)}`, { answers }, { timeoutMs: 25_000 });
+        if (result?.requestId !== requestId) throw new Error('Factory did not confirm the answer to this question.');
+      } catch (error) {
+        if (!(error instanceof FactoryError && error.status === 409)) throw error;
+        outcome = 'stale';
+      }
     }
     // The relay can reconnect and start loading an older snapshot while the POST is in flight.
     for (const c of this.connections.values()) {
@@ -164,11 +182,12 @@ export class CloudStream {
     for (const [id, sessions] of desired) {
       let c = this.connections.get(id);
       if (!c) {
-        c = { id, sessions, loaded: new Set(), ready: false, failures: 0, retryAt: 0, warned: false };
+        c = { id, sessions, loaded: new Set(), blockers: new Map(), ready: false, failures: 0, retryAt: 0, warned: false };
         this.connections.set(id, c);
       }
       c.sessions = sessions;
       for (const sid of c.loaded) if (!sessions.has(sid)) c.loaded.delete(sid);
+      for (const sid of c.blockers.keys()) if (!sessions.has(sid)) c.blockers.delete(sid);
       if (c.connecting) jobs.push(c.connecting);
       else if (this.now() >= c.retryAt) {
         const connection = c;
@@ -240,34 +259,58 @@ export class CloudStream {
           if (!this.current(c, key, client)) return;
           const message = record(raw);
           const params = record(message.params);
-          if (message.type === 'request' && message.method === 'daemon.ask_user' && typeof params.sessionId === 'string' && c.sessions.has(params.sessionId)) {
+          const id = params.sessionId;
+          if (typeof id !== 'string' || !c.sessions.has(id)) return;
+          const loading = c.loading?.sessionId === id ? c.loading : undefined;
+          if (message.type === 'request' && (message.method === 'daemon.request_permission' || message.method === 'daemon.pick_options') && params.blocking !== false && typeof message.id === 'string') {
+            const tools = blockerTools(params);
+            if (loading?.resolved.has(message.id) || tools.some((t) => loading?.endedTools.has(t))) return;
+            const blockers = c.blockers.get(id) ?? new Map<string, string[]>();
+            blockers.set(message.id, tools);
+            c.blockers.set(id, blockers);
+            loading?.blockers.set(message.id, tools);
+            this.opts.otherWait?.(id, true);
+            return;
+          }
+          if (message.type === 'request' && message.method === 'daemon.ask_user') {
             const ask = cloudAsk(message.id, params);
             if (ask) {
-              if (c.loading?.sessionId === params.sessionId) {
-                c.loading.liveAsk = true;
-                c.loading.state = true;
+              if (loading) {
+                if (loading.resolved.has(ask.requestId) || loading.endedTools.has(ask.toolCallId)) return;
+                loading.liveAsk = ask;
+                loading.state = true;
               }
-              this.opts.ask?.(params.sessionId, ask);
+              this.opts.ask?.(id, ask);
             }
             return;
           }
-          if (message.type !== 'notification' || message.method !== 'daemon.session_notification' || typeof params.sessionId !== 'string' || !c.sessions.has(params.sessionId)) return;
+          if (message.type !== 'notification' || message.method !== 'daemon.session_notification') return;
           const n = record(params.notification);
-          if (c.loading?.sessionId === params.sessionId) {
-            if (n.type === 'ask_user_resolved') {
-              if (Array.isArray(n.requestIds)) for (const id of n.requestIds) if (typeof id === 'string') c.loading.resolved.add(id);
-            } else c.loading[supersedes(n.type)] = true;
-            if (n.type === 'tool_result' && typeof n.toolUseId === 'string') c.loading.endedTools.add(n.toolUseId);
-            if (
-              n.type === 'agent_turn_completed' ||
-              n.type === 'session_closed' ||
-              n.type === 'session_process_exited' ||
-              (n.type === 'droid_working_state_changed' && typeof n.newState === 'string' && n.newState !== 'waiting_for_tool_confirmation')
-            )
-              c.loading.liveAsk = true;
+          const ended = n.type === 'session_closed' || n.type === 'agent_turn_completed' || (n.type === 'droid_working_state_changed' && typeof n.newState === 'string' && n.newState !== 'waiting_for_tool_confirmation');
+          const blockers = c.blockers.get(id);
+          if (blockers?.size) {
+            if (ended) blockers.clear();
+            else
+              for (const [request, tools] of blockers)
+                if ((n.type === 'permission_resolved' && n.requestId === request) || (n.type === 'tool_result' && typeof n.toolUseId === 'string' && tools.includes(n.toolUseId))) blockers.delete(request);
+            if (!blockers.size) this.opts.otherWait?.(id, false);
           }
-          if (['session_process_exited', 'session_inactivity', 'session_closed', 'session_unsubscribed'].includes(String(n.type))) c.loaded.delete(params.sessionId);
-          this.opts.notification(params.sessionId, n);
+          if (['session_process_exited', 'session_inactivity', 'session_closed', 'session_unsubscribed'].includes(String(n.type))) {
+            c.loaded.delete(id);
+            if (loading) c.loading = undefined;
+          } else if (loading) {
+            if (n.type === 'ask_user_resolved') {
+              if (Array.isArray(n.requestIds)) for (const requestId of n.requestIds) if (typeof requestId === 'string') loading.resolved.add(requestId);
+            } else if (n.type === 'permission_resolved' && typeof n.requestId === 'string') loading.resolved.add(n.requestId);
+            else loading[supersedes(n.type)] = true;
+            if (n.type === 'tool_result' && typeof n.toolUseId === 'string') loading.endedTools.add(n.toolUseId);
+            if (ended) {
+              loading.ended = true;
+              loading.liveAsk = undefined;
+              loading.blockers.clear();
+            }
+          }
+          this.opts.notification(id, n);
         });
         await client.connect(computer.relayClientUrl);
         if (!this.current(c, key, client)) return;
@@ -279,16 +322,17 @@ export class CloudStream {
       if (!client) return;
       for (const sessionId of c.sessions) {
         if (c.loaded.has(sessionId)) continue;
-        const loading = { sessionId, settings: false, title: false, state: false, liveAsk: false, resolved: new Set<string>(), endedTools: new Set<string>() };
+        const loading: Loading = { sessionId, settings: false, title: false, state: false, ended: false, resolved: new Set(), endedTools: new Set(), blockers: new Map() };
         c.loading = loading;
         const snapshot = await client.loadSession({ sessionId, token: key, messageLimit: 100 });
         if (!this.current(c, key, client)) return;
+        if (c.loading !== loading) continue;
         c.loading = undefined;
         if (!c.sessions.has(sessionId)) continue;
         const loaded = record(snapshot);
         let ask: CloudAsk | undefined;
         let settled = false;
-        for (const raw of Array.isArray(loaded.pendingAskUserRequests) ? loaded.pendingAskUserRequests : []) {
+        for (const raw of !loading.ended && Array.isArray(loaded.pendingAskUserRequests) ? loaded.pendingAskUserRequests : []) {
           const p = record(raw);
           const candidate = cloudAsk(p.requestId, p);
           if (!candidate) continue;
@@ -296,11 +340,28 @@ export class CloudStream {
           else ask = candidate;
         }
         // A resolved question invalidates only its own wait, not one for a separate permission or picker.
-        const otherWait = [loaded.pendingPermissions, loaded.pendingPickOptionsRequests].some((items) => Array.isArray(items) && items.some((p) => record(p).blocking !== false));
+        const liveAsk = loading.liveAsk;
+        if (liveAsk && !loading.resolved.has(liveAsk.requestId) && !loading.endedTools.has(liveAsk.toolCallId)) ask = liveAsk;
+        const blockers = loading.blockers;
+        if (!loading.ended)
+          for (const items of [loaded.pendingPermissions, loaded.pendingPickOptionsRequests]) {
+            for (const raw of Array.isArray(items) ? items : []) {
+              const p = record(raw);
+              if (typeof p.requestId === 'string' && p.blocking !== false && !blockers.has(p.requestId)) blockers.set(p.requestId, blockerTools(p));
+            }
+          }
+        for (const [request, tools] of blockers)
+          if (loading.resolved.has(request) || tools.some((t) => loading.endedTools.has(t))) {
+            blockers.delete(request);
+            settled = true;
+          }
+        c.blockers.set(sessionId, blockers);
+        const otherWait = blockers.size > 0;
         const staleWait = settled && !ask && !otherWait && loaded.workingState === 'waiting_for_tool_confirmation';
         this.opts.snapshot(sessionId, loaded, { settings: loading.settings, title: loading.title, state: loading.state || staleWait });
+        this.opts.otherWait?.(sessionId, otherWait);
         c.loaded.add(sessionId);
-        if (!loading.liveAsk) this.opts.ask?.(sessionId, ask);
+        this.opts.ask?.(sessionId, ask);
       }
       c.failures = 0;
       c.warned = false;

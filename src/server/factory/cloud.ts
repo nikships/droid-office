@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   CLOCK_SKEW_MS,
   CLOUD_INSTANCE_MAX_MS,
@@ -161,6 +162,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   private screenTimer?: ReturnType<typeof setTimeout>;
   /** Each session's waiting AskUser, by session id, with the answers the owner has given so far. */
   private asks = new Map<string, { ask: CloudAsk; answers: string[]; sending?: boolean }>();
+  private otherWait = new Set<string>();
 
   readonly routes: readonly FactoryRoute[] = [
     {
@@ -213,6 +215,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
           this.screens.clear();
           this.streamRevisions.clear();
           this.acceptedAt.clear();
+          this.otherWait.clear();
           for (const id of [...this.asks.keys()]) this.clearAsk(id);
         },
         snapshot: (id, snapshot, superseded) => {
@@ -227,6 +230,12 @@ export class CloudFeature extends SliceFeature<'cloud'> {
         },
         notification: (id, n) => this.streamEvent(id, n),
         ask: (id, ask) => this.streamAsk(id, ask),
+        otherWait: (id, waiting) => {
+          if (waiting) {
+            this.otherWait.add(id);
+            this.streamState(id, 'waiting_for_tool_confirmation');
+          } else if (this.otherWait.delete(id) && !this.asks.has(id)) this.finishAsk(id);
+        },
       });
       this.stream.start();
     }
@@ -296,8 +305,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (n.type === 'droid_working_state_changed') this.streamState(id, n.newState);
     const held = this.asks.get(id);
     if (n.type === 'ask_user_resolved' && held && Array.isArray(n.requestIds) && n.requestIds.includes(held.ask.requestId)) this.finishAsk(id);
-    if (n.type === 'tool_result' && n.toolUseId && n.toolUseId === held?.ask.toolCallId) this.clearAsk(id);
-    if (n.type === 'session_closed' || n.type === 'session_process_exited') this.clearAsk(id);
+    if (n.type === 'tool_result' && n.toolUseId && n.toolUseId === held?.ask.toolCallId) this.finishAsk(id);
+    if (n.type === 'session_closed') this.clearAsk(id);
     if (n.type === 'tool_call') {
       const tool = latestTool([{ role: 'assistant', content: [n.toolUse] }]);
       if (tool)
@@ -306,8 +315,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
           i.action = tool.action;
         });
     }
+    if (n.type === 'agent_turn_completed' && held) this.clearAsk(id);
     if (n.type === 'agent_turn_completed' && !this.waitingForAcceptance(id, floor.cloud.turn(info.id))) {
-      if (held) this.clearAsk(id);
       const messages = this.threads.messages(id);
       const reply = [...messages].reverse().find((m) => m.role === 'assistant' && m.blocks.some((b) => b.type === 'text'));
       const text = reply?.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');
@@ -332,9 +341,21 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       return;
     }
     const held = this.asks.get(id);
-    // A load snapshot lists the AskUser without the option descriptions its live request carried.
-    if (held?.ask.requestId === ask.requestId) held.ask = { ...ask, questions: ask.questions.map((q, i) => (q.descriptions ? q : { ...q, descriptions: held.ask.questions[i]?.descriptions })) };
-    else this.asks.set(id, { ask, answers: [] });
+    // A reconnect can reissue the same tool call under a new request id. Snapshots omit descriptions.
+    const same =
+      held &&
+      held.ask.toolCallId === ask.toolCallId &&
+      (ask.toolCallId || held.ask.requestId === ask.requestId) &&
+      held.ask.questions.length === ask.questions.length &&
+      ask.questions.every(({ descriptions, ...q }, i) => {
+        const { descriptions: old, ...previous } = held.ask.questions[i]!;
+        return isDeepStrictEqual(q, previous) && (!old || !descriptions || isDeepStrictEqual(old, descriptions));
+      });
+    if (same) {
+      ask = { ...ask, questions: ask.questions.map((q, i) => (q.descriptions ? q : { ...q, descriptions: held.ask.questions[i]?.descriptions })) };
+      if (held.ask.requestId === ask.requestId) held.ask = ask;
+      else this.asks.set(id, { ask, answers: held.answers });
+    } else this.asks.set(id, { ask, answers: [] });
     this.paintAsk(id);
   }
 
@@ -343,7 +364,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const entry = this.asks.get(id);
     if (!found || !entry) return;
     const next = entry.ask.questions[entry.answers.length];
-    found.floor.cloud.update(found.info.id, (i) => {
+    found.floor.cloud.update(found.info.id, (i, w) => {
+      w.turn = { ...w.turn, seenBusy: true };
       i.ask = { kind: 'question', questions: askedQuestions(entry.ask) };
       if (i.cloud) i.cloud = { ...i.cloud, menu: next ? askMenu(next) : undefined };
     });
@@ -364,7 +386,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     this.clearAsk(id);
     const found = this.session(id);
     if (!found) return;
-    if (found.info.status === 'needs_input') found.floor.cloud.setStatus(found.info.id, 'working');
+    if (found.info.status === 'needs_input' && !this.otherWait.has(id)) found.floor.cloud.setStatus(found.info.id, 'working');
     this.opts.onThreadChange?.(found.info.id);
   }
 
@@ -792,6 +814,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (sid) {
       this.threads.forget(sid);
       this.asks.delete(sid);
+      this.otherWait.delete(sid);
       this.streamRevisions.delete(sid);
       this.acceptedAt.delete(sid);
       this.screens.delete(sid);
@@ -965,7 +988,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     }
     floor.cloud.polled(id, { count, updatedAt }, mapped.turn, now);
     // Factory's REST status says only "running" while an AskUser waits: the AskUser the stream holds stands.
-    if (next && !this.asks.has(info.sessionId!)) floor.cloud.setStatus(id, next);
+    if (next && !this.asks.has(info.sessionId!) && !this.otherWait.has(info.sessionId!)) floor.cloud.setStatus(id, next);
     if (messages || next) this.opts.onThreadChange?.(id);
   }
 

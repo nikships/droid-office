@@ -507,6 +507,13 @@ test('models_list includes Droid-disabled, disabled subscription and disallowed 
     false,
   );
   assert.equal(selectable.defaultModel, undefined);
+  for (const model of ['off-model', undefined]) {
+    const refused = await r.call('lead', { action: 'hire', task: 'Review', model });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /Disabled by admin/);
+    assert.match((await r.team.refuseSpawnModel(r.fake.get('lead')!, model))!, /Disabled by admin/);
+  }
+  assert.equal(r.fake.hired.length, 0);
 });
 
 test('team status measures idle time from state transitions and preserves it across restore', async (t) => {
@@ -734,30 +741,15 @@ test('a spawn through office_worker_spawn is held to the same list for leads, th
 });
 
 test("hire checks droid's own default against a fresh model list when model is omitted", async (t) => {
-  let asks = 0;
-  const r = rig(
-    t,
-    {
-      models: () => {
-        asks++;
-        return Promise.resolve(CATALOGUE);
-      },
-    },
-    { models: [{ id: 'glm-5.3-flash' }] },
-  );
+  const r = rig(t, { models: async () => CATALOGUE }, { models: [{ id: 'glm-5.3-flash' }] });
   assert.equal((await r.call('lead', { action: 'hire', task: 'a', model: 'glm-5.3-flash' })).status, 200);
-  assert.equal(asks, 0, 'an explicit model needs no catalogue lookup');
-  assert.equal((await r.call('lead', { action: 'hire', task: 'a2', model: 'claude-opus-5-5' })).status, 400, 'an explicit unallowed model needs no catalogue lookup');
-  assert.equal(asks, 0);
+  assert.equal((await r.call('lead', { action: 'hire', task: 'a2', model: 'claude-opus-5-5' })).status, 400);
   const omittedRejected = await r.call('lead', { action: 'hire', task: 'b' });
   assert.equal(omittedRejected.status, 400, "droid's default is checked and rejected when outside the allowlist");
-  assert.equal(asks, 1);
   r.settings.models = [{ id: 'glm-5.3-flash' }, { id: 'claude-opus-5-5' }];
   assert.equal((await r.call('lead', { action: 'hire', task: 'b2' })).status, 200, "droid's default is accepted when on the allowlist");
-  assert.equal(asks, 2);
   r.fake.officeDefault = { model: 'glm-5.3' };
-  assert.equal((await r.call('lead', { action: 'hire', task: 'c' })).status, 400, 'with an office default, that default is checked without asking droid');
-  assert.equal(asks, 2, 'and droid is not asked');
+  assert.equal((await r.call('lead', { action: 'hire', task: 'c' })).status, 400, 'the office default takes precedence');
 });
 
 test("models says which subscription models can't run and why, and hire refuses them before a desk is taken", async (t) => {

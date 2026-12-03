@@ -157,7 +157,7 @@ test('list credits skip idle detail reads and never double count a lagging detai
   const f = factory({
     '/api/v0/sessions': (url) =>
       url.searchParams.has('cursor')
-        ? json(200, { sessions: [row('other', 8), row('worker', 999)] })
+        ? json(200, { sessions: [row('other', 8), row('worker', 36)] })
         : json(200, { sessions: [row('worker', total), row('zero', 0), row('missing'), row('busy', 4, 'pending')], pagination: { hasMore: true, nextCursor: 'next' } }),
     '/api/v0/sessions/worker': () => json(200, row('worker', 32)),
     '/api/v0/sessions/missing': () => json(200, row('missing', 7)),
@@ -169,8 +169,8 @@ test('list credits skip idle detail reads and never double count a lagging detai
   await feature.poll(f.api);
   assert.deepEqual(f.seen.filter((s) => s.includes('/sessions/')).sort(), ['GET /api/v0/sessions/busy', 'GET /api/v0/sessions/missing', 'GET /api/v0/sessions/worker']);
   const initial = feature.state();
-  assert.equal(initial.credits.today, 55);
-  assert.equal(initial.office.worker.credits, 35, 'a lagging detail cannot lower the worker’s total');
+  assert.equal(initial.credits.today, 56);
+  assert.equal(initial.office.worker.credits, 36, 'use the highest total across both fresh pages and detail');
   assert.equal(initial.items.find((s) => s.id === 'busy')?.status, 'running', 'fresh detail still decides status');
   assert.equal(initial.items.find((s) => s.id === 'zero')?.credits, 0);
   await call(route(feature, 'POST', '/:id/messages'), { api: f.api, params: { id: 'zero' }, json: async () => ({ text: 'Continue' }) });
@@ -476,6 +476,8 @@ test('routes: list older, create with a first message, detail, settings, delete,
   })) as { session: FactorySession; messageId?: string };
   assert.equal(made.session.id, 'new1');
   assert.equal(made.messageId, 'mm');
+  assert.equal(made.session.status, 'running');
+  assert.equal(feature.busy(), true, 'the first prompt starts fast polling even before the list catches up');
   assert.deepEqual(f.bodies.find((b) => b.at === 'POST /api/v0/sessions')?.body, {
     computerId: 'orb',
     cwd: '/home/factory-user',

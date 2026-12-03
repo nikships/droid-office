@@ -856,13 +856,21 @@ test('cloud feature: an AskUser held from the relay is answered one question at 
   assert.deepEqual(r.client.responses, [], 'the session sees only the finished questionnaire');
 
   // A reload of the same AskUser keeps the answers given so far.
-  r.client.message(ASK_REQUEST);
+  r.client.notify({ type: 'session_process_exited' });
+  assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
+  r.client.duringLoad = () => r.client.notify({ type: 'session_process_exited' });
+  await r.feature.stream!.sync();
+  assert.equal(r.feature.stream!.healthy('session'), false, 'an interrupted load does not certify the relay');
+  r.client.duringLoad = undefined;
+  r.client.snapshot.pendingAskUserRequests = [{ ...PENDING, requestId: 'reissued' }];
+  await r.feature.stream!.sync();
+  assert.equal(r.feature.stream!.healthy('session'), true);
   assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
 
   assert.equal(await r.feature.answer(r.worker.id, asked().cloud!.menu!, { text: '  Keep it, but show a summary  ' }), undefined);
   assert.deepEqual(r.client.responses, [
     {
-      requestId: ASK_REQUEST.id,
+      requestId: 'reissued',
       result: {
         sessionId: 'session',
         answers: [
@@ -915,7 +923,10 @@ test('cloud feature: queued questions never displace a blocker and only its own 
 test('cloud feature: resolving a question during load wins over its pending snapshot', async (t) => {
   const r = featureRig(t, async () => json({}));
   r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING] };
-  r.client.duringLoad = () => r.client.notify({ type: 'ask_user_resolved', requestIds: [PENDING.requestId] });
+  r.client.duringLoad = () => {
+    r.client.notify({ type: 'ask_user_resolved', requestIds: [PENDING.requestId] });
+    r.client.message(ASK_REQUEST);
+  };
   await r.feature.stream!.sync();
   assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
   assert.notEqual(r.cloud.get(r.worker.id)!.status, 'needs_input');
@@ -927,6 +938,12 @@ test('cloud feature: resolving a question during load wins over its pending snap
   await r.feature.stream!.sync();
   assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
   assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  r.client.message(ASK_REQUEST);
+  r.client.notify({ type: 'ask_user_resolved', requestIds: [PENDING.requestId] });
+  assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input', 'answering the question does not resolve the permission');
+  r.client.notify({ type: 'permission_resolved', requestId: 'permission' });
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'working');
   assert.deepEqual(r.client.responses, []);
 });
 
@@ -958,6 +975,7 @@ test('cloud feature: a disconnected relay sends the complete owner answer once b
   await loading.promise;
   release.resolve();
   assert.equal(await sending, undefined);
+  r.client.message(ASK_REQUEST);
   snapshot.resolve();
   await reconnect;
   assert.equal(asked().cloud!.menu, undefined);

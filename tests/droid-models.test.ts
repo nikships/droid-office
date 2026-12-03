@@ -177,7 +177,7 @@ test("Droid catalogue trusts droid's own model list and drops stale favorites, d
   const onlyDisabledWithFav = createDroidModelCatalogue({
     settingsPath: settingsFile(t, {
       sessionDefaultSettings: { model: 'off-model', reasoningEffort: 'high' },
-      modelFavorites: ['off-model'],
+      modelFavorites: ['off-model', 'stale-favorite'],
     }),
     lister: () => Promise.resolve([{ id: 'off-model', displayName: 'Off', disabled: true }]),
   });

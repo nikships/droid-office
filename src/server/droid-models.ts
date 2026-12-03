@@ -242,17 +242,7 @@ export function createDroidModelCatalogue(options: DroidCatalogueOptions = {}): 
       // Settings alone are still a usable list.
     }
     const discovery = disabled.length ? { disabledModels: disabled } : {};
-    if (!listed.length) {
-      const disabledIds = new Set(disabled.map((m) => m.id));
-      const models = disabledIds.size ? settings.models.filter((m) => !disabledIds.has(m.id)) : settings.models;
-      const defaultModel = settings.defaultModel && !disabledIds.has(settings.defaultModel) ? settings.defaultModel : undefined;
-      return {
-        models,
-        ...(defaultModel ? { defaultModel } : {}),
-        ...(settings.defaultReasoningEffort ? { defaultReasoningEffort: settings.defaultReasoningEffort } : {}),
-        ...discovery,
-      };
-    }
+    if (!listed.length && !disabled.length) return settings;
     const defaultModel = settings.defaultModel && selectable.has(settings.defaultModel) ? settings.defaultModel : undefined;
     return {
       models: listed,

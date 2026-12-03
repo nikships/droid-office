@@ -117,6 +117,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   private failedUntil = new Map<string, number>();
   private page2?: { at: number; items: FactorySession[]; hasMore: boolean };
   private listed: FactorySession[] = [];
+  private refresh = new Set<string>();
+  private sent = new Map<string, symbol>();
+  private generation = 0;
   private deleted = new Set<string>();
   /** The sessions the office made itself, and when (by its own clock): Factory's createdAt is when it started making one, which takes a while. */
   private madeHere = new Map<string, number>();
@@ -128,9 +131,10 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       method: 'GET',
       path: '',
       handle: async ({ api, query }) => {
+        const generation = this.generation;
         const limit = Number(query.get('limit') ?? SESSIONS_LIMIT);
         const r = await api.sessions(Number.isFinite(limit) ? limit : SESSIONS_LIMIT, query.get('cursor') || undefined);
-        return { sessions: listOf(r).map((s) => this.merged(s)), hasMore: !!r?.pagination?.hasMore, nextCursor: r?.pagination?.nextCursor ?? undefined };
+        return { sessions: this.listPage(r, generation), hasMore: !!r?.pagination?.hasMore, nextCursor: r?.pagination?.nextCursor ?? undefined };
       },
     },
     {
@@ -155,6 +159,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         if (first) {
           try {
             const r = await this.whileNew(session.id, () => api.post<{ messageId?: string; status?: string }>(`/sessions/${enc(session.id)}/messages`, first));
+            this.markLive(session.id);
             sent = { messageId: r?.messageId, status: r?.status };
           } catch (err) {
             // The session is there either way: answer with it, and say the prompt didn't go.
@@ -245,6 +250,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       handle: async ({ api, params }) => {
         const r = await this.whileNew(params.id, () => api.post<{ status?: string }>(`/sessions/${enc(params.id)}/interrupt`, {}));
         const d = this.details.get(params.id);
+        this.sent.delete(params.id);
         if (d && r?.status) d.session = { ...d.session, status: r.status };
         this.publish();
         this.host.pollSoon();
@@ -256,8 +262,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       method: 'GET',
       path: '/:id/children',
       handle: async ({ api, params }) => {
+        const generation = this.generation;
         const r = await api.get<{ sessions?: unknown[] }>(`/sessions/${enc(params.id)}/children`, { includeArtifacts: true });
-        return { sessions: listOf(r).map((s) => this.merged(s)) };
+        return { sessions: this.listPage(r, generation) };
       },
     },
   ];
@@ -268,7 +275,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   ) {
     super('sessions', host, emptySessions);
     this.now = opts.now ?? Date.now;
-    this.ledger = new CreditLedger(opts.dataDir ? path.join(opts.dataDir, 'factory-credits.json') : undefined, this.now);
+    this.ledger = new CreditLedger(opts.dataDir ? path.join(opts.dataDir, 'factory-credits.json') : undefined, this.now, () => new Set(opts.officeSessions?.().map((o) => o.sessionId)));
     this.slice = { ...this.slice, credits: this.ledger.summary() };
   }
 
@@ -304,18 +311,31 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         hasMore = this.page2.hasMore;
       }
     } else this.page2 = undefined;
-    for (const s of freshPage2 ? items : first) if (!this.deleted.has(s.id)) this.observeCredits(s);
+    const observations = new Map<string, FactorySession>();
+    for (const s of freshPage2 && this.page2 ? [...first, ...this.page2.items] : first) {
+      if (s.credits !== undefined && s.credits > (observations.get(s.id)?.credits ?? -1)) observations.set(s.id, s);
+    }
+    const previous = new Map(this.listed.map((s) => [s.id, s.updatedAt]));
+    const ids = new Set(items.map((s) => s.id));
+    for (const id of this.refresh) if (!ids.has(id)) this.refresh.delete(id);
+    for (const id of this.sent.keys()) if (!ids.has(id) && previous.has(id)) this.sent.delete(id);
+    for (const s of items) if (s.updatedAt > (previous.get(s.id) ?? Infinity)) this.refresh.add(s.id);
     this.listed = items;
     this.publish({ fetchedAt: now, error: undefined, hasMore });
-    await this.readDetails(api);
+    await this.readDetails(api, observations);
+    for (const s of observations.values()) if (!this.deleted.has(s.id)) this.observeCredits(s);
+    this.publish();
     this.ledger.save();
   }
 
   reset() {
+    this.generation++;
     this.details.clear();
     this.failedUntil.clear();
     this.page2 = undefined;
     this.listed = [];
+    this.refresh.clear();
+    this.sent.clear();
     this.deleted.clear();
     this.madeHere.clear();
     this.ledger.reset();
@@ -332,13 +352,14 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       const d = this.details.get(id);
       const ours = office.get(id);
       const running = (session && live(session)) || (d && live(d.session));
-      if (!ours && !running && session?.status === 'idle' && session.credits !== undefined) return;
+      const requested = this.sent.has(id) || this.refresh.has(id);
+      if (!requested && !ours && !running && session?.status === 'idle' && session.credits !== undefined) return;
       const listedAt = session?.updatedAt;
       let stale = !d || (listedAt !== undefined && listedAt > d.session.updatedAt);
       if (d && running && now - d.at >= RUNNING_STALE_MS) stale = true;
       if (d && ours?.working && now - d.at >= WORKING_STALE_MS) stale = true;
-      if (!stale) return;
-      wanted.push({ id, rank: running ? 0 : ours ? 1 : 2, updatedAt: listedAt ?? d?.session.updatedAt ?? 0 });
+      if (!stale && !requested) return;
+      wanted.push({ id, rank: running || this.sent.has(id) ? 0 : ours ? 1 : 2, updatedAt: listedAt ?? d?.session.updatedAt ?? 0 });
     };
     const listed = new Set<string>();
     for (const s of this.listed) {
@@ -346,17 +367,18 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       consider(s.id, s);
     }
     for (const id of office.keys()) if (!listed.has(id)) consider(id);
+    for (const id of this.sent.keys()) if (!listed.has(id) && !office.has(id)) consider(id);
     wanted.sort((a, b) => a.rank - b.rank || b.updatedAt - a.updatedAt);
     return wanted.slice(0, DETAIL_BUDGET).map((w) => w.id);
   }
 
-  private async readDetails(api: FactoryApi) {
+  private async readDetails(api: FactoryApi, observations: Map<string, FactorySession>) {
     const queue = this.due();
     let rejected: FactoryError | undefined;
     const worker = async () => {
       for (let id = queue.shift(); id && !rejected; id = queue.shift()) {
         try {
-          await this.readDetail(api, id);
+          await this.readDetail(api, id, false, observations.get(id));
         } catch (err) {
           if (err instanceof FactoryError && err.status === 401) rejected = err;
           // Anything else is that one session's: it's tried again after a while.
@@ -374,6 +396,8 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
    */
   forget(id: string) {
     this.deleted.add(id);
+    this.sent.delete(id);
+    this.refresh.delete(id);
     this.details.delete(id);
     this.madeHere.delete(id);
     this.publish();
@@ -401,7 +425,8 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
    * Reads one session by itself; `strict` (a route) lets a failure through instead of noting it for
    * later, and waits out the 404s of one that was only just made.
    */
-  private async readDetail(api: FactoryApi, id: string, strict = false): Promise<FactorySession | undefined> {
+  private async readDetail(api: FactoryApi, id: string, strict = false, listed?: FactorySession): Promise<FactorySession | undefined> {
+    const sent = this.sent.get(id);
     try {
       const read = () => api.get(`/sessions/${enc(id)}`);
       const session = sessionOf(await (strict ? this.whileNew(id, read) : read()));
@@ -409,7 +434,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         this.failedUntil.set(id, this.now() + MISSING_MS);
         return undefined;
       }
-      this.remember(session);
+      this.remember(session, listed);
+      if (sent === this.sent.get(id)) this.sent.delete(id);
+      this.refresh.delete(id);
       return session;
     } catch (err) {
       const missing = err instanceof FactoryError && err.status === 404;
@@ -421,13 +448,22 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   }
 
   /** Keeps what a read of one session said, and counts its credits. */
-  private remember(session: FactorySession) {
+  private remember(session: FactorySession, listed?: FactorySession) {
     const now = this.now();
     const had = this.details.get(session.id)?.session;
     this.details.set(session.id, { session: { ...had, ...session }, at: now });
     this.failedUntil.delete(session.id);
     this.deleted.delete(session.id);
-    this.observeCredits(session);
+    this.observeCredits(listed && (listed.credits ?? -1) > (session.credits ?? -1) ? listed : session);
+  }
+
+  private listPage(raw: { sessions?: unknown[] } | undefined, generation: number): FactorySession[] {
+    if (generation !== this.generation) throw new HttpError(409, 'The Factory connection changed. Refresh the session list.');
+    const sessions = listOf(raw);
+    for (const s of sessions) if (!this.deleted.has(s.id)) this.observeCredits(s);
+    this.publish();
+    this.ledger.save();
+    return sessions.map((s) => this.merged(s));
   }
 
   private observeCredits(session: FactorySession) {
@@ -436,10 +472,8 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
 
   /** A message just went to it: it's running until a read says otherwise. */
   private markLive(id: string) {
-    const d = this.details.get(id);
-    const session = d?.session ?? this.listed.find((s) => s.id === id);
-    // A list-only session needs a detail refresh even if the next list still says idle.
-    if (session) this.details.set(id, { session: { ...session, status: 'running' }, at: d?.at ?? 0 });
+    this.sent.set(id, Symbol());
+    this.failedUntil.delete(id);
     this.publish();
   }
 
@@ -453,12 +487,12 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     // Credits are cumulative. Either endpoint can lag, and an on-demand list can be ahead of the ledger.
     const last = this.ledger.last(s.id);
     const credits = last === undefined ? s.credits : Math.max(last, s.credits ?? 0);
-    if (!d) return credits !== undefined ? { ...s, credits } : s;
+    if (!d) return { ...s, ...(this.sent.has(s.id) ? { status: 'running' } : {}), ...(credits !== undefined ? { credits } : {}) };
     const fresh = d.session.updatedAt >= s.updatedAt;
     return {
       ...d.session,
       ...s,
-      status: fresh ? d.session.status : s.status,
+      status: this.sent.has(s.id) ? 'running' : fresh ? d.session.status : s.status,
       updatedAt: Math.max(s.updatedAt, d.session.updatedAt),
       messageCount: fresh ? d.session.messageCount : s.messageCount,
       model: s.model ?? d.session.model,
