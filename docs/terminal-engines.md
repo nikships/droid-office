@@ -2,7 +2,7 @@
 
 The PTY host, in-process mirror, web, Mac, Android and iOS all use the same pinned [libghostty-vt 1.0.2 WASM](../src/client/public/terminal/PROVENANCE.md). [Wterm](https://github.com/vercel-labs/wterm) draws the browser grid, including the companion panes, Boss Shell and Changes Log. The mobile WebViews use that renderer with their own input bridge. Desk screens draw compact server previews, not another interactive terminal instance.
 
-Both web entry points warm the runtime when idle. Concurrent loads share one download and compiled module; each pane owns and disposes its own core and memory. If opening fails, the pane stays open with an inline **Retry** button and one toast. It sends no input while unavailable, and does not retry automatically. Settings control presentation and input, not the renderer.
+Both web entry points warm the runtime when idle. Concurrent loads share one download and compiled module; each pane owns and disposes its own core and memory. If opening fails, the pane stays open with an inline **Retry** button and one toast. It sends no input while unavailable, and does not retry automatically. Settings control presentation and input. **Settings → Terminal → GPU text** (off by default, web and Mac only) opens new terminals with wterm's WebGL2 renderer; see [GPU text](#gpu-text-webgl2).
 
 Android Raw TTY packages the JavaScript, CSS and WASM inside the APK. The native input connection owns Direct input. Raw TTY shows **Unavailable** if the WebView provider cannot compile WebAssembly; there is no alternate renderer. See [the Android app guide](../android/README.md) for Phone and Desktop sizing, input and navigation.
 
@@ -62,6 +62,21 @@ The shipped renderer is vendored wterm 0.6.1 (`vendor/wterm-dom`, adding directi
 | Close/reopen and lifetime | Works | After 30 browser open/close cycles followed by GC, 0 live adapters, 0 native terminals and 0 bytes of pane WASM remained. `WTerm.destroy()` does not own an injected core; the adapter also disposes its `OfficeGhosttyCore`. |
 
 Regression entry points: `tests/office-ghostty.test.ts`, `tests/terminal-checkpoint-state.test.ts`, `tests/ptyhost-checkpoint.test.ts`, `tests/server-ghostty-pty.test.ts`, `tests/terminal-render-310.test.ts`, `tests/wterm-{foundation,keys,scroll-appearance,graphics,graphics-rows,links,prompts}.test.ts`, `tests/terminal-engine-{browser,parity}.test.ts`, `tests/terminal-scanner.test.ts`, `tests/terminal-prefs.test.ts` and the existing mirror/resize/input suites.
+
+## GPU text (WebGL2)
+
+`terminalOptions()` maps the saved `gpu` preference to `WTermOptions.renderer` (`'webgl'` or `'dom'`), read once when a terminal opens; Android passes nothing and stays on DOM. Wterm draws only live-tail frames with one instanced WebGL2 draw per terminal into one shared context. It shows DOM text again for a selection, Find, a scrolled-back reader, image flow, Kitty placements with unsynced scrollback, a grid larger than the shared 4096 px target, a glyph-atlas overflow or a lost context, and rebuilds the DOM rows once output goes quiet. The DOM stays the source for selection, Find, reader restore, links and accessibility.
+
+Measured in headless Chromium (ANGLE Metal, DPR 2, 1440×900) on the web companion of an office clone, 3 ABBA blocks per pane count, 30 s windows of a colored log stream at about 1,000 lines/s per pane, matched grids, same build:
+
+| Panes | DOM CPU (% of one core, median, range) | WebGL CPU | Renderer process | Frames |
+| --- | --- | --- | --- | --- |
+| 1 | 32.8 (32.2–34.1) | 18.5 (18.1–18.7), −44% | 20.8 → 9.1 | 60 fps, p99 16.8 ms, no long tasks, both |
+| 3 | 55.9 (54.2–59.1) | 37.6 (35.3–39.1), −33% | 33.5 → 16.9 | 60 fps, p99 16.8 ms, no long tasks, both |
+
+The ranges never overlapped. Idle CPU (prompt with a blinking cursor) was about 4% of a core on both. Keydown-to-grid-update latency for typed echo was 21.7 ms p50 on DOM and 18.3 ms on WebGL (168 keys each, PTY round trip included), within frame quantization. The GPU path drew 100% of sampled streaming frames.
+
+Known differences on GPU frames, all limited to the live tail and gone once output idles and DOM text catches up: box-drawing lines come from the font atlas instead of wterm's CSS strokes, so vertical lines show a gap between rows and junctions don't join; double, curly, dotted and dashed underlines and SGR 58 underline colors draw as one solid foreground line; text sits about one pixel lower and slightly heavier; and the ground is opaque, so it covers a Kitty image placed behind text (`z<0`). Because that ground would also cover the glass, `applyOption('theme')` keeps a terminal on DOM text while its theme background has a non-opaque `#rrggbbaa` alpha, which every companion theme other than OG uses.
 
 ## Historical streaming CPU comparison
 
