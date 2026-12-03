@@ -235,7 +235,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       return 'error' in r ? send(res, r.status, { error: r.error, ...(r.binary ? { binary: true } : {}) }) : send(res, 200, r);
     }
     if (p === '/api/term/drop') {
-      // A file dropped or pasted into a worker's terminal, kept on this machine for the terminal to type its path.
       if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
       if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
       const workerId = str(url.searchParams.get('worker'), 32);
@@ -243,7 +242,9 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (!floor && !mission) return send(res, 404, { error: 'No such floor' });
       const shellDrop = workerId === OFFICE_SHELL_ID;
       const target = mission ? orchestrator.workers : floor?.workers;
-      if (!shellDrop && !target?.get(workerId)) return send(res, 404, { error: 'No such worker' });
+      const worker = shellDrop ? undefined : target?.get(workerId);
+      if (!shellDrop && !worker) return send(res, 404, { error: 'No such worker' });
+      if (worker?.ssh && setup.state().airgapped) return send(res, 403, { error: AIRGAPPED_REASON });
       const tooBig = `That file is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`;
       if (Number(req.headers['content-length']) > DROP_MAX_BYTES) return send(res, 413, { error: tooBig });
       let body: Buffer;
@@ -254,8 +255,13 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       }
       const name = str(url.searchParams.get('name'), 256);
       const type = str(req.headers['content-type'], 128);
-      const file = shellDrop ? floor?.shell.drop(name, type, body) : target?.drop(workerId, name, type, body);
-      return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
+      if (worker?.ssh && setup.state().airgapped) return send(res, 403, { error: AIRGAPPED_REASON });
+      try {
+        const file = shellDrop ? floor?.shell.drop(name, type, body) : await target?.drop(workerId, name, type, body);
+        return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
+      } catch {
+        return send(res, 502, { error: 'The office could not transfer that file to the SSH worker' });
+      }
     }
     if (p === '/api/prompt/image') {
       // A picture pasted into a prompt that isn't sent yet, kept on this machine until it is (POST), or taken out again (DELETE).

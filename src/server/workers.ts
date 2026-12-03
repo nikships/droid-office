@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { AgentChoice, AgentEffort, GhPull, TeamBadge, TerminalHit, WorkerAsk, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus, WorkerTask } from '../shared/protocol.js';
 import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { SshWorker } from '../shared/factory-cloud.js';
-import { prepareSshLaunch } from './worker-runtime/remote-ssh.js';
+import { dropOnSshWorker, prepareSshLaunch } from './worker-runtime/remote-ssh.js';
 import type { GuestNamed } from '../shared/guest-policy.js';
 import type { ToolRefresh } from './hook-refresh.js';
 import { leadBadge, memberBadge } from '../shared/team.js';
@@ -1244,9 +1244,13 @@ export class WorkerManager {
     for (const w of this.workers.values()) if (!w.pty && !w.info.remote && !this.asleep?.(w.info)) this.resume(w.info.id);
   }
 
-  /** Keeps a file dropped or pasted into a worker's terminal on this machine; where it is, for the terminal to type. */
-  drop(id: string, name: string, type: string, body: Buffer): string | undefined {
-    return this.workers.has(id) ? this.drops.save(id, name, type, body) : undefined;
+  /** Keeps a terminal drop on the worker's machine and returns the path the terminal should type. */
+  async drop(id: string, name: string, type: string, body: Buffer): Promise<string | undefined> {
+    const worker = this.workers.get(id);
+    if (!worker) return undefined;
+    const target = worker.info.ssh;
+    if (target) return dropOnSshWorker({ target, workerId: id, agentCmd: this.agentCmd, agentPath: this.agentPath }, name, type, body);
+    return this.drops.save(id, name, type, body);
   }
 
   /** A picture the worker was sent with a prompt, for its Thread; undefined when it's gone or isn't one. */

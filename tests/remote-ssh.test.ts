@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { prepareSshLaunch, REMOTE_STAGE_SCRIPT, validateStaged, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
+import { dropOnSshWorker, prepareSshLaunch, REMOTE_STAGE_SCRIPT, validateStaged, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
 import { sshSendHomeCopy, sshWhere } from '../src/shared/factory-cloud.js';
 import { SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
 import { buildSshDroidSettings } from '../src/server/worker-runtime/launch-settings.js';
@@ -27,6 +27,36 @@ function request(): SshLaunchRequest {
     systemPrompt: 'Work in the remote checkout.',
   };
 }
+
+test('SSH terminal drops keep the exact bytes and return only the path of the private remote file', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'office-remote-drop-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const agentPath = path.join(home, 'droid');
+  const launch = request();
+  launch.agentPath = agentPath;
+  launch.target.remoteUser = userInfo().username;
+  // Stand in for the Factory transport, but execute the actual remote command in a separate home.
+  const cli = `#!/bin/sh
+[ "$#" = 5 ] && [ "$1 $2 $3 $4" = 'computer ssh orb --' ] || exit 2
+export HOME="\${0%/*}"
+`;
+  writeFileSync(agentPath, `${cli}exec /bin/sh -c "$5"\n`, { mode: 0o700 });
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0, 0x80]);
+  const file = await dropOnSshWorker(launch, '../../capturé (final)', 'image/png', bytes);
+  const dir = path.join(home, '.droid-office', 'workers', launch.workerId, 'drops');
+  assert.equal(path.dirname(file), dir);
+  assert.match(path.basename(file), /^[a-f0-9]{8}-capture-final\.png$/);
+  assert.deepEqual(readFileSync(file), bytes);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  await assert.rejects(dropOnSshWorker({ ...launch, target: { ...launch.target, remoteUser: `${userInfo().username}-old` } }, 'notes.txt', 'text/plain', bytes), /SSH login no longer matches/);
+
+  writeFileSync(agentPath, `${cli}exec /bin/sh -c "$5" </dev/null\n`);
+  await assert.rejects(dropOnSshWorker(launch, 'notes.txt', 'text/plain', bytes), /Incomplete terminal drop/);
+
+  writeFileSync(agentPath, `${cli}cat >/dev/null\nprintf '%s\\n' '"/tmp/not-the-uploaded-file"'\n`);
+  await assert.rejects(dropOnSshWorker(launch, 'notes.txt', 'text/plain', bytes), /invalid file path/);
+});
 
 test('SSH launch uses Factory proxy, a private reverse tunnel, remote settings, cwd and resume', async () => {
   let stagedPort = 0;
