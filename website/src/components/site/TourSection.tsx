@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'motion/react';
+import * as m from 'motion/react-m';
 import { Reveal } from './Reveal';
 import { SectionHeader } from './SectionHeader';
 import { VideoFrame } from './VideoFrame';
@@ -47,17 +48,17 @@ export function TourSection() {
                   aria-controls="tour-panel"
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setActiveId(chapter.id)}
-                  className={`group relative border-t border-line py-4 pl-5 pr-3 text-left transition-colors duration-[120ms] last:border-b ${selected ? 'bg-bg-panel' : 'hover:bg-bg-panel'}`}
+                  className={`group relative border-t border-line py-4 pl-5 pr-3 text-left transition-colors duration-120 last:border-b ${selected ? 'bg-bg-panel' : 'hover:bg-bg-panel'}`}
                 >
-                  <span className={`absolute left-0 top-0 h-full w-px transition-colors duration-[120ms] ${selected ? 'bg-accent' : 'bg-transparent'}`} aria-hidden />
+                  <span className={`absolute left-0 top-0 h-full w-px transition-colors duration-120 ${selected ? 'bg-accent' : 'bg-transparent'}`} aria-hidden />
 
                   <span className="flex items-baseline gap-3">
                     <span className="font-heading text-[11px] tabular-nums text-accent">{chapter.index}</span>
-                    <span className={`font-body text-[17px] font-medium tracking-[-0.01em] transition-colors duration-[120ms] ${selected ? 'text-text' : 'text-text-dim group-hover:text-text'}`}>{chapter.title}</span>
+                    <span className={`font-body text-[17px] font-medium tracking-[-0.01em] transition-colors duration-120 ${selected ? 'text-text' : 'text-text-dim group-hover:text-text'}`}>{chapter.title}</span>
                   </span>
                   <AnimatePresence initial={false}>
                     {selected && (
-                      <motion.p
+                      <m.p
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
@@ -65,7 +66,7 @@ export function TourSection() {
                         className="overflow-hidden pl-[30px] text-[14px] leading-[1.55] text-text-dim"
                       >
                         <span className="block pt-2">{chapter.summary}</span>
-                      </motion.p>
+                      </m.p>
                     )}
                   </AnimatePresence>
                 </button>
@@ -75,9 +76,9 @@ export function TourSection() {
 
           <div id="tour-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`} className="lg:sticky lg:top-20 lg:self-start">
             <AnimatePresence mode="wait">
-              <motion.div key={active.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}>
+              <m.div key={active.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}>
                 <VideoFrame video={active.video} size="lg" />
-              </motion.div>
+              </m.div>
             </AnimatePresence>
           </div>
         </div>

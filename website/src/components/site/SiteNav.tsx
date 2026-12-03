@@ -9,12 +9,12 @@ export function SiteNav() {
       <div className="mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-4 px-6">
         <a href="#top" className="flex items-center gap-2.5 text-text" aria-label="Droid Office home">
           <Logo size={18} />
-          <span className="font-heading text-[12px] font-semibold uppercase tracking-[0.1em]">Droid Office</span>
+          <span className="font-heading text-[12px] font-semibold uppercase tracking-widest">Droid Office</span>
         </a>
 
         <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
           {navLinks.map((link) => (
-            <a key={link.href} href={link.href} className="rounded-[3px] px-3 py-1.5 font-heading text-[11px] uppercase tracking-[0.08em] text-text-dim transition-colors duration-[120ms] hover:text-accent-bright">
+            <a key={link.href} href={link.href} className="rounded-[3px] px-3 py-1.5 font-heading text-[11px] uppercase tracking-[0.08em] text-text-dim transition-colors duration-120 hover:text-accent-bright">
               {link.label}
             </a>
           ))}
@@ -25,7 +25,7 @@ export function SiteNav() {
             <GitFork size={13} aria-hidden />
             <span className="hidden sm:inline">GitHub</span>
           </Button>
-          <Button variant="primary" size="sm" className="!text-[#020202] hover:!bg-white hover:!text-[#020202]" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
+          <Button variant="primary" size="sm" className="text-[#020202]! hover:bg-white! hover:text-[#020202]!" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
             <Download size={13} aria-hidden />
             Download
           </Button>

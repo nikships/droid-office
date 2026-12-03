@@ -45,8 +45,8 @@ export function PocketSection() {
           {phones.map((phone, i) => (
             <Reveal key={phone.label} delay={i * 0.08} className={i % 2 === 1 ? 'sm:-translate-y-6' : ''}>
               <figure className="overflow-hidden rounded-[8px] border border-line-strong bg-bg-panel">
-                <img src={phone.src} alt={phone.alt} className="block aspect-[9/19] w-full object-cover object-top" />
-                <figcaption className="border-t border-line px-3 py-2 font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">{phone.label}</figcaption>
+                <img src={phone.src} alt={phone.alt} className="block aspect-9/19 w-full object-cover object-top" />
+                <figcaption className="border-t border-line px-3 py-2 font-heading text-[10px] uppercase tracking-widest text-text-dim">{phone.label}</figcaption>
               </figure>
             </Reveal>
           ))}

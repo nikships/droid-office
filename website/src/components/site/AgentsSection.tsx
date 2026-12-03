@@ -18,11 +18,11 @@ export function AgentsSection() {
             </p>
             <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line">
               <div className="bg-bg-panel p-4">
-                <dt className="font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Default</dt>
+                <dt className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Default</dt>
                 <dd className="mt-1 font-heading text-[24px] tabular-nums text-text">4</dd>
               </div>
               <div className="bg-bg-panel p-4">
-                <dt className="font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Max subagents</dt>
+                <dt className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Max subagents</dt>
                 <dd className="mt-1 font-heading text-[24px] tabular-nums text-text">8</dd>
               </div>
             </dl>

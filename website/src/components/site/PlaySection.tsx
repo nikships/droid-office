@@ -40,7 +40,7 @@ export function PlaySection() {
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr]">
           <Reveal className="overflow-hidden rounded-[6px] border border-line bg-bg-panel">
-            <img src={images.desk} alt="A robot worker at its desk with a green terminal, confetti bursting because it just finished" className="block aspect-[16/10] h-full w-full object-cover" />
+            <img src={images.desk} alt="A robot worker at its desk with a green terminal, confetti bursting because it just finished" className="block aspect-16/10 h-full w-full object-cover" />
           </Reveal>
 
           <Reveal delay={0.08} className="flex flex-col rounded-[6px] border border-line bg-bg-panel">
