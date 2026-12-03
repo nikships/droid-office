@@ -34,7 +34,8 @@ const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slic
 /** An AskUser request's params (`toolCallId`, `questions`) with its id, or undefined when it isn't one the office can show. */
 export function cloudAsk(requestId: unknown, params: unknown): CloudAsk | undefined {
   const p = record(params);
-  if (typeof requestId !== 'string' || !requestId || !Array.isArray(p.questions)) return undefined;
+  // Office's Asks inbox is for blocked workers. Leave queued sets pending in Factory.
+  if (p.blocking === false || typeof requestId !== 'string' || !requestId || !Array.isArray(p.questions)) return undefined;
   const questions: CloudAskQuestion[] = [];
   for (const raw of p.questions.slice(0, MAX_QUESTIONS)) {
     const q = record(raw);

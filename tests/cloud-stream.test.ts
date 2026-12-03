@@ -495,7 +495,7 @@ test('cloud feature: stream events drive busy/tool/completion, stale REST cannot
   feature.reset();
 });
 
-function featureRig(t: test.TestContext, answer: (url: string) => Promise<Response>, credential = true, options: Partial<CloudOptions> = {}) {
+function featureRig(t: test.TestContext, answer: (url: string, init: RequestInit) => Promise<Response>, credential = true, options: Partial<CloudOptions> = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cloud-stream-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cloud = new CloudWorkers(dir, { deskTaken: () => false, names: () => [], pool: { names: ['Ada'], colors: ['#fff'] } }, { update: () => {}, remove: () => {} });
@@ -504,9 +504,9 @@ function featureRig(t: test.TestContext, answer: (url: string) => Promise<Respon
   let connected = credential;
   const toasts: { floor: string; text: string; level?: string }[] = [];
   const client = new Client();
-  const api = new FactoryApi(KEY, (async (url: string) => {
+  const api = new FactoryApi(KEY, (async (url: string, init: RequestInit) => {
     await jitter();
-    return String(url).includes('/computers/') ? json(COMPUTER) : answer(String(url));
+    return String(url).includes('/computers/') ? json(COMPUTER) : answer(String(url), init);
   }) as typeof fetch);
   const feature = new CloudFeature(
     { api: () => api, changed: () => {}, pollSoon: () => {}, toast: () => {} },
@@ -848,21 +848,31 @@ test('cloud feature: an AskUser held from the relay is answered one question at 
   assert.equal(asked().cloud!.menu!.choices[0].description, 'One overlay for the whole AskUser call.');
   assert.deepEqual(r.client.responses, []);
 
-  assert.match(r.feature.answer(r.worker.id, { ...first, question: 'Another question' }, { choice: 1 })!, /changed or was already answered/);
-  assert.match(r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice: 3 })!, /no longer available/);
-  assert.equal(r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice: 1 }), undefined);
+  assert.match((await r.feature.answer(r.worker.id, { ...first, question: 'Another question' }, { choice: 1 }))!, /changed or was already answered/);
+  assert.match((await r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice: 3 }))!, /no longer available/);
+  assert.equal(await r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice: 1 }), undefined);
   assert.equal(asked().status, 'needs_input');
   assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
   assert.deepEqual(r.client.responses, [], 'the session sees only the finished questionnaire');
 
   // A reload of the same AskUser keeps the answers given so far.
-  r.client.message(ASK_REQUEST);
+  r.client.notify({ type: 'session_process_exited' });
+  r.client.notify({ type: 'droid_working_state_changed', newState: 'idle' });
+  assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
+  r.client.snapshot.workingState = 'idle';
+  r.client.duringLoad = () => r.client.notify({ type: 'session_process_exited' });
+  await r.feature.stream!.sync();
+  assert.equal(r.feature.stream!.healthy('session'), false, 'an interrupted load does not certify the relay');
+  r.client.duringLoad = undefined;
+  r.client.snapshot.pendingAskUserRequests = [{ ...PENDING, requestId: 'reissued' }];
+  await r.feature.stream!.sync();
+  assert.equal(r.feature.stream!.healthy('session'), true);
   assert.equal(asked().cloud!.menu!.question, PENDING.questions[1].question);
 
-  assert.equal(r.feature.answer(r.worker.id, asked().cloud!.menu!, { text: '  Keep it, but show a summary  ' }), undefined);
+  assert.equal(await r.feature.answer(r.worker.id, asked().cloud!.menu!, { text: '  Keep it, but show a summary  ' }), undefined);
   assert.deepEqual(r.client.responses, [
     {
-      requestId: ASK_REQUEST.id,
+      requestId: 'reissued',
       result: {
         sessionId: 'session',
         answers: [
@@ -875,36 +885,193 @@ test('cloud feature: an AskUser held from the relay is answered one question at 
   assert.equal(asked().status, 'working');
   assert.equal(asked().ask, undefined);
   assert.equal(asked().cloud!.menu, undefined);
-  assert.match(r.feature.answer(r.worker.id, first, { choice: 1 })!, /changed or was already answered/);
+  assert.match((await r.feature.answer(r.worker.id, first, { choice: 1 }))!, /changed or was already answered/);
 });
 
-test('cloud feature: an AskUser answered elsewhere, or with the relay down, is never sent from the office', async (t) => {
+test('cloud feature: queued questions never displace a blocker and only its own resolution dismisses it', async (t) => {
   const r = featureRig(t, async () => json({}));
-  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING] };
+  const queued = { ...PENDING, requestId: 'queued', blocking: false, questions: [{ ...PENDING.questions[0], question: 'Later?' }] };
+  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING, queued] };
   await r.feature.stream!.sync();
   const asked = () => r.cloud.get(r.worker.id)!;
-  assert.ok(asked().cloud!.menu);
-  // Answered in Factory's app: the session moves on, and the office lets the question go.
+  assert.equal(asked().cloud!.menu!.question, PENDING.questions[0].question);
+  r.client.message({ ...ASK_REQUEST, id: queued.requestId, params: { ...queued, sessionId: 'session' } });
+  r.client.notify({ type: 'ask_user_resolved', requestIds: [queued.requestId] });
+  r.client.notify({ type: 'ask_user_resolved', requestIds: [ASK_REQUEST.id] }, 'other-session');
+  assert.equal(asked().cloud!.menu!.question, PENDING.questions[0].question);
+  r.client.notify({ type: 'ask_user_resolved', requestIds: ['another', ASK_REQUEST.id] });
+  assert.equal(asked().cloud!.menu, undefined);
+  assert.equal(asked().status, 'working');
+  assert.deepEqual(r.client.responses, []);
+
+  // An older daemon may send only the working-state change.
+  r.client.message(ASK_REQUEST);
   r.client.notify({ type: 'droid_working_state_changed', newState: 'executing_tool' });
   assert.equal(asked().status, 'working');
   assert.equal(asked().ask, undefined);
   assert.equal(asked().cloud!.menu, undefined);
 
-  r.client.message(ASK_REQUEST);
-  assert.equal(asked().status, 'needs_input');
-  assert.equal(r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice: 2 }), undefined);
-  r.client.closed();
-  const last = asked().cloud!.menu!;
-  assert.match(r.feature.answer(r.worker.id, last, { choice: 1 })!, /lost its link to mac-mini/);
-  assert.deepEqual(r.client.responses, []);
-  assert.deepEqual(asked().cloud!.menu, last, 'the last question stays answerable');
-
   // A snapshot without the AskUser means it's gone.
+  r.client.message(ASK_REQUEST);
+  r.client.closed();
   r.client.snapshot = { session: { messages: [USER] }, workingState: 'idle' };
   r.clock(300_000);
   await r.feature.stream!.sync();
   assert.equal(asked().ask, undefined);
   assert.equal(asked().cloud!.menu, undefined);
+  assert.equal(asked().status, 'done');
+});
+
+test('cloud feature: resolving a question during load wins over its pending snapshot', async (t) => {
+  const r = featureRig(t, async () => json({}));
+  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING] };
+  r.client.duringLoad = () => {
+    r.client.message({ ...ASK_REQUEST, id: 'reissued' });
+    r.client.notify({ type: 'ask_user_resolved', requestIds: ['reissued'] });
+    r.client.message({ ...ASK_REQUEST, id: 'reissued' });
+  };
+  await r.feature.stream!.sync();
+  assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
+  assert.notEqual(r.cloud.get(r.worker.id)!.status, 'needs_input');
+
+  // The question is gone, but Factory can still be waiting on a different kind of prompt.
+  r.client.closed();
+  r.client.snapshot.pendingPermissions = [{ requestId: 'permission', toolUses: [TOOL] }];
+  r.clock(300_000);
+  await r.feature.stream!.sync();
+  assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  r.client.message(ASK_REQUEST);
+  r.client.notify({ type: 'ask_user_resolved', requestIds: [PENDING.requestId] });
+  assert.equal(r.cloud.get(r.worker.id)!.cloud!.menu, undefined);
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input', 'answering the question does not resolve the permission');
+  r.client.notify({ type: 'permission_resolved', requestId: 'permission' });
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'working');
+  assert.deepEqual(r.client.responses, []);
+});
+
+test('cloud feature: a resolved replacement permission supersedes the snapshot for its tool', async (t) => {
+  const r = featureRig(t, async () => json({}));
+  const toolUses = [{ toolUse: TOOL }];
+  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingPermissions: [{ requestId: 'old', toolUses }] };
+  r.client.duringLoad = () => {
+    r.client.message({ type: 'request', method: 'daemon.request_permission', id: 'new', params: { sessionId: 'session', toolUses } });
+    r.client.notify({ type: 'permission_resolved', requestId: 'new' });
+  };
+  await r.feature.stream!.sync();
+  assert.notEqual(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  assert.deepEqual(r.client.responses, []);
+
+  // A parent can relay requests from two different children that used the same tool ID.
+  r.client.closed();
+  r.clock(300_000);
+  r.client.snapshot.pendingPermissions = [{ requestId: 'old', workerSessionId: 'child-1', toolUses }];
+  r.client.duringLoad = () => {
+    r.client.message({ type: 'request', method: 'daemon.request_permission', id: 'new', params: { sessionId: 'session', workerSessionId: 'child-2', toolUses } });
+    r.client.notify({ type: 'permission_resolved', requestId: 'new' });
+  };
+  await r.feature.stream!.sync();
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  r.client.notify({ type: 'permission_resolved', requestId: 'old' });
+  assert.equal(r.cloud.get(r.worker.id)!.status, 'working');
+});
+
+test('cloud feature: a disconnected relay sends the complete owner answer once by REST, even during reconnect', async (t) => {
+  const started = deferred();
+  const release = deferred();
+  const writes: unknown[] = [];
+  const r = featureRig(t, async (url, init) => {
+    writes.push([new URL(url).pathname, init.method, JSON.parse(String(init.body))]);
+    started.resolve();
+    await release.promise;
+    return json({ requestId: PENDING.requestId });
+  });
+  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingAskUserRequests: [PENDING] };
+  await r.feature.stream!.sync();
+  const asked = () => r.cloud.get(r.worker.id)!;
+  const submit = (choice: number) => r.feature.answer(r.worker.id, asked().cloud!.menu!, { choice });
+  assert.equal(await submit(2), undefined);
+  r.client.closed();
+  const sending = submit(1);
+  await started.promise;
+  assert.match((await submit(1))!, /already sending/);
+  const loading = deferred();
+  const snapshot = deferred();
+  r.client.gate = snapshot.promise;
+  r.client.duringLoad = loading.resolve;
+  r.clock(300_000);
+  const reconnect = r.feature.stream!.sync();
+  await loading.promise;
+  release.resolve();
+  assert.equal(await sending, undefined);
+  r.client.message(ASK_REQUEST);
+  snapshot.resolve();
+  await reconnect;
+  assert.equal(asked().cloud!.menu, undefined);
+  assert.equal(asked().status, 'working');
+  assert.deepEqual(writes, [
+    [
+      `/api/v0/sessions/session/elicitations/${PENDING.requestId}`,
+      'POST',
+      {
+        answers: [
+          { index: 1, question: PENDING.questions[0].question, answer: 'Fill all, then send' },
+          { index: 2, question: PENDING.questions[1].question, answer: 'Keep explicit submit' },
+        ],
+      },
+    ],
+  ]);
+  assert.deepEqual(r.client.responses, []);
+});
+
+test('cloud feature: a relay that reported process exit during load cannot take a live answer', async (t) => {
+  const loading = deferred();
+  const snapshot = deferred();
+  let posts = 0;
+  const r = featureRig(t, async () => {
+    posts++;
+    return new Response(null, { status: 503 });
+  });
+  r.client.gate = snapshot.promise;
+  r.client.duringLoad = () => {
+    r.client.message(ASK_REQUEST);
+    r.client.notify({ type: 'session_process_exited' });
+    loading.resolve();
+  };
+  const sync = r.feature.stream!.sync();
+  await loading.promise;
+  const menu = () => r.cloud.get(r.worker.id)!.cloud!.menu!;
+  try {
+    await r.feature.answer(r.worker.id, menu(), { choice: 1 });
+    assert.match((await r.feature.answer(r.worker.id, menu(), { choice: 2 }))!, /Answer in Factory/);
+    assert.equal(menu().question, PENDING.questions[1].question);
+    assert.equal(posts, 1);
+    assert.deepEqual(r.client.responses, []);
+  } finally {
+    snapshot.resolve();
+    await sync;
+  }
+});
+
+test('cloud feature: unconfirmed answers keep the last question; Factory conflict dismisses it', async (t) => {
+  let response = new Response(null, { status: 503 });
+  const r = featureRig(t, async () => response);
+  await r.feature.stream!.sync();
+  r.client.message(ASK_REQUEST);
+  const menu = () => r.cloud.get(r.worker.id)!.cloud!.menu;
+  await r.feature.answer(r.worker.id, menu()!, { choice: 1 });
+  r.client.closed();
+  const last = menu()!;
+  const send = () => r.feature.answer(r.worker.id, last, { choice: 2 });
+  assert.match((await send())!, /Answer in Factory/);
+  assert.deepEqual(menu(), last);
+  response = json({ requestId: 'not-this-question' });
+  assert.match((await send())!, /did not confirm/);
+  assert.deepEqual(menu(), last);
+  response = new Response(null, { status: 409 });
+  assert.match((await send())!, /no longer pending/);
+  assert.equal(menu(), undefined);
+  assert.deepEqual(r.client.responses, []);
 });
 
 test('cloud ask: checkbox answers join their labels and a typed one; malformed requests are not shown', () => {

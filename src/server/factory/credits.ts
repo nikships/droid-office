@@ -22,6 +22,8 @@ export function dayKey(ms: number): string {
 
 interface Seen {
   credits: number;
+  /** Task children have their own totals, already included in their root session's spend. */
+  child?: true;
   /** When the office read it (ms). */
   at: number;
   title?: string;
@@ -55,6 +57,7 @@ export class CreditLedger {
     /** Undefined: kept in memory only. */
     private file?: string,
     private now: () => number = Date.now,
+    private officeSessions?: () => ReadonlySet<string>,
   ) {
     let data = empty();
     if (file) {
@@ -73,12 +76,13 @@ export class CreditLedger {
   }
 
   /** A session's total `credits` as read now; `updatedAt` is when it was last active. True when the ledger changed. */
-  observe(id: string, credits: number, updatedAt: number, title?: string): boolean {
+  observe(id: string, credits: number, updatedAt: number, title?: string, child = false): boolean {
     if (!Number.isFinite(credits) || credits < 0) return false;
     const now = this.now();
     const d = this.data;
     if (!d.since) d.since = now;
     const prev = d.seen[id];
+    child ||= !!prev?.child;
     let spent = 0;
     let day = '';
     if (!prev) {
@@ -89,15 +93,15 @@ export class CreditLedger {
       // Spent between the last read and now: on the day it was last active, if that's since the last read.
       day = dayKey(updatedAt > prev.at && updatedAt <= now ? updatedAt : now);
     }
-    if (spent > 0) {
+    if (spent > 0 && !child) {
       const per = (d.days[day] ??= {});
       per[id] = (per[id] ?? 0) + spent;
       if (!prev) d.guessed[day] = (d.guessed[day] ?? 0) + spent;
     }
     const titleChanged = !!title && prev?.title !== title;
-    d.seen[id] = { credits: Math.max(credits, prev?.credits ?? 0), at: now, ...(title ? { title } : prev?.title ? { title: prev.title } : {}) };
+    d.seen[id] = { credits: Math.max(credits, prev?.credits ?? 0), at: now, ...(child ? { child: true } : {}), ...(title ? { title } : prev?.title ? { title: prev.title } : {}) };
     // A read that changed nothing but when it was seen isn't worth a write on its own.
-    if (spent > 0 || !prev || titleChanged) this.dirty = true;
+    if (spent > 0 || !prev || titleChanged || (child && !prev.child)) this.dirty = true;
     return spent > 0;
   }
 
@@ -117,8 +121,9 @@ export class CreditLedger {
       }
     }
     for (const day of Object.keys(this.data.guessed)) if (day < oldest) delete this.data.guessed[day];
+    const office = this.officeSessions?.();
     for (const [id, s] of Object.entries(this.data.seen)) {
-      if (now - s.at > SEEN_MS) {
+      if (now - s.at > SEEN_MS && !office?.has(id)) {
         delete this.data.seen[id];
         this.dirty = true;
       }
@@ -140,6 +145,7 @@ export class CreditLedger {
       const day = dayKey(t.getTime());
       let credits = 0;
       for (const [id, n] of Object.entries(d.days[day] ?? {})) {
+        if (d.seen[id]?.child) continue;
         credits += n;
         per.set(id, (per.get(id) ?? 0) + n);
       }

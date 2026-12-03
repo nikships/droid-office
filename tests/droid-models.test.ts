@@ -177,7 +177,7 @@ test("Droid catalogue trusts droid's own model list and drops stale favorites, d
   const onlyDisabledWithFav = createDroidModelCatalogue({
     settingsPath: settingsFile(t, {
       sessionDefaultSettings: { model: 'off-model', reasoningEffort: 'high' },
-      modelFavorites: ['off-model'],
+      modelFavorites: ['off-model', 'stale-favorite'],
     }),
     lister: () => Promise.resolve([{ id: 'off-model', displayName: 'Off', disabled: true }]),
   });
@@ -258,13 +258,17 @@ process.stdin.on('data', (chunk) => {
   process.stdout.write('not json\\n');
   const envelope = { jsonrpc: '2.0', factoryApiVersion: '1.0.0', factoryProtocolVersion: '1.279.0' };
   process.stdout.write(JSON.stringify({ ...envelope, type: 'notification', method: 'droid.session_notification', params: { notification: { type: 'droid_working_state_changed', newState: 'idle' } } }) + '\\n');
-  process.stdout.write(JSON.stringify({ ...envelope, type: 'response', id: req.id, result: { models: [{ id: 'glm-5.3', displayName: 'GLM-5.3' }] } }) + '\\n');
+  const models = [{ id: 'glm-5.3', displayName: 'GLM-5.3' }];
+  if (req.params.includeDisabled) models.push({ id: 'auto', displayName: 'Auto', disabled: true, disabledReason: 'Disabled by admin' });
+  process.stdout.write(JSON.stringify({ ...envelope, type: 'response', id: req.id, result: { models } }) + '\\n');
   setInterval(() => {}, 1000);
 });
 `,
     { mode: 0o700 },
   );
-  assert.deepEqual(await listDroidModels(droid, dir), [{ id: 'glm-5.3', displayName: 'GLM-5.3' }]);
+  const result = await createDroidModelCatalogue({ command: droid, cwd: dir, settingsPath: path.join(dir, 'settings.json') }).get();
+  assert.deepEqual(result.models, [{ id: 'glm-5.3', displayName: 'GLM-5.3' }]);
+  assert.deepEqual(result.disabledModels, [{ id: 'auto', displayName: 'Auto', disabled: true, disabledReason: 'Disabled by admin' }]);
 
   const quitter = path.join(dir, 'quitter');
   writeFileSync(quitter, '#!/bin/sh\nexit 0\n', { mode: 0o700 });

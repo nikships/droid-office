@@ -902,17 +902,17 @@ export class Team {
     const now = this.now();
     const s = this.opts.settings();
     const catalogue = await this.catalogue();
-    const known = new Map([...(catalogue?.models ?? []), ...(includeDisabled ? (catalogue?.disabledModels ?? []) : [])].map((m) => [m.id, m]));
+    const known = new Map([...(catalogue?.models ?? []), ...(catalogue?.disabledModels ?? [])].map((m) => [m.id, m]));
     const preferred = this.defaultModel(catalogue?.defaultModel);
     const allowed = modelList(s);
-    const fallback = preferred && !outsideModelList(allowed, preferred) ? preferred : undefined;
+    const fallback = preferred && !known.get(preferred)?.disabled && !outsideModelList(allowed, preferred) ? preferred : undefined;
     const factory = this.opts.factory?.();
     const describe = (id: string, m: DroidModelOption | undefined, note?: string): TeamModel => {
       const avail = this.opts.availability?.(id);
       const factoryAvailability = factory ? factoryModelAvailability(factory, m ?? { id }, now) : undefined;
       const blockedAvail = cannotRun(avail) ? avail : undefined;
       let stuck: string | undefined;
-      if (m?.disabled) stuck = 'Switched off in Droid.';
+      if (m?.disabled) stuck = m.disabledReason ?? 'Switched off in Droid.';
       else if (blockedAvail) stuck = availabilityWords(blockedAvail, now);
       else if (factoryAvailability && factoryAvailability.state !== 'ok') stuck = factoryAvailability.reason;
       const usage = this.opts.usage?.(id, now);
@@ -961,7 +961,7 @@ export class Team {
           return { ...model, enabled: !model.cannotRun && !outsideModelList(allowed, id) };
         })
       : allowed
-        ? allowed.map((a) => describe(a.id, known.get(a.id), a.note))
+        ? allowed.filter((a) => !known.get(a.id)?.disabled).map((a) => describe(a.id, known.get(a.id), a.note))
         : (catalogue?.models ?? []).filter((m) => !m.legacy).map((m) => describe(m.id, m));
     // With no allowlist, surface an unlisted configured default so the lead sees what omitting --model runs.
     if (fallback && !models.some((m) => m.id === fallback)) {
@@ -978,11 +978,6 @@ export class Team {
     });
   }
 
-  /** When `--model` is omitted under an allowlist and no office/subagent default is set, read Droid's default to check it against the list. */
-  private async droidDefaultFor(list: readonly SubagentModel[] | undefined, asked: string): Promise<string | undefined> {
-    return !asked && list && !this.defaultModel() ? (await this.catalogue())?.defaultModel : undefined;
-  }
-
   /**
    * Why `caller` can't spawn a worker on `model` (`undefined` when omitted) through office_worker_spawn:
    * outside the allowlist (resolved default included), or a model that can't run now. Undefined when it can.
@@ -992,16 +987,17 @@ export class Team {
     const explicit = model?.trim() ? model.trim() : undefined;
     const named = explicit !== undefined;
     const officeModel = this.workers.officeDefault?.model;
+    const catalogue = await this.catalogue();
     let resolved = explicit;
     if (resolved === undefined) {
       if (cloud) {
         resolved = officeModel && !officeModel.startsWith('custom:') ? officeModel : undefined;
       } else {
-        resolved = officeModel ?? (list ? (await this.catalogue())?.defaultModel : undefined);
+        resolved = officeModel ?? catalogue?.defaultModel;
       }
     }
     if (outsideModelList(list, resolved)) return outsideModelListMessage(resolved ? clip(resolved, 60) : undefined, list!, named);
-    return resolved ? this.refuseModel(resolved, named, list) : undefined;
+    return resolved ? this.refuseModel(resolved, named, list, catalogue) : undefined;
   }
 
   /** What subscriptions say about `model`: undefined when it can run, or nobody can tell. */
@@ -1013,6 +1009,7 @@ export class Team {
 
   /** Why a worker on `model` can't run now, as team_models says it; undefined when it can. */
   private whyNot(model: string, descriptor?: DroidModelOption): string | undefined {
+    if (descriptor?.disabled) return descriptor.disabledReason ?? 'Switched off in Droid.';
     const a = this.blocked(model);
     if (a) return availabilityWords(a, this.now());
     const factory = this.opts.factory?.();
@@ -1024,27 +1021,20 @@ export class Team {
    * Why a subagent can't be hired on `model` (`undefined`: the default), naming the models the lead
    * may pick that can run; undefined when it can. `named`: the lead asked for it with --model.
    */
-  private async refuseModel(model: string | undefined, named: boolean, list: readonly SubagentModel[] | undefined): Promise<string | undefined> {
-    if (!this.opts.availability && !this.opts.factory) return undefined;
+  private async refuseModel(model: string | undefined, named: boolean, list: readonly SubagentModel[] | undefined, catalogue: DroidModelCatalogue | undefined): Promise<string | undefined> {
     try {
       await this.opts.recheckFactoryLimits?.();
     } catch {
       // An unreadable Factory state must not prevent hiring.
     }
-    const picked = model ?? this.defaultModel();
-    const catalogue = !picked || this.whyNot(picked) ? await this.catalogue() : undefined;
-    const id = picked ?? catalogue?.defaultModel;
+    const id = model ?? this.defaultModel(catalogue?.defaultModel);
     if (!id) return undefined;
-    const known = new Map((catalogue?.models ?? []).map((m) => [m.id, m]));
+    const known = new Map([...(catalogue?.models ?? []), ...(catalogue?.disabledModels ?? [])].map((m) => [m.id, m]));
     const reason = this.whyNot(id, known.get(id));
     if (!reason) return undefined;
     const name = (x: string) => known.get(x)?.displayName?.replace(/^DroidProxy:\s*/i, '') ?? x;
     const pool = list ? list.map((m) => m.id) : (catalogue?.models ?? []).filter((m) => !m.legacy).map((m) => m.id);
-    const fine = pool.filter((x) => {
-      if (x === id) return false;
-      const descriptor = known.get(x);
-      return !descriptor?.disabled && !this.whyNot(x, descriptor);
-    });
+    const fine = pool.filter((x) => x !== id && !this.whyNot(x, known.get(x)));
     const a = this.blocked(id);
     const head = a ? hireRefusal(name(id), a, this.now()) : `${name(id)} cannot run: ${reason}.`;
     const which = named ? '' : ' It is the default subagent model, so set model in team_hire.';
@@ -1676,9 +1666,10 @@ export class Team {
     const s = this.opts.settings();
     const asked = typeof b.model === 'string' ? b.model.trim() : '';
     const list = modelList(s);
-    const choice = this.choice(b, await this.droidDefaultFor(list, asked), list);
+    const catalogue = await this.catalogue();
+    const choice = this.choice(b, catalogue?.defaultModel, list);
     if (typeof choice === 'string') return no(400, choice);
-    const refused = await this.refuseModel(choice.model, !!asked, list);
+    const refused = await this.refuseModel(choice.model, !!asked, list, catalogue);
     if (refused) return no(409, refused);
     // Building agents have the owner's access, which no team size limits.
     const building = isBuildingAgent(lead);
@@ -1995,7 +1986,7 @@ export class Team {
     if (effort && efforts && !efforts.includes(effort)) {
       return no(400, efforts.length ? `${target.displayName} takes effort ${efforts.join('/')}.` : `${target.displayName} has no reasoning effort to pick: leave effort out.`);
     }
-    const refused = await this.refuseModel(target.id, true, list);
+    const refused = await this.refuseModel(target.id, true, list, catalogue);
     if (refused) return no(409, refused);
     const result = await this.workers.switchModel(w.id, { id: target.id, name: target.displayName }, effort);
     if ('error' in result) return no(409, `${w.name}: ${result.error}`);

@@ -160,6 +160,8 @@ test('shared: a session’s status, and the turn that tells done from not starte
   assert.deepEqual(cloudStatus({ status: 'idle', messageCount: 4 }, sent, now), { status: 'working', turn: sent });
   assert.deepEqual(cloudStatus({ status: 'idle', messageCount: 2 }, { ...sent, seenBusy: true }, now).status, 'done');
   assert.equal(cloudStatus({ status: 'idle', messageCount: 2 }, sent, now + SEND_SETTLE_MS).status, 'done');
+  const busy = { ...sent, seenBusy: true };
+  assert.deepEqual(cloudStatus({ status: 'unrecognized' }, busy, now + SEND_SETTLE_MS), { turn: busy }, 'only idle can end the turn');
   // Someone typed to it in Factory's web app: seen running, then idle, is done too.
   assert.equal(cloudStatus({ status: 'idle' }, { seenBusy: true }, now).status, 'done');
 });
