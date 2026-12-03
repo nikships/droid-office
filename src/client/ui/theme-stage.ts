@@ -7,7 +7,7 @@ import { THEME_FRAGMENT_SHADERS, THEME_VERTEX_SHADER } from './theme-shaders';
 
 export interface ThemeStage {
   /** Shows `spec` (null clears to transparent), animating while `animate` and the page is visible; a still stage draws one frame. */
-  show(spec: ThemeStageSpec | null, animate: boolean): void;
+  show(spec: ThemeStageSpec | null, animate: boolean, artwork?: HTMLImageElement): void;
   /** Stops drawing and releases the GL context. */
   destroy(): void;
 }
@@ -51,9 +51,10 @@ export const STILL_TIMES: Record<ThemeShader, number> = {
   starfield: 11,
   fireflies: 18,
   embers: 16,
+  foundry: 16,
   caustics: 7,
   petals: 13,
-  rain: 5,
+  rain: 2.1,
 };
 
 /** The longest gap one frame advances the clock by, so a stalled tab never jumps the picture. */
@@ -74,6 +75,7 @@ export function stageCssBlend(blend: ThemeStageSpec['blend']): ThemeStageSpec['b
 interface Program {
   program: WebGLProgram;
   uRes: WebGLUniformLocation | null;
+  uArt: WebGLUniformLocation | null;
   uTime: WebGLUniformLocation | null;
   uColors: WebGLUniformLocation | null;
   uColorCount: WebGLUniformLocation | null;
@@ -103,6 +105,12 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   let bound: Program | null = null;
   let spec: ThemeStageSpec | null = null;
   let specKey = '';
+  let artwork: HTMLImageElement | undefined;
+  let lightMap: WebGLTexture | null = null;
+  let mappedSrc = '';
+  let traffic: AbortController | undefined;
+  let drawOrbiter: Awaited<ReturnType<typeof import('./foundry-orbiter').createOrbiter>>;
+  let crop: [number, number, number, number] = [0, 0, 0, 0];
   let colors: Float32Array = new Float32Array(12);
   let count = 1;
   let alphaScale = 1;
@@ -129,6 +137,14 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   function setup() {
     vao = gl.createVertexArray();
     vertex = compile(gl.VERTEX_SHADER, THEME_VERTEX_SHADER, 'vertex shader');
+    lightMap = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, lightMap);
+    // Unit zero holds only a small lighting reference, never a second full-size wallpaper.
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 512, 286);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    mappedSrc = '';
   }
 
   function programFor(shader: ThemeShader): Program | null {
@@ -146,6 +162,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
         built = {
           program,
           uRes: gl.getUniformLocation(program, 'uRes'),
+          uArt: gl.getUniformLocation(program, 'uArt'),
           uTime: gl.getUniformLocation(program, 'uTime'),
           uColors: gl.getUniformLocation(program, 'uColors'),
           uColorCount: gl.getUniformLocation(program, 'uColorCount'),
@@ -179,6 +196,23 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
       gl.viewport(0, 0, w, h);
       gl.useProgram(p.program);
       gl.uniform2f(p.uRes, w, h);
+      // Invert object-fit: cover so actors stay on their painted tracks through any window crop.
+      if (artwork?.complete && artwork.naturalWidth) {
+        if (mappedSrc !== artwork.src) {
+          const small = document.createElement('canvas');
+          small.width = 512;
+          small.height = 286;
+          small.getContext('2d')!.drawImage(artwork, 0, 0, small.width, small.height);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, small);
+          mappedSrc = artwork.src;
+        }
+        const [x, y] = artwork.style.objectPosition.split(' ').map(Number.parseFloat);
+        const scale = Math.max(w / artwork.naturalWidth, h / artwork.naturalHeight);
+        const sx = w / (artwork.naturalWidth * scale);
+        const sy = h / (artwork.naturalHeight * scale);
+        crop = [sx, sy, (1 - sx) * x * 0.01, (1 - sy) * y * 0.01];
+      } else crop = [0, 0, 0, 0];
+      gl.uniform4f(p.uArt, ...crop);
       gl.uniform3fv(p.uColors, colors);
       gl.uniform1i(p.uColorCount, count);
       if (p.uAlphaScale) gl.uniform1f(p.uAlphaScale, alphaScale);
@@ -187,6 +221,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
     }
     gl.uniform1f(p.uTime, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (crop[0]) drawOrbiter?.(time, ...crop);
   }
 
   const running = () => animate && !!spec && !lost && !destroyed && !document.hidden;
@@ -266,15 +301,33 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   setup();
 
   return {
-    show(next, nextAnimate) {
+    show(next, nextAnimate, image) {
       if (destroyed) return;
-      const key = next ? `${next.shader}|${next.colors.join(',')}|${next.speed}|${next.blend}` : '';
+      const key = next ? `${next.shader}|${next.colors.join(',')}|${next.speed}|${next.blend}|${image?.src ?? ''}|${image?.style.objectPosition ?? ''}` : '';
       if (key === specKey && nextAnimate === animate) {
         if (!running() && !raf) draw();
         return;
       }
       if (!next || !spec || next.shader !== spec.shader) time = next ? STILL_TIMES[next.shader] : 0;
+      if (next?.shader !== 'foundry' || !image) {
+        traffic?.abort();
+        traffic = drawOrbiter = undefined;
+      } else if (!traffic) {
+        traffic = new AbortController();
+        const { signal } = traffic;
+        void import('./foundry-orbiter')
+          .then(({ createOrbiter }) => (signal.aborted ? undefined : createOrbiter(canvas, image, signal)))
+          .then((render) => {
+            if (signal.aborted) return;
+            drawOrbiter = render;
+            if (!raf) draw();
+          })
+          .catch((error) => {
+            if (!signal.aborted) console.warn('Foundry orbiter unavailable', error);
+          });
+      }
       if (next && key !== specKey) {
+        artwork = image;
         colors = colorUniforms(next.colors);
         count = colorCount(next.colors);
         alphaScale = stageAlphaScale(next.blend);
@@ -291,6 +344,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
       if (destroyed) return;
       stop();
       destroyed = true;
+      traffic?.abort();
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onLost);
@@ -299,6 +353,7 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
         for (const p of programs.values()) if (p) gl.deleteProgram(p.program);
         if (vertex) gl.deleteShader(vertex);
         if (vao) gl.deleteVertexArray(vao);
+        if (lightMap) gl.deleteTexture(lightMap);
       }
       programs.clear();
       gl.getExtension('WEBGL_lose_context')?.loseContext();

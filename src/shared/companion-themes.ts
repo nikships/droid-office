@@ -4,7 +4,7 @@
 // into CSS custom properties by companionThemeVars.
 
 /** The WebGL overlays a backdrop can run (theme-stage.ts in the client draws them). */
-export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'caustics', 'petals', 'rain'] as const;
+export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'petals', 'rain'] as const;
 export type ThemeShader = (typeof THEME_SHADERS)[number];
 
 /** The layer of moving light over the artwork, mixed in with `blend`. */
@@ -236,7 +236,7 @@ export const COMPANION_THEMES = [
       gradient: 'radial-gradient(50% 60% at 55% 45%, rgba(255, 90, 54, .35), transparent 70%), radial-gradient(80% 60% at 50% 100%, rgba(255, 179, 71, .12), transparent 70%), linear-gradient(180deg, #120606, #050202)',
       image: '/themes/orbital-foundry.jpg',
       position: '50% 45%',
-      stage: overlay('embers', ['#ff5a36', '#ffb347', '#ffe2a8'], { opacity: 0.85, speed: 1.1 }),
+      stage: overlay('foundry', ['#ff5a36', '#ffb347', '#ffe2a8'], { opacity: 0.95, speed: 1.1 }),
       veil: VIGNETTE,
     },
     terminal: { foreground: '#fbefea', cursor: '#ff5a36', background: '#080303', selection: '#4a1d14' },

@@ -153,6 +153,7 @@ function makeBackdrop(): Backdrop {
   art.addEventListener('load', () => {
     art.classList.add('ready');
     readAcrossSites(art.getAttribute('src'));
+    if (art.getAttribute('src') === companionTheme(appearancePrefs().theme).backdrop.image) paint(appearancePrefs());
   });
   const canvas = document.createElement('canvas');
   canvas.className = 'theme-backdrop-stage';
@@ -249,7 +250,7 @@ function paint(p: AppearancePrefs) {
     b.canvas.style.opacity = String(spec.opacity);
     b.canvas.style.mixBlendMode = stageCssBlend(spec.blend);
   }
-  b.stage?.show(spec, liveMotion);
+  b.stage?.show(spec, liveMotion, picture === theme.backdrop.image && b.art.complete && b.art.naturalWidth ? b.art : undefined);
 }
 
 const crossSite = (src: string) => /^https?:/i.test(src) && new URL(src, location.href).origin !== location.origin;
