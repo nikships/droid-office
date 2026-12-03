@@ -76,6 +76,14 @@ interface Loading extends Superseded {
   blockers: Blockers;
 }
 
+function recordIssued(loading: Loading, request: string, tools: string[]): void {
+  for (const tool of tools) {
+    const previous = loading.issued.get(tool);
+    if (previous && previous !== request) loading.resolved.add(previous);
+    loading.issued.set(tool, request);
+  }
+}
+
 interface Connection {
   id: string;
   sessions: Set<string>;
@@ -132,8 +140,12 @@ export class CloudStream {
   }
 
   private ready(sessionId: string, requestId?: string): CloudStreamClient | undefined {
-    for (const c of this.connections.values())
-      if (c.ready && c.client && c.sessions.has(sessionId) && (c.loaded.has(sessionId) || (requestId && c.loading?.sessionId === sessionId && c.loading.liveAsk?.requestId === requestId))) return c.client;
+    for (const c of this.connections.values()) {
+      if (!c.ready || !c.client || !c.sessions.has(sessionId)) continue;
+      if (c.loaded.has(sessionId)) return c.client;
+      const loading = c.loading;
+      if (requestId && loading?.sessionId === sessionId && !loading.interrupted && !c.inactive.has(sessionId) && loading.liveAsk?.requestId === requestId) return c.client;
+    }
     return undefined;
   }
 
@@ -273,7 +285,10 @@ export class CloudStream {
             const blockers = c.blockers.get(id) ?? new Map<string, string[]>();
             blockers.set(message.id, tools);
             c.blockers.set(id, blockers);
-            loading?.blockers.set(message.id, tools);
+            if (loading) {
+              recordIssued(loading, message.id, tools);
+              loading.blockers.set(message.id, tools);
+            }
             this.opts.otherWait?.(id, true);
             return;
           }
@@ -282,11 +297,7 @@ export class CloudStream {
             if (ask) {
               if (loading) {
                 if (loading.resolved.has(ask.requestId) || loading.endedTools.has(ask.toolCallId)) return;
-                if (ask.toolCallId) {
-                  const previous = loading.issued.get(ask.toolCallId);
-                  if (previous && previous !== ask.requestId) loading.resolved.add(previous);
-                  loading.issued.set(ask.toolCallId, ask.requestId);
-                }
+                if (ask.toolCallId) recordIssued(loading, ask.requestId, [ask.toolCallId]);
                 loading.liveAsk = ask;
                 loading.state = true;
               }
@@ -370,7 +381,7 @@ export class CloudStream {
             }
           }
         for (const [request, tools] of blockers)
-          if (loading.resolved.has(request) || tools.some((t) => loading.endedTools.has(t))) {
+          if (loading.resolved.has(request) || tools.some((t) => loading.endedTools.has(t) || (loading.issued.has(t) && loading.issued.get(t) !== request))) {
             blockers.delete(request);
             settled = true;
           }

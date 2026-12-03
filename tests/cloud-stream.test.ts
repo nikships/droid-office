@@ -950,6 +950,19 @@ test('cloud feature: resolving a question during load wins over its pending snap
   assert.deepEqual(r.client.responses, []);
 });
 
+test('cloud feature: a resolved replacement permission supersedes the snapshot for its tool', async (t) => {
+  const r = featureRig(t, async () => json({}));
+  const toolUses = [{ toolUse: TOOL }];
+  r.client.snapshot = { session: { messages: [USER] }, workingState: 'waiting_for_tool_confirmation', pendingPermissions: [{ requestId: 'old', toolUses }] };
+  r.client.duringLoad = () => {
+    r.client.message({ type: 'request', method: 'daemon.request_permission', id: 'new', params: { sessionId: 'session', toolUses } });
+    r.client.notify({ type: 'permission_resolved', requestId: 'new' });
+  };
+  await r.feature.stream!.sync();
+  assert.notEqual(r.cloud.get(r.worker.id)!.status, 'needs_input');
+  assert.deepEqual(r.client.responses, []);
+});
+
 test('cloud feature: a disconnected relay sends the complete owner answer once by REST, even during reconnect', async (t) => {
   const started = deferred();
   const release = deferred();
@@ -996,6 +1009,35 @@ test('cloud feature: a disconnected relay sends the complete owner answer once b
     ],
   ]);
   assert.deepEqual(r.client.responses, []);
+});
+
+test('cloud feature: a relay that reported process exit during load cannot take a live answer', async (t) => {
+  const loading = deferred();
+  const snapshot = deferred();
+  let posts = 0;
+  const r = featureRig(t, async () => {
+    posts++;
+    return new Response(null, { status: 503 });
+  });
+  r.client.gate = snapshot.promise;
+  r.client.duringLoad = () => {
+    r.client.message(ASK_REQUEST);
+    r.client.notify({ type: 'session_process_exited' });
+    loading.resolve();
+  };
+  const sync = r.feature.stream!.sync();
+  await loading.promise;
+  const menu = () => r.cloud.get(r.worker.id)!.cloud!.menu!;
+  try {
+    await r.feature.answer(r.worker.id, menu(), { choice: 1 });
+    assert.match((await r.feature.answer(r.worker.id, menu(), { choice: 2 }))!, /Answer in Factory/);
+    assert.equal(menu().question, PENDING.questions[1].question);
+    assert.equal(posts, 1);
+    assert.deepEqual(r.client.responses, []);
+  } finally {
+    snapshot.resolve();
+    await sync;
+  }
 });
 
 test('cloud feature: unconfirmed answers keep the last question; Factory conflict dismisses it', async (t) => {
