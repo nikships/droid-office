@@ -47,20 +47,24 @@ function getPurify(): ReturnType<typeof DOMPurify> {
 }
 
 function sanitizeHtml(html: string): DocumentFragment {
-  return getPurify().sanitize(html, {
-    RETURN_DOM_FRAGMENT: true,
-    FORBID_TAGS: FORBIDDEN_TAGS,
-    FORBID_ATTR: FORBIDDEN_ATTR,
-  });
+  return (
+    getPurify().sanitize(html, {
+      RETURN_DOM_FRAGMENT: true,
+      FORBID_TAGS: FORBIDDEN_TAGS,
+      FORBID_ATTR: FORBIDDEN_ATTR,
+    }) ?? document.createDocumentFragment()
+  );
 }
 
 function sanitizeMathMl(mathMarkup: string): DocumentFragment {
-  return getPurify().sanitize(mathMarkup, {
-    RETURN_DOM_FRAGMENT: true,
-    USE_PROFILES: { html: true, mathMl: true },
-    FORBID_TAGS: FORBIDDEN_TAGS,
-    FORBID_ATTR: FORBIDDEN_ATTR,
-  });
+  return (
+    getPurify().sanitize(mathMarkup, {
+      RETURN_DOM_FRAGMENT: true,
+      USE_PROFILES: { html: true, mathMl: true },
+      FORBID_TAGS: FORBIDDEN_TAGS,
+      FORBID_ATTR: FORBIDDEN_ATTR,
+    }) ?? document.createDocumentFragment()
+  );
 }
 
 // ------------------------------------------------------------------------------------------------
