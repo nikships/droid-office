@@ -1,5 +1,5 @@
 // Deterministically builds or verifies the vendored @wterm/dom package under
-// vendor/wterm-dom/ from the installed @wterm/dom@0.6.0 base plus the proven
+// vendor/wterm-dom/ from the installed @wterm/dom@0.6.1 base plus the proven
 // #310 directional scrollback overscan patch (Apache-2.0 licensed).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -370,7 +370,7 @@ export function patchWtermJs(source) {
 
 const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
-- **Upstream package**: \`@wterm/dom@0.6.0\` (\`https://github.com/vercel-labs/wterm\`, directory \`packages/@wterm/dom\`)
+- **Upstream package**: \`@wterm/dom@0.6.1\` (\`https://github.com/vercel-labs/wterm\`, directory \`packages/@wterm/dom\`)
 - **License**: Apache-2.0 (see \`LICENSE\` in this directory, preserved unmodified from upstream)
 - **Generator**: \`node tools/vendor-wterm-dom.mjs\` (verify with \`node tools/vendor-wterm-dom.mjs --check\`)
 
@@ -392,7 +392,7 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
 To wire this vendored package into the root build (web, Electron, and Android \`tools/android-terminal.mjs\`):
 
-1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.0"\` unchanged).
+1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.1"\` unchanged).
 2. Refresh \`package-lock.json\` with \`npm install --package-lock-only\` (or \`npm install\`).
 3. Verify fresh install and parity with \`npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build\`.
 `;
@@ -440,8 +440,8 @@ function sha256(buf) {
 export function generateExpectedFiles(upstreamDir = UPSTREAM_DIR) {
   const pkgText = readFileSync(path.join(upstreamDir, 'package.json'), 'utf8');
   const pkg = JSON.parse(pkgText);
-  if (pkg.name !== '@wterm/dom' || pkg.version !== '0.6.0') {
-    throw new Error(`vendor-wterm-dom: expected @wterm/dom@0.6.0 in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
+  if (pkg.name !== '@wterm/dom' || pkg.version !== '0.6.1') {
+    throw new Error(`vendor-wterm-dom: expected @wterm/dom@0.6.1 in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
   }
 
   const files = new Map();

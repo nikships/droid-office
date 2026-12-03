@@ -1,6 +1,6 @@
 # Vendored `@wterm/dom`
 
-- **Upstream package**: `@wterm/dom@0.6.0` (`https://github.com/vercel-labs/wterm`, directory `packages/@wterm/dom`)
+- **Upstream package**: `@wterm/dom@0.6.1` (`https://github.com/vercel-labs/wterm`, directory `packages/@wterm/dom`)
 - **License**: Apache-2.0 (see `LICENSE` in this directory, preserved unmodified from upstream)
 - **Generator**: `node tools/vendor-wterm-dom.mjs` (verify with `node tools/vendor-wterm-dom.mjs --check`)
 
@@ -22,6 +22,6 @@
 
 To wire this vendored package into the root build (web, Electron, and Android `tools/android-terminal.mjs`):
 
-1. In root `package.json`, point `"@wterm/dom"` to `"file:vendor/wterm-dom"` (keeping `"@wterm/core": "0.6.0"` unchanged).
+1. In root `package.json`, point `"@wterm/dom"` to `"file:vendor/wterm-dom"` (keeping `"@wterm/core": "0.6.1"` unchanged).
 2. Refresh `package-lock.json` with `npm install --package-lock-only` (or `npm install`).
 3. Verify fresh install and parity with `npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build`.

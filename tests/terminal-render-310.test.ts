@@ -10,13 +10,13 @@ import { checkVendorPackage, isSelfSymlink, VENDOR_DIR } from '../tools/vendor-w
 const status = browserStatus();
 
 describe('vendor/wterm-dom #310 directional scrollback overscan', () => {
-  test('vendored package matches upstream @wterm/dom@0.6.0 + #310 patch and preserves Apache-2.0 provenance', () => {
+  test('vendored package matches upstream @wterm/dom@0.6.1 + #310 patch and preserves Apache-2.0 provenance', () => {
     const parity = checkVendorPackage();
     assert.equal(parity.ok, true, `vendor/wterm-dom drift: ${parity.diffs.join(', ')}`);
 
     const pkg = JSON.parse(readFileSync(resolve(VENDOR_DIR, 'package.json'), 'utf8'));
     assert.equal(pkg.name, '@wterm/dom');
-    assert.equal(pkg.version, '0.6.0');
+    assert.equal(pkg.version, '0.6.1');
     assert.equal(pkg.license, 'Apache-2.0');
     assert.equal(pkg.exports['.'].import, './dist/index.js');
     assert.equal(pkg.exports['./css'].import, './src/terminal.css');

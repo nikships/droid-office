@@ -319,8 +319,8 @@ const ROUNDED_BOX_CORNERS = {
 const BOX_STYLES = {};
 function addBoxStyles(characters, className) {
     const stroke = "var(--term-box-stroke)";
-    const verticalLength = `calc(50% + ${stroke})`;
-    const horizontalLength = `calc(50% + ${stroke})`;
+    const verticalLength = `calc(50% + ${stroke} * 0.5)`;
+    const horizontalLength = `calc(50% + ${stroke} * 0.5)`;
     for (const [codepoint, arms] of Object.entries(characters)) {
         const selected = [];
         if (arms.includes("u") && arms.includes("d")) {
