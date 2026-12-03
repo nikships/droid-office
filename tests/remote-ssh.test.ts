@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { dropOnSshWorker, prepareSshLaunch, REMOTE_STAGE_SCRIPT, validateStaged, type SshLaunchRequest } from '../src/server/worker-runtime/remote-ssh.js';
@@ -32,7 +32,9 @@ test('SSH terminal drops keep the exact bytes and return only the path of the pr
   const home = mkdtempSync(path.join(tmpdir(), 'office-remote-drop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const agentPath = path.join(home, 'droid');
-  const launch = { ...request(), agentPath };
+  const launch = request();
+  launch.agentPath = agentPath;
+  launch.target.remoteUser = userInfo().username;
   // Stand in for the Factory transport, but execute the actual remote command in a separate home.
   const cli = `#!/bin/sh
 [ "$#" = 5 ] && [ "$1 $2 $3 $4" = 'computer ssh orb --' ] || exit 2
@@ -47,6 +49,7 @@ export HOME="\${0%/*}"
   assert.deepEqual(readFileSync(file), bytes);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(file).mode & 0o777, 0o600);
+  await assert.rejects(dropOnSshWorker({ ...launch, target: { ...launch.target, remoteUser: `${userInfo().username}-old` } }, 'notes.txt', 'text/plain', bytes), /SSH login no longer matches/);
 
   writeFileSync(agentPath, `${cli}exec /bin/sh -c "$5" </dev/null\n`);
   await assert.rejects(dropOnSshWorker(launch, 'notes.txt', 'text/plain', bytes), /Incomplete terminal drop/);

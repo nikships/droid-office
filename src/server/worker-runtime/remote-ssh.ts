@@ -130,7 +130,7 @@ async function stageRemote(request: SshLaunchRequest, port: number): Promise<Sta
 /** Store a terminal drop on the host that can open it, independently of the worker's PTY tunnel. */
 export async function dropOnSshWorker(request: Pick<SshLaunchRequest, 'target' | 'workerId' | 'agentPath' | 'agentCmd'>, name: string, type: string, body: Buffer): Promise<string> {
   const file = `${randomBytes(4).toString('hex')}-${dropName(name, type)}`;
-  const command = `node -e ${shq(REMOTE_DROP_SCRIPT)} ${shq(request.workerId)} ${shq(file)} ${body.length}`;
+  const command = `node -e ${shq(REMOTE_DROP_SCRIPT)} ${shq(request.workerId)} ${shq(file)} ${body.length} ${shq(request.target.remoteUser ?? '')}`;
   const result = await runRemote(request, command, body, 'drop a file into the SSH terminal');
   const expected = `/.droid-office/workers/${request.workerId}/drops/${file}`;
   try {
@@ -167,10 +167,9 @@ function runRemote({ target, agentPath, agentCmd }: Pick<SshLaunchRequest, 'targ
   const args = ['computer', 'ssh', target.computerName, '--', command];
   return new Promise((resolve, reject) => {
     const child = execFile(droid, args, { timeout: SSH_TIMEOUT_MS, maxBuffer: 64 * 1024 }, (error, stdout, stderr) => {
-      if (error) {
-        const detail = stderr.trim().split('\n').slice(-12).join('\n') || `exit ${String(error.code ?? 'unknown')}`;
-        reject(new Error(`Could not ${action}: ${detail}`));
-      } else resolve(stdout);
+      if (!error) return resolve(stdout);
+      const detail = stderr.trim().split('\n').slice(-12).join('\n') || `exit ${String(error.code ?? 'unknown')}`;
+      reject(new Error(`Could not ${action}: ${detail}`));
     });
     // A failed connection can close the pipe during a large upload. execFile reports the exit.
     child.stdin?.on('error', () => {});
@@ -182,8 +181,9 @@ const REMOTE_DROP_SCRIPT = String.raw`
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const [id, name, size] = process.argv.slice(1);
+const [id, name, size, user] = process.argv.slice(1);
 if (!/^[a-f0-9]{12}$/.test(id || '') || !/^${DROP_NAME}$/.test(name || '')) throw new Error('Invalid terminal drop destination');
+if (user && os.userInfo().username !== user) throw new Error('The Factory SSH login no longer matches the worker');
 const chunks = [];
 process.stdin.on('data', (chunk) => chunks.push(chunk));
 process.stdin.on('end', () => {
