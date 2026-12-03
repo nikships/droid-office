@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import * as m from 'motion/react-m';
 import { images } from '../../data/links';
 
 type Callout = {
@@ -22,7 +22,7 @@ const counts = [
 export function OfficeWindow() {
   return (
     <div className="overflow-hidden rounded-[6px] border border-line bg-bg-panel">
-      <div className="flex h-10 items-center justify-between gap-4 border-b border-line px-4 font-heading text-[10px] uppercase tracking-[0.1em]">
+      <div className="flex h-10 items-center justify-between gap-4 border-b border-line px-4 font-heading text-[10px] uppercase tracking-widest">
         <div className="flex items-center gap-3 text-text-dim">
           <span className="flex gap-1.5" aria-hidden>
             <span className="h-2 w-2 rounded-full border border-line-strong" />
@@ -48,10 +48,10 @@ export function OfficeWindow() {
       </div>
 
       <div className="relative">
-        <img src={images.hero} alt="A cutaway of the office building at night: five floors of desks with AI workers at glowing terminals, a glass elevator on the side and a rooftop" className="block aspect-[3/2] w-full object-cover" />
+        <img src={images.hero} alt="A cutaway of the office building at night: five floors of desks with AI workers at glowing terminals, a glass elevator on the side and a rooftop" className="block aspect-3/2 w-full object-cover" />
 
         {callouts.map((c, i) => (
-          <motion.span
+          <m.span
             key={c.label}
             className="absolute hidden items-center gap-1.5 rounded-[3px] border bg-bg-void px-2 py-1 font-heading text-[10px] font-semibold uppercase tracking-[0.08em] text-text md:flex"
             style={{ left: c.left, top: c.top, borderColor: c.color }}
@@ -61,11 +61,11 @@ export function OfficeWindow() {
           >
             <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.color }} aria-hidden />
             {c.label}
-          </motion.span>
+          </m.span>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 font-heading text-[10px] uppercase tracking-widest text-text-dim">
         <span>Five floors, one per project</span>
         <span className="hidden sm:inline">Elevator · ladder · rooftop</span>
       </div>

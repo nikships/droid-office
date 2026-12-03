@@ -15,7 +15,7 @@ export function Button({ variant, size, className = '', style, type = 'button', 
     <button
       type={type}
       className={[
-        'inline-flex shrink-0 items-center justify-center gap-2 rounded-[3px] border border-solid font-heading font-medium uppercase tracking-[0.08em] whitespace-nowrap transition-colors duration-[120ms] disabled:opacity-40',
+        'inline-flex shrink-0 items-center justify-center gap-2 rounded-[3px] border border-solid font-heading font-medium uppercase tracking-[0.08em] whitespace-nowrap transition-colors duration-120 disabled:opacity-40',
         size === 'sm' ? 'h-[28px] px-3 text-[10px]' : 'h-[34px] px-4 text-[11px]',
         variant ? variants[variant] : 'border-line-strong bg-bg-raised text-text hover:enabled:border-accent hover:enabled:text-accent-bright',
         className,
