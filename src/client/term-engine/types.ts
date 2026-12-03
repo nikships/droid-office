@@ -11,6 +11,8 @@ export interface ClientTerminalOptions {
   lineHeight?: number;
   scrollSensitivity?: number;
   macOptionIsMeta?: boolean;
+  /** `webgl` paints live tail frames on the GPU; wterm returns to DOM text for selection, Find, history and images. Read when the terminal opens. */
+  renderer?: 'dom' | 'webgl';
 }
 
 /** A line to scroll to once the terminal has loaded: a search hit (see search.ts). */

@@ -53,6 +53,7 @@ export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onD
       rows: 24,
       autoResize: false,
       cursorBlink: adapter.options.cursorBlink,
+      renderer: adapter.options.renderer,
       onData,
       onBinary: (bytes) => {
         // Our PTY transport encodes strings as UTF-8. A high-bit byte would be

@@ -155,6 +155,7 @@ export const SETTINGS_CARDS = [
   { pane: 'thread', title: 'Restore Thread defaults', keywords: 'thread reset restore defaults text font spacing width tools thinking' },
   { pane: 'terminal', title: 'Terminal text size', keywords: 'terminal tty raw text size font bigger smaller larger zoom px' },
   { pane: 'terminal', title: 'Line spacing', keywords: 'terminal tty line height spacing leading compact relaxed rows' },
+  { pane: 'terminal', title: 'GPU text', keywords: 'terminal tty gpu webgl renderer rendering performance cpu fast streaming' },
   { pane: 'terminal', title: 'Cursor shape', keywords: 'terminal tty cursor style shape block bar beam underline caret' },
   { pane: 'terminal', title: 'Cursor blink', keywords: 'terminal tty cursor blink blinking flash steady caret' },
   { pane: 'terminal', title: 'Scroll speed', keywords: 'terminal tty scroll speed sensitivity wheel trackpad slow fast' },

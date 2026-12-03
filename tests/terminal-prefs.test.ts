@@ -4,13 +4,13 @@ import { TERMINAL_DEFAULTS, followTerminalPrefs, isDefaultTerminalPrefs, normali
 
 test('nothing saved, or something that is not an object, is the defaults', () => {
   for (const raw of [undefined, null, 'block', 7, [], [{ cursorStyle: 'bar' }]]) assert.deepEqual(normalizeTerminalPrefs(raw), TERMINAL_DEFAULTS);
-  assert.deepEqual(TERMINAL_DEFAULTS, { lineHeight: 'default', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: true });
+  assert.deepEqual(TERMINAL_DEFAULTS, { lineHeight: 'default', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: true, gpu: false });
   assert.equal(isDefaultTerminalPrefs(normalizeTerminalPrefs({})), true);
 });
 
 test('values that are unknown, mistyped or for another setting fall back to their default', () => {
-  const prefs = normalizeTerminalPrefs({ lineHeight: 'relaxed', cursorStyle: 'beam', cursorBlink: 'false', smoothScroll: false, scrollSpeed: 2, optionIsMeta: false, extra: 1 });
-  assert.deepEqual(prefs, { lineHeight: 'relaxed', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: false });
+  const prefs = normalizeTerminalPrefs({ lineHeight: 'relaxed', cursorStyle: 'beam', cursorBlink: 'false', smoothScroll: false, scrollSpeed: 2, optionIsMeta: false, gpu: 'webgl', extra: 1 });
+  assert.deepEqual(prefs, { lineHeight: 'relaxed', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: false, gpu: false });
   assert.equal('extra' in prefs, false);
   assert.equal('smoothScroll' in prefs, false);
   assert.equal(isDefaultTerminalPrefs(prefs), false);
@@ -18,12 +18,12 @@ test('values that are unknown, mistyped or for another setting fall back to thei
 
 test('the defaults open a terminal with native scroll speed', () => {
   for (const engine of ['xterm', 'ghostty', '?']) assert.deepEqual(normalizeTerminalPrefs({ engine }), TERMINAL_DEFAULTS);
-  assert.deepEqual(terminalOptions(TERMINAL_DEFAULTS), { lineHeight: 1.1, cursorStyle: 'block', cursorBlink: true, scrollSensitivity: 1, macOptionIsMeta: true });
+  assert.deepEqual(terminalOptions(TERMINAL_DEFAULTS), { lineHeight: 1.1, cursorStyle: 'block', cursorBlink: true, scrollSensitivity: 1, macOptionIsMeta: true, renderer: 'dom' });
 });
 
 test('each choice sets its terminal option', () => {
-  const opts = terminalOptions(normalizeTerminalPrefs({ lineHeight: 'compact', cursorStyle: 'underline', cursorBlink: false, scrollSpeed: 'fast', optionIsMeta: false }));
-  assert.deepEqual(opts, { lineHeight: 1, cursorStyle: 'underline', cursorBlink: false, scrollSensitivity: 2, macOptionIsMeta: false });
+  const opts = terminalOptions(normalizeTerminalPrefs({ lineHeight: 'compact', cursorStyle: 'underline', cursorBlink: false, scrollSpeed: 'fast', optionIsMeta: false, gpu: true }));
+  assert.deepEqual(opts, { lineHeight: 1, cursorStyle: 'underline', cursorBlink: false, scrollSensitivity: 2, macOptionIsMeta: false, renderer: 'webgl' });
   assert.equal(terminalOptions(normalizeTerminalPrefs({ lineHeight: 'relaxed' })).lineHeight, 1.25);
   assert.equal(terminalOptions(normalizeTerminalPrefs({ scrollSpeed: 'slow' })).scrollSensitivity, 0.5);
   assert.equal(terminalOptions(normalizeTerminalPrefs({ cursorStyle: 'bar' })).cursorStyle, 'bar');
