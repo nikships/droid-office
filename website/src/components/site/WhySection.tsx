@@ -1,11 +1,11 @@
-import { Columns3, Factory, GitMerge, KanbanSquare, KeyRound, Sparkles, type LucideIcon } from 'lucide-react';
+import { Columns3, Factory, GitMerge, KeyRound, Sparkles, SquareKanban, type LucideIcon } from 'lucide-react';
 import { Reveal } from './Reveal';
 import { SectionHeader } from './SectionHeader';
 import { stats, whyPoints } from '../../data/why';
 const icons: Record<string, LucideIcon> = {
   droid: Sparkles,
   gitlab: GitMerge,
-  jira: KanbanSquare,
+  jira: SquareKanban,
   factory: Factory,
   companion: Columns3,
   plans: KeyRound,

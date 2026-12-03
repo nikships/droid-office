@@ -12,7 +12,7 @@ export function SiteFooter() {
             Give your agents a desk<span className="text-accent">.</span>
           </h2>
           <div className="flex flex-wrap gap-3">
-            <Button variant="primary" className="!text-[#020202] hover:!bg-white hover:!text-[#020202]" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
+            <Button variant="primary" className="text-[#020202]! hover:bg-white! hover:text-[#020202]!" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
               <Download size={14} aria-hidden />
               Download for Mac
             </Button>
@@ -28,11 +28,11 @@ export function SiteFooter() {
         <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-6 py-6 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2.5 text-text-dim">
             <Logo size={14} />
-            <span className="font-heading text-[10px] uppercase tracking-[0.1em]">Droid Office · MIT license</span>
+            <span className="font-heading text-[10px] uppercase tracking-widest">Droid Office · MIT license</span>
           </div>
           <p className="text-[13px] text-text-dim">
             Began as a fork of{' '}
-            <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer" className="text-text underline decoration-line-strong underline-offset-4 transition-colors duration-[120ms] hover:text-accent-bright">
+            <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer" className="text-text underline decoration-line-strong underline-offset-4 transition-colors duration-120 hover:text-accent-bright">
               AgentSystemLabs/agent-office
             </a>
             , whose authors built the office, desks, terminals and boards.

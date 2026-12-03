@@ -59,7 +59,7 @@ export function InstallSection() {
               </div>
 
               <div className="mt-auto flex flex-wrap items-center gap-3 pt-8">
-                <Button variant="primary" className="!text-[#020202] hover:!bg-white hover:!text-[#020202]" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
+                <Button variant="primary" className="text-[#020202]! hover:bg-white! hover:text-[#020202]!" onClick={() => window.open(RELEASES_URL, '_blank', 'noopener')}>
                   <Download size={14} aria-hidden />
                   Download .dmg
                 </Button>
@@ -67,7 +67,7 @@ export function InstallSection() {
                   Get the Droid CLI
                 </Button>
               </div>
-              <p className="mt-3 font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Any Apple M-series Mac · the only supported production install</p>
+              <p className="mt-3 font-heading text-[10px] uppercase tracking-widest text-text-dim">Any Apple M-series Mac · the only supported production install</p>
             </div>
           </Reveal>
 
@@ -79,7 +79,7 @@ export function InstallSection() {
             <div className="flex flex-1 flex-col p-6">
               <p className="text-[15px] leading-[1.55] text-text-dim">Run, modify or experiment with the code. Needs Node.js 20+ and the same tools as the Mac app.</p>
               <div className="relative mt-6">
-                <CodeBlock className="!p-5 !text-[13px] !leading-[1.8] !text-text">{devCommands}</CodeBlock>
+                <CodeBlock className="p-5! text-[13px]! leading-[1.8]! text-text!">{devCommands}</CodeBlock>
                 <div className="absolute right-2 top-2">
                   <Button size="sm" variant="ghost" onClick={onCopy} aria-label="Copy commands">
                     {copy === 'copied' ? <Check size={12} aria-hidden /> : copy === 'error' ? <X size={12} aria-hidden /> : <Copy size={12} aria-hidden />}

@@ -8,9 +8,105 @@
 /* @import url() FONT IMPORTS MUST ALWAYS BE AT THE VERY TOP OF THIS FILE, ABOVE THE TAILWIND IMPORTS — DO NOT DELETE THIS COMMENT */
 
 /* CRITICAL: THE FOLLOWING TAILWIND IMPORTS MUST NEVER BE DELETED OR REORDERED — DO NOT DELETE THIS COMMENT */
-@import 'tailwindcss/base';
-@import 'tailwindcss/components';
-@import 'tailwindcss/utilities';
+@import 'tailwindcss';
+
+@theme {
+  --color-bg-void: var(--bg-void);
+  --color-bg-base: var(--bg-base);
+  --color-bg-panel: var(--bg-panel);
+  --color-bg-raised: var(--bg-raised);
+  --color-bg-hover: var(--bg-hover);
+  --color-bg-active: var(--bg-active);
+  --color-bg-input: var(--bg-input);
+  --color-bg-sidebar: var(--bg-sidebar);
+  --color-bg-titlebar: var(--bg-titlebar);
+  --color-line-faint: var(--line-faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-text-dim: var(--text-dim);
+  --color-text-faint: var(--text-faint);
+  --color-text-ghost: var(--text-ghost);
+  --color-accent: var(--accent);
+  --color-accent-bright: var(--accent-bright);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-dim: var(--accent-dim);
+  --color-purple: var(--purple);
+  --color-purple-dim: var(--purple-dim);
+  --color-amber: var(--amber);
+  --color-amber-dim: var(--amber-dim);
+  --color-green: var(--green);
+  --color-green-dim: var(--green-dim);
+  --color-red: var(--red);
+  --color-red-dim: var(--red-dim);
+  --color-blue: var(--blue);
+  --color-blue-dim: var(--blue-dim);
+  --color-status-queued: var(--status-queued);
+  --color-status-running: var(--status-running);
+  --color-status-success: var(--status-success);
+  --color-status-fail: var(--status-fail);
+  --color-status-skipped: var(--status-skipped);
+  --color-status-accepted: var(--status-accepted);
+  --color-status-rejected: var(--status-rejected);
+  --color-status-failed: var(--status-failed);
+  --color-status-killed: var(--status-killed);
+  --color-btn-primary-label-on-light-fill: var(
+    --btn-primary-label-on-light-fill
+  );
+  --color-btn-primary-hover-fill: var(--btn-primary-hover-fill);
+  --color-accents-refiner: var(--accents-refiner);
+  --color-accents-planner: var(--accents-planner);
+  --color-accents-builder: var(--accents-builder);
+  --color-accents-scout: var(--accents-scout);
+  --color-accents-finisher: var(--accents-finisher);
+  --color-accents-reviewer: var(--accents-reviewer);
+  --color-accents-documenter: var(--accents-documenter);
+  --color-text-xs: var(--text-xs);
+  --color-text-sm: var(--text-sm);
+  --color-text-base: var(--text-base);
+  --color-text-lg: var(--text-lg);
+  --color-text-xl: var(--text-xl);
+  --color-text-2-xl: var(--text-2-xl);
+  --color-text-3-xl: var(--text-3-xl);
+
+  --shadow-sm: var(--shadow-sm);
+  --shadow-shadow: var(--shadow-shadow);
+  --shadow-lg: var(--shadow-lg);
+
+  --font-heading: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-body:
+    Geist, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui,
+    sans-serif;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+/*
+  Tailwind CSS v4 Preflight gives buttons the browser's default cursor; keep the
+  v3 pointer cursor.
+*/
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 /* END TAILWIND IMPORTS — ALL OTHER CSS MUST GO BELOW THIS LINE */
 
