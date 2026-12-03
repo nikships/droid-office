@@ -4,8 +4,6 @@
 // targets, picks where to stand, waits for things to finish and builds the state snapshot. It stays
 // loadable in Node (tests/automation.test.ts): no window, document or WebGL at import time.
 
-import type { DeskMoment, FloorEvent, FloorMood, MonitorSpillTone, VibesSwitchState, WorkerVibePosture } from '../shared/gemini-vibes';
-import type { ReactionPose } from './world/character';
 import { DESK_BY_ID } from '../shared/layout';
 import type { FloorInfo, WorkerInfo } from '../shared/protocol';
 import { ROOF, ROOF_NAME } from '../shared/rooftop';
@@ -45,7 +43,6 @@ const PLACE_LABEL: Partial<Record<InteractKind, string>> = {
   computers: 'Compute wall',
   elevator: 'Elevator',
   gong: 'Merge gong',
-  vibes: 'Living 3D switch',
   jukebox: 'Jukebox',
   ladder: 'Ladder',
   bookshelf: 'Bookshelf',
@@ -233,28 +230,6 @@ export interface RawState {
   gunMove: string | null;
   /** What `7` puts in your hand (Settings → You). */
   sidearm: 'wand' | 'magnum';
-  /** In-world Living 3D pedestal switch state on indoor floors. */
-  vibesSwitch?: VibesSwitchState;
-  /** Living 3D Studio telemetry and postures when Gemini Decision 1 is connected. */
-  vibes?: {
-    /** The Living 3D setting (Settings and the pedestal switch both flip it). */
-    on?: boolean;
-    /** Living 3D is running on this floor right now: on, connected, key accepted, and indoors. */
-    live: boolean;
-    watching3d: number;
-    calls: number;
-    inputTokens: number;
-    mood: FloorMood;
-    /** How much is riding on the floor, 0–1, from the last grade. */
-    stakes: number;
-    /** The last room-wide event this view played, if any (`ship_it` comes from a pull request opening, not Gemini). */
-    event: FloorEvent | 'ship_it' | null;
-    /** The last desk moment the office played without Gemini (hired, finished, shipped, sent home, shot). */
-    moment: { kind: DeskMoment; worker: string } | null;
-    /** How bright the room flash is right now (0–1). */
-    roomFlash: number;
-    workers: { id: string; name: string; posture: WorkerVibePosture; spill: MonitorSpillTone; stakes: number; reaction: ReactionPose | null }[];
-  };
 }
 
 export interface Snapshot {
@@ -289,10 +264,6 @@ export interface Snapshot {
   floors: { id: string; name: string; waiting: number; here: boolean }[];
   /** Mission Control's building agents, the same on every floor; absent from an office without Mission Control. */
   agents?: { id: string; name: string; remote: boolean; status: string; waiting: boolean; task?: string }[];
-  /** In-world Living 3D pedestal switch state on indoor floors. */
-  vibesSwitch?: VibesSwitchState;
-  /** Living 3D Studio state when Gemini Decision 1 is connected. */
-  vibes?: NonNullable<RawState['vibes']>;
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -342,24 +313,6 @@ export function buildSnapshot(raw: RawState): Snapshot {
     })),
     floors: raw.floors.map((f) => ({ id: f.id, name: f.name, waiting: f.waiting, here: f.id === raw.floor })),
     ...(raw.agents ? { agents: raw.agents.map((w) => ({ id: w.id, name: w.name, remote: !!w.remote, status: w.status, waiting: !w.remote && waitingOnSomeone(w), ...(w.task?.name ? { task: w.task.name } : {}) })) } : {}),
-    ...(raw.vibesSwitch ? { vibesSwitch: raw.vibesSwitch } : {}),
-    ...(raw.vibes
-      ? {
-          vibes: {
-            ...(raw.vibes.on !== undefined ? { on: raw.vibes.on } : {}),
-            live: raw.vibes.live,
-            watching3d: raw.vibes.watching3d,
-            calls: raw.vibes.calls,
-            inputTokens: raw.vibes.inputTokens,
-            mood: raw.vibes.mood,
-            stakes: r2(raw.vibes.stakes),
-            event: raw.vibes.event,
-            roomFlash: r2(raw.vibes.roomFlash),
-            moment: raw.vibes.moment,
-            workers: raw.vibes.workers.map((w) => ({ ...w, stakes: r2(w.stakes) })),
-          },
-        }
-      : {}),
   };
 }
 

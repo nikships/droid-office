@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { ASCEND_TIME, BEAM_TIME, Casualties, type CasualtyLaptop, type CasualtyLook } from '../src/client/world/casualties.js';
+import { ASCEND_TIME, BEAM_TIME, Casualties, type CasualtyLaptop, type CasualtyLook, casualtyMarkers } from '../src/client/world/casualties.js';
 import { Worker } from '../src/client/world/character.js';
 import { WALL_HEIGHT } from '../src/shared/layout.js';
+
+test('the heavenly ascent beam has no hard floor ring', () => {
+  casualtyMarkers().traverse((object) => {
+    if (object instanceof THREE.Mesh) assert.ok(!(object.geometry instanceof THREE.RingGeometry));
+  });
+});
 
 /** Real workers need text canvases, but these tests exercise geometry without WebGL. */
 function canvasDocument() {

@@ -6,7 +6,7 @@ import { buildGrokWebhookPayload, buildTeamWebhookItem, sendGrokWebhook, webhook
 import { formatImageLines, OfficeImageStore, type OfficeImageRef, type StoredImageMeta } from './office-images.js';
 import { terminalQuestion } from './office-mcp/team-events.js';
 import { pushedSha } from './team-inspect.js';
-import type { WakeTraffic } from '../shared/gemini-vibes.js';
+import type { WakeTraffic } from '../shared/gemini-decisions.js';
 import { teamDeliveryReply, type Team, type TeamDelivery, type TeamEvent, type TeamReply, type TeamViews } from './team.js';
 import type { Visits } from './visits.js';
 import type { GrokBotInput, RemoteMessage, RemoteWorkers } from './remote-workers.js';

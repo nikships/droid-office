@@ -1,14 +1,10 @@
-import { emptyWakeFilterTelemetry, FLOOR_MOOD_LIGHTING, GEMINI_AI_STUDIO_KEYS_URL, GEMINI_DECISIONS_MODEL } from '../../shared/gemini-vibes';
+import { emptyWakeFilterTelemetry, GEMINI_AI_STUDIO_KEYS_URL, GEMINI_DECISIONS_MODEL } from '../../shared/gemini-decisions';
 import type { Net } from '../net';
 import { store } from '../state';
 import { h, timeAgo } from './dom';
 import { toggle } from './kit';
 
-/**
- * ⚙️ Settings → Connections → "Gemini Decisions API": connects a Google AI Studio key (kept in mode
- * 0600 `.droid-office/gemini.json`), toggles Living 3D Reactions & Mood Lighting, and displays live
- * view-aware cost-gating telemetry (`$0.00` whenever no 3D floor is open and visible).
- */
+/** Settings → Connections → Gemini Decisions API. */
 export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] }; dispose: () => void } {
   const keyInput = h('input.input', {
     type: 'password',
@@ -24,7 +20,7 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   const intro = h(
     'small.factory-intro',
     {},
-    'Powers Living 3D worker postures, micro-reactions, monitor spill and room mood lighting (strictly paused whenever no 3D floor is visible), plus the inter-agent noise gate that decides when subagent news wakes a lead, with ',
+    'Powers the inter-agent noise gate and helps match unfamiliar model names to Artificial Analysis benchmarks with ',
     h('code', {}, GEMINI_DECISIONS_MODEL),
     ' (zero output tokens). Get a key at ',
     h('a', { href: GEMINI_AI_STUDIO_KEYS_URL, target: '_blank', rel: 'noopener noreferrer' }, 'aistudio.google.com/apikey'),
@@ -34,17 +30,6 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   const who = h('span.factory-who');
   const facts = h('span.setting-meta');
   const summary = h('small.stack.tight', {}, who, facts);
-
-  const vibesToggle = toggle({
-    label: 'Living 3D reactions & mood lighting',
-    description:
-      "Gemini reads what each desk's output means for its task (on track or in trouble, stuck or in flow, how much is riding on it, corners cut, rabbit holes, desks at cross purposes) and the room answers with subtle room washes, atmospheric mood light and lively postures. Hires, finished tasks, pull requests, send-offs and shots play their own effects. Graded in one shared forward pass only while a 3D floor is open and uncovered; the pedestal button beneath each floor’s ceiling glyph flips it too.",
-    checked: true,
-    onChange: (on) => {
-      failure = '';
-      net.send({ t: 'gemini.vibes', on });
-    },
-  });
 
   const wakeToggle = toggle({
     label: 'Inter-agent noise gate & smart wakeup filter',
@@ -58,7 +43,6 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   });
   const wakeStats = h('p.setting-note.info');
 
-  const liveGate = h('p.setting-note.info');
   const rejected = h('p.note.bad');
   const error = h('p.note.bad', { role: 'alert' });
 
@@ -74,7 +58,7 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   const paint = () => {
     const g = store.gemini;
     const editing = !g.connected || replacing;
-    for (const el of [summary, vibesToggle, wakeToggle, wakeStats, liveGate, rejected, actions]) el.classList.toggle('hidden', !g.connected || replacing);
+    for (const el of [summary, wakeToggle, wakeStats, rejected, actions]) el.classList.toggle('hidden', !g.connected || replacing);
     form.classList.toggle('hidden', !editing);
     intro.classList.toggle('hidden', !editing);
     cancel.classList.toggle('hidden', !g.connected);
@@ -90,7 +74,6 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
     who.textContent = `Connected to ${GEMINI_DECISIONS_MODEL}`;
     facts.textContent = [g.fingerprint ? `Key ${g.fingerprint}` : '', g.at ? `connected ${timeAgo(g.at)}` : '', g.checking ? 'checking now…' : g.checkedAt ? `checked ${timeAgo(g.checkedAt)}` : ''].filter(Boolean).join(' · ');
 
-    vibesToggle.input.checked = g.vibesOn;
     wakeToggle.input.checked = g.wakeFilterOn;
     const w = g.wakeFilter ?? emptyWakeFilterTelemetry();
     const routed = w.held + w.silent + w.blocked;
@@ -108,24 +91,7 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
       wakeStats.textContent = 'Noise gate on: waiting for the first team report, note or update.';
     }
     rejected.classList.toggle('hidden', !g.rejected);
-    rejected.textContent = g.rejected ? `Key rejected: Google AI Studio turned it down (${g.rejected}). Living 3D pulses are paused until you check again or replace the key.` : '';
-
-    const moodLabel = store.vibes ? FLOOR_MOOD_LIGHTING[store.vibes.mood]?.label : undefined;
-    const usageTail = `${g.calls.toLocaleString()} ${g.calls === 1 ? 'call' : 'calls'} · ${g.inputTokens.toLocaleString()} input tokens · 0 output tokens${g.lastLatencyMs !== undefined ? ` · ${g.lastLatencyMs} ms` : ''}`;
-    const live = g.vibesOn && g.watching3d > 0;
-    liveGate.classList.toggle('good', live);
-    liveGate.classList.toggle('info', !live);
-    if (!g.vibesOn) {
-      liveGate.textContent = `Off: the 3D office stays neutral, with no flashes or reactions ($0.00 active spend) · ${usageTail}`;
-    } else if (live) {
-      liveGate.textContent = `On: live on ${g.watching3d} visible 3D ${g.watching3d === 1 ? 'view' : 'views'}${moodLabel ? ` (${moodLabel})` : ''} · ${usageTail}`;
-    } else {
-      liveGate.textContent = `On, view-gated pause ($0.00): no 3D floor is open and visible right now · ${usageTail}`;
-    }
-    if (g.lastError && !g.rejected && !failure) {
-      liveGate.textContent += ` · Last note: ${g.lastError}`;
-    }
-
+    rejected.textContent = g.rejected ? `Key rejected: Google AI Studio turned it down (${g.rejected}). Check again or replace the key.` : '';
     const locked = busy || Boolean(g.checking);
     check.disabled = locked;
     replace.disabled = locked;
@@ -163,7 +129,7 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
     net.send({ t: 'gemini.check' });
   });
   remove.addEventListener('click', () => {
-    if (confirm('Disconnect Gemini Decisions? The office forgets the key and resets 3D worker postures and room mood lighting to neutral.')) {
+    if (confirm('Disconnect Gemini Decisions? The office forgets the key and disables the smart wakeup filter and fallback benchmark matching.')) {
       net.send({ t: 'gemini.disconnect' });
     }
   });
@@ -179,16 +145,14 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
     paint();
   });
   const offGemini = store.on('gemini', paint);
-  const offVibes = store.on('vibes', paint);
   const timer = setInterval(paint, 30_000);
   paint();
 
   return {
-    card: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, rejected, vibesToggle, liveGate, wakeToggle, wakeStats, actions] },
+    card: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, rejected, wakeToggle, wakeStats, actions] },
     dispose: () => {
       offSetup();
       offGemini();
-      offVibes();
       clearInterval(timer);
     },
   };

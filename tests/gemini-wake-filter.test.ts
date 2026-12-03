@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { GeminiDecisionsStore, type DecisionAnswer } from '../src/server/gemini-decisions.js';
-import { OfficeVibes } from '../src/server/office-vibes.js';
 import { Team, type TeamOptions, type TeamWorkers } from '../src/server/team.js';
 import {
   asksForAction,
@@ -22,7 +21,7 @@ import {
   type WakePacket,
   type WakeVerdict,
 } from '../src/server/wake-filter.js';
-import { emptyGeminiState, emptyWakeFilterTelemetry, isWakeTraffic, WAKE_TRAFFIC, type GeminiConnectionState } from '../src/shared/gemini-vibes.js';
+import { emptyGeminiState, emptyWakeFilterTelemetry, isWakeTraffic, WAKE_TRAFFIC } from '../src/shared/gemini-decisions.js';
 import { SUBAGENT_DEFAULTS, type AgentChoice, type WorkerInfo, type WorkerStatus, type WorkerTask } from '../src/shared/protocol.js';
 
 const KEY = 'AIzaSyWakeFilterTestKey000000000000000';
@@ -320,38 +319,7 @@ test('the wake filter setting persists in gemini.json and defaults on', (t) => {
   assert.equal(store.setWakeFilterOn(false), undefined);
   assert.equal(JSON.parse(readFileSync(path.join(dir, 'gemini.json'), 'utf8')).wakeFilterOn, false);
   assert.equal(new GeminiDecisionsStore(dir).wakeFilterOn(), false);
-  assert.equal(store.vibesOn(), true);
 });
-
-test('noise gate tokens stay in its own telemetry and never touch the view-gated Living 3D readout', async (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'droid-office-wake-vibes-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const { filter } = filterRig({}, () => capture({ traffic: choice('record_silently', probs(0.1, 0, 0.9, 0)) }, 640));
-  const broadcasts: GeminiConnectionState[] = [];
-  const vibes = new OfficeVibes({
-    store: new GeminiDecisionsStore(dir),
-    clients: () => [],
-    floors: () => [],
-    floor: () => undefined,
-    broadcastGemini: (s) => broadcasts.push(s),
-    emitFloorVibes() {},
-    wakeTelemetry: () => filter.telemetry(),
-  });
-  t.after(() => vibes.stop());
-  assert.equal('recordUsage' in vibes, false);
-  await filter.decide(packet({ message: { text: 'Phase one green', progress: true } }));
-  await filter.decide(packet({ message: { text: 'Phase two green', progress: true } }));
-  const s = vibes.geminiState();
-  assert.equal(s.wakeFilter.inputTokens, 1280);
-  assert.equal(s.wakeFilter.evaluated, 2);
-  assert.equal(s.watching3d, 0);
-  assert.equal(s.calls, 0);
-  assert.equal(s.inputTokens, 0);
-  assert.equal(s.lastLatencyMs, undefined);
-  assert.equal(broadcasts.length, 0);
-  assert.equal(emptyWakeFilterTelemetry().inputTokens, 0);
-});
-
 test('a visit tell the gate does not block is delivered and counted as woken, never held or silent', async () => {
   const tell = packet({ channel: 'visit_tell', teammates: [], lead: { id: 'bob', name: 'Bob', status: 'working' }, message: { kind: 'tell', text: 'Still on it, all good!' } });
   const g = wakeGuard(tell);

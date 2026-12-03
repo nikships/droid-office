@@ -25,7 +25,7 @@ import type { ThreadLive } from './thread-live.js';
 import type { ThreadEntry } from './worker-thread.js';
 import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
-import type { FloorVibesState, GeminiConnectionState } from './gemini-vibes.js';
+import type { GeminiConnectionState } from './gemini-decisions.js';
 import type { BenchmarksState } from './benchmarks.js';
 
 export type WorkerStatus =
@@ -605,8 +605,6 @@ export interface FloorView {
   linear: LinearFloorState;
   /** The Linear tab of the issue board; null on a floor without a Linear team. */
   linearBoard: LinearBoardState | null;
-  /** Living 3D worker postures, micro-reactions, monitor bounce spill and room mood lighting for this floor. */
-  vibes?: FloorVibesState;
 }
 
 /** Every desk and cloud worker on one floor, with its pull requests, for building-wide views. */
@@ -1010,8 +1008,6 @@ type ClientMessage =
   | { t: 'gemini.disconnect' }
   /** Probe the saved Gemini API key against `gemini-decision-1` now. */
   | { t: 'gemini.check' }
-  /** Enable or pause Living 3D Reactions & Mood Lighting while viewing a 3D floor. */
-  | { t: 'gemini.vibes'; on: boolean }
   /** Turn the Gemini inter-agent noise gate and smart lead wakeup filter on or off (persisted in `gemini.json`). */
   | { t: 'gemini.wakeFilter'; on: boolean }
   /** Connect the office to Artificial Analysis for model benchmarks in team_models; answered with `benchmarks.setup`. */
@@ -1020,8 +1016,6 @@ type ClientMessage =
   | { t: 'benchmarks.disconnect' }
   /** Read the benchmarks again now; answered with `benchmarks.setup`. */
   | { t: 'benchmarks.refresh' }
-  /** True strictly while this 3D office tab is open, visible, uncovered, and standing on an indoor floor. */
-  | { t: 'vibes.watch'; active: boolean }
   /** Look at Droid (installed, signed in, newest release) and DroidProxy again now (docs/subscriptions.md). */
   | { t: 'setup.check' }
   /** Install Droid, or update it to the newest release. */
@@ -1205,7 +1199,7 @@ export type ServerMsg =
       prompts: PromptsState;
       /** The office's Factory connection and every Factory feature's read state (see docs/factory.md). */
       factory: FactoryState;
-      /** Google Gemini Decisions (`gemini-decision-1`) connection and Living 3D Studio telemetry. */
+      /** Google Gemini Decisions (`gemini-decision-1`) connection and noise gate telemetry. */
       gemini?: GeminiConnectionState;
       /** Artificial Analysis model benchmarks connection. */
       benchmarks?: BenchmarksState;
@@ -1315,8 +1309,6 @@ export type ServerMsg =
   | { t: 'benchmarks'; state: BenchmarksState }
   /** To whoever sent `benchmarks.connect` or `benchmarks.refresh`: read, or why not. */
   | { t: 'benchmarks.setup'; ok: boolean; error?: string }
-  /** Living 3D worker postures, micro-reactions, monitor spill and room mood lighting for a floor. */
-  | { t: 'vibes'; state: FloorVibesState }
   /** Droid's install or sign-in changed, or the welcome was finished: all of it, to everyone. */
   | { t: 'setup'; state: SetupState }
   /** DroidProxy, an account or a model's quota changed: all of it, to everyone. */

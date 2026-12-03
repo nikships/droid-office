@@ -25,7 +25,6 @@ import type {
   ClientMsg,
 } from '../shared/protocol';
 import { SUBAGENT_DEFAULTS } from '../shared/protocol';
-import { ROOF } from '../shared/rooftop';
 import { WORKER_LABEL_DEFAULTS, type WorkerLabelState } from '../shared/worker-labels';
 import { kittyImageSignature } from '../shared/kitty';
 import type { ScreenBitmap, ScreenState } from './world/laptop';
@@ -38,7 +37,7 @@ import type { JiraBoardState, JiraFloorState } from '../shared/jira';
 import { DEFAULT_AUTOPILOT, type LinearBoardState, type LinearFloorState } from '../shared/linear';
 import { emptyFactoryState, type FactoryState } from '../shared/factory';
 import { emptyBenchmarksState, type BenchmarksState } from '../shared/benchmarks';
-import { emptyFloorVibes, emptyGeminiState, type FloorVibesState, type GeminiConnectionState } from '../shared/gemini-vibes';
+import { emptyGeminiState, type GeminiConnectionState } from '../shared/gemini-decisions';
 import { emptySetupState, type SetupState } from '../shared/setup';
 import { emptySubscriptionsState, type SubscriptionsState } from '../shared/subscriptions';
 import { teamOf } from '../shared/team';
@@ -81,7 +80,6 @@ export type Topic =
   | 'factory'
   | 'gemini'
   | 'benchmarks'
-  | 'vibes'
   | 'setup'
   | 'subscriptions'
   | 'worktreeSetup'
@@ -316,12 +314,10 @@ export class Store {
   prompts: PromptsState = { custom: {} };
   /** The office's Factory connection and every Factory feature's read state (see docs/factory.md). */
   factory: FactoryState = emptyFactoryState();
-  /** Google Gemini Decisions (`gemini-decision-1`) connection and Living 3D Studio telemetry. */
+  /** Google Gemini Decisions (`gemini-decision-1`) connection and noise gate telemetry. */
   gemini: GeminiConnectionState = emptyGeminiState();
   /** Artificial Analysis model benchmarks connection (team_models). */
   benchmarks: BenchmarksState = emptyBenchmarksState();
-  /** Living 3D worker postures, micro-reactions, monitor spill and room mood lighting on this floor. */
-  vibes: FloorVibesState | null = null;
   /** Droid installed and signed in, and whether the owner has been through the welcome (docs/subscriptions.md). */
   setup: SetupState = emptySetupState();
   /** DroidProxy, the subscriptions it serves, and which of their models can run now. */
@@ -392,12 +388,11 @@ export class Store {
     this.jiraBoard = v.jiraBoard ?? null;
     this.linear = v.linear ?? { autopilot: { ...DEFAULT_AUTOPILOT }, working: 0 };
     this.linearBoard = v.linearBoard ?? null;
-    this.vibes = v.vibes ?? (v.floor && v.floor !== ROOF ? emptyFloorVibes(v.floor) : null);
     this.decor = v.decor;
     this.worktreeSetup = null;
     // The new floor's visits follow in their own message.
     this.visits = [];
-    for (const t of ['floor', 'project', 'workers', 'issues', 'pulls', 'pipelines', 'decor', 'jira', 'jiraBoard', 'linear', 'linearBoard', 'vibes', 'worktreeSetup', 'visits'] as Topic[]) this.emit(t);
+    for (const t of ['floor', 'project', 'workers', 'issues', 'pulls', 'pipelines', 'decor', 'jira', 'jiraBoard', 'linear', 'linearBoard', 'worktreeSetup', 'visits'] as Topic[]) this.emit(t);
   }
 
   /** When the track started on this page's clock: from the office's clock once it's known, else from `elapsed`. */
@@ -736,11 +731,6 @@ export class Store {
       case 'benchmarks':
         this.benchmarks = msg.state;
         this.emit('benchmarks');
-        break;
-      case 'vibes':
-        if (msg.state.floor !== this.floor) break;
-        this.vibes = msg.state;
-        this.emit('vibes');
         break;
       case 'setup':
         this.setup = msg.state;

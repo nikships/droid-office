@@ -90,7 +90,6 @@ test('every guest refusal is the same for owner-only types, unknown types and ju
     'worktreeSetup.set',
     'subagents.set',
     'machine.limit',
-    'vibes.watch',
   ] as const;
   for (const t of owner) assert.equal(GUEST_INBOUND[t].access, 'never', t);
 });

@@ -176,7 +176,11 @@ test('search finds a setting by name, pane or keyword, every word required', () 
   assert.deepEqual(searchSettings('workspace folder'), [{ pane: 'office', title: 'Workspace folder' }]);
   assert.deepEqual(searchSettings('hot reload'), [{ pane: 'office', title: 'Source hot reload' }]);
   assert.deepEqual(searchSettings('factory key'), [{ pane: 'connections', title: 'Factory API key' }]);
-  assert.deepEqual(searchSettings('benchmarks'), [{ pane: 'connections', title: 'Artificial Analysis' }]);
+  assert.deepEqual(searchSettings('benchmarks'), [
+    { pane: 'connections', title: 'Artificial Analysis' },
+    { pane: 'connections', title: 'Gemini Decisions API' },
+  ]);
+  assert.deepEqual(searchSettings('living 3d'), []);
   assert.deepEqual(searchSettings('new conversation'), [{ pane: 'orchestrator', title: 'New conversation' }]);
   assert.deepEqual(searchSettings('orchestrator model'), [{ pane: 'orchestrator', title: 'Orchestrator model' }]);
   assert.deepEqual(searchSettings('scroll speed'), [{ pane: 'terminal', title: 'Scroll speed' }]);
@@ -345,20 +349,11 @@ test('a companion’s search and arrow keys stay among its own settings', () => 
   assert.equal(settingsPaneAfter('you', 'ArrowUp', 'companion'), null);
 });
 
-test('initialSettingsPane selects focusCard’s registered pane before first or remembered panes, respecting surface', () => {
-  // Without first, focusCard opens its own registered pane rather than the remembered pane.
-  assert.equal(initialSettingsPane({ surface: 'office', focusCard: 'Gemini Decisions API', remembered: 'you' }), 'connections');
-  // Even when first names a different pane, focusCard wins so its row is never left in a hidden pane.
-  assert.equal(initialSettingsPane({ surface: 'office', first: 'you', focusCard: 'Gemini Decisions API', remembered: 'sound' }), 'connections');
-  assert.equal(initialSettingsPane({ surface: 'companion', first: 'workers', focusCard: 'Gemini Decisions API', remembered: 'models' }), 'connections');
-
-  // When focusCard is not offered on the surface (e.g. Linear on web companion), falls back cleanly to first -> remembered -> first pane.
-  assert.equal(initialSettingsPane({ surface: 'companion', first: 'models', focusCard: 'Linear', remembered: 'office' }), 'models');
-  assert.equal(initialSettingsPane({ surface: 'companion', focusCard: 'Linear', remembered: 'office' }), 'office');
-  assert.equal(initialSettingsPane({ surface: 'companion', focusCard: 'Linear', remembered: 'you' }), 'appearance');
+test('initialSettingsPane prefers an explicit or remembered pane offered on the surface', () => {
+  assert.equal(initialSettingsPane({ surface: 'companion', first: 'models', remembered: 'office' }), 'models');
+  assert.equal(initialSettingsPane({ surface: 'companion', first: 'you', remembered: 'office' }), 'office');
+  assert.equal(initialSettingsPane({ surface: 'companion', remembered: 'you' }), 'appearance');
   assert.equal(initialSettingsPane({ surface: 'office', first: 'appearance' }), 'you', 'the office has no Appearance pane');
-
-  // Without focusCard, preserves first -> remembered -> surface's first pane.
   assert.equal(initialSettingsPane({ surface: 'office', first: 'graphics', remembered: 'you' }), 'graphics');
   assert.equal(initialSettingsPane({ surface: 'office', remembered: 'sound' }), 'sound');
   assert.equal(initialSettingsPane({ surface: 'office' }), 'you');

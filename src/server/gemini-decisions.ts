@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fingerprintGeminiKey, GEMINI_DECISIONS_MODEL, isValidGeminiApiKey } from '../shared/gemini-vibes.js';
+import { fingerprintGeminiKey, GEMINI_DECISIONS_MODEL, isValidGeminiApiKey } from '../shared/gemini-decisions.js';
 
 const GEMINI_DECISIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -19,17 +19,9 @@ export type DecisionQuestion =
       type: 'choice';
       instructions: string;
       criteria: Record<string, string>;
-    }
-  | {
-      type: 'score';
-      instructions: string;
-      criteria: string[];
     };
 
-export type DecisionAnswer =
-  | { type: 'noul'; noul: number; confidence: number }
-  | { type: 'choice'; choice: string; probabilities: Record<string, number>; confidence: number }
-  | { type: 'score'; score: number; legend: Record<string, string>; probabilities: Record<string, number>; confidence: number };
+export type DecisionAnswer = { type: 'noul'; noul: number; confidence: number } | { type: 'choice'; choice: string; probabilities: Record<string, number>; confidence: number };
 
 export interface GeminiDecisionResult {
   ok: true;
@@ -118,21 +110,6 @@ function parseAnswer(raw: unknown): DecisionAnswer | null {
       }
     }
     return { type: 'choice', choice: a.choice, probabilities: probs, confidence };
-  }
-  if (a.type === 'score' && typeof a.score === 'number' && Number.isFinite(a.score)) {
-    const probs: Record<string, number> = {};
-    if (a.probabilities && typeof a.probabilities === 'object') {
-      for (const [k, v] of Object.entries(a.probabilities as Record<string, unknown>)) {
-        if (typeof v === 'number' && Number.isFinite(v)) probs[k] = Math.max(0, Math.min(1, v));
-      }
-    }
-    const legend: Record<string, string> = {};
-    if (a.legend && typeof a.legend === 'object') {
-      for (const [k, v] of Object.entries(a.legend as Record<string, unknown>)) {
-        if (typeof v === 'string') legend[k] = v;
-      }
-    }
-    return { type: 'score', score: a.score, legend, probabilities: probs, confidence };
   }
   return null;
 }
@@ -263,14 +240,14 @@ export async function callGeminiDecisions(init: CallGeminiDecisionsInit): Promis
 export async function probeGeminiKey(
   apiKey: string,
   opts: { fetchImpl?: FetchLike; timeoutMs?: number; signal?: AbortSignal; now?: () => number } = {},
-): Promise<{ ok: true; latencyMs: number; inputTokens: number } | { ok: false; error: string; keyRejected?: boolean }> {
+): Promise<{ ok: true; latencyMs: number } | { ok: false; error: string; keyRejected?: boolean }> {
   const res = await callGeminiDecisions({
     apiKey,
-    input: 'Floor check: Worker Byte is seated at Desk 1 editing tests.',
+    input: 'Connection check: the service is ready.',
     questions: {
       ready: {
         type: 'noul',
-        instructions: 'Is Worker Byte actively working at a desk in this floor check?',
+        instructions: 'Does the connection check say the service is ready?',
       },
     },
     ...opts,
@@ -279,12 +256,11 @@ export async function probeGeminiKey(
   if (res.blockedReason || !res.answers.ready) {
     return { ok: false, error: res.blockedReason ? `Blocked by safety filter (${res.blockedReason}).` : 'Gemini Decisions returned no answer.' };
   }
-  return { ok: true, latencyMs: res.latencyMs, inputTokens: res.inputTokens };
+  return { ok: true, latencyMs: res.latencyMs };
 }
 
 interface PersistedGeminiData {
   apiKey?: string;
-  vibesOn?: boolean;
   wakeFilterOn?: boolean;
   at?: number;
   by?: string;
@@ -292,14 +268,10 @@ interface PersistedGeminiData {
   rejected?: string;
 }
 
-/**
- * Office-wide `.droid-office/gemini.json` (mode `0600`). The raw API key never leaves the server;
- * clients only see `connected`, `fingerprint`, `vibesOn` and live telemetry.
- */
+/** Office-wide `.droid-office/gemini.json` (mode `0600`); clients never see the raw key. */
 export class GeminiDecisionsStore {
   private readonly file: string;
   private savedKey?: string;
-  private vibes = true;
   private wakeFilter = true;
   private connectedAt?: number;
   private connectedBy?: string;
@@ -312,7 +284,6 @@ export class GeminiDecisionsStore {
       const raw = JSON.parse(readFileSync(this.file, 'utf8')) as PersistedGeminiData | null;
       if (raw && typeof raw === 'object') {
         if (isValidGeminiApiKey(raw.apiKey)) this.savedKey = raw.apiKey.trim();
-        if (typeof raw.vibesOn === 'boolean') this.vibes = raw.vibesOn;
         if (typeof raw.wakeFilterOn === 'boolean') this.wakeFilter = raw.wakeFilterOn;
         if (typeof raw.at === 'number' && Number.isFinite(raw.at)) this.connectedAt = raw.at;
         if (typeof raw.by === 'string' && raw.by) this.connectedBy = raw.by;
@@ -331,11 +302,6 @@ export class GeminiDecisionsStore {
   connected(): boolean {
     return Boolean(this.savedKey);
   }
-
-  vibesOn(): boolean {
-    return this.vibes;
-  }
-
   wakeFilterOn(): boolean {
     return this.wakeFilter;
   }
@@ -376,15 +342,6 @@ export class GeminiDecisionsStore {
     if (this.savedKey) void this.persist();
   }
 
-  setVibesOn(on: boolean): string | undefined {
-    if (this.vibes === on) return undefined;
-    const prev = this.vibes;
-    this.vibes = on;
-    const err = this.persist();
-    if (err) this.vibes = prev;
-    return err;
-  }
-
   setWakeFilterOn(on: boolean): string | undefined {
     if (this.wakeFilter === on) return undefined;
     const prev = this.wakeFilter;
@@ -409,7 +366,6 @@ export class GeminiDecisionsStore {
   private snapshot(): PersistedGeminiData {
     return {
       apiKey: this.savedKey,
-      vibesOn: this.vibes,
       wakeFilterOn: this.wakeFilter,
       at: this.connectedAt,
       by: this.connectedBy,
@@ -420,7 +376,6 @@ export class GeminiDecisionsStore {
 
   private restore(s: PersistedGeminiData): void {
     this.savedKey = s.apiKey;
-    this.vibes = s.vibesOn ?? true;
     this.wakeFilter = s.wakeFilterOn ?? true;
     this.connectedAt = s.at;
     this.connectedBy = s.by;
@@ -431,7 +386,6 @@ export class GeminiDecisionsStore {
   private persist(): string | undefined {
     const temp = `${this.file}.${randomUUID()}.tmp`;
     const disk: PersistedGeminiData = {
-      vibesOn: this.vibes,
       wakeFilterOn: this.wakeFilter,
       ...(this.savedKey ? { apiKey: this.savedKey } : {}),
       ...(this.connectedAt !== undefined ? { at: this.connectedAt } : {}),

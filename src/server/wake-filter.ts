@@ -5,7 +5,7 @@
 // deterministic guardrails and two agreeing high-confidence answers) coach the sender instead.
 // Every failure delivers exactly as before.
 
-import { emptyWakeFilterTelemetry, isWakeTraffic, WAKE_TRAFFIC, type WakeFilterTelemetry, type WakeTraffic } from '../shared/gemini-vibes.js';
+import { emptyWakeFilterTelemetry, isWakeTraffic, WAKE_TRAFFIC, type WakeFilterTelemetry, type WakeTraffic } from '../shared/gemini-decisions.js';
 import { callGeminiDecisions, type DecisionAnswer, type DecisionQuestion, type FetchLike, type GeminiDecisionsStore, redactGeminiSecrets } from './gemini-decisions.js';
 
 export type WakeChannel = 'team_report' | 'done' | 'lead_notify' | 'team_note' | 'visit_tell';
