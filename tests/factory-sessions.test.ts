@@ -150,6 +150,44 @@ test('polling: two pages, each session’s credits read a few at a time with run
   assert.ok(!existsSync(path.join(dir, 'factory-credits.json')));
 });
 
+test('list credits skip idle detail reads and never double count a lagging detail or cached page', async () => {
+  let now = T0;
+  let total = 35;
+  const row = (id: string, credits?: number, status = 'idle') => ({ sessionId: id, status, updatedAt: T0, factoryCredits: credits });
+  const f = factory({
+    '/api/v0/sessions': (url) =>
+      url.searchParams.has('cursor')
+        ? json(200, { sessions: [row('other', 8), row('worker', 999)] })
+        : json(200, { sessions: [row('worker', total), row('zero', 0), row('missing'), row('busy', 4, 'pending')], pagination: { hasMore: true, nextCursor: 'next' } }),
+    '/api/v0/sessions/worker': () => json(200, row('worker', 32)),
+    '/api/v0/sessions/missing': () => json(200, row('missing', 7)),
+    '/api/v0/sessions/busy': () => json(200, row('busy', 5, 'running')),
+    'POST /api/v0/sessions/zero/messages': () => json(200, { messageId: 'mm', status: 'running' }),
+    'GET /api/v0/sessions/zero': () => json(200, row('zero', 0, 'pending')),
+  });
+  const feature = new SessionsFeature(host(), { now: () => now, officeSessions: () => [{ sessionId: 'worker', workerId: 'w', name: 'Pixel' }] });
+  await feature.poll(f.api);
+  assert.deepEqual(f.seen.filter((s) => s.includes('/sessions/')).sort(), ['GET /api/v0/sessions/busy', 'GET /api/v0/sessions/missing', 'GET /api/v0/sessions/worker']);
+  const initial = feature.state();
+  assert.equal(initial.credits.today, 55);
+  assert.equal(initial.office.worker.credits, 35, 'a lagging detail cannot lower the worker’s total');
+  assert.equal(initial.items.find((s) => s.id === 'busy')?.status, 'running', 'fresh detail still decides status');
+  assert.equal(initial.items.find((s) => s.id === 'zero')?.credits, 0);
+  await call(route(feature, 'POST', '/:id/messages'), { api: f.api, params: { id: 'zero' }, json: async () => ({ text: 'Continue' }) });
+  total = 44;
+  now += 1000;
+  await feature.poll(f.api);
+  assert.equal(feature.state().items.find((s) => s.id === 'zero')?.status, 'pending', 'after sending, read detail even though the list still says idle');
+  assert.equal(feature.state().office.worker.credits, 44);
+  assert.equal(feature.state().items.find((s) => s.id === 'worker')?.credits, 44);
+  assert.equal(feature.state().credits.today, 64);
+  assert.equal(feature.ledger.snapshot().seen.other.at, T0, 'the cached second page was not observed again');
+  feature.forget('worker');
+  total = 80;
+  await feature.poll(f.api);
+  assert.equal(feature.state().credits.today, 64, 'Factory may still list a deleted session');
+});
+
 test('polling: a 401 on a single session stops the poll; anything else waits for later; the list failing keeps the last data', async () => {
   let mode: 'ok' | '401' | '500' = 'ok';
   const f = factory({

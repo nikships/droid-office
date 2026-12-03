@@ -474,7 +474,10 @@ const CATALOGUE: DroidModelCatalogue = {
 };
 
 test('models_list includes Droid-disabled, disabled subscription and disallowed models without changing team_models', async (t) => {
-  const r = rig(t, { models: async () => ({ ...CATALOGUE, disabledModels: [{ id: 'off-model', displayName: 'Off', disabled: true }] }), availability: (id) => (id === 'custom:mine' ? { state: 'disabled', provider: 'grok' } : undefined) });
+  const r = rig(t, {
+    models: async () => ({ ...CATALOGUE, disabledModels: [{ id: 'off-model', displayName: 'Off', disabled: true, disabledReason: 'Disabled by admin' }] }),
+    availability: (id) => (id === 'custom:mine' ? { state: 'disabled', provider: 'grok' } : undefined),
+  });
   const allowed = (await r.call('lead', { action: 'models' })).body.models;
   assert.equal(
     allowed.find((m: { id: string }) => m.id === 'old'),
@@ -492,10 +495,18 @@ test('models_list includes Droid-disabled, disabled subscription and disallowed 
   assert.equal(all.find((m: { id: string }) => m.id === 'glm-5.3-flash').enabled, false);
   assert.equal(all.find((m: { id: string }) => m.id === 'claude-opus-5-5').enabled, false, 'a default model outside the allowlist is also disallowed');
   assert.equal(all.find((m: { id: string }) => m.id === 'off-model').enabled, false);
-  assert.match(all.find((m: { id: string }) => m.id === 'off-model').cannotRun, /Switched off in Droid/);
+  assert.equal(all.find((m: { id: string }) => m.id === 'off-model').cannotRun, 'Disabled by admin');
   r.settings.models = [{ id: 'custom:mine' }, { id: 'claude-opus-5-5' }];
   const withAllowedDefault = (await r.call('lead', { action: 'models_list' })).body.models;
   assert.equal(withAllowedDefault.find((m: { id: string }) => m.id === 'claude-opus-5-5').enabled, true);
+  r.settings.models.push({ id: 'off-model' });
+  r.fake.officeDefault = { model: 'off-model' };
+  const selectable = (await r.call('lead', { action: 'models' })).body;
+  assert.equal(
+    selectable.models.some((m: { id: string }) => m.id === 'off-model'),
+    false,
+  );
+  assert.equal(selectable.defaultModel, undefined);
 });
 
 test('team status measures idle time from state transitions and preserves it across restore', async (t) => {

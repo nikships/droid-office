@@ -315,14 +315,18 @@ test('SDK refuses missing Droid or Office key instead of falling back to the per
   await assert.rejects(noKey.generate({ text: 'assistant: Checking tests' }, WORKER_LABEL_DEFAULTS, controller.signal), /Connect a Factory API key/);
 });
 
-test('a failed isolated process removes its temporary HOME and never copies profile configuration', { skip: process.platform === 'win32' }, async (t) => {
+test('a failed isolated process reports a local Droid error and removes its temporary HOME', { skip: process.platform === 'win32' }, async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'office-label-process-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const observed = path.join(root, 'home');
   const droid = path.join(root, 'droid');
-  await writeFile(droid, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(observed)}, process.env.HOME);\nprocess.exit(1);\n`, { mode: 0o700 });
   const model = new WorkerLabelModel({ droid: () => droid, key: () => 'ci-key', system: () => 'Labels only' });
-  await assert.rejects(model.generate({ text: 'assistant: Checking cleanup' }, WORKER_LABEL_DEFAULTS, new AbortController().signal), LabelModelError);
+  const generate = () => model.generate({ text: 'assistant: Checking cleanup' }, WORKER_LABEL_DEFAULTS, new AbortController().signal);
+  // A resolved path may no longer exist by the time the SDK tries to spawn it.
+  const failure = { message: 'The isolated Droid process could not start or stopped unexpectedly. Check the local Droid installation.' };
+  await assert.rejects(generate(), failure);
+  await writeFile(droid, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(observed)}, process.env.HOME);\nconsole.error(process.env.FACTORY_API_KEY);\nprocess.exit(1);\n`, { mode: 0o700 });
+  await assert.rejects(generate(), failure);
   const home = await readFile(observed, 'utf8');
   assert.match(path.basename(home), /^office-worker-label-/);
   await assert.rejects(stat(home), { code: 'ENOENT' });
@@ -337,7 +341,7 @@ test('cancelling a running isolated process kills it and removes its temporary c
   const model = new WorkerLabelModel({ droid: () => droid, key: () => 'ci-key', system: () => 'Labels only' });
   const controller = new AbortController();
   const work = model.generate({ text: 'assistant: Checking cancellation' }, WORKER_LABEL_DEFAULTS, controller.signal);
-  const rejected = assert.rejects(work, LabelModelError);
+  const rejected = assert.rejects(work, /cancelled or timed out/);
   let home: string | undefined;
   while (!home) {
     home = await readFile(observed, 'utf8').catch(() => undefined);

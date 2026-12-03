@@ -50,9 +50,9 @@ export interface FactorySession {
   interactionMode?: string;
   autonomyLevel?: string;
   artifacts: FactorySessionArtifact[];
-  /** Factory credits used by the session and its subagents (only GET /sessions/{id} has them). */
+  /** Cumulative Factory credits used by the session and its subagents, when reported. */
   credits?: number;
-  /** When the office last read the session by itself (ms), which is where `credits` and a fresh `status` come from. */
+  /** When the office last read the session by itself (ms) for fresher status or missing credits. */
   fetchedAt?: number;
 }
 

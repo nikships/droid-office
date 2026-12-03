@@ -902,17 +902,17 @@ export class Team {
     const now = this.now();
     const s = this.opts.settings();
     const catalogue = await this.catalogue();
-    const known = new Map([...(catalogue?.models ?? []), ...(includeDisabled ? (catalogue?.disabledModels ?? []) : [])].map((m) => [m.id, m]));
+    const known = new Map([...(catalogue?.models ?? []), ...(catalogue?.disabledModels ?? [])].map((m) => [m.id, m]));
     const preferred = this.defaultModel(catalogue?.defaultModel);
     const allowed = modelList(s);
-    const fallback = preferred && !outsideModelList(allowed, preferred) ? preferred : undefined;
+    const fallback = preferred && !known.get(preferred)?.disabled && !outsideModelList(allowed, preferred) ? preferred : undefined;
     const factory = this.opts.factory?.();
     const describe = (id: string, m: DroidModelOption | undefined, note?: string): TeamModel => {
       const avail = this.opts.availability?.(id);
       const factoryAvailability = factory ? factoryModelAvailability(factory, m ?? { id }, now) : undefined;
       const blockedAvail = cannotRun(avail) ? avail : undefined;
       let stuck: string | undefined;
-      if (m?.disabled) stuck = 'Switched off in Droid.';
+      if (m?.disabled) stuck = m.disabledReason ?? 'Switched off in Droid.';
       else if (blockedAvail) stuck = availabilityWords(blockedAvail, now);
       else if (factoryAvailability && factoryAvailability.state !== 'ok') stuck = factoryAvailability.reason;
       const usage = this.opts.usage?.(id, now);
@@ -961,7 +961,7 @@ export class Team {
           return { ...model, enabled: !model.cannotRun && !outsideModelList(allowed, id) };
         })
       : allowed
-        ? allowed.map((a) => describe(a.id, known.get(a.id), a.note))
+        ? allowed.filter((a) => !known.get(a.id)?.disabled).map((a) => describe(a.id, known.get(a.id), a.note))
         : (catalogue?.models ?? []).filter((m) => !m.legacy).map((m) => describe(m.id, m));
     // With no allowlist, surface an unlisted configured default so the lead sees what omitting --model runs.
     if (fallback && !models.some((m) => m.id === fallback)) {

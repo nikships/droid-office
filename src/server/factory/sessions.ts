@@ -105,9 +105,8 @@ function messageBody(body: Record<string, unknown>, field = 'text'): { text: str
 }
 
 /**
- * Droid sessions: the account's last ~100 sessions (two pages of GET /sessions), each one's
- * credits and fresh status from GET /sessions/{id} (cached by its updatedAt, read a few at a time,
- * running ones and the office's own workers' first), the credits ledger (credits.ts), and the
+ * Droid sessions: the account's last ~100 sessions and their credits from GET /sessions, with
+ * detail reads for active sessions, the office's workers and missing totals, the credits ledger, and the
  * routes cloud workers and a session's transcript drive it with (docs/factory.md).
  */
 export class SessionsFeature extends SliceFeature<'sessions'> {
@@ -175,7 +174,8 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         if (!session) throw notFound('No such session');
         this.publish();
         this.ledger.save();
-        return { session: this.merged(session), ...(session.credits !== undefined ? { credits: session.credits } : {}) };
+        const merged = this.merged(session);
+        return { session: merged, ...(merged.credits !== undefined ? { credits: merged.credits } : {}) };
       },
     },
     {
@@ -282,7 +282,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     if (!this.slice.fetchedAt) this.publish();
     const r1 = await api.sessions(SESSIONS_LIMIT);
     const now = this.now();
-    let items = listOf(r1);
+    const first = listOf(r1);
+    let items = first;
+    let freshPage2 = false;
     let hasMore = !!r1?.pagination?.hasMore;
     const cursor = r1?.pagination?.nextCursor;
     if (hasMore && cursor) {
@@ -290,6 +292,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         try {
           const r2 = await api.sessions(SESSIONS_LIMIT, cursor);
           this.page2 = { at: now, items: listOf(r2), hasMore: !!r2?.pagination?.hasMore };
+          freshPage2 = true;
         } catch (err) {
           if (err instanceof FactoryError && err.status === 401) throw err;
           // The first page is what matters: keep the last second page, if any.
@@ -301,6 +304,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         hasMore = this.page2.hasMore;
       }
     } else this.page2 = undefined;
+    for (const s of freshPage2 ? items : first) if (!this.deleted.has(s.id)) this.observeCredits(s);
     this.listed = items;
     this.publish({ fetchedAt: now, error: undefined, hasMore });
     await this.readDetails(api);
@@ -323,11 +327,13 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     const now = this.now();
     const office = new Map((this.opts.officeSessions?.() ?? []).map((o) => [o.sessionId, o]));
     const wanted: { id: string; rank: number; updatedAt: number }[] = [];
-    const consider = (id: string, listedAt: number | undefined, listedLive: boolean) => {
+    const consider = (id: string, session?: FactorySession) => {
       if (this.deleted.has(id) || (this.failedUntil.get(id) ?? 0) > now) return;
       const d = this.details.get(id);
       const ours = office.get(id);
-      const running = listedLive || (!!d && live(d.session));
+      const running = (session && live(session)) || (d && live(d.session));
+      if (!ours && !running && session?.status === 'idle' && session.credits !== undefined) return;
+      const listedAt = session?.updatedAt;
       let stale = !d || (listedAt !== undefined && listedAt > d.session.updatedAt);
       if (d && running && now - d.at >= RUNNING_STALE_MS) stale = true;
       if (d && ours?.working && now - d.at >= WORKING_STALE_MS) stale = true;
@@ -337,9 +343,9 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     const listed = new Set<string>();
     for (const s of this.listed) {
       listed.add(s.id);
-      consider(s.id, s.updatedAt, live(s));
+      consider(s.id, s);
     }
-    for (const id of office.keys()) if (!listed.has(id)) consider(id, undefined, false);
+    for (const id of office.keys()) if (!listed.has(id)) consider(id);
     wanted.sort((a, b) => a.rank - b.rank || b.updatedAt - a.updatedAt);
     return wanted.slice(0, DETAIL_BUDGET).map((w) => w.id);
   }
@@ -418,22 +424,22 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   private remember(session: FactorySession) {
     const now = this.now();
     const had = this.details.get(session.id)?.session;
-    // A PATCH or a POST may not carry the credits: keep the last ones.
-    const merged = { ...had, ...session, ...(session.credits === undefined && had?.credits !== undefined ? { credits: had.credits } : {}) };
-    this.details.set(session.id, { session: merged, at: now });
+    this.details.set(session.id, { session: { ...had, ...session }, at: now });
     this.failedUntil.delete(session.id);
     this.deleted.delete(session.id);
+    this.observeCredits(session);
+  }
+
+  private observeCredits(session: FactorySession) {
     if (session.credits !== undefined) this.ledger.observe(session.id, session.credits, session.updatedAt, session.title || undefined);
   }
 
   /** A message just went to it: it's running until a read says otherwise. */
   private markLive(id: string) {
     const d = this.details.get(id);
-    if (d) d.session = { ...d.session, status: 'running' };
-    else {
-      const s = this.listed.find((x) => x.id === id);
-      if (s) this.listed = this.listed.map((x) => (x.id === id ? { ...x, status: 'running' } : x));
-    }
+    const session = d?.session ?? this.listed.find((s) => s.id === id);
+    // A list-only session needs a detail refresh even if the next list still says idle.
+    if (session) this.details.set(id, { session: { ...session, status: 'running' }, at: d?.at ?? 0 });
     this.publish();
   }
 
@@ -444,11 +450,10 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   /** A list item with what its own read said: credits, settings, and its status when that read is as new. */
   merged(s: FactorySession): FactorySession {
     const d = this.details.get(s.id);
-    if (!d) {
-      // Not read since the office started: the ledger has the total it last read.
-      const credits = s.credits ?? this.ledger.last(s.id);
-      return credits !== undefined ? { ...s, credits } : s;
-    }
+    // Credits are cumulative. Either endpoint can lag, and an on-demand list can be ahead of the ledger.
+    const last = this.ledger.last(s.id);
+    const credits = last === undefined ? s.credits : Math.max(last, s.credits ?? 0);
+    if (!d) return credits !== undefined ? { ...s, credits } : s;
     const fresh = d.session.updatedAt >= s.updatedAt;
     return {
       ...d.session,
@@ -461,7 +466,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       interactionMode: s.interactionMode ?? d.session.interactionMode,
       autonomyLevel: s.autonomyLevel ?? d.session.autonomyLevel,
       artifacts: s.artifacts.length ? s.artifacts : d.session.artifacts,
-      ...(d.session.credits !== undefined ? { credits: d.session.credits } : {}),
+      ...(credits !== undefined ? { credits } : {}),
       fetchedAt: d.at,
     };
   }
@@ -475,7 +480,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     items.sort((a, b) => b.updatedAt - a.updatedAt);
     const office: Record<string, FactoryOfficeSession> = {};
     for (const o of this.opts.officeSessions?.() ?? []) {
-      const credits = this.details.get(o.sessionId)?.session.credits ?? this.ledger.last(o.sessionId);
+      const credits = this.ledger.last(o.sessionId);
       office[o.sessionId] = { workerId: o.workerId, name: o.name, ...(o.floor ? { floor: o.floor } : {}), ...(o.color ? { color: o.color } : {}), ...(credits !== undefined ? { credits } : {}) };
     }
     this.set({ ...patch, items, office, credits: this.ledger.summary((id) => this.titleOf(id)) });

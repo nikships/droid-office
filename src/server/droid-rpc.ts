@@ -57,7 +57,17 @@ export async function askDroid(command: string, cwd: string, methods: readonly L
       .then(async () => {
         if (settled) return transport.close();
         await Promise.all(
-          methods.map((method, i) => transport.send({ factoryApiVersion: LEGACY_FACTORY_API_VERSION, factoryProtocolVersion: FACTORY_PROTOCOL_VERSION, type: 'request', jsonrpc: JSONRPC_VERSION, id: ids[i], method, params: {} })),
+          methods.map((method, i) =>
+            transport.send({
+              factoryApiVersion: LEGACY_FACTORY_API_VERSION,
+              factoryProtocolVersion: FACTORY_PROTOCOL_VERSION,
+              type: 'request',
+              jsonrpc: JSONRPC_VERSION,
+              id: ids[i],
+              method,
+              params: method === DROID_LIST.models ? { includeDisabled: true } : {},
+            }),
+          ),
         );
       })
       .catch((err: unknown) => finish(err instanceof Error ? err : new Error(String(err))));

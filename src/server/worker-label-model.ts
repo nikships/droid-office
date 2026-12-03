@@ -5,6 +5,7 @@ import {
   DroidMessageType,
   DroidServerMethod,
   FACTORY_PROTOCOL_VERSION,
+  isDroidConnectionEnded,
   JSONRPC_VERSION,
   LEGACY_FACTORY_API_VERSION,
   ProcessTransport,
@@ -84,7 +85,7 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 async function catalogue(transport: ProcessTransport, model: string, signal: AbortSignal): Promise<{ tools: { id: string; llmId: string }[]; models: { id: string; disabled?: boolean; supportedReasoningEfforts?: string[] }[] }> {
   const replies = new Map<string, Record<string, unknown>>();
   const work = new Promise<void>((resolve, reject) => {
-    transport.onError(() => reject(new LabelModelError('The isolated Droid process stopped.')));
+    transport.onError(reject);
     transport.onMessage((message) => {
       const m = message as { type?: string; id?: string; result?: Record<string, unknown>; error?: unknown };
       if (m.type !== 'response' || !m.id || !['label-tools', 'label-models'].includes(m.id)) return;
@@ -373,7 +374,9 @@ export class WorkerLabelModel {
       return result;
     } catch (error) {
       if (error instanceof LabelModelError) throw error;
-      throw new LabelModelError(signal.aborted ? 'Worker label generation was cancelled or timed out.' : 'Worker label generation failed. Check the Factory connection and selected model.');
+      if (signal.aborted) throw new LabelModelError('Worker label generation was cancelled or timed out.');
+      if (isDroidConnectionEnded(error)) throw new LabelModelError('The isolated Droid process could not start or stopped unexpectedly. Check the local Droid installation.');
+      throw new LabelModelError('Worker label generation failed. Check the Factory connection and selected model.');
     } finally {
       signal.removeEventListener('abort', abort);
       if (session) await session.close().catch(() => {});

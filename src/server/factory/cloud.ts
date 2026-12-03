@@ -160,7 +160,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   private screens = new Set<string>();
   private screenTimer?: ReturnType<typeof setTimeout>;
   /** Each session's waiting AskUser, by session id, with the answers the owner has given so far. */
-  private asks = new Map<string, { ask: CloudAsk; answers: string[] }>();
+  private asks = new Map<string, { ask: CloudAsk; answers: string[]; sending?: boolean }>();
 
   readonly routes: readonly FactoryRoute[] = [
     {
@@ -264,7 +264,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     // Anything but waiting on the owner means its AskUser was answered, here or elsewhere.
     if (typeof state === 'string' && state !== 'waiting_for_tool_confirmation') this.clearAsk(id);
     if (state === 'idle') {
-      if (floor.cloud.turn(info.id)?.seenBusy && info.status === 'working' && !this.waitingForAcceptance(id, floor.cloud.turn(info.id))) {
+      const turn = floor.cloud.turn(info.id);
+      if ((info.status === 'needs_input' || (turn?.seenBusy && info.status === 'working')) && !this.waitingForAcceptance(id, turn)) {
         floor.cloud.update(info.id, (_, w) => {
           w.turn = {};
         });
@@ -293,7 +294,9 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (n.type === 'settings_updated') this.streamMetadata(id, record(n.settings));
     if (n.type === 'session_title_updated') this.streamMetadata(id, {}, n.title);
     if (n.type === 'droid_working_state_changed') this.streamState(id, n.newState);
-    if (n.type === 'tool_result' && n.toolUseId && n.toolUseId === this.asks.get(id)?.ask.toolCallId) this.clearAsk(id);
+    const held = this.asks.get(id);
+    if (n.type === 'ask_user_resolved' && held && Array.isArray(n.requestIds) && n.requestIds.includes(held.ask.requestId)) this.finishAsk(id);
+    if (n.type === 'tool_result' && n.toolUseId && n.toolUseId === held?.ask.toolCallId) this.clearAsk(id);
     if (n.type === 'session_closed' || n.type === 'session_process_exited') this.clearAsk(id);
     if (n.type === 'tool_call') {
       const tool = latestTool([{ role: 'assistant', content: [n.toolUse] }]);
@@ -304,6 +307,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
         });
     }
     if (n.type === 'agent_turn_completed' && !this.waitingForAcceptance(id, floor.cloud.turn(info.id))) {
+      if (held) this.clearAsk(id);
       const messages = this.threads.messages(id);
       const reply = [...messages].reverse().find((m) => m.role === 'assistant' && m.blocks.some((b) => b.type === 'text'));
       const text = reply?.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');
@@ -327,11 +331,10 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       this.clearAsk(id);
       return;
     }
-    const held = this.asks.get(id)?.ask.requestId === ask.requestId ? this.asks.get(id) : undefined;
+    const held = this.asks.get(id);
     // A load snapshot lists the AskUser without the option descriptions its live request carried.
-    if (held) ask = { ...ask, questions: ask.questions.map((q, i) => (q.descriptions ? q : { ...q, ...(held.ask.questions[i]?.descriptions ? { descriptions: held.ask.questions[i].descriptions } : {}) })) };
-    const entry = { ask, answers: held?.answers ?? [] };
-    this.asks.set(id, entry);
+    if (held?.ask.requestId === ask.requestId) held.ask = { ...ask, questions: ask.questions.map((q, i) => (q.descriptions ? q : { ...q, descriptions: held.ask.questions[i]?.descriptions })) };
+    else this.asks.set(id, { ask, answers: [] });
     this.paintAsk(id);
   }
 
@@ -357,15 +360,24 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     });
   }
 
+  private finishAsk(id: string): void {
+    this.clearAsk(id);
+    const found = this.session(id);
+    if (!found) return;
+    if (found.info.status === 'needs_input') found.floor.cloud.setStatus(found.info.id, 'working');
+    this.opts.onThreadChange?.(found.info.id);
+  }
+
   /**
    * The owner's answer to the question a cloud worker's menu shows: held until the last question is
    * answered, then all of them go to its session together. Undefined when it was taken, else why not.
    */
-  answer(id: string, shown: Menu, reply: AskReply): string | undefined {
+  async answer(id: string, shown: Menu, reply: AskReply): Promise<string | undefined> {
     const found = this.find(id);
     const sessionId = found?.info.sessionId;
     const entry = sessionId ? this.asks.get(sessionId) : undefined;
-    if (!found || !sessionId || !entry) return 'The question changed or was already answered. Your answer was not sent.';
+    if (!found || !sessionId || !entry || !this.stream) return 'The question changed or was already answered. Your answer was not sent.';
+    if (entry.sending) return 'The office is already sending this answer.';
     const result = askAnswer(found.info.cloud?.menu, shown, reply);
     if ('error' in result) return result.error;
     const answers = [...entry.answers, result.answer];
@@ -374,16 +386,21 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       this.paintAsk(sessionId);
       return undefined;
     }
-    const sent = this.stream?.answer(
-      sessionId,
-      entry.ask.requestId,
-      entry.ask.questions.map((q, i) => ({ index: q.index, question: q.question, answer: answers[i]! })),
-    );
-    if (!sent) return `The office lost its link to ${found.info.cloud?.computerName ?? 'its computer'}. Nothing was sent; try again in a moment.`;
-    this.clearAsk(sessionId);
-    found.floor.cloud.setStatus(found.info.id, 'working');
-    this.opts.onThreadChange?.(found.info.id);
-    return undefined;
+    entry.sending = true;
+    try {
+      const outcome = await this.stream.answer(
+        sessionId,
+        entry.ask.requestId,
+        entry.ask.questions.map((q, i) => ({ index: q.index, question: q.question, answer: answers[i]! })),
+      );
+      if (this.asks.get(sessionId) === entry) this.finishAsk(sessionId);
+      return outcome === 'stale' ? 'This question is no longer pending in Factory.' : undefined;
+    } catch (error) {
+      if (error instanceof FactoryError && (error.status === 403 || error.status === 503)) return 'Factory cannot take this answer over its API. Answer in Factory or try again when the relay reconnects.';
+      return 'Factory did not confirm the answer. Check the Factory session before trying again.';
+    } finally {
+      entry.sending = false;
+    }
   }
 
   /** A prompt the office sent stays open until the stream shows it arrived: an earlier turn's completion doesn't end it. */
@@ -774,6 +791,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const sid = info.sessionId;
     if (sid) {
       this.threads.forget(sid);
+      this.asks.delete(sid);
       this.streamRevisions.delete(sid);
       this.acceptedAt.delete(sid);
       this.screens.delete(sid);
@@ -1071,8 +1089,12 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
         if (!msg.menu || typeof msg.menu !== 'object') error = 'The question changed or was already answered. Your answer was not sent.';
         else if (msg.choices !== undefined && !hasChoices) error = 'Send checkbox selections as numbered choices.';
         else if (hasChoice ? hasChoices || hasText : !hasChoices && !hasText) error = 'Send one choice, a checkbox selection, or a typed answer.';
-        else error = feature.answer(info.id, msg.menu, { ...(hasChoice ? { choice: msg.choice } : {}), ...(hasChoices ? { choices: msg.choices } : {}), ...(hasText ? { text: msg.text } : {}) });
-        ctx.done?.(error, info.id);
+        if (error) ctx.done?.(error, info.id);
+        else
+          void feature.answer(info.id, msg.menu, { ...(hasChoice ? { choice: msg.choice } : {}), ...(hasChoices ? { choices: msg.choices } : {}), ...(hasText ? { text: msg.text } : {}) }).then(
+            (why) => ctx.done?.(why, info.id),
+            () => ctx.done?.('The office could not confirm the answer.', info.id),
+          );
         break;
       }
       case 'worker.resume':

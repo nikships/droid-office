@@ -182,6 +182,7 @@ export const CLOUD_HIRE_CONFIRM_MS = CLOUD_INSTANCE_MAX_MS + 2 * 60_000;
  */
 export function cloudStatus(session: { status: string; messageCount?: number }, turn: CloudTurn, now: number): { status?: WorkerStatus; turn: CloudTurn } {
   if (session.status === 'running' || session.status === 'pending') return { status: 'working', turn: { ...turn, seenBusy: true } };
+  if (session.status !== 'idle') return { turn };
   if (turn.sentAt !== undefined) {
     // The count moving is not enough: the sent message itself appends to it. Done comes from the
     // session being seen busy, a reply in the transcript (the caller checks), or the settle time.

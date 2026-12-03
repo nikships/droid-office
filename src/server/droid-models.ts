@@ -18,6 +18,7 @@ export interface DroidModelOption {
   custom?: true;
   /** Listed by Droid but switched off; exposed only through the full discovery catalogue. */
   disabled?: true;
+  disabledReason?: string;
   /** A model droid still runs but has replaced or deprecated. */
   legacy?: true;
   defaultReasoningEffort?: AgentEffort;
@@ -166,11 +167,13 @@ export function parseDroidModelList(list: unknown[], includeDisabled = false): D
     const provider = oneLine(e.modelProvider, 40);
     const tokenMultiplier = multiplier(e.tokenMultiplier);
     const promo = oneLine(e.promoLabel, 80);
+    const disabledReason = e.disabled === true ? oneLine(e.disabledReason, 200) : undefined;
     groups[custom ? 0 : legacy ? 2 : 1].push({
       id: e.id,
       displayName: displayName(e.displayName, e.id),
       ...(custom ? { custom: true as const } : {}),
       ...(e.disabled === true ? { disabled: true as const } : {}),
+      ...(disabledReason ? { disabledReason } : {}),
       ...(legacy ? { legacy: true as const } : {}),
       ...(fallback ? { defaultReasoningEffort: fallback } : {}),
       ...(supported ? { supportedReasoningEfforts: supported } : {}),
@@ -189,7 +192,7 @@ export type DroidModelLister = (command: string, cwd: string) => Promise<unknown
 
 /**
  * `droid exec` in stream-jsonrpc mode answers `droid.list_models` without starting a session or
- * calling a model: it is the same list the droid CLI's model picker shows, built-in and custom.
+ * calling a model: selectable models for pickers and disabled entries for discovery.
  */
 export const listDroidModels: DroidModelLister = async (command, cwd) => {
   const [result] = await askDroid(command, cwd, [DROID_LIST.models]);

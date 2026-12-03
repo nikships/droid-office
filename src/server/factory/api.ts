@@ -1,3 +1,4 @@
+import type { ListSessionsResponse } from '@factory/droid-sdk/api';
 import { redact } from '../jira.js';
 
 /** Factory's public API; billing uses `/api` rather than `/api/v0`. */
@@ -187,7 +188,7 @@ export class FactoryApi {
     return this.get(`/computers/${encodeURIComponent(computerId)}/metrics`, { start: start?.toISOString() });
   }
 
-  sessions(limit: number, cursor?: string): Promise<{ sessions?: unknown[]; pagination?: { hasMore?: boolean; nextCursor?: string | null } }> {
+  sessions(limit: number, cursor?: string): Promise<ListSessionsResponse> {
     return this.get('/sessions', { limit: Math.max(1, Math.min(100, Math.round(limit))), cursor });
   }
 

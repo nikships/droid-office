@@ -1,5 +1,6 @@
 import { createWebSocketDaemonClient, MachineType, SDK_VERSION } from '@factory/droid-sdk';
-import type { FactoryApi } from './api.js';
+import type { AnswerSessionElicitationResponse } from '@factory/droid-sdk/api';
+import { FactoryError, type FactoryApi } from './api.js';
 import { cloudAsk, type CloudAsk } from './cloud-ask.js';
 import { record } from './cloud-stream-messages.js';
 
@@ -61,7 +62,7 @@ interface Connection {
   loaded: Set<string>;
   client?: CloudStreamClient;
   connecting?: Promise<void>;
-  loading?: { sessionId: string } & Superseded;
+  loading?: { sessionId: string; liveAsk: boolean; resolved: Set<string>; endedTools: Set<string> } & Superseded;
   ready: boolean;
   failures: number;
   retryAt: number;
@@ -113,12 +114,29 @@ export class CloudStream {
     return undefined;
   }
 
-  /** Answers the AskUser `requestId` a session waits on; false when its relay isn't connected. Fire and forget, as the daemon takes it. */
-  answer(sessionId: string, requestId: string, answers: { index: number; question: string; answer: string }[]): boolean {
+  /** A relay send is fire-and-forget. Only fall back to REST if no relay send was attempted. */
+  async answer(sessionId: string, requestId: string, answers: { index: number; question: string; answer: string }[]): Promise<'sent' | 'stale'> {
+    const api = this.opts.api();
+    const key = this.credential;
+    if (!api || !key || key !== this.opts.key()) throw new Error('The office is not connected to Factory.');
     const client = this.ready(sessionId);
-    if (!client) return false;
-    client.sendAskUserResponse(requestId, { sessionId, answers });
-    return true;
+    if (client) {
+      client.sendAskUserResponse(requestId, { sessionId, answers });
+      return 'sent';
+    }
+    let outcome: 'sent' | 'stale' = 'sent';
+    try {
+      const result = await api.post<AnswerSessionElicitationResponse>(`/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(requestId)}`, { answers });
+      if (result?.requestId !== requestId) throw new Error('Factory did not confirm the answer to this question.');
+    } catch (error) {
+      if (!(error instanceof FactoryError && error.status === 409)) throw error;
+      outcome = 'stale';
+    }
+    // The relay can reconnect and start loading an older snapshot while the POST is in flight.
+    for (const c of this.connections.values()) {
+      if (this.current(c, key) && c.loading?.sessionId === sessionId) c.loading.resolved.add(requestId);
+    }
+    return outcome;
   }
 
   /** Called immediately on office credential changes, and periodically for workers and retries. */
@@ -224,12 +242,30 @@ export class CloudStream {
           const params = record(message.params);
           if (message.type === 'request' && message.method === 'daemon.ask_user' && typeof params.sessionId === 'string' && c.sessions.has(params.sessionId)) {
             const ask = cloudAsk(message.id, params);
-            if (ask) this.opts.ask?.(params.sessionId, ask);
+            if (ask) {
+              if (c.loading?.sessionId === params.sessionId) {
+                c.loading.liveAsk = true;
+                c.loading.state = true;
+              }
+              this.opts.ask?.(params.sessionId, ask);
+            }
             return;
           }
           if (message.type !== 'notification' || message.method !== 'daemon.session_notification' || typeof params.sessionId !== 'string' || !c.sessions.has(params.sessionId)) return;
           const n = record(params.notification);
-          if (c.loading?.sessionId === params.sessionId) c.loading[supersedes(n.type)] = true;
+          if (c.loading?.sessionId === params.sessionId) {
+            if (n.type === 'ask_user_resolved') {
+              if (Array.isArray(n.requestIds)) for (const id of n.requestIds) if (typeof id === 'string') c.loading.resolved.add(id);
+            } else c.loading[supersedes(n.type)] = true;
+            if (n.type === 'tool_result' && typeof n.toolUseId === 'string') c.loading.endedTools.add(n.toolUseId);
+            if (
+              n.type === 'agent_turn_completed' ||
+              n.type === 'session_closed' ||
+              n.type === 'session_process_exited' ||
+              (n.type === 'droid_working_state_changed' && typeof n.newState === 'string' && n.newState !== 'waiting_for_tool_confirmation')
+            )
+              c.loading.liveAsk = true;
+          }
           if (['session_process_exited', 'session_inactivity', 'session_closed', 'session_unsubscribed'].includes(String(n.type))) c.loaded.delete(params.sessionId);
           this.opts.notification(params.sessionId, n);
         });
@@ -243,17 +279,28 @@ export class CloudStream {
       if (!client) return;
       for (const sessionId of c.sessions) {
         if (c.loaded.has(sessionId)) continue;
-        const loading = { sessionId, settings: false, title: false, state: false };
+        const loading = { sessionId, settings: false, title: false, state: false, liveAsk: false, resolved: new Set<string>(), endedTools: new Set<string>() };
         c.loading = loading;
         const snapshot = await client.loadSession({ sessionId, token: key, messageLimit: 100 });
         if (!this.current(c, key, client)) return;
         c.loading = undefined;
         if (!c.sessions.has(sessionId)) continue;
         const loaded = record(snapshot);
-        this.opts.snapshot(sessionId, loaded, { settings: loading.settings, title: loading.title, state: loading.state });
+        let ask: CloudAsk | undefined;
+        let settled = false;
+        for (const raw of Array.isArray(loaded.pendingAskUserRequests) ? loaded.pendingAskUserRequests : []) {
+          const p = record(raw);
+          const candidate = cloudAsk(p.requestId, p);
+          if (!candidate) continue;
+          if (loading.resolved.has(candidate.requestId) || loading.endedTools.has(candidate.toolCallId)) settled = true;
+          else ask = candidate;
+        }
+        // A resolved question invalidates only its own wait, not one for a separate permission or picker.
+        const otherWait = [loaded.pendingPermissions, loaded.pendingPickOptionsRequests].some((items) => Array.isArray(items) && items.some((p) => record(p).blocking !== false));
+        const staleWait = settled && !ask && !otherWait && loaded.workingState === 'waiting_for_tool_confirmation';
+        this.opts.snapshot(sessionId, loaded, { settings: loading.settings, title: loading.title, state: loading.state || staleWait });
         c.loaded.add(sessionId);
-        const pending = Array.isArray(loaded.pendingAskUserRequests) ? record(loaded.pendingAskUserRequests.at(-1)) : undefined;
-        this.opts.ask?.(sessionId, pending ? cloudAsk(pending.requestId, pending) : undefined);
+        if (!loading.liveAsk) this.opts.ask?.(sessionId, ask);
       }
       c.failures = 0;
       c.warned = false;
