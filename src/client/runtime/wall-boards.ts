@@ -74,7 +74,7 @@ export function mountWallBoards(host: WallBoardsHost) {
   };
   mountBoard(office.fleetScreen, computeWall.fleet, () => {}, []);
   mountBoard(office.machineScreen, computeWall.machine, renderMachineBoard, ['machine', 'factory']);
-  mountBoard(office.proxyScreen, quotaWall.texture, () => renderQuotaBoard(), ['subscriptions', 'factory', 'setup']);
+  mountBoard(office.proxyScreen, quotaWall.texture, () => renderQuotaBoard(), ['subscriptions', 'factory']);
   setInterval(() => renderQuotaBoard(), 10_000);
   // Ages and asleep-ness move on by themselves; the wall paints only when what it says changed.
   setInterval(renderMachineBoard, 30_000);

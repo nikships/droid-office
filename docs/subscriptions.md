@@ -8,6 +8,8 @@ Three things stand between a fresh Mac and a first worker, and the office does e
 2. **A Factory account**. Sign in through Droid's own device flow.
 3. **Subscriptions** (optional, macOS on Apple silicon): the owner's Claude, ChatGPT and other plans, served to Droid by [DroidProxy](https://github.com/nikships/droidproxy), a small menu-bar app. The office installs and drives DroidProxy, connects accounts and puts their models into Droid.
 
+**Upgrading from no-account setup:** The old setting no longer pauses integrations. Saved Factory and Artificial Analysis keys can resume background requests; enabled Gemini features can send worker output or team messages without another sign-in. To keep those integrations disconnected, quit the old office before upgrading and move its `factory.json`, `artificial-analysis.json`, and `gemini.json` out of the office’s `.droid-office/` directory into a secure backup. Reconnect only the services you want under **Settings → Connections**. Custom models and onboarding progress are preserved.
+
 ## Factory subscription limits
 
 Factory's own Standard and Droid Core token windows are a separate quota source from DroidProxy. The office reads them through its Factory connection on every supported platform, even without DroidProxy installed. See [Factory limits and overage](factory.md#limits-and-overage) for the API and eligibility rules.
