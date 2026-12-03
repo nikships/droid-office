@@ -29,6 +29,19 @@ The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/c
 
 Floor chat uses the same glass tint and blur as the floor sidebar, including when chat sits below the workspace on narrow screens.
 
+### Motion in the artwork
+
+The stage maps the window back into the bundled painting's crop. A 512 × 286 lighting texture lets glass bend the city's neon and metal pick up the color of the forge without keeping another full-size wallpaper on the GPU. Scene-specific actors disappear on a custom wallpaper or no wallpaper; ambient weather and particles remain. OG has no stage.
+
+- **Orbital Foundry:** a textured shuttle coasts across the original ring aperture. The trusses occlude its hull, the viewing angle changes along the pass, and low-angle sunlight catches the tiles. Only Foundry with its bundled artwork loads the model. `foundry-orbiter.glb` combines the body, payload doors, engine bells and thrusters from [NASA’s Space Shuttle (D) model](https://github.com/nasa/NASA-3D-Resources/tree/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Models/Space%20Shuttle%20(D)).
+- **Neo Tokyo:** city lights refract through sliding beads on the window. Rain falls beyond the mullions and sill, leaving the desk dry.
+- **Nightly Orbit:** a rotating, cratered moon sets behind the planet. Two auroral curtains fold at different depths above the horizon.
+- **Kyoto Firefly:** koi flex and turn beneath the pond surface; wakes disturb the lantern reflections while fireflies hover above the water.
+- **Abyssal:** two jellyfish pulse at different depths. The bells refract the light behind them, tentacles trail each stroke, and caustics move across rock ledges.
+- **Astral Cathedral:** faceted fragments orbit the suspended monoliths. The nearest surfaces catch amber light, mist drifts between arches, and the moving light reflects off the flagstones.
+- **Sakura Mist:** curved petals fall from the painted bough and turn edge-on to the sunrise. The foreground blossoms screen smaller petals; haze stays between the distant ridges.
+- **Carbon’s Copy:** a highlight travels along the metal fold and throws off curling copper flakes. Reflected light follows the raised weave on the adjacent face.
+
 Live keeps the full device-pixel buffer and follows the display's refresh rate without a frame cap. The stage updates only the clock on steady frames, folds `plus-lighter` and `screen` overlays into premultiplied normal compositing, skips drawing when opaque `Solid` panels cover the full viewport, and stops on macOS whenever the companion window is occluded or on an inactive Space (`OcclusionWatcher` + `CompanionOcclusion`). When workspace panels cover the viewport (or on `Crystal`), glass blur and saturation are applied once to the static backdrop layer rather than via per-frame `backdrop-filter` passes, and the fragment shaders skip particle work outside exact silhouettes or where the light is far below one 8-bit color step. Compare matched frames at the same shader times and measure the running companion at the same resolution, glass level and actual drawn frame rate.
 
 ## Restraint Budget

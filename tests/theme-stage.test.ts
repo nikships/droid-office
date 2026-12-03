@@ -155,6 +155,7 @@ function rig(t: { after(fn: () => void): void }, { webgl = true } = {}): Rig {
       current = p.name;
     },
     uniform2f: (_l: unknown, w: number, h: number) => r.uploads.push({ size: [w, h], program: current }),
+    uniform4f: () => {},
     uniform1f: (_l: unknown, v: number) => {
       time = v;
     },
@@ -167,6 +168,11 @@ function rig(t: { after(fn: () => void): void }, { webgl = true } = {}): Rig {
     createVertexArray: () => ({}),
     bindVertexArray: () => {},
     deleteVertexArray: () => r.deleted.push('vao'),
+    createTexture: () => ({}),
+    bindTexture: () => {},
+    texStorage2D: () => {},
+    texParameteri: () => {},
+    deleteTexture: () => r.deleted.push('light map'),
     drawArrays: () => r.draws.push({ program: current, time, colors, count }),
     viewport: () => {},
     clearColor: () => {},
@@ -302,7 +308,7 @@ test('switching shaders swaps cached programs, and null clears to transparent', 
   stage.show(null, false);
   assert.equal(r.clears, clears + 1);
   stage.destroy();
-  assert.deepEqual(r.deleted.sort(), ['context', 'p1', 'p2', 'vao']);
+  assert.deepEqual(r.deleted.sort(), ['context', 'light map', 'p1', 'p2', 'vao']);
 });
 
 test('stageAlphaScale and stageCssBlend fold plus-lighter and screen into premultiplied normal blending', () => {
