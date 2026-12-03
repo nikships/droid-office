@@ -1,5 +1,4 @@
 import { capabilityOf } from '../../shared/factory';
-import { AIRGAPPED_REASON } from '../../shared/setup';
 import {
   CI_EVENTS,
   CI_KIND_LABEL,
@@ -88,7 +87,6 @@ const READING = 'Reading Factory…';
 
 /** What the window says instead of the workflows when it can't show them, or undefined. */
 function blocked(): string | undefined {
-  if (store.setup.airgapped) return AIRGAPPED_REASON;
   const c = store.factory.connection;
   const ci = store.factory.ci;
   if (!c.connected) return 'Connect Factory in ⚙️ Settings → Connections to see the Droid workflows in your repositories.';
@@ -444,7 +442,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
   });
 
   const offState = store.on('factory', paint);
-  const offSetup = store.on('setup', paint);
   const stopWatch = watchFactory('ci');
   // The "5m ago"s age while it stays open.
   const timer = setInterval(paint, 30_000);
@@ -460,7 +457,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
     },
     onClose: () => {
       offState();
-      offSetup();
       stopWatch();
       clearInterval(timer);
       open = undefined;

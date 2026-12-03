@@ -34,13 +34,13 @@ class FactoryOverageApiTest {
         val calls = AtomicInteger()
         serve({ exchange ->
             calls.incrementAndGet()
-            val body = """{"error":"Airgapped mode pauses Factory"}""".toByteArray()
+            val body = """{"error":"Only a Factory organization owner or manager can change overage preferences."}""".toByteArray()
             exchange.sendResponseHeaders(403, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
         }) { base ->
             val api = OfficeApi()
             val auth = OfficeAuth.Device("test-device", listOf(base))
-            assertEquals("Airgapped mode pauses Factory", api.factoryOverage(base, auth, "droidCore").exceptionOrNull()?.message)
+            assertEquals("Only a Factory organization owner or manager can change overage preferences.", api.factoryOverage(base, auth, "droidCore").exceptionOrNull()?.message)
             assertTrue(api.factoryOverage(base, auth, "invalid").isFailure)
             assertEquals(1, calls.get())
         }

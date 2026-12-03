@@ -18,7 +18,6 @@ import { PROMPTS, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_VISITS } from '../s
 import { SUBAGENT_DEFAULTS, type AgentChoice, type AgentEffort, type GhPull, type WorkerInfo } from '../src/shared/protocol.js';
 import { nextFreeSeat } from '../src/shared/layout.js';
 import { SCREEN_SETTLE_MS } from '../src/server/droid-screen.js';
-import { airgappedModelError } from '../src/server/droid-models.js';
 
 type Invocation = {
   pid: number;
@@ -245,7 +244,7 @@ process.stdin.on('end', () => {
   assert.match(output, /resized: 24 80/);
 });
 
-test('airgapped worker launches pin a configured custom model and reject hosted defaults before taking a seat', async (t) => {
+test('workers enforce model availability on hire, resume and fork and launch with the selected custom model', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);
   const previous = process.env.FAKE_AGENT_LOG;
@@ -257,9 +256,9 @@ test('airgapped worker launches pin a configured custom model and reject hosted 
   });
   const id = 'custom:droidproxy:gpt-6-sol';
   const workers = manager(f, []);
-  workers.modelGate = (model) => airgappedModelError(true, model, { models: [{ id, displayName: id, custom: true }], defaultModel: 'auto' });
-  assert.match(workers.spawn('desk-1', 'owner') as string, /configured custom model/);
-  assert.match(workers.spawn('desk-1', 'owner', undefined, false, 'agent', 'auto') as string, /configured custom model/);
+  workers.modelGate = (model) => (model === id ? undefined : 'Quota exhausted');
+  assert.match(workers.spawn('desk-1', 'owner') as string, /Quota exhausted/);
+  assert.match(workers.spawn('desk-1', 'owner', undefined, false, 'agent', 'auto') as string, /Quota exhausted/);
   assert.equal(workers.list().length, 0);
   const result = workers.spawn('desk-1', 'owner', undefined, false, 'agent', id);
   assert.notEqual(typeof result, 'string');
@@ -267,11 +266,11 @@ test('airgapped worker launches pin a configured custom model and reject hosted 
   const settingsPath = invocation.args[invocation.args.indexOf('--settings') + 1];
   assert.equal(JSON.parse(readFileSync(settingsPath, 'utf8')).sessionDefaultSettings.model, id, 'the real worker entry point receives the custom-model overlay');
   if (typeof result === 'string') return;
-  // A worker created before the switch must not restart or fork on a now-ineligible model.
+  // An existing worker must not restart or fork on an unavailable model.
   workers.halt(result.id);
   result.model = 'auto';
-  assert.match(workers.resume(result.id)!, /configured custom model/);
-  assert.match((await workers.fork(result.id, 'owner')) as string, /configured custom model/);
+  assert.match(workers.resume(result.id)!, /Quota exhausted/);
+  assert.match((await workers.fork(result.id, 'owner')) as string, /Quota exhausted/);
 });
 
 test('a plain shell gets its hook identity for worktree setup reporting; Office MCP refuses non-agents itself', async (t) => {

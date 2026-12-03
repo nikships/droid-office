@@ -193,15 +193,11 @@ test('team_note reaches only siblings it is relevant to, by model score or by na
 const capture = (answers: Record<string, DecisionAnswer>, tokens = 915) =>
   new Response(JSON.stringify({ answers, usage: { total_input_tokens: tokens, total_output_tokens: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } });
 
-function filterRig(
-  over: { on?: boolean; connected?: boolean; rejected?: string; airgapped?: boolean } = {},
-  respond: (body: { input: string; questions: Record<string, unknown> }, init: RequestInit) => Promise<Response> | Response = () => capture({}),
-) {
+function filterRig(over: { on?: boolean; connected?: boolean; rejected?: string } = {}, respond: (body: { input: string; questions: Record<string, unknown> }, init: RequestInit) => Promise<Response> | Response = () => capture({})) {
   const state = {
     on: over.on ?? true,
     connected: over.connected ?? true,
     rejected: over.rejected,
-    airgapped: over.airgapped ?? false,
     calls: 0,
     bodies: [] as { input: string; questions: Record<string, unknown> }[],
     urls: [] as string[],
@@ -211,7 +207,6 @@ function filterRig(
   let clock = 1_000_000;
   const filter = new WakeFilter({
     store: { apiKey: () => (state.connected ? KEY : undefined), connected: () => state.connected, wakeFilterOn: () => state.on, rejected: () => state.rejected },
-    airgapped: () => state.airgapped,
     now: () => (clock += 25),
     timeoutMs: 40,
     fetchImpl: async (url, init) => {
@@ -227,8 +222,8 @@ function filterRig(
   return { filter, state };
 }
 
-test('WakeFilter is off when disabled, disconnected, rejected or airgapped, and delivers as before', async () => {
-  for (const over of [{ on: false }, { connected: false }, { rejected: 'bad key' }, { airgapped: true }]) {
+test('WakeFilter is off when disabled, disconnected or rejected, and delivers as before', async () => {
+  for (const over of [{ on: false }, { connected: false }, { rejected: 'bad key' }]) {
     const { filter, state } = filterRig(over);
     assert.equal(filter.active(), false);
     const v = await filter.decide(packet());
@@ -335,7 +330,6 @@ test('noise gate tokens stay in its own telemetry and never touch the view-gated
   const broadcasts: GeminiConnectionState[] = [];
   const vibes = new OfficeVibes({
     store: new GeminiDecisionsStore(dir),
-    airgapped: () => false,
     clients: () => [],
     floors: () => [],
     floor: () => undefined,

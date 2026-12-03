@@ -1,5 +1,4 @@
 import { emptyWakeFilterTelemetry, FLOOR_MOOD_LIGHTING, GEMINI_AI_STUDIO_KEYS_URL, GEMINI_DECISIONS_MODEL } from '../../shared/gemini-vibes';
-import { AIRGAPPED_REASON } from '../../shared/setup';
 import type { Net } from '../net';
 import { store } from '../state';
 import { h, timeAgo } from './dom';
@@ -67,19 +66,12 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   const replace = h('button.btn.sm', { type: 'button' }, 'Replace key');
   const remove = h('button.btn.sm.danger', { type: 'button' }, 'Disconnect');
   const actions = h('div.row.wrap', {}, check, replace, remove);
-  const modeNote = h('p.note.info', {}, AIRGAPPED_REASON, ' Existing credentials are kept.');
 
   let busy = false;
   let replacing = false;
   let failure = '';
 
   const paint = () => {
-    modeNote.classList.toggle('hidden', !store.setup.airgapped);
-    if (store.setup.airgapped) {
-      for (const el of [intro, summary, form, vibesToggle, wakeToggle, wakeStats, liveGate, error, rejected, actions]) el.classList.add('hidden');
-      return;
-    }
-
     const g = store.gemini;
     const editing = !g.connected || replacing;
     for (const el of [summary, vibesToggle, wakeToggle, wakeStats, liveGate, rejected, actions]) el.classList.toggle('hidden', !g.connected || replacing);
@@ -188,17 +180,15 @@ export function geminiSettings(net: Net): { card: { desc: Node; below: Node[] };
   });
   const offGemini = store.on('gemini', paint);
   const offVibes = store.on('vibes', paint);
-  const offSetupMode = store.on('setup', paint);
   const timer = setInterval(paint, 30_000);
   paint();
 
   return {
-    card: { desc: h('span.stack.tight', {}, intro, summary), below: [modeNote, form, error, rejected, vibesToggle, liveGate, wakeToggle, wakeStats, actions] },
+    card: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, rejected, vibesToggle, liveGate, wakeToggle, wakeStats, actions] },
     dispose: () => {
       offSetup();
       offGemini();
       offVibes();
-      offSetupMode();
       clearInterval(timer);
     },
   };

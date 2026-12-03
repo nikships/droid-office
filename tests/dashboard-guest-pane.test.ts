@@ -411,7 +411,7 @@ test('the Orchestrator’s start screen offers its suggested dispatches only to 
   await page.screenshot({ path: '/tmp/sprocket-shots/unit-orchestrator-start.png' });
 
   // Blocked by the owner's setup: the owner reads why and gets Settings; a guest reads only that it isn't available.
-  const why = 'Droid isn’t ready on this computer. Install it, then sign in or add a custom model in airgapped mode from ⚙️ Settings → Connections → Droid.';
+  const why = 'Droid isn’t ready on this computer. Install it and sign in from ⚙️ Settings → Connections → Droid.';
   await page.evaluate((why) => {
     const w = window as any;
     w.mission = { orchestrator: { settings: { on: true }, team: [], blocked: why }, bots: [] };

@@ -4,10 +4,8 @@ import type { Floor } from '../floor.js';
 import type { Orchestrator } from '../orchestrator.js';
 import type { WorkerThreadReader } from '../worker-thread.js';
 import { sendDownload, type mountFactory } from '../factory/index.js';
-import type { Setup } from '../setup/index.js';
 import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
-import { AIRGAPPED_REASON } from '../../shared/setup.js';
 import { DROP_MAX_BYTES } from '../../shared/drops.js';
 import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_BYTES, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_LIMITS_TEXT } from '../../shared/floor-chat.js';
 import { UPLOAD_MAX_BYTES } from '../../shared/decor.js';
@@ -47,13 +45,12 @@ interface FloorHttpContext {
   workerFloor(id: string): Floor | undefined;
   workerThreads: WorkerThreadReader;
   factory: ReturnType<typeof mountFactory>;
-  setup: Setup;
   whiteboardRequest: ReturnType<typeof createWhiteboardRuntime>['whiteboardRequest'];
   openFile?: typeof openTerminalFile;
 }
 
 /** Authenticated floor resources: terminals, boards, docs, integrations and uploads. */
-export function createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, setup, whiteboardRequest, openFile = openTerminalFile }: FloorHttpContext) {
+export function createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, whiteboardRequest, openFile = openTerminalFile }: FloorHttpContext) {
   const threadWorkspace = new ThreadWorkspace();
   const terminalPaths = new TerminalPaths();
   const resolveThreadCwd = (workerId: string, floor: Floor | undefined): string | undefined => {
@@ -244,7 +241,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const target = mission ? orchestrator.workers : floor?.workers;
       const worker = shellDrop ? undefined : target?.get(workerId);
       if (!shellDrop && !worker) return send(res, 404, { error: 'No such worker' });
-      if (worker?.ssh && setup.state().airgapped) return send(res, 403, { error: AIRGAPPED_REASON });
       const tooBig = `That file is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`;
       if (Number(req.headers['content-length']) > DROP_MAX_BYTES) return send(res, 413, { error: tooBig });
       let body: Buffer;
@@ -255,7 +251,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       }
       const name = str(url.searchParams.get('name'), 256);
       const type = str(req.headers['content-type'], 128);
-      if (worker?.ssh && setup.state().airgapped) return send(res, 403, { error: AIRGAPPED_REASON });
       try {
         const file = shellDrop ? floor?.shell.drop(name, type, body) : await target?.drop(workerId, name, type, body);
         return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
@@ -340,7 +335,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     }
     if (p.startsWith('/api/factory/')) {
       // A Factory feature's actions and on-demand reads (see factory/registry.ts); anything but a GET only from the office's own page.
-      if (setup.state().airgapped) return send(res, 403, { error: AIRGAPPED_REASON });
       const r = await factory.registry.http(req.method ?? 'GET', p.slice('/api/factory'.length), url.searchParams, (limit) => readBody(req, limit), { trusted: ownRequest(), by: str(req.headers['x-droid-office-name'], 24) });
       if (r.download) return sendDownload(res, r.download);
       return send(res, r.status, r.body);

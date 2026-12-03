@@ -132,7 +132,7 @@ export function openHelp(sidearm: Sidearm = 'wand') {
         ['The gong', 'Rings when a pull request merges: confetti, and every worker dances on its desk. E bangs it yourself', ['E']],
         [
           'Living 3D switch',
-          'Beneath the ceiling glyph on every floor: green when Living 3D reactions & mood lighting is on, red when paused, and unlit when disconnected, key-rejected or airgapped (E opens Gemini settings then; O opens them any time)',
+          'Beneath the ceiling glyph on every floor: green when Living 3D reactions & mood lighting is on, red when paused, and unlit when disconnected or key-rejected (E opens Gemini settings then; O opens them any time)',
           ['E', 'O'],
         ],
         ['Rooftop', 'Up the elevator: an empty deck, and the city all around', ['E']],

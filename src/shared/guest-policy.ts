@@ -202,7 +202,6 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'benchmarks.refresh': NEVER,
   'vibes.watch': NEVER,
   'setup.check': NEVER,
-  'setup.airgapped': NEVER,
   'setup.droid.install': NEVER,
   'setup.droid.signIn': NEVER,
   'setup.droid.signInCancel': NEVER,

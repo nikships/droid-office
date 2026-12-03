@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { droidReady, needsWelcome, type SetupState } from '../src/shared/setup.js';
+import { needsWelcome, type SetupState } from '../src/shared/setup.js';
 import type { Runner } from '../src/server/setup/droid-install.js';
 import { parseDoctor } from '../src/server/setup/droid-signin.js';
 import { agentFinder, mountSetup, readSetupFile, type SetupOptions } from '../src/server/setup/index.js';
@@ -186,12 +186,16 @@ test('no Droid, no setup.json: onboarded false; an existing setup.json is kept',
   assert.equal(needsWelcome(missing.last()), true);
   await until(() => readSetupFile(missing.dataDir)?.onboarded === false);
 
-  // A restart in the middle of the welcome, Droid ready by then, keeps it open.
-  const midway = office(t, { setupJson: { onboarded: false, at: 1 } });
+  // A legacy setup file still checks Factory sign-in and keeps onboarding progress.
+  const midway = office(t, { setupJson: { onboarded: false, at: 1, airgapped: true } });
   await until(() => midway.last().droid.signedIn === true && midway.last().droid.busy === null);
   assert.equal(midway.last().onboarded, false);
   assert.equal(needsWelcome(midway.last()), true);
   assert.equal(readSetupFile(midway.dataDir)?.at, 1);
+  midway.setup.message('owner', { t: 'setup.onboarded', done: true });
+  await until(() => readSetupFile(midway.dataDir)?.onboarded === true);
+  const saved = JSON.parse(readFileSync(path.join(midway.dataDir, 'setup.json'), 'utf8'));
+  assert.deepEqual(Object.keys(saved).sort(), ['at', 'onboarded']);
 
   const done = office(t, { droid: null, setupJson: { onboarded: true, at: 1 } });
   await until(() => done.last().droid.busy === null);
@@ -309,68 +313,6 @@ test('agentFinder takes a path as it is and looks in ~/.local/bin for droid', as
   assert.equal(await find(file), file);
   assert.equal(await find(path.join(home, 'nope')), null);
   assert.equal(await find('definitely-not-a-command-droid-office'), null);
-});
-
-test('airgapped survives restart, skips auth probes and returns to existing account credentials', async (t) => {
-  let doctorCalls = 0;
-  const o = office(t, {
-    setupJson: { onboarded: false, airgapped: true },
-    extra: {
-      customModels: () => ['custom:droidproxy:gpt-6-sol'],
-      run: async (_cmd, args) => {
-        if (args[0] === 'doctor') doctorCalls++;
-        return { code: 0, stdout: args[0] === 'doctor' ? DOCTOR_IN : '1.7.1\n', stderr: '' };
-      },
-    },
-  });
-  await until(() => o.last().droid.busy === null);
-  assert.equal(o.last().airgapped, true);
-  assert.equal(o.last().droid.signedIn, null);
-  assert.equal(droidReady(o.last()), true);
-  assert.equal(doctorCalls, 0);
-  o.setup.message('owner', { t: 'setup.droid.signIn' });
-  assert.equal(o.last().droid.busy, null);
-  assert.equal(doctorCalls, 0);
-  o.setup.message('owner', { t: 'setup.onboarded', done: true });
-  await until(() => readSetupFile(o.dataDir)?.onboarded === true);
-  assert.equal(readSetupFile(o.dataDir)?.airgapped, true);
-  o.setup.message('owner', { t: 'setup.airgapped', on: false });
-  await until(() => o.last().droid.busy === null && o.last().droid.signedIn === true);
-  assert.equal(doctorCalls, 1);
-  assert.equal(o.last().droid.account, 'o***@example.com');
-  await until(() => readSetupFile(o.dataDir)?.airgapped === false);
-  o.setup.message('owner', { t: 'setup.airgapped', on: true });
-  o.setup.message('owner', { t: 'setup.onboarded', done: false });
-  o.setup.message('owner', { t: 'setup.airgapped', on: false });
-  await until(() => readSetupFile(o.dataDir)?.airgapped === false && readSetupFile(o.dataDir)?.onboarded === false && o.last().droid.busy === null);
-  assert.deepEqual(o.toasts, []);
-});
-
-test('switching to airgapped cancels a sign-in before its auth probe returns', async (t) => {
-  let release: (() => void) | undefined;
-  let hold = false;
-  const o = office(t, {
-    signedIn: () => false,
-    extra: {
-      run: async (_cmd, args) => {
-        if (args[0] !== 'doctor') return { code: 0, stdout: '1.7.1\n', stderr: '' };
-        if (hold) await new Promise<void>((resolve) => (release = resolve));
-        return { code: 0, stdout: DOCTOR_OUT, stderr: '' };
-      },
-    },
-  });
-  await until(() => o.last().droid.busy === null);
-  hold = true;
-  o.setup.message('owner', { t: 'setup.droid.signIn' });
-  await until(() => !!release);
-  o.setup.message('owner', { t: 'setup.airgapped', on: true });
-  release!();
-  await until(() => o.last().droid.busy === null);
-  assert.equal(o.last().droid.signIn, undefined);
-  assert.equal(o.last().airgapped, true);
-  assert.equal(droidReady(o.last()), false, 'no custom model: setup is not ready yet');
-  assert.equal(needsWelcome(o.last()), true);
-  assert.deepEqual(o.toasts, []);
 });
 
 test('stopping setup while its initial Droid probe is in flight does not recreate dataDir or write setup.json', async (t) => {

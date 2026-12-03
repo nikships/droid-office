@@ -182,11 +182,11 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
         val last = graph.store.snapshot.value.settings
         val hiddenNow = connection.hiddenModels.value
         val hideNativeNow = connection.hideNativeModels.value
-        fun isOffered(custom: Boolean, id: String) = (custom || (!c.customOnly && !hideNativeNow)) && id !in hiddenNow
+        fun isOffered(custom: Boolean, id: String) = (custom || !hideNativeNow) && id !in hiddenNow
         fun isListedAndOffered(id: String) = c.models.firstOrNull { it.id == id }?.let { isOffered(it.custom, it.id) } == true
         val remembered = last.hireModel?.takeIf { id ->
             ModelSearch.customId(id) && id !in hiddenNow &&
-                (isListedAndOffered(id) || (!c.customOnly && (!hideNativeNow || id.startsWith("custom:"))))
+                (isListedAndOffered(id) || !hideNativeNow || id.startsWith("custom:"))
         }
         val preferredDefault = c.defaultModel?.takeIf(::isListedAndOffered)
         if (modelId == null) modelId = remembered ?: preferredDefault ?: c.models.firstOrNull { !it.legacy && isOffered(it.custom, it.id) }?.id

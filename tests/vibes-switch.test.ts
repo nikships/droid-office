@@ -28,7 +28,7 @@ test('VIBES_SWITCH stands directly beneath the spinning ceiling Factory glyph at
   assert.ok(VIBES_SWITCH.columnRadius < VIBES_SWITCH.buttonRadius * 0.4, 'a thin vertical column beneath a wider circular button');
 });
 
-test('resolveVibesSwitchState never misleads when disconnected, rejected, or airgapped', () => {
+test('resolveVibesSwitchState never misleads when disconnected or rejected', () => {
   // Fresh office defaults have vibesOn: true, which must still show as disconnected until a key is saved.
   const fresh = emptyGeminiState();
   assert.equal(fresh.connected, false);
@@ -45,10 +45,6 @@ test('resolveVibesSwitchState never misleads when disconnected, rejected, or air
   // Rejected key takes precedence over vibesOn so the switch does not claim Living 3D is active.
   assert.equal(resolveVibesSwitchState({ ...connectedOn, rejected: 'API key not valid' }), 'rejected');
   assert.equal(resolveVibesSwitchState({ ...connectedOff, rejected: 'API key not valid' }), 'rejected');
-
-  // Airgapped mode overrides even a saved valid key.
-  assert.equal(resolveVibesSwitchState(connectedOn, { airgapped: true }), 'airgapped');
-  assert.equal(resolveVibesSwitchState(fresh, { airgapped: true }), 'airgapped');
 });
 
 test('buildVibesSwitch applies unmistakable green/red/unpowered visuals, plunger travel, emblem spin, and neutral GI bake hiding', () => {
@@ -90,13 +86,10 @@ test('buildVibesSwitch applies unmistakable green/red/unpowered visuals, plunger
   sw.update(5.0, 0.016);
   assert.equal(emblem.rotation.y, spunAngle, 'top glyph stops spinning when Living 3D is OFF');
 
-  // Rejected & airgapped remain visually distinct from both ON green and OFF red.
+  // Rejection remains visually distinct from both ON green and OFF red.
   sw.setState('rejected');
   assert.equal(sw.inspect().capHex, '#27272a');
   assert.equal(sw.inspect().ringHex, '#f59e0b');
-  sw.setState('airgapped');
-  assert.equal(sw.inspect().capHex, '#1f2024');
-  assert.equal(sw.inspect().emissiveIntensity, 0);
 
   // Tactile press depresses plunger and emits an expanding ripple that settles cleanly.
   sw.setState('on');
@@ -248,7 +241,6 @@ test('toggling setVibesOn synchronizes persisted Gemini store, broadcast state, 
   const broadcasts: GeminiConnectionState[] = [];
   const vibes = new OfficeVibes({
     store: geminiStore,
-    airgapped: () => false,
     clients: () => [],
     floors: () => [],
     floor: () => undefined,
@@ -286,7 +278,6 @@ test('VibesSwitchToggle absorbs rapid repeated presses while pending and never c
   // Unavailable states route to Settings without starting an in-flight toggle.
   assert.deepEqual(ctrl.press(fresh, { netUp: true }), { kind: 'open-settings', state: 'disconnected' });
   assert.deepEqual(ctrl.press({ ...connectedOn, rejected: 'revoked' }, { netUp: true }), { kind: 'open-settings', state: 'rejected' });
-  assert.deepEqual(ctrl.press(connectedOn, { airgapped: true, netUp: true }), { kind: 'open-settings', state: 'airgapped' });
   assert.equal(ctrl.pendingTarget, null);
 
   // Offline socket refuses immediately without starting an in-flight toggle.

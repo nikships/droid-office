@@ -44,7 +44,7 @@ data class ModelOption(
 data class ThreadFiles(val files: List<String> = emptyList(), val dirs: List<String> = emptyList(), val truncated: Boolean = false)
 
 @Serializable
-data class ModelCatalogue(val models: List<ModelOption> = emptyList(), val defaultModel: String? = null, val defaultReasoningEffort: String? = null, val customOnly: Boolean = false)
+data class ModelCatalogue(val models: List<ModelOption> = emptyList(), val defaultModel: String? = null, val defaultReasoningEffort: String? = null)
 
 fun ModelCatalogue?.nameOf(id: String): String = Models.displayName(id, this?.models?.firstOrNull { it.id == id }?.displayName)
 

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   emptyFloorVibes,
-  emptyGeminiState,
   FLOOR_EVENT_CONFIDENCE_MIN,
   FLOOR_EVENT_COOLDOWN_MS,
   type FloorEvent,
@@ -32,7 +31,6 @@ import {
 import type { PipelinesState } from '../shared/pipelines.js';
 import type { GhPull, ServerMsg, WorkerInfo } from '../shared/protocol.js';
 import { ROOF } from '../shared/rooftop.js';
-import { AIRGAPPED_REASON } from '../shared/setup.js';
 import { isBusy } from '../shared/status.js';
 import { callGeminiDecisions, type DecisionAnswer, type DecisionQuestion, type FetchLike, type GeminiDecisionsStore, probeGeminiKey, redactGeminiSecrets } from './gemini-decisions.js';
 
@@ -65,7 +63,6 @@ export interface VibesFloorView {
 
 export interface OfficeVibesOptions {
   store: GeminiDecisionsStore;
-  airgapped: () => boolean;
   clients: () => Iterable<VibesClientView>;
   floors: () => Iterable<VibesFloorView>;
   floor: (id: string) => VibesFloorView | undefined;
@@ -314,13 +311,6 @@ export class OfficeVibes {
 
   /** Current connection & telemetry snapshot safe for every client. */
   geminiState(): GeminiConnectionState {
-    if (this.opts.airgapped()) {
-      return {
-        ...emptyGeminiState(),
-        vibesOn: this.opts.store.vibesOn(),
-        wakeFilterOn: this.opts.store.wakeFilterOn(),
-      };
-    }
     const { totalViewers } = this.watchedFloorMap();
     return {
       connected: this.opts.store.connected(),
@@ -363,14 +353,8 @@ export class OfficeVibes {
     this.opts.broadcastGemini(this.geminiState());
   }
 
-  /** Called when a client changes floors (e.g. rides to `@roof` or another project floor) or airgapped mode toggles. */
+  /** Called when a client changes floors (e.g. rides to `@roof` or another project floor). */
   syncViewers(triggerQuick = false): void {
-    if (this.opts.airgapped()) {
-      this.probeAbort?.abort();
-      this.probeAbort = undefined;
-      this.checking = false;
-      this.resetAllFloorsToNeutral();
-    }
     this.reconcileSchedule(triggerQuick);
     this.opts.broadcastGemini(this.geminiState());
   }
@@ -386,10 +370,6 @@ export class OfficeVibes {
 
   /** Connects and verifies a new Gemini API key. */
   async connect(rawKey: string, by: string, reply: (msg: Extract<ServerMsg, { t: 'gemini.setup' }>) => void): Promise<void> {
-    if (this.opts.airgapped()) {
-      reply({ t: 'gemini.setup', ok: false, error: AIRGAPPED_REASON });
-      return;
-    }
     const key = rawKey.trim();
     if (!key) {
       reply({ t: 'gemini.setup', ok: false, error: 'Enter a Gemini API key.' });
@@ -449,10 +429,6 @@ export class OfficeVibes {
 
   /** Re-verifies the stored Gemini API key ("Check again"). */
   async check(reply: (msg: Extract<ServerMsg, { t: 'gemini.setup' }>) => void): Promise<void> {
-    if (this.opts.airgapped()) {
-      reply({ t: 'gemini.setup', ok: false, error: AIRGAPPED_REASON });
-      return;
-    }
     const key = this.opts.store.apiKey();
     if (!key) {
       reply({ t: 'gemini.setup', ok: false, error: 'No Gemini API key is connected.' });
@@ -569,7 +545,7 @@ export class OfficeVibes {
   }
 
   private canPulse(): boolean {
-    if (this.stopped || this.opts.airgapped()) return false;
+    if (this.stopped) return false;
     if (!this.opts.store.connected() || !this.opts.store.vibesOn() || this.opts.store.rejected()) return false;
     return true;
   }

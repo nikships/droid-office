@@ -20,19 +20,18 @@ export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } 
     const factory = store.factory;
     const s = factory.limits;
     const connection = factory.connection;
-    const airgapped = !!store.setup.airgapped;
     const now = Date.now();
-    const next = JSON.stringify([connection, s, airgapped, Math.floor(now / 30_000)]);
+    const next = JSON.stringify([connection, s, Math.floor(now / 30_000)]);
     if (next !== drawn) {
       drawn = next;
-      body.replaceChildren(...factoryLimitsView(factory, now, airgapped));
+      body.replaceChildren(...factoryLimitsView(factory, now));
     }
     const online = connection.connected && !connection.rejected;
-    const writable = online && factoryLimitsActive(s) && !airgapped && s.canManageOverage;
+    const writable = online && factoryLimitsActive(s) && s.canManageOverage;
     control.classList.toggle('hidden', !writable);
     preference.disabled = busy || !writable;
     preference.value = s.overagePreference ?? '';
-    refresh.disabled = busy || !online || airgapped;
+    refresh.disabled = busy || !online;
     error.textContent = failure;
     error.classList.toggle('hidden', !failure);
   };
@@ -62,7 +61,6 @@ export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } 
     })();
   });
   const off = store.on('factory', paint);
-  const offSetup = store.on('setup', paint);
   const unwatch = watchFactory('limits');
   const timer = setInterval(paint, 30_000);
   paint();
@@ -70,7 +68,6 @@ export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } 
     element,
     dispose() {
       off();
-      offSetup();
       unwatch();
       clearInterval(timer);
     },

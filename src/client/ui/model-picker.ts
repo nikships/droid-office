@@ -18,8 +18,6 @@ export interface NoneOption {
 }
 
 export interface ModelPickerOptions {
-  /** Account-free worker pickers never offer hosted or arbitrary remembered ids. */
-  customOnly?: () => boolean;
   /** The control's accessible name, and the popover's. */
   label: string;
   id?: string;
@@ -128,26 +126,17 @@ export function modelPicker(opts: ModelPickerOptions): ModelPicker {
 
   /** The models as they can run right now: read when drawn, so a quota that runs out shows up in an open list. */
   const withLiveAvailability = (models: PickerModel[]) => withAvailability(models, store.subscriptions, Date.now(), store.factory);
-  const listed = (): PickerModel[] =>
-    withLiveAvailability(
-      visibleModels(
-        source.filter((m) => !opts.customOnly?.() || m.custom),
-        store.hiddenModels,
-        store.hideNativeModels,
-      ),
-    );
+  const listed = (): PickerModel[] => withLiveAvailability(visibleModels(source, store.hiddenModels, store.hideNativeModels));
   const known = (id: string) => withLiveAvailability(source).find((m) => m.id === id);
   /** Why the `none` row's model can't run now, if it can't. */
   const noneReason = () =>
-    opts.customOnly?.() && !source.some((m) => m.custom && m.id === none?.model)
-      ? 'Choose a configured custom model in airgapped mode.'
-      : availabilityOf(
-          none?.model,
-          store.subscriptions,
-          Date.now(),
-          store.factory,
-          source.find((m) => m.id === none?.model),
-        ).reason;
+    availabilityOf(
+      none?.model,
+      store.subscriptions,
+      Date.now(),
+      store.factory,
+      source.find((m) => m.id === none?.model),
+    ).reason;
 
   /** The default model's logo, label and note, as the trigger and its row both draw them. */
   const noneParts = (option: NoneOption): Child[] => [modelLogo({ id: option.model, name: option.note }), h('span.mp-name', {}, option.label), option.note ? h('span.mp-note', {}, option.note) : null];
@@ -317,7 +306,7 @@ export function modelPicker(opts: ModelPickerOptions): ModelPicker {
       for (const m of s.models) nodes.push(row(m.id, m, !!s.flat));
     }
     const typedIsHidden = store.hiddenModels.includes(typed) || (store.hideNativeModels && !typed.startsWith('custom:'));
-    if (opts.allowCustom && !opts.customOnly?.() && isCustomId(typed) && !known(typed) && !typedIsHidden) {
+    if (opts.allowCustom && isCustomId(typed) && !known(typed) && !typedIsHidden) {
       customValue = typed;
       nodes.push(row(CUSTOM, undefined, false));
     }
@@ -489,7 +478,7 @@ export function modelPicker(opts: ModelPickerOptions): ModelPicker {
     });
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onScroll, true);
-    const offs = (['subscriptions', 'factory', 'hiddenModels', 'setup'] as const).map((k) => store.on(k, onSubscriptions));
+    const offs = (['subscriptions', 'factory', 'hiddenModels'] as const).map((k) => store.on(k, onSubscriptions));
     const unwatchLimits = watchFactory('limits');
     stopWatching = () => {
       offs.forEach((off) => off());

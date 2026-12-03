@@ -277,7 +277,6 @@ test('OfficeVibes enforces strict view-aware cost gating, digest deduplication, 
 
   const store = new GeminiDecisionsStore(dir);
   let now = 10_000;
-  let airgapped = false;
   const clients = new Map<string, VibesClientView>();
   let tailText = 'PASS tests/auth.test.ts (14 passed)';
   const worker = makeWorker();
@@ -350,7 +349,6 @@ test('OfficeVibes enforces strict view-aware cost gating, digest deduplication, 
 
   const vibes = new OfficeVibes({
     store,
-    airgapped: () => airgapped,
     clients: () => clients.values(),
     floors: () => [floor],
     floor: (id) => (id === 'f1' ? floor : undefined),
@@ -440,15 +438,6 @@ test('OfficeVibes enforces strict view-aware cost gating, digest deduplication, 
   assert.equal(vibes.geminiState().watching3d, 0);
   assert.equal(apiCalls, 5, 'hidden 3D window spends $0.00');
 
-  // 9. Airgapped mode disables Gemini calls while preserving stored credentials
-  vibes.setWatching('3d-1', true);
-  airgapped = true;
-  vibes.syncViewers(false);
-  await vibes.pulseNow();
-  assert.equal(vibes.geminiState().connected, false);
-  assert.equal(apiCalls, 5);
-  assert.equal(store.connected(), true, 'credentials remain intact on disk while airgapped');
-
   // Batch builder check for multi-worker floor
   const batch = buildFloorDecisionsBatch(floor, [worker, makeWorker({ id: 'w-beta', name: 'Pixel', deskId: 'desk-2' })], []);
   assert.equal(Object.keys(batch.questions).length, 3 + 2 * 4, 'floor mood, stakes and event, plus posture, spill, reaction and stakes per worker');
@@ -505,7 +494,6 @@ test('OfficeVibes backs off failed requests and safely reports snapshot exceptio
   };
   const vibes = new OfficeVibes({
     store,
-    airgapped: () => false,
     clients: () => [{ id: 'view', floor: 'f1', dashboard: false }],
     floors: () => [floor],
     floor: () => floor,
@@ -556,16 +544,14 @@ test('OfficeVibes backs off failed requests and safely reports snapshot exceptio
   assert.equal(batch.workers.length, 16);
 });
 
-test('OfficeVibes cancels airgapped probes and ignores old-key pulses after replacement', async (t) => {
+test('OfficeVibes ignores old-key pulses after replacement', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'vibes-races-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = new GeminiDecisionsStore(dir);
   store.saveKey(TEST_KEY, 'Owner', 100);
-  let airgapped = false;
   const requests: { signal: AbortSignal; finish: (response: Response) => void }[] = [];
   const vibes = new OfficeVibes({
     store,
-    airgapped: () => airgapped,
     clients: () => [{ id: 'view', floor: 'f1', dashboard: false }],
     floors: () => [floor],
     floor: () => ({ ...floor, workers: [...floor.workers] }),
@@ -578,38 +564,26 @@ test('OfficeVibes cancels airgapped probes and ignores old-key pulses after repl
   const floor: VibesFloorView = { id: 'f1', name: 'Office', workers: [makeWorker()], pulls: [], tail: () => 'Working' };
   t.after(() => vibes.stop());
   const probeResponse = () => new Response(JSON.stringify({ answers: { ready: { type: 'noul', noul: 1, confidence: 1 } } }));
-  let connected: boolean | undefined;
-  const connect = vibes.connect(TEST_KEY, 'Owner', (r) => {
-    connected = r.ok;
-  });
-  airgapped = true;
-  vibes.syncViewers();
-  assert.equal(requests[0].signal.aborted, true, 'airgapped mode aborts even explicit key probes');
-  requests[0].finish(probeResponse());
-  await connect;
-  assert.equal(connected, false, 'late probe success cannot persist while airgapped');
-
-  airgapped = false;
   vibes.setWatching('view', true);
   const pulse = vibes.pulseNow();
   const replacement = vibes.connect(`${TEST_KEY}new`, 'Owner', () => {});
-  requests[2].finish(probeResponse());
+  requests[1].finish(probeResponse());
   await replacement;
-  assert.equal(requests[1].signal.aborted, true, 'replacing a key invalidates old-key pulses');
-  requests[1].finish(new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 }));
+  assert.equal(requests[0].signal.aborted, true, 'replacing a key invalidates old-key pulses');
+  requests[0].finish(new Response(JSON.stringify({ error: { message: 'API key not valid' } }), { status: 400 }));
   await pulse;
   assert.equal(store.rejected(), undefined, 'old-key rejection cannot suspend verified replacement');
 
   store.markChecked(200, 'API key expired');
   const check = vibes.check(() => {});
-  requests[3].finish(new Response('{}', { status: 503 }));
+  requests[2].finish(new Response('{}', { status: 503 }));
   await check;
   assert.equal(store.rejected(), 'API key expired', 'transient check failure must preserve rejection');
 
   store.markChecked(300);
   const departedPulse = vibes.pulseNow();
   floor.workers = [];
-  requests[4].finish(
+  requests[3].finish(
     new Response(
       JSON.stringify({
         answers: {
@@ -800,7 +774,6 @@ test('OfficeVibes grades floor stakes, worker stakes, and room-wide floor events
   });
   const vibes = new OfficeVibes({
     store,
-    airgapped: () => false,
     clients: () => [{ id: 'view', floor: 'f1', dashboard: false }],
     floors: () => [floor],
     floor: () => floor,

@@ -904,9 +904,8 @@ export class Team {
     const catalogue = await this.catalogue();
     const known = new Map([...(catalogue?.models ?? []), ...(includeDisabled ? (catalogue?.disabledModels ?? []) : [])].map((m) => [m.id, m]));
     const preferred = this.defaultModel(catalogue?.defaultModel);
-    const eligible = (id: string) => !catalogue?.customOnly || known.get(id)?.custom === true;
     const allowed = modelList(s);
-    const fallback = preferred && eligible(preferred) && !outsideModelList(allowed, preferred) ? preferred : undefined;
+    const fallback = preferred && !outsideModelList(allowed, preferred) ? preferred : undefined;
     const factory = this.opts.factory?.();
     const describe = (id: string, m: DroidModelOption | undefined, note?: string): TeamModel => {
       const avail = this.opts.availability?.(id);
@@ -957,12 +956,12 @@ export class Team {
       };
     };
     const models = includeDisabled
-      ? [...new Set([...known.keys(), ...(allowed ?? []).map((m) => m.id)])].filter(eligible).map((id) => {
+      ? [...new Set([...known.keys(), ...(allowed ?? []).map((m) => m.id)])].map((id) => {
           const model = describe(id, known.get(id), allowed?.find((m) => m.id === id)?.note);
           return { ...model, enabled: !model.cannotRun && !outsideModelList(allowed, id) };
         })
       : allowed
-        ? allowed.filter((a) => eligible(a.id)).map((a) => describe(a.id, known.get(a.id), a.note))
+        ? allowed.map((a) => describe(a.id, known.get(a.id), a.note))
         : (catalogue?.models ?? []).filter((m) => !m.legacy).map((m) => describe(m.id, m));
     // With no allowlist, surface an unlisted configured default so the lead sees what omitting --model runs.
     if (fallback && !models.some((m) => m.id === fallback)) {
@@ -1984,7 +1983,7 @@ export class Team {
     const catalogue = await this.catalogue();
     if (!catalogue?.models.length) return no(503, 'Droid did not list its models just now. Try again in a moment.');
     const list = modelList(this.opts.settings());
-    const pool = catalogue.models.filter((m) => !catalogue.customOnly || m.custom);
+    const pool = catalogue.models;
     const hit = matchModel(query, list ? pool.filter((m) => list.some((a) => a.id === m.id)) : pool);
     if ('error' in hit) {
       const outside = list ? matchModel(query, pool) : undefined;

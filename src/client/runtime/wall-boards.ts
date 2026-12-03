@@ -67,7 +67,7 @@ export function mountWallBoards(host: WallBoardsHost) {
   // The compute wall: this machine, Factory Droid Computers, and DroidProxy account quotas.
   const computeWall = new ComputeWallTextures();
   const quotaWall = new QuotaWallTexture();
-  const renderQuotaBoard = (force = false) => quotaWall.render(store.subscriptions, Date.now(), force, store.setup.airgapped ? undefined : store.factory);
+  const renderQuotaBoard = (force = false) => quotaWall.render(store.subscriptions, Date.now(), force, store.factory);
   const renderMachineBoard = () => {
     computeWall.render(store.machine, store.factory);
     setRackCubes(rackCubesOf(store.factory));

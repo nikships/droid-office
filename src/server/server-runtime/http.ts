@@ -380,7 +380,7 @@ export function createHttpHandler(ctx: HttpContext) {
       if (p === '/api/agents/droid/models' && req.method === 'GET') {
         try {
           const catalogue = await availableDroidModels();
-          return send(res, 200, { models: catalogue.models, customOnly: catalogue.customOnly, defaultModel: catalogue.defaultModel, defaultReasoningEffort: catalogue.defaultReasoningEffort });
+          return send(res, 200, { models: catalogue.models, defaultModel: catalogue.defaultModel, defaultReasoningEffort: catalogue.defaultReasoningEffort });
         } catch {
           return send(res, 502, { error: 'Could not load Droid models' });
         }

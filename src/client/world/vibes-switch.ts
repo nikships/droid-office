@@ -56,15 +56,6 @@ export const VIBES_SWITCH_PALETTE: Record<VibesSwitchState, VibesSwitchPalette> 
     latchedDrop: 0,
     spin: false,
   },
-  airgapped: {
-    cap: '#1f2024',
-    capEmissive: '#000000',
-    capIntensity: 0,
-    ring: '#3a3a40',
-    emblem: '#52525b',
-    latchedDrop: 0,
-    spin: false,
-  },
 };
 
 const RIPPLE_COLORS: Record<'on' | 'off' | 'blocked', string> = {

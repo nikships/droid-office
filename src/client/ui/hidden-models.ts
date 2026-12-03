@@ -12,7 +12,6 @@ export function hiddenModelSettings(net: Net, onHiddenCount?: (count: number | u
   let loading = true;
   let failed = false;
   let disposed = false;
-  let loadedAirgapped = Boolean(store.setup.airgapped);
   const search = h('input.input.grow', { type: 'search', placeholder: 'Search models or providers…', 'aria-label': 'Search model visibility' });
   const count = h('small', { role: 'status' });
   const error = h('p.field-error', { hidden: true });
@@ -58,7 +57,6 @@ export function hiddenModelSettings(net: Net, onHiddenCount?: (count: number | u
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   };
   async function load() {
-    loadedAirgapped = Boolean(store.setup.airgapped);
     loading = true;
     failed = false;
     paint();
@@ -72,16 +70,12 @@ export function hiddenModelSettings(net: Net, onHiddenCount?: (count: number | u
   }
   search.addEventListener('input', paint);
   const offHidden = store.on('hiddenModels', paint);
-  const offSetup = store.on('setup', () => {
-    if (Boolean(store.setup.airgapped) !== loadedAirgapped) void load();
-  });
   void load();
   return {
     element: h('div.stack.tight', {}, h('div.row', {}, search, all), h('div.row', {}, count, retry), error, list),
     dispose: () => {
       disposed = true;
       offHidden();
-      offSetup();
     },
   };
 }

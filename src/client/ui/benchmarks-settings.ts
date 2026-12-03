@@ -1,5 +1,4 @@
 import { ARTIFICIAL_ANALYSIS_KEYS_URL, ARTIFICIAL_ANALYSIS_URL } from '../../shared/benchmarks';
-import { AIRGAPPED_REASON } from '../../shared/setup';
 import type { Net } from '../net';
 import { store } from '../state';
 import { h, timeAgo } from './dom';
@@ -41,18 +40,12 @@ export function benchmarksSettings(net: Net): { card: { desc: Node; below: Node[
   const replace = h('button.btn.sm', { type: 'button' }, 'Replace key') as HTMLButtonElement;
   const remove = h('button.btn.sm.danger', { type: 'button' }, 'Disconnect') as HTMLButtonElement;
   const actions = h('div.row.wrap', {}, refresh, replace, remove);
-  const modeNote = h('p.note.info', {}, AIRGAPPED_REASON, ' Existing credentials are kept.');
 
   let busy = false;
   let replacing = false;
   let failure = '';
 
   const paint = () => {
-    modeNote.classList.toggle('hidden', !store.setup.airgapped);
-    if (store.setup.airgapped) {
-      for (const el of [intro, summary, form, error, lastError, actions]) el.classList.add('hidden');
-      return;
-    }
     const b = store.benchmarks;
     const editing = !b.connected || replacing;
     for (const el of [summary, actions]) el.classList.toggle('hidden', editing);
@@ -120,16 +113,14 @@ export function benchmarksSettings(net: Net): { card: { desc: Node; below: Node[
     paint();
   });
   const offState = store.on('benchmarks', paint);
-  const offMode = store.on('setup', paint);
   const timer = setInterval(paint, 30_000);
   paint();
 
   return {
-    card: { desc: h('span.stack.tight', {}, intro, summary), below: [modeNote, form, error, lastError, actions] },
+    card: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, lastError, actions] },
     dispose: () => {
       offSetup();
       offState();
-      offMode();
       clearInterval(timer);
     },
   };

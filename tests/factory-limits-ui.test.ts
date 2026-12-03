@@ -126,7 +126,7 @@ test('Factory windows render all six meters, remaining quota, reset countdowns, 
   assert.equal(factoryReset({ name: 'Weekly', usedPercent: 20, resetsAt: null }, NOW), 'Reset time not reported');
 });
 
-test('connected unreadable, Enterprise, inactive and airgapped states stay informative, never show false zeros', (t) => {
+test('connected unreadable, Enterprise and inactive states stay informative, never show false zeros', (t) => {
   dom(t);
   assert.match(factoryLimitsNote(factory(emptyLimits())) ?? '', /Reading Factory limits/);
   const failed = factory({ ...emptyLimits(), error: 'HTTP 403' });
@@ -136,8 +136,6 @@ test('connected unreadable, Enterprise, inactive and airgapped states stay infor
   assert.match(factoryLimitsNote(factory({ ...emptyLimits(), usesTokenRateLimitsBilling: true, fetchedAt: NOW })) ?? '', /did not report Standard/);
   assert.match(factoryLimitsNote(factory({ ...emptyLimits(), hasActiveSubscription: false })) ?? '', /No active Factory subscription/);
   assert.match(factoryLimitsNote(emptyFactoryState()) ?? '', /Connect a Factory API key/);
-  assert.match(factoryLimitsNote(factory(), true) ?? '', /airgapped/i);
-  assert.equal(root(factoryLimitsView(factory(), NOW, true)).all((e) => e.attrs.role === 'meter').length, 0);
 });
 
 test('Factory rings remain visible without DroidProxy, show three arcs each, and never remove other accounts', (t) => {
@@ -248,12 +246,10 @@ test('overage controls require management access and confirmation, POST exact pr
   dom(t);
   const { store } = await import('../src/client/state.js');
   const { factoryLimitsPanel } = await import('../src/client/ui/factory-limits.js');
-  const saved = { factory: store.factory, setup: store.setup };
+  const saved = store.factory;
   store.factory = factory();
-  store.setup = { ...store.setup, airgapped: false };
   t.after(() => {
-    store.factory = saved.factory;
-    store.setup = saved.setup;
+    store.factory = saved;
   });
   const posts: { url: string; init: RequestInit }[] = [];
   let accept = false;

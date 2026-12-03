@@ -1626,9 +1626,7 @@ function paletteEntries(): PaletteEntry[] {
           ? 'Off · Living 3D pulses paused'
           : sw === 'rejected'
             ? 'Key rejected · fix in Settings'
-            : sw === 'airgapped'
-              ? 'Unavailable in airgapped mode'
-              : 'Connect Gemini Decisions API in Settings';
+            : 'Connect Gemini Decisions API in Settings';
     out.push(
       atSpot('vibes', 'the Living 3D switch', {
         icon: sw === 'on' ? '🟢' : sw === 'off' ? '🔴' : '✨',
@@ -1963,7 +1961,7 @@ function hitGong() {
 const vibesToggle = new VibesSwitchToggle();
 
 function vibesSwitchStateNow() {
-  return resolveVibesSwitchState(store.gemini, { airgapped: store.setup.airgapped });
+  return resolveVibesSwitchState(store.gemini);
 }
 
 function syncVibesSwitch() {
@@ -1980,7 +1978,7 @@ function useVibesSwitch(key: DeskKey) {
   }
   if (key !== 'E') return;
   const now = performance.now();
-  const outcome = vibesToggle.press(store.gemini, { airgapped: store.setup.airgapped, netUp: net.up });
+  const outcome = vibesToggle.press(store.gemini, { netUp: net.up });
   if (outcome.kind === 'open-settings') {
     office.vibesSwitch.press('blocked');
     sound.vibesSwitch('blocked');
@@ -2010,7 +2008,7 @@ function useVibesSwitch(key: DeskKey) {
   activeAt = now;
   renderWake();
   void net.request({ t: 'gemini.vibes', on: outcome.target }, 5000).then((receipt) => {
-    const settled = vibesToggle.settle(outcome.token, receipt, store.gemini, { airgapped: store.setup.airgapped });
+    const settled = vibesToggle.settle(outcome.token, receipt, store.gemini);
     hintKey = '';
     if (settled.kind === 'stale') return;
     office.vibesSwitch.setState(settled.state);
@@ -2203,9 +2201,6 @@ function hintFor(it: Interactable): Hint {
       return { k: '', parts: [title('🎉 Merge gong'), aside('rings when a PR merges'), key('E', 'Bang it')] };
     case 'vibes': {
       const state = vibesSwitchStateNow();
-      if (state === 'airgapped') {
-        return { k: 'airgapped', parts: [title('✨ Living 3D · unavailable'), aside('airgapped mode is on'), key('E', 'Settings')] };
-      }
       if (state === 'disconnected') {
         return { k: 'disconnected', parts: [title('✨ Living 3D · not connected'), aside('needs Gemini Decisions API'), key('E', 'Connect in Settings')] };
       }
@@ -2990,7 +2985,7 @@ window.addEventListener(OPEN_SETTINGS_EVENT, (e) => {
 });
 function droidMissing(): boolean {
   const d = store.setup.droid;
-  return d.busy !== 'checking' && (!d.path || (store.setup.airgapped ? !store.setup.customModels?.length : d.signedIn === false));
+  return d.busy !== 'checking' && (!d.path || d.signedIn === false);
 }
 /** F: hang a picture on a wall of this floor. There are no walls for them up on the roof. */
 function startHanging() {
@@ -3544,7 +3539,7 @@ function syncVibesWatch() {
 /** Living 3D runs here: connected, switched on, key accepted, and standing on an indoor floor. */
 function vibesLiveHere(): boolean {
   const g = store.gemini;
-  return g.connected && g.vibesOn && !g.rejected && !store.setup.airgapped && indoorHere();
+  return g.connected && g.vibesOn && !g.rejected && indoorHere();
 }
 
 sky.calmMotion = vibeFx.calmMotion = reduceMotion.matches;
@@ -3678,7 +3673,7 @@ function syncFloorVibes(snap = false) {
 /** Living 3D switched on or off (here, from Settings, or from another window): a subtle warm ray and room breath. */
 function syncVibesPower() {
   const g = store.gemini;
-  const on = g.connected && g.vibesOn && !g.rejected && !store.setup.airgapped;
+  const on = g.connected && g.vibesOn && !g.rejected;
   vibeFx.setEnabled(on && indoorHere());
   if (vibesWasOn !== null && on !== vibesWasOn && g.connected && indoorHere()) {
     const switchY = groundAt(office.colliders, VIBES_SWITCH.x, VIBES_SWITCH.z, player.pos.y + 0.5, false);
@@ -3708,10 +3703,6 @@ store.on('vibes', () => {
   if (target?.kind === 'vibes') hintKey = '';
 });
 store.on('gemini', () => {
-  syncVibesSwitch();
-  syncVibesPower();
-});
-store.on('setup', () => {
   syncVibesSwitch();
   syncVibesPower();
 });

@@ -6,7 +6,6 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import path from 'node:path';
 import { benchmarkName, isBenchmarkEffort, matchBenchmark, sameVersions, type BenchmarkModel, type BenchmarksState, type BenchmarkVariant } from '../shared/benchmarks.js';
 import { callGeminiDecisions, type DecisionQuestion } from './gemini-decisions.js';
-import { AIRGAPPED_REASON } from '../shared/setup.js';
 import { durationWords } from '../shared/subscriptions.js';
 
 /** The free tier's model list; the full list needs a paid plan. */
@@ -33,8 +32,6 @@ export interface BenchmarksOptions {
   /** The office's .droid-office. */
   dataDir: string;
   broadcast(state: BenchmarksState): void;
-  /** Airgapped: no reads. */
-  paused(): boolean;
   fetchImpl?: typeof fetch;
   now?: () => number;
   timers?: BenchmarksTimers;
@@ -247,7 +244,7 @@ export class Benchmarks {
 
   /** Queues names for Gemini Decisions; a name asked about in the last hour waits, unless the family list changed (`again`). */
   private ask(names: readonly string[], again = false): void {
-    if (this.stopped || !this.list.length || !this.opts.decisions?.apiKey() || this.opts.paused()) return;
+    if (this.stopped || !this.list.length || !this.opts.decisions?.apiKey()) return;
     const t = this.now();
     for (const name of names) if (again || t - (this.askedAt.get(name) ?? Number.NEGATIVE_INFINITY) >= CHECK_EVERY_MS) this.asking.add(name);
     if (!this.asking.size || this.askTimer !== undefined) return;
@@ -265,7 +262,7 @@ export class Benchmarks {
     const names = [...this.asking];
     this.asking.clear();
     const apiKey = this.opts.decisions?.apiKey();
-    if (!names.length || !apiKey || !this.key || this.opts.paused()) return;
+    if (!names.length || !apiKey || !this.key) return;
     const t = this.now();
     for (const name of names) this.askedAt.set(name, t);
     const { list, gen } = this;
@@ -291,7 +288,6 @@ export class Benchmarks {
   /** Reads the benchmarks with `key` and keeps it only when that works; resolves with why not. */
   async connect(key: string, by: string): Promise<string | undefined> {
     if (!isValidBenchmarksKey(key)) return 'Enter a valid Artificial Analysis API key.';
-    if (this.opts.paused()) return AIRGAPPED_REASON;
     const trimmed = key.trim();
     const gen = ++this.gen;
     this.connecting++;
@@ -330,7 +326,6 @@ export class Benchmarks {
   /** Reads the benchmarks again now; resolves with why that failed. */
   async refresh(): Promise<string | undefined> {
     if (!this.key) return 'Connect an Artificial Analysis API key first.';
-    if (this.opts.paused()) return AIRGAPPED_REASON;
     if (this.connecting > 0) return 'An Artificial Analysis key check is already under way.';
     if (this.reading) return this.reading;
     const key = this.key;
@@ -380,7 +375,7 @@ export class Benchmarks {
     if (this.stopped) return;
     this.timer = this.timers.setTimeout(() => {
       const t = this.now();
-      const due = this.key && !this.connecting && !this.opts.paused() && (this.fetchedAt === undefined || t - this.fetchedAt >= BENCHMARKS_REFRESH_MS) && t - this.triedAt >= CHECK_EVERY_MS;
+      const due = this.key && !this.connecting && (this.fetchedAt === undefined || t - this.fetchedAt >= BENCHMARKS_REFRESH_MS) && t - this.triedAt >= CHECK_EVERY_MS;
       void (due ? this.refresh() : Promise.resolve()).finally(() => this.schedule(CHECK_EVERY_MS));
     }, ms);
   }
@@ -389,7 +384,6 @@ export class Benchmarks {
   private async read(key: string): Promise<BenchmarkModel[] | string> {
     const models: BenchmarkModel[] = [];
     for (let page = 1; page <= PAGE_MAX; page++) {
-      if (this.opts.paused()) return AIRGAPPED_REASON;
       let res: Response;
       try {
         res = await this.fetchImpl(`${BENCHMARKS_URL}?page=${page}`, { headers: { 'x-api-key': key, accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });

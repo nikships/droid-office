@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -181,7 +181,6 @@ test('benchmark lines are compact: default effort first and starred, only the ef
 function rig(
   t: { after(fn: () => void): void },
   opts: {
-    paused?: () => boolean;
     respond?: (url: string, key: string | null) => Response | undefined | Promise<Response | undefined>;
     gemini?: () => string | undefined;
     decide?: (body: { questions: Record<string, { instructions: string; criteria: Record<string, string> }> }) => Response;
@@ -214,7 +213,6 @@ function rig(
     new Benchmarks({
       dataDir: dir,
       broadcast: (s) => states.push(s),
-      paused: () => opts.paused?.() ?? false,
       fetchImpl,
       now: () => now,
       timers: { setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout: () => {} },
@@ -267,7 +265,7 @@ test('a rejected key is not saved, and a failed refresh keeps the benchmarks it 
   assert.equal(await b.refresh(), 'Could not reach Artificial Analysis.');
 });
 
-test('benchmarks are read again once a day, never while airgapped', async (t) => {
+test('benchmarks are read again once a day', async (t) => {
   const r = rig(t);
   const b = r.make();
   await b.connect(KEY, 'owner');
@@ -281,26 +279,15 @@ test('benchmarks are read again once a day, never while airgapped', async (t) =>
   for (let i = 0; i < 20 && r.calls.length < 2; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(r.calls.length, 2);
   assert.equal(b.state().fetchedAt, r.at());
-
-  const paused = rig(t, { paused: () => true });
-  writeFileSync(paused.file, readFileSync(r.file));
-  const off = paused.make();
-  assert.match((await off.refresh()) ?? '', /airgapped/i);
-  paused.advance(BENCHMARKS_REFRESH_MS * 2);
-  paused.timers.shift()!.fn();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(paused.calls.length, 0);
 });
 
-test('a read under way never saves over a later disconnect, and airgapped mode stops it before the next page', async (t) => {
+test('a read under way never saves over a later disconnect', async (t) => {
   let hold: Promise<void> | undefined;
   let open = () => {};
   const block = () => {
     hold = new Promise((resolve) => (open = resolve));
   };
-  let airgapped = false;
   const r = rig(t, {
-    paused: () => airgapped,
     respond: async () => {
       await hold;
       return undefined;
@@ -314,17 +301,6 @@ test('a read under way never saves over a later disconnect, and airgapped mode s
   assert.match((await pending) ?? '', /changed while the key was being checked/);
   assert.equal(b.state().connected, false);
   assert.deepEqual(JSON.parse(readFileSync(r.file, 'utf8')), {});
-
-  hold = undefined;
-  assert.equal(await b.connect(KEY, 'owner'), undefined);
-  r.calls.length = 0;
-  block();
-  const reading = b.refresh();
-  airgapped = true;
-  open();
-  assert.match((await reading) ?? '', /airgapped/i);
-  assert.deepEqual(r.calls, [`${BENCHMARKS_URL}?page=1`], 'no page is asked for once the office is airgapped');
-  assert.equal(b.state().models, 4);
 });
 
 test('a refresh that cannot save says so', async (t) => {
