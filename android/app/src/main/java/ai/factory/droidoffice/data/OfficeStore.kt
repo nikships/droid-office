@@ -83,8 +83,6 @@ data class AppSettings(
     val recentModels: List<String> = emptyList(),
     /** The quick keys' ids in the order the owner arranged them; null is the default order. */
     val quickKeys: List<String>? = null,
-    /** The owner last picked Thread over Raw TTY on a worker, so workers open on their thread. */
-    val threadView: Boolean = false,
     /** Show Droid's grouped Script tool steps as one collapsible statement row instead of individual calls. */
     val groupToolSteps: Boolean = true,
     val artworkId: String? = null,
@@ -150,7 +148,6 @@ class OfficeStore internal constructor(
                 hireEffort = p[HIRE_EFFORT],
                 recentModels = p[RECENT_MODELS]?.split('\n')?.filter { it.isNotBlank() }?.distinct()?.take(4).orEmpty(),
                 quickKeys = QuickKeys.decode(p[QUICK_KEYS]),
-                threadView = p[THREAD_VIEW]?.toBooleanStrictOrNull() ?: false,
                 groupToolSteps = p[GROUP_TOOL_STEPS]?.toBooleanStrictOrNull() ?: true,
                 artworkId = p[ArtworkPreference.key],
                 look = AppearancePreference.read(p),
@@ -231,7 +228,6 @@ class OfficeStore internal constructor(
             s.hireEffort?.let { p[HIRE_EFFORT] = it } ?: p.remove(HIRE_EFFORT)
             p[RECENT_MODELS] = s.recentModels.take(4).joinToString("\n")
             s.quickKeys?.let { p[QUICK_KEYS] = QuickKeys.encode(it) } ?: p.remove(QUICK_KEYS)
-            p[THREAD_VIEW] = s.threadView.toString()
             p[GROUP_TOOL_STEPS] = s.groupToolSteps.toString()
             ArtworkPreference.write(p, s.artworkId)
             AppearancePreference.write(p, s.look)
@@ -251,9 +247,8 @@ class OfficeStore internal constructor(
         private const val HIRE_EFFORT = "hire_effort"
         private const val RECENT_MODELS = "recent_models"
         private const val QUICK_KEYS = "quick_keys"
-        private const val THREAD_VIEW = "thread_view"
         private const val GROUP_TOOL_STEPS = "group_tool_steps"
-        internal val booleanKeys = setOf(STAY, NOTIFY_INPUT, NOTIFY_DONE, HAPTICS, THREAD_VIEW, GROUP_TOOL_STEPS)
+        internal val booleanKeys = setOf(STAY, NOTIFY_INPUT, NOTIFY_DONE, HAPTICS, GROUP_TOOL_STEPS)
         private fun tokenKey(id: String) = "token.$id"
     }
 }

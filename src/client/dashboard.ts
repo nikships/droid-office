@@ -3,6 +3,7 @@ import './scrollbars';
 import type { ClientMsg, WorkerInfo } from '../shared/protocol';
 import { cardsNewestFirst, cardChanged, OWNER } from '../shared/whiteboard';
 import { ROOF } from '../shared/rooftop';
+import { isAsleep } from '../shared/status';
 import { repoChoices, repoWebUrl } from '../shared/floors';
 import { DESK_BY_ID } from '../shared/layout';
 import { originKind, type OriginKind } from '../shared/devices';
@@ -73,7 +74,7 @@ import {
   workerView,
   type Workspace,
 } from './dashboard-workspace';
-import { createPane, type Pane, type PaneHost, VIEW_KEY } from './dashboard-pane';
+import { createPane, type Pane, type PaneHost } from './dashboard-pane';
 import { createWorkerRoster } from './dashboard-roster';
 import { buildingCounts, buildingRoster, type BuildingWorkerRow } from './dashboard-building';
 import { createBuildingView } from './dashboard-building-view';
@@ -638,7 +639,10 @@ function disposePanes() {
   panes.length = 0;
 }
 function viewOf(id: string) {
-  return workerView(ws, id, read(VIEW_KEY) === 'terminal' ? 'terminal' : 'thread');
+  // A sleeping Droid has no live terminal to open on: its Thread is what there is to read. It isn't kept as a choice, so waking it opens Raw TTY.
+  const w = store.workers.get(id);
+  if (!(id in ws.views) && w?.kind === 'agent' && isAsleep(w.status)) return 'thread';
+  return workerView(ws, id);
 }
 function changeLayout(mode: LayoutMode) {
   setLayout(ws, mode);
@@ -734,7 +738,6 @@ const paneHost: PaneHost = {
   terminal: loadTerminal,
   setView(id, view) {
     ws.views[id] = view;
-    remember(VIEW_KEY, view);
     changed();
   },
   focus(i) {

@@ -31,6 +31,7 @@ import {
   visibleSlots,
   workedFor,
   workerView,
+  DEFAULT_PANE_VIEW,
 } from '../src/client/dashboard-workspace.js';
 
 const workers = (ids: readonly string[]) => ids.map((id, createdAt) => ({ id, createdAt, status: 'working' as WorkerInfo['status'], lead: undefined as string | undefined }));
@@ -328,6 +329,14 @@ test('pane views keep their initial default when another worker changes the defa
   assert.equal(workerView(restored, 'b', 'thread'), 'terminal');
 });
 
+test('a worker with both a terminal and a thread opens in the terminal unless it was switched', () => {
+  const ws = seedWorkspace(['a', 'b']);
+  assert.equal(DEFAULT_PANE_VIEW, 'terminal');
+  ws.views.a = 'thread';
+  assert.equal(workerView(ws, 'a'), 'thread');
+  assert.equal(workerView(ws, 'b'), 'terminal');
+});
+
 test('swapping retains live panes without detaching their workers', () => {
   const ws = seedWorkspace(['a', 'b', 'c']);
   const events: string[] = [];
@@ -560,13 +569,21 @@ test('a saved workspace round-trips, and a damaged one is cleaned or refused', (
   assert.equal(parseWorkspace('not json'), undefined);
   assert.equal(parseWorkspace('"triple"'), undefined);
   assert.equal(parseWorkspace(JSON.stringify({ layout: 'mosaic', slots: [] })), undefined);
-  const cleaned = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'a', 7, 'b', 'c'], focused: 3, maximized: 1, col: 4, row: 'x', views: { a: 'thread', b: 'grid' } }));
+  const cleaned = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'a', 7, 'b', 'c'], focused: 3, maximized: 1, col: 4, row: 'x', viewsVersion: 2, views: { a: 'thread', b: 'grid' } }));
   assert.deepEqual(cleaned, { layout: 'split', auto: true, slots: ['a', null, null, 'b', 'c', null, null, null], focused: 0, maximized: 1, col: 0.78, row: 0.5, views: { a: 'thread' } });
   assert.equal(parseWorkspace(JSON.stringify({ layout: 'single', slots: ['a'], maximized: 0 }))?.maximized, null);
 });
 
+test('views saved before Raw TTY became the default are dropped, since they cannot tell a choice from an opening', () => {
+  const old = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'b'], views: { a: 'thread', b: 'terminal' } }));
+  assert.ok(old);
+  assert.deepEqual(old.slots.slice(0, 2), ['a', 'b']);
+  assert.deepEqual(old.views, {});
+  assert.equal(workerView(old, 'a'), 'terminal');
+});
+
 test('legacy four-pane saves expand safely and all eight slots survive shrink and restore', () => {
-  const legacy = parseWorkspace(JSON.stringify({ layout: 'grid', slots: ['a', 'b', 'c', 'd'], focused: 3, views: { d: 'terminal' } }));
+  const legacy = parseWorkspace(JSON.stringify({ layout: 'grid', slots: ['a', 'b', 'c', 'd'], focused: 3, viewsVersion: 2, views: { d: 'terminal' } }));
   assert.ok(legacy);
   assert.deepEqual(legacy.slots, ['a', 'b', 'c', 'd', null, null, null, null]);
   setLayout(legacy, 'eight');

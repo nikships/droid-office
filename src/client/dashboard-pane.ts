@@ -32,7 +32,6 @@ import { orchestratorAwake } from './mission-office';
 export const WORKER_MIME = 'application/x-droid-worker';
 /** What a pane's number carries when it's dragged onto another pane. */
 const SLOT_MIME = 'application/x-droid-slot';
-export const VIEW_KEY = 'droid-office.companion-view';
 
 export type PaneMode = 'empty' | 'terminal' | 'thread' | 'info';
 

@@ -47,8 +47,8 @@ test('the desk window switches Thread and Raw TTY without remounting either view
     w.open();
   });
   await page.waitForFunction(() => !!(window as any).term?.native?.element && document.querySelector('.term-thread-host .worker-thread'));
-  assert.equal(await page.locator('.term-thread-host').isVisible(), true, 'Thread is the initial desk view');
-  assert.equal(await page.locator('.term-host').isVisible(), false);
+  assert.equal(await page.locator('.term-host').isVisible(), true, 'Raw TTY is the initial desk view');
+  assert.equal(await page.locator('.term-thread-host').isVisible(), false);
   const initial = await page.evaluate(() => {
     const w = window as any;
     w.originalTerm = w.term.native.element;
@@ -56,6 +56,10 @@ test('the desk window switches Thread and Raw TTY without remounting either view
     return true;
   });
   assert.equal(initial, true);
+
+  await page.getByRole('button', { name: 'Thread', exact: true }).click();
+  assert.equal(await page.locator('.term-thread-host').isVisible(), true);
+  assert.equal(await page.locator('.term-host').isVisible(), false);
 
   await page.getByRole('button', { name: 'Raw TTY', exact: true }).click();
   assert.equal(await page.locator('.term-host').isVisible(), true);
@@ -75,12 +79,11 @@ test('the desk window switches Thread and Raw TTY without remounting either view
     'both views and their state stay mounted',
   );
 
-  await page.getByRole('button', { name: 'Raw TTY', exact: true }).click();
   await page.locator('.modal.term > header > button.close').click();
   await page.evaluate(() => (window as any).open());
   await page.waitForFunction(() => document.querySelectorAll('.modal.term').length === 1 && !!(window as any).term?.native?.element);
-  assert.equal(await page.locator('.term-host').isVisible(), true, 'the per-worker Raw TTY choice is remembered');
-  assert.equal(await page.locator('.term-thread-host').isVisible(), false);
+  assert.equal(await page.locator('.term-thread-host').isVisible(), true, 'the per-worker Thread choice is remembered');
+  assert.equal(await page.locator('.term-host').isVisible(), false);
   await page.locator('.modal.term > header > button.close').click();
   await page.evaluate(() => {
     const w = window as any;
