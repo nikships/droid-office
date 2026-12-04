@@ -36,7 +36,7 @@ export function WorkersSection() {
                   <span className="font-heading text-[10px] uppercase tracking-[0.08em] text-text-dim">{place.tool}</span>
                 </div>
                 <h3 className="mt-6 font-body text-[19px] font-medium tracking-[-0.01em] text-text">{place.name}</h3>
-                <p className="mt-1 font-heading text-[10px] uppercase tracking-[0.1em] text-accent">{place.where}</p>
+                <p className="mt-1 font-heading text-[10px] uppercase tracking-widest text-accent">{place.where}</p>
                 <p className="mt-3 text-[14px] leading-[1.55] text-text-dim">{place.body}</p>
                 <ul className="mt-5 space-y-2 border-t border-line pt-4">
                   {place.does.map((d) => (
@@ -98,7 +98,7 @@ export function WorkersSection() {
           <Reveal className="order-2 rounded-[6px] border border-line bg-bg-panel lg:order-1">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <span className="font-heading text-[10px] font-semibold uppercase tracking-[0.16em] text-text-dim">MCP server · droid-office</span>
-              <span className="font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Streamable HTTP</span>
+              <span className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Streamable HTTP</span>
             </div>
             <ul className="divide-y divide-line-faint">
               {officeTools.map((t) => (
@@ -117,11 +117,11 @@ export function WorkersSection() {
             </p>
             <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line">
               <div className="bg-bg-panel p-4">
-                <dt className="font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Worker tools</dt>
+                <dt className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Worker tools</dt>
                 <dd className="mt-1 font-heading text-[24px] tabular-nums text-text">14</dd>
               </div>
               <div className="bg-bg-panel p-4">
-                <dt className="font-heading text-[10px] uppercase tracking-[0.1em] text-text-dim">Tailnet bot tools</dt>
+                <dt className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Tailnet bot tools</dt>
                 <dd className="mt-1 font-heading text-[24px] tabular-nums text-text">+4</dd>
               </div>
             </dl>
