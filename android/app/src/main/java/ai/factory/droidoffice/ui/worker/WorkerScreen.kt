@@ -298,9 +298,8 @@ fun WorkerScreen(
         val composing = live || mission
         val followTeamMember = rememberFollow(onOpenWorker)
         val screen = screens[workerId]
-        // Default to Raw TTY unless the owner last picked Thread or the thread has an answerable
-        // question. Wait for the first screen before keeping the default, and never change the view
-        // after the owner picks one.
+        // Default to Raw TTY. Wait for the first screen before keeping the default, and never change
+        // the view after the owner picks one.
         val scope = rememberCoroutineScope()
         val snackbarHost = LocalSnackbar.current
         val threadable = !worker.isShell && !worker.isSsh
@@ -395,7 +394,7 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
-        val tty = worker.isSsh || (!cloud && (ttyChoice ?: if (threadable && store.settings.threadView) false else (link.phase != Phase.Connected || !Asks.canAnswer(worker, screen))))
+        val tty = worker.isSsh || (!cloud && (ttyChoice ?: true))
         val terminalNav = remember(workerId, tty) { TerminalNavigation() }
         LaunchedEffect(workerId, screen, store.loaded) {
             if (ttyChoice == null && screen != null && store.loaded) ttyChoice = tty
@@ -403,7 +402,6 @@ fun WorkerScreen(
         val pickView: (Boolean) -> Unit = {
             ttyChoice = it
             directInput = false
-            if (store.settings.threadView == it) scope.launch { graph.store.settings { s -> s.copy(threadView = !it) } }
         }
         // The view switch shares the PR and branch row; on a compact phone it moves up beside the name
         // instead, so it costs the terminal no row of its own. Send home stays in the header.

@@ -73,7 +73,7 @@ import {
   workerView,
   type Workspace,
 } from './dashboard-workspace';
-import { createPane, type Pane, type PaneHost, VIEW_KEY } from './dashboard-pane';
+import { createPane, type Pane, type PaneHost } from './dashboard-pane';
 import { createWorkerRoster } from './dashboard-roster';
 import { buildingCounts, buildingRoster, type BuildingWorkerRow } from './dashboard-building';
 import { createBuildingView } from './dashboard-building-view';
@@ -638,7 +638,7 @@ function disposePanes() {
   panes.length = 0;
 }
 function viewOf(id: string) {
-  return workerView(ws, id, read(VIEW_KEY) === 'terminal' ? 'terminal' : 'thread');
+  return workerView(ws, id);
 }
 function changeLayout(mode: LayoutMode) {
   setLayout(ws, mode);
@@ -734,7 +734,6 @@ const paneHost: PaneHost = {
   terminal: loadTerminal,
   setView(id, view) {
     ws.views[id] = view;
-    remember(VIEW_KEY, view);
     changed();
   },
   focus(i) {

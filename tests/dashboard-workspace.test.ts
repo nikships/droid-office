@@ -31,6 +31,7 @@ import {
   visibleSlots,
   workedFor,
   workerView,
+  DEFAULT_PANE_VIEW,
 } from '../src/client/dashboard-workspace.js';
 
 const workers = (ids: readonly string[]) => ids.map((id, createdAt) => ({ id, createdAt, status: 'working' as WorkerInfo['status'], lead: undefined as string | undefined }));
@@ -326,6 +327,14 @@ test('pane views keep their initial default when another worker changes the defa
   const restored = parseWorkspace(serializeWorkspace(ws))!;
   assert.equal(workerView(restored, 'a', 'terminal'), 'thread');
   assert.equal(workerView(restored, 'b', 'thread'), 'terminal');
+});
+
+test('a worker with both a terminal and a thread opens in the terminal unless it was switched', () => {
+  const ws = seedWorkspace(['a', 'b']);
+  assert.equal(DEFAULT_PANE_VIEW, 'terminal');
+  ws.views.a = 'thread';
+  assert.equal(workerView(ws, 'a'), 'thread');
+  assert.equal(workerView(ws, 'b'), 'terminal');
 });
 
 test('swapping retains live panes without detaching their workers', () => {

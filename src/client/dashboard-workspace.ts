@@ -101,8 +101,11 @@ export function focusedWorker(ws: Workspace): string | null {
   return ws.slots[ws.focused] ?? null;
 }
 
+/** Where a worker opens until the owner switches it: the live terminal, even when a Thread is also on offer. */
+export const DEFAULT_PANE_VIEW: PaneView = 'terminal';
+
 /** Changing the default for future workers must not change a worker that's already open. */
-export function workerView(ws: Workspace, id: string, fallback: PaneView): PaneView {
+export function workerView(ws: Workspace, id: string, fallback: PaneView = DEFAULT_PANE_VIEW): PaneView {
   return (ws.views[id] ??= fallback);
 }
 

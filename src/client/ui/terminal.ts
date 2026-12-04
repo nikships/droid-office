@@ -580,9 +580,9 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     });
     threadHost.append(thread.element);
     thread.dropZone(threadHost);
-    let saved = 'thread';
+    let saved = 'raw';
     try {
-      saved = localStorage.getItem(`${THREAD_VIEW_KEY}${workerId}`) ?? 'thread';
+      saved = localStorage.getItem(`${THREAD_VIEW_KEY}${workerId}`) ?? 'raw';
     } catch {}
     setThreadView = (next, focus = true) => {
       if (!thread || !threadHost || threadView === (next === 'thread')) return;
@@ -609,7 +609,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       }
       refresh();
     };
-    setThreadView(saved === 'raw' ? 'raw' : 'thread', false);
+    setThreadView(saved === 'thread' ? 'thread' : 'raw', false);
   }
   header?.zoom(termFontSize());
   const offFont = onTermFontSize((px) => {
