@@ -49,10 +49,10 @@ export function axisProbeTexture({ width, height, depth, data }: ProbeAtlas): TH
 
 /** One trilinear fetch on axis-aligned faces; unchanged SH evaluation for every other normal. */
 export const AXIS_PROBE_GLSL = /* glsl */ `
-#ifdef USE_LIGHT_PROBES_GRID
+#if NUM_LIGHT_PROBE_GRIDS > 0
 uniform highp sampler3D rmAxisSH;
 uniform float rmAxisReady;
-vec3 rmAxisIrradiance( vec3 worldPos, vec3 worldNormal ) {
+vec3 rmAxisIrradiance( highp sampler3D probesSH, vec3 probesMin, vec3 probesMax, vec3 probesResolution, vec3 worldPos, vec3 worldNormal ) {
   vec3 a = abs( worldNormal );
   float slot = -1.0;
   // Allow only transform round-off, not a coarser approximation of curved surfaces.
@@ -62,13 +62,12 @@ vec3 rmAxisIrradiance( vec3 worldPos, vec3 worldNormal ) {
   if ( rmAxisReady > 0.0 && slot >= 0.0 ) {
     vec3 res = probesResolution;
     vec3 gridRange = probesMax - probesMin;
-    vec3 samplePos = worldPos + worldNormal * ( gridRange / ( res - 1.0 ) ) * 0.5;
-    vec3 uvw = clamp( ( samplePos - probesMin ) / gridRange, 0.0, 1.0 );
-    uvw = uvw * ( res - 1.0 ) / res + 0.5 / res;
+    vec3 samplePos = worldPos + worldNormal * ( gridRange / res ) * 0.5;
+    vec3 uvw = clamp( ( samplePos - probesMin ) / gridRange, 0.5 / res, 1.0 - 0.5 / res );
     float padded = res.z + 2.0;
     return max( texture( rmAxisSH, vec3( uvw.xy, ( uvw.z * res.z + 1.0 + slot * padded ) / ( 6.0 * padded ) ) ).rgb, vec3( 0.0 ) );
   }
-  return getLightProbeGridIrradiance( worldPos, worldNormal );
+  return getLightProbeGridIrradiance( probesSH, probesMin, probesMax, probesResolution, worldPos, worldNormal );
 }
 #define getLightProbeGridIrradiance rmAxisIrradiance
 #endif

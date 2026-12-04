@@ -12,6 +12,7 @@ import { LightProbeGridWebGL } from 'three/examples/jsm/lighting/LightProbeGridW
 import { casualtyMarkers } from './world/casualties';
 import { toonifyProp } from './world/factory-props';
 import { BloodSpray, Muzzle, Puff, magnum } from './world/gun';
+import { allocateAtlas } from './world/remaster';
 import { toonUnique } from './world/toon';
 import { surfaceFinish } from './world/surface';
 import { teamKitStandIn } from './world/team-kit';
@@ -221,6 +222,7 @@ export interface ShaderCompiler {
   compileAsync(scene: THREE.Object3D, camera: THREE.Camera, targetScene?: THREE.Scene | null): Promise<unknown>;
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
   setRenderTarget(target: THREE.WebGLRenderTarget | null): void;
+  initRenderTarget(target: THREE.RenderTarget): void;
   toneMapping: THREE.ToneMapping;
   debug: { checkShaderErrors: boolean };
   info: { programs: Array<{ isReady?: () => boolean; getUniforms?: () => unknown }> | null };
@@ -331,6 +333,8 @@ export async function warmOfficeShaders(opts: WarmOptions): Promise<void> {
       temporary = true;
       world.scene.add(probe);
     }
+    // A grid that has not baked yet has no atlas, and three.js compiles for a grid only once it has one.
+    if (probe instanceof LightProbeGridWebGL && !probe.texture) allocateAtlas(renderer, probe);
     for (let i = 0; i < WORLD_POINT_LIGHTS - 1; i++) {
       const light = new THREE.PointLight('#fff2cc', 0, 4, 2);
       light.name = 'shader-warmup-light';
@@ -464,8 +468,10 @@ export async function warmOfficeShaders(opts: WarmOptions): Promise<void> {
     stand?.world.removeFromParent();
     stand?.hands.removeFromParent();
     for (const extra of extras) extra.removeFromParent();
-    if (temporary) probe?.removeFromParent();
-    else if (opts.grid) opts.grid.visible = gridWas;
+    if (temporary) {
+      probe?.removeFromParent();
+      (probe as LightProbeGridWebGL | null)?.dispose();
+    } else if (opts.grid) opts.grid.visible = gridWas;
     renderer.setRenderTarget(null);
     targets.float.dispose();
     targets.screen.dispose();

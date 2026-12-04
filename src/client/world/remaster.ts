@@ -171,8 +171,21 @@ function shader(fragmentShader: string, uniforms: Record<string, THREE.IUniform>
 
 /** How each probe sees the room. */
 const CAPTURE = { cubemapSize: 16, near: 0.05, far: 60 } as const;
-/** The probe grid's box: the floor, a little in from the walls, from just over the floor to just under the ceiling. */
+/** The box through the outermost probes: the floor, a little in from the walls, from just over the floor to just under the ceiling. */
 const GI_BOX = { minX: FLOOR.minX + 0.3, maxX: FLOOR.maxX - 0.3, minZ: FLOOR.minZ + 0.3, maxZ: FLOOR.maxZ - 0.3, minY: 0.2, maxY: WALL_HEIGHT - 0.6 };
+
+/**
+ * Gives a grid its (empty) atlas without baking a probe: three.js lights with a grid, and compiles its shaders for
+ * it, only once it has one. False when three.js's internals moved, and a probe has to be baked for it instead.
+ */
+export function allocateAtlas(renderer: Pick<THREE.WebGLRenderer, 'initRenderTarget'>, grid: LightProbeGridWebGL): boolean {
+  const internal = grid as LightProbeGridWebGL & { _ensureTextures?: () => void; _renderTarget?: THREE.WebGL3DRenderTarget | null };
+  if (typeof internal._ensureTextures !== 'function' || Object.hasOwn(grid, 'bake')) return false;
+  internal._ensureTextures();
+  grid.updateBoundingBox();
+  if (internal._renderTarget) renderer.initRenderTarget(internal._renderTarget);
+  return true;
+}
 
 /** A finished bake read back from the GPU: the probe grid's atlas texture, and the bake inputs (`bakeKey`) it came from. */
 export interface SavedBake {
@@ -252,7 +265,10 @@ export class ProbeGI {
     const w = GI_BOX.maxX - GI_BOX.minX;
     const h = GI_BOX.maxY - GI_BOX.minY;
     const d = GI_BOX.maxZ - GI_BOX.minZ;
-    const grid = new LightProbeGridWebGL(w, h, d, probeCount(w, spacing), probeCount(h, spacing), probeCount(d, spacing));
+    const [nx, ny, nz] = [probeCount(w, spacing), probeCount(h, spacing), probeCount(d, spacing)];
+    // three.js puts each probe at the centre of its cell, so the volume reaches half a cell past GI_BOX and the probes
+    // sit on GI_BOX's bounds and corners, where the walls' and floor's light is (see the probe lines in world/sky.ts).
+    const grid = new LightProbeGridWebGL(w + w / (nx - 1), h + h / (ny - 1), d + d / (nz - 1), nx, ny, nz);
     grid.position.set((GI_BOX.minX + GI_BOX.maxX) / 2, (GI_BOX.minY + GI_BOX.maxY) / 2, (GI_BOX.minZ + GI_BOX.maxZ) / 2);
     grid.updateBoundingBox();
     this.scene.add(grid);
@@ -347,15 +363,8 @@ export class ProbeGI {
 
   /** Copies a saved atlas into the grid's. False when it doesn't fit this grid, and it has to be baked instead. */
   private restore(renderer: THREE.WebGLRenderer, grid: LightProbeGridWebGL, saved: SavedBake): boolean {
-    if (!grid.texture?.isRenderTargetTexture) {
-      const internal = grid as LightProbeGridWebGL & { _ensureTextures?: () => void; _renderTarget?: THREE.WebGL3DRenderTarget | null };
-      if (typeof internal._ensureTextures === 'function' && !Object.hasOwn(grid, 'bake')) {
-        internal._ensureTextures();
-        grid.updateBoundingBox();
-        if (internal._renderTarget) renderer.initRenderTarget(internal._renderTarget);
-      } else {
-        this.hidden(() => grid.bake(renderer, this.scene, { start: 0, count: 1, ...CAPTURE }));
-      }
+    if (!grid.texture?.isRenderTargetTexture && !allocateAtlas(renderer, grid)) {
+      this.hidden(() => grid.bake(renderer, this.scene, { start: 0, count: 1, ...CAPTURE }));
     }
     const atlas = grid.texture;
     const { width, height, depth } = atlas?.image ?? {};

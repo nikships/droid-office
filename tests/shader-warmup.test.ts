@@ -98,7 +98,9 @@ function stub(t: TestContext, fail?: 'compile' | 'draw'): Stub {
     scene.traverse((object) => {
       if (object.name === 'shader-warmup-light' && object.visible) n++;
       if ((object as THREE.PointLight).isPointLight && object.visible) lights++;
-      if ((object as { isLightProbeGrid?: boolean }).isLightProbeGrid && object.visible) grid = true;
+      // three.js lights with (and compiles for) a grid only once it has its atlas.
+      const probe = object as { isLightProbeGrid?: boolean; texture?: THREE.Texture | null };
+      if (probe.isLightProbeGrid && probe.texture && object.visible) grid = true;
       if (object.name === 'hidden-probe' && object.visible) hiddenWhile = true;
       if (object.name === 'shown-probe' && !object.frustumCulled) shownUnculled = true;
       const mesh = object as THREE.Mesh;
@@ -129,6 +131,7 @@ function stub(t: TestContext, fail?: 'compile' | 'draw'): Stub {
     setRenderTarget(next) {
       target = next;
     },
+    initRenderTarget() {},
     get toneMapping() {
       return toneMapping;
     },
@@ -192,7 +195,7 @@ test('warmup compiles the hidden office, the props and the grid, then puts the s
   wandLight.visible = false;
   scene.add(wandLight);
   const grid = new THREE.Object3D();
-  (grid as { isLightProbeGrid: boolean }).isLightProbeGrid = true;
+  Object.assign(grid, { isLightProbeGrid: true, texture: new THREE.Data3DTexture() });
   grid.name = 'probe';
   // Remastered's grid is in the scene and shown while it draws.
   grid.visible = true;

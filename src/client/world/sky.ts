@@ -148,18 +148,23 @@ export const remasterUniforms = {
   giOnly: uniforms.rmGIOnly,
 };
 
-// The probe grid's light (three.js's LightProbeGridWebGL) is scaled by rmGI and fades out within a meter of the grid's
-// box, rather than every surface outside it taking the light of the probe nearest it. It is also kept in rmProbeIrr
-// for the GI-only view.
-const PROBE_LINE = 'irradiance += getLightProbeGridIrradiance( probeWorldPos, probeWorldNormal );';
-if (THREE.ShaderChunk.lights_fragment_begin.includes(PROBE_LINE)) {
-  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+// The probe grid's light (three.js's LightProbeGridWebGL) is scaled by rmGI and fades out within a meter of the box
+// through the outermost probes (half a cell inside the grid's bounds), rather than every surface outside it taking the
+// light of the probe nearest it or stopping at the bounds. The office has one grid, so it lights every fragment, and
+// its light is also kept in rmProbeIrr for the GI-only view.
+const PROBE_PICK = 'if ( isInsideLightProbeGrid( probeWorldPos, probeWorldNormal, probesMin[ i ], probesMax[ i ], probesResolution[ i ] ) ) probeGrid = UNROLLED_LOOP_INDEX;';
+const PROBE_LINE = 'if ( probeGrid == UNROLLED_LOOP_INDEX ) irradiance += getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal );';
+if (THREE.ShaderChunk.lights_fragment_begin.includes(PROBE_PICK) && THREE.ShaderChunk.lights_fragment_begin.includes(PROBE_LINE)) {
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(PROBE_PICK, 'probeGrid = UNROLLED_LOOP_INDEX;').replace(
     PROBE_LINE,
-    /* glsl */ `vec3 rmProbeOut = max( max( probesMin - probeWorldPos, probeWorldPos - probesMax ), 0.0 );
-		float rmProbeWeight = rmGI * ( 1.0 - smoothstep( 0.0, 1.0, length( rmProbeOut ) ) );
-		// Outside the fade the contribution is exactly zero: skip all seven 3D atlas samples.
-		if ( rmProbeWeight > 0.0 ) rmProbeIrr = rmProbeWeight * getLightProbeGridIrradiance( probeWorldPos, probeWorldNormal );
-		irradiance += rmProbeIrr;`,
+    /* glsl */ `if ( probeGrid == UNROLLED_LOOP_INDEX ) {
+				vec3 rmProbeHalf = 0.5 * ( probesMax[ i ] - probesMin[ i ] ) / probesResolution[ i ];
+				vec3 rmProbeOut = max( max( probesMin[ i ] + rmProbeHalf - probeWorldPos, probeWorldPos - probesMax[ i ] + rmProbeHalf ), 0.0 );
+				float rmProbeWeight = rmGI * ( 1.0 - smoothstep( 0.0, 1.0, length( rmProbeOut ) ) );
+				// Outside the fade the contribution is exactly zero: skip all seven 3D atlas samples.
+				if ( rmProbeWeight > 0.0 ) rmProbeIrr = rmProbeWeight * getLightProbeGridIrradiance( probesSH[ i ], probesMin[ i ], probesMax[ i ], probesResolution[ i ], probeWorldPos, probeWorldNormal );
+				irradiance += rmProbeIrr;
+			}`,
   );
 } else console.warn('sky: three.js light-probe chunk changed; probe GI is unscaled');
 
