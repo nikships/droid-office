@@ -449,6 +449,13 @@ export class WTermAdapter {
       const colors = { ...TERM_THEME, ...this.options.theme };
       const rgb = (key: keyof typeof TERM_THEME) => Number.parseInt((/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(colors[key]) ? colors[key].slice(0, 7) : TERM_THEME[key]).slice(1), 16);
       t.setThemeColors({ foreground: rgb('foreground'), background: rgb('background'), cursor: rgb('cursor'), palette: palette.map(rgb) });
+      // wterm's GPU frames paint the ground as opaque RGB, which would cover the glass
+      // (and images behind text) in #rrggbb00 themes: those keep DOM text until it is opaque again.
+      const gpu = (t as unknown as { renderer?: { gpuWanted?: boolean; yieldToDom?: () => void } }).renderer;
+      if (this.options.renderer === 'webgl' && gpu && typeof gpu.gpuWanted === 'boolean') {
+        gpu.gpuWanted = !/^#[0-9a-f]{6}(?!ff)[0-9a-f]{2}$/i.test(colors.background);
+        if (!gpu.gpuWanted) gpu.yieldToDom?.();
+      }
       this.root.style.setProperty('--office-pane-bg', colors.background);
       this.root.style.setProperty('--term-selection-bg', colors.selectionBackground);
     }

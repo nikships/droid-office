@@ -56,6 +56,7 @@ test('every setting is in a category', () => {
     ['Restore Thread defaults', 'thread'],
     ['Terminal text size', 'terminal'],
     ['Line spacing', 'terminal'],
+    ['GPU text', 'terminal'],
     ['Cursor shape', 'terminal'],
     ['Cursor blink', 'terminal'],
     ['Scroll speed', 'terminal'],

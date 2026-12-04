@@ -32,7 +32,7 @@ test('wterm pixel-smooth scrolling keeps rendered rows, selection, links and ima
   const context = await newIsolatedContext(browser);
   t.after(() => context.close());
 
-  const rig = async () => {
+  const rig = async (renderer: 'dom' | 'webgl' = 'dom') => {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1000, height: 700 });
     await page.addInitScript('window.__name = fn => fn');
@@ -62,7 +62,7 @@ test('wterm pixel-smooth scrolling keeps rendered rows, selection, links and ima
       return route.fulfill({ json: { ok: true } });
     });
     await page.goto(`http://127.0.0.1:${address.port}/fixture`);
-    await page.evaluate(async () => {
+    await page.evaluate(async (renderer) => {
       const w = window as any;
       const [{ createWebTerminal }, { TerminalPaths }] = await Promise.all([import('/term-engine/web-terminal.ts'), import('/ui/terminal-path-links.ts')]);
       const mount = document.getElementById('mount')!;
@@ -78,7 +78,7 @@ test('wterm pixel-smooth scrolling keeps rendered rows, selection, links and ima
         for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
       };
       const paths = new TerminalPaths({ floor: 'floor', workerId: 'pixel' });
-      const { term, features } = createWebTerminal({ fontSize: 14, fontFamily: 'monospace', lineHeight: 1.1, scrollback: 1000 }, { onExpandImage() {} }, paths);
+      const { term, features } = createWebTerminal({ fontSize: 14, fontFamily: 'monospace', lineHeight: 1.1, scrollback: 1000, renderer }, { onExpandImage() {} }, paths);
       w.term = term;
       w.features = features;
       await term.open(mount);
@@ -133,7 +133,7 @@ test('wterm pixel-smooth scrolling keeps rendered rows, selection, links and ima
       }).observe(mount);
       await w.feed(`${w.lines(0, 300)}\r\n`);
       await w.frames();
-    });
+    }, renderer);
     return { page, opened };
   };
 
@@ -420,6 +420,31 @@ test('wterm pixel-smooth scrolling keeps rendered rows, selection, links and ima
     // Hovering the visible strip reveals the expand control.
     await page.mouse.move(box.x + 10, (top + box.y + box.height) / 2);
     await page.waitForFunction(() => document.querySelector<HTMLButtonElement>('.term-kitty-expand')?.hidden === false);
+  });
+
+  await t.test('GPU text streaming through a shrink and a grow stays on the tail', async () => {
+    const { page } = await rig('webgl');
+    // Like Droid CLI on SIGWINCH: clear screen and history, then reprint it all in one synchronized update.
+    await page.evaluate(() => {
+      const w = window as any;
+      w.term.onResize(() => setTimeout(() => w.term.write(`\x1b[?2026h\x1b[H\x1b[2J\x1b[3J${w.lines(0, 300)}\r\n\x1b[?2026l`), 30));
+    });
+    const gap = () => page.evaluate(() => (window as any).el().scrollHeight - (window as any).el().clientHeight - (window as any).el().scrollTop);
+    for (const rows of [14, 30, 12, 24]) {
+      await page.evaluate(async (rows) => {
+        const w = window as any;
+        const mount = document.getElementById('mount')!;
+        const from = parseFloat(mount.style.height);
+        for (let step = 1; step <= 8; step++) {
+          mount.style.height = `${from + ((rows * w.cellH() - from) * step) / 8}px`;
+          await w.feed(`${w.lines(1000 + w.term.rows * step, 3)}\r\n`);
+          await w.frames(1);
+        }
+      }, rows);
+      assert.ok(await page.evaluate(() => !!(window as any).el().querySelector('.term-gpu-active')));
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 400)));
+      assert.ok((await gap()) < 1, `${rows} rows: ${await gap()}px above the tail`);
+    }
   });
 
   await t.test('output streaming in keeps a scrolled-up reader exactly where they are', async () => {

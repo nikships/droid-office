@@ -74,7 +74,7 @@
     "@types/node": "^26.6.11",
     "@types/three": "^0.186.0",
     "@types/ws": "^8.18.2",
-    "@wterm/core": "0.6.0",
+    "@wterm/core": "0.6.1",
     "@wterm/dom": "file:vendor/wterm-dom",
     "ajv": "^8.20.0",
     "bun": "^1.4.5",

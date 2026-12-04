@@ -1,5 +1,5 @@
 // Deterministically builds or verifies the vendored @wterm/dom package under
-// vendor/wterm-dom/ from the installed @wterm/dom@0.6.0 base plus the proven
+// vendor/wterm-dom/ from the installed @wterm/dom@0.6.1 base plus the proven
 // #310 directional scrollback overscan patch (Apache-2.0 licensed).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -92,6 +92,53 @@ export function patchRendererJs(source) {
             first <= Math.max(0, Math.min(scrollbackCount, firstVisible - marginBefore)) &&
             last >= Math.min(scrollbackCount, firstVisible + visibleRows + marginAfter))
             return;`,
+  );
+
+  out = replaceExact(
+    out,
+    'renderer.js syncScrollback records the bottom spacer rows',
+    `        if (this._scrollbackBottomSpacer) {
+            this._scrollbackBottomSpacer.style.height = \`\${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px\`;
+        }`,
+    `        this._scrollbackBottomRows = ordered.length ? scrollbackCount - ordered[ordered.length - 1] - 1 : 0;
+        if (this._scrollbackBottomSpacer) {
+            this._scrollbackBottomSpacer.style.height = \`\${this._scrollbackBottomRows * rowHeight}px\`;
+        }`,
+  );
+
+  out = replaceExact(
+    out,
+    'renderer.js _gpuFrame keeps the scroll extent current',
+    `        if (core.getScrollbackCount() !== this._renderedScrollbackCount)
+            this.staleScrollback = true;`,
+    `        if (core.getScrollbackCount() !== this._renderedScrollbackCount)
+            this.staleScrollback = true;
+        if (!this._stretchGpuScrollback(core.getScrollbackCount(), viewport.rowHeight)) {
+            this.gpuAllDirty = true;
+            return false;
+        }`,
+  );
+
+  out = replaceExact(
+    out,
+    'renderer.js _stretchGpuScrollback',
+    `    _placeGpuCanvas() {`,
+    `    /**
+     * GPU frames leave DOM scrollback to the text sync. Stretch the bottom spacer so
+     * the scroll extent still matches the buffer: the tail follow lands on the real
+     * bottom, and every "at the tail" check reads it. False when history shrank below
+     * the mounted rows, which only a DOM render can lay out.
+     */
+    _stretchGpuScrollback(scrollbackCount, rowHeight) {
+        const rendered = this._renderedScrollbackCount;
+        const rows = scrollbackCount - (rendered < 0 ? 0 : rendered - (this._scrollbackBottomRows ?? 0));
+        if (rows < 0)
+            return false;
+        if (this._scrollbackBottomSpacer)
+            this._scrollbackBottomSpacer.style.height = \`\${rows * rowHeight}px\`;
+        return true;
+    }
+    _placeGpuCanvas() {`,
   );
 
   return out;
@@ -322,6 +369,36 @@ export function patchWtermJs(source) {
 
   out = replaceExact(
     out,
+    'wterm.js _setScrollTop records the landed offset',
+    `        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
+            this._programmaticScrollTop = target;
+        }
+        this.element.scrollTop = target;
+    }`,
+    `        this.element.scrollTop = target;
+        // GPU frames defer DOM scrollback, so the browser can clamp a tail follow to
+        // the older, shorter extent. Its scroll event reports where it landed; matching
+        // the target instead would read our own scroll as the user leaving the tail.
+        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
+            this._programmaticScrollTop = this.element.scrollTop;
+        }
+    }`,
+  );
+
+  out = replaceExact(
+    out,
+    'wterm.js _doRender supersedes the runway repaint',
+    `    _doRender() {
+        this._cancelScheduledRender();`,
+    `    _doRender() {
+        this._cancelScheduledRender();
+        // A direct render (GPU text sync, resize, prompt jump) replaces the scheduled
+        // runway repaint and can mount new rows, so it follows the tail as usual.
+        this._tailRunwayRenderOnly = false;`,
+  );
+
+  out = replaceExact(
+    out,
     'wterm.js _readRender skipFollowScroll',
     `            followOutput: this._shouldScrollToBottom,
             restoreScroll: this._pendingResizeScrollTop !== null || discardedDelta > 0,
@@ -370,7 +447,7 @@ export function patchWtermJs(source) {
 
 const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
-- **Upstream package**: \`@wterm/dom@0.6.0\` (\`https://github.com/vercel-labs/wterm\`, directory \`packages/@wterm/dom\`)
+- **Upstream package**: \`@wterm/dom@0.6.1\` (\`https://github.com/vercel-labs/wterm\`, directory \`packages/@wterm/dom\`)
 - **License**: Apache-2.0 (see \`LICENSE\` in this directory, preserved unmodified from upstream)
 - **Generator**: \`node tools/vendor-wterm-dom.mjs\` (verify with \`node tools/vendor-wterm-dom.mjs --check\`)
 
@@ -383,6 +460,10 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
    - Keeps that quiet-tail runway repaint from moving a fractional reader position. The repaint is tagged only when a new render was actually scheduled, so a paused fit cannot suppress the settled tail follow.
    - Leaves native scroll mechanics untouched (\`scroll\` remains passive; no \`wheel\` or \`pointerdown\` interception).
    - Preserves all Droid Office internal hooks (\`_pendingResizeScrollTop\`, \`_shouldScrollToBottom\`, \`clearDirty\`).
+2. **GPU text keeps following the tail (\`dist/wterm.js\`, \`dist/renderer.js\`)**: with \`renderer: 'webgl'\`, GPU frames leave DOM scrollback behind until output idles, so the scroll extent lags the buffer.
+   - \`_setScrollTop\` records where a render's programmatic scroll actually landed. After a resize the browser clamps the tail follow to the older, shorter extent; matching its scroll event against the unclamped target read the pane's own scroll as the user leaving the tail and stranded it in history.
+   - A direct \`_doRender\` (the GPU text sync, which shares the runway's 150 ms idle delay, a resize or a prompt jump) drops the runway-only tag of the scheduled render it replaces, so the render that mounts the streamed rows still follows the tail.
+   - Each GPU frame stretches the bottom scrollback spacer to the parsed history, so the scroll extent and the tail follow land where DOM text would put them. A frame whose history shrank below the mounted rows paints as DOM text instead.
 
 ## Dropped candidates
 
@@ -392,7 +473,7 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
 To wire this vendored package into the root build (web, Electron, and Android \`tools/android-terminal.mjs\`):
 
-1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.0"\` unchanged).
+1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "0.6.1"\` unchanged).
 2. Refresh \`package-lock.json\` with \`npm install --package-lock-only\` (or \`npm install\`).
 3. Verify fresh install and parity with \`npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build\`.
 `;
@@ -440,8 +521,8 @@ function sha256(buf) {
 export function generateExpectedFiles(upstreamDir = UPSTREAM_DIR) {
   const pkgText = readFileSync(path.join(upstreamDir, 'package.json'), 'utf8');
   const pkg = JSON.parse(pkgText);
-  if (pkg.name !== '@wterm/dom' || pkg.version !== '0.6.0') {
-    throw new Error(`vendor-wterm-dom: expected @wterm/dom@0.6.0 in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
+  if (pkg.name !== '@wterm/dom' || pkg.version !== '0.6.1') {
+    throw new Error(`vendor-wterm-dom: expected @wterm/dom@0.6.1 in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
   }
 
   const files = new Map();

@@ -218,7 +218,7 @@ function terminalRows(net: Net) {
       () => terminalPrefs()[key],
       (value) => setTerminalPrefs({ [key]: value } as Partial<TerminalPrefs>),
     );
-  const switchFor = (key: 'cursorBlink', label: string) =>
+  const switchFor = (key: 'cursorBlink' | 'gpu', label: string) =>
     toggle(
       label,
       () => terminalPrefs()[key],
@@ -240,6 +240,7 @@ function terminalRows(net: Net) {
     ['underline', 'Underline'],
   ]);
   const blink = switchFor('cursorBlink', 'Cursor blink');
+  const gpu = switchFor('gpu', 'GPU text');
   const shell = guestTokenOn()
     ? undefined
     : toggle(
@@ -272,7 +273,7 @@ function terminalRows(net: Net) {
     size.value = String(px);
     size.style.setProperty('--fill', `${((px - TERM_FONT_MIN) / (TERM_FONT_MAX - TERM_FONT_MIN)) * 100}%`);
     sizeValue.textContent = `${px} px`;
-    for (const choice of [lineHeight, cursorStyle, blink, speed, option]) choice.paint();
+    for (const choice of [lineHeight, cursorStyle, blink, gpu, speed, option]) choice.paint();
     restore.disabled = isDefaultTerminalPrefs(terminalPrefs()) && px === TERM_FONT_DEFAULT;
   };
   paint();
@@ -291,6 +292,10 @@ function terminalRows(net: Net) {
         'Text',
         card('Terminal text size', { desc: desc('How big terminal text draws. The A− and A+ buttons over a terminal change it too.'), control: h('div.volume', {}, size, sizeValue) }),
         card('Line spacing', { desc: desc('The room between rows of text. Compact fits the most rows on screen.'), control: lineHeight.row }),
+        card('GPU text', {
+          desc: desc('Draws streaming output with WebGL, using a third to almost half less CPU. Selection, Find, history and images still draw as text, and so do glass themes. Applies to terminals opened afterwards.'),
+          control: gpu.el,
+        }),
       ),
       group(
         'Cursor',

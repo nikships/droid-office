@@ -17,9 +17,11 @@ export interface TerminalPrefs {
   scrollSpeed: (typeof TERM_SCROLL_SPEEDS)[number];
   /** Option (Alt) sends Meta to the program, as Droid's word jumps want, instead of typing the character it makes. */
   optionIsMeta: boolean;
+  /** Paint streaming output with WebGL2 instead of DOM text. Applies to terminals opened afterwards. */
+  gpu: boolean;
 }
 
-export const TERMINAL_DEFAULTS: Readonly<TerminalPrefs> = Object.freeze({ lineHeight: 'default', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: true });
+export const TERMINAL_DEFAULTS: Readonly<TerminalPrefs> = Object.freeze({ lineHeight: 'default', cursorStyle: 'block', cursorBlink: true, scrollSpeed: 'default', optionIsMeta: true, gpu: false });
 
 const BOTH = [true, false] as const;
 const OPTIONS: PrefOptions<TerminalPrefs> = {
@@ -28,6 +30,7 @@ const OPTIONS: PrefOptions<TerminalPrefs> = {
   cursorBlink: BOTH,
   scrollSpeed: TERM_SCROLL_SPEEDS,
   optionIsMeta: BOTH,
+  gpu: BOTH,
 };
 
 const prefs = savedPrefs('droid-office.terminal', TERMINAL_DEFAULTS, OPTIONS);
@@ -42,7 +45,7 @@ export const onTerminalPrefs = prefs.on;
 const LINE_HEIGHT: Record<TerminalPrefs['lineHeight'], number> = { compact: 1, default: 1.1, relaxed: 1.25 };
 const SCROLL_SPEED: Record<TerminalPrefs['scrollSpeed'], number> = { slow: 0.5, default: 1, fast: 2 };
 
-export type TerminalPrefOptions = Required<Pick<ClientTerminalOptions, 'lineHeight' | 'cursorStyle' | 'cursorBlink' | 'scrollSensitivity' | 'macOptionIsMeta'>>;
+export type TerminalPrefOptions = Required<Pick<ClientTerminalOptions, 'lineHeight' | 'cursorStyle' | 'cursorBlink' | 'scrollSensitivity' | 'macOptionIsMeta' | 'renderer'>>;
 
 /** The concrete terminal settings for these preferences. */
 export function terminalOptions(p: TerminalPrefs = terminalPrefs()): TerminalPrefOptions {
@@ -52,6 +55,7 @@ export function terminalOptions(p: TerminalPrefs = terminalPrefs()): TerminalPre
     cursorBlink: p.cursorBlink,
     scrollSensitivity: SCROLL_SPEED[p.scrollSpeed],
     macOptionIsMeta: p.optionIsMeta,
+    renderer: p.gpu ? 'webgl' : 'dom',
   };
 }
 
