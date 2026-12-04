@@ -1053,8 +1053,9 @@ export class Renderer {
         if (this._scrollbackTopSpacer) {
             this._scrollbackTopSpacer.style.height = `${(ordered[0] ?? scrollbackCount) * rowHeight}px`;
         }
+        this._scrollbackBottomRows = ordered.length ? scrollbackCount - ordered[ordered.length - 1] - 1 : 0;
         if (this._scrollbackBottomSpacer) {
-            this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
+            this._scrollbackBottomSpacer.style.height = `${this._scrollbackBottomRows * rowHeight}px`;
         }
     }
     /** Applies application color overrides; true when any changed. */
@@ -1422,6 +1423,10 @@ export class Renderer {
         }
         if (core.getScrollbackCount() !== this._renderedScrollbackCount)
             this.staleScrollback = true;
+        if (!this._stretchGpuScrollback(core.getScrollbackCount(), viewport.rowHeight)) {
+            this.gpuAllDirty = true;
+            return false;
+        }
         const cursor = core.getCursor();
         this.gpuCoreCursor = cursor;
         this._applyGpuCursor();
@@ -1505,6 +1510,21 @@ export class Renderer {
             this.gpu.setCursor(this._blinkedCursor(true));
             this.gpu.draw();
         }, 500));
+    }
+    /**
+     * GPU frames leave DOM scrollback to the text sync. Stretch the bottom spacer so
+     * the scroll extent still matches the buffer: the tail follow lands on the real
+     * bottom, and every "at the tail" check reads it. False when history shrank below
+     * the mounted rows, which only a DOM render can lay out.
+     */
+    _stretchGpuScrollback(scrollbackCount, rowHeight) {
+        const rendered = this._renderedScrollbackCount;
+        const rows = scrollbackCount - (rendered < 0 ? 0 : rendered - (this._scrollbackBottomRows ?? 0));
+        if (rows < 0)
+            return false;
+        if (this._scrollbackBottomSpacer)
+            this._scrollbackBottomSpacer.style.height = `${rows * rowHeight}px`;
+        return true;
     }
     _placeGpuCanvas() {
         const first = this.rowEls[0];

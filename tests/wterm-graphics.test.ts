@@ -196,6 +196,30 @@ test('wterm Kitty placements on real Chromium', { skip: !browserStatus().install
     await reset();
   });
 
+  await t.test('the image layer never reaches past the painted grid while parsed rows run ahead', async () => {
+    await reset();
+    await write(`${'line\r\n'.repeat(20)}${apc('a=T,f=24,s=1,v=1,c=2,r=1,i=6;/wAA')}\r\n`);
+    await expectPixel(0, 6, red);
+    const extent = () =>
+      page.evaluate(() => {
+        const root = (window as any).wt.native.element as HTMLElement;
+        const grid = root.querySelector<HTMLElement>('.term-grid')!;
+        const screen = root.querySelector<HTMLElement>('.wterm-kitty-screen')!;
+        return { scroll: root.scrollHeight, grid: grid.offsetTop + grid.offsetHeight, screen: screen.offsetTop + screen.offsetHeight };
+      });
+    const before = await extent();
+    // GPU text frames defer DOM scrollback the same way: the core parses rows the grid has not painted yet.
+    await page.evaluate(() => (window as any).wt.setRenderingPaused(true));
+    await write('more\r\n'.repeat(3));
+    await page.evaluate(() => (window as any).graphics.expandAtClient(0, 0));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const held = await extent();
+    await page.evaluate(() => (window as any).wt.setRenderingPaused(false));
+    assert.ok(held.screen <= held.grid, `image layer ends at ${held.screen}px, past the grid at ${held.grid}px`);
+    assert.equal(held.scroll, before.scroll);
+    await reset();
+  });
+
   await t.test('alternate-screen applications preserve normal history pins unless resized, including ED 3 in alternate', async () => {
     for (const mode of [47, 1047, 1049]) {
       await reset();

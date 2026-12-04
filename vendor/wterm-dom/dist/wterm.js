@@ -573,10 +573,13 @@ export class WTerm {
         const maxScrollTop = frame.maxScrollTop;
         const target = Math.max(0, Math.min(value, maxScrollTop));
         this._pinnedToBottom = maxScrollTop - target < 5;
-        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
-            this._programmaticScrollTop = target;
-        }
         this.element.scrollTop = target;
+        // GPU frames defer DOM scrollback, so the browser can clamp a tail follow to
+        // the older, shorter extent. Its scroll event reports where it landed; matching
+        // the target instead would read our own scroll as the user leaving the tail.
+        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
+            this._programmaticScrollTop = this.element.scrollTop;
+        }
     }
     /** Change how many lines of history the core keeps, dropping the oldest. */
     setScrollbackLines(lines) {
@@ -1316,6 +1319,9 @@ export class WTerm {
     }
     _doRender() {
         this._cancelScheduledRender();
+        // A direct render (GPU text sync, resize, prompt jump) replaces the scheduled
+        // runway repaint and can mount new rows, so it follows the tail as usual.
+        this._tailRunwayRenderOnly = false;
         markSelectionChanged(this.element.ownerDocument);
         const frame = this._readRender();
         if (!frame)

@@ -56,7 +56,10 @@ export function attachWtermGraphics(adapter: WTermAdapter, images: KittyTerminal
           if (!(cellW > 0 && cellH > 0)) return null;
           const total = core.getScrollbackCount() + core.getRows();
           top = Math.max(0, Math.min(total - 1, Math.floor((root.scrollTop - grid.offsetTop) / cellH)));
-          rows = Math.min(total - top, Math.ceil(root.clientHeight / cellH) + 1);
+          // Parsed rows can run ahead of the painted grid (GPU frames defer DOM
+          // scrollback). Never reach past the grid: a taller layer grows the
+          // scroll extent, and that scroll reads as the reader leaving the tail.
+          rows = Math.max(0, Math.min(total - top, Math.ceil(root.clientHeight / cellH) + 1, Math.floor(grid.offsetHeight / cellH) - top));
           const cssW = Math.min(grid.clientWidth, core.getCols() * cellW);
           const cssH = rows * cellH;
           // The viewport-sized canvas lives in scroll *content* coordinates.
