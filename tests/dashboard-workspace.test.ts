@@ -569,13 +569,21 @@ test('a saved workspace round-trips, and a damaged one is cleaned or refused', (
   assert.equal(parseWorkspace('not json'), undefined);
   assert.equal(parseWorkspace('"triple"'), undefined);
   assert.equal(parseWorkspace(JSON.stringify({ layout: 'mosaic', slots: [] })), undefined);
-  const cleaned = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'a', 7, 'b', 'c'], focused: 3, maximized: 1, col: 4, row: 'x', views: { a: 'thread', b: 'grid' } }));
+  const cleaned = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'a', 7, 'b', 'c'], focused: 3, maximized: 1, col: 4, row: 'x', viewsVersion: 2, views: { a: 'thread', b: 'grid' } }));
   assert.deepEqual(cleaned, { layout: 'split', auto: true, slots: ['a', null, null, 'b', 'c', null, null, null], focused: 0, maximized: 1, col: 0.78, row: 0.5, views: { a: 'thread' } });
   assert.equal(parseWorkspace(JSON.stringify({ layout: 'single', slots: ['a'], maximized: 0 }))?.maximized, null);
 });
 
+test('views saved before Raw TTY became the default are dropped, since they cannot tell a choice from an opening', () => {
+  const old = parseWorkspace(JSON.stringify({ layout: 'split', slots: ['a', 'b'], views: { a: 'thread', b: 'terminal' } }));
+  assert.ok(old);
+  assert.deepEqual(old.slots.slice(0, 2), ['a', 'b']);
+  assert.deepEqual(old.views, {});
+  assert.equal(workerView(old, 'a'), 'terminal');
+});
+
 test('legacy four-pane saves expand safely and all eight slots survive shrink and restore', () => {
-  const legacy = parseWorkspace(JSON.stringify({ layout: 'grid', slots: ['a', 'b', 'c', 'd'], focused: 3, views: { d: 'terminal' } }));
+  const legacy = parseWorkspace(JSON.stringify({ layout: 'grid', slots: ['a', 'b', 'c', 'd'], focused: 3, viewsVersion: 2, views: { d: 'terminal' } }));
   assert.ok(legacy);
   assert.deepEqual(legacy.slots, ['a', 'b', 'c', 'd', null, null, null, null]);
   setLayout(legacy, 'eight');

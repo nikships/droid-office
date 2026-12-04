@@ -122,8 +122,7 @@ export async function terminalResizeFixture(t: TestContext) {
         document.getElementById('focus')!.focus();
         if (mode === 'shell') openOfficeShell(w.net);
         else if (mode === 'modal' || mode === 'thread') {
-          if (mode === 'thread') localStorage.setItem('droid-office.desk-thread-view:pixel', 'raw');
-          else worker.kind = 'shell';
+          if (mode !== 'thread') worker.kind = 'shell';
           openTerminal(w.net, worker.id);
         } else w.handle = openTerminal(w.net, worker.id, undefined, undefined, { mount, focus: false, readOnly: mode === 'read-only' });
       },

@@ -58,7 +58,8 @@ async function uploadDrop(workerId: string, f: File): Promise<string> {
 
 let current: { workerId: string; modal: Modal; find(f: TerminalFind): void; streams(): boolean } | null = null;
 const threadDrafts = new Map<string, string>();
-const THREAD_VIEW_KEY = 'droid-office.desk-thread-view:';
+// Versioned: earlier builds saved Thread for every worker just by opening it, so those records say nothing about what the owner chose.
+const THREAD_VIEW_KEY = 'droid-office.desk-thread-view.v2:';
 
 /**
  * The team strip's people for `w`: its lead and teammates on this floor, or its own subagents. A building
@@ -580,9 +581,11 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     });
     threadHost.append(thread.element);
     thread.dropZone(threadHost);
-    let saved = 'raw';
+    // A guest's socket carries no terminal stream, so Thread is all it has to open on.
+    const fallback = guestTokenOn() ? 'thread' : 'raw';
+    let saved = fallback;
     try {
-      saved = localStorage.getItem(`${THREAD_VIEW_KEY}${workerId}`) ?? 'raw';
+      saved = localStorage.getItem(`${THREAD_VIEW_KEY}${workerId}`) ?? fallback;
     } catch {}
     setThreadView = (next, focus = true) => {
       if (!thread || !threadHost || threadView === (next === 'thread')) return;
@@ -604,12 +607,12 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
         thread.activate(false);
         mirror.disconnect();
         captureRawReader = true;
-        net.send({ t: 'worker.attach', workerId });
+        if (opened) net.send({ t: 'worker.attach', workerId });
         if (focus) setTimeout(() => alive && term.focus(), 0);
       }
       refresh();
     };
-    setThreadView(saved === 'thread' ? 'thread' : 'raw', false);
+    setThreadView(saved === 'raw' || saved === 'thread' ? saved : fallback, false);
   }
   header?.zoom(termFontSize());
   const offFont = onTermFontSize((px) => {

@@ -3,6 +3,7 @@ import './scrollbars';
 import type { ClientMsg, WorkerInfo } from '../shared/protocol';
 import { cardsNewestFirst, cardChanged, OWNER } from '../shared/whiteboard';
 import { ROOF } from '../shared/rooftop';
+import { isAsleep } from '../shared/status';
 import { repoChoices, repoWebUrl } from '../shared/floors';
 import { DESK_BY_ID } from '../shared/layout';
 import { originKind, type OriginKind } from '../shared/devices';
@@ -638,6 +639,9 @@ function disposePanes() {
   panes.length = 0;
 }
 function viewOf(id: string) {
+  // A sleeping Droid has no live terminal to open on: its Thread is what there is to read. It isn't kept as a choice, so waking it opens Raw TTY.
+  const w = store.workers.get(id);
+  if (!(id in ws.views) && w?.kind === 'agent' && isAsleep(w.status)) return 'thread';
   return workerView(ws, id);
 }
 function changeLayout(mode: LayoutMode) {

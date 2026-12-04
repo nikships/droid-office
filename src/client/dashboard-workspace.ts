@@ -335,8 +335,11 @@ export function seedWorkspace(ids: readonly string[]): Workspace {
   return ws;
 }
 
+/** Saved views from before Raw TTY became the default can't tell a worker the owner switched from one that was only opened, so they are dropped. */
+const VIEWS_VERSION = 2;
+
 export function serializeWorkspace(ws: Workspace): string {
-  return JSON.stringify(ws);
+  return JSON.stringify({ ...ws, viewsVersion: VIEWS_VERSION });
 }
 
 /** A saved workspace, or undefined when it is missing or malformed. */
@@ -366,7 +369,7 @@ export function parseWorkspace(raw: string | null | undefined): Workspace | unde
   ws.maximized = SLOT_COUNT[layout] > 1 ? (slot(o.maximized) ?? null) : null;
   if (typeof o.col === 'number') ws.col = clampRatio(o.col);
   if (typeof o.row === 'number') ws.row = clampRatio(o.row);
-  if (o.views && typeof o.views === 'object') for (const [id, view] of Object.entries(o.views as Record<string, unknown>)) if (view === 'thread' || view === 'terminal') ws.views[id] = view;
+  if (o.viewsVersion === VIEWS_VERSION && o.views && typeof o.views === 'object') for (const [id, view] of Object.entries(o.views as Record<string, unknown>)) if (view === 'thread' || view === 'terminal') ws.views[id] = view;
   return ws;
 }
 
