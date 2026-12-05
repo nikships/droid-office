@@ -1,0 +1,146 @@
+import { creditsNote } from '../../../shared/factory-sessions';
+import { ORCHESTRATOR_ID } from '../../../shared/mission-control';
+import type { WorkerInfo } from '../../../shared/protocol';
+import { teamSummary, workerTeams } from '../../../shared/team';
+import { forkRefusal } from '../../../shared/worker-fork';
+import { buildingAgent, missionLead, orchestratorBlocked } from '../../mission';
+import { missionTeamLine } from '../../mission-office';
+import type { Net } from '../../net';
+import { store } from '../../state';
+import { h, STATUS_LABEL } from '../dom';
+import { openForkWorker } from '../fork-worker';
+import { orchestratorIcon } from '../icons';
+import { colorDot } from '../kit';
+import { TERM_FONT_MAX, TERM_FONT_MIN } from '../term-font';
+import { openTeammate } from './state';
+
+/**
+ * The team strip's people for `w`: its lead and teammates on this floor, or its own subagents. A building
+ * agent (the Orchestrator) leads from Mission Control, so its team spans floors and the strip shows the ones
+ * here with the whole team's line.
+ */
+function teamAround(w: WorkerInfo): { lead?: WorkerInfo; mates: WorkerInfo[]; summary?: string } {
+  const agent = buildingAgent(store.missionControl, w.id);
+  if (agent) return { mates: agent.team.flatMap((m) => store.workers.get(m.id) ?? []), summary: missionTeamLine(agent.team) };
+  const building = missionLead(store.missionControl, w.lead);
+  if (building) return { lead: building.worker, mates: [...store.workers.values()].filter((x) => x.lead === w.lead && x.id !== w.id) };
+  const group = workerTeams(store.workers.values()).find((t) => t.lead.id === w.id || t.children.some((s) => s.id === w.id));
+  const mates = group?.children.filter((s) => s.id !== w.id) ?? [];
+  return { lead: group && group.lead.id !== w.id ? group.lead : undefined, mates, summary: teamSummary(mates) };
+}
+
+export interface WorkerTerminalHeader {
+  element: HTMLElement;
+  refresh(w: WorkerInfo): void;
+  zoom(px: number): void;
+}
+
+export function createWorkerHeader(opts: { net: Net; workerId: string; info: WorkerInfo; viewSwitch: HTMLElement | null; onChanges?: () => void; onClose: () => void; onZoomBy: (dir: 1 | -1) => void }): WorkerTerminalHeader {
+  const { net, workerId, info, viewSwitch, onChanges, onClose, onZoomBy } = opts;
+  const title = h('h2');
+  const sub = h('p.sub.reserved-subtitle');
+  const pill = h('span.pill');
+  const smaller = h('button.btn.icon', { type: 'button', title: 'Smaller text', 'aria-label': 'Smaller terminal text', onclick: () => onZoomBy(-1) }, 'A−');
+  const bigger = h('button.btn.icon', { type: 'button', title: 'Bigger text', 'aria-label': 'Bigger terminal text', onclick: () => onZoomBy(1) }, 'A+');
+  const zoom = h('span.seg.term-zoom', { role: 'group', 'aria-label': 'Terminal text size' }, smaller, bigger);
+  const changes =
+    onChanges && !info.ssh
+      ? h(
+          'button.btn',
+          {
+            type: 'button',
+            title: 'What this worker changed: files, diff and commit (C at the desk)',
+            onclick: () => {
+              onChanges();
+              onClose();
+            },
+          },
+          '🌿 Changes',
+        )
+      : null;
+  // A building agent has no desk for a fork to sit at.
+  const fork = info.kind === 'agent' && info.deskId ? h('button.btn', { type: 'button', onclick: () => openForkWorker(net, workerId) }, 'Fork') : null;
+  const close = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close', onclick: () => onClose() }, '✕');
+  const orchestratorMark = info.id === ORCHESTRATOR_ID ? orchestratorIcon(11) : undefined;
+  const mark = orchestratorMark ? h('span.dash-mission-mark.sm', { 'aria-hidden': 'true' }, orchestratorMark) : colorDot(info.color);
+  const element = h('header', {}, mark, h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, viewSwitch, zoom, changes, fork), close);
+  return {
+    element,
+    refresh(w: WorkerInfo) {
+      if (orchestratorMark) {
+        const blocked = !!orchestratorBlocked(store.missionControl);
+        mark.dataset.status = blocked ? 'blocked' : w.status;
+        orchestratorMark.classList.toggle('static', blocked);
+      }
+      const engine = w.kind !== 'agent' ? null : 'Droid';
+      title.textContent = [engine, w.name].filter(Boolean).join(' · ');
+      title.title = title.textContent;
+      sub.textContent = [
+        w.task?.name ?? w.title,
+        w.forkedFrom && `Fork of ${w.forkedFrom.name}`,
+        w.worktree && `🌿 ${w.worktree.branch}`,
+        w.ssh && `☁ ${w.ssh.computerName}${w.ssh.cwd ? ` · ${w.ssh.cwd}` : ''}`,
+        creditsNote(store.factory.sessions, w.sessionId),
+        w.repos?.length && `🗂️ ${[w.worktree?.path.split(/[\\/]/).pop(), ...w.repos.map((r) => r.name)].join(' + ')}`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      sub.title = sub.textContent;
+      pill.className = `pill ${w.status}`;
+      pill.textContent = STATUS_LABEL[w.status] ?? w.status;
+      if (fork) {
+        const why = forkRefusal(w);
+        fork.disabled = !net.up || !!why;
+        fork.title = why ?? 'Fork this conversation and its files into an independent worker';
+      }
+    },
+    zoom(px: number) {
+      smaller.toggleAttribute('disabled', px <= TERM_FONT_MIN);
+      bigger.toggleAttribute('disabled', px >= TERM_FONT_MAX);
+      zoom.title = `Text size ${px} px`;
+    },
+  };
+}
+
+export function createTeamStrip(hideTeam?: boolean) {
+  // A lead's subagents, or a subagent's lead and teammates: one click to the next terminal.
+  const element = h('div.term-team.chips.hidden', { role: 'group', 'aria-label': 'Team' });
+  let teamKey = '';
+  const paint = (w: WorkerInfo) => {
+    if (hideTeam) return;
+    const { lead, mates, summary } = teamAround(w);
+    const chipKey = (x: WorkerInfo | undefined) => (x ? `${x.id}:${x.name}:${x.status}:${x.acked}:${x.title ?? ''}` : '');
+    const key = [summary ?? '', chipKey(lead), ...mates.map(chipKey)].join('|');
+    if (key === teamKey) return;
+    teamKey = key;
+    const chip = (x: WorkerInfo) =>
+      h(
+        'button.chip.team-chip',
+        { type: 'button', title: `Open ${x.name}'s terminal${x.title ? `: ${x.title}` : ''}`, onclick: () => openTeammate(x.id) },
+        colorDot(x.color),
+        h('span.team-chip-name', {}, x.name),
+        h('span.pill', { class: x.status }, STATUS_LABEL[x.status] ?? x.status),
+      );
+    element.classList.toggle('hidden', !lead && !mates.length);
+    if (lead) element.replaceChildren(h('span.term-team-label', {}, 'Subagent of'), chip(lead), ...(mates.length ? [h('span.term-team-label', {}, 'with'), ...mates.map(chip)] : []));
+    else element.replaceChildren(h('span.term-team-label', {}, summary ?? ''), ...mates.map(chip));
+  };
+  return { element, paint };
+}
+
+export function createShellHeader(opts: { where: string; onClose: () => void; onZoomBy: (dir: 1 | -1) => void }) {
+  const title = h('h2', {}, 'Shell');
+  const sub = h('p.sub', {}, opts.where);
+  const pill = h('span.pill', {}, 'shell');
+  const smaller = h('button.btn.icon', { type: 'button', title: 'Smaller text', 'aria-label': 'Smaller terminal text', onclick: () => opts.onZoomBy(-1) }, 'A−');
+  const bigger = h('button.btn.icon', { type: 'button', title: 'Bigger text', 'aria-label': 'Bigger terminal text', onclick: () => opts.onZoomBy(1) }, 'A+');
+  const zoom = h('span.seg.term-zoom', { role: 'group', 'aria-label': 'Terminal text size' }, smaller, bigger);
+  const closeBtn = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close', onclick: () => opts.onClose() }, '✕');
+  const element = h('header', {}, colorDot('#8d99ae'), h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, zoom), closeBtn);
+  const paintZoom = (px: number) => {
+    smaller.toggleAttribute('disabled', px <= TERM_FONT_MIN);
+    bigger.toggleAttribute('disabled', px >= TERM_FONT_MAX);
+    zoom.title = `Text size ${px} px`;
+  };
+  return { element, paintZoom };
+}
