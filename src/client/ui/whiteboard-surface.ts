@@ -106,6 +106,8 @@ export interface SurfaceHost {
   render(): WhiteboardRenderInfo | undefined;
   /** Switches to the previous (-1) or next (+1) card when `[` or `]` is pressed inside the frame. */
   navigate?(dir: -1 | 1): void;
+  /** Always Fit (a workspace pane): ignores and never saves a remembered view, and pinch or ⌘-scroll doesn't zoom. */
+  fitOnly?: boolean;
 }
 
 interface Slot {
@@ -1005,8 +1007,8 @@ export class Surface {
 
   /** The view to open at: what this page remembers, else the region the board says, else Fit at the top. */
   private restoreView() {
-    const saved = loadSaved(this.host.floor, this.card.id);
-    const cv = this.card.view;
+    const saved = this.host.fitOnly ? undefined : loadSaved(this.host.floor, this.card.id);
+    const cv = this.host.fitOnly ? undefined : this.card.view;
     if (this.card.kind === 'canvas') {
       if (saved) {
         this.zoomMode = saved.fit ? { fit: true } : { fit: false, zoom: saved.zoom };
@@ -1069,6 +1071,7 @@ export class Surface {
 
   private emitView() {
     this.viewTimer = 0;
+    if (this.host.fitOnly) return;
     // Full screen is temporary. The wall and the remembered view stay what they were before it.
     const held = this.fsHold;
     const fit = held ? held.mode.fit : this.zoomMode.fit;
@@ -1628,6 +1631,7 @@ export class Surface {
     if (!this.navigation.length) return;
     for (const { at, x, y, factor } of this.navigation) {
       if (factor !== 1) {
+        if (this.host.fitOnly) continue;
         const zoom = clampZoom(this.zoom * factor);
         this.zoomMode = { fit: false, zoom };
         if (this.card.kind === 'canvas') this.canvas = zoomCanvas(this.canvas, zoom, at);

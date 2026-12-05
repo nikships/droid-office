@@ -113,6 +113,8 @@ export interface Pane {
   reattach(): void;
   /** Puts the keyboard in the terminal or thread. */
   focusContent(): void;
+  /** A Board pane on a card goes back to its grid; false when there was no card to leave. */
+  showBoardGrid(): boolean;
   dispose(): void;
 }
 
@@ -385,6 +387,9 @@ export function createPane(host: PaneHost, index: number): Pane {
     teardown(!!w && next !== 'empty');
     mode = next;
     el.dataset.mode = next;
+    // The Board pane has no chrome: the grid or the card is the whole pane.
+    if (next === 'whiteboard') head.remove();
+    else if (!head.isConnected) el.prepend(head);
     if (next === 'whiteboard') {
       stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
       return;
@@ -1183,6 +1188,9 @@ export function createPane(host: PaneHost, index: number): Pane {
         (mode === 'thread' ? (thread?.element.querySelector<HTMLElement>('textarea:not(:disabled)') ?? thread?.element.querySelector<HTMLElement>('.wt-scroll')) : stage.querySelector<HTMLElement>('button, [tabindex]'))?.focus({
           preventScroll: true,
         });
+    },
+    showBoardGrid() {
+      return !disposed && !!wb?.showGrid();
     },
     dispose() {
       if (disposed) return;

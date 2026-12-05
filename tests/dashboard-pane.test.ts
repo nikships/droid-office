@@ -462,7 +462,7 @@ test('a pane keeps one answer window open across a questionnaire and closes it w
   await workspace.waitFor({ state: 'detached', timeout: 6000 });
   assert.deepEqual(errors, []);
 });
-test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, and disposes cleanly', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
+test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a card fills it read-only, Esc returns to the grid', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
   const browser = await launchBrowser();
   t.after(closeBrowser);
   const context = await newIsolatedContext(browser, { viewport: { width: 1280, height: 800 } });
@@ -584,98 +584,98 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   const wbPane = page.locator('.dash-pane[data-mode=whiteboard]');
   await wbPane.locator('.modal.wb.inline').waitFor();
   assert.equal(await page.locator('#modal-root .backdrop').count(), 0, 'inline Whiteboard opens without a modal backdrop');
-  assert.equal(await wbPane.locator('.dash-pane-name').textContent(), 'Whiteboard');
-  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /1 card · 1 unread/);
   assert.equal(await wbPane.locator('.wb-tile').count(), 1);
   assert.equal(await page.evaluate(() => (window as any).pane.workerId()), 'whiteboard');
   assert.equal(await page.evaluate(() => (window as any).pane.mode()), 'whiteboard');
 
+  // No chrome: no pane header, no Whiteboard header, bars, search or buttons; the grid is the whole pane.
+  const chrome = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('.dash-pane[data-mode=whiteboard]')!;
+      const r = (q: string) => {
+        const b = pane.querySelector(q)?.getBoundingClientRect();
+        return b && [Math.round(b.top), Math.round(b.height), Math.round(b.width)];
+      };
+      return {
+        headers: pane.querySelectorAll('header').length,
+        buttons: [...pane.querySelectorAll('button:not(.wb-tile)')].filter((b) => b.checkVisibility()).length,
+        inputs: [...pane.querySelectorAll('input, textarea')].filter((b) => b.checkVisibility()).length,
+        pane: r('.dash-pane-body'),
+        content: r('.wb-main'),
+      };
+    });
+  const grid = await chrome();
+  assert.equal(grid.headers, 0, 'the Board pane renders no header element');
+  assert.equal(grid.buttons, 0, `the grid has no controls besides its tiles, got ${grid.buttons}`);
+  assert.equal(grid.inputs, 0);
+  assert.deepEqual(grid.content, grid.pane, 'the grid fills the whole pane');
+
   // Live board update appears inline without remounting.
   await page.evaluate(() => (window as any).addSecondCard());
   await wbPane.locator('.wb-tile').nth(1).waitFor();
-  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /2 cards/);
 
-  // S4: Open a card inline in a 588px pane — canvas uses full width while Marks is hidden, and reserves 240px only when Marks is shown.
+  // A tile click opens the card across the whole pane, read-only, with no title, panel or toolbar.
   await wbPane.locator('.wb-tile', { hasText: 'Architecture sketch' }).click();
   await wbPane.locator('.wb-surface').waitFor();
-  const hiddenMarksWidths = await page.evaluate(() => {
-    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
-    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
-    return { art: Math.round(art.width), surface: Math.round(surface.width) };
+  const opened = await chrome();
+  assert.equal(opened.headers, 0);
+  assert.equal(opened.buttons, 0, `the card has no controls, got ${opened.buttons}`);
+  assert.deepEqual(opened.content, opened.pane, 'the card fills the whole pane');
+  const surface = await page.evaluate(() => {
+    const pane = document.querySelector('.dash-pane[data-mode=whiteboard]')!;
+    const s = pane.querySelector('.wb-surface')!;
+    const b = s.getBoundingClientRect();
+    const body = pane.querySelector('.dash-pane-body')!.getBoundingClientRect();
+    return {
+      readOnly: s.classList.contains('wb-readonly'),
+      w: Math.round(b.width),
+      h: Math.round(b.height),
+      bw: Math.round(body.width),
+      bh: Math.round(body.height),
+      text: (pane.textContent ?? '').includes('Architecture sketch'),
+      panel: pane.querySelectorAll('.wb-panel, .wb-toolbar').length,
+    };
   });
-  assert.ok(hiddenMarksWidths.surface >= hiddenMarksWidths.art - 2, `expected full-width canvas when Marks is hidden, got ${JSON.stringify(hiddenMarksWidths)}`);
+  assert.equal(surface.readOnly, true, 'the card is read-only in a pane');
+  assert.deepEqual([surface.w, surface.h], [surface.bw, surface.bh], 'the card surface is the full pane');
+  assert.equal(surface.text, false, 'no card title shows anywhere on an open card');
+  assert.equal(surface.panel, 0);
 
-  await wbPane.getByRole('button', { name: 'Marks' }).click();
-  assert.equal(await wbPane.locator('.wb-panel').isVisible(), true);
-  const shownMarksWidths = await page.evaluate(() => {
-    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
-    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
-    const panel = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-panel')!.getBoundingClientRect();
-    return { art: Math.round(art.width), surface: Math.round(surface.width), panel: Math.round(panel.width) };
-  });
-  assert.ok(shownMarksWidths.panel >= 230 && shownMarksWidths.surface < shownMarksWidths.art - 200, `expected 240px Marks column when shown, got ${JSON.stringify(shownMarksWidths)}`);
-
-  // S2 + S1: Surface inline comment composer closes on Escape (shared Escape claims) and submits on ⌘Enter.
-  await wbPane.getByRole('radio', { name: 'Mark up' }).click();
-  const surfBox = await wbPane.locator('.wb-surface').boundingBox();
-  assert.ok(surfBox);
-  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
-  await wbPane.locator('.wb-composer textarea').waitFor();
-  await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-composer').count(), 0, 'inline Escape runs Surface Escape claims to close the comment composer');
-
-  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
-  const composerTa = wbPane.locator('.wb-composer textarea');
-  await composerTa.waitFor();
-  await composerTa.fill('Check alignment');
-  await composerTa.press('Meta+Enter');
-  await wbPane.locator('.wb-composer').waitFor({ state: 'detached' });
-  await wbPane.locator('.wb-panel', { hasText: 'Check alignment' }).waitFor();
-
-  // S3: Renaming the inline card title and clicking a sibling pane textarea commits without stealing focus back to the Board.
-  const titleInput = wbPane.locator('input.wb-title');
-  await titleInput.fill('Renamed sketch');
-  await page.locator('.sibling-composer').click();
-  assert.equal(await page.evaluate(() => document.activeElement?.className), 'sibling-composer', 'clicking a sibling textarea from inline title rename keeps focus in the sibling pane');
-  assert.equal(await titleInput.inputValue(), 'Renamed sketch');
-
-  // Pressing Enter in the inline title editor keeps focus inside the inline Board.
-  await titleInput.click();
-  await titleInput.press('Enter');
-  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'Enter in inline title editor restores focus to the inline Board');
-
-  // Sibling pane keeps Space, m, /, and Escape without inline Whiteboard stealing them.
+  // Markup and view keys do nothing in a pane, and the sibling pane keeps every key.
+  await wbPane.locator('.wb-surface').focus();
+  for (const k of ['m', 'h', 'f', '+', '0', ']']) await page.keyboard.press(k);
+  assert.equal(await wbPane.locator('.wb-surface.markup, .wb-surface.pan-tool, .wb-composer').count(), 0);
   await page.locator('.fake-term').focus();
   await page.keyboard.press('Space');
   await page.keyboard.press('m');
   await page.keyboard.press('/');
   await page.keyboard.press('Escape');
   assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/', 'Escape'], 'inline Whiteboard does not steal keys from sibling panes');
+  assert.equal(await wbPane.locator('.wb-surface').count(), 1, 'Esc in a sibling pane leaves the Board on its card');
 
-  // S3: Back to grid, clicking Select keeps focus inside the inline Board so Escape cancels selection, without claiming Escape from BODY globally.
-  await wbPane.getByRole('button', { name: '← Grid' }).click();
+  // Esc inside the pane returns the card to the grid; on the grid it does nothing more.
+  await wbPane.locator('.wb-surface').focus();
+  await page.keyboard.press('Escape');
   await wbPane.locator('.wb-grid').waitFor();
-  await wbPane.getByRole('button', { name: 'Select' }).click();
-  await wbPane.locator('.wb-grid.selecting').waitFor();
-  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'clicking Select preserves focus inside the inline Board');
+  assert.equal(await wbPane.locator('.wb-surface').count(), 0);
   await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'Escape cancels selection while focus is inside the inline Board');
+  assert.equal(await wbPane.locator('.wb-tile').count(), 2, 'Esc on the grid leaves the grid');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'no multi-select mode in the pane');
 
-  await wbPane.getByRole('button', { name: 'Select' }).click();
-  await wbPane.locator('.wb-grid.selecting').waitFor();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
-  await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 1, 'inline Board does not claim Escape from document.body globally');
-  await page.evaluate(() => (document.querySelector('.modal.wb.inline') as HTMLElement).focus());
-  await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0);
-  await wbPane.getByRole('button', { name: 'Maximize pane' }).click();
-  await wbPane.getByRole('button', { name: 'Close pane' }).click();
-  assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [
-    ['max', 1],
-    ['close', 1],
-  ]);
+  // What the side nav's Board button calls: on a card it goes back to the grid; on the grid it reports nothing to leave.
+  await wbPane.locator('.wb-tile').first().click();
+  await wbPane.locator('.wb-surface').waitFor();
+  assert.equal(await page.evaluate(() => (window as any).pane.showBoardGrid()), true);
+  await wbPane.locator('.wb-grid').waitFor();
+  assert.equal(await page.evaluate(() => (window as any).pane.showBoardGrid()), false);
+  assert.equal(await wbPane.locator('.wb-tile').count(), 2);
+
+  // The header comes back when the pane shows something else.
+  await page.evaluate(() => (window as any).pane.update({ whiteboard: false, view: 'terminal', focused: true, maximized: false, canMaximize: true, covered: false, candidates: [], anyone: true, takeFocus: false }));
+  assert.equal(await page.locator('.dash-pane[data-mode=empty] > header.dash-pane-head').count(), 1);
+  await page.evaluate(() => (window as any).paint());
+  await wbPane.locator('.wb-tile').first().waitFor();
+  assert.equal(await wbPane.locator('header').count(), 0);
 
   await page.evaluate(() => (window as any).pane.dispose());
   assert.equal(await page.locator('.dash-pane[data-mode=whiteboard]').count(), 0);

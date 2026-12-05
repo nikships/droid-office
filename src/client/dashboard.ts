@@ -726,6 +726,8 @@ function openBesideHere(id: string) {
 function openBoardPane() {
   if (!live() || !store.currentFloor() || !boardPaneAllowed(abilities)) return;
   showingWorkers = false;
+  // The chromeless Board pane's way back: on a card, Board returns it to the grid (and then brings it forward as before).
+  panes[paneOf(ws, WHITEBOARD_PANE_ID)]?.showBoardGrid();
   openInSplit(ws, WHITEBOARD_PANE_ID);
   fillPanes(ws, staff());
   changed();
