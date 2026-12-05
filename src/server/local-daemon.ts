@@ -28,7 +28,7 @@ export interface PersistedDaemonInfo {
   pid: number;
   port: number;
   droidPath: string;
-  authFingerprint?: string;
+  authFingerprint: string;
   startedAt?: number;
 }
 
@@ -341,14 +341,24 @@ function readPersistedDaemonInfo(file: string): PersistedDaemonInfo | null {
   if (!existsSync(file)) return null;
   try {
     const raw = record(JSON.parse(readFileSync(file, 'utf8')));
-    if (typeof raw.pid !== 'number' || !Number.isInteger(raw.pid) || raw.pid <= 0 || typeof raw.port !== 'number' || !Number.isInteger(raw.port) || raw.port <= 0 || typeof raw.droidPath !== 'string' || !raw.droidPath) {
+    if (
+      typeof raw.pid !== 'number' ||
+      !Number.isInteger(raw.pid) ||
+      raw.pid <= 0 ||
+      typeof raw.port !== 'number' ||
+      !Number.isInteger(raw.port) ||
+      raw.port <= 0 ||
+      typeof raw.droidPath !== 'string' ||
+      !raw.droidPath ||
+      typeof raw.authFingerprint !== 'string'
+    ) {
       return null;
     }
     return {
       pid: raw.pid,
       port: raw.port,
       droidPath: raw.droidPath,
-      ...(typeof raw.authFingerprint === 'string' ? { authFingerprint: raw.authFingerprint } : {}),
+      authFingerprint: raw.authFingerprint,
       ...(typeof raw.startedAt === 'number' ? { startedAt: raw.startedAt } : {}),
     };
   } catch {
@@ -636,17 +646,10 @@ export class LocalDaemon implements SessionProvisioner {
     const persisted = readPersistedDaemonInfo(this.stateFile);
     if (persisted) {
       const alive = this.isPidAlive(persisted.pid);
-      const compatible = alive && persisted.droidPath === droidPath && (!persisted.authFingerprint || persisted.authFingerprint === auth.fingerprint);
+      const compatible = alive && persisted.droidPath === droidPath && persisted.authFingerprint === auth.fingerprint;
       if (compatible) {
         const attached = await this.tryConnectOnce(persisted, auth);
-        if (attached) {
-          if (!persisted.authFingerprint) {
-            const updated: PersistedDaemonInfo = { ...persisted, authFingerprint: auth.fingerprint };
-            writePrivateJson(this.stateFile, updated);
-            this.activeDaemon = updated;
-          }
-          return;
-        }
+        if (attached) return;
       }
       if (alive && this.canSignalPid(persisted)) {
         this.killPid(persisted.pid, 'SIGTERM');
