@@ -9,7 +9,8 @@ import { settled, TEAM_EVENT_KINDS, type Team, type TeamEvent, type TeamEventKin
 import { briefAge, formatForgeLines, formatTaskTag } from '../worker-status.js';
 import type { WorkerManager } from '../workers.js';
 import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
-import { mcpDeepLinkBase, questionDeepLink, withCompactWorkerDeepLink, withQuestionDeepLink, workerDeepLink } from './deep-links.js';
+import type { OtherFloorWorker } from '../floor-watch.js';
+import { mcpDeepLinkBase, questionDeepLink, withQuestionDeepLink, workerDeepLink } from './deep-links.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpAccess, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer, type OfficeProgress } from './index.js';
 import { floorNamed } from '../remote-office.js';
 
@@ -35,15 +36,46 @@ export const WAIT_HOLD_MAX_SEC = 90;
 const WAITS_PER_CALLER = 4;
 const BEAT_MS = 15_000;
 const SUMMARY_MAX = 240;
+const COMPACT_SUMMARY_MAX = 160;
+const COMPACT_TASK_MAX = 100;
 const HISTORY_MAX = 20;
 const EVENT_ID = /^team:([a-z0-9-]+):(\d+)$/;
 const ASK_ID = /^ask:([a-z0-9-]+):(.+):([0-9a-f]{12}|permission|terminal)$/;
 
+export const DETAIL_LEVELS = ['compact', 'full'] as const;
+export type DetailLevel = (typeof DETAIL_LEVELS)[number];
+export const STATUS_INCLUDE_GROUPS = ['tools', 'forge', 'notes', 'paths', 'reports', 'links'] as const;
+export type StatusIncludeGroup = (typeof STATUS_INCLUDE_GROUPS)[number];
+export const STATUS_SECTIONS = ['workers', 'news', 'floor'] as const;
+export type StatusSection = (typeof STATUS_SECTIONS)[number];
+export const DEFAULT_STATUS_SECTIONS: readonly StatusSection[] = ['workers', 'news'];
+export const WAIT_SECTIONS = ['events', 'questions', 'workers'] as const;
+export type WaitSection = (typeof WAIT_SECTIONS)[number];
+export const DEFAULT_WAIT_SECTIONS: readonly WaitSection[] = ['events', 'questions'];
+
+export interface CompactOptions {
+  detail?: DetailLevel;
+  include?: readonly StatusIncludeGroup[];
+  multiFloor?: boolean;
+  imageOrigin?: string;
+  linkBase?: string;
+}
+
+export function resolveDetail(detail?: DetailLevel, verbose?: boolean): DetailLevel {
+  if (detail !== undefined) return detail;
+  return verbose === true ? 'full' : 'compact';
+}
+
+export function includeSet(detail: DetailLevel, include?: readonly StatusIncludeGroup[]): ReadonlySet<StatusIncludeGroup> {
+  if (detail === 'full') return new Set(STATUS_INCLUDE_GROUPS);
+  return new Set(include ?? []);
+}
+
 const eventId = (floor: string, seq: number) => `team:${floor}:${seq}`;
 const iso = (at: number) => new Date(at).toISOString();
-function summary(text: string): string {
+function summary(text: string, max = SUMMARY_MAX): string {
   const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
 /** The event kinds a filter names; blocked is needs_input. */
@@ -81,81 +113,195 @@ export function cursorOf(latest: Record<string, number>): string {
 
 export { withImageOrigin };
 
-/** A subagent (or watched floor worker) as compact structured status shows it. */
-export function compactWorker(m: TeamMember, floor: string, imageOrigin?: string) {
-  const reportImages = withImageOrigin(m.report?.images, imageOrigin);
+export interface CompactPull {
+  number: number;
+  state?: NonNullable<TeamMember['prStatus']>['state'];
+  checks?: NonNullable<TeamMember['prStatus']>['checks'];
+  url?: string;
+}
+
+export interface CompactModelAlert {
+  state: NonNullable<TeamMember['modelStatus']>['state'];
+  summary: string;
+}
+
+/** A subagent (or watched floor worker) as structured status shows it. */
+export function compactWorker(m: TeamMember & { terminal?: string; terminalUnavailable?: string }, floor: string, optsOrOrigin?: CompactOptions | string) {
+  const opts: CompactOptions = typeof optsOrOrigin === 'string' ? { imageOrigin: optsOrOrigin } : (optsOrOrigin ?? {});
+  const detail = opts.detail ?? 'compact';
+  const full = detail === 'full';
+  const inc = includeSet(detail, opts.include);
+  const multiFloor = opts.multiFloor ?? false;
+  const reportImages = inc.has('reports') ? withImageOrigin(m.report?.images, opts.imageOrigin) : undefined;
+  const branch = m.worktree?.branch ?? m.branch;
+  const openQuestionId = m.openQuestion !== undefined ? eventId(floor, m.openQuestion) : undefined;
+
+  let modelStatus: TeamMember['modelStatus'] | CompactModelAlert | undefined;
+  if (full) {
+    modelStatus = m.modelStatus;
+  } else if (m.modelStatus && m.modelStatus.state !== 'ok') {
+    modelStatus = { state: m.modelStatus.state, summary: m.modelStatus.summary };
+  } else if (m.retryingModel) {
+    modelStatus = { state: 'retrying', summary: m.retryingModel.detail };
+  } else if (m.modelError) {
+    modelStatus = { state: 'rate_limited', summary: m.modelError };
+  }
+
+  let compactPr: CompactPull | undefined;
+  if (inc.has('forge')) {
+    compactPr = m.pr;
+  } else if (m.prStatus) {
+    compactPr = { number: m.prStatus.number, state: m.prStatus.state, checks: m.prStatus.checks };
+  } else if (m.pr) {
+    compactPr = { number: m.pr.number, url: m.pr.url };
+  }
+
+  const ciValue: TeamMember['ci'] | 'failed' | undefined = inc.has('forge') ? m.ci : m.ci?.state === 'failure' || m.releaseRun?.state === 'failure' ? 'failed' : undefined;
+  const taskLabel = full ? m.taskLabel : m.taskLabel?.stale ? ({ stale: true } as const) : undefined;
+
   return {
     id: m.id,
     name: m.name,
-    floor,
-    desk: m.desk,
+    ...((multiFloor || full) && floor ? { floor } : {}),
+    ...(full ? { desk: m.desk, status: m.status } : {}),
     state: m.state,
-    status: m.status,
     ...(m.watched ? { watched: true as const } : {}),
-    ...(m.task ? { task: m.task } : {}),
-    ...(m.taskLabel ? { taskLabel: m.taskLabel } : {}),
-    ...(m.activity ? { doing: m.activity } : {}),
-    ...(m.plan ? { plan: { done: m.plan.done, total: m.plan.total, ...(m.plan.current ? { current: m.plan.current } : {}) } } : {}),
-    ...(m.currentTool ? { currentTool: m.currentTool } : {}),
-    ...(m.lastTool ? { lastTool: m.lastTool } : {}),
-    ...(m.lastActivityAt ? { lastActivityAt: m.lastActivityAt, silentForMs: m.silentForMs } : {}),
-    ...(m.queued ? { queued: m.queued } : {}),
-    ...(m.retryingModel ? { retryingModel: m.retryingModel } : {}),
-    ...(m.modelError ? { modelError: m.modelError } : {}),
-    ...(m.modelStatus ? { modelStatus: m.modelStatus } : {}),
-    ...(m.areas?.length ? { areas: [...m.areas] } : {}),
-    ...(m.note ? { note: { text: summary(m.note.text), at: m.note.at } } : {}),
-    ...(m.model ? { model: m.model } : {}),
-    ...(m.effort ? { effort: m.effort } : {}),
-    ...(m.cwd ? { cwd: m.cwd } : {}),
-    ...(m.worktree ? { branch: m.worktree.branch, worktree: m.worktree.path, ...(m.worktree.from ? { from: m.worktree.from } : {}) } : {}),
-    ...(!m.worktree && m.branch ? { branch: m.branch } : {}),
+    ...(m.awaitingJob ? { awaitingJob: true as const } : {}),
+    ...(m.task ? { task: full ? m.task : summary(m.task, COMPACT_TASK_MAX) } : {}),
+    ...(taskLabel ? { taskLabel } : {}),
+    ...(m.plan ? { plan: { done: m.plan.done, total: m.plan.total, ...(full && m.plan.current ? { current: m.plan.current } : {}) } } : {}),
+    ...(inc.has('tools') && m.activity ? { doing: m.activity } : {}),
+    ...(inc.has('tools') && m.currentTool ? { currentTool: m.currentTool } : {}),
+    ...(inc.has('tools') && m.lastTool ? { lastTool: m.lastTool } : {}),
+    ...(inc.has('tools') && m.lastActivityAt ? { lastActivityAt: m.lastActivityAt, silentForMs: m.silentForMs } : {}),
+    ...(full && m.retryingModel ? { retryingModel: m.retryingModel } : {}),
+    ...(full && m.modelError ? { modelError: m.modelError } : {}),
+    ...(modelStatus ? { modelStatus } : {}),
+    ...(m.blockingTool ? { blockingTool: m.blockingTool } : {}),
+    ...(m.queuedMessages?.count ? { queuedCount: m.queuedMessages.count } : {}),
+    ...(full && m.queuedMessages?.count ? { queuedMessages: m.queuedMessages } : {}),
+    ...(inc.has('notes') && m.areas?.length ? { areas: [...m.areas] } : {}),
+    ...(inc.has('notes') && m.note ? { note: { text: summary(m.note.text), at: m.note.at } } : {}),
+    ...(full && m.model ? { model: m.model } : {}),
+    ...(full && m.effort ? { effort: m.effort } : {}),
+    ...(branch ? { branch } : {}),
+    ...(inc.has('paths') && m.cwd ? { cwd: m.cwd } : {}),
+    ...(inc.has('paths') && m.worktree ? { worktree: m.worktree.path, ...(m.worktree.from ? { from: m.worktree.from } : {}) } : {}),
     ...(m.sharedCheckout ? { sharedCheckout: true as const } : {}),
     ...(m.warnings?.length ? { warnings: [...m.warnings] } : {}),
-    ...(m.pr ? { pr: m.pr } : {}),
-    ...(m.prStatus ? { prStatus: m.prStatus } : {}),
-    ...(m.ci ? { ci: m.ci } : {}),
-    ...(m.releaseRun ? { releaseRun: m.releaseRun } : {}),
+    ...(compactPr ? { pr: compactPr } : {}),
+    ...(inc.has('forge') && m.prStatus ? { prStatus: m.prStatus } : {}),
+    ...(ciValue ? { ci: ciValue } : {}),
+    ...(inc.has('forge') && m.releaseRun ? { releaseRun: m.releaseRun } : {}),
     ...(m.report
       ? {
           lastReportId: eventId(floor, m.report.seq),
           lastReportKind: m.report.question ? 'question' : m.report.progress ? 'progress' : 'report',
-          lastReportAt: iso(m.report.at),
-          lastReportSummary: summary(m.report.result?.summary ?? m.report.text),
+          lastReportSummary: summary(m.report.result?.summary ?? m.report.text, full ? SUMMARY_MAX : COMPACT_SUMMARY_MAX),
+          ...(m.report.review ? { reviewVerdict: m.report.review.verdict } : {}),
+          ...(m.report.result && m.report.result.status !== 'ok' ? { resultStatus: m.report.result.status } : {}),
+          ...(inc.has('reports') ? { lastReportAt: iso(m.report.at) } : {}),
+          ...(inc.has('reports') && m.report.text ? { lastReportText: m.report.text } : {}),
           ...(reportImages ? { images: reportImages } : {}),
-          ...(m.report.result ? { result: m.report.result } : {}),
-          ...(m.report.review ? { review: m.report.review } : {}),
+          ...(inc.has('reports') && m.report.result ? { result: m.report.result } : {}),
+          ...(inc.has('reports') && m.report.review ? { review: m.report.review } : {}),
         }
       : {}),
-    ...(m.openQuestion !== undefined ? { openQuestionId: eventId(floor, m.openQuestion) } : {}),
-    ...(m.awaitingJob ? { awaitingJob: true as const } : {}),
-    ...(m.queuedMessages?.count ? { queuedMessages: m.queuedMessages } : {}),
-    ...(m.blockingTool ? { blockingTool: m.blockingTool } : {}),
+    ...(openQuestionId !== undefined ? { openQuestionId } : {}),
+    ...(inc.has('links')
+      ? {
+          deepLink: workerDeepLink(m.id, floor || undefined, opts.linkBase),
+          ...(m.status === 'needs_input' || m.state === 'blocked_on_question' ? { questionDeepLink: questionDeepLink(m.id, floor || undefined, openQuestionId, opts.linkBase) } : {}),
+        }
+      : {}),
+    ...(m.terminal !== undefined ? { terminal: m.terminal } : {}),
+    ...(m.terminalUnavailable ? { terminalUnavailable: m.terminalUnavailable } : {}),
   };
 }
 
-/** An event with its id and time; the full text only when asked for. */
-export function compactEvent(e: Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'review'>, floor: string, verbose = false, imageOrigin?: string) {
-  const images = withImageOrigin(e.images, imageOrigin);
+/** An event with its id and time; full text, result, review and images only when requested. */
+export function compactEvent(
+  e: Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'review' | 'pushedSha' | 'prUrl'>,
+  floor: string,
+  optsOrVerbose: CompactOptions | boolean = false,
+  imageOrigin?: string,
+) {
+  const opts: CompactOptions = typeof optsOrVerbose === 'boolean' ? { detail: optsOrVerbose ? 'full' : 'compact', multiFloor: true, imageOrigin } : optsOrVerbose;
+  const detail = opts.detail ?? 'compact';
+  const full = detail === 'full';
+  const inc = includeSet(detail, opts.include);
+  const multiFloor = opts.multiFloor ?? false;
+  const images = inc.has('reports') ? withImageOrigin(e.images, opts.imageOrigin ?? imageOrigin) : undefined;
   return {
     id: eventId(floor, e.seq),
     kind: e.kind,
     worker: e.worker,
     name: e.name,
-    floor,
+    ...((multiFloor || full) && floor ? { floor } : {}),
     at: iso(e.at),
-    ...(e.text ? { summary: summary(e.text), ...(verbose ? { text: e.text } : {}) } : {}),
+    ...(e.text ? { summary: summary(e.text, full ? SUMMARY_MAX : COMPACT_SUMMARY_MAX), ...(full || inc.has('reports') ? { text: e.text } : {}) } : {}),
     ...(e.options?.length ? { options: e.options } : {}),
     ...(e.progress ? { progress: true as const } : {}),
     ...(e.watched ? { watched: true as const } : {}),
-    ...(images ? { images } : {}),
-    ...(e.result ? { result: e.result } : {}),
-    ...(e.review ? { review: e.review } : {}),
+    ...(inc.has('reports') && e.pushedSha ? { pushedSha: e.pushedSha } : {}),
+    ...(inc.has('reports') && e.prUrl ? { prUrl: e.prUrl } : {}),
+    ...(inc.has('reports') && images ? { images } : {}),
+    ...(inc.has('reports') && e.result ? { result: e.result } : {}),
+    ...(inc.has('reports') && e.review ? { review: e.review } : {}),
+    ...(!inc.has('reports') && e.result && e.result.status !== 'ok' ? { resultStatus: e.result.status } : {}),
+    ...(!inc.has('reports') && e.review ? { reviewVerdict: e.review.verdict } : {}),
+    ...(!inc.has('reports') && e.images?.length ? { imageCount: e.images.length } : {}),
+  };
+}
+
+/** An independent floor worker outside the caller's team, filtered by detail/include. */
+export function compactFloorWorker(o: OtherFloorWorker, defaultFloorId: string | undefined, opts?: CompactOptions) {
+  const detail = opts?.detail ?? 'compact';
+  const full = detail === 'full';
+  const inc = includeSet(detail, opts?.include);
+  const floorId = o.floor || defaultFloorId || undefined;
+  return {
+    id: o.id,
+    name: o.name,
+    floor: o.floor,
+    ...(full && o.floorName ? { floorName: o.floorName } : {}),
+    kind: o.kind,
+    status: o.status,
+    ...(full && o.task ? { task: o.task } : {}),
+    ...(full && o.doing ? { doing: o.doing } : {}),
+    ...(inc.has('paths') && o.cwd ? { cwd: o.cwd } : {}),
+    ...(o.branch ? { branch: o.branch } : {}),
+    ...(o.sharedCheckout ? { sharedCheckout: true as const } : {}),
+    ...((full || inc.has('forge')) && o.pr ? { pr: o.pr } : {}),
+    ...(o.lead ? { lead: o.lead } : {}),
+    ...(o.warnings?.length ? { warnings: [...o.warnings] } : {}),
+    ...(inc.has('links') ? { deepLink: workerDeepLink(o.id, floorId, opts?.linkBase) } : {}),
   };
 }
 
 export type CompactWorker = ReturnType<typeof compactWorker>;
 export type CompactEvent = ReturnType<typeof compactEvent>;
+export type CompactFloorWorker = ReturnType<typeof compactFloorWorker>;
+
+export function compactFloorWorkersText(workers: readonly CompactFloorWorker[]): string[] {
+  if (!workers.length) return [];
+  return [
+    'Other workers on floor (not in your team; call team_watch to follow):',
+    ...workers.map((w) => {
+      const parts = [
+        `${w.name} (${w.id})`,
+        w.status,
+        ...(w.lead ? [`lead:${w.lead.name}`] : []),
+        ...(w.branch ? [w.branch] : []),
+        ...(w.sharedCheckout ? ['shared'] : []),
+        ...(w.cwd ? [w.cwd] : []),
+        ...(w.pr ? [`PR#${w.pr.number}`] : []),
+        ...(w.warnings?.length ? [`Warning: ${w.warnings.join('; ')}`] : []),
+      ];
+      return `- ${parts.join(' ')}`;
+    }),
+  ];
+}
 
 export function resultDetailLines(result: WorkerResult | undefined, review?: WorkerReview): string[] {
   const lines: string[] = [];
@@ -176,36 +322,47 @@ export function resultDetailLines(result: WorkerResult | undefined, review?: Wor
 }
 
 export function compactWorkerText(w: CompactWorker): string {
-  const forgeLines = formatForgeLines({ pr: w.prStatus, ci: w.ci, releaseRun: w.releaseRun });
+  const ciObj = typeof w.ci === 'object' ? w.ci : undefined;
+  const forgeLines = formatForgeLines({ pr: w.prStatus, ci: ciObj, releaseRun: w.releaseRun });
   const queueBrief = w.queuedMessages ? formatQueueBrief(w.queuedMessages) : undefined;
-  return [
-    `${w.name} (${w.id})${w.watched ? ' [watching]' : ''} ${w.state}${w.awaitingJob ? ' (not finished: its progress report says it waits on its own background work)' : ''}, ${w.desk}${w.task ? `: ${w.task}${formatTaskTag(w.taskLabel)}` : ''}.`,
-    ...(w.modelStatus && w.modelStatus.state !== 'ok' ? [`${w.modelStatus.state === 'cooldown' ? 'Model cooldown' : 'Model alert'}: ${w.modelStatus.summary}.`] : []),
-    ...(w.retryingModel && w.modelStatus?.state !== 'retrying' ? [`Retrying: ${w.retryingModel.detail}.`] : []),
-    ...(w.modelError && w.modelStatus?.state !== 'rate_limited' ? [`Model error: ${w.modelError}.`] : []),
-    ...(w.plan ? [`Plan ${w.plan.done}/${w.plan.total}${w.plan.current ? ` (${w.plan.current})` : ''}.`] : []),
-    ...(w.currentTool ? [`Tool: ${w.currentTool.summary} (${briefAge(w.currentTool.runningForMs)}).`] : []),
-    ...(w.doing && !w.currentTool ? [`Doing: ${w.doing}.`] : []),
-    ...(w.blockingTool ? [`Blocking: ${formatBlockingSummary(w.blockingTool)}.`] : []),
-    ...(w.silentForMs !== undefined && w.silentForMs >= 30_000 ? [`Last hook ${briefAge(w.silentForMs)} ago.`] : []),
-    ...(queueBrief ? [`${queueBrief}.`] : w.queued ? [`Queued: ${w.queued.terminal} terminal message${w.queued.terminal === 1 ? '' : 's'}, ${w.queued.notices} next-step notice${w.queued.notices === 1 ? '' : 's'}.`] : []),
-    ...(w.areas?.length ? [`Areas: ${w.areas.join(', ')}.`] : []),
+  const staleTag = w.taskLabel && 'source' in w.taskLabel ? formatTaskTag(w.taskLabel) : w.taskLabel?.stale ? ' [stale label]' : '';
+  const prBrief = !forgeLines.length && w.pr ? `PR#${w.pr.number}${w.pr.state ? `(${w.pr.state}${w.pr.checks ? `,${w.pr.checks}` : ''})` : ''}` : undefined;
+  const parts: string[] = [
+    `${w.name} (${w.id})${w.watched ? ' [watching]' : ''} ${w.state}${w.awaitingJob ? ' (not finished: awaiting job)' : ''}`,
+    ...(w.plan ? [`[${w.plan.done}/${w.plan.total}${w.plan.current ? `: ${w.plan.current}` : ''}]`] : []),
+    ...(w.task ? [`${w.task}${staleTag}`] : []),
+    ...(w.branch ? [w.branch] : []),
+    ...(forgeLines.length ? forgeLines : prBrief ? [prBrief] : []),
+    ...(w.ci === 'failed' ? ['CI:failed'] : []),
+    ...(w.modelStatus && w.modelStatus.state !== 'ok' ? [`${w.modelStatus.state === 'cooldown' ? 'Model cooldown' : 'Model alert'}: ${w.modelStatus.summary}`] : []),
+    ...(w.retryingModel && w.modelStatus?.state !== 'retrying' ? [`Retrying: ${w.retryingModel.detail}`] : []),
+    ...(w.modelError && w.modelStatus?.state !== 'rate_limited' ? [`Model error: ${w.modelError}`] : []),
+    ...(w.currentTool ? [`Tool: ${w.currentTool.summary} (${briefAge(w.currentTool.runningForMs)})`] : []),
+    ...(w.doing && !w.currentTool ? [`Doing: ${w.doing}`] : []),
+    ...(w.blockingTool ? [`Blocking: ${formatBlockingSummary(w.blockingTool)}`] : []),
+    ...(w.silentForMs !== undefined && w.silentForMs >= 30_000 ? [`Last hook ${briefAge(w.silentForMs)} ago`] : []),
+    ...(queueBrief ? [queueBrief] : w.queuedCount ? [`Queued (${w.queuedCount})`] : []),
+    ...(w.areas?.length ? [`Areas: ${w.areas.join(', ')}`] : []),
     ...(w.note ? [`Note: ${w.note.text}`] : []),
-    ...(w.cwd && !w.worktree ? [`Directory ${w.cwd}${w.sharedCheckout ? ' (no worktree)' : ''}.`] : []),
-    ...(w.branch ? [`Branch ${w.branch}.`] : []),
-    ...(forgeLines.length ? forgeLines.map((l) => `${l}.`) : w.pr ? [`PR ${w.pr.url}.`] : []),
-    ...(w.warnings?.length ? [`Warning: ${w.warnings.join('; ')}.`] : []),
-    ...(w.lastReportId ? [`Last ${w.lastReportKind}${w.result ? ` (${w.result.status})` : ''} ${w.lastReportAt} [${w.lastReportId}]: ${w.lastReportSummary}`] : []),
-    ...(w.images?.length ? [`Images: ${w.images.map((img) => `${img.id}${img.url ? ` (${img.url})` : ''}`).join(', ')}.`] : []),
-    ...(w.review ? [`Review: ${w.review.verdict} by ${w.review.by} (${summary(w.review.notes)}).`] : []),
-  ].join(' ');
+    ...(w.worktree ? [`Worktree: ${w.worktree}${w.from ? ` from ${w.from}` : ''}`] : w.cwd ? [`Dir: ${w.cwd}${w.sharedCheckout ? ' (shared)' : ''}`] : w.sharedCheckout ? ['(shared checkout)'] : []),
+    ...(w.warnings?.length ? [`Warning: ${w.warnings.join('; ')}`] : []),
+    ...(w.lastReportId ? [`Last ${w.lastReportKind}${w.resultStatus ? ` (${w.resultStatus})` : ''} [${w.lastReportId}]: ${w.lastReportSummary}`] : []),
+    ...(w.images?.length ? [`Images: ${w.images.map((img) => `${img.id}${img.url ? ` (${img.url})` : ''}`).join(', ')}`] : []),
+    ...(w.review ? [`Review: ${w.review.verdict} by ${w.review.by} (${summary(w.review.notes)})`] : w.reviewVerdict ? [`Review: ${w.reviewVerdict}`] : []),
+  ];
+  const line = parts.join(' | ');
+  if (w.terminal !== undefined) return `${line}\nTerminal:\n${w.terminal || '(empty)'}`;
+  if (w.terminalUnavailable) return `${line}\n${w.terminalUnavailable}`;
+  return line;
 }
 
 export function compactEventText(e: CompactEvent): string {
-  const statusTag = e.result && e.result.status !== 'ok' && !e.progress && e.kind !== 'question' ? ` [${e.result.status}]` : '';
-  const reviewTag = e.review ? ` [review: ${e.review.verdict}]` : '';
-  const imagesTag = e.images?.length ? ` [images: ${e.images.map((img) => `${img.id}${img.url ? ` ${img.url}` : ''}`).join(', ')}]` : '';
-  return `[${e.id} ${e.at}] ${e.progress ? 'progress report (not finished)' : e.kind} ${e.name}${e.summary ? `: ${e.summary}` : ''}${statusTag}${reviewTag}${imagesTag}`;
+  const status = e.result?.status ?? e.resultStatus;
+  const statusTag = status && status !== 'ok' && !e.progress && e.kind !== 'question' ? ` [${status}]` : '';
+  const verdict = e.review?.verdict ?? e.reviewVerdict;
+  const reviewTag = verdict ? ` [review: ${verdict}]` : '';
+  const imagesTag = e.images?.length ? ` [images: ${e.images.map((img) => `${img.id}${img.url ? ` ${img.url}` : ''}`).join(', ')}]` : e.imageCount ? ` [images: ${e.imageCount}]` : '';
+  return `[${e.id}] ${e.progress ? 'progress (not finished)' : e.kind} ${e.name}${e.summary ? `: ${e.summary}` : ''}${statusTag}${reviewTag}${imagesTag}`;
 }
 
 /** The floors whose teams a caller's team tools cover: its own, or for a building agent every open floor (or the one named). */
@@ -339,13 +496,23 @@ function questionText(q: OpenQuestion): string {
   ].join('\n');
 }
 
+function compactQuestion(q: OpenQuestion, opts: { full: boolean; links: boolean; linkBase?: string }): OpenQuestion & { deepLink?: string } {
+  const { desk: _desk, at: _at, ...core } = q;
+  return {
+    ...core,
+    ...(opts.full && q.desk ? { desk: q.desk } : {}),
+    ...(opts.full && q.at ? { at: q.at } : {}),
+    ...(opts.links ? { deepLink: questionDeepLink(q.worker, q.floor || undefined, q.id, opts.linkBase) } : {}),
+  };
+}
+
 const workerOut = z.looseObject({
   id: z.string(),
   name: z.string(),
-  floor: z.string(),
-  desk: z.string(),
+  floor: z.string().optional(),
+  desk: z.string().optional(),
   state: z.string(),
-  status: z.string(),
+  status: z.string().optional(),
   task: z.string().optional(),
   doing: z.string().optional(),
   areas: z.array(z.string()).optional(),
@@ -359,7 +526,7 @@ const workerOut = z.looseObject({
   deepLink: z.string().optional(),
   questionDeepLink: z.string().optional(),
 });
-const eventOut = z.looseObject({ id: z.string(), kind: z.string(), worker: z.string(), name: z.string(), floor: z.string(), at: z.string(), summary: z.string().optional(), text: z.string().optional() });
+const eventOut = z.looseObject({ id: z.string(), kind: z.string(), worker: z.string(), name: z.string(), floor: z.string().optional(), at: z.string(), summary: z.string().optional(), text: z.string().optional() });
 const questionOut = z.looseObject({
   id: z.string(),
   kind: z.enum(['team', 'terminal', 'permission']),
@@ -390,7 +557,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'team_wait',
       description:
-        'Wait (when Wake the lead is off or as an external bot) until a subagent reports, asks, blocks, or settles; returns matched events, waiting questions, workers, and cursor (holds up to 90s per call to stay under MCP client timeouts, returning matched: false with cursor; reuse cursor only with same until). On return, inspect worker_diff, answer technical questions via question_answer, and relay contract changes via team_message.',
+        'Wait (when Wake the lead is off or as an external bot) until a subagent reports, asks, blocks, or settles; returns matched events, waiting questions, and cursor by default (pass sections: ["events","questions","workers"] to include the fleet roster; holds up to 90s per call to stay under MCP client timeouts, returning matched: false with cursor; reuse cursor only with same until). On return, inspect worker_diff, answer technical questions via question_answer, and relay contract changes via team_message.',
       inputSchema: z.object({
         until: z
           .array(z.enum(WAIT_FOR))
@@ -408,16 +575,19 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           .describe(`Max seconds (default ${WAIT_DEFAULT_SEC}, max ${WAIT_MAX_SEC}; holds up to ${WAIT_HOLD_MAX_SEC}s per call under client timeouts, returning matched: false + cursor to continue).`),
         since: cursorArg.optional(),
         floor: floorArg,
-        verbose: z.boolean().optional().describe('Full event text instead of summaries.'),
+        detail: z.enum(DETAIL_LEVELS).optional().describe('compact (default) or full (includes all field groups and full event text).'),
+        include: z.array(z.enum(STATUS_INCLUDE_GROUPS)).min(1).max(STATUS_INCLUDE_GROUPS.length).optional().describe('Extra field groups in compact mode: tools, forge, notes, paths, reports, links.'),
+        sections: z.array(z.enum(WAIT_SECTIONS)).min(1).max(WAIT_SECTIONS.length).optional().describe('Sections to return (default: events, questions; add workers for fleet roster).'),
+        verbose: z.boolean().optional().describe('Deprecated alias for detail (true -> full, false -> compact).'),
       }),
       outputSchema: z.looseObject({
         matched: z.boolean(),
         reason: z.string(),
         waitedMs: z.number(),
         capped: z.boolean().optional(),
-        events: z.array(eventOut),
-        questions: z.array(questionOut),
-        workers: statusOutput.workers,
+        events: z.array(eventOut).optional(),
+        questions: z.array(questionOut).optional(),
+        workers: statusOutput.workers.optional(),
         cursor: statusOutput.cursor,
       }),
       annotations: readOnly,
@@ -483,26 +653,43 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
               lead,
               found.filter((x) => x.floor === s.id).map((x) => x.e.seq),
             );
+        const detail = resolveDetail(args.detail, args.verbose);
+        const full = detail === 'full';
+        const inc = includeSet(detail, args.include);
+        const sections = new Set<WaitSection>(args.sections ?? DEFAULT_WAIT_SECTIONS);
+        const multiFloor = Boolean(caller.building) || scopes.length > 1;
         const imageOrigin = caller.remoteOrigin ?? (deps.images ?? deps.remote?.images)?.origin();
         const linkBase = mcpDeepLinkBase(deps);
-        const events = found.map(({ e, floor }) => compactEvent(e, floor, args.verbose, imageOrigin));
-        const questions = openQuestions(scopes, lead, watched).map((q) => withQuestionDeepLink(q, linkBase));
-        const workers = scopes.flatMap((s) =>
-          s.team
-            .roster(lead)
-            .filter((m) => !watched || watched.has(m.id))
-            .map((m) => withCompactWorkerDeepLink(compactWorker(m, s.id, imageOrigin), linkBase)),
-        );
-        const body = { matched, reason, waitedMs: Date.now() - started, ...(capped && !matched ? { capped: true } : {}), events, questions, workers, cursor };
+        const compactOpts: CompactOptions = { detail, include: args.include, multiFloor, imageOrigin, linkBase };
+        const events = sections.has('events') ? found.map(({ e, floor }) => compactEvent(e, floor, compactOpts)) : undefined;
+        const questions = sections.has('questions') ? openQuestions(scopes, lead, watched).map((q) => compactQuestion(q, { full, links: inc.has('links'), linkBase })) : undefined;
+        const workers = sections.has('workers')
+          ? scopes.flatMap((s) =>
+              s.team
+                .roster(lead)
+                .filter((m) => !watched || watched.has(m.id))
+                .map((m) => compactWorker(m, s.id, compactOpts)),
+            )
+          : undefined;
+        const body = {
+          matched,
+          reason,
+          waitedMs: Date.now() - started,
+          ...(capped && !matched ? { capped: true } : {}),
+          ...(events !== undefined ? { events } : {}),
+          ...(questions !== undefined ? { questions } : {}),
+          ...(workers !== undefined ? { workers } : {}),
+          cursor,
+        };
         let headline = `Nothing matched within ${requestedSec} s.`;
         if (matched) headline = `Matched ${reason}.`;
         else if (capped) headline = `Nothing matched within ${Math.max(1, Math.round(holdMs / 1000))} s (capped from ${requestedSec} s to stay under MCP client timeouts; call team_wait again with since set to Cursor to keep waiting).`;
         return officeResult(
           [
             headline,
-            ...events.map(compactEventText),
-            ...(questions.length ? [`Questions waiting on you:\n${questions.map(questionText).join('\n')}`] : []),
-            ...(workers.length ? workers.map(compactWorkerText) : ['You have no subagents.']),
+            ...(events ? events.map(compactEventText) : []),
+            ...(questions?.length ? [`Questions waiting on you:\n${questions.map(questionText).join('\n')}`] : []),
+            ...(workers ? (workers.length ? workers.map(compactWorkerText) : ['You have no subagents.']) : []),
             `Cursor: ${cursor}`,
           ].join('\n'),
           body,

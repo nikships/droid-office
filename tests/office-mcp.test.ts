@@ -356,7 +356,7 @@ test('split team tools have strict action-specific schemas and retain the deprec
   assert.equal((await client.callTool({ name: 'team_message', arguments: { worker: 'sub', text: 'Follow up' } })).isError, undefined);
   const snapshot = await client.callTool({ name: 'team_status', arguments: { worker: 'sub' } });
   assert.ok(snapshot.structuredContent);
-  assert.equal((snapshot.structuredContent.team as { id: string }[])[0].id, 'sub');
+  assert.equal((snapshot.structuredContent.workers as { id: string }[])[0].id, 'sub');
   const terminal = await client.callTool({ name: 'worker_log', arguments: { worker: 'sub', tail: 20 } });
   assert.equal(terminal.structuredContent?.terminal, '');
   assert.equal((await client.callTool({ name: 'worker_log', arguments: { worker: 'sub', tail: 401 } })).isError, true);
@@ -531,14 +531,14 @@ test('reports preserve structured pushed SHA and PR URL alongside prose', async 
   const prUrl = 'https://github.com/nikships/droid-office/pull/375';
   const report = await sub.callTool({ name: 'team_report', arguments: { text: 'All done', pushedSha, prUrl } });
   assert.equal(report.structuredContent?.pushedSha, pushedSha);
-  const status = await lead.callTool({ name: 'team_status', arguments: {} });
+  const status = await lead.callTool({ name: 'team_status', arguments: { include: ['reports'] } });
   assert.ok(status.structuredContent);
-  const member = (status.structuredContent.team as { report: { pushedSha: string; prUrl: string } }[])[0];
-  assert.equal(member.report.pushedSha, pushedSha);
-  assert.equal(member.report.prUrl, prUrl);
-  const events = status.structuredContent?.events as { pushedSha: string; prUrl: string }[];
-  assert.equal(events[0].pushedSha, pushedSha);
-  assert.equal(events[0].prUrl, prUrl);
+  const member = (status.structuredContent.workers as { result: { artifacts: { commits?: string[]; prUrl?: string } } }[])[0];
+  assert.deepEqual(member.result.artifacts.commits, [pushedSha]);
+  assert.equal(member.result.artifacts.prUrl, prUrl);
+  const news = status.structuredContent?.news as { pushedSha: string; prUrl: string }[];
+  assert.equal(news[0].pushedSha, pushedSha);
+  assert.equal(news[0].prUrl, prUrl);
 });
 
 test('HTTP authentication and SDK argument errors carry code and hint without changing status', async (t) => {

@@ -892,14 +892,21 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
   assert.equal(inboxReport?.images?.length, 3);
   assert.equal(inboxReport?.images?.[0].url, `${remoteOrigin}/office/images/${inboxReport?.images?.[0].id}`);
 
-  const statusRes = (await grokClient.callTool({ name: 'team_status', arguments: { floor: 'alpha', since: 'team:alpha:0' } })).structuredContent as {
+  const statusCompact = (await grokClient.callTool({ name: 'team_status', arguments: { floor: 'alpha', since: 'team:alpha:0' } })).structuredContent as {
+    workers: { id: string; images?: OfficeImageRef[] }[];
+    news: { id: string; imageCount?: number; images?: OfficeImageRef[] }[];
+  };
+  assert.equal(statusCompact.news.find((n) => n.id === reportEventId)?.imageCount, 3);
+  assert.equal(statusCompact.news.find((n) => n.id === reportEventId)?.images, undefined);
+
+  const statusRes = (await grokClient.callTool({ name: 'team_status', arguments: { floor: 'alpha', since: 'team:alpha:0', include: ['reports'] } })).structuredContent as {
     workers: { id: string; images?: OfficeImageRef[] }[];
     news: { id: string; images?: OfficeImageRef[] }[];
   };
   assert.equal(statusRes.workers.find((w) => w.id === sub1.id)?.images?.length, 3);
   assert.equal(statusRes.news.find((n) => n.id === reportEventId)?.images?.length, 3);
 
-  const waitRes = (await grokClient.callTool({ name: 'team_wait', arguments: { floor: 'alpha', since: 'team:alpha:0', timeoutSec: 5 } })).structuredContent as {
+  const waitRes = (await grokClient.callTool({ name: 'team_wait', arguments: { floor: 'alpha', since: 'team:alpha:0', timeoutSec: 5, include: ['reports'] } })).structuredContent as {
     matched: boolean;
     events: { id: string; images?: OfficeImageRef[] }[];
   };

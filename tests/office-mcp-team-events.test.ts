@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { Answers } from '../src/server/answers.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpFloor } from '../src/server/office-mcp/index.js';
 import { parseCursor } from '../src/server/office-mcp/team-events.js';
-import { Team, type TeamWorkers } from '../src/server/team.js';
+import { Team, type TeamEvent, type TeamMember, type TeamWorkers } from '../src/server/team.js';
 import { Visits } from '../src/server/visits.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
 import { readMenu } from '../src/shared/asks.js';
@@ -122,17 +122,19 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
   return { dir, url, settings, people, screens, writes, prompts, team, connect, call, lead, hire, status, set, held, tick: (ms: number) => (now += ms) };
 }
 
-test('status keeps its prose and adds compact workers, typed news with ids and times, and a cursor', async (t) => {
+test('status defaults to compact canonical structuredContent and supports detail: full, verbose alias, and include groups', async (t) => {
   const r = await rig(t);
   await r.hire();
   const sub = await r.connect('sub1');
   r.set('sub1', 'working', { activity: 'Running tests' });
   await r.call(sub, 'team_report', { text: LONG_REPORT });
-  const legacy = await r.status();
-  assert.match(legacy.text, /Last report:\nDone: fixed the redirect\.\n\| bench 0/, 'the full prose stays for existing callers');
-  assert.match(legacy.text, /News since your last status call:\n(\[[^\]]+\] )?Worker report from Pixel/);
-  assert.equal(legacy.body.team[0].report.text, LONG_REPORT, 'the old structured fields are still there');
-  const [pixel] = legacy.body.workers;
+  const fullStatus = await r.status({ detail: 'full' });
+  assert.match(fullStatus.text, /Last report:\nDone: fixed the redirect\.\n\| bench 0/, 'detail: full keeps rich prose');
+  assert.match(fullStatus.text, /News since your last status call:\n(\[[^\]]+\] )?Worker report from Pixel/);
+  assert.equal(fullStatus.body.team, undefined, 'duplicate team collection is removed even in full mode');
+  assert.equal(fullStatus.body.events, undefined, 'duplicate events collection is removed even in full mode');
+  assert.equal(fullStatus.body.latest, undefined, 'duplicate latest field is removed');
+  const [pixel] = fullStatus.body.workers;
   assert.equal(pixel.id, 'sub1');
   assert.equal(pixel.state, 'working');
   assert.equal(pixel.doing, 'Running tests');
@@ -141,8 +143,9 @@ test('status keeps its prose and adds compact workers, typed news with ids and t
   assert.equal(pixel.worktree, path.join(r.dir, '.droid-office/worktrees/sub1'));
   assert.equal(pixel.lastReportId, 'team:floor:1');
   assert.equal(pixel.lastReportAt, '2026-11-03T12:00:00.000Z');
+  assert.equal(pixel.lastReportText, LONG_REPORT);
   assert.ok(pixel.lastReportSummary.length <= 240 && pixel.lastReportSummary.startsWith('Done: fixed the redirect.'));
-  assert.deepEqual(legacy.body.news[0], {
+  assert.deepEqual(fullStatus.body.news[0], {
     id: 'team:floor:1',
     kind: 'report',
     worker: 'sub1',
@@ -150,20 +153,27 @@ test('status keeps its prose and adds compact workers, typed news with ids and t
     floor: 'floor',
     at: '2026-11-03T12:00:00.000Z',
     summary: pixel.lastReportSummary,
+    text: LONG_REPORT,
     result: { status: 'ok', summary: pixel.lastReportSummary },
   });
-  assert.equal(legacy.body.cursor, 'team:floor:1');
+  assert.equal(fullStatus.body.cursor, 'team:floor:1');
 
   r.tick(1000);
   await r.call(sub, 'team_report', { text: LONG_REPORT });
-  const compact = await r.status({ verbose: false });
-  assert.ok(compact.text.length < 900, `compact status stays short (${compact.text.length} chars)`);
+  const compact = await r.status();
+  assert.ok(compact.text.length < 600, `default compact status stays short (${compact.text.length} chars)`);
   assert.doesNotMatch(compact.text, /bench 59/);
-  assert.match(compact.text, /^Pixel \(sub1\) working, Desk \d+: Fix login\./);
-  assert.match(compact.text, /\[team:floor:2 2026-11-03T12:00:01\.000Z\] report Pixel: Done/);
+  assert.match(compact.text, /^Pixel \(sub1\) working \| Fix login \| office\/sub1/);
+  assert.match(compact.text, /\[team:floor:2\] report Pixel: Done/);
   assert.match(compact.text, /Cursor: team:floor:2$/);
-  assert.equal(compact.body.team, undefined, 'compact structured content drops the whole reports');
+  assert.equal(compact.body.team, undefined, 'compact structured content drops duplicate team');
+  assert.equal(compact.body.workers[0].desk, undefined, 'desk is cut in compact mode');
+  assert.equal(compact.body.workers[0].status, undefined, 'status is cut in compact mode');
+  assert.equal(compact.body.workers[0].doing, undefined, 'doing is gated behind include: ["tools"]');
+  assert.equal(compact.body.workers[0].worktree, undefined, 'worktree is gated behind include: ["paths"]');
+  assert.equal(compact.body.workers[0].deepLink, undefined, 'deepLink is gated behind include: ["links"]');
   assert.equal(compact.body.news[0].text, undefined);
+  assert.equal(compact.body.news[0].result, undefined);
   assert.equal((await r.status({ name: 'pixel', verbose: false })).body.workers.length, 1, 'name filters the structured workers too');
 
   const full = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
@@ -210,13 +220,14 @@ test('team_report_get by a name reused after a dismissal reads the subagent on t
   assert.doesNotMatch(gone.text, /several floors/, 'they are on one floor');
 });
 
-test('team_status returns the same structured workers, news and cursor, with verbose, since and kinds', async (t) => {
+test('team_status returns canonical workers, news and cursor, with detail, include, sections, verbose alias, since and kinds', async (t) => {
   const r = await rig(t);
   await r.hire();
   const pixel = await r.connect('sub1');
   await r.call(pixel, 'team_report', { text: LONG_REPORT });
-  const full = await r.call(r.lead, 'team_status');
+  const full = await r.call(r.lead, 'team_status', { verbose: true });
   assert.match(full.text, /Last report:\nDone: fixed the redirect\./);
+  assert.equal(full.body.team, undefined);
   assert.equal(full.body.workers[0].lastReportId, 'team:floor:1');
   assert.equal(full.body.news[0].id, 'team:floor:1');
   assert.equal(full.body.cursor, 'team:floor:1');
@@ -228,9 +239,16 @@ test('team_status returns the same structured workers, news and cursor, with ver
     compact.body.news.map((e: { id: string }) => e.id),
     ['team:floor:2'],
   );
-  const replay = await r.call(r.lead, 'team_status', { since: 'team:floor:0', verbose: false });
+  const workersOnly = await r.call(r.lead, 'team_status', { sections: ['workers'], include: ['paths', 'links'] });
+  assert.equal(workersOnly.body.workers.length, 1);
+  assert.equal(workersOnly.body.news, undefined);
+  assert.ok(workersOnly.body.workers[0].worktree);
+  assert.ok(workersOnly.body.workers[0].deepLink);
+  assert.ok(workersOnly.body.workers[0].questionDeepLink);
+  const newsOnly = await r.call(r.lead, 'team_status', { since: 'team:floor:0', sections: ['news'] });
+  assert.equal(newsOnly.body.workers, undefined);
   assert.deepEqual(
-    replay.body.news.map((e: { id: string }) => e.id),
+    newsOnly.body.news.map((e: { id: string }) => e.id),
     ['team:floor:1', 'team:floor:2'],
   );
   assert.equal((await r.call(r.lead, 'team_status', { since: 'yesterday' })).isError, true);
@@ -554,4 +572,125 @@ test('the team event seq never goes back, so cursors stay valid after a lead lea
   const restarted = new Team(workers, options);
   t.after(() => restarted.stop());
   assert.equal(restarted.latest(), 1);
+});
+
+test('team_status and team_wait default payloads stay slim on a 10-worker fleet (<8 KB combined)', async (t) => {
+  const { compactWorker, compactWorkerText, compactEvent, compactEventText } = await import('../src/server/office-mcp/team-events.js');
+  const members = Array.from({ length: 10 }, (_, idx) => {
+    const id = `sub-${idx + 1}`;
+    const name = `Worker${idx + 1}`;
+    const base = {
+      id,
+      name,
+      desk: `Desk ${idx + 2}`,
+      status: (idx < 4 ? 'working' : idx < 6 ? 'done' : idx === 6 ? 'needs_input' : idx === 7 ? 'working' : idx === 8 ? 'idle' : 'working') as TeamMember['status'],
+      state: (idx === 6 ? 'blocked_on_question' : idx < 4 ? 'working' : idx < 6 ? 'done' : idx === 7 ? 'working' : idx === 8 ? 'idle' : 'working') as TeamMember['state'],
+      ...(idx === 9 ? { watched: true as const } : {}),
+      model: 'claude-sonnet-4-6',
+      effort: 'high',
+      task: `Implement feature slice ${idx + 1} with thorough tests and documentation updates`,
+      taskLabel: { source: 'generated' as const, generated: true, updatedAt: '2026-11-03T12:00:00.000Z', stale: false },
+      cwd: `/Users/owner/repos/droid-office/.droid-office/worktrees/${id}`,
+      worktree: { path: `/Users/owner/repos/droid-office/.droid-office/worktrees/${id}`, branch: `feat/slice-${idx + 1}`, from: 'main' },
+      branch: `feat/slice-${idx + 1}`,
+      areas: [`src/server/feature-${idx + 1}.ts`, `tests/feature-${idx + 1}.test.ts`],
+      note: { text: `Completed initial scaffold and verified helper exports for slice ${idx + 1}.`, at: 1_793_707_200_000 },
+      plan: idx < 4 ? { done: 2, total: 5, current: `Write integration tests for slice ${idx + 1}` } : undefined,
+      activity: idx < 4 ? `Running test suite for slice ${idx + 1}` : undefined,
+      currentTool: idx < 4 ? { name: 'Execute', summary: `npm test -- feature-${idx + 1}`, startedAt: '2026-11-03T12:00:00.000Z', runningForMs: 22_000 } : undefined,
+      lastTool: { name: 'Edit', summary: `Edited src/server/feature-${idx + 1}.ts`, at: '2026-11-03T11:59:30.000Z', agoMs: 30_000 },
+      lastActivityAt: '2026-11-03T12:00:00.000Z',
+      silentForMs: 18_000,
+      pr: idx < 6 ? { number: 590 + idx, url: `https://github.com/nikships/droid-office/pull/${590 + idx}` } : undefined,
+      prStatus:
+        idx < 6
+          ? { number: 590 + idx, url: `https://github.com/nikships/droid-office/pull/${590 + idx}`, state: 'open' as const, checks: 'pass' as const, title: `feat: slice ${idx + 1}`, headSha: 'a'.repeat(40), baseBranch: 'main' }
+          : undefined,
+      ci:
+        idx < 6
+          ? {
+              id: 100 + idx,
+              number: 40 + idx,
+              workflow: 'CI',
+              state: 'success' as const,
+              status: 'completed',
+              event: 'pull_request',
+              branch: `feat/slice-${idx + 1}`,
+              sha: 'a'.repeat(40),
+              url: `https://github.com/nikships/droid-office/actions/runs/${100 + idx}`,
+            }
+          : undefined,
+      ...(idx === 7
+        ? {
+            modelStatus: {
+              state: 'cooldown' as const,
+              model: 'claude-sonnet-4-6',
+              summary: '5-hour quota exhausted, resets in 42m',
+              windows: [{ name: '5-hour', leftPercent: 0, resetsAt: '2026-11-03T12:42:00.000Z', resetsIn: '42m' }],
+            },
+            blockingTool: { tool: 'Execute', command: 'gh run watch 12345', runningForMs: 65_000, reason: 'watch_command' as const },
+            queuedMessages: { count: 2, items: [{ index: 1, source: 'next_step' as const, preview: 'Check CI after build' }] },
+          }
+        : {}),
+      ...(idx === 6 ? { openQuestion: 12 } : {}),
+      ...(idx === 4 || idx === 5
+        ? {
+            report: {
+              seq: 10 + idx,
+              at: 1_793_707_200_000,
+              text: `Finished slice ${idx + 1}. `.repeat(20),
+              result: { status: 'ok' as const, summary: `Completed slice ${idx + 1} with all tests green.`, artifacts: { prNumber: 590 + idx, files: [`src/server/feature-${idx + 1}.ts`, `tests/feature-${idx + 1}.test.ts`] } },
+              review: { verdict: 'approve' as const, by: 'Lead', notes: 'Clean diff and tests pass.', at: 1_793_707_260_000 },
+              images: [{ id: `img-${idx + 1}`, mime: 'image/png', bytes: 12345, createdAt: 1_793_707_200_000, label: 'proof.png' }],
+            },
+          }
+        : {}),
+      settled: idx === 4 || idx === 5 || idx === 8,
+    };
+    return base as unknown as TeamMember;
+  });
+
+  const events = Array.from({ length: 4 }, (_, idx) => ({
+    seq: 20 + idx,
+    kind: (idx === 0 ? 'report' : idx === 1 ? 'question' : idx === 2 ? 'pr' : 'done') as TeamEvent['kind'],
+    worker: `sub-${idx + 1}`,
+    name: `Worker${idx + 1}`,
+    at: 1_793_707_200_000 + idx * 1000,
+    text: `Update ${idx + 1} from worker ${idx + 1} with verification summary and next steps.`,
+    result: idx === 0 ? { status: 'ok' as const, summary: 'All checks passed.', artifacts: { files: ['a.ts', 'b.ts'] } } : undefined,
+    review: idx === 0 ? { verdict: 'approve' as const, by: 'Lead', notes: 'LGTM', at: 1_793_707_260_000 } : undefined,
+    images: idx === 0 ? [{ id: 'img-1', mime: 'image/png', bytes: 12345, createdAt: 1_793_707_200_000, label: 'proof.png' }] : undefined,
+  }));
+
+  const compactWorkers = members.map((m) => compactWorker(m, 'floor', { detail: 'compact', imageOrigin: 'https://office.tail.ts.net:4600', linkBase: 'https://office.tail.ts.net:4600' }));
+  const compactNews = events.map((e) => compactEvent(e, 'floor', { detail: 'compact', imageOrigin: 'https://office.tail.ts.net:4600' }));
+  const prose = [...compactWorkers.map(compactWorkerText), ...compactNews.map(compactEventText), 'Cursor: team:floor:23'].join('\n');
+  const structured = JSON.stringify({ workers: compactWorkers, news: compactNews, cursor: 'team:floor:23' });
+  const combined = Buffer.byteLength(prose) + Buffer.byteLength(structured);
+
+  assert.ok(combined < 8000, `10-worker default compact team_status must stay under 8 KB combined (got ${combined} B: ${Buffer.byteLength(prose)} B prose + ${Buffer.byteLength(structured)} B structured)`);
+  assert.equal(compactWorkers[0].currentTool, undefined);
+  assert.equal(compactWorkers[0].note, undefined);
+  assert.equal(compactWorkers[0].areas, undefined);
+  assert.equal(compactWorkers[0].cwd, undefined);
+  assert.equal(compactWorkers[0].worktree, undefined);
+  assert.equal(compactWorkers[0].deepLink, undefined);
+  assert.equal(compactWorkers[7].queuedCount, 2);
+  assert.equal(compactWorkers[7].queuedMessages, undefined);
+  assert.equal((compactWorkers[7].modelStatus as { windows?: unknown })?.windows, undefined);
+  assert.equal(compactWorkers[4].reviewVerdict, 'approve');
+  assert.equal(compactWorkers[4].review, undefined);
+  assert.equal(compactWorkers[4].images, undefined);
+  assert.equal(compactNews[0].imageCount, 1);
+  assert.equal(compactNews[0].images, undefined);
+
+  // Verify team_wait default omits workers unless sections includes 'workers'.
+  const r = await rig(t);
+  await r.hire();
+  const waitDefault = await r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 1 });
+  assert.equal(waitDefault.body.workers, undefined, 'team_wait omits workers by default');
+  assert.deepEqual(waitDefault.body.events, []);
+  assert.deepEqual(waitDefault.body.questions, []);
+  const waitWithWorkers = await r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 1, sections: ['events', 'questions', 'workers'] });
+  assert.equal(waitWithWorkers.body.workers.length, 1, 'team_wait includes workers when requested in sections');
 });
