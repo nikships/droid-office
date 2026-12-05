@@ -298,7 +298,8 @@ test('team_models and models_list print the plan a subscription model runs on, a
   assert.match(shown, /Pace on this model: Weekly ~6% per worker-hour \(about 10 worker-hours left\); measured over 1\.5 worker-hours on this model in the last 7 days, across 2 accounts/);
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): .* · pace: Weekly ~7\.5% per worker-hour \(about 8\.1 worker-hours left\); measured over 4 worker-hours on all ChatGPT models/);
   assert.match(shown, /\nBenchmarks: medium\* 46\.3\/52\.1 \$0\.36 · high 50\.3\/55\.4 \$0\.59\n/);
-  assert.doesNotMatch(shown, /Benchmarks from Artificial Analysis/, 'legend prose is removed from team_models');
+  assert.equal((shown.match(/Benchmark source: Artificial Analysis \(artificialanalysis\.ai\)/g) ?? []).length, 1, 'short Artificial Analysis source attribution is shown once when benchmarks appear');
+  assert.doesNotMatch(shown, /Benchmarks from Artificial Analysis|\* marks the default effort\./, 'legend prose is removed from team_models');
   assert.doesNotMatch(shown, /still learning:|too little measured use to project/, 'unmeasured pace prose is omitted');
   assert.equal((shown.match(/^Benchmarks:/gm) ?? []).length, 1, 'only models Artificial Analysis knows get a line');
   const listed = (await r.call(r.lead, 'models_list')).content as { text: string }[];
@@ -395,7 +396,9 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   for (const omitted of [/fresh subagent per task/, /connective tissue/, /Benchmarks lines/, /Pace lines/, /no-images/]) {
     assert.doesNotMatch(soloInstructions, omitted, 'solo workers omit active-lead manuals and deleted prose');
   }
-  assert.match(soloInstructions, /Honor owner notes first/, 'canonical model-selection rules live in MCP instructions');
+  for (const essential of [/Honor owner notes first/, /commit task-authored prerequisites first/, /single-writer scopes/, /relay contract changes/, /rebase dependent work/]) {
+    assert.match(soloInstructions, essential, `hire-eligible solo MCP instructions carry ${essential}`);
+  }
   assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
   const activeLead = await r.connect('lead');
   const leadInstructions = activeLead.getInstructions() ?? '';

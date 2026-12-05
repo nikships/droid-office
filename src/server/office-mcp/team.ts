@@ -22,7 +22,10 @@ Hiring and waiting is not enough: run the team as its connective tissue. On wake
 
 export const MODEL_SELECTION_GUIDE = `Model selection: call team_models once per batch and pass an exact model id. Honor owner notes first. Droid Core fallback does not make an exhausted Standard model runnable; Extra Usage only applies when allowed with a positive balance. Use worker_model to switch models (team_message cannot run slash commands).`;
 
-export const soloInstructions = ['Subagents are optional: handle focused tasks yourself. Before delegating independent scopes via team_hire, call team_models once.', MODEL_SELECTION_GUIDE].join('\n');
+export const soloInstructions = [
+  'Subagents are optional: handle focused tasks yourself. Before delegating independent scopes via team_hire, commit task-authored prerequisites first, call team_models once, and assign disjoint single-writer scopes; relay contract changes to working siblings, rebase dependent work onto landed foundations, and dismiss finished subagents.',
+  MODEL_SELECTION_GUIDE,
+].join('\n');
 
 export const instructions = [ACTIVE_LEAD_GUIDE, MODEL_SELECTION_GUIDE].join('\n');
 
@@ -115,6 +118,7 @@ function eventText(event: TeamEvent, imageOrigin?: string): string {
 }
 
 const MODEL_GUIDE_POINTER = 'See MCP instructions for model-selection rules; use worker_model to switch an existing worker.';
+const BENCHMARK_ATTRIBUTION = 'Benchmark source: Artificial Analysis (artificialanalysis.ai)';
 
 /** Drops unmeasured ("learning") pace and windows with too little measured use to project. */
 function prunePace(pace: UsagePace | undefined): UsagePace | undefined {
@@ -390,10 +394,10 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'worker_model',
       description:
-        'Change Model: switch a subagent\'s model (building agents: also watched floor workers); team_message cannot run slash commands. Filter matches whole words/prefixes and prefix selects gateway ("Sol" = Factory, "droidproxy sol" = DroidProxy), or pass an exact team_models id. Running sessions switch live; asleep ones switch on next launch. Same allowlist and quota gates as team_hire.',
+        'Change Model: switch a subagent\'s model (building agents: also watched floor workers). Filter matches whole words/prefixes and prefix selects gateway ("Sol" = Factory, "droidproxy sol" = DroidProxy), or pass an exact team_models id. Running sessions switch live; asleep ones switch on next launch. Same allowlist and quota gates as team_hire.',
       inputSchema: z.strictObject({
         worker,
-        model: z.string().trim().min(1).max(200).describe('Filter words ("Sol", "droidproxy sol", "opus 5") or an exact team_models id/name.'),
+        model: z.string().trim().min(1).max(200).describe('Filter words or an exact team_models id/name.'),
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe("Effort from team_models to pick with the model; omit to keep Droid's selection for it."),
         floor: floorArg,
       }),
@@ -442,9 +446,11 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (!team) return officeError('No floor is open, so the office cannot list models yet.');
       return reply(await team.handle(caller.worker, { action: 'models_list' }), (body) => {
         const quotas = body.quotas as ProviderQuotaSummary[] | undefined;
+        const listed = body.models as TeamModel[];
         return [
           ...(quotas?.length ? [formatProviderQuotas(pruneQuotaPace(quotas))] : []),
-          ...(body.models as TeamModel[]).map((model) => `${model.enabled === false ? (model.cannotRun ? 'Unavailable: ' : 'Not allowed: ') : ''}${modelText(model)}`),
+          ...(listed.some((m) => m.benchmarks) ? [BENCHMARK_ATTRIBUTION] : []),
+          ...listed.map((model) => `${model.enabled === false ? (model.cannotRun ? 'Unavailable: ' : 'Not allowed: ') : ''}${modelText(model)}`),
         ].join('\n\n');
       });
     },
@@ -609,6 +615,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           ...(quotas?.length ? [formatProviderQuotas(pruneQuotaPace(quotas))] : []),
           body.restricted ? 'Settings restrict subagent models to the listed picks.' : 'Subagents may use any current Droid model.',
           ...(body.unavailable ? ['Droid could not list its models; costs and providers may be missing.'] : []),
+          ...(filtered.some((m) => m.benchmarks) ? [BENCHMARK_ATTRIBUTION] : []),
           ...filtered.map(modelText),
           defaultLine,
           MODEL_GUIDE_POINTER,

@@ -176,7 +176,7 @@ test('orchestration-eval rig serves live Office MCP roles, keeps solo workers le
   const soloBreakdown = breakdowns.get('solo-worker')!;
   const leadBreakdown = breakdowns.get('floor-lead')!;
   assert.ok(soloBreakdown.systemPromptChars <= leadBreakdown.systemPromptChars);
-  assert.ok(soloBreakdown.mcpInstructionsChars + 1200 < leadBreakdown.mcpInstructionsChars, 'solo workers omit the active-lead workflow manual on startup');
+  assert.ok(soloBreakdown.mcpInstructionsChars + 1000 < leadBreakdown.mcpInstructionsChars, 'solo workers omit the full active-lead workflow manual on startup');
   assert.deepEqual(counts, { orchestrator: 32, 'external-bot': 29, 'floor-lead': 28, 'solo-worker': 28, subagent: 10 });
 });
 

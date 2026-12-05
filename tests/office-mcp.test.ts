@@ -381,6 +381,8 @@ test('worker_model is Change Model for leads: it passes the /model words to the 
   assert.equal(tool.annotations?.title, 'Change Model');
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.match(tool.description ?? '', /"Sol" = Factory, "droidproxy sol" = DroidProxy/);
+  assert.doesNotMatch(tool.description ?? '', /slash commands/, 'slash-command rule lives only in canonical MCP instructions');
+  assert.doesNotMatch(JSON.stringify(tool.inputSchema), /droidproxy sol/, 'Sol examples live only in the tool description, not repeated on the model arg');
   assert.equal(
     (await (await r.connect('sub')).listTools()).tools.some((x) => x.name === 'worker_model'),
     false,
