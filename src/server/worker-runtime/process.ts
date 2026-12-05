@@ -1,5 +1,5 @@
 import { accessSync, constants } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { workerMessageVars } from '../../shared/prompts.js';
@@ -142,4 +142,14 @@ export function shq(s: string) {
 /** One argument for cmd.exe. */
 function cmdq(s: string) {
   return `"${s.replace(/"/g, '""')}"`;
+}
+
+/** Runs a command without blocking the office; rejects with the last lines of its stderr. */
+export function runCommand(cmd: string, args: string[], cwd: string, timeout = 30_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { cwd, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error((stderr || err.message).trim().split('\n').filter(Boolean).slice(-2).join(' ') || `${cmd} failed`));
+      else resolve(stdout.trim());
+    });
+  });
 }
