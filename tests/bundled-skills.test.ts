@@ -6,8 +6,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { BUNDLED_SKILL_MARK, BundledSkills, defaultCompatSkillDirs, discoverBundledSkills, findBundledSkillsDir, parseSkillFrontmatter, removeManagedSkill, syncBundledSkills, withManagedMark } from '../src/server/bundled-skills.js';
 import type { BundledSkillsState } from '../src/shared/protocol.js';
+import { FACTORY_LOGOS } from '../src/shared/whiteboard-design.js';
 
-const EXPECTED_SKILLS = ['babysit-pr', 'council', 'file-pr', 'full-send', 'full-stop', 'leaving-pr-comments', 'modernize', 'sol-loop', 'takeover', 'whiteboard-droid-office'] as const;
+const EXPECTED_SKILLS = ['babysit-pr', 'council', 'file-pr', 'full-send', 'full-stop', 'leaving-pr-comments', 'modernize', 'sol-loop', 'takeover', 'whiteboard-droid-office', 'whiteboard-guide'] as const;
 
 function tempRig(t: { after(fn: () => void): void }) {
   const root = mkdtempSync(path.join(tmpdir(), 'droid-office-bundled-skills-'));
@@ -21,7 +22,7 @@ function tempRig(t: { after(fn: () => void): void }) {
   return { root, dataDir, home, skillsDir, agentsSkillsDir, agentSkillsDir };
 }
 
-test('bundled skills directory ships all ten skills with valid frontmatter and executable pr-wait', () => {
+test('bundled skills directory ships all eleven skills with valid frontmatter, executable pr-wait, and whiteboard-guide brand SVGs', () => {
   const sourceDir = findBundledSkillsDir();
   assert.ok(sourceDir, 'skills/ directory should be found next to package.json');
 
@@ -50,6 +51,19 @@ test('bundled skills directory ships all ten skills with valid frontmatter and e
   const scriptPath = path.join(sourceDir, 'babysit-pr', 'scripts', 'pr-wait');
   const help = execFileSync('python3', [scriptPath, '--help'], { encoding: 'utf8' });
   assert.match(help, /Watch a GitHub PR until ready or blocked/);
+
+  const wbGuide = specs.find((s) => s.name === 'whiteboard-guide')!;
+  assert.equal(wbGuide.disableModelInvocation, false, 'whiteboard-guide allows model invocation');
+  assert.match(wbGuide.description, /Whiteboard/i);
+  const wbGuideText = wbGuide.files.find((f) => f.relPath === 'SKILL.md')!.content.toString('utf8');
+  for (const snippet of ['#EE6018', 'FACTORY_ARTIFACT_CSS', 'data-wb-ping', 'card.create', 'assets/rotor-white.svg']) {
+    assert.ok(wbGuideText.includes(snippet), `whiteboard-guide SKILL.md includes ${snippet}`);
+  }
+  for (const [file, logo] of Object.entries(FACTORY_LOGOS)) {
+    const asset = wbGuide.files.find((f) => f.relPath === `assets/${file}`);
+    assert.ok(asset, `whiteboard-guide ships assets/${file}`);
+    assert.equal(asset.content.toString('utf8'), logo.svg, `assets/${file} matches FACTORY_LOGOS verbatim`);
+  }
 });
 
 test('packaging manifests include bundled skills', () => {

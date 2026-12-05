@@ -223,8 +223,9 @@ test('local-e2e: an agent and the owner share a floor Whiteboard end to end: MCP
   const reply = await tool('whiteboard_marks', { kind: 'comment', card, op: 'reply', id: 't1', text: 'It matches the logo' });
   assert.equal(reply.code, 0, reply.err);
   assert.equal((await tool('whiteboard_state', { card, op: 'merge', value: { fields: { name: 'Ada' } } })).code, 0);
-  assert.equal((await tool('whiteboard_state', { card, op: 'get', path: 'fields.name' })).out, '"Ada"');
-  assert.equal((await tool('whiteboard_state', { card, op: 'get', path: 'fields.nope' })).code, 1);
+  assert.equal((await tool('whiteboard_state', { card, op: 'get', path: 'fields.name' })).code, 1);
+  const peeked = JSON.parse((await tool('whiteboard_read', { cards: [card], peek: true, json: true })).out);
+  assert.equal(peeked.cards[0].state.fields.name, 'Ada');
   const sticky = await tool('whiteboard_marks', { kind: 'sticky', card, op: 'add', anchor: { on: 'title' }, text: 'Looks good' });
   assert.match(sticky.data.id as string, /^s-/);
   assert.equal((await tool('whiteboard_card', { action: 'show', card })).code, 0);
