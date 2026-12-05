@@ -20,7 +20,9 @@ import { modelBadgeLabel, modelBadgeNode } from './ui/models';
 import { mountWorkerThread, type WorkerThread } from './ui/worker-thread';
 import type { QuestionDraft, QuestionReply, openQuestionWorkspace } from './ui/question-workspace';
 import type { InlineTerminalHandle } from './ui/terminal';
-import type { PaneView } from './dashboard-workspace';
+import type { InlineWhiteboardHandle } from './ui/whiteboard';
+import { WHITEBOARD_PANE_ID, type PaneView } from './dashboard-workspace';
+import { cardChanged, cardsNewestFirst, OWNER } from '../shared/whiteboard';
 import { workerTeams } from '../shared/team';
 import { missionAgent, ORCHESTRATOR_ID, type MissionAgent, type MissionControlState, type MissionTeamMember } from '../shared/mission-control';
 import type { SettingsPane } from '../shared/settings-nav';
@@ -33,7 +35,7 @@ export const WORKER_MIME = 'application/x-droid-worker';
 /** What a pane's number carries when it's dragged onto another pane. */
 const SLOT_MIME = 'application/x-droid-slot';
 
-export type PaneMode = 'empty' | 'terminal' | 'thread' | 'info';
+export type PaneMode = 'empty' | 'terminal' | 'thread' | 'info' | 'whiteboard';
 
 /** What a pane needs from the page around it. */
 export interface PaneHost {
@@ -46,6 +48,7 @@ export interface PaneHost {
   read(key: string): string;
   remember(key: string, value: string): void;
   terminal(): Promise<typeof import('./ui/terminal')>;
+  whiteboard?(): Promise<typeof import('./ui/whiteboard')>;
   setView(id: string, view: PaneView): void;
   focus(index: number): void;
   close(index: number): void;
@@ -81,6 +84,8 @@ export interface PaneHost {
 
 export interface PaneState {
   worker?: WorkerInfo;
+  /** Show the floor's Whiteboard inline in this pane. */
+  whiteboard?: boolean;
   view: PaneView;
   focused: boolean;
   maximized: boolean;
@@ -258,6 +263,8 @@ export function createPane(host: PaneHost, index: number): Pane {
   let mode: PaneMode | '' = '';
   let term: InlineTerminalHandle | undefined;
   let opening = false;
+  let wb: InlineWhiteboardHandle | undefined;
+  let wbOpening = false;
   let thread: WorkerThread | undefined;
   let disposed = false;
   let headKey = '';
@@ -333,6 +340,9 @@ export function createPane(host: PaneHost, index: number): Pane {
     }
     term?.close();
     term = undefined;
+    wb?.close();
+    wb = undefined;
+    wbOpening = false;
     pendingFind = false;
     setFindOpen(false);
     opening = false;
@@ -348,7 +358,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     actionsKey = '';
     shownMenu = undefined;
     questionKey = '';
-    questionDraft = { text: next ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' };
+    questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' };
     series = { key: '', answers: {} };
     answered = false;
     questionReplying = false;
@@ -375,6 +385,10 @@ export function createPane(host: PaneHost, index: number): Pane {
     teardown(!!w && next !== 'empty');
     mode = next;
     el.dataset.mode = next;
+    if (next === 'whiteboard') {
+      stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
+      return;
+    }
     if (next === 'empty' || !w) {
       stage.replaceChildren();
       return;
@@ -470,6 +484,22 @@ export function createPane(host: PaneHost, index: number): Pane {
       pendingFind = false;
       term?.toggleFind();
     }
+  }
+
+  async function openWb(takeFocus: boolean) {
+    if (wb || wbOpening || !host.whiteboard) return;
+    wbOpening = true;
+    const intended = host.floor();
+    const ui = await host.whiteboard();
+    wbOpening = false;
+    if (disposed || mode !== 'whiteboard' || id !== WHITEBOARD_PANE_ID || wb || !stage.isConnected || host.floor() !== intended) return;
+    wb = ui.openWhiteboard(host.net, {
+      mount: stage,
+      floor: intended,
+      queueOffline: false,
+      readOnly: !works,
+      focus: takeFocus,
+    });
   }
 
   /** The Orchestrator's empty conversation: what it's for, and (for a page that can prompt it) prompts that fill the composer. */
@@ -649,23 +679,47 @@ export function createPane(host: PaneHost, index: number): Pane {
 
   function paintHead(s: PaneState) {
     const w = s.worker;
+    const isBoard = !!s.whiteboard;
+    const b = isBoard && host.floor() ? store.whiteboard.board(host.floor()) : null;
+    const boardCards = b ? cardsNewestFirst(b).length : -1;
+    const boardUnread = b && works ? cardsNewestFirst(b).filter((c) => cardChanged(b, OWNER, c.id)).length : 0;
     const local = !!w && !w.cloud && !w.ssh && !w.remote;
     const threaded = mode === 'thread';
     // The Orchestrator has a terminal only while a session it started is awake.
     const bot = w?.remote ? missionAgent(host.mission(), w.id) : undefined;
     const blocked = w?.id === ORCHESTRATOR_ID && !!orchestratorBlocked(host.mission());
     const toggles = tty && local && w.kind === 'agent' && (w.id !== ORCHESTRATOR_ID || !!orchestratorAwake(host.mission()));
-    const key = JSON.stringify([w && [w.id, w.name, w.color, w.status, w.acked, w.lead, bot?.grokBot, blocked, headLine(w), w.activeModel ?? w.model, w.activeEffort ?? w.effort], toggles, mode, s.maximized, s.canMaximize, host.live()]);
+    const key = JSON.stringify([
+      w && [w.id, w.name, w.color, w.status, w.acked, w.lead, bot?.grokBot, blocked, headLine(w), w.activeModel ?? w.model, w.activeEffort ?? w.effort],
+      isBoard ? [boardCards, boardUnread] : null,
+      toggles,
+      mode,
+      s.maximized,
+      s.canMaximize,
+      host.live(),
+    ]);
     if (key === headKey) return;
     headKey = key;
-    el.setAttribute('aria-label', w ? `Pane ${index + 1}: ${w.name}` : `Pane ${index + 1}: empty`);
-    badge.draggable = !!w && !pinned;
+    el.setAttribute('aria-label', isBoard ? `Pane ${index + 1}: Whiteboard` : w ? `Pane ${index + 1}: ${w.name}` : `Pane ${index + 1}: empty`);
+    badge.draggable = (isBoard || !!w) && !pinned;
     badge.title = pinned ? '' : 'Drag to swap panes';
-    closeBtn.hidden = !w || pinned;
+    closeBtn.hidden = (!isBoard && !w) || pinned;
     maxBtn.hidden = !s.canMaximize;
     maxBtn.replaceChildren(icon(s.maximized ? 'minimize' : 'maximize', 13));
     maxBtn.setAttribute('aria-label', s.maximized ? 'Restore layout' : 'Maximize pane');
     maxBtn.title = `${s.maximized ? 'Restore layout' : 'Maximize pane'} (⌘ ↵)`;
+    if (isBoard) {
+      who.replaceChildren(icon('board', 14));
+      name.textContent = 'Whiteboard';
+      name.title = 'The floor’s Whiteboard';
+      const summary = boardCards >= 0 ? `${boardCards} card${boardCards === 1 ? '' : 's'}${boardUnread ? ` · ${boardUnread} unread` : ''}` : '';
+      task.textContent = summary;
+      task.title = summary;
+      model.replaceChildren();
+      state.replaceChildren();
+      views.hidden = flip.hidden = true;
+      return;
+    }
     if (!w) {
       who.replaceChildren();
       name.textContent = 'Empty pane';
@@ -1083,8 +1137,9 @@ export function createPane(host: PaneHost, index: number): Pane {
       el.classList.toggle('attn', !!w && needsOwnerInput(w));
       el.toggleAttribute('inert', s.covered);
       badge.title = `Pane ${index + 1}`;
-      if ((w?.id ?? '') !== id) reset(w?.id ?? '');
-      const next = modeFor(w, s.view);
+      const nextId = s.whiteboard ? WHITEBOARD_PANE_ID : (w?.id ?? '');
+      if (nextId !== id || (wb && wb.floor !== host.floor())) reset(nextId);
+      const next = s.whiteboard ? 'whiteboard' : modeFor(w, s.view);
       if (w?.id === ORCHESTRATOR_ID) {
         // Its first session grows out of the empty thread; any later change of session is a new conversation.
         const session = w.sessionId ?? '';
@@ -1100,6 +1155,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       paintHead(s);
       paintTeam(w);
       paintActions(w);
+      if (mode === 'whiteboard') return void openWb(s.takeFocus);
       if (!w) return paintEmpty(s);
       if (mode === 'terminal') void openTerm(w.id, s.takeFocus);
       else if (mode === 'thread') {
@@ -1121,7 +1177,8 @@ export function createPane(host: PaneHost, index: number): Pane {
       term?.attach();
     },
     focusContent() {
-      if (term) term.focus();
+      if (wb) wb.focus();
+      else if (term) term.focus();
       else
         (mode === 'thread' ? (thread?.element.querySelector<HTMLElement>('textarea:not(:disabled)') ?? thread?.element.querySelector<HTMLElement>('.wt-scroll')) : stage.querySelector<HTMLElement>('button, [tabindex]'))?.focus({
           preventScroll: true,

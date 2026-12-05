@@ -70,7 +70,9 @@ import {
   swap,
   syncWorkspace,
   toggleMax,
+  boardPaneAllowed,
   visibleSlots,
+  WHITEBOARD_PANE_ID,
   workerView,
   type Workspace,
 } from './dashboard-workspace';
@@ -310,8 +312,9 @@ const authPanel = h('section.dash-gate', { hidden: true });
 
 const sideTitle = h('h2.dash-side-title');
 const sideSub = h('p.dash-side-sub');
-const agentBtn = h('button.btn.accent.dash-hire', { type: 'button', title: 'Hire a Droid on this floor (⌘ N)', onclick: () => hire() }, icon('plus', 14), h('span', {}, 'Hire Droid'));
+const agentBtn = h('button.btn.accent.dash-hire.dash-hire-primary', { type: 'button', title: 'Hire a Droid on this floor (⌘ N)', onclick: () => hire() }, icon('plus', 14), h('span', {}, 'Hire Droid'));
 const shellBtn = h('button.btn.dash-hire', { type: 'button', title: 'Open a plain shell at the next free desk', onclick: () => openShell() }, icon('terminal', 14), h('span', {}, 'Shell'));
+const boardBtn = h('button.btn.dash-hire.dash-hire-board', { type: 'button', title: 'Open the floor’s Whiteboard in a pane', onclick: () => openBoardPane() }, icon('board', 14), h('span', {}, 'Board'));
 const workerList = h('nav.dash-workers', { 'aria-label': 'Workers' });
 const missionList = h('nav.dash-mission', { 'aria-label': 'Mission Control', hidden: true });
 const missionRoster = createMissionRoster(missionList, {
@@ -379,7 +382,8 @@ onModalChange((open) => {
 });
 const sideHead = h('div.dash-side-head', {}, sideTitle, sideSub);
 mountCompanionSideCard(sideHead);
-const side = h('aside.dash-side', { 'aria-label': 'Floor' }, missionList, sideHead, workerList, h('footer.dash-side-foot', {}, h('div.dash-side-hire', {}, agentBtn, shellBtn), keyLegend()));
+const sideHire = h('div.dash-side-hire', {}, agentBtn, shellBtn, boardBtn);
+const side = h('aside.dash-side', { 'aria-label': 'Floor' }, missionList, sideHead, workerList, h('footer.dash-side-foot', {}, sideHire, keyLegend()));
 
 /** The workspace's shortcuts, folded under one line until the owner opens them (remembered in this browser). */
 function keyLegend() {
@@ -624,7 +628,7 @@ const staff = () => ordered().map((w) => w.id);
 function loadWorkspace(f: string) {
   disposePanes();
   wsFloor = f;
-  ws = restoreWorkspace(read(`${WS_KEY}:${f}`), ordered(), onFloor, inMission);
+  ws = restoreWorkspace(read(`${WS_KEY}:${f}`), ordered(), onFloor, keepSlot);
   saveWorkspace();
 }
 function saveWorkspace() {
@@ -690,6 +694,8 @@ function paintGuestBadge() {
 }
 /** Building agents open in this floor's panes: the workspace keeps them while Mission Control has them. */
 const inMission = (id: string) => !store.workers.has(id) && !!missionWorker(store.missionControl, id);
+/** Non-floor-worker panes kept across syncs and reloads: building agents and the floor's inline Whiteboard. */
+const keepSlot = (id: string) => inMission(id) || (id === WHITEBOARD_PANE_ID && boardPaneAllowed(abilities));
 /** Opens a worker in the workspace; `focusIt` puts the keyboard in it as well. */
 function openHere(id: string, focusIt = false, targetPane?: number) {
   if (!workerOf(id)) return;
@@ -717,6 +723,18 @@ function openBesideHere(id: string) {
   changed();
   panes[ws.focused]?.focusContent();
 }
+function openBoardPane() {
+  if (!live() || !store.currentFloor() || !boardPaneAllowed(abilities)) return;
+  showingWorkers = false;
+  openInSplit(ws, WHITEBOARD_PANE_ID);
+  fillPanes(ws, staff());
+  changed();
+  panes[ws.focused]?.focusContent();
+}
+async function loadWhiteboard() {
+  if (!whiteboard) whiteboard = await import('./ui/whiteboard');
+  return whiteboard;
+}
 async function loadTerminal() {
   if (!terminal) {
     terminal = await import('./ui/terminal');
@@ -736,6 +754,7 @@ const paneHost: PaneHost = {
   read,
   remember,
   terminal: loadTerminal,
+  whiteboard: loadWhiteboard,
   setView(id, view) {
     ws.views[id] = view;
     changed();
@@ -782,10 +801,10 @@ const paneHost: PaneHost = {
 async function toBoard(workerId: string, path: string, intended: string) {
   if (!abilities.work || !abilities.whiteboard) return;
   const { sendWorkspaceFile } = await import('./ui/thread-deliverable');
-  whiteboard ??= await import('./ui/whiteboard');
+  const ui = await loadWhiteboard();
   if (!live() || intended !== floor) return toast('Reconnect to the office to send it to the Whiteboard', 'warn');
   const card = await sendWorkspaceFile(floor, workerId, path);
-  if (card && live() && intended === floor && store.currentFloor()) whiteboard.openWhiteboard(net, { card, queueOffline: false });
+  if (card && live() && intended === floor && store.currentFloor()) ui.openWhiteboard(net, { card, queueOffline: false });
 }
 /** A worker's Changes window: its changed files and their diff, with a link to its pull request. */
 async function showChanges(id: string) {
@@ -1520,12 +1539,14 @@ function paintNow() {
   floors.hidden = floorTrack.hidden = !abilities.floorSwitch;
   agentBtn.hidden = !abilities.work;
   shellBtn.hidden = abilities.guest;
+  boardBtn.hidden = !boardPaneAllowed(abilities);
+  sideHire.hidden = agentBtn.hidden && shellBtn.hidden && boardBtn.hidden;
   layouts.hidden = layoutTitle.hidden = !!abilities.worker;
   paintGuestBadge();
   agentBtn.disabled = shellBtn.disabled = !up || !here || busy.has('hire');
   // An empty floor's pane carries the orange Hire; once someone works here the sidebar's does.
   agentBtn.classList.toggle('accent', !here || store.workers.size > 0);
-  board.disabled = !up || !here;
+  board.disabled = boardBtn.disabled = !up || !here;
   subscriptions.disabled = settingsBtn.disabled = !up;
   sideToggle.disabled = !authorized;
   sideToggle.hidden = !authorized || showingWorkers || !abilities.roster;
@@ -1590,7 +1611,7 @@ function paintNow() {
   board.setAttribute('aria-label', unread ? `Whiteboard, ${unread} unread` : 'Whiteboard');
   if (abilities.worker) pinWorkspace(abilities.worker);
   else if (fresh && wsFloor === floor) {
-    const { gone, filled } = syncWorkspace(ws, ordered(), onFloor, inMission);
+    const { gone, filled } = syncWorkspace(ws, ordered(), onFloor, keepSlot);
     // A building agent leaves no floor: it was turned off or removed, which the office already says.
     for (const id of gone) if (names.has(id)) toast(`${names.get(id)} has left the floor.`, 'info');
     if (gone.length || filled) saveWorkspace();
@@ -1598,7 +1619,7 @@ function paintNow() {
   for (const w of store.workers.values()) names.set(w.id, w.name);
   paintSide();
   paintWorkspace();
-  setBackdropCovered(showingWorkers || ws.layout !== 'single' || Boolean(workerOf(ws.slots[0] ?? '')));
+  setBackdropCovered(showingWorkers || ws.layout !== 'single' || Boolean(ws.slots[0] && (ws.slots[0] === WHITEBOARD_PANE_ID || workerOf(ws.slots[0]))));
 }
 
 let bannerKey = '';
@@ -1829,9 +1850,11 @@ function paintWorkspace() {
     const max = ws.maximized === i;
     place(p.el, max ? FULL_RECT : (rects[i] ?? FULL_RECT));
     const id = ws.slots[i];
-    const w = id ? workerOf(id) : undefined;
+    const isBoard = id === WHITEBOARD_PANE_ID && boardPaneAllowed(abilities);
+    const w = id && !isBoard ? workerOf(id) : undefined;
     p.update({
       worker: w,
+      whiteboard: isBoard,
       view: w ? viewOf(w.id) : 'terminal',
       focused: ws.focused === i,
       maximized: max,
@@ -1854,8 +1877,10 @@ function paintWorkspace() {
   colHandle.setAttribute('aria-valuenow', String(Math.round(ws.col * 100)));
   rowHandle.setAttribute('aria-valuenow', String(Math.round(ws.row * 100)));
   const open = shown.filter(Boolean).length;
-  const fw = workerOf(focusedWorker(ws) ?? '');
-  layoutTrigger.title = `Pane layout (⌘ 1–8) · ${open} of ${count} open${fw && count > 1 ? ` · focused on ${fw.name}` : ''}`;
+  const fid = focusedWorker(ws);
+  const focusName = fid === WHITEBOARD_PANE_ID ? 'Whiteboard' : workerOf(fid ?? '')?.name;
+  layoutTrigger.title = `Pane layout (⌘ 1–8) · ${open} of ${count} open${focusName && count > 1 ? ` · focused on ${focusName}` : ''}`;
+  boardBtn.classList.toggle('on', paneOf(ws, WHITEBOARD_PANE_ID) >= 0);
   layoutButtons.forEach((b, i) => {
     b.setAttribute('aria-checked', String(!ws.auto && LAYOUT_ORDER[i] === ws.layout));
   });
@@ -2005,8 +2030,8 @@ function hireForWorktreeSetup() {
 async function openBoard() {
   if (!abilities.whiteboard) return;
   const intended = floor;
-  whiteboard ??= await import('./ui/whiteboard');
-  if (live() && intended === floor && store.currentFloor()) whiteboard.openWhiteboard(net, { queueOffline: false, readOnly: !abilities.work });
+  const ui = await loadWhiteboard();
+  if (live() && intended === floor && store.currentFloor()) ui.openWhiteboard(net, { queueOffline: false, readOnly: !abilities.work });
 }
 
 // --- This browser's access ------------------------------------------------------------------------------

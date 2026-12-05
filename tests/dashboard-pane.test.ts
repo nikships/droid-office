@@ -462,3 +462,159 @@ test('a pane keeps one answer window open across a questionnaire and closes it w
   await workspace.waitFor({ state: 'detached', timeout: 6000 });
   assert.deepEqual(errors, []);
 });
+test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, and disposes cleanly', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
+  const browser = await launchBrowser();
+  t.after(closeBrowser);
+  const context = await newIsolatedContext(browser, { viewport: { width: 1280, height: 800 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const bundle = buildSync({
+    stdin: {
+      contents:
+        "export { createPane } from './dashboard-pane'; export { store, connectWhiteboard } from './state'; export * as whiteboardUi from './ui/whiteboard'; export { WHITEBOARD_PANE_ID } from './dashboard-workspace'; export { emptyBoard, applyOps, OWNER_AUTHOR } from '../shared/whiteboard';",
+      resolveDir: fileURLToPath(new URL('../src/client', import.meta.url)),
+    },
+    bundle: true,
+    format: 'iife',
+    globalName: 'PaneUI',
+    write: false,
+    target: 'es2022',
+  }).outputFiles[0].text;
+  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div>');
+  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({
+    content:
+      '.dash-workspace { position: relative; height: 700px; width: 1200px; } .dash-pane { top: 0; width: 49%; height: 100%; transition: none; animation: none; } .dash-pane:first-child { left: 0; } .dash-pane:last-child { left: 51%; }',
+  });
+  await page.addScriptTag({ content: bundle });
+  await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
+  await page.evaluate(() => {
+    const w = window as any;
+    const { createPane, store, connectWhiteboard, whiteboardUi, emptyBoard, applyOps, OWNER_AUTHOR } = w.PaneUI;
+    w.sent = [];
+    w.calls = [];
+    connectWhiteboard((msg: any) => {
+      w.sent.push(msg);
+      return true;
+    });
+    store.floor = 'floor-a';
+    store.floors = [{ id: 'floor-a', name: 'Alpha', dir: '/tmp/alpha' }];
+    store.whiteboard.status(true);
+    const seed = applyOps(emptyBoard(), [{ op: 'card.create', card: 'c1', kind: 'canvas', title: 'Architecture sketch' }], { kind: 'worker', id: 'w1', name: 'Pixel', color: '#89d9ed' }, 1, 1000);
+    if (!seed.ok) throw new Error('seed failed');
+    store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: seed.board, renders: {}, renderer: { available: true } } });
+    w.board = seed.board;
+    const net = {
+      up: true,
+      send: (msg: any) => {
+        w.sent.push(msg);
+        return true;
+      },
+      onMessage: () => () => undefined,
+    };
+    const host = {
+      net,
+      live: () => true,
+      floor: () => 'floor-a',
+      busy: () => false,
+      read: () => '',
+      remember() {},
+      action: async () => undefined,
+      usable: () => true,
+      mission: () => undefined,
+      worker: () => undefined,
+      whiteboard: async () => whiteboardUi,
+      focus: (i: number) => w.calls.push(['focus', i]),
+      close: (i: number) => w.calls.push(['close', i]),
+      toggleMax: (i: number) => w.calls.push(['max', i]),
+      assign() {},
+      swap() {},
+      openBeside() {},
+      sendHome() {},
+      hire() {},
+      openAcross() {},
+      resetOrchestrator() {},
+      settings() {},
+      setView() {},
+      terminal: async () => {
+        throw new Error('unexpected');
+      },
+    };
+    // Sibling pane holds a focusable element simulating a terminal beside the Whiteboard pane.
+    const sibling = document.createElement('div');
+    sibling.className = 'dash-pane';
+    const fakeTerm = document.createElement('div');
+    fakeTerm.className = 'fake-term';
+    fakeTerm.tabIndex = 0;
+    w.siblingKeys = [];
+    fakeTerm.addEventListener('keydown', (e) => {
+      if (!e.defaultPrevented) w.siblingKeys.push(e.key);
+    });
+    sibling.append(fakeTerm);
+
+    w.pane = createPane(host, 1);
+    document.querySelector('.dash-workspace')!.append(sibling, w.pane.el);
+    w.paint = () =>
+      w.pane.update({
+        whiteboard: true,
+        view: 'terminal',
+        focused: true,
+        maximized: false,
+        canMaximize: true,
+        covered: false,
+        candidates: [],
+        anyone: true,
+        takeFocus: false,
+      });
+    w.paint();
+    w.addSecondCard = () => {
+      const next = applyOps(w.board, [{ op: 'card.create', card: 'c2', kind: 'canvas', title: 'Live update card' }], OWNER_AUTHOR, 2, 2000);
+      if (!next.ok) throw new Error('apply failed');
+      w.board = next.board;
+      store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: next.board, renders: {}, renderer: { available: true } } });
+      w.paint();
+    };
+  });
+
+  const wbPane = page.locator('.dash-pane[data-mode=whiteboard]');
+  await wbPane.locator('.modal.wb.inline').waitFor();
+  assert.equal(await page.locator('#modal-root .backdrop').count(), 0, 'inline Whiteboard opens without a modal backdrop');
+  assert.equal(await wbPane.locator('.dash-pane-name').textContent(), 'Whiteboard');
+  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /1 card · 1 unread/);
+  assert.equal(await wbPane.locator('.wb-tile').count(), 1);
+  assert.equal(await page.evaluate(() => (window as any).pane.workerId()), 'whiteboard');
+  assert.equal(await page.evaluate(() => (window as any).pane.mode()), 'whiteboard');
+
+  // Live board update appears inline without remounting.
+  await page.evaluate(() => (window as any).addSecondCard());
+  await wbPane.locator('.wb-tile').nth(1).waitFor();
+  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /2 cards/);
+
+  // Open a card inline, check toolbar/surface/marks toggle, and verify sibling focus does not lose Space or / keys.
+  await wbPane.locator('.wb-tile', { hasText: 'Architecture sketch' }).click();
+  await wbPane.locator('.wb-surface').waitFor();
+  await wbPane.getByRole('button', { name: 'Marks' }).click();
+  assert.equal(await wbPane.locator('.wb-panel').isVisible(), true);
+
+  await page.locator('.fake-term').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('m');
+  await page.keyboard.press('/');
+  assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/'], 'inline Whiteboard does not steal keys from sibling panes');
+
+  // Back to grid, maximize button and close button invoke pane host actions.
+  await wbPane.getByRole('button', { name: '← Grid' }).click();
+  await wbPane.locator('.wb-grid').waitFor();
+  await wbPane.getByRole('button', { name: 'Maximize pane' }).click();
+  await wbPane.getByRole('button', { name: 'Close pane' }).click();
+  assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [
+    ['max', 1],
+    ['close', 1],
+  ]);
+
+  await page.evaluate(() => (window as any).pane.dispose());
+  assert.equal(await page.locator('.dash-pane[data-mode=whiteboard]').count(), 0);
+  assert.deepEqual(errors, []);
+});
