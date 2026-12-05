@@ -5,6 +5,8 @@
 import { COMPANION_THEMES, DEFAULT_THEME_ID, OG_THEME_ID, companionTheme, companionThemeVars, themePreview, type CompanionTheme, type GlassLevel } from '../../shared/companion-themes';
 import { appearancePrefs, backdropPicture, customWallpaperSrc, isDefaultAppearancePrefs, onAppearancePrefs, onCustomWallpaperSrc, resetAppearancePrefs, setAppearancePrefs, type AppearancePrefs } from './companion-theme';
 import { h } from './dom';
+import { checkGlyph } from './svg/check-glyph';
+import { pictureGlyph } from './svg/picture-glyph';
 import { clearWallpaper, loadWallpaper, onWallpaper, saveWallpaperFile, saveWallpaperUrl, wallpaperUrlError, type CustomWallpaper } from './wallpaper-store';
 
 export interface AppearanceSectionParts {
@@ -161,30 +163,6 @@ const MOTION_LABELS: readonly (readonly [AppearancePrefs['motion'], string])[] =
   ['live', 'Live'],
   ['still', 'Still'],
 ];
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-  return el;
-}
-
-function checkGlyph(): SVGSVGElement {
-  const svg = svgEl('svg', { viewBox: '0 0 12 12', width: '10', height: '10', 'aria-hidden': 'true' });
-  const p = svgEl('path', { d: 'M2.3 6.2 4.9 8.8 9.7 3.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  svg.append(p);
-  return svg;
-}
-
-function pictureGlyph(): SVGSVGElement {
-  const svg = svgEl('svg', { viewBox: '0 0 20 20', width: '18', height: '18', 'aria-hidden': 'true' });
-  const rect = svgEl('rect', { x: '2.25', y: '3.25', width: '15.5', height: '13.5', rx: '2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' });
-  const sun = svgEl('circle', { cx: '7', cy: '7.8', r: '1.4', fill: 'currentColor' });
-  const hills = svgEl('path', { d: 'M3 15.2 7.6 10.8 11.2 14 13.8 11.6 17 15.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
-  svg.append(rect, sun, hills);
-  return svg;
-}
 
 let fieldSeq = 0;
 

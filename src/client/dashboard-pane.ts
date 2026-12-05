@@ -4,7 +4,9 @@
 import type { ClientMsg, WorkerInfo, WorkerStatus } from '../shared/protocol';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../shared/asks';
 import { pendingQuestions, questionPresentation, replySummary } from '../shared/ask-question';
-import { isAsleep, needsOwnerInput, STATUS_MARK_WORD, statusMark, type StatusMark, workerActivity } from '../shared/status';
+import { isAsleep, needsOwnerInput, workerActivity } from '../shared/status';
+import { orchestratorHeroBus } from './ui/svg/orchestrator-mark';
+import { statusIcon, workerStatusIcon } from './ui/svg/status-icons';
 import { sshWhere } from '../shared/factory-cloud';
 import { sessionWebUrl } from '../shared/factory-sessions';
 import { forkRefusal } from '../shared/worker-fork';
@@ -144,47 +146,7 @@ export function statusDot(status: WorkerStatus, color: string, plain = false) {
   return el;
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function svg(tag: string, attrs: Record<string, string | number> = {}, ...children: SVGElement[]) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
-}
-
-/** The shapes of each mark on a 24-unit grid, animated by style.css `.dash-status`. */
-function markShapes(mark: StatusMark): SVGElement[] {
-  switch (mark) {
-    case 'working':
-      return [3.1, 10, 16.9].map((x) => svg('rect', { x, y: 2, width: 4, height: 19, rx: 2 }));
-    case 'starting':
-      return [svg('path', { d: 'M12 3.4a8.6 8.6 0 1 1-8.6 8.6' })];
-    case 'ready':
-      return [svg('path', { d: 'm3.4 6.2 6.2 5.8-6.2 5.8' }), svg('path', { class: 'caret', d: 'M13 18.2h7.6' })];
-    case 'needs_you':
-    case 'blocked':
-      return [svg('g', {}, svg('path', { d: 'M12 3.8v10', 'stroke-width': 3.3 }), svg('circle', { cx: 12, cy: 19.7, r: 2 }))];
-    case 'done':
-    case 'done_new':
-      return [svg('path', { d: 'm3.4 12.5 6 6 11.2-12', pathLength: 1 })];
-    case 'asleep':
-      return [svg('path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z', 'stroke-width': 2 })];
-  }
-}
-
-/** A status as a bare animated mark in its colour, read and hovered as its word. */
-export function statusIcon(mark: StatusMark, size = 14) {
-  const word = STATUS_MARK_WORD[mark];
-  const title = svg('title');
-  title.textContent = word;
-  return svg('svg', { class: 'dash-status', 'data-mark': mark, viewBox: '0 0 24 24', width: size, height: size, role: 'img', 'aria-label': word }, title, ...markShapes(mark));
-}
-
-/** A worker's status icon: an Orchestrator that can't start says so with a still `!`. */
-export function workerStatusIcon(w: Pick<WorkerInfo, 'status' | 'acked'>, size?: number, blocked = false) {
-  return statusIcon(statusMark(w.status, w.acked, blocked), size);
-}
+export { statusIcon, workerStatusIcon };
 
 function renderPreview(into: HTMLElement, id: string, max: number) {
   const s = store.screens.get(id);
@@ -541,18 +503,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       input.focus();
       input.setSelectionRange(text.length, text.length);
     };
-    const heroBus = svg(
-      'svg',
-      { class: 'orc-hero-bus', width: 180, height: 45, viewBox: '0 0 180 45', preserveAspectRatio: 'xMaxYMid meet', 'aria-hidden': 'true' },
-      svg('path', { class: 'orc-bus-rail', d: 'M0 22.5h10M14 22.5h22.5V7.5h138M14 22.5h160.5M14 22.5h22.5v15h138' }),
-      svg('rect', { class: 'orc-bus-junction', x: 10, y: 20.5, width: 4, height: 4, rx: 0.6 }),
-      svg('rect', { class: 'orc-bus-pad', x: 174.5, y: 5, width: 5, height: 5, rx: 0.8 }),
-      svg('rect', { class: 'orc-bus-pad', x: 174.5, y: 20, width: 5, height: 5, rx: 0.8 }),
-      svg('rect', { class: 'orc-bus-pad', x: 174.5, y: 35, width: 5, height: 5, rx: 0.8 }),
-      svg('rect', { class: 'orc-bus-packet', x: 42, y: 6.5, width: 10, height: 2, rx: 0.5 }),
-      svg('rect', { class: 'orc-bus-packet orc-bus-packet-b', x: 22, y: 21.5, width: 10, height: 2, rx: 0.5 }),
-      svg('rect', { class: 'orc-bus-packet orc-bus-packet-c', x: 42, y: 36.5, width: 10, height: 2, rx: 0.5 }),
-    );
+    const heroBus = orchestratorHeroBus();
     return h(
       'div.orc-intro',
       {},

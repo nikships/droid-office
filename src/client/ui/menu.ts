@@ -1,6 +1,7 @@
 import { store, type HudPanel, type Settings, type Topic } from '../state';
 import { waitingOnSomeone } from '../notify';
 import { $, h, openModal, type Modal } from './dom';
+import { PIN_SVG } from './svg/pin-icon';
 
 /** One thing the ☰ menu does. Any of them can be pinned to the top bar. */
 export interface HudAction {
@@ -37,8 +38,6 @@ const PANELS: { id: HudPanel; icon: string; label: string; what: string }[] = [
 
 /** The element each panel is. */
 const PANEL_EL: Record<HudPanel, string> = { workers: 'workers-panel', floor: 'project-meta' };
-
-const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h5.97v7l1 1 1-1v-7H19v-2a3 3 0 0 1-3-3z"/></svg>';
 
 export interface Hud {
   /** Redraws the top bar for a change the store doesn't announce (hanging a picture). */
