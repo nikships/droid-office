@@ -55,6 +55,7 @@ import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, SPOOL_RECHECK_MS, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
 import { childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent, WIN, shellRun, shq } from './worker-runtime/process.js';
+import type { SessionProvisioner } from './local-daemon.js';
 import { WorkerStateStore } from './worker-runtime/persistence.js';
 import { truncate } from './worker-runtime/activity.js';
 
@@ -216,8 +217,10 @@ export class WorkerManager {
   pullList?: () => GhPull[];
   /** Subscriptions: why an agent on this model can't start now (out of quota, say); undefined when it can (docs/subscriptions.md). */
   modelGate?: (model: string | undefined) => string | undefined;
-  /** ⚙️ Settings → Subagents & visits: Droid's built-in Task tool is refused (see hookEntries). Unset: refused. */
+  /** ⚙️ Settings → Subagents & visits: Droid's built-in Task tool is omitted via `disabledToolIds` on provisioned sessions. Unset: omitted. */
   denyTask?: () => boolean;
+  /** Scratch `droid daemon` provisioner for 0-turn session init before interactive `droid resume` handoff. */
+  sessionProvisioner?: SessionProvisioner;
   /** Whether `info` may hire subagents on this floor (see Team.cannotHire). */
   canHire?: (info: WorkerInfo) => boolean;
   /** Whether Office MCP is enabled for SSH profile staging. */
@@ -320,7 +323,6 @@ export class WorkerManager {
       heldDesk: (id) => !!this.holds?.desk(id),
     });
     this.settings = new WorkerLaunchSettings(dataDir, {
-      denyTask: () => this.denyTask?.() ?? true,
       canHire: (info) => this.canHire?.(info) ?? true,
       isLeading: (id) => this.isLeading?.(id) ?? this.list().some((w) => w.lead === id),
       allowTools: () => this.allowTools,
@@ -1073,7 +1075,7 @@ export class WorkerManager {
     const w = this.workers.get(id);
     if (!w) return 'No such worker';
     if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (w.pty || w.sshPreparing) return 'Worker is already running';
+    if (w.pty || w.sshPreparing || w.provisioning) return 'Worker is already running';
     const modelError = w.info.kind === 'agent' ? this.modelGate?.(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (this.checkLost(w, true)) return lostMessage(w.info);
@@ -1134,12 +1136,16 @@ export class WorkerManager {
     return info;
   }
 
-  /** Stops a worker's process and keeps it, conversation and all, to resume later. */
+  /** Stops a worker's process (or cancels in-flight provisioning) and keeps it, conversation and all, to resume later. */
   halt(id: string): boolean {
     const w = this.workers.get(id);
     const proc = w?.pty;
-    if (!w || !proc) return false;
+    if (!w || (!proc && !w.provisioning)) return false;
     w.pty = undefined;
+    if (w.provisioning) {
+      w.provisioning = false;
+      w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
+    }
     w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
@@ -1147,7 +1153,7 @@ export class WorkerManager {
     w.sentQueue = [];
     w.queued = 0;
     try {
-      proc.kill();
+      proc?.kill();
     } catch {
       // already gone
     }
@@ -1171,6 +1177,8 @@ export class WorkerManager {
     this.viewers.delete(id);
     const proc = w.pty;
     w.pty = undefined;
+    w.provisioning = false;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);
@@ -1233,15 +1241,15 @@ export class WorkerManager {
     return !!this.workers.get(id)?.pty;
   }
 
-  /** The worker whose terminal holds this hook token: how a worker proves it's asking for itself. */
+  /** The worker whose terminal (or active daemon provisioning) holds this hook token: how a worker proves it's asking for itself. */
   authenticate(id: string, token: string): WorkerInfo | undefined {
     const w = this.workers.get(id);
-    return w?.pty && token && safeEq(token, w.hookToken) ? w.info : undefined;
+    return (w?.pty || w?.provisioning) && token && safeEq(token, w.hookToken) ? w.info : undefined;
   }
 
   /** Starts every worker that isn't running: nobody should be found asleep at their desk. */
   wakeAll() {
-    for (const w of this.workers.values()) if (!w.pty && !w.info.remote && !this.asleep?.(w.info)) this.resume(w.info.id);
+    for (const w of this.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !this.asleep?.(w.info)) this.resume(w.info.id);
   }
 
   /** Keeps a terminal drop on the worker's machine and returns the path the terminal should type. */
@@ -1311,6 +1319,8 @@ export class WorkerManager {
     this.viewers.delete(id);
     const proc = w.pty;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
+    w.provisioning = false;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);
@@ -1980,7 +1990,7 @@ export class WorkerManager {
 
   resize(id: string, cols: number, rows: number) {
     const w = this.workers.get(id);
-    if (!w?.term || (!w.pty && !w.sshPreparing)) return;
+    if (!w?.term || (!w.pty && !w.sshPreparing && !w.provisioning)) return;
     cols = clamp(Math.floor(cols), 20, 400);
     rows = clamp(Math.floor(rows), 5, 200);
     const cur = w.requestedSize ?? w.info;
@@ -2212,21 +2222,31 @@ export class WorkerManager {
     const isShell = info.kind === 'shell';
     const command = this.command(info);
     const commandPath = isShell ? undefined : this.agentPath;
+    const provisionFresh = !isShell && !info.ssh && !resumeSessionId && !w.pendingFork && !!this.sessionProvisioner;
     const args = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : enforcedAgentArgs(this.agentArgs);
     let system: string | undefined;
+    let systemText: string | undefined;
+    let settingsPath: string | undefined;
     if (!isShell) {
       try {
         this.beforeLaunch?.();
-        // Interactive droid takes no --model flag: the model is pinned in its settings overlay.
-        system = this.settings.systemPromptFile(info);
-        if (info.ssh) args.unshift('--auto', 'high');
-        else args.unshift('--settings', this.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
+        if (provisionFresh) {
+          settingsPath = this.settings.droidSettings(info);
+          systemText = this.settings.systemPromptText(info);
+        } else {
+          // Interactive droid takes no --model flag: the model is pinned in its settings overlay.
+          system = this.settings.systemPromptFile(info);
+          if (info.ssh) args.unshift('--auto', 'high');
+          else args.unshift('--settings', this.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
+        }
       } catch (err) {
         this.startFailed(w, (err as Error).message);
         return;
       }
-      if (resumeSessionId) args.push('--resume', resumeSessionId);
-      else if (w.pendingFork && !info.ssh) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
+      if (!provisionFresh) {
+        if (resumeSessionId) args.push('--resume', resumeSessionId);
+        else if (w.pendingFork && !info.ssh) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
+      }
     }
     // Typed in at SessionStart rather than passed as `droid -- <prompt>`: droid started with a
     // prompt argument never opens /rewind-conversation for the rest of that run.
@@ -2267,11 +2287,36 @@ export class WorkerManager {
       this.startSsh(w, args, { cwd, env, prelude }, system);
       return;
     }
+    // Only a new worktree's first terminal: a resume finds it ready. Keep w.setupPlan intact until
+    // a PTY actually spawns so a failed or canceled daemon provision preserves worktree setup for retry.
+    const plan = resumeSessionId ? undefined : w.setupPlan;
+    if (resumeSessionId) w.setupPlan = undefined;
+    if (provisionFresh) {
+      this.startProvisioned(w, {
+        cwd,
+        env,
+        prelude,
+        shell,
+        command,
+        commandPath,
+        settingsPath: settingsPath!,
+        systemPrompt: systemText,
+        plan,
+      });
+      return;
+    }
+    this.spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell, command, commandPath, args, plan });
+  }
+
+  private spawnLocalPty(
+    w: Worker,
+    term: ServerTerminal,
+    opts: { cwd: string; env: Record<string, string>; prelude?: string; shell: string; isShell: boolean; command: string; commandPath: string | null | undefined; args: string[]; plan?: string },
+  ) {
+    const { info } = w;
+    const { cwd, env, prelude, shell, isShell, command, commandPath, args, plan } = opts;
     const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
     const launch = isShell ? interactiveShell(shell, args, this.shellIntegration()) : { file: commandPath ?? command, args };
-    // Only a new worktree's first terminal: a resume finds it ready.
-    const plan = resumeSessionId ? undefined : w.setupPlan;
-    w.setupPlan = undefined;
     let proc: Pty;
     try {
       if (plan && this.setupScript) {
@@ -2292,10 +2337,70 @@ export class WorkerManager {
       this.startFailed(w, (err as Error).message);
       return;
     }
+    if (plan) w.setupPlan = undefined;
     if (isShell) info.status = 'idle';
     this.follow(w, proc, term);
     this.emitUpdate(w);
     this.persist();
+  }
+
+  /**
+   * Provisions a fresh local Droid session on the scratch daemon (0-turn `initializeSession` +
+   * `closeSession({ preserveEmptyDraft: true })`), then hands it off to the interactive TUI with
+   * `droid resume <sessionId> --settings <hooksJson>`.
+   */
+  private startProvisioned(
+    w: Worker,
+    opts: { cwd: string; env: Record<string, string>; prelude?: string; shell: string; command: string; commandPath: string | null | undefined; settingsPath: string; systemPrompt?: string; plan?: string },
+  ) {
+    const { info } = w;
+    const provisioner = this.sessionProvisioner;
+    if (!provisioner || w.provisioning) return;
+    const attempt = (w.provisionAttempt ?? 0) + 1;
+    w.provisionAttempt = attempt;
+    w.provisioning = true;
+    this.emitUpdate(w);
+    this.persist();
+    void provisioner
+      .provisionSession({
+        cwd: opts.cwd,
+        modelId: info.model,
+        reasoningEffort: info.effort,
+        title: info.task?.name || info.name,
+        workerSystemPrompt: opts.systemPrompt,
+        mcp: {
+          hookUrl: this.hook.url,
+          workerHookToken: w.hookToken,
+          workerId: info.id,
+          enabled: this.officeMcpOn?.() ?? true,
+        },
+        denyTask: this.denyTask?.() ?? true,
+      })
+      .then(
+        (provisioned) => {
+          if (w.provisionAttempt !== attempt) return;
+          w.provisioning = false;
+          if (this.workers.get(info.id) !== w || this.closing || !w.term) return;
+          info.sessionId = provisioned.sessionId;
+          const args = ['resume', provisioned.sessionId, '--settings', opts.settingsPath, ...enforcedAgentArgs(this.agentArgs)];
+          this.spawnLocalPty(w, w.term, {
+            cwd: opts.cwd,
+            env: provisioned.env ? { ...opts.env, ...provisioned.env } : opts.env,
+            prelude: opts.prelude,
+            shell: opts.shell,
+            isShell: false,
+            command: opts.command,
+            commandPath: opts.commandPath,
+            args,
+            plan: opts.plan,
+          });
+        },
+        (err: unknown) => {
+          if (w.provisionAttempt !== attempt) return;
+          w.provisioning = false;
+          if (this.workers.get(info.id) === w && !this.closing) this.startFailed(w, err instanceof Error ? err.message : String(err));
+        },
+      );
   }
 
   /** Stages launch settings, then joins the remote Droid CLI to this floor's ordinary PTY and hooks. */
