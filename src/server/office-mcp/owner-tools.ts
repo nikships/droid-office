@@ -70,7 +70,7 @@ export const OWNER_TOOLS = [
     [
       'Prompt or steer an independent floor worker (check office_look first; for subagents use team_message; never prompt a worker at a permission prompt). Accepts worker (or workerId/name) and prompt (or text).',
       ...MESSAGE_DELIVERY,
-      'Cloud workers take no queue or urgent: to stop one, call office_worker_interrupt, then send the prompt without either flag.',
+      'Cloud workers take no urgent: to stop one, call office_worker_interrupt, then send the prompt without it.',
     ].join(' '),
     z
       .strictObject({
@@ -79,12 +79,10 @@ export const OWNER_TOOLS = [
         text: text.min(1).optional().describe('Alias for prompt.'),
         issue: number.optional(),
         images: images.optional(),
-        queue: z.boolean().default(false).describe('Default false: steer during the running turn; true queues via Ctrl+Enter for after the turn ends.'),
-        urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately (not with queue: true).'),
+        urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately.'),
       })
       .refine(hasWorker, WORKER_TARGET_ERROR)
-      .refine((a) => resolvePromptText(a) !== undefined, PROMPT_TEXT_ERROR)
-      .refine((a) => !(a.queue && a.urgent), 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.'),
+      .refine((a) => resolvePromptText(a) !== undefined, PROMPT_TEXT_ERROR),
     'worker',
     'write',
     true,

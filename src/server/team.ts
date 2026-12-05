@@ -1873,7 +1873,6 @@ export class Team {
   private async send(lead: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {
     const text = str(b.text, TASK_MAX).trim();
     if (!text) return no(400, 'Provide text for team with action message');
-    if (b.queue === true && b.urgent === true) return no(400, 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.');
     const images = this.parseAttachImages(b.images);
     if (images && !Array.isArray(images)) return images;
     if (b.workers !== undefined || b.all === true) {
@@ -1889,7 +1888,7 @@ export class Team {
         }
         if (seen.has(w.id)) continue;
         seen.add(w.id);
-        const result = await this.send(lead, { worker: w.id, text, ...(images ? { images } : {}), queue: b.queue, urgent: b.urgent });
+        const result = await this.send(lead, { worker: w.id, text, ...(images ? { images } : {}), urgent: b.urgent });
         results.push({ id: w.id, name: w.name, ...result.body });
       }
       return teamDeliveryReply(results);
@@ -1904,7 +1903,6 @@ export class Team {
     const message = officePrompt(this.opts.prompts, 'subagent.message', { from: lead.name, ...workerMessageVars(text) });
     const asleep = isAsleep(w.status);
     const urgent = b.urgent === true;
-    const queueBehindTurn = w.status === 'working' && b.queue === true;
     let err: string | undefined;
     let delivery: string;
     let blockingTool: BlockingToolState | undefined;
@@ -1927,9 +1925,6 @@ export class Team {
         err = this.workers.prompt(w.id, message, false, images);
         delivery = 'sent';
       }
-    } else if (queueBehindTurn) {
-      err = this.workers.prompt(w.id, message, true, images);
-      delivery = 'queued_turn';
     } else {
       blockingTool = w.status === 'working' ? this.workers.blockingTool?.(w.id, this.now()) : undefined;
       if (blockingTool) warning = formatBlockingSteerWarning(w.name, blockingTool);

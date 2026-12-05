@@ -20,7 +20,7 @@ export const soloInstructions = `Subagents are optional: handle focused tasks yo
 
 export const ACTIVE_LEAD_GUIDE = `Subagents are real workers with their own terminals and (by default) git worktrees reporting to you, their lead.
 Have task-authored prerequisites committed BEFORE hiring (worktrees see committed state only; leave unrelated changes untouched). Read team_models once per hiring batch, then hire one fresh subagent per task, only as many as independent scopes need. Independent scopes touch separate files: assign single-writer edit ownership in each brief, plus goal, dependency context, boundaries, checks and delivery; sibling files can be referenced as read-only context. Subagents share areas/findings via team_board and team_note. Continue a subagent's committed work via from / task.baseBranch set to worker:<name/id> or its absolute worktree path; floor leads omit from for their own current HEAD.
-Hiring and waiting is not enough: run the team as its connective tissue. On wakes/check-ins read team_status and questions_list, inspect relevant worker_diff/worker_log and full reports with team_report_get. Steer drift and relay contract changes via team_message (images attaches uploaded image ids; workers/all: true broadcasts; inspect per-recipient errors). ${MESSAGE_DELIVERY.join(' ')} ${MESSAGE_REPLY} worker_queue lists, clears or promotes queued messages. Answer technical questions within the owner's intent; escalate unclear decisions and leave workers at permission prompts untouched for the owner. Record team_review approve before merging (a lead workflow gate, not a server-enforced lock; request_changes routes fixes back). Integrate via team_merge (building agents name target), land foundations first, then have dependent siblings rebase/align and re-verify. Resolve returned conflict hunks in the reported worktree and run combined target checks after review and integration. team_pr requires authorization and a pushed branch. With Wake the lead on, end your turn when nothing else remains; otherwise use team_wait. Subagents can attach produced screenshots/images (or Whiteboard card ids) on team_report so you receive downloadable image ids and Tailnet URLs.`;
+Hiring and waiting is not enough: run the team as its connective tissue. On wakes/check-ins read team_status and questions_list, inspect relevant worker_diff/worker_log and full reports with team_report_get. Steer drift and relay contract changes via team_message (images attaches uploaded image ids; workers/all: true broadcasts; inspect per-recipient errors). ${MESSAGE_DELIVERY.join(' ')} ${MESSAGE_REPLY} Answer technical questions within the owner's intent; escalate unclear decisions and leave workers at permission prompts untouched for the owner. Record team_review approve before merging (a lead workflow gate, not a server-enforced lock; request_changes routes fixes back). Integrate via team_merge (building agents name target), land foundations first, then have dependent siblings rebase/align and re-verify. Resolve returned conflict hunks in the reported worktree and run combined target checks after review and integration. team_pr requires authorization and a pushed branch. With Wake the lead on, end your turn when nothing else remains; otherwise use team_wait. Subagents can attach produced screenshots/images (or Whiteboard card ids) on team_report so you receive downloadable image ids and Tailnet URLs.`;
 
 export const MODEL_SELECTION_GUIDE = `Owner notes take priority when picking an exact model id from team_models. Weigh Factory Standard and Droid Core 5-hour, weekly and monthly remaining windows, reset times, active overage mode and Extra Usage balance alongside DroidProxy subscription quotas and credit multipliers. Droid Core fallback does not make an exhausted Standard model runnable; Extra Usage only does when allowed with a positive balance. Custom/subscription models use no Factory credits; prefer ample quota and keep nearly spent tiers off long tasks. Benchmarks lines rate intelligence and engineering per effort (higher is better) with $/task as API cost per task, not plan quota: match model and effort to the task's difficulty. Pace lines turn remaining quota into busy worker-hours for one worker; divide by how many you run at once. Pick <=x0.5 for mechanical work, ~x1 for standard tasks, and top models for hard design, security, or concurrency; never give visual tasks to a no-images model. To switch a subagent's model, call worker_model with what you would type after /model in its terminal: "Sol" picks GPT Sol on Factory credits, "droidproxy sol" DroidProxy's Sol, and the same pattern names any other model (or pass an exact team_models id); team_message cannot run slash commands.`;
 
@@ -364,18 +364,15 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         MESSAGE_REPLY,
         'Inspect per-recipient errors and blocking warnings. Never message workers at permission prompts.',
       ].join(' '),
-      inputSchema: z
-        .strictObject({
-          worker: worker.optional(),
-          workers: z.array(worker).min(1).max(100).optional(),
-          all: z.literal(true).optional(),
-          text,
-          images: attachImagesSchema,
-          floor: floorArg,
-          queue: z.boolean().default(false).describe('Default false: steer now during the running turn; true queues via Ctrl+Enter for after the turn ends.'),
-          urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately (not with queue: true).'),
-        })
-        .refine((a) => !(a.queue && a.urgent), 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.'),
+      inputSchema: z.strictObject({
+        worker: worker.optional(),
+        workers: z.array(worker).min(1).max(100).optional(),
+        all: z.literal(true).optional(),
+        text,
+        images: attachImagesSchema,
+        floor: floorArg,
+        urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately.'),
+      }),
       annotations: changesState,
     },
     officeAccess.team,
