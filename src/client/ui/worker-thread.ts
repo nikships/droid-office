@@ -39,7 +39,7 @@ import { refreshLiveOutput, renderThreadActivity } from './thread-tool-activity'
 import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, type ThreadViewPrefs, threadViewPrefs, threadViewRowKey, threadViewVars } from './thread-view-prefs';
 import { openImageLightbox } from './thread-md-lightbox';
 import { attachQuoteReply } from './thread-md-quote';
-import { threadMarkdown, threadUserMarkdown, type WorkspacePathRef } from './thread-markdown';
+import { revealReplyBlocks, threadMarkdown, threadUserMarkdown, type WorkspacePathRef } from './thread-markdown';
 
 export interface WorkerThread {
   element: HTMLElement;
@@ -155,6 +155,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   let watchedWorkerId = '';
   let attachedWorkerId = '';
   let hasPushed = false;
+  let sawLatest = false;
   let liveView: LiveView | undefined;
   const liveTools = new Map<string, LiveTool>();
   let paintedOnce = false;
@@ -203,9 +204,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const teamBody = h('div.wt-team-body');
   const teamLimit = h('p.wt-team-note', { hidden: true });
   const teamSection = h('details.wt-team', { hidden: true }, h('summary', {}, teamTitle, h('span.wt-chevron', { 'aria-hidden': true }, icon('chevron', 14))), teamBody, teamLimit);
-  const receiptTitle = h('summary');
-  const receiptList = h('ol');
-  const receipts = h('details.wt-receipts', { hidden: true, 'aria-label': 'Recent worker inputs' }, receiptTitle, receiptList);
   const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
   const scroll = h('div.wt-scroll', { tabindex: 0, 'aria-label': 'Conversation history' }, earlier, list, streamNode, empty, opts.question);
   const motion = new ThreadScrollMotion(scroll, () => {
@@ -592,7 +590,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     search.element,
     scroll,
     latestAnchor,
-    receipts,
     progress.element,
     h('div.wt-feedback', {}, notice, retry, raw, resume),
     limitsBar,
@@ -924,7 +921,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const streaming = isBusy(author.status) && Boolean(renderOpts.isLastRow);
       const body = threadMarkdown(text, {
         key: row.id,
-        streaming,
+        streaming: streaming && !!author.cloud,
         onOpenPath: onOpenPathFor(author),
         ...(canOpenFiles(author) ? { imageUrl: (path: string) => threadFileImageUrl({ floor: opts.floor ?? '', workerId: author.id, path }) } : {}),
       });
@@ -1143,10 +1140,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     if (!connected) {
       watchedWorkerId = '';
       hasPushed = false;
+      sawLatest = false;
       return;
     }
     const wantWatch = active && !disposed && !document.hidden && (Boolean(worker.sessionId) || !opts.intro?.());
     if (!wantWatch) {
+      sawLatest = false;
       if (watchedWorkerId) {
         net.send({ t: 'thread.watch', workerId: watchedWorkerId, on: false });
         watchedWorkerId = '';
@@ -1268,7 +1267,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
           return `pending:${identity}:${occurrence}`;
         })
       : [];
-    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since] : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
+    const structureKey = JSON.stringify([showStream ? stream?.since : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
@@ -1282,19 +1281,15 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         children.push(node);
       };
       if (showStream && stream) {
-        if (stream.kind === 'thinking') {
-          const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-          keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
-            h(
-              'details.wt-thinking.wt-live-thinking',
-              { open: !thinkingHidden && !opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
-              h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
-              thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
-            ),
-          );
-        } else {
-          keepLive(`reply:${stream.since}`, () => h('div.wt-stream-copy', {}, ...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph))));
-        }
+        const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
+        keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
+          h(
+            'details.wt-thinking.wt-live-thinking',
+            { open: !thinkingHidden && !opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
+            h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
+            thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
+          ),
+        );
       }
       for (const [i, tool] of pendingTools.entries()) {
         const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
@@ -1330,13 +1325,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     }
     if (streamNode.dataset.liveText !== textKey && showStream && stream) {
       streamNode.dataset.liveText = textKey;
-      if (stream.kind === 'thinking') {
-        const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
-        if (body) body.textContent = stream.text;
-      } else {
-        const copy = streamNode.querySelector<HTMLElement>('.wt-stream-copy');
-        copy?.replaceChildren(...stream.text.split(/\n{2,}/).map((paragraph) => h('p', {}, paragraph)));
-      }
+      const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
+      if (body) body.textContent = stream.text;
     }
     if (shared) {
       streamNode.querySelectorAll('.wt-pending-tool').forEach((node, i) => {
@@ -1362,7 +1352,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
 
   const rowJson = new WeakMap<object, string>();
-  const paintEntries = (older: boolean) => {
+  const paintEntries = (older: boolean, revealAfter = Infinity) => {
     const stick = !received || (!older && (showingIntro() || (!inspecting && atBottom())));
     const top = scroll.scrollTop;
     const height = scroll.scrollHeight;
@@ -1383,13 +1373,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const nextRow = rows[rowIndex + 1];
       const nextRole = nextRow && 'role' in nextRow ? nextRow.role : 'assistant';
       const turnEnd = row.kind === 'message' && row.role === 'assistant' && nextRole !== 'assistant';
-      const streamFlag = isLastRow && row.kind === 'message' && row.role === 'assistant' && isBusy(worker.status);
+      const streamFlag = (cloud || sharedLevel() === 'Compact') && isLastRow && row.kind === 'message' && row.role === 'assistant' && isBusy(worker.status);
       let rowSerialized = rowJson.get(row);
       if (rowSerialized === undefined) {
         rowSerialized = JSON.stringify(row);
         rowJson.set(row, rowSerialized);
       }
-      const key = `${rowSerialized}|${asking}|${streamFlag}|${turnEnd}|${hasDelegateCard(row) ? rosterKey : ''}|${JSON.stringify(rowContent(row, loaded))}|${viewKey}`;
+      const key = `${rowSerialized}|${row.kind === 'activity' && asking}|${streamFlag}|${turnEnd}|${hasDelegateCard(row) ? rosterKey : ''}|${JSON.stringify(rowContent(row, loaded))}|${viewKey}`;
       let had = nodes.get(row.id);
       if (!had || had.key !== key) {
         const groupPositions = new Map(
@@ -1407,7 +1397,10 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
               });
           }
         }
-        if (!had && paintedOnce && !older) {
+        if (!had && !cloud && row.kind === 'message' && row.role === 'assistant') {
+          const body = isLastRow && row.from > revealAfter && followingLayout && !search.isOpen && node.querySelector<HTMLElement>(':scope > .wt-md');
+          if (body) revealReplyBlocks(body, () => search.refresh());
+        } else if (!had && paintedOnce && !older && !(row.kind === 'message' && row.role === 'user')) {
           node.classList.add('wt-enter');
           node.addEventListener('animationend', () => node.classList.remove('wt-enter'), { once: true });
         }
@@ -1554,18 +1547,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
   const receive = (msg: ServerMsg) => {
     if (disposed) return;
-    if (msg.t === 'thread.receipts' && msg.workerId === worker.id) {
-      const last = msg.receipts.at(-1);
-      receipts.hidden = !last;
-      receiptTitle.textContent = last ? `${last.name} ${last.action} · Recent inputs` : '';
-      receiptList.replaceChildren(
-        ...msg.receipts
-          .slice()
-          .reverse()
-          .map((r) => h('li', {}, h('b', {}, `${r.name} ${r.action}`), h('time', {}, new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('p', {}, r.detail))),
-      );
-      return;
-    }
     if (msg.t === 'welcome' || msg.t === 'floors') {
       floorDirs.clear();
       for (const f of msg.floors) floorDirs.set(f.id, f.dir);
@@ -1649,11 +1630,15 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
     error = threadSnapshotError(worker, msg.error, !received && Date.now() < startupReadUntil);
     if (!msg.error) {
+      // An overlap with the last visible page distinguishes a new reply from a load, rewind or gap.
+      const tail = sawLatest && !older && history.sessionId === msg.sessionId ? history.entries.at(-1) : undefined;
+      const revealAfter = tail && msg.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
       history.apply(msg);
+      if (!older) sawLatest = !document.hidden;
       if (history.unsupported) error = `This office sent a Thread this page can’t read. Reload the page${orFallback}.`;
       opts.onEntries?.();
       received = true;
-      paintEntries(older);
+      paintEntries(older, revealAfter);
     }
     updateControls();
   };
@@ -1852,7 +1837,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const reconnected = online && !connected;
       const workerChanged = next.id !== worker.id;
       const sessionChanged = next.sessionId !== worker.sessionId || workerChanged;
-      if (workerChanged || !online) receipts.hidden = true;
       if (sessionChanged) {
         startupReadUntil = threadStarting(worker) || threadStarting(next) ? Infinity : 0;
         history.clear(next.sessionId);

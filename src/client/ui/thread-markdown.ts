@@ -793,6 +793,28 @@ function restoreMath(text: string, segments: readonly MathSegment[]): string {
   return out;
 }
 
+/** Reveal the finished DOM in reading order, keeping lists, code and interactive blocks intact. */
+export function revealReplyBlocks(body: HTMLElement, onReveal: () => void) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const pending = [...body.children].slice(1);
+  // At most three beats, even for a very long answer. The first block never waits.
+  const batch = Math.ceil(pending.length / 3);
+  for (let i = 0; i < pending.length; i += batch) {
+    const group = pending.slice(i, i + batch);
+    for (const block of group) block.setAttribute('data-waiting-block', '');
+    window.setTimeout(
+      () => {
+        for (const block of group) {
+          block.removeAttribute('data-waiting-block');
+          block.setAttribute('data-entering', '');
+        }
+        if (body.isConnected) onReveal();
+      },
+      400 * (1 + i / batch),
+    );
+  }
+}
+
 /** Renders rich assistant Markdown for Thread view. */
 export function threadMarkdown(src: string, opts?: ThreadMarkdownOptions): HTMLElement {
   const root = h('div.md.wt-md', opts?.key ? { [QUOTABLE_ATTR]: opts.key } : {});

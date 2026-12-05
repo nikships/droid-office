@@ -133,9 +133,11 @@ export class ThreadLiveTracker {
     }
 
     let stream: ThreadLive['stream'];
-    if (busy && screen && !screen.side && (working === 'thinking' || working === 'streaming_assistant_message')) {
+    if (screen && !screen.side && working === 'thinking') {
       const shown = readScreenStream(screen.transcript);
-      if (shown && !landed(shown.text, entries)) {
+      // Terminal prose has neither Markdown nor a message id. After Send it can still be the
+      // previous reply followed by the user's prompt. Publish replies only from the session file.
+      if (shown?.kind === 'thinking' && !landed(shown.text, entries)) {
         const key = `${shown.kind}:${textSignature(shown.text).slice(0, 40)}`;
         if (state.stream?.key !== key) state.stream = { key, since: now };
         stream = { ...shown, since: state.stream.since };
@@ -259,7 +261,11 @@ function landed(text: string, entries: readonly ThreadEntry[]): boolean {
   if (!shown) return true;
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
-    if (entry.role === 'user' && entry.kind === 'text') break;
+    if (entry.role === 'user' && entry.kind === 'text') {
+      // A multiline prompt can itself contain a terminal-style thought header.
+      const echo = entry.text?.includes('Thinking:') ? readScreenStream(entry.text.split('\n')) : undefined;
+      return echo?.kind === 'thinking' && textSignature(echo.text).startsWith(shown);
+    }
     if (entry.role !== 'assistant' || (entry.kind !== 'text' && entry.kind !== 'thinking') || !entry.text) continue;
     if (textSignature(entry.text).includes(shown)) return true;
   }

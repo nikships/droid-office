@@ -163,11 +163,6 @@ export class ThreadWatchHub {
     }
   }
 
-  /** Main Thread viewers (not a worker's child conversations). */
-  viewers(workerId: string): Iterable<string> {
-    return this.byWorker.get(workerId)?.clients ?? [];
-  }
-
   unwatchClient(clientId: string, keepOrchestrator = false): void {
     const set = this.byClient.get(clientId);
     if (!set) return;

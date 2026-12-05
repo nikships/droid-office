@@ -115,6 +115,7 @@ import ai.factory.droidoffice.ui.theme.LocalOfficeType
 import ai.factory.droidoffice.ui.theme.OfficeIcons
 import ai.factory.droidoffice.ui.theme.Palette
 import ai.factory.droidoffice.ui.theme.ThreadPalette
+import ai.factory.droidoffice.ui.theme.artwork.artworkMotionEnabled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -218,8 +219,21 @@ internal fun Thread(
     val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visible = life.isAtLeast(Lifecycle.State.STARTED)
 
-    LaunchedEffect(feed) {
-        connection.threads.collect { if (feed.receive(it)) state = feed.state }
+    var arriving by remember(feed, visible, connected, w.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(feed, visible, connected, w.sessionId) {
+        var sawLatest = false
+        connection.threads.collect { msg ->
+            val previous = feed.state
+            if (!feed.receive(msg)) return@collect
+            state = feed.state
+            if (msg.before != null || msg.error != null) return@collect
+            val tail = previous.entries.lastOrNull()
+            val last = state.rows.lastOrNull() as? ThreadRow.Message
+            if (sawLatest && w.cloud == null && !previous.newerTrimmed && previous.sessionId == msg.sessionId &&
+                tail != null && last != null && last.role == ThreadRole.Assistant && last.from > tail.seq && msg.entries.any { it.id == tail.id && it.seq == tail.seq }
+            ) arriving = last.id
+            sawLatest = visible && connected
+        }
     }
     DisposableEffect(feed, connected, visible) {
         if (connected && visible) {
@@ -290,6 +304,13 @@ internal fun Thread(
         openSession = session
     }
     var follow by rememberSaveable(kept) { mutableStateOf(true) }
+    val reveal = arriving != null && arriving == rows.lastOrNull()?.id && follow && !search && artworkMotionEnabled()
+    var revealBeat by remember(arriving) { mutableIntStateOf(0) }
+    LaunchedEffect(arriving, reveal) {
+        if (reveal) repeat(3) { delay(400); revealBeat++ }
+        // Once the full reply is shown (including for search), never hide its blocks again.
+        arriving = null
+    }
     // Set by opening anything to read it: reaching the bottom then doesn't follow again until the
     // owner jumps to the latest or sends a message, so what they opened isn't scrolled away by the next entry.
     var inspecting by rememberSaveable(kept) { mutableStateOf(false) }
@@ -561,18 +582,19 @@ internal fun Thread(
                 itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r::class }) { i, r ->
                     Box(
                         Modifier.padding(top = gap(if (i > 0) rows[i - 1] else null, r))
-                            .animateItem(fadeInSpec = tween(150), fadeOutSpec = tween(100))
+                            .animateItem(fadeInSpec = if (r is ThreadRow.Message && (w.cloud == null || r.role == ThreadRole.User)) null else tween(150), fadeOutSpec = tween(100))
                             .then(if (search && matches.getOrNull(searchActive)?.rowId == r.id) Modifier.border(1.dp, ThreadPalette.Accent, RoundedCornerShape(4.dp)) else Modifier),
                     ) {
                         ProvidePictures(pictures) {
                             when (r) {
                                 is ThreadRow.Message -> {
                                     val all = open[MORE + r.id] == true
-                                    val isStreaming = w.state.busy && i == rows.lastIndex && r.role == ThreadRole.Assistant
+                                    val isStreaming = w.cloud != null && w.state.busy && i == rows.lastIndex && r.role == ThreadRole.Assistant
                                     val entry = loaded[r.id]
                                     val actions = open["msg.actions:" + r.id] == true
                                     Message(
                                         w, r, entry?.text.orEmpty(), entry?.images.orEmpty(), all, isStreaming, floorDir,
+                                        revealBeat = if (reveal && arriving == r.id) revealBeat else null,
                                         at = entry?.at,
                                         actions = actions,
                                         offerActions = r.role == ThreadRole.User || ThreadActions.endsReply(rows, i),
@@ -895,6 +917,7 @@ private fun Message(
     all: Boolean,
     streaming: Boolean,
     floorDir: String?,
+    revealBeat: Int?,
     at: Long?,
     actions: Boolean,
     offerActions: Boolean,
@@ -941,7 +964,7 @@ private fun Message(
     } else {
         Column(tag.then(if (offerActions) Modifier.clickable(onClick = onActions) else Modifier)) {
             val files = LocalFilePreview.current
-            ThreadSelection { MarkdownText(text, streaming = streaming, onOpenPath = files?.let { it::open }, rich = true) }
+            ThreadSelection { MarkdownText(text, streaming = streaming, onOpenPath = files?.let { it::open }, rich = true, revealBeat = revealBeat) }
             m.turnChanges?.let { TurnChanges(m.id, it, floorDir, Modifier.padding(top = 10.dp)) }
             AnimatedVisibility(actions && offerActions) {
                 ThreadMessageActions(m.id, text, at, user = false, onQuote = onQuote, onRewind = null, modifier = Modifier.tagged(Tags.Worker.threadMessageActions(m.id)))

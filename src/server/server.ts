@@ -38,7 +38,6 @@ import { mountSubscriptions } from './subscriptions/index.js';
 import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from './machine.js';
 import { Building, type FloorDef } from './building.js';
 import { FloorActivity } from './floor-activity.js';
-import { chatPerson } from './floor-chat.js';
 import { ChatProfile } from './chat-profile.js';
 import { Floor, type FloorContext } from './floor.js';
 import { Sky } from './sky.js';
@@ -53,7 +52,7 @@ import { OfficePrompts } from './prompts.js';
 import { HotReload, sourceAppDir } from './hot-reload.js';
 import { TrackpadHaptics } from './haptics.js';
 import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
-import type { Arrival, ClientMsg, FloorInfo, FloorView, ThreadReceipt, WorkerInfo } from '../shared/protocol.js';
+import type { Arrival, ClientMsg, FloorInfo, FloorView, WorkerInfo } from '../shared/protocol.js';
 import { AUTO_DESK, isAgentEffort } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../shared/mission-control.js';
@@ -93,7 +92,7 @@ import { createAccess } from './server-runtime/access.js';
 import { createHttpHandler } from './server-runtime/http.js';
 import { createFloorHttp } from './server-runtime/floor-http.js';
 import { createGuestHttp } from './server-runtime/guest-http.js';
-import { createGuestGate, guestAuditDetail, guestName } from './server-runtime/guest-gate.js';
+import { createGuestGate, guestName } from './server-runtime/guest-gate.js';
 import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../shared/guest-policy.js';
 import type { Client, ToastLevel } from './server-runtime/client.js';
 import { readBody, send, sameOrigin, refuseUpgrade } from './server-runtime/http-utils.js';
@@ -164,7 +163,6 @@ export async function startServer(cfg: Config) {
   const hostUpdates = new HostUpdates();
   const clients = new Map<string, Client>();
   const floors = new Map<string, Floor>();
-  const threadReceipts = new Map<string, ThreadReceipt[]>();
   let closed = false;
   const transport = createClientTransport({ clients, floors });
   const { sendTo, broadcast, toFloor, termData, termGeometry, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
@@ -778,7 +776,6 @@ export async function startServer(cfg: Config) {
     workerChanged: (floor, w, about) => {
       answers.changed(typeof w === 'string' ? w : w.id, typeof w === 'string' ? undefined : w.status);
       if (typeof w === 'string') {
-        threadReceipts.delete(w);
         threadWatches?.unwatchWorker(w);
         for (const c of clients.values()) if (c.guest?.workerId === w) floor.chat.leave(c);
       } else threadWatches?.notifyWorker(w.id);
@@ -1352,10 +1349,7 @@ export async function startServer(cfg: Config) {
         sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
       } else sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
-    for (const w of floor.everyone()) {
-      threadReceipts.delete(w.id);
-      threadWatches?.unwatchWorker(w.id);
-    }
+    for (const w of floor.everyone()) threadWatches?.unwatchWorker(w.id);
     floors.delete(floor.id);
     floorActivity.forget(floor.id);
     remoteOffice.syncWatches();
@@ -1461,7 +1455,7 @@ export async function startServer(cfg: Config) {
         if (!error) guestGate.record(guest, msg, admitted, ask);
       };
     }
-    // Taking the answer can clear the live ask before its receipt. Keep what the worker actually asked.
+    // Taking the answer can clear the live ask before the guest audit records it.
     const ask = msg.t === 'worker.answer' ? workerInfo(msg.workerId)?.ask : undefined;
     const who = c.peer.name;
     const requestId = str(msg.requestId, 64);
@@ -1477,17 +1471,6 @@ export async function startServer(cfg: Config) {
     };
     const done = (error?: string, workerId?: string, note?: string) => {
       if (!auditHeld) settleGuest?.(error);
-      if (!finished && !error && workerId && c.dashboard && (msg.t === 'worker.prompt' || msg.t === 'orchestrator.prompt' || msg.t === 'worker.answer' || ((msg.t === 'worker.spawn' || msg.t === 'worker.fork') && msg.prompt))) {
-        const outcome = guestAuditDetail(msg, { ask });
-        const action = msg.t !== 'worker.answer' ? 'prompted' : outcome.action === 'permission.approve' ? 'approved' : outcome.action === 'permission.deny' ? 'declined' : 'answered';
-        const detail = 'prompt' in msg ? str(msg.prompt, 20000) || 'Attached picture' : (outcome.detail ?? '');
-        const receipts = [...(threadReceipts.get(workerId) ?? []).slice(-11), { at: Date.now(), name: chatPerson(c).name, action, detail } satisfies ThreadReceipt];
-        threadReceipts.set(workerId, receipts);
-        for (const id of threadWatches?.viewers(workerId) ?? []) {
-          const viewer = clients.get(id);
-          if (viewer?.dashboard) sendTo(viewer, { t: 'thread.receipts', workerId, receipts });
-        }
-      }
       if (!requestId || finished) return;
       finished = true;
       sendTo(c, { t: 'action.result', requestId, ok: !error, ...(error ? { error } : {}), ...(workerId ? { workerId } : {}), ...(note ? { note } : {}) });
@@ -1536,9 +1519,6 @@ export async function startServer(cfg: Config) {
       if (requestId && targetFloor && targetFloor.id !== c.floor) {
         return done('That worker is not on the active floor. Nothing was sent.');
       }
-    }
-    if (msg.t === 'thread.watch' && msg.on === true && !msg.child && c.dashboard) {
-      sendTo(c, { t: 'thread.receipts', workerId: msg.workerId, receipts: threadReceipts.get(msg.workerId) ?? [] });
     }
     /** The floor `c` is on, or a note to them that they have to be on one. */
     const here = (): Floor | undefined => {

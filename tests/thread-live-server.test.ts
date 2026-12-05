@@ -33,14 +33,36 @@ test('session settings keep model, effort, interaction mode and autonomy without
   assert.deepEqual(readSessionSettings({ tokenUsage: { unknown: 99 }, inclusiveTokenUsage: {}, lastCallTokenUsage: { futureField: 1 }, assistantActiveTimeMs: Infinity }), {});
 });
 
-test('an earlier turn saying the same words cannot suppress the current live response', async () => {
+test('terminal repaints never append the previous reply or prompt echo as a new reply', async () => {
   const tracker = new ThreadLiveTracker(() => 5000);
-  const inputs = { ...base(), status: 'working' as const, screen: ['⛬  OK', '', ' ⠰ Streaming...  (Press ESC to stop)', '', '╭────╮', '│ > │', '╰────╯'] };
-  const oldReply = entry('old', { text: 'OK' });
+  const previous = entry('old', { text: 'Done — #587 now covers all three: guide-to-skill, `whiteboard_apply` description diet, and the `whiteboard_state` get overlap' });
+  const prompt = entry('new', { role: 'user', text: 'Just give me a rough estimate right now.' });
+  const entries = [previous, prompt];
+  const terminal = ['⛬  Done — #587 now covers all three: guide-to-skill, whiteboard_apply description diet, and the whiteboard_state get overlap', '', `   ${prompt.text}`];
+  for (const [label, expected] of [
+    ['Thinking...', 'pondering'],
+    ['Streaming...', 'responding'],
+  ] as const) {
+    const screen = [...terminal, '', ` ⠰ ${label}  (Press ESC to stop)`, '', '╭────╮', '│ > │', '╰────╯'];
+    const { live } = await tracker.compute('w', { ...base(), status: 'working', screen }, entries);
+    assert.equal(live.after, prompt.id);
+    assert.equal(live.status, expected);
+    assert.equal(live.stream, undefined);
+  }
+  const headed = { ...prompt, text: 'Thinking:\nJust give me a rough estimate right now.' };
+  const screen = ['   Thinking:', '   Just give me a rough estimate right now.', ' ⠰ Thinking...  (Press ESC to stop)', '', '╭────╮', '│ > │', '╰────╯'];
+  const { live } = await tracker.compute('w', { ...base(), status: 'working', screen }, [previous, headed]);
+  assert.equal(live.stream, undefined);
+});
+
+test('an earlier thought saying the same words cannot suppress the current live thought', async () => {
+  const tracker = new ThreadLiveTracker(() => 5000);
+  const inputs = { ...base(), status: 'working' as const, screen: ['   Thinking:', '   OK', '', ' ⠰ Thinking...  (Press ESC to stop)', '', '╭────╮', '│ > │', '╰────╯'] };
+  const oldReply = entry('old', { kind: 'thinking', text: 'OK' });
   const prompt = entry('new', { role: 'user', text: 'Reply with OK' });
   const current = await tracker.compute('w', inputs, [oldReply, prompt]);
   assert.equal(current.live.stream?.text, 'OK');
-  const canonical = await tracker.compute('w', inputs, [oldReply, prompt, entry('landed', { text: 'OK' })]);
+  const canonical = await tracker.compute('w', inputs, [oldReply, prompt, entry('landed', { kind: 'thinking', text: 'OK' })]);
   assert.equal(canonical.live.stream, undefined);
 });
 

@@ -518,7 +518,7 @@ test('a worker viewer can chat, type and share a file with their floor, but not 
   for (const messages of [beta.messages, other.messages.slice(since)]) assert.ok(!messages.some((m) => (m.t === 'chat.message' || m.t === 'chat.presence') && m.floor === alphaId));
 });
 
-test('worker inputs have human receipts, the PTY gets only the prompts, and only a named editor can approve', async (t) => {
+test('the PTY gets only the prompts, and accepted guest inputs are attributed in the audit', async (t) => {
   // The captured Droid permission screen in guest-policy.test.ts, with a harmless command. The session
   // records its actual PTY input and reports this ask through the normal hooks after two submitted prompts.
   const screen = ['  Execute: pwd', '', '> 1. Yes, allow', '  2. Yes, and always allow low risk commands', '  3. No, cancel', '', '  ↑↓ navigate   Enter select   Esc cancel'];
@@ -564,21 +564,12 @@ hook('SessionStart');`;
   assert.equal((await view.act(approve)).ok, false);
   const accepted = await edit.act(approve);
   assert.ok(accepted.ok, accepted.error);
-  const seen = await view.wait('thread.receipts', (m) => m.workerId === workerId && m.receipts.at(-1)?.action === 'approved');
-  assert.deepEqual(
-    seen.receipts.map((r) => [r.name, r.action, r.detail]),
-    [
-      ['Owner', 'prompted', prompt.prompt],
-      ['Taylor', 'prompted', prompt.prompt],
-      ['Taylor', 'approved', 'pwd: Yes, allow'],
-    ],
-  );
   const { body } = await r.api<GuestAuditPage>('GET', '/api/guest-links/audit');
   assert.deepEqual(
-    body.entries.map((e) => [e.linkLabel, e.action, e.target.workerId]),
+    body.entries.map((e) => [e.linkLabel, e.action, e.target.workerId, e.detail]),
     [
-      ['Taylor', 'permission.approve', workerId],
-      ['Taylor', 'prompt', workerId],
+      ['Taylor', 'permission.approve', workerId, 'pwd: Yes, allow'],
+      ['Taylor', 'prompt', workerId, prompt.prompt],
     ],
   );
   const raw = readFileSync(path.join(r.root, 'typed'), 'utf8');

@@ -63,10 +63,10 @@ test('thread.live parsing replaces only newer views and reads settings and timin
     live: {
       rev: 2,
       at: 9000,
-      status: 'responding',
-      working: 'streaming_assistant_message',
+      status: 'pondering',
+      working: 'thinking',
       after: 'a1',
-      stream: { kind: 'text', text: 'draft', since: 8000 },
+      stream: { kind: 'thinking', text: 'draft', since: 8000 },
       tools: [{ id: 'tool:1', name: 'Execute', startedAt: 7000, phase: 'running', output: 'ok' }],
       settings: { modelName: 'Opus 5.5', reasoningEffort: 'high', autonomyLevel: 'medium', interactionMode: 'spec' },
     },
@@ -202,7 +202,7 @@ test('Thread shell wires live output, search, rewind, prompt history and queue a
     },
     { entries, rows: presentThread(entries, true) },
   );
-  assert.equal(await page.locator('.wt-stream-copy').textContent(), 'streaming draft');
+  assert.doesNotMatch(await page.locator('.wt-scroll').innerText(), /streaming draft/, 'ignore legacy terminal-text previews while still showing tool output');
   assert.match(await page.locator('.wt-live-tool').innerText(), /partial output/);
   assert.match(await page.locator('.wt-model').innerText(), /Opus 5.5/);
   assert.equal(await page.locator('.wt-mode').isVisible(), true);
