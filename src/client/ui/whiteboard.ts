@@ -16,7 +16,6 @@ import { store } from '../state';
 import { withToken } from '../token';
 import { copy } from './clipboard';
 import { claimEscape, escapeClaimed, h, modalOpen, openModal, setDoing, timeAgo, toast, type Modal } from './dom';
-import { icon } from './icons';
 import { colorDot, emptyState } from './kit';
 import { buildDroppedCard, confirmDelete, openAddCard, openEditMarkdown, openPing, routePinged } from './whiteboard-dialogs';
 import { Panel } from './whiteboard-panel';
@@ -43,6 +42,8 @@ import {
 export interface InlineWhiteboardHandle {
   floor: string;
   focus(): void;
+  /** Leaves an open card for the grid; false when the grid is already showing. */
+  showGrid(): boolean;
   close(): void;
 }
 
@@ -88,18 +89,16 @@ export function routeWhiteboardMessage(msg: ServerMsg) {
   for (const ctl of inlineControllers) if (ctl.floor === msg.floor) ctl.shown(actor.name, show.selection.id);
 }
 
-/** `readOnly` watches the board: cards, marks and comments stay live, and nothing on the board can change from here. With `mount`, it renders inline inside a workspace pane instead of opening a modal. */
+/**
+ * `readOnly` watches the board: cards, marks and comments stay live, and nothing on the board can change from here.
+ * With `mount`, it renders inline inside a workspace pane instead of opening a modal: a chromeless viewer whose grid
+ * of tiles fills the pane and whose card fills it read-only at Fit. Esc (or the handle's `showGrid`) goes back to the
+ * grid; editing, marks and deleting stay in the window.
+ */
 export function openWhiteboard(net: Net, opts?: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string }): void;
-export function openWhiteboard(
-  net: Net,
-  opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount: HTMLElement; header?: HTMLElement; onViewChange?: (view: 'grid' | 'card') => void; focus?: boolean },
-): InlineWhiteboardHandle | undefined;
-export function openWhiteboard(
-  net: Net,
-  opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount?: HTMLElement; header?: HTMLElement; onViewChange?: (view: 'grid' | 'card') => void; focus?: boolean } = {},
-): InlineWhiteboardHandle | undefined {
+export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount: HTMLElement; focus?: boolean }): InlineWhiteboardHandle | undefined;
+export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount?: HTMLElement; focus?: boolean } = {}): InlineWhiteboardHandle | undefined {
   const inline = opts.mount;
-  const inlineHeader = inline ? opts.header : undefined;
   if (!inline && open) {
     open.showWindow(opts.card);
     return;
@@ -112,6 +111,8 @@ export function openWhiteboard(
   const floor: string = here;
   const sync = store.whiteboard;
   const readOnly = !!opts.readOnly;
+  /** Nothing on a card changes from a pane, whoever is looking. */
+  const viewOnly = readOnly || !!inline;
   let alive = true;
 
   // ---- Frame of the window ----
@@ -119,37 +120,15 @@ export function openWhiteboard(
   const sub = h('p.sub');
   const titles = h('div.titles', {}, titleEl, sub);
   const actions = h('div.actions');
-  const back = h(inline ? 'button.btn.sm.ghost.wb-pane-back' : 'button.btn.sm.wb-back', { type: 'button', title: 'Back to the grid of cards' }, '← Grid');
-  const navSlot = h(inline ? 'div.wb-nav-slot.wb-pane-nav.hidden' : 'div.wb-nav-slot.hidden');
-  const header = inline ? null : h('header', {}, back, navSlot, titles, actions);
+  const back = h('button.btn.sm.wb-back', { type: 'button', title: 'Back to the grid of cards' }, '← Grid');
+  const navSlot = h('div.wb-nav-slot.hidden');
+  const header = h('header', {}, back, navSlot, titles, actions);
   const bars = h('div.wb-bars');
   const main = h('div.wb-main');
-  const el = h(inline ? 'div.modal.wb.inline' : 'div.modal.wb', { ...(inline ? { role: 'region' } : {}), 'aria-label': 'Whiteboard', tabindex: '-1', class: readOnly ? 'wb-readonly' : '' }, header, bars, main);
-
-  // Inline pane controls mounted into the pane's single header.dash-pane-head row.
-  const inlineUi = inline
-    ? (() => {
-        const cardTitle = h('span.wb-pane-title.hidden');
-        const use = h('button.btn.sm', { type: 'button', onclick: () => surface?.setMode('use') }, 'Use');
-        const markup = h('button.btn.sm', { type: 'button', onclick: () => surface?.setMode('markup') }, 'Mark up');
-        const modeSeg = h('div.seg.wb-pane-mode.hidden', { role: 'radiogroup', 'aria-label': 'Mode' }, use, markup);
-        const marks = h('button.btn.sm.ghost.wb-pane-marks.hidden', { type: 'button', onclick: () => setMarksVisible(!marksVisible) }, 'Marks');
-        const fit = h('button.btn.sm.ghost.wb-pane-fit.hidden', { type: 'button', onclick: () => surface?.fit() }, 'Fit');
-        const popout = h(
-          'button.btn.icon.sm.ghost.wb-pane-popout',
-          {
-            type: 'button',
-            title: 'Open Whiteboard in window',
-            'aria-label': 'Open in window',
-            onclick: () => openWhiteboard(net, { floor, card: card ?? undefined, queueOffline: opts.queueOffline, readOnly }),
-          },
-          icon('external', 14),
-        );
-        inlineHeader?.replaceChildren(back, navSlot, cardTitle, ...(readOnly ? [] : [modeSeg]), marks, fit, popout);
-        return { cardTitle, use, markup, modeSeg, marks, fit, popout, navKey: '' };
-      })()
-    : null;
-  const inScope = (node: Node | null) => !!node && (el.contains(node) || !!inlineHeader?.contains(node));
+  // A pane has no chrome: no header, no bars, only the grid or the card.
+  const el = inline
+    ? h('div.modal.wb.inline', { role: 'region', 'aria-label': 'Whiteboard', tabindex: '-1', class: 'wb-readonly' }, main)
+    : h('div.modal.wb', { 'aria-label': 'Whiteboard', tabindex: '-1', class: readOnly ? 'wb-readonly' : '' }, header, bars, main);
 
   let card: string | null = null;
   let surface: Surface | null = null;
@@ -160,7 +139,6 @@ export function openWhiteboard(
   let dismissedError: unknown = null;
   let readTimer = 0;
   let lastView: CardView | undefined;
-  let lastInlineView: 'grid' | 'card' | undefined;
   let marksVisible = false;
   /** The grid is picking cards to delete together rather than opening them. */
   let selecting = false;
@@ -236,11 +214,6 @@ export function openWhiteboard(
   // ---- Navigation ----
 
   function go(id: string | null, explicit = true) {
-    const view = id ? ('card' as const) : ('grid' as const);
-    if (inline && view !== lastInlineView) {
-      lastInlineView = view;
-      opts.onViewChange?.(view);
-    }
     keepFocus(() => {
       const b = board();
       if (id && b && !findCard(b, id)) id = null;
@@ -349,8 +322,6 @@ export function openWhiteboard(
       main.replaceChildren(h('div.wb-grid-wrap', {}, h('div.wb-loading', {}, h('div.spinner'), 'Loading the board…')));
       return;
     }
-    // No multi-select in a pane: single clicks open the card; Edit/Delete live in the modal via the pop-out.
-    selecting = false;
     const cards = cardsNewestFirst(b);
     for (const id of selected) if (!findCard(b, id)) selected.delete(id);
     if (!cards.length) {
@@ -363,8 +334,8 @@ export function openWhiteboard(
             emptyState(
               '🧑‍🎨',
               'Nothing on the board yet',
-              readOnly ? 'Cards workers or the owner put here show up as they arrive.' : 'Ask a worker to put something on it ("put your plan on the Whiteboard"), drop or paste a Markdown/video/image/HTML file here, or create a card.',
-              readOnly ? undefined : h('div.row', {}, h('button.btn.accent', { type: 'button', onclick: addCard }, 'Add card'), h('button.btn', { type: 'button', onclick: newCanvas }, 'New canvas')),
+              viewOnly ? 'Cards workers or the owner put here show up as they arrive.' : 'Ask a worker to put something on it ("put your plan on the Whiteboard"), drop or paste a Markdown/video/image/HTML file here, or create a card.',
+              viewOnly ? undefined : h('div.row', {}, h('button.btn.accent', { type: 'button', onclick: addCard }, 'Add card'), h('button.btn', { type: 'button', onclick: newCanvas }, 'New canvas')),
             ),
           ),
         ),
@@ -373,6 +344,15 @@ export function openWhiteboard(
     }
     const existing = main.querySelector<HTMLElement>('.wb-grid-wrap');
     const top = existing?.scrollTop ?? 0;
+    // A pane's grid is the tiles alone; each tile says when its preview is missing.
+    if (inline) {
+      paintGridResults();
+      if (existing?.contains(gridListWrap)) return;
+      const wrap = h('div.wb-grid-wrap', {}, gridListWrap);
+      main.replaceChildren(wrap);
+      wrap.scrollTop = top;
+      return;
+    }
     const note = rendererNote();
     paintGridResults();
     if (existing?.contains(gridBar) && existing.contains(gridListWrap)) {
@@ -391,7 +371,7 @@ export function openWhiteboard(
   }
 
   function wireGridDrop(wrap: HTMLElement): HTMLElement {
-    if (readOnly) return wrap;
+    if (viewOnly) return wrap;
     wrap.addEventListener('dragenter', (e) => {
       if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
@@ -462,11 +442,11 @@ export function openWhiteboard(
         role: 'listitem',
         'data-card': c.id,
         class: classes,
-        title: selecting ? `${on ? 'Unselect' : 'Select'} “${c.title}”` : inline || readOnly ? `Open “${c.title}”` : `Open “${c.title}” (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click to select)`,
+        title: selecting ? `${on ? 'Unselect' : 'Select'} “${c.title}”` : viewOnly ? `Open “${c.title}”` : `Open “${c.title}” (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click to select)`,
         'aria-pressed': selecting ? String(on) : undefined,
         onclick: (e: Event) => {
           const m = e as MouseEvent;
-          if (!inline && !readOnly && (selecting || m.metaKey || m.ctrlKey || m.shiftKey)) toggleSelected(c.id);
+          if (!viewOnly && (selecting || m.metaKey || m.ctrlKey || m.shiftKey)) toggleSelected(c.id);
           else go(c.id);
         },
       },
@@ -505,11 +485,14 @@ export function openWhiteboard(
     const actedAt = new Map<string, number>();
     el.classList.add('wb-on-card');
     if (!inline) setDoing(modal, `🧑‍🎨 on “${c.title}” at the Whiteboard`);
-    panel = new Panel({ apply, surface: () => surface, changes, fileUrl, readOnly });
+    // A pane shows the card alone: no side panel of marks and comments.
+    panel = inline ? null : new Panel({ apply, surface: () => surface, changes, fileUrl, readOnly });
     surface = new Surface(
       {
         floor,
-        readOnly,
+        readOnly: viewOnly,
+        // Always the whole card at the pane's size, whatever view the window remembers for it.
+        fitOnly: !!inline,
         apply,
         notify: (text) => toast(text, 'warn'),
         acted: (name, ping) => {
@@ -525,7 +508,7 @@ export function openWhiteboard(
         fileUrl,
         live: () => sync.state(floor) === 'live',
         selectMark: (kind, id) => {
-          if (kind !== 'thread') return;
+          if (kind !== 'thread' || inline) return;
           // A thread's replies live in the side panel, so opening one brings the panel back.
           setMarksVisible(true);
           panel?.focusThread(id);
@@ -544,6 +527,7 @@ export function openWhiteboard(
         changedMarks: () => new Set(changes().flatMap((x) => (x.mark ? [x.mark.id] : []))),
         render: () => sync.floor(floor).renders[c.id],
         navigate: (dir) => {
+          if (inline) return;
           const b = board();
           const nav = b && card ? currentNeighbors(b, card) : undefined;
           const target = dir < 0 ? nav?.prev : nav?.next;
@@ -552,9 +536,13 @@ export function openWhiteboard(
       },
       c,
     );
-    main.replaceChildren(...(inline ? [] : [buildToolbar(surface)]), h('div.wb-art', { class: marksVisible ? '' : 'marks-hidden' }, surface.el, panel.el));
-    paintToolbar();
-    panel.render(c);
+    if (!panel) {
+      main.replaceChildren(h('div.wb-art.marks-hidden', {}, surface.el));
+    } else {
+      main.replaceChildren(buildToolbar(surface), h('div.wb-art', { class: marksVisible ? '' : 'marks-hidden' }, surface.el, panel.el));
+      paintToolbar();
+      panel.render(c);
+    }
     surface.el.focus({ preventScroll: true });
   }
 
@@ -617,19 +605,7 @@ export function openWhiteboard(
 
   function paintToolbar() {
     const s = surface;
-    if (!s) return;
-    if (inlineUi) {
-      for (const [btn, m] of [
-        [inlineUi.use, 'use'],
-        [inlineUi.markup, 'markup'],
-      ] as const) {
-        btn.classList.toggle('on', !s.pan && s.mode === m);
-      }
-      inlineUi.marks.classList.toggle('on', marksVisible);
-      inlineUi.fit.classList.toggle('on', s.zoomMode.fit);
-      return;
-    }
-    if (!tb) return;
+    if (!s || !tb) return;
     const canvas = s.card.kind === 'canvas';
     for (const [btn, m] of [
       [tb.use, 'use'],
@@ -672,45 +648,6 @@ export function openWhiteboard(
     const b = board();
     const c = b && card ? findCard(b, card) : undefined;
     back.classList.toggle('hidden', !c);
-    if (inlineUi) {
-      inlineUi.cardTitle.classList.toggle('hidden', !c);
-      inlineUi.modeSeg.classList.toggle('hidden', !c || readOnly);
-      inlineUi.marks.classList.toggle('hidden', !c);
-      inlineUi.fit.classList.toggle('hidden', !c);
-      inlineUi.popout.title = c ? 'Open card in Whiteboard window' : 'Open Whiteboard in window';
-      if (!c) {
-        inlineUi.navKey = '';
-        navSlot.classList.add('hidden');
-        navSlot.replaceChildren();
-        inlineUi.cardTitle.textContent = '';
-        inlineUi.cardTitle.title = '';
-        return;
-      }
-      inlineUi.cardTitle.textContent = c.title;
-      inlineUi.cardTitle.title = c.title;
-      const nav = b ? currentNeighbors(b, c.id) : undefined;
-      const navKey = nav && nav.total > 1 ? `${nav.index}/${nav.total}:${nav.prev ?? ''}:${nav.next ?? ''}` : '';
-      if (navKey !== inlineUi.navKey) {
-        inlineUi.navKey = navKey;
-        if (nav && nav.total > 1) {
-          navSlot.classList.remove('hidden');
-          navSlot.replaceChildren(
-            h(
-              'div.seg.wb-nav',
-              { role: 'group', 'aria-label': 'Adjacent cards' },
-              h('button.btn.sm.icon', { type: 'button', disabled: !nav.prev, title: 'Newer card ([)', 'aria-label': 'Previous card', onclick: () => nav.prev && go(nav.prev) }, '‹'),
-              h('span.wb-nav-pos', { title: `Card ${nav.index} of ${nav.total} ([ / ] to switch)` }, `${nav.index}/${nav.total}`),
-              h('button.btn.sm.icon', { type: 'button', disabled: !nav.next, title: 'Older card (])', 'aria-label': 'Next card', onclick: () => nav.next && go(nav.next) }, '›'),
-            ),
-          );
-        } else {
-          navSlot.classList.add('hidden');
-          navSlot.replaceChildren();
-        }
-      }
-      paintToolbar();
-      return;
-    }
     if (!c) {
       navSlot.classList.add('hidden');
       navSlot.replaceChildren();
@@ -727,9 +664,8 @@ export function openWhiteboard(
         );
         return;
       }
-      const changedN = inline ? 0 : b ? changedCount(b) : 0;
+      const changedN = b ? changedCount(b) : 0;
       sub.replaceChildren(b ? `${n} card${n === 1 ? '' : 's'} on ${store.currentFloor()?.name ?? 'this floor'}${changedN && !readOnly ? `, ${changedN} changed since you looked` : ''}` : 'Loading…');
-      if (inline) return actions.replaceChildren();
       if (readOnly) return actions.replaceChildren();
       actions.replaceChildren(
         h('button.btn.sm.accent', { type: 'button', onclick: addCard }, 'Add card'),
@@ -921,11 +857,9 @@ export function openWhiteboard(
   // ---- Selecting ----
 
   function keepFocus(fn: () => void) {
-    const had = !!inline && inScope(document.activeElement);
+    const had = inline && el.contains(document.activeElement);
     fn();
-    const active = document.activeElement;
-    const lost = !active || active === document.body || (active instanceof HTMLElement && (active.hidden || active.classList.contains('hidden') || !!active.closest('[hidden], .hidden')));
-    if (had && alive && lost) {
+    if (had && alive && (!document.activeElement || document.activeElement === document.body)) {
       el.focus({ preventScroll: true });
     }
   }
@@ -1044,7 +978,7 @@ export function openWhiteboard(
     // Only while this window is on top; focus may have fallen back to the page body (after a rename, say).
     if (inline ? !el.isConnected || modalOpen() : modal.backdrop.nextElementSibling) return;
     const t = e.target as HTMLElement | null;
-    if (inline && e.key === 'Escape' && t && inScope(t)) {
+    if (inline && e.key === 'Escape' && t && el.contains(t)) {
       let claimed = false;
       keepFocus(() => {
         claimed = escapeClaimed(el);
@@ -1055,11 +989,13 @@ export function openWhiteboard(
       }
       return;
     }
+    // A pane only views: Esc is its one key, and every other one is left to the page.
+    if (inline) return;
     if (t?.closest('input, textarea, select, [contenteditable]')) return;
-    if (inline ? !inScope(t) : t && t !== document.body && !el.contains(t)) return;
+    if (t && t !== document.body && !el.contains(t)) return;
     const k = e.key;
     if (!surface) {
-      if (k === '/' && !inline && !selecting && board()?.cards.length) {
+      if (k === '/' && !selecting && board()?.cards.length) {
         e.preventDefault();
         e.stopPropagation();
         searchInput.focus();
@@ -1088,13 +1024,9 @@ export function openWhiteboard(
   window.addEventListener('keydown', onKey, true);
   // A picture pasted on an open card becomes a picture mark; files pasted on the grid create artifact cards.
   const onPaste = (e: ClipboardEvent) => {
-    if (readOnly) return;
-    if (inline ? !el.isConnected || modalOpen() : !el.isConnected || modal.backdrop.nextElementSibling) return;
+    if (viewOnly) return;
+    if (!el.isConnected || modal.backdrop.nextElementSibling) return;
     const t = e.target as HTMLElement | null;
-    if (inline) {
-      const active = document.activeElement as HTMLElement | null;
-      if (!inScope(t) && !inScope(active)) return;
-    }
     if (t?.closest('input, textarea, [contenteditable]')) return;
     if (surface) {
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
@@ -1120,6 +1052,10 @@ export function openWhiteboard(
   window.addEventListener('paste', onPaste);
 
   const unclaimEsc = claimEscape(el, () => {
+    if (card && inline) {
+      go(null);
+      return true;
+    }
     if (card) return panel?.cancelEditing() ?? false;
     if (selecting) {
       stopSelecting();
@@ -1176,7 +1112,6 @@ export function openWhiteboard(
     if (notice) clearTimeout(notice.timer);
     if (inline) {
       inlineControllers.delete(ctl);
-      inlineHeader?.replaceChildren();
       el.remove();
     } else if (open === ctl) {
       open = null;
@@ -1209,10 +1144,6 @@ export function openWhiteboard(
 
   // Opening the grid by default leaves the wall's selection alone.
   const b = board();
-  if (inline) {
-    lastInlineView = opts.card && b && findCard(b, opts.card) ? 'card' : 'grid';
-    opts.onViewChange?.(lastInlineView);
-  }
   if (opts.card && b && findCard(b, opts.card)) go(opts.card);
   else {
     paintGrid();
@@ -1225,6 +1156,11 @@ export function openWhiteboard(
     floor,
     focus() {
       if (alive) (surface?.el ?? el).focus({ preventScroll: true });
+    },
+    showGrid() {
+      if (!alive || !card) return false;
+      go(null);
+      return true;
     },
     close: () => modal.close(),
   };

@@ -113,6 +113,8 @@ export interface Pane {
   reattach(): void;
   /** Puts the keyboard in the terminal or thread. */
   focusContent(): void;
+  /** A Board pane on a card goes back to its grid; false when there was no card to leave. */
+  showBoardGrid(): boolean;
   dispose(): void;
 }
 
@@ -251,11 +253,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   };
   const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', onclick: () => host.toggleMax(index) });
   const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
-  // Slot for the inline Whiteboard's single-row controls (back, card nav, title, mode, pop-out).
-  // display:contents in CSS, so its children sit directly in this header's flex row.
-  const wbHead = h('span.wb-pane-head-slot', { hidden: true });
-  const titles = h('span.dash-pane-titles', {}, name, task, model);
-  const head = h('header.dash-pane-head', {}, badge, who, titles, wbHead, state, views, flip, actions, maxBtn, closeBtn);
+  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
   const stage = h('div.dash-stage');
@@ -269,10 +267,6 @@ export function createPane(host: PaneHost, index: number): Pane {
   let opening = false;
   let wb: InlineWhiteboardHandle | undefined;
   let wbOpening = false;
-  /** Inline Whiteboard view the pane header renders for: grid labels or card title. */
-  let wbView: 'grid' | 'card' = 'grid';
-  /** Last pane state, so the inline Whiteboard's onViewChange can repaint the header immediately. */
-  let lastPane: PaneState | undefined;
   let thread: WorkerThread | undefined;
   let disposed = false;
   let headKey = '';
@@ -339,16 +333,6 @@ export function createPane(host: PaneHost, index: number): Pane {
   });
 
   // --- The body ---------------------------------------------------------------------------------
-  // Closing the inline Whiteboard only (not the pane's other state): a new floor,
-  // a failed mount, and the pane going away all remount through openWb.
-  function teardownBoard() {
-    wb?.close();
-    wb = undefined;
-    wbOpening = false;
-    wbView = 'grid';
-    wbHead.hidden = true;
-    wbHead.replaceChildren();
-  }
   function teardown(keepThread = false) {
     questionWorkspace?.close();
     if (keepThread) thread?.activate(false);
@@ -358,7 +342,9 @@ export function createPane(host: PaneHost, index: number): Pane {
     }
     term?.close();
     term = undefined;
-    teardownBoard();
+    wb?.close();
+    wb = undefined;
+    wbOpening = false;
     pendingFind = false;
     setFindOpen(false);
     opening = false;
@@ -401,6 +387,9 @@ export function createPane(host: PaneHost, index: number): Pane {
     teardown(!!w && next !== 'empty');
     mode = next;
     el.dataset.mode = next;
+    // The Board pane has no chrome: the grid or the card is the whole pane.
+    if (next === 'whiteboard') head.remove();
+    else if (!head.isConnected) el.prepend(head);
     if (next === 'whiteboard') {
       stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
       return;
@@ -509,20 +498,12 @@ export function createPane(host: PaneHost, index: number): Pane {
     const ui = await host.whiteboard();
     wbOpening = false;
     if (disposed || mode !== 'whiteboard' || id !== WHITEBOARD_PANE_ID || wb || !stage.isConnected || host.floor() !== intended) return;
-    wbHead.hidden = false;
     wb = ui.openWhiteboard(host.net, {
       mount: stage,
-      header: wbHead,
       floor: intended,
       queueOffline: false,
       readOnly: !works,
       focus: takeFocus,
-      onViewChange: (view: 'grid' | 'card') => {
-        if (wbView === view) return;
-        wbView = view;
-        headKey = '';
-        if (lastPane) paintHead(lastPane);
-      },
     });
   }
 
@@ -715,7 +696,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     const toggles = tty && local && w.kind === 'agent' && (w.id !== ORCHESTRATOR_ID || !!orchestratorAwake(host.mission()));
     const key = JSON.stringify([
       w && [w.id, w.name, w.color, w.status, w.acked, w.lead, bot?.grokBot, blocked, headLine(w), w.activeModel ?? w.model, w.activeEffort ?? w.effort],
-      isBoard ? [boardCards, boardUnread, wbView] : null,
+      isBoard ? [boardCards, boardUnread] : null,
       toggles,
       mode,
       s.maximized,
@@ -732,22 +713,16 @@ export function createPane(host: PaneHost, index: number): Pane {
     maxBtn.replaceChildren(icon(s.maximized ? 'minimize' : 'maximize', 13));
     maxBtn.setAttribute('aria-label', s.maximized ? 'Restore layout' : 'Maximize pane');
     maxBtn.title = `${s.maximized ? 'Restore layout' : 'Maximize pane'} (⌘ ↵)`;
-    // The Board's controls live in wbHead (the whiteboard's own row); the pane's
-    // standard titles carry the label and card count only on the grid view so a
-    // name and count can't wrap with the back/nav/title/seg row on a card view.
-    wbHead.hidden = !isBoard;
-    titles.classList.toggle('hidden', isBoard && wbView === 'card');
     if (isBoard) {
       who.replaceChildren(icon('board', 14));
       name.textContent = 'Whiteboard';
       name.title = 'The floor’s Whiteboard';
-      const summary = boardCards >= 0 && wbView === 'grid' ? `${boardCards} card${boardCards === 1 ? '' : 's'}` : '';
+      const summary = boardCards >= 0 ? `${boardCards} card${boardCards === 1 ? '' : 's'}${boardUnread ? ` · ${boardUnread} unread` : ''}` : '';
       task.textContent = summary;
       task.title = summary;
       model.replaceChildren();
       state.replaceChildren();
       views.hidden = flip.hidden = true;
-      actions.replaceChildren();
       return;
     }
     if (!w) {
@@ -1168,10 +1143,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       el.toggleAttribute('inert', s.covered);
       badge.title = `Pane ${index + 1}`;
       const nextId = s.whiteboard ? WHITEBOARD_PANE_ID : (w?.id ?? '');
-      if (nextId !== id) reset(nextId);
-      // The pane already shows the board but for another floor (or the mount
-      // never landed): remount without wiping thread state or pane position.
-      if (s.whiteboard && (!wb || wb.floor !== host.floor())) teardownBoard();
+      if (nextId !== id || (wb && wb.floor !== host.floor())) reset(nextId);
       const next = s.whiteboard ? 'whiteboard' : modeFor(w, s.view);
       if (w?.id === ORCHESTRATOR_ID) {
         // Its first session grows out of the empty thread; any later change of session is a new conversation.
@@ -1185,7 +1157,6 @@ export function createPane(host: PaneHost, index: number): Pane {
         }
       } else orchestratorSession = '';
       if (next !== mode) build(w, next);
-      lastPane = s;
       paintHead(s);
       paintTeam(w);
       paintActions(w);
@@ -1217,6 +1188,9 @@ export function createPane(host: PaneHost, index: number): Pane {
         (mode === 'thread' ? (thread?.element.querySelector<HTMLElement>('textarea:not(:disabled)') ?? thread?.element.querySelector<HTMLElement>('.wt-scroll')) : stage.querySelector<HTMLElement>('button, [tabindex]'))?.focus({
           preventScroll: true,
         });
+    },
+    showBoardGrid() {
+      return !disposed && !!wb?.showGrid();
     },
     dispose() {
       if (disposed) return;
