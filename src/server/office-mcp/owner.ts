@@ -6,7 +6,7 @@ import type { ClientMsg, ServerMsg, WorkerInfo, WorktreeState } from '../../shar
 import type { ThreadEntry } from '../../shared/worker-thread.js';
 import { analyzeCheckoutSafety, workerLocation } from '../floor-watch.js';
 import type { StoredImageMeta } from '../office-images.js';
-import { buildWorkerInspection, describeTaskLabel, formatTaskTag, formatWorkerInspection, type WorkerInspection, type WorkerTaskLabel } from '../worker-status.js';
+import { buildWorkerInspection, describeTaskLabel, formatTaskTag, formatWorkerInspection, slimWorkerInspection, type SlimWorkerInspection, type WorkerInspection, type WorkerTaskLabel } from '../worker-status.js';
 import { formatBlockingSummary, formatQueueBrief, type BlockingToolState, type WorkerQueueState } from '../worker-queue.js';
 import { floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
 import { officeError, officeResult, type OfficeMcpAccess, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
@@ -221,7 +221,59 @@ export function findWorker(floors: OwnerFloor[], ref: string, floor?: string): {
   return `No worker called ${ref}${floor ? ' on that floor' : ' in the building'}. office_roster lists everyone.`;
 }
 
-function rosterLine(w: RosterWorker): string {
+export interface CompactRosterWorker {
+  id: string;
+  name: string;
+  kind: WorkerInfo['kind'];
+  floor: string;
+  status: WorkerInfo['status'];
+  task?: string;
+  title?: string;
+  taskLabelStale?: true;
+  lead?: { id: string; name: string };
+  yours: boolean;
+  watching?: true;
+  remote?: true;
+  cloud?: true;
+  cwd?: string;
+  branch?: string;
+  sharedCheckout?: true;
+  warnings?: string[];
+  pr?: { number: number; url: string };
+  queuedCount?: number;
+  blockingTool?: BlockingToolState;
+  deepLink?: string;
+}
+
+function compactRosterWorker(w: RosterWorker, opts: { paths: boolean; links: boolean; deepLink?: string }): CompactRosterWorker {
+  const shownBranch = w.branch ?? w.worktree?.branch;
+  return {
+    id: w.id,
+    name: w.name,
+    kind: w.kind,
+    floor: w.floor,
+    status: w.status,
+    ...(w.task ? { task: w.task } : w.title ? { title: w.title } : {}),
+    ...(w.taskLabel?.stale ? { taskLabelStale: true as const } : {}),
+    ...(w.lead ? { lead: w.lead } : {}),
+    yours: w.yours,
+    ...(w.watching ? { watching: true as const } : {}),
+    ...(w.remote ? { remote: true as const } : {}),
+    ...(w.cloud ? { cloud: true as const } : {}),
+    ...(opts.paths && w.cwd ? { cwd: w.cwd } : {}),
+    ...(shownBranch ? { branch: shownBranch } : {}),
+    ...(w.sharedCheckout ? { sharedCheckout: true as const } : {}),
+    ...(w.warnings?.length ? { warnings: w.warnings } : {}),
+    ...(w.pr ? { pr: w.pr } : {}),
+    ...(w.queuedMessages?.count ? { queuedCount: w.queuedMessages.count } : {}),
+    ...(w.blockingTool ? { blockingTool: w.blockingTool } : {}),
+    ...(opts.links && opts.deepLink ? { deepLink: opts.deepLink } : {}),
+  };
+}
+
+function rosterLine(w: RosterWorker, opts?: { full?: boolean; paths?: boolean }): string {
+  const full = opts?.full === true;
+  const paths = full || opts?.paths === true;
   const tags = [
     w.you ? 'you' : '',
     w.yours ? 'your subagent' : '',
@@ -231,23 +283,30 @@ function rosterLine(w: RosterWorker): string {
     w.cloud ? 'cloud' : '',
     w.kind === 'shell' ? 'shell' : '',
   ].filter(Boolean);
-  const queueBrief = w.queuedMessages ? formatQueueBrief(w.queuedMessages) : undefined;
+  const queueLine = w.queuedMessages?.count ? (full ? formatQueueBrief(w.queuedMessages) : `Queued (${w.queuedMessages.count})`) : undefined;
   const shownBranch = w.branch ?? w.worktree?.branch;
+  const taskTag = full ? formatTaskTag(w.taskLabel) : w.taskLabel?.stale ? ' [stale label]' : '';
+  const head = full
+    ? `  ${w.name} (${w.id})${tags.length ? ` [${tags.join(', ')}]` : ''}, ${w.desk}, ${w.status}${w.model ? `, ${w.model}${w.effort ? ` ${w.effort}` : ''}` : ''}`
+    : `  ${w.name} (${w.id})${tags.length ? ` [${tags.join(', ')}]` : ''}, ${w.status}`;
   return [
-    `  ${w.name} (${w.id})${tags.length ? ` [${tags.join(', ')}]` : ''}, ${w.desk}, ${w.status}${w.model ? `, ${w.model}${w.effort ? ` ${w.effort}` : ''}` : ''}`,
-    ...(w.task || w.title ? [`    Task: ${w.task ?? w.title}${formatTaskTag(w.taskLabel)}`] : []),
-    ...(w.activity ? [`    Doing: ${w.activity}`] : []),
+    head,
+    ...(w.task || w.title ? [`    Task: ${w.task ?? w.title}${taskTag}`] : []),
+    ...(full && w.activity ? [`    Doing: ${w.activity}`] : []),
     ...(w.blockingTool ? [`    Blocking command: ${formatBlockingSummary(w.blockingTool)}`] : []),
-    ...(queueBrief ? [`    ${queueBrief}`] : []),
-    ...(w.cwd ? [`    Directory: ${w.cwd}${w.sharedCheckout ? ' (shared checkout, no worktree)' : ''}`] : []),
-    ...(shownBranch ? [`    Branch: ${shownBranch}${w.pr ? `, PR ${w.pr.url}` : ''}`] : w.pr ? [`    PR: ${w.pr.url}`] : []),
+    ...(queueLine ? [`    ${queueLine}`] : []),
+    ...(paths && w.cwd ? [`    Directory: ${w.cwd}${w.sharedCheckout ? ' (shared checkout, no worktree)' : ''}`] : []),
+    ...(shownBranch ? [`    Branch: ${shownBranch}${w.sharedCheckout && !paths ? ' (shared checkout)' : ''}${w.pr ? `, PR ${w.pr.url}` : ''}`] : w.pr ? [`    PR: ${w.pr.url}`] : []),
     ...(w.warnings?.length ? [`    Warning: ${w.warnings.join('; ')}`] : []),
   ].join('\n');
 }
 
-function missionLine(agent: MissionAgent, caller: string, labelsOn = true): string {
+function missionLine(agent: MissionAgent, caller: string, labelsOn = true, full = false): string {
   const w = agent.worker;
   const tags = [w.id === caller ? 'you' : '', w.id === ORCHESTRATOR_ID ? 'orchestrator' : 'external'].filter(Boolean);
+  if (!full) {
+    return `  ${w.name} (${w.id}) [${tags.join(', ')}], Mission Control, ${w.status}${agent.team.length ? `, ${agent.team.length} subagent${agent.team.length === 1 ? '' : 's'}` : ''}`;
+  }
   const taskLabel = describeTaskLabel(w, labelsOn);
   return [
     `  ${w.name} (${w.id}) [${tags.join(', ')}], Mission Control, ${w.status}${w.model ? `, ${w.model}${w.effort ? ` ${w.effort}` : ''}` : ''}`,
@@ -303,10 +362,10 @@ export function ownerResult(name: string, result: OwnerReply, extra?: { floor?: 
   });
 }
 
-function renderLookWithTerminal(title: string, shown: { text: string; truncated?: true }, emptyLabel: string, state?: WorkerInspection): string {
+function renderLookWithTerminal(title: string, shown: { text: string; truncated?: true }, emptyLabel: string, state?: WorkerInspection | SlimWorkerInspection, opts?: { includeSteps?: boolean; detail?: 'compact' | 'full' }): string {
   const truncBanner = shown.truncated ? '[Truncated: latest 48,000 characters]\n' : '';
   if (!state) return `${title}:\n\n${truncBanner}${shown.text || emptyLabel}`;
-  const stateBlock = formatWorkerInspection(state);
+  const stateBlock = formatWorkerInspection(state, opts);
   const prefix = `${title}:\n\n${stateBlock}\n\nTerminal:\n${truncBanner}`;
   const budget = Math.max(0, TERMINAL_MAX - prefix.length);
   const body = shown.text.length > budget ? shown.text.slice(-budget) : shown.text;
@@ -330,12 +389,24 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_roster',
-      description: 'List workers across the building (or one floor) with id, desk, status, task, queued messages, blocking commands, directory, branch/PR, checkout warnings, model, and lead, plus Mission Control agents (read-only).',
-      inputSchema: z.strictObject({ floor: floorRef.optional() }),
+      description:
+        'List workers across the building (or one floor) with id, status, task, branch/PR, checkout warnings, blocking commands, queued count, and lead, plus Mission Control agents (read-only; compact by default, detail: full or include: paths/links for extra metadata).',
+      inputSchema: z.strictObject({
+        floor: floorRef.optional(),
+        detail: z.enum(['compact', 'full']).default('compact').describe('compact (default) or full worker/floor/mission metadata.'),
+        include: z
+          .array(z.enum(['paths', 'links']))
+          .max(2)
+          .optional()
+          .describe('Optional extra fields in compact mode: paths (floors[].dir, workers[].cwd), links (deepLink).'),
+      }),
       annotations: readOnly,
     },
     buildingOnly,
-    ({ floor }, caller) => {
+    ({ floor, detail, include }, caller) => {
+      const full = detail === 'full';
+      const wantPaths = full || Boolean(include?.includes('paths'));
+      const wantLinks = full || Boolean(include?.includes('links'));
       const floors = owner.floors();
       const labelsOn = owner.labelsOn?.() ?? true;
       let only: string | undefined;
@@ -348,36 +419,44 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const safety = analyzeCheckoutSafety(selectedFloors);
       const { warnings } = safety;
       const linkBase = mcpDeepLinkBase(deps);
-      const workers = roster(floors, caller.worker.id, only, labelsOn, metaFor, safety).map((w) => ({
-        ...w,
-        deepLink: workerDeepLink(w.id, w.floor, linkBase),
-      }));
+      const rawWorkers = roster(floors, caller.worker.id, only, labelsOn, metaFor, safety);
+      const workers = full
+        ? rawWorkers.map((w) => ({ ...w, deepLink: workerDeepLink(w.id, w.floor, linkBase) }))
+        : rawWorkers.map((w) => compactRosterWorker(w, { paths: wantPaths, links: wantLinks, deepLink: wantLinks ? workerDeepLink(w.id, w.floor, linkBase) : undefined }));
       const shown = floors
         .map((f, i) => ({
           id: f.id,
           name: f.name,
           number: i + 1,
-          ...(f.dir ? { dir: f.dir } : {}),
+          ...(wantPaths && f.dir ? { dir: f.dir } : {}),
           ...(f.branch ? { branch: f.branch } : {}),
           ...(f.baseBranch ? { baseBranch: f.baseBranch } : {}),
-          deepLink: floorDeepLink(f.id, linkBase),
+          ...(wantLinks ? { deepLink: floorDeepLink(f.id, linkBase) } : {}),
         }))
         .filter((f) => !only || f.id === only);
-      const mission = only ? [] : owner.mission();
+      const rawMission = only ? [] : owner.mission();
+      const mission = full
+        ? rawMission
+        : rawMission.map((a) => ({
+            id: a.worker.id,
+            name: a.worker.name,
+            status: a.worker.status,
+            teamCount: a.team.length,
+          }));
       const floorText =
         shown
           .map((f) => {
-            const here = workers.filter((w) => w.floor === f.id);
-            return [`Floor ${f.number}: ${f.name} (${f.id}), ${here.length} worker${here.length === 1 ? '' : 's'}`, ...here.map(rosterLine)].join('\n');
+            const here = rawWorkers.filter((w) => w.floor === f.id);
+            return [`Floor ${f.number}: ${f.name} (${f.id}), ${here.length} worker${here.length === 1 ? '' : 's'}`, ...here.map((w) => rosterLine(w, { full, paths: wantPaths }))].join('\n');
           })
           .join('\n\n') || 'No floors are open.';
       const warningText = warnings.length ? [`Checkout warnings\n${warnings.map((x) => `  Warning (${x.floorName}): ${x.message}`).join('\n')}`] : [];
-      return officeResult([floorText, ...warningText, ...(mission.length ? [`Mission Control\n${mission.map((a) => missionLine(a, caller.worker.id, labelsOn)).join('\n')}`] : [])].join('\n\n'), {
+      return officeResult([floorText, ...warningText, ...(rawMission.length ? [`Mission Control\n${rawMission.map((a) => missionLine(a, caller.worker.id, labelsOn, full)).join('\n')}`] : [])].join('\n\n'), {
         floors: shown,
         workers,
         ...(warnings.length ? { warnings } : {}),
         mission,
-        workerLabelsEnabled: labelsOn,
+        ...(full ? { workerLabelsEnabled: labelsOn } : {}),
       });
     },
   );
@@ -385,12 +464,18 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_look',
-      description: `Read structured worker state (plan, tool, model cooldown, PR/CI) and a bounded terminal snapshot (<=48,000 characters) of a local worker, "${OFFICE_SHELL_ID}" shell, or Orchestrator, read-only. Accepts worker (or name/workerId); pass lines: 0 for structured state without raw terminal noise, or use office_worker_thread for cloud/history.`,
+      description: `Read structured worker state (plan, tool, model cooldown, PR/CI) and optional terminal snapshot (default lines: 0 for agent workers = structured state only, 40 for "${OFFICE_SHELL_ID}"; pass lines: 1–400 for raw terminal output in text, capped at 48,000 chars) of a local worker, "${OFFICE_SHELL_ID}" shell, or Orchestrator, read-only. Accepts worker (or name/workerId); use office_worker_thread for cloud/history.`,
       inputSchema: z
         .strictObject({
           ...workerTarget,
           floor: floorRef.optional(),
-          lines: z.number().int().min(0).max(400).default(80).describe('Latest lines (default 80, max 400; 0 for structured worker state only).'),
+          lines: z.number().int().min(0).max(400).optional().describe(`Latest terminal lines (default 0 for agent workers = structured state only, 40 for ${OFFICE_SHELL_ID}; max 400).`),
+          detail: z.enum(['compact', 'full']).default('compact').describe('compact (default) or full inspection fields.'),
+          include: z
+            .array(z.enum(['steps', 'links']))
+            .max(2)
+            .optional()
+            .describe('Optional extra fields in compact mode: steps (plan.steps[] with lines > 0), links (deepLink).'),
         })
         .refine(hasWorker, WORKER_TARGET_ERROR),
       annotations: readOnly,
@@ -398,9 +483,12 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     buildingOnly,
     async (args, caller) => {
       const name = resolveWorkerTarget(args)!;
-      const { floor, lines } = args;
+      const { floor, lines, detail, include } = args;
+      const full = detail === 'full';
+      const wantLinks = full || Boolean(include?.includes('links'));
       if (name.toLowerCase() === OFFICE_SHELL_ID) {
-        if (lines === 0) return officeError(`${OFFICE_SHELL_ID} has no structured agent state; pass lines >= 1.`);
+        const shellLines = lines ?? 40;
+        if (shellLines === 0) return officeError(`${OFFICE_SHELL_ID} has no structured agent state; pass lines >= 1.`);
         const floors = owner.floors();
         let shellFloor: OwnerFloor | undefined;
         if (floor) {
@@ -409,62 +497,78 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           shellFloor = picked.floor;
         } else shellFloor = floors.find((f) => f.workers.some((w) => w.id === caller.worker.id));
         if (!shellFloor) return officeError('Name the floor whose shell to read.');
-        const text = owner.tail(OFFICE_SHELL_ID, lines, shellFloor.id);
+        const text = owner.tail(OFFICE_SHELL_ID, shellLines, shellFloor.id);
         if (text === undefined) return officeError(`${shellFloor.name}'s shell is not running.`);
         const shown = terminalText(text);
-        return officeResult(`${shellFloor.name}'s shell:\n\n${shown.truncated ? '[Truncated: latest 48,000 characters]\n' : ''}${shown.text || '(empty)'}`, { worker: OFFICE_SHELL_ID, floor: shellFloor.id, ...shown });
+        return officeResult(`${shellFloor.name}'s shell:\n\n${shown.truncated ? '[Truncated: latest 48,000 characters]\n' : ''}${shown.text || '(empty)'}`, {
+          worker: OFFICE_SHELL_ID,
+          floor: shellFloor.id,
+          tail: shellLines,
+          truncated: Boolean(shown.truncated),
+          terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
+        });
       }
+      const wantLines = lines ?? 0;
+      const wantSteps = full || wantLines === 0 || Boolean(include?.includes('steps'));
       const found = findWorker(owner.floors(), name, floor);
       if (typeof found === 'string') {
         const building = findMissionAgent(owner, name);
         if (!building) return officeError(found);
         if (building.worker.id !== ORCHESTRATOR_ID) return officeError(outsideOffice(building, 'terminal'));
         const state = await owner.inspect?.(building.worker.id);
-        const deepLink = workerDeepLink(building.worker.id, undefined, mcpDeepLinkBase(deps));
-        if (lines === 0) {
-          const snap = state ?? buildWorkerInspection({ worker: building.worker, labelsOn: owner.labelsOn?.() ?? true });
-          return officeResult(`${building.worker.name} in Mission Control:\n\n${formatWorkerInspection(snap, { includeSteps: true })}`, {
+        const deepLink = wantLinks ? workerDeepLink(building.worker.id, undefined, mcpDeepLinkBase(deps)) : undefined;
+        if (wantLines === 0) {
+          const raw = state ?? buildWorkerInspection({ worker: building.worker, labelsOn: owner.labelsOn?.() ?? true });
+          const snap = slimWorkerInspection(raw, { detail, includeSteps: wantSteps });
+          return officeResult(`${building.worker.name} in Mission Control:\n\n${formatWorkerInspection(snap, { includeSteps: wantSteps, detail })}`, {
             worker: building.worker.id,
             floor: null,
             missionControl: true,
-            deepLink,
+            ...(deepLink ? { deepLink } : {}),
             lines: 0,
             state: snap,
           });
         }
-        const text = owner.tail(building.worker.id, lines);
+        const text = owner.tail(building.worker.id, wantLines);
         if (text === undefined) return officeError(`${building.worker.name} has no terminal yet (${building.worker.status}).`);
         const shown = terminalText(text);
-        return officeResult(renderLookWithTerminal(`${building.worker.name} in Mission Control`, shown, '(its terminal is empty)', state), {
+        const snap = state ? slimWorkerInspection(state, { detail, includeSteps: wantSteps }) : undefined;
+        return officeResult(renderLookWithTerminal(`${building.worker.name} in Mission Control`, shown, '(its terminal is empty)', snap, { includeSteps: wantSteps, detail }), {
           worker: building.worker.id,
           floor: null,
           missionControl: true,
-          deepLink,
-          ...(state ? { state } : {}),
-          ...shown,
+          ...(deepLink ? { deepLink } : {}),
+          tail: wantLines,
+          truncated: Boolean(shown.truncated),
+          terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
+          ...(snap ? { state: snap } : {}),
         });
       }
       const state = await owner.inspect?.(found.worker.id, found.floor.id);
-      const deepLink = workerDeepLink(found.worker.id, found.floor.id, mcpDeepLinkBase(deps));
-      if (lines === 0) {
-        const snap = state ?? buildWorkerInspection({ worker: found.worker, labelsOn: owner.labelsOn?.() ?? true });
-        return officeResult(`${found.worker.name} on floor ${found.number} (${found.floor.name}):\n\n${formatWorkerInspection(snap, { includeSteps: true })}`, {
+      const deepLink = wantLinks ? workerDeepLink(found.worker.id, found.floor.id, mcpDeepLinkBase(deps)) : undefined;
+      if (wantLines === 0) {
+        const raw = state ?? buildWorkerInspection({ worker: found.worker, labelsOn: owner.labelsOn?.() ?? true });
+        const snap = slimWorkerInspection(raw, { detail, includeSteps: wantSteps });
+        return officeResult(`${found.worker.name} on floor ${found.number} (${found.floor.name}):\n\n${formatWorkerInspection(snap, { includeSteps: wantSteps, detail })}`, {
           worker: found.worker.id,
           floor: found.floor.id,
-          deepLink,
+          ...(deepLink ? { deepLink } : {}),
           lines: 0,
           state: snap,
         });
       }
-      const text = owner.tail(found.worker.id, lines);
+      const text = owner.tail(found.worker.id, wantLines);
       if (text === undefined) return officeError(`${found.worker.name} has no terminal to read (${found.worker.cloud ? 'a cloud worker: use office_worker_thread' : found.worker.status}).`);
       const shown = terminalText(text);
-      return officeResult(renderLookWithTerminal(`${found.worker.name} on floor ${found.number} (${found.floor.name})`, shown, '(its terminal is empty)', state), {
+      const snap = state ? slimWorkerInspection(state, { detail, includeSteps: wantSteps }) : undefined;
+      return officeResult(renderLookWithTerminal(`${found.worker.name} on floor ${found.number} (${found.floor.name})`, shown, '(its terminal is empty)', snap, { includeSteps: wantSteps, detail }), {
         worker: found.worker.id,
         floor: found.floor.id,
-        deepLink,
-        ...(state ? { state } : {}),
-        ...shown,
+        ...(deepLink ? { deepLink } : {}),
+        tail: wantLines,
+        truncated: Boolean(shown.truncated),
+        terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
+        ...(snap ? { state: snap } : {}),
       });
     },
   );

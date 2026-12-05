@@ -20,6 +20,7 @@ import { WhiteboardStore } from '../src/server/whiteboard.js';
 import { WorkerLabels } from '../src/server/worker-labels.js';
 import {
   buildWorkerInspection,
+  slimWorkerInspection,
   describeTaskLabel,
   formatForgeLines,
   formatProviderQuotas,
@@ -586,24 +587,56 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // 1. Inspecting a retrying subscription worker via worker_log (tail: 0) triggers recheckModels and surfaces cooldown + steps + PR/CI without terminal noise!
+  // 1. Inspecting a retrying subscription worker via worker_log (default tail: 0) triggers recheckModels and surfaces slimmed cooldown + steps + PR/CI without terminal noise!
   assert.equal(solExhausted, false);
-  const logZero = await leadConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket', tail: 0 } });
+  const logZero = await leadConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket' } });
   const logZeroText = (logZero.content as { text: string }[]).map((c) => c.text).join('\n');
+  const logZeroStruct = logZero.structuredContent as Record<string, unknown>;
   assert.equal(recheckCalls, 1, 'retrying subscription worker triggered throttled model recheck');
   assert.equal(solExhausted, true);
-  assert.doesNotMatch(logZeroText, /raw thinking noise/, 'tail: 0 omits raw terminal output');
+  assert.equal(logZeroStruct.tail, 0);
+  assert.equal('terminal' in logZeroStruct, false, 'default tail: 0 omits terminal field');
+  assert.equal('activity' in logZeroStruct, false, 'redundant top-level activity omitted');
+  assert.equal('action' in logZeroStruct, false, 'redundant top-level action omitted');
+  assert.equal('deepLink' in logZeroStruct, false, 'deepLink gated behind include: ["links"] / detail: "full"');
+  const logZeroInsp = logZeroStruct.inspection as Record<string, unknown>;
+  assert.equal('status' in logZeroInsp, false, 'status redundant with state');
+  assert.equal('taskLabel' in logZeroInsp, false, 'taskLabel omitted in compact mode');
+  assert.equal('lastActivityAt' in logZeroInsp, false, 'lastActivityAt omitted in compact mode');
+  assert.equal('lastOutputAt' in logZeroInsp, false, 'lastOutputAt omitted in compact mode');
+  assert.equal('retryingModel' in logZeroInsp, false, 'retryingModel omitted when modelStatus present');
+  assert.equal('windows' in (logZeroInsp.modelStatus as Record<string, unknown>), false, 'modelStatus.windows omitted in compact mode');
+  assert.equal(Array.isArray((logZeroInsp.plan as { steps?: unknown[] }).steps), true, 'plan.steps included when tail === 0');
+  assert.doesNotMatch(logZeroText, /raw thinking noise/, 'default tail: 0 omits raw terminal output');
   assert.match(logZeroText, /Model cooldown: Out of quota on 5-hour, resets in 42 min \(2026-04-17T22:42:00\.000Z\)/);
   assert.match(logZeroText, /Plan: 2\/4 · Wire office_look structured header/);
   assert.match(logZeroText, /\[>\] Wire office_look structured header/);
   assert.match(logZeroText, /Queued: 1 terminal queued \("Remember to keep webhook payloads untouched"\), 1 next-step notice/);
   assert.match(logZeroText, /PR #427 \(open, checks pass\)/);
   assert.match(logZeroText, /CI: Release #12 running \(1\/3 jobs · Checks\) on office\/sub1/);
-  assert.equal((logZero.structuredContent as Record<string, unknown>).terminal, null);
 
-  // 2. office_look with lines: 0 (structured-only) and lines: 5 (structured header + terminal)
-  const lookZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: 'Sprocket', lines: 0 } });
+  // worker_log with tail > 0 puts raw terminal in content[0].text only and emits { tail, truncated, terminalBytes } in structuredContent.
+  const logWithTail = await leadConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket', tail: 10 } });
+  const logWithTailText = (logWithTail.content as { text: string }[]).map((c) => c.text).join('\n');
+  const logWithTailStruct = logWithTail.structuredContent as Record<string, unknown>;
+  assert.match(logWithTailText, /Terminal:\nraw thinking noise \(10 lines of sub1\)/);
+  assert.equal('terminal' in logWithTailStruct, false, 'terminal text not duplicated in structuredContent');
+  assert.equal(logWithTailStruct.tail, 10);
+  assert.equal(logWithTailStruct.truncated, false);
+  assert.ok(typeof logWithTailStruct.terminalBytes === 'number' && (logWithTailStruct.terminalBytes as number) > 0);
+  assert.equal('steps' in ((logWithTailStruct.inspection as { plan?: Record<string, unknown> }).plan ?? {}), false, 'plan.steps omitted when scanning terminal scrollback');
+
+  const logFull = await leadConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket', detail: 'full' } });
+  const logFullStruct = logFull.structuredContent as Record<string, unknown>;
+  assert.ok(typeof logFullStruct.deepLink === 'string', 'detail: full includes deepLink');
+  assert.ok(Array.isArray((logFullStruct.inspection as { modelStatus?: { windows?: unknown[] } }).modelStatus?.windows), 'detail: full includes modelStatus.windows');
+
+  // 2. office_look defaults to lines: 0 (structured-only) for agent workers, and lines: 5 puts terminal in content only.
+  const lookZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: 'Sprocket' } });
   const lookZeroText = (lookZero.content as { text: string }[]).map((c) => c.text).join('\n');
+  const lookZeroStruct = lookZero.structuredContent as Record<string, unknown>;
+  assert.equal(lookZeroStruct.lines, 0);
+  assert.equal('deepLink' in lookZeroStruct, false);
   assert.doesNotMatch(lookZeroText, /raw thinking noise/);
   assert.match(lookZeroText, /Sprocket on floor 1 \(main\):/);
   assert.match(lookZeroText, /Model cooldown: Out of quota on 5-hour/);
@@ -611,24 +644,38 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
 
   const lookWithTerm = await botConn.client.callTool({ name: 'office_look', arguments: { name: 'Sprocket', lines: 5 } });
   const lookTermText = (lookWithTerm.content as { text: string }[]).map((c) => c.text).join('\n');
+  const lookTermStruct = lookWithTerm.structuredContent as Record<string, unknown>;
   assert.match(lookTermText, /Model cooldown: Out of quota on 5-hour[\s\S]*Terminal:\nraw thinking noise/);
+  assert.equal('text' in lookTermStruct, false, 'terminal text not duplicated in office_look structuredContent');
+  assert.equal(lookTermStruct.tail, 5);
+  assert.equal(lookTermStruct.truncated, false);
+  assert.ok(typeof lookTermStruct.terminalBytes === 'number' && (lookTermStruct.terminalBytes as number) > 0);
+  assert.equal('steps' in ((lookTermStruct.state as { plan?: Record<string, unknown> }).plan ?? {}), false);
 
-  const lookOrchZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: ORCHESTRATOR_ID, lines: 0 } });
+  const lookOrchZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: ORCHESTRATOR_ID } });
   assert.equal(lookOrchZero.isError, undefined);
   assert.match((lookOrchZero.content as { text: string }[])[0].text, /Orchestrator in Mission Control:\n\nState: idle/);
 
-  // 3. office_roster & team_status label provenance, updatedAt, and stale flag when Worker labels are turned off — while webhook payload stays clean!
+  // 3. office_roster compact default vs detail: full label provenance, updatedAt, and stale flag — while webhook payload stays clean!
   const rosterOn = await botConn.client.callTool({ name: 'office_roster', arguments: {} });
   const rosterOnText = (rosterOn.content as { text: string }[]).map((c) => c.text).join('\n');
   const updatedIso = new Date(NOW - 30_000).toISOString();
-  assert.match(rosterOnText, new RegExp(`Sprocket[\\s\\S]*Task: Worker Status: Surface cooldowns and plan steps \\[generated label, updated ${updatedIso}\\]`));
-  assert.match(rosterOnText, /Widget[\s\S]*Task: Fix MCP edges: Clean up error codes\n/);
+  assert.doesNotMatch(rosterOnText, /\[generated label/, 'compact office_roster omits generated label provenance');
+  assert.match(rosterOnText, /Sprocket[\s\S]*Task: Worker Status: Surface cooldowns and plan steps\n/);
+  assert.match(rosterOnText, /Widget[\s\S]*Task: Fix MCP edges: Clean up error codes/);
   assert.match(rosterOnText, /Pixel[\s\S]*Task: Audit docs: Check guide links/);
-  assert.doesNotMatch(rosterOnText, /stale \(worker labels off\)/);
+  assert.doesNotMatch(rosterOnText, /stale/);
 
-  // Turn Worker labels OFF -> generated labels are flagged stale in both office_roster and team_status!
+  // Turn Worker labels OFF -> compact surfaces [stale label] + taskLabelStale, while detail: full exposes full taskLabel provenance!
   labelsOn = false;
-  const rosterOff = await botConn.client.callTool({ name: 'office_roster', arguments: {} });
+  const rosterOffCompact = await botConn.client.callTool({ name: 'office_roster', arguments: {} });
+  const rosterOffCompactText = (rosterOffCompact.content as { text: string }[]).map((c) => c.text).join('\n');
+  assert.match(rosterOffCompactText, /Task: Worker Status: Surface cooldowns and plan steps \[stale label\]/);
+  const compactWorkers = (rosterOffCompact.structuredContent as { workers: Array<{ id: string; taskLabelStale?: true; taskLabel?: unknown }> }).workers;
+  assert.equal(compactWorkers.find((w) => w.id === 'sub1')!.taskLabelStale, true);
+  assert.equal('taskLabel' in compactWorkers.find((w) => w.id === 'sub1')!, false);
+
+  const rosterOff = await botConn.client.callTool({ name: 'office_roster', arguments: { detail: 'full' } });
   const rosterOffText = (rosterOff.content as { text: string }[]).map((c) => c.text).join('\n');
   assert.match(rosterOffText, new RegExp(`Task: Worker Status: Surface cooldowns and plan steps \\[generated label, stale \\(worker labels off\\), updated ${updatedIso}\\]`));
   const rosterWorkers = (rosterOff.structuredContent as { workers: ReturnType<typeof roster> }).workers;
@@ -683,6 +730,122 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
   assert.equal(summary.length, 3);
   assert.ok(formatProviderQuotas(summary).startsWith('Subscription quotas:\n'));
   assert.ok(formatWorkerInspection(team.inspectWorker(sub), { includeSteps: true }).includes('1. [x] Inspect DroidProxy control API'));
+});
+
+test('slimWorkerInspection projects compact fields, omits redundant metadata, and preserves full mode', () => {
+  const w = makeWorker('w1', {
+    name: 'Sprocket',
+    status: 'working',
+    model: SOL,
+    effort: 'high',
+    activity: 'Running tests',
+    todos: { done: 1, total: 3, current: 'Verify slimming' },
+    task: { name: 'Slim', summary: 'Trim payloads', generated: true, updatedAt: NOW - 15_000 },
+    worktree: { path: '.droid-office/worktrees/w1', branch: 'feat/slim', base: 'abc1234' },
+    pr: { number: 593, url: 'https://github.com/nikships/droid-office/pull/593' },
+  });
+  const resetAt = NOW + 30 * 60_000;
+  const full = buildWorkerInspection({
+    worker: w,
+    labelsOn: false,
+    runtime: {
+      todoSteps: [
+        { status: 'completed', content: 'Audit fields' },
+        { status: 'in_progress', content: 'Verify slimming' },
+        { status: 'pending', content: 'Open PR' },
+      ],
+      currentTool: { name: 'Execute', summary: 'npm test', at: NOW - 12_000 },
+      lastHookAt: NOW - 12_000,
+      lastOutputAt: NOW - 1_000,
+      queuedMessages: ['Check edge cases'],
+      queuedNotices: 1,
+    },
+    availability: { state: 'exhausted', until: resetAt, window: '5-hour' },
+    usage: {
+      provider: 'codex',
+      accounts: 1,
+      windows: [{ name: '5-hour', leftPercent: 0, resetsAt: resetAt }],
+      updatedAt: NOW - 5_000,
+      at: NOW,
+    },
+    pulls: [
+      {
+        number: 593,
+        title: 'feat: slim worker_log',
+        state: 'OPEN',
+        isDraft: false,
+        author: 'nik',
+        labels: [],
+        headRefName: 'feat/slim',
+        headRefOid: 'deadbeef1234567890',
+        baseRefName: 'main',
+        createdAt: '2026-04-17T21:50:00.000Z',
+        updatedAt: '2026-04-17T21:59:00.000Z',
+        additions: 50,
+        deletions: 10,
+        reviewDecision: '',
+        checks: 'pass',
+        body: '',
+        closes: [],
+        url: 'https://github.com/nikships/droid-office/pull/593',
+      },
+    ],
+    pipelines: {
+      available: true,
+      checkedAt: NOW,
+      runs: [
+        {
+          id: 900,
+          number: 42,
+          workflow: 'CI',
+          title: 'PR check',
+          state: 'running',
+          status: 'in_progress',
+          branch: 'feat/slim',
+          sha: 'deadbeef1234567890',
+          event: 'pull_request',
+          url: 'https://github.com/nikships/droid-office/actions/runs/900',
+          createdAt: '2026-04-17T21:55:00.000Z',
+          updatedAt: '2026-04-17T21:59:00.000Z',
+          jobs: { total: 3, done: 1, failed: 0, current: 'lint' },
+        },
+      ],
+      workflows: [],
+    },
+    now: NOW,
+  });
+
+  const compact = slimWorkerInspection(full, { detail: 'compact', includeSteps: false, omitQueued: true });
+  assert.equal('status' in compact, false);
+  assert.equal('taskLabel' in compact, false);
+  assert.equal((compact as { taskLabelStale?: true }).taskLabelStale, true);
+  assert.equal('lastActivityAt' in compact, false);
+  assert.equal('lastOutputAt' in compact, false);
+  assert.equal('queued' in compact, false);
+  assert.equal('queuedMessages' in compact, false);
+  assert.equal('startedAt' in (compact.currentTool as Record<string, unknown>), false);
+  assert.equal(compact.currentTool?.runningForMs, 12_000);
+  assert.equal('windows' in (compact.modelStatus as Record<string, unknown>), false);
+  assert.equal('steps' in (compact.plan as Record<string, unknown>), false);
+  assert.deepEqual(compact.pr, { number: 593, url: 'https://github.com/nikships/droid-office/pull/593', state: 'open', checks: 'pass' });
+  assert.deepEqual(compact.ci, {
+    number: 42,
+    workflow: 'CI',
+    state: 'running',
+    branch: 'feat/slim',
+    url: 'https://github.com/nikships/droid-office/actions/runs/900',
+    jobs: { total: 3, done: 1, failed: 0, current: 'lint' },
+  });
+
+  const compactWithSteps = slimWorkerInspection(full, { detail: 'compact', includeSteps: true, omitQueued: false });
+  assert.equal(compactWithSteps.plan?.steps?.length, 3);
+  assert.equal((compactWithSteps as { queuedMessages?: { terminal: number } }).queuedMessages?.terminal, 1);
+
+  const fullProj = slimWorkerInspection(full, { detail: 'full', includeSteps: true, omitQueued: false });
+  assert.equal((fullProj as { status?: string }).status, 'working');
+  assert.equal((fullProj as { taskLabel?: { stale?: true } }).taskLabel?.stale, true);
+  assert.equal(fullProj.modelStatus?.windows?.length, 1);
+  assert.equal((fullProj.pr as { headSha?: string }).headSha, 'deadbeef1234567890');
 });
 
 test("a model names the quota row it draws on, by that row's name", () => {

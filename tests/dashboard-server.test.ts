@@ -361,9 +361,9 @@ test('the Orchestrator finds Mission Control in office_roster and may read only 
   const roster = await call('office_roster');
   assert.equal(roster.error, false, roster.text);
   assert.match(roster.text, /\n\nMission Control\n {2}Orchestrator \(orchestrator\) \[you, orchestrator\], Mission Control, /);
-  const mission = roster.data.mission as { worker: { id: string } }[];
+  const mission = roster.data.mission as { id: string; name: string; status: string; teamCount: number }[];
   assert.deepEqual(
-    mission.map((a) => a.worker.id),
+    mission.map((a) => a.id),
     [ORCHESTRATOR_ID],
   );
   const look = await call('office_look', { name: ORCHESTRATOR_ID });

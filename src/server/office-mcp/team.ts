@@ -9,7 +9,7 @@ import { formatOtherFloorWorkers, type OtherFloorWorker } from '../floor-watch.j
 import { formatImageLines, OfficeImageStore, type StoredImageMeta } from '../office-images.js';
 import { isSubscriptionModel, paceWords, type UsagePace } from '../../shared/subscriptions.js';
 import { benchmarkWords } from '../../shared/benchmarks.js';
-import { briefAge, formatForgeLines, formatProviderQuotas, formatTaskTag, formatWorkerInspection, modelPlanName, shortIso, type ProviderQuotaSummary, type WorkerInspection } from '../worker-status.js';
+import { briefAge, formatForgeLines, formatProviderQuotas, formatTaskTag, formatWorkerInspection, modelPlanName, shortIso, slimWorkerInspection, type ProviderQuotaSummary, type WorkerInspection } from '../worker-status.js';
 import { hasOwnerAccess } from './owner.js';
 import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
 import { enrichTeamReplyBody, floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
@@ -513,22 +513,53 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'worker_log',
-      description: 'Read your subagent’s structured state (plan, tool, model cooldown, PR/CI) and recent terminal output (0–400 lines, capped at 48 KB; pass tail: 0 for structured state only), read-only.',
+      description:
+        'Read your subagent’s structured state (plan, tool, model cooldown, PR/CI) and optional terminal tail (default tail: 0 = structured state only; pass tail: 1–400 for raw terminal output in text, capped at 48 KB), read-only.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
-        tail: z.number().int().min(0).max(400).default(80).describe('Recent terminal lines (default 80, max 400; 0 for structured worker state only).'),
+        tail: z.number().int().min(0).max(400).default(0).describe('Recent terminal lines (default 0 = structured state only, max 400).'),
+        detail: z.enum(['compact', 'full']).default('compact').describe('compact (default) or full inspection fields.'),
+        include: z
+          .array(z.enum(['steps', 'links']))
+          .max(2)
+          .optional()
+          .describe('Optional extra fields in compact mode: steps (plan.steps[] with tail > 0), links (deepLink).'),
       }),
       annotations: readOnly,
     },
     officeAccess.team,
     async (args, caller) => {
       if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      return replyFor(caller, await command(caller, { action: 'log', ...args }), (body) => {
-        const state = body.inspection as WorkerInspection | undefined;
-        if (body.tail === 0 && state) return formatWorkerInspection(state, { includeSteps: true });
-        if (state) return `${formatWorkerInspection(state)}\n\nTerminal:\n${body.terminal ?? 'Terminal unavailable.'}${body.truncated ? '\n[Truncated]' : ''}`;
-        return `${body.activity ? `Doing: ${body.activity}\n` : ''}${body.terminal ?? 'Terminal unavailable.'}${body.truncated ? '\n[Truncated]' : ''}`;
+      const result = await command(caller, { action: 'log', worker: args.worker, floor: args.floor, tail: args.tail });
+      if (result.status >= 400) return reply(result, () => '');
+      const body = result.body;
+      const full = args.detail === 'full';
+      const wantLinks = full || Boolean(args.include?.includes('links'));
+      const wantSteps = full || args.tail === 0 || Boolean(args.include?.includes('steps'));
+      const rawInspection = body.inspection as WorkerInspection | undefined;
+      const queuedMessages = body.queuedMessages;
+      const blockingTool = body.blockingTool;
+      const rawTerminal = typeof body.terminal === 'string' ? body.terminal : null;
+      const truncated = body.truncated === true;
+      const inspection = rawInspection ? slimWorkerInspection(rawInspection, { detail: args.detail, includeSteps: wantSteps, omitQueued: Boolean(queuedMessages) }) : undefined;
+      const textOut =
+        args.tail === 0 && inspection
+          ? formatWorkerInspection(inspection, { includeSteps: wantSteps, detail: args.detail })
+          : inspection
+            ? `${formatWorkerInspection(inspection, { includeSteps: wantSteps, detail: args.detail })}\n\nTerminal:\n${rawTerminal ?? 'Terminal unavailable.'}${truncated ? '\n[Truncated]' : ''}`
+            : `${body.activity ? `Doing: ${body.activity}\n` : ''}${rawTerminal ?? 'Terminal unavailable.'}${truncated ? '\n[Truncated]' : ''}`;
+      const bodyFloor = typeof body.floor === 'string' && body.floor ? body.floor : caller.floor?.id;
+      const workerId = typeof body.worker === 'string' ? body.worker : undefined;
+      return officeResult(textOut, {
+        ...(workerId ? { worker: workerId } : {}),
+        ...(typeof body.floor === 'string' ? { floor: body.floor } : {}),
+        tail: args.tail,
+        ...(args.tail > 0 ? { truncated, terminalBytes: rawTerminal !== null ? Buffer.byteLength(rawTerminal, 'utf8') : 0 } : {}),
+        ...(queuedMessages ? { queuedMessages } : {}),
+        ...(blockingTool ? { blockingTool } : {}),
+        ...(inspection ? { inspection } : {}),
+        ...(wantLinks && workerId ? { deepLink: workerDeepLink(workerId, bodyFloor || undefined, mcpDeepLinkBase(deps)) } : {}),
       });
     },
   );

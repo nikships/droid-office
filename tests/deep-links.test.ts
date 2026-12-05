@@ -325,7 +325,15 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
   const floorsStruct = floorsRes.structuredContent as { floors: Array<{ id: string; deepLink: string }> };
   assert.equal(floorsStruct.floors[0]?.deepLink, `${TAILNET_BASE}/open/floor/alpha`);
 
-  const rosterRes = await botClient.callTool({ name: 'office_roster', arguments: {} });
+  const rosterDefault = await botClient.callTool({ name: 'office_roster', arguments: {} });
+  const rosterDefaultStruct = rosterDefault.structuredContent as {
+    floors: Array<{ id: string; deepLink?: string }>;
+    workers: Array<{ id: string; deepLink?: string }>;
+  };
+  assert.equal(rosterDefaultStruct.floors[0]?.deepLink, undefined);
+  assert.equal(rosterDefaultStruct.workers.find((w) => w.id === 'lead-1')?.deepLink, undefined);
+
+  const rosterRes = await botClient.callTool({ name: 'office_roster', arguments: { include: ['links'] } });
   const rosterStruct = rosterRes.structuredContent as {
     floors: Array<{ id: string; deepLink: string }>;
     workers: Array<{ id: string; deepLink: string; questionDeepLink?: string }>;
@@ -333,7 +341,9 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
   assert.equal(rosterStruct.floors[0]?.deepLink, `${TAILNET_BASE}/open/floor/alpha`);
   assert.equal(rosterStruct.workers.find((w) => w.id === 'lead-1')?.deepLink, `${TAILNET_BASE}/open/worker/lead-1?floor=alpha`);
 
-  const lookRes = await botClient.callTool({ name: 'office_look', arguments: { worker: 'lead-1', lines: 5 } });
+  const lookDefault = await botClient.callTool({ name: 'office_look', arguments: { worker: 'lead-1', lines: 5 } });
+  assert.equal((lookDefault.structuredContent as { deepLink?: string }).deepLink, undefined);
+  const lookRes = await botClient.callTool({ name: 'office_look', arguments: { worker: 'lead-1', lines: 5, include: ['links'] } });
   assert.equal((lookRes.structuredContent as { deepLink?: string }).deepLink, `${TAILNET_BASE}/open/worker/lead-1?floor=alpha`);
 
   // 2. team_hire, team_message, team_watch, worker_log
@@ -368,9 +378,14 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
   const watchStruct = watchRes.structuredContent as { watching: Array<{ id: string; deepLink: string }> };
   assert.equal(watchStruct.watching.find((w) => w.id === 'ind-1')?.deepLink, `${TAILNET_BASE}/open/worker/ind-1?floor=alpha`);
 
-  const logRes = await botClient.callTool({
+  const logDefault = await botClient.callTool({
     name: 'worker_log',
     arguments: { worker: subId, floor: 'alpha', tail: 0 },
+  });
+  assert.equal((logDefault.structuredContent as { deepLink?: string }).deepLink, undefined);
+  const logRes = await botClient.callTool({
+    name: 'worker_log',
+    arguments: { worker: subId, floor: 'alpha', tail: 0, include: ['links'] },
   });
   assert.equal((logRes.structuredContent as { deepLink: string }).deepLink, `${TAILNET_BASE}/open/worker/${subId}?floor=alpha`);
 
