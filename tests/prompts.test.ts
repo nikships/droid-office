@@ -402,9 +402,9 @@ test('worker prompts do not confine workers to their starting checkout or worksp
 
 test('message delivery says what each flag does, for leads and the Orchestrator', () => {
   const delivery = MESSAGE_DELIVERY.join(' ');
-  for (const flag of [/`queue: true`/, /`urgent: true`/, /blocking command/]) assert.match(delivery, flag, 'each flag and blocking commands are explained');
+  for (const flag of [/`urgent: true`/, /blocking command/]) assert.match(delivery, flag, 'each flag and blocking commands are explained');
   assert.match(MESSAGE_REPLY, /`delivery`/, 'the reply explains its delivery values');
-  for (const stale of [/interrupts blocking commands/, /steers at the next step/, /queue: true` waits for turn end/, /goes in as a new turn right away/]) {
+  for (const stale of [/interrupts blocking commands/, /steers at the next step/, /queue: true/, /worker_queue/, /goes in as a new turn right away/]) {
     assert.doesNotMatch(delivery, stale);
     assert.doesNotMatch(PROMPTS['orchestrator.system'].text, stale);
     assert.doesNotMatch(INSTRUCTIONS, stale);
