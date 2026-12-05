@@ -211,8 +211,11 @@ test('subagents read sibling context and publish areas, while leads can steer a 
   assert.equal(board.body.members.length, 2);
   assert.deepEqual(board.body.members[0].areas, ['src/shared/api.ts']);
   assert.match(board.output, /Shared API changed/);
-  for (const verbose of [false, true]) {
-    const status = await r.call(r.lead, 'team_status', { verbose });
+  const compactStatus = await r.call(r.lead, 'team_status');
+  assert.equal(compactStatus.body.workers[0].areas, undefined, 'areas are gated behind include: ["notes"]');
+  assert.equal(compactStatus.body.workers[0].note, undefined, 'note is gated behind include: ["notes"]');
+  for (const opts of [{ include: ['notes'] }, { verbose: true }]) {
+    const status = await r.call(r.lead, 'team_status', opts);
     assert.deepEqual(status.body.workers[0].areas, ['src/shared/api.ts']);
     assert.equal(status.body.workers[0].note.text, 'Shared API changed.');
     assert.match(status.output, /Areas: src\/shared\/api.ts/);
@@ -223,7 +226,7 @@ test('subagents read sibling context and publish areas, while leads can steer a 
   assert.deepEqual(resultBoard.body.members[0].result, { status: 'partial', summary: 'API is ready; callers remain.' });
   assert.equal(resultBoard.body.members[0].report.summary, 'API is ready; callers remain.');
   assert.match(resultBoard.output, /Latest report \(partial\): API is ready; callers remain/);
-  const waited = await r.call(r.lead, 'team_wait', { timeoutSec: 1 });
+  const waited = await r.call(r.lead, 'team_wait', { timeoutSec: 1, sections: ['events', 'questions', 'workers'], include: ['notes'] });
   assert.deepEqual(waited.body.workers[0].areas, ['src/shared/api.ts']);
   assert.match(waited.output, /Note: Shared API changed/);
   const subset = await r.call(r.lead, 'team_message', { workers: ['Pixel'], text: 'Use options.' });
@@ -467,30 +470,36 @@ test('status snapshots include work, last report and bounded optional terminals;
   assert.match(report.output, /Reported to Nibble.*End your turn/);
   r.set('sub1', 'done');
   r.set('sub2', 'needs_input', { activity: 'Allow this command?' });
-  assert.deepEqual((await r.call(other, 'team', { action: 'status' })).body.events, []);
-  const result = await r.status({ name: 'pIxEl', lines: 2 });
-  assert.equal(result.body.team.length, 1);
-  const member = result.body.team[0];
+  assert.deepEqual((await r.call(other, 'team', { action: 'status' })).body.news, []);
+  const result = await r.status({ name: 'pIxEl', lines: 2, detail: 'full' });
+  assert.equal(result.body.workers.length, 1);
+  const member = result.body.workers[0];
   assert.equal(member.model, 'glm-5.3-flash');
   assert.equal(member.effort, 'low');
-  assert.equal(member.activity, 'Editing login.ts');
-  assert.equal(member.report.text, 'Fixed it.\nCommit abc');
+  assert.equal(member.doing, 'Editing login.ts');
+  assert.equal(member.lastReportText, 'Fixed it.\nCommit abc');
   assert.equal(member.terminal, 'line 1\nline 2');
   assert.deepEqual(r.tails, [['sub1', 2]]);
   assert.deepEqual(
-    result.body.events.map((e: Record<string, unknown>) => e.kind),
+    result.body.news.map((e: Record<string, unknown>) => e.kind),
     ['report', 'needs_input'],
   );
   assert.match(result.output, /Byte needs someone to answer in its own terminal/);
   assert.match(result.output, /someone must answer at its desk/);
-  assert.deepEqual((await r.status()).body.events, []);
+  assert.deepEqual((await r.status()).body.news, []);
   assert.equal(r.tails.length, 1, 'terminal reads are opt-in');
+  await r.status({ lines: 0 });
+  assert.equal(r.tails.length, 1, 'lines: 0 omits terminal reads');
   await r.status({ lines: 400 });
-  assert.deepEqual(r.tails.slice(1), [
-    ['sub1', 400],
-    ['sub2', 400],
-  ]);
-  for (const lines of [0, 401, 1.5]) assert.equal((await r.status({ lines })).isError, true);
+  assert.deepEqual(
+    r.tails.slice(1),
+    [
+      ['sub1', 40],
+      ['sub2', 40],
+    ],
+    'multi-worker lines is capped at 40 per worker when worker is omitted',
+  );
+  for (const lines of [-1, 401, 1.5]) assert.equal((await r.status({ lines })).isError, true);
   r.set('sub1', 'starting');
   assert.match((await r.status({ name: 'Pixel', lines: 1 })).output, /no terminal yet/);
   const wrong = await r.status({ name: 'Gizmo' });
@@ -513,16 +522,16 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.match(sent.output, /final report \(progress left out\)/);
   r.set('sub1', 'done');
 
-  const full = await r.status({ name: 'Pixel' });
-  const member = full.body.team[0];
+  const full = await r.status({ name: 'Pixel', detail: 'full' });
+  const member = full.body.workers[0];
   assert.equal(member.status, 'done', 'its turn really ended');
   assert.equal(member.state, 'done');
-  assert.equal(member.report.progress, true);
+  assert.equal(member.lastReportKind, 'progress');
   assert.match(full.output, /Idle for 0 minutes\.\\nNot finished: its turn ended after a progress report, and it waits on its own background work/);
   assert.match(full.output, /Last progress report:\\nItems 1-3 committed/);
   assert.match(full.output, /Worker progress report from Pixel \(not finished; its turn ended waiting on its own background work, which wakes it\)/);
   assert.deepEqual(
-    full.body.events.map((e: Record<string, unknown>) => [e.kind, e.progress]),
+    full.body.news.map((e: Record<string, unknown>) => [e.kind, e.progress]),
     [['report', true]],
   );
 
@@ -530,7 +539,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   const compact = await r.call(r.lead, 'team_status', { verbose: false });
   assert.equal(compact.body.workers[0].lastReportKind, 'progress');
   assert.equal(compact.body.workers[0].awaitingJob, true);
-  assert.match(compact.output, /Pixel \(sub1\) done \(not finished: its progress report says it waits on its own background work\)/);
+  assert.match(compact.output, /Pixel \(sub1\) done \(not finished: awaiting job\)/);
   const got = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   assert.equal(got.body.report.progress, true);
   assert.match(got.output, /Progress report \(not finished\) team:floor:\d+ from Pixel/);
@@ -538,13 +547,13 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   // Woken by its job, a turn that ends without a report is no longer waiting on it.
   r.set('sub1', 'working');
   r.set('sub1', 'done');
-  const woken = await r.status({ name: 'Pixel' });
-  assert.equal(woken.body.team[0].report.progress, true, 'its last report is still the progress report');
-  assert.equal(woken.body.team[0].awaitingJob, undefined);
+  const woken = await r.status({ name: 'Pixel', detail: 'full' });
+  assert.equal(woken.body.workers[0].lastReportKind, 'progress', 'its last report is still the progress report');
+  assert.equal(woken.body.workers[0].awaitingJob, undefined);
   assert.doesNotMatch(woken.output, /Not finished/);
   const wokenCompact = await r.call(r.lead, 'team_status', { verbose: false });
   assert.equal(wokenCompact.body.workers[0].awaitingJob, undefined);
-  assert.doesNotMatch(wokenCompact.output, /not finished: its progress report/);
+  assert.doesNotMatch(wokenCompact.output, /not finished: awaiting job/);
 
   // It finishes with a final report: done again, and nothing says unfinished.
   r.set('sub1', 'working');
@@ -552,8 +561,8 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.match(final.output, /Reported to Nibble\. End your turn now/);
   assert.equal(final.body.progress, undefined);
   r.set('sub1', 'done');
-  const after = await r.status({ name: 'Pixel' });
-  assert.equal(after.body.team[0].report.progress, undefined);
+  const after = await r.status({ name: 'Pixel', detail: 'full' });
+  assert.equal(after.body.workers[0].lastReportKind, 'report');
   assert.doesNotMatch(after.output, /Not finished/);
   assert.match(after.output, /Last report:\\nRebuild passed/);
 });
@@ -573,10 +582,10 @@ test('status delivers questions, finished turns, stops and departures without wa
     (await r.lead.listTools()).tools.some((tool) => tool.name === 'team'),
     'final news remains readable after the last subagent leaves and hiring is off',
   );
-  const result = await r.status();
-  assert.deepEqual(result.body.team, []);
+  const result = await r.status({ detail: 'full' });
+  assert.deepEqual(result.body.workers, []);
   assert.deepEqual(
-    result.body.events.map((e: Record<string, unknown>) => e.kind),
+    result.body.news.map((e: Record<string, unknown>) => e.kind),
     ['question', 'done', 'stopped', 'left'],
   );
   assert.match(result.output, /Worker question from Pixel/);
@@ -585,7 +594,7 @@ test('status delivers questions, finished turns, stops and departures without wa
   assert.match(result.output, /left the floor/);
   assert.ok(!(await r.lead.listTools()).tools.some((tool) => tool.name === 'team'), 'the former lead loses team access after draining final news');
   r.settings.on = true;
-  assert.deepEqual((await r.status()).body.events, []);
+  assert.deepEqual((await r.status()).body.news, []);
   assert.deepEqual(r.prompts, [], 'Wake the lead is off');
 });
 
@@ -610,7 +619,7 @@ test('message and dismiss enforce ownership and give readable delivery and clean
   assert.equal(r.people.has('sub1'), false);
   const after = (await r.status()).output;
   assert.doesNotMatch(after, /Pixel left the floor/);
-  assert.match(after, /No unread team news/);
+  assert.match(after, /No team news/);
 });
 
 test('status says when the owner sent a subagent home', async (t) => {
@@ -620,7 +629,7 @@ test('status says when the owner sent a subagent home', async (t) => {
     r.people.delete('sub1');
     r.team.onWorkerGone('sub1');
   });
-  assert.match((await r.status()).output, /Office status: Pixel was sent home by the owner\./);
+  assert.match((await r.status({ detail: 'full' })).output, /Office status: Pixel was sent home by the owner\./);
 });
 
 test('hire reports runtime capacity refusal and non-git worktree guidance', async (t) => {
@@ -657,7 +666,7 @@ test('team tool schemas reject missing text and unsupported values before hiring
   assert.equal((await r.call(sub, 'team_report', { text: '' })).isError, true);
   assert.equal((await r.call(sub, 'team_report', { text: 'Which?', question: 'true' })).isError, true);
   assert.equal((await r.call(r.lead, 'team', { action: 'wait' })).isError, true);
-  assert.deepEqual((await r.status()).body.events, []);
+  assert.deepEqual((await r.status()).body.news, []);
 });
 
 test('MCP team_report and team_review surface structured results and review verdicts across status and report_get', async (t) => {
@@ -695,10 +704,12 @@ test('MCP team_report and team_review surface structured results and review verd
   assert.match(r.prompts[0][1], /Review verdict: request_changes/);
 
   const compact = await r.call(r.lead, 'team_status', { verbose: false });
-  assert.equal(compact.body.workers[0].result.status, 'partial');
-  assert.equal(compact.body.workers[0].review.verdict, 'request_changes');
+  assert.equal(compact.body.workers[0].resultStatus, 'partial');
+  assert.equal(compact.body.workers[0].reviewVerdict, 'request_changes');
+  assert.equal(compact.body.workers[0].result, undefined);
+  assert.equal(compact.body.workers[0].review, undefined);
   assert.match(compact.output, /Last report \(partial\)/);
-  assert.match(compact.output, /Review: request_changes by Nibble/);
+  assert.match(compact.output, /Review: request_changes/);
 
   const got = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   assert.equal(got.body.report.result.status, 'partial');
@@ -719,7 +730,7 @@ test('MCP team_report and team_review surface structured results and review verd
   assert.equal(approved.isError, undefined);
   assert.match(approved.output, /Recorded approve review on Pixel's report\."/);
   assert.equal(r.prompts.length, 1, 'approve does not send a follow-up message');
-  const fullStatus = await r.call(r.lead, 'team_status');
+  const fullStatus = await r.call(r.lead, 'team_status', { detail: 'full' });
   assert.equal(fullStatus.body.workers[0].result.status, 'ok');
   assert.equal(fullStatus.body.workers[0].review.verdict, 'approve');
   assert.match(fullStatus.output, /Review \(approve by Nibble\): Verified diff and tests\./);
@@ -728,7 +739,7 @@ test('MCP team_report and team_review surface structured results and review verd
   r.set('sub1', 'working', { pr: { number: 409, url: 'https://github.com/nikships/droid-office/pull/409' } });
   const mcpTopUrl = await r.call(sub, 'team_report', { text: 'New PR', prUrl: 'https://github.com/nikships/droid-office/pull/413' });
   assert.equal(mcpTopUrl.body.result.artifacts.prNumber, 413);
-  assert.equal((await r.call(r.lead, 'team_status', { verbose: false })).body.workers[0].result.artifacts.prNumber, 413);
+  assert.equal((await r.call(r.lead, 'team_status', { include: ['reports'] })).body.workers[0].result.artifacts.prNumber, 413);
 
   const mcpArtifactUrl = await r.call(sub, 'team_report', {
     text: 'New PR via artifacts',

@@ -12,9 +12,32 @@ import { benchmarkWords } from '../../shared/benchmarks.js';
 import { briefAge, formatForgeLines, formatProviderQuotas, formatTaskTag, formatWorkerInspection, modelPlanName, shortIso, type ProviderQuotaSummary, type WorkerInspection } from '../worker-status.js';
 import { hasOwnerAccess } from './owner.js';
 import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
-import { enrichTeamReplyBody, floorDeepLink, mcpDeepLinkBase, withCompactWorkerDeepLink, withMemberDeepLink, withOtherWorkerDeepLink, workerDeepLink } from './deep-links.js';
+import { enrichTeamReplyBody, floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
-import { compactEvent, compactEventText, compactWorker, compactWorkerText, cursorOf, EVENT_FILTERS, eventKinds, floorArg, parseCursor, resultDetailLines, withImageOrigin } from './team-events.js';
+import {
+  compactEvent,
+  compactEventText,
+  compactFloorWorker,
+  compactFloorWorkersText,
+  compactWorker,
+  compactWorkerText,
+  cursorOf,
+  DEFAULT_STATUS_SECTIONS,
+  DETAIL_LEVELS,
+  EVENT_FILTERS,
+  eventKinds,
+  floorArg,
+  parseCursor,
+  resolveDetail,
+  resultDetailLines,
+  STATUS_INCLUDE_GROUPS,
+  STATUS_SECTIONS,
+  withImageOrigin,
+  type CompactOptions,
+  type DetailLevel,
+  type StatusIncludeGroup,
+  type StatusSection,
+} from './team-events.js';
 
 export const ACTIVE_LEAD_GUIDE = `Subagents are real workers with their own terminals and (by default) git worktrees reporting to you, their lead.
 Have task-authored prerequisites committed BEFORE hiring (worktrees see committed state only; leave unrelated changes untouched). Hire one fresh subagent per task, only as many as independent scopes need. Independent scopes touch separate files: assign single-writer edit ownership in each brief, plus goal, dependency context, boundaries, checks and delivery; sibling files can be referenced as read-only context. Subagents share areas/findings via team_board and team_note. Continue a subagent's committed work via from / task.baseBranch set to worker:<name/id> or its absolute worktree path; floor leads omit from for their own current HEAD.
@@ -175,68 +198,80 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     result.status >= 400 ? reply(result, describe) : reply({ ...result, body: enrichTeamReplyBody(result.body, caller.floor?.id, mcpDeepLinkBase(deps)) }, describe);
   /** The team that answers for the office's models: the caller's floor, or for a building agent the first open one. */
   const modelsTeam = (caller: OfficeMcpCaller) => caller.floor?.team ?? deps.remote?.floors()[0]?.team;
-  const statusText = (body: Record<string, unknown>, imageOrigin?: string) => {
-    const members = body.team as TeamMember[];
-    const otherWorkers = body.otherWorkers as OtherFloorWorker[] | undefined;
-    const news = body.events as TeamEvent[];
-    const otherBlock = otherWorkers?.length ? [formatOtherFloorWorkers(otherWorkers, true).join('\n')] : [];
-    return [
-      ...(members.length ? members.map((m) => memberText(m, imageOrigin)) : ['You have no subagents.']),
-      ...otherBlock,
-      news.length ? `News since your last status call:\n${news.map((e) => eventText(e, imageOrigin)).join('\n\n')}` : 'No unread team news.',
-    ].join('\n\n');
-  };
   const statusOptions = {
-    verbose: z.boolean().optional().describe('false for compact summaries; omit/true for full text.'),
+    detail: z.enum(DETAIL_LEVELS).optional().describe('compact (default) or full (includes all field groups and full report/event text).'),
+    include: z.array(z.enum(STATUS_INCLUDE_GROUPS)).min(1).max(STATUS_INCLUDE_GROUPS.length).optional().describe('Extra field groups in compact mode: tools, forge, notes, paths, reports, links.'),
+    sections: z.array(z.enum(STATUS_SECTIONS)).min(1).max(STATUS_SECTIONS.length).optional().describe('Sections to return (default: workers, news; add floor for other floor workers; checkout warnings always surface).'),
+    verbose: z.boolean().optional().describe('Deprecated alias for detail (true -> full, false -> compact).'),
     since: z.string().trim().min(1).max(4000).optional().describe('Cursor or team:<floor>:<seq> id.'),
     kinds: z.array(z.enum(EVENT_FILTERS)).min(1).max(EVENT_FILTERS.length).optional().describe('Event kind filter (reuse cursor with same kinds).'),
   };
-  const status = async (caller: OfficeMcpCaller, args: { worker?: string; floor?: string; lines?: number; verbose?: boolean; since?: string; kinds?: (typeof EVENT_FILTERS)[number][] }) => {
+  const status = async (
+    caller: OfficeMcpCaller,
+    args: {
+      worker?: string;
+      floor?: string;
+      lines?: number;
+      detail?: DetailLevel;
+      include?: StatusIncludeGroup[];
+      sections?: StatusSection[];
+      verbose?: boolean;
+      since?: string;
+      kinds?: (typeof EVENT_FILTERS)[number][];
+    },
+  ) => {
     const own = caller.floor?.id ?? '';
     const cursor = args.since === undefined ? undefined : parseCursor(args.since, caller.floor?.id);
     if (args.since !== undefined && !cursor) return officeError('since takes the cursor from an earlier team status or team_wait, or one team:<floor>:<seq> event id.');
     const kinds = eventKinds(args.kinds);
-    const request = { action: 'status', worker: args.worker, lines: args.lines, floor: args.floor, ...(kinds ? { kinds: [...kinds] } : {}) };
+    const effectiveLines = args.lines && args.lines > 0 ? (args.worker ? args.lines : Math.min(args.lines, 40)) : undefined;
+    const request = { action: 'status', worker: args.worker, lines: effectiveLines, floor: args.floor, ...(kinds ? { kinds: [...kinds] } : {}) };
     const remote = caller.building ? deps.remote : undefined;
     const imageOrigin = caller.remoteOrigin ?? (deps.images ?? deps.remote?.images)?.origin();
     const result = remote
       ? await remote.team(caller.worker, { ...request, ...(cursor ? { since: Object.fromEntries(cursor) } : {}) })
       : await ownFloor(caller).team.handle(caller.worker, { ...request, ...(cursor ? { since: cursor.get(own) } : {}) });
-    if (result.status >= 400) return reply(result, (b) => statusText(b, imageOrigin));
-    const { team, events, latest, otherWorkers, ...rest } = result.body as {
-      team: (TeamMember & { floor?: string })[];
+    if (result.status >= 400) return reply(result, () => '');
+    const { team, events, latest, otherWorkers } = result.body as {
+      team: (TeamMember & { floor?: string; terminal?: string; terminalUnavailable?: string })[];
       otherWorkers?: OtherFloorWorker[];
       events: (TeamEvent & { floor?: string })[];
       latest: number | Record<string, number>;
     };
+    const detail = resolveDetail(args.detail, args.verbose);
+    const full = detail === 'full';
+    const sections = new Set<StatusSection>(args.sections ?? DEFAULT_STATUS_SECTIONS);
+    const multiFloor = Boolean(caller.building) || (typeof latest === 'object' && Object.keys(latest).length > 1);
     const linkBase = mcpDeepLinkBase(deps);
-    const enrichedTeam = team.map((m) => {
-      const withImages = m.report?.images?.length ? { ...m, report: { ...m.report, images: withImageOrigin(m.report.images, imageOrigin) } } : m;
-      return withMemberDeepLink(withImages, own || undefined, linkBase);
-    });
-    const enrichedEvents = events.map((e) => (e.images?.length ? { ...e, images: withImageOrigin(e.images, imageOrigin) } : e));
-    const workers = team.map((m) => withCompactWorkerDeepLink(compactWorker(m, m.floor ?? own, imageOrigin), linkBase));
-    const enrichedFloorWorkers = otherWorkers?.map((o) => withOtherWorkerDeepLink(o, own || undefined, linkBase));
-    const news = events.map((e) => compactEvent(e, e.floor ?? own, args.verbose === true, imageOrigin));
+    const compactOpts: CompactOptions = { detail, include: args.include, multiFloor, imageOrigin, linkBase };
+    const workers = sections.has('workers') ? team.map((m) => compactWorker(m, m.floor ?? own, compactOpts)) : undefined;
+    const visibleOtherWorkers = sections.has('floor') ? otherWorkers : otherWorkers?.filter((o) => o.warnings?.length);
+    const floorWorkers = visibleOtherWorkers?.length ? visibleOtherWorkers.map((o) => compactFloorWorker(o, own || undefined, compactOpts)) : undefined;
+    const news = sections.has('news') ? events.map((e) => compactEvent(e, e.floor ?? own, compactOpts)) : undefined;
     const position = cursorOf(typeof latest === 'number' ? { [own]: latest } : latest);
-    if (args.verbose === false)
-      return officeResult(
-        [
-          ...(workers.length ? workers.map(compactWorkerText) : ['You have no subagents.']),
-          ...(otherWorkers?.length ? formatOtherFloorWorkers(otherWorkers, false) : []),
-          ...(news.length ? news.map(compactEventText) : ['No team news.']),
-          `Cursor: ${position}`,
-        ].join('\n'),
-        {
-          ...rest,
-          workers,
-          ...(enrichedFloorWorkers?.length ? { floorWorkers: enrichedFloorWorkers } : {}),
-          news,
-          cursor: position,
-        },
-      );
-    const enrichedBody = { ...result.body, team: enrichedTeam, events: enrichedEvents };
-    return officeResult(statusText(enrichedBody, imageOrigin), { ...enrichedBody, workers, ...(enrichedFloorWorkers?.length ? { floorWorkers: enrichedFloorWorkers } : {}), news, cursor: position });
+    const structured = {
+      ...(workers !== undefined ? { workers } : {}),
+      ...(floorWorkers?.length ? { floorWorkers } : {}),
+      ...(news !== undefined ? { news } : {}),
+      cursor: position,
+    };
+    if (full) {
+      const blocks: string[] = [];
+      if (sections.has('workers')) blocks.push(...(team.length ? team.map((m) => memberText(m, imageOrigin)) : ['You have no subagents.']));
+      if (visibleOtherWorkers?.length) blocks.push(formatOtherFloorWorkers(visibleOtherWorkers, true).join('\n'));
+      if (sections.has('news')) blocks.push(events.length ? `News since your last status call:\n${events.map((e) => eventText(e, imageOrigin)).join('\n\n')}` : 'No unread team news.');
+      blocks.push(`Cursor: ${position}`);
+      return officeResult(blocks.join('\n\n'), structured);
+    }
+    return officeResult(
+      [
+        ...(workers !== undefined ? (workers.length ? workers.map(compactWorkerText) : ['You have no subagents.']) : []),
+        ...(floorWorkers?.length ? compactFloorWorkersText(floorWorkers) : []),
+        ...(news !== undefined ? (news.length ? news.map(compactEventText) : ['No team news.']) : []),
+        `Cursor: ${position}`,
+      ].join('\n'),
+      structured,
+    );
   };
   const worker = z.string().trim().min(1).max(200).describe('Subagent name or id.');
   server.tool(
@@ -348,8 +383,13 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'team_status',
       description:
-        'Snapshot subagents (edit areas, notes, results, reviews) and unread news (verbose: false for compact; team_report_get for full). Pair with worker_diff/worker_log on check-ins to verify claims, steer drift early, and spot contract changes for siblings.',
-      inputSchema: z.strictObject({ worker: worker.optional(), floor: floorArg, lines: z.number().int().min(1).max(400).optional(), ...statusOptions }),
+        'Compact snapshot of subagents and unread news by default (pass detail: "full", include: ["tools","forge","notes","paths","reports","links"], or sections: ["workers","news","floor"] as needed; team_report_get for full reports). Pair with worker_diff/worker_log on check-ins to verify claims, steer drift early, and spot contract changes for siblings.',
+      inputSchema: z.strictObject({
+        worker: worker.optional(),
+        floor: floorArg,
+        lines: z.number().int().min(0).max(400).optional().describe('Recent terminal lines (0–400, default 0; capped at 40 per worker when worker is omitted).'),
+        ...statusOptions,
+      }),
       annotations: readOnly,
     },
     officeAccess.team,
@@ -702,10 +742,13 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         action: z.enum(['status', 'message', 'dismiss']),
         floor: floorArg,
         name: z.string().trim().min(1).optional().describe('Subagent name or id (omit on status for all; required for message/dismiss).'),
-        verbose: z.boolean().optional().describe('Status only: false for compact lines.'),
+        detail: z.enum(DETAIL_LEVELS).optional().describe('Status only: compact (default) or full.'),
+        include: z.array(z.enum(STATUS_INCLUDE_GROUPS)).min(1).max(STATUS_INCLUDE_GROUPS.length).optional().describe('Status only: extra field groups in compact mode.'),
+        sections: z.array(z.enum(STATUS_SECTIONS)).min(1).max(STATUS_SECTIONS.length).optional().describe('Status only: sections to return (default: workers, news).'),
+        verbose: z.boolean().optional().describe('Status only: deprecated alias for detail (true -> full, false -> compact).'),
         since: z.string().trim().min(1).max(4000).optional().describe('Status only: event cursor or id.'),
         kinds: z.array(z.enum(EVENT_FILTERS)).min(1).max(EVENT_FILTERS.length).optional().describe('Status only: event kind filter.'),
-        lines: z.number().int().min(1).max(400).optional().describe('Status only: recent terminal lines (1–400).'),
+        lines: z.number().int().min(0).max(400).optional().describe('Status only: recent terminal lines (0–400).'),
         text: text.optional().describe('Message only: message text.'),
       }),
       annotations: { ...changesState, destructiveHint: true },
@@ -717,8 +760,10 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (args.action !== 'status' && args.lines !== undefined) return officeError('lines is only for team action status. Leave it out for message or dismiss.');
       if (args.action !== 'message' && args.text !== undefined) return officeError('text is only for team action message. Leave it out for status or dismiss.');
       if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      if (args.action !== 'status' && (args.verbose !== undefined || args.since !== undefined || args.kinds !== undefined)) return officeError('verbose, since and kinds are only for team action status.');
-      if (args.action === 'status') return status(caller, { worker: args.name, floor: args.floor, lines: args.lines, verbose: args.verbose, since: args.since, kinds: args.kinds });
+      if (args.action !== 'status' && (args.detail !== undefined || args.include !== undefined || args.sections !== undefined || args.verbose !== undefined || args.since !== undefined || args.kinds !== undefined))
+        return officeError('detail, include, sections, verbose, since and kinds are only for team action status.');
+      if (args.action === 'status')
+        return status(caller, { worker: args.name, floor: args.floor, lines: args.lines, detail: args.detail, include: args.include, sections: args.sections, verbose: args.verbose, since: args.since, kinds: args.kinds });
       return replyFor(caller, await command(caller, { action: args.action === 'message' ? 'send' : args.action, worker: args.name, text: args.text, floor: args.floor }), (body) =>
         args.action === 'message' ? `Sent to ${(body.worker as TeamMember).name}.` : `Sent ${body.name} home.${body.note ? ` ${body.note}.` : ''}`,
       );

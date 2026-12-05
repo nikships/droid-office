@@ -637,7 +637,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
   assert.deepEqual(rosterWorkers.find((w) => w.id === 'sub2')!.taskLabel, { source: 'lead', generated: false });
   assert.deepEqual(rosterWorkers.find((w) => w.id === 'solo')!.taskLabel, { source: 'prompt', generated: false });
 
-  const statusVerbose = await leadConn.client.callTool({ name: 'team_status', arguments: {} });
+  const statusVerbose = await leadConn.client.callTool({ name: 'team_status', arguments: { detail: 'full' } });
   const statusVerboseText = (statusVerbose.content as { text: string }[]).map((c) => c.text).join('\n');
   assert.match(statusVerboseText, /Task: Worker Status \[generated label, stale \(worker labels off\), updated /);
   assert.match(statusVerboseText, /Task: Fix MCP edges\n/);
@@ -646,12 +646,11 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
 
   const statusCompact = await leadConn.client.callTool({ name: 'team_status', arguments: { verbose: false } });
   const statusCompactText = (statusCompact.content as { text: string }[]).map((c) => c.text).join('\n');
-  assert.match(statusCompactText, /Sprocket \(sub1\) working, Desk 2: Worker Status \[generated label, stale \(worker labels off\), updated /);
+  assert.match(statusCompactText, /Sprocket \(sub1\) working \| \[2\/4\] \| Worker Status \[stale label\]/);
   assert.match(statusCompactText, /Model cooldown: Out of quota on 5-hour/);
-  assert.match(statusCompactText, /Plan 2\/4 \(Wire office_look structured header\)/);
 
   // Verify Grok Bot webhook worker payload does NOT include taskLabel or stale/updatedAt fields!
-  const teamMembers = (statusVerbose.structuredContent as { team: Parameters<typeof webhookWorkerFromMember>[0][] }).team;
+  const teamMembers = team.roster('lead');
   const webhookWorker = webhookWorkerFromMember(
     teamMembers.find((m) => m?.id === 'sub1'),
     sub,

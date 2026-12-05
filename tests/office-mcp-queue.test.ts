@@ -484,12 +484,16 @@ test('MCP end-to-end: default steer, queue rejection, blocking hints, and urgent
   // owner's own steers show here; an agent steer lands in the hook outbox (#1 next_step).
   const status = await rig.botClient.callTool({ name: 'team_status', arguments: { verbose: false } });
   assert.equal(status.isError, undefined);
-  const statusWorkers = status.structuredContent?.workers as Array<{ id: string; queuedMessages?: { count: number }; blockingTool?: { command: string } }>;
+  const statusWorkers = status.structuredContent?.workers as Array<{ id: string; queuedCount?: number; queuedMessages?: { count: number }; blockingTool?: { command: string } }>;
   assert.equal(statusWorkers[0].id, subId);
-  assert.equal(statusWorkers[0].queuedMessages?.count, 1);
+  assert.equal(statusWorkers[0].queuedCount, 1);
+  assert.equal(statusWorkers[0].queuedMessages, undefined);
   assert.equal(statusWorkers[0].blockingTool?.command, 'gh run watch 98765');
   assert.match((status.content[0] as { text: string }).text, /Blocking: Execute: `gh run watch 98765`/);
   assert.match((status.content[0] as { text: string }).text, /Queued \(1\)/);
+  const statusFull = await rig.botClient.callTool({ name: 'team_status', arguments: { detail: 'full' } });
+  const fullWorkers = statusFull.structuredContent?.workers as Array<{ queuedMessages?: { count: number } }>;
+  assert.equal(fullWorkers[0].queuedMessages?.count, 1);
 
   const rosterRes = await rig.botClient.callTool({ name: 'office_roster', arguments: {} });
   assert.equal(rosterRes.isError, undefined);

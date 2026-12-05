@@ -657,12 +657,12 @@ test('remote status starts at the current news, advances per caller, and timesta
     return client;
   };
   let client = await connect();
-  const status = () => client.callTool({ name: 'team_status', arguments: {} });
+  const status = (args: Record<string, unknown> = { detail: 'full' }) => client.callTool({ name: 'team_status', arguments: args });
   const baseline = await status();
-  assert.deepEqual(baseline.structuredContent?.events, [], 'a new caller does not replay historical news, even after hiring');
+  assert.deepEqual(baseline.structuredContent?.news, [], 'a new caller does not replay historical news, even after hiring');
   assert.ok(baseline.structuredContent);
-  assert.equal((baseline.structuredContent.team as { report: { text: string } }[])[0].report.text, 'An old report', 'the status snapshot retains the report');
-  assert.deepEqual((await status()).structuredContent?.events, []);
+  assert.equal((baseline.structuredContent.workers as { lastReportText: string }[])[0].lastReportText, 'An old report', 'the status snapshot retains the report');
+  assert.deepEqual((await status()).structuredContent?.news, []);
 
   const other = r.office.add('Other bot').worker;
   await r.office.team(other, { action: 'status' });
@@ -671,21 +671,21 @@ test('remote status starts at the current news, advances per caller, and timesta
   await client.close();
   client = await connect();
   const fresh = await status();
-  const events = fresh.structuredContent?.events as { text: string; at: number }[];
+  const news = fresh.structuredContent?.news as { text: string; at: string }[];
   assert.deepEqual(
-    events.map((e) => [e.text, e.at]),
-    [['A new report', 86_401_000]],
+    news.map((e) => [e.text, e.at]),
+    [['A new report', '1970-01-02T00:00:01.000Z']],
     'reconnecting does not reset the cursor',
   );
   assert.match(JSON.stringify(fresh.content), /\[1970-01-02T00:00:01\.000Z\] Worker report from Byte/);
-  assert.deepEqual((await status()).structuredContent?.events, [], 'each report appears once in status');
-  assert.deepEqual((await client.callTool({ name: 'team_status', arguments: {} })).structuredContent?.events, [], 'the status tool retains the per-caller cursor');
+  assert.deepEqual((await status()).structuredContent?.news, [], 'each report appears once in status');
+  assert.deepEqual((await client.callTool({ name: 'team_status', arguments: {} })).structuredContent?.news, [], 'the status tool retains the per-caller cursor');
 
   // Sequence cursors do not miss events that share the previous status call's millisecond.
   await r.teams[0].handle(sub, { action: 'report', text: 'A question', question: true });
   const question = await status();
   assert.match(JSON.stringify(question.content), /\[1970-01-02T00:00:01\.000Z\] Worker question from Byte/);
-  assert.equal((question.structuredContent?.events as unknown[] | undefined)?.length, 1);
+  assert.equal((question.structuredContent?.news as unknown[] | undefined)?.length, 1);
   sub.status = 'working';
   r.teams[0].onWorker(sub);
   sub.status = 'needs_input';

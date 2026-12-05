@@ -387,11 +387,11 @@ test('team_watch wakes Grok Bot on independent floor worker turns, terminal asks
   await callGrok('office_inbox', { ack: oldIds });
   received.length = 0;
 
-  // Calling team_status with floor: "orca" must NOT replay already-acked news, AND must surface Sprocket & Widget!
+  // Calling team_status with floor: "orca" must NOT replay already-acked news, AND must surface Sprocket & Widget (auto-surfaced due to checkout warnings)!
   const orcaStatus = await callGrok('team_status', { floor: 'orca' });
   assert.equal(orcaStatus.isError, false, orcaStatus.text);
   assert.doesNotMatch(orcaStatus.text, /Old report from yesterday/, 'acked inbox events are not replayed as unread news');
-  assert.match(orcaStatus.text, /No unread team news\./);
+  assert.match(orcaStatus.text, /No team news\./);
   assert.match(orcaStatus.text, /Other workers on floor \(not in your team; call team_watch to follow\):[\s\S]*Sprocket \(orca-a\)[\s\S]*Widget \(orca-b\)/);
   assert.equal((orcaStatus.body.floorWorkers as unknown[]).length, 2);
 

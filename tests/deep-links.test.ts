@@ -391,7 +391,7 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
   const qItem = qListStruct.questions[0]!;
   assert.equal(qItem.deepLink, `${TAILNET_BASE}/open/question/${subId}?floor=alpha&ask=${encodeURIComponent(qItem.id)}`);
 
-  const statusRes = await botClient.callTool({ name: 'team_status', arguments: { floor: 'alpha' } });
+  const statusRes = await botClient.callTool({ name: 'team_status', arguments: { floor: 'alpha', include: ['links'] } });
   const statusStruct = statusRes.structuredContent as {
     workers: Array<{ id: string; deepLink: string; questionDeepLink?: string }>;
     floorWorkers?: Array<{ id: string; deepLink: string }>;
@@ -405,7 +405,7 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
 
   const waitRes = await botClient.callTool({
     name: 'team_wait',
-    arguments: { floor: 'alpha', since: 'team:alpha:0', timeoutSec: 1 },
+    arguments: { floor: 'alpha', since: 'team:alpha:0', timeoutSec: 1, include: ['links'] },
   });
   const waitStruct = waitRes.structuredContent as { questions: Array<{ id: string; deepLink: string }> };
   assert.equal(waitStruct.questions[0]?.deepLink, qItem.deepLink);

@@ -352,16 +352,19 @@ Follow or unfollow independent floor workers without re-hiring or interrupting t
 
 ### `team_status`
 
-Read your subagents, watched floor workers, other active workers on the floor (`floorWorkers`), and unread team news at once, without waiting; optionally one worker, with recent terminal lines. `structuredContent` has `workers` (one compact object each with `state`, `task`, `taskLabel` provenance/timestamp/staleness, `plan`, `currentTool`/`lastTool`, `lastActivityAt`/`silentForMs`, `queued`, `retryingModel`/`modelStatus` cooldowns, `prStatus`/`ci`/`releaseRun` from cached floor state, working directory, branch, and checkout warnings), optional `floorWorkers` (independent workers on the floor not yet in your team), `news` (typed events with ids and times) and a `cursor` to pass as `since`. `verbose: false` makes the text compact too. `team_report_get` reads a full report.
+Read your subagents, watched floor workers, and unread team news at once without waiting; optionally one worker, with recent terminal lines. `structuredContent` uses one canonical shape (`{ workers?, news?, floorWorkers?, cursor }`) and defaults to `detail: "compact"` with `sections: ["workers", "news"]` (checkout `warnings` still surface independent floor workers). Opt into extra field groups via `include` (`tools`, `forge`, `notes`, `paths`, `reports`, `links`) or `detail: "full"` (`verbose` stays as a deprecated alias); `team_report_get` reads a full report.
 
-For an external worker, status news follows a cursor kept for that bot across reconnects and office restarts: the first status call sets a baseline without replaying old reports, later calls return only newer events that have not already been acknowledged in `office_inbox`, and each news line starts with its UTC time. `team` with action `status` reads the same cursor. Reading status does not acknowledge anything in `office_inbox`.
+For an external worker, status news follows a cursor kept for that bot across reconnects and office restarts: the first status call sets a baseline without replaying old reports, later calls return only newer events that have not already been acknowledged in `office_inbox`. `team` with action `status` reads the same cursor. Reading status does not acknowledge anything in `office_inbox`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | no | Your subagent’s name or id, case-insensitive. Omit for all. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
-| `lines` | integer | no | Include this many recent terminal lines per selected subagent, at most 400. Omit to leave terminals out. |
-| `verbose` | boolean | no | false for one compact line per subagent and per event, with summaries instead of whole reports. Omit or true for the full text. |
+| `lines` | integer | no | Include this many recent terminal lines (0–400, default 0; capped at 40 per worker when `worker` is omitted). |
+| `detail` | "compact" \| "full" | no | compact (default) or full (includes all field groups and full report/event text). |
+| `include` | "tools" \| "forge" \| "notes" \| "paths" \| "reports" \| "links"[] | no | Extra field groups to include in compact mode. |
+| `sections` | "workers" \| "news" \| "floor"[] | no | Sections to return (default: workers, news; add floor for other floor workers; checkout warnings always surface). |
+| `verbose` | boolean | no | Deprecated alias for detail (true -> full, false -> compact). |
 | `since` | string | no | A cursor from an earlier status (cursor field) or one event id. News is everything after it, heard or not, instead of only unread news. |
 | `kinds` | "question" \| "report" \| "pr" \| "needs_input" \| "stopped" \| "left" \| "sent_home" \| "done" \| "blocked"[] | no | Just these news kinds (blocked is needs_input). Other news stays unread, but the cursor moves past it: reuse a filtered cursor only with the same kinds. |
 
@@ -470,7 +473,10 @@ Without `since`, an external worker's wait starts from the news as it stands whe
 | `timeoutSec` | integer | no | Longest wait in seconds, default 30, at most 600 (each call holds at most 90 s and returns `matched: false` + `cursor` to continue). |
 | `since` | string | no | A cursor from an earlier response (cursor field), or one event id: only events after it are considered, whether or not you have heard them. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
-| `verbose` | boolean | no | Include each event full text, not just its summary. |
+| `detail` | "compact" \| "full" | no | compact (default) or full (includes all field groups and full event text). |
+| `include` | "tools" \| "forge" \| "notes" \| "paths" \| "reports" \| "links"[] | no | Extra field groups to include in compact mode. |
+| `sections` | "events" \| "questions" \| "workers"[] | no | Sections to return (default: events, questions; add workers for fleet roster). |
+| `verbose` | boolean | no | Deprecated alias for detail (true -> full, false -> compact). |
 
 ### `team_report_get`
 
