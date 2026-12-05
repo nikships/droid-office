@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import test, { type TestContext } from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { injectSdk } from '../src/server/whiteboard.js';
 import { FIXTURE } from '../tools/thread-fixture.mjs';
 import { ServerTerminal } from '../src/server/screen.js';
 import { snapshotScreen } from '../src/server/screen-frame.js';
@@ -462,7 +463,7 @@ test('a pane keeps one answer window open across a questionnaire and closes it w
   await workspace.waitFor({ state: 'detached', timeout: 6000 });
   assert.deepEqual(errors, []);
 });
-test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a card fills it read-only, Esc returns to the grid', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
+test('Whiteboard pane overlays compact Back and Close controls and supports local trackpad pinch zoom', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
   const browser = await launchBrowser();
   t.after(closeBrowser);
   const context = await newIsolatedContext(browser, { viewport: { width: 1280, height: 800 } });
@@ -470,6 +471,18 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  const artifactHtml = injectSdk('<!doctype html><html><body style="margin:0;height:2400px;background:#fff;color:#111"><h1>Artifact doc</h1></body></html>');
+  await page.route('https://office.test/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/fixture')) {
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div><div id="toasts"></div>' });
+    }
+    if (url.includes('/whiteboard/c/cap-html/index.html')) {
+      return route.fulfill({ contentType: 'text/html', body: artifactHtml });
+    }
+    return route.fulfill({ contentType: url.endsWith('.css') ? 'text/css' : 'application/octet-stream', body: '' });
+  });
+  await page.goto('https://office.test/fixture');
   const bundle = buildSync({
     stdin: {
       contents:
@@ -482,7 +495,6 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
     write: false,
     target: 'es2022',
   }).outputFiles[0].text;
-  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div><div id="toasts"></div>');
   await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
   await page.addStyleTag({
     content:
@@ -573,10 +585,24 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
       });
     w.paint();
     w.addSecondCard = () => {
-      const next = applyOps(w.board, [{ op: 'card.create', card: 'c2', kind: 'canvas', title: 'Live update card' }], OWNER_AUTHOR, 2, 2000);
+      const next = applyOps(
+        w.board,
+        [
+          {
+            op: 'card.create',
+            card: 'c2',
+            kind: 'html',
+            title: 'Live HTML artifact',
+            content: { entry: 'index.html', files: { 'index.html': { hash: 'a'.repeat(64), mime: 'text/html', size: 100 } } },
+          },
+        ],
+        OWNER_AUTHOR,
+        2,
+        2000,
+      );
       if (!next.ok) throw new Error('apply failed');
       w.board = next.board;
-      store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: next.board, renders: {}, renderer: { available: true } } });
+      store.apply({ t: 'whiteboard', floor: 'floor-a', caps: { c2: 'cap-html' }, update: { kind: 'snapshot', epoch: 'e1', board: next.board, renders: {}, renderer: { available: true } } });
       w.paint();
     };
   });
@@ -588,7 +614,7 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   assert.equal(await page.evaluate(() => (window as any).pane.workerId()), 'whiteboard');
   assert.equal(await page.evaluate(() => (window as any).pane.mode()), 'whiteboard');
 
-  // No chrome: no pane header, no Whiteboard header, bars, search or buttons; the grid is the whole pane.
+  // No header bar: only the compact floating Close button overlays the grid, while the grid fills the whole pane.
   const chrome = () =>
     page.evaluate(() => {
       const pane = document.querySelector('.dash-pane[data-mode=whiteboard]')!;
@@ -596,9 +622,11 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
         const b = pane.querySelector(q)?.getBoundingClientRect();
         return b && [Math.round(b.top), Math.round(b.height), Math.round(b.width)];
       };
+      const visibleButtons = [...pane.querySelectorAll('button:not(.wb-tile)')].filter((b) => b.checkVisibility());
       return {
         headers: pane.querySelectorAll('header').length,
-        buttons: [...pane.querySelectorAll('button:not(.wb-tile)')].filter((b) => b.checkVisibility()).length,
+        buttons: visibleButtons.map((b) => b.getAttribute('aria-label')),
+        positions: visibleButtons.map((b) => getComputedStyle(b).position),
         inputs: [...pane.querySelectorAll('input, textarea')].filter((b) => b.checkVisibility()).length,
         pane: r('.dash-pane-body'),
         content: r('.wb-main'),
@@ -606,7 +634,8 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
     });
   const grid = await chrome();
   assert.equal(grid.headers, 0, 'the Board pane renders no header element');
-  assert.equal(grid.buttons, 0, `the grid has no controls besides its tiles, got ${grid.buttons}`);
+  assert.deepEqual(grid.buttons, ['Close pane'], 'the grid overlays only the Close button');
+  assert.deepEqual(grid.positions, ['absolute'], 'overlay controls do not take layout space');
   assert.equal(grid.inputs, 0);
   assert.deepEqual(grid.content, grid.pane, 'the grid fills the whole pane');
 
@@ -614,12 +643,13 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   await page.evaluate(() => (window as any).addSecondCard());
   await wbPane.locator('.wb-tile').nth(1).waitFor();
 
-  // A tile click opens the card across the whole pane, read-only, with no title, panel or toolbar.
+  // A tile click opens the card across the whole pane, read-only, with floating Back and Close buttons overlaid.
   await wbPane.locator('.wb-tile', { hasText: 'Architecture sketch' }).click();
   await wbPane.locator('.wb-surface').waitFor();
   const opened = await chrome();
   assert.equal(opened.headers, 0);
-  assert.equal(opened.buttons, 0, `the card has no controls, got ${opened.buttons}`);
+  assert.deepEqual(opened.buttons, ['Back to grid', 'Close pane'], 'an open card overlays compact Back and Close buttons');
+  assert.deepEqual(opened.positions, ['absolute', 'absolute']);
   assert.deepEqual(opened.content, opened.pane, 'the card fills the whole pane');
   const surface = await page.evaluate(() => {
     const pane = document.querySelector('.dash-pane[data-mode=whiteboard]')!;
@@ -641,6 +671,53 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   assert.equal(surface.text, false, 'no card title shows anywhere on an open card');
   assert.equal(surface.panel, 0);
 
+  // Trackpad pinch (native Ctrl-wheel in Chromium, and Safari gesturechange) zooms locally on a Canvas card without saving view state.
+  const readZoom = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!).getPropertyValue('--wb-zoom')));
+  const cdp = await context.newCDPSession(page);
+  const surfBox = await wbPane.locator('.wb-surface').boundingBox();
+  assert.ok(surfBox);
+  const zoomBeforeCanvas = await readZoom();
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: surfBox.x + surfBox.width / 2, y: surfBox.y + surfBox.height / 2, deltaX: 0, deltaY: -40, modifiers: 2 });
+  await page.waitForFunction((z) => Number(getComputedStyle(document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!).getPropertyValue('--wb-zoom')) > z * 1.2, zoomBeforeCanvas);
+  const zoomAfterPinchIn = await readZoom();
+  assert.ok(zoomAfterPinchIn > zoomBeforeCanvas * 1.2, `expected canvas pinch-in to zoom in (${zoomBeforeCanvas} -> ${zoomAfterPinchIn})`);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: surfBox.x + surfBox.width / 2, y: surfBox.y + surfBox.height / 2, deltaX: 0, deltaY: 40, modifiers: 2 });
+  await page.waitForFunction((z) => Number(getComputedStyle(document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!).getPropertyValue('--wb-zoom')) < z * 0.9, zoomAfterPinchIn);
+  // Safari gesturechange also zooms smoothly.
+  const zoomBeforeGesture = await readZoom();
+  await page.evaluate(() => {
+    const s = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!;
+    const r = s.getBoundingClientRect();
+    const start = new Event('gesturestart', { cancelable: true }) as any;
+    start.scale = 1;
+    s.dispatchEvent(start);
+    const change = new Event('gesturechange', { cancelable: true }) as any;
+    change.scale = 1.4;
+    change.clientX = r.left + r.width / 2;
+    change.clientY = r.top + r.height / 2;
+    s.dispatchEvent(change);
+    s.dispatchEvent(new Event('gestureend', { cancelable: true }));
+  });
+  await page.waitForFunction((z) => Number(getComputedStyle(document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!).getPropertyValue('--wb-zoom')) > z * 1.25, zoomBeforeGesture);
+  assert.equal(await page.evaluate(() => localStorage.getItem('droid-office.wb-view')), null, 'pane zoom never overwrites the window view cache');
+
+  // Clicking the floating Back overlay button returns to the grid and hides Back again.
+  await wbPane.getByRole('button', { name: 'Back to grid' }).click();
+  await wbPane.locator('.wb-grid').waitFor();
+  assert.deepEqual((await chrome()).buttons, ['Close pane'], 'Back hides again on the grid');
+
+  // Trackpad pinch also works over an HTML artifact card inside its sandboxed iframe.
+  await wbPane.locator('.wb-tile', { hasText: 'Live HTML artifact' }).click();
+  await wbPane.locator('.wb-frame').waitFor();
+  await page.waitForFunction(() => document.querySelector('.dash-pane[data-mode=whiteboard] .wb-placeholder')?.classList.contains('hidden'));
+  const htmlBox = await wbPane.locator('.wb-surface').boundingBox();
+  assert.ok(htmlBox);
+  const zoomBeforeHtml = await readZoom();
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: htmlBox.x + htmlBox.width / 2, y: htmlBox.y + htmlBox.height / 2, deltaX: 0, deltaY: -40, modifiers: 2 });
+  await page.waitForFunction((z) => Number(getComputedStyle(document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!).getPropertyValue('--wb-zoom')) > z * 1.2, zoomBeforeHtml);
+  const zoomAfterHtml = await readZoom();
+  assert.ok(zoomAfterHtml > zoomBeforeHtml * 1.2, `expected HTML card pinch-in to zoom in (${zoomBeforeHtml} -> ${zoomAfterHtml})`);
+
   // Markup and view keys do nothing in a pane, and the sibling pane keeps every key.
   await wbPane.locator('.wb-surface').focus();
   for (const k of ['m', 'h', 'f', '+', '0', ']']) await page.keyboard.press(k);
@@ -653,11 +730,12 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/', 'Escape'], 'inline Whiteboard does not steal keys from sibling panes');
   assert.equal(await wbPane.locator('.wb-surface').count(), 1, 'Esc in a sibling pane leaves the Board on its card');
 
-  // Esc inside the pane returns the card to the grid; on the grid it does nothing more.
+  // Esc inside the pane returns the card to the grid and hides the Back overlay; on the grid it does nothing more.
   await wbPane.locator('.wb-surface').focus();
   await page.keyboard.press('Escape');
   await wbPane.locator('.wb-grid').waitFor();
   assert.equal(await wbPane.locator('.wb-surface').count(), 0);
+  assert.deepEqual((await chrome()).buttons, ['Close pane']);
   await page.keyboard.press('Escape');
   assert.equal(await wbPane.locator('.wb-tile').count(), 2, 'Esc on the grid leaves the grid');
   assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'no multi-select mode in the pane');
@@ -670,9 +748,14 @@ test('Whiteboard pane is a chromeless viewer beside a worker: tiles fill it, a c
   assert.equal(await page.evaluate(() => (window as any).pane.showBoardGrid()), false);
   assert.equal(await wbPane.locator('.wb-tile').count(), 2);
 
-  // The header comes back when the pane shows something else.
+  // Clicking the floating Close overlay button requests closing the pane.
+  await wbPane.getByRole('button', { name: 'Close pane' }).click();
+  assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [['close', 1]]);
+
+  // The header comes back (and overlay buttons disappear) when the pane shows something else.
   await page.evaluate(() => (window as any).pane.update({ whiteboard: false, view: 'terminal', focused: true, maximized: false, canMaximize: true, covered: false, candidates: [], anyone: true, takeFocus: false }));
   assert.equal(await page.locator('.dash-pane[data-mode=empty] > header.dash-pane-head').count(), 1);
+  assert.equal(await page.locator('.dash-pane[data-mode=empty] .dash-wb-btn').count(), 0);
   await page.evaluate(() => (window as any).paint());
   await wbPane.locator('.wb-tile').first().waitFor();
   assert.equal(await wbPane.locator('header').count(), 0);

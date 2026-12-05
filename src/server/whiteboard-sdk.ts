@@ -7,7 +7,7 @@
 // JavaScript in a string. Keep it ES2017, with no template literals (this is a String.raw).
 
 /** Changes whenever the script does, so cached card pages are fetched again. */
-export const SDK_VERSION = '9';
+export const SDK_VERSION = '10';
 
 export const SDK_SCRIPT = String.raw`(function () {
   'use strict';
@@ -447,6 +447,27 @@ export const SDK_SCRIPT = String.raw`(function () {
     if (!zoom && nestedScroll(e)) return;
     e.preventDefault();
     post({ type: 'wheel', point: { x: e.clientX, y: e.clientY }, dx: e.deltaX, dy: e.deltaY, deltaMode: e.deltaMode, zoom: zoom, shift: e.shiftKey });
+  }, { passive: false });
+  // Safari delivers macOS trackpad pinch via gesture* events rather than Ctrl-wheel.
+  var gestureScale = 1;
+  window.addEventListener('gesturestart', function (e) {
+    if (!started || rendering || e.defaultPrevented) return;
+    e.preventDefault();
+    gestureScale = e.scale || 1;
+  }, { passive: false });
+  window.addEventListener('gesturechange', function (e) {
+    if (!started || rendering || e.defaultPrevented) return;
+    e.preventDefault();
+    var next = e.scale || 1;
+    if (!(next > 0) || !(gestureScale > 0)) return;
+    var ratio = next / gestureScale;
+    gestureScale = next;
+    post({ type: 'wheel', point: { x: e.clientX || 0, y: e.clientY || 0 }, dx: 0, dy: -Math.log(ratio) * 100, deltaMode: 0, zoom: true, shift: false });
+  }, { passive: false });
+  window.addEventListener('gestureend', function (e) {
+    if (!started || rendering) return;
+    e.preventDefault();
+    gestureScale = 1;
   }, { passive: false });
 
   var panPointer = null;

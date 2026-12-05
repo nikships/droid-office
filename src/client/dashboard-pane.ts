@@ -253,6 +253,21 @@ export function createPane(host: PaneHost, index: number): Pane {
   };
   const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', onclick: () => host.toggleMax(index) });
   const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
+  const wbBackBtn = h(
+    'button.dash-wb-btn.dash-wb-back',
+    {
+      type: 'button',
+      'aria-label': 'Back to grid',
+      title: 'Back to grid (Esc)',
+      hidden: true,
+      onclick: () => {
+        wb?.showGrid();
+        wb?.focus();
+      },
+    },
+    icon('back', 12),
+  );
+  const wbCloseBtn = h('button.dash-wb-btn.dash-wb-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', hidden: pinned, onclick: () => host.close(index) }, icon('x', 12));
   const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
@@ -345,6 +360,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     wb?.close();
     wb = undefined;
     wbOpening = false;
+    wbBackBtn.hidden = true;
     pendingFind = false;
     setFindOpen(false);
     opening = false;
@@ -387,13 +403,18 @@ export function createPane(host: PaneHost, index: number): Pane {
     teardown(!!w && next !== 'empty');
     mode = next;
     el.dataset.mode = next;
-    // The Board pane has no chrome: the grid or the card is the whole pane.
-    if (next === 'whiteboard') head.remove();
-    else if (!head.isConnected) el.prepend(head);
+    // The Board pane has no header bar: the grid or the card fills the pane behind compact overlay Back/Close buttons.
     if (next === 'whiteboard') {
+      head.remove();
+      wbBackBtn.hidden = true;
+      wbCloseBtn.hidden = pinned;
+      body.append(wbBackBtn, wbCloseBtn);
       stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
       return;
     }
+    wbBackBtn.remove();
+    wbCloseBtn.remove();
+    if (!head.isConnected) el.prepend(head);
     if (next === 'empty' || !w) {
       stage.replaceChildren();
       return;
@@ -504,6 +525,9 @@ export function createPane(host: PaneHost, index: number): Pane {
       queueOffline: false,
       readOnly: !works,
       focus: takeFocus,
+      onCardChange: (cardId: string | null) => {
+        wbBackBtn.hidden = !cardId;
+      },
     });
   }
 

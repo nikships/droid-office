@@ -92,12 +92,18 @@ export function routeWhiteboardMessage(msg: ServerMsg) {
 /**
  * `readOnly` watches the board: cards, marks and comments stay live, and nothing on the board can change from here.
  * With `mount`, it renders inline inside a workspace pane instead of opening a modal: a chromeless viewer whose grid
- * of tiles fills the pane and whose card fills it read-only at Fit. Esc (or the handle's `showGrid`) goes back to the
- * grid; editing, marks and deleting stay in the window.
+ * of tiles fills the pane and whose card opens read-only at Fit with local pinch/⌘-scroll zoom. Esc (or the handle's
+ * `showGrid`) goes back to the grid; editing, marks and deleting stay in the window.
  */
 export function openWhiteboard(net: Net, opts?: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string }): void;
-export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount: HTMLElement; focus?: boolean }): InlineWhiteboardHandle | undefined;
-export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount?: HTMLElement; focus?: boolean } = {}): InlineWhiteboardHandle | undefined {
+export function openWhiteboard(
+  net: Net,
+  opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount: HTMLElement; focus?: boolean; onCardChange?: (card: string | null) => void },
+): InlineWhiteboardHandle | undefined;
+export function openWhiteboard(
+  net: Net,
+  opts: { card?: string; queueOffline?: boolean; readOnly?: boolean; floor?: string; mount?: HTMLElement; focus?: boolean; onCardChange?: (card: string | null) => void } = {},
+): InlineWhiteboardHandle | undefined {
   const inline = opts.mount;
   if (!inline && open) {
     open.showWindow(opts.card);
@@ -131,6 +137,12 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
     : h('div.modal.wb', { 'aria-label': 'Whiteboard', tabindex: '-1', class: readOnly ? 'wb-readonly' : '' }, header, bars, main);
 
   let card: string | null = null;
+  let notifiedCard: string | null = null;
+  const notifyCard = () => {
+    if (card === notifiedCard) return;
+    notifiedCard = card;
+    opts.onCardChange?.(card);
+  };
   let surface: Surface | null = null;
   let panel: Panel | null = null;
   /** The owner's read point for the open card when they opened it: what's "changed since you looked". */
@@ -229,6 +241,7 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
       } else paintGrid();
       paintBars();
       paintHeader();
+      notifyCard();
     });
   }
 
@@ -491,8 +504,8 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
       {
         floor,
         readOnly: viewOnly,
-        // Always the whole card at the pane's size, whatever view the window remembers for it.
-        fitOnly: !!inline,
+        // Open at Fit in the pane without overwriting the window's remembered view; pinch/⌘-scroll still zoom locally.
+        ephemeralView: !!inline,
         apply,
         notify: (text) => toast(text, 'warn'),
         acted: (name, ping) => {
@@ -954,6 +967,7 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
           card = null;
           leaveCard();
           paintGrid();
+          notifyCard();
         } else if (surface) {
           surface.update(c);
           panel?.render(c);
@@ -1103,6 +1117,8 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
 
   const cleanup = () => {
     alive = false;
+    card = null;
+    notifyCard();
     leaveCard();
     for (const off of offs) off();
     clearInterval(clock);
