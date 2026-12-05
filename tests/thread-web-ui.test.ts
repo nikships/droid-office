@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -7,6 +6,7 @@ import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { presentThread } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 const chromium = status.installed ? false : `Chromium is not installed in ${status.path}`;
@@ -47,7 +47,7 @@ async function mountV3Thread(t: TestContext, mounted: WorkerInfo = baseWorker, f
 
   await page.setContent('<!doctype html><div id="toasts"></div><div id="modal-root"></div>');
   await page.addStyleTag({
-    content: `${readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8')}\nbody { display: flex; height: 100dvh; } .worker-thread { width: 100%; min-width: 0; }`,
+    content: `${readClientCss()}\nbody { display: flex; height: 100dvh; } .worker-thread { width: 100%; min-width: 0; }`,
   });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });

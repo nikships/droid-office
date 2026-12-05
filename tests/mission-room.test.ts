@@ -11,6 +11,7 @@ import { MissionRoom } from '../src/client/world/mission-control.js';
 import { DESK_BY_ID, FLOOR, GLASS_ROOM, GLASS_ROOM_BOARD, GLASS_ROOM_CHAIRS, GLASS_ROOM_TABLE, LOFT, MISSION_HEAD, MISSION_ROSTER } from '../src/shared/layout.js';
 import { PROMPT_IDS } from '../src/shared/prompts.js';
 import type { MissionView } from '../src/client/mission-office.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
@@ -45,6 +46,7 @@ test('meeting runtime, commands, menus, state, prompts and styles stay removed, 
     'src/client/style.css',
   ])
     assert.doesNotMatch(source(file), /meeting|Meeting|MEETING|Review panel|pull\.panel/, file);
+  assert.doesNotMatch(readClientCss({ includeTermEngine: false }), /meeting|Meeting|MEETING|Review panel|pull\.panel/, 'composed client CSS');
   assert.ok(PROMPT_IDS.every((id) => !id.includes('meeting') && id !== 'pull.panel'));
   const room = source('src/client/world/office.ts').split('function buildGlassRoom(')[1].split('/** The materials')[0];
   // The room is glass, furniture and screen frames: who is in it, and what E does there, is world/mission-control.ts's.

@@ -63,7 +63,7 @@ Orbital Foundry omits `heading-font`, `badge-face` and `badge-ink` and uses the 
 
 ## Surface contract
 
-Add an optional entry under `CompanionTheme.immersive`, not a theme-ID selector. [`IMMERSIVE_KEYS`](../src/shared/companion-themes.ts) lists the supported keys. Both the body’s `data-immersive` list and its `--th-<key>` variables use this list. Every [CSS treatment](../src/client/style.css) requires its own `.themed[data-immersive~="<key>"]` gate. Omitted and retired keys run no rule. Switching clears old variables and gates; OG has neither.
+Add an optional entry under `CompanionTheme.immersive`, not a theme-ID selector. [`IMMERSIVE_KEYS`](../src/shared/companion-themes.ts) lists the supported keys. Both the body’s `data-immersive` list and its `--th-<key>` variables use this list. The [client CSS manifest](../src/client/style.css) imports the stylesheets under `src/client/styles/` in cascade order. Every [CSS treatment](../src/client/styles/companion-theme-immersive.css) requires its own `.themed[data-immersive~="<key>"]` gate. Omitted and retired keys run no rule. Switching clears old variables and gates; OG has neither.
 
 The previous [field guide](assets/companion-themes/capability-sheet.webp) and gallery comparisons above show the original immersive designs, **not** targets for new controls. Use `backdrop.stage` for ambient motion and `terminal` for terminal cursor and selection. Appearance doesn’t control sound, ANSI colors or status colors.
 

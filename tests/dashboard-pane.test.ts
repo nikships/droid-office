@@ -8,6 +8,7 @@ import { injectSdk } from '../src/server/whiteboard.js';
 import { FIXTURE } from '../tools/thread-fixture.mjs';
 import { ServerTerminal } from '../src/server/screen.js';
 import { snapshotScreen } from '../src/server/screen-frame.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 
@@ -22,7 +23,7 @@ async function previewFixture(t: TestContext, data: string) {
   t.after(() => context.close());
   const page = await context.newPage();
   await page.setContent('<!doctype html><body></body>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({
     content: buildSync({
       stdin: { contents: "export { createPane } from './dashboard-pane'; export { store } from './state';", resolveDir: fileURLToPath(new URL('../src/client', import.meta.url)) },
@@ -264,7 +265,7 @@ test('a pane keeps one answer window open across a questionnaire and closes it w
     review: readFileSync(new URL('../android/core/src/androidHostTest/resources/askuser-1.7.1-review.txt', import.meta.url), 'utf8').split('\n'),
   };
   await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addStyleTag({ content: '.dash-workspace { position: relative; height: 700px; } .dash-pane { top: 0; left: 0; width: 100%; height: 100%; transition: none; animation: none; }' });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
@@ -495,7 +496,7 @@ test('Whiteboard pane overlays compact Back and Close controls and supports loca
     write: false,
     target: 'es2022',
   }).outputFiles[0].text;
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addStyleTag({
     content:
       '.dash-workspace { position: relative; height: 700px; width: 1200px; } .dash-pane { top: 0; width: 49%; height: 100%; transition: none; animation: none; } .dash-pane:first-child { left: 0; } .dash-pane:last-child { left: 51%; }',

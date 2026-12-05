@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '
 import { extractCompletionLabel, LabelModelError, openAiLabel, WorkerLabelModel } from '../src/server/worker-label-model.js';
 import { labelSettings, resolveLabelSettings, WorkerLabelPreferences } from '../src/server/worker-label-settings.js';
 import { LABEL_TEXT_CHARS, parseLabelEndpointUrl, sameEndpointOrigin, WORKER_LABEL_DEFAULTS, type WorkerLabelSettings } from '../src/shared/worker-labels.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const sampleLabel = { name: 'Fix Session Redirect', summary: 'Tracing auth middleware redirecting expired cookies' };
 
@@ -424,7 +425,7 @@ test('workerLabelSettings UI: presets, live URL resolution, Test endpoint, saved
     write: false,
     target: 'es2022',
   }).outputFiles[0].text;
-  const css = await readFile(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
 
   const context = await newIsolatedContext(chromium, { viewport: { width: 1024, height: 760 } });
   t.after(() => context.close());

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -9,6 +8,7 @@ import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { presentThread } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const worker: WorkerInfo = {
   id: 'worker',
@@ -72,7 +72,7 @@ async function mountThread(t: TestContext, mounted: WorkerInfo = worker, floor?:
   page.on('pageerror', (error) => errors.push(error.message));
   const bundle = buildSync({ entryPoints: [fileURLToPath(new URL('../src/client/ui/worker-thread.ts', import.meta.url))], bundle: true, format: 'iife', globalName: 'ThreadUI', write: false, target: 'es2022' }).outputFiles[0].text;
   await page.setContent('<!doctype html><div id="modal-root"></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: bundle });
   // tsx preserves names on callbacks serialized by Playwright.
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });

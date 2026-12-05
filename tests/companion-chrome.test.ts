@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { COMPANION_CHROME } from '../src/desktop/companion-chrome.js';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const real = browserStatus();
 const skip = real.installed ? false : `Chromium isn't downloaded in ${real.path}; run "node bin/droid-office.js browser install" to run this test`;
@@ -19,7 +20,7 @@ test('companion controls, lower floor bays, popovers and modals opt out of the n
   const context = await newIsolatedContext(browser);
   t.after(() => context.close().catch(() => {}));
   const page = await context.newPage();
-  const styleCss = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const styleCss = readClientCss();
   await page.setContent(
     '<body class="dashboard"><header class="dash-top"><div class="dash-top-upper"><button>Navigation</button><span class="dash-git-pill" hidden>Pill</span><span>Drag</span><div class="dash-layout-pop">Layouts</div></div><div class="dash-top-lower"><button class="dash-floor-chip">01</button><button class="dash-quiet-bay" hidden>+2 quiet</button><div class="dash-quiet-pop"><input type="search" /></div></div></header><div id="modal-root"><div class="backdrop"><div class="modal"><button>Grid</button></div></div></div></body>',
   );

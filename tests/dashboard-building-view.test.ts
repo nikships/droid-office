@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 test('crew deck shows task-first live cards and opens workers across floors', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
@@ -24,7 +24,7 @@ test('crew deck shows task-first live cards and opens workers across floors', { 
   }).outputFiles[0].text;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.setContent('<!doctype html><body class="dashboard"><div id="dashboard"></div></body>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
   await page.addScriptTag({ content: bundle });
   await page.evaluate(() => {

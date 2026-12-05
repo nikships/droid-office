@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientCss } from './helpers/client-css.js';
 
-const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+const css = readClientCss({ includeTermEngine: false });
 
 function rule(selector: string) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
