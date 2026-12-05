@@ -11,6 +11,7 @@ import {
   decryptFactoryAuthV2,
   isJwtExpired,
   LocalDaemon,
+  matchesDaemonCommand,
   readFactoryWorkOsAuth,
   type LocalDaemonAuth,
   type LocalDaemonSdkClient,
@@ -111,12 +112,17 @@ function fakeClientDouble() {
   return { client, calls, trusted, drop: () => closeHandlers.forEach((h) => h()) };
 }
 
-function fakeSpawnedProcess(pid: number): SpawnedDaemonProcess {
+function fakeSpawnedProcess(pid: number): SpawnedDaemonProcess & { emitExit(code: number | null, signal: NodeJS.Signals | null): void } {
+  const exitHandlers: ((...args: unknown[]) => void)[] = [];
   return {
     pid,
     unref() {},
-    once() {
+    once(event, listener) {
+      if (event === 'exit') exitHandlers.push(listener);
       return this;
+    },
+    emitExit(code, signal) {
+      for (const h of exitHandlers.splice(0)) h(code, signal);
     },
   };
 }
@@ -137,13 +143,14 @@ appendFileSync(${JSON.stringify(log)}, JSON.stringify({
   workerId: process.env.DROID_OFFICE_WORKER_ID,
   hookUrl: process.env.DROID_OFFICE_HOOK_URL,
   hookToken: process.env.DROID_OFFICE_HOOK_TOKEN,
+  factoryApiKey: process.env.FACTORY_API_KEY,
 }) + '\\n');
 setInterval(() => {}, 10_000);
 `,
   );
   chmodSync(script, 0o755);
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }));
-  const launches = (): { args: string[]; cwd: string; workerId?: string; hookUrl?: string; hookToken?: string }[] => {
+  const launches = (): { args: string[]; cwd: string; workerId?: string; hookUrl?: string; hookToken?: string; factoryApiKey?: string }[] => {
     if (!existsSync(log)) return [];
     return readFileSync(log, 'utf8')
       .trim()
@@ -234,9 +241,13 @@ test('LocalDaemon provisions 0-turn sessions with full settings, disabledToolIds
   const clients: ReturnType<typeof fakeClientDouble>[] = [];
   let nextPid = 41000;
 
+  const emptyHome = path.join(dataDir, 'empty-home');
+  mkdirSync(emptyHome, { recursive: true });
   const makeDaemon = (apiKey: string) =>
     new LocalDaemon({
       dataDir,
+      home: emptyHome,
+      env: () => ({ PATH: '/usr/bin:/bin' }),
       agentCmd: '/usr/local/bin/droid',
       apiKey: () => apiKey,
       resolveDroidPath: (cmd) => cmd,
@@ -480,24 +491,42 @@ test('LocalDaemon resolves inherited FACTORY_API_KEY from env when no stored key
   assert.equal(initCall.token, 'fk-env-only-secret');
 });
 
-test('LocalDaemon does not signal unverified stale PIDs from droid-daemon.json on stop() or reattach failure', async (t) => {
+test('LocalDaemon matches executable + --port before signaling persisted PIDs and forgets exited children', async (t) => {
+  // Direct command-line identity checks for matchesDaemonCommand.
+  assert.equal(matchesDaemonCommand('/usr/local/bin/droid daemon --port 49123 --host 127.0.0.1', '/usr/local/bin/droid', 49123), true);
+  assert.equal(matchesDaemonCommand('/Applications/My App/droid daemon --port 49123 --host 127.0.0.1', '/Applications/My App/droid', 49123), true);
+  assert.equal(matchesDaemonCommand('/usr/bin/python3 watch.py --droid daemon --port 49123', '/usr/local/bin/droid', 49123), false, 'unrelated process mentioning droid and daemon is rejected');
+  assert.equal(matchesDaemonCommand('/usr/local/bin/droid daemon --port 37643 --host 127.0.0.1', '/usr/local/bin/droid', 49123), false, 'daemon on another port is rejected');
+  assert.equal(matchesDaemonCommand('/usr/local/bin/droid resume sid-1 --port 49123', '/usr/local/bin/droid', 49123), false, 'non-daemon subcommand is rejected');
+  assert.equal(matchesDaemonCommand('/usr/local/bin/droid-other daemon --port 49123', '/usr/local/bin/droid', 49123), false, 'prefix-spoofed executable is rejected');
+
   const dataDir = mkdtempSync(path.join(tmpdir(), 'local-daemon-stale-pid-'));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const emptyHome = path.join(dataDir, 'empty-home');
+  mkdirSync(emptyHome, { recursive: true });
   const stateFile = path.join(dataDir, 'droid-daemon.json');
 
   const killed: number[] = [];
   const alivePids = new Set<number>([55555, 55556]);
+  const fakePs = new Map<number, string>([
+    [55555, '/usr/bin/python3 helper.py --droid daemon --port 49999'],
+    [55556, '/usr/local/bin/droid daemon --port 37643 --host 127.0.0.1'],
+  ]);
+  const spawnedChildren: ReturnType<typeof fakeSpawnedProcess>[] = [];
+  const clientDoubles: ReturnType<typeof fakeClientDouble>[] = [];
   let nextPid = 43000;
 
   const makeDaemon = () =>
     new LocalDaemon({
       dataDir,
+      home: emptyHome,
+      env: () => ({ PATH: '/usr/bin:/bin' }),
       agentCmd: '/usr/local/bin/droid',
       apiKey: () => 'fk-test-key',
       resolveDroidPath: (cmd) => cmd,
       pickPort: async () => 49333,
       isPidAlive: (pid) => alivePids.has(pid),
-      verifyDaemonPid: () => false,
+      verifyDaemonPid: (info) => matchesDaemonCommand(fakePs.get(info.pid) ?? '', info.droidPath, info.port),
       killPid: (pid) => {
         killed.push(pid);
         alivePids.delete(pid);
@@ -505,28 +534,148 @@ test('LocalDaemon does not signal unverified stale PIDs from droid-daemon.json o
       spawnDaemon: () => {
         const pid = ++nextPid;
         alivePids.add(pid);
+        const child = fakeSpawnedProcess(pid);
+        spawnedChildren.push(child);
+        return child;
+      },
+      createClient: () => {
+        const d = fakeClientDouble();
+        clientDoubles.push(d);
+        return d.client;
+      },
+    });
+
+  // Case 1: stop() refuses to signal an unrelated process whose args contain both "droid" and "daemon".
+  writeFileSync(stateFile, JSON.stringify({ pid: 55555, port: 49999, droidPath: '/usr/local/bin/droid', authFingerprint: 'stale', startedAt: Date.now() }));
+  const first = makeDaemon();
+  first.stop();
+  assert.deepEqual(killed, [], 'unrelated process with droid/daemon in args must not be signaled on stop()');
+  assert.equal(existsSync(stateFile), false, 'stale droid-daemon.json is cleaned up');
+
+  // Case 2: reattach mismatch refuses to signal a daemon on a different port before spawning a fresh daemon.
+  writeFileSync(stateFile, JSON.stringify({ pid: 55556, port: 49998, droidPath: '/usr/local/bin/droid', authFingerprint: 'mismatch', startedAt: Date.now() }));
+  const second = makeDaemon();
+  await second.ensureStarted();
+  assert.deepEqual(killed, [], 'mismatched-port daemon must not be signaled when replacing daemon');
+  assert.equal(alivePids.has(55556), true);
+
+  // Stopping a live daemon this instance spawned DOES signal its tracked PID.
+  second.stop();
+  assert.deepEqual(killed, [43001], 'live PID spawned by this LocalDaemon is tracked and signaled on stop()');
+
+  // Case 3: once a spawned child exits, its PID is removed from verifiedPids so a recycled PID is not signaled.
+  const third = makeDaemon();
+  await third.ensureStarted();
+  const child = spawnedChildren.at(-1)!;
+  const exitedPid = child.pid!;
+  assert.equal(exitedPid, 43002);
+  child.emitExit(0, null);
+  clientDoubles.at(-1)!.drop();
+  // Simulate the OS recycling exitedPid to an unrelated process.
+  alivePids.add(exitedPid);
+  fakePs.set(exitedPid, '/usr/bin/sleep 60');
+  third.stop();
+  assert.deepEqual(killed, [43001], 'exited child PID is cleared from verifiedPids and not signaled after recycling');
+});
+
+test('LocalDaemon aligns credential precedence with local CLI and hands off saved Office API key to resumed TUI', async (t) => {
+  const f = fakeAgentFixture(t);
+  const home = mkdtempSync(path.join(tmpdir(), 'local-daemon-precedence-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const factoryDir = path.join(home, '.factory');
+  mkdirSync(factoryDir, { recursive: true });
+
+  const prevAmbient = process.env.FACTORY_API_KEY;
+  delete process.env.FACTORY_API_KEY;
+  t.after(() => {
+    if (prevAmbient === undefined) delete process.env.FACTORY_API_KEY;
+    else process.env.FACTORY_API_KEY = prevAmbient;
+  });
+
+  // Write valid local WorkOS CLI credentials into isolated home.
+  const workosKey = randomBytes(32);
+  const workosJwt = fakeJwt(Math.floor(Date.now() / 1000) + 3600);
+  writeFileSync(path.join(factoryDir, 'auth.v2.file'), encryptAuthV2({ access_token: workosJwt, active_organization_id: 'org_cli' }, workosKey));
+  writeFileSync(path.join(factoryDir, 'auth.v2.key'), workosKey.toString('base64'));
+
+  let ambientEnv: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', FACTORY_DISABLE_KEYRING: '1', FACTORY_API_KEY: 'fk-ambient-env' };
+  let savedOfficeKey: string | undefined = 'fk-office-saved';
+  const spawnedEnvs: Record<string, string>[] = [];
+  const alivePids = new Set<number>();
+  let pidSeq = 44000;
+
+  const makeDaemon = (daemonHome: string) =>
+    new LocalDaemon({
+      dataDir: path.join(daemonHome, 'daemon-data'),
+      home: daemonHome,
+      platform: 'darwin',
+      agentCmd: '/usr/local/bin/droid',
+      apiKey: () => savedOfficeKey,
+      env: () => ambientEnv,
+      resolveDroidPath: (cmd) => cmd,
+      pickPort: async () => 49444,
+      isPidAlive: (pid) => alivePids.has(pid),
+      killPid: (pid) => alivePids.delete(pid),
+      spawnDaemon: (_droidPath, _args, env) => {
+        spawnedEnvs.push({ ...env });
+        const pid = ++pidSeq;
+        alivePids.add(pid);
         return fakeSpawnedProcess(pid);
       },
       createClient: () => fakeClientDouble().client,
     });
 
-  // Case 1: stop() refuses to signal an unverified PID from disk, but still removes the stale state file.
-  writeFileSync(stateFile, JSON.stringify({ pid: 55555, port: 49999, droidPath: '/usr/local/bin/droid', authFingerprint: 'stale', startedAt: Date.now() }));
-  const first = makeDaemon();
-  first.stop();
-  assert.deepEqual(killed, [], 'unverified PID must not be signaled on stop()');
-  assert.equal(existsSync(stateFile), false, 'stale droid-daemon.json is cleaned up');
+  // 1. Ambient FACTORY_API_KEY wins over both local WorkOS and saved Office key, and omits handoff env.
+  const envDaemon = makeDaemon(home);
+  t.after(() => envDaemon.stop());
+  const envAuth = await envDaemon.resolveAuth();
+  assert.equal(envAuth.kind, 'api-key');
+  if (envAuth.kind === 'api-key') {
+    assert.equal(envAuth.apiKey, 'fk-ambient-env');
+    assert.equal(envAuth.source, 'env');
+  }
+  const envProv = await envDaemon.provisionSession({ cwd: f.root });
+  assert.equal(envProv.env, undefined, 'ambient FACTORY_API_KEY is already in child env');
 
-  // Case 2: reattach mismatch/failure refuses to signal an unverified recycled PID before spawning a fresh daemon.
-  writeFileSync(stateFile, JSON.stringify({ pid: 55556, port: 49998, droidPath: '/usr/local/bin/droid', authFingerprint: 'mismatch', startedAt: Date.now() }));
-  const second = makeDaemon();
-  await second.ensureStarted();
-  assert.deepEqual(killed, [], 'unverified stale PID must not be signaled when replacing daemon');
-  assert.equal(alivePids.has(55556), true);
+  // 2. Without ambient FACTORY_API_KEY, valid local WorkOS wins over saved Office key so daemon and TUI stay aligned.
+  ambientEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', FACTORY_DISABLE_KEYRING: '1' };
+  const workosDaemon = makeDaemon(home);
+  t.after(() => workosDaemon.stop());
+  const workosAuth = await workosDaemon.resolveAuth();
+  assert.equal(workosAuth.kind, 'workos');
+  assert.equal(workosAuth.token, workosJwt);
 
-  // Stopping the daemon this instance spawned DOES signal its own tracked PID.
-  second.stop();
-  assert.deepEqual(killed, [43001], 'PID spawned by this LocalDaemon is tracked and signaled on stop()');
+  const workers = new WorkerManager(f.root, f.dataDir, f.script, [], { url: 'http://127.0.0.1:4780', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} }, undefined, undefined, undefined, true);
+  t.after(() => workers.shutdown());
+  workers.sessionProvisioner = workosDaemon;
+
+  const workosWorker = workers.spawn('desk-1', 'owner', 'WorkOS hire');
+  assert.notEqual(typeof workosWorker, 'string');
+  const afterWorkos = await waitFor(f.launches, (l) => l.length === 1);
+  assert.equal(spawnedEnvs.at(-1)?.FACTORY_API_KEY, undefined, 'WorkOS daemon strips FACTORY_API_KEY');
+  assert.equal(afterWorkos[0].factoryApiKey, undefined, 'WorkOS-provisioned TUI launches without saved Office key');
+
+  // 3. With isolated empty home (no ambient env, no WorkOS), saved Office key is used for BOTH daemon and resumed TUI.
+  const emptyHome = mkdtempSync(path.join(tmpdir(), 'local-daemon-office-only-'));
+  t.after(() => rmSync(emptyHome, { recursive: true, force: true }));
+  const officeDaemon = makeDaemon(emptyHome);
+  t.after(() => officeDaemon.stop());
+  const officeAuth = await officeDaemon.resolveAuth();
+  assert.equal(officeAuth.kind, 'api-key');
+  if (officeAuth.kind === 'api-key') {
+    assert.equal(officeAuth.apiKey, 'fk-office-saved');
+    assert.equal(officeAuth.source, 'office');
+  }
+  workers.sessionProvisioner = officeDaemon;
+
+  const officeWorker = workers.spawn('desk-2', 'owner', 'Office-key-only hire');
+  assert.notEqual(typeof officeWorker, 'string');
+  const afterOffice = await waitFor(f.launches, (l) => l.length === 2);
+  assert.equal(spawnedEnvs.at(-1)?.FACTORY_API_KEY, 'fk-office-saved', 'saved-key fallback daemon receives FACTORY_API_KEY');
+  assert.equal(afterOffice[1].args[0], 'resume');
+  assert.equal(afterOffice[1].factoryApiKey, 'fk-office-saved', 'resumed TUI receives FACTORY_API_KEY from provisioned handoff env');
+
+  savedOfficeKey = undefined;
 });
 
 test('WorkerManager.halt cancels in-flight provisioning and fences stale completions across off->on races', async (t) => {

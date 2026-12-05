@@ -2385,7 +2385,7 @@ export class WorkerManager {
           const args = ['resume', provisioned.sessionId, '--settings', opts.settingsPath, ...enforcedAgentArgs(this.agentArgs)];
           this.spawnLocalPty(w, w.term, {
             cwd: opts.cwd,
-            env: opts.env,
+            env: provisioned.env ? { ...opts.env, ...provisioned.env } : opts.env,
             prelude: opts.prelude,
             shell: opts.shell,
             isShell: false,

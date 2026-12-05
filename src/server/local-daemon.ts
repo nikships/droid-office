@@ -32,7 +32,7 @@ export interface PersistedDaemonInfo {
   startedAt?: number;
 }
 
-export type LocalDaemonAuth = { kind: 'api-key'; apiKey: string; token: string; fingerprint: string } | { kind: 'workos'; token: string; activeOrganizationId?: string; fingerprint: string };
+export type LocalDaemonAuth = { kind: 'api-key'; apiKey: string; token: string; fingerprint: string; source: 'env' | 'office' } | { kind: 'workos'; token: string; activeOrganizationId?: string; fingerprint: string };
 
 export interface FactoryWorkOsCredentials {
   access_token: string;
@@ -69,6 +69,8 @@ export interface ProvisionedSession {
   sessionId: string;
   settings: Record<string, unknown>;
   session: Record<string, unknown>;
+  /** Extra environment variables for the resumed TUI when provisioning fell back to Office's saved API key. */
+  env?: Record<string, string>;
 }
 
 /** Narrow interface injected into `WorkerManager` so unit tests can stub 0-turn daemon provisioning cleanly. */
@@ -108,7 +110,7 @@ export interface LocalDaemonOptions {
   resolveDroidPath?: (cmd: string) => string | null;
   pickPort?: () => Promise<number>;
   isPidAlive?: (pid: number) => boolean;
-  verifyDaemonPid?: (pid: number, droidPath: string) => boolean;
+  verifyDaemonPid?: (info: Pick<PersistedDaemonInfo, 'pid' | 'port' | 'droidPath'>) => boolean;
   killPid?: (pid: number, signal?: NodeJS.Signals) => void;
   spawnDaemon?: (droidPath: string, args: string[], env: Record<string, string>, logFile: string) => SpawnedDaemonProcess;
   createClient?: (auth: LocalDaemonAuth) => LocalDaemonSdkClient;
@@ -260,13 +262,30 @@ function defaultIsPidAlive(pid: number): boolean {
   }
 }
 
-function defaultVerifyDaemonPid(pid: number, droidPath: string): boolean {
-  if (!Number.isInteger(pid) || pid <= 0 || process.platform === 'win32') return false;
+/** Returns true only when `commandLine` starts with `droidPath`, runs `daemon`, and targets `--port <port>`. */
+export function matchesDaemonCommand(commandLine: string, droidPath: string, port: number): boolean {
+  const trimmed = commandLine.trim();
+  if (!trimmed || !droidPath || !Number.isInteger(port) || port <= 0) return false;
+  if (trimmed !== droidPath && !trimmed.startsWith(`${droidPath} `) && !trimmed.startsWith(`${droidPath}\t`)) {
+    return false;
+  }
+  const rest = trimmed.slice(droidPath.length).trim();
+  if (!rest) return false;
+  const tokens = rest.split(/\s+/);
+  if (tokens[0] !== 'daemon') return false;
+  const portStr = String(port);
+  for (let i = 1; i < tokens.length; i++) {
+    if (tokens[i] === '--port' && tokens[i + 1] === portStr) return true;
+    if (tokens[i] === `--port=${portStr}`) return true;
+  }
+  return false;
+}
+
+function defaultVerifyDaemonPid(info: Pick<PersistedDaemonInfo, 'pid' | 'port' | 'droidPath'>): boolean {
+  if (!Number.isInteger(info.pid) || info.pid <= 0 || process.platform === 'win32') return false;
   try {
-    const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2_000 }).trim();
-    if (!cmd) return false;
-    const base = path.basename(droidPath);
-    return /\bdaemon\b/.test(cmd) && (cmd.includes(droidPath) || (base.length > 0 && cmd.includes(base)));
+    const cmd = execFileSync('ps', ['-p', String(info.pid), '-o', 'command='], { encoding: 'utf8', timeout: 2_000 }).trim();
+    return matchesDaemonCommand(cmd, info.droidPath, info.port);
   } catch {
     return false;
   }
@@ -354,7 +373,7 @@ export class LocalDaemon implements SessionProvisioner {
   private stopped = false;
 
   private readonly trustedFolders = new Set<string>();
-  /** PIDs spawned or authenticated by this instance, safe to signal without re-probing ps. */
+  /** Live child PIDs spawned by this instance (cleared on child exit), safe to signal without re-probing ps. */
   private readonly verifiedPids = new Set<number>();
 
   private readonly now: () => number;
@@ -363,7 +382,7 @@ export class LocalDaemon implements SessionProvisioner {
   private readonly home: string;
   private readonly platform: NodeJS.Platform;
   private readonly isPidAlive: (pid: number) => boolean;
-  private readonly verifyDaemonPid: (pid: number, droidPath: string) => boolean;
+  private readonly verifyDaemonPid: (info: Pick<PersistedDaemonInfo, 'pid' | 'port' | 'droidPath'>) => boolean;
   private readonly killPid: (pid: number, signal?: NodeJS.Signals) => void;
   private readonly spawnDaemon: (droidPath: string, args: string[], env: Record<string, string>, logFile: string) => SpawnedDaemonProcess;
   private readonly pickPort: () => Promise<number>;
@@ -408,23 +427,30 @@ export class LocalDaemon implements SessionProvisioner {
    */
   stop(): void {
     this.stopped = true;
+    const connectedPid = this.client?.isConnected() ? this.activeDaemon?.pid : undefined;
     this.closeClient();
     const persisted = this.activeDaemon ?? readPersistedDaemonInfo(this.stateFile);
     this.activeDaemon = undefined;
-    if (persisted && this.canSignalPid(persisted)) {
+    if (persisted && (persisted.pid === connectedPid || this.canSignalPid(persisted))) {
       this.killPid(persisted.pid, 'SIGTERM');
       this.verifiedPids.delete(persisted.pid);
     }
     this.removeStateFile();
   }
 
-  /** Resolves current authentication credentials (configured or inherited `FACTORY_API_KEY`, else local WorkOS JWT). */
+  /**
+   * Resolves authentication credentials using the same precedence as the local Droid CLI so both
+   * daemon provisioning and the resumed TUI use one effective credential:
+   * 1. Inherited `FACTORY_API_KEY` from env
+   * 2. Local WorkOS CLI credentials (`~/.factory/auth.v2.*`)
+   * 3. Saved Office API key fallback (`opts.apiKey`), propagated to the resumed TUI via `ProvisionedSession.env`
+   */
   async resolveAuth(droidPath?: string): Promise<LocalDaemonAuth> {
     const baseEnv = this.env();
-    const configuredKey = this.opts.apiKey?.()?.trim() || baseEnv.FACTORY_API_KEY?.trim();
-    if (configuredKey) {
-      const hash = createHash('sha256').update(configuredKey).digest('hex').slice(0, 16);
-      return { kind: 'api-key', apiKey: configuredKey, token: configuredKey, fingerprint: `api-key:${hash}` };
+    const envKey = baseEnv.FACTORY_API_KEY?.trim();
+    if (envKey) {
+      const hash = createHash('sha256').update(envKey).digest('hex').slice(0, 16);
+      return { kind: 'api-key', apiKey: envKey, token: envKey, fingerprint: `api-key:${hash}`, source: 'env' };
     }
     const disableKeyring = baseEnv.FACTORY_DISABLE_KEYRING === '1' || baseEnv.FACTORY_DISABLE_KEYRING === 'true';
     let creds = await readFactoryWorkOsAuth({
@@ -446,15 +472,28 @@ export class LocalDaemon implements SessionProvisioner {
         if (refreshed) creds = refreshed;
       }
     }
-    if (!creds) {
-      throw new Error('Droid is not signed in and no Factory API key is configured.');
+    if (creds && !isJwtExpired(creds.access_token, this.now())) {
+      return {
+        kind: 'workos',
+        token: creds.access_token,
+        ...(creds.active_organization_id ? { activeOrganizationId: creds.active_organization_id } : {}),
+        fingerprint: 'workos',
+      };
     }
-    return {
-      kind: 'workos',
-      token: creds.access_token,
-      ...(creds.active_organization_id ? { activeOrganizationId: creds.active_organization_id } : {}),
-      fingerprint: 'workos',
-    };
+    const officeKey = this.opts.apiKey?.()?.trim();
+    if (officeKey) {
+      const hash = createHash('sha256').update(officeKey).digest('hex').slice(0, 16);
+      return { kind: 'api-key', apiKey: officeKey, token: officeKey, fingerprint: `api-key:${hash}`, source: 'office' };
+    }
+    if (creds) {
+      return {
+        kind: 'workos',
+        token: creds.access_token,
+        ...(creds.active_organization_id ? { activeOrganizationId: creds.active_organization_id } : {}),
+        fingerprint: 'workos',
+      };
+    }
+    throw new Error('Droid is not signed in and no Factory API key is configured.');
   }
 
   /** Ensures a matching `droid daemon` is running and authenticated over WebSocket. */
@@ -523,10 +562,12 @@ export class LocalDaemon implements SessionProvisioner {
       ...(disabledToolIds ? { disabledToolIds } : {}),
       ...(append ? { systemPrompt: { type: 'preset', preset: 'droid', append } } : {}),
     });
+    const handoffEnv = this.activeAuth?.kind === 'api-key' && this.activeAuth.source === 'office' ? { FACTORY_API_KEY: this.activeAuth.apiKey } : undefined;
     return {
       sessionId: result.sessionId,
       settings: record(result.settings),
       session: record(result.session),
+      ...(handoffEnv ? { env: handoffEnv } : {}),
     };
   }
 
@@ -556,7 +597,7 @@ export class LocalDaemon implements SessionProvisioner {
   }
 
   private sameToken(a: LocalDaemonAuth | undefined, b: LocalDaemonAuth): boolean {
-    return Boolean(a && a.kind === b.kind && a.token === b.token && a.fingerprint === b.fingerprint);
+    return Boolean(a && a.kind === b.kind && a.token === b.token && a.fingerprint === b.fingerprint && (a.kind !== 'api-key' || (b.kind === 'api-key' && a.source === b.source)));
   }
 
   private requireToken(): string {
@@ -599,7 +640,6 @@ export class LocalDaemon implements SessionProvisioner {
       if (compatible) {
         const attached = await this.tryConnectOnce(persisted, auth);
         if (attached) {
-          this.verifiedPids.add(persisted.pid);
           if (!persisted.authFingerprint) {
             const updated: PersistedDaemonInfo = { ...persisted, authFingerprint: auth.fingerprint };
             writePrivateJson(this.stateFile, updated);
@@ -630,19 +670,22 @@ export class LocalDaemon implements SessionProvisioner {
 
     const args = ['daemon', '--port', String(port), '--host', '127.0.0.1'];
     const child = this.spawnDaemon(droidPath, args, daemonEnv, this.logFile);
+    const spawnedPid = child.pid;
     let earlyExitError: Error | undefined;
     child.once('error', (err) => {
+      if (spawnedPid) this.verifiedPids.delete(spawnedPid);
       earlyExitError = err instanceof Error ? err : new Error(String(err));
     });
     child.once('exit', (code, signal) => {
+      if (spawnedPid) this.verifiedPids.delete(spawnedPid);
       earlyExitError = new Error(`droid daemon exited early (code=${String(code)}, signal=${String(signal)})`);
     });
     child.unref();
-    if (!child.pid) throw new Error('Failed to spawn detached droid daemon (missing PID)');
-    this.verifiedPids.add(child.pid);
+    if (!spawnedPid) throw new Error('Failed to spawn detached droid daemon (missing PID)');
+    this.verifiedPids.add(spawnedPid);
 
     const recordInfo: PersistedDaemonInfo = {
-      pid: child.pid,
+      pid: spawnedPid,
       port,
       droidPath,
       authFingerprint: auth.fingerprint,
@@ -675,7 +718,7 @@ export class LocalDaemon implements SessionProvisioner {
       }
     }
 
-    this.killPid(child.pid, 'SIGTERM');
+    if (this.verifiedPids.delete(spawnedPid)) this.killPid(spawnedPid, 'SIGTERM');
     this.removeStateFile();
     throw new Error(`Timed out connecting to droid daemon on 127.0.0.1:${port}${lastError instanceof Error ? `: ${lastError.message}` : ''}`);
   }
@@ -744,7 +787,7 @@ export class LocalDaemon implements SessionProvisioner {
   }
 
   private canSignalPid(info: PersistedDaemonInfo): boolean {
-    return this.verifiedPids.has(info.pid) || this.verifyDaemonPid(info.pid, info.droidPath);
+    return this.verifiedPids.has(info.pid) || this.verifyDaemonPid(info);
   }
 
   private removeStateFile(): void {
