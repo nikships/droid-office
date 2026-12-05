@@ -24,7 +24,7 @@ import type { WhiteboardStore } from '../whiteboard.js';
 import type { WorkerManager } from '../workers.js';
 import { workspaceOf } from '../worktrees.js';
 import { sendResponse, webRequest } from './node-http.js';
-import { ACTIVE_LEAD_GUIDE, instructions as teamInstructions, MODEL_SELECTION_GUIDE, register as registerTeam, soloInstructions as soloTeamInstructions, subagentInstructions as subagentTeamInstructions } from './team.js';
+import { instructions as teamInstructions, register as registerTeam, soloInstructions as soloTeamInstructions, subagentInstructions as subagentTeamInstructions } from './team.js';
 import { instructions as whiteboardInstructions, register as registerWhiteboard } from './whiteboard.js';
 import { instructions as visitInstructions, register as registerVisits } from './visits.js';
 import { instructions as linearInstructions, register as registerLinear } from './linear.js';
@@ -250,9 +250,6 @@ function isManagingFloorTeam(caller: OfficeMcpCaller | undefined): boolean {
 export class OfficeMcpServer {
   private readonly tools = new Map<string, RegisteredTool>();
   private readonly mcp: McpHttpHandler;
-  private readonly soloCallers = new Set<string>();
-  private readonly modelGuided = new Set<string>();
-  private readonly leadGuided = new Set<string>();
 
   constructor(private readonly deps: OfficeMcpDeps) {
     // `fetch` identifies the caller once and hands it over in `authInfo`, which the SDK passes through untouched.
@@ -377,37 +374,10 @@ export class OfficeMcpServer {
     });
   }
 
-  private isGuideEligible(caller: OfficeMcpCaller, guided: Set<string>): boolean {
-    if (caller.building || caller.worker.lead || !this.soloCallers.has(caller.worker.id) || guided.has(caller.worker.id)) return false;
-    guided.add(caller.worker.id);
-    return true;
-  }
-
-  /** Delivers the model/quota selection rubric once when a worker that started solo calls `team_models`. */
-  takeModelGuide(caller: OfficeMcpCaller): string | undefined {
-    if (!this.isGuideEligible(caller, this.modelGuided)) return undefined;
-    return MODEL_SELECTION_GUIDE;
-  }
-
-  /** Delivers the active-lead manual once when a worker that started solo begins managing subagents or watched peers. */
-  takeLeadGuide(caller: OfficeMcpCaller): string | undefined {
-    if (!this.isGuideEligible(caller, this.leadGuided)) return undefined;
-    if (!this.modelGuided.has(caller.worker.id)) {
-      this.modelGuided.add(caller.worker.id);
-      return [ACTIVE_LEAD_GUIDE, MODEL_SELECTION_GUIDE].join('\n');
-    }
-    return ACTIVE_LEAD_GUIDE;
-  }
-
   private floorInstructionsFor(caller: OfficeMcpCaller | undefined, activeLead: boolean): string {
     if (!caller) return SOLO_INSTRUCTIONS;
     if (caller.worker.lead) return SUBAGENT_INSTRUCTIONS;
-    let team = '';
-    if (activeLead) team = teamInstructions;
-    else {
-      this.soloCallers.add(caller.worker.id);
-      if (officeAccess.mayHire(caller) === undefined) team = soloTeamInstructions;
-    }
+    const team = activeLead ? teamInstructions : officeAccess.mayHire(caller) === undefined ? soloTeamInstructions : '';
     const visits = caller.settings.visits ? visitInstructions : '';
     return [GENERAL_INSTRUCTIONS, team, whiteboardInstructions, visits].filter(Boolean).join('\n\n');
   }
@@ -424,12 +394,6 @@ export class OfficeMcpServer {
         : base;
     const instructions = this.deps.linear?.connection() ? `${withWhiteboard}\n\n${linearInstructions}` : withWhiteboard;
     const server = new Server({ name: 'droid-office', version: '1.0.0' }, { capabilities: { tools: {} }, instructions });
-    if (activeLead && caller) {
-      const workerId = caller.worker.id;
-      server.oninitialized = () => {
-        for (const guided of [this.soloCallers, this.modelGuided, this.leadGuided]) guided.delete(workerId);
-      };
-    }
     server.setRequestHandler('tools/list', () => ({ tools: caller ? [...this.tools.values()].filter((t) => t.access(caller) === undefined).map((t) => t.listed) : [] }));
     server.setRequestHandler('tools/call', async ({ params }, ctx) => {
       const tool = this.tools.get(params.name);

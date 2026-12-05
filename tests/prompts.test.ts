@@ -362,7 +362,7 @@ test("each audience is told once to send workers home and to weigh a subscriptio
   for (const omitted of [/Factory Standard/, /Droid Core/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /worker_model/, /team_hire/, /team_models/, /visit_roster/]) {
     assert.doesNotMatch(subagent, omitted);
   }
-  for (const omitted of [/Factory Standard/, /Droid Core/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /worker_model/, /connective tissue/, /team_review/, /team_merge/, /worker_diff/, /questions_list/]) {
+  for (const omitted of [/Benchmarks lines/, /Pace lines/, /no-images/, /image-capable/, /connective tissue/, /team_review/, /team_merge/, /worker_diff/, /questions_list/, /droidproxy sol/]) {
     assert.doesNotMatch(solo, omitted, `solo worker should omit ${omitted}`);
   }
   assert.match(solo, /team_models/);
@@ -376,24 +376,16 @@ test("each audience is told once to send workers home and to weigh a subscriptio
     [1, 1, 1],
   );
   assert.deepEqual(
-    [orchestrator, bot, lead].map((text) => count(text, /nearly spent (?:one|tiers) off long tasks/g)),
+    [orchestrator, bot, lead].map((text) => count(text, /Droid Core fallback does not make an exhausted Standard model runnable/g)),
     [1, 1, 1],
-    'the quota guidance reaches every lead audience once',
+    'the canonical model-selection rules reach every lead audience once via MCP instructions',
   );
   for (const text of [orchestrator, bot, lead]) {
-    assert.match(text, /Factory Standard/);
-    assert.match(text, /Droid Core/);
-    assert.match(text, /monthly/);
-    assert.match(text, /overage/);
-    assert.match(text, /Extra Usage balance/);
-    assert.match(text, /DroidProxy/);
+    assert.match(text, /Extra Usage only applies when allowed with a positive balance/);
+    assert.match(text, /team_message cannot run slash commands/);
+    assert.match(text, /worker_model/);
+    assert.doesNotMatch(text, /Benchmarks lines|Pace lines|no-images|image-capable|droidproxy sol/);
   }
-  assert.deepEqual(
-    [orchestrator, bot, lead].map((text) => count(text, /after `?\/model`? in its terminal: [`"]Sol[`"] picks GPT Sol on Factory credits, [`"]droidproxy sol[`"] DroidProxy’?'?s Sol, and the same pattern names any other model/g)),
-    [1, 1, 1],
-    'every lead learns to switch a model with worker_model, with both Sol examples, once',
-  );
-  for (const text of [orchestrator, bot, lead]) assert.match(text, /worker_model/);
   for (const text of [orchestrator, bot]) {
     assert.equal(count(text, /never prompt, interrupt, answer or send home/g), 1, 'the rule about building agents is kept once');
     assert.equal(count(text, /worktrees, branches and cloud sessions/g), 1, 'the rule about keeping worktrees is kept once');

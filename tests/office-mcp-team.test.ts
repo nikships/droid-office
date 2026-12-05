@@ -172,7 +172,8 @@ test('team models describes costs, notes, efforts, images, default and unavailab
   assert.match(result.output, /Settings restrict subagent models to the listed picks\./);
   assert.match(result.output, /x1.6 credits/);
   assert.match(result.output, /claude-opus-5-5 \(default\): Opus 5\.5 · anthropic, x1\.6 credits, effort low\/medium\*\/high/);
-  assert.match(result.output, /\* marks the default effort\./);
+  assert.doesNotMatch(result.output, /\* marks the default effort\./, 'legend prose is removed');
+  assert.match(result.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
   assert.match(result.output, /x0.06 credits, no images/);
   assert.match(result.output, /tests and docs/);
   assert.match(result.output, /custom, no Factory credits/);
@@ -297,7 +298,8 @@ test('team_models and models_list print the plan a subscription model runs on, a
   assert.match(shown, /Pace on this model: Weekly ~6% per worker-hour \(about 10 worker-hours left\); measured over 1\.5 worker-hours on this model in the last 7 days, across 2 accounts/);
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): .* · pace: Weekly ~7\.5% per worker-hour \(about 8\.1 worker-hours left\); measured over 4 worker-hours on all ChatGPT models/);
   assert.match(shown, /\nBenchmarks: medium\* 46\.3\/52\.1 \$0\.36 · high 50\.3\/55\.4 \$0\.59\n/);
-  assert.equal((shown.match(/Benchmarks from Artificial Analysis \(artificialanalysis\.ai\): effort intelligence\/engineering \$per-task\..* \* marks the default effort\./g) ?? []).length, 1, 'the legend is said once, with its source');
+  assert.doesNotMatch(shown, /Benchmarks from Artificial Analysis/, 'legend prose is removed from team_models');
+  assert.doesNotMatch(shown, /still learning:|too little measured use to project/, 'unmeasured pace prose is omitted');
   assert.equal((shown.match(/^Benchmarks:/gm) ?? []).length, 1, 'only models Artificial Analysis knows get a line');
   const listed = (await r.call(r.lead, 'models_list')).content as { text: string }[];
   assert.match(listed.map((c) => c.text).join('\n'), /DroidProxy: GPT 6\.1 Sol · custom, no Factory credits, plan: ChatGPT/);
@@ -322,6 +324,56 @@ test('team_models and models_list print the plan a subscription model runs on, a
   assert.match(quotasOnlyText, /Default: none on the allowed list \(pass model explicitly\)\./);
 });
 
+test('team_models prunes learning/unprojectable pace and omits absent cooldown lines', async (t) => {
+  const SOL = 'custom:droidproxy:gpt-6.1-sol';
+  const CLAUDE = 'custom:droidproxy:claude-sonnet-5-5';
+  const now = Date.now();
+  const usage: Record<string, ModelUsage> = {
+    [SOL]: {
+      provider: 'codex',
+      accounts: 1,
+      windows: [{ name: '5-hour', leftPercent: 100, resetsAt: now + 3_600_000 }],
+      at: now,
+      pace: { state: 'measured', basis: 'model', workerHours: 0.6, accounts: 1, windows: [{ name: '5-hour', perHour: 0, leftPercent: 100, hoursLeft: null }] },
+      providerPace: { state: 'learning', workerHours: 0.1, needHours: 0.5 },
+    },
+    [CLAUDE]: {
+      provider: 'claude',
+      accounts: 1,
+      windows: [
+        { name: '5-hour', leftPercent: 90, resetsAt: now + 3_600_000 },
+        { name: 'Weekly', leftPercent: 60, resetsAt: now + 86_400_000 },
+      ],
+      at: now,
+      providerPace: {
+        state: 'measured',
+        basis: 'provider',
+        workerHours: 2.0,
+        accounts: 1,
+        windows: [
+          { name: '5-hour', perHour: 0, leftPercent: 90, hoursLeft: null },
+          { name: 'Weekly', perHour: 5, leftPercent: 60, hoursLeft: 12 },
+        ],
+      },
+    },
+  };
+  const r = await rig(t, {
+    usage: (model) => usage[model],
+    now: () => now,
+    models: async () => ({
+      defaultModel: CLAUDE,
+      models: [
+        { id: SOL, displayName: 'DroidProxy: GPT 6.1 Sol', custom: true },
+        { id: CLAUDE, displayName: 'DroidProxy: Sonnet 5.5', custom: true },
+      ],
+    }),
+  });
+  const res = await r.call(r.lead, 'team_models');
+  assert.doesNotMatch(res.output, /still learning:|too little measured use to project|Pace on this model:/, 'learning and unprojectable pace are omitted');
+  assert.doesNotMatch(res.output, /Cooldown resets at:/, 'absent cooldowns are omitted');
+  assert.match(res.output, /Weekly ~5% per worker-hour \(about 12 worker-hours left\)/, 'projectable pace window stays');
+});
+
 test('hiring preserves the literal brief, uses nearest desk and a worktree, and forwards model, effort and from', async (t) => {
   const r = await rig(t);
   const brief = "Don't expand $HOME or `this`.\nRun tests.";
@@ -340,35 +392,27 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.match((await r.hire({ worktree: false, from: 'main' })).output, /leave from out/);
   assert.match((await r.hire({ from: '--upload-pack=evil' })).output, /branch, tag or commit/);
   const soloInstructions = r.lead.getInstructions() ?? '';
-  for (const omitted of [/fresh subagent per task/, /Owner notes take priority/, /Factory Standard/, /worker_model/]) {
-    assert.doesNotMatch(soloInstructions, omitted, 'solo workers start with lean MCP instructions');
+  for (const omitted of [/fresh subagent per task/, /connective tissue/, /Benchmarks lines/, /Pace lines/, /no-images/]) {
+    assert.doesNotMatch(soloInstructions, omitted, 'solo workers omit active-lead manuals and deleted prose');
   }
-  const leadRules = [/fresh subagent per task/, /touch separate files/, /Owner notes take priority/, /no-images/, /review and integration/];
-  assert.doesNotMatch(result.output, /Subagents cannot hire/, 'removed redundant subagent-cannot-hire prose');
-  for (const rule of leadRules) {
-    assert.match(result.output, rule, 'first hire delivers active-lead and model/quota guidance when team_models was skipped');
-  }
-  const secondHire = await r.hire({ title: 'Second task', brief: 'Follow up.' });
-  assert.doesNotMatch(secondHire.output, /Team lead guide:/, 'on-demand lead guide is delivered once, not repeated on every hire');
+  assert.match(soloInstructions, /Honor owner notes first/, 'canonical model-selection rules live in MCP instructions');
+  assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
   const activeLead = await r.connect('lead');
   const leadInstructions = activeLead.getInstructions() ?? '';
-  for (const rule of leadRules) {
+  for (const rule of [/fresh subagent per task/, /touch separate files/, /Honor owner notes first/, /Droid Core fallback does not make an exhausted Standard model runnable/, /review and integration/]) {
     assert.match(leadInstructions, rule, 'a client initializing while already managing subagents receives full lead instructions');
   }
+  assert.doesNotMatch(leadInstructions, /no-images|Benchmarks lines|Pace lines|droidproxy sol/, 'removed prose does not appear in MCP instructions');
   const activeLeadModels = await r.call(activeLead, 'team_models');
-  assert.doesNotMatch(activeLeadModels.output, /Hiring & quota guide:/, 'already-instructed leads do not receive duplicate guides in team_models');
+  assert.doesNotMatch(activeLeadModels.output, /Hiring & quota guide:/, 'team_models does not append guides');
+  assert.match(activeLeadModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
 
-  // Standard solo -> team_models -> team_hire flow splits the two guides across those two steps without repeating either.
   const other = await r.connect('other');
   const firstModels = await r.call(other, 'team_models');
-  assert.match(firstModels.output, /Hiring & quota guide:/);
-  assert.match(firstModels.output, /Owner notes take priority/);
-  const secondModels = await r.call(other, 'team_models');
-  assert.doesNotMatch(secondModels.output, /Hiring & quota guide:/);
+  assert.doesNotMatch(firstModels.output, /Hiring & quota guide:/);
+  assert.match(firstModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
   const firstWatch = await r.call(other, 'team_watch', { worker: 'Nibble' });
-  assert.match(firstWatch.output, /Team lead guide:/);
-  assert.match(firstWatch.output, /connective tissue/);
-  assert.doesNotMatch(firstWatch.output, /Owner notes take priority/, 'model guide already delivered via team_models is not repeated on team_watch');
+  assert.doesNotMatch(firstWatch.output, /Team lead guide:/);
 });
 
 test('hire refusals are actionable errors and do not take a desk', async (t) => {

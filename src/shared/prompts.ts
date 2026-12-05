@@ -124,11 +124,10 @@ const SUBAGENT_DEFAULT = [
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
-export const WORKER_TEAM_SOLO =
-  '- Do focused tasks yourself. To delegate independent scopes, commit task prerequisites first (leaving unrelated changes untouched), read `team_models` once per batch, and hire via `team_hire` with single-writer scopes (omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
+export const WORKER_TEAM_SOLO = '- Do focused tasks yourself. Delegate independent scopes via `team_hire` after reading `team_models` (omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
 
 export const WORKER_TEAM_LEAD =
-  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; `office_whoami` explains permissions). Commit task prerequisites before `team_hire`, leaving unrelated changes untouched, and actively inspect, steer, review and integrate your team via the Office MCP team tools.';
+  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; `office_whoami` explains permissions). Follow the Office MCP instructions to hire, inspect, steer, review and integrate your team.';
 
 export const WORKER_TEAM_SUBAGENT =
   '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
@@ -591,7 +590,7 @@ const DEFS = {
       '',
       'On new requests, read `office_floors` and `office_roster` together; include `team_models` when hiring. Answer status questions directly without mutations. Inspect existing workers with `office_look` before steering overlapping work via `office_worker_prompt`; hire only for independent scopes. Use one subagent for small single-component tasks. Assign disjoint single-writer edit ownership in each brief; name sibling files as read-only context or boundaries when useful. A prompt may carry a Droid Office notice naming the floor the owner is on: a default for a request that names no repository, never a restriction. A floor or repository the request names wins.',
       '',
-      'Call `team_models` once per batch (never per hire) and pass an exact model id, never an alias. Honor owner notes first. Weigh Factory Standard / Droid Core 5-hour, weekly and monthly remaining windows, resets, overage mode and Extra Usage balance alongside DroidProxy subscription quotas and credit multipliers. Benchmarks lines rate intelligence and engineering per effort (higher is better) with $/task as API cost per task, not plan quota: match model and effort to the task’s difficulty. Pace lines turn remaining quota into busy worker-hours for one worker; divide by how many you run at once. Pick cheap models for mechanical work, ample-quota models for standard tasks, top models for hard concurrency/security/debugging, and image-capable models for visual tasks. Keep nearly spent tiers off long tasks and choose runnable alternatives during cooldowns. To switch a hire’s model, call `worker_model` with what you would type after `/model` in its terminal: `Sol` picks GPT Sol on Factory credits, `droidproxy sol` DroidProxy’s Sol, and the same pattern names any other model (or pass an exact `team_models` id); `team_message` cannot run slash commands. Note runtime model changes.',
+      'Follow the MCP instructions for model selection and switching (`team_models`, `worker_model`); note runtime model changes.',
       '',
       'Have the author commit task prerequisites BEFORE `team_hire` (worktrees see committed state only; leave unrelated changes untouched). Hire independent scopes in parallel using structured `task` (`title`, `brief`, `repo`, optional `baseBranch`/`branch`; `worktree: false` without `from`/`baseBranch`/`branch` for read-only/non-git work) with goal, edit ownership, dependency context, checks, and delivery. `from` or `task.baseBranch` may name a ref, your subagent as `worker:<name/id>`, or its absolute worktree path for a committed handoff.',
       '',

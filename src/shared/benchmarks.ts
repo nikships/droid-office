@@ -159,18 +159,23 @@ const score = (n: number | null) => (n === null ? '?' : String(Math.round(n * 10
 const dollars = (n: number | null) => (n === null ? '$?' : `$${n.toFixed(n < 10 ? 2 : 1)}`);
 const variantWords = (v: BenchmarkVariant) => `${score(v.intelligence)}/${score(v.engineering)} ${dollars(v.costPerTask)}`;
 
+const PRUNED_EFFORTS = new Set<BenchmarkEffort>(['low', 'max']);
+
 /**
- * "medium* 48.2/53.7 $2.45 · low 34.8/43.2 $0.98 · high …": intelligence/engineering and dollars per
- * task at each effort the model takes, in order, default first and starred; a model measured at one
- * unnamed setting prints just its numbers.
+ * "medium* 48.2/53.7 $2.45 · high …": intelligence/engineering and dollars per task at each mid
+ * effort the model takes (pruning literal 'low' and 'max' by effort name, never by position),
+ * default first and starred; a model measured at one unnamed setting or only as reasoning /
+ * non-reasoning prints its variants unchanged.
  */
 export function benchmarkWords(m: BenchmarkModel, efforts?: readonly string[], defaultEffort?: string): string {
   if (!m.variants.length) return '';
   if (m.variants.length === 1 && !m.variants[0].effort) return variantWords(m.variants[0]);
   const rank = (v: BenchmarkVariant) => (v.effort ? BENCHMARK_EFFORTS.indexOf(v.effort) : -1);
   const taken = m.variants.filter((v) => v.effort && (!efforts?.length || efforts.includes(v.effort)));
+  const mid = taken.filter((v) => !v.effort || !PRUNED_EFFORTS.has(v.effort));
   // Models Artificial Analysis rates only as (Reasoning) / (Non-reasoning) match none of Droid's efforts, so show all variants.
-  const shown = [...(taken.length ? taken : m.variants)].sort((a, b) => {
+  const pool = mid.length ? mid : taken.length ? taken : m.variants;
+  const shown = [...pool].sort((a, b) => {
     if ((a.effort === defaultEffort) !== (b.effort === defaultEffort)) return a.effort === defaultEffort ? -1 : 1;
     return rank(a) - rank(b);
   });
