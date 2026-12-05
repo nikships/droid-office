@@ -1,4 +1,5 @@
 import { claimEscape, h } from './dom';
+import { SVG_NS, svgEl } from './svg/dom';
 import { renderMdCodeBlock } from './thread-md-code';
 import { mdIcon } from './thread-md-icons';
 import { openDiagramLightbox } from './thread-md-lightbox';
@@ -159,8 +160,6 @@ export async function drawDiagram(pre: HTMLElement, source: string): Promise<voi
   }
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 /** `svg` as a standalone file with the Thread's surface color painted behind it. */
 function standaloneSvg(svg: SVGSVGElement, background = '#0c0b0a'): string {
   const copy = svg.cloneNode(true) as SVGSVGElement;
@@ -169,7 +168,7 @@ function standaloneSvg(svg: SVGSVGElement, background = '#0c0b0a'): string {
     .getAttribute('viewBox')
     ?.split(/[\s,]+/)
     .map(Number);
-  const bg = document.createElementNS(SVG_NS, 'rect');
+  const bg = svgEl('rect');
   if (vb && vb.length === 4 && vb.every(Number.isFinite)) {
     bg.setAttribute('x', String(vb[0]));
     bg.setAttribute('y', String(vb[1]));

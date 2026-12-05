@@ -17,6 +17,7 @@ import { withToken } from '../token';
 import { copy } from './clipboard';
 import { claimEscape, escapeClaimed, h, modalOpen, openModal, setDoing, timeAgo, toast, type Modal } from './dom';
 import { colorDot, emptyState } from './kit';
+import { fsIcon } from './svg/fullscreen-icon';
 import { buildDroppedCard, confirmDelete, openAddCard, openEditMarkdown, openPing, routePinged } from './whiteboard-dialogs';
 import { Panel } from './whiteboard-panel';
 import { Surface } from './whiteboard-surface';
@@ -1180,22 +1181,4 @@ export function openWhiteboard(
     },
     close: () => modal.close(),
   };
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-/** Four corners, the expand mark next to the zoom controls. */
-function fsIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', 'M2.5 6V2.5H6.5M9.5 2.5H13.5V6.5M13.5 10v3.5H10M6.5 13.5H2.5V10');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.5');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
 }
