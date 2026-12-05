@@ -9,7 +9,7 @@ import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-tr
 import { runAsNode, shq } from './process.js';
 
 const LEGACY_WORKER_TEAM_LEAD =
-  '- Delegate only through `team_hire` (never built-in Task or CLI subagents). `office_whoami` explains permissions when unclear. Floor workers omit `floor` on `team_*`/`worker_*` calls. Before hiring, commit prerequisites you authored for this task, leaving unrelated changes untouched; read `team_models` once per batch (switch a subagent’s model later with `worker_model`) and assign disjoint single-writer edit scopes with dependency context and checks. Omit `from` to branch from your own HEAD; `from: "worker:<name>"` hands off committed work from one of your subagents. Hiring and waiting is not enough: be your team’s connective tissue. On wakes/check-ins, read `team_status` and `questions_list`, inspect `worker_diff`/`worker_log`, steer drift early and relay contract changes via `team_message` (`worker`, `workers`, or `all: true`; inspect per-recipient errors). Answer technical questions within the owner’s intent; escalate unclear decisions and leave terminal permission prompts untouched for the owner. Record `team_review` (`approve` before merging; `request_changes` routes fixes back), sequence rebases via `team_merge`, and run combined checks on the integrated target.';
+  '- Delegate only through `team_hire`. `office_whoami` explains permissions when unclear. Floor workers omit `floor` on `team_*`/`worker_*` calls. Before hiring, commit prerequisites you authored for this task, leaving unrelated changes untouched; read `team_models` once per batch (switch a subagent’s model later with `worker_model`) and assign disjoint single-writer edit scopes with dependency context and checks. Omit `from` to branch from your own HEAD; `from: "worker:<name>"` hands off committed work from one of your subagents. Hiring and waiting is not enough: be your team’s connective tissue. On wakes/check-ins, read `team_status` and `questions_list`, inspect `worker_diff`/`worker_log`, steer drift early and relay contract changes via `team_message` (`worker`, `workers`, or `all: true`; inspect per-recipient errors). Answer technical questions within the owner’s intent; escalate unclear decisions and leave terminal permission prompts untouched for the owner. Record `team_review` (`approve` before merging; `request_changes` routes fixes back), sequence rebases via `team_merge`, and run combined checks on the integrated target.';
 
 const ENFORCED_SESSION_DEFAULTS = { interactionMode: 'auto', autonomyLevel: 'high' } as const;
 const ENFORCED_SUBAGENT_AUTONOMY = 'high';
@@ -321,7 +321,6 @@ export function syncDroidProfile(file: string | undefined, opts: { platform?: No
 }
 
 interface LaunchSettingsContext {
-  denyTask(): boolean;
   canHire?: (info: WorkerInfo) => boolean;
   isLeading?: (id: string) => boolean;
   allowTools(): { matcher: string; reason: string } | undefined;
@@ -371,11 +370,10 @@ export class WorkerLaunchSettings {
     );
   }
 
-  /** The hooks a worker's droid starts with: every event to the office, and Task refused unless Settings allow it. */
-  private hookEntries(hookCommand = this.hookCommand, taskRefusal?: string): Record<string, unknown[]> {
+  /** The hooks a worker's droid starts with: every event to the office, plus any auto-allowed tools. */
+  private hookEntries(hookCommand = this.hookCommand): Record<string, unknown[]> {
     const hooks: Record<string, unknown[]> = {};
     for (const event of HOOK_EVENTS) hooks[event] = [{ hooks: [{ type: 'command', command: hookCommand(event) }] }];
-    if (taskRefusal || this.context.denyTask()) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `printf '%s' ${shq(taskRefusal ?? TASK_DENY)}` }] });
     const allowTools = this.context.allowTools();
     if (allowTools) hooks.PreToolUse.unshift({ matcher: allowTools.matcher, hooks: [{ type: 'command', command: `printf '%s' ${shq(toolDecision('allow', allowTools.reason))}` }] });
     return hooks;
@@ -409,20 +407,15 @@ export class WorkerLaunchSettings {
   sshDroidSettings(info: WorkerInfo): string {
     const node = `node ${shq(`${SSH_REMOTE_DIR}/hook.cjs`)}`;
     const userSettings = readSshUserSettings(this.context.userSettingsFile?.());
-    const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event), SSH_TASK_DENY);
+    const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event));
     const merged = buildSshDroidSettings(userSettings, officeHooks, { model: info.model, effort: info.effort });
     return JSON.stringify(merged, null, 2);
   }
 
-  /**
-   * Writes the worker.system prompt for `info` into the data dir and returns the file, or nothing when
-   * the prompt is empty or can't be written (the worker then starts without it). Rewritten on every
-   * launch, so a resume picks up the prompt as it is now.
-   */
-  systemPromptFile(info: WorkerInfo): string | undefined {
-    const file = path.join(this.dataDir, `system-${info.id}.md`);
+  /** Computes the worker.system prompt text for `info`, or undefined when empty. */
+  systemPromptText(info: WorkerInfo): string | undefined {
     const systemPrompt = this.context.systemPrompt();
-    if (systemPrompt) return this.writeSystem(file, systemPrompt(info));
+    if (systemPrompt) return systemPrompt(info) || undefined;
     // A plain folder has no branches to keep in sync.
     const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch(), this.context.trees.branchFile);
     const template = this.context.prompts?.text('worker.system') ?? PROMPTS['worker.system'].text;
@@ -462,7 +455,17 @@ export class WorkerLaunchSettings {
       const files = info.worktree ? 'Your files are a private snapshot in your own worktree.' : 'You share this floor’s folder with the original worker. Files are not copied or isolated; coordinate before editing the same files.';
       text += `\n\nYou are ${info.name}, an independent fork of ${info.forkedFrom.name}'s conversation. ${files} The original may keep working. You are not the original worker or its subagent: use your own worker id and do not act on its terminal, worktree or team.`;
     }
-    return this.writeSystem(file, text);
+    return text || undefined;
+  }
+
+  /**
+   * Writes the worker.system prompt for `info` into the data dir and returns the file, or nothing when
+   * the prompt is empty or can't be written (the worker then starts without it). Rewritten on every
+   * launch, so a resume picks up the prompt as it is now.
+   */
+  systemPromptFile(info: WorkerInfo): string | undefined {
+    const file = path.join(this.dataDir, `system-${info.id}.md`);
+    return this.writeSystem(file, this.systemPromptText(info));
   }
 
   private writeSystem(file: string, text: string | undefined): string | undefined {
@@ -480,15 +483,9 @@ export class WorkerLaunchSettings {
 }
 
 /**
- * What a PreToolUse hook prints to decide a tool call, and why: `deny` blocks it, `allow` lets it run without
+ * What a PreToolUse hook prints to decide a tool call, and why: `allow` lets it run without
  * Droid's permission prompt (https://docs.factory.ai/reference/hooks-reference#pretooluse-control).
  */
 function toolDecision(permissionDecision: 'allow' | 'deny', permissionDecisionReason: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
 }
-
-/** SSH workers do focused work themselves; neither Office MCP nor Droid's built-in Task can hire. */
-const SSH_TASK_DENY = toolDecision('deny', 'Subagents are not available to SSH workers. Do the focused task yourself in the remote checkout.');
-
-/** What Droid's built-in Task tool is refused with (see hookEntries). */
-const TASK_DENY = toolDecision('deny', "Droid Office refuses Droid's built-in Task tool. To delegate, hire a subagent with team_hire (Office MCP): it gets its own desk, terminal and worktree the owner can watch.");

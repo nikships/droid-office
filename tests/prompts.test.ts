@@ -249,6 +249,14 @@ test('a rewritten prompt is kept, used, and put back to the default', (t) => {
   assert.equal(promptText(book.state().custom, 'office.namer'), PROMPTS['office.namer'].text);
 });
 
+test('brief audit removes redundant Task-denial and subagent-cannot-hire clauses now enforced by tool visibility', () => {
+  const surfaces = [PROMPTS['subagent.brief'].text, WORKER_TEAM_SOLO, WORKER_TEAM_LEAD, WORKER_TEAM_SUBAGENT, PROMPTS['orchestrator.system'].text];
+  for (const s of surfaces) {
+    assert.doesNotMatch(s, /never (?:built-in )?Task or CLI subagents/i);
+    assert.doesNotMatch(s, /subagents (?:don't|do not|cannot) hire/i);
+  }
+});
+
 test('the default worker is checked before it is kept, and one the office can no longer start is forgotten', (t) => {
   const dir = scratch(t);
   const book = new OfficePrompts(dir, () => {});

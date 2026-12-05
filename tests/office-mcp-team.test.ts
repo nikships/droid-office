@@ -342,7 +342,8 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   for (const omitted of [/fresh subagent per task/, /Owner notes take priority/, /Factory Standard/, /worker_model/]) {
     assert.doesNotMatch(soloInstructions, omitted, 'solo workers start with lean MCP instructions');
   }
-  const leadRules = [/fresh subagent per task/, /touch separate files/, /Owner notes take priority/, /no-images/, /review and integration/, /Subagents cannot hire/];
+  const leadRules = [/fresh subagent per task/, /touch separate files/, /Owner notes take priority/, /no-images/, /review and integration/];
+  assert.doesNotMatch(result.output, /Subagents cannot hire/, 'removed redundant subagent-cannot-hire prose');
   for (const rule of leadRules) {
     assert.match(result.output, rule, 'first hire delivers active-lead and model/quota guidance when team_models was skipped');
   }

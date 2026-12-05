@@ -320,11 +320,9 @@ test('spool replay claims only the existing file, skips stale identities, and re
 test('launch settings read current policies each launch, enforce high autonomy, and remove an emptied system prompt', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'worker-settings-runtime-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  let denyTask = true;
   let allowed: { matcher: string; reason: string } | undefined;
   let system: string | undefined = 'system brief';
   const settings = new WorkerLaunchSettings(root, {
-    denyTask: () => denyTask,
     allowTools: () => allowed,
     systemPrompt: () => () => system,
     visitsOn: () => false,
@@ -333,10 +331,13 @@ test('launch settings read current policies each launch, enforce high autonomy, 
   });
   const worker = info();
   const initial = JSON.parse(readFileSync(settings.droidSettings(worker), 'utf8'));
-  assert.equal(initial.hooks.PreToolUse[0].matcher, 'Task');
+  assert.equal(
+    initial.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Task'),
+    false,
+    'Task denial is handled by daemon disabledToolIds, not a PreToolUse hook',
+  );
   assert.deepEqual(initial.sessionDefaultSettings, { interactionMode: 'auto', autonomyLevel: 'high' });
   assert.equal(initial.subagentAutonomyLevel, 'high');
-  denyTask = false;
   allowed = { matcher: 'Read', reason: 'read only' };
   worker.model = 'custom:test-model';
   worker.effort = 'high';
@@ -353,14 +354,18 @@ test('launch settings read current policies each launch, enforce high autonomy, 
   const ssh = JSON.parse(settings.sshDroidSettings(worker));
   assert.deepEqual(ssh.sessionDefaultSettings, overlay.sessionDefaultSettings);
   assert.ok(ssh.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Read'));
-  const task = ssh.hooks.PreToolUse.find((entry: { matcher?: string }) => entry.matcher === 'Task');
-  assert.match(task.hooks[0].command, /Subagents are not available to SSH workers/);
+  assert.equal(
+    ssh.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Task'),
+    false,
+  );
   assert.ok(ssh.hooks.SessionStart[0].hooks[0].command.includes(`${SSH_REMOTE_DIR}/hook.cjs`));
   assert.ok(!ssh.hooks.SessionStart[0].hooks[0].command.includes(root));
   const prompt = settings.systemPromptFile(worker)!;
   assert.equal(readFileSync(prompt, 'utf8'), 'system brief\n');
+  assert.equal(settings.systemPromptText(worker), 'system brief');
   system = undefined;
   assert.equal(settings.systemPromptFile(worker), undefined);
+  assert.equal(settings.systemPromptText(worker), undefined);
   assert.equal(existsSync(prompt), false);
 });
 
@@ -429,7 +434,6 @@ test('SSH launch settings carry portable user preferences underneath enforced of
   );
 
   const settings = new WorkerLaunchSettings(root, {
-    denyTask: () => false,
     allowTools: () => undefined,
     systemPrompt: () => undefined,
     visitsOn: () => false,

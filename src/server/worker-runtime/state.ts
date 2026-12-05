@@ -89,6 +89,8 @@ export interface Worker {
   setupDoneAt?: number;
   /** An SSH worker is staging its remote launch files but has no PTY yet. */
   sshPreparing?: boolean;
+  /** A local Droid worker is provisioning its 0-turn session on the scratch daemon before TUI resume. */
+  provisioning?: boolean;
   /** Until SessionStart gives the twin its own id, restarts must fork, never resume the source. */
   pendingFork?: { sessionId: string; prompt?: string };
   /** The rewind the office is driving in this terminal (worker.rewind). */

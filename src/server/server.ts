@@ -18,6 +18,7 @@ import { GUEST_WS_PROTOCOL, guestFloorIds } from '../shared/guest-links.js';
 import { GuestAudit } from './guest-audit.js';
 import { GuestFunnel } from './guest-funnel.js';
 import type { PairedDevice } from '../shared/devices.js';
+import { LocalDaemon } from './local-daemon.js';
 import { MAX_REPOS, childEnv, resolveAgent, syncDroidProfile, type RepoSource } from './workers.js';
 import { DROID_MODEL_MAX } from './agents.js';
 import { createDroidCommandCatalogue } from './droid-commands.js';
@@ -728,6 +729,23 @@ export async function startServer(cfg: Config) {
   );
   machine.start();
 
+  // Scratch `droid daemon` for 0-turn SDK session provisioning before TUI `droid resume` handoff.
+  // Disabled when `cfg.skillsDir` is unset (tests with fake `--agent` scripts).
+  const localDaemon = cfg.skillsDir
+    ? new LocalDaemon({
+        dataDir: cfg.dataDir,
+        agentCmd: () => agentPath ?? cfg.agentCmd,
+        apiKey: () => factory.office.key(),
+        home: path.dirname(path.dirname(cfg.skillsDir)),
+      })
+    : undefined;
+  orchestrator.workers.sessionProvisioner = localDaemon;
+  orchestrator.workers.officeMcpOn = () => subagents.settings.officeMcp;
+  orchestrator.workers.denyTask = () => {
+    const s = subagents.settings;
+    return s.denyTask && s.on && s.officeMcp;
+  };
+
   const floorContext: FloorContext = {
     chatProfile: () => chatProfile.get(),
     building: buildingAgents,
@@ -736,6 +754,7 @@ export async function startServer(cfg: Config) {
     beforeLaunch: syncDroidSettings,
     sshApiKey: () => factory.office.key(),
     droidSettingsFile,
+    sessionProvisioner: localDaemon,
     hook: { url: `http://127.0.0.1:${hookPort}`, token: '' },
     capacity: machine,
     jira,
@@ -2945,6 +2964,10 @@ export async function startServer(cfg: Config) {
     for (const f of floors.values()) f.shutdown(keep);
     floorActivity.flush();
     orchestrator.shutdown(keep);
+    if (localDaemon) {
+      if (keep) localDaemon.disconnect();
+      else localDaemon.stop();
+    }
     clearTimeout(missionTimer);
     clearTimeout(wakeTelemetryTimer);
     void renderer?.close();
