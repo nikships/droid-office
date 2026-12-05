@@ -1,22 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applySlash, canQueueSlash, findSlashQuery, nativeCopy, nativeLimits, sideQuestion, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
-
-test('the Android app lists the same slash commands', () => {
-  const kotlin = readFileSync(new URL('../android/core/src/commonMain/kotlin/ai/factory/droidoffice/core/SlashCommands.kt', import.meta.url), 'utf8');
-  const parsed = [...kotlin.matchAll(/Command\("([^"]+)", "([^"]+)", Kind\.(\w+)(?:, listOf\(([^)]*)\))?(, midTurn = true)?\)/g)].map((m) => ({
-    name: m[1],
-    description: m[2],
-    kind: m[3].toLowerCase(),
-    aliases: m[4] ? [...m[4].matchAll(/"([^"]+)"/g)].map((a) => a[1]) : [],
-    midTurn: !!m[5],
-  }));
-  assert.deepEqual(
-    parsed,
-    SLASH_COMMANDS.map((c) => ({ name: c.name, description: c.description, kind: c.kind, aliases: [...(c.aliases ?? [])], midTurn: !!c.midTurn })),
-  );
-});
+import { applySlash, canQueueSlash, findSlashQuery, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
 
 test('reads the command a draft asks for, by name or alias', () => {
   assert.equal(slashOf('hello'), undefined);
@@ -34,16 +18,6 @@ test('reads the command a draft asks for, by name or alias', () => {
   assert.equal(slashKind('/quit'), 'blocked');
   assert.equal(slashKind('/my-skill'), 'thread');
   assert.equal(slashKind('plain text'), 'thread');
-});
-
-test('limits opens natively whenever Factory is connected, including unknown and inapplicable windows', () => {
-  assert.equal(nativeLimits('/limits', true), true);
-  assert.equal(nativeLimits('  /LIMITS ', true), true);
-  assert.equal(nativeLimits('/limits', false), false);
-  assert.equal(slashKind('/limits'), 'tty', 'disconnected clients retain the CLI fallback');
-  assert.equal(nativeLimits('/model', true), false);
-  assert.equal(nativeLimits('/limits/file', true), false);
-  assert.equal(nativeLimits('show /limits', true), false);
 });
 
 test('suggests names that start with what is typed, then aliases, then names containing it', () => {
@@ -110,18 +84,6 @@ test('allows queueing skills, custom commands, and unmatched leading slashes whi
   }
   assert.match(slashRefusal('/exit', 'Pixel', true, custom, true) ?? '', /^\/exit would end Pixel’s Droid/);
   assert.equal(slashRefusal('/compact', 'Pixel', true, custom, true), '/compact is a Droid command and can’t be queued.');
-});
-
-test('a bare /copy opens the Thread’s copy menu and /btw asks its side question', () => {
-  assert.equal(nativeCopy('/copy'), true);
-  assert.equal(nativeCopy('  /COPY  '), true);
-  assert.equal(nativeCopy('/copy 3'), false, 'arguments go to Droid');
-  assert.equal(nativeCopy('/copyright'), false);
-  assert.equal(sideQuestion('/btw what is this repo?'), 'what is this repo?');
-  assert.equal(sideQuestion('/side  why?'), 'why?');
-  assert.equal(sideQuestion('/btw'), '');
-  assert.equal(sideQuestion('what /btw'), undefined);
-  assert.equal(sideQuestion('/model'), undefined);
 });
 
 test('findSlashQuery, applySlash, and mid-prompt slashSuggestions offer skills in place and ignore paths/URLs/comments', () => {

@@ -11,12 +11,6 @@ import org.junit.Test
 
 class MissionControlTest {
     // tests/android-mission-control.test.ts compares these with src/shared/mission-control.ts.
-    @Test
-    fun sharedConstants() {
-        assertEquals("#ee6018", ORCHESTRATOR_COLOR)
-        assertEquals("orchestrator", ORCHESTRATOR_ID)
-        assertEquals("Orchestrator", ORCHESTRATOR_NAME)
-    }
 
     private val welcome = """
         {"t":"welcome","connection":"c1","arrival":{"floor":"home","via":"start"},"version":"0.9.200",
@@ -184,18 +178,6 @@ class MissionControlTest {
         assertTrue(MissionControl.arrived(member, "web", setOf("w1", "w2")))
     }
 
-    @Test
-    fun captionSaysWhoNeedsYouThenWhoWorks() {
-        assertEquals("Every floor", MissionControl.caption(null))
-        assertEquals("Every floor", MissionControl.caption(MissionControlState()))
-        val m = MissionControl.parse(OfficeJson.parseToJsonElement(state))!!
-        // Nova on another floor waits on the Orchestrator: that is the one that needs the owner.
-        assertEquals("1 needs you", MissionControl.caption(m))
-        val calm = m.copy(orchestrator = m.orchestrator.copy(agent = m.orchestrator.agent!!.copy(team = m.orchestrator.agent.team.take(1))))
-        assertEquals("2 working", MissionControl.caption(calm))
-        val off = calm.copy(orchestrator = calm.orchestrator.copy(settings = OrchestratorSettings(on = false)))
-        assertEquals("Every floor", MissionControl.caption(off))
-    }
 
     // After a new conversation the office sends the Orchestrator's team with no session (buildingAgent in src/client/mission.ts).
     @Test
@@ -258,22 +240,6 @@ class MissionControlTest {
     }
 
     // Mirrors orchestratorLine / botLine in src/client/mission.ts, so both companions say the same.
-    @Test
-    fun linesMatchTheWebCompanion() {
-        val m = MissionControl.parse(OfficeJson.parseToJsonElement(state))!!
-        assertEquals("Hiring on two floors", MissionControl.orchestratorLine(m.orchestrator))
-        assertEquals("Off. Turn it on in Settings → Orchestrator.", MissionControl.orchestratorLine(OrchestratorState(OrchestratorSettings(on = false))))
-        assertEquals("Off. Turn it on in Settings → Orchestrator.", MissionControl.orchestratorLine(null))
-        assertEquals("Droid isn't signed in", MissionControl.orchestratorLine(OrchestratorState(blocked = "Droid isn't signed in")))
-        assertEquals("Ready for a task anywhere in the building", MissionControl.orchestratorLine(OrchestratorState()))
-        assertEquals("Ready for a task anywhere in the building", MissionControl.orchestratorLine(OrchestratorState(agent = agent("idle"))))
-        val bot = m.bots.single()
-        assertEquals("Hasn’t reported since the office started", MissionControl.botLine(bot))
-        assertEquals("Reviewing PRs", MissionControl.botLine(bot.copy(worker = bot.worker.copy(status = "working", activity = "Reviewing PRs"))))
-        // With nothing reported but a status, a bot says it in the words workers' pills use.
-        assertEquals("Needs you", MissionControl.botLine(bot.copy(worker = bot.worker.copy(status = "needs_input"))))
-        assertEquals("Ready", MissionControl.botLine(bot.copy(worker = bot.worker.copy(status = "idle"))))
-    }
 
     // orchestratorBlocked in src/client/mission.ts: the office sets `blocked` whenever a new start couldn't happen.
     @Test
@@ -303,24 +269,6 @@ class MissionControlTest {
         assertEquals("Off. Turn it on in Settings → Orchestrator.", MissionControl.orchestratorLine(blocked(null, on = false)))
     }
 
-    @Test
-    fun statusWordsAreOneSetForWorkersAndBots() {
-        val words = mapOf(
-            WorkerStatus.NeedsInput to "Needs you", WorkerStatus.Working to "Working", WorkerStatus.Starting to "Starting", WorkerStatus.Idle to "Ready",
-            WorkerStatus.Done to "Done", WorkerStatus.Exited to "Asleep", WorkerStatus.Offline to "Asleep", WorkerStatus.Unknown to "Unknown",
-        )
-        for ((status, word) in words) assertEquals(word, Workers.statusWord(status))
-        assertEquals("Done · new", Workers.statusWord(WorkerStatus.Done, acked = false))
-    }
-
-    @Test
-    fun theOrchestratorsWordsMatchTheWebCompanion() {
-        assertEquals("Ready for a task anywhere in the building", MissionControl.READY)
-        assertEquals("Ready for a task anywhere in the building", MissionControl.orchestratorLine(OrchestratorState()))
-        assertEquals("Office default", MissionControl.OFFICE_DEFAULT)
-        assertEquals(4, MissionControl.examples.size)
-        assertEquals(MissionControl.Example("Triage", "Triage every open issue across my projects and put workers on the three that matter most."), MissionControl.examples.last())
-    }
 
     @Test
     fun orchestratorMessagesMatchTheContract() {

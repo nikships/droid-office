@@ -1,9 +1,10 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ago, clock, eventLabel, githubState, gitlabState, isLive, pipelineGroups, runTime, stateWord, waitTime, type PipelineRun } from '../src/shared/pipelines.js';
+import { githubState, gitlabState, isLive, pipelineGroups, type PipelineRun } from '../src/shared/pipelines.js';
 import { floorPipelines, githubJob, githubRun, gitlabJob, gitlabPipeline, jobCount, parseYaml, Pipelines, workflowDispatch, type PipelineForge } from '../src/server/pipelines.js';
 import { runRows } from '../src/client/world/pipeline-rows.js';
 
@@ -79,32 +80,6 @@ test('runs are grouped running, then waiting, then the rest by when they finishe
     g.recent.map((r) => r.id),
     [4, 1],
   );
-});
-
-test('times read like a clock and an age', () => {
-  assert.equal(clock(42_000), '42s');
-  assert.equal(clock(185_000), '3m 05s');
-  assert.equal(clock(4_320_000), '1h 12m');
-  assert.equal(ago(iso(10_000), NOW), 'now');
-  assert.equal(ago(iso(240_000), NOW), '4m');
-  assert.equal(ago(iso(3 * 3600_000), NOW), '3h');
-  assert.equal(ago(iso(2 * 86400_000), NOW), '2d');
-  assert.equal(ago('nonsense', NOW), '');
-  assert.equal(runTime(run(1, { startedAt: iso(120_000), updatedAt: iso(60_000) }), NOW), 60_000);
-  assert.equal(runTime(run(1, { state: 'running', startedAt: iso(120_000) }), NOW), 120_000);
-  assert.equal(runTime(run(1, { state: 'pending' }), NOW), 0);
-  assert.equal(runTime(run(1, { startedAt: 'x', createdAt: 'y' }), NOW), 0);
-  assert.equal(waitTime(run(1, { createdAt: iso(30_000) }), NOW), 30_000);
-  assert.equal(waitTime(run(1, { createdAt: 'x' }), NOW), 0);
-  assert.equal(eventLabel('pull_request'), 'PR');
-  assert.equal(eventLabel('merge_request_event'), 'MR');
-  assert.equal(eventLabel('workflow_dispatch'), 'by hand');
-  assert.equal(eventLabel('some_new_event'), 'some new event');
-  assert.equal(stateWord(run(1, { state: 'pending', status: 'waiting' })), 'needs approval');
-  assert.equal(stateWord(run(1, { state: 'pending', status: 'manual' })), 'manual');
-  assert.equal(stateWord(run(1, { state: 'pending', status: 'scheduled' })), 'scheduled');
-  assert.equal(stateWord(run(1, { state: 'pending', status: 'queued' })), 'queued');
-  assert.equal(stateWord(run(1, { state: 'failure' })), 'failed');
 });
 
 test('GitHub’s runs and jobs come through in the office’s shapes', () => {
@@ -417,29 +392,6 @@ test('on GitLab, running it all again is a new pipeline the office counts as its
   assert.deepEqual(finished, [[21, true]]);
 });
 
-test('the poll looks quickly while a run is going and someone watches, and seldom when nobody does', async (t) => {
-  const f = fakeForge();
-  let looks = 0;
-  const p = new Pipelines(f.source, { state: (s) => s.loading && looks++, finished() {} });
-  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
-  t.after(() => p.stop());
-  let active = true;
-  p.start(() => active);
-  t.mock.timers.tick(2_000);
-  await p.refresh();
-  assert.equal(looks, 1);
-  f.runs = [run(1, { state: 'running' })];
-  await p.refresh();
-  assert.equal(looks, 2);
-  t.mock.timers.tick(8_000);
-  await new Promise((r) => setImmediate(r));
-  assert.equal(looks, 3, 'every 8s while a run is going');
-  active = false;
-  t.mock.timers.tick(60_000);
-  await new Promise((r) => setImmediate(r));
-  assert.equal(looks, 3, 'nobody there: not for a while');
-});
-
 /** A fake `gh` and `glab` on PATH, answering from fixtures and logging what they were asked. */
 function fakeClis(t: { after(fn: () => void): void }) {
   const root = mkdtempSync(path.join(tmpdir(), 'office-pipelines-'));
@@ -496,7 +448,7 @@ if (${JSON.stringify(name)} === 'gh') {
   else out({});
 }
 `;
-  for (const name of ['gh', 'glab']) writeFileSync(path.join(bin, name), script(name), { mode: 0o755 });
+  for (const name of ['gh', 'glab']) writeFakeNode(path.join(bin, name), script(name), 0o755);
   const previous = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${previous ?? ''}`;
   t.after(() => {

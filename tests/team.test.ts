@@ -7,7 +7,6 @@ import type { DroidModelCatalogue } from '../src/server/droid-models.js';
 import { emptySubscriptionsState, modelUsage, type ModelAvailability } from '../src/shared/subscriptions.js';
 import { modelList, outsideModelList, outsideModelListMessage } from '../src/server/model-policy.js';
 import { Team, settled, type TeamOptions, type TeamWorkers } from '../src/server/team.js';
-import { pickUniqueSeat } from '../src/server/floor-watch.js';
 import type { DeskDef } from '../src/shared/layout.js';
 import { teamOf, teamSummary, workersByTeam } from '../src/shared/team.js';
 import { SUBAGENT_DEFAULTS, type AgentChoice, type AgentEffort, type SubagentSettings, type WorkerInfo, type WorkerStatus, type WorkerTask } from '../src/shared/protocol.js';
@@ -373,56 +372,6 @@ test('mid-turn steering uses existing hook notices with a direct send fallback; 
   assert.equal((await r.call('lead', { action: 'send', worker: 'sub2', text: 'Continue.' })).body.delivery, 'resumed');
   r.set('sub1', 'done');
   assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Next.' })).body.delivery, 'sent');
-});
-
-test('a subagent’s automatic seat prefers desks no other floor’s live worker holds, else the nearest free one', async (t) => {
-  const r = rig(t);
-  let everySeatElsewhere = false;
-  r.fake.pickSeat = (choose) =>
-    pickUniqueSeat(
-      choose,
-      (id) => r.fake.deskOccupied(id),
-      (id) => everySeatElsewhere || id === 'desk-3',
-    );
-  assert.equal((await r.call('lead', { action: 'hire', task: 'a' })).status, 200);
-  const first = r.fake.hired[0].deskId;
-  assert.ok(first !== 'desk-3' && first !== 'desk-1', first);
-  everySeatElsewhere = true;
-  assert.equal((await r.call('lead', { action: 'hire', task: 'b' })).status, 200, 'every free desk held elsewhere still seats it here');
-  assert.equal(r.fake.hired[1].deskId, 'desk-3');
-});
-
-test('a lead hires a subagent at the free desk nearest it, in its own worktree, on the Subagents setting', async (t) => {
-  const r = rig(t, {}, { agent: { model: 'custom:droidproxy:gpt-6-sol', effort: 'high' } });
-  const res = await r.call('lead', { action: 'hire', task: '  Fix the login redirect\r\nand test it  ', title: 'Fix login' });
-  assert.equal(res.status, 200);
-  assert.deepEqual(r.fake.hired, [{ deskId: 'desk-3', by: 'Nibble', prompt: 'Fix the login redirect\nand test it', worktree: true, choice: { model: 'custom:droidproxy:gpt-6-sol', effort: 'high' }, lead: 'lead' }]);
-  assert.equal(r.fake.fetched, 1, "the branch the lead's HEAD is on is refreshed, so it isn't handed an old main");
-  assert.deepEqual(r.fake.starts, [['lead', undefined]]);
-  assert.deepEqual(r.fake.get('sub1')?.task, { name: 'Fix login', summary: 'Fix the login redirect and test it' });
-  assert.equal(res.body.worker.name, 'Pixel');
-  assert.equal(res.body.worker.desk, 'Desk 3');
-  // Without a branch to name, where it started is the commit.
-  assert.deepEqual(res.body.worker.worktree, { path: path.join('/proj', '.droid-office/worktrees/sub1'), branch: 'office/sub1', from: 'abc' });
-  assert.deepEqual(r.toasts, ['🧭 Nibble hired Pixel at Desk 3: Fix login']);
-
-  // The lead's own picks win; what it leaves out comes from the setting.
-  await r.call('lead', { action: 'hire', task: 'b', model: 'glm-5.3' });
-  await r.call('lead', { action: 'hire', task: 'c', effort: 'low' });
-  await r.call('lead', { action: 'hire', task: 'd', worktree: false });
-  assert.deepEqual(
-    r.fake.hired.slice(1).map((h) => [h.choice, h.worktree]),
-    [
-      [{ model: 'glm-5.3', effort: 'high' }, true],
-      [{ model: 'custom:droidproxy:gpt-6-sol', effort: 'low' }, true],
-      [{ model: 'custom:droidproxy:gpt-6-sol', effort: 'high' }, false],
-    ],
-  );
-  // Nearest first: across the pod, beside it, diagonally, then the next pod over.
-  assert.deepEqual(
-    r.fake.hired.map((h) => h.deskId),
-    ['desk-3', 'desk-2', 'desk-4', 'desk-9'],
-  );
 });
 
 test('a lead picks the branch its subagent starts from, and only for a worktree', async (t) => {

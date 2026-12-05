@@ -1,3 +1,4 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import './helpers/neutral-shell.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,7 @@ function fixture(t: { after(fn: () => void): void }) {
   const bin = path.join(data, 'bin');
   mkdirSync(bin, { recursive: true });
   const command = path.join(bin, 'fake-agent');
-  writeFileSync(command, '#!/usr/bin/env node\nprocess.stdin.resume();\n', { mode: 0o700 });
+  writeFakeNode(command, 'process.stdin.resume();\n', 0o700);
   writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   const savedPath = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${savedPath ?? ''}`;

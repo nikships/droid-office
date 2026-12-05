@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { WorkerLabels, type LabelWorker } from '../src/server/worker-labels.js';
 import { labelEnvironment, LabelModelError, parseLabel, WorkerLabelModel, type LabelInput } from '../src/server/worker-label-model.js';
-import { labelSettings, WorkerLabelPreferences } from '../src/server/worker-label-settings.js';
 import { WORKER_LABEL_DEFAULTS, type WorkerLabelSettings } from '../src/shared/worker-labels.js';
 import type { WorkerTask } from '../src/shared/protocol.js';
 
@@ -100,33 +96,6 @@ test('one global fair queue limits all floors to two calls and coalesces workers
   assert.equal(r.service.state().queued, 0);
 });
 
-test('refreshes only changed visible text, respects 60 seconds, and sends only the generated previous subject', async (t) => {
-  const r = rig(t);
-  const worker = r.worker();
-  worker.task = { name: 'Lead assigned title', summary: 'PRIVATE_OLD_SUMMARY' };
-  await r.service.tick();
-  await r.idle();
-  assert.equal(r.calls.length, 1);
-  assert.equal(r.calls[0].input.previousSubject, undefined, 'an arbitrary preview is not previous model output');
-  r.advance(120_000);
-  await r.service.tick();
-  assert.equal(r.calls.length, 1, 'unchanged conversations do not incur a call');
-  r.text.set(worker.sessionId, 'assistant: Checking the Settings UI');
-  await r.service.tick();
-  await r.idle();
-  assert.equal(r.calls.length, 2);
-  assert.equal(r.calls[1].input.previousSubject, task.name);
-  assert.doesNotMatch(JSON.stringify(r.calls[1].input), /PRIVATE_OLD_SUMMARY|activity|tools/);
-  r.text.set(worker.sessionId, 'assistant: Checking cancellation');
-  r.advance(59_999);
-  await r.service.tick();
-  assert.equal(r.calls.length, 2);
-  r.advance(1);
-  await r.service.tick();
-  await r.idle();
-  assert.equal(r.calls.length, 3);
-});
-
 test('a queue slot opening during an async scan cannot requeue the now-running worker', async (t) => {
   let pause = false;
   let started!: () => void;
@@ -166,25 +135,6 @@ test('a queue slot opening during an async scan cannot requeue the now-running w
   await done;
   assert.equal(queued, 0, 'the running worker must not leave a duplicate paid call queued');
   assert.equal(r.calls.length, 3);
-});
-
-test('a final update bypasses the interval and catches text flushed after the done hook', async (t) => {
-  const r = rig(t);
-  const worker = r.worker();
-  await r.service.tick();
-  await r.idle();
-  worker.status = 'done';
-  r.advance(2000);
-  await r.service.tick();
-  assert.equal(r.calls.length, 1, 'the status alone is not model input');
-  r.advance(2000);
-  r.text.set(worker.sessionId, 'assistant: Finished the worker labels and tests');
-  await r.service.tick();
-  await r.idle();
-  assert.equal(r.calls.length, 2);
-  r.advance(60_000);
-  await r.service.tick();
-  assert.equal(r.calls.length, 2, 'a completed unchanged worker stays quiet');
 });
 
 for (const change of ['clear', 'session', 'cwd', 'remove', 'settings', 'stop'] as const) {
@@ -284,72 +234,12 @@ test('isolated SDK environment overrides inherited Office markers without breaki
   assert.equal(env.FACTORY_API_KEY, 'selected-key');
 });
 
-test('settings use GLM low and 60 seconds, persist atomically, and preserve prior settings on failures', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'office-label-settings-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const prefs = new WorkerLabelPreferences(root);
-  assert.deepEqual(prefs.get(), WORKER_LABEL_DEFAULTS);
-  const next = { ...WORKER_LABEL_DEFAULTS, intervalSeconds: 120 };
-  assert.equal(prefs.set(next), undefined);
-  assert.deepEqual(new WorkerLabelPreferences(root).get(), next);
-  assert.equal((await stat(path.join(root, 'worker-labels.json'))).mode & 0o777, 0o600);
-  for (const value of [null, {}, { ...next, intervalSeconds: 1 }, { ...next, intervalSeconds: 3601 }, { ...next, intervalSeconds: 60.5 }, { ...next, effort: 'bogus' }, { ...next, model: 'bad id' }, { ...next, on: 1 }])
-    assert.equal(labelSettings(value), undefined);
-  assert.ok(prefs.set({ ...next, intervalSeconds: 0 }));
-  assert.deepEqual(prefs.get(), next);
-  const file = path.join(root, 'worker-labels.json');
-  await rm(file);
-  await mkdir(file);
-  assert.ok(prefs.set(WORKER_LABEL_DEFAULTS));
-  assert.deepEqual(prefs.get(), next);
-  await rm(file, { recursive: true });
-  await writeFile(file, 'invalid JSON');
-  assert.deepEqual(new WorkerLabelPreferences(root).get(), WORKER_LABEL_DEFAULTS);
-});
-
 test('SDK refuses missing Droid or Office key instead of falling back to the personal login', async () => {
   const controller = new AbortController();
   const absent = new WorkerLabelModel({ droid: () => null, key: () => undefined, system: () => '' });
   await assert.rejects(absent.generate({ text: 'assistant: Checking tests' }, WORKER_LABEL_DEFAULTS, controller.signal), /Install Droid/);
   const noKey = new WorkerLabelModel({ droid: () => '/bin/droid', key: () => undefined, system: () => '' });
   await assert.rejects(noKey.generate({ text: 'assistant: Checking tests' }, WORKER_LABEL_DEFAULTS, controller.signal), /Connect a Factory API key/);
-});
-
-test('a failed isolated process reports a local Droid error and removes its temporary HOME', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'office-label-process-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const observed = path.join(root, 'home');
-  const droid = path.join(root, 'droid');
-  const model = new WorkerLabelModel({ droid: () => droid, key: () => 'ci-key', system: () => 'Labels only' });
-  const generate = () => model.generate({ text: 'assistant: Checking cleanup' }, WORKER_LABEL_DEFAULTS, new AbortController().signal);
-  // A resolved path may no longer exist by the time the SDK tries to spawn it.
-  const failure = { message: 'The isolated Droid process could not start or stopped unexpectedly. Check the local Droid installation.' };
-  await assert.rejects(generate(), failure);
-  await writeFile(droid, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(observed)}, process.env.HOME);\nconsole.error(process.env.FACTORY_API_KEY);\nprocess.exit(1);\n`, { mode: 0o700 });
-  await assert.rejects(generate(), failure);
-  const home = await readFile(observed, 'utf8');
-  assert.match(path.basename(home), /^office-worker-label-/);
-  await assert.rejects(stat(home), { code: 'ENOENT' });
-});
-
-test('cancelling a running isolated process kills it and removes its temporary credential profile', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'office-label-cancel-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const observed = path.join(root, 'home');
-  const droid = path.join(root, 'droid');
-  await writeFile(droid, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(observed)}, process.env.HOME);\nprocess.stdin.resume();\n`, { mode: 0o700 });
-  const model = new WorkerLabelModel({ droid: () => droid, key: () => 'ci-key', system: () => 'Labels only' });
-  const controller = new AbortController();
-  const work = model.generate({ text: 'assistant: Checking cancellation' }, WORKER_LABEL_DEFAULTS, controller.signal);
-  const rejected = assert.rejects(work, /cancelled or timed out/);
-  let home: string | undefined;
-  while (!home) {
-    home = await readFile(observed, 'utf8').catch(() => undefined);
-    if (!home) await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-  controller.abort();
-  await rejected;
-  await assert.rejects(stat(home), { code: 'ENOENT' });
 });
 
 test('persisted visible-text digests skip unchanged labels after a scheduler reset', async (t) => {

@@ -1,6 +1,7 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createDroidCommandCatalogue, DROID_COMMANDS_TTL_MS, listDroidCommands, parseDroidCommands } from '../src/server/droid-commands.js';
@@ -86,16 +87,16 @@ test('forget discards an in-flight result without replacing its newer request', 
 test('SDK transport rejects excessive output and an early normal exit', { skip: process.platform === 'win32' }, async (t) => {
   const dir = scratch(t);
   const droid = path.join(dir, 'droid');
-  writeFileSync(droid, '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o700 });
+  writeFakeNode(droid, 'process.exit(0);\n', 0o700);
   await assert.rejects(askDroid(droid, dir, [DROID_LIST.commands], 5000), /exited without answering/);
-  writeFileSync(droid, '#!/usr/bin/env node\nprocess.stdout.write("x".repeat(5 * 1024 * 1024));\nsetInterval(() => {}, 1000);\n', { mode: 0o700 });
+  writeFakeNode(droid, 'process.stdout.write("x".repeat(5 * 1024 * 1024));\nsetInterval(() => {}, 1000);\n', 0o700);
   await assert.rejects(askDroid(droid, dir, [DROID_LIST.commands], 5000), /output exceeded/);
 });
 
 test('listDroidCommands asks droid in the worker’s folder over stream-jsonrpc, without a session', { skip: process.platform === 'win32' }, async (t) => {
   const dir = scratch(t);
   const droid = path.join(dir, 'droid');
-  writeFileSync(
+  writeFakeNode(
     droid,
     `#!/usr/bin/env node
 const args = process.argv.slice(2).join(' ');
@@ -119,7 +120,7 @@ process.stdin.on('data', (chunk) => {
 });
 setInterval(() => {}, 1000);
 `,
-    { mode: 0o700 },
+    0o700,
   );
   const names = (await listDroidCommands(droid, dir)).map((c) => `${c.source}:${c.name}`);
   assert.deepEqual(names, ['command:delegate-review', 'command:review', 'skill:office-clone', 'skill:agent-browser']);

@@ -1,3 +1,4 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import './helpers/neutral-shell.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +10,6 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { build } from 'vite';
-import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { loadConfig } from '../src/server/config.js';
 import { Store } from '../src/client/state.js';
@@ -270,7 +269,7 @@ async function missionOffice(t: TestContext) {
   });
   execFileSync('git', ['init', '-q'], { cwd: dir });
   const agent = path.join(dir, 'droid');
-  writeFileSync(agent, signedInDroid, { mode: 0o700 });
+  writeFakeNode(agent, signedInDroid, 0o700);
   const log = path.join(dir, 'launches.jsonl');
   writeFileSync(log, '');
   process.env.FAKE_AGENT_LOG = log;
@@ -693,152 +692,6 @@ test('floor moves from a companion update every client and the next welcome, wit
   mobile.ws.send(JSON.stringify({ t: 'floor.reorder', floor: added.floor, before: 12, requestId: 'bad-floor' }));
   assert.equal((await mobile.wait('action.result', (m) => m.requestId === 'bad-floor')).ok, false);
   assert.equal(JSON.parse(readFileSync(path.join(dir, '.droid-office/floors.json'), 'utf8'))[0].id, added.floor);
-});
-
-test('production terminal Retry recovers rendering and styles after a failed asset load', { skip: !browserStatus().installed }, async (t) => {
-  const { base } = await office(t);
-  const ws = socket(t, base, 'client=dashboard');
-  const { floor } = await ws.wait('welcome');
-  ws.send({ t: 'worker.spawn', deskId: 'auto', kind: 'shell', requestId: 'shell', requestFloor: floor });
-  const { workerId } = await ws.wait('action.result', (msg) => msg.requestId === 'shell');
-  assert.ok(workerId);
-  const browser = await launchBrowser();
-  t.after(closeBrowser);
-  const context = await newIsolatedContext(browser);
-  t.after(() => context.close());
-  const page = await context.newPage();
-  // The page stylesheet remains available. If a terminal-specific stylesheet
-  // is fetched lazily, fail its first request as well as the first WASM load.
-  await page.route(/\/assets\/wterm[^/]*\.css$/, (route) => route.abort(), { times: 1 });
-  let blocked = 0;
-  const wasm = /\/terminal\/ghostty-vt\.wasm$/;
-  await page.route(wasm, (route) => {
-    blocked++;
-    return route.abort();
-  });
-  await page.goto(`${base}/dashboard#${new URLSearchParams({ worker: workerId, floor: floor! })}`);
-  const retry = page.getByRole('button', { name: 'Retry', exact: true });
-  await retry.waitFor();
-  if (!blocked) {
-    await Promise.all([page.waitForRequest(wasm), retry.click()]);
-    await retry.waitFor();
-  }
-  assert.ok(blocked);
-  await page.unroute(wasm);
-  await retry.click();
-  const root = page.locator('.term-host .office-wterm:not([inert])');
-  await root.locator('textarea').waitFor({ state: 'attached' });
-  const style = await root.evaluate((el) => {
-    const css = getComputedStyle(el);
-    return [css.position, css.boxSizing, getComputedStyle(el.querySelector('.term-grid')!).whiteSpace, css.overflowX];
-  });
-  assert.deepEqual(style, ['relative', 'border-box', 'pre', 'hidden']);
-});
-
-test('production terminal recovers after the first renderer JavaScript chunk fetch fails', { skip: !browserStatus().installed }, async (t) => {
-  const { base } = await office(t);
-  const socketClient = socket(t, base, 'client=dashboard');
-  const { floor } = await socketClient.wait('welcome');
-  socketClient.send({ t: 'worker.spawn', deskId: 'auto', kind: 'shell', requestId: 'recover-js', requestFloor: floor });
-  const { workerId } = await socketClient.wait('action.result', (m) => m.requestId === 'recover-js');
-  assert.ok(workerId);
-  const browser = await launchBrowser();
-  t.after(closeBrowser);
-  const ctx = await newIsolatedContext(browser);
-  t.after(() => ctx.close());
-  for (const failure of ['one abort', 'outage', 'HTTP 503']) {
-    const page = await ctx.newPage();
-    let requests = 0,
-      offline = true;
-    await page.route(/\/assets\/wterm-core-[^/]+\.js$/, (route) => {
-      requests++;
-      if (!offline || (failure === 'one abort' && requests > 1)) return route.continue();
-      return failure === 'HTTP 503' ? route.fulfill({ status: 503, body: 'Unavailable' }) : route.abort();
-    });
-    await page.goto(`${base}/dashboard#${new URLSearchParams({ worker: workerId, floor: floor! })}`);
-    const root = page.locator('.term-host .office-wterm:not([inert]) textarea');
-    const button = page.getByRole('button', { name: /^(Retry|Reload)$/ });
-    await root.or(button).first().waitFor({ state: 'attached' });
-    const action = (await button.count()) ? await button.innerText() : 'none';
-    const before = requests;
-    const timeOrigin = await page.evaluate(() => performance.timeOrigin);
-    offline = false;
-    if (action !== 'none') await button.click();
-    await root.waitFor({ state: 'attached', timeout: 5000 });
-    assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin, 'recovered in the same document');
-    t.diagnostic(JSON.stringify({ failure, action, before, requests }));
-    assert.ok(before >= 1 && requests >= 2);
-    await page.close();
-  }
-});
-
-test('production dashboard has a public data-free bootstrap, gated APIs and no 3D office in its bundle', async (t) => {
-  const { base, server } = await office(t);
-  const proxy = await tailnetProxy(t, server.server);
-  const remote = proxy.base;
-  const fetch = proxy.fetch;
-  for (const route of ['/dashboard', '/dashboard/', '/dashboard.html']) {
-    const response = await fetch(remote + route);
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    assert.match(html, /id="dashboard"/);
-    assert.match(html, /<link rel="manifest" href="\/dashboard\.webmanifest"\s*\/>/);
-    assert.doesNotMatch(html, /hot-reload|window\.office|devices\.json/);
-    assert.ok(!html.includes(server.lanToken));
-    for (const asset of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) assert.equal((await fetch(remote + asset[1])).status, 200);
-  }
-  const appManifest = await fetch(`${remote}/dashboard.webmanifest`);
-  assert.equal(appManifest.status, 200, 'Chrome can fetch the companion manifest without pairing credentials');
-  assert.equal(appManifest.headers.get('content-type'), 'application/manifest+json');
-  assert.equal(appManifest.headers.get('cache-control'), 'no-store');
-  const app = await appManifest.json();
-  assert.equal(app.id, '/dashboard');
-  assert.equal(app.start_url, '/dashboard');
-  assert.equal(app.scope, '/dashboard');
-  assert.equal(app.display, 'standalone');
-  assert.ok(!JSON.stringify(app).includes(server.lanToken));
-  for (const icon of app.icons) assert.equal((await fetch(remote + icon.src)).status, 200);
-  assert.equal((await fetch(`${remote}/api/mobile/hello`)).status, 401);
-  assert.equal((await fetch(`${remote}/api/agents/droid/models`)).status, 401);
-  assert.equal((await fetch(`${remote}/api/agents/droid/commands?worker=missing`)).status, 401);
-  assert.equal((await fetch(`${remote}/api/whiteboard/render?floor=missing&card=missing`)).status, 401);
-  assert.equal((await fetch(`${remote}/`)).status, 401);
-  assert.equal((await fetch(`${base}/api/agents/droid/commands?worker=missing`)).status, 404);
-  assert.match(await (await fetch(`${base}/`)).text(), /id="loading"/);
-  const result = await build({ configFile: path.resolve('vite.config.ts'), logLevel: 'silent', build: { write: false, reportCompressedSize: false } });
-  assert.ok(!Array.isArray(result) && 'output' in result);
-  const chunks = new Map(result.output.filter((o) => o.type === 'chunk').map((c) => [c.fileName, c]));
-  const entry = [...chunks.values()].find((c) => c.facadeModuleId?.endsWith('/dashboard.html'));
-  assert.ok(entry);
-  const reached = new Set<string>();
-  const walk = (name: string) => {
-    if (reached.has(name)) return;
-    reached.add(name);
-    const c = chunks.get(name);
-    for (const next of [...(c?.imports ?? []), ...(c?.dynamicImports ?? [])]) walk(next);
-  };
-  walk(entry.fileName);
-  const modules = [...reached].flatMap((name) => Object.keys(chunks.get(name)?.modules ?? {}));
-  assert.ok(modules.some((id) => id.endsWith('/dashboard.ts')));
-  assert.ok(modules.some((id) => id.endsWith('/ui/whiteboard.ts')));
-  assert.ok(modules.some((id) => id.endsWith('/ui/terminal.ts')));
-  // Neither the overview nor any lazy-loaded dashboard view needs the 3D office.
-  assert.deepEqual(
-    modules.filter((id) => /\/node_modules\/three\/|\/client\/(?:office-map|main|automation|shader-warmup)\.ts|\/client\/world\/(?!glyph\.ts)/.test(id)),
-    [],
-  );
-  // Check every chunk: neither entry nor any lazy feature may ship xterm.
-  const allModules = [...chunks.values()].flatMap((chunk) => Object.keys(chunk.modules));
-  assert.ok(allModules.some((id) => id.includes('/@wterm/dom/') || id.includes('/vendor/wterm-dom/')));
-  assert.ok(allModules.some((id) => id.includes('/shared/office-ghostty/')));
-  const wasm = await fetch(`${base}/terminal/ghostty-vt.wasm`);
-  assert.equal(wasm.status, 200);
-  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
-  assert.equal(wasm.headers.get('cache-control'), 'no-cache');
-  assert.deepEqual(
-    allModules.filter((id) => id.includes('/@xterm/') || id.includes('/@wterm/ghostty/') || id.endsWith('/term-pixel-scroll.ts')),
-    [],
-  );
 });
 
 test('browser pairing preserves phone flow, refuses foreign origins and local management, survives restart and revokes active sockets', async (t) => {

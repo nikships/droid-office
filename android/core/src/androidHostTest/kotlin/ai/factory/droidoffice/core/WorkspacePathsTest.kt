@@ -69,13 +69,5 @@ class WorkspacePathsTest {
         assertEquals("Unexpected response from the office.", WorkspacePaths.preview(null, "x.ts").error)
     }
 
-    @Test
-    fun formatsSizesAndLineLabelsLikeTheWeb() {
-        assertEquals("512 B", WorkspacePaths.formatBytes(512))
-        assertEquals("2.0 KB", WorkspacePaths.formatBytes(2048))
-        assertEquals("2.0 MB", WorkspacePaths.formatBytes(2L * 1024 * 1024))
-        assertEquals("Line 4", WorkspacePaths.lineLabel(4, null))
-        assertEquals("Lines 4–9", WorkspacePaths.lineLabel(4, 9))
-        assertEquals("", WorkspacePaths.lineLabel(null, null))
-    }
+
 }

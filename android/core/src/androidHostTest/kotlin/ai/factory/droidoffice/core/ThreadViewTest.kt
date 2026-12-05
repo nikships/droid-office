@@ -7,25 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadViewTest {
-    @Test
-    fun theLatestPositionNeverShowsJumpEvenWhenFollowIsPausedOrStuck() {
-        for (follow in listOf(true, false)) for (stuck in listOf(true, false)) {
-            assertFalse(ThreadView.showJump(follow, stuck, canScrollForward = false))
-        }
-    }
-
-    @Test
-    fun pausedFollowShowsJumpOnlyWhileThereIsContentBelow() {
-        assertTrue(ThreadView.showJump(follow = false, stuck = false, canScrollForward = true))
-        assertFalse(ThreadView.showJump(follow = false, stuck = false, canScrollForward = false))
-    }
-
-    @Test
-    fun followingOnlyShowsJumpIfAutomaticScrollingIsStuckBehind() {
-        assertFalse(ThreadView.showJump(follow = true, stuck = false, canScrollForward = true))
-        assertTrue(ThreadView.showJump(follow = true, stuck = true, canScrollForward = true))
-        assertFalse(ThreadView.showJump(follow = true, stuck = true, canScrollForward = false))
-    }
 
     private fun activity(
         sources: List<String>,

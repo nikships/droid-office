@@ -132,11 +132,11 @@ function fakeAgentFixture(t: test.TestContext) {
   const dataDir = path.join(root, '.droid-office');
   mkdirSync(dataDir, { recursive: true });
   const log = path.join(root, 'launches.jsonl');
-  const script = path.join(root, 'fake-droid.mjs');
+  const body = path.join(root, 'fake-droid.mjs');
+  const script = path.join(root, 'fake-droid');
   writeFileSync(
-    script,
-    `#!${process.execPath}
-import { appendFileSync } from 'node:fs';
+    body,
+    `import { appendFileSync } from 'node:fs';
 appendFileSync(${JSON.stringify(log)}, JSON.stringify({
   args: process.argv.slice(2),
   cwd: process.cwd(),
@@ -148,6 +148,7 @@ appendFileSync(${JSON.stringify(log)}, JSON.stringify({
 setInterval(() => {}, 10_000);
 `,
   );
+  writeFileSync(script, `#!/bin/sh\nunset NODE_V8_COVERAGE\nexec '${process.execPath}' '${body}' "$@"\n`, { mode: 0o755 });
   chmodSync(script, 0o755);
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }));
   const launches = (): { args: string[]; cwd: string; workerId?: string; hookUrl?: string; hookToken?: string; factoryApiKey?: string }[] => {

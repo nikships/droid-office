@@ -391,9 +391,13 @@ export class PtyHost {
     const flags = process.execArgv.filter((a) => !/^--(inspect|debug)/.test(a));
     const log = openSync(path.join(this.dataDir, 'pty-host.log'), 'w', 0o600);
     try {
+      // A detached host can still be flushing V8 coverage after a test runner finishes reading
+      // NODE_V8_COVERAGE, leaving an empty coverage JSON file that fails the coverage collector.
+      const { NODE_V8_COVERAGE: _coverage, ...env } = process.env;
       const child = spawnProcess(process.execPath, [...flags, script, this.socketPath, this.infoPath], {
         detached: true,
         stdio: ['ignore', 'ignore', log],
+        env,
         // Where the office's own code is, so a loader flag (`--import tsx`) resolves from its
         // node_modules and not from whichever project this floor is.
         cwd: path.dirname(here),

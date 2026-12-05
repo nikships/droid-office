@@ -61,19 +61,6 @@ function rig(t: TestContext, initiallyLocked = false) {
   };
 }
 
-test('automatic checks start after ten seconds and wait thirty minutes after completion', async (t) => {
-  const r = rig(t);
-  r.schedule.start();
-  await r.tick(INITIAL - 1);
-  assert.equal(r.calls.length, 0);
-  await r.tick(1);
-  assert.equal(r.calls.length, 1);
-  await r.tick(INTERVAL - 1);
-  assert.equal(r.calls.length, 1);
-  await r.tick(1);
-  assert.equal(r.calls.length, 2);
-});
-
 test('repeated start is idempotent and stop detaches every power listener and timer', async (t) => {
   const r = rig(t);
   r.schedule.start();

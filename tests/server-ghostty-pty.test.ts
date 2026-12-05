@@ -195,7 +195,7 @@ test('real PtyHost delivers binary ghostty-v1 checkpoints on adopt and streams o
     file: process.execPath,
     args: ['-e', script],
     cwd: dir,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } as Record<string, string>,
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_V8_COVERAGE')), ELECTRON_RUN_AS_NODE: '1' } as Record<string, string>,
     cols: 80,
     rows: 20,
   });

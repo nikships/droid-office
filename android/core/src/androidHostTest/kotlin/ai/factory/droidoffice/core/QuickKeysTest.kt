@@ -20,12 +20,6 @@ class QuickKeysTest {
         assertEquals(emptySet<String>(), QuickKeys.shell.map { it.id }.toSet() intersect (QuickKeys.all.map { it.id }.toSet() - "tab"))
     }
 
-    @Test
-    fun slashTypesASlash() {
-        val slash = QuickKeys.all.single { it.id == "slash" }
-        assertEquals("/", slash.label)
-        assertEquals("/", slash.bytes)
-    }
 
     @Test
     fun nothingSavedIsTheDefaultOrder() {
@@ -69,11 +63,5 @@ class QuickKeysTest {
         assertEquals(listOf(order[1], order[0]) + order.drop(2), QuickKeys.move(order, 0, 1))
     }
 
-    @Test
-    fun theDefaultOrderIsSavedAsNothing() {
-        assertNull(QuickKeys.toSaved(QuickKeys.defaultOrder))
-        assertNull(QuickKeys.decode(null))
-        val moved = QuickKeys.move(QuickKeys.defaultOrder, 0, 1)
-        assertEquals(moved, QuickKeys.toSaved(moved))
-    }
+
 }

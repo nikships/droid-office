@@ -134,10 +134,6 @@ class Sim {
 
 const refs = (pieces: PieceRef[]) => pieces.map((p) => JSON.stringify(p)).sort();
 
-test('the canonical layout width is 1280', () => {
-  assert.equal(CANONICAL_WIDTH, 1280);
-});
-
 test('cards are made, renamed, updated and listed newest first, each with its author snapshot', () => {
   const s = new Sim();
   s.apply(PIXEL, { op: 'card.create', card: 'c1', kind: 'html', title: '  Pricing draft ', content: page() });

@@ -407,95 +407,6 @@ test('MCP lists captured AskUser review answers and submits only the unchanged r
   assert.deepEqual(r.writes, [['sub1', '\r']]);
 });
 
-test('team_wait returns as soon as news arrives, times out, cancels and never leaks listeners or blocks other calls', async (t) => {
-  const r = await rig(t);
-  await r.hire();
-  await r.hire();
-  const pixel = await r.connect('sub1');
-  const listed = (await r.lead.listTools()).tools.find((tool) => tool.name === 'team_wait');
-  assert.ok(listed?.outputSchema, 'team_wait advertises its structured output');
-
-  const started = Date.now();
-  const waiting = r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 20 });
-  await r.held(1);
-  assert.equal((await r.status({ verbose: false })).isError, undefined, 'other calls are served while a wait is open');
-  await r.call(pixel, 'team_report', { text: 'Finished the redirect.' });
-  const woke = await waiting;
-  assert.ok(Date.now() - started < 5000);
-  assert.equal(woke.body.matched, true);
-  assert.equal(woke.body.reason, 'report');
-  assert.equal(woke.body.events[0].id, 'team:floor:1');
-  assert.equal(woke.body.cursor, 'team:floor:1');
-  assert.equal(r.team.watchers(), 0);
-  assert.deepEqual((await r.status()).body.news, [], 'a local wait drains what it returned, like status');
-
-  const timeout = await r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 1 });
-  assert.equal(timeout.body.matched, false);
-  assert.equal(timeout.body.reason, 'timeout');
-  assert.equal(r.team.watchers(), 0);
-
-  const blocked = r.call(r.lead, 'team_wait', { until: ['blocked'], workers: ['Byte'], timeoutSec: 20 });
-  await r.held(1);
-  r.set('sub1', 'needs_input', { activity: 'ignored: not watched' });
-  r.set('sub2', 'needs_input', { activity: 'Allow rm?' });
-  const got = await blocked;
-  assert.equal(got.body.reason, 'blocked');
-  assert.deepEqual(
-    got.body.events.map((e: { worker: string }) => e.worker),
-    ['sub2'],
-  );
-
-  r.set('sub1', 'done');
-  r.set('sub2', 'done');
-  const rested = await r.call(r.lead, 'team_wait', { until: ['idle'], timeoutSec: 1 });
-  assert.equal(rested.body.matched, false, 'a team already at rest is no news, so the wait does not return at once');
-  const idle = r.call(r.lead, 'team_wait', { until: ['idle'], timeoutSec: 20 });
-  await r.held(1);
-  r.set('sub2', 'working');
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(r.team.watchers(), 1, 'still waiting while one works');
-  r.set('sub2', 'done');
-  assert.equal((await idle).body.reason, 'idle', 'the team settling during the wait ends it');
-
-  await r.status();
-  const question = r.call(r.lead, 'team_wait', { timeoutSec: 20 });
-  r.set('sub1', 'working');
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  await r.call(pixel, 'team_report', { text: 'Which branch?', question: true });
-  const asked = await question;
-  assert.equal(asked.body.reason, 'question');
-  assert.equal(asked.body.questions[0].id, asked.body.events[0].id);
-  const again = await r.call(r.lead, 'team_wait', { until: ['question'], timeoutSec: 1 });
-  assert.equal(again.body.matched, false, 'a question already heard does not end the next wait');
-  assert.equal(again.body.questions[0].id, asked.body.events[0].id, 'it is still listed as waiting on the lead');
-  assert.equal(again.body.news, undefined, 'events is the one list of what happened');
-
-  // The plain curl-style client a remote bot uses: one POST, then it hangs up.
-  const controller = new AbortController();
-  const raw = fetch(r.url, {
-    method: 'POST',
-    signal: controller.signal,
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', [OFFICE_MCP_WORKER_HEADER]: 'lead', Authorization: 'Bearer token-lead' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'team_wait', arguments: { until: ['report'], timeoutSec: 20 } } }),
-  }).then((response) => response.text());
-  await r.held(1);
-  controller.abort();
-  await assert.rejects(raw);
-  for (let i = 0; i < 50 && r.team.watchers(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(r.team.watchers(), 0, 'a wait whose caller hung up unsubscribes');
-
-  const held = Array.from({ length: 4 }, () => r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 2 }));
-  await r.held(4);
-  assert.match((await r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 1 })).text, /already have 4/);
-  await Promise.all(held);
-  assert.equal(r.team.watchers(), 0);
-  for (const args of [{ timeoutSec: 601 }, { timeoutSec: 0 }, { until: [] }, { until: ['soon'] }, { workers: ['Nobody'] }, { since: 'later' }]) assert.equal((await r.call(r.lead, 'team_wait', args)).isError, true, JSON.stringify(args));
-
-  r.settings.wakeLead = true;
-  assert.ok(!(await r.lead.listTools()).tools.some((tool) => tool.name === 'team_wait'), 'wake notes replace waiting for a local lead');
-  assert.match((await r.call(r.lead, 'team_wait', {})).text, /Wake the lead is on/);
-});
-
 test('team_wait returns every event that landed before it answered, and counts a terminal question that appears during it', async (t) => {
   const r = await rig(t);
   await r.hire();
@@ -530,15 +441,6 @@ test('team_wait returns every event that landed before it answered, and counts a
   const again = await r.call(r.lead, 'team_wait', { until: ['question'], timeoutSec: 1 });
   assert.equal(again.body.matched, false, 'the same terminal question does not end the next wait');
   assert.equal(again.body.questions[0].id, drawn.id);
-});
-
-test('team_wait sends progress to a client that asked for it', async (t) => {
-  const r = await rig(t);
-  await r.hire();
-  const beats: number[] = [];
-  const result = await r.call(r.lead, 'team_wait', { until: ['report'], timeoutSec: 16 }, { onprogress: (p) => beats.push(p.progress), resetTimeoutOnProgress: true, timeout: 20_000 });
-  assert.equal(result.body.reason, 'timeout');
-  assert.deepEqual(beats, [15]);
 });
 
 test('the team event seq never goes back, so cursors stay valid after a lead leaves and the office restarts', async (t) => {

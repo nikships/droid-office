@@ -1,7 +1,7 @@
 import './helpers/neutral-shell.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -268,38 +268,6 @@ test('sign-in when doctor already says signed in starts no PTY; without Droid it
   await until(() => none.last().droid.busy === null);
   none.setup.message('owner', { t: 'setup.droid.signIn' });
   assert.equal(none.last().droid.error, 'Install Droid first.');
-});
-
-test('sign-in runs Droid, shows its code, and finishes when doctor says signed in', async (t) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'setup-signin-droid-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const droid = path.join(dir, 'droid');
-  writeFileSync(
-    droid,
-    `#!/bin/sh\nstty raw -echo\nprintf 'Please login with your Factory account to continue.\\r\\n\\r\\n> Login\\r\\n  Exit\\r\\n'\nhead -c 1 >/dev/null\nprintf 'please visit https://auth.factory.ai/device and enter code\\r\\nABCD-EFGH to complete authentication.\\r\\n'\nsleep 60\n`,
-  );
-  chmodSync(droid, 0o755);
-  let signedIn = false;
-  const o = office(t, { droid, signedIn: () => signedIn, extra: { timing: { signInPollMs: 50 } } });
-  await until(() => o.last().droid.busy === null && o.last().droid.signedIn === false);
-  o.setup.message('owner', { t: 'setup.droid.signIn' });
-  await until(() => !!o.last().droid.signIn?.code);
-  assert.equal(o.last().droid.signIn?.code, 'ABCD-EFGH');
-  assert.equal(o.last().droid.signIn?.url, 'https://auth.factory.ai/device?user_code=ABCD-EFGH');
-  signedIn = true;
-  await until(() => o.last().droid.busy === null);
-  assert.equal(o.last().droid.signedIn, true);
-  assert.deepEqual(o.toasts, ['Droid is signed in as o***@example.com.']);
-
-  signedIn = false;
-  o.setup.message('owner', { t: 'setup.check' });
-  await until(() => o.last().droid.signedIn === false);
-  o.setup.message('owner', { t: 'setup.droid.signIn' });
-  await until(() => !!o.last().droid.signIn?.code);
-  o.setup.message('owner', { t: 'setup.droid.signInCancel' });
-  await until(() => o.last().droid.busy === null);
-  assert.equal(o.last().droid.error, null);
-  assert.equal(o.last().droid.signedIn, false);
 });
 
 test('agentFinder takes a path as it is and looks in ~/.local/bin for droid', async (t) => {

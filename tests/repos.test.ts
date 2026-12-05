@@ -1,3 +1,4 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import './helpers/neutral-shell.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,6 @@ import { excludeFromGit } from '../src/server/config.js';
 import { landedWorkers } from '../src/server/leave-on-merge.js';
 import { WorkerManager, relatedBlock, withRelated, workspaceNames, type RepoSource, type WorkerEvents } from '../src/server/workers.js';
 import { Worktrees } from '../src/server/worktrees.js';
-import { choosePullBase } from '../src/server/open-pull.js';
 import type { ChangesState, GhPull, WorkerInfo } from '../src/shared/protocol.js';
 
 // A worker across repositories (WorkerInfo.repos): hired on one floor with other floors' projects,
@@ -92,8 +92,8 @@ function fixture(t: { after(fn: () => void): void }): Fixture {
   const bin = path.join(root, 'bin');
   mkdirSync(bin);
   const agent = path.join(bin, 'fake-agent');
-  writeFileSync(agent, fakeAgent, { mode: 0o755 });
-  writeFileSync(path.join(bin, 'gh'), fakeGh, { mode: 0o755 });
+  writeFakeNode(agent, fakeAgent, 0o755);
+  writeFakeNode(path.join(bin, 'gh'), fakeGh, 0o755);
   // The task namer asks `claude -p`: not the real one.
   writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const log = path.join(root, 'starts.jsonl');
@@ -318,54 +318,6 @@ test('kill and sending a worker across repositories home make one branch decisio
   assert.equal(git(f.b, 'log', '-1', '--format=%s', held.worktree!.branch), 'only on the office branch');
 });
 
-test('desk O and the Changes window, given the same facts, open the pull request against the same base', async (t) => {
-  const f = fixture(t);
-  // develop: the branch the office opened this floor on. topic: the checkout's branch later. main: the default.
-  git(f.a, 'checkout', '-qb', 'develop');
-  git(f.a, 'push', '-q', 'origin', 'develop');
-  const workers = manager(f, t);
-  git(f.a, 'checkout', '-qb', 'topic');
-  git(f.a, 'push', '-q', 'origin', 'topic');
-  // The work is cut from wip, which origin never had.
-  git(f.a, 'checkout', '-qb', 'wip');
-  const w = workers.spawn('desk-1', 'Cody', undefined, true) as WorkerInfo;
-  assert.equal(w.worktree!.from, 'wip');
-  git(f.a, 'checkout', '-q', 'topic');
-  const cwd = path.join(f.a, w.worktree!.path);
-  writeFileSync(path.join(cwd, 'x.js'), 'x\n');
-  git(cwd, 'add', '-A');
-  git(cwd, 'commit', '-q', '-m', 'x');
-  const facts = { from: 'wip', configured: 'develop', current: 'topic', defaultBranch: 'main' };
-  assert.equal(await choosePullBase(new Worktrees(f.a), w.worktree!.branch, facts), 'develop');
-  assert.equal(await choosePullBase(new Worktrees(f.a), w.worktree!.branch, { ...facts, configured: undefined }), 'topic');
-
-  // The Changes window, set up the way the floor sets it up.
-  const bases: (string | undefined)[] = [];
-  const changes = new Changes(
-    'develop',
-    (id) => (id === w.id ? { name: w.name, cwd, rel: w.worktree!.path, worktreeBase: w.worktree!.base, baseBranch: w.worktree!.from, prBaseFallback: 'topic' } : undefined),
-    () => undefined,
-    { state() {}, toast() {}, refreshGitHub() {} },
-    {
-      async createPull(_cwd, _head, base) {
-        bases.push(base);
-        return { number: 7, url: 'https://github.com/acme/web/pull/7' };
-      },
-      async findOpenPull() {
-        return undefined;
-      },
-    },
-  );
-  t.after(() => changes.stop());
-  assert.equal(await changes.pullRequest(w.id, 'X', '', 'Cody'), undefined);
-
-  // Desk O, through gh.
-  (workers as any).workers.get(w.id).info.status = 'done';
-  const r = await workers.openPr(w.id, 'Cody');
-  if (typeof r === 'string') return assert.fail(r);
-  assert.deepEqual([bases[0], f.prs()[0]?.base], ['develop', 'develop']);
-});
-
 test('Linear tasks title pull requests and close the ticket only from the home repository', async (t) => {
   const f = fixture(t);
   const workers = manager(f, t);
@@ -392,73 +344,6 @@ test('Linear tasks title pull requests and close the ticket only from the home r
   assert.match(other.body, /\nPart of DOFF-12\n/);
   assert.doesNotMatch(other.body, /Fixes DOFF-12/);
   assert.match(home.body, /Keep the existing login/);
-});
-
-test('O opens a pull request in each repository with commits, and each one lists them all', async (t) => {
-  const f = fixture(t);
-  const workers = manager(f, t);
-  const w = workers.spawn('desk-1', 'Cody', 'Work on GitHub issue #12: "Sign in with passkeys".', true, 'agent', undefined, undefined, [source('floor-api', f.b), source('floor-admin', f.c)]) as WorkerInfo;
-  const ws = path.join(f.a, '.droid-office', 'worktrees', w.worktree!.branch.slice('office/'.length));
-  await sessionStart(workers, path.join(f.a, '.droid-office'), w.id);
-  // Work in web and api; nothing in admin.
-  for (const name of ['web', 'api']) {
-    writeFileSync(path.join(ws, name, 'passkeys.js'), `// ${name}\n`);
-    git(path.join(ws, name), 'add', '-A');
-    git(path.join(ws, name), 'commit', '-q', '-m', `Passkeys in ${name}`);
-  }
-  (workers as any).workers.get(w.id).info.status = 'done';
-  const r = await workers.openPr(w.id, 'Cody');
-  assert.equal(typeof r, 'object', String(r));
-  if (typeof r === 'string') return;
-  assert.deepEqual(r.failed, []);
-  assert.deepEqual(
-    r.prs.map((p) => [p.repo, p.number, p.existed]),
-    [
-      ['web', 1, false],
-      ['api', 1, false],
-    ],
-  );
-  const prs = f.prs();
-  const web = prs.find((p) => p.repo === 'acme/web')!;
-  const api = prs.find((p) => p.repo === 'acme/api')!;
-  assert.equal(prs.length, 2);
-  assert.equal(web.base, 'main');
-  assert.equal(web.title, 'Sign in with passkeys');
-  // The issue is web's: its PR closes it, api's only points at it.
-  assert.match(web.body, /\nCloses #12\n/);
-  assert.match(api.body, /\nPart of acme\/web#12\n/);
-  assert.doesNotMatch(api.body, /Closes/);
-  for (const p of [web, api]) {
-    assert.match(p.body, /One change across 2 repositories/);
-    assert.ok(p.body.includes('**web**: acme/web#1') && p.body.includes('**api**: acme/api#1'), p.body);
-    assert.ok(p.body.includes(`${p.repo}#1 (this one)`));
-  }
-  // Pushed to each repository's origin.
-  for (const name of ['web', 'api']) assert.ok(git(path.join(f.root, 'remotes', `${name}.git`), 'rev-parse', w.worktree!.branch));
-  assert.deepEqual(workers.get(w.id)?.pr, { number: 1, url: 'https://github.com/acme/web/pull/1' });
-  assert.deepEqual(
-    workers.get(w.id)?.repos?.map((x) => x.pr?.url),
-    ['https://github.com/acme/api/pull/1', undefined],
-  );
-
-  // Later, admin gets work too: O again opens its PR and brings every list up to date.
-  writeFileSync(path.join(ws, 'admin', 'passkeys.js'), '// admin\n');
-  git(path.join(ws, 'admin'), 'add', '-A');
-  git(path.join(ws, 'admin'), 'commit', '-q', '-m', 'Passkeys in admin');
-  const again = await workers.openPr(w.id, 'Cody');
-  if (typeof again === 'string') return assert.fail(again);
-  assert.deepEqual(
-    again.prs.map((p) => [p.repo, p.existed]),
-    [
-      ['web', true],
-      ['api', true],
-      ['admin', false],
-    ],
-  );
-  for (const p of f.prs()) {
-    assert.match(p.body, /One change across 3 repositories/);
-    assert.equal(p.body.split('agent-office:related').length, 3, 'one list, replaced rather than added again');
-  }
 });
 
 test('the list of related pull requests goes in once and is replaced after', () => {

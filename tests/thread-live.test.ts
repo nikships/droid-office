@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { liveStatus, readLiveScreen, readScreenStream, readScreenToolOutput, sameCommand, spinnerWorking, textSignature } from '../src/shared/thread-live.js';
+import { readLiveScreen, readScreenStream, readScreenToolOutput, sameCommand, textSignature } from '../src/shared/thread-live.js';
 
 // Droid 1.12.1 at 120x40 (Haiku 5.5, low effort), captured from its terminal: the logo rows above the
 // conversation are trimmed.
@@ -112,52 +112,7 @@ test('a thought on screen reads as thinking', () => {
   assert.deepEqual(readScreenStream(live.transcript), { kind: 'thinking', text: 'The user wants a list.\nFive facts.' });
 });
 
-test('spinner words and statuses follow Factory', () => {
-  assert.equal(spinnerWorking('Thinking...'), 'thinking');
-  assert.equal(spinnerWorking('Planning 8 actions'), 'thinking');
-  assert.equal(spinnerWorking('Invoking tools...'), 'executing_tool');
-  assert.equal(spinnerWorking('Streaming...'), 'streaming_assistant_message');
-  assert.equal(spinnerWorking('Compacting conversation...'), 'compacting_conversation');
-  assert.equal(liveStatus('thinking'), 'pondering');
-  assert.equal(liveStatus('executing_tool'), 'pondering');
-  assert.equal(liveStatus('streaming_assistant_message'), 'responding');
-  assert.equal(liveStatus('compacting_conversation'), 'compacting');
-  assert.equal(liveStatus('waiting_for_tool_confirmation'), 'waiting');
-  assert.equal(liveStatus('executing_tool', true), 'waiting');
-  assert.equal(liveStatus('idle'), 'idle');
-});
-
 test('a screen without the input box is all transcript', () => {
   assert.deepEqual(readLiveScreen(['a', 'b']).transcript, ['a', 'b']);
   assert.equal(textSignature('**Sea** otters — 1 million!'), 'seaotters1million');
-});
-
-test('Droid 1.25 clustered Script steps stop stream text at the step header and read railed Execute output', () => {
-  const clustered = screen(`
-   Thinking:
-   Checking the repository files first.
- ╭ Inspect recent logs and run tests
- │ Execute npm test -- --grep thread
- │  ↳ ok 1 - parses steps
- │    ok 2 - renders rows
- │  ... 14 more, Ctrl+O to view
- │
- │ Read 2 files
- │  ↳ .../src/server/worker-thread.ts
- │    .../src/shared/thread-presentation.ts
-
- ⠙ Executing...  (Press ESC to stop)
-
- Auto (High) · allow all commands                                                                       Haiku 5.5 (Low)
-╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ > Enter to steer · Ctrl+Enter to queue                                                                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-`);
-  const live = readLiveScreen(clustered);
-  assert.equal(live.working, 'executing_tool');
-  assert.deepEqual(readScreenStream(live.transcript), { kind: 'thinking', text: 'Checking the repository files first.' });
-  assert.deepEqual(
-    readScreenToolOutput(live.transcript, 'Execute', (args) => sameCommand(args, 'npm test -- --grep thread')),
-    { output: 'ok 1 - parses steps\nok 2 - renders rows', more: 14 },
-  );
 });

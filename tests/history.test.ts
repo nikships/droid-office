@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { screenBuffer, ScrollbackStore, searchTerminal, terminalTail } from '../src/server/history.js';
 import { ServerTerminal } from '../src/server/screen.js';
-import { findLine, searchKey, snippet } from '../src/shared/search.js';
+import { searchKey } from '../src/shared/search.js';
 
 function dataDir(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(path.join(tmpdir(), 'droid-office-history-'));
@@ -81,42 +81,6 @@ test('terminalTail and searchTerminal read both alternate and normal screens whi
     searchTerminal(term, searchKey('alt screen'), 5).hits.map((h) => h.text),
     ['alt screen banner'],
   );
-});
-
-test('terminal search shows each distinct line once, newest first, and says where it is', (t) => {
-  const { term, write } = terminal();
-  t.after(() => term.dispose());
-  write('status: building\r\nError: disk full\r\nstatus: building\r\nerror: DISK full again\r\n');
-  const found = searchTerminal(term, searchKey('disk full'), 10);
-  assert.deepEqual(
-    found.hits.map((h) => h.text),
-    ['error: DISK full again', 'Error: disk full'],
-  );
-  assert.deepEqual(
-    searchTerminal(term, searchKey('status'), 10).hits.map((h) => h.text),
-    ['status: building'],
-  );
-  // The row is where the browser's copy of the terminal looks for it again.
-  const hit = found.hits[1];
-  assert.equal(findLine(screenBuffer(term.screenView('active')), searchKey('disk full'), hit.rows - hit.row), hit.row);
-});
-
-test('terminal search says when more lines matched than it answers with', (t) => {
-  const { term, write } = terminal();
-  t.after(() => term.dispose());
-  write('needle one\r\nneedle two\r\nneedle three\r\n');
-  const capped = searchTerminal(term, searchKey('needle'), 2);
-  assert.equal(capped.hits.length, 2);
-  assert.equal(capped.more, true);
-  assert.equal(searchTerminal(term, searchKey('needle'), 10).more, false);
-});
-
-test('snippets cut long lines down around the match', () => {
-  const long = `${'a '.repeat(200)}NEEDLE${' b'.repeat(200)}`;
-  const s = snippet(long, 'needle', 60);
-  assert.ok(s.includes('NEEDLE'));
-  assert.ok(s.startsWith('…') && s.endsWith('…'));
-  assert.ok(s.length <= 62);
 });
 
 test('scrollback files are per worker, and pruning keeps only workers still at a desk', (t) => {

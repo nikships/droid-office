@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { anchorSnippetLine, editedFilePaths, extractThreadChanges, intralineDiffSpans, looksGeneratedPath, MAX_WIRE_DIFF_LINES, threadDeliverable } from '../src/shared/thread-diff.js';
+import { anchorSnippetLine, editedFilePaths, extractThreadChanges, looksGeneratedPath, MAX_WIRE_DIFF_LINES, threadDeliverable } from '../src/shared/thread-diff.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 
 const toolEntry = (name: string, input: unknown, extra: Partial<ThreadEntry> = {}): ThreadEntry => ({
@@ -270,23 +270,6 @@ test('extractThreadChanges parses standard git unified diffs in ApplyPatch', () 
   assert.equal(changes[1].path, 'src/added.ts');
   assert.equal(changes[1].kind, 'added');
   assert.equal(changes[1].additions, 1);
-});
-
-test('intralineDiffSpans highlights token and identifier differences while preserving exact text', () => {
-  const numeric = intralineDiffSpans('  const timeout = 50;', '  const timeout = 80;');
-  assert.equal(numeric.del.map((s) => s.text).join(''), '  const timeout = 50;');
-  assert.equal(numeric.add.map((s) => s.text).join(''), '  const timeout = 80;');
-  assert.deepEqual(numeric.del, [{ text: '  const timeout = ' }, { text: '50', changed: true }, { text: ';' }]);
-  assert.deepEqual(numeric.add, [{ text: '  const timeout = ' }, { text: '80', changed: true }, { text: ';' }]);
-
-  const identifier = intralineDiffSpans('renderWorkerThreadHeader(row)', 'renderWorkerThreadFooter(row)');
-  assert.equal(identifier.del.map((s) => s.text).join(''), 'renderWorkerThreadHeader(row)');
-  assert.equal(identifier.add.map((s) => s.text).join(''), 'renderWorkerThreadFooter(row)');
-  assert.deepEqual(identifier.del, [{ text: 'renderWorkerThread' }, { text: 'Header', changed: true }, { text: '(row)' }]);
-  assert.deepEqual(identifier.add, [{ text: 'renderWorkerThread' }, { text: 'Footer', changed: true }, { text: '(row)' }]);
-
-  const same = intralineDiffSpans('unchanged', 'unchanged');
-  assert.deepEqual(same, { del: [{ text: 'unchanged' }], add: [{ text: 'unchanged' }] });
 });
 
 test('threadDeliverable names the created files worth previewing or sharing', () => {

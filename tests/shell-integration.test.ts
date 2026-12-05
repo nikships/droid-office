@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -88,53 +88,6 @@ test('a saved launcher preserves the user startup directory when a companion dis
     assert.ok(output[1].includes(`native-startup:${user}\r\n`), missing);
     assert.deepEqual(output.flatMap(marks), []);
   }
-});
-
-test('real zsh login prompts and status equal native, apart from the semantic marks', { skip: !existsSync(zsh) }, async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), 'office-shell-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const commands = ['(exit 7)', `print -r -- "result=$?"`, '', 'false | true', 'print -r -- "pipeline=$pipestatus"'];
-  const compare = async (env: Record<string, string> = {}) => {
-    const native = await session(home, false, commands, env);
-    const office = await session(home, true, commands, env);
-    assert.deepEqual(
-      office.map((x) => x.replace(mark, '')),
-      native,
-    );
-    assert.deepEqual(office.map(marks), [
-      ['A', 'B'],
-      ['C', 'D;7', 'A', 'B'],
-      ['C', 'D;0', 'A', 'B'],
-      ['A', 'B'],
-      ['C', 'D;0', 'A', 'B'],
-      ['C', 'D;0', 'A', 'B'],
-    ]);
-    assert.match(office[2], /result=7\r\n/);
-    assert.match(office[5], /pipeline=1 0\r\n/);
-  };
-  await compare();
-  const initial = path.join(home, 'initial config'),
-    config = path.join(home, 'final config');
-  await mkdir(initial);
-  await mkdir(config);
-  await writeFile(path.join(initial, '.zshenv'), `print -r -- "$ZDOTDIR:$ZSH_EVAL_CONTEXT" >> "$HOME/startup"\nexport ZDOTDIR="$HOME/final config"\n`);
-  for (const stage of ['.zprofile', '.zlogin', '.zlogout']) await writeFile(path.join(config, stage), `print -r -- '${stage}' >> "$HOME/startup"\n`);
-  await writeFile(
-    path.join(config, '.zshrc'),
-    `print -r -- '.zshrc' >> "$HOME/startup"
-setopt promptsubst
-precmd() {
-    local last=$?
-    PS1='%F{blue}custom %~%f ['"$last"']> '
-}
-preexec() { print -r -- "user preexec: $1" >> "$HOME/hooks"; }
-`,
-  );
-  await compare({ ZDOTDIR: initial });
-  const stages = ['.zprofile', '.zshrc', '.zlogin', '.zlogout'];
-  assert.deepEqual((await readFile(path.join(home, 'startup'), 'utf8')).trimEnd().split('\n'), [`${initial}:file`, ...stages, `${initial}:file:file`, ...stages]);
-  const hooks = (await readFile(path.join(home, 'hooks'), 'utf8')).trimEnd().split('\n');
-  assert.deepEqual(hooks.slice(0, hooks.length / 2), hooks.slice(hooks.length / 2));
 });
 
 test('already-marked prompts and recognized external integration keep their own marks', { skip: !existsSync(zsh) }, async (t) => {

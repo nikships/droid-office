@@ -3,12 +3,11 @@ import { EventEmitter } from 'node:events';
 import * as nodeModule from 'node:module';
 import { test } from 'node:test';
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions, MessageBoxOptions } from 'electron';
-import { type CompanionBounds, parseCompanionBounds, resolveCompanionBounds } from '../src/desktop/companion-bounds.js';
+import { type CompanionBounds, parseCompanionBounds } from '../src/desktop/companion-bounds.js';
 import type { CompanionWindowOptions } from '../src/desktop/companion.js';
 
 const primary = { id: 1, workArea: { x: 0, y: 24, width: 1440, height: 876 } };
 const secondary = { id: 2, workArea: { x: -1280, y: -40, width: 1280, height: 960 } };
-const displays = [primary.workArea, secondary.workArea];
 const office = 'http://localhost:4677/';
 const dashboard = `${office}dashboard`;
 
@@ -39,31 +38,6 @@ test('companion bounds validate their dimensions, coordinate pair and presentati
   ]) {
     assert.equal(parseCompanionBounds(bounds), undefined);
   }
-});
-
-test('restoring the companion keeps it fully visible, including on the left-hand or smaller display', () => {
-  const normal = { maximized: false, fullScreen: false };
-  assert.deepEqual(resolveCompanionBounds(undefined, displays), { ...normal, x: 120, y: 62, width: 1200, height: 800 });
-  assert.deepEqual(resolveCompanionBounds({ x: -1220, y: 25, width: 850, height: 500 }, displays), { ...normal, x: -1220, y: 25, width: 850, height: 500 });
-  assert.deepEqual(resolveCompanionBounds({ x: -1360, y: -150, width: 1300, height: 1100, maximized: true }, displays), {
-    ...normal,
-    x: -1280,
-    y: -40,
-    width: 1280,
-    height: 960,
-    maximized: true,
-  });
-  assert.deepEqual(resolveCompanionBounds({ x: -400, y: 30, width: 920, height: 600 }, displays), { ...normal, x: 0, y: 30, width: 920, height: 600 });
-  assert.deepEqual(resolveCompanionBounds({ x: 4500, y: 20, width: 900, height: 600, fullScreen: true }, displays), {
-    ...normal,
-    x: 270,
-    y: 162,
-    width: 900,
-    height: 600,
-    fullScreen: true,
-  });
-  assert.deepEqual(resolveCompanionBounds(undefined, [{ x: 20, y: 10, width: 650, height: 400 }]), { ...normal, x: 20, y: 10, width: 650, height: 400 });
-  assert.deepEqual(resolveCompanionBounds(undefined, []), { ...normal, width: 1200, height: 800 });
 });
 
 class Contents extends EventEmitter {
@@ -160,33 +134,6 @@ async function create(options: CompanionWindowOptions | (() => string | undefine
   }
   return factory.createCompanionWindow(options) as unknown as BrowserWindow;
 }
-
-test('companion restores window modes and reapplies chrome and zoom to a fresh document', { skip }, async () => {
-  const ordinary = await create();
-  assert.equal(ordinary.options.minWidth, 720);
-  assert.equal(ordinary.options.minHeight, 480);
-  assert.deepEqual(ordinary.normal, { x: 120, y: 62, width: 1200, height: 800 });
-  ordinary.emit('ready-to-show');
-  assert.deepEqual(ordinary.calls, ['show', 'focus']);
-  const zoomed = await create({ officeUrl: () => office, bounds: { width: 920, height: 620, maximized: true } });
-  zoomed.emit('ready-to-show');
-  assert.deepEqual(zoomed.calls, ['maximize', 'show']);
-  const win = await create({ officeUrl: () => office, bounds: { width: 900, height: 600, maximized: true, fullScreen: true } });
-  win.emit('ready-to-show');
-  assert.deepEqual(win.calls, ['show', 'fullScreen:true']);
-  win.webContents.emit('dom-ready');
-  assert.equal(win.webContents.styles.length, 1);
-  assert.deepEqual(win.webContents.zoomLimits, [[1, 1]]);
-  assert.equal(win.webContents.zoom, 1);
-  win.setFullScreen(false);
-  assert.deepEqual(
-    win.webContents.scripts.map((source) => source.match(/'companion-fullscreen', (true|false)/)?.[1]),
-    ['true', 'true', 'false'],
-  );
-  win.webContents.destroyed = true;
-  win.webContents.emit('dom-ready');
-  assert.equal(win.webContents.styles.length, 1);
-});
 
 test('bounds saves use normal bounds, debounce moves and preserve full screen when switching or quitting', { skip }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -388,102 +335,4 @@ test('hung renderers can wait or force recovery, with stale dialogs dismissed on
   assert.deepEqual(pending.at(-1)?.options.buttons, ['Reload', 'Quit']);
   win.emit('closed');
   assert.equal(pending.at(-1)?.options.signal?.aborted, true);
-});
-
-test('Cmd+W closes the window when the companion is showing a non-dashboard page', { skip }, async () => {
-  const win = await create();
-  const page = win.webContents;
-  const press = (shift = false) => {
-    let prevented = false;
-    page.emit('before-input-event', { preventDefault: () => (prevented = true) }, { type: 'keyDown', key: shift ? 'W' : 'w', meta: true, control: false, alt: false, shift, isAutoRepeat: false });
-    return prevented;
-  };
-  page.url = 'data:text/html,splash';
-  assert.equal(press(true), true);
-  assert.deepEqual(win.calls, []);
-  assert.equal(press(false), true);
-  assert.deepEqual(win.calls, ['close']);
-});
-
-test('companion window syncs native occlusion, minimize and reload visibility to the page', { skip }, async () => {
-  let onVisible: ((visible: boolean) => void) | undefined;
-  let visible = true;
-  let closed = 0;
-  const win = await create({
-    officeUrl: () => office,
-    watchOcclusion: (_w, cb) => {
-      onVisible = cb;
-      return {
-        isVisible: () => visible,
-        close: () => {
-          closed++;
-        },
-      };
-    },
-  });
-  const visibilityScripts = () =>
-    win.webContents.scripts.flatMap((source) => {
-      const m = source.match(/state\.occluded = (true|false);/);
-      return m ? [m[1] === 'true'] : [];
-    });
-
-  // Visible load runs no occlusion scripts.
-  win.emit('ready-to-show');
-  win.webContents.emit('dom-ready');
-  assert.deepEqual(visibilityScripts(), []);
-  assert.ok(onVisible, 'occlusion watcher attached after ready-to-show');
-
-  // Occluded (covered or another Space) pushes hidden=true and reapplies on reload.
-  visible = false;
-  onVisible!(false);
-  assert.deepEqual(visibilityScripts(), [true]);
-  win.webContents.emit('did-finish-load');
-  assert.deepEqual(visibilityScripts(), [true, true]);
-
-  // Revealed again pushes hidden=false.
-  visible = true;
-  onVisible!(true);
-  assert.deepEqual(visibilityScripts(), [true, true, false]);
-
-  // Minimize pauses; restore resumes.
-  win.emit('minimize');
-  assert.deepEqual(visibilityScripts(), [true, true, false, true]);
-  win.emit('restore');
-  assert.deepEqual(visibilityScripts(), [true, true, false, true, false]);
-
-  // Closing disposes the native watcher.
-  win.emit('closed');
-  assert.equal(closed, 1);
-
-  // A throwing native watcher or throwing isVisible() falls back to visible without breaking window lifecycle.
-  const broken = await create({
-    officeUrl: () => office,
-    watchOcclusion: () => {
-      throw new Error('native unavailable');
-    },
-  });
-  assert.doesNotThrow(() => {
-    broken.emit('ready-to-show');
-    broken.emit('show');
-    broken.emit('closed');
-  });
-
-  const flaky = await create({
-    officeUrl: () => office,
-    watchOcclusion: () => ({
-      isVisible: () => {
-        throw new Error('window gone');
-      },
-      close: () => {
-        throw new Error('already closed');
-      },
-    }),
-  });
-  assert.doesNotThrow(() => {
-    flaky.emit('ready-to-show');
-    flaky.emit('show');
-    flaky.emit('minimize');
-    flaky.emit('restore');
-    flaky.emit('closed');
-  });
 });

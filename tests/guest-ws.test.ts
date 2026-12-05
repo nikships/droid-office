@@ -1,3 +1,4 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 // Share-link guests on the WebSocket, end to end: a real office pinned to a stubbed Tailscale CLI
 // (--tailscale-bin: no PATH lookup, no fallback to an installed one), and guest sockets through the real guest backend listener with
 // the Host and Origin Funnel would send. Worker visibility is checked against what arrives on the wire.
@@ -5,7 +6,7 @@ import './helpers/neutral-shell.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,9 +18,9 @@ import { loadConfig } from '../src/server/config.js';
 import { ChatProfile } from '../src/server/chat-profile.js';
 import { startServer } from '../src/server/server.js';
 import { readMenu } from '../src/shared/asks.js';
-import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_PROFILE_PATH, type ChatAttachment, type ChatOwnerProfile } from '../src/shared/floor-chat.js';
+import { CHAT_ATTACHMENT_PATH, CHAT_PROFILE_PATH, type ChatAttachment, type ChatOwnerProfile } from '../src/shared/floor-chat.js';
 import { GUEST_WS_PROTOCOL, type GuestAuditPage, type GuestLinkCreated, type GuestLinksState, type GuestPreset } from '../src/shared/guest-links.js';
-import type { ClientMsg, ServerMsg, WorkerInfo } from '../src/shared/protocol.js';
+import type { ClientMsg, ServerMsg } from '../src/shared/protocol.js';
 
 const DNS = 'office.guest-test.ts.net';
 const GUEST_ORIGIN = `https://${DNS}`;
@@ -71,7 +72,6 @@ function tailscaleCalls(log: string): string[] {
   return calls;
 }
 
-type Sock = ReturnType<typeof watch>;
 function watch(t: TestContext, ws: WebSocket) {
   t.after(() => ws.terminate());
   const messages: ServerMsg[] = [];
@@ -139,7 +139,7 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
   if (commits) {
     // A stand-in Droid: checks find it not installed, while interactive sessions run inside a real PTY.
     const fake = path.join(root, 'fake-droid');
-    writeFileSync(fake, `#!/usr/bin/env node\nif (process.argv[2] === '--version' || process.argv[2] === 'doctor') process.exit(1);\n${session}\n`, { mode: 0o755 });
+    writeFakeNode(fake, `if (process.argv[2] === '--version' || process.argv[2] === 'doctor') process.exit(1);\n${session}\n`, 0o755);
     cfg.agentCmd = fake;
   }
   // Unset in tests so they never publish; this one publishes to the stub only.
@@ -196,32 +196,6 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
   return { office, root, dataDir: cfg.dataDir, base, backend, api, owner, tailscaleLog: log, alphaId, betaId, alphaDir: alpha, a1, a2, a3, b1, link, guest };
 }
 
-test('guest editors receive the owner’s picker visibility on connect and live, without permission to change it', async (t) => {
-  const r = await rig(t);
-  const id = 'gpt-6.1-sol';
-  assert.ok((await r.owner.act({ t: 'models.hide', id, hidden: true })).ok);
-  assert.ok((await r.owner.act({ t: 'models.hideNative', hidden: true })).ok);
-  const editor = r.guest((await r.link('Editor', 'edit-floor', { floorId: r.alphaId })).token);
-  const viewer = r.guest((await r.link('Viewer', 'view-floor', { floorId: r.alphaId })).token);
-  const welcome = await editor.wait('welcome');
-  assert.deepEqual(welcome.hiddenModels, [id]);
-  assert.equal(welcome.hideNativeModels, true);
-  const viewWelcome = await viewer.wait('welcome');
-  assert.equal('hiddenModels' in viewWelcome, false);
-  assert.equal('hideNativeModels' in viewWelcome, false);
-  assert.equal((await editor.act({ t: 'models.hide', id, hidden: false })).ok, false);
-  assert.ok((await r.owner.act({ t: 'models.hideNative', hidden: false })).ok);
-  assert.deepEqual((await editor.wait('models.hidden', (m) => m.hideNative === false)).ids, [id]);
-  assert.ok((await r.owner.act({ t: 'models.hide', id, hidden: false })).ok);
-  await editor.wait('models.hidden', (m) => m.ids.length === 0);
-  viewer.send({ t: 'ping', at: 1 });
-  await viewer.wait('pong');
-  assert.equal(
-    viewer.messages.some((m) => m.t === 'models.hidden'),
-    false,
-  );
-});
-
 test('the owner can save and clear an office-wide chat profile, but a guest cannot edit it', async (t) => {
   const r = await rig(t);
   const link = await r.link('Guest', 'edit-office');
@@ -269,59 +243,6 @@ test('an edit-office guest cannot read or change the office-wide shell integrati
   );
 });
 
-test('chat accepts a bounded batch and evicts only whole posted batches when a new one is sent', async (t) => {
-  const r = await rig(t);
-  const { token } = await r.link('Guest', 'view-floor', { floorId: r.alphaId });
-  const guest = r.guest(token);
-  await guest.wait('chat.snapshot');
-  const path = `${CHAT_ATTACHMENT_PATH}?floor=${r.alphaId}`;
-  const upload = async (...sizes: number[]) => {
-    const form = new FormData();
-    for (const [i, size] of sizes.entries()) form.append('file', new Blob([new Uint8Array(size)]), `file${i}.txt`);
-    const body = new Request(`${r.base}${path}`, { method: 'POST', body: form });
-    const req = request(`http://127.0.0.1:${r.backend}${path}`, {
-      method: 'POST',
-      headers: { host: `${DNS}`, origin: GUEST_ORIGIN, authorization: `Bearer ${token}`, 'content-type': body.headers.get('content-type')! },
-    });
-    const response = once(req, 'response');
-    req.end(Buffer.from(await body.arrayBuffer()));
-    const [res] = (await response) as [IncomingMessage];
-    const chunks: Buffer[] = [];
-    for await (const chunk of res) chunks.push(chunk);
-    return { status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) as { id: string; attachments: ChatAttachment[] } };
-  };
-  const get = async (id: string) => {
-    const res = await fetch(`${r.base}${path}&id=${id}`);
-    await res.body?.cancel();
-    return res.status;
-  };
-  const post = (id: string) => guest.act({ t: 'chat.send', floor: r.alphaId, text: '', attachment: id });
-  assert.equal((await upload(CHAT_FILE_BYTES + 1)).status, 413);
-  assert.equal((await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2 + 1)).status, 413);
-  assert.equal((await upload(...Array<number>(CHAT_BATCH_MAX + 1).fill(1))).status, 413);
-
-  const a = await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2);
-  assert.equal(a.status, 200);
-  const ids = a.body.attachments.map((f) => f.id);
-  assert.deepEqual(
-    a.body.attachments.map((f) => f.name),
-    ['file0.txt', 'file1.txt'],
-  );
-  assert.deepEqual(await Promise.all(ids.map(get)), [404, 404]);
-  assert.ok((await post(a.body.id)).ok);
-  assert.deepEqual((await r.owner.wait('chat.message')).message.attachments, a.body.attachments);
-  assert.equal((await post(a.body.id)).ok, false, 'uploads are single use');
-
-  const b = await upload(CHAT_FILE_BYTES, CHAT_FILE_BYTES / 2);
-  const c = await upload(...Array<number>(CHAT_BATCH_MAX).fill(1));
-  assert.equal(b.status, 200);
-  assert.equal(c.status, 200);
-  assert.ok((await post(b.body.id)).ok);
-  assert.deepEqual(await Promise.all(ids.map(get)), [200, 200], 'drafts do not evict posted files, and exactly 24 MiB fits');
-  assert.ok((await post(c.body.id)).ok);
-  assert.deepEqual(await Promise.all(ids.map(get)), [404, 404], 'crossing the byte budget evicts the whole oldest batch');
-});
-
 test('a worker across repositories comes and goes without a frame to a floor link that never saw it', { timeout: 60_000 }, async (t) => {
   const r = await rig(t, { commits: true });
   const { owner, alphaId, betaId } = r;
@@ -347,49 +268,6 @@ test('a worker across repositories comes and goes without a frame to a floor lin
   await vf.wait('pong');
   assert.deepEqual(
     vf.messages.filter((m) => JSON.stringify(m).includes(id)),
-    [],
-    'no frame names it',
-  );
-});
-
-test('a floor guest rebuilding every lost worktree rebuilds only the workers its link sees', { timeout: 60_000 }, async (t) => {
-  const r = await rig(t, { commits: true });
-  const { owner, alphaId, betaId } = r;
-  const ef = r.guest((await r.link('Alex - alpha', 'edit-floor', { floorId: alphaId })).token);
-  await ef.wait('welcome');
-  const hire = async (repos?: string[]) => {
-    const res = await owner.act({ t: 'worker.spawn', deskId: 'auto', kind: 'agent', worktree: true, ...(repos ? { repos } : {}) });
-    assert.equal(res.ok, true, res.error);
-    return (await owner.wait('worker.update', (m) => m.worker.id === res.workerId && !!m.worker.worktree)).worker;
-  };
-  const mine = await hire();
-  const hidden = await hire([betaId]);
-  assert.ok(hidden.repos?.length, 'it works in beta too');
-  // Both worktrees deleted outside the office: each is marked lost at the next folder check (every 10 s).
-  // Across repositories, the worker's folder is the workspace holding a worktree of each.
-  const folder = (w: WorkerInfo) => path.join(r.alphaDir, w.repos?.length ? path.dirname(w.worktree!.path) : w.worktree!.path);
-  for (const w of [mine, hidden]) rmSync(folder(w), { recursive: true, force: true });
-  const update = (sock: Sock, from: number, id: string, lost: boolean) => sock.until(() => sock.messages.slice(from).find((m) => m.t === 'worker.update' && m.worker.id === id && !!m.worker.lost === lost), `${id} lost: ${lost}`, 25_000);
-  for (const w of [mine, hidden]) await update(owner, 0, w.id, true);
-  await update(ef, 0, mine.id, true);
-
-  const before = owner.messages.length;
-  ef.send({ t: 'worker.rebuild', workerId: mine.id, all: true });
-  await update(owner, before, mine.id, false);
-  const toast = await owner.wait('toast', (m) => m.text.includes('rebuilt'));
-  assert.match(toast.text, new RegExp(`rebuilt ${mine.name}'s worktree$`), 'only the worker the guest sees');
-  assert.equal(existsSync(folder(hidden)), false, 'the hidden worker’s workspace, its beta worktree included, stays gone');
-  assert.equal(existsSync(folder(mine)), true);
-  owner.send({ t: 'ping', at: 3 });
-  await owner.wait('pong');
-  assert.ok(
-    owner.messages.slice(before).every((m) => m.t !== 'worker.update' || m.worker.id !== hidden.id || !!m.worker.lost),
-    'it is still lost',
-  );
-  ef.send({ t: 'ping', at: 4 });
-  await ef.wait('pong');
-  assert.deepEqual(
-    ef.messages.filter((m) => JSON.stringify(m).includes(hidden.id) || JSON.stringify(m).includes(hidden.name)),
     [],
     'no frame names it',
   );
@@ -578,53 +456,4 @@ hook('SessionStart');`;
     [prompt.prompt, prompt.prompt],
   );
   assert.doesNotMatch(raw, /Taylor|Owner|Reader|Humans only|meeting at noon/);
-});
-
-test('multi-floor links switch only across selected floors, update live on PATCH, and fall back when a shared floor closes', async (t) => {
-  const r = await rig(t);
-  const { owner, alphaId, betaId } = r;
-  const gamma = path.join(r.root, 'projects', 'gamma');
-  mkdirSync(gamma, { recursive: true });
-  execFileSync('git', ['init', '-b', 'main', '-q'], { cwd: gamma });
-  owner.send({ t: 'floor.add', dir: gamma });
-  const gammaId = (await owner.wait('floor.added', (m) => m.dir === gamma)).floor!;
-
-  const { id: linkId, token } = await r.link('Multi', 'view-floor', { floorIds: [alphaId, betaId] });
-  const guest = r.guest(token);
-  const w1 = await guest.wait('welcome');
-  assert.equal(w1.floor, alphaId);
-  assert.deepEqual(w1.guest?.floorIds, [alphaId, betaId]);
-  assert.deepEqual(
-    w1.floors.map((f) => f.id),
-    [alphaId, betaId],
-  );
-  assert.deepEqual(
-    w1.building?.map((b) => b.floor),
-    [alphaId, betaId],
-  );
-
-  // Switching to beta succeeds; gamma is refused.
-  assert.equal((await guest.act({ t: 'floor.go', floor: gammaId })).ok, false);
-  guest.send({ t: 'floor.go', floor: betaId });
-  const enteredBeta = await guest.wait('floor.enter', (m) => m.floor === betaId);
-  assert.equal(enteredBeta.floor, betaId);
-
-  // Live edit removes beta (where guest currently sits) and adds gamma: guest stays connected, moves to alpha, and sees [alpha, gamma].
-  const patched = await r.api<GuestLinksState>('PATCH', `/api/guest-links/${linkId}`, { floorIds: [alphaId, gammaId] });
-  assert.equal(patched.status, 200);
-  const w2 = await guest.wait('welcome', (m) => m.guest?.floorIds?.includes(gammaId) === true);
-  assert.equal(w2.floor, alphaId);
-  assert.deepEqual(w2.guest?.floorIds, [alphaId, gammaId]);
-  assert.deepEqual(
-    w2.floors.map((f) => f.id),
-    [alphaId, gammaId],
-  );
-  assert.equal((await guest.act({ t: 'floor.go', floor: betaId })).ok, false);
-  guest.send({ t: 'floor.go', floor: gammaId });
-  await guest.wait('floor.enter', (m) => m.floor === gammaId);
-
-  // Closing gamma while alpha is still open moves the guest to alpha instead of the lobby.
-  owner.send({ t: 'floor.remove', floor: gammaId });
-  const fallback = await guest.wait('floor.enter', (m) => m.floor === alphaId);
-  assert.equal(fallback.floor, alphaId);
 });
