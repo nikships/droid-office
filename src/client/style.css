@@ -2121,9 +2121,6 @@ li.cmp-muted:hover { background: none; }
 /* ---------- The Whiteboard window (ui/whiteboard*.ts): the grid of cards, a card large in its sandbox with its marks, the side panel ---------- */
 .modal.wb { outline: none; }
 .modal.wb.inline { width: 100%; height: 100%; max-height: none; flex: 1; min-height: 0; border: 0; border-radius: 0; box-shadow: none; animation: none; }
-.modal.wb.inline > header { min-height: 44px; padding: var(--space-2) var(--space-3); gap: var(--space-2); flex-wrap: wrap; }
-.modal.wb.inline > header .titles { min-width: min(200px, 100%); }
-.modal.wb.inline > header .actions { flex-wrap: wrap; }
 .modal.wb.inline .wb-grid-wrap { padding: var(--space-4); }
 .modal.wb.inline .wb-grid { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
 .modal.wb.inline .wb-toolbar { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
@@ -3374,6 +3371,32 @@ body.themed { background: transparent; }
 }
 @container pane (max-width: 240px) {
   .dash-pane-who, .dash-pane-close { display: none; }
+}
+/* The Board pane's single-row header (ui/whiteboard.ts mounts its controls in wbHead): one row, never wrapping, the same 44px height as a worker pane header. The title ellipsizes before anything else drops. Card view adds wb-* controls; the grid view shows only the label and count. */
+.wb-pane-head-slot { display: contents; }
+.wb-pane-head-slot[hidden] { display: none; }
+.dash-pane[data-mode=whiteboard] .dash-pane-head { flex-wrap: nowrap; overflow: hidden; }
+.dash-pane[data-mode=whiteboard] .dash-pane-titles { flex: 1 1 auto; }
+.dash-pane[data-mode=whiteboard] .wb-pane-back { flex: none; }
+.dash-pane[data-mode=whiteboard] .wb-pane-nav { flex: none; }
+.dash-pane[data-mode=whiteboard] .wb-pane-nav.hidden, .dash-pane[data-mode=whiteboard] .wb-pane-mode.hidden { display: none; }
+.dash-pane[data-mode=whiteboard] .wb-pane-title { flex: 1 1 120px; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.dash-pane[data-mode=whiteboard] .wb-pane-title.hidden { display: none; }
+.dash-pane[data-mode=whiteboard] .wb-pane-mode { flex: none; padding: 2px; border: 0; border-radius: calc(var(--radius) + 2px); box-shadow: inset 0 0 0 1px var(--border); }
+.dash-pane[data-mode=whiteboard] .wb-pane-mode > .btn { min-height: 22px; margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: none; color: var(--text-tertiary); font-size: 10px; }
+.dash-pane[data-mode=whiteboard] .wb-pane-mode > .btn:hover:where(:not(:disabled)) { color: var(--text); }
+.dash-pane[data-mode=whiteboard] .wb-pane-mode > .btn:is(.on, [aria-pressed=true]) { background: none; box-shadow: inset 0 0 0 1px var(--border-strong); color: #fff; }
+.dash-pane[data-mode=whiteboard] .wb-pane-mode > .btn:is(.on, [aria-checked=true]) { background: none; box-shadow: inset 0 0 0 1px var(--border-strong); color: #fff; }
+.dash-pane[data-mode=whiteboard] .wb-pane-marks, .dash-pane[data-mode=whiteboard] .wb-pane-fit { flex: none; }
+.dash-pane[data-mode=whiteboard] .wb-pane-popout { flex: none; }
+@container pane (max-width: 640px) {
+  .dash-pane[data-mode=whiteboard] .wb-pane-title { flex-basis: 80px; }
+}
+@container pane (max-width: 520px) {
+  .dash-pane[data-mode=whiteboard] .wb-pane-fit { display: none; }
+}
+@container pane (max-width: 440px) {
+  .dash-pane[data-mode=whiteboard] .wb-pane-nav { display: none; }
 }
 .dash-pane-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .dash-pane[data-mode=terminal] .dash-pane-body { background: #000; }

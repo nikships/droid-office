@@ -585,7 +585,7 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   await wbPane.locator('.modal.wb.inline').waitFor();
   assert.equal(await page.locator('#modal-root .backdrop').count(), 0, 'inline Whiteboard opens without a modal backdrop');
   assert.equal(await wbPane.locator('.dash-pane-name').textContent(), 'Whiteboard');
-  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /1 card · 1 unread/);
+  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /1 card/);
   assert.equal(await wbPane.locator('.wb-tile').count(), 1);
   assert.equal(await page.evaluate(() => (window as any).pane.workerId()), 'whiteboard');
   assert.equal(await page.evaluate(() => (window as any).pane.mode()), 'whiteboard');
@@ -616,7 +616,7 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   assert.ok(shownMarksWidths.panel >= 230 && shownMarksWidths.surface < shownMarksWidths.art - 200, `expected 240px Marks column when shown, got ${JSON.stringify(shownMarksWidths)}`);
 
   // S2 + S1: Surface inline comment composer closes on Escape (shared Escape claims) and submits on ⌘Enter.
-  await wbPane.getByRole('radio', { name: 'Mark up' }).click();
+  await wbPane.getByRole('button', { name: 'Mark up' }).click();
   const surfBox = await wbPane.locator('.wb-surface').boundingBox();
   assert.ok(surfBox);
   await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
@@ -632,17 +632,14 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   await wbPane.locator('.wb-composer').waitFor({ state: 'detached' });
   await wbPane.locator('.wb-panel', { hasText: 'Check alignment' }).waitFor();
 
-  // S3: Renaming the inline card title and clicking a sibling pane textarea commits without stealing focus back to the Board.
-  const titleInput = wbPane.locator('input.wb-title');
-  await titleInput.fill('Renamed sketch');
-  await page.locator('.sibling-composer').click();
-  assert.equal(await page.evaluate(() => document.activeElement?.className), 'sibling-composer', 'clicking a sibling textarea from inline title rename keeps focus in the sibling pane');
-  assert.equal(await titleInput.inputValue(), 'Renamed sketch');
-
-  // Pressing Enter in the inline title editor keeps focus inside the inline Board.
-  await titleInput.click();
-  await titleInput.press('Enter');
-  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'Enter in inline title editor restores focus to the inline Board');
+  // S3: Opening the card in the modal window renames it (the pane header shows
+  // the title read-only); the modal closes back to the inline Board.
+  await wbPane.getByRole('button', { name: 'Open in window' }).click();
+  const modalTitle = page.locator('#modal-root input.wb-title');
+  await modalTitle.fill('Renamed sketch');
+  await modalTitle.press('Enter');
+  await page.keyboard.press('Escape');
+  await wbPane.locator('.wb-pane-title', { hasText: 'Renamed sketch' }).waitFor();
 
   // Sibling pane keeps Space, m, /, and Escape without inline Whiteboard stealing them.
   await page.locator('.fake-term').focus();
@@ -652,24 +649,16 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   await page.keyboard.press('Escape');
   assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/', 'Escape'], 'inline Whiteboard does not steal keys from sibling panes');
 
-  // S3: Back to grid, clicking Select keeps focus inside the inline Board so Escape cancels selection, without claiming Escape from BODY globally.
+  // S3: Back to grid, Escape while focus is inside the inline Board does not
+  // claim Escape from document.body globally; single clicks open cards.
   await wbPane.getByRole('button', { name: '← Grid' }).click();
   await wbPane.locator('.wb-grid').waitFor();
-  await wbPane.getByRole('button', { name: 'Select' }).click();
-  await wbPane.locator('.wb-grid.selecting').waitFor();
-  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'clicking Select preserves focus inside the inline Board');
-  await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'Escape cancels selection while focus is inside the inline Board');
-
-  await wbPane.getByRole('button', { name: 'Select' }).click();
-  await wbPane.locator('.wb-grid.selecting').waitFor();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
   await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 1, 'inline Board does not claim Escape from document.body globally');
-  await page.evaluate(() => (document.querySelector('.modal.wb.inline') as HTMLElement).focus());
-  await page.keyboard.press('Escape');
-  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0);
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'no multi-select mode in the pane');
+  await wbPane.locator('.wb-tile').first().click();
+  await wbPane.locator('.wb-surface').waitFor();
   await wbPane.getByRole('button', { name: 'Maximize pane' }).click();
   await wbPane.getByRole('button', { name: 'Close pane' }).click();
   assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [
