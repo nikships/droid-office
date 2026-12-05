@@ -88,12 +88,12 @@ test('the desktop has no voice or share actions, hotkeys, or mounts', () => {
 });
 
 test('the desktop keeps its audio: jukebox, office sounds, and their mute switches', () => {
-  assert.match(file('client/ui/settings.ts'), /card\('Office sounds'/);
-  assert.match(file('client/ui/settings.ts'), /card\('Jukebox'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /card\('Office sounds'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /card\('Jukebox'/);
   assert.match(file('client/sound.ts'), /setMusicVolume/);
   assert.match(file('client/main.ts'), /openJukebox\(net/);
-  assert.match(file('client/ui/settings.ts'), /'volume', 'muted'/);
-  assert.match(file('client/ui/settings.ts'), /'music', 'musicMuted'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /'volume', 'muted'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /'music', 'musicMuted'/);
 });
 
 test('companion floor chat does not revive legacy peer relays, persisted chat or 3D teammates', () => {
