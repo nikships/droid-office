@@ -1,11 +1,8 @@
-// Bundled Factory design language tokens, CSS starter, official SVG brand marks, and agent guide
+// Bundled Factory design language tokens, CSS starter, and official SVG brand marks
 // for Droid Office Whiteboard artifacts. Pure ES2022 with no Node or DOM globals so both the server
-// (Office MCP + asset loaders) and client (Add/Edit card dialogs) share one source of truth.
+// (asset loaders) and client (Add/Edit card dialogs) share one source of truth.
 
 export type DesignTheme = 'dark' | 'light';
-
-export const GUIDE_TOPICS = ['all', 'design', 'tokens', 'css', 'interactive', 'artifacts', 'brand'] as const;
-export type GuideTopic = (typeof GUIDE_TOPICS)[number];
 
 /** Canonical Factory design tokens (verified against factory.com live CSS). */
 export const FACTORY_TOKENS = {
@@ -374,79 +371,3 @@ h2 { margin: 6px 0 10px; font-size: 17px; font-weight: 500; }
 </body>
 </html>
 `;
-
-const DESIGN_RULES_SECTION = `## Factory Design Language (Whiteboard Standard)
-
-Factory has two moods:
-- **Dark product mood (default for apps, dashboards, proofs, tools, video, diagrams):** \`#020202\` base, \`#0A0A0A\` panel, \`#101010\` raised, \`#EEEEEE\` primary ink, \`#8C8C8C\` secondary ink, light-filled primary CTAs (\`#EEEEEE\` fill, \`#020202\` ink).
-- **Light document mood (opt-in for print-style specs or marketing copy):** \`#F5F5F5\` page, \`#FFFFFF\` raised, \`#EBEBEB\` sunken, \`#020202\` ink, black-filled primary CTAs.
-
-Core rules, in priority order:
-1. **Flat industrial surfaces only.** Never use gradients, ambient glows, blur halos, glassmorphism, or drop shadows for depth. Separate layers with 1px hairlines and subtle surface steps.
-2. **1px hairlines everywhere.** Dark: \`rgba(255,255,255,0.09)\` default, \`rgba(255,255,255,0.18)\` interactive/strong. Light: \`rgba(0,0,0,0.06)\` default, \`rgba(0,0,0,0.15)\` strong.
-3. **Near-square corners (~3px, range 2–6px).** Never use pill buttons (\`999px\`) or generic \`10–14px\` SaaS card radii.
-4. **Typography.** Body copy and headings in Geist (fallback \`system-ui, sans-serif\`) in sentence case. All chrome — buttons, badges, table headers, status tags, eyebrows — in **UPPERCASE Geist Mono** with \`0.08em–0.12em\` letter spacing and \`tabular-nums\`. Keep keyboard symbols (\`⌘↩\`) outside \`text-transform: uppercase\` spans.
-5. **Numbered eyebrows.** Section headers lead with a Factory-orange two-digit index + tracked uppercase mono label (\`01 ARCHITECTURE\`, \`02 BENCHMARKS\`), 10px semibold.
-6. **Factory orange (\`#EE6018\`), used sparingly.** Use \`#EE6018\` (hover \`#EF6F2E\`, pressed \`#D15010\`) for eyebrow numbers, focus rings, hover border/text shifts, live indicators, and the single highlighted series in a chart or critical node in a diagram. Never flood large backgrounds with orange or use purple/indigo/cyan accents.
-7. **Buttons invert against their surface.** Primary CTA on dark is \`#EEEEEE\` fill with \`#020202\` uppercase mono text and a trailing \`→\` (\`APPROVE PLAN →\`). Secondary buttons use \`#101010\` with a 1px hairline border shifting to orange on hover.
-8. **Motion & iconography.** Quick mechanical transitions (\`150ms cubic-bezier(0.4, 0, 0.2, 1)\`), never springs, bounces, or shimmer. Use thin monochrome strokes or the official Factory rotor mark — never sparkles or magic-wand icons.`;
-
-const ARTIFACTS_SECTION = `## Choosing the Right Whiteboard Artifact Type
-
-Prefer dedicated artifact sources in \`whiteboard_card\` before hand-writing boilerplate HTML:
-- **Markdown (\`source: { markdown: "# ..." }\` or \`source: { markdownFile: "plan.md" }\`):** Rendered automatically in Factory dark (or \`theme: "light"\`) industrial typography at 1280px, with numbered \`01\` eyebrows on \`##\` headings, a sticky section index rail, stable \`data-wb-id\` anchors on every section and table row, copyable code blocks, \`COPY MD\`, GitHub \`[!NOTE]\`/\`[!WARNING]\` callouts, interactive task-list checkboxes (\`- [ ]\` saved to \`state.fields\` with a live completion badge), click-to-zoom embedded images, relative local images collected automatically, and optional \`actions\` buttons (\`[{ action, label, ping, primary }]\`) or a \`\`\`wb-actions\`\`\` JSON block!
-- **Video (\`source: { video: "demo.mp4", poster?: "poster.jpg", caption?: "..." }\`):** Dedicated 1280px Factory cinema player with play/pause, hover-preview scrub timeline, frame-step (\`-1F\` / \`+1F\`, \`,\` / \`.\`), speed (\`0.5×–2×\`), loop, mute, \`PIN @TIME\` timecode helper, direct download, built-in full-screen player mode (\`FULL\` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams.
-- **Image (\`source: { image: "proof.png", caption?: "..." }\`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with pixel dimensions, \`GRID BG\` and \`LIGHT BG\` backdrop toggles for transparent assets, direct download, and full-screen inspection, anchored at \`data-wb-id="image"\`.
-- **Live links (\`source: { link: "path" }\`):** Works with \`.html\`, \`.md\`, images (\`.png\`/\`.jpg\`/\`.webp\`/\`.gif\`/\`.svg\`), videos (\`.mp4\`/\`.webm\`/\`.mov\`), or a folder package (\`entry?: "index.html"\`). Editing the file on disk updates the card live.
-- **Custom HTML (\`source: { html }\`, \`{ file }\`, or \`{ dir }\`):** Use when building bespoke interactive tools, charts, side-by-side diffs, configurators, or multi-step forms. Start from \`FACTORY_ARTIFACT_CSS\` (fetch with \`topic: "css"\`). Pass \`show: true\` on \`create\` or \`update\` to put the card on the 3D office wall in the same call.`;
-
-const INTERACTIVE_SECTION = `## Anchors, State & Action/Ping Buttons
-
-1. **Stable comment anchors:** Put \`data-wb-id="unique-slug"\` on every section, option card, diagram node, and table row the owner might comment on so marks stay attached when you revise the card.
-2. **Canonical width:** Lay out pages at \`1280px\` wide (any height). Both the window, Android, the 3D wall, and \`whiteboard_read({ png: true })\` share this 1280px coordinate space.
-3. **Zero-JS forms & \`window.whiteboard\`:**
-   - Inputs, selects, and textareas with \`name\` or \`id\` auto-save to \`state.fields.<name>\` (use \`data-wb-ignore\` on transient UI controls like scrubbers or filter boxes).
-   - Rich apps read/write \`window.whiteboard.state.get(path?)\`, \`.set(path, val)\`, \`.merge(obj)\`, \`.del(path)\`, and listen via \`window.whiteboard.on('state' | 'ready' | 'mode' | 'seek', fn)\`.
-   - Check \`window.whiteboard.rendering\`: when \`true\`, headless Chromium is capturing a PNG snapshot — skip network side effects, autoplay audio, or heavy media buffering.
-4. **Buttons that wake/steer you (\`data-wb-ping\`):**
-   - Plain \`data-wb-action="save"\` only records \`state.actions.save\` for your next read.
-   - Any button asking you to act MUST carry \`data-wb-ping\`:
-     \`<button class="wb-btn primary" data-wb-action="ship" data-wb-ping="Owner approved shipping. Merge and deploy.">APPROVE & SHIP →</button>\`
-   - Style \`[data-wb-ping-state="ready"]\`, \`[data-wb-ping-state="sent"]\`, and \`[data-wb-ping-state="unavailable"]\` (\`FACTORY_ARTIFACT_CSS\` styles all three automatically). Re-arm a spent button with \`whiteboard_state\` \`op: "del"\`, \`path: "pinged.<action>"\`.
-5. **Fast feedback checks:** Use \`whiteboard_read({ onlyChanged: true })\` to inspect only cards with new owner feedback since your last read, or \`peek: true\` to check state without advancing your read point.`;
-
-const BRAND_SECTION = `## Official Factory Brand Assets
-
-Never redraw, recolor, stretch, or ask an image model to generate the Factory logo or rotor mark. Use the bundled SVG files verbatim (pass \`exportLogosTo: "dir"\` to \`whiteboard_guide\` to write them into your worktree):
-- \`rotor-white.svg\` / \`rotor-black.svg\` (\`viewBox="0 0 613 650"\`): Factory pinwheel droid mark for dark / light backgrounds.
-- \`factory-lockup-white.svg\` / \`factory-lockup-black.svg\` (\`viewBox="0 0 1459 218"\`): Rotor + FACTORY wordmark for dark / light backgrounds.
-- \`dot-logo-dark.svg\` / \`dot-logo-light.svg\` (\`viewBox="0 0 847 159"\`): \`factory.ai\` wordmark with \`#EF6F2E\` dot for dark / light backgrounds.
-
-Keep clear space around any mark of at least the height of the mark. Use Factory logos only on Factory / Droid Office materials.`;
-
-/** Formats the requested Whiteboard + Factory Design guide section(s) for `whiteboard_guide`. */
-export function formatWhiteboardGuide(topic: GuideTopic = 'all'): string {
-  switch (topic) {
-    case 'design':
-      return DESIGN_RULES_SECTION;
-    case 'tokens':
-      return `## Factory Design Tokens (JSON)\n\n\`\`\`json\n${JSON.stringify(FACTORY_TOKENS, null, 2)}\n\`\`\``;
-    case 'css':
-      return `## Factory Whiteboard CSS & Starter HTML\n\n### Base Stylesheet (\`FACTORY_ARTIFACT_CSS\`)\n\`\`\`css\n${FACTORY_ARTIFACT_CSS}\n\`\`\`\n\n### 1280px Starter Page\n\`\`\`html\n${FACTORY_HTML_STARTER}\`\`\``;
-    case 'interactive':
-      return INTERACTIVE_SECTION;
-    case 'artifacts':
-      return ARTIFACTS_SECTION;
-    case 'brand':
-      return BRAND_SECTION;
-    case 'all':
-      return [
-        '# Droid Office Whiteboard & Factory Design Guide',
-        ARTIFACTS_SECTION,
-        DESIGN_RULES_SECTION,
-        INTERACTIVE_SECTION,
-        BRAND_SECTION,
-        'Tip: call `whiteboard_guide` with `topic: "css"` for the ready-to-paste Factory stylesheet & 1280px HTML starter, `topic: "tokens"` for raw JSON tokens, or `exportLogosTo: "assets"` to write the official Factory SVG marks into your worktree.',
-      ].join('\n\n');
-  }
-}

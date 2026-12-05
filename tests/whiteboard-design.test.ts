@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cardFormat } from '../src/shared/whiteboard.js';
-import { FACTORY_ARTIFACT_CSS, FACTORY_HTML_STARTER, FACTORY_LOGOS, FACTORY_TOKENS, GUIDE_TOPICS, formatWhiteboardGuide } from '../src/shared/whiteboard-design.js';
+import { FACTORY_ARTIFACT_CSS, FACTORY_HTML_STARTER, FACTORY_LOGOS, FACTORY_TOKENS } from '../src/shared/whiteboard-design.js';
 import { extractMarkdownTitle, formatMediaTimestamp, markdownReferences, parseTimecodeTokens, renderImageArtifact, renderMarkdownArtifact, renderVideoArtifact } from '../src/shared/whiteboard-markdown.js';
 
 const HASH = 'a'.repeat(64);
 
-test('Factory design tokens, official brand SVGs, CSS starter and guide topics stay complete', () => {
+test('Factory design tokens, official brand SVGs and CSS starter stay complete', () => {
   assert.equal(FACTORY_TOKENS.dark.background, '#020202');
   assert.equal(FACTORY_TOKENS.dark.accent, '#EE6018');
   assert.equal(FACTORY_TOKENS.light.background, '#F5F5F5');
@@ -20,15 +20,6 @@ test('Factory design tokens, official brand SVGs, CSS starter and guide topics s
     assert.match(logo.svg, /^<svg[\s>]/, logo.file);
     assert.match(logo.svg, /viewBox="/, logo.file);
   }
-  for (const topic of GUIDE_TOPICS) {
-    const text = formatWhiteboardGuide(topic);
-    assert.ok(text.length > 150, topic);
-  }
-  assert.match(formatWhiteboardGuide('tokens'), /#EE6018/);
-  assert.match(formatWhiteboardGuide('css'), /--accent/);
-  assert.match(formatWhiteboardGuide('interactive'), /data-wb-ping/);
-  assert.match(formatWhiteboardGuide('artifacts'), /markdownFile/);
-  assert.match(formatWhiteboardGuide('brand'), /exportLogosTo/);
 });
 
 test('Markdown artifact builder handles frontmatter, numbered sections, index rail, tables, callouts, checklists and safe escaping', () => {
