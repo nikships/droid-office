@@ -14,7 +14,7 @@ import type { ToolRefresh } from '../src/server/hook-refresh.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import type { PromptSource } from '../src/server/prompts.js';
 import { CLEAR_DROID_QUEUE } from '../src/shared/droid-queue.js';
-import { PROMPTS, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_VISITS } from '../src/shared/prompts.js';
+import { PROMPTS } from '../src/shared/prompts.js';
 import { SUBAGENT_DEFAULTS, type AgentChoice, type AgentEffort, type GhPull, type WorkerInfo } from '../src/shared/protocol.js';
 import { nextFreeSeat } from '../src/shared/layout.js';
 import { SCREEN_SETTLE_MS } from '../src/server/droid-screen.js';
@@ -656,8 +656,8 @@ test('the Orchestrator approves only Office MCP tools; its shell, edits and othe
   const denies = entries.filter((entry) => entry.hooks[0]?.command.includes('"permissionDecision":"deny"'));
   assert.deepEqual(
     denies.map((entry) => entry.matcher),
-    ['Task'],
-    'only the built-in Task tool is refused; edits and shell keep their ordinary prompts',
+    [],
+    'no PreToolUse deny hooks are emitted; Task is excluded via daemon disabledToolIds',
   );
 
   const floor = manager(f, []);
@@ -785,21 +785,6 @@ test('only a worker with no lead is told about the visit tools, and only while v
   if (typeof custom === 'string') return assert.fail(custom);
   await launched(custom.id);
   assert.match(systemOf(custom.id), /^You are .*, at a desk\.\n\n- Use `visit_roster`/);
-
-  // A saved custom prompt with verbatim lead/solo and visit paragraphs scrubs for subagents and adapts for solo workers.
-  system = `You are {{name}}.\n\n${WORKER_TEAM_LEAD}\n\n${WORKER_VISITS}\n\nFinish cleanly.`;
-  const legacySub = workers.spawn('desk-6', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
-  if (typeof legacySub === 'string') return assert.fail(legacySub);
-  await launched(legacySub.id);
-  assert.match(systemOf(legacySub.id), /`team_board`/);
-  assert.doesNotMatch(systemOf(legacySub.id), /team_hire|visit_roster|You lead subagents/);
-  assert.doesNotMatch(systemOf(legacySub.id), /\n{3,}/);
-
-  const soloFromLeadPrompt = workers.spawn('desk-7', 'test', 'solo task');
-  if (typeof soloFromLeadPrompt === 'string') return assert.fail(soloFromLeadPrompt);
-  await launched(soloFromLeadPrompt.id);
-  assert.ok(systemOf(soloFromLeadPrompt.id).includes(WORKER_TEAM_SOLO));
-  assert.doesNotMatch(systemOf(soloFromLeadPrompt.id), /You lead subagents/);
 
   on = false;
   workers.canHire = () => false;
@@ -3077,12 +3062,20 @@ test('cancelTurn sends one Escape, and only to a droid that works and shows its 
   assert.equal(workers.cancelTurn('nobody'), false);
 });
 
-test('the hook command subscribes every event, says its version, and refuses Task unless Settings allow it', async (t) => {
+test('the hook command subscribes every event, says its version, and routes denyTask to session provisioning instead of a PreToolUse hook', async (t) => {
   const f = carryOnFixture(t);
   const workers = manager(f, []);
   t.after(() => workers.shutdown());
   let deny = true;
   workers.denyTask = () => deny;
+  const provisioned: { denyTask?: boolean }[] = [];
+  let seq = 0;
+  workers.sessionProvisioner = {
+    async provisionSession(options) {
+      provisioned.push({ denyTask: options.denyTask });
+      return { sessionId: `prov-${++seq}`, settings: {}, session: {} };
+    },
+  };
   const settingsOf = async (deskId: string) => {
     const before = launchesOf(f).length;
     assert.notEqual(typeof workers.spawn(deskId, 'test', undefined), 'string');
@@ -3092,28 +3085,33 @@ test('the hook command subscribes every event, says its version, and refuses Tas
         (x) => x.length > before,
       )
     ).at(-1)!;
-    return JSON.parse(readFileSync(launch.args[launch.args.indexOf('--settings') + 1], 'utf8')) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
+    return {
+      args: launch.args,
+      settings: JSON.parse(readFileSync(launch.args[launch.args.indexOf('--settings') + 1], 'utf8')) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> },
+    };
   };
   const first = await settingsOf('desk-1');
   const events = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SubagentStop', 'PreCompact'];
-  assert.deepEqual(Object.keys(first.hooks).sort(), [...events].sort(), 'only the events the office acts on');
+  assert.deepEqual(Object.keys(first.settings.hooks).sort(), [...events].sort(), 'only the events the office acts on');
   for (const event of events) {
-    const office = first.hooks[event]?.find((e) => !e.matcher);
+    const office = first.settings.hooks[event]?.find((e) => !e.matcher);
     assert.match(office?.hooks[0].command ?? '', new RegExp(`event=${event}&v=${HOOK_VERSION}`), event);
   }
-  const task = first.hooks.PreToolUse.find((e) => e.matcher === 'Task');
-  assert.ok(task, 'Task is refused by default');
-  const out = JSON.parse(execFileSync('sh', ['-c', task.hooks[0].command], { encoding: 'utf8' }));
-  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
-  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /team_hire/);
+  assert.equal(
+    first.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task'),
+    undefined,
+    'no PreToolUse Task deny hook',
+  );
+  assert.deepEqual(first.args.slice(0, 3), ['resume', 'prov-1', '--settings']);
+  assert.equal(provisioned[0].denyTask, true, 'denyTask defaults to true during provisioning');
   deny = false;
   const second = await settingsOf('desk-2');
   assert.equal(
-    second.hooks.PreToolUse.find((e) => e.matcher === 'Task'),
+    second.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task'),
     undefined,
-    'allowed in Settings, the next start lets it through',
   );
+  assert.deepEqual(second.args.slice(0, 3), ['resume', 'prov-2', '--settings']);
+  assert.equal(provisioned[1].denyTask, false, 'allowed in Settings, provisioning omits Task from disabledToolIds');
 });
 
 /** Runs a hook command line as Droid does: `body` on its stdin, the worker's environment around it. */

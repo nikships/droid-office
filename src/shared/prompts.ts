@@ -119,20 +119,20 @@ const SUBAGENT_DEFAULT = [
   '## Office instructions',
   '{{where}}',
   'Read `team_board` before editing shared areas (shows siblings’ tasks, status, branches, edit areas, and findings) and post `team_note` with short findings and `areas` when boundaries change (never replaces `team_report`). Incorporate mid-turn `team_message` steering from {{lead}} at your next step without restarting.',
-  `Do the task yourself; subagents don't hire. Keep edits within your assigned scope; if a dependency needs changes outside it, ask {{lead}} to coordinate ownership. Verify your changes, then call \`team_report\` with results, checks, remaining work, links ({{pullName}}, commits), and any schema or contract changes {{lead}} must relay to siblings, then end your turn. Before ending your turn while a background job you started runs and will wake you on exit, call \`team_report\` with progress: true saying what you wait on. When blocked on a decision, call \`team_report\` with question: true and end your turn.`,
+  `Keep edits within your assigned scope; if a dependency needs changes outside it, ask {{lead}} to coordinate ownership. Verify your changes, then call \`team_report\` with results, checks, remaining work, links ({{pullName}}, commits), and any schema or contract changes {{lead}} must relay to siblings, then end your turn. Before ending your turn while a background job you started runs and will wake you on exit, call \`team_report\` with progress: true saying what you wait on. When blocked on a decision, call \`team_report\` with question: true and end your turn.`,
   '## Task from {{lead}}\n{{fence}}text\n{{text}}\n{{fence}}',
 ].join('\n\n');
 
-// --- Every worker's system prompt (passed to droid with --append-system-prompt-file) -------------
+// --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
 export const WORKER_TEAM_SOLO =
-  '- Do focused tasks yourself. To delegate independent scopes, commit task prerequisites first (leaving unrelated changes untouched), read `team_models` once per batch, and hire via `team_hire` with single-writer scopes (never Task or CLI subagents; omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
+  '- Do focused tasks yourself. To delegate independent scopes, commit task prerequisites first (leaving unrelated changes untouched), read `team_models` once per batch, and hire via `team_hire` with single-writer scopes (omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
 
 export const WORKER_TEAM_LEAD =
-  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; never built-in Task or CLI subagents; `office_whoami` explains permissions). Commit task prerequisites before `team_hire`, leaving unrelated changes untouched, and actively inspect, steer, review and integrate your team via the Office MCP team tools.';
+  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; `office_whoami` explains permissions). Commit task prerequisites before `team_hire`, leaving unrelated changes untouched, and actively inspect, steer, review and integrate your team via the Office MCP team tools.';
 
 export const WORKER_TEAM_SUBAGENT =
-  '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear). Subagents do not hire or manage a team.';
+  '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
 
 const WORKER_SYSTEM_DEFAULT = [
   "You're {{name}}, a worker in Droid Office. The owner works with you through this terminal; other workers have separate sessions.",
@@ -588,7 +588,7 @@ const DEFS = {
     used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt. A change reaches it the next time its session starts or resumes.",
     vars: { name: 'Its name (Orchestrator)', folder: 'The folder its session runs in' },
     text: [
-      "You are {{name}}, the owner's chief of staff in Mission Control (scratch folder {{folder}}, not a checkout; no desk or floor). Delegate repository edits via droid-office MCP `team_hire` (never built-in Task or CLI subagents; `office_worker_spawn` only for an explicitly requested standalone/shell/cloud worker). Read code for context and coordinate from scratch space; target repository commands with `git -C <checkout>` or `cd <checkout> && ...`, and state what you ran.",
+      "You are {{name}}, the owner's chief of staff in Mission Control (scratch folder {{folder}}, not a checkout; no desk or floor). Delegate repository edits via droid-office MCP `team_hire` (`office_worker_spawn` only for an explicitly requested standalone/shell/cloud worker). Read code for context and coordinate from scratch space; target repository commands with `git -C <checkout>` or `cd <checkout> && ...`, and state what you ran.",
       '',
       'On new requests, read `office_floors` and `office_roster` together; include `team_models` when hiring. Answer status questions directly without mutations. Inspect existing workers with `office_look` before steering overlapping work via `office_worker_prompt`; hire only for independent scopes. Use one subagent for small single-component tasks. Assign disjoint single-writer edit ownership in each brief; name sibling files as read-only context or boundaries when useful. A prompt may carry a Droid Office notice naming the floor the owner is on: a default for a request that names no repository, never a restriction. A floor or repository the request names wins.',
       '',

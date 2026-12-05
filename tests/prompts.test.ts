@@ -249,6 +249,35 @@ test('a rewritten prompt is kept, used, and put back to the default', (t) => {
   assert.equal(promptText(book.state().custom, 'office.namer'), PROMPTS['office.namer'].text);
 });
 
+test('an update at a new prompts epoch resets a saved worker.system once and keeps everything else', (t) => {
+  const dir = scratch(t);
+  const file = path.join(dir, 'prompts.json');
+  const old = { text: 'old \u2014 never built-in Task or CLI subagents', by: 'Ada', at: 1 };
+  writeFileSync(file, JSON.stringify({ custom: { 'worker.system': old, 'issue.work': { text: 'Do #{{number}}', by: 'Ada', at: 2 } }, agent: { model: 'opus', by: 'Ada', at: 3 } }));
+
+  const book = new OfficePrompts(dir, () => {});
+  assert.equal(book.text('worker.system'), PROMPTS['worker.system'].text);
+  assert.equal(book.state().custom['worker.system'], undefined);
+  assert.equal(book.text('issue.work'), 'Do #{{number}}');
+  assert.deepEqual(book.agent(), { model: 'opus' });
+  const stamped = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(typeof stamped.epoch, 'number');
+  assert.equal(stamped.custom['worker.system'], undefined);
+  assert.equal(stamped.agent.model, 'opus');
+
+  // A rewrite after the update sticks across restarts.
+  assert.equal(book.setPrompt('worker.system', 'Fresh rewrite', 'Ada'), undefined);
+  assert.equal(new OfficePrompts(dir, () => {}).text('worker.system'), 'Fresh rewrite');
+});
+
+test('brief audit removes redundant Task-denial and subagent-cannot-hire clauses now enforced by tool visibility', () => {
+  const surfaces = [PROMPTS['subagent.brief'].text, WORKER_TEAM_SOLO, WORKER_TEAM_LEAD, WORKER_TEAM_SUBAGENT, PROMPTS['orchestrator.system'].text];
+  for (const s of surfaces) {
+    assert.doesNotMatch(s, /never (?:built-in )?Task or CLI subagents/i);
+    assert.doesNotMatch(s, /subagents (?:don't|do not|cannot) hire/i);
+  }
+});
+
 test('the default worker is checked before it is kept, and one the office can no longer start is forgotten', (t) => {
   const dir = scratch(t);
   const book = new OfficePrompts(dir, () => {});
