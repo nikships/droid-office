@@ -22,6 +22,13 @@ export function agentChoiceProblem(c: AgentChoice): string | undefined {
 }
 
 /**
+ * Bumped when a default prompt changes enough that a saved rewrite of it should not outlive the update.
+ * A file saved at an older epoch loses `RESET_ON_EPOCH` prompts once; the owner rewrites them from the new default.
+ */
+const PROMPTS_EPOCH = 1;
+const RESET_ON_EPOCH: readonly PromptId[] = ['worker.system'];
+
+/**
  * The prompts the office writes for workers by itself (shared/prompts.ts), as rewritten in
  * Settings, and the model and effort a worker starts on when whoever starts it doesn't pick one. The same for the whole building, kept in .droid-office/prompts.json.
  */
@@ -102,11 +109,15 @@ export class OfficePrompts implements PromptSource {
       const choice: AgentChoice = { model: typeof a.model === 'string' ? a.model : undefined, effort: isAgentEffort(a.effort) ? a.effort : undefined };
       if (!this.problem(choice)) this.saved.agent = { ...choice, by: typeof a.by === 'string' ? a.by : 'someone', at: typeof a.at === 'number' ? a.at : 0 };
     }
+    if ((raw as { epoch?: unknown })?.epoch !== PROMPTS_EPOCH) {
+      for (const id of RESET_ON_EPOCH) delete this.saved.custom[id];
+      this.persist();
+    }
   }
 
   private persist() {
     try {
-      writeFileSync(this.path, JSON.stringify(this.saved, null, 2), { mode: 0o600 });
+      writeFileSync(this.path, JSON.stringify({ epoch: PROMPTS_EPOCH, ...this.saved }, null, 2), { mode: 0o600 });
     } catch {
       // disk issues shouldn't take the office down
     }
