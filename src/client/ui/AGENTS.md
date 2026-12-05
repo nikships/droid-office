@@ -4,8 +4,9 @@ DOM windows and panels (`../world` owns the three.js scene).
 
 - Build elements with `h()` (`dom.ts`) and open windows with `openModal` so Esc, stacking, the ✕ button, `doing` and `reading` stay one system. Click through open, update, close and Esc in the running office at both `1440×900` and `1024×700`, ellipsizing long names, branches and paths with `title` so windows stay within their size class.
 - Render issue, pull-request and doc Markdown exclusively through `markdown.ts` (`marked` + DOMPurify); insert forge or doc strings as plain text everywhere else.
-- Pair any new `/api/*` fetch with its handler in `src/server/server.ts` in the same change.
+- Pair any new `/api/*` fetch with its handler in `src/server/server-runtime/` (wired by `src/server/server.ts`) in the same change.
 - Author styles in `../styles/*.css`, ordered by the `../style.css` manifest (Biome skips CSS) with classes rather than `style:` attributes (for dynamic colors, set `el.style` in JS as `colorDot` in `kit.ts` does).
+- Put vector icons, illustrations and theme side-card art in `svg/` (built via `svg/dom.ts`; CSS icons as standalone files in `../public/icons/`) and per-theme GLSL in `theme-shaders/`, keeping inline SVG markup out of UI modules.
 
 ## The UI kit
 
