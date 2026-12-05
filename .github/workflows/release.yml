@@ -551,6 +551,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "code=$count" >> "$GITHUB_OUTPUT"
 
+      # Isolate each job's Gradle daemon registry in its own temp folder so concurrent jobs on
+      # the Mac Mini never attach to another job's daemon (which runner cleanup kills when that job
+      # finishes), while still sharing ~/.gradle/caches for dependencies and the build cache.
+      - name: Isolate this job's Gradle daemon registry
+        run: echo "GRADLE_OPTS=${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon.registry.base=$RUNNER_TEMP/gradle-daemon" >> "$GITHUB_ENV"
+
       # The Gradle daemon doesn't outlive the job (the runner kills what it spawned), so the speed
       # that carries over is the build cache on disk in ~/.gradle, which gradle.properties turns on.
       - name: Unit tests and lint
@@ -638,6 +644,11 @@ jobs:
           if ! xcrun simctl list runtimes available | grep -q '^iOS '; then
             xcodebuild -downloadPlatform iOS -architectureVariant arm64
           fi
+
+      # Keep this job's Gradle daemon (used by both gradlew and xcodebuild's script phase) in its
+      # own registry so a concurrently finishing Android job on the Mac Mini cannot kill it.
+      - name: Isolate this job's Gradle daemon registry
+        run: echo "GRADLE_OPTS=${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon.registry.base=$RUNNER_TEMP/gradle-daemon" >> "$GITHUB_ENV"
 
       - name: Build the iPhone core and run its simulator tests
         run: ./gradlew :core:compileKotlinIosArm64 :core:iosSimulatorArm64Test
