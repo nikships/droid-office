@@ -1,0 +1,130 @@
+import { thinkingSeconds } from '../../../shared/thread-status';
+import { h } from '../dom';
+import { setDisclosureOpen } from '../thread-diff-view';
+import { chevron } from './row-renderer';
+import type { ThreadContext } from './types';
+
+export interface LiveStreamController {
+  element: HTMLElement;
+  paint: () => void;
+  hide: () => void;
+}
+
+/** Live thinking text and pending-tool stream rendered at the bottom of the transcript during an active turn. */
+export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boolean>): LiveStreamController {
+  const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
+
+  const paint = () => {
+    const liveView = ctx.liveView();
+    const active = ctx.active();
+    const connected = ctx.connected();
+    const stream = liveView?.stream;
+    const current = !!liveView && liveView.after !== undefined && liveView.after === ctx.history.entries.at(-1)?.id && !ctx.history.historical;
+    const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
+    const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id) ?? []) : [];
+    streamNode.hidden = !showStream && !pendingTools.length;
+    streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
+    if (streamNode.hidden) return;
+    const shared = ctx.opts.sharedView;
+    const thinkingHidden = ctx.viewPrefs().thinking === 'hidden';
+    const occurrences = new Map<string, number>();
+    const pendingKeys = shared
+      ? pendingTools.map((tool) => {
+          const identity = JSON.stringify([tool.session, tool.name, tool.startedAt]);
+          const occurrence = occurrences.get(identity) ?? 0;
+          occurrences.set(identity, occurrence + 1);
+          return `pending:${identity}:${occurrence}`;
+        })
+      : [];
+    const structureKey = JSON.stringify([showStream ? stream?.since : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
+    const textKey = showStream && stream ? stream.text : '';
+    if (streamNode.dataset.liveStructure !== structureKey) {
+      streamNode.dataset.liveStructure = structureKey;
+      const existing = shared ? new Map([...streamNode.children].map((node) => [(node as HTMLElement).dataset.liveKey, node as HTMLElement])) : undefined;
+      const children: HTMLElement[] = [];
+      const keepLive = (key: string, build: () => HTMLElement) => {
+        const reused = existing?.get(key);
+        if (reused) existing?.delete(key);
+        const node = reused ?? build();
+        if (shared) node.dataset.liveKey = key;
+        children.push(node);
+      };
+      if (showStream && stream) {
+        const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
+        keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
+          h(
+            'details.wt-thinking.wt-live-thinking',
+            { open: !thinkingHidden && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
+            h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
+            thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
+          ),
+        );
+      }
+      for (const [i, tool] of pendingTools.entries()) {
+        const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
+        const output = tool.output ? h('pre.wt-live-tool-output', {}, tool.output) : null;
+        const more = tool.more ? h('span.wt-live-tool-more', {}, `... ${tool.more} more`) : null;
+        if (shared) {
+          const key = pendingKeys[i];
+          keepLive(key, () =>
+            setDisclosureOpen(
+              h(
+                'details.wt-reply.wt-pending-tool',
+                { 'data-disclosure': key },
+                h('summary.wt-live-tool', {}, ...line, chevron()),
+                h('pre.wt-live-tool-output'),
+                h('span.wt-live-tool-more'),
+                h('span.wt-live-tool-more.wt-pending-empty', {}, 'Waiting for output…'),
+              ),
+              userToggles.get(key) ?? false,
+            ),
+          );
+        } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
+      }
+      if (existing) {
+        const focus = document.activeElement;
+        for (const node of existing.values()) node.remove();
+        let next = streamNode.firstElementChild;
+        for (const child of children) {
+          if (child === next) next = next.nextElementSibling;
+          else streamNode.insertBefore(child, next);
+        }
+        if (focus instanceof HTMLElement && document.activeElement !== focus && streamNode.contains(focus)) focus.focus({ preventScroll: true });
+      } else streamNode.replaceChildren(...children);
+    }
+    if (streamNode.dataset.liveText !== textKey && showStream && stream) {
+      streamNode.dataset.liveText = textKey;
+      const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
+      if (body) body.textContent = stream.text;
+    }
+    if (shared) {
+      streamNode.querySelectorAll('.wt-pending-tool').forEach((node, i) => {
+        const tool = pendingTools[i];
+        const output = node.querySelector<HTMLElement>('.wt-live-tool-output')!;
+        const more = node.querySelector<HTMLElement>('.wt-live-tool-more')!;
+        const waiting = node.querySelector<HTMLElement>('.wt-pending-empty')!;
+        const text = tool.output ?? '';
+        const tail = tool.more ? `... ${tool.more} more` : '';
+        if (output.textContent !== text) output.textContent = text;
+        if (more.textContent !== tail) more.textContent = tail;
+        output.hidden = !text;
+        more.hidden = !tail;
+        waiting.hidden = Boolean(text || tail);
+      });
+    }
+    for (const el of streamNode.querySelectorAll<HTMLElement>('.wt-live-time[data-since]')) {
+      const since = Number(el.dataset.since);
+      const elapsed = thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - since);
+      const text = el.classList.contains('wt-thought-duration') ? `for ${elapsed}` : elapsed;
+      if (el.textContent !== text) el.textContent = text;
+    }
+  };
+
+  return {
+    element: streamNode,
+    paint,
+    hide: () => {
+      streamNode.hidden = true;
+    },
+  };
+}
