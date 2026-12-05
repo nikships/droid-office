@@ -462,3 +462,222 @@ test('a pane keeps one answer window open across a questionnaire and closes it w
   await workspace.waitFor({ state: 'detached', timeout: 6000 });
   assert.deepEqual(errors, []);
 });
+test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, and disposes cleanly', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
+  const browser = await launchBrowser();
+  t.after(closeBrowser);
+  const context = await newIsolatedContext(browser, { viewport: { width: 1280, height: 800 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const bundle = buildSync({
+    stdin: {
+      contents:
+        "export { createPane } from './dashboard-pane'; export { store, connectWhiteboard } from './state'; export * as whiteboardUi from './ui/whiteboard'; export { WHITEBOARD_PANE_ID } from './dashboard-workspace'; export { emptyBoard, applyOps, OWNER_AUTHOR } from '../shared/whiteboard';",
+      resolveDir: fileURLToPath(new URL('../src/client', import.meta.url)),
+    },
+    bundle: true,
+    format: 'iife',
+    globalName: 'PaneUI',
+    write: false,
+    target: 'es2022',
+  }).outputFiles[0].text;
+  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div><div id="toasts"></div>');
+  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({
+    content:
+      '.dash-workspace { position: relative; height: 700px; width: 1200px; } .dash-pane { top: 0; width: 49%; height: 100%; transition: none; animation: none; } .dash-pane:first-child { left: 0; } .dash-pane:last-child { left: 51%; }',
+  });
+  await page.addScriptTag({ content: bundle });
+  await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
+  await page.evaluate(() => {
+    const w = window as any;
+    const { createPane, store, connectWhiteboard, whiteboardUi, emptyBoard, applyOps, OWNER_AUTHOR } = w.PaneUI;
+    w.sent = [];
+    w.calls = [];
+    connectWhiteboard((msg: any) => {
+      w.sent.push(msg);
+      return true;
+    });
+    store.floor = 'floor-a';
+    store.floors = [{ id: 'floor-a', name: 'Alpha', dir: '/tmp/alpha' }];
+    store.whiteboard.status(true);
+    store.whiteboard.handle({ t: 'floor.enter', floor: 'floor-a' } as any);
+    const seed = applyOps(emptyBoard(), [{ op: 'card.create', card: 'c1', kind: 'canvas', title: 'Architecture sketch' }], { kind: 'worker', id: 'w1', name: 'Pixel', color: '#89d9ed' }, 1, 1000);
+    if (!seed.ok) throw new Error('seed failed');
+    store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: seed.board, renders: {}, renderer: { available: true } } });
+    w.board = seed.board;
+    const net = {
+      up: true,
+      send: (msg: any) => {
+        w.sent.push(msg);
+        return true;
+      },
+      onMessage: () => () => undefined,
+    };
+    const host = {
+      net,
+      live: () => true,
+      floor: () => 'floor-a',
+      busy: () => false,
+      read: () => '',
+      remember() {},
+      action: async () => undefined,
+      usable: () => true,
+      mission: () => undefined,
+      worker: () => undefined,
+      whiteboard: async () => whiteboardUi,
+      focus: (i: number) => w.calls.push(['focus', i]),
+      close: (i: number) => w.calls.push(['close', i]),
+      toggleMax: (i: number) => w.calls.push(['max', i]),
+      assign() {},
+      swap() {},
+      openBeside() {},
+      sendHome() {},
+      hire() {},
+      openAcross() {},
+      resetOrchestrator() {},
+      settings() {},
+      setView() {},
+      terminal: async () => {
+        throw new Error('unexpected');
+      },
+    };
+    // Sibling pane holds a focusable element simulating a terminal beside the Whiteboard pane.
+    const sibling = document.createElement('div');
+    sibling.className = 'dash-pane';
+    const fakeTerm = document.createElement('div');
+    fakeTerm.className = 'fake-term';
+    fakeTerm.tabIndex = 0;
+    w.siblingKeys = [];
+    fakeTerm.addEventListener('keydown', (e) => {
+      if (!e.defaultPrevented) w.siblingKeys.push(e.key);
+    });
+    const siblingComposer = document.createElement('textarea');
+    siblingComposer.className = 'sibling-composer';
+    sibling.append(fakeTerm, siblingComposer);
+
+    w.pane = createPane(host, 1);
+    document.querySelector('.dash-workspace')!.append(sibling, w.pane.el);
+    w.paint = () =>
+      w.pane.update({
+        whiteboard: true,
+        view: 'terminal',
+        focused: true,
+        maximized: false,
+        canMaximize: true,
+        covered: false,
+        candidates: [],
+        anyone: true,
+        takeFocus: false,
+      });
+    w.paint();
+    w.addSecondCard = () => {
+      const next = applyOps(w.board, [{ op: 'card.create', card: 'c2', kind: 'canvas', title: 'Live update card' }], OWNER_AUTHOR, 2, 2000);
+      if (!next.ok) throw new Error('apply failed');
+      w.board = next.board;
+      store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: next.board, renders: {}, renderer: { available: true } } });
+      w.paint();
+    };
+  });
+
+  const wbPane = page.locator('.dash-pane[data-mode=whiteboard]');
+  await wbPane.locator('.modal.wb.inline').waitFor();
+  assert.equal(await page.locator('#modal-root .backdrop').count(), 0, 'inline Whiteboard opens without a modal backdrop');
+  assert.equal(await wbPane.locator('.dash-pane-name').textContent(), 'Whiteboard');
+  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /1 card · 1 unread/);
+  assert.equal(await wbPane.locator('.wb-tile').count(), 1);
+  assert.equal(await page.evaluate(() => (window as any).pane.workerId()), 'whiteboard');
+  assert.equal(await page.evaluate(() => (window as any).pane.mode()), 'whiteboard');
+
+  // Live board update appears inline without remounting.
+  await page.evaluate(() => (window as any).addSecondCard());
+  await wbPane.locator('.wb-tile').nth(1).waitFor();
+  assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /2 cards/);
+
+  // S4: Open a card inline in a 588px pane — canvas uses full width while Marks is hidden, and reserves 240px only when Marks is shown.
+  await wbPane.locator('.wb-tile', { hasText: 'Architecture sketch' }).click();
+  await wbPane.locator('.wb-surface').waitFor();
+  const hiddenMarksWidths = await page.evaluate(() => {
+    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
+    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
+    return { art: Math.round(art.width), surface: Math.round(surface.width) };
+  });
+  assert.ok(hiddenMarksWidths.surface >= hiddenMarksWidths.art - 2, `expected full-width canvas when Marks is hidden, got ${JSON.stringify(hiddenMarksWidths)}`);
+
+  await wbPane.getByRole('button', { name: 'Marks' }).click();
+  assert.equal(await wbPane.locator('.wb-panel').isVisible(), true);
+  const shownMarksWidths = await page.evaluate(() => {
+    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
+    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
+    const panel = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-panel')!.getBoundingClientRect();
+    return { art: Math.round(art.width), surface: Math.round(surface.width), panel: Math.round(panel.width) };
+  });
+  assert.ok(shownMarksWidths.panel >= 230 && shownMarksWidths.surface < shownMarksWidths.art - 200, `expected 240px Marks column when shown, got ${JSON.stringify(shownMarksWidths)}`);
+
+  // S2 + S1: Surface inline comment composer closes on Escape (shared Escape claims) and submits on ⌘Enter.
+  await wbPane.getByRole('radio', { name: 'Mark up' }).click();
+  const surfBox = await wbPane.locator('.wb-surface').boundingBox();
+  assert.ok(surfBox);
+  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
+  await wbPane.locator('.wb-composer textarea').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-composer').count(), 0, 'inline Escape runs Surface Escape claims to close the comment composer');
+
+  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
+  const composerTa = wbPane.locator('.wb-composer textarea');
+  await composerTa.waitFor();
+  await composerTa.fill('Check alignment');
+  await composerTa.press('Meta+Enter');
+  await wbPane.locator('.wb-composer').waitFor({ state: 'detached' });
+  await wbPane.locator('.wb-panel', { hasText: 'Check alignment' }).waitFor();
+
+  // S3: Renaming the inline card title and clicking a sibling pane textarea commits without stealing focus back to the Board.
+  const titleInput = wbPane.locator('input.wb-title');
+  await titleInput.fill('Renamed sketch');
+  await page.locator('.sibling-composer').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.className), 'sibling-composer', 'clicking a sibling textarea from inline title rename keeps focus in the sibling pane');
+  assert.equal(await titleInput.inputValue(), 'Renamed sketch');
+
+  // Pressing Enter in the inline title editor keeps focus inside the inline Board.
+  await titleInput.click();
+  await titleInput.press('Enter');
+  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'Enter in inline title editor restores focus to the inline Board');
+
+  // Sibling pane keeps Space, m, /, and Escape without inline Whiteboard stealing them.
+  await page.locator('.fake-term').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('m');
+  await page.keyboard.press('/');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/', 'Escape'], 'inline Whiteboard does not steal keys from sibling panes');
+
+  // S3: Back to grid, clicking Select keeps focus inside the inline Board so Escape cancels selection, without claiming Escape from BODY globally.
+  await wbPane.getByRole('button', { name: '← Grid' }).click();
+  await wbPane.locator('.wb-grid').waitFor();
+  await wbPane.getByRole('button', { name: 'Select' }).click();
+  await wbPane.locator('.wb-grid.selecting').waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'clicking Select preserves focus inside the inline Board');
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'Escape cancels selection while focus is inside the inline Board');
+
+  await wbPane.getByRole('button', { name: 'Select' }).click();
+  await wbPane.locator('.wb-grid.selecting').waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 1, 'inline Board does not claim Escape from document.body globally');
+  await page.evaluate(() => (document.querySelector('.modal.wb.inline') as HTMLElement).focus());
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0);
+  await wbPane.getByRole('button', { name: 'Maximize pane' }).click();
+  await wbPane.getByRole('button', { name: 'Close pane' }).click();
+  assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [
+    ['max', 1],
+    ['close', 1],
+  ]);
+
+  await page.evaluate(() => (window as any).pane.dispose());
+  assert.equal(await page.locator('.dash-pane[data-mode=whiteboard]').count(), 0);
+  assert.deepEqual(errors, []);
+});

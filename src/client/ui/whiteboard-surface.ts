@@ -43,7 +43,7 @@ import { formatMediaTimestamp } from '../../shared/whiteboard-markdown';
 import { canvasBounds, dragBox, dragMarkOps, dragPreview, pictureSize, reattachMarkOps } from '../../shared/whiteboard-marks';
 import type { ButtonTarget } from '../../shared/whiteboard-ping';
 import { withToken } from '../token';
-import { claimEscape, h } from './dom';
+import { claimEscape, h, modalOpen } from './dom';
 import { colorDot } from './kit';
 import {
   CANVAS_MARGIN,
@@ -1374,10 +1374,12 @@ export class Surface {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
       if (e.type === 'keyup') return this.setSpacePan(false);
-      if (!this.el.isConnected || this.el.closest('.backdrop')?.nextElementSibling || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const host = this.el.closest('.modal');
+      const inline = !!host?.classList.contains('inline');
+      if (!this.el.isConnected || (inline ? modalOpen() : this.el.closest('.backdrop')?.nextElementSibling) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       const target = e.target as HTMLElement;
       if (target.closest('input, textarea, select, button, [contenteditable]')) return;
-      if (target !== document.body && !this.el.closest('.modal')?.contains(target)) return;
+      if (inline ? !host?.contains(target) : target !== document.body && !host?.contains(target)) return;
       e.preventDefault();
       this.setSpacePan(true);
     };

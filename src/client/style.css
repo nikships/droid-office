@@ -2120,6 +2120,25 @@ li.cmp-muted:hover { background: none; }
 
 /* ---------- The Whiteboard window (ui/whiteboard*.ts): the grid of cards, a card large in its sandbox with its marks, the side panel ---------- */
 .modal.wb { outline: none; }
+.modal.wb.inline { width: 100%; height: 100%; max-height: none; flex: 1; min-height: 0; border: 0; border-radius: 0; box-shadow: none; animation: none; }
+.modal.wb.inline > header { min-height: 44px; padding: var(--space-2) var(--space-3); gap: var(--space-2); flex-wrap: wrap; }
+.modal.wb.inline > header .titles { min-width: min(200px, 100%); }
+.modal.wb.inline > header .actions { flex-wrap: wrap; }
+.modal.wb.inline .wb-grid-wrap { padding: var(--space-4); }
+.modal.wb.inline .wb-grid { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
+.modal.wb.inline .wb-toolbar { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
+@container pane (max-width: 720px) {
+  .modal.wb.inline .wb-key-hint { display: none; }
+  .modal.wb.inline .wb-art:not(.marks-hidden) { grid-template-columns: minmax(0, 1fr) 240px; }
+}
+@container pane (max-width: 640px) {
+  .modal.wb.inline .wb-search { flex: 1 1 100%; width: 100%; }
+  .modal.wb.inline .wb-filters { flex: 1 1 100%; }
+}
+@container pane (max-width: 560px) {
+  .modal.wb.inline .wb-art:not(.marks-hidden) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(160px, 42%); }
+  .modal.wb.inline .wb-panel { border-left: 0; border-top: 1px solid var(--border); }
+}
 .modal.wb > header .wb-back { flex: none; }
 .wb-nav-slot { flex: none; display: flex; align-items: center; }
 .wb-nav { flex: none; }
@@ -2427,6 +2446,9 @@ body.themed { background: transparent; }
 .themed .dash-pane[data-mode=terminal] { background: var(--th-term); }
 /* A pane's terminal is an inline .modal.term: the pane's glass is its ground, so nothing under the text paints over it. */
 .themed .modal.term.inline { background: transparent; backdrop-filter: none; }
+.themed .modal.wb.inline { background: transparent; backdrop-filter: none; }
+.themed .modal.wb.inline > header { background: transparent; }
+.themed .modal.wb.inline .wb-grid-wrap { background: transparent; }
 .themed .modal.term .term-host { background: transparent; }
 .themed .changes-log { background: transparent; }
 .themed .dash-pane-drop { background: color-mix(in srgb, var(--bg) 82%, transparent); }
@@ -3171,7 +3193,9 @@ body.themed { background: transparent; }
 .dash-row:hover .dash-row-split, .dash-row-split:focus-visible { opacity: 1; }
 .dash-side-empty { margin: var(--space-2) var(--space-2); font-size: var(--text-small); color: var(--text-tertiary); }
 .dash-side-foot { flex: none; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); }
-.dash-side-hire { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); }
+.dash-side-hire { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.dash-side-hire > .dash-hire-primary { grid-column: 1 / -1; }
+.dash-side-hire > .dash-hire { min-width: 0; padding: 0 var(--space-2); }
 /* Mission Control: the building's agents, pinned above the floor's list on every floor. */
 .dash-mission { flex: none; display: flex; flex-direction: column; max-height: 42%; overflow: hidden; padding: var(--space-2) var(--space-2) var(--space-1); border-bottom: 1px solid var(--border); background: linear-gradient(180deg, rgba(238, 96, 24, .05), transparent 64px); }
 .dash-mission-head { flex: none; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 24px; padding: 0 var(--space-2) var(--space-1); border: 0; background: transparent; text-align: left; cursor: pointer; }

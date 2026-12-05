@@ -33,6 +33,11 @@ export const LAYOUT_DIVIDERS: Record<LayoutMode, { col: boolean; row: boolean }>
   eight: { col: false, row: false },
 };
 export const MAX_SLOTS = 8;
+/** Reserved slot id for the floor's Whiteboard pane (not a worker id). */
+export const WHITEBOARD_PANE_ID = 'whiteboard';
+export const isWhiteboardSlot = (id: string | null | undefined): boolean => id === WHITEBOARD_PANE_ID;
+/** Same gating as the footer Shell button plus Whiteboard availability: owner-only and requires `abilities.whiteboard`. */
+export const boardPaneAllowed = (abilities: { guest: boolean; whiteboard: boolean }): boolean => !abilities.guest && abilities.whiteboard;
 export const FULL_RECT: Rect = [0, 0, 1, 1];
 /** How far a divider may go towards either edge, so no pane gets too thin to use. */
 const RATIO_MIN = 0.22;

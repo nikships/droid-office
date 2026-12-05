@@ -4,6 +4,7 @@ import type { WorkerInfo } from '../src/shared/protocol.js';
 import {
   assign,
   autoLayout,
+  boardPaneAllowed,
   clampRatio,
   closeSlot,
   emptyWorkspace,
@@ -28,7 +29,9 @@ import {
   swap,
   syncWorkspace,
   toggleMax,
+  isWhiteboardSlot,
   visibleSlots,
+  WHITEBOARD_PANE_ID,
   workedFor,
   workerView,
   DEFAULT_PANE_VIEW,
@@ -763,4 +766,81 @@ test('subagent classification follows lead links, including when the lead has le
   autoLayout(ws, all);
   assert.equal(ws.layout, 'eight', 'orphaned subagents do not count toward the five-main limit');
   assert.equal(autoLayout(ws, all), false, 'applying the same policy is idempotent');
+});
+test('Whiteboard pane opens in a split, persists across reloads, obeys layout actions, and respects guest gating', () => {
+  assert.equal(boardPaneAllowed({ guest: false, whiteboard: true }), true);
+  assert.equal(boardPaneAllowed({ guest: false, whiteboard: false }), false);
+  assert.equal(boardPaneAllowed({ guest: true, whiteboard: true }), false);
+  assert.equal(boardPaneAllowed({ guest: true, whiteboard: false }), false);
+
+  // Opening Board beside a single worker splits 1 -> 2 and pauses Auto.
+  const ws = seedWorkspace(['a']);
+  openInSplit(ws, WHITEBOARD_PANE_ID);
+  assert.equal(ws.layout, 'split');
+  assert.equal(ws.auto, false);
+  assert.deepEqual(visibleSlots(ws), ['a', WHITEBOARD_PANE_ID]);
+  assert.equal(ws.focused, 1);
+
+  // Clicking Board again focuses it without adding a second copy; if maximized elsewhere it switches maximize to Board.
+  toggleMax(ws, 0);
+  openInSplit(ws, WHITEBOARD_PANE_ID);
+  assert.equal(ws.focused, 1);
+  assert.equal(ws.maximized, 1);
+
+  // Reloading on the same floor keeps the Board pane for the owner, and prunes it for a guest.
+  const saved = serializeWorkspace(ws);
+  const ownerRestored = restoreWorkspace(saved, workers(['a']), new Map(), (id) => isWhiteboardSlot(id) && boardPaneAllowed({ guest: false, whiteboard: true }));
+  assert.equal(ownerRestored.layout, 'split');
+  assert.deepEqual(visibleSlots(ownerRestored), ['a', WHITEBOARD_PANE_ID]);
+  assert.equal(ownerRestored.maximized, 1);
+
+  const guestRestored = restoreWorkspace(saved, workers(['a']), new Map(), (id) => isWhiteboardSlot(id) && boardPaneAllowed({ guest: true, whiteboard: true }));
+  assert.deepEqual(visibleSlots(guestRestored), ['a', null]);
+  assert.equal(guestRestored.maximized, null);
+
+  // Reconciling panes across swaps and closes keeps the live Whiteboard pane without disposing it.
+  const disposed: string[] = [];
+  const panes: ({ workerId(): string; move(index: number): void; dispose(): void; index: number } | undefined)[] = [
+    {
+      workerId: () => 'a',
+      index: 0,
+      move(i) {
+        this.index = i;
+      },
+      dispose() {
+        disposed.push('a');
+      },
+    },
+    {
+      workerId: () => WHITEBOARD_PANE_ID,
+      index: 1,
+      move(i) {
+        this.index = i;
+      },
+      dispose() {
+        disposed.push(WHITEBOARD_PANE_ID);
+      },
+    },
+  ];
+  const boardPane = panes[1];
+  swap(ws, 0, 1);
+  reconcilePanes(panes, visibleSlots(ws));
+  assert.equal(panes[0], boardPane);
+  assert.equal(boardPane!.index, 0);
+  assert.deepEqual(disposed, []);
+
+  // Closing the Board pane shrinks back to one worker pane and disposes only the Board pane.
+  closeSlot(ws, 0);
+  reconcilePanes(panes, visibleSlots(ws));
+  assert.equal(ws.layout, 'single');
+  assert.deepEqual(visibleSlots(ws), ['a']);
+  assert.deepEqual(disposed, [WHITEBOARD_PANE_ID]);
+
+  // At max 8 panes, opening Board replaces the focused pane (matching openBesideHere).
+  const full = seedWorkspace(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  full.focused = 3;
+  openInSplit(full, WHITEBOARD_PANE_ID);
+  assert.equal(full.layout, 'eight');
+  assert.deepEqual(visibleSlots(full), ['a', 'b', 'c', WHITEBOARD_PANE_ID, 'e', 'f', 'g', 'h']);
+  assert.equal(full.focused, 3);
 });
