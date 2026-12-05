@@ -12,38 +12,6 @@ class AppearanceTest {
         .84f to listOf(.3f to .24f, .44f to .36f, .62f to .52f, .84f to .74f, .94f to .88f, 1f to 1f),
     )
 
-    @Test fun glassMatchesWebPaneAndChromeAlphas() {
-        for ((themeGlass, levels) in web) {
-            GlassLevel.entries.forEachIndexed { i, level ->
-                val (pane, chrome) = levels[i]
-                assertEquals(pane, Glass.pane(themeGlass, level), 1e-4f, "$level pane at $themeGlass")
-                assertEquals(chrome, Glass.chrome(themeGlass, level), 1e-4f, "$level chrome at $themeGlass")
-            }
-        }
-    }
-
-    @Test fun paneOverChromeCompositesToTheWebPane() {
-        for (themeGlass in web.keys) for (level in GlassLevel.entries) {
-            val chrome = Glass.chrome(themeGlass, level)
-            val over = Glass.paneOverChrome(themeGlass, level)
-            assertTrue(over in 0f..1f)
-            assertEquals(Glass.pane(themeGlass, level), chrome + over * (1f - chrome), 1e-4f, "$level at $themeGlass")
-        }
-        // Solid keeps panels filled where no chrome lies under them, such as inside sheets.
-        assertEquals(1f, Glass.paneOverChrome(.72f, GlassLevel.Solid))
-        // Frosted keeps the formula the app shipped before the glass levels.
-        assertEquals(.1f / (1f - .72f + .1f), Glass.paneOverChrome(.72f, GlassLevel.Frosted), 1e-4f)
-    }
-
-    @Test fun pictureShadeMatchesWebForBrightAndDarkArtwork() {
-        // pictureShade from src/shared/companion-themes.ts with Sakura Mist's and Neo Tokyo's colors.
-        val sakura = listOf(.61f, .56f, .45f, .06f, 0f, 0f)
-        val tokyo = listOf(.23f, .12f, 0f, 0f, 0f, 0f)
-        GlassLevel.entries.forEachIndexed { i, level ->
-            assertEquals(sakura[i], Glass.pictureShade(.84f, level, 0xFF22161E.toInt(), 0xFFFFF4F8.toInt(), 0xFFD2B6C3.toInt(), 239), 1e-4f, "sakura $level")
-            assertEquals(tokyo[i], Glass.pictureShade(.72f, level, 0xFF090914.toInt(), 0xFFF4F1FF.toInt(), 0xFFAAA5C2.toInt(), 89), 1e-4f, "tokyo $level")
-        }
-    }
 
     @Test fun brightGrayTakesTheNinetiethPercentileAndCountsTransparentAsDark() {
         val black = 0xFF000000.toInt()

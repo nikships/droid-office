@@ -1,3 +1,4 @@
+import { writeFakeNode } from './helpers/fake-node.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -244,7 +245,7 @@ test('Droid catalogue caches briefly and shares one pending lookup', async (t) =
 test('listDroidModels asks droid over stream-jsonrpc and reads its response', { skip: process.platform === 'win32' }, async (t) => {
   const dir = scratch(t);
   const droid = path.join(dir, 'droid');
-  writeFileSync(
+  writeFakeNode(
     droid,
     `#!/usr/bin/env node
 const args = process.argv.slice(2).join(' ');
@@ -264,7 +265,7 @@ process.stdin.on('data', (chunk) => {
   setInterval(() => {}, 1000);
 });
 `,
-    { mode: 0o700 },
+    0o700,
   );
   const result = await createDroidModelCatalogue({ command: droid, cwd: dir, settingsPath: path.join(dir, 'settings.json') }).get();
   assert.deepEqual(result.models, [{ id: 'glm-5.3', displayName: 'GLM-5.3' }]);

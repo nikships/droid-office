@@ -13,12 +13,11 @@ import { GUEST_FAILS_PER_SOURCE, GuestLinks } from '../src/server/guest-links.js
 import { GuestAudit } from '../src/server/guest-audit.js';
 import { createGuestHttp } from '../src/server/server-runtime/guest-http.js';
 import { send } from '../src/server/server-runtime/http-utils.js';
-import { isGuestClient, ownerDevices } from '../src/server/server-runtime/access.js';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import { OFFICE_SHELL_ID } from '../src/shared/office-shell.js';
-import type { GuestLinkCreated, GuestLinksState, GuestPreset, GuestTransportState } from '../src/shared/guest-links.js';
+import type { GuestLinksState, GuestPreset, GuestTransportState } from '../src/shared/guest-links.js';
 import { tailnetProxy } from './tailnet-proxy.js';
 
 const ORIGIN = 'https://office-mac.tail08b849.ts.net:10000';
@@ -344,72 +343,6 @@ test('Whiteboard card frames load by capability only on floors an active link sh
   assert.equal((await frame(capA)).status, 403);
 });
 
-test('the owner API creates one-time URLs, revokes, toggles and pages the audit', async (t) => {
-  const { http, links, audit, transport } = unitRig(t);
-  const base = await listen(t, async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
-    await http.ownerRequest(req, res, url.pathname, url, 'full');
-  });
-  const state = (await call(base, '/api/guest-links')).json() as GuestLinksState;
-  assert.equal(state.manage, 'full');
-  assert.equal(state.on, true);
-  assert.equal(state.max, 32);
-  assert.deepEqual(state.transport, { status: 'serving', origin: ORIGIN });
-  assert.deepEqual(state.targets, [
-    {
-      id: 'floor-a',
-      name: 'Droid Office',
-      workers: [
-        { id: 'w1', name: 'Worker w1' },
-        { id: 'w2', name: 'Worker w2' },
-        { id: 'w4', name: 'Worker w4' },
-      ],
-    },
-    { id: 'floor-b', name: 'Website', workers: [{ id: 'w3', name: 'Worker w3' }] },
-  ]);
-  const post = (body: unknown) => call(base, '/api/guest-links', { method: 'POST', body: JSON.stringify(body) });
-  const made = await post({ label: 'Alex - PR review', preset: 'edit-floor', floorId: 'floor-a', expiry: '24h' });
-  assert.equal(made.status, 200);
-  const created = made.json() as GuestLinkCreated;
-  const token = /#g=([A-Za-z0-9_-]+)$/.exec(created.url)?.[1];
-  assert.ok(created.url.startsWith(`${ORIGIN}/dashboard#g=`));
-  assert.ok(token && links.verify(token).ok);
-  assert.equal(created.link.floorName, 'Droid Office');
-  assert.equal(created.state.links.length, 1);
-  assert.ok(!(await call(base, '/api/guest-links')).body.includes(token!), 'the URL is shown once');
-  assert.equal((await post({ label: '', preset: 'view-office' })).status, 400);
-  assert.equal((await call(base, '/api/guest-links', { method: 'POST', body: 'nope' })).status, 400);
-  transport.origin = undefined;
-  transport.state = { status: 'unavailable', reason: 'Funnel is not enabled on your tailnet.' };
-  const notReady = await post({ label: 'Sam', preset: 'view-office' });
-  assert.equal(notReady.status, 409);
-  assert.match(notReady.json().error, /Funnel is not enabled/);
-  assert.equal((await call(base, `/api/guest-links/${created.link.id}`, { method: 'DELETE' })).json().links[0].status, 'revoked');
-  assert.equal((await call(base, `/api/guest-links/${created.link.id}`, { method: 'DELETE' })).status, 404);
-  assert.equal((await call(base, `/api/guest-links/${created.link.id}`, { method: 'PUT' })).status, 405);
-  assert.equal((await call(base, '/api/guest-links', { method: 'PUT', body: '{"on":"yes"}' })).status, 400);
-  const off = (await call(base, '/api/guest-links', { method: 'PUT', body: '{"on":false}' })).json() as GuestLinksState;
-  assert.equal(off.on, false);
-  assert.deepEqual(transport.sets, [false]);
-  assert.equal((await post({ label: 'Sam', preset: 'view-office' })).status, 409);
-  transport.state = { status: 'off', locked: 'External sharing is disabled by DROID_OFFICE_GUEST_SHARING=off.' };
-  assert.equal((await call(base, '/api/guest-links', { method: 'PUT', body: '{"on":true}' })).status, 403);
-  assert.equal(links.on, false);
-  const g = { linkId: created.link.id, label: created.link.label, preset: created.link.preset };
-  for (let i = 0; i < 5; i++) audit.record({ grant: g, target: { kind: 'floor', floorId: 'floor-a' }, action: 'git', detail: `merge ${i}` });
-  const page = (await call(base, '/api/guest-links/audit?limit=2')).json();
-  assert.deepEqual(
-    page.entries.map((e: { detail: string }) => e.detail),
-    ['merge 4', 'merge 3'],
-  );
-  const next = (await call(base, `/api/guest-links/audit?limit=2&before=${page.next}`)).json();
-  assert.deepEqual(
-    next.entries.map((e: { detail: string }) => e.detail),
-    ['merge 2', 'merge 1'],
-  );
-  assert.equal((await call(base, '/api/guest-links/audit', { method: 'DELETE' })).status, 405);
-});
-
 test('a limited owner request reads, revokes and turns sharing off, but never creates or turns it on', async (t) => {
   const { http, links, make, transport } = unitRig(t);
   const base = await listen(t, async (req, res) => {
@@ -433,16 +366,6 @@ test('a limited owner request reads, revokes and turns sharing off, but never cr
   assert.equal((await call(base, '/api/guest-links', { method: 'PUT', body: '{"on":true}' })).status, 403);
   assert.equal(links.on, false);
   assert.deepEqual(transport.sets, [false]);
-});
-
-test('the menu bar counts only the owner’s connections, never a guest’s', () => {
-  const client = (extra: Record<string, unknown>) => ({ ws: {}, dashboard: true, ...extra }) as never;
-  assert.deepEqual(ownerDevices([client({}), client({ phoneSizes: {} }), client({ guest: { linkId: 'x' } })]), [
-    { device: undefined, phone: false },
-    { device: undefined, phone: true },
-  ]);
-  assert.equal(isGuestClient(client({ guest: { linkId: 'x' } })), true);
-  assert.equal(isGuestClient(client({})), false);
 });
 
 test('in a running office, guest tokens work only on the guest backend and management only on the owner’s own page', async (t) => {

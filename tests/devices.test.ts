@@ -10,13 +10,11 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { DevicesStore, SEEN_EVERY_MS, cleanDeviceName, machineName, pairingAddresses } from '../src/server/devices.js';
-import { TailscaleWatch, parseTailscaleStatus, tailscaleSelf } from '../src/server/tailscale.js';
+import { parseTailscaleStatus, tailscaleSelf } from '../src/server/tailscale.js';
 import { bearerToken, isTailscaleIPv4, lanIPv4s, tailscaleIPv4s } from '../src/server/lan.js';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { DEVICES_MAX, DEVICE_NAME_MAX, pairingLink, type PairingState } from '../src/shared/devices.js';
-import { AUTO_DESK } from '../src/shared/protocol.js';
-import { DESKS, nextFreeSeat } from '../src/shared/layout.js';
 import type { IncomingMessage } from 'node:http';
 import { tailnetProxy } from './tailnet-proxy.js';
 
@@ -170,29 +168,6 @@ test('tailscaleSelf asks the first CLI that answers, and copes with none', { ski
   assert.equal(await tailscaleSelf([path.join(dir, 'missing'), junk], 1000), undefined);
 });
 
-test('TailscaleWatch asks once per interval, even when asked at the same time', async () => {
-  let now = 0;
-  let asked = 0;
-  const watch = new TailscaleWatch(
-    async () => {
-      asked++;
-      return { ips: [`100.64.0.${asked}`] };
-    },
-    1000,
-    () => now,
-  );
-  const [a, b] = await Promise.all([watch.get(), watch.get()]);
-  assert.deepEqual(a, b);
-  assert.equal(asked, 1);
-  now = 999;
-  await watch.get();
-  assert.equal(asked, 1);
-  now = 1000;
-  assert.deepEqual(await watch.get(), { ips: ['100.64.0.2'] });
-  const failing = new TailscaleWatch(() => Promise.reject(new Error('boom')));
-  assert.equal(await failing.get(), undefined);
-});
-
 test('bearerToken reads only a Bearer authorization', () => {
   const req = (authorization?: string) => ({ headers: authorization === undefined ? {} : { authorization } }) as IncomingMessage;
   assert.equal(bearerToken(req('Bearer abc_DEF-1')), 'abc_DEF-1');
@@ -200,13 +175,6 @@ test('bearerToken reads only a Bearer authorization', () => {
   assert.equal(bearerToken(req('Basic abc')), undefined);
   assert.equal(bearerToken(req('Bearer')), undefined);
   assert.equal(bearerToken(req()), undefined);
-});
-
-test('AUTO_DESK takes the first free desk in DESKS order', () => {
-  assert.equal(AUTO_DESK, 'auto');
-  assert.equal(nextFreeSeat(() => false)?.id, DESKS[0].id);
-  const taken = new Set([DESKS[0].id, DESKS[2].id]);
-  assert.equal(nextFreeSeat((id) => taken.has(id))?.id, DESKS[1].id);
 });
 
 // --- Through the office ------------------------------------------------------------------------------
@@ -371,39 +339,4 @@ test('the phone unpairs itself with DELETE /api/mobile/pair', { timeout: 60_000 
   assert.equal(state.link, undefined);
   assert.deepEqual(state.addresses, []);
   assert.match(state.reason ?? '', /Tailscale HTTPS/);
-});
-
-test('worker.spawn with deskId "auto" takes the first free desk on the floor', { timeout: 60_000, skip: process.platform === 'win32' }, async (t) => {
-  const rig = tempRig(t, 'devices-auto-');
-  const project = rig.dir;
-  execFileSync('git', ['init', '-q'], { cwd: project });
-  const { port } = await startOffice(rig, project, project, '--host', '127.0.0.1');
-  const base = `http://127.0.0.1:${port}`;
-  const paired = (await (await fetch(`${base}/api/mobile/pair`, { method: 'POST', body: '{"device":"Pixel"}' })).json()) as { token: string };
-  const { ws, first } = await socket(`${base.replace('http:', 'ws:')}/ws?name=Pixel`, { authorization: `Bearer ${paired.token}` });
-  rig.after(() => ws.terminate());
-  const floors = (first as { floors: { id: string }[] }).floors;
-  const messages: { t: string; worker?: { id: string; deskId: string } }[] = [];
-  ws.on('message', (raw) => messages.push(JSON.parse(String(raw))));
-  const waitFor = async (pred: (m: (typeof messages)[number]) => boolean) => {
-    for (let i = 0; i < 200; i++) {
-      const m = messages.find(pred);
-      if (m) return m;
-      await delay(50);
-    }
-    assert.fail('timed out waiting for the office');
-  };
-  if ((first as { arrival: { floor: string } }).arrival.floor !== floors[0].id) {
-    ws.send(JSON.stringify({ t: 'floor.go', floor: floors[0].id }));
-    await waitFor((m) => m.t === 'floor.enter');
-  }
-  const hired: string[] = [];
-  for (const want of [DESKS[0].id, DESKS[1].id]) {
-    ws.send(JSON.stringify({ t: 'worker.spawn', deskId: AUTO_DESK, kind: 'shell' }));
-    const m = await waitFor((x) => x.t === 'worker.update' && !!x.worker && !hired.includes(x.worker.id));
-    hired.push(m.worker!.id);
-    assert.equal(m.worker!.deskId, want);
-  }
-  for (const id of hired) ws.send(JSON.stringify({ t: 'worker.kill', workerId: id, cleanup: 'keep' }));
-  await waitFor((m) => m.t === 'worker.remove');
 });

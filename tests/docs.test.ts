@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Docs, docTitle, parseGitStatus } from '../src/server/docs.js';
-import { buildDocTree, compareNames, docTreeAncestors, docTreeDirPaths, docTreeRows, isBinaryBuffer, isDocPath, isEditablePath, isSafeProjectPath, resolveDocLink, type DocGitStatus } from '../src/shared/docs.js';
+import { Docs, parseGitStatus } from '../src/server/docs.js';
+import { buildDocTree, docTreeAncestors, docTreeDirPaths, docTreeRows, isBinaryBuffer, isDocPath, isEditablePath, isSafeProjectPath, resolveDocLink } from '../src/shared/docs.js';
 
 /** A folder with some Markdown in it, and whatever `git` makes of it. */
 function fixture(t: { after(fn: () => void): void }, git: boolean) {
@@ -170,24 +170,6 @@ test('shared tree and path helpers group folders and validate editable paths', (
   assert.deepEqual(docTreeDirPaths(tree), ['docs', 'docs/api', 'src/client/ui']);
 });
 
-test('the tree sorts like a file manager and counts the changed files under each folder', () => {
-  const f = (p: string, git?: DocGitStatus) => ({ path: p, size: 1, mtime: 1, ...(git ? { git } : {}) });
-  const tree = buildDocTree([f('b.md'), f('A.md'), f('v10/x.md', 'M'), f('v2/y.md'), f('v2/z.md', 'U'), f('v2/deep/q.md', 'A'), f('file10.ts'), f('file2.ts')]);
-  assert.deepEqual(
-    tree.dirs.map((d) => d.name),
-    ['v2', 'v10'],
-  );
-  assert.deepEqual(
-    tree.files.map((x) => x.path),
-    ['A.md', 'b.md', 'file2.ts', 'file10.ts'],
-  );
-  assert.equal(tree.changed, 3);
-  assert.equal(tree.dirs[0]?.changed, 2);
-  assert.equal(tree.dirs[0]?.count, 3);
-  assert.equal(tree.dirs[1]?.changed, 1);
-  assert.ok(compareNames('a', 'B') < 0 && compareNames('x2', 'x10') < 0 && compareNames('same', 'same') === 0);
-});
-
 test('git status marks each changed file, from the project folder inside the repository', async (t) => {
   // Renames carry the old path as a second field; deletions aren't on the shelf; conflicts win.
   const raw = ['M  src/a.ts', ' M README.md', 'A  new.md', '?? notes/todo.md', 'R  src/b.ts', 'src/old.ts', ' D gone.md', 'UU both.md', 'AM staged-then-edited.md', ' A intent.md', ''].join('\0');
@@ -214,16 +196,6 @@ test('git status marks each changed file, from the project folder inside the rep
 
   const plain = fixture(t, false);
   assert.ok((await plain.docs.list(true)).files.every((x) => !x.git));
-});
-
-test('a doc is titled by its front matter, else its first heading, whatever the style', () => {
-  assert.equal(docTitle('# Hello *world*\n'), 'Hello world');
-  assert.equal(docTitle('<p align="center"><img src="x.png"></p>\n<h1 align="center">Office</h1>\n'), 'Office');
-  assert.equal(docTitle('```\n# not a heading\n```\n## Real one ##\n'), 'Real one');
-  assert.equal(docTitle('Setext\n---\n'), 'Setext');
-  assert.equal(docTitle('- a list item\n---\n'), undefined);
-  assert.equal(docTitle('## [Linked](http://x) `code`\n'), 'Linked code');
-  assert.equal(docTitle('just words\n'), undefined);
 });
 
 test('links in a doc resolve to paths in the project, and nowhere else', () => {

@@ -54,7 +54,7 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 - Bump `version` in `package.json` only to start a new minor; CI releases every `main` merge as `v<major>.<minor>.<commit count>`.
 - Prefix commit subjects with `feat:`, `fix:`, `docs:` or `chore:`. Fix everything `.husky/pre-commit` (`lint-staged` + `npm run typecheck`) reports rather than bypassing with `--no-verify`.
 - `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`). Fix findings in source code; linter suppressions and rule-config edits are off the table.
-- `npm run typecheck` uses the npm-locked `bun` binary across all five projects (`tests/typecheck-parity.test.ts`). After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
+- `npm run typecheck` uses the npm-locked `bun` binary across all five projects. After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
 
 ## Companion parity
 
@@ -86,7 +86,7 @@ gh pr create --repo nikships/droid-office --base main
 
 ## Validation before a PR
 
-Build from the lockfile (`npm ci`), lint, typecheck, and run the tests for the changed behavior and its affected callers locally. Record the commands and results in the PR. Use `npm test` or `npm run test:coverage` locally when broader verification is needed or requested; neither is a PR or release CI gate.
+Build from the lockfile (`npm ci`), lint, typecheck, and run `npm run test:coverage` (or `npm test`) locally. Record the commands and results in the PR. `npm run test:coverage` runs in CI on PRs, `main` pushes, and manual releases.
 
 - **Server startup changes**: run the "Start the office from the checkout" smoke step from `.github/workflows/release.yml` locally.
 - **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main` on the self-hosted Mac Mini runner; see [docs/guide/development.md](docs/guide/development.md#ci-on-the-mac-mini)).

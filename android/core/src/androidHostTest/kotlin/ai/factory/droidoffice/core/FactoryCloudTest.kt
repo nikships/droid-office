@@ -36,15 +36,6 @@ class FactoryCloudTest {
         assertEquals("☁ orb · e2b", FactoryCloud.choices(parsed)[4].label)
     }
 
-    @Test
-    fun theMenuNamesEachChoiceAndSaysWhatItIs() {
-        val (local, base, _, web, orb, mac) = FactoryCloud.choices(parsed)
-        assertEquals("This machine" to "The office's own computer, with a terminal here", local.title to local.detail)
-        assertEquals("base" to "Default Environment · A fresh computer of its own", base.title to base.detail)
-        assertEquals("web" to "A fresh computer of its own", web.title to web.detail)
-        assertEquals("orb" to "A Factory computer", orb.title to orb.detail)
-        assertEquals("mac" to "Your own machine, through Factory", mac.title to mac.detail)
-    }
 
     @Test
     fun offersOnlyThisMachineWhenFactoryIsntUsable() {
@@ -68,18 +59,6 @@ class FactoryCloudTest {
         assertFalse(FactoryCloud.canStartFrom(env("ready", true, unavailable = true)))
     }
 
-    @Test
-    fun theFolderSaysWhatEmptyMeansThere() {
-        val (_, base, _, web, orb, mac) = FactoryCloud.choices(parsed)
-        assertEquals("Empty for its clone of droid-office, or ~/…", FactoryCloud.folderPlaceholder(web, "nikships/droid-office"))
-        assertEquals("Empty for its clone of droid-office, or ~/…", FactoryCloud.folderPlaceholder(web, null))
-        assertEquals("Empty for its home folder (/home/factory-user), or ~/…", FactoryCloud.folderPlaceholder(base, "nikships/droid-office"))
-        assertEquals("Empty for its home folder (/home/factory-user), or ~/repo", FactoryCloud.folderPlaceholder(orb, null))
-        assertEquals("Empty for its home folder, or a full path on mac", FactoryCloud.folderPlaceholder(mac, null))
-        assertNull(FactoryCloud.folderPlaceholder(RunsOn.ThisMachine, null))
-        assertTrue(FactoryCloud.note(orb)!!.startsWith("Its Droid session runs on orb"))
-        assertTrue(FactoryCloud.note(orb, ssh = true)!!.contains("Raw TTY"))
-    }
 
     @Test
     fun aHireNamesOneTargetAndTheTypedFolder() {

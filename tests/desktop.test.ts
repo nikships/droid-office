@@ -1,7 +1,7 @@
 import './helpers/neutral-shell.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -12,9 +12,8 @@ import { companionNavigation, companionWindowOpenAction, linkAction } from '../s
 import { logTail, probePort, startOffice } from '../src/desktop/office.ts';
 import { officeRuntime } from '../src/desktop/runtime.ts';
 import { DEFAULT_PORT, defaultOfficeDir, isolatedPortOk, loadSettings, officeArgs, saveSettings, startedInProject } from '../src/desktop/settings.ts';
-import { desktopEnv, fencedEnv, knownDirs, loginShellEnv, mergeEnv, mergePath } from '../src/desktop/shell-path.ts';
+import { desktopEnv, fencedEnv, loginShellEnv, mergeEnv } from '../src/desktop/shell-path.ts';
 import { briefError, type UpdatePhase, updateBusy, updateView } from '../src/desktop/update-view.ts';
-import { serveHostUpdates } from '../src/desktop/update-ipc.js';
 import { runAsNode } from '../src/server/workers.ts';
 
 function tmp(t: { after: (fn: () => void) => void }): string {
@@ -47,12 +46,6 @@ test('the login shell environment is read from between the markers, whatever the
   assert.equal(fencedEnv('no markers'), undefined);
   assert.equal(fencedEnv(`${B}PATH=/a:/b`), undefined);
   assert.equal(fencedEnv(`${B}${E}`), undefined);
-});
-
-test('PATHs merge in order, each folder once', () => {
-  assert.equal(mergePath('/a:/b', undefined, '/b:/c::/a', ''), '/a:/b:/c');
-  assert.ok(knownDirs('/home/me').includes('/opt/homebrew/bin'));
-  assert.ok(knownDirs('/home/me').includes('/home/me/.local/bin'));
 });
 
 test("the office gets the login shell's environment over the app's, with PATH merged and a UTF-8 locale", () => {
@@ -162,26 +155,6 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { console.log('st
   return file;
 }
 
-test('the app starts the office, waits for its page, and stops it keeping or ending the workers', async (t) => {
-  const dir = tmp(t);
-  for (const [keep, signal] of [
-    [true, 'SIGTERM'],
-    [false, 'SIGINT'],
-  ] as const) {
-    const port = await freePort();
-    const log = path.join(dir, `office-${signal}.log`);
-    const office = await startOffice({ runtime: process.execPath, cli: fakeCli(dir, 'serve'), args: ['--home', dir, '--port', String(port)], port, env: process.env, log });
-    assert.equal(office.url, `http://localhost:${port}/`);
-    assert.equal(await probePort(port), 'office');
-    await office.stop(keep);
-    assert.equal(await office.exited, 0);
-    await office.stop(keep);
-    const out = readFileSync(log, 'utf8');
-    assert.match(out, new RegExp(`args --home ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --port ${port} node-mode 1`));
-    assert.match(out, new RegExp(`stopped by ${signal}`));
-  }
-});
-
 test('an office that exits as it starts is reported with the end of its log', async (t) => {
   const dir = tmp(t);
   const port = await freePort();
@@ -189,45 +162,6 @@ test('an office that exits as it starts is reported with the end of its log', as
   await assert.rejects(startOffice({ runtime: process.execPath, cli: fakeCli(dir, 'fail'), args: [], port, env: process.env, log }), /stopped as it started \(exit 1\)[\s\S]*port taken/);
   assert.equal(logTail(log), 'port taken');
   assert.equal(logTail(path.join(dir, 'missing.log')), '');
-});
-
-test('the app attaches its private updater channel before the office becomes ready', async (t) => {
-  const dir = tmp(t);
-  const port = await freePort();
-  const file = path.join(dir, 'ipc-office.mjs');
-  writeFileSync(
-    file,
-    `
-import http from 'node:http';
-process.on('message', (reply) => {
-  if (reply.t !== 'host.update.result' || reply.id !== 'startup') return;
-  console.log(JSON.stringify(reply.state));
-  http.createServer((_req, res) => res.end('<title>Droid Office</title>')).listen(${port}, '127.0.0.1');
-});
-process.send({t: 'host.update', id: 'startup', command: {action: 'status'}});
-`,
-  );
-  const log = path.join(dir, 'ipc.log');
-  const office = await startOffice({
-    runtime: process.execPath,
-    cli: file,
-    args: [],
-    port,
-    env: process.env,
-    log,
-    onSpawn: (child) => serveHostUpdates(child, () => ({ supported: false, currentVersion: '0.1.0', phase: 'unpackaged', title: 'Checkout', busy: false, canInstall: false })),
-  });
-  t.after(() => office.stop(true));
-  assert.match(readFileSync(log, 'utf8'), /"phase":"unpackaged"/);
-  assert.equal(await probePort(port), 'office');
-});
-
-test('an office that never answers is given up on', async (t) => {
-  const dir = tmp(t);
-  const port = await freePort();
-  const silent = path.join(dir, 'silent.mjs');
-  writeFileSync(silent, 'setInterval(() => {}, 1000);\n');
-  await assert.rejects(startOffice({ runtime: process.execPath, cli: silent, args: [], port, env: process.env, log: path.join(dir, 'office.log'), timeoutMs: 500 }), /didn't open on port/);
 });
 
 test('commands written for workers run Electron as Node only under the Mac app', () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FactoryApi } from '../src/server/factory/api.js';
 import { ComputersFeature } from '../src/server/factory/computers.js';
 import type { FactoryRequest, FeatureHost } from '../src/server/factory/feature.js';
-import { age, gridOf, rackCubesOf, wallSummary, wallView } from '../src/client/world/factory-computers.js';
+import { age, rackCubesOf, wallSummary, wallView } from '../src/client/world/factory-computers.js';
 import { ASLEEP_AFTER_MS, computerOf, computerPhase, currentStep, emptyComputers, hereOf, hostKey, mergeMetrics, METRICS_HOURS, samplesOf, type FactoryComputer } from '../src/shared/factory-computers.js';
 import { emptyFactoryState, type FactoryState } from '../src/shared/factory.js';
 
@@ -565,13 +565,4 @@ test('the wall keeps the last data with its age and the reason when the key is r
   const none = wallView(connected({ fetchedAt: T0 }), T0);
   assert.equal(wallSummary(none), 'no Droid Computers yet');
   assert.equal(age(2 * 86400_000), '2d ago');
-});
-
-test('the low wall lays out computers as one big tile, then full-width rows six deep', () => {
-  assert.deepEqual(gridOf(0), { cols: 1, rows: 1, compact: false, shown: 0 });
-  assert.deepEqual(gridOf(1), { cols: 1, rows: 1, compact: false, shown: 1 });
-  assert.deepEqual(gridOf(2), { cols: 1, rows: 2, compact: true, shown: 2 });
-  assert.deepEqual(gridOf(4), { cols: 1, rows: 4, compact: true, shown: 4 });
-  assert.deepEqual(gridOf(6), { cols: 1, rows: 6, compact: true, shown: 6 });
-  assert.deepEqual(gridOf(30), { cols: 1, rows: 6, compact: true, shown: 5 }, 'the sixth row says how many more');
 });

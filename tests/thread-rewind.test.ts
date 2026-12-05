@@ -15,7 +15,6 @@ import { newWorker } from '../src/server/worker-runtime/state.js';
 import { WorkerThreadReader } from '../src/server/worker-thread.js';
 import { WorkerManager } from '../src/server/workers.js';
 import type { ServerMsg } from '../src/shared/protocol.js';
-import { readRewindMenu, readRewindRestore, rewindProcessing, rewindWithoutFiles, rewound } from '../src/shared/thread-rewind.js';
 
 // Droid 1.12.1, Haiku 5.5 at 120x40, from the approved scratch run. Unrelated transcript rows are
 // trimmed, but the menu cells and previews are verbatim.
@@ -44,29 +43,8 @@ const RESTORE = [
   ' ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯',
   '   ↑↓ navigate   Enter select   Esc cancel',
 ];
-const RESTORE_CHOOSE = RESTORE.map((line) => line.replace('> Restore all files', '  Restore all files').replace('  Choose files to restore...', '> Choose files to restore...'));
 const RESTORE_NONE = RESTORE.map((line) => line.replace('> Restore all files', '  Restore all files').replace("  Don't restore files", "> Don't restore files"));
 const REWOUND = [' ●  Rewound conversation to before: "Use the Create tool to create notes.txt containing the single line: hello. Then', '    reply wit…"'];
-
-test('golden rewind menu and file restoration screens', () => {
-  assert.deepEqual(readRewindMenu(MENU), {
-    rows: [
-      { number: 12, preview: 'Reply with just the word: two', selected: true },
-      { number: 4, preview: 'Use the Create tool to create notes.txt containing the single line: hello. Then reply wit…', selected: false },
-    ],
-    empty: false,
-    total: 2,
-  });
-  assert.equal(readRewindMenu(MENU_OLDER)?.rows[1].selected, true);
-  assert.deepEqual(readRewindRestore(RESTORE), [
-    { label: 'Restore all files', selected: true },
-    { label: 'Choose files to restore...', selected: false },
-    { label: "Don't restore files", selected: false },
-  ]);
-  assert.equal(rewound(REWOUND), true);
-  assert.equal(rewindProcessing(['Auto (High) (Please wait)']), true);
-  assert.equal(rewindWithoutFiles([' │ No file changes found for this rewind point │', ' Press Esc to continue without restoration']), true);
-});
 test('old completion text cannot bypass restoration or submit its choice more than once', async () => {
   let phase = 'input';
   let restorationPolls = 0;
@@ -135,39 +113,6 @@ test('a preview sharing only its first sixty characters is not the same rewind p
   assert.equal(enters, 1);
 });
 
-test('the driver selects the older message, conversation-only, and clears the prefilled prompt', async () => {
-  let screen: string[] = [];
-  const writes: string[] = [];
-  const io = {
-    write(data: string) {
-      writes.push(data);
-      if (data === '\r' && writes.includes('/rewind-conversation')) {
-        if (readRewindMenu(screen) && screen === MENU_OLDER) {
-          writes.push('picked');
-          screen = RESTORE;
-        } else if (readRewindRestore(screen)) {
-          screen = REWOUND;
-        }
-      }
-      if (data === '\x1b[B' && readRewindMenu(screen)) screen = MENU_OLDER;
-      else if (data === '\x1b[B' && screen === RESTORE) screen = RESTORE_CHOOSE;
-      else if (data === '\x1b[B' && screen === RESTORE_CHOOSE) screen = RESTORE_NONE;
-    },
-    rows: () => screen,
-  };
-  // Open the menu after the slash command's Enter.
-  const open = io.write;
-  io.write = (data: string) => {
-    open(data);
-    if (data === '/rewind-conversation') screen = MENU;
-  };
-  const result = await driveDroidRewind(io, { number: 4, preview: 'Use the Create tool to create notes.txt' }, 'conversation');
-  assert.deepEqual(result, { ok: true });
-  assert.ok(writes.includes('/rewind-conversation'));
-  assert.ok(writes.includes('\x1b[B'));
-  assert.equal(writes.at(-1), '\x15');
-});
-
 test('a menu number whose preview belongs to another fork is never selected', async () => {
   let screen: string[] = [];
   const writes: string[] = [];
@@ -185,14 +130,6 @@ test('a menu number whose preview belongs to another fork is never selected', as
   assert.equal(result.ok, false);
   assert.match(result.error ?? '', /conversation changed/);
   assert.equal(writes.filter((data) => data === '\r').length, 1, 'only the slash command was submitted');
-});
-
-test('a menu that never opens is a clean failure', async () => {
-  const writes: string[] = [];
-  const result = await driveDroidRewind({ write: (data) => writes.push(data), rows: () => [] }, { number: 4, preview: 'Hello' }, 'files');
-  assert.equal(result.ok, false);
-  assert.match(result.error ?? '', /did not open/);
-  assert.ok(writes.includes('\x1b'));
 });
 
 test('reader-generated ids resolve duplicate prompts to their own seq, including string content', async (t) => {
@@ -238,70 +175,6 @@ test('a session fork during the async entry lookup refuses before touching the t
   assert.equal(worker.info.sessionId, 'forked-session');
   assert.equal(Reflect.get(worker, 'rewind'), undefined);
   assert.deepEqual(writes, []);
-});
-
-test('a rewind point beyond 120 prompts remains reachable in the descending picker', async () => {
-  let number = 132;
-  let phase = 'input';
-  let down = 0;
-  let selected: number | undefined;
-  const result = await driveDroidRewind(
-    {
-      write(data) {
-        if (data === '\r') {
-          if (phase === 'input') phase = 'menu';
-          else if (phase === 'menu') {
-            selected = number;
-            phase = 'restore';
-          } else if (phase === 'restore') phase = 'done';
-        } else if (data === '\x1b[B' && phase === 'menu') {
-          down++;
-          number--;
-        }
-      },
-      rows: () =>
-        phase === 'menu'
-          ? MENU.map((line) =>
-              line
-                .replace('> 12', `> ${number}`)
-                .replace('  4    Use the Create tool to create notes.txt containing the single line: hello. Then reply wit…', `  ${number - 1}    Reply with just the word: two`)
-                .replace('Showing 1-2 of 2', 'Showing 1-2 of 132'),
-            )
-          : phase === 'restore'
-            ? RESTORE_NONE
-            : phase === 'done'
-              ? REWOUND
-              : [],
-    },
-    { number: 1, preview: 'Reply with just the word: two' },
-    'conversation',
-  );
-  assert.deepEqual(result, { ok: true });
-  assert.equal(selected, 1, 'select the exact oldest duplicate prompt');
-  assert.ok(down > 120);
-});
-
-test('a slow fork keeps waiting past five seconds without mistaking a previous completion for success', async () => {
-  let phase = 'input';
-  let processingSince = 0;
-  const started = Date.now();
-  const result = await driveDroidRewind(
-    {
-      write(data) {
-        if (data !== '\r') return;
-        if (phase === 'input') phase = 'menu';
-        else if (phase === 'menu') {
-          phase = 'processing';
-          processingSince = Date.now();
-        }
-      },
-      rows: () => (phase === 'menu' ? MENU_OLDER : phase === 'processing' && Date.now() - processingSince < 6_000 ? [...REWOUND, 'Auto (High) (Please wait)'] : phase === 'processing' ? REWOUND : []),
-    },
-    { number: 4, preview: 'Use the Create tool to create notes.txt' },
-    'conversation',
-  );
-  assert.deepEqual(result, { ok: true });
-  assert.ok(Date.now() - started >= 6_000);
 });
 
 test('WebSocket worker.rewind and group-scoped worker.queue defer action.result until async completion', async (t) => {

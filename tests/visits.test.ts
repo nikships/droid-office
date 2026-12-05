@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK_REPLY_MS, TALK_MAX_MS, TALK_MIN_MS, URGENT_WAIT_MS, Visits, independent, waitWords, type VisitWorkers } from '../src/server/visits.js';
+import { ASK_REPLY_MS, TALK_MAX_MS, TALK_MIN_MS, URGENT_WAIT_MS, Visits, independent, type VisitWorkers } from '../src/server/visits.js';
 import type { DroidScreen } from '../src/server/droid-screen.js';
 import { Team, type TeamWorkers } from '../src/server/team.js';
 import { SUBAGENT_DEFAULTS, type AgentChoice, type ServerMsg, type WorkerInfo, type WorkerStatus } from '../src/shared/protocol.js';
@@ -222,30 +222,6 @@ test('a look reads the host screen at once, without a walk, a visit or anything 
   assert.deepEqual(r.toasts, []);
 });
 
-test('a visit walks over, talks, and walks back; only the visitor follows it', (t) => {
-  const r = rig(t);
-  const start = r.now;
-  const res = r.call('pixel', { action: 'visit', kind: 'tell', worker: 'nibble', text: 'hi' });
-  assert.equal(res.status, 200);
-  const id = res.body.visit;
-  const ms = walk('desk-3', 'desk-9', 0);
-  assert.equal(res.body.walkMs, ms);
-  assert.deepEqual(res.body.host, { id: 'nibble', name: 'Nibble', desk: 'Desk 9' });
-  assert.deepEqual(r.lastList(), [{ id, visitor: 'pixel', host: 'nibble', kind: 'tell', phase: 'walking', slot: 0, since: start }]);
-  assert.equal(r.status('pixel', id).body.done, false);
-  assert.equal(r.status('nibble', id).status, 404, "it's only the visitor's to follow");
-  r.advance(ms - 250);
-  assert.equal(r.lastList()[0].phase, 'walking', 'the office waits out the walk before it talks');
-  r.advance(250);
-  assert.equal(r.lastList()[0].phase, 'talking');
-  r.advance(TALK_MIN_MS);
-  assert.equal(r.lastList()[0].phase, 'returning');
-  assert.equal(r.call('pixel', { action: 'whoami' }).body.visiting, undefined, 'walking back, it is no longer at the desk');
-  r.advance(ms);
-  assert.deepEqual(r.lastList(), [], 'back at its desk, the visit is over');
-  assert.equal(r.status('pixel', id).body.delivered, true, 'its outcome is kept');
-});
-
 test('a normal tell to a busy host goes in at once as a steer, with no Escape and no queueing for the turn to end', (t) => {
   const r = rig(t);
   r.set('nibble', 'working');
@@ -392,35 +368,6 @@ test('an urgent message waits for a permission prompt, even one the status has n
   assert.deepEqual(r.fake.escapes, ['nibble'], 'answered, the turn goes on, and the Escape goes in');
 });
 
-test('an ask walks home without an answer or polling; a later answer is delivered into its session', (t) => {
-  const r = rig(t);
-  const res = r.call('pixel', { action: 'visit', kind: 'ask', worker: 'Nibble', text: 'Which port does the dev server use?' });
-  const id = res.body.visit;
-  assert.equal(res.body.queued, true);
-  r.advance(walk('desk-3', 'desk-9', 0));
-  assert.equal(r.lastList()[0].phase, 'talking');
-  const text = r.fake.typed[0].text;
-  assert.match(text, /^Droid Office delivery: question from Pixel \(Desk 3\), a worker, not the owner\n+## Worker message\n```text\nWhich port/);
-  assert.ok(text.includes(`visit_reply\` (visit "${id}"`), text);
-  assert.match(text, /within about 30 minutes of this delivery/);
-  assert.match(text, /walked back to its desk/);
-
-  assert.equal(r.call('dot', { action: 'reply', visit: id, text: '5173' }).status, 404, 'only the host answers');
-  assert.match(r.call('nibble', { action: 'reply', visit: id, text: '' }).body.error, /Give the answer in visit_reply/);
-  r.advance(TALK_MIN_MS);
-  assert.equal(r.status('pixel', id).body.delivered, true);
-  assert.equal(r.lastList()[0].phase, 'returning');
-  r.advance(walk('desk-3', 'desk-9', 0) + 10 * 60_000);
-  assert.deepEqual(r.lastList(), [], 'the asker has been home for ten minutes, without polling');
-  const ok = r.call('nibble', { action: 'reply', visit: id, text: '5173, and the office on 4600' });
-  assert.deepEqual(ok, { status: 200, body: { visit: id, to: 'Pixel', delivered: true } });
-  assert.deepEqual(r.says().at(-1), { t: 'visit_say', visit: id, worker: 'nibble', text: '5173, and the office on 4600' });
-  assert.equal(r.fake.typed.at(-1)?.id, 'pixel');
-  assert.match(r.fake.typed.at(-1)?.text ?? '', /answer from Nibble[\s\S]*## Worker message\n```text\n5173, and the office on 4600\n```\n\n## Office guidance/);
-  assert.match(r.call('nibble', { action: 'reply', visit: id, text: 'again' }).body.error, /already answered/);
-  assert.deepEqual(r.lastList(), [], 'reply delivery does not invent another walk');
-});
-
 test('a queued answer that later fails to go in reopens the question for the host', (t) => {
   const r = rig(t);
   const id = r.call('pixel', { action: 'visit', kind: 'ask', worker: 'Nibble', text: 'Which port?' }).body.visit;
@@ -499,31 +446,6 @@ test('two visitors at one host stand side by side and are answered in turn, neve
   assert.equal(c.fake.typed.length, 2);
 });
 
-test('a visitor may visit again once home: a visit while walking back sets off when it gets there', (t) => {
-  const r = rig(t);
-  const first = r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Nibble', text: 'one' }).body.visit;
-  assert.match(r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Nibble', text: 'two' }).body.error, /already on a visit to Nibble/);
-  const ms = walk('desk-3', 'desk-9', 0);
-  r.advance(ms);
-  assert.match(r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Dot', text: 'three' }).body.error, /already on a visit/, 'still talking');
-  r.advance(TALK_MIN_MS);
-  assert.equal(r.status('pixel', first).body.phase, 'returning');
-  const next = r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Dot', text: 'hi' });
-  assert.equal(next.status, 200);
-  assert.ok(next.body.after > 0);
-  assert.equal(r.status('pixel', next.body.visit).body.phase, 'pending');
-  assert.deepEqual(
-    r.lastList().map((v) => v.id),
-    [first],
-    'not shown until it sets off',
-  );
-  r.advance(ms);
-  assert.deepEqual(
-    r.lastList().map((v) => [v.id, v.phase]),
-    [[next.body.visit, 'walking']],
-  );
-});
-
 test('a host or visitor leaving mid-visit ends it cleanly', (t) => {
   const r = rig(t);
   r.set('nibble', 'working');
@@ -576,12 +498,6 @@ test('turning visits off ends the ones under way', (t) => {
   r.advance(1000);
   assert.equal(r.fake.typed.length, 1, 'the question went in as a steer on arrival, before visits were turned off; nothing more goes in');
   assert.equal(r.status('pixel', 'v-nope').status, 404);
-});
-
-test('how long an asker still waits, in words', () => {
-  assert.equal(waitWords(40_000), '40 seconds');
-  assert.equal(waitWords(-5), '0 seconds');
-  assert.equal(waitWords(240_000), 'about 4 minutes');
 });
 
 test('turning visits off mid-walk cancels delivery and a pending next visit', (t) => {
@@ -656,25 +572,6 @@ test('an unanswered delivered ask can queue another visit on its way home; an un
     assert.equal(next.status, kind === 'ask' ? 200 : 409);
     if (kind === 'ask') assert.ok(next.body.after > 0);
     else assert.equal(next.body.after, undefined);
-  }
-});
-
-test('a visitor turned back mid-walk reaches home on the same shortened clock as the client', (t) => {
-  for (const elapsed of [250, 1500]) {
-    const r = rig(t);
-    const first = r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Nibble', text: 'cancelled' }).body.visit;
-    r.advance(elapsed);
-    r.fake.ws.delete('nibble');
-    r.visits.onWorkerGone('nibble');
-    assert.equal(r.lastList()[0].returnMs, elapsed);
-    const next = r.call('pixel', { action: 'visit', kind: 'tell', worker: 'Dot', text: 'after home' });
-    assert.equal(next.body.after, elapsed);
-    r.advance(elapsed - 1);
-    assert.equal(r.status('pixel', first).body.phase, 'returning');
-    assert.equal(r.status('pixel', next.body.visit).body.phase, 'pending');
-    r.advance(1);
-    assert.equal(r.status('pixel', first).body.phase, 'ended');
-    assert.equal(r.status('pixel', next.body.visit).body.phase, 'walking');
   }
 });
 

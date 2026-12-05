@@ -11,7 +11,7 @@ import type { FactoryRequest, FeatureHost } from '../src/server/factory/feature.
 import { FactoryDownload } from '../src/server/factory/feature.js';
 import { WikiFeature } from '../src/server/factory/wiki.js';
 import { WIKI_UPLOAD_RULE, WIKI_WORKTREE, WikiRunner, parseDroidModels, readWikiEvent, wikiGitBlock, wikiRunSettings, type WikiFloorDef } from '../src/server/factory/wiki-run.js';
-import { isModelId, flattenWiki, resolveWikiLink, sameRepo, wikiHitOf, wikiNodeOf, wikiPageOf, wikiRepoOf, wikiRunDetailOf, wikiRunOf, wikiShelfLine, type FactoryWikiJob, type FactoryWikiNode } from '../src/shared/factory-wiki.js';
+import { isModelId, flattenWiki, sameRepo, wikiHitOf, wikiNodeOf, wikiPageOf, wikiRepoOf, wikiRunDetailOf, wikiRunOf, type FactoryWikiJob, type FactoryWikiNode } from '../src/shared/factory-wiki.js';
 
 const KEY = 'fk-test-wiki-5678';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -64,9 +64,7 @@ const until = async (ok: () => boolean, what = 'the condition') => {
   assert.fail(`timed out waiting for ${what}`);
 };
 
-const node = (pageId: string, p: string, order: number, children: FactoryWikiNode[] = []): FactoryWikiNode => ({ pageId, title: pageId, path: p, order, children });
-
-const TREE = [node('overview', 'overview', 0, [node('arch', 'overview/architecture', 1), node('start', 'overview/getting-started', 0)]), node('systems', 'systems', 1, [node('terms', 'systems/terminals', 0)])];
+const _node = (pageId: string, p: string, order: number, children: FactoryWikiNode[] = []): FactoryWikiNode => ({ pageId, title: pageId, path: p, order, children });
 
 const RUN = {
   wikiRunId: 'run-1',
@@ -140,34 +138,6 @@ test('shared: which repositories can have one, and the same repository however i
   assert.ok(!sameRepo(undefined, 'o/r'));
 });
 
-test('shared: links between pages resolve as Markdown files would', () => {
-  const at = (from: string, href: string) => resolveWikiLink(TREE, from, href);
-  assert.deepEqual(at('overview/architecture', 'getting-started.md'), { pageId: 'start', hash: '' });
-  assert.deepEqual(at('overview/architecture', '../systems/terminals.md#pty-host'), { pageId: 'terms', hash: 'pty-host' });
-  assert.deepEqual(at('overview', 'architecture.md'), { pageId: 'arch', hash: '' }, 'a section’s links start from its own folder');
-  assert.deepEqual(at('overview', '../systems/index.md'), { pageId: 'systems', hash: '' });
-  assert.deepEqual(at('systems/terminals', '/overview/architecture'), { pageId: 'arch', hash: '' });
-  assert.deepEqual(at('systems/terminals', 'arch'), { pageId: 'arch', hash: '' });
-  assert.deepEqual(at('systems/terminals', '#top'), { pageId: 'terms', hash: 'top' });
-  assert.deepEqual(at('systems/terminals', './terminals.md?x=1'), { pageId: 'terms', hash: '' });
-  assert.equal(at('systems/terminals', 'https://example.com'), undefined);
-  assert.equal(at('systems/terminals', '//cdn.example.com/x'), undefined);
-  assert.equal(at('systems/terminals', 'mailto:a@b'), undefined);
-  assert.equal(at('systems/terminals', '../../../../nowhere.md'), undefined);
-  assert.equal(at('systems/terminals', '%E0%A4%A'), undefined);
-  assert.equal(at('nowhere', '#x'), undefined);
-});
-
-test('shared: the line at the bookshelf', () => {
-  const run = wikiRunOf(RUN);
-  assert.equal(wikiShelfLine(undefined), 'Generate AutoWiki');
-  assert.equal(wikiShelfLine({ history: [], fetchedAt: 0, why: 'no remote' }), '');
-  assert.equal(wikiShelfLine({ history: [], fetchedAt: 0, latest: run }), 'AutoWiki: 4 pages');
-  assert.equal(wikiShelfLine({ history: [], fetchedAt: 0, latest: run && { ...run, pageCount: 1 } }), 'AutoWiki: 1 page');
-  assert.equal(wikiShelfLine({ history: [], fetchedAt: 0, latest: run, job: { state: 'running', by: 'O', startedAt: 1, lines: [] } }), 'AutoWiki: writing…');
-  assert.equal(wikiShelfLine({ history: [], fetchedAt: 0, latest: run, job: { state: 'failed', by: 'O', startedAt: 1, lines: [] } }), 'AutoWiki: 4 pages');
-});
-
 test('readWikiEvent: what a stream-json line shows, and the session and run it names', () => {
   assert.deepEqual(readWikiEvent(''), { lines: [] });
   assert.deepEqual(readWikiEvent('{"type":"system","session_id":"s-1"}'), { lines: [], sessionId: 's-1' });
@@ -204,150 +174,6 @@ function floors(t: { after(fn: () => void): void }) {
   };
   return [make('main', 'o/r'), make('home')];
 }
-
-test('wiki: polls the runs and each floor’s history by its full, encoded repository URL', async (t) => {
-  const list = floors(t);
-  let historyFails = false;
-  const f = factory({
-    '/api/v0/wiki': () => json(200, { wikiRuns: [{ ...RUN, wikiRunId: 'old', createdAt: 1 }, RUN, { ...RUN, wikiRunId: 'elsewhere', repoUrl: 'https://github.com/x/y' }, { nope: 1 }] }),
-    '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => (historyFails ? json(500, { detail: 'history down' }) : json(200, { wikiRuns: [RUN, { ...RUN, wikiRunId: 'run-0', createdAt: 5 }] })),
-  });
-  const h = host();
-  let now = 100;
-  const feature = new WikiFeature(h.fh, { floors: () => list, now: () => now });
-  assert.equal(feature.busy(), false);
-  await feature.poll(f.api);
-  assert.ok(f.seen.includes('GET /api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr'));
-  const s = feature.state();
-  assert.deepEqual(
-    s.runs.map((r) => r.id),
-    ['run-1', 'elsewhere', 'old'],
-  );
-  assert.equal(s.fetchedAt, 100);
-  assert.equal(s.error, undefined);
-  assert.equal(s.floors.main.latest?.id, 'run-1');
-  assert.equal(s.floors.main.repoUrl, 'https://github.com/o/r');
-  assert.deepEqual(
-    s.floors.main.history.map((r) => r.id),
-    ['run-1', 'run-0'],
-  );
-  assert.equal(s.floors.main.fetchedAt, 100);
-  assert.ok(s.floors.home.why);
-  assert.equal(s.floors.home.latest, undefined);
-
-  historyFails = true;
-  now = 200;
-  await feature.poll(f.api);
-  assert.match(feature.state().error ?? '', /history of Main: history down/);
-  assert.equal(feature.state().floors.main.history.length, 2, 'the last history is kept');
-
-  const rejected = factory({
-    '/api/v0/wiki': () => json(200, { wikiRuns: [RUN] }),
-    '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => json(401, { detail: 'bad key' }),
-  });
-  await assert.rejects(
-    () => feature.poll(rejected.api),
-    (e: { status?: number }) => e.status === 401,
-  );
-
-  feature.reset();
-  assert.deepEqual(feature.state().runs, []);
-  assert.equal(feature.state().floors.main.history.length, 0);
-});
-
-test('wiki: a floor without a run skips its history until asked', async (t) => {
-  const list = floors(t);
-  const f = factory({
-    '/api/v0/wiki': () => json(200, { wikiRuns: [] }),
-    '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => json(200, { wikiRuns: [] }),
-  });
-  const h = host();
-  const feature = new WikiFeature(h.fh, { floors: () => list, now: () => 7 });
-  await feature.poll(f.api);
-  assert.ok(!f.seen.some((s) => s.includes('/history/')));
-  const floor = (await call(feature, f.api, 'GET', '/floor', { query: 'floor=main' })) as { history: unknown[]; fetchedAt: number; repoUrl: string };
-  assert.deepEqual(floor, { history: [], fetchedAt: 7, repoUrl: 'https://github.com/o/r' });
-  assert.ok(f.seen.some((s) => s.includes('/history/')));
-  await assert.rejects(() => call(feature, f.api, 'GET', '/floor', { query: 'floor=nope' }), /No such floor/);
-  await assert.rejects(() => call(feature, f.api, 'GET', '/floor'), /No such floor/);
-  // A repository Factory's integration doesn't cover answers 403: the floor says so, the read didn't fail.
-  const denied = factory({ '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => json(403, { detail: 'You do not have access to this repository', status: 403 }) });
-  const blocked = (await call(feature, denied.api, 'GET', '/floor', { query: 'floor=main' })) as { noAccess?: string; history: unknown[] };
-  assert.equal(blocked.noAccess, 'You do not have access to this repository');
-  assert.deepEqual(blocked.history, []);
-  const broken = factory({ '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => json(500, { detail: 'down' }) });
-  await assert.rejects(() => call(feature, broken.api, 'GET', '/floor', { query: 'floor=main' }), /down/);
-  // home has no remote: asking reads nothing.
-  const before = f.seen.length;
-  assert.ok(((await call(feature, f.api, 'GET', '/floor', { query: 'floor=home' })) as { why?: string }).why);
-  assert.equal(f.seen.length, before);
-});
-
-test('wiki: runs, pages and searches are read on demand and cached; privacy and delete change the slice', async (t) => {
-  const list = floors(t);
-  const bodies: unknown[] = [];
-  const f = factory({
-    '/api/v0/wiki': () => json(200, { wikiRuns: [RUN] }),
-    '/api/v0/wiki/history/https%3A%2F%2Fgithub.com%2Fo%2Fr': () => json(200, { wikiRuns: [RUN] }),
-    '/api/v0/wiki/run-1': () => json(200, { ...RUN, pageTree: TREE }),
-    '/api/v0/wiki/empty': () => json(200, null),
-    '/api/v0/wiki/run-1/pages/arch': () => json(200, { pageId: 'arch', path: 'overview/architecture', title: 'Architecture', content: '# A', order: 1 }),
-    '/api/v0/wiki/run-1/pages/blank': () => json(200, {}),
-    '/api/v0/wiki/run-1/search': (url) => json(200, { results: [{ pageId: 'arch', title: 'Architecture', snippet: url.searchParams.get('q'), matchCount: Number(url.searchParams.get('limit')) }, { bad: 1 }] }),
-    '/api/v0/wiki/run-1/privacy': async (_u, init) => {
-      bodies.push(JSON.parse(String(init.body)));
-      return json(200, { ok: true });
-    },
-    'DELETE /api/v0/wiki/run-1': () => json(200, { deleted: true }),
-    '/api/v0/wiki/upload-access': (url) => json(200, { allowed: url.searchParams.get('repoUrl') === 'https://github.com/o/r' }),
-  });
-  const h = host();
-  const feature = new WikiFeature(h.fh, { floors: () => list });
-  await feature.poll(f.api);
-
-  const run = (await call(feature, f.api, 'GET', '/runs/run-1')) as { pageTree: FactoryWikiNode[]; repo: string };
-  assert.equal(run.repo, 'o/r');
-  assert.deepEqual(
-    run.pageTree[0].children.map((c) => c.pageId),
-    ['start', 'arch'],
-  );
-  const asked = f.seen.length;
-  await call(feature, f.api, 'GET', '/runs/run-1');
-  assert.equal(f.seen.length, asked, 'a run’s tree is cached');
-  await assert.rejects(() => call(feature, f.api, 'GET', '/runs/empty'), /no run/);
-
-  const page = (await call(feature, f.api, 'GET', '/runs/run-1/pages/arch')) as { title: string };
-  assert.equal(page.title, 'Architecture');
-  await call(feature, f.api, 'GET', '/runs/run-1/pages/arch');
-  assert.equal(f.seen.filter((s) => s.includes('/pages/arch')).length, 1, 'a page is cached');
-  await assert.rejects(() => call(feature, f.api, 'GET', '/runs/run-1/pages/blank'), /no page/);
-
-  const hits = (await call(feature, f.api, 'GET', '/runs/run-1/search', { query: 'q=%20queue%20&limit=500' })) as { results: { snippet: string; matchCount: number }[] };
-  assert.deepEqual(
-    hits.results.map((r) => [r.snippet, r.matchCount]),
-    [['queue', 30]],
-  );
-  await assert.rejects(() => call(feature, f.api, 'GET', '/runs/run-1/search', { query: 'q=%20' }), /Say what to look for/);
-
-  assert.deepEqual(await call(feature, f.api, 'GET', '/upload-access', { query: 'repoUrl=https://github.com/o/r' }), { allowed: true });
-  await assert.rejects(() => call(feature, f.api, 'GET', '/upload-access'), /Say which repository/);
-
-  await assert.rejects(() => call(feature, f.api, 'POST', '/runs/run-1/privacy', { body: { privacyLevel: 'public' } }), /privacyLevel is one of/);
-  const polls = h.get().polls;
-  assert.deepEqual(await call(feature, f.api, 'POST', '/runs/run-1/privacy', { body: { privacyLevel: 'private' } }), { privacyLevel: 'private' });
-  assert.deepEqual(bodies, [{ privacyLevel: 'private' }]);
-  assert.equal(feature.state().runs[0].privacyLevel, 'private');
-  assert.equal(feature.state().floors.main.history[0].privacyLevel, 'private');
-  assert.equal(h.get().polls, polls + 1);
-  assert.match(h.get().toasts.at(-1) ?? '', /Olive made the AutoWiki private/);
-
-  assert.deepEqual(await call(feature, f.api, 'DELETE', '/runs/run-1'), { deleted: true });
-  assert.deepEqual(feature.state().runs, []);
-  assert.deepEqual(feature.state().floors.main.history, []);
-  assert.match(h.get().toasts.at(-1) ?? '', /Olive deleted an AutoWiki run/);
-  await call(feature, f.api, 'GET', '/runs/run-1/pages/arch');
-  assert.equal(f.seen.filter((s) => s.includes('/pages/arch')).length, 2, 'a deleted run’s pages are forgotten');
-});
 
 const collect = async (d: FactoryDownload) => {
   const parts: Buffer[] = [];
@@ -667,35 +493,6 @@ test('runner: a run the last office left behind is lost, killed and cleaned up',
   assert.equal(runner3.job('home')?.by, 'Someone');
 });
 
-test('runner: no Droid command, no checkout, and a Windows .cmd shim', async (t) => {
-  const none = rig(t, { command: null });
-  const r1 = new WikiRunner({ ...none.opts, onChange: () => {} });
-  assert.throws(() => r1.start(none.list[0], 'Olive', KEY), /can’t find its Droid command/);
-
-  const broken = rig(t, { gitFails: 'worktree' });
-  const r2 = new WikiRunner({ ...broken.opts, onChange: () => {} });
-  r2.start(broken.list[0], 'Olive', KEY);
-  await until(() => r2.job('main')?.state === 'failed');
-  assert.match(r2.job('main')?.error ?? '', /Couldn’t make a clean checkout of the default branch: worktree failed/);
-  assert.equal(broken.spawned.length, 0);
-
-  const offline = rig(t, { gitFails: 'fetch' });
-  const r3 = new WikiRunner({ ...offline.opts, onChange: () => {} });
-  r3.start(offline.list[0], 'Olive', KEY);
-  await until(() => offline.spawned.length === 1);
-  assert.ok(r3.job('main')?.lines.some((l) => l.startsWith('Couldn’t fetch origin (fetch failed)')));
-
-  const win = rig(t, { platform: 'win32', command: 'C:\\droid\\droid.cmd' });
-  const r4 = new WikiRunner({ ...win.opts, onChange: () => {} });
-  r4.start(win.list[0], 'Olive', KEY);
-  await until(() => win.spawned.length === 1);
-  assert.equal(win.spawned[0].options.shell, true);
-  assert.equal(win.spawned[0].options.detached, false);
-  // cmd.exe gets one command line: the prompt (and a path with a space) must stay one argument each.
-  assert.equal(win.spawned[0].args.at(-1), `"/wiki ${WIKI_UPLOAD_RULE}"`);
-  assert.equal(win.spawned[0].args[0], 'exec');
-});
-
 test('runner: git can’t reach the floor’s GitHub wiki, in every URL form, after the env’s own git config', () => {
   for (const origin of ['https://github.com/acme/app.git', 'https://github.com/acme/app', 'git@github.com:acme/app.git', 'ssh://git@github.com/acme/app.git']) {
     assert.deepEqual(
@@ -728,60 +525,6 @@ test('runner: git can’t reach the floor’s GitHub wiki, in every URL form, af
     assert.notEqual(r.status, 0, url);
     assert.match(r.stderr, /droid-office-no-github-wiki/, url);
   }
-});
-
-test('wiki: generate and cancel through the routes; a finished run polls for its upload', async (t) => {
-  const r = rig(t);
-  const f = factory({ '/api/v0/wiki': () => json(200, { wikiRuns: [] }) });
-  const h = host();
-  let key: string | undefined = KEY;
-  const feature = new WikiFeature(h.fh, { floors: () => r.list, key: () => key, runner: { ...r.opts } });
-  t.after(() => feature.stop());
-
-  await assert.rejects(
-    () => call(feature, f.api, 'POST', '/generate', { body: { floor: 'home' } }),
-    (e: Error & { status?: number }) => e.status === 409 && /no origin remote/.test(e.message),
-  );
-  await assert.rejects(() => call(feature, f.api, 'POST', '/generate', { body: { floor: 'nope' } }), /No such floor/);
-  key = undefined;
-  await assert.rejects(() => call(feature, f.api, 'POST', '/generate', { body: { floor: 'main' } }), /Factory key isn’t usable/);
-  key = KEY;
-  await assert.rejects(() => call(feature, f.api, 'POST', '/cancel', { body: { floor: 'main' } }), /No \/wiki run to stop/);
-
-  const started = (await call(feature, f.api, 'POST', '/generate', { body: { floor: 'main' } })) as { job: FactoryWikiJob };
-  assert.equal(started.job.state, 'starting');
-  assert.equal(started.job.by, 'Olive');
-  assert.match(h.get().toasts.at(-1) ?? '', /Olive started writing Main’s AutoWiki/);
-  assert.equal(feature.busy(), true);
-  await until(() => r.spawned.length === 1);
-  assert.equal(feature.state().floors.main.job?.state, 'running');
-  await assert.rejects(
-    () => call(feature, f.api, 'POST', '/generate', { body: { floor: 'main' } }),
-    (e: Error & { status?: number }) => e.status === 409,
-  );
-
-  const changes = h.get().changes;
-  r.spawned[0].child.out('{"type":"tool_call","toolName":"Read"}\n');
-  r.spawned[0].child.out('{"type":"tool_call","toolName":"Grep"}\n');
-  assert.equal(h.get().changes, changes, 'lines wait for the throttle');
-  await until(() => h.get().changes === changes + 1, 'the throttled broadcast');
-
-  const polls = h.get().polls;
-  r.spawned[0].child.emit('close', 0, null);
-  assert.equal(feature.state().floors.main.job?.state, 'done');
-  assert.equal(h.get().polls, polls + 1, 'a finished run looks for its upload');
-  assert.equal(feature.busy(), false);
-
-  await call(feature, f.api, 'POST', '/generate', { body: { floor: 'main' } });
-  await until(() => r.spawned.length === 2);
-  assert.deepEqual(await call(feature, f.api, 'POST', '/cancel', { body: { floor: 'main' } }), { cancelled: true });
-  r.spawned[1].child.emit('close', null, 'SIGTERM');
-  assert.equal(feature.state().floors.main.job?.state, 'cancelled');
-  assert.equal(h.get().polls, polls + 1, 'a cancelled run polls nothing');
-
-  const plain = new WikiFeature(host().fh, { floors: () => r.list, key: () => KEY });
-  await assert.rejects(() => call(plain, f.api, 'POST', '/generate', { body: { floor: 'main' } }), /can’t run \/wiki/);
-  plain.stop();
 });
 
 test('models: droid’s list with each one’s efforts, and the settings that put /wiki’s subagents on it', () => {

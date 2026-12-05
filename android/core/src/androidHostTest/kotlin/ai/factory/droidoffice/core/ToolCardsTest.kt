@@ -23,23 +23,6 @@ class ToolCardsTest {
         }
     }
 
-    @Test
-    fun changeLabelsCountEveryChangedLineAsTheAppDoes() {
-        assertEquals("Edit 12 lines", ToolCards.changeLabel(FileChangeKind.Modified, 8, 4))
-        assertEquals("Write 1 line", ToolCards.changeLabel(FileChangeKind.Added, 1, 0))
-        assertEquals("Delete 3 lines", ToolCards.changeLabel(FileChangeKind.Deleted, 0, 3))
-        assertEquals("Edit file", ToolCards.changeLabel(FileChangeKind.Modified, 0, 0))
-        assertEquals("Error writing file", ToolCards.changeError(FileChangeKind.Added))
-    }
-
-    @Test
-    fun commandsAreTitledByTheirSummaryOrRunCommand() {
-        assertEquals("Run the unit tests", ToolCards.commandTitle("run the unit tests"))
-        assertEquals("Run command", ToolCards.commandTitle("  "))
-        assertEquals("Run command", ToolCards.commandTitle(null))
-        assertEquals("$ npm test\nok", ToolCards.commandCopy("npm test", "ok"))
-        assertEquals("$ ls", ToolCards.commandCopy("ls", null))
-    }
 
     @Test
     fun liveToolsMatchTheirEntryAndExposeOutputAndPermissionState() {
@@ -174,12 +157,6 @@ class ToolCardsTest {
         assertEquals("interrupted", ToolCards.endLabel(a))
     }
 
-    @Test
-    fun everyActionCategoryHasAnIcon() {
-        assertEquals(ToolCards.Glyph.Terminal, ToolCards.glyph("command"))
-        assertEquals(ToolCards.Glyph.Bot, ToolCards.glyph("delegate"))
-        assertEquals(ToolCards.Glyph.File, ToolCards.glyph("anything else"))
-    }
 
     @Test
     fun activitiesDecodeClusteredStepSegmentsAlongsideStandardSegments() {

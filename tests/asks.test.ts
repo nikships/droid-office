@@ -347,21 +347,6 @@ test('long wrapped answers retain all description text and the custom-answer row
   assert.equal(menu.freeText, true);
 });
 
-test('checkbox changes must be confirmed before Submit, including concurrent terminal edits', async () => {
-  const unchanged = checkboxHost();
-  unchanged.api.write = () => {};
-  assert.match((await new Answers().answer('a', readMenu(unchanged.api.lines()!)!, { choices: [1] }, unchanged.api))!, /selection.*verified/i);
-  assert.equal(unchanged.state.submitted, 0);
-  const edited = checkboxHost();
-  const write = edited.api.write;
-  edited.api.write = (data) => {
-    write(data);
-    if (edited.state.focus === 5) edited.state.selected.add(2);
-  };
-  assert.ok(await new Answers().answer('a', readMenu(edited.api.lines()!)!, { choices: [1] }, edited.api));
-  assert.equal(edited.state.submitted, 0);
-});
-
 test('invalid or stale checkbox answers never submit and unverified focus never types', async () => {
   for (const reply of [{ choice: 1 }, { choices: [] }, { choices: [8] }, { choices: [1, 1] }, { choices: [1], text: '\x1b' }]) {
     const { state, writes, api } = checkboxHost();

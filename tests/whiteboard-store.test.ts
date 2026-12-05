@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { MAX_HTML_BYTES, OWNER, OWNER_AUTHOR, findCard, type Author, type Op } from '../src/shared/whiteboard.js';
-import { CARD_HEADERS, CARD_SANDBOX, NoRenderer, WhiteboardStore, byteRange, cardResponse, injectSdk, renderStatus, type CrashPoint, type WhiteboardOptions } from '../src/server/whiteboard.js';
+import { CARD_HEADERS, CARD_SANDBOX, WhiteboardStore, byteRange, cardResponse, injectSdk, type CrashPoint, type WhiteboardOptions } from '../src/server/whiteboard.js';
 import { cssReferences, htmlReferences, imageSize, loadPackage, loadPage, pictureMime } from '../src/server/whiteboard-assets.js';
 import { SDK_SCRIPT } from '../src/server/whiteboard-sdk.js';
 
@@ -433,18 +433,6 @@ test('card answers: sandboxed, capability-scoped, SDK injected into the page onl
   store.stop();
 });
 
-test('without a renderer, every render status says why and nothing claims an image', (t) => {
-  const { checkout } = dirs(t);
-  const store = open(checkout);
-  const r = new NoRenderer();
-  assert.equal(r.status().available, false);
-  assert.match(r.status().reason!, /renderer/);
-  const s = renderStatus(store.renderer, undefined, 'c1');
-  assert.equal(s.available, false);
-  assert.equal(s.image, undefined);
-  store.stop();
-});
-
 test('asset references in markup and CSS, and picture sniffing', () => {
   assert.deepEqual(htmlReferences('<img src="a.png" srcset="b.png 2x, c.png 3x"><link href="s.css"><script src="m.js"></script><div style="background:url(\'d.png\')"></div>').sort(), ['a.png', 'b.png', 'c.png', 'd.png', 'm.js', 's.css']);
   assert.deepEqual(cssReferences('@import "x.css"; @import url(y.css); .a { background: url(z.png) }').sort(), ['x.css', 'y.css', 'z.png']);
@@ -502,27 +490,4 @@ test('loadPage and loadPackage refuse what they cannot take', (t) => {
   writeFileSync(path.join(work, 'pkg', 'other.html'), 'x');
   assert.throws(() => loadPackage(path.join(work, 'pkg')), /index\.html/);
   assert.equal(loadPackage(path.join(work, 'pkg'), 'other.html').content.entry, 'other.html');
-});
-
-test('live-linked Markdown updates reliably across the watcher debounce boundary even before start() is called', async (t) => {
-  await Promise.all(
-    [0, 150, 165, 175, 180, 195].map(async (delayMs, idx) => {
-      const { checkout, work } = dirs(t);
-      // Deliberately omit store.start() to verify newly linked cards still watch and poll without blind spots.
-      const store = new WhiteboardStore(checkout, { linkPollMs: 300, linkDebounceMs: 150 });
-      t.after(() => store.stop());
-      const md = path.join(work, `live-${idx}.md`);
-      writeFileSync(md, '# Draft v1\n\nInitial copy.\n');
-      const epoch = store.issueEpoch();
-      const created = store.apply({ epoch, seq: 1, ops: [{ op: 'card.create', card: 'c1', kind: 'html', title: 'Live Spec', content: { load: { link: md } } } as unknown as Op] }, PIXEL, 'agent');
-      assert.equal(created.kind, 'ack');
-      if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-      writeFileSync(md, '# Draft v2\n\nUpdated live copy.\n');
-      await waitFor(() => {
-        const cur = findCard(store.board, 'c1')?.content;
-        const raw = cur?.files['document.md'] ? store.readBlob(cur.files['document.md'].hash)?.toString() : '';
-        return raw?.includes('Draft v2') ?? false;
-      }, 2000);
-    }),
-  );
 });

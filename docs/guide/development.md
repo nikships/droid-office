@@ -11,8 +11,8 @@ npm run build        # vite (client) + tsc (server and desktop app) + the native
 npm run lint         # Oxlint + Biome policy and formatting checks, fails on any warning
 npm run format       # Biome: rewrite the files in the house format
 npm run typecheck    # npm-locked Bun: all five TypeScript projects
-npm test             # full local suite, one file at a time, including end-to-end checks
-npm run test:coverage  # local parallel checks with coverage; needs Node 22.8+
+npm test             # parallel Node test suite
+npm run test:coverage  # parallel Node test suite with coverage floors (runs in CI; needs Node 22.8+)
 node bin/droid-office.js /path/to/project
 npm run desktop      # builds, then runs the Mac app from the checkout (it doesn't update itself)
 npm run package:mac  # builds release/Droid Office.app, a dmg and a zip; signs with your Developer ID if the keychain has it
@@ -26,15 +26,13 @@ A worktree the office cuts of this repository sets itself up from [`.droid-offic
 
 **Lint and format.** [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) runs the correctness rules in [`.oxlintrc.json`](../../.oxlintrc.json). Its categories do not map one-to-one to Biome's recommended preset, so [Biome](https://biomejs.dev) deliberately remains a compatibility check for the existing recommended lint policy, including suspicious, complexity and style rules. This is not yet an Oxlint-only lint gate. Both CI and pre-commit run both linters; CI also checks formatting. [`biome.jsonc`](../../biome.jsonc) keeps two-space indents, single quotes, semicolons, trailing commas and 240-column lines. `npm run format` fixes the formatting.
 
-**Typechecking.** [`bun check`](https://bun.com/docs/runtime/check) reads the same tsconfigs and reports TypeScript 7 diagnostics without emitting files. Bun 1.4.4 embeds TypeScript 7.0.2, matching the locked `typescript` package. `tests/typecheck-parity.test.ts` runs both compilers on all five real projects and compares their diagnostics on injected type errors under each project's options. Builds still use `tsc` to emit JavaScript. npm supplies Bun from `package-lock.json` on developer machines and all CI runners; a global Bun installation is not required. A scripts-disabled install leaves Bun's executable as a stub, so run `npm rebuild bun` after `npm ci --ignore-scripts` before typechecking, as website-only CI does.
+**Typechecking.** [`bun check`](https://bun.com/docs/runtime/check) reads the same tsconfigs and reports TypeScript 7 diagnostics without emitting files. Bun embeds TypeScript 7.0.2, matching the locked `typescript` package. Builds still use `tsc` to emit JavaScript. npm supplies Bun from `package-lock.json` on developer machines and all CI runners; a global Bun installation is not required. A scripts-disabled install leaves Bun's executable as a stub, so run `npm rebuild bun` after `npm ci --ignore-scripts` before typechecking, as website-only CI does.
 
 **Pre-commit hook.** `npm ci` or `npm install` in a clone points git at [`.husky/`](../../.husky) (through the `prepare` script), and every commit then runs [lint-staged](https://github.com/lint-staged/lint-staged) and `npm run typecheck`. lint-staged runs `oxlint --deny-warnings` and `biome check --write --error-on-warnings` on the staged files, so formatting is fixed and added to the commit, and a lint finding stops it. The hook is a convenience; CI runs the same `npm run lint` and `npm run typecheck`. `git commit --no-verify` skips it, and `HUSKY=0` skips installing it. It isn't installed in CI (`CI=true`) or where dev dependencies aren't.
 
-**Local regression checks.** Start with the changed behavior and its callers. For example, after changing terminal prompt navigation, install Chromium with `node bin/droid-office.js browser install` and run `node --import tsx --test tests/wterm-prompts.test.ts`. Check the pass and skip counts: a skipped browser test is not evidence that the feature works. For broader changes, `npm test` runs all files serially, including browser journeys and frame measurements, on a quiet Mac.
+**Test suite and coverage.** `npm test` runs all files in `tests/*.test.ts` in parallel, and `npm run test:coverage` enforces the line and function coverage thresholds in `package.json`. GitHub Actions runs `npm run test:coverage` on PRs, `main` pushes, and manual releases, alongside checkout startup, sandboxed Chromium rendering, and signed-app startup checks. For interactive UI, 3D rendering, or live workflow changes, also verify against a running clone (`office-clone` / `verify-droid-office`).
 
-**An intermittent failure.** Keep the failing assertion, commit, and environment. Repeat just that file in fresh processes on the same revision and record every outcome; a green rerun doesn't erase the first failure. For browser races, wait for the state the user needs rather than a sleep or a proxy (a terminal can report “at tail” before restored scrollback paints). Verify the fix also rejects a deliberately broken outcome. If you can't reproduce the failure, say so rather than labelling it a flake.
-
-**Local coverage.** `npm run test:coverage` skips `local-e2e:` tests, runs the rest in parallel, and enforces the coverage thresholds in `package.json`. Neither this command nor `npm test` runs in GitHub Actions on PRs, main pushes, or manual releases. CI still checks checkout startup, sandboxed Chromium rendering, and signed-app startup.
+**An intermittent failure.** Keep the failing assertion, commit, and environment. Repeat just that file in fresh processes on the same revision and record every outcome; a green rerun doesn't erase the first failure. Verify the fix also rejects a deliberately broken outcome. If you can't reproduce the failure, say so rather than labelling it a flake.
 
 `npm run dev` runs Vite with hot reload on :5173 and proxies to the server on :4600. Server edits restart the server, not the workers.
 

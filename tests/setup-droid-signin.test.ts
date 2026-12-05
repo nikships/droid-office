@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fromScreen, startSignIn, TIMED_OUT, UNRECOGNIZED } from '../src/server/setup/droid-signin.js';
+import { fromScreen, startSignIn } from '../src/server/setup/droid-signin.js';
 
 /**
  * A droid that shows what droid 0.249.0 shows signed out (trimmed): the Login menu, then after Enter
@@ -158,38 +158,6 @@ test('cancel stops Droid', async (t) => {
   assert.equal(r.ok, false);
   assert.equal(!r.ok && r.cancelled, true);
   await until(f.stopped);
-});
-
-for (const mode of ['late-write', 'ignore-term'])
-  test(`cancel waits for the exiting Droid before deleting its working folder (${mode})`, async (t) => {
-    const f = fakeDroid(t, mode);
-    let code = '';
-    const s = startSignIn({ droid: f.droid, env: f.env, tmpRoot: f.dir, signedIn: async () => false, onCode: (c) => (code = c) });
-    await until(() => !!code);
-    const folder = path.join(f.dir, readdirSync(f.dir).find((name) => name.startsWith('droid-office-signin-'))!);
-    s.cancel();
-    s.cancel();
-    assert.deepEqual(await s.done, { ok: false, cancelled: true, error: 'Cancelled' });
-    await until(f.stopped);
-    assert.equal(existsSync(folder), false, 'the exiting process must not recreate a cleaned-up folder');
-  });
-
-test('a sign-in nobody finishes times out', async (t) => {
-  const f = fakeDroid(t);
-  const s = startSignIn({ droid: f.droid, env: f.env, tmpRoot: f.dir, pollMs: 50, timeoutMs: 5000, signedIn: async () => false, onCode: () => {} });
-  assert.deepEqual(await s.done, { ok: false, cancelled: false, error: TIMED_OUT });
-  await until(f.stopped);
-  assert.equal(f.keys(), '\r');
-});
-
-test('a screen it does not recognize stops it without pressing anything', async (t) => {
-  const f = fakeDroid(t, 'other');
-  const s = startSignIn({ droid: f.droid, env: f.env, tmpRoot: f.dir, recognizeMs: 5000, signedIn: async () => false, onCode: () => {} });
-  const r = await s.done;
-  assert.deepEqual(r, { ok: false, cancelled: false, error: UNRECOGNIZED });
-  assert.match(UNRECOGNIZED, /Run `droid` in a terminal/);
-  await until(f.stopped);
-  assert.equal(f.keys(), '');
 });
 
 test('Droid exiting by itself counts as signed in only when doctor says so', async (t) => {

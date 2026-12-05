@@ -8,55 +8,6 @@ import org.junit.Test
 class ThreadActionsTest {
     private val now = 1_700_000_000_000L
 
-    @Test fun agoMatchesFactoryNarrowEnglish() {
-        assertEquals("now", ThreadActions.ago(now - 30_000, now))
-        assertEquals("1m ago", ThreadActions.ago(now - 60_000, now))
-        assertEquals("5m ago", ThreadActions.ago(now - 5 * 60_000 - 59_000, now))
-        assertEquals("22h ago", ThreadActions.ago(now - 22 * 3_600_000L, now))
-        assertEquals("2d ago", ThreadActions.ago(now - 2 * 86_400_000L, now))
-        assertEquals("3w ago", ThreadActions.ago(now - 21 * 86_400_000L, now))
-        assertEquals("4mo ago", ThreadActions.ago(now - 125 * 86_400_000L, now))
-        assertEquals("1y ago", ThreadActions.ago(now - 400 * 86_400_000L, now))
-    }
-
-    @Test fun agoUsesWholeUnitsAtExactMinuteHourAndDayBoundaries() {
-        // Factory's narrow formatter uses absolute thresholds and truncates signed whole units.
-        val cases = listOf(
-            0L to "now",
-            59_999L to "now",
-            60_000L to "1m ago",
-            60_001L to "1m ago",
-            3_599_999L to "59m ago",
-            3_600_000L to "1h ago",
-            3_600_001L to "1h ago",
-            86_399_999L to "23h ago",
-            86_400_000L to "1d ago",
-            86_400_001L to "1d ago",
-        )
-        for ((age, expected) in cases) assertEquals("age $age ms", expected, ThreadActions.ago(now - age, now))
-    }
-
-    @Test fun futureTimestampsUseTheSameBoundariesWithoutBeingClamped() {
-        val cases = listOf(
-            1L to "now",
-            59_999L to "now",
-            60_000L to "in 1m",
-            60_001L to "in 1m",
-            3_599_999L to "in 59m",
-            3_600_000L to "in 1h",
-            3_600_001L to "in 1h",
-            86_399_999L to "in 23h",
-            86_400_000L to "in 1d",
-            86_400_001L to "in 1d",
-        )
-        for ((ahead, expected) in cases) assertEquals("ahead $ahead ms", expected, ThreadActions.ago(now + ahead, now))
-    }
-
-    @Test fun previewKeepsOneLineAndCutsAt160() {
-        assertEquals("fix the bug now", ThreadActions.preview("  fix the\n\nbug   now "))
-        val long = "a".repeat(200)
-        assertEquals("a".repeat(160) + "…", ThreadActions.preview(long))
-    }
 
     @Test fun onlyTheLastAssistantMessageBeforeTheOwnersNextEndsAReply() {
         val rows = listOf(

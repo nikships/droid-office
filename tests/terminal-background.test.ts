@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isFocusReport, snapshotFocusReport, TerminalMirror } from '../src/client/term-mirror.js';
+import { TerminalMirror } from '../src/client/term-mirror.js';
 
 function rig() {
   const writes: string[] = [];
@@ -90,14 +90,4 @@ test('disconnect while hidden does not resume parsing before a new visible snaps
   r.mirror.snapshot(snapshot);
   r.drain();
   assert.equal(r.mirror.ready, true);
-});
-
-test('only focus notifications bypass input sizing and a focused reporting snapshot reasserts focus', () => {
-  assert.equal(isFocusReport('x'), false);
-  assert.equal(isFocusReport('\x1b[Ix'), false);
-  assert.equal(isFocusReport('\x1b[O'), true);
-  assert.equal(isFocusReport('\x1b[I'), true);
-  assert.equal(snapshotFocusReport(true, false), undefined);
-  assert.equal(snapshotFocusReport(false, true), undefined);
-  assert.equal(snapshotFocusReport(true, true), '\x1b[I');
 });

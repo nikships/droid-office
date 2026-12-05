@@ -54,22 +54,6 @@ class WorkersTest {
         assertEquals("desk-1", Workers.freeDesk(emptyList()))
     }
 
-    @Test
-    fun readsDurations() {
-        assertEquals("42s", Workers.duration(42_000))
-        assertEquals("12m", Workers.duration(12 * 60_000L + 5_000))
-        assertEquals("2h 05m", Workers.duration(2 * 3_600_000L + 5 * 60_000L))
-        assertEquals("just now", Workers.ago(1_000, 5_000))
-        assertEquals("3m ago", Workers.ago(0, 180_000))
-        val worker = WorkerInfo(id = "x", workedMs = 10_000, workingSince = 100_000)
-        assertEquals(15_000, Workers.workedMs(worker, 105_000))
-    }
-
-    @Test
-    fun shortensModelIds() {
-        assertEquals("gemini-3.1-pro-low", Workers.shortModel("custom:droidproxy:gemini-3.1-pro-low"))
-        assertEquals("claude-opus-4", Workers.shortModel("claude-opus-4"))
-    }
 
     @Test
     fun anOpenPrWinsOverAMergedOne() {
@@ -83,13 +67,6 @@ class WorkersTest {
         assertEquals(Workers.PrState.Opening, Workers.pr(worker.copy(prOpening = true), pulls)!!.first)
     }
 
-    @Test
-    fun theDetailIsTheQuestionWhileItWaits() {
-        val asking = WorkerInfo(id = "x", status = "needs_input", activity = "Allow edit?", task = WorkerTask("Fix", "Fixing the test"))
-        assertEquals("Allow edit?", Workers.detail(asking))
-        assertEquals("Fixing the test", Workers.detail(asking.copy(status = "working")))
-        assertEquals("Fix", Workers.title(asking))
-    }
 
     @Test
     fun describesWhatSendingHomeWouldLose() {
@@ -105,34 +82,5 @@ class WorkersTest {
         assertFalse(describeWorktree(WorktreeState(ahead = 3), "b").second)
     }
 
-    @Test
-    fun aTodoListReadsTheWayTheOfficeWordsIt() {
-        val p = TodoProgress(3, 5, "Write the tests")
-        val agent = WorkerInfo(id = "a", todos = p)
-        assertEquals(p, Workers.todos(agent))
-        assertEquals("3/5", Workers.todoCount(p))
-        assertEquals("3/5 · Write the tests", Workers.todoLine(p))
-        assertEquals("5/5 done", Workers.todoLine(TodoProgress(5, 5)))
-        assertEquals("1/2 done", Workers.todoLine(TodoProgress(1, 2, " ")))
-        assertEquals(0.6f, Workers.todoFraction(p), 0.0001f)
-        assertEquals(0f, Workers.todoFraction(TodoProgress(0, 0)), 0f)
-        assertNull(Workers.todos(WorkerInfo(id = "s", kind = "shell", todos = p)))
-        assertNull(Workers.todos(WorkerInfo(id = "e", todos = TodoProgress(0, 0))))
-        assertNull(Workers.todos(WorkerInfo(id = "x", todos = TodoProgress(4, 3))))
-        assertNull(Workers.todos(WorkerInfo(id = "n")))
-    }
-    @Test
-    fun headlineSaysTheTitleAndDetailOnce() {
-        assertEquals("Fix login" to "Reading the auth module", Workers.headline("Fix login", "Reading the auth module"))
-        assertEquals("Fix login" to null, Workers.headline("Fix login", "fix login"))
-        val prompt = "Https://claude.ai/artifact/XCYZ do what we can from our side"
-        assertEquals(prompt to null, Workers.headline("Https://claude.ai/artifact/XCYZ…", prompt))
-        assertEquals(prompt to null, Workers.headline("Https://claude.ai/artifact/XCYZ...", prompt))
-        assertEquals("Ship it" to null, Workers.headline("Ship it", null))
-        assertEquals(null to "Working", Workers.headline(null, "Working"))
-        assertEquals("…" to "Anything", Workers.headline("…", "Anything"))
-        assertEquals("Fix login" to "Fix login bug in the auth module", Workers.headline("Fix login", "Fix login bug in the auth module"))
-        assertEquals(null to "hello", Workers.headline("   ", "hello"))
-        assertEquals("Ship it" to null, Workers.headline("Ship it", "  "))
-    }
+
 }

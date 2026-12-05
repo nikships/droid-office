@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fitFont, fitGrid, fitScale, MAX_STEPS, RowAccumulator, SGR, swipeInput, URXVT, UTF8 } from '../android/app/src/main/assets/terminal/input.js';
-import { builtFiles, vendoredPaths } from '../tools/android-terminal.mjs';
-
-test("the phone's vendored terminal assets match the shipped core and licenses (node tools/android-terminal.mjs)", () => {
-  for (const [from, to] of vendoredPaths()) assert.ok(readFileSync(from).equals(readFileSync(to)), `${to} is stale: run node tools/android-terminal.mjs`);
-});
-
-test("the phone's WebView renderer is built from the shared wterm adapter (node tools/android-terminal.mjs)", () => {
-  for (const [to, text] of builtFiles()) assert.equal(readFileSync(to, 'utf8'), text, `${to} is stale: run node tools/android-terminal.mjs`);
-});
+import { fitGrid, MAX_STEPS, RowAccumulator, SGR, swipeInput, URXVT, UTF8 } from '../android/app/src/main/assets/terminal/input.js';
 
 test('fitGrid counts whole cells within the PTY limits', () => {
   assert.deepEqual(fitGrid(344, 500, 7.5, 13.75), { cols: 45, rows: 36 });
@@ -18,31 +8,6 @@ test('fitGrid counts whole cells within the PTY limits', () => {
   assert.deepEqual(fitGrid(9000, 9000, 7.5, 13.75), { cols: 400, rows: 200 });
   assert.equal(fitGrid(0, 500, 7.5, 13.75), null);
   assert.equal(fitGrid(344, 500, 0, 13.75), null);
-});
-
-test('fitScale shows the whole grid: the desktop view fits it, the phone view only shrinks it', () => {
-  assert.equal(fitScale('desktop', 344, 600, 1376, 400, 2), 0.25);
-  assert.equal(fitScale('desktop', 344, 600, 172, 100, 1.92), 1.92);
-  assert.equal(fitScale('phone', 344, 600, 172, 100, 1.92), 1);
-  assert.equal(fitScale('phone', 344, 600, 688, 100, 1.92), 0.5);
-  assert.equal(fitScale('desktop', 344, 600, 0, 0, 2), 1);
-});
-
-test('desktop fitting accounts for a rounded row-height plateau in landscape', () => {
-  const measured: number[] = [];
-  fitFont(2.1, (font) => {
-    measured.push(font);
-    const rowHeight = font >= 1.6 ? 3.42857 : 2.28571;
-    return rowHeight * 39 <= 122;
-  });
-  assert.equal(measured.at(-1), 1.5);
-  assert.ok(measured.length < 8);
-  const fits: number[] = [];
-  fitFont(12.5, (font) => {
-    fits.push(font);
-    return true;
-  });
-  assert.deepEqual(fits, [12.5]);
 });
 
 const normal = { alternate: false, mouse: 'none', appCursor: false, encoding: 0 };

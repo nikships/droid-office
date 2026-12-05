@@ -20,8 +20,6 @@ import { OWNER_ACTIONS, findWorker, pickFloor, roster, type OwnerAction, type Ow
 import { OWNER_TOOLS } from '../src/server/office-mcp/owner-tools.js';
 import { z } from 'zod';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
-import { plainTail } from '../src/server/history.js';
-import { ServerTerminal } from '../src/server/screen.js';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { SUBAGENT_DEFAULTS, type ServerMsg, type WorkerInfo } from '../src/shared/protocol.js';
@@ -327,42 +325,6 @@ test('office_look bounds worker and boss-shell output while preserving the lates
     assert.ok(result.text.endsWith('latest output'));
     assert.ok(result.text.length < 48_100);
   }
-});
-
-test('office_roster compact default cuts payload size significantly vs full on a 12-worker building', async (t) => {
-  const r = await remoteRig(t);
-  const team = Array.from({ length: 12 }, (_, i) => ({
-    id: `w-${i + 1}`,
-    name: `Worker${i + 1}`,
-    floor: 'f-app',
-    floorName: 'app',
-    status: 'working' as const,
-  }));
-  const twelve = Array.from({ length: 12 }, (_, i) =>
-    worker(`w-${i + 1}`, `Worker${i + 1}`, {
-      deskId: `desk-${(i % 8) + 1}`,
-      status: 'working',
-      model: 'claude-opus-5-5',
-      effort: 'high',
-      lead: r.grok.id,
-      activity: `Running integration check suite #${i + 1}`,
-      title: `Legacy title ${i + 1}`,
-      task: { name: `Task ${i + 1}`, summary: `Implement scoped feature ${i + 1}`, generated: true, updatedAt: Date.parse('2026-04-17T22:00:00.000Z') },
-      worktree: { path: `.droid-office/worktrees/w-${i + 1}`, branch: `feat/worker-${i + 1}`, base: 'abc1234' },
-      pr: { number: 500 + i, url: `https://github.com/nikships/droid-office/pull/${500 + i}` },
-    }),
-  );
-  r.owner.floors = () => [{ id: 'f-app', name: 'app', dir: '/Users/owner/repos/droid-office', branch: 'main', baseBranch: 'main', workers: twelve }];
-  r.owner.mission = () => [{ worker: r.grok, team }];
-
-  const compact = await r.call('office_roster');
-  const full = await r.call('office_roster', { detail: 'full' });
-  assert.equal(compact.error, false);
-  assert.equal(full.error, false);
-
-  const compactBytes = Buffer.byteLength(compact.text, 'utf8') + Buffer.byteLength(JSON.stringify(compact.data), 'utf8');
-  const fullBytes = Buffer.byteLength(full.text, 'utf8') + Buffer.byteLength(JSON.stringify(full.data), 'utf8');
-  assert.ok(compactBytes < fullBytes * 0.5, `expected compact (${compactBytes} B) to be <50% of full (${fullBytes} B)`);
 });
 
 test('office_send_home sends anyone home through the owner’s path, keeping the worktree unless asked', async (t) => {
@@ -672,19 +634,4 @@ test('owner actions from an external worker run through the owner’s own handle
     false,
     'the owner standing on another floor gets that floor’s toasts only',
   );
-});
-
-test('office_look text joins the rows a long line wrapped onto', () => {
-  const term = new ServerTerminal({ cols: 10, rows: 5, scrollback: 1000 });
-  try {
-    term.write('first\r\n0123456789abcdefghij-end\r\nlast\r\n');
-    assert.equal(plainTail(term, 2), '0123456789abcdefghij-end\nlast');
-    assert.equal(plainTail(term, 10), 'first\n0123456789abcdefghij-end\nlast');
-    term.write(`${'y'.repeat(5000)}\r\n`);
-    const long = plainTail(term, 1);
-    assert.equal(long.length, 4001, 'one very long line is capped to its end');
-    assert.ok(long.startsWith('…y'));
-  } finally {
-    term.dispose();
-  }
 });

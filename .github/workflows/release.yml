@@ -222,6 +222,9 @@ jobs:
           }
           JS
 
+      - name: Run Node test suite with coverage
+        run: npm run test:coverage
+
       - name: Test the Office performance proof contract
         env:
           PYTHONDONTWRITEBYTECODE: '1'

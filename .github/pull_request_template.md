@@ -14,11 +14,12 @@
 
 ## CI checks
 
-List the local tests for the changed behavior and affected callers above, with their results. For a cross-cutting change, broaden that selection as needed. The full Node suite and coverage are local tools, not PR or release CI gates.
+Run the checks below locally before pushing. CI runs the full Node suite with coverage on every PR and release touching Node paths.
 
 - [ ] `npm ci` (its `prepare` script runs `npm run build`, building the client and the server)
 - [ ] `npm run lint`
 - [ ] `npm run typecheck`
+- [ ] `npm run test:coverage` (or `npm test` during iteration)
 - [ ] Start the built office from the checkout (smoke test: `/` answers 200)
 - [ ] When the Mac job runs, package the app and start the office on its own Electron (smoke test: `/` answers 200)
 

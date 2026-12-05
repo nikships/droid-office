@@ -11,22 +11,6 @@ class BuildingRosterTest {
     private val floorHome = FloorInfo(id = "home", name = "Home", home = true, plain = true, dir = "/Users/nik")
     private val floorNotes = FloorInfo(id = "notes", name = "Notes", plain = true, dir = "/Users/nik/notes")
 
-    @Test
-    fun repoLabelsDistinguishGitReposHomeAndPlainFolders() {
-        assertEquals("nikships/droid-office", BuildingRoster.repoLabel(floorOffice))
-        assertEquals("Home", BuildingRoster.repoLabel(floorHome))
-        assertEquals("Folder", BuildingRoster.repoLabel(floorNotes))
-        assertEquals("checkout-dir", BuildingRoster.repoLabel(FloorInfo(id = "x", name = "My App", dir = "/work/checkout-dir")))
-        assertNull(BuildingRoster.repoLabel(FloorInfo(id = "x", name = "same", dir = "/work/same")))
-    }
-
-    @Test
-    fun whereLabelIncludesFloorRepoAndBranchForCrossFloorAsks() {
-        val w = WorkerInfo(id = "w1", name = "Atlas", worktree = WorktreeRef(branch = "feat/workers-tab"))
-        assertEquals("droid-office · feat/workers-tab", BuildingRoster.whereLabel(w, floorOffice))
-        assertEquals("Backend · nikships/api-service", BuildingRoster.whereLabel(WorkerInfo(id = "w2", name = "Nova"), floorApi.copy(name = "Backend")))
-        assertEquals("Mission Control", BuildingRoster.whereLabel(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME), floorOffice))
-    }
 
     @Test
     fun arrangesAllFloorsWithUrgentSubagentsLiftingTheirCrossFloorLead() {

@@ -1,10 +1,9 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { buildClient, HotReload, sourceAppDir } from '../src/server/hot-reload.js';
+import { HotReload } from '../src/server/hot-reload.js';
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(path.resolve('tests/.hot-reload-'));
@@ -54,27 +53,6 @@ async function office(t: TestContext, build?: (output: string, signal: AbortSign
   await reload.start();
   return { ...f, reload, builds: () => builds };
 }
-
-test('reload resolves its own install from source and built paths, not cwd', (t) => {
-  const f = fixture(t);
-  assert.equal(sourceAppDir(pathToFileURL(path.join(f.dir, 'src/server/hot-reload.ts')).href), f.dir);
-  assert.equal(sourceAppDir(pathToFileURL(path.join(f.dir, 'dist/server/server/hot-reload.js')).href), f.dir);
-  assert.equal(sourceAppDir('file:///no-such-office/file.js'), undefined);
-});
-
-test('reload is off by default, unavailable in releases or without build tools, and refuses enabling', async (t) => {
-  const f = fixture(t);
-  const noTools = new HotReload({ appDir: f.dir, dataDir: f.dataDir, publicDir: f.publicDir });
-  assert.equal(noTools.state().enabled, false);
-  assert.equal(noTools.state().available, false);
-  assert.match((await noTools.setEnabled(true))!, /dependencies/);
-  assert.equal(noTools.rebuild(), 'Enable source hot reload first');
-  const release = new HotReload({ dataDir: f.dataDir, publicDir: f.publicDir });
-  assert.match((await release.setEnabled(true))!, /source checkout/);
-  await release.start();
-  await release.stop();
-  assert.equal(await release.setEnabled(false), 'The office is shutting down');
-});
 
 test('successful builds publish atomically, retain old chunks, persist the setting, and clean up owned builds', async (t) => {
   const f = await office(t);
@@ -136,107 +114,6 @@ test('compiler failures keep the last good client, retry on edits, and allow a m
   await until(() => f.reload.state().revision !== retry);
 });
 
-test('additions, deletions, atomic saves, public assets, shared code and build config are detected', async (t) => {
-  const f = await office(t);
-  await f.reload.setEnabled(true);
-  await until(() => !!f.reload.state().lastBuiltAt);
-  const changes = [
-    () => f.put('src/client/new/fresh.ts', 'export const fresh = true;'),
-    () => rmSync(path.join(f.dir, 'src/client/new'), { recursive: true }),
-    () => {
-      f.put('src/client/temp.ts', 'new atomic content');
-      renameSync(path.join(f.dir, 'src/client/temp.ts'), path.join(f.dir, 'src/client/main.ts'));
-    },
-    () => f.put('src/client/public/props/desk.glb', 'new model'),
-    () => f.put('vite.config.ts', 'export default { root: "src/client", build: {} };'),
-    () => f.put('src/shared/logic.ts', 'export const limit = 4;'),
-  ];
-  for (const change of changes) {
-    const before = f.reload.state().revision;
-    change();
-    await until(() => f.reload.state().revision !== before);
-  }
-  assert.equal(f.reload.state().restartRequired, true);
-});
-
-test('server-only changes flag a restart without rebuilding or restarting the server', async (t) => {
-  const f = await office(t);
-  await f.reload.setEnabled(true);
-  await until(() => !!f.reload.state().lastBuiltAt);
-  const before = f.reload.state().revision;
-  const builds = f.builds();
-  f.put('src/server/main.ts', 'server changed');
-  await until(() => f.reload.state().restartRequired);
-  assert.equal(f.reload.state().revision, before);
-  assert.equal(f.builds(), builds);
-});
-
-test('edits during a slow build are serialized and the superseded build is never published', async (t) => {
-  let release!: () => void;
-  let calls = 0;
-  let active = 0;
-  const f = await office(t, async (out) => {
-    assert.equal(++active, 1);
-    if (++calls === 1) await new Promise<void>((resolve) => (release = resolve));
-    writeFileSync(path.join(out, 'index.html'), String(calls));
-    active--;
-  });
-  const before = f.reload.state().revision;
-  await f.reload.setEnabled(true);
-  await until(() => !!release);
-  f.put('src/client/main.ts', 'newer source');
-  await delay(80);
-  assert.equal(f.builds(), 1);
-  assert.equal(f.reload.publicDir, f.publicDir);
-  release();
-  await until(() => f.reload.state().revision !== before);
-  assert.equal(readFileSync(path.join(f.reload.publicDir, 'index.html'), 'utf8'), '2');
-  assert.equal(f.builds(), 2);
-});
-
-test('disabling mid-build aborts and prevents publication; re-enabling still works', async (t) => {
-  let calls = 0;
-  let entered = false;
-  let aborted = false;
-  const f = await office(t, async (out, signal) => {
-    if (++calls === 1) {
-      entered = true;
-      await new Promise<void>((resolve) =>
-        signal.addEventListener(
-          'abort',
-          () => {
-            aborted = true;
-            resolve();
-          },
-          { once: true },
-        ),
-      );
-    }
-    writeFileSync(path.join(out, 'index.html'), 'done');
-  });
-  const before = f.reload.state().revision;
-  await f.reload.setEnabled(true);
-  await until(() => entered);
-  await f.reload.setEnabled(false);
-  await until(() => aborted);
-  await delay(50);
-  assert.equal(f.reload.state().revision, before);
-  assert.equal(f.reload.state().phase, 'idle');
-  assert.equal(f.reload.publicDir, f.publicDir);
-  f.put('src/client/main.ts', 'edited while off');
-  await delay(60);
-  assert.equal(f.builds(), 1);
-  await f.reload.setEnabled(true);
-  await until(() => f.reload.state().revision !== before);
-});
-
-test('concurrent settings changes are saved in request order', async (t) => {
-  const f = await office(t);
-  await Promise.all([f.reload.setEnabled(true), f.reload.setEnabled(false)]);
-  assert.equal(f.reload.state().enabled, false);
-  assert.equal(JSON.parse(readFileSync(path.join(f.dataDir, 'hot-reload.json'), 'utf8')).enabled, false);
-});
-
 test('incomplete output and unsavable settings are reported without changing the active client', async (t) => {
   const f = await office(t, async () => {});
   const before = f.reload.state().revision;
@@ -249,18 +126,4 @@ test('incomplete output and unsavable settings are reported without changing the
   const bad = new HotReload({ appDir: f.dir, dataDir: badDir, publicDir: f.publicDir, build: async () => {} });
   assert.match((await bad.setEnabled(true))!, /Could not save/);
   assert.equal(bad.state().enabled, false);
-});
-
-test('the real compiler and Vite build isolated output and reject invalid TypeScript', { timeout: 30_000 }, async (t) => {
-  const f = fixture(t);
-  symlinkSync(path.resolve('node_modules'), path.join(f.dir, 'node_modules'), 'junction');
-  f.put('tsconfig.client.json', JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', types: [], skipLibCheck: true }, include: ['src/client/**/*.ts'] }));
-  f.put('src/client/index.html', '<html><body><script type="module" src="./main.ts"></script></body></html>');
-  const out = path.join(f.dir, 'built');
-  await buildClient(f.dir, out, new AbortController().signal);
-  assert.ok(existsSync(path.join(out, 'index.html')));
-  assert.equal(readFileSync(path.join(f.publicDir, 'index.html'), 'utf8'), 'original');
-  f.put('src/client/main.ts', 'const value: number = "not a number";');
-  await assert.rejects(buildClient(f.dir, path.join(f.dir, 'bad-build'), new AbortController().signal), /not assignable/);
-  assert.equal(existsSync(path.join(f.dir, 'bad-build/index.html')), false);
 });

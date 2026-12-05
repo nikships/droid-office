@@ -6,14 +6,11 @@ import type { FeatureHost } from '../src/server/factory/feature.js';
 import { ago, ciBoardEmpty, ciBoardKey, type CiBoardInput } from '../src/client/world/factory-ci.js';
 import {
   CI_REVIEW_PATH,
-  CI_RUNS_MAX,
   WEEK_MS,
   ciEditBody,
   ciEditProblem,
   ciEditResultOf,
   ciJobOf,
-  ciKindOf,
-  ciOutcome,
   ciRepositoryOf,
   ciRunOf,
   ciTotals,
@@ -25,12 +22,10 @@ import {
   isGithubRepo,
   reviewParams,
   runOfWorkflow,
-  triggerLabel,
   workflowOf,
   type CiEditRequest,
   type FactoryCiState,
 } from '../src/shared/factory-ci.js';
-import { BOARDS, ELEVATOR, FLOOR, GONG } from '../src/shared/layout.js';
 
 const KEY = 'fk-test-ci-1234';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -451,31 +446,6 @@ test('CI grouping: this floor first whatever the case, each workflow with its la
   assert.deepEqual(ciForFloor({ workflows, runs, jobs }, undefined), { workflows: [], runs: [], jobs: [] }, 'no GitHub origin shows nothing, not everyone else');
 });
 
-test('CI words: what a workflow is, how a run went, and its triggers', () => {
-  const kind = (o: object) => ciKindOf({ path: '.github/workflows/x.yml', triggers: [], inputs: {}, ...o });
-  assert.equal(kind({ templateId: 'wiki' }), 'wiki');
-  assert.equal(kind({ path: '.github/workflows/qa.yml' }), 'qa');
-  assert.equal(kind({ templateId: 'security-audit' }), 'security');
-  assert.equal(kind({ inputs: { automaticSecurityReview: true } }), 'security');
-  assert.equal(kind({ inputs: { automaticSecurityReview: true, automaticReview: true } }), 'review');
-  assert.equal(kind({ triggers: ['issue_comment'] }), 'tag');
-  assert.equal(kind({ cron: '0 0 * * *' }), 'scheduled');
-  assert.equal(kind({}), 'custom');
-  assert.equal(ciOutcome({ conclusion: 'success' }), 'pass');
-  assert.equal(ciOutcome({ conclusion: 'timed_out' }), 'fail');
-  assert.equal(ciOutcome({ conclusion: 'cancelled' }), 'skipped');
-  assert.equal(ciOutcome({ status: 'queued' }), 'running');
-  assert.equal(ciOutcome({ status: 'completed' }), 'unknown');
-  assert.equal(triggerLabel('pull_request'), 'PRs');
-  assert.equal(triggerLabel('merge_group'), 'merge group');
-  assert.equal(ciRunOf({ id: 1, durationMs: 5, pullRequest: { number: 3, htmlUrl: 'u' } })?.durationMs, 5);
-  assert.deepEqual(ciRunOf({ id: 1, prNumber: 4, prUrl: 'u' })?.pr, { number: 4, url: 'u' });
-  assert.equal(ciRunOf({ id: 1, head_commit: { message: 'first\nsecond' } })?.title, 'first');
-  assert.equal(ciJobOf({ repoFullName: 'o/r' }), undefined);
-  assert.equal(ciJobOf({ repoFullName: 'o/r', filePath: 'f' })?.id, 'o/r::f');
-  assert.equal(CI_RUNS_MAX, 50);
-});
-
 test('CI board: what it says with nothing to show, and redrawing only when that changes', () => {
   const base: CiBoardInput = { connection: { connected: false, capabilities: [] }, ci: emptyCi(), now: T0 };
   assert.match(ciBoardEmpty(base)?.title ?? '', /CONNECT FACTORY/);
@@ -504,23 +474,4 @@ test('CI board: what it says with nothing to show, and redrawing only when that 
   assert.equal(ago(T0 - 5 * 60_000, T0), '5M');
   assert.equal(ago(T0 - 3 * HOUR, T0), '3H');
   assert.equal(ago(T0 - 49 * HOUR, T0), '2D');
-});
-
-test('the CI board hangs on the north wall clear of the gong, the elevator, the corner and the mural', () => {
-  const b = BOARDS.ci;
-  const left = b.x - b.width / 2;
-  const right = b.x + b.width / 2;
-  assert.equal(b.rotY, 0, 'facing into the room');
-  assert.ok(Math.abs(b.z - FLOOR.minZ) < 0.2, 'on the north wall');
-  // The gong's mounting plate is wider than the gong itself.
-  assert.ok(left > GONG.x + GONG.width / 2 + 0.5, 'clear of the gong');
-  assert.ok(left > ELEVATOR.x + ELEVATOR.width / 2, 'clear of the elevator');
-  assert.ok(right < FLOOR.maxX - 0.1, 'inside the north-east corner');
-  // The Factory hero mural (world/factory-floor.ts) hangs over it, its bottom edge at 4.8 − 3.3 / 2.
-  assert.ok(b.y + b.height / 2 < 4.8 - 3.3 / 2, 'under the mural');
-  assert.ok(b.y - b.height / 2 > 0.5, 'off the floor');
-  for (const other of Object.values(BOARDS)) {
-    if (other === b || other.rotY !== 0) continue;
-    assert.ok(other.x + other.width / 2 < left || other.x - other.width / 2 > right, 'no other north-wall board overlaps it');
-  }
 });

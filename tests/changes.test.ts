@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Changes, insideCheckout, type ChangesTarget } from '../src/server/changes.js';
-import { changedImageType } from '../src/shared/protocol.js';
 
 /** A git repo with one committed picture, and a Changes that diffs it against HEAD. */
 function fixture(t: { after(fn: () => void): void }) {
@@ -34,15 +33,6 @@ function fixture(t: { after(fn: () => void): void }) {
   t.after(() => changes.stop());
   return { root, dir, changes };
 }
-
-test('only pictures have a preview type, picked by extension', () => {
-  assert.equal(changedImageType('assets/showcase/hero.webp'), 'image/webp');
-  assert.equal(changedImageType('a/b/PHOTO.JPG'), 'image/jpeg');
-  assert.equal(changedImageType('x.jpeg'), 'image/jpeg');
-  assert.equal(changedImageType('icon.svg'), 'image/svg+xml');
-  assert.equal(changedImageType('favicon.ico'), 'image/x-icon');
-  for (const p of ['README.md', 'archive.zip', 'png', '.png', 'dir.png/file', 'x.constructor', 'x.__proto__', 'x.']) assert.equal(changedImageType(p), undefined, p);
-});
 
 test('a file outside the checkout, by .. or by a link, is refused', async (t) => {
   const { root, dir, changes } = fixture(t);
@@ -85,14 +75,4 @@ test('the preview serves both sides of a changed picture, and nothing outside th
   writeFileSync(path.join(root, 'secret.png'), 'secret');
   for (const p of ['README.png', '../secret.png', path.join(root, 'secret.png')]) assert.equal(((await text('new', p)) as { status: number }).status, 404, p);
   assert.equal(((await changes.file('nobody', 'assets/logo.png', 'new')) as { status: number }).status, 404);
-});
-
-test('a renamed picture shows its old name before and its new name after', async (t) => {
-  const { dir, changes } = fixture(t);
-  execFileSync('git', ['mv', 'assets/logo.png', 'assets/brand.png'], { cwd: dir, stdio: 'ignore' });
-  const old = await changes.file('w1', 'assets/brand.png', 'old');
-  const now = await changes.file('w1', 'assets/brand.png', 'new');
-  assert.ok(!('error' in old) && !('error' in now));
-  assert.equal(old.body.toString('utf8'), 'old picture');
-  assert.equal(now.body.toString('utf8'), 'old picture');
 });

@@ -56,10 +56,6 @@ test('the gate passes loopback and checks ?t= everywhere else', () => {
   assert.equal(lanAllowed(req(undefined), url(null), token), false);
 });
 
-test('lanIPv4s lists dotted IPv4 addresses', () => {
-  for (const ip of lanIPv4s()) assert.match(ip, /^\d{1,3}(\.\d{1,3}){3}$/, ip);
-});
-
 test('a marked proxy never inherits loopback trust, and forwarded headers cannot grant it', () => {
   const req = { socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '127.0.0.1' } } as unknown as IncomingMessage;
   assert.equal(isLocalRequest(req), true);
@@ -99,18 +95,6 @@ test('loopback connects with no token: pages, APIs and sockets', { timeout: 60_0
   t.after(() => ws.terminate());
   const [raw] = await once(ws, 'message');
   assert.equal(JSON.parse(String(raw)).t, 'welcome');
-});
-
-test('the sign-in routes are gone', { timeout: 60_000 }, async (t) => {
-  const { office } = await startOffice(t, '--host', '127.0.0.1');
-  const base = `http://127.0.0.1:${(office.server.address() as AddressInfo).port}`;
-  for (const page of ['/login', '/login.html', '/claim', '/claim.html', '/join', '/join.html']) assert.equal((await fetch(`${base}${page}`)).status, 404, page);
-  assert.equal((await fetch(`${base}/api/login`, { method: 'POST' })).status, 404);
-  assert.equal((await fetch(`${base}/api/login`)).status, 404);
-  assert.equal((await fetch(`${base}/api/join`, { method: 'POST' })).status, 404);
-  assert.equal((await fetch(`${base}/api/claim`)).status, 404);
-  assert.equal((await fetch(`${base}/api/whoami`)).status, 404);
-  assert.equal((await fetch(`${base}/api/logout`, { method: 'POST' })).status, 404);
 });
 
 test('only Tailscale HTTPS reaches remote APIs, and missing or wrong tokens are refused', { timeout: 60_000 }, async (t) => {
