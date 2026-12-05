@@ -157,6 +157,14 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     return this.host.api();
   }
 
+  private streamState(id: string, state: unknown): void {
+    this.liveSessions.streamState(id, state);
+  }
+
+  private streamEvent(id: string, n: Record<string, unknown>): void {
+    this.liveSessions.streamEvent(id, n);
+  }
+
   /** Stops the turn a cloud worker's session is in. */
   async interrupt(api: FactoryApi, id: string): Promise<void> {
     const found = this.find(id);

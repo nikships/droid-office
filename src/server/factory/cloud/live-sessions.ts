@@ -104,7 +104,7 @@ export class CloudLiveSessions {
     return undefined;
   }
 
-  private streamState(id: string, state: unknown): void {
+  streamState(id: string, state: unknown): void {
     const found = this.session(id);
     if (!found) return;
     const { floor, info } = found;
@@ -127,7 +127,7 @@ export class CloudLiveSessions {
     }
   }
 
-  private streamEvent(id: string, n: Record<string, unknown>): void {
+  streamEvent(id: string, n: Record<string, unknown>): void {
     this.streamRevisions.set(id, (this.streamRevisions.get(id) ?? 0) + 1);
     this.threads.streamEvent(id, n);
     this.streamPaint(id);

@@ -954,6 +954,10 @@ export class WorkerManager {
     return this.terminal.fullScreens();
   }
 
+  private makeWorkspace(...args: Parameters<typeof this.workspace.makeWorkspace>) {
+    return this.workspace.makeWorkspace(...args);
+  }
+
   private persist(onShutdown = false) {
     this.state.save(this.workers.values(), { closing: this.closing, stopping: this.stopping, onShutdown });
   }
