@@ -789,13 +789,13 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
   }
   assert.notEqual(splitImages(deliveredPrompts[0].text)!.paths[0], splitImages(deliveredPrompts[1].text)!.paths[0]);
 
-  // Also test queue: true, urgent: true, resting sent, and office_worker_prompt with uploaded image IDs!
-  await grokClient.callTool({
+  // Also test urgent: true, resting sent, and office_worker_prompt with uploaded image IDs!
+  // (Agents have no queue flag; strictObject rejects it.)
+  const queuedRejected = await grokClient.callTool({
     name: 'team_message',
     arguments: { worker: sub1.id, floor: 'alpha', text: 'Queued follow-up', images: [up1.id], queue: true },
   });
-  assert.equal(deliveredPrompts.at(-1)?.mode, 'queued_turn');
-  assert.deepEqual(readFileSync(splitImages(deliveredPrompts.at(-1)!.text)!.paths[0]), SAMPLE_PNG);
+  assert.equal(queuedRejected.isError, true);
 
   await grokClient.callTool({
     name: 'team_message',
