@@ -4,7 +4,6 @@
 // reaching the office's window stack. Pages are served on a made-up origin through the context's routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildSync } from 'esbuild';
@@ -12,6 +11,7 @@ import type { BrowserContext, Frame, Page } from 'playwright-core';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { CARD_SANDBOX, injectSdk } from '../src/server/whiteboard.js';
 import type { Anchor } from '../src/shared/whiteboard.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const real = browserStatus();
 const skip = real.installed ? false : `Chromium isn't downloaded in ${real.path}; run "node bin/droid-office.js browser install" to run this test`;
@@ -326,7 +326,7 @@ test('trackpad and drag navigation crosses the live iframe without breaking form
     h1 { margin: 0; padding: 32px; } #nested { width: 250px; height: 120px; overflow: auto; }
     #nested div { height: 500px; } input { margin: 24px; }
     </style><h1>Navigation test</h1><input name="answer"><div id="nested"><div>Scrollable content</div></div>`;
-  const css = readFileSync('src/client/style.css', 'utf8').replace(/^@import[^\n]*\n/m, '');
+  const css = readClientCss();
   const bundled = bundle(SURFACE_ENTRY, 'WB');
   await serve(context, () => surfaceHost(bundled, css), new Map([['nav', html]]));
   const page = await context.newPage();
@@ -474,7 +474,7 @@ test('a content reload keeps the focused field, its caret and what was typed; ty
   t.after(() => context.close().catch(() => {}));
   const pages = new Map<string, string>();
   for (const v of ['f1', 'f2', 'f3', 'f4']) pages.set(v, form(v));
-  const css = readFileSync('src/client/style.css', 'utf8').replace(/^@import[^\n]*\n/m, '');
+  const css = readClientCss();
   const bundled = bundle(SURFACE_ENTRY, 'WB');
   await serve(context, () => surfaceHost(bundled, css), pages);
   const page = await context.newPage();
@@ -593,7 +593,7 @@ test("a page's state listeners hear its own writes and presses at once, and a li
   t.after(() => closeBrowser());
   const context = await newIsolatedContext(browser, { viewport: { width: 1440, height: 900 } });
   t.after(() => context.close().catch(() => {}));
-  const css = readFileSync('src/client/style.css', 'utf8').replace(/^@import[^\n]*\n/m, '');
+  const css = readClientCss();
   await serve(context, () => surfaceHost(bundle(SURFACE_ENTRY, 'WB'), css), new Map([['live', LIVE_STATE]]));
   const page = await context.newPage();
   const errors: string[] = [];
@@ -735,7 +735,7 @@ test('data-wb-ping buttons are disabled until a worker can hear them, tell it on
   t.after(() => closeBrowser());
   const context = await newIsolatedContext(browser, { viewport: { width: 1440, height: 900 } });
   t.after(() => context.close().catch(() => {}));
-  const css = readFileSync('src/client/style.css', 'utf8').replace(/^@import[^\n]*\n/m, '');
+  const css = readClientCss();
   await serve(context, () => surfaceHost(bundle(SURFACE_ENTRY, 'WB'), css), new Map([['ping', PING_PAGE]]));
   const page = await context.newPage();
   const errors: string[] = [];

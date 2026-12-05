@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -9,6 +8,7 @@ import type { WorkerInfo } from '../src/shared/protocol.js';
 import { presentThread } from '../src/shared/thread-presentation.js';
 import { pickPhrase, relativeTime, statusMode, thoughtLabel } from '../src/shared/thread-status.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
+import { readClientCss } from './helpers/client-css.js';
 
 test('Factory status copy falls back to worker state and formats times', () => {
   assert.equal(statusMode(undefined, 'working'), 'pondering');
@@ -126,7 +126,7 @@ async function mountShell(t: TestContext) {
     target: 'es2022',
   }).outputFiles[0].text;
   await page.setContent('<!doctype html><div id="toasts"></div><div id="modal-root"></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
   await page.evaluate((mounted) => {

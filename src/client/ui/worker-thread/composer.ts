@@ -1,0 +1,355 @@
+import { PROMPT_MAX } from '../../../shared/prompts';
+import { canQueueSlash, nativeCopy, nativeLimits, slashOf, slashRefusal } from '../../../shared/slash-commands';
+import { isAsleep, isBusy } from '../../../shared/status';
+import { threadPrompts } from '../../../shared/thread-turns';
+import type { Net } from '../../net';
+import { recallPrompt } from '../../prompt-recall';
+import { store } from '../../state';
+import { attachComposerAssist } from '../composer-assist';
+import { h } from '../dom';
+import { icon } from '../icons';
+import { promptImages } from '../images';
+import { insertQuote } from '../thread-compose';
+import { attachQuoteReply } from '../thread-md-quote';
+import { mountThreadSettings } from '../thread-settings';
+import { mountQueuePanel } from './queue-panel';
+import type { ThreadContext } from './types';
+
+export interface ComposerDeps {
+  net: Net;
+  ctx: ThreadContext;
+  sidePanel: HTMLElement;
+  isSideOpen: () => boolean;
+  closeSide: () => Promise<void>;
+  openLimits: () => void;
+  openCopy: () => void;
+  onSubmitted: () => void;
+  updateControls: () => void;
+}
+
+export interface ComposerController {
+  form: HTMLFormElement;
+  input: HTMLTextAreaElement;
+  paintQueue: () => void;
+  paintSettings: () => void;
+  paintSlash: () => void;
+  syncScope: () => void;
+  loadSlash: () => void;
+  setDraft: (text: string, focus?: boolean) => void;
+  updateControls: () => void;
+  dropZone: (zone: HTMLElement, mark?: HTMLElement) => void;
+  attachQuote: (root: HTMLElement) => void;
+  dispose: () => void;
+}
+
+const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
+
+/** Composer textarea, paste chips, images/dropzone, slash/@file autocomplete, queue panel, model/effort chips, and send/steer/queue/stop actions. */
+export function mountThreadComposer(deps: ComposerDeps): ComposerController {
+  const { net, ctx } = deps;
+  const screen = ctx.cloud ? undefined : ctx.opts.screen;
+  let sending = false;
+  let stopping = false;
+
+  // Keys go straight to the attached terminal, as Raw TTY types them: an office before term.input
+  // confirmations would answer a confirmed send with a refusal after typing the keys anyway.
+  const typeKeys = (data: string) => net.send({ t: 'term.input', workerId: ctx.worker().id, data });
+
+  // ---- Composer, Slash Commands, and @file Workspace Mention Autocomplete ------------------------
+  const input = h('textarea.wt-input', { rows: 1, maxlength: 20000, placeholder: `Reply to ${ctx.worker().name}…`, 'aria-label': `Message to ${ctx.worker().name}` });
+  input.value = ctx.opts.draft;
+
+  // Up and Down walk this conversation's prompts in the input, as Droid's prompt history does.
+  let recallAt = -1;
+  let recallDraft = '';
+  const assist = attachComposerAssist({
+    input,
+    scope: () => {
+      const worker = ctx.worker();
+      return {
+        floor: ctx.opts.floor,
+        workerId: worker.id,
+        slash: !ctx.cloud && worker.kind === 'agent',
+        mentions: !ctx.cloud && worker.kind === 'agent' && !worker.lost,
+      };
+    },
+    factoryConnected: () => store.factory.connection.connected && !store.factory.connection.rejected,
+    onChange: (draft) => {
+      recallAt = -1;
+      ctx.opts.onDraft(draft);
+      ctx.setTold('');
+      deps.updateControls();
+    },
+  });
+  const { mentionMenu, slashMenu, pasteChips } = assist;
+  const draftText = () => assist.expand();
+
+  const edited = () => {
+    recallAt = -1;
+    ctx.setTold('');
+    assist.onInput();
+    ctx.opts.onDraft(draftText());
+    deps.updateControls();
+  };
+  input.addEventListener('input', edited);
+
+  const recall = (event: KeyboardEvent): boolean => {
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return false;
+    if (input.selectionStart !== input.selectionEnd) return false;
+    const caret = input.selectionStart ?? input.value.length;
+    // Right after a recall the caret sits at the end and the arrows keep walking; inside the text they move it.
+    const browsing = recallAt >= 0 && caret === input.value.length;
+    if (!browsing) {
+      if (event.key === 'ArrowUp' && input.value.slice(0, caret).includes('\n')) return false;
+      if (event.key === 'ArrowDown' && (recallAt < 0 || input.value.slice(caret).includes('\n'))) return false;
+    }
+    const prompts = threadPrompts(ctx.history.entries);
+    if (!prompts.length) return false;
+    if (recallAt < 0) recallDraft = input.value;
+    const next = recallPrompt(prompts, recallAt, event.key === 'ArrowUp' ? 'up' : 'down', recallDraft);
+    input.value = next.text;
+    edited();
+    recallAt = next.index;
+    input.setSelectionRange(next.text.length, next.text.length);
+    return true;
+  };
+
+  const queuePanel = mountQueuePanel({
+    ctx,
+    screen,
+    onEditMessage: (text) => {
+      input.value = text;
+      edited();
+      input.focus();
+    },
+    updateControls: deps.updateControls,
+  });
+
+  const images = promptImages(input, ctx.worker().id);
+  const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' });
+  file.addEventListener('change', () => {
+    images.add([...(file.files ?? [])]);
+    file.value = '';
+  });
+  const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
+  const settingsUi = mountThreadSettings({
+    workerId: () => ctx.worker().id,
+    send: (msg) => ctx.opts.send(msg),
+    told: (text) => {
+      ctx.setTold(text);
+      deps.updateControls();
+    },
+  });
+  const paintSettings = () => settingsUi.paint(ctx.liveView()?.settings, !ctx.cloud && ctx.connected() && ctx.worker().kind === 'agent');
+
+  // While a turn runs, Send steers it (Droid reads the message now) and Queue holds it for after the turn.
+  const queue = h('button.btn.sm.wt-queue', { type: 'button', title: 'Send once this turn is over', onclick: () => void submit(true) }, 'Queue');
+  const sendLabel = h('span', {}, 'Send');
+  const send = h('button.btn.sm.primary.wt-send', { type: 'submit' }, sendLabel, icon('arrowUp', 14));
+  const stop = h('button.btn.sm.wt-stop', { type: 'button', 'aria-label': 'Stop turn', title: 'Cancel  Esc', onclick: () => stopTurn() }, h('span.wt-stop-symbol', { 'aria-hidden': true }), h('span.wt-stop-label', {}, 'Stop'));
+  const hint = h('span.wt-send-hint');
+  const box = h('div.wt-compose-box', {}, images.element, pasteChips, input, h('div.wt-compose-bar', {}, attach, ...settingsUi.chips, hint, h('div.wt-send-buttons', {}, stop, queue, send)));
+  box.addEventListener('click', (event) => {
+    if (!input.disabled && event.target instanceof Element && !event.target.closest('button, .pimgs, textarea')) input.focus();
+  });
+  const form = h('form.wt-composer', {}, mentionMenu, slashMenu, settingsUi.menu, deps.sidePanel, file, queuePanel.element, box);
+  if (!ctx.readOnly) images.dropZone(form);
+
+  const clearDraft = () => {
+    input.value = '';
+    recallAt = -1;
+    ctx.opts.onDraft('');
+    ctx.setTold('');
+    assist.reset();
+  };
+
+  const submit = async (queueSend = false) => {
+    if ((queueSend ? queue.disabled || queue.hidden : send.disabled) || sending) return;
+    const worker = ctx.worker();
+    const text = draftText().trim();
+    const live = ctx.active() && !ctx.disposed() && !queueSend;
+    if (live && nativeLimits(text, store.factory.connection.connected && !store.factory.connection.rejected)) {
+      deps.openLimits();
+      clearDraft();
+      deps.updateControls();
+      return;
+    }
+    if (live && !ctx.cloud && nativeCopy(text)) {
+      deps.openCopy();
+      clearDraft();
+      deps.updateControls();
+      return;
+    }
+    const dialog = !ctx.cloud && ctx.opts.noTerminal && !queueSend ? slashOf(text)?.command : undefined;
+    const refused = ctx.cloud
+      ? undefined
+      : dialog?.kind === 'tty'
+        ? `/${dialog.name} opens one of Droid’s dialogs, which only its terminal shows. The owner can run it.`
+        : slashRefusal(text, worker.name, isBusy(worker.status), assist.slashList(), queueSend);
+    if (refused) {
+      ctx.setTold(refused);
+      deps.updateControls();
+      return;
+    }
+    if (!text && !images.ids().length && !images.busy()) return input.focus();
+    if (text.length > PROMPT_MAX) {
+      ctx.setTold(`This message is ${text.length.toLocaleString('en-US')} characters, over the ${PROMPT_MAX.toLocaleString('en-US')}-character limit. Remove some pasted text.`);
+      deps.updateControls();
+      return;
+    }
+    sending = true;
+    deps.updateControls();
+    await images.settled();
+    const current = ctx.worker();
+    if (ctx.disposed() || !ctx.active() || !ctx.connected() || current.status === 'needs_input' || ctx.opts.blocked?.()) {
+      sending = false;
+      deps.updateControls();
+      return;
+    }
+    const queueReceipt = (queueSend || ctx.cloud) && isBusy(current.status);
+    // Without a loaded history fence, no old matching message can prove delivery when the screen reconciles the queue.
+    const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
+    const hasImage = images.ids().length > 0;
+    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: images.ids(), queue: queueSend });
+    sending = false;
+    if (!result) {
+      if (queueReceipt) queuePanel.recordSent(text, hasImage, after);
+      images.take();
+      clearDraft();
+      if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
+      deps.onSubmitted();
+    }
+    ctx.setError(result ?? '');
+    deps.updateControls();
+    // Droid answers most of its slash commands with a dialog, which only its terminal shows.
+    if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
+  };
+
+  const stopTurn = () => {
+    if (stop.disabled) return;
+    if (ctx.cloud || ctx.opts.interrupt) {
+      stopping = true;
+      deps.updateControls();
+      void ctx.opts.send({ t: 'worker.interrupt', workerId: ctx.worker().id }).then((why) => {
+        stopping = false;
+        ctx.setTold(why ?? '');
+        deps.updateControls();
+      });
+      return;
+    }
+    // Escape is the CLI's own cancel path, and requires the normal worker attachment.
+    ctx.setTold(typeKeys('\u001b') ? '' : 'Disconnected. Nothing was sent.');
+    deps.updateControls();
+  };
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submit();
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (assist.handleKeydown(event)) return;
+    if (recall(event)) {
+      event.preventDefault();
+      return;
+    }
+    const worker = ctx.worker();
+    if (event.key === 'Escape' && !event.shiftKey && (deps.isSideOpen() || isBusy(worker.status))) {
+      event.preventDefault();
+      event.stopPropagation();
+      // An open side chat takes Escape first, as it does in Droid.
+      if (deps.isSideOpen()) void deps.closeSide();
+      else stopTurn();
+      return;
+    }
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      void submit(!ctx.cloud && (event.ctrlKey || event.metaKey) && isBusy(worker.status));
+    }
+  });
+
+  const updateControls = () => {
+    const worker = ctx.worker();
+    const broken = worker.cloud?.error;
+    const blocked = ctx.opts.blocked?.();
+    const allowed = !ctx.readOnly && ctx.active() && ctx.connected() && !ctx.disposed() && (ctx.opts.promptWakes || !isAsleep(worker.status)) && !worker.lost && !broken && !blocked;
+    const waiting = worker.status === 'needs_input';
+    form.hidden = ctx.readOnly || waiting || !!blocked;
+    input.disabled = !allowed || sending || waiting;
+    if (input.disabled) {
+      assist.paintSlash();
+      assist.closeMention();
+      settingsUi.close();
+    }
+    attach.disabled = input.disabled;
+    const busy = isBusy(worker.status);
+    send.disabled = input.disabled;
+    send.hidden = (busy || waiting) && !input.value.trim() && !images.ids().length;
+    // Factory holds a cloud worker's message until its turn is over: there's nothing to steer with.
+    queue.hidden = !busy || ctx.cloud;
+    queue.disabled = input.disabled || !canQueueSlash(draftText()) || queuePanel.busy();
+    stop.hidden = !busy && !waiting;
+    stop.disabled = !allowed || sending || stopping;
+    const label = sending ? 'Sending…' : busy ? (ctx.cloud ? 'Queue' : 'Send now') : 'Send';
+    sendLabel.textContent = label;
+    send.classList.toggle('icon', !sending && !busy);
+    send.setAttribute('aria-label', busy || sending ? label : 'Send message');
+    send.title = busy ? (ctx.cloud ? `Sent to ${worker.name} once this turn is over` : `Steer ${worker.name}: it reads this now, during the turn`) : 'Send ⏎';
+    const placeholder = () => {
+      if (broken) return `${worker.name} can’t take messages`;
+      if (waiting) return 'Respond to the questionnaire above...';
+      if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
+      if (ctx.introNow()) return `Tell ${worker.name} what you want done…`;
+      if (busy) return 'Send follow-up  ·  Ctrl+Enter to queue for later';
+      return 'Type your message...';
+    };
+    input.placeholder = placeholder();
+    if (ctx.cloud) hint.replaceChildren(shortcut('Enter', busy ? 'queue' : 'send'), shortcut('⇧ Enter', 'new line'));
+    else if (busy) hint.replaceChildren(shortcut('Enter', 'steer'), shortcut('Ctrl Enter', 'queue'), shortcut('⇧ Enter', 'new line'));
+    else if (worker.kind === 'agent') hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('@', 'files'), shortcut('/', 'commands'));
+    else hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('/', 'commands'));
+  };
+
+  let detachQuote: (() => void) | undefined;
+
+  return {
+    form,
+    input,
+    paintQueue: queuePanel.paint,
+    paintSettings,
+    paintSlash: () => assist.paintSlash(),
+    syncScope: () => assist.syncScope(),
+    loadSlash: () => assist.loadSlash(),
+    setDraft: (text, focus = false) => {
+      input.value = text;
+      edited();
+      if (focus) input.focus();
+    },
+    updateControls,
+    dropZone: (zone, mark) => {
+      if (!ctx.readOnly) images.dropZone(zone, mark);
+    },
+    attachQuote: (root) => {
+      detachQuote = attachQuoteReply(
+        root,
+        (_quote, text) => {
+          const next = insertQuote(input.value, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, text);
+          if (!next) return;
+          input.value = next.value;
+          input.focus();
+          input.setSelectionRange(next.cursor, next.cursor);
+          edited();
+        },
+        () => ctx.active() && !input.disabled && form.checkVisibility(),
+      );
+    },
+    dispose: () => {
+      assist.dispose();
+      settingsUi.dispose();
+      detachQuote?.();
+      images.discard();
+    },
+  };
+}

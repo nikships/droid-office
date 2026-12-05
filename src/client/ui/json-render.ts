@@ -1,4 +1,5 @@
 import { type Child, h } from './dom';
+import { sparklineSvg } from './svg/sparkline';
 
 // Safe <json-render> widget parser and renderer for Thread view. Supports all 18 layout, data, and
 // display components without inline style attributes, guarding against streaming partial JSON,
@@ -425,57 +426,7 @@ function renderSparkline(props: Record<string, unknown>): HTMLElement | null {
   const nums = props.data.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   if (!nums.length) return null;
 
-  const width = 120;
-  const height = 32;
-  const pad = 3;
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
-  const span = max - min;
-
-  const coords = nums.map((v, idx) => {
-    const x = nums.length === 1 ? width / 2 : pad + (idx / (nums.length - 1)) * (width - pad * 2);
-    const y = span === 0 ? height / 2 : height - pad - ((v - min) / span) * (height - pad * 2);
-    return [Number(x.toFixed(2)), Number(y.toFixed(2))] as const;
-  });
-
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  svg.setAttribute('class', 'jr-sparkline-svg');
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `Sparkline from ${formatNumber(nums[0])} to ${formatNumber(nums[nums.length - 1])} (min ${formatNumber(min)}, max ${formatNumber(max)})`);
-
-  if (coords.length >= 2) {
-    const polyPoints = coords.map(([x, y]) => `${x},${y}`).join(' ');
-    const area = document.createElementNS(ns, 'polygon');
-    area.setAttribute('class', 'jr-sparkline-area');
-    area.setAttribute('points', `${coords[0][0]},${height - pad} ${polyPoints} ${coords[coords.length - 1][0]},${height - pad}`);
-    svg.append(area);
-
-    const line = document.createElementNS(ns, 'polyline');
-    line.setAttribute('class', 'jr-sparkline-line');
-    line.setAttribute('fill', 'none');
-    line.setAttribute('points', polyPoints);
-    svg.append(line);
-  } else {
-    const flat = document.createElementNS(ns, 'line');
-    flat.setAttribute('class', 'jr-sparkline-line');
-    flat.setAttribute('x1', String(pad));
-    flat.setAttribute('y1', String(height / 2));
-    flat.setAttribute('x2', String(width - pad));
-    flat.setAttribute('y2', String(height / 2));
-    svg.append(flat);
-  }
-
-  const last = coords[coords.length - 1];
-  const dot = document.createElementNS(ns, 'circle');
-  dot.setAttribute('class', 'jr-sparkline-dot');
-  dot.setAttribute('cx', String(last[0]));
-  dot.setAttribute('cy', String(last[1]));
-  dot.setAttribute('r', '2.25');
-  svg.append(dot);
-
-  const wrap = h('div.jr-sparkline', {}, svg);
+  const wrap = h('div.jr-sparkline', {}, sparklineSvg(nums, formatNumber));
   applyJrColor(wrap, props.color);
   return wrap;
 }

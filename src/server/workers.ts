@@ -1,187 +1,61 @@
-import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, readdirSync, rmdirSync, rmSync, unlinkSync } from 'node:fs';
-import { execFile, execFileSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import type { AgentChoice, AgentEffort, GhPull, TeamBadge, TerminalHit, WorkerAsk, WorkerInfo, WorkerKind, WorkerRepo, WorkerStatus, WorkerTask } from '../shared/protocol.js';
+import type { AgentChoice, AgentEffort, GhPull, TerminalHit, WorkerInfo, WorkerKind, WorkerTask } from '../shared/protocol.js';
 import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { SshWorker } from '../shared/factory-cloud.js';
-import { dropOnSshWorker, prepareSshLaunch } from './worker-runtime/remote-ssh.js';
-import type { GuestNamed } from '../shared/guest-policy.js';
-import type { ToolRefresh } from './hook-refresh.js';
-import { leadBadge, memberBadge } from '../shared/team.js';
+import { dropOnSshWorker } from './worker-runtime/remote-ssh.js';
 import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
-import { withImages } from '../shared/drops.js';
-import { readDroidQueue } from '../shared/droid-queue.js';
 import { detectBlockingTool, type BlockingToolState, type WorkerQueueState } from './worker-queue.js';
 import type { ThreadLiveInputs } from './thread-live.js';
-import { driveDroidRewind, type RewindDriveResult, type RewindDriveTarget, type RewindRestore } from './worker-rewind.js';
-import { driveDroidSetting, type DroidSetting } from './worker-settings.js';
-import { readLiveScreen } from '../shared/thread-live.js';
-import { countCtrlEnterInputs, isCancelInput, isClearQueueInput } from '../shared/kitty.js';
-import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, workspaceOf, type WorktreeCleanup, type WorktreeRef, type WorktreeStart, type WorktreeState } from './worktrees.js';
-import { checkoutDirty, choosePullBase, pushBranch } from './open-pull.js';
-import { normalizeRepo } from '../shared/floors.js';
-import { DESK_BY_ID, type DeskDef } from '../shared/layout.js';
-import { officePrompt, type PromptSource } from './prompts.js';
-import { forgeVars, placeholders, PROMPTS, withoutReminders, workerMessageVars } from '../shared/prompts.js';
-import { isAsleep, isBusy } from '../shared/status.js';
-import { linearTaskOf } from '../shared/linear.js';
-import { fallbackTask } from './tasks.js';
-import { todosFinished } from '../shared/todos.js';
+import type { RewindDriveResult, RewindDriveTarget, RewindRestore } from './worker-rewind.js';
+import type { DroidSetting } from './worker-settings.js';
+import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from './worktrees.js';
+import type { DeskDef } from '../shared/layout.js';
+import type { PromptSource } from './prompts.js';
+import { isBusy } from '../shared/status.js';
 import type { WorkerRuntimeSnapshot } from './worker-status.js';
-import { forkRefusal, nearestForkSeat } from '../shared/worker-fork.js';
 import { githubPulls } from './github.js';
 import type { PullHost, PullRef } from './forge.js';
-import { forgeWords, type Forge } from '../shared/floors.js';
-import { PtyHost, SCROLLBACK, type Adopted, type Pty } from './ptys.js';
+import type { Forge } from '../shared/floors.js';
+import { PtyHost } from './ptys.js';
 import { DroidSessionReader } from './droid-session.js';
 import { validateWorkerEffort, validateWorkerModel } from './agents.js';
-import { ScrollbackStore, plainTail, searchTerminal, terminalTail } from './history.js';
+import { ScrollbackStore, plainTail } from './history.js';
 import { DropStore, type SharedDropImages } from './drops.js';
-import { ServerTerminal, setTerminalResponder } from './screen.js';
-import { interactiveShell } from './shell-integration.js';
-import { snapshotScreen, type ScreenFrame } from './screen-frame.js';
-import { readScreenMenu } from '../shared/asks.js';
-import { SCREEN_SETTLE_MS, readDroidScreen, screenStatus, type DroidScreen } from './droid-screen.js';
+import type { ScreenFrame } from './screen-frame.js';
+import type { DroidScreen } from './droid-screen.js';
 import type { Capacity } from './machine.js';
-import { setupStep, writePlan, writeSetupScript, type SetupStep } from './worktree-setup.js';
+import { writeSetupScript } from './worktree-setup.js';
 import type { BuildingAgents } from './building-agent.js';
-import { pickUniqueForkName, pickUniqueSeat, pickUniqueWorkerName, readHeadBranch } from './floor-watch.js';
-
-import { newWorker, midTurn, screenRows, type Worker } from './worker-runtime/state.js';
+import { pickUniqueSeat } from './floor-watch.js';
+import { screenRows, type Worker } from './worker-runtime/state.js';
 import { WorkerDelivery } from './worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
-import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, SPOOL_RECHECK_MS, safeEq } from './worker-runtime/hook-transport.js';
+import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
-import { childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent, WIN, shellRun, shq } from './worker-runtime/process.js';
+import { childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent } from './worker-runtime/process.js';
 import type { SessionProvisioner } from './local-daemon.js';
 import { WorkerStateStore } from './worker-runtime/persistence.js';
-import { truncate } from './worker-runtime/activity.js';
+
+import { createPullRequests } from './worker-runtime/pr-workflow.js';
+import { createWorkspace } from './worker-runtime/workspace.js';
+import { createFloorCheckout } from './worker-runtime/floor-checkout.js';
+import { createSeating } from './worker-runtime/worker-seating.js';
+import { createWorkerFork } from './worker-runtime/fork-worker.js';
+import { createLifecycle, startWorkerTimers, stopWorkerTerminals } from './worker-runtime/lifecycle.js';
+import { createTerminal } from './worker-runtime/terminal.js';
+import { createSessionLaunch } from './worker-runtime/session-launch.js';
+import { createWorkerTurns } from './worker-runtime/worker-turns.js';
+import { createSessionSettings, rewindSession } from './worker-runtime/session-settings.js';
+
+import { DEFAULT_COLS, DEFAULT_ROWS, COLORS, type HookEnv, type RepoSource, type OpenedPr, type WorkerEvents, type WorkerHolds } from './worker-runtime/contracts.js';
+
+export { DEFAULT_COLS, DEFAULT_ROWS, NAMES, COLORS, MAX_REPOS, CARRY_ON_PROMPT, type HookEnv, type RepoSource, type OpenedPr, type WorkerEvents } from './worker-runtime/contracts.js';
+export { workspaceNames } from './worker-runtime/workspace.js';
+export { relatedBlock, withRelated } from './worker-runtime/pr-workflow.js';
+export { clockWork } from './worker-runtime/clock-and-banners.js';
 
 export { STOP_GRACE_MS, HOOK_VERSION, SPOOL_MAX_BYTES, childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent, enforcedAgentArgs, syncDroidProfile, trustedRoots };
-
-type Worktree = NonNullable<WorkerInfo['worktree']>;
-
-/** Widescreen default PTY dimensions matching the 3D laptop's 106:63 display at 0.6:1.25 cell aspect. */
-export const DEFAULT_COLS = 136;
-export const DEFAULT_ROWS = 39;
-
-/** Workers' names, and their colors. */
-export const NAMES = [
-  'Pixel',
-  'Byte',
-  'Nibble',
-  'Sprocket',
-  'Widget',
-  'Gizmo',
-  'Bolt',
-  'Cosmo',
-  'Dot',
-  'Echo',
-  'Fizz',
-  'Glitch',
-  'Hopper',
-  'Jinx',
-  'Kilo',
-  'Lumen',
-  'Mochi',
-  'Noodle',
-  'Orbit',
-  'Pip',
-  'Quark',
-  'Rivet',
-  'Sparky',
-  'Tofu',
-  'Uno',
-  'Volt',
-  'Waffle',
-  'Zippy',
-];
-export const COLORS = ['#ff8a5b', '#5bc0eb', '#9bc53d', '#fde74c', '#c3423f', '#b388eb', '#f7aef8', '#72ddf7', '#ffb400', '#00a6a6'];
-
-const SCREEN_INTERVAL_MS = 250;
-/** How a refusal on a plain folder's floor starts (see Floor.plain). */
-const PLAIN_FLOOR = 'This floor is a plain folder, not a git checkout';
-const KEYFRAME_MS = 8000;
-/** How often a steady typist's "last typed" time is refreshed for everyone. */
-const TYPED_REFRESH_MS = 15_000;
-const PR_TITLE_MAX = 72;
-const PR_TASK_MAX = 2500;
-/** The most other repositories one worker can take on (see WorkerInfo.repos). */
-export const MAX_REPOS = 8;
-/** Around the list of a change's pull requests in each of their descriptions, so it can be brought up to date. */
-const RELATED_START = '<!-- agent-office:related -->';
-const RELATED_END = '<!-- /agent-office:related -->';
-/** How often every worker's folder is checked for having been deleted. */
-const WATCH_MS = 10_000;
-/** How often each agent's screen is checked against its status (see reconcile). */
-const SCREEN_CHECK_MS = 1000;
-/**
- * How long a launch prompt waits for SessionStart before the input box on its screen is enough to
- * type it in: well past a normal start, so it only matters when the hooks can't reach the office.
- */
-const LAUNCH_PROMPT_FALLBACK_MS = 15_000;
-/** How long a new terminal waits for SessionStart (after its worktree setup, if any) before it looks stuck on a login. */
-const BOOT_BLOCKED_MS = 12_000;
-/** A worker's activity while its terminal looks stuck before SessionStart, with no menu on its screen to answer. */
-const BOOT_BLOCKED = 'Waiting on Droid setup or hooks — open the terminal';
-/** The most of a failed worktree setup's output its worker is told. */
-const SETUP_OUTPUT_MAX = 3000;
-/** How often a terminal with new output is saved to disk, so even a crash loses at most this much. */
-const SAVE_SCROLLBACK_MS = 15_000;
-/** Between a worker's saved scrollback and what it prints after the office restarted. */
-const RESTORED_NOTE = '\x1b[2m──── the office restarted · earlier output above ────\x1b[0m\r\n';
-/**
- * What a worker whose terminal didn't make it through a restart (the machine rebooted, the terminal
- * host was replaced or died) is resumed with when it was in the middle of something, so it carries on
- * by itself instead of waiting at every desk for someone to type "continue".
- */
-export const CARRY_ON_PROMPT = 'Droid Office notice: restart recovery\nYour turn was interrupted by an office restart. Continue your existing task. If waiting on an answer or permission, ask again.';
-
-export interface HookEnv {
-  url: string;
-  token: string;
-}
-
-/** Another floor's repository for a worker to work in too (see WorkerInfo.repos). */
-export interface RepoSource {
-  floor: string;
-  /** The floor's name, for messages. */
-  name: string;
-  /** owner/name on the forge, when known. */
-  repo?: string;
-  /** Its checkout. */
-  dir: string;
-}
-
-/** A pull request 'worker.pr' opened, or found already open, for a worker's branch. */
-export interface OpenedPr {
-  /** For a worker across repositories: which of its repositories (the folder in its workspace). */
-  repo?: string;
-  number: number;
-  url: string;
-  /** The branch already had it. */
-  existed: boolean;
-  /** The worktree still has uncommitted changes, which aren't in it. */
-  dirty: boolean;
-}
-
-export interface WorkerEvents {
-  update(info: WorkerInfo): void;
-  /** `repos` and `kind`: the other repositories it worked in and what it was, which it no longer says once it has left. */
-  remove(workerId: string, shot?: boolean, repos?: WorkerInfo['repos'], kind?: WorkerInfo['kind']): void;
-  data(workerId: string, data: string, connectionIds: string[]): void;
-  /** Ordered with `data` right after the office mirror resizes, before any post-resize PTY output. */
-  resize?(workerId: string, cols: number, rows: number, targets: string[]): void;
-  screen(workerId: string, frame: ScreenFrame): unknown;
-  /** `workerId` names the worker it is about, when one is (a shot worker's dismissal), and `about` workers its text names that may have left. */
-  toast(text: string, level: 'info' | 'warn' | 'error', workerId?: string, about?: readonly GuestNamed[]): void;
-  /** The office moved the project's checkout onto `branch` (see Worktrees.freshen). */
-  checkout?(branch: string): void;
-  /** A worker's tool call finished that may have changed what the office shows (see hook-refresh.ts). */
-  tool?(workerId: string, refresh: ToolRefresh): void;
-}
 
 export class WorkerManager {
   private workers = new Map<string, Worker>();
@@ -191,19 +65,10 @@ export class WorkerManager {
   private viewers = new Map<string, Set<string>>();
   private state: WorkerStateStore;
   private trees: Worktrees;
-  /** The checkout's branch when the office opened this floor (see the constructor). */
-  private configuredBase?: string;
-  private droidSessions = new DroidSessionReader();
   private agentPath: string | null = null;
 
   /** Desks and names taken by other workers (cloud workers on this floor, or live workers on other floors). */
-  holds?: {
-    desk(deskId: string): boolean;
-    names(): Iterable<string>;
-    liveDeskElsewhere?(deskId: string): { worker: WorkerInfo; floorName: string } | undefined;
-    liveNamesElsewhere?(): Iterable<string>;
-    allNamesElsewhere?(): Iterable<string>;
-  };
+  holds?: WorkerHolds;
   /**
    * ⚙️ Settings → Workers: a fresh worker starts from the latest of the default branch, its worktree
    * cut from origin's and the checkout brought there for one without (see freshen). Off, or unset:
@@ -253,21 +118,16 @@ export class WorkerManager {
   asleep?: (info: WorkerInfo) => boolean;
   /** Runs before spawning a Droid session so user-level Droid trust and autonomy settings stay enforced. */
   beforeLaunch?: () => void;
-  private settling = false;
-  private spoolTimer?: NodeJS.Timeout;
 
   private get forge(): Forge {
     return this.pulls.forge ?? 'github';
   }
   /** The script a new worktree's terminal runs before its agent (see worktree-setup.ts). */
   private setupScript: string | undefined;
-  private screenTimer: NodeJS.Timeout;
   /** The office is shutting down: workers exiting now are being stopped, not failing to resume. */
   private closing = false;
   /** Closing for good (Ctrl+C), not restarting: whatever the workers were doing is stopped on purpose. */
   private stopping = false;
-  private watchTimer: NodeJS.Timeout;
-  private statusTimer: NodeJS.Timeout;
   /** Runs the workers' terminals outside the office, so they outlive a restart of it (see ptys.ts). */
   private host: PtyHost;
   /**
@@ -283,18 +143,27 @@ export class WorkerManager {
   /** Each worker's terminal on disk, so a restart doesn't wipe it (see history.ts). */
   private scrollback: ScrollbackStore;
   private drops: DropStore;
-  private saveTimer: NodeJS.Timeout;
+  private stopTimers: () => void;
   private delivery: WorkerDelivery;
   private hooks: WorkerHooks;
   private spool: WorkerHookSpool;
-  private settings: WorkerLaunchSettings;
+  private pullRequests: ReturnType<typeof createPullRequests>;
+  private workspace: ReturnType<typeof createWorkspace>;
+  private checkout: ReturnType<typeof createFloorCheckout>;
+  private seating: ReturnType<typeof createSeating>;
+  private forking: ReturnType<typeof createWorkerFork>;
+  private lifecycle: ReturnType<typeof createLifecycle>;
+  private terminal: ReturnType<typeof createTerminal>;
+  private sessionLaunch: ReturnType<typeof createSessionLaunch>;
+  private turns: ReturnType<typeof createWorkerTurns>;
+  private sessionSettings: ReturnType<typeof createSessionSettings>;
 
   constructor(
     private dir: string,
-    private dataDir: string,
+    dataDir: string,
     private agentCmd: string,
-    private agentArgs: string[],
-    private hook: HookEnv,
+    agentArgs: string[],
+    hook: HookEnv,
     private events: WorkerEvents,
     /** The office's worker limit, across every floor (see machine.ts). */
     private capacity?: Capacity,
@@ -309,11 +178,12 @@ export class WorkerManager {
     /** Workers here have no desk: the Orchestrator's own session (see orchestrator.ts). */
     deskless = false,
   ) {
+    const droidSessions = new DroidSessionReader();
     this.trees = new Worktrees(dir, plain);
     if (!plain) this.trees.ensureBranchFile();
     // The branch the checkout was on when this floor opened: a pull request's configured base. The
     // live branch is tried after it (see open-pull.ts). Freshening the checkout does not move this.
-    this.configuredBase = this.trees.currentBranch();
+    const configuredBase = this.trees.currentBranch();
     this.state = new WorkerStateStore(dataDir, {
       deskless,
       cols: DEFAULT_COLS,
@@ -322,7 +192,7 @@ export class WorkerManager {
       buildingKnown: (id) => !!this.building?.agents.known(id),
       heldDesk: (id) => !!this.holds?.desk(id),
     });
-    this.settings = new WorkerLaunchSettings(dataDir, {
+    const settings = new WorkerLaunchSettings(dataDir, {
       canHire: (info) => this.canHire?.(info) ?? true,
       isLeading: (id) => this.isLeading?.(id) ?? this.list().some((w) => w.lead === id),
       allowTools: () => this.allowTools,
@@ -352,7 +222,7 @@ export class WorkerManager {
       closing: () => this.closing,
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),
-      notePrompt: (w, text) => this.notePrompt(w, text),
+      notePrompt: (w, text) => this.turns.notePrompt(w, text),
       resume: (id, text) => this.resume(id, text),
       drops: this.drops,
     });
@@ -361,12 +231,12 @@ export class WorkerManager {
       closing: () => this.closing,
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),
-      setStatus: (w, status) => this.setStatus(w, status),
-      setup: (w, report) => this.setupHook(w, report),
-      refreshModel: (w) => this.refreshDroidModel(w),
-      syncBranch: (w) => this.syncBranch(w),
+      setStatus: (w, status) => this.turns.setStatus(w, status),
+      setup: (w, report) => this.turns.setupHook(w, report),
+      refreshModel: (w) => this.turns.refreshDroidModel(w),
+      syncBranch: (w) => this.workspace.syncBranch(w),
       tool: (id, refresh) => this.events.tool?.(id, refresh),
-      notePrompt: (w, text) => this.notePrompt(w, text),
+      notePrompt: (w, text) => this.turns.notePrompt(w, text),
       beforePrompt: (info) => this.beforePrompt?.(info),
       beforeStop: (info) => this.beforeStop?.(info),
       nextTurn: (info) => this.nextTurn?.(info),
@@ -377,84 +247,185 @@ export class WorkerManager {
       workers: () => this.workers.values(),
       accept: (w, event, payload, from) => this.hooks.accept(w, event, payload, from),
     });
+    const workerState = { workers: this.workers, emitUpdate: this.emitUpdate.bind(this), persist: this.persist.bind(this) };
+    this.pullRequests = createPullRequests({
+      ...workerState,
+      closing: () => this.closing,
+      configuredBase,
+      dir: this.dir,
+      forge: this.forge,
+      pulls: this.pulls,
+      syncBranch: (...args) => this.workspace.syncBranch(...args),
+      trees: this.trees,
+    });
+    this.workspace = createWorkspace({
+      ...workerState,
+      cwd: (...args) => this.cwd(...args),
+      dataDir,
+      dir: this.dir,
+      events: this.events,
+      plain: this.plain,
+      prompts: this.prompts,
+      resume: (...args) => this.resume(...args),
+      setupScript: this.setupScript,
+      trees: this.trees,
+    });
+    this.checkout = createFloorCheckout({
+      ...workerState,
+      buildingIdentity: (...args) => this.buildingIdentity(...args),
+      dir: this.dir,
+      events: this.events,
+      freshMain: () => this.freshMain?.(),
+      get: (...args) => this.get(...args),
+      pullList: () => this.pullList?.(),
+      trees: this.trees,
+    });
+    this.seating = createSeating({
+      ...workerState,
+      buildingIdentity: (...args) => this.buildingIdentity(...args),
+      capacity: this.capacity,
+      closing: () => this.closing,
+      dir: this.dir,
+      drops: this.drops,
+      events: this.events,
+      forge: this.forge,
+      freshBase: (...args) => this.checkout.freshBase(...args),
+      freshenCheckout: (...args) => this.checkout.freshenCheckout(...args),
+      get: (...args) => this.get(...args),
+      holds: () => this.holds,
+      launch: (...args) => this.sessionLaunch.launch(...args),
+      leadStart: (...args) => this.checkout.leadStart(...args),
+      list: (...args) => this.list(...args),
+      localDeskOccupied: (...args) => this.localDeskOccupied(...args),
+      makeWorkspace: (...args) => this.workspace.makeWorkspace(...args),
+      modelGate: (model) => this.modelGate?.(model),
+      notePrompt: (...args) => this.turns.notePrompt(...args),
+      officeDefault: () => this.officeDefault,
+      plain: this.plain,
+      planSetup: (...args) => this.workspace.planSetup(...args),
+      prompts: this.prompts,
+      selectingBranch: () => this.checkout.selectingBranch,
+      subagentContext: (info) => this.subagentContext?.(info),
+      trees: this.trees,
+      treesOf: (...args) => this.workspace.treesOf(...args),
+    });
+    this.forking = createWorkerFork({
+      ...workerState,
+      capacity: this.capacity,
+      closing: () => this.closing,
+      dir: this.dir,
+      holds: () => this.holds,
+      launch: (...args) => this.sessionLaunch.launch(...args),
+      modelGate: (model) => this.modelGate?.(model),
+      pickSeat: (...args) => this.pickSeat(...args),
+      plain: this.plain,
+      planSetup: (...args) => this.workspace.planSetup(...args),
+      selectingBranch: () => this.checkout.selectingBranch,
+      trees: this.trees,
+      treesOf: (...args) => this.workspace.treesOf(...args),
+      writeBrief: (...args) => this.workspace.writeBrief(...args),
+    });
+    this.lifecycle = createLifecycle({
+      ...workerState,
+      adopt: (...args) => this.terminal.adopt(...args),
+      asleep: (info) => this.asleep?.(info),
+      briefed: (...args) => this.seating.briefed(...args),
+      buildingIdentity: (...args) => this.buildingIdentity(...args),
+      checkLost: (...args) => this.workspace.checkLost(...args),
+      clearRepos: (...args) => this.workspace.clearRepos(...args),
+      closing: () => this.closing,
+      current: (...args) => this.workspace.current(...args),
+      dataDir,
+      delivery: this.delivery,
+      dir: this.dir,
+      dismissWorktrees: (...args) => this.workspace.dismissWorktrees(...args),
+      drops: this.drops,
+      events: this.events,
+      host: this.host,
+      launch: (...args) => this.sessionLaunch.launch(...args),
+      modelGate: (model) => this.modelGate?.(model),
+      notePrompt: (...args) => this.turns.notePrompt(...args),
+      startOfficeShell: () => this.officeShell?.start(),
+      prompt: (...args) => this.prompt(...args),
+      replaySpools: (...args) => this.replaySpools(...args),
+      scrollback: this.scrollback,
+      spool: this.spool,
+      subscribers: this.subscribers,
+      syncBranches: (...args) => this.syncBranches(...args),
+      trees: this.trees,
+      treesOf: (...args) => this.workspace.treesOf(...args),
+      viewers: this.viewers,
+    });
+    this.terminal = createTerminal({
+      ...workerState,
+      closing: () => this.closing,
+      command: (...args) => this.sessionLaunch.command(...args),
+      events: this.events,
+      resume: (...args) => this.resume(...args),
+      scrollback: this.scrollback,
+      setStatus: (...args) => this.turns.setStatus(...args),
+      subscribers: this.subscribers,
+      syncBranch: (...args) => this.workspace.syncBranch(...args),
+      viewers: this.viewers,
+    });
+    this.sessionLaunch = createSessionLaunch({
+      ...workerState,
+      agentArgs,
+      agentCmd,
+      agentPath: () => this.agentPath,
+      beforeLaunch: () => this.beforeLaunch?.(),
+      checkLost: (...args) => this.workspace.checkLost(...args),
+      closing: () => this.closing,
+      cwd: (...args) => this.cwd(...args),
+      denyTask: () => this.denyTask?.(),
+      follow: (...args) => this.terminal.follow(...args),
+      hook,
+      host: this.host,
+      newTerm: (...args) => this.terminal.newTerm(...args),
+      officeMcpOn: () => this.officeMcpOn?.(),
+      scrollback: this.scrollback,
+      sessionProvisioner: () => this.sessionProvisioner,
+      settings,
+      setupScript: this.setupScript,
+      shellIntegration: () => this.shellIntegration(),
+      sshApiKey: () => this.sshApiKey?.(),
+      startFailed: (...args) => this.terminal.startFailed(...args),
+      trees: this.trees,
+    });
+    this.turns = createWorkerTurns({
+      ...workerState,
+      cwd: (...args) => this.cwd(...args),
+      delivery: this.delivery,
+      droidSessions,
+      events: this.events,
+      hooks: this.hooks,
+      syncBranch: (...args) => this.workspace.syncBranch(...args),
+    });
+    this.sessionSettings = createSessionSettings({
+      ...workerState,
+      driveSetting: (id, want) => this.setting(id, want),
+      choose: (...args) => this.choose(...args),
+      modelGate: (model) => this.modelGate?.(model),
+    });
     this.state.restore(this.workers);
     this.scrollback.prune(new Set(this.workers.keys()));
     this.spool.prune();
     // The boss shell's drops live in the same folder and are not a worker's.
     this.drops.prune(new Set([...this.workers.keys(), OFFICE_SHELL_ID]));
-    for (const w of this.workers.values()) this.refreshDroidModel(w);
-    this.screenTimer = setInterval(() => this.flushScreens(), SCREEN_INTERVAL_MS);
-    this.watchTimer = setInterval(() => {
-      for (const w of this.workers.values()) this.watchFolder(w);
-    }, WATCH_MS);
-    this.statusTimer = setInterval(() => this.reconcile(), SCREEN_CHECK_MS);
-    this.saveTimer = setInterval(() => {
-      for (const w of this.workers.values()) if (w.unsaved) this.saveScrollback(w);
-    }, SAVE_SCROLLBACK_MS);
+    for (const w of this.workers.values()) this.turns.refreshDroidModel(w);
+    this.stopTimers = startWorkerTimers(this.workers, this.terminal, this.workspace.watchFolder, () => this.reconcile());
   }
 
-  /**
-   * Picks every worker whose terminal outlived the last office (a dev-server reload, an upgrade)
-   * back up where it is, mid-turn or not. Whoever else was at a desk when the office stopped (a
-   * restart, a crash) gets straight back to work, carrying on with whatever it was in the middle of.
-   * Call once, before anyone can walk in.
-   */
-  async start() {
-    if (this.closing) return;
-    await this.host.connect();
-    if (this.closing) return;
-    await Promise.all(
-      [...this.workers.values()].map(async (w) => {
-        if (w.info.remote) return;
-        const saved = w.saved;
-        w.saved = undefined;
-        const adopted = saved && (await this.host.attach(saved.ptyId));
-        if (adopted) {
-          if (this.workers.get(w.info.id) !== w || this.closing) adopted.pty.kill();
-          else {
-            this.adopt(w, adopted, saved);
-            // Its droid kept running while the office was down: what it said meanwhile, before any live hook.
-            this.spool.replay(w);
-            // Notices from the last office: typed in if it's at rest by now, else handed over by its hooks.
-            this.delivery.flushOutbox(w);
-          }
-        }
-        // A process that didn't make it: its spooled hooks are about a turn that's over.
-        else rmSync(this.spool.file(w.info.id), { force: true });
-      }),
-    );
-    // A hook that failed while this office was coming up (before its worker was picked back up) spooled meanwhile.
-    this.spoolTimer = setTimeout(() => this.replaySpools(), SPOOL_RECHECK_MS);
-    this.spoolTimer.unref();
-    // Before unclaimed sessions are ended, so a shell the host kept is not taken for a leftover.
-    if (this.officeShell) await this.officeShell.start();
-    // Terminals nobody saved a claim on (their worker was sent home as the office went down).
-    this.host.killUnclaimed();
-    // Whoever's worktree was deleted while the office was down stays asleep, marked lost, rather than failing to start.
-    for (const w of this.workers.values()) this.checkLost(w);
-    this.wakeAll();
-    // It may have switched branches while the office was down, its terminal still going.
-    void this.syncBranches();
+  start() {
+    return this.lifecycle.start();
   }
 
-  /**
-   * Fetches the branch a fresh worker starts from (the default branch, or the one the project is on;
-   * see freshMain), so it starts from what's on the forge now (see Worktrees.fetch). With `checkout`,
-   * for one hired into the project's checkout, which is only moved when freshMain is on. Undefined
-   * when there's nothing to wait for.
-   */
   fetchBase(checkout = false): Promise<void> | undefined {
-    const fresh = this.freshBase();
-    if (checkout && !fresh) return undefined;
-    return this.trees.fetch(fresh ? 'main' : 'checkout');
-  }
-
-  private freshBase(): boolean {
-    return !!this.trees.selectedBranch() || (this.freshMain?.() ?? false);
+    return this.checkout.fetchBase(checkout);
   }
 
   branchState() {
-    return { branches: this.trees.branches(), defaultBranch: this.trees.defaultBranch(), selectedBranch: this.trees.selectedBranch() };
+    return this.checkout.branchState();
   }
 
   get baseBranch(): string | undefined {
@@ -465,42 +436,12 @@ export class WorkerManager {
     return this.trees.selectedBranch();
   }
 
-  /** An explicit floor switch has the same no-data-loss and checkout-occupancy guards as a hire. */
-  async selectBranch(branch: string | null): Promise<string | undefined> {
-    if (this.selectingBranch) return 'A floor branch switch is already in progress';
-    if (branch !== null && (!this.trees.validBranch(branch) || !this.trees.branches().includes(branch))) return 'Choose an existing local or origin branch';
-    const target = branch ?? this.trees.defaultBranch();
-    if (!target) return 'This floor has no default branch';
-    this.selectingBranch = true;
-    try {
-      await this.trees.fetchRef(`origin/${target}`);
-      const r = this.freshenWith(false, target);
-      if (r.kept && r.branch !== target) return `Couldn't switch the floor to ${target}: ${r.kept}`;
-      this.trees.saveBranch(branch);
-      this.events.checkout?.(r.branch ?? target);
-      this.events.toast(`🌿 Floor branch set to ${target}${branch === null ? ' (repository default)' : ''}${r.kept ? `: ${r.kept}` : ''}`, 'info');
-      return undefined;
-    } catch (err) {
-      return `Couldn't switch the floor branch: ${(err as Error).message}`;
-    } finally {
-      this.selectingBranch = false;
-    }
+  selectBranch(branch: string | null): Promise<string | undefined> {
+    return this.checkout.selectBranch(branch);
   }
 
-  private selectingBranch = false;
-
-  /**
-   * Fetches what a subagent of `lead` starts from, independently of freshMain: the origin branch the
-   * lead picked, or the one its own HEAD is on, so a lead sitting on an old main doesn't hand it that.
-   */
   fetchStart(lead: string, from?: string): Promise<void> | undefined {
-    const boss = this.get(lead) ?? this.buildingIdentity(lead);
-    if (!boss) return undefined;
-    const cwd = boss.worktree ? path.join(this.dir, boss.worktree.path) : this.dir;
-    const where = existsSync(cwd) ? cwd : this.dir;
-    if (from !== undefined) return this.trees.fetchRef(from, where);
-    const branch = this.trees.resolve('HEAD', where)?.branch;
-    return branch ? this.trees.refresh(branch) : undefined;
+    return this.checkout.fetchStart(lead, from);
   }
 
   get resolvedAgent(): string | null {
@@ -629,13 +570,6 @@ export class WorkerManager {
     return false;
   }
 
-  /**
-   * Hires a worker at a desk. `repos` are other floors' repositories a worker in its own worktree
-   * works in too (see makeWorkspace).
-   * `lead` hires a subagent for that worker (see team.ts): it's told who hired it and how to report back.
-   * A subagent's worktree starts where its lead is, or from `from` (a branch, tag or commit) when the
-   * lead names one; nobody else's freshMain applies to it, and its checkout is never moved for it.
-   */
   spawn(
     deskId: string,
     by: string,
@@ -652,311 +586,20 @@ export class WorkerManager {
     branch?: string,
     ssh?: SshWorker,
   ): WorkerInfo | string {
-    if (ssh && (kind !== 'agent' || worktree || repos.length || lead !== undefined || from !== undefined || branch !== undefined)) return 'An SSH worker uses one existing remote folder, without worktrees or subagents';
-    if (ssh && images?.length) return 'Pictures are not available to SSH workers yet: send text, or paste the picture on the remote computer';
-    if (this.selectingBranch) return 'Wait for the floor branch switch to finish before hiring';
-    // Nobody picked a model: the office's default worker, model and effort included.
-    const picked = kind === 'agent' && model === undefined ? this.officeDefault : undefined;
-    if (picked) ({ model, effort } = picked);
-    const modelError = validateWorkerModel(kind, model);
-    if (modelError) return modelError;
-    const effortError = validateWorkerEffort(kind, effort);
-    if (effortError) return effortError;
-    const gated = kind === 'agent' ? this.modelGate?.(model) : undefined;
-    if (gated) return gated;
-    const seat = DESK_BY_ID.get(deskId);
-    if (!seat) return 'Unknown desk';
-    // Only this floor's occupants count: a seat the office picks avoids other floors' live workers
-    // before it gets here (pickSeat), while a seat someone names is theirs whatever other floors hold.
-    if (this.localDeskOccupied(deskId)) return `That ${seat.beanbag ? 'bean bag' : 'desk'} is taken`;
-    if (this.plain && worktree) return `${PLAIN_FLOOR}, so workers can't have worktrees`;
-    if (repos.length && (kind !== 'agent' || !worktree)) return 'Only a worker in its own worktree can work in other repositories too';
-    if (repos.length > MAX_REPOS) return `A worker can take on at most ${MAX_REPOS} other repositories`;
-    const fresh = !this.plain && this.freshBase();
-    let start: WorktreeStart = fresh ? 'main' : 'checkout';
-    if (from !== undefined && (lead === undefined || !worktree)) return 'Only a subagent in its own worktree starts from a branch its lead picks';
-    if (branch !== undefined && (lead === undefined || !worktree || repos.length)) return 'A named branch requires a subagent with one fresh worktree';
-    if (lead !== undefined) {
-      const boss = this.get(lead) ?? this.buildingIdentity(lead);
-      if (!boss) return 'Its lead has left';
-      if (boss.lead) return "A subagent can't hire subagents of its own";
-      if (kind !== 'agent') return 'A subagent is an agent at a desk or a bean bag';
-      if (worktree) {
-        const at = this.leadStart(boss, from);
-        if (typeof at === 'string') return at;
-        start = at;
-      }
-    }
-    const full = this.capacity?.full();
-    if (full) return full;
-    const sameFloorNames = [...this.workers.values()].map((w) => w.info.name).concat([...(this.holds?.names() ?? [])]);
-    const name = pickUniqueWorkerName(NAMES, sameFloorNames, this.holds?.liveNamesElsewhere?.() ?? [], this.holds?.allNamesElsewhere?.() ?? []);
-    const id = randomBytes(6).toString('hex');
-    let wt: WorkerInfo['worktree'];
-    let others: WorkerRepo[] | undefined;
-    if (!worktree && fresh && kind === 'agent' && lead === undefined && !ssh) this.freshenCheckout(name);
-    if (worktree) {
-      const slug = `${name.toLowerCase()}-${id.slice(0, 4)}`;
-      const made = repos.length ? this.makeWorkspace(slug, repos, start) : this.trees.create(slug, undefined, this.dir, start, branch);
-      if (typeof made === 'string') return made;
-      if ('repos' in made) {
-        ({ worktree: wt, repos: others } = made);
-        for (const note of made.notes) this.events.toast(`🌿 ${name}'s worktree of ${note}`, 'info', undefined, [{ id, repos: others }]);
-      } else {
-        const { note, ...ref } = made;
-        wt = ref;
-        if (note) this.events.toast(`🌿 ${name}'s worktree ${note}`, 'info');
-      }
-    }
-    const team = lead !== undefined ? this.formTeam(lead) : undefined;
-    const text = kind === 'agent' && images?.length ? withImages(prompt ?? '', this.drops.adopt(id, images)) : prompt?.trim();
-    // What the card shows when the prompt was pictures alone.
-    const shown = prompt?.trim() || (text ? 'See the attached images' : undefined);
-    const info: WorkerInfo = {
-      id,
-      kind,
-      model,
-      effort,
-      deskId,
-      name: kind === 'shell' ? `${name} 🐚` : name,
-      color: kind === 'shell' ? '#8d99ae' : COLORS[Math.floor(Math.random() * COLORS.length)],
-      status: 'starting',
-      acked: true,
-      createdBy: by,
-      createdAt: Date.now(),
-      prompt: kind === 'shell' ? undefined : shown,
-      worktree: wt,
-      repos: others,
-      ...(ssh ? { ssh } : {}),
-      cols: DEFAULT_COLS,
-      rows: DEFAULT_ROWS,
-      open: false,
-      activity: shown && kind !== 'shell' ? truncate(shown, 80) : prompt ? truncate(prompt, 80) : undefined,
-      ...(lead !== undefined ? { lead } : {}),
-      ...(team ? { team: memberBadge(team) } : {}),
-    };
-    const w = newWorker(info);
-    this.notePrompt(w, shown ?? '');
-    if (info.worktree) w.worktreeOwnership = Object.fromEntries(this.treesOf(info).map((t) => [t.dir, t.trees.ownership(t.ref.branch)]));
-    if (wt) w.setupPlan = this.planSetup(id, wt, others);
-    this.workers.set(id, w);
-    this.launch(w, this.briefed(w, kind === 'shell' ? undefined : text || undefined), undefined);
-    this.persist();
-    return info;
+    return this.seating.spawn(deskId, by, prompt, worktree, kind, model, effort, repos, lead, images, from, branch, ssh);
   }
 
-  /** A peer with a separate conversation and, on git floors, a private repository snapshot, between turns only. */
-  async fork(id: string, by: string, prompt?: string): Promise<WorkerInfo | string> {
-    if (this.closing || this.selectingBranch) return 'Wait for the office to finish restarting or switching branches';
-    const source = this.workers.get(id);
-    if (!source) return 'No such worker';
-    const modelError = this.modelGate?.(source.info.activeModel ?? source.info.model);
-    if (modelError) return modelError;
-    const why = forkRefusal(source.info);
-    if (why) return why;
-    const screen = source.term && readDroidScreen(screenRows(source.term));
-    if (screen === 'busy' || screen === 'asking') return 'Wait until its turn ends before forking';
-    if (source.launchPrompt || source.settingUp) return 'Wait for its first prompt and worktree setup to finish';
-    const full = this.capacity?.full();
-    if (full) return full;
-    const sourceDesk = DESK_BY_ID.get(source.info.deskId);
-    if (!sourceDesk) return 'The source desk is no longer on this floor';
-    const seat = this.pickSeat((desk) => nearestForkSeat(sourceDesk, desk));
-    if (!seat) return 'Every desk and bean bag on this floor is taken';
-    const sameFloorNames = [...this.workers.values()].map((w) => w.info.name).concat([...(this.holds?.names() ?? [])]);
-    const name = pickUniqueForkName(source.info.name, sameFloorNames, this.holds?.liveNamesElsewhere?.() ?? [], this.holds?.allNamesElsewhere?.() ?? []);
-    const twinId = randomBytes(6).toString('hex');
-    const slug = `fork-${twinId}`;
-    const many = !!source.info.repos?.length;
-    const originals = this.plain ? [] : source.info.worktree ? this.treesOf(source.info) : [{ name: path.basename(this.dir), dir: this.dir, trees: this.trees, ref: undefined }];
-    const made: { trees: Worktrees; ref: WorktreeRef }[] = [];
-    let primary: WorkerInfo['worktree'];
-    const others: WorkerRepo[] = [];
-    try {
-      for (const [i, original] of originals.entries()) {
-        const cwd = original.ref?.path ? path.resolve(original.dir, original.ref.path) : original.dir;
-        const wt = original.trees.fork(slug, cwd, many ? original.name : undefined, this.dir);
-        if (typeof wt === 'string') throw new Error(wt);
-        made.push({ trees: original.trees, ref: { ...wt, path: path.relative(original.dir, path.join(this.dir, wt.path)) } });
-        if (i === 0) primary = { ...wt, from: source.info.worktree?.from ?? wt.from };
-        else others.push({ ...source.info.repos![i - 1], ...wt, from: source.info.repos![i - 1].from ?? wt.from, pr: undefined });
-      }
-      if (many)
-        this.writeBrief(
-          primary!,
-          others.map((r) => ({ name: r.name, project: r.repo ?? r.name, from: r.from })),
-        );
-    } catch (err) {
-      const errors: string[] = [];
-      for (const m of made.reverse()) {
-        const result = await m.trees.sendHome(m.ref, 'all');
-        if (result.error) errors.push(result.error);
-      }
-      if (many) clearWorkspace(path.join(this.dir, WORKTREES_DIR, slug));
-      return `${(err as Error).message}${errors.length ? `; incomplete fork cleanup failed: ${errors.join('; ')}` : ''}`;
-    }
-    const text = prompt?.trim() || undefined;
-    const info: WorkerInfo = {
-      id: twinId,
-      kind: 'agent',
-      model: source.info.activeModel ?? source.info.model,
-      effort: source.info.activeModel ? source.info.activeEffort : source.info.effort,
-      deskId: seat.id,
-      name,
-      color: source.info.color,
-      status: 'starting',
-      acked: true,
-      createdBy: by,
-      createdAt: Date.now(),
-      prompt: text ?? source.info.prompt,
-      task: source.info.task ? { ...source.info.task } : undefined,
-      worktree: primary,
-      repos: many ? others : undefined,
-      forkedFrom: { workerId: id, name: source.info.name, sessionId: source.info.sessionId! },
-      cols: source.info.cols,
-      rows: source.info.rows,
-      open: false,
-    };
-    const w = newWorker(info);
-    w.pendingFork = { sessionId: source.info.sessionId!, prompt: text };
-    if (primary) {
-      w.worktreeOwnership = Object.fromEntries(this.treesOf(info).map((t) => [t.dir, t.trees.ownership(t.ref.branch)]));
-      w.setupPlan = this.planSetup(twinId, primary, info.repos, source.info);
-    }
-    this.workers.set(twinId, w);
-    // Persist the fork intent before starting a process, so a restart cannot attach to the parent's session.
-    this.persist();
-    this.launch(w, text, undefined);
-    return info;
+  fork(id: string, by: string, prompt?: string): Promise<WorkerInfo | string> {
+    return this.forking.fork(id, by, prompt);
   }
 
-  /** The team `leadId` leads, which it starts wearing the markings of with its first hire. */
-  private formTeam(leadId: string): TeamBadge | undefined {
-    const lead = this.workers.get(leadId);
-    if (!lead) {
-      const agent = this.buildingIdentity(leadId);
-      if (!agent) return undefined;
-      // A building agent sits on no floor: its team here wears what its subagents here already wear, else a look new to this floor.
-      const worn = [...this.workers.values()].find((w) => w.info.lead === leadId && w.info.team?.id === leadId)?.info.team;
-      return worn ? { ...worn, role: 'lead' } : leadBadge(agent, this.list());
-    }
-    const badge = leadBadge(
-      lead.info,
-      [...this.workers.values()].map((w) => w.info),
-    );
-    if (lead.info.team !== badge) {
-      lead.info.team = badge;
-      this.emitUpdate(lead);
-    }
-    return badge;
-  }
-
-  /**
-   * Where a subagent's worktree starts: `from` when its lead names it, else where the lead is (its
-   * own worktree's HEAD, or the checkout's for a lead in the checkout), so what the lead has
-   * committed is there. Says why not when `from` is nothing git knows.
-   */
-  private leadStart(lead: WorkerInfo, from: string | undefined): WorktreeStart | string {
-    const cwd = lead.worktree ? path.join(this.dir, lead.worktree.path) : this.dir;
-    const at = this.trees.resolve(from ?? 'HEAD', existsSync(cwd) ? cwd : this.dir);
-    if (at) return from === undefined ? this.trees.caughtUp(at) : at;
-    return from === undefined ? `${lead.name}'s checkout has no commit to start from` : `There's no branch, tag or commit called ${from} here`;
-  }
-
-  /**
-   * A fresh worker without a worktree starts in the project's checkout: it's brought to the latest
-   * of the default branch first, unless someone else is working there or it holds work that a branch
-   * switch would get in the way of (see Worktrees.freshen). Toasts what happened when it's news.
-   */
-  private freshenCheckout(name: string) {
-    const r = this.freshenWith(this.trees.delivered(this.pullList?.() ?? []));
-    if (r.switchedFrom) {
-      this.events.checkout?.(r.branch ?? r.main ?? '');
-      this.events.toast(`🌿 Switched the checkout from ${r.switchedFrom} to ${r.main} for ${name}`, 'info');
-    }
-    if (r.kept) this.events.toast(`🌿 ${name} starts on ${r.branch ?? 'the checkout'} as it is, not the latest ${r.main}: ${r.kept}`, 'info');
-  }
-
-  /**
-   * Worktrees.freshen with who's in the checkout sorted out: workers mid-turn block it;
-   * workers at rest only block leaving a branch they may come back to, which they don't once its
-   * work has landed (`delivered`).
-   */
-  private freshenWith(delivered: boolean, target?: string) {
-    const there = [...this.workers.values()].filter((w) => w.pty && !w.info.worktree && !w.info.ssh);
-    const active = there.filter((w) => isBusy(w.info.status)).map((w) => w.info.name);
-    const resting = delivered ? [] : there.filter((w) => !isBusy(w.info.status)).map((w) => w.info.name);
-    return this.trees.freshen(active, resting, target);
-  }
-
-  /**
-   * Puts the project's checkout back on the latest default branch once the branch it's on has merged,
-   * so the next worker hired starts from there even when whoever merged it never switched back (or a
-   * person merged it on the forge). Called when the pull request list comes in. Quiet when it has to
-   * leave the checkout alone (it looks again with the next list), and does nothing with *Latest main*
-   * off. Never touches a branch whose work hasn't landed, uncommitted changes, or a worker mid-turn.
-   */
-  async settleCheckout(): Promise<void> {
-    if (this.settling || this.selectingBranch || !this.freshBase()) return;
-    const landed = () => this.trees.delivered(this.pullList?.() ?? []);
-    if (!landed()) return;
-    this.settling = true;
-    try {
-      await this.trees.fetch('main');
-      if (this.selectingBranch) return;
-      if (!landed()) return;
-      const r = this.freshenWith(true);
-      if (!r.switchedFrom) return;
-      this.events.checkout?.(r.branch ?? r.main ?? '');
-      this.events.toast(`🌿 Switched the checkout from ${r.switchedFrom} to ${r.main}: its pull request merged`, 'info');
-    } finally {
-      this.settling = false;
-    }
-  }
-
-  /**
-   * The plan that makes a new worker's worktrees ready (each repository's own, across repositories),
-   * written for its terminal to run; nothing when no step has anything to do.
-   */
-  private planSetup(id: string, wt: Worktree, others: WorkerRepo[] | undefined, source?: WorkerInfo): string | undefined {
-    if (!this.setupScript) return undefined;
-    try {
-      const many = !!others?.length;
-      const steps = [
-        setupStep(source?.worktree ? path.join(this.dir, source.worktree.path) : this.dir, path.join(this.dir, wt.path), this.dataDir, many ? path.basename(wt.path) : undefined),
-        ...(others ?? []).map((r, i) => setupStep(source?.repos?.[i] ? path.join(this.dir, source.repos[i].path) : r.dir, path.join(this.dir, r.path), path.join(r.dir, '.droid-office'), r.name)),
-      ].filter((s): s is SetupStep => !!s);
-      return steps.length ? writePlan(this.dataDir, id, steps) : undefined;
-    } catch {
-      return undefined;
-    }
+  settleCheckout(): Promise<void> {
+    return this.checkout.settleCheckout();
   }
 
   /** Why nobody can be hired anywhere in the office right now (its worker limit), if so. */
   full(): string | undefined {
     return this.capacity?.full();
-  }
-
-  /**
-   * A first prompt with what the agent is told ahead of it, for a session starting from nothing: a
-   * subagent who hired it and how to report back. What shows on
-   * its card is the prompt alone.
-   */
-  private briefed(w: Worker, prompt: string | undefined): string | undefined {
-    if (!prompt) return prompt;
-    const lead = w.info.lead ? (this.get(w.info.lead) ?? this.buildingIdentity(w.info.lead)) : undefined;
-    if (!lead) return prompt;
-    const wt = w.info.worktree;
-    const where = wt
-      ? `Your session starts in your own git worktree, ${path.join(this.dir, wt.path)}, on the branch ${wt.branch} made for this task from ${wt.from ?? wt.base.slice(0, 7)}.`
-      : this.plain
-        ? "Your session starts in the floor's folder, which isn't a git checkout and which other people and workers use too: don't undo or overwrite anyone else's files."
-        : "Your session starts in the project's main checkout, which other people and workers use too: don't switch branches, stash, reset or commit in it unless your task says to.";
-    const template = this.prompts?.text('subagent.brief') ?? PROMPTS['subagent.brief'].text;
-    const brief = officePrompt(this.prompts, 'subagent.brief', { name: w.info.name, lead: lead.name, where, ...forgeVars(this.forge), ...workerMessageVars(prompt) });
-    const taskBrief = placeholders(template).includes('text') ? brief : `${brief}\n\n${prompt}`;
-    const context = this.subagentContext?.(w.info);
-    return context ? `${taskBrief}\n\n${context}` : taskBrief;
   }
 
   /** The end of a worker's terminal as plain text, its scrollback included: what a lead reads of its subagent. */
@@ -967,13 +610,8 @@ export class WorkerManager {
     return term ? plainTail(term, lines) : undefined;
   }
 
-  /** Keep a PR opened through Office MCP on the worker card and across restarts. */
   recordPull(id: string, pr: PullRef) {
-    const w = this.workers.get(id);
-    if (!w || this.closing) return;
-    w.info.pr = pr;
-    this.emitUpdate(w);
-    this.persist();
+    return this.pullRequests.recordPull(id, pr);
   }
 
   /** The card over a worker's head, until its own sign writer has something better (a subagent's title from its lead). */
@@ -995,205 +633,20 @@ export class WorkerManager {
     this.persist();
   }
 
-  /**
-   * The workspace of a worker across repositories: `.droid-office/worktrees/<slug>`, with a worktree of
-   * this floor's project and of each of `repos` in it, all on office/<slug>, and a brief for the agent
-   * (the 'worker.repos' prompt, as AGENTS.md). All or nothing: when one repository
-   * can't have its worktree, the ones already made are taken out again.
-   */
-  private makeWorkspace(slug: string, repos: RepoSource[], start: WorktreeStart = 'checkout'): { worktree: NonNullable<WorkerInfo['worktree']>; repos: WorkerRepo[]; notes: string[] } | string {
-    // A branch can only be checked out once per repository, and two floors can be checkouts of the same one.
-    const seen = new Map<string, string>();
-    const own = this.trees.commonDir();
-    if (!own) return "This floor's project isn't a git checkout";
-    seen.set(own, "this floor's project");
-    for (const r of repos) {
-      const common = new Worktrees(r.dir).commonDir();
-      if (!common) return `${r.name} isn't a git checkout`;
-      const twin = seen.get(common);
-      if (twin) return `${r.name} is the same repository as ${twin}`;
-      seen.set(common, r.name);
-    }
-    const names = workspaceNames([this.dir, ...repos.map((r) => r.dir)]);
-    const made: { trees: Worktrees; ref: WorktreeRef }[] = [];
-    const fail = (why: string) => {
-      // Fresh branches with nothing on them: nothing is lost taking them out again.
-      void (async () => {
-        for (const m of made.reverse()) await m.trees.sendHome(m.ref, 'all');
-        clearWorkspace(path.join(this.dir, WORKTREES_DIR, slug));
-      })();
-      return why;
-    };
-    const first = this.trees.create(slug, names[0], this.dir, start);
-    if (typeof first === 'string') return fail(first);
-    const { note, ...primary } = first;
-    const notes = note ? [`${names[0]} ${note}`] : [];
-    made.push({ trees: this.trees, ref: primary });
-    const others: WorkerRepo[] = [];
-    for (const [i, r] of repos.entries()) {
-      const trees = new Worktrees(r.dir);
-      // A commit names this repository's history alone: the others start from their own branch.
-      const wt = trees.create(slug, names[i + 1], this.dir, typeof start === 'object' ? 'checkout' : start);
-      if (typeof wt === 'string') return fail(`${r.name}: ${wt}`);
-      if (wt.note) notes.push(`${names[i + 1]} ${wt.note}`);
-      made.push({ trees, ref: { ...wt, path: path.relative(r.dir, path.join(this.dir, wt.path)) } });
-      others.push({ floor: r.floor, name: names[i + 1], repo: r.repo, dir: r.dir, path: wt.path, branch: wt.branch, base: wt.base, from: wt.from });
-    }
-    try {
-      this.writeBrief(
-        primary,
-        repos.map((r, i) => ({ name: names[i + 1], project: r.repo ?? r.name, from: others[i].from })),
-      );
-    } catch (err) {
-      return fail(`Could not write the workspace's brief: ${(err as Error).message}`);
-    }
-    return { worktree: primary, repos: others, notes };
-  }
-
-  /**
-   * The brief in the workspace of a worker across repositories, which folder is which project (the
-   * 'worker.repos' prompt), as AGENTS.md. `primary` is its own floor's worktree, in the
-   * workspace like `others`. Throws when it can't be written.
-   */
-  private writeBrief(primary: { path: string; branch: string; from?: string }, others: { name: string; project: string; from?: string }[]) {
-    const home = originRepo(this.dir) ?? path.basename(this.dir);
-    const line = (folder: string, project: string, from?: string, extra = '') => `- \`${folder}/\`: ${project}${from ? `, cut from ${from}` : ''}${extra}`;
-    const brief = officePrompt(this.prompts, 'worker.repos', {
-      branch: primary.branch,
-      home,
-      repos: [line(path.basename(primary.path), home, primary.from, " (this floor's project)"), ...others.map((o) => line(o.name, o.project, o.from))].join('\n'),
-    });
-    for (const file of WORKSPACE_FILES) writeFileSync(path.join(this.dir, path.dirname(primary.path), file), `${brief.trim()}\n`);
-  }
-
-  /**
-   * Starts a worker that isn't running again, carrying on its session, with `prompt` as its next
-   * message and any staged pictures listed after it.
-   */
   resume(id: string, prompt?: string, images?: readonly string[]): string | undefined {
-    if (this.buildingIdentity(id)) return prompt ? this.prompt(id, prompt) : 'A building agent is not started from a floor';
-    const w = this.workers.get(id);
-    if (!w) return 'No such worker';
-    if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (w.pty || w.sshPreparing || w.provisioning) return 'Worker is already running';
-    const modelError = w.info.kind === 'agent' ? this.modelGate?.(w.info.activeModel ?? w.info.model) : undefined;
-    if (modelError) return modelError;
-    if (this.checkLost(w, true)) return lostMessage(w.info);
-    clockWork(w.info, 'starting');
-    w.info.status = 'starting';
-    w.info.exitCode = undefined;
-    const text = images?.length ? withImages(prompt ?? '', this.drops.adopt(id, images)) : prompt;
-    // A subagent with no session to carry on starts over, so it needs telling what it's for again.
-    const first = w.info.sessionId ? text : this.briefed(w, text);
-    const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
-    if (shown) {
-      w.info.activity = truncate(shown, 80);
-      this.notePrompt(w, shown);
-    }
-    // Cut off mid-turn by a restart: it gets on with it, as whoever was watching would have told it to.
-    const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
-    w.interrupted = false;
-    this.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId);
-    return undefined;
+    return this.lifecycle.resume(id, prompt, images);
   }
 
-  /**
-   * Starts an agent that has no desk, under a fixed id (the Orchestrator, in its own manager). Its first
-   * prompt is typed in once its droid is ready.
-   */
   spawnDeskless(id: string, name: string, color: string, by: string, prompt: string, model?: string, effort?: AgentEffort, images?: readonly string[]): WorkerInfo | string {
-    if (this.closing) return 'The office is closing';
-    if (this.workers.has(id)) return 'Already started';
-    const modelError = validateWorkerModel('agent', model) ?? validateWorkerEffort('agent', effort) ?? this.modelGate?.(model);
-    if (modelError) return modelError;
-    const typed = prompt.replace(/\r\n?/g, '\n').trim();
-    const text = images?.length ? withImages(typed, this.drops.adopt(id, images)) : typed;
-    if (!text) return 'Empty prompt';
-    const shown = withoutReminders(typed) || 'See the attached images';
-    const info: WorkerInfo = {
-      id,
-      kind: 'agent',
-      model,
-      effort,
-      deskId: '',
-      name,
-      color,
-      status: 'starting',
-      acked: true,
-      createdBy: by,
-      createdAt: Date.now(),
-      prompt: shown,
-      cols: DEFAULT_COLS,
-      rows: DEFAULT_ROWS,
-      open: false,
-      activity: truncate(shown, 80),
-    };
-    const w = newWorker(info);
-    this.notePrompt(w, shown);
-    this.workers.set(id, w);
-    this.launch(w, text, undefined);
-    this.persist();
-    return info;
+    return this.seating.spawnDeskless(id, name, color, by, prompt, model, effort, images);
   }
 
-  /** Stops a worker's process (or cancels in-flight provisioning) and keeps it, conversation and all, to resume later. */
   halt(id: string): boolean {
-    const w = this.workers.get(id);
-    const proc = w?.pty;
-    if (!w || (!proc && !w.provisioning)) return false;
-    w.pty = undefined;
-    if (w.provisioning) {
-      w.provisioning = false;
-      w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
-    }
-    w.launchPrompt = undefined;
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    w.inFlight.clear();
-    w.activeTool.clear();
-    w.sentQueue = [];
-    w.queued = 0;
-    try {
-      proc?.kill();
-    } catch {
-      // already gone
-    }
-    clockWork(w.info, 'exited');
-    w.info.status = 'exited';
-    w.info.acked = true;
-    w.currentTool = undefined;
-    w.completedTool = undefined;
-    delete w.info.ask;
-    this.emitUpdate(w);
-    this.persist();
-    return true;
+    return this.lifecycle.halt(id);
   }
 
-  /** Stops a worker and forgets it and its conversation, but not who it leads: a new conversation for the same agent. */
   forget(id: string): boolean {
-    const w = this.workers.get(id);
-    if (!w) return false;
-    this.workers.delete(id);
-    this.subscribers.delete(id);
-    this.viewers.delete(id);
-    const proc = w.pty;
-    w.pty = undefined;
-    w.provisioning = false;
-    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    w.inFlight.clear();
-    clearTimeout(w.outboxTimer);
-    try {
-      proc?.kill();
-    } catch {
-      // already gone
-    }
-    w.term?.dispose();
-    this.scrollback.remove(id);
-    this.drops.remove(id);
-    rmSync(this.spool.file(id), { force: true });
-    this.events.remove(id, false, w.info.repos, w.info.kind);
-    this.persist();
-    return true;
+    return this.lifecycle.forget(id);
   }
 
   /** The model and effort an agent runs on from its next launch; a running one keeps its current process until then. */
@@ -1247,9 +700,8 @@ export class WorkerManager {
     return (w?.pty || w?.provisioning) && token && safeEq(token, w.hookToken) ? w.info : undefined;
   }
 
-  /** Starts every worker that isn't running: nobody should be found asleep at their desk. */
   wakeAll() {
-    for (const w of this.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !this.asleep?.(w.info)) this.resume(w.info.id);
+    return this.lifecycle.wakeAll();
   }
 
   /** Keeps a terminal drop on the worker's machine and returns the path the terminal should type. */
@@ -1266,425 +718,52 @@ export class WorkerManager {
     return this.workers.has(id) ? this.drops.picture(id, name) : undefined;
   }
 
-  /** Normal hits only open terminals in the client. A fully charged shot dismisses immediately. */
   shoot(id: string, superShot = false): string | undefined {
-    const w = this.workers.get(id);
-    if (!w) return 'No such worker';
-    if (this.closing) return 'The office is closing';
-    if (!superShot) return undefined;
-    void this.kill(id, undefined, undefined, undefined, true).then(
-      ({ note, error }) => {
-        if (note) this.events.toast(note, 'info', id, [w.info]);
-        if (error) this.events.toast(error, 'warn', id, [w.info]);
-      },
-      (err: Error) => this.events.toast(`Couldn't dismiss ${w.info.name}: ${err.message}`, 'warn', id, [w.info]),
-    );
-    return undefined;
+    return this.lifecycle.shoot(id, superShot);
   }
 
-  /** MCP's opt-in cleanup preflights before dismissing and never forces removal. */
-  async dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
-    const w = this.workers.get(id);
-    if (!w) return { error: 'Worker is no longer on this floor' };
-    if (!pruneWorktree) return this.kill(id, 'keep');
-    if (!w.info.worktree) return { error: 'Refusing to prune the main checkout; this worker has no worktree' };
-    if (w.info.status === 'working' || w.info.status === 'starting' || w.info.status === 'needs_input') return { error: 'Wait for the worker to finish before pruning its worktree' };
-    const trees = this.treesOf(w.info);
-    for (const t of trees) {
-      const abs = t.ref.path && path.resolve(t.dir, t.ref.path);
-      if (!abs || !this.trees.owns(abs)) return { error: 'Refusing to prune a worktree outside the owning office' };
-      const state = await t.trees.inspect(t.ref);
-      if (!state.exists || state.error || state.dirty) return { error: 'Refusing to prune an unavailable or dirty worktree; commit changes or keep it' };
-    }
-    if (this.workers.get(id) !== w || ['working', 'starting', 'needs_input'].includes(w.info.status)) return { error: 'Worker changed during cleanup checks; read status before retrying' };
-    // Stop the PTY before removal. Keep the existing cleanup path from ever forcing deletion.
-    await this.kill(id, 'keep');
-    const results = [];
-    for (const t of trees) results.push(await t.trees.removeClean(t.ref, keepBranch, this.dir, w.worktreeOwnership?.[t.dir]));
-    const errors = results.flatMap((r) => (r.error ? [r.error] : []));
-    return errors.length ? { error: `Worker dismissed, but worktree cleanup refused: ${errors.join('; ')}` } : { note: results.map((r) => r.note).join('; ') };
+  dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
+    return this.lifecycle.dismissTeam(id, pruneWorktree, keepBranch);
   }
 
-  /**
-   * Sends a worker home. For one with its own worktree, `cleanup` says what becomes of it; with no
-   * choice given, the worktree and branch go only when they hold no work, where `landed` (its merged
-   * pull request's head commit) is work delivered. Resolves once that's done, with a line for the team
-   * about the worktree.
-   */
-  async kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>, shot = false): Promise<{ note?: string; error?: string }> {
-    const w = this.workers.get(id);
-    if (!w) return {};
-    this.workers.delete(id);
-    this.subscribers.delete(id);
-    this.viewers.delete(id);
-    const proc = w.pty;
-    w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
-    w.provisioning = false;
-    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    w.inFlight.clear();
-    clearTimeout(w.outboxTimer);
-    try {
-      proc?.kill();
-    } catch {
-      // already gone
-    }
-    w.term?.dispose();
-    this.scrollback.remove(id);
-    this.drops.remove(id);
-    if (w.info.kind === 'agent') {
-      try {
-        rmSync(path.join(this.dataDir, `system-${id}.md`), { force: true });
-        rmSync(this.spool.file(id), { force: true });
-        if (w.info.model !== undefined || w.info.effort !== undefined) rmSync(path.join(this.dataDir, `droid-${id}.json`), { force: true });
-      } catch {
-        // a leftover overlay is harmless: the next launch rewrites it
-      }
-    }
-    this.events.remove(id, shot, w.info.repos, w.info.kind);
-    // Its subagents stay at their desks, working for nobody now.
-    for (const sub of this.workers.values()) {
-      if (sub.info.lead !== id) continue;
-      delete sub.info.lead;
-      this.emitUpdate(sub);
-    }
-    this.persist();
-    if (!w.info.worktree) return {};
-    if (shot) return this.dismissWorktrees(w);
-    // On the branch its work is on, should it have switched since it last came to rest.
-    const wt = await this.current(w.info.worktree);
-    const name = w.info.name;
-    if (w.info.repos?.length) return this.clearRepos(w.info, cleanup, landed, landedRepos);
-    if (!cleanup) {
-      const work = describeWork(await this.trees.inspect(wt, landed));
-      if (work) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — it has ${work}` };
-      cleanup = 'all';
-    }
-    if (cleanup === 'keep') return { note: `Kept ${name}'s worktree and branch ${wt.branch}` };
-    const sent = await this.trees.sendHome(wt, cleanup);
-    if (sent.error) return { error: `Couldn't delete ${name}'s worktree: ${sent.error}` };
-    return { note: `Deleted ${name}'s ${sent.note}` };
+  kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>, shot = false): Promise<{ note?: string; error?: string }> {
+    return this.lifecycle.kill(id, cleanup, landed, landedRepos, shot);
   }
 
-  private async dismissWorktrees(w: Worker): Promise<{ note?: string; error?: string }> {
-    let trees: ReturnType<WorkerManager['treesOf']>;
-    try {
-      trees = this.treesOf(w.info);
-    } catch (err) {
-      return { error: `Couldn't delete ${w.info.name}'s worktrees: ${(err as Error).message}` };
-    }
-    const errors = (
-      await Promise.all(
-        trees.map(async (t) => {
-          try {
-            const error = await t.trees.dismiss(t.ref, this.dir, w.worktreeOwnership?.[t.dir]);
-            return error && `${t.name}: ${error}`;
-          } catch (err) {
-            return `${t.name}: ${(err as Error).message}`;
-          }
-        }),
-      )
-    ).filter((e): e is string => !!e);
-    if (errors.length) return { error: `Couldn't delete all of ${w.info.name}'s worktrees: ${errors.join('; ')}` };
-    if (w.info.repos?.length) clearWorkspace(path.join(this.dir, workspaceOf(w.info)!));
-    return { note: `Deleted ${w.info.name}'s worktrees and owned branches` };
+  holdsWork(id: string, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<boolean> {
+    return this.workspace.holdsWork(id, landed, landedRepos);
   }
 
-  /** Sending home a worker across repositories: what `kill` does with a worktree, for each of its worktrees, and then its workspace. */
-  private async clearRepos(info: WorkerInfo, cleanup: WorktreeCleanup | undefined, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
-    const trees = this.treesOf(info, landed, landedRepos);
-    const { name } = info;
-    const branch = info.worktree!.branch;
-    const where = trees.map((t) => t.name).join(', ');
-    if (!cleanup) {
-      const held = (await Promise.all(trees.map(async (t) => ({ name: t.name, work: describeWork(await t.trees.inspect(t.ref, t.landed)) })))).filter((t) => t.work);
-      if (held.length) return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where} — ${held.map((t) => `${t.name} has ${t.work}`).join('; ')}` };
-      cleanup = 'all';
-    }
-    if (cleanup === 'keep') return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where}` };
-    const sent = await Promise.all(trees.map(async (t) => ({ name: t.name, ...(await t.trees.sendHome(t.ref, cleanup)) })));
-    const errors = sent.filter((t) => t.error).map((t) => `${t.name}: ${t.error}`);
-    if (errors.length) return { error: `Couldn't delete all of ${name}'s worktrees: ${errors.join('; ')}` };
-    clearWorkspace(path.join(this.dir, workspaceOf(info)!));
-    return { note: reposHomeNote(name, branch, where, sent) };
+  inspectWorktree(id: string): Promise<WorktreeState | undefined> {
+    return this.workspace.inspectWorktree(id);
   }
 
-  /**
-   * Each worktree a worker across repositories has, its own floor's first: its folder in the
-   * workspace, git plumbing for its repository, its worktree in that repository's terms, and the
-   * commit its merged pull request delivered, when known.
-   */
-  private treesOf(info: WorkerInfo, landed?: string, landedRepos?: Record<string, string | undefined>): { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string }[] {
-    const wt = info.worktree!;
-    return [
-      { name: path.basename(wt.path), dir: this.dir, trees: this.trees, ref: wt, landed },
-      ...(info.repos ?? []).map((r) => ({
-        name: r.name,
-        dir: r.dir,
-        trees: new Worktrees(r.dir),
-        ref: { path: path.relative(r.dir, path.join(this.dir, r.path)), branch: r.branch, base: r.base },
-        landed: landedRepos?.[r.floor],
-      })),
-    ];
+  syncBranches(): Promise<void> {
+    return this.workspace.syncBranches();
   }
 
-  /**
-   * Whether any worktree of a worker across repositories holds work its merged pull requests didn't
-   * deliver (`landed` and `landedRepos`, as for kill): then it doesn't go home by itself yet.
-   */
-  async holdsWork(id: string, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<boolean> {
-    const info = this.workers.get(id)?.info;
-    if (!info?.worktree) return false;
-    const states = await Promise.all(this.treesOf(info, landed, landedRepos).map(async (t) => describeWork(await t.trees.inspect(t.ref, t.landed))));
-    return states.some(Boolean);
+  rebuild(id: string): Promise<{ rebuilt?: boolean; note?: string; error?: string }> {
+    return this.workspace.rebuild(id);
   }
 
-  /** What a worker's worktree holds, so whoever sends it home knows what deleting it would lose. */
-  async inspectWorktree(id: string): Promise<WorktreeState | undefined> {
-    const w = this.workers.get(id);
-    const info = w?.info;
-    if (!w || !info?.worktree) return undefined;
-    if (!info.repos?.length) {
-      await this.syncBranch(w);
-      return this.trees.inspect(info.worktree);
-    }
-    const repos = await Promise.all(this.treesOf(info).map(async (t) => ({ name: t.name, state: await t.trees.inspect(t.ref) })));
-    const sum = (k: 'dirty' | 'ahead' | 'unpushed') => repos.reduce((n, r) => n + r.state[k], 0);
-    const errors = repos.filter((r) => r.state.error).map((r) => `${r.name}: ${r.state.error}`);
-    return { exists: repos.every((r) => r.state.exists), dirty: sum('dirty'), ahead: sum('ahead'), unpushed: sum('unpushed'), error: errors.length ? errors.join('; ') : undefined, repos };
-  }
-
-  /** Every worker's worktree branch, looked at again (see syncBranch): for when new pull requests may have come in. */
-  async syncBranches(): Promise<void> {
-    if (!this.plain) {
-      const live = readHeadBranch(this.dir);
-      if (live.found && live.branch) this.events.checkout?.(live.branch);
-    }
-    await Promise.all([...this.workers.values()].map((w) => this.syncBranch(w)));
-  }
-
-  /**
-   * Keeps `worktree.branch` on the branch the worktree is actually on. Agents often make their own
-   * (`git checkout -b fix-x`, because the task or the repo's instructions say to) and open the pull
-   * request from there, and the PR badge, O at the desk and sending it home go by it. A worker across
-   * repositories keeps the branch it was given in each (see openPrs).
-   */
-  private async syncBranch(w: Worker): Promise<void> {
-    const wt = w.info.worktree;
-    if (!wt || w.info.repos?.length) return;
-    const now = await this.current(wt);
-    // Sent home meanwhile, or another look got there first.
-    if (now === wt || this.workers.get(w.info.id) !== w || w.info.worktree !== wt) return;
-    w.info.worktree = now;
-    this.emitUpdate(w);
-    this.persist();
-  }
-
-  /** A worktree on the branch it's on now (see Worktrees.followed); the same one when nothing moved. */
-  private async current(wt: Worktree): Promise<Worktree> {
-    const now = await this.trees.followed(wt);
-    if (now === wt) return wt;
-    return { ...wt, branch: now.branch, made: now.made };
-  }
-
-  /**
-   * Whether the folder a worker works in (its worktree, or its workspace across repositories) is gone:
-   * deleted outside the office. It's then marked lost (WorkerInfo.lost) for whoever comes to its desk,
-   * instead of failing to start over and over; once the folder is back, it isn't any more.
-   */
-  private checkLost(w: Worker, recheck = false): boolean {
-    const { info } = w;
-    if (!info.worktree || existsSync(this.cwd(info))) {
-      if (info.lost) {
-        info.lost = undefined;
-        this.emitUpdate(w);
-      }
-      return false;
-    }
-    // Where its branch is only changes by hand: looked at again when someone tries to start it.
-    if (info.lost && !recheck) return true;
-    const branch = this.trees.branchState(info.worktree.branch);
-    if (branch !== info.lost?.branch) {
-      info.lost = { branch };
-      this.emitUpdate(w);
-    }
-    return true;
-  }
-
-  /**
-   * Every so often: a worktree deleted under a worker marks it lost, and one put back by hand
-   * (`git worktree add` at the same place) sets an asleep worker back to work.
-   */
-  private watchFolder(w: Worker) {
-    if (!w.info.worktree || w.rebuilding) return;
-    const was = !!w.info.lost;
-    if (!this.checkLost(w) && was && !w.pty) this.resume(w.info.id);
-  }
-
-  /**
-   * Puts a lost worker's worktree back where it was (see Worktrees.restore) and starts it again,
-   * carrying on its conversation; across repositories, each worktree that's gone and the workspace's
-   * brief.
-   * Resolves to whether it `rebuilt` anything, with a note on where a branch came back from (or why
-   * there was nothing to do), or to what went wrong.
-   */
-  async rebuild(id: string): Promise<{ rebuilt?: boolean; note?: string; error?: string }> {
-    const w = this.workers.get(id);
-    if (!w) return { error: 'No such worker' };
-    const { info } = w;
-    if (!info.worktree) return { error: `${info.name} works in the main checkout` };
-    if (w.rebuilding) return {};
-    const folder = this.cwd(info);
-    const wasLost = !!info.lost || this.checkLost(w);
-    const froms: string[] = [];
-    if (!existsSync(folder)) {
-      const across = !!info.repos?.length;
-      w.rebuilding = true;
-      try {
-        for (const t of this.treesOf(info)) {
-          if (t.ref.path && existsSync(path.resolve(t.dir, t.ref.path))) continue;
-          const r = await t.trees.restore(t.ref);
-          const which = across ? `${t.name}'s ` : '';
-          if ('error' in r) return { error: `Couldn't rebuild ${info.name}'s worktree${across ? ` of ${t.name}` : ''}: ${r.error}` };
-          if (r.from === 'origin') froms.push(`${which}${t.ref.branch} came back from origin`);
-          if (r.from === 'gone') froms.push(`${which}${t.ref.branch} was deleted too, so it starts again from where it began`);
-        }
-        if (across) {
-          try {
-            this.writeBrief(
-              info.worktree,
-              info.repos!.map((r) => ({ name: r.name, project: r.repo ?? r.name, from: r.from })),
-            );
-          } catch {
-            // The worktrees are what it needs; the brief only says which folder is which.
-          }
-        }
-      } finally {
-        w.rebuilding = false;
-      }
-    }
-    if (wasLost && !this.checkLost(w)) this.restartIn(w);
-    if (!wasLost) {
-      if (!w.pty) this.resume(id);
-      return { note: `${info.name}'s worktree is already there` };
-    }
-    return { rebuilt: true, note: froms.join('; ') || undefined };
-  }
-
-  /**
-   * Starts a worker in its folder again: an asleep one wakes up, and one whose process was left running
-   * in the folder deleted from under it starts over in the new one, carrying on its conversation.
-   */
-  private restartIn(w: Worker) {
-    const proc = w.pty;
-    if (proc) {
-      if (midTurn(w)) w.interrupted = true;
-      // Gone before it exits, so the exit handler knows it was the office and stays quiet.
-      w.pty = undefined;
-      try {
-        proc.kill();
-      } catch {
-        // already gone
-      }
-    }
-    this.resume(w.info.id);
-  }
-
-  /**
-   * Marks one connection as viewing a worker without streaming its raw terminal (Thread view). Without
-   * `watch` (a share link's guest) it is not the owner looking: the worker is neither open nor seen.
-   */
   open(id: string, clientId: string, watch = true): boolean {
-    const w = this.workers.get(id);
-    if (!w) return false;
-    this.unsubscribeStream(id, clientId);
-    if (!watch) return true;
-    this.addViewer(id, clientId);
-    this.acknowledgeOpen(w);
-    return true;
+    return this.terminal.open(id, clientId, watch);
   }
 
-  /**
-   * Subscribes one connection to a worker's terminal; opening it acknowledges its wait for attention.
-   * Without `watch` (a share link's guest) it only streams: the worker is neither open nor seen.
-   */
   attach(id: string, clientId: string, watch = true): TerminalSnapshot | undefined {
-    const w = this.workers.get(id);
-    if (!w) return undefined;
-    let subs = this.subscribers.get(id);
-    if (!subs) {
-      subs = new Set();
-      this.subscribers.set(id, subs);
-    }
-    const shared = [...subs].some((cid) => cid !== clientId);
-    subs.add(clientId);
-    if (watch) {
-      this.addViewer(id, clientId);
-      this.acknowledgeOpen(w);
-    }
-    if (w.snapshot) return { ...w.snapshot(), shared };
-    return { format: 'text', data: offlineBanner(w.info), cols: w.info.cols, rows: w.info.rows, shared };
+    return this.terminal.attach(id, clientId, watch);
   }
 
-  private addViewer(id: string, clientId: string) {
-    let seen = this.viewers.get(id);
-    if (!seen) {
-      seen = new Set();
-      this.viewers.set(id, seen);
-    }
-    seen.add(clientId);
-  }
-
-  private acknowledgeOpen(w: Worker) {
-    let changed = this.syncOpen(w);
-    if (!w.info.acked && w.info.status !== 'needs_input') {
-      w.info.acked = true;
-      changed = true;
-    }
-    if (changed) this.emitUpdate(w);
-  }
-
-  /** Lines of every worker's terminal holding `needle` (a searchKey), newest first, at most `perWorker` each. */
   search(needle: string, perWorker: number): { hits: TerminalHit[]; more: boolean } {
-    const hits: TerminalHit[] = [];
-    let more = false;
-    for (const w of this.workers.values()) {
-      if (!w.term) continue;
-      const found = searchTerminal(w.term, needle, perWorker);
-      more ||= found.more;
-      for (const hit of found.hits) hits.push({ workerId: w.info.id, ...hit });
-    }
-    return { hits, more };
+    return this.terminal.search(needle, perWorker);
   }
 
-  /** Unsubscribes one connection from a worker's terminal. */
   detach(id: string, clientId: string) {
-    const w = this.workers.get(id);
-    if (!w) return;
-    if (this.unsubscribe(id, clientId) && this.syncOpen(w)) this.emitUpdate(w);
+    return this.terminal.detach(id, clientId);
   }
 
-  /** Unsubscribes one connection from every terminal; other connections keep streaming. */
   detachAll(clientId: string) {
-    for (const w of this.workers.values()) {
-      if (this.unsubscribe(w.info.id, clientId) && this.syncOpen(w)) this.emitUpdate(w);
-    }
-  }
-
-  /** Removes one connection's subscription; empty entries go, so removed workers leave nothing behind. */
-  private unsubscribeStream(id: string, clientId: string): boolean {
-    const subs = this.subscribers.get(id);
-    if (!subs?.delete(clientId)) return false;
-    if (!subs.size) this.subscribers.delete(id);
-    return true;
-  }
-
-  private unsubscribe(id: string, clientId: string): boolean {
-    const hadStream = this.unsubscribeStream(id, clientId);
-    const seen = this.viewers.get(id);
-    const hadViewer = !!seen?.delete(clientId);
-    if (seen && !seen.size) this.viewers.delete(id);
-    return hadStream || hadViewer;
+    return this.terminal.detachAll(clientId);
   }
 
   /**
@@ -1701,36 +780,8 @@ export class WorkerManager {
     return this.delivery.turnScreen(id);
   }
 
-  /** Keystrokes from an attached browser. */
   write(id: string, data: string) {
-    const w = this.workers.get(id);
-    if (!w?.pty) return false;
-    w.pty.write(data);
-    if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
-    if (isClearQueueInput(data)) {
-      w.queued = 0;
-      w.sentQueue = [];
-    }
-    if (isCancelInput(data)) w.cancelAt = Date.now();
-    let changed = this.typed(w);
-    if (w.info.status === 'needs_input' && w.info.acked === false) {
-      w.info.acked = true;
-      changed = true;
-    }
-    if (changed) this.emitUpdate(w);
-    return true;
-  }
-
-  /**
-   * Remembers that the terminal took input. Says whether that's news: input after a pause (not
-   * every keystroke, or a typist would flood every connection with updates).
-   */
-  private typed(w: Worker): boolean {
-    const now = Date.now();
-    const last = w.info.lastInputAt;
-    if (last !== undefined && now - last < TYPED_REFRESH_MS) return false;
-    w.info.lastInputAt = now;
-    return true;
+    return this.turns.write(id, data);
   }
 
   /**
@@ -1765,87 +816,27 @@ export class WorkerManager {
     return this.delivery.urgentPrompt(id, text, images);
   }
 
-  /** Drives Droid's rewind picker while holding this worker's one-rewind-at-a-time guard. */
-  async rewind(id: string, entryId: string, sessionId: string, target: RewindDriveTarget, restore: RewindRestore): Promise<RewindDriveResult> {
-    const w = this.workers.get(id);
-    if (!w) return { ok: false, error: 'No such worker' };
-    if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return { ok: false, error: `${w.info.name} has no local conversation to rewind` };
-    if (w.rewind) return { ok: false, error: `${w.info.name} is already rewinding its conversation` };
-    if (w.info.status === 'working' || w.info.status === 'starting' || w.info.status === 'needs_input') return { ok: false, error: `${w.info.name} is busy. Wait for its turn and any question to finish before rewinding.` };
-    if (w.info.sessionId !== sessionId) return { ok: false, error: `${w.info.name}'s conversation changed. Read the Thread again before rewinding.` };
-    if (!w.pty || !w.term) return { ok: false, error: `${w.info.name} is not running` };
-    if (this.settingDrives.has(id)) return { ok: false, error: `${w.info.name} is changing a setting. Try again in a moment.` };
-    w.rewind = { entryId, since: Date.now() };
-    w.rewindFork = { from: sessionId, until: Date.now() + 30_000 };
-    let completed = false;
-    try {
-      this.events.update(w.info);
-      const result = await driveDroidRewind({ write: (data) => w.pty?.write(data), rows: () => (w.term ? screenRows(w.term) : undefined) }, target, restore);
-      completed = result.ok;
-      return result;
-    } finally {
-      if (!completed) w.rewindFork = undefined;
-      else if (w.rewindFork) w.rewindFork.until = Date.now() + 30_000;
-      w.rewind = undefined;
-      this.events.update(w.info);
-    }
+  rewind(id: string, entryId: string, sessionId: string, target: RewindDriveTarget, restore: RewindRestore): Promise<RewindDriveResult> {
+    return rewindSession(
+      this.workers.get(id),
+      entryId,
+      sessionId,
+      target,
+      restore,
+      () => this.sessionSettings.changing(id),
+      (info) => this.events.update(info),
+    );
   }
 
-  private settingDrives = new Set<string>();
-
-  /** Changes a session setting through Droid's own keys and /model picker, one at a time per worker. */
-  async setting(id: string, want: DroidSetting): Promise<string | undefined> {
-    const w = this.workers.get(id);
-    if (!w) return 'No such worker';
-    if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return `${w.info.name} has no local Droid session to change`;
-    if (!w.pty || !w.term) return `${w.info.name} is not running`;
-    if (w.rewind) return `${w.info.name} is rewinding its conversation`;
-    if (w.info.status === 'starting') return `${w.info.name} is still starting up: try again in a few seconds`;
-    if (w.info.status === 'needs_input') return `${w.info.name} is waiting on an answer in its terminal. Answer it first.`;
-    if (this.settingDrives.has(id)) return `${w.info.name} is already changing a setting`;
-    this.settingDrives.add(id);
-    try {
-      return await driveDroidSetting({ write: (data) => w.pty?.write(data), rows: () => (w.term ? screenRows(w.term) : undefined) }, want);
-    } finally {
-      this.settingDrives.delete(id);
-    }
+  setting(id: string, want: DroidSetting): Promise<string | undefined> {
+    return this.sessionSettings.setting(id, want);
   }
 
-  /**
-   * Moves an agent to another model the way the owner would: Droid's /model picker in a running
-   * session, or the model it launches on next for a session that is asleep. Either way the model is
-   * saved for later launches, since a resume pins the saved model again.
-   */
-  async switchModel(id: string, model: { id: string; name: string }, effort?: AgentEffort): Promise<{ applied: 'now' | 'next_launch' } | { error: string }> {
-    const w = this.workers.get(id);
-    if (!w) return { error: 'No such worker' };
-    if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return { error: `${w.info.name} has no local Droid session to change` };
-    const invalid = validateWorkerModel('agent', model.id) ?? validateWorkerEffort('agent', effort) ?? this.modelGate?.(model.id);
-    if (invalid) return { error: invalid };
-    if (isAsleep(w.info.status) || !w.pty) {
-      const error = this.choose(id, model.id, effort);
-      return error ? { error } : { applied: 'next_launch' };
-    }
-    const error = await this.setting(id, { setting: 'model', name: model.name, ...(effort ? { effort } : {}) });
-    if (error) return { error };
-    w.info.model = model.id;
-    w.info.effort = effort;
-    // The session's settings file, which refreshDroidModel reads, catches up at the next hook.
-    w.info.activeModel = model.id;
-    w.info.activeEffort = effort;
-    this.emitUpdate(w);
-    this.persist();
-    return { applied: 'now' };
+  switchModel(id: string, model: { id: string; name: string }, effort?: AgentEffort): Promise<{ applied: 'now' | 'next_launch' } | { error: string }> {
+    return this.sessionSettings.switchModel(id, model, effort);
   }
-  /** Closes Droid's side chat (/btw) with Esc, only while the terminal shows it: Esc elsewhere would stop the turn. */
   closeSideChat(id: string): string | undefined {
-    const w = this.workers.get(id);
-    if (!w?.pty || !w.term) return 'Worker is not running';
-    // Their key presses would land in the side chat instead of the dialog they drive.
-    if (w.rewind || this.settingDrives.has(id)) return `${w.info.name} is busy in its terminal. Try again in a moment.`;
-    if (!readLiveScreen(screenRows(w.term)).side) return undefined;
-    w.pty.write('\x1b');
-    return undefined;
+    return this.sessionSettings.closeSideChat(id);
   }
 
   /** Clears all pending messages, or the single 1-based item. */
@@ -1858,173 +849,12 @@ export class WorkerManager {
     return this.delivery.promoteQueue(id, opts);
   }
 
-  /**
-   * Pushes a worktree worker's branch and opens a pull request (a merge request on GitLab) for it,
-   * with a title and body drafted from its task. Resolves to the PR, or to a message saying why
-   * there is none. The branch may already have an open PR (a second press, or one opened by hand):
-   * that one is used. A worker across repositories gets one in each repository it committed to
-   * (see openPrs).
-   */
-  async openPr(id: string, by: string): Promise<{ prs: OpenedPr[]; failed: string[] } | string> {
-    const w = this.workers.get(id);
-    if (!w) return 'No such worker';
-    const { info } = w;
-    const wt = info.worktree;
-    const words = forgeWords(this.forge);
-    if (info.ssh) return `${info.name} works on ${info.ssh.computerName}: ask it to commit and open the ${words.pr} there`;
-    if (!wt) return `${info.name} works in the main checkout — only workers with their own worktree can open a ${words.pr}`;
-    if (info.prOpening) return `${info.name}'s ${words.pull} is already being opened`;
-    if (isBusy(info.status)) {
-      return `${info.name} is still ${info.status === 'needs_input' ? 'waiting on input' : info.status} — wait until it's done`;
-    }
-    if (info.repos?.length) return this.openPrs(w, by);
-    const cwd = path.join(this.dir, wt.path);
-    if (!existsSync(cwd)) return `${info.name}'s worktree is gone (${wt.path})`;
-    info.prOpening = true;
-    this.emitUpdate(w);
-    try {
-      // The PR comes from the branch its work is on, which may be one it made itself.
-      await this.syncBranch(w);
-      const branch = info.worktree?.branch ?? wt.branch;
-      const commits = (await run('git', ['log', '--reverse', '--format=%h %s', `${wt.base}..${branch}`], cwd)).split('\n').filter(Boolean);
-      const dirty = await checkoutDirty(cwd);
-      if (!commits.length) return dirty ? `${info.name} hasn't committed anything yet — ask it to commit first` : `${info.name} has no commits on ${branch} yet`;
-      const open = await this.pulls.findOpenPull(branch, cwd);
-      if (open) {
-        info.pr = open;
-        this.persist();
-        return { prs: [{ ...open, existed: true, dirty }], failed: [] };
-      }
-      await pushBranch(cwd, branch, 90_000);
-      const base = await choosePullBase(this.trees, branch, { from: wt.from, configured: this.trees.selectedBranch() ?? this.configuredBase, current: this.trees.currentBranch(), defaultBranch: this.trees.defaultBranch() });
-      const { title, body } = draftPr(info, commits, by);
-      const { number, url } = await this.pulls.createPull(cwd, branch, base, title, body);
-      info.pr = { number, url };
-      this.persist();
-      return { prs: [{ number, url, existed: false, dirty }], failed: [] };
-    } catch (err) {
-      return `Couldn't open a ${words.pr} for ${info.name}: ${(err as Error).message}`;
-    } finally {
-      info.prOpening = false;
-      // The worker may have been sent home meanwhile; an update would bring it back as a ghost.
-      if (this.workers.get(id) === w) this.emitUpdate(w);
-    }
-  }
-
-  /**
-   * 'worker.pr' for a worker across repositories: a pull request in each repository it committed to
-   * (or the one its branch already has there), with every one of them listed in each one's
-   * description, so they're reviewed and merged together. The issue its task came from is closed by
-   * its own floor's pull request; the others only mention it.
-   */
-  private async openPrs(w: Worker, by: string): Promise<{ prs: OpenedPr[]; failed: string[] } | string> {
-    const { info } = w;
-    const wt = info.worktree!;
-    const home = originRepo(this.dir);
-    const parts = [
-      { name: path.basename(wt.path), dir: this.dir, path: wt.path, branch: wt.branch, base: wt.base, from: wt.from, pr: info.pr, own: true, set: (pr: { number: number; url: string }) => (info.pr = pr) },
-      ...info.repos!.map((r) => ({ ...r, own: false, set: (pr: { number: number; url: string }) => (r.pr = pr) })),
-    ];
-    const gone = parts.filter((p) => !existsSync(path.join(this.dir, p.path)));
-    if (gone.length) return `${info.name}'s worktree${gone.length > 1 ? 's' : ''} of ${gone.map((p) => p.name).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone`;
-    info.prOpening = true;
-    this.emitUpdate(w);
-    const prs: (OpenedPr & { cwd: string })[] = [];
-    const failed: string[] = [];
-    const uncommitted: string[] = [];
-    try {
-      for (const p of parts) {
-        const cwd = path.join(this.dir, p.path);
-        try {
-          const dirty = await checkoutDirty(cwd);
-          const known = p.pr ?? (await this.pulls.findOpenPull(p.branch, cwd));
-          if (known) {
-            p.set(known);
-            prs.push({ repo: p.name, ...known, existed: true, dirty, cwd });
-            continue;
-          }
-          const commits = (await run('git', ['log', '--reverse', '--format=%h %s', `${p.base}..${p.branch}`], cwd)).split('\n').filter(Boolean);
-          if (!commits.length) {
-            if (dirty) uncommitted.push(p.name);
-            continue;
-          }
-          await pushBranch(cwd, p.branch, 90_000);
-          const repo = new Worktrees(p.dir);
-          const base = await choosePullBase(repo, p.branch, { from: p.from, configured: repo.selectedBranch() ?? (p.own ? this.configuredBase : undefined), current: repo.currentBranch(), defaultBranch: repo.defaultBranch() });
-          const { title, body } = draftPr(info, commits, by, p.own ? undefined : { home });
-          const pr = await this.pulls.createPull(cwd, p.branch, base, title, body);
-          p.set(pr);
-          this.persist();
-          prs.push({ repo: p.name, ...pr, existed: false, dirty, cwd });
-        } catch (err) {
-          failed.push(`Couldn't open a PR in ${p.name}: ${(err as Error).message}`);
-        }
-      }
-      if (!prs.length) {
-        if (failed.length) return failed.join('; ');
-        return uncommitted.length ? `${info.name} hasn't committed anything yet in ${uncommitted.join(', ')} — ask it to commit first` : `${info.name} has no commits on ${wt.branch} yet in any of its repositories`;
-      }
-      if (prs.length > 1 && prs.some((p) => !p.existed)) {
-        for (const p of prs) {
-          try {
-            const ref = { number: p.number, url: p.url };
-            const body = this.pulls.pullBody ? await this.pulls.pullBody(ref, p.cwd) : undefined;
-            if (body === undefined || !this.pulls.setPullBody) {
-              failed.push(`Couldn't list the other pull requests on ${p.repo} #${p.number}: this forge can't edit a pull request's description`);
-              continue;
-            }
-            const next = withRelated(body, relatedBlock(prs, p.url, wt.branch));
-            if (next !== body) await this.pulls.setPullBody(ref, p.cwd, next);
-          } catch (err) {
-            failed.push(`Couldn't list the other pull requests on ${p.repo} #${p.number}: ${(err as Error).message}`);
-          }
-        }
-      }
-      this.persist();
-      return { prs: prs.map(({ cwd: _cwd, ...p }) => p), failed };
-    } finally {
-      info.prOpening = false;
-      if (this.workers.get(info.id) === w) this.emitUpdate(w);
-    }
+  openPr(id: string, by: string): Promise<{ prs: OpenedPr[]; failed: string[] } | string> {
+    return this.pullRequests.openPr(id, by);
   }
 
   resize(id: string, cols: number, rows: number) {
-    const w = this.workers.get(id);
-    if (!w?.term || (!w.pty && !w.sshPreparing && !w.provisioning)) return;
-    cols = clamp(Math.floor(cols), 20, 400);
-    rows = clamp(Math.floor(rows), 5, 200);
-    const cur = w.requestedSize ?? w.info;
-    if (cols === cur.cols && rows === cur.rows) return;
-    if (!w.pty) {
-      // SSH staging has an attachable screen but no process yet. Fit that screen now
-      // so OpenSSH requests the same grid when it allocates the remote PTY.
-      this.commitSize(w, w.term, cols, rows);
-      return;
-    }
-    w.requestedSize = { cols, rows };
-    try {
-      w.pty.resize(cols, rows);
-      // Hosted PTYs emit an ordered `resized` event in the same stream so earlier output
-      // parsed by the host at the old grid lands here before the mirror and WorkerInfo resize.
-      if (!w.pty.onResize) {
-        w.requestedSize = undefined;
-        this.commitSize(w, w.term, cols, rows);
-      }
-    } catch {
-      // pty may have exited between checks
-    }
-  }
-
-  private commitSize(w: Worker, term: ServerTerminal, cols: number, rows: number) {
-    const { info } = w;
-    info.cols = cols;
-    info.rows = rows;
-    term.resize(cols, rows);
-    w.screenDirty = true;
-    w.lastLines = [];
-    const subs = this.subscribers.get(info.id);
-    if (subs?.size) this.events.resize?.(info.id, cols, rows, [...subs]);
-    this.emitUpdate(w);
+    return this.terminal.resize(id, cols, rows);
   }
 
   /**
@@ -2073,93 +903,8 @@ export class WorkerManager {
     return this.delivery.hold(id, text);
   }
 
-  /** The setup script in a new worktree's terminal (see worktree-setup.ts) started, or finished. */
-  private setupHook(w: Worker, report: Record<string, unknown>): boolean {
-    const { info } = w;
-    if (!w.settingUp) return false;
-    if (report.phase === 'start') {
-      const commands = Array.isArray(report.commands) ? report.commands.filter((c): c is string => typeof c === 'string') : [];
-      if (commands.length && info.kind === 'agent' && info.status === 'starting') info.activity = truncate(`Setting up its worktree: ${commands.join(' · ')}`, 80);
-    } else if (report.phase === 'done') {
-      w.settingUp = false;
-      w.setupDoneAt = Date.now();
-      if (info.activity?.startsWith('Setting up its worktree')) info.activity = undefined;
-      const failed = (Array.isArray(report.failed) ? report.failed : []).filter((f): f is { command: string; code: number; label?: string; output?: string } => !!f && typeof f.command === 'string');
-      if (failed.length) {
-        const what = failed.map((f) => `${f.label ? `${f.label}: ` : ''}\`${f.command}\` (exit ${f.code})`).join(', ');
-        const output = failed
-          .map((f) => (typeof f.output === 'string' ? f.output.slice(-SETUP_OUTPUT_MAX) : ''))
-          .filter(Boolean)
-          .join('\n\n');
-        // The agent can't see what ran before it, and Droid clears the terminal when it starts: it's told with its first message.
-        if (w.launchPrompt) {
-          w.launchPrompt.text = `${setupFailedNote(what, output)}\n\n${w.launchPrompt.text}`;
-          this.persist();
-        }
-        this.events.toast(`🌿 ${info.name}'s worktree setup failed: ${what}.${w.launchPrompt ? ` ${info.name}'s first message says so, with the error.` : ''}`, 'warn', info.id);
-      }
-    } else return false;
-    this.emitUpdate(w);
-    return true;
-  }
-
-  /**
-   * Heals what the hooks missed, as a slow safety net: once the screen has said one thing for
-   * SCREEN_SETTLE_MS with no hook in that time, status follows it (see droid-screen.ts). Hooks that
-   * fired while the office was down are replayed from the spool, so this should rarely act; each
-   * time it does, it says so in the log. Runs every second; `now` is for tests.
-   */
-  private droidScreen(w: Worker): DroidScreen | undefined {
-    const term = w.term;
-    if (!term) return undefined;
-    if (w.screenParse && w.screenParse.term === term && w.screenParse.seq === w.termSeq) return w.screenParse.state;
-    const state = readDroidScreen(screenRows(term));
-    w.screenParse = { term, seq: w.termSeq, state };
-    return state;
-  }
-
   reconcile(now = Date.now()) {
-    for (const w of this.workers.values()) {
-      const { info } = w;
-      // No SessionStart came for it (the hook can't reach the office), but droid's input box is up.
-      if (w.launchPrompt && w.pty && w.term && now - w.launchPrompt.at >= LAUNCH_PROMPT_FALLBACK_MS && this.droidScreen(w) === 'idle') this.delivery.sendLaunchPrompt(w);
-      if (info.kind !== 'agent' || !w.pty || !w.term || w.bootBlocked || !info.sessionId || info.status === 'starting') {
-        w.screenSeen = undefined;
-        continue;
-      }
-      // A Stop whose grace timer hasn't fired yet (a test's clock, a busy event loop).
-      if (w.stopAt !== undefined && now - w.stopAt >= STOP_GRACE_MS) this.hooks.settleStop(w, w.stopAt, now);
-      const state = this.droidScreen(w);
-      if (!state) {
-        w.screenSeen = undefined;
-        continue;
-      }
-      if (w.screenSeen?.state !== state) w.screenSeen = { state, since: now };
-      if (now - w.screenSeen.since < SCREEN_SETTLE_MS || now - w.hookAt < SCREEN_SETTLE_MS) continue;
-      const next = screenStatus(info.status, state, now - w.outputAt >= SCREEN_SETTLE_MS);
-      if (!next) continue;
-      console.log(`  🖥️  ${info.name}'s screen corrected its status from ${info.status} to ${next}: no hook said so`);
-      if (next === 'needs_input') info.activity = 'Waiting for input';
-      this.setStatus(w, next);
-    }
-  }
-
-  /** Looks up the model and effort droid says the worker's session runs, which no hook reports. */
-  private refreshDroidModel(w: Worker) {
-    const { sessionId } = w.info;
-    if (w.info.kind !== 'agent' || w.info.ssh || !sessionId) return;
-    void this.droidSessions.read(sessionId, this.cwd(w.info), w.transcript).then((seen) => {
-      if (!seen || this.workers.get(w.info.id) !== w || w.info.sessionId !== sessionId) return;
-      if (seen.model === w.info.activeModel && seen.effort === w.info.activeEffort) return;
-      w.info.activeModel = seen.model;
-      w.info.activeEffort = seen.effort;
-      this.emitUpdate(w);
-    });
-  }
-  /** A local preview needs no inference or API key and never replaces an assigned/generated label. */
-  private notePrompt(w: Worker, prompt: string) {
-    if (w.info.kind !== 'agent' || w.info.task || prompt === CARRY_ON_PROMPT || !prompt.trim() || prompt.trim().startsWith('/')) return;
-    w.info.task = fallbackTask(prompt);
+    return this.turns.reconcile(now);
   }
 
   /**
@@ -2171,450 +916,12 @@ export class WorkerManager {
     this.closing = true;
     this.stopping = !keep;
     this.officeShell?.shutdown(keep);
-    clearInterval(this.screenTimer);
-    clearInterval(this.watchTimer);
-    clearInterval(this.statusTimer);
-    clearInterval(this.saveTimer);
-    clearTimeout(this.spoolTimer);
-    for (const w of this.workers.values()) {
-      for (const entry of w.inFlight) clearTimeout(entry.timer);
-      w.inFlight.clear();
-      clearTimeout(w.outboxTimer);
-      // Before the process goes, so the next office shows what it was doing, not how it was stopped.
-      if (w.unsaved) this.saveScrollback(w);
-      if (keep && w.pty?.id) continue;
-      // A restart only takes this one down because it runs in-process: the next office carries on its turn.
-      if (keep && midTurn(w)) w.interrupted = true;
-      try {
-        w.pty?.kill();
-      } catch {
-        // ignore
-      }
-    }
+    this.stopTimers();
+    this.lifecycle.stopRecoveryTimer();
+    stopWorkerTerminals(this.workers.values(), keep, this.terminal.saveScrollback);
     this.persist(true);
     if (keep) this.host.detach();
     else this.host.stop();
-  }
-
-  // ---------------------------------------------------------------------------
-
-  private launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) {
-    const { info } = w;
-    // Its folder was deleted meanwhile: it waits, marked lost, for someone to rebuild it or send it home.
-    if (this.checkLost(w)) {
-      clockWork(info, 'exited');
-      info.status = 'exited';
-      this.emitUpdate(w);
-      return;
-    }
-    // The new terminal starts with what the last one showed (on a resume), or with what was saved
-    // when the office last stopped, so earlier output is still there to scroll back to and search.
-    const restarted = !w.term;
-    const before = w.term ? terminalTail(w.term, SCROLLBACK) : this.scrollback.load(info.id);
-    const prelude = before ? `${before}\r\n${restarted ? RESTORED_NOTE : ''}` : undefined;
-    const term = this.newTerm(w);
-    if (prelude) {
-      // Ghostty parses synchronously, so this lands before the responder is wired or new output arrives.
-      term.write(prelude);
-    }
-
-    const shell = defaultShell();
-    const isShell = info.kind === 'shell';
-    const command = this.command(info);
-    const commandPath = isShell ? undefined : this.agentPath;
-    const provisionFresh = !isShell && !info.ssh && !resumeSessionId && !w.pendingFork && !!this.sessionProvisioner;
-    const args = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : enforcedAgentArgs(this.agentArgs);
-    let system: string | undefined;
-    let systemText: string | undefined;
-    let settingsPath: string | undefined;
-    if (!isShell) {
-      try {
-        this.beforeLaunch?.();
-        if (provisionFresh) {
-          settingsPath = this.settings.droidSettings(info);
-          systemText = this.settings.systemPromptText(info);
-        } else {
-          // Interactive droid takes no --model flag: the model is pinned in its settings overlay.
-          system = this.settings.systemPromptFile(info);
-          if (info.ssh) args.unshift('--auto', 'high');
-          else args.unshift('--settings', this.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
-        }
-      } catch (err) {
-        this.startFailed(w, (err as Error).message);
-        return;
-      }
-      if (!provisionFresh) {
-        if (resumeSessionId) args.push('--resume', resumeSessionId);
-        else if (w.pendingFork && !info.ssh) args.push('--cwd', this.cwd(info), '--fork', w.pendingFork.sessionId);
-      }
-    }
-    // Typed in at SessionStart rather than passed as `droid -- <prompt>`: droid started with a
-    // prompt argument never opens /rewind-conversation for the rest of that run.
-    const first = w.pendingFork?.prompt ?? prompt;
-    w.launchPrompt = !isShell && first ? { text: first, at: Date.now() } : undefined;
-    w.hookToken = randomBytes(16).toString('hex');
-    // A new process: whatever subagents and prompts the last one had went with it.
-    w.subSessions.clear();
-    w.lastTool.clear();
-    w.currentTool = undefined;
-    w.completedTool = undefined;
-    w.activeTool.clear();
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    w.inFlight.clear();
-    w.asking = undefined;
-    w.hookVersion = 0;
-    w.outbox = [];
-    w.queued = 0;
-    w.sentQueue = [];
-    delete info.ask;
-    const env = childEnv();
-    // Shells keep these for worktree setup reporting; the Office MCP refuses any caller that isn't an agent.
-    Object.assign(env, {
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      DROID_OFFICE_WORKER_ID: info.id,
-      DROID_OFFICE_HOOK_URL: this.hook.url,
-      DROID_OFFICE_HOOK_TOKEN: w.hookToken,
-    });
-    const cwd = this.cwd(info);
-    // A workspace isn't a repository, but it's inside this floor's checkout: git run in it must not
-    // find that checkout (and switch its branch, say) instead of saying it's no repository.
-    if (info.repos?.length) env.GIT_CEILING_DIRECTORIES = [path.dirname(cwd), env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
-    // A plain folder can sit inside someone else's checkout: git run in it must not find that one.
-    else if (this.trees.ceiling) env.GIT_CEILING_DIRECTORIES = [this.trees.ceiling, env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
-    // The host keeps its own copy of the screen for the next office: it starts with the same history.
-    if (info.ssh) {
-      this.startSsh(w, args, { cwd, env, prelude }, system);
-      return;
-    }
-    // Only a new worktree's first terminal: a resume finds it ready. Keep w.setupPlan intact until
-    // a PTY actually spawns so a failed or canceled daemon provision preserves worktree setup for retry.
-    const plan = resumeSessionId ? undefined : w.setupPlan;
-    if (resumeSessionId) w.setupPlan = undefined;
-    if (provisionFresh) {
-      this.startProvisioned(w, {
-        cwd,
-        env,
-        prelude,
-        shell,
-        command,
-        commandPath,
-        settingsPath: settingsPath!,
-        systemPrompt: systemText,
-        plan,
-      });
-      return;
-    }
-    this.spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell, command, commandPath, args, plan });
-  }
-
-  private spawnLocalPty(
-    w: Worker,
-    term: ServerTerminal,
-    opts: { cwd: string; env: Record<string, string>; prelude?: string; shell: string; isShell: boolean; command: string; commandPath: string | null | undefined; args: string[]; plan?: string },
-  ) {
-    const { info } = w;
-    const { cwd, env, prelude, shell, isShell, command, commandPath, args, plan } = opts;
-    const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
-    const launch = isShell ? interactiveShell(shell, args, this.shellIntegration()) : { file: commandPath ?? command, args };
-    let proc: Pty;
-    try {
-      if (plan && this.setupScript) {
-        const line = setupLine({ node: process.execPath, script: this.setupScript, plan, ...launch, quoteFile: isShell || !!commandPath, cmd: WIN && !process.env.SHELL });
-        w.settingUp = true;
-        if (!isShell) info.activity = 'Setting up its worktree';
-        proc = this.host.spawn({ file: shell, args: shellRun(line), ...where });
-      } else if (isShell) {
-        proc = this.host.spawn({ ...launch, ...where });
-      } else if (commandPath) {
-        proc = this.host.spawn({ file: commandPath, args, ...where });
-      } else {
-        // Not found on PATH: let a login shell find it (nvm, asdf, ~/.local/bin ...).
-        const line = ['exec', command, ...args].map((a, i) => (i < 2 ? a : shq(a))).join(' ');
-        proc = this.host.spawn({ file: shell, args: shellRun(line), ...where });
-      }
-    } catch (err) {
-      this.startFailed(w, (err as Error).message);
-      return;
-    }
-    if (plan) w.setupPlan = undefined;
-    if (isShell) info.status = 'idle';
-    this.follow(w, proc, term);
-    this.emitUpdate(w);
-    this.persist();
-  }
-
-  /**
-   * Provisions a fresh local Droid session on the scratch daemon (0-turn `initializeSession` +
-   * `closeSession({ preserveEmptyDraft: true })`), then hands it off to the interactive TUI with
-   * `droid resume <sessionId> --settings <hooksJson>`.
-   */
-  private startProvisioned(
-    w: Worker,
-    opts: { cwd: string; env: Record<string, string>; prelude?: string; shell: string; command: string; commandPath: string | null | undefined; settingsPath: string; systemPrompt?: string; plan?: string },
-  ) {
-    const { info } = w;
-    const provisioner = this.sessionProvisioner;
-    if (!provisioner || w.provisioning) return;
-    const attempt = (w.provisionAttempt ?? 0) + 1;
-    w.provisionAttempt = attempt;
-    w.provisioning = true;
-    this.emitUpdate(w);
-    this.persist();
-    void provisioner
-      .provisionSession({
-        cwd: opts.cwd,
-        modelId: info.model,
-        reasoningEffort: info.effort,
-        title: info.task?.name || info.name,
-        workerSystemPrompt: opts.systemPrompt,
-        mcp: {
-          hookUrl: this.hook.url,
-          workerHookToken: w.hookToken,
-          workerId: info.id,
-          enabled: this.officeMcpOn?.() ?? true,
-        },
-        denyTask: this.denyTask?.() ?? true,
-      })
-      .then(
-        (provisioned) => {
-          if (w.provisionAttempt !== attempt) return;
-          w.provisioning = false;
-          if (this.workers.get(info.id) !== w || this.closing || !w.term) return;
-          info.sessionId = provisioned.sessionId;
-          const args = ['resume', provisioned.sessionId, '--settings', opts.settingsPath, ...enforcedAgentArgs(this.agentArgs)];
-          this.spawnLocalPty(w, w.term, {
-            cwd: opts.cwd,
-            env: provisioned.env ? { ...opts.env, ...provisioned.env } : opts.env,
-            prelude: opts.prelude,
-            shell: opts.shell,
-            isShell: false,
-            command: opts.command,
-            commandPath: opts.commandPath,
-            args,
-            plan: opts.plan,
-          });
-        },
-        (err: unknown) => {
-          if (w.provisionAttempt !== attempt) return;
-          w.provisioning = false;
-          if (this.workers.get(info.id) === w && !this.closing) this.startFailed(w, err instanceof Error ? err.message : String(err));
-        },
-      );
-  }
-
-  /** Stages launch settings, then joins the remote Droid CLI to this floor's ordinary PTY and hooks. */
-  private startSsh(w: Worker, args: string[], where: { cwd: string; env: Record<string, string>; prelude?: string }, systemFile?: string) {
-    const { info } = w;
-    const target = info.ssh!;
-    if (w.sshPreparing) return;
-    w.sshPreparing = true;
-    info.activity = `Preparing SSH on ${target.computerName}`;
-    this.emitUpdate(w);
-    let systemText = '';
-    if (systemFile) {
-      try {
-        systemText = readFileSync(systemFile, 'utf8');
-      } catch {
-        systemText = '';
-      }
-    }
-    const systemPrompt = `${systemText}\n\nYou are running on Factory computer ${target.computerName} through Droid Office's SSH transport. Your working directory and Git credentials are on that computer. Do not use paths from the office machine. You cannot hire subagents or use office-managed worktrees in this mode.`;
-    void prepareSshLaunch({
-      target,
-      workerId: info.id,
-      hookUrl: this.hook.url,
-      hookToken: w.hookToken,
-      agentCmd: this.agentCmd,
-      agentPath: this.agentPath,
-      args,
-      settings: this.settings.sshDroidSettings(info),
-      officeMcp: this.officeMcpOn?.() ?? true,
-      apiKey: this.sshApiKey?.(),
-      systemPrompt,
-    }).then(
-      (launch) => {
-        w.sshPreparing = false;
-        if (this.workers.get(info.id) !== w || this.closing) return;
-        try {
-          const proc = this.host.spawn({ ...launch, ...where, cols: info.cols, rows: info.rows });
-          this.follow(w, proc, w.term!);
-          this.emitUpdate(w);
-          this.persist();
-        } catch (err) {
-          this.startFailed(w, (err as Error).message);
-        }
-      },
-      (err: unknown) => {
-        w.sshPreparing = false;
-        if (this.workers.get(info.id) === w && !this.closing) this.startFailed(w, err instanceof Error ? err.message : String(err));
-      },
-    );
-  }
-
-  /** Takes back a terminal the host kept running while the office was down. */
-  private adopt(w: Worker, adopted: Adopted, saved: NonNullable<Worker['saved']>) {
-    const { info } = w;
-    // It kept working through the restart: nothing to carry on.
-    w.interrupted = false;
-    // Its droid hadn't taken its first message yet: SessionStart (or the screen fallback) still types it in.
-    w.launchPrompt = saved.launchPrompt;
-    w.outbox = saved.outbox ?? [];
-    info.cols = adopted.cols;
-    info.rows = adopted.rows;
-    const term = this.newTerm(w);
-    // Restore the exact Ghostty checkpoint plus scanner continuation and Kitty sidecar synchronously.
-    term.restore(adopted.snapshot);
-    this.setTitle(w, adopted.title);
-    // A hook that came in since the office started already says how it's doing.
-    if (info.status === 'offline') {
-      info.status = saved.status;
-      info.acked = saved.acked;
-      info.waitingSince = saved.waitingSince;
-      if (saved.status === 'needs_input' && saved.ask) info.ask = saved.ask;
-    }
-    this.follow(w, adopted.pty, term);
-    this.emitUpdate(w);
-  }
-
-  /** A fresh screen for a worker's terminal, and the title off it. */
-  private newTerm(w: Worker): ServerTerminal {
-    const term = new ServerTerminal({
-      cols: w.info.cols,
-      rows: w.info.rows,
-      scrollback: SCROLLBACK,
-      onTitleChange: (title) => this.setTitle(w, title),
-      onWriteParsed: () => {
-        w.termSeq++;
-        w.screenDirty = true;
-      },
-      onResize: () => {
-        w.termSeq++;
-      },
-    });
-    w.term?.dispose();
-    w.term = term;
-    w.snapshot = () => term.checkpoint();
-    w.termSeq++;
-    w.screenParse = undefined;
-    w.lastLines = [];
-    w.screenDirty = true;
-    w.needsKeyframe = false;
-    w.requestedSize = undefined;
-    return term;
-  }
-
-  private setTitle(w: Worker, title: string) {
-    const clean = title.replace(/^[^\p{L}\p{N}]+/u, '').trim();
-    if (clean && clean !== w.info.title && !/^droid$/i.test(clean)) {
-      w.info.title = clean;
-      this.emitUpdate(w);
-    }
-  }
-
-  /** Shows a worker's terminal output as it comes, and deals with the process ending. */
-  private follow(w: Worker, proc: Pty, term: ServerTerminal) {
-    const { info } = w;
-    w.pty = proc;
-    if (!proc.id) {
-      setTerminalResponder(term, (reply) => {
-        if (w.pty === proc) proc.write(reply);
-      });
-    }
-    proc.onResize?.((cols, rows) => {
-      if (w.pty !== proc || w.term !== term) return;
-      if (w.requestedSize && w.requestedSize.cols === cols && w.requestedSize.rows === rows) w.requestedSize = undefined;
-      this.commitSize(w, term, cols, rows);
-    });
-    proc.onData((data) => {
-      term.write(data);
-      w.outputAt = Date.now();
-      w.screenDirty = true;
-      w.unsaved = true;
-      const targets = this.subscriberIds(info.id);
-      if (targets.length) this.events.data(info.id, data, targets);
-    });
-    proc.onExit(({ exitCode, error, lost }) => {
-      if (w.pty !== proc || this.workers.get(info.id) !== w) return;
-      w.pty = undefined;
-      if (error) {
-        this.startFailed(w, error);
-        return;
-      }
-      // The terminal host died and took the process with it: nothing the worker did.
-      if (lost && !this.closing) {
-        if (midTurn(w)) w.interrupted = true;
-        this.resume(info.id);
-        return;
-      }
-      info.exitCode = exitCode;
-      info.status = 'exited';
-      const hint = info.kind === 'shell' ? ' — press R to restart' : info.sessionId ? ' — press R to resume' : '';
-      const msg = `\r\n\x1b[2m[${info.name} exited with code ${exitCode}${hint}]\x1b[0m\r\n`;
-      term.write(msg);
-      const targets = this.subscriberIds(info.id);
-      if (targets.length) this.events.data(info.id, msg, targets);
-      w.screenDirty = true;
-      w.unsaved = true;
-      this.emitUpdate(w);
-      this.persist();
-      void this.syncBranch(w);
-    });
-    // SessionStart fires as soon as Droid can take input. Still silent after a while means it is
-    // blocked on a human: login, first-run onboarding, hook setup. Flag it so it jumps. A worktree
-    // still being set up isn't Droid yet: the wait starts once that's done.
-    const check = () => {
-      if (info.status !== 'starting' || w.pty !== proc) return;
-      const left = w.settingUp ? BOOT_BLOCKED_MS : (w.setupDoneAt ?? 0) + BOOT_BLOCKED_MS - Date.now();
-      if (left > 0) return void setTimeout(check, Math.min(left, 3000)).unref();
-      if (info.kind === 'agent') {
-        w.bootBlocked = true;
-        info.activity = BOOT_BLOCKED;
-        this.setStatus(w, 'needs_input');
-        this.bootAsk(w);
-      } else this.setStatus(w, 'idle');
-    };
-    setTimeout(check, BOOT_BLOCKED_MS).unref();
-  }
-
-  /**
-   * Droid stopped to ask something before its session started (Trust this folder?, for a folder it hasn't
-   * seen): the menu on its screen becomes the worker's question, so it can be answered without its terminal.
-   */
-  private bootAsk(w: Worker) {
-    if (!w.bootBlocked || w.info.status !== 'needs_input') return;
-    const menu = this.screenMenu(w.info.id);
-    const question = menu?.question?.trim();
-    const ask: WorkerAsk | undefined =
-      menu?.choices.length && !menu.multiSelect ? { kind: 'question', questions: [{ question: question || 'Droid asks before it starts', options: menu.choices.map((c) => c.label), multiSelect: false }] } : undefined;
-    if (isDeepStrictEqual(ask, w.info.ask)) return;
-    if (ask) {
-      w.info.ask = ask;
-      w.info.activity = question ? `Droid asks: ${truncate(question, 60)}` : 'Droid asks something before it starts';
-    } else {
-      delete w.info.ask;
-      w.info.activity = BOOT_BLOCKED;
-    }
-    this.emitUpdate(w);
-  }
-
-  private startFailed(w: Worker, message: string) {
-    const what = this.command(w.info);
-    const msg = `\r\n\x1b[31mFailed to start ${what}: ${message}\x1b[0m\r\n`;
-    w.info.status = 'exited';
-    w.info.exitCode = -1;
-    w.term?.write(msg);
-    const targets = this.subscriberIds(w.info.id);
-    if (targets.length) this.events.data(w.info.id, msg, targets);
-    w.screenDirty = true;
-    w.unsaved = true;
-    this.events.toast(`Could not start ${what}: ${message}`, 'error');
-    this.emitUpdate(w);
-  }
-
-  /** What a worker's terminal runs: the shell, or the configured Droid command. */
-  private command(info: WorkerInfo): string {
-    return info.kind === 'shell' ? defaultShell() : this.agentCmd;
   }
 
   /** Where a worker works: its worktree, a workspace for a worker across repositories, or the project itself. */
@@ -2623,284 +930,35 @@ export class WorkerManager {
     return rel ? path.join(this.dir, rel) : this.dir;
   }
 
-  private setStatus(w: Worker, status: WorkerStatus) {
-    if (w.info.status === status) return;
-    if (w.info.status === 'needs_input') w.leftNeedsInputAt = Date.now();
-    w.info.status = status;
-    if (status !== 'working') {
-      w.stopAt = undefined;
-      w.currentTool = undefined;
-    }
-    if (status !== 'needs_input') {
-      w.asking = undefined;
-      delete w.info.ask;
-    }
-    // Done, idle or asleep: it's not acting anything out any more.
-    if (status !== 'working' && status !== 'needs_input') {
-      w.info.action = undefined;
-      w.activeTool.clear();
-      w.queued = 0;
-      w.sentQueue = [];
-    }
-    // A finished list stays up for the turn that finished it, not after.
-    if ((status === 'done' || status === 'idle') && w.info.todos && todosFinished(w.info.todos)) {
-      delete w.info.todos;
-      delete w.todoSteps;
-    }
-    // Nobody is looking at the terminal right now -> raise the flag (the worker jumps).
-    if (status === 'done' || status === 'needs_input') {
-      w.info.acked = status === 'done' && w.info.open;
-      w.info.waitingSince = Date.now();
-    } else w.info.acked = true;
-    this.emitUpdate(w);
-    // What a restarted office picks the worker back up as, should its terminal outlive this one.
-    if (w.pty?.id) this.persist();
-    // At rest: it may have made a branch of its own this turn, and opened its PR from there.
-    if (status === 'done' || status === 'idle') {
-      void this.syncBranch(w);
-      if (w.outbox.length) this.delivery.flushOutbox(w);
-    }
-  }
-
-  /** The connections subscribed to a worker's terminal, oldest first. */
-  private subscriberIds(id: string): string[] {
-    return [...(this.subscribers.get(id) ?? [])];
-  }
-
-  /** Syncs the public open flag with the open viewers; says whether it changed. */
-  private syncOpen(w: Worker): boolean {
-    const open = (this.viewers.get(w.info.id)?.size ?? 0) > 0;
-    if (w.info.open === open) return false;
-    w.info.open = open;
-    return true;
-  }
-
   private emitUpdate(w: Worker) {
     this.events.update({ ...w.info });
   }
 
-  /** Structured runtime telemetry for MCP worker inspection without modifying terminal state. */
   runtime(id: string): WorkerRuntimeSnapshot | undefined {
-    const w = this.workers.get(id);
-    if (!w) return undefined;
-    const rows = w.term ? screenRows(w.term) : undefined;
-    const droidQueue = rows ? readDroidQueue(rows) : undefined;
-    const queuedMessages = droidQueue?.length ? droidQueue.map((item) => `${item.text}${item.cut ? '…' : ''}${item.more > 0 ? ` (+${item.more} line${item.more === 1 ? '' : 's'})` : ''}`) : undefined;
-    return {
-      ...(w.todoSteps?.length ? { todoSteps: w.todoSteps.map((s) => ({ ...s })) } : {}),
-      ...(w.currentTool ? { currentTool: { ...w.currentTool } } : {}),
-      ...(w.completedTool ? { lastTool: { ...w.completedTool } } : {}),
-      ...(w.hookAt > 0 ? { lastHookAt: w.hookAt } : {}),
-      ...(w.outputAt > 0 ? { lastOutputAt: w.outputAt } : {}),
-      ...(queuedMessages ? { queuedMessages } : {}),
-      ...(w.outbox.length > 0 ? { queuedNotices: w.outbox.length } : {}),
-      ...(rows ? { screenRows: rows.slice(-20) } : {}),
-    };
+    return this.terminal.runtime(id);
   }
 
-  /** One worker's current visible rows, for revalidating a question without serializing all PTYs. */
   screenLines(id: string): string[] | undefined {
-    const term = this.workers.get(id)?.term;
-    const frame = term && snapshotScreen(term, []);
-    return frame ? Array.from({ length: frame.rows }, (_, row) => (frame.lines[row] ?? []).map((r) => r[0]).join('')) : undefined;
+    return this.terminal.screenLines(id);
   }
 
-  /** Answering needs Droid's bold keyboard focus, not just which checkboxes are checked. */
   screenMenu(id: string) {
-    const term = this.workers.get(id)?.term;
-    const frame = term && snapshotScreen(term, []);
-    return frame ? readScreenMenu(Array.from({ length: frame.rows }, (_, row) => frame.lines[row] ?? [])) : undefined;
+    return this.terminal.screenMenu(id);
   }
 
-  /** Full screen for one running worker, e.g. when a cross-floor worker needs input. */
   fullScreen(id: string): ScreenFrame | undefined {
-    const term = this.workers.get(id)?.term;
-    return (term && snapshotScreen(term, [])) || undefined;
+    return this.terminal.fullScreen(id);
   }
 
-  /** Full screens for every running worker — sent to people as they walk in. */
   fullScreens() {
-    const out: { workerId: string; frame: ScreenFrame }[] = [];
-    for (const w of this.workers.values()) {
-      if (!w.term) continue;
-      const frame = snapshotScreen(w.term, []);
-      if (frame) out.push({ workerId: w.info.id, frame });
-    }
-    return out;
+    return this.terminal.fullScreens();
   }
 
-  private flushScreens() {
-    const now = Date.now();
-    for (const w of this.workers.values()) {
-      if (!w.term) continue;
-      // Diffs can be dropped for slow clients, so resend the whole screen after a drop settles.
-      if (w.needsKeyframe && now - w.keyframeAt > KEYFRAME_MS) {
-        w.keyframeAt = now;
-        w.needsKeyframe = false;
-        w.lastLines = [];
-        w.screenDirty = true;
-      }
-      if (!w.screenDirty) continue;
-      w.screenDirty = false;
-      const frame = snapshotScreen(w.term, w.lastLines);
-      if (frame) {
-        if (frame.full) w.keyframeAt = now;
-        if (this.events.screen(w.info.id, frame) === true) w.needsKeyframe = true;
-      }
-      if (w.bootBlocked) this.bootAsk(w);
-    }
-  }
-
-  private saveScrollback(w: Worker) {
-    if (!w.term) return;
-    w.unsaved = false;
-    this.scrollback.save(w.info.id, terminalTail(w.term, SCROLLBACK));
+  private makeWorkspace(...args: Parameters<typeof this.workspace.makeWorkspace>) {
+    return this.workspace.makeWorkspace(...args);
   }
 
   private persist(onShutdown = false) {
     this.state.save(this.workers.values(), { closing: this.closing, stopping: this.stopping, onShutdown });
   }
-}
-// ---------------------------------------------------------------------------
-
-function offlineBanner(info: WorkerInfo): string {
-  const hint = info.kind === 'shell' ? ' Press R to restart it.' : info.sessionId ? ' Press R to resume the session.' : '';
-  return `\x1b[2m${info.name} is not running.${hint}\x1b[0m\r\n`;
-}
-
-/**
- * Sending every repository home. When each one deleted or kept the same branch, the sentence is the
- * one a single branch would get; otherwise each repository says what `sendHome` did.
- */
-function reposHomeNote(name: string, branch: string, where: string, sent: { name: string; note?: string }[]): string {
-  const notes = sent.map((t) => t.note);
-  if (notes.every((n) => n === `worktree and branch ${branch}`)) return `Deleted ${name}'s worktrees and branch ${branch} in ${where}`;
-  if (notes.every((n) => n === `worktree and kept branch ${branch}`)) return `Deleted ${name}'s worktrees in ${where} and kept branch ${branch}`;
-  return `Deleted ${name}'s worktrees in ${where}: ${sent.map((t) => `${t.name} ${t.note}`).join('; ')}`;
-}
-
-/** Runs a command without blocking the office; rejects with the last lines of its stderr. */
-function run(cmd: string, args: string[], cwd: string, timeout = 30_000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, encoding: 'utf8', timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message).trim().split('\n').filter(Boolean).slice(-2).join(' ') || `${cmd} failed`));
-      else resolve(stdout.trim());
-    });
-  });
-}
-
-/**
- * The folder each checkout gets in a workspace: its folder's name, made safe, with -2, -3… when two
- * checkouts share one (owner-a/api and owner-b/api).
- */
-export function workspaceNames(dirs: string[]): string[] {
-  const used = new Set<string>();
-  return dirs.map((dir) => {
-    let base =
-      path
-        .basename(path.resolve(dir))
-        .replace(/[^\w.-]+/g, '-')
-        .replace(/^[.-]+/, '') || 'project';
-    if (WORKSPACE_FILES.has(base)) base = `${base}-repo`;
-    let name = base;
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}-${n}`;
-    used.add(name.toLowerCase());
-    return name;
-  });
-}
-
-/** Takes a workspace folder away once its worktrees are gone: only the brief the office wrote, never anything else left in it. */
-function clearWorkspace(abs: string) {
-  try {
-    for (const name of readdirSync(abs)) if (WORKSPACE_FILES.has(name)) unlinkSync(path.join(abs, name));
-    rmdirSync(abs);
-  } catch {
-    // already gone, or something else is in it: it stays
-  }
-}
-
-/** owner/name of a checkout's origin, when it has one the office can name. */
-function originRepo(dir: string): string | undefined {
-  try {
-    return normalizeRepo(execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim());
-  } catch {
-    return undefined;
-  }
-}
-
-/** owner/name#12 for a pull request on GitHub (which links it with its title), else its URL. */
-function prRef(url: string): string {
-  const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url);
-  return m ? `${m[1]}#${m[2]}` : url;
-}
-
-/** The list of a change's pull requests across repositories, for the description of the one at `self`. */
-export function relatedBlock(prs: { repo?: string; url: string }[], self: string, branch: string): string {
-  const lines = prs.map((p) => `- ${p.repo ? `**${p.repo}**: ` : ''}${prRef(p.url)}${p.url === self ? ' (this one)' : ''}`);
-  return [RELATED_START, `**One change across ${prs.length} repositories**, each on \`${branch}\`: review and merge them together.`, '', ...lines, RELATED_END].join('\n');
-}
-
-/** A description with its list of related pull requests put in, or brought up to date. */
-export function withRelated(body: string, block: string): string {
-  const at = body.indexOf(RELATED_START);
-  const end = at < 0 ? -1 : body.indexOf(RELATED_END, at);
-  if (end >= 0) return body.slice(0, at) + block + body.slice(end + RELATED_END.length);
-  return body.trim() ? `${body.trimEnd()}\n\n${block}` : block;
-}
-
-/**
- * A pull request title and body from what the worker was asked to do. The title is the issue's
- * title when the task came off the issues board, else the task's first line; the body carries the
- * task, the commits, a "Closes #n" when the task asked for one, and which desk it came from. With
- * `other`, it's for one of the other repositories of a worker across repositories: the issue is its
- * own floor's (`home`), so this one only mentions it.
- */
-function draftPr(info: WorkerInfo, commits: string[], by: string, other?: { home?: string }): { title: string; body: string } {
-  const task = (info.prompt ?? '').replace(/\r\n?/g, '\n').trim();
-  const firstLine =
-    task
-      .split('\n')
-      .map((l) => l.trim())
-      .find(Boolean) ?? '';
-  // The issues board hands work over as: Work on GitHub issue #12: "Title" (or GitLab issue).
-  const issue = /\bissue #(\d+):\s*["“](.+?)["”]\.?\s*$/i.exec(firstLine);
-  // …and a Linear ticket as: Work on Linear issue DOFF-12: "Title".
-  const ticket = linearTaskOf(firstLine);
-  const title = truncate(issue?.[2] || ticket?.title || firstLine.replace(/[.:;,]+$/, '') || commits[0]?.replace(/^\S+\s+/, '') || info.worktree?.branch || info.name, PR_TITLE_MAX);
-  const closes = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b[^\n]{0,40}?#(\d+)/i.exec(task)?.[1] ?? issue?.[1];
-  const parts: string[] = [];
-  if (task) parts.push(`## Task\n\n${task.length > PR_TASK_MAX ? `${task.slice(0, PR_TASK_MAX)}…` : task}`);
-  parts.push(`## Commits\n\n${commits.map((c) => `- \`${c.slice(0, c.indexOf(' '))}\` ${c.slice(c.indexOf(' ') + 1)}`).join('\n')}`);
-  if (closes && !other) parts.push(`Closes #${closes}`);
-  else if (closes && other?.home) parts.push(`Part of ${other.home}#${closes}`);
-  // Linear's GitHub and GitLab integrations link the pull request to the ticket on this magic word.
-  if (ticket) parts.push(other ? `Part of ${ticket.identifier}` : `Fixes ${ticket.identifier}`);
-  parts.push(`_Opened from Droid Office by ${by} · ${info.name} at ${DESK_BY_ID.get(info.deskId)?.label ?? info.deskId}_`);
-  return { title, body: parts.join('\n\n') };
-}
-
-function clamp(v: number, lo: number, hi: number) {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-/** How long a worker has spent working (ms), the stretch it's in now included. */
-function workedMs(info: WorkerInfo, now = Date.now()): number | undefined {
-  const ms = (info.workedMs ?? 0) + (info.workingSince === undefined ? 0 : Math.max(0, now - info.workingSince));
-  return ms > 0 ? ms : undefined;
-}
-
-/** What starting a worker whose worktree was deleted (see WorkerInfo.lost) says instead. */
-function lostMessage(info: WorkerInfo): string {
-  return `${info.name}'s worktree ${workspaceOf(info)} was deleted outside droid-office — rebuild it or send ${info.name} home from its desk`;
-}
-
-/** Keeps count of how long a worker has worked (WorkerInfo.workedMs) as it goes from its status into `next`. */
-export function clockWork(info: WorkerInfo, next: WorkerStatus, now = Date.now()) {
-  if (next === 'working') {
-    info.workingSince ??= now;
-    return;
-  }
-  if (info.workingSince === undefined) return;
-  info.workedMs = workedMs(info, now);
-  info.workingSince = undefined;
 }

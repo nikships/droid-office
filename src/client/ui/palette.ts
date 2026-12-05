@@ -1,6 +1,7 @@
 import { rankItems, type PaletteItem, type PaletteMatch } from '../../shared/palette';
 import { h, openModal, type Child, type Modal } from './dom';
 import { emptyState } from './kit';
+import { searchGlassIcon } from './svg/search-glass-icon';
 
 // The command palette (Ctrl+K, ⌘K on a Mac): a few letters find a worker, an issue, a pull request,
 // a board or an action, and Enter opens it the way clicking it in the office does.
@@ -132,9 +133,7 @@ function groupByKind<T extends PaletteEntry>(found: PaletteMatch<T>[]): PaletteM
 
 /** The magnifying glass at the start of the search row. */
 function glass(): HTMLElement {
-  const el = h('span.palette-glass', { 'aria-hidden': 'true' });
-  el.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
-  return el;
+  return h('span.palette-glass', { 'aria-hidden': 'true' }, searchGlassIcon());
 }
 
 /** A kind as a group heading: "Worker" heads "Workers". */

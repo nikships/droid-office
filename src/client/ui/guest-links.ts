@@ -1,47 +1,12 @@
-import {
-  GUEST_AUDIT_PAGE_MAX,
-  GUEST_EXPIRY_CHOICES,
-  GUEST_LABEL_MAX,
-  GUEST_PRESETS,
-  GUEST_PRESET_INFO,
-  guestFloorIds,
-  guestScope,
-  type GuestAuditEntry,
-  type GuestAuditPage,
-  type GuestExpiry,
-  type GuestLinkCreated,
-  type GuestLinkItem,
-  type GuestPreset,
-} from '../../shared/guest-links';
 import type { ServerMsg } from '../../shared/protocol';
-import { withToken } from '../token';
-import { copy } from './clipboard';
-import { h, openModal, timeAgo, toast } from './dom';
+import { h, openModal, toast } from './dom';
+import { guestCountText, LIMITED_TEXT, limitedPage, linkEnded, switchEnabled, transportView, type ShareState } from './guest-links-model';
+import { call, shareState, shareSummary, type Fail } from './guest-links/api';
+import { createShareAuditList } from './guest-links/audit-list';
+import { createShareForm } from './guest-links/create-form';
+import { createShareLinksList } from './guest-links/links-list';
 import { icon } from './icons';
-import { choices, disclosure, emptyState, field, toggle, windowHeader } from './kit';
-import {
-  LIMITED_TEXT,
-  limitedPage,
-  switchEnabled,
-  appendAudit,
-  auditActionText,
-  auditTargetText,
-  canEditLinkFloors,
-  checkDraft,
-  checkFloorUpdate,
-  createBlocked,
-  expiryView,
-  floorPickerSummary,
-  guestCountText,
-  linkEnded,
-  refreshAudit,
-  scopeText,
-  tickDelay,
-  transportView,
-  type FloorPickerOption,
-  type ShareDraft,
-  type ShareState,
-} from './guest-links-model';
+import { toggle, windowHeader } from './kit';
 
 // The 🔗 Share window: the external-sharing switch, new share links, the links with their live guests,
 // and what guests changed. Any owner page may read it; `GuestLinksState.manage` says how much it may
@@ -50,181 +15,11 @@ import {
 // window hides those there. The secret link lives in this window's DOM only while it shows it: never
 // in storage or logs.
 
-const AUDIT_PAGE = 25;
+export { shareState, shareSummary };
 
 /** What the window hears from the office: `guestLinks.changed` pushes, and a fresh welcome after a reconnect. */
 export interface ShareFeed {
   onMessage(fn: (msg: ServerMsg) => void): () => void;
-}
-
-/** One line about sharing for Settings, or why it can't say. */
-export function shareSummary(state: ShareState | string): string {
-  if (typeof state === 'string') return state;
-  const active = state.links.filter((l) => !linkEnded(l)).length;
-  const transport = transportView(state.on, state.transport);
-  return `${state.on ? transport.pill : 'Off'} · ${active ? `${active} active link${active === 1 ? '' : 's'}` : 'no active links'} · ${guestCountText(state.guests).toLowerCase()}`;
-}
-
-/** The sharing state for Settings' row. */
-export async function shareState(): Promise<ShareState | string> {
-  try {
-    const res = await fetch(withToken('/api/guest-links'), { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return ((await res.json().catch(() => ({}))) as { error?: string }).error || 'Could not read the share links.';
-    return (await res.json()) as ShareState;
-  } catch {
-    return 'Could not reach the office.';
-  }
-}
-
-type Fail = { ok: false; status: number; error: string };
-type Reply<T> = { ok: true; data: T } | Fail;
-
-async function call<T>(method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<Reply<T>> {
-  try {
-    const res = await fetch(withToken(path), {
-      method,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-    if (!res.ok) return { ok: false, status: res.status, error: data?.error || `Request failed (${res.status})` };
-    return { ok: true, data };
-  } catch {
-    return { ok: false, status: 0, error: 'Could not reach the office.' };
-  }
-}
-
-interface FloorMultiSelect {
-  el: HTMLElement;
-  trigger: HTMLButtonElement;
-  setOptions(options: FloorPickerOption[], nextSelected?: readonly string[]): void;
-  selected(): string[];
-  setDisabled(disabled: boolean): void;
-  close(): void;
-  dispose(): void;
-}
-
-/** Accessible checkbox dropdown for selecting one or more floors. */
-function createFloorMultiSelect(opts: { ariaLabel: string; onChange: (ids: string[]) => void }): FloorMultiSelect {
-  const triggerText = h('span.share-floor-trigger-text');
-  const trigger = h('button.select.share-floor-trigger', { type: 'button', 'aria-label': opts.ariaLabel, 'aria-haspopup': 'true', 'aria-expanded': 'false' }, triggerText) as HTMLButtonElement;
-  const menuCount = h('span.share-floor-menu-count');
-  const selectAllBtn = h('button.btn.ghost.sm.share-floor-all', { type: 'button' }, 'Select all') as HTMLButtonElement;
-  const menuHead = h('div.share-floor-menu-head', {}, menuCount, selectAllBtn);
-  const menuList = h('div.share-floor-menu-list');
-  const menu = h('div.share-floor-menu.hidden', { role: 'group', 'aria-label': opts.ariaLabel }, menuHead, menuList);
-  const el = h('div.share-floor-picker', {}, trigger, menu);
-
-  let options: FloorPickerOption[] = [];
-  let chosen = new Set<string>();
-  let open = false;
-  let disabled = false;
-
-  const orderedSelected = () => options.filter((o) => chosen.has(o.id)).map((o) => o.id);
-
-  const paintTrigger = () => {
-    const ids = orderedSelected();
-    const summary = floorPickerSummary(ids, options);
-    triggerText.textContent = summary.text;
-    trigger.title = summary.title;
-    trigger.classList.toggle('empty', summary.empty);
-    trigger.disabled = disabled || !options.length;
-    if (trigger.disabled && open) close();
-    const openOpts = options.filter((o) => !o.closed);
-    const allOpenPicked = openOpts.length > 0 && openOpts.every((o) => chosen.has(o.id));
-    menuCount.textContent = `${ids.length} of ${options.length} selected`;
-    selectAllBtn.textContent = allOpenPicked ? 'Clear' : 'Select all';
-    menuHead.classList.toggle('hidden', options.length < 2);
-  };
-
-  const paintOptions = () => {
-    menuList.replaceChildren(
-      ...options.map((o) => {
-        const input = h('input', { type: 'checkbox', value: o.id }) as HTMLInputElement;
-        input.checked = chosen.has(o.id);
-        input.addEventListener('change', () => {
-          if (input.checked) chosen.add(o.id);
-          else chosen.delete(o.id);
-          paintTrigger();
-          opts.onChange(orderedSelected());
-        });
-        return h(
-          'label.share-floor-opt',
-          { class: o.closed ? 'closed' : '', title: o.closed ? `${o.name} (closed)` : o.name },
-          input,
-          h('span.share-floor-opt-name', {}, o.name),
-          o.closed ? h('span.share-floor-opt-badge', {}, 'closed') : null,
-        );
-      }),
-    );
-    paintTrigger();
-  };
-
-  selectAllBtn.addEventListener('click', () => {
-    const openOpts = options.filter((o) => !o.closed);
-    const allOpenPicked = openOpts.length > 0 && openOpts.every((o) => chosen.has(o.id));
-    if (allOpenPicked) chosen.clear();
-    else for (const o of openOpts) chosen.add(o.id);
-    paintOptions();
-    opts.onChange(orderedSelected());
-  });
-
-  const onOutside = (e: Event) => {
-    if (!open) return;
-    if (!el.contains(e.target as Node)) close();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (!open || e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    close();
-    trigger.focus();
-  };
-
-  const setOpen = (next: boolean) => {
-    if (open === next) return;
-    open = next;
-    menu.classList.toggle('hidden', !open);
-    trigger.setAttribute('aria-expanded', String(open));
-    el.classList.toggle('open', open);
-    if (open) {
-      document.addEventListener('pointerdown', onOutside, true);
-      document.addEventListener('keydown', onKey, true);
-      menu.scrollIntoView({ block: 'nearest' });
-    } else {
-      document.removeEventListener('pointerdown', onOutside, true);
-      document.removeEventListener('keydown', onKey, true);
-    }
-  };
-  const close = () => setOpen(false);
-
-  trigger.addEventListener('click', () => {
-    if (!trigger.disabled) setOpen(!open);
-  });
-
-  return {
-    el,
-    trigger,
-    setOptions(nextOptions, nextSelected) {
-      options = nextOptions;
-      if (nextSelected !== undefined) chosen = new Set(nextSelected);
-      else {
-        const valid = new Set(options.map((o) => o.id));
-        chosen = new Set([...chosen].filter((id) => valid.has(id)));
-      }
-      paintOptions();
-    },
-    selected: orderedSelected,
-    setDisabled(next) {
-      disabled = next;
-      paintTrigger();
-    },
-    close,
-    dispose() {
-      close();
-    },
-  };
 }
 
 /** Opens the Share window. `onChange` hears the state whenever it's read again. */
@@ -237,6 +32,12 @@ export function openShare(feed: ShareFeed, onChange?: (state: ShareState | strin
 
 /** With a floor, show the compact invite form in chat instead of the full Settings view. */
 export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (state: ShareState | string) => void) {
+  let last: ShareState | undefined;
+  let disposed = false;
+  let stopped = false;
+  let busy = false;
+  let poll: ReturnType<typeof setTimeout> | undefined;
+
   // ---- The switch ------------------------------------------------------------------------------
   const sw = toggle({
     label: 'External sharing',
@@ -263,106 +64,6 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
   const hero = h('section.share-hero', {}, h('span.share-hero-icon', {}, icon('globe', 24)), h('div.share-hero-text', {}, h('div.share-hero-title', {}, h('b', {}, 'External sharing'), pill), heroText, heroExtra), sw, floorId && enable);
   const status = h('p.note', { role: 'status', 'aria-live': 'polite' }, 'Checking sharing…');
 
-  // ---- Create ----------------------------------------------------------------------------------
-  const labelInput = h('input.input', { type: 'text', maxlength: GUEST_LABEL_MAX, placeholder: 'Alex', autocomplete: 'off', spellcheck: 'false' });
-  const labelError = h('p.field-error.hidden', { role: 'alert' });
-  const labelField = field('Teammate’s name', labelInput, floorId ? 'Anyone using this link appears under this name.' : 'Create one link per person. Anyone using it appears under this name in floor chat and worker activity.');
-  labelField.append(labelError);
-  const access = h('select.select', { onchange: () => paintTargets() }, ...GUEST_PRESETS.map((p) => h('option', { value: p }, GUEST_PRESET_INFO[p].label)));
-  access.value = 'view-floor';
-  const presetPicker = floorId
-    ? null
-    : choices(
-        'share-preset',
-        GUEST_PRESETS.map((p) => ({ value: p, title: GUEST_PRESET_INFO[p].label, description: GUEST_PRESET_INFO[p].description, icon: GUEST_PRESET_INFO[p].write ? '✏️' : '👁' })),
-        'view-office',
-        () => paintTargets(),
-        { rows: true },
-      );
-  const accessHint = h('span');
-  const presetField = presetPicker ? h('div.field', {}, h('div.share-field-label', {}, 'Permission'), presetPicker) : field('Permission', access, accessHint);
-  presetPicker?.setAttribute('aria-label', 'Permission');
-  const floorSelect = h('select.select', { 'aria-label': 'Floor' }) as HTMLSelectElement;
-  const workerSelect = h('select.select', { 'aria-label': 'Worker' }) as HTMLSelectElement;
-  const floorError = h('p.field-error.hidden', { role: 'alert' });
-  const floorField = field('Floor', floorSelect);
-  floorField.append(floorError);
-  const floorsError = h('p.field-error.hidden', { role: 'alert' });
-  const floorPicker = createFloorMultiSelect({
-    ariaLabel: 'Floors',
-    onChange: () => {
-      floorsPicked = true;
-      floorsError.textContent = '';
-      floorsError.classList.add('hidden');
-      paintOptionsMeta();
-    },
-  });
-  const floorsField = field('Floors', floorPicker.el);
-  floorsField.append(floorsError);
-  const workerError = h('p.field-error.hidden', { role: 'alert' });
-  const workerField = field('Worker', workerSelect);
-  workerField.append(workerError);
-  const targetRow = h('div.share-targets', {}, floorsField, floorField, workerField);
-  const expirySelect = h('select.select', {}, ...GUEST_EXPIRY_CHOICES.map((c) => h('option', { value: c.id }, c.label))) as HTMLSelectElement;
-  if (floorId) expirySelect.value = '24h';
-  const expiryField = field('Expires', expirySelect);
-  const blocked = h('p.note.warn.hidden', { role: 'status' });
-  const createError = h('p.note.bad.hidden', { role: 'alert' });
-  const createBtn = h('button.btn.accent', { type: 'submit' }, icon('link', 14), 'Create share link') as HTMLButtonElement;
-  const options = floorId ? disclosure('Link access', presetField, targetRow, expiryField) : null;
-  const form = h(
-    'form.share-form.stack',
-    { 'aria-label': 'Create a share link', novalidate: true },
-    blocked,
-    labelField,
-    ...(options ? [options] : [presetField, targetRow, expiryField]),
-    createError,
-    h('div.row.share-form-actions', {}, createBtn),
-  );
-
-  // ---- The secret link, shown once -------------------------------------------------------------
-  const created = h('section.share-created.hidden', { 'aria-label': 'New share link', tabindex: '-1' });
-  const limitedNote = h('p.note.info.hidden', {}, LIMITED_TEXT);
-
-  // ---- Links -----------------------------------------------------------------------------------
-  const linksCount = h('span.share-count');
-  const linksList = h('ul.list.boxed.share-links', { 'aria-label': 'Share links' });
-
-  // ---- Audit -----------------------------------------------------------------------------------
-  const auditList = h('ol.list.boxed.share-audit', { 'aria-label': 'Guest activity, newest first' });
-  const auditMore = h('button.btn.sm.hidden', { type: 'button' }, 'Show older') as HTMLButtonElement;
-  const auditNote = h('p.note.bad.hidden', { role: 'status' });
-
-  const manageLinks = disclosure('Manage office links', linksList);
-  const invite = h('section.section', {}, h('div.eyebrow', {}, !floorId && h('span.no', {}, '01'), floorId ? 'Invite someone' : 'Create a share link'), limitedNote, created, form);
-  const sections = h(
-    'div.stack.loose.share-sections.hidden',
-    {},
-    floorId && manageLinks,
-    invite,
-    !floorId && h('section.section', {}, h('div.eyebrow', {}, h('span.no', {}, '02'), 'Share links', linksCount), linksList),
-    !floorId && h('section.section', {}, h('div.eyebrow', {}, h('span.no', {}, '03'), 'Guest activity'), auditNote, auditList, h('div.row.share-more', {}, auditMore)),
-  );
-  const el = h('div.stack.loose', {}, hero, status, sections);
-  hero.classList.add('hidden');
-
-  let last: ShareState | undefined;
-  let floorPicked = false;
-  let floorsPicked = false;
-  let editingLinkId: string | undefined;
-  let editingSelected: string[] | undefined;
-  let editingError = '';
-  let editPicker: FloorMultiSelect | undefined;
-  let disposed = false;
-  let stopped = false;
-  let busy = false;
-  let tick: ReturnType<typeof setTimeout> | undefined;
-  let poll: ReturnType<typeof setTimeout> | undefined;
-  let audit: GuestAuditEntry[] = [];
-  let auditNext: string | undefined;
-  let auditLoaded = false;
-  const expiryCells = new Map<string, { cell: HTMLElement; link: GuestLinkItem }>();
-
   const fail = (text: string, final = false) => {
     stopped ||= final;
     status.textContent = text;
@@ -370,7 +71,7 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     if (final) {
       sections.classList.add('hidden');
       hero.classList.add('hidden');
-      clearTimeout(tick);
+      linksUI.clearTick();
       clearTimeout(poll);
     }
   };
@@ -383,81 +84,34 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     return false;
   };
 
-  const preset = () => (presetPicker?.value() ?? access.value) as GuestPreset;
-
-  const paintOptionsMeta = () => {
-    if (!options) return;
-    const scope = guestScope(preset());
-    const targets = last?.targets ?? [];
-    const target = scope === 'worker' ? workerSelect.selectedOptions[0]?.text : scope === 'floor' ? floorPickerSummary(floorPicker.selected(), targets).text : 'All floors';
-    options.meta.textContent = `${GUEST_PRESET_INFO[preset()].write ? 'Work & chat' : 'View & chat'} · ${target || 'Choose a target'} · ${expirySelect.selectedOptions[0].text}`;
+  const sharedDeps = {
+    floorId,
+    getState: () => last,
+    isBusy: () => busy,
+    setBusy: (next: boolean) => {
+      busy = next;
+    },
+    isDisposed: () => disposed,
+    isStopped: () => stopped,
+    finalFail,
+    onState: (state: ShareState) => paint(state),
+    onReload: () => void load(),
   };
 
-  const paintTargets = () => {
-    const targets = last?.targets ?? [];
-    const scope = guestScope(preset());
-    accessHint.textContent = GUEST_PRESET_INFO[preset()].description;
-    const floorOptions: FloorPickerOption[] = targets.map((f) => ({ id: f.id, name: f.name }));
-    const initialFloors = !floorsPicked ? (floorId && targets.some((f) => f.id === floorId) ? [floorId] : targets[0] ? [targets[0].id] : []) : undefined;
-    floorPicker.setOptions(floorOptions, initialFloors);
-    const keepFloor = floorSelect.value || floorId;
-    floorSelect.replaceChildren(...(targets.length ? targets.map((f) => h('option', { value: f.id, title: f.name }, f.name)) : [h('option', { value: '' }, 'No open floors')]));
-    if (keepFloor && (floorId || targets.some((f) => f.id === keepFloor))) floorSelect.value = keepFloor;
-    // One worker needs a floor that has some: until the owner picks a floor, start on the first that does.
-    if (scope === 'worker' && !floorId && !floorPicked && !targets.find((f) => f.id === floorSelect.value)?.workers.length) {
-      const staffed = targets.find((f) => f.workers.length);
-      if (staffed) floorSelect.value = staffed.id;
-    }
-    floorSelect.disabled = !targets.length;
-    const floor = targets.find((f) => f.id === floorSelect.value);
-    const keepWorker = workerSelect.value;
-    const workers = floor?.workers ?? [];
-    workerSelect.replaceChildren(...(workers.length ? workers.map((w) => h('option', { value: w.id, title: w.name }, w.name)) : [h('option', { value: '' }, floor ? `No workers on ${floor.name}` : 'No workers')]));
-    if (workers.some((w) => w.id === keepWorker)) workerSelect.value = keepWorker;
-    workerSelect.disabled = !workers.length;
-    // Kit layouts set display, which beats the hidden attribute, so hide with the class.
-    floorsField.classList.toggle('hidden', scope !== 'floor');
-    floorField.classList.toggle('hidden', scope !== 'worker');
-    workerField.classList.toggle('hidden', scope !== 'worker');
-    targetRow.classList.toggle('hidden', scope === 'office');
-    if (scope !== 'floor') floorPicker.close();
-    paintOptionsMeta();
-  };
-  floorSelect.addEventListener('change', () => {
-    floorPicked = true;
-    paintTargets();
-  });
-  if (options) {
-    workerSelect.addEventListener('change', paintTargets);
-    expirySelect.addEventListener('change', paintTargets);
-  }
+  const createForm = createShareForm(sharedDeps);
+  const linksUI = createShareLinksList(sharedDeps);
+  const auditUI = createShareAuditList(sharedDeps);
 
-  const clearErrors = () => {
-    for (const e of [labelError, floorError, floorsError, workerError, createError]) {
-      e.textContent = '';
-      e.classList.add('hidden');
-    }
-    labelInput.removeAttribute('aria-invalid');
-  };
-  const showError = (e: HTMLElement, text: string) => {
-    e.textContent = text;
-    e.classList.remove('hidden');
-  };
-
-  const paintCreate = (state: ShareState) => {
-    // A limited page gets one plain line instead of a form it could never submit.
-    const limited = limitedPage(state);
-    limitedNote.classList.toggle('hidden', !limited);
-    if (limited || !state.on || (created.dataset.link && !state.links.some((l) => l.id === created.dataset.link && !linkEnded(l)))) hideCreated();
-    invite.classList.toggle('hidden', !!floorId && !limited && !state.on);
-    form.classList.toggle('hidden', limited || !created.classList.contains('hidden'));
-    const why = createBlocked(state);
-    blocked.textContent = why ?? '';
-    blocked.classList.toggle('hidden', !why);
-    createBtn.disabled = busy || !!why;
-    form.classList.toggle('off', !!why);
-    paintTargets();
-  };
+  const sections = h(
+    'div.stack.loose.share-sections.hidden',
+    {},
+    floorId && linksUI.manageLinks,
+    createForm.section,
+    !floorId && h('section.section', {}, h('div.eyebrow', {}, h('span.no', {}, '02'), 'Share links', linksUI.linksCount), linksUI.linksList),
+    !floorId && h('section.section', {}, h('div.eyebrow', {}, h('span.no', {}, '03'), 'Guest activity'), auditUI.auditNote, auditUI.auditList, h('div.row.share-more', {}, auditUI.auditMore)),
+  );
+  const el = h('div.stack.loose', {}, hero, status, sections);
+  hero.classList.add('hidden');
 
   const paintHero = (state: ShareState) => {
     const view = transportView(state.on, state.transport);
@@ -482,193 +136,14 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     hero.classList.toggle('off', !state.on);
   };
 
-  const revoke = async (link: GuestLinkItem, b: HTMLButtonElement) => {
-    b.disabled = true;
-    const r = await call<ShareState>('DELETE', `/api/guest-links/${encodeURIComponent(link.id)}`);
-    if (disposed) return;
-    if (!r.ok) {
-      b.disabled = false;
-      if (!finalFail(r)) toast(r.status === 404 ? 'That link is already gone.' : `Could not revoke: ${r.error}`, 'error');
-      if (r.status === 404) void load();
-      return;
-    }
-    toast(`🔗 Revoked “${link.label}”${link.guests ? '. Its guests were disconnected.' : ''}`, 'info');
-    paint(r.data);
-  };
-
-  const saveFloors = async (link: GuestLinkItem, ids: string[], saveBtn: HTMLButtonElement) => {
-    if (!last || busy) return;
-    const check = checkFloorUpdate(ids, link, last.targets);
-    if (!check.ok) {
-      editingError = check.error;
-      paintLinks(last);
-      return;
-    }
-    busy = true;
-    saveBtn.disabled = true;
-    const r = await call<ShareState>('PATCH', `/api/guest-links/${encodeURIComponent(link.id)}`, check.body);
-    busy = false;
-    if (disposed) return;
-    if (!r.ok) {
-      if (!finalFail(r)) {
-        editingError = r.error;
-        if (r.status === 404) {
-          editingLinkId = undefined;
-          editingSelected = undefined;
-          editingError = '';
-          toast('That link is no longer active.', 'error');
-          void load();
-        } else if (last) paintLinks(last);
-      }
-      return;
-    }
-    editingLinkId = undefined;
-    editingSelected = undefined;
-    editingError = '';
-    toast(`🔗 Updated floors for “${link.label}”`, 'info');
-    paint(r.data);
-  };
-
-  const paintLinks = (state: ShareState) => {
-    const now = Date.now();
-    const active = state.links.filter((l) => !linkEnded(l, now)).length;
-    linksCount.textContent = state.links.length ? `${active} active · ${guestCountText(state.guests).toLowerCase()}` : '';
-    manageLinks.meta.textContent = `${active} active`;
-    manageLinks.classList.toggle('hidden', !state.links.length);
-    expiryCells.clear();
-    editPicker?.dispose();
-    editPicker = undefined;
-    if (editingLinkId && !state.links.some((l) => l.id === editingLinkId && canEditLinkFloors(state, l, now))) {
-      editingLinkId = undefined;
-      editingSelected = undefined;
-      editingError = '';
-    }
-    if (!state.links.length) {
-      linksList.replaceChildren(
-        h(
-          'li.share-empty',
-          {},
-          emptyState('🔗', 'No share links yet', limitedPage(state) ? 'Links created on the office’s own computer show up here.' : 'Create one above. Each link opens the web companion with only the access you choose.'),
-        ),
-      );
-      return;
-    }
-    // Active links first, newest first; ended ones under them.
-    const sorted = [...state.links].sort((a, b) => Number(linkEnded(a, now)) - Number(linkEnded(b, now)) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
-    linksList.replaceChildren(
-      ...sorted.map((l) => {
-        const exp = expiryView(l, now);
-        const cell = h('span.share-expiry', { class: exp.tone }, exp.text);
-        expiryCells.set(l.id, { cell, link: l });
-        const scope = scopeText(l);
-        const guests = h('span.share-guests', { class: l.guests ? 'live' : '' }, guestCountText(exp.ended ? 0 : l.guests));
-        const editable = canEditLinkFloors(state, l, now);
-        const editing = editable && editingLinkId === l.id;
-        const editBtn = editable
-          ? (h(
-              'button.btn.sm',
-              { type: 'button', 'aria-expanded': String(editing), 'aria-label': `Edit floors for ${l.label}`, title: 'Change which floors this link can access. Connected guests update live.' },
-              editing ? 'Close' : 'Floors',
-            ) as HTMLButtonElement)
-          : null;
-        editBtn?.addEventListener('click', () => {
-          if (editing) {
-            editingLinkId = undefined;
-            editingSelected = undefined;
-            editingError = '';
-          } else {
-            editingLinkId = l.id;
-            editingSelected = [...guestFloorIds(l)];
-            editingError = '';
-          }
-          if (last) paintLinks(last);
-        });
-        const b = exp.ended ? null : (h('button.btn.sm.danger', { type: 'button', 'aria-label': `Revoke ${l.label}`, title: 'Turn this link off for good. Its guests disconnect at once.' }, 'Revoke') as HTMLButtonElement);
-        b?.addEventListener('click', () => void revoke(l, b));
-        let editor: HTMLElement | null = null;
-        if (editing) {
-          const openIds = new Set(state.targets.map((t) => t.id));
-          const closedOpts: FloorPickerOption[] = guestFloorIds(l)
-            .filter((id) => !openIds.has(id))
-            .map((id) => ({ id, name: l.floors?.find((f) => f.id === id)?.name ?? id, closed: true }));
-          const opts: FloorPickerOption[] = [...state.targets.map((t) => ({ id: t.id, name: t.name })), ...closedOpts];
-          const errEl = h('p.field-error', { class: editingError ? '' : 'hidden', role: 'alert' }, editingError);
-          const saveBtn = h('button.btn.sm.primary', { type: 'button' }, 'Save') as HTMLButtonElement;
-          const cancelBtn = h('button.btn.sm.ghost', { type: 'button' }, 'Cancel') as HTMLButtonElement;
-          const picker = createFloorMultiSelect({
-            ariaLabel: `Floors for ${l.label}`,
-            onChange: (ids) => {
-              editingSelected = ids;
-              editingError = '';
-              errEl.textContent = '';
-              errEl.classList.add('hidden');
-              saveBtn.disabled = busy || !ids.length;
-            },
-          });
-          picker.setOptions(opts, editingSelected ?? guestFloorIds(l));
-          editPicker = picker;
-          saveBtn.disabled = busy || !picker.selected().length;
-          saveBtn.addEventListener('click', () => void saveFloors(l, picker.selected(), saveBtn));
-          cancelBtn.addEventListener('click', () => {
-            editingLinkId = undefined;
-            editingSelected = undefined;
-            editingError = '';
-            if (last) paintLinks(last);
-          });
-          editor = h('div.share-link-edit', {}, picker.el, h('div.row.share-link-edit-actions', {}, cancelBtn, saveBtn), errEl);
-        }
-        return h(
-          'li.list-row.share-link',
-          { class: `${exp.ended ? 'ended' : ''}${editing ? ' editing' : ''}`.trim() },
-          h('span.list-icon.share-link-icon', { 'aria-hidden': 'true' }, GUEST_PRESET_INFO[l.preset].write ? '✏️' : '👁'),
-          h(
-            'div.list-main',
-            {},
-            h('div.list-title', { title: l.label }, l.label),
-            h('div.list-meta.share-scope', { title: scope }, scope),
-            h(
-              'div.list-meta.share-state',
-              { title: `Created ${new Date(l.createdAt).toLocaleString()}${l.expiresAt ? ` · expires ${new Date(l.expiresAt).toLocaleString()}` : ''}` },
-              cell,
-              h('span', { 'aria-hidden': 'true' }, ' · '),
-              guests,
-            ),
-          ),
-          h('div.list-end', {}, editBtn, b),
-          editor,
-        );
-      }),
-    );
-  };
-
-  const scheduleTick = () => {
-    clearTimeout(tick);
-    if (disposed || stopped || !last) return;
-    const delay = tickDelay(last.links);
-    if (delay === undefined) return;
-    tick = setTimeout(() => {
-      const now = Date.now();
-      let ended = false;
-      for (const { cell, link } of expiryCells.values()) {
-        const exp = expiryView(link, now);
-        cell.textContent = exp.text;
-        cell.className = `share-expiry ${exp.tone}`;
-        ended ||= exp.ended && link.status === 'active';
-      }
-      // A link just ran out on this clock: drop its Revoke and let the cap and counts follow.
-      if (ended && last) paint(last);
-      else scheduleTick();
-    }, delay);
-  };
-
   const paint = (state: ShareState) => {
     last = state;
     sections.classList.remove('hidden');
     hero.classList.remove('hidden');
     paintHero(state);
-    paintCreate(state);
-    paintLinks(state);
-    scheduleTick();
+    createForm.paint(state);
+    linksUI.paint(state);
+    linksUI.scheduleTick();
     clearTimeout(poll);
     // The transport says when it's done publishing, but poll too in case that push is missed.
     if (state.on && state.transport.status === 'starting') poll = setTimeout(() => void load(), 2000);
@@ -691,7 +166,7 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     status.textContent = '';
     const focusName = !floorId && !last && document.activeElement === document.body;
     paint(r.data);
-    if (focusName) labelInput.focus();
+    if (focusName) createForm.focusName();
   };
 
   const setOn = async (on: boolean) => {
@@ -712,185 +187,28 @@ export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (sta
     paint(r.data);
   };
 
-  // ---- Audit -----------------------------------------------------------------------------------
-  const paintAudit = () => {
-    auditMore.classList.toggle('hidden', !auditNext);
-    if (!audit.length) {
-      auditList.replaceChildren(h('li.share-empty', {}, emptyState('🗒', auditLoaded ? 'No guest activity yet' : 'Loading guest activity…', auditLoaded ? 'Every change a guest makes shows up here, with the link it came from.' : undefined)));
-      return;
-    }
-    auditList.replaceChildren(
-      ...audit.map((e) => {
-        const when = new Date(e.at);
-        const until = e.until ? ` to ${new Date(e.until).toLocaleTimeString()}` : '';
-        return h(
-          'li.list-row.share-entry',
-          {},
-          h(
-            'div.list-main',
-            {},
-            h('div.list-title.share-entry-title', {}, h('b', {}, auditActionText(e)), h('span.share-entry-target', {}, auditTargetText(e.target))),
-            e.detail ? h('div.list-meta.share-entry-detail', { title: e.detail }, e.detail) : null,
-            h('div.list-meta', {}, h('span.share-entry-link', { title: e.linkLabel }, e.linkLabel), ' · ', h('time', { datetime: e.at, title: `${when.toLocaleString()}${until}` }, `${timeAgo(e.at)} · ${when.toLocaleString()}`)),
-          ),
-        );
-      }),
-    );
-  };
-
-  const loadAudit = async (mode: 'refresh' | 'older') => {
-    if (floorId || disposed || stopped) return;
-    if (mode === 'older' && !auditNext) return;
-    auditMore.disabled = true;
-    const q = new URLSearchParams({ limit: String(Math.min(AUDIT_PAGE, GUEST_AUDIT_PAGE_MAX)) });
-    if (mode === 'older' && auditNext) q.set('before', auditNext);
-    const r = await call<GuestAuditPage>('GET', `/api/guest-links/audit?${q}`);
-    auditMore.disabled = false;
-    if (disposed) return;
-    if (!r.ok) {
-      if (!finalFail(r)) {
-        auditNote.textContent = `Could not read guest activity: ${r.error}`;
-        auditNote.classList.remove('hidden');
-      }
-      return;
-    }
-    auditNote.classList.add('hidden');
-    auditLoaded = true;
-    if (mode === 'older') {
-      audit = appendAudit(audit, r.data.entries);
-      auditNext = r.data.next;
-    } else {
-      const { entries, reset } = refreshAudit(audit, r.data.entries);
-      audit = entries;
-      if (reset) auditNext = r.data.next;
-    }
-    paintAudit();
-  };
-  auditMore.addEventListener('click', () => void loadAudit('older'));
-
-  // ---- Create ----------------------------------------------------------------------------------
-  const hideCreated = () => {
-    delete created.dataset.link;
-    created.replaceChildren();
-    created.classList.add('hidden');
-    form.classList.remove('hidden');
-  };
-
-  const showCreated = (res: GuestLinkCreated) => {
-    created.dataset.link = res.link.id;
-    const url = h('input.input.share-url', { type: 'text', readonly: true, 'aria-label': 'Share link', spellcheck: 'false' }) as HTMLInputElement;
-    url.value = res.url;
-    url.addEventListener('focus', () => url.select());
-    const copyLabel = h('span', {}, 'Copy link');
-    const copyBtn = h('button.btn.primary', { type: 'button' }, icon('copy', 14), copyLabel);
-    copyBtn.addEventListener('click', async () => {
-      const ok = await copy(url.value);
-      copyLabel.textContent = ok ? 'Copied' : 'Copy failed';
-      copyBtn.classList.toggle('done', ok);
-      if (!ok) url.select();
-      setTimeout(() => {
-        copyLabel.textContent = 'Copy link';
-        copyBtn.classList.remove('done');
-      }, 1600);
-    });
-    const done = h('button.btn.ghost', { type: 'button' }, floorId ? 'Invite another person' : 'Done');
-    done.addEventListener('click', () => {
-      hideCreated();
-      labelInput.focus();
-    });
-    const exp = expiryView(res.link);
-    created.replaceChildren(
-      h('div.share-created-title', {}, h('span.share-created-icon', { 'aria-hidden': 'true' }, icon('check', 16)), h('b', { title: res.link.label }, `“${res.link.label}” is ready`)),
-      h('div.input-group.share-url-row', {}, url, copyBtn),
-      h('p.note.warn', {}, h('b', {}, 'Copy it now: this link won’t be shown again.'), ` Anyone who has it gets ${scopeText(res.link)} (${exp.text.toLowerCase()}), with no sign-in. Send it only to the person it’s for.`),
-      h('div.row.share-created-actions', {}, done),
-    );
-    created.classList.remove('hidden');
-    form.classList.add('hidden');
-    copyBtn.focus();
-  };
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!last || busy) return;
-    clearErrors();
-    const why = createBlocked(last);
-    if (why) return showError(createError, why);
-    const currentPreset = preset();
-    const draft: ShareDraft = {
-      label: labelInput.value,
-      preset: currentPreset,
-      floorId: guestScope(currentPreset) === 'floor' ? (floorPicker.selected()[0] ?? '') : floorSelect.value,
-      ...(guestScope(currentPreset) === 'floor' ? { floorIds: floorPicker.selected() } : {}),
-      workerId: workerSelect.value,
-      expiry: expirySelect.value as GuestExpiry,
-    };
-    const check = checkDraft(draft, last.targets);
-    if (!check.ok) {
-      if (check.field === 'label') {
-        showError(labelError, check.error);
-        labelInput.setAttribute('aria-invalid', 'true');
-        labelInput.focus();
-      } else if (check.field === 'floor') {
-        if (options) options.open = true;
-        if (guestScope(currentPreset) === 'floor') {
-          showError(floorsError, check.error);
-          floorPicker.trigger.focus();
-        } else {
-          showError(floorError, check.error);
-          floorSelect.focus();
-        }
-      } else if (check.field === 'worker') {
-        if (options) options.open = true;
-        showError(workerError, check.error);
-        workerSelect.focus();
-      } else showError(createError, check.error);
-      return;
-    }
-    busy = true;
-    createBtn.disabled = true;
-    const r = await call<GuestLinkCreated>('POST', '/api/guest-links', check.body);
-    busy = false;
-    if (disposed) return;
-    if (!r.ok) {
-      if (!finalFail(r)) {
-        showError(createError, r.error);
-        void load();
-      }
-      createBtn.disabled = false;
-      return;
-    }
-    labelInput.value = '';
-    paint(r.data.state);
-    showCreated(r.data);
-  });
-
   const off = feed.onMessage((msg) => {
     if (msg.t === 'guestLinks.changed') {
       void load();
-      if (msg.audit) void loadAudit('refresh');
+      if (msg.audit) void auditUI.load('refresh');
     } else if (msg.t === 'welcome') {
       // Back after a reconnect (or an office restart): whatever changed meanwhile was not pushed here.
       void load();
-      void loadAudit('refresh');
+      void auditUI.load('refresh');
     }
   });
 
-  paintTargets();
-  if (!floorId) paintAudit();
+  if (!floorId) auditUI.paint();
   void load();
-  void loadAudit('refresh');
+  void auditUI.load('refresh');
   return {
     el,
     dispose() {
       disposed = true;
       off();
-      clearTimeout(tick);
       clearTimeout(poll);
-      floorPicker.dispose();
-      editPicker?.dispose();
-      // Drop the one-time link with the window.
-      created.replaceChildren();
+      createForm.dispose();
+      linksUI.dispose();
     },
   };
 }

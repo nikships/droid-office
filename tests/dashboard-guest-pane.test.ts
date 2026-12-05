@@ -5,6 +5,7 @@ import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { FIXTURE } from '../tools/thread-fixture.mjs';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 
@@ -35,7 +36,7 @@ test('a share link’s view-only pane watches its worker without offering any wo
   await page.route('http://guest.test/term-engine/**', (route) => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.route('http://guest.test/themes/**', (route) => route.fulfill({ status: 404 }));
   await page.goto('http://guest.test/dashboard');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addStyleTag({
     content:
       '.dash-workspace { position: relative; flex: none; height: 600px; width: 100%; } .dash-pane { top: 0; width: 49%; height: 100%; transition: none; animation: none; } .dash-pane:first-child { left: 0; } .dash-pane:last-child { left: 51%; }',
@@ -341,7 +342,7 @@ test('the Orchestrator’s start screen offers its suggested dispatches only to 
     target: 'es2022',
   }).outputFiles[0].text;
   await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addStyleTag({
     content:
       '.dash-workspace { position: relative; flex: none; height: 720px; width: 100%; } .dash-pane { top: 0; width: 32.5%; height: 100%; transition: none; animation: none; } .dash-pane:nth-child(1) { left: 0; } .dash-pane:nth-child(2) { left: 33.75%; } .dash-pane:nth-child(3) { left: 67.5%; }',

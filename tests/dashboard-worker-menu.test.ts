@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { workerMenuItems, type WorkerMenuState } from '../src/client/dashboard-worker-menu.js';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const worker = { id: 'pixel', name: 'Pixel', color: '#a8d354', kind: 'agent', status: 'working', sessionId: 'session' } as WorkerInfo;
 const state: WorkerMenuState = { worker, floor: 'home', pane: 0, live: true, busy: false, native: true };
@@ -54,7 +54,7 @@ test('roster context menu targets the clicked worker, supports keyboards, bounds
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 700, height: 550 });
   await page.setContent('<nav id="roster" style="width:240px"></nav><button id="outside">Outside</button>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
   await page.addScriptTag({
     content: buildSync({

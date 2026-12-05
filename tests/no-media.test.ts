@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { readClientCss } from './helpers/client-css.js';
 
 const ROOT = new URL('../src/', import.meta.url).pathname;
 
@@ -81,18 +82,18 @@ test('the desktop has no voice or share actions, hotkeys, or mounts', () => {
   assert.deepEqual(main.match(/KeyM[^\n]*\n[^\n]*/g), ["KeyM':\n      orchestratorKey();"]);
   assert.doesNotMatch(file('client/ui/hud.ts'), /V \/ M|updateSpeaking|from '\.\.\/voice'/);
   assert.doesNotMatch(file('client/index.html'), /shares/);
-  assert.doesNotMatch(file('client/style.css'), /#shares|\.share-thumb|\.speaking|\.modal\.viewer/);
+  assert.doesNotMatch(readClientCss({ includeTermEngine: false }), /#shares|\.share-thumb|\.speaking|\.modal\.viewer/);
   assert.doesNotMatch(file('client/ui/settings.ts'), /Voice chat/);
   assert.doesNotMatch(file('client/sound.ts'), /Voice chat/);
 });
 
 test('the desktop keeps its audio: jukebox, office sounds, and their mute switches', () => {
-  assert.match(file('client/ui/settings.ts'), /card\('Office sounds'/);
-  assert.match(file('client/ui/settings.ts'), /card\('Jukebox'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /card\('Office sounds'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /card\('Jukebox'/);
   assert.match(file('client/sound.ts'), /setMusicVolume/);
   assert.match(file('client/main.ts'), /openJukebox\(net/);
-  assert.match(file('client/ui/settings.ts'), /'volume', 'muted'/);
-  assert.match(file('client/ui/settings.ts'), /'music', 'musicMuted'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /'volume', 'muted'/);
+  assert.match(file('client/ui/settings/office-display.ts'), /'music', 'musicMuted'/);
 });
 
 test('companion floor chat does not revive legacy peer relays, persisted chat or 3D teammates', () => {
@@ -118,7 +119,7 @@ test('companion floor chat does not revive legacy peer relays, persisted chat or
   assert.doesNotMatch(file('client/ui/hud.ts'), /people|chat/i);
   assert.doesNotMatch(file('client/ui/menu.ts'), /'people'|'chat'/);
   assert.doesNotMatch(file('client/index.html'), /people-panel|chat-log|chat-input/);
-  assert.doesNotMatch(file('client/style.css'), /#chat-log|#chat-input|chat-out|\.people/);
+  assert.doesNotMatch(readClientCss({ includeTermEngine: false }), /#chat-log|#chat-input|chat-out|\.people/);
   // The workers panel shows by default; removed panels can't come back from old settings.
   assert.match(file('client/state.ts'), /workers: true, floor: false/);
 });

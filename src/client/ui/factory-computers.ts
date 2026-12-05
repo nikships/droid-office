@@ -9,6 +9,7 @@ import { h, openModal, timeAgo, toast } from './dom';
 import { envDetail, envForm, envOverview, envRows } from './factory-environments';
 import { actionButton, duration, floorRepo, floorSlug, onPick, repoPicker, type Section, shortRepo } from './factory-pane';
 import { emptyState, field, toggle } from './kit';
+import { computerLoadBarSvg, computerTelemetryChartSvg } from './svg/computer-charts';
 
 // The Computers window (E at the compute wall, ☰ → Computers), in two tabs. Computers: every Droid
 // Computer with its status, one computer's provisioning steps, metrics and actions, the new-computer
@@ -29,14 +30,6 @@ const RANGES: [hours: number, label: string][] = [
 
 /** loadColor's colors as the classes that paint a chart's "now" in them. */
 const LOAD_TONE: Record<string, string> = { '#ef4444': 'bad', '#f2b84b': 'warn', '#3ccf91': 'ok' };
-
-const SVG = 'http://www.w3.org/2000/svg';
-function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, ...children: SVGElement[]): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
-}
 
 const pill = (phase: ComputerPhase) => h('span.pill.cmp-phase', { class: phase }, PHASE_WORD[phase]);
 const providerTag = (c: FactoryComputer) => h('span.cmp-tag', { class: c.managed ? 'managed' : 'byom', title: c.managed ? 'Factory runs it' : 'Your own machine, connected to Factory' }, c.managed ? c.providerType || 'managed' : 'BYOM');
@@ -229,18 +222,7 @@ function list(go: (v: View) => void): Section {
   const stat = (label: string, value: number | string, tone = '', title = '') => h('div.cmp-stat', { role: 'listitem', class: tone, title }, h('span.cmp-stat-value', {}, String(value)), h('span.cmp-stat-label', {}, label));
   const bar = (name: string, pct: number) => {
     const v = Math.max(0, Math.min(100, Math.round(pct)));
-    return h(
-      'div.cmp-bar',
-      { class: LOAD_TONE[loadColor(v)] ?? 'ok' },
-      h('span.cmp-bar-name', {}, name),
-      svg(
-        'svg',
-        { viewBox: '0 0 100 4', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-        svg('rect', { class: 'cmp-bar-track', width: 100, height: 4 }),
-        svg('rect', { class: 'cmp-bar-fill', width: v, height: 4 }),
-      ) as unknown as HTMLElement,
-      h('span.cmp-bar-pct', {}, `${v}%`),
-    );
+    return h('div.cmp-bar', { class: LOAD_TONE[loadColor(v)] ?? 'ok' }, h('span.cmp-bar-name', {}, name), computerLoadBarSvg(v) as unknown as HTMLElement, h('span.cmp-bar-pct', {}, `${v}%`));
   };
   const render = () => {
     const s = store.factory.computers;
@@ -617,31 +599,15 @@ function detail(id: string, go: (v: View) => void): Section {
 
 /** One metric over the range as a filled line, broken where it was asleep, with its now and peak over it. */
 function chart(name: string, samples: FactoryMetricSample[], value: (s: FactoryMetricSample) => number, now: string, hours: number): HTMLElement {
-  const W = 600;
-  const H = 120;
   const end = Date.now();
   const start = end - hours * 3600_000;
-  const x = (at: number) => ((at - start) / (end - start)) * W;
-  const y = (v: number) => H - (Math.max(0, Math.min(100, v)) / 100) * H;
-  const runs: FactoryMetricSample[][] = [];
-  for (const s of samples) {
-    const run = runs[runs.length - 1];
-    if (run && s.at - run[run.length - 1].at <= 16 * 60_000) run.push(s);
-    else runs.push([s]);
-  }
-  const paths: SVGElement[] = [svg('line', { x1: 0, y1: y(90), x2: W, y2: y(90), class: 'grid' })];
-  for (const run of runs) {
-    const line = run.map((s, i) => `${i ? 'L' : 'M'}${x(s.at).toFixed(1)},${y(value(s)).toFixed(1)}`).join('');
-    if (run.length > 1) paths.push(svg('path', { d: `${line}L${x(run[run.length - 1].at).toFixed(1)},${H}L${x(run[0].at).toFixed(1)},${H}Z`, class: 'fill' }));
-    paths.push(svg('path', { d: run.length > 1 ? line : `M${x(run[0].at) - 1},${y(value(run[0]))}h2`, class: 'line' }));
-  }
   const peak = Math.round(Math.max(...samples.map(value)));
   const last = Math.round(value(samples[samples.length - 1]));
   return h(
     'div.cmp-chart',
     {},
     h('div.cmp-chart-head', {}, h('span.cmp-chart-name', {}, name), h('span.cmp-chart-now', { class: LOAD_TONE[loadColor(last)] ?? 'ok' }, now), h('span.cmp-chart-peak', {}, `peak ${peak}%`)),
-    svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over the last ${hours} hours` }, ...paths) as unknown as HTMLElement,
+    computerTelemetryChartSvg(name, samples, value, hours, start, end) as unknown as HTMLElement,
     h('div.cmp-chart-axis', {}, h('span', {}, shortTime(start, hours)), h('span', {}, 'now')),
   );
 }

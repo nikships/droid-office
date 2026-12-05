@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 const chromium = status.installed ? false : `Chromium is not installed in ${status.path}`;
@@ -26,7 +26,7 @@ async function mountPromptPage(t: TestContext) {
     target: 'es2022',
   }).outputFiles[0].text;
 
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
   await page.route('http://127.0.0.1:4699/**', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/') {
@@ -388,7 +388,7 @@ test('ask dialog with prepended context treats slash suggestions as inline skill
     write: false,
     target: 'es2022',
   }).outputFiles[0].text;
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
   await page.route('http://127.0.0.1:4698/**', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/') {

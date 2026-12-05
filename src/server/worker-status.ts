@@ -1,638 +1,59 @@
-import type { GhPull, TodoProgress, WorkerInfo, WorkerStatus } from '../shared/protocol.js';
-import type { PipelinesState, PipelineRun, RunState } from '../shared/pipelines.js';
-import {
-  USAGE_STALE_MS,
-  availabilityWords,
-  cannotRun,
-  durationWords,
-  isSubscriptionModel,
-  isSubscriptionProvider,
-  paceWords,
-  providerName,
-  type ModelAvailability,
-  type ModelUsage,
-  type SubscriptionProviderKey,
-  type UsagePace,
-} from '../shared/subscriptions.js';
-import { todoCount, type TodoItem } from '../shared/todos.js';
-import type { TeamModel, WorkerResult, WorkerReview } from './team.js';
+import type { GhPull, WorkerInfo, WorkerStatus } from '../shared/protocol.js';
+import type { PipelinesState } from '../shared/pipelines.js';
+import { durationWords, type ModelAvailability, type ModelUsage } from '../shared/subscriptions.js';
+import { todoCount } from '../shared/todos.js';
+import type { WorkerResult, WorkerReview } from './team.js';
 import type { FactoryState } from '../shared/factory.js';
-import { factoryLimitsActive, factoryModelAvailability, factoryModelTier, factoryOverageWords, factoryWindows, type FactoryLimitsState } from '../shared/factory-limits.js';
+import { inspectWorkerForge } from './worker-status/forge.js';
+import { inspectFactoryModelStatus, inspectModelStatus } from './worker-status/models.js';
+import { inspectTerminalRetry } from './worker-status/terminal-retry.js';
+import { clipText, iso } from './worker-status/text.js';
+import type {
+  SlimWorkerInspection,
+  SlimWorkerInspectionOpts,
+  SlimWorkerPullStatus,
+  SlimWorkerRunStatus,
+  WorkerInspection,
+  WorkerLastReport,
+  WorkerPlanStatus,
+  WorkerPullStatus,
+  WorkerRunStatus,
+  WorkerRuntimeSnapshot,
+  WorkerTaskLabel,
+} from './worker-status/types.js';
 
-const AT_REST = /\? for help/;
-const BOX_TOP = /^\s*╭─+╮\s*$/;
-const BOX_BOTTOM = /^\s*╰─+╯\s*$/;
-const BOX_ROW = /^\s*│.*│\s*$/;
-const BUSY_SPINNER = /Press ESC to stop/i;
-const RETRY_LINE = /Retrying the model request(?:\s*\(attempt\s*(\d+)(?:\s*(?:\/|of)\s*(\d+))?\))?[^\r\n]*/i;
-const MODEL_ERROR_PATTERNS: readonly RegExp[] = [
-  /Usage is exhausted for the model request\.?/i,
-  /The model provider rate limited (?:the request|my requests)\.?/i,
-  /All credentials for model [^\r\n]+? are cooling down[^\r\n]*/i,
-  /\bmodel_cooldown\b[^\r\n]*/i,
-  /\busage_limit_reached\b[^\r\n]*/i,
-  /(?:\b402\b[^\r\n]*(?:exhaust|usage|quota|subscription)|(?:usage|quota|subscription)[^\r\n]*\b402\b)/i,
-];
-
-export interface WorkerToolSpan {
-  name: string;
-  summary: string;
-  at: number;
-}
-
-export interface WorkerRuntimeSnapshot {
-  todoSteps?: TodoItem[];
-  currentTool?: WorkerToolSpan;
-  lastTool?: WorkerToolSpan;
-  lastHookAt?: number;
-  lastOutputAt?: number;
-  queuedMessages?: string[];
-  queuedNotices?: number;
-  screenRows?: string[];
-}
-
-export interface WorkerRetryStatus {
-  retrying: boolean;
-  attempt?: number;
-  maxAttempts?: number;
-  detail: string;
-}
-
-export interface WorkerQuotaWindow {
-  name: string;
-  leftPercent: number;
-  resetsAt: string | null;
-  resetsIn?: string;
-}
-
-export interface WorkerModelCooldown {
-  state: 'ok' | 'cooldown' | 'retrying' | 'rate_limited' | 'signed-out' | 'disabled' | 'proxy-down' | 'unavailable';
-  model: string;
-  provider?: string;
-  providerName?: string;
-  window?: string;
-  resetsAt?: string | null;
-  remainingMs?: number;
-  resetsIn?: string;
-  summary: string;
-  windows?: WorkerQuotaWindow[];
-  overageHint?: string;
-}
-
-export interface WorkerPullStatus {
-  number: number;
-  url: string;
-  state: 'open' | 'draft' | 'merged' | 'closed' | 'unknown';
-  checks: GhPull['checks'];
-  title?: string;
-  headSha?: string;
-  baseBranch?: string;
-}
-
-export interface WorkerRunStatus {
-  id: number;
-  number: number;
-  workflow: string;
-  state: RunState;
-  status: string;
-  event: string;
-  branch: string;
-  sha: string;
-  url: string;
-  jobs?: { done: number; total: number; current?: string; failed: number };
-}
-
-export interface WorkerForgeStatus {
-  pr?: WorkerPullStatus;
-  ci?: WorkerRunStatus;
-  releaseRun?: WorkerRunStatus;
-}
-
-export interface WorkerPlanStatus extends TodoProgress {
-  steps?: TodoItem[];
-}
-
-export interface WorkerLastReport {
-  kind: 'report' | 'question' | 'progress';
-  at: string;
-  summary: string;
-  status?: WorkerResult['status'];
-  review?: { verdict: WorkerReview['verdict']; by: string; notes: string };
-}
-
-export interface WorkerTaskLabel {
-  source: 'generated' | 'lead' | 'prompt';
-  generated: boolean;
-  updatedAt?: string;
-  stale?: true;
-}
-
-export interface WorkerInspection {
-  id: string;
-  name: string;
-  status: WorkerStatus;
-  state: WorkerStatus | 'blocked_on_question';
-  model?: string;
-  effort?: string;
-  task?: string;
-  taskLabel?: WorkerTaskLabel;
-  doing?: string;
-  plan?: WorkerPlanStatus;
-  currentTool?: { name: string; summary: string; startedAt: string; runningForMs: number };
-  lastTool?: { name: string; summary: string; at: string; agoMs: number };
-  lastActivityAt?: string;
-  silentForMs?: number;
-  lastOutputAt?: string;
-  queued?: { terminal: number; notices: number; messages?: string[] };
-  retryingModel?: { attempt?: number; maxAttempts?: number; detail: string };
-  modelError?: string;
-  modelStatus?: WorkerModelCooldown;
-  lastReport?: WorkerLastReport;
-  pr?: WorkerPullStatus;
-  ci?: WorkerRunStatus;
-  releaseRun?: WorkerRunStatus;
-}
-
-export interface SlimWorkerPullStatus {
-  number: number;
-  url: string;
-  state: WorkerPullStatus['state'];
-  checks: GhPull['checks'];
-}
-
-export interface SlimWorkerRunStatus {
-  number: number;
-  workflow: string;
-  state: RunState;
-  branch: string;
-  url: string;
-  jobs?: WorkerRunStatus['jobs'];
-}
-
-export interface SlimWorkerInspection {
-  id: string;
-  name: string;
-  state: WorkerStatus | 'blocked_on_question';
-  model?: string;
-  effort?: string;
-  task?: string;
-  taskLabelStale?: true;
-  doing?: string;
-  plan?: WorkerPlanStatus;
-  currentTool?: { name: string; summary: string; runningForMs: number };
-  lastTool?: { name: string; summary: string; agoMs: number };
-  silentForMs?: number;
-  queuedMessages?: { terminal: number; notices: number; messages?: string[] };
-  retryingModel?: { attempt?: number; maxAttempts?: number; detail: string };
-  modelError?: string;
-  modelStatus?: WorkerModelCooldown;
-  lastReport?: WorkerLastReport;
-  pr?: SlimWorkerPullStatus;
-  ci?: SlimWorkerRunStatus;
-  releaseRun?: SlimWorkerRunStatus;
-}
-
-export interface SlimWorkerInspectionOpts {
-  detail?: 'compact' | 'full';
-  /** Include `plan.steps[]` (defaults to true; pass false when scanning terminal scrollback). */
-  includeSteps?: boolean;
-  /** Omit queued summary when caller already emits a top-level `queuedMessages` field. */
-  omitQueued?: boolean;
-}
-
-function slimPull(pr: WorkerPullStatus): SlimWorkerPullStatus {
-  return { number: pr.number, url: pr.url, state: pr.state, checks: pr.checks };
-}
-
-function slimRun(run: WorkerRunStatus): SlimWorkerRunStatus {
-  return {
-    number: run.number,
-    workflow: run.workflow,
-    state: run.state,
-    branch: run.branch,
-    url: run.url,
-    ...(run.jobs ? { jobs: { ...run.jobs } } : {}),
-  };
-}
-
-/** Projects a full `WorkerInspection` into compact or full form for `worker_log` and `office_look`. */
-export function slimWorkerInspection(s: WorkerInspection, opts?: SlimWorkerInspectionOpts): SlimWorkerInspection | WorkerInspection {
-  const detail = opts?.detail ?? 'compact';
-  const includeSteps = opts?.includeSteps ?? true;
-  if (detail === 'full') {
-    const plan = s.plan ? (includeSteps ? s.plan : { done: s.plan.done, total: s.plan.total, ...(s.plan.current ? { current: s.plan.current } : {}) }) : undefined;
-    const { queued, ...rest } = s;
-    return {
-      ...rest,
-      ...(plan ? { plan } : {}),
-      ...(!opts?.omitQueued && queued ? { queued } : {}),
-    };
-  }
-  const modelStatus = s.modelStatus
-    ? (() => {
-        const { windows: _windows, ...rest } = s.modelStatus;
-        return rest;
-      })()
-    : undefined;
-  const plan = s.plan
-    ? {
-        done: s.plan.done,
-        total: s.plan.total,
-        ...(s.plan.current ? { current: s.plan.current } : {}),
-        ...(includeSteps && s.plan.steps?.length ? { steps: s.plan.steps } : {}),
-      }
-    : undefined;
-  return {
-    id: s.id,
-    name: s.name,
-    state: s.state,
-    ...(s.model ? { model: s.model } : {}),
-    ...(s.effort ? { effort: s.effort } : {}),
-    ...(s.task ? { task: s.task } : {}),
-    ...(s.taskLabel?.stale ? { taskLabelStale: true as const } : {}),
-    ...(s.doing ? { doing: s.doing } : {}),
-    ...(plan ? { plan } : {}),
-    ...(s.currentTool ? { currentTool: { name: s.currentTool.name, summary: s.currentTool.summary, runningForMs: s.currentTool.runningForMs } } : {}),
-    ...(s.lastTool ? { lastTool: { name: s.lastTool.name, summary: s.lastTool.summary, agoMs: s.lastTool.agoMs } } : {}),
-    ...(s.silentForMs !== undefined ? { silentForMs: s.silentForMs } : {}),
-    ...(!opts?.omitQueued && s.queued ? { queuedMessages: s.queued } : {}),
-    ...(!modelStatus && s.retryingModel ? { retryingModel: s.retryingModel } : {}),
-    ...(!modelStatus && s.modelError ? { modelError: s.modelError } : {}),
-    ...(modelStatus ? { modelStatus } : {}),
-    ...(s.lastReport ? { lastReport: s.lastReport } : {}),
-    ...(s.pr ? { pr: slimPull(s.pr) } : {}),
-    ...(s.ci ? { ci: slimRun(s.ci) } : {}),
-    ...(s.releaseRun ? { releaseRun: slimRun(s.releaseRun) } : {}),
-  };
-}
-
-export interface ProviderQuotaSummary {
-  provider: string;
-  name: string;
-  state: 'ok' | 'cooldown' | 'unavailable' | 'unknown';
-  accounts?: number;
-  windows: WorkerQuotaWindow[];
-  cooldownUntil?: string | null;
-  cooldownIn?: string;
-  cooldownWindow?: string;
-  reason?: string;
-  unreadable?: string;
-  staleAge?: string;
-  runnableModels: number;
-  totalModels: number;
-  overagePreference?: FactoryLimitsState['overagePreference'];
-  extraUsageBalanceCents?: number;
-  extraUsageAllowed?: boolean;
-  overageHint?: string;
-  /** How far the remaining quota goes at the pace the office's workers spend it (any of the provider's models). */
-  pace?: UsagePace;
-}
-
-export interface FactoryModelUsage {
-  tier: 'standard' | 'core';
-  windows: WorkerQuotaWindow[];
-  overagePreference: FactoryLimitsState['overagePreference'];
-  extraUsageBalanceCents: number;
-  extraUsageAllowed: boolean;
-  overageHint: string;
-}
-
-export function factoryModelUsage(factory: FactoryState | undefined, model: { id: string; custom?: boolean; displayName?: string }, now: number): FactoryModelUsage | undefined {
-  const tier = factoryModelTier(model);
-  if (!factory?.connection.connected || factory.connection.rejected || !tier || !factoryLimitsActive(factory.limits)) return undefined;
-  return {
-    tier,
-    windows: factoryWindows(factory.limits, tier).map((w) => ({
-      name: w.name,
-      leftPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
-      resetsAt: w.resetsAt === null ? null : iso(w.resetsAt),
-      ...(w.resetsAt !== null && w.resetsAt > now ? { resetsIn: durationWords(w.resetsAt - now) } : {}),
-    })),
-    overagePreference: factory.limits.overagePreference,
-    extraUsageBalanceCents: factory.limits.extraUsageBalanceCents,
-    extraUsageAllowed: factory.limits.extraUsageAllowed,
-    overageHint: factoryOverageWords(factory.limits),
-  };
-}
-
-function formatFactoryWindowReset(w: WorkerQuotaWindow): string {
-  if (w.resetsIn && w.resetsAt) return ` (resets in ${w.resetsIn} at ${w.resetsAt})`;
-  if (w.resetsAt) return ` (reset due since ${w.resetsAt})`;
-  return ' (window not started)';
-}
-
-export function factoryUsageWords(usage: FactoryModelUsage): string {
-  return `Factory ${usage.tier === 'core' ? 'Droid Core' : 'Standard'}: ${usage.windows.map((w) => `${w.name} ${w.leftPercent}% left${formatFactoryWindowReset(w)}`).join(', ')} · ${usage.overageHint}`;
-}
-
-/** Factory tiers remain visible even when the owner's model allowlist has no models in one tier. */
-export function summarizeFactoryQuotas(factory: FactoryState | undefined, models: readonly TeamModel[], now: number): ProviderQuotaSummary[] {
-  if (!factory?.connection.connected || factory.connection.rejected || !factoryLimitsActive(factory.limits)) return [];
-  return (['standard', 'core'] as const).flatMap((tier) => {
-    const descriptor = { id: tier === 'core' ? 'glm-5.3-flash' : 'auto' };
-    const usage = factoryModelUsage(factory, descriptor, now);
-    if (!usage) return [];
-    const availability = factoryModelAvailability(factory, descriptor, now);
-    const list = models.filter((m) => factoryModelTier(m) === tier);
-    const until = availability?.until;
-    let state: ProviderQuotaSummary['state'] = factory.limits.error ? 'unknown' : 'ok';
-    if (availability?.state === 'exhausted') state = 'cooldown';
-    else if (availability?.state === 'unavailable') state = 'unavailable';
-    return [
-      {
-        provider: `factory-${tier}`,
-        name: tier === 'core' ? 'Factory Droid Core' : 'Factory Standard',
-        state,
-        windows: usage.windows,
-        ...(availability?.state === 'exhausted' ? { cooldownUntil: until == null ? null : iso(until), cooldownWindow: availability.window, ...(until != null && until > now ? { cooldownIn: durationWords(until - now) } : {}) } : {}),
-        ...(availability?.reason ? { reason: availability.reason } : {}),
-        ...(factory.limits.error ? { unreadable: factory.limits.error } : {}),
-        runnableModels: list.filter((m) => !m.cannotRun && m.enabled !== false).length,
-        totalModels: list.length,
-        overagePreference: usage.overagePreference,
-        extraUsageBalanceCents: usage.extraUsageBalanceCents,
-        extraUsageAllowed: usage.extraUsageAllowed,
-        overageHint: usage.overageHint,
-      },
-    ];
-  });
-}
-
-function inspectFactoryModelStatus(factory: FactoryState | undefined, model: string | undefined, now: number, retry?: WorkerRetryStatus): WorkerModelCooldown | undefined {
-  if (!factory || !model) return undefined;
-  const availability = factoryModelAvailability(factory, { id: model }, now);
-  const usage = factoryModelUsage(factory, { id: model }, now);
-  if (!availability && !usage) return undefined;
-  const blocked = availability && availability.state !== 'ok' ? availability : undefined;
-  if (!blocked && !retry) return undefined;
-  const tier = usage?.tier ?? availability?.tier;
-  const until = blocked ? blocked.until : null;
-  const remainingMs = until !== null && until > now ? until - now : undefined;
-  let state: WorkerModelCooldown['state'];
-  if (availability?.state === 'exhausted') state = 'cooldown';
-  else if (availability?.state === 'unavailable') state = 'unavailable';
-  else state = retry?.retrying ? 'retrying' : 'rate_limited';
-  return {
-    state,
-    model,
-    provider: `factory-${tier}`,
-    providerName: tier === 'core' ? 'Factory Droid Core' : 'Factory Standard',
-    ...(blocked ? { window: blocked.window, resetsAt: until === null ? null : iso(until) } : {}),
-    ...(remainingMs !== undefined ? { remainingMs, resetsIn: durationWords(remainingMs) } : {}),
-    summary: blocked ? blocked.reason : `${retry?.detail} · ${usage ? factoryUsageWords(usage) : availability?.overageHint}`,
-    ...(usage ? { windows: usage.windows, overageHint: usage.overageHint } : {}),
-  };
-}
-
-const iso = (at: number) => (Number.isFinite(at) ? new Date(at).toISOString() : new Date(0).toISOString());
-
-function clipText(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
-}
-
-/** Rows right above Droid's input box (excluding text typed inside the input box itself). */
-function liveAboveInputBox(rows: readonly string[]): { above: string[]; hasBusySpinner: boolean } {
-  const nonempty = rows.filter((r) => r.trim());
-  if (!nonempty.length) return { above: [], hasBusySpinner: false };
-  let footerRow = nonempty.length - 1;
-  while (footerRow >= 0 && !AT_REST.test(nonempty[footerRow])) footerRow--;
-  let top = footerRow - 2;
-  const hasBottom = footerRow >= 1 && BOX_BOTTOM.test(nonempty[footerRow - 1] ?? '');
-  if (hasBottom) {
-    while (top >= 0 && BOX_ROW.test(nonempty[top])) top--;
-  }
-  const hasBox = hasBottom && footerRow >= nonempty.length - 8 && top >= 0 && BOX_TOP.test(nonempty[top] ?? '');
-  const above = hasBox ? nonempty.slice(Math.max(0, top - 10), top) : nonempty.slice(-10);
-  const tail = hasBox ? [...above, ...nonempty.slice(footerRow)] : above;
-  return { above, hasBusySpinner: tail.some((line) => BUSY_SPINNER.test(line)) };
-}
-
-/**
- * Reads Droid's live status area above its input box for an in-flight model retry spinner or a
- * terminal quota/rate-limit failure banner after retries gave up.
- */
-export function inspectTerminalRetry(rows: readonly string[] | undefined, status: WorkerStatus, hasCurrentTool = false): WorkerRetryStatus | undefined {
-  if (!rows?.length) return undefined;
-  const { above, hasBusySpinner } = liveAboveInputBox(rows);
-  if (!above.length) return undefined;
-  if (status === 'working' && !hasCurrentTool) {
-    for (let i = above.length - 1; i >= 0; i--) {
-      const m = RETRY_LINE.exec(above[i]);
-      if (!m) continue;
-      // Require either the active turn spinner or no settled prompt box quoting old output.
-      if (!hasBusySpinner && i < above.length - 4) continue;
-      const attempt = m[1] ? Number(m[1]) : undefined;
-      const maxAttempts = m[2] ? Number(m[2]) : undefined;
-      const detail = clipText(m[0].replace(/\s*\(Press ESC to stop\)\s*$/i, ''), 140);
-      return {
-        retrying: true,
-        ...(attempt !== undefined && Number.isSafeInteger(attempt) ? { attempt } : {}),
-        ...(maxAttempts !== undefined && Number.isSafeInteger(maxAttempts) ? { maxAttempts } : {}),
-        detail,
-      };
-    }
-  }
-  if (!hasCurrentTool) {
-    const recent = above.slice(-5);
-    for (let i = recent.length - 1; i >= 0; i--) {
-      for (const re of MODEL_ERROR_PATTERNS) {
-        const m = re.exec(recent[i]);
-        if (m) return { retrying: false, detail: clipText(m[0], 160) };
-      }
-    }
-  }
-  return undefined;
-}
-
-function mapQuotaWindows(usage: ModelUsage | undefined, now: number): WorkerQuotaWindow[] | undefined {
-  if (!usage?.windows.length) return undefined;
-  return usage.windows.map((w) => ({
-    name: w.name,
-    leftPercent: w.leftPercent,
-    resetsAt: w.resetsAt !== null ? iso(w.resetsAt) : null,
-    ...(w.resetsAt !== null && w.resetsAt > now ? { resetsIn: durationWords(w.resetsAt - now) } : {}),
-  }));
-}
-
-/**
- * Combines DroidProxy model availability, subscription quota windows, and live terminal retry signals
- * into one actionable model status with explicit reset countdown and ISO timestamp.
- */
-export function inspectModelStatus(model: string | undefined, availability: ModelAvailability | undefined, usage: ModelUsage | undefined, now: number, retry?: WorkerRetryStatus): WorkerModelCooldown | undefined {
-  if (!model) return undefined;
-  const windows = mapQuotaWindows(usage, now);
-  const provider = usage?.provider ?? (availability && ('provider' in availability ? availability.provider : undefined));
-  const pName = provider ? providerName(provider) : undefined;
-
-  if (availability?.state === 'exhausted') {
-    const until = availability.until;
-    const remainingMs = until !== null && until > now ? until - now : undefined;
-    const resetsIn = remainingMs !== undefined ? durationWords(remainingMs) : undefined;
-    const resetsAt = until !== null ? iso(until) : null;
-    const summary = remainingMs !== undefined && resetsIn ? `Out of quota on ${availability.window}, resets in ${resetsIn} (${resetsAt})` : `Out of quota on ${availability.window}${resetsAt ? ` (reset due since ${resetsAt})` : ''}`;
-    return {
-      state: 'cooldown',
-      model,
-      ...(provider ? { provider, providerName: pName } : {}),
-      window: availability.window,
-      resetsAt,
-      ...(remainingMs !== undefined ? { remainingMs, resetsIn } : {}),
-      summary,
-      ...(windows ? { windows } : {}),
-    };
-  }
-
-  if (availability && cannotRun(availability)) {
-    return {
-      state: availability.state === 'ok' ? 'ok' : availability.state,
-      model,
-      ...(provider ? { provider, providerName: pName } : {}),
-      summary: availabilityWords(availability, now),
-      ...(windows ? { windows } : {}),
-    };
-  }
-
-  // Usage window at 0% left before the next /models poll, or while Droid is retrying.
-  const depleted = usage?.windows.filter((w) => w.leftPercent <= 0) ?? [];
-  if (depleted.length) {
-    const backAt = depleted.reduce<number | null>((latest, w) => {
-      if (w.resetsAt === null) return latest;
-      return latest === null || w.resetsAt > latest ? w.resetsAt : latest;
-    }, null);
-    const which = depleted.map((w) => w.name).join(', ');
-    const remainingMs = backAt !== null && backAt > now ? backAt - now : undefined;
-    const resetsIn = remainingMs !== undefined ? durationWords(remainingMs) : undefined;
-    const resetsAt = backAt !== null ? iso(backAt) : null;
-    const summary = remainingMs !== undefined && resetsIn ? `Out of quota on ${which}, resets in ${resetsIn} (${resetsAt})` : `Out of quota on ${which}${resetsAt ? ` (reset due since ${resetsAt})` : ''}`;
-    return {
-      state: 'cooldown',
-      model,
-      ...(provider ? { provider, providerName: pName } : {}),
-      window: which,
-      resetsAt,
-      ...(remainingMs !== undefined ? { remainingMs, resetsIn } : {}),
-      summary,
-      ...(windows ? { windows } : {}),
-    };
-  }
-
-  if (retry) {
-    const windowSummary = windows?.length ? windows.map((w) => `${w.name} ${w.leftPercent}% left${w.resetsIn ? ` (resets in ${w.resetsIn} at ${w.resetsAt})` : ''}`).join(', ') : undefined;
-    return {
-      state: retry.retrying ? 'retrying' : 'rate_limited',
-      model,
-      ...(provider ? { provider, providerName: pName } : {}),
-      summary: windowSummary ? `${retry.detail} · ${pName ?? model}: ${windowSummary}` : retry.detail,
-      ...(windows ? { windows } : {}),
-    };
-  }
-
-  return undefined;
-}
-
-function normalizePullState(p: GhPull): WorkerPullStatus['state'] {
-  const s = p.state.toUpperCase();
-  if (s === 'MERGED') return 'merged';
-  if (p.isDraft || s === 'DRAFT') return 'draft';
-  if (s === 'OPEN') return 'open';
-  return 'closed';
-}
-
-function toRunStatus(run: PipelineRun): WorkerRunStatus {
-  return {
-    id: run.id,
-    number: run.number,
-    workflow: run.workflow,
-    state: run.state,
-    status: run.status,
-    event: run.event,
-    branch: run.branch,
-    sha: run.sha.slice(0, 12),
-    url: run.url,
-    ...(run.jobs ? { jobs: { ...run.jobs } } : {}),
-  };
-}
-
-function sortedRuns(runs: readonly PipelineRun[]): PipelineRun[] {
-  return [...runs].sort((a, b) => (Date.parse(b.updatedAt || b.createdAt) || 0) - (Date.parse(a.updatedAt || a.createdAt) || 0) || b.id - a.id);
-}
-
-function prNumberFromUrl(url: string | undefined): number | undefined {
-  if (!url) return undefined;
-  const m = /\/(?:pull|merge_requests)\/(\d+)(?:$|[/?#])/.exec(url);
-  return m ? Number(m[1]) : undefined;
-}
-
-function releaseTitleMatchesPr(title: string, prNumber: number): boolean {
-  const escaped = String(prNumber);
-  return new RegExp(`\\(#${escaped}\\)|Merge pull request #${escaped}\\b|See merge request [^!]*!${escaped}\\b`, 'i').test(title);
-}
-
-/**
- * Resolves a worker's PR state/checks, branch CI run, and post-merge Release/target run from the
- * floor's in-memory board and pipeline caches without spawning any subprocesses.
- */
-export function inspectWorkerForge(
-  worker: WorkerInfo,
-  pulls: readonly GhPull[] | undefined,
-  pipelines: PipelinesState | undefined,
-  opts?: { reportedPrNumber?: number; reportedPrUrl?: string; mergeCommit?: string },
-): WorkerForgeStatus | undefined {
-  const branch = worker.worktree?.branch;
-  const explicitUrl = opts?.reportedPrUrl ?? worker.pr?.url;
-  const explicitNumber = opts?.reportedPrNumber ?? prNumberFromUrl(explicitUrl) ?? worker.pr?.number;
-  const allPulls = pulls ?? [];
-
-  let matchedPull: GhPull | undefined;
-  if (explicitNumber !== undefined) matchedPull = allPulls.find((p) => p.number === explicitNumber);
-  if (!matchedPull && branch) {
-    const branchPulls = allPulls.filter((p) => p.headRefName === branch);
-    matchedPull =
-      branchPulls.find((p) => p.state.toUpperCase() === 'OPEN' || p.state.toUpperCase() === 'DRAFT') ??
-      branchPulls.filter((p) => p.state.toUpperCase() === 'MERGED').sort((a, b) => b.number - a.number)[0] ??
-      branchPulls.sort((a, b) => b.number - a.number)[0];
-  }
-
-  const pr: WorkerPullStatus | undefined = matchedPull
-    ? {
-        number: matchedPull.number,
-        url: matchedPull.url,
-        state: normalizePullState(matchedPull),
-        checks: matchedPull.checks,
-        ...(matchedPull.title ? { title: matchedPull.title } : {}),
-        ...(matchedPull.headRefOid ? { headSha: matchedPull.headRefOid } : {}),
-        ...(matchedPull.baseRefName ? { baseBranch: matchedPull.baseRefName } : {}),
-      }
-    : explicitNumber !== undefined && explicitUrl
-      ? { number: explicitNumber, url: explicitUrl, state: 'unknown', checks: 'none' }
-      : undefined;
-
-  const runs = pipelines?.runs?.length ? sortedRuns(pipelines.runs) : [];
-  const branchRun = runs.find((r) => (branch && r.branch === branch) || (pr?.headSha && r.sha === pr.headSha));
-  const ci = branchRun ? toRunStatus(branchRun) : undefined;
-
-  let releaseRun: WorkerRunStatus | undefined;
-  const mergeSha = opts?.mergeCommit?.trim().toLowerCase();
-  if (runs.length && (pr?.state === 'merged' || mergeSha)) {
-    const targetBranch = pr?.baseBranch || pipelines?.defaultBranch || worker.worktree?.from?.replace(/^origin\//, '') || 'main';
-    const candidate = runs.find((r) => {
-      if (r.branch !== targetBranch) return false;
-      const rSha = r.sha.toLowerCase();
-      if (mergeSha && mergeSha.length >= 7 && (rSha.startsWith(mergeSha) || mergeSha.startsWith(rSha))) return true;
-      if (pr?.number !== undefined && releaseTitleMatchesPr(r.title, pr.number)) return true;
-      return false;
-    });
-    if (candidate) releaseRun = toRunStatus(candidate);
-  }
-
-  if (!pr && !ci && !releaseRun) return undefined;
-  return {
-    ...(pr ? { pr } : {}),
-    ...(ci ? { ci } : {}),
-    ...(releaseRun ? { releaseRun } : {}),
-  };
-}
+export { inspectWorkerForge } from './worker-status/forge.js';
+export {
+  factoryModelUsage,
+  factoryUsageWords,
+  formatProviderQuotas,
+  inspectModelStatus,
+  modelPlanName,
+  shortIso,
+  summarizeFactoryQuotas,
+  summarizeProviderQuotas,
+  type FactoryModelUsage,
+  type ProviderQuotaSummary,
+} from './worker-status/models.js';
+export { inspectTerminalRetry } from './worker-status/terminal-retry.js';
+export type {
+  WorkerToolSpan,
+  WorkerRuntimeSnapshot,
+  WorkerRetryStatus,
+  WorkerQuotaWindow,
+  WorkerModelCooldown,
+  WorkerPullStatus,
+  WorkerRunStatus,
+  WorkerForgeStatus,
+  WorkerPlanStatus,
+  WorkerLastReport,
+  WorkerTaskLabel,
+  WorkerInspection,
+  SlimWorkerPullStatus,
+  SlimWorkerRunStatus,
+  SlimWorkerInspection,
+  SlimWorkerInspectionOpts,
+} from './worker-status/types.js';
 
 /** Provenance, freshness timestamp, and disabled-setting staleness for a worker's task label. */
 export function describeTaskLabel(worker: Pick<WorkerInfo, 'task' | 'lead'>, labelsOn = true): WorkerTaskLabel | undefined {
@@ -650,12 +71,6 @@ export function describeTaskLabel(worker: Pick<WorkerInfo, 'task' | 'lead'>, lab
     source: worker.lead ? 'lead' : 'prompt',
     generated: false,
   };
-}
-
-export function formatTaskTag(label: WorkerTaskLabel | undefined): string {
-  if (!label?.generated) return '';
-  const details = ['generated label', ...(label.stale ? ['stale (worker labels off)'] : []), ...(label.updatedAt ? [`updated ${label.updatedAt}`] : [])];
-  return ` [${details.join(', ')}]`;
 }
 
 export interface BuildWorkerInspectionInput {
@@ -784,6 +199,78 @@ export function buildWorkerInspection(input: BuildWorkerInspectionInput): Worker
   };
 }
 
+function slimPull(pr: WorkerPullStatus): SlimWorkerPullStatus {
+  return { number: pr.number, url: pr.url, state: pr.state, checks: pr.checks };
+}
+
+function slimRun(run: WorkerRunStatus): SlimWorkerRunStatus {
+  return {
+    number: run.number,
+    workflow: run.workflow,
+    state: run.state,
+    branch: run.branch,
+    url: run.url,
+    ...(run.jobs ? { jobs: { ...run.jobs } } : {}),
+  };
+}
+
+/** Projects a full `WorkerInspection` into compact or full form for `worker_log` and `office_look`. */
+export function slimWorkerInspection(s: WorkerInspection, opts?: SlimWorkerInspectionOpts): SlimWorkerInspection | WorkerInspection {
+  const detail = opts?.detail ?? 'compact';
+  const includeSteps = opts?.includeSteps ?? true;
+  if (detail === 'full') {
+    const plan = s.plan ? (includeSteps ? s.plan : { done: s.plan.done, total: s.plan.total, ...(s.plan.current ? { current: s.plan.current } : {}) }) : undefined;
+    const { queued, ...rest } = s;
+    return {
+      ...rest,
+      ...(plan ? { plan } : {}),
+      ...(!opts?.omitQueued && queued ? { queued } : {}),
+    };
+  }
+  const modelStatus = s.modelStatus
+    ? (() => {
+        const { windows: _windows, ...rest } = s.modelStatus;
+        return rest;
+      })()
+    : undefined;
+  const plan = s.plan
+    ? {
+        done: s.plan.done,
+        total: s.plan.total,
+        ...(s.plan.current ? { current: s.plan.current } : {}),
+        ...(includeSteps && s.plan.steps?.length ? { steps: s.plan.steps } : {}),
+      }
+    : undefined;
+  return {
+    id: s.id,
+    name: s.name,
+    state: s.state,
+    ...(s.model ? { model: s.model } : {}),
+    ...(s.effort ? { effort: s.effort } : {}),
+    ...(s.task ? { task: s.task } : {}),
+    ...(s.taskLabel?.stale ? { taskLabelStale: true as const } : {}),
+    ...(s.doing ? { doing: s.doing } : {}),
+    ...(plan ? { plan } : {}),
+    ...(s.currentTool ? { currentTool: { name: s.currentTool.name, summary: s.currentTool.summary, runningForMs: s.currentTool.runningForMs } } : {}),
+    ...(s.lastTool ? { lastTool: { name: s.lastTool.name, summary: s.lastTool.summary, agoMs: s.lastTool.agoMs } } : {}),
+    ...(s.silentForMs !== undefined ? { silentForMs: s.silentForMs } : {}),
+    ...(!opts?.omitQueued && s.queued ? { queuedMessages: s.queued } : {}),
+    ...(!modelStatus && s.retryingModel ? { retryingModel: s.retryingModel } : {}),
+    ...(!modelStatus && s.modelError ? { modelError: s.modelError } : {}),
+    ...(modelStatus ? { modelStatus } : {}),
+    ...(s.lastReport ? { lastReport: s.lastReport } : {}),
+    ...(s.pr ? { pr: slimPull(s.pr) } : {}),
+    ...(s.ci ? { ci: slimRun(s.ci) } : {}),
+    ...(s.releaseRun ? { releaseRun: slimRun(s.releaseRun) } : {}),
+  };
+}
+
+export function formatTaskTag(label: WorkerTaskLabel | undefined): string {
+  if (!label?.generated) return '';
+  const details = ['generated label', ...(label.stale ? ['stale (worker labels off)'] : []), ...(label.updatedAt ? [`updated ${label.updatedAt}`] : [])];
+  return ` [${details.join(', ')}]`;
+}
+
 export function briefAge(ms: number): string {
   if (ms < 60_000) return `${Math.max(1, Math.round(ms / 1000))}s`;
   return durationWords(ms);
@@ -866,151 +353,4 @@ export function formatWorkerInspection(s: WorkerInspection | SlimWorkerInspectio
   }
   lines.push(...formatForgeLines(s));
   return lines.join('\n');
-}
-
-function inferSubscriptionProvider(model: TeamModel): SubscriptionProviderKey | undefined {
-  if (model.subscriptionProvider) return model.subscriptionProvider;
-  if (model.usage?.provider) return model.usage.provider;
-  if (model.provider && isSubscriptionProvider(model.provider)) return model.provider;
-  if (!isSubscriptionModel(model.id)) return undefined;
-  const slug = model.id.toLowerCase();
-  if (slug.includes('gpt-') || slug.includes('codex')) return 'codex';
-  if (slug.includes('grok')) return 'grok';
-  if (slug.includes('gemini') || slug.includes('ag-')) return 'antigravity';
-  if (slug.includes('kimi')) return 'kimi';
-  if (slug.includes('muse')) return 'meta';
-  if (slug.includes('opus') || slug.includes('sonnet') || slug.includes('haiku') || slug.includes('fable') || slug.includes('claude')) return 'claude';
-  return undefined;
-}
-
-/** The `Subscription quotas:` row a model draws on, by that row's name ("Factory Standard", "ChatGPT"). */
-export function modelPlanName(model: TeamModel): string | undefined {
-  if (model.factoryUsage) return model.factoryUsage.tier === 'core' ? 'Factory Droid Core' : 'Factory Standard';
-  if (!isSubscriptionModel(model.id) && !model.usage && !model.subscriptionProvider) return undefined;
-  return subscriptionPlanName(inferSubscriptionProvider(model) ?? model.provider ?? 'subscription');
-}
-
-function subscriptionPlanName(key: string): string {
-  return isSubscriptionProvider(key) ? providerName(key) : key;
-}
-
-/** "2026-11-16T19:55:10Z": an ISO time without the milliseconds nobody plans around. */
-export function shortIso(at: string): string {
-  return at.replace(/\.\d{3}Z$/, 'Z');
-}
-
-/**
- * Collapses subscription-backed models into one compact quota/cooldown summary per provider
- * so leads can read 5-hour/weekly quota and reset times without scanning dozens of model blocks.
- */
-export function summarizeProviderQuotas(models: readonly TeamModel[], now = Date.now()): ProviderQuotaSummary[] {
-  const grouped = new Map<string, { key: SubscriptionProviderKey | string; name: string; models: TeamModel[] }>();
-  for (const model of models) {
-    if (!isSubscriptionModel(model.id) && !model.usage && !model.subscriptionProvider) continue;
-    const key = inferSubscriptionProvider(model) ?? model.provider ?? 'subscription';
-    const name = subscriptionPlanName(key);
-    let entry = grouped.get(key);
-    if (!entry) {
-      entry = { key, name, models: [] };
-      grouped.set(key, entry);
-    }
-    entry.models.push(model);
-  }
-
-  const summaries: ProviderQuotaSummary[] = [];
-  for (const { key, name, models: list } of grouped.values()) {
-    const totalModels = list.length;
-    const runnableModels = list.filter((m) => !m.cannotRun && m.enabled !== false).length;
-
-    // Collect distinct windows across models of this provider (e.g. Claude's Weekly (Opus) + Weekly (Sonnet)).
-    const windowMap = new Map<string, WorkerQuotaWindow>();
-    let accounts: number | undefined;
-    let unreadable: string | undefined;
-    let staleAge: string | undefined;
-    let pace: UsagePace | undefined;
-
-    for (const m of list) {
-      const u = m.usage;
-      if (!u) continue;
-      pace ??= u.providerPace;
-      if (accounts === undefined || u.accounts > accounts) accounts = u.accounts;
-      if (!u.windows.length && u.unreadable && !unreadable) unreadable = u.unreadable;
-      if (u.updatedAt !== undefined && u.at - u.updatedAt > USAGE_STALE_MS && !staleAge) staleAge = durationWords(u.at - u.updatedAt);
-      for (const w of u.windows) {
-        const prev = windowMap.get(w.name);
-        if (!prev || w.leftPercent < prev.leftPercent) {
-          windowMap.set(w.name, {
-            name: w.name,
-            leftPercent: w.leftPercent,
-            resetsAt: w.resetsAt !== null ? iso(w.resetsAt) : null,
-            ...(w.resetsAt !== null && w.resetsAt > now ? { resetsIn: durationWords(w.resetsAt - now) } : {}),
-          });
-        }
-      }
-    }
-
-    const activeCooldown = list.find((m) => m.cooldown)?.cooldown;
-    const blockedReason = list.find((m) => m.cannotRun)?.cannotRun;
-    let state: ProviderQuotaSummary['state'] = 'unknown';
-    if (runnableModels === 0 && activeCooldown) state = 'cooldown';
-    else if (runnableModels === 0 && blockedReason) state = 'unavailable';
-    else if (activeCooldown) state = 'cooldown';
-    else if (runnableModels > 0) state = 'ok';
-    else if (list.some((m) => m.enabled === false)) state = 'unavailable';
-
-    summaries.push({
-      provider: key,
-      name,
-      state,
-      ...(accounts !== undefined ? { accounts } : {}),
-      windows: [...windowMap.values()],
-      ...(activeCooldown
-        ? {
-            cooldownUntil: activeCooldown.until,
-            ...(activeCooldown.resetsIn ? { cooldownIn: activeCooldown.resetsIn } : {}),
-            cooldownWindow: activeCooldown.window,
-          }
-        : {}),
-      ...(blockedReason && runnableModels === 0 ? { reason: blockedReason } : {}),
-      ...(unreadable && !windowMap.size ? { unreadable } : {}),
-      ...(staleAge ? { staleAge } : {}),
-      ...(pace ? { pace } : {}),
-      runnableModels,
-      totalModels,
-    });
-  }
-  return summaries;
-}
-
-export function formatProviderQuotas(quotas: readonly ProviderQuotaSummary[]): string {
-  if (!quotas.length) return '';
-  const rows = quotas.map((q) => {
-    const acct = q.accounts && q.accounts > 1 ? `best of ${q.accounts} accounts, ` : '';
-    const badge = q.state === 'cooldown' ? 'COOLDOWN, ' : q.state === 'unavailable' ? 'UNAVAILABLE, ' : '';
-    const counts = `${q.runnableModels}/${q.totalModels} runnable`;
-    const parts: string[] = [];
-    if (q.cooldownWindow && q.runnableModels === 0) {
-      const reset = q.cooldownIn && q.cooldownUntil ? `resets in ${q.cooldownIn} (${shortIso(q.cooldownUntil)})` : q.cooldownUntil ? `reset due (${shortIso(q.cooldownUntil)})` : 'out of quota';
-      parts.push(`out of quota on ${q.cooldownWindow}, ${reset}`);
-    } else if (q.reason && q.runnableModels === 0) {
-      parts.push(q.reason);
-    }
-    if (q.windows.length) {
-      parts.push(
-        q.windows
-          .map((w) => {
-            const reset = w.resetsAt === null ? '' : w.resetsIn ? ` (resets in ${w.resetsIn} at ${shortIso(w.resetsAt)})` : ` (reset due since ${shortIso(w.resetsAt)})`;
-            return `${w.name} ${w.leftPercent}% left${reset}`;
-          })
-          .join(', '),
-      );
-    } else if (q.unreadable) {
-      parts.push(`usage couldn't be read (${q.unreadable})`);
-    }
-    if (q.overageHint) parts.push(q.overageHint);
-    if (q.pace && isSubscriptionProvider(q.provider)) parts.push(`pace: ${paceWords(q.pace, q.provider)}`);
-    const stale = q.staleAge ? `; read ${q.staleAge} ago` : '';
-    return `- ${q.name} (${badge}${acct}${counts}): ${parts.join(' · ') || 'quota not reported'}${stale}`;
-  });
-  return `Subscription quotas:\n${rows.join('\n')}`;
 }

@@ -9,6 +9,7 @@ import { formatFilePreviewBytes, normalizeFilePreviewResponse, openFilePreviewMo
 import { extractMathSegments, parseWorkspacePathRefs, renderMathToMathMl, threadMarkdown, threadUserMarkdown } from '../src/client/ui/thread-markdown.js';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { localImagePath } from '../src/shared/worker-thread.js';
+import { readClientCss } from './helpers/client-css.js';
 
 test('all five rich-markdown modules load cleanly in Node without touching window or document at import time', () => {
   assert.equal(typeof globalThis.window, 'undefined');
@@ -658,7 +659,7 @@ test('real Chromium DOM renders rich Thread Markdown, MathML, Mermaid LRU & Zoom
   }).outputFiles[0].text;
 
   await page.setContent('<!doctype html><div id="root"></div><div id="modal-root"></div><div id="toasts" data-single></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
 

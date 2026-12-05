@@ -16,7 +16,7 @@ Run from `android/` with JDK 17+ (CI uses 21; SDK from `ANDROID_HOME` or `local.
 
 ## Office contract
 
-- Mirror messages and fields read by the app in `core/Protocol.kt` (`src/shared/protocol.ts`, `src/server/server.ts`) and cover changes in `ProtocolTest`. Keep `ignoreUnknownKeys` enabled so older APKs tolerate newer servers.
+- Mirror messages and fields read by the app in `core/Protocol.kt` (`src/shared/protocol.ts`, `src/server/server-runtime/`) and cover changes in `ProtocolTest`. Keep `ignoreUnknownKeys` enabled so older APKs tolerate newer servers.
 - Pairing (`droidoffice://pair`, `/api/mobile/pair`, `/api/mobile/hello`, device tokens, close code `4401`) follows [docs/guide/android.md](../docs/guide/android.md). Keep `core/Pairing.kt` parsing every link the office prints, including `?t=` join URLs, and keep the LAN-token fallback for servers without `/api/mobile/*`.
 
 ## Architecture and code

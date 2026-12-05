@@ -7,6 +7,7 @@ import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '
 import { readMenu, type Menu } from '../src/shared/asks.js';
 import type { WorkerAsk } from '../src/shared/protocol.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
+import { readClientCss } from './helpers/client-css.js';
 
 // Text transcribed from the owner's two question screenshots, including the terminal's cuts.
 const question = 'What design direction should the web and Android companions follow?';
@@ -46,7 +47,7 @@ test('answer workspace: full text, explicit selection, responsive scrolling and 
   const browser = await launchBrowser();
   t.after(closeBrowser);
   const bundle = buildSync({ entryPoints: [fileURLToPath(new URL('../src/client/ui/question-workspace.ts', import.meta.url))], bundle: true, format: 'iife', globalName: 'QuestionUI', write: false, target: 'es2022' }).outputFiles[0].text;
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
   async function pageFor(menu: Menu, width: number, height: number, full: ThreadEntry[] = []) {
     const context = await newIsolatedContext(browser, { viewport: { width, height } });
     t.after(() => context.close());
@@ -236,7 +237,7 @@ test('answer workspace: one window walks a whole questionnaire, by pointer or ke
   const browser = await launchBrowser();
   t.after(closeBrowser);
   const bundle = buildSync({ entryPoints: [fileURLToPath(new URL('../src/client/ui/question-workspace.ts', import.meta.url))], bundle: true, format: 'iife', globalName: 'QuestionUI', write: false, target: 'es2022' }).outputFiles[0].text;
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
   // The questionnaire behind the captured review screen, as Droid's hook reports it.
   const ask: WorkerAsk = {
     kind: 'question',

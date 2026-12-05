@@ -29,6 +29,7 @@ import {
 import { APPEARANCE_DEFAULTS, backdropPicture, normalizeAppearancePrefs, staticBackdropFilter } from '../src/client/ui/companion-theme.js';
 import { SIDE_CARD_BUILDERS, SIDE_CARD_THEME_IDS, renderSideCardFx } from '../src/client/ui/side-card.js';
 import { TERM_THEME, onTermTheme, setTermThemeColors, termTheme } from '../src/client/term-theme.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const PUBLIC = new URL('../src/client/public/', import.meta.url);
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -152,7 +153,7 @@ test('immersive treatments are additive, independently optional and do not chang
 });
 
 test('signature materials stay on the nameplate, not on work controls', () => {
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss({ includeTermEngine: false });
   const identity = ['heading-font', 'chrome-finish', 'panel-edge', 'badge-face', 'badge-ink', 'imprint'];
   const retired = ['control-finish', 'control-radius', 'control-motion', 'focus-outline', 'row-hover', 'row-active', 'sheet-finish', 'panel-radius'];
   assert.deepEqual(
@@ -303,7 +304,7 @@ function selectors(list: string) {
 }
 
 test('OG stays untouched: only .themed rules, and the theme UI that sets its own (.theme-*), read the theme’s glass', () => {
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readClientCss({ includeTermEngine: false }).replace(/\/\*[\s\S]*?\*\//g, '');
   let checked = 0;
   for (const [, head, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!/var\(--th-/.test(body)) continue;
@@ -316,7 +317,7 @@ test('OG stays untouched: only .themed rules, and the theme UI that sets its own
 });
 
 test('each selector consuming an immersive treatment requires that exact key on the theme root', () => {
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readClientCss({ includeTermEngine: false }).replace(/\/\*[\s\S]*?\*\//g, '');
   const used = new Set<string>();
   for (const [, head, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     for (const key of IMMERSIVE_KEYS) {
@@ -338,7 +339,7 @@ test('staticBackdropFilter folds glass blur and saturation onto the static backd
 });
 
 test('a blurred backdrop bleeds on its own layer so the artwork keeps the viewport crop', () => {
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readClientCss({ includeTermEngine: false }).replace(/\/\*[\s\S]*?\*\//g, '');
   const declarations = (selector: string) => new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   const bleed = declarations('.theme-backdrop-bleed');
   assert.match(bleed, /inset:\s*-64px/);
@@ -362,7 +363,7 @@ test('every animated theme ships a bespoke side-nav card animation and OG has no
   assert.deepEqual([...SIDE_CARD_THEME_IDS].sort(), [...animatedIds].sort());
   assert.equal(SIDE_CARD_BUILDERS[OG_THEME_ID], undefined);
 
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = readClientCss({ includeTermEngine: false }).replace(/\/\*[\s\S]*?\*\//g, '');
   for (const id of animatedIds) {
     assert.ok(css.includes(`.themed[data-theme="${id}"] .dash-side-head`), `${id} styles its side-nav card`);
     assert.ok(css.includes(`.themed[data-theme="${id}"] .dash-side-fx-edge::before`), `${id} animates its bottom edge`);

@@ -1,146 +1,41 @@
-import type { TerminalFind } from '../term-engine/types';
-import { followTerminalFit, openTerminalRenderer } from './terminal-renderer';
-import { createWebTerminal } from '../term-engine/web-terminal';
-import { TerminalPaths } from './terminal-path-links';
+import type { ServerMsg } from '../../shared/protocol';
+import { loadFonts, TERM_FONT } from '../fonts';
 import type { Net } from '../net';
 import { store } from '../state';
-import { guestTokenOn, withToken } from '../token';
-import { onTermTheme, termTheme } from '../term-theme';
-import { isFocusReport, snapshotFocusReport, TerminalMirror } from '../term-mirror';
-import { h, hintToast, openModal, STATUS_LABEL, toast, type Modal } from './dom';
-import { orchestratorIcon } from './icons';
-import { colorDot } from './kit';
-import { ORCHESTRATOR_ID } from '../../shared/mission-control';
-import { OFFICE_SHELL_ID } from '../../shared/office-shell';
-import type { ServerMsg, WorkerInfo } from '../../shared/protocol';
-import { teamSummary, workerTeams } from '../../shared/team';
-import { buildingAgent, missionLead, orchestratorBlocked } from '../mission';
-import { missionTeamLine } from '../mission-office';
-import { forkRefusal } from '../../shared/worker-fork';
-import { openForkWorker } from './fork-worker';
-import { creditsNote } from '../../shared/factory-sessions';
-import { DROP_MAX_BYTES, droppedPaths } from '../../shared/drops';
-import { loadFonts, TERM_FONT } from '../fonts';
-import type { ExpandedKittyImage } from '../term-kitty-overlay';
+import type { TerminalFind } from '../term-engine/types';
+import { createWebTerminal } from '../term-engine/web-terminal';
 import { wantsCsiEnter } from '../term-keys';
-import { viewPicture } from './picture-viewer';
-import { onTermFontSize, setTermFontSize, stepTermFont, termFontSize, TERM_FONT_MAX, TERM_FONT_MIN } from './term-font';
+import { isFocusReport, snapshotFocusReport, TerminalMirror } from '../term-mirror';
+import { onTermTheme, termTheme } from '../term-theme';
+import { h, openModal, toast, type Modal } from './dom';
+import { onTermFontSize, setTermFontSize, stepTermFont, termFontSize } from './term-font';
+import { TerminalPaths } from './terminal-path-links';
 import { followTerminalPrefs, terminalOptions } from './terminal-prefs';
-import { mountWorkerThread, type WorkerThread } from './worker-thread';
-
-function openKittyPicture(img: ExpandedKittyImage, about: string, isAlive: () => boolean, focusTerm: () => void, state: { modal: Modal | null }) {
-  if (state.modal || !isAlive()) return;
-  const url = URL.createObjectURL(img.blob);
-  state.modal = viewPicture(url, 'Terminal image', {
-    width: img.width,
-    height: img.height,
-    about,
-    onClose: () => {
-      state.modal = null;
-      URL.revokeObjectURL(url);
-      if (isAlive()) focusTerm();
-    },
-  });
-}
+import { followTerminalFit, openTerminalRenderer } from './terminal-renderer';
+import { attachTerminalDrops, openKittyPicture } from './terminal/drops';
+import { createTeamStrip, createWorkerHeader } from './terminal/header';
+import { openOfficeShell } from './terminal/shell';
+import { createTerminalSizer } from './terminal/size';
+import {
+  addTerminalListener,
+  clearCurrentTerminal,
+  closeTerminal,
+  getCurrentTerminal,
+  onOpenTeammate,
+  openTerminalFor,
+  openTerminalStreams,
+  routeTerminalMessage,
+  setCurrentTerminal,
+  terminalEscCloses,
+  terminalOnTop,
+  type InlineTerminal,
+  type InlineTerminalHandle,
+} from './terminal/state';
+import { createDeskThreadController } from './terminal/thread-view';
 
 export type { TerminalFind } from '../term-engine/types';
-
-/** Sends a file dropped or pasted into a worker's terminal to the office; where the office keeps it. */
-async function uploadDrop(workerId: string, f: File): Promise<string> {
-  const name = f.name || 'That file';
-  if (f.size > DROP_MAX_BYTES) throw new Error(`${name} is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
-  const q = new URLSearchParams({ floor: store.floor ?? '', worker: workerId, name: f.name });
-  const res = await fetch(withToken(`/api/term/drop?${q}`), { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
-  const r = (await res.json().catch(() => ({}))) as { path?: string; error?: string };
-  if (!res.ok || !r.path) throw new Error(r.error ?? `${name} could not be dropped into the terminal`);
-  return r.path;
-}
-
-let current: { workerId: string; modal: Modal; find(f: TerminalFind): void; streams(): boolean } | null = null;
-const threadDrafts = new Map<string, string>();
-// Versioned: earlier builds saved Thread for every worker just by opening it, so those records say nothing about what the owner chose.
-const THREAD_VIEW_KEY = 'droid-office.desk-thread-view.v2:';
-
-/**
- * The team strip's people for `w`: its lead and teammates on this floor, or its own subagents. A building
- * agent (the Orchestrator) leads from Mission Control, so its team spans floors and the strip shows the ones
- * here with the whole team's line.
- */
-function teamAround(w: WorkerInfo): { lead?: WorkerInfo; mates: WorkerInfo[]; summary?: string } {
-  const agent = buildingAgent(store.missionControl, w.id);
-  if (agent) return { mates: agent.team.flatMap((m) => store.workers.get(m.id) ?? []), summary: missionTeamLine(agent.team) };
-  const building = missionLead(store.missionControl, w.lead);
-  if (building) return { lead: building.worker, mates: [...store.workers.values()].filter((x) => x.lead === w.lead && x.id !== w.id) };
-  const group = workerTeams(store.workers.values()).find((t) => t.lead.id === w.id || t.children.some((s) => s.id === w.id));
-  const mates = group?.children.filter((s) => s.id !== w.id) ?? [];
-  return { lead: group && group.lead.id !== w.id ? group.lead : undefined, mates, summary: teamSummary(mates) };
-}
-/** Opens a teammate's terminal from the team strip (main wires it up, to resume or fix it first). */
-let openTeammate: (workerId: string) => void = () => {};
-
-export function onOpenTeammate(fn: (workerId: string) => void) {
-  openTeammate = fn;
-}
-/** Whether we've said, this page load, that Esc now goes to the terminal and how to leave instead. */
-let escHinted = false;
-const listeners = new Set<(msg: ServerMsg) => void>();
-
-/** Main feeds every server message through here so open terminals can pick theirs. */
-export function routeTerminalMessage(msg: ServerMsg) {
-  listeners.forEach((fn) => fn(msg));
-}
-
-/** The worker whose terminal window is open, if any. */
-export function openTerminalFor(): string | null {
-  return current?.workerId ?? null;
-}
-
-/** Whether the open desk window is showing Raw TTY rather than Thread view. */
-export function openTerminalStreams(): boolean {
-  return current?.streams() ?? false;
-}
-
-/** The terminal is the front window, not covered by another dialog. */
-export function terminalOnTop(): boolean {
-  const backdrop = current?.modal.backdrop;
-  return !!backdrop && backdrop.parentElement?.lastElementChild === backdrop;
-}
-
-/** Closes the open terminal window, if there is one. Inline terminals have their own handles. */
-export function closeTerminal() {
-  current?.modal.close();
-}
-
-/** Where a headerless inline terminal goes, and what Ctrl+] does there. */
-export interface InlineTerminal {
-  mount: HTMLElement;
-  /** Ctrl+] in the terminal: leave it. Without one, Ctrl+] goes to the program. */
-  onLeave?: () => void;
-  /** Take the keyboard once it has loaded. Defaults to true; a pane opened beside others leaves focus where it is. */
-  focus?: boolean;
-  /** The containing pane already provides navigation between team members. */
-  hideTeam?: boolean;
-  /** Watch only: no keystrokes, pastes, drops, focus reports or resizes reach the worker's terminal; it follows the terminal's own size. */
-  readOnly?: boolean;
-  /** The containing pane provides its own Find button, so omit the floating in-pane Find launcher. */
-  externalFind?: boolean;
-  /** Notifies the containing pane when the terminal's Find bar opens or closes. */
-  onFindChange?: (open: boolean) => void;
-}
-
-/**
- * An inline terminal. Any number can be open at once, one per worker, and none of them is the
- * terminal window that `openTerminalFor` and `closeTerminal` speak of.
- */
-export interface InlineTerminalHandle {
-  workerId: string;
-  close(): void;
-  focus(): void;
-  /** Opens or closes the terminal's Find bar. */
-  toggleFind(): void;
-  /** Asks the office for a fresh snapshot, after a reconnect. */
-  attach(): void;
-}
+export type { InlineTerminal, InlineTerminalHandle };
+export { closeTerminal, onOpenTeammate, openOfficeShell, openTerminalFor, openTerminalStreams, routeTerminalMessage, terminalOnTop };
 
 /**
  * Opens a worker's terminal in a window. With `inline`, it fills `inline.mount` instead: no window,
@@ -151,131 +46,46 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
 export function openTerminal(net: Net, workerId: string, onChanges: (() => void) | undefined, find: TerminalFind | undefined, inline: InlineTerminal): InlineTerminalHandle | undefined;
 export function openTerminal(net: Net, workerId: string, onChanges?: () => void, find?: TerminalFind, inline?: InlineTerminal): InlineTerminalHandle | undefined {
   if (!inline) {
-    if (current?.workerId === workerId) {
-      if (find) current.find(find);
+    const existing = getCurrentTerminal();
+    if (existing?.workerId === workerId) {
+      if (find) existing.find(find);
       return;
     }
-    current?.modal.close();
+    existing?.modal.close();
   }
   const info = store.worker(workerId);
   // An external bot runs elsewhere and has no terminal here: its card in Mission Control stands in.
   if (!info || info.remote) return;
   const canThread = !inline && info.kind === 'agent' && !info.cloud && !info.ssh;
   const readOnly = !!inline?.readOnly;
-  let thread: WorkerThread | undefined;
-  let threadView: boolean | undefined;
-  let setThreadView = (_next: 'thread' | 'raw', _focus = true) => {};
-  const threadButton = canThread ? h('button.btn.sm', { type: 'button', onclick: () => setThreadView('thread') }, 'Thread') : null;
-  const rawButton = canThread ? h('button.btn.sm', { type: 'button', onclick: () => setThreadView('raw') }, 'Raw TTY') : null;
-  const viewSwitch = canThread ? h('span.seg.term-view', { role: 'group', 'aria-label': 'Worker view' }, threadButton, rawButton) : null;
+  const deskThread = createDeskThreadController(canThread);
 
+  let modalRef: Modal | undefined;
+  let zoomBy: (dir: 1 | -1) => void = () => {};
   const header = inline
     ? undefined
-    : (() => {
-        const title = h('h2');
-        const sub = h('p.sub.reserved-subtitle');
-        const pill = h('span.pill');
-        const smaller = h('button.btn.icon', { type: 'button', title: 'Smaller text', 'aria-label': 'Smaller terminal text', onclick: () => zoomBy(-1) }, 'A−');
-        const bigger = h('button.btn.icon', { type: 'button', title: 'Bigger text', 'aria-label': 'Bigger terminal text', onclick: () => zoomBy(1) }, 'A+');
-        const zoom = h('span.seg.term-zoom', { role: 'group', 'aria-label': 'Terminal text size' }, smaller, bigger);
-        const changes =
-          onChanges && !info.ssh
-            ? h(
-                'button.btn',
-                {
-                  type: 'button',
-                  title: 'What this worker changed: files, diff and commit (C at the desk)',
-                  onclick: () => {
-                    onChanges();
-                    modal.close();
-                  },
-                },
-                '🌿 Changes',
-              )
-            : null;
-        // A building agent has no desk for a fork to sit at.
-        const fork = info.kind === 'agent' && info.deskId ? h('button.btn', { type: 'button', onclick: () => openForkWorker(net, workerId) }, 'Fork') : null;
-        const close = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close', onclick: () => modal.close() }, '✕');
-        const orchestratorMark = info.id === ORCHESTRATOR_ID ? orchestratorIcon(11) : undefined;
-        const mark = orchestratorMark ? h('span.dash-mission-mark.sm', { 'aria-hidden': 'true' }, orchestratorMark) : colorDot(info.color);
-        const element = h('header', {}, mark, h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, viewSwitch, zoom, changes, fork), close);
-        const zoomBy = (dir: 1 | -1) => {
-          setTermFontSize(stepTermFont(requestedFontSize() ?? termFontSize(), dir));
-          if (threadView) setThreadView('raw');
-          else term.focus();
-        };
-        return {
-          element,
-          refresh(w: WorkerInfo) {
-            if (orchestratorMark) {
-              const blocked = !!orchestratorBlocked(store.missionControl);
-              mark.dataset.status = blocked ? 'blocked' : w.status;
-              orchestratorMark.classList.toggle('static', blocked);
-            }
-            const engine = w.kind !== 'agent' ? null : 'Droid';
-            title.textContent = [engine, w.name].filter(Boolean).join(' · ');
-            title.title = title.textContent;
-            sub.textContent = [
-              w.task?.name ?? w.title,
-              w.forkedFrom && `Fork of ${w.forkedFrom.name}`,
-              w.worktree && `🌿 ${w.worktree.branch}`,
-              w.ssh && `☁ ${w.ssh.computerName}${w.ssh.cwd ? ` · ${w.ssh.cwd}` : ''}`,
-              creditsNote(store.factory.sessions, w.sessionId),
-              w.repos?.length && `🗂️ ${[w.worktree?.path.split(/[\\/]/).pop(), ...w.repos.map((r) => r.name)].join(' + ')}`,
-            ]
-              .filter(Boolean)
-              .join(' · ');
-            sub.title = sub.textContent;
-            pill.className = `pill ${w.status}`;
-            pill.textContent = STATUS_LABEL[w.status] ?? w.status;
-            if (fork) {
-              const why = forkRefusal(w);
-              fork.disabled = !net.up || !!why;
-              fork.title = why ?? 'Fork this conversation and its files into an independent worker';
-            }
-          },
-          zoom(px: number) {
-            smaller.toggleAttribute('disabled', px <= TERM_FONT_MIN);
-            bigger.toggleAttribute('disabled', px >= TERM_FONT_MAX);
-            zoom.title = `Text size ${px} px`;
-          },
-        };
-      })();
+    : createWorkerHeader({
+        net,
+        workerId,
+        info,
+        viewSwitch: deskThread.viewSwitch,
+        onChanges,
+        onClose: () => modalRef?.close(),
+        onZoomBy: (dir) => zoomBy(dir),
+      });
   const disconnected = h('p.note.warn.hidden', { role: 'status' }, 'Disconnected. Terminal input is disabled until a fresh snapshot arrives.');
   const host = h('div.term-host', readOnly ? {} : { 'data-drop': 'Drop screenshots or files to put them in the terminal' });
   host.dataset.workerId = workerId;
-  const threadHost = canThread ? h('div.term-thread-host', { hidden: true }) : null;
-  // A lead's subagents, or a subagent's lead and teammates: one click to the next terminal.
-  const team = h('div.term-team.chips.hidden', { role: 'group', 'aria-label': 'Team' });
-  let teamKey = '';
+  const team = createTeamStrip(inline?.hideTeam);
   const el = h(
     inline ? 'div.modal.term.inline' : 'div.modal.full.term',
     inline ? { role: 'region', 'aria-label': `${info.name} terminal` } : { role: 'dialog', 'aria-label': `${info.name} terminal` },
     header?.element ?? null,
-    team,
+    team.element,
     disconnected,
-    threadHost,
+    deskThread.threadHost,
     host,
   );
-  const paintTeam = (w: WorkerInfo) => {
-    if (inline?.hideTeam) return;
-    const { lead, mates, summary } = teamAround(w);
-    const chipKey = (x: WorkerInfo | undefined) => (x ? `${x.id}:${x.name}:${x.status}:${x.acked}:${x.title ?? ''}` : '');
-    const key = [summary ?? '', chipKey(lead), ...mates.map(chipKey)].join('|');
-    if (key === teamKey) return;
-    teamKey = key;
-    const chip = (x: WorkerInfo) =>
-      h(
-        'button.chip.team-chip',
-        { type: 'button', title: `Open ${x.name}'s terminal${x.title ? `: ${x.title}` : ''}`, onclick: () => openTeammate(x.id) },
-        colorDot(x.color),
-        h('span.team-chip-name', {}, x.name),
-        h('span.pill', { class: x.status }, STATUS_LABEL[x.status] ?? x.status),
-      );
-    team.classList.toggle('hidden', !lead && !mates.length);
-    if (lead) team.replaceChildren(h('span.term-team-label', {}, 'Subagent of'), chip(lead), ...(mates.length ? [h('span.term-team-label', {}, 'with'), ...mates.map(chip)] : []));
-    else team.replaceChildren(h('span.term-team-label', {}, summary ?? ''), ...mates.map(chip));
-  };
 
   const pathLinks = new TerminalPaths({ floor: () => store.floor ?? '', workerId, workerName: info.name, inert: readOnly });
   let findOpen = false;
@@ -311,43 +121,14 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   let opened = false;
   let alive = true;
   const expanded = { modal: null as Modal | null };
-  let lastSentSize = '';
-  let ptyCols = 0;
-  let ptyRows = 0;
-  const pendingSizes: string[] = [];
-  let paneSizeChanged = false;
   const workspace = inline?.mount.closest('.dash-workspace');
-  /**
-   * Whether another window already had this terminal open when this one attached. Merely
-   * opening or resizing then adopts the shared size instead of reflowing the terminal under
-   * it; typing or changing an inline pane's box reclaims the size. Captured when attaching: the
-   * open flag includes this window afterwards, so it can't tell them apart any more.
-   */
-  let adoptSharedSize = false;
-  /** Sizes the shared PTY to this window, or this window to the shared PTY (see adoptSharedSize). */
-  const sendSize = (claim: boolean, dimensions: () => typeof term.observedDimensions) => {
-    if (readOnly) {
-      dimensions(); // Apply a queued font, but retain the shared PTY grid.
-      return;
-    }
-    if (!mirror.ready || !opened || !net.up) return;
-    if (claim || paneSizeChanged) adoptSharedSize = false;
-    paneSizeChanged = false;
-    if (adoptSharedSize) {
-      term.resize(ptyCols, ptyRows);
-      return;
-    }
-    const size = dimensions();
-    if (!size) return;
-    // Match WorkerManager.resize's limits so the server can acknowledge the exact request.
-    term.resize(Math.max(20, Math.min(400, size.cols)), Math.max(5, Math.min(200, size.rows)));
-    const key = `${term.cols}x${term.rows}`;
-    if ((pendingSizes.length || ptyCols !== term.cols || ptyRows !== term.rows) && key !== lastSentSize) {
-      lastSentSize = key;
-      pendingSizes.push(key);
-      net.send({ t: 'term.resize', workerId, cols: term.cols, rows: term.rows });
-    }
-  };
+  const sizer = createTerminalSizer({
+    term,
+    readOnly,
+    ignoreSameGridGeometry: true,
+    canSend: () => mirror.ready && opened && net.up,
+    sendResize: (cols, rows) => net.send({ t: 'term.resize', workerId, cols, rows }),
+  });
 
   const refresh = () => {
     const w = store.worker(workerId);
@@ -357,26 +138,9 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       return;
     }
     header?.refresh(w);
-    paintTeam(w);
-    thread?.update(w, net.up);
-    if (thread) {
-      const asking = w.status === 'needs_input';
-      const question = thread.element.querySelector<HTMLElement>('.dash-question');
-      if (question) {
-        question.hidden = !asking;
-        if (asking && !question.childElementCount) {
-          question.replaceChildren(
-            h(
-              'div.dash-question-card.quiet',
-              { role: 'status' },
-              h('span.dash-question-icon', {}, '●'),
-              h('p', {}, `${w.name} is waiting for an answer. Answer its question in Raw TTY.`),
-              h('button.btn.sm', { type: 'button', onclick: () => setThreadView('raw') }, 'Open Raw TTY'),
-            ),
-          );
-        } else if (!asking) question.replaceChildren();
-      }
-    }
+    team.paint(w);
+    deskThread.update(w, net.up);
+    deskThread.refreshQuestion(w);
   };
 
   const jumpTo = (hit: TerminalFind) => {
@@ -412,21 +176,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     () => net.send({ t: 'worker.attach', workerId }),
     (ready) => (term.options.disableStdin = !ready || readOnly || !net.up),
     () => toast('Could not restore the terminal. Reopen it to try again.', 'error'),
-    (cols, rows) => {
-      if (cols === ptyCols && rows === ptyRows) return;
-      ptyCols = cols;
-      ptyRows = rows;
-      const key = `${cols}x${rows}`;
-      const acknowledged = pendingSizes.indexOf(key);
-      if (acknowledged >= 0) {
-        pendingSizes.splice(0, acknowledged + 1);
-      } else if (key !== lastSentSize && (cols !== term.cols || rows !== term.rows)) {
-        adoptSharedSize = true;
-        term.resize(cols, rows);
-        lastSentSize = '';
-        pendingSizes.length = 0;
-      }
-    },
+    (cols, rows) => sizer.onGeometry(cols, rows),
   );
   const offPrefs = followTerminalPrefs(term);
   term.attachCustomKeyEventHandler((e) => {
@@ -445,7 +195,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     // Focus moving is not typing, so it leaves the shared PTY at its size.
     if (!isFocusReport(data)) {
       restoreReader = undefined;
-      if (adoptSharedSize || paneSizeChanged) requestFit(true);
+      if (sizer.needsClaimOnInput()) requestFit(true);
     }
     net.send({ t: 'term.input', workerId, data });
   });
@@ -465,8 +215,8 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   };
   if (inline) document.addEventListener('visibilitychange', visibility);
   if (document.hidden) visibility();
-  const onMsg = (msg: ServerMsg) => {
-    if (!opened || threadView) return;
+  const offMsg = addTerminalListener((msg: ServerMsg) => {
+    if (!opened || deskThread.isThreadView()) return;
     if (msg.t === 'term.data' && msg.workerId === workerId) mirror.data(msg.data);
     else if (msg.t === 'term.geometry' && msg.workerId === workerId) mirror.geometry(msg.cols, msg.rows);
     else if (msg.t === 'term.snapshot' && msg.workerId === workerId) {
@@ -475,15 +225,10 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
         restoreReader = term.saveReader({ pending: restoreReader });
         captureRawReader = false;
       }
-      adoptSharedSize = msg.shared ?? adoptSharedSize;
-      ptyCols = msg.cols;
-      ptyRows = msg.rows;
-      lastSentSize = '';
-      pendingSizes.length = 0;
+      sizer.onSnapshot(msg.cols, msg.rows, msg.shared, true);
       mirror.snapshot(msg);
     }
-  };
-  listeners.add(onMsg);
+  });
   // A building agent (the Orchestrator) comes and goes with Mission Control state, not the floor's workers.
   const offWorkers = store.on('workers', refresh);
   const offMission = store.on('missionControl', refresh);
@@ -492,10 +237,15 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     offMission();
   };
   const unsubCredits = store.on('factory', refresh);
-  const { requestFit, setFontSize, requestedFontSize } = followTerminalFit(term, () => (paneSizeChanged = true), sendSize, readOnly ? null : workspace);
+  const { requestFit, setFontSize, requestedFontSize } = followTerminalFit(term, () => sizer.markBoxChanged(), sizer.sendSize, readOnly ? null : workspace);
+  zoomBy = (dir) => {
+    setTermFontSize(stepTermFont(requestedFontSize() ?? termFontSize(), dir));
+    if (deskThread.isThreadView()) deskThread.setThreadView('raw');
+    else term.focus();
+  };
   const offStatus = net.onStatus((up) => {
     header?.refresh(store.worker(workerId) ?? info);
-    thread?.update(store.worker(workerId) ?? info, up);
+    deskThread.update(store.worker(workerId) ?? info, up);
     if (up) return; // The welcome handler reattaches only after the authoritative worker snapshot.
     mirror.disconnect();
     disconnected.classList.remove('hidden');
@@ -503,8 +253,8 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
 
   const onClose = () => {
     document.removeEventListener('visibilitychange', visibility);
-    thread?.dispose();
-    listeners.delete(onMsg);
+    deskThread.dispose();
+    offMsg();
     unsub();
     unsubCredits();
     offStatus();
@@ -514,7 +264,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     net.send({ t: 'worker.detach', workerId });
     term.dispose();
     alive = false;
-    if (current?.modal === modal) current = null;
+    clearCurrentTerminal(modal);
   };
   let modal: Modal;
   if (inline) {
@@ -533,87 +283,41 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   } else
     modal = openModal(el, {
       backdropCloses: true,
-      // TUIs use Esc to back out of their own menus, so while you're typing in the terminal it goes
-      // to the program. Shift+Esc (or Ctrl+], or Esc once focus is off the terminal) leaves.
-      escCloses: (e) => {
-        if (e.shiftKey || !host.contains(document.activeElement)) return true;
-        if (!escHinted) {
-          escHinted = true;
-          hintToast('Esc went to the terminal. Shift+Esc or Ctrl+] leaves it');
-        }
-        return false;
-      },
+      escCloses: terminalEscCloses(host),
       doing: `💻 in ${info.name}'s terminal`,
       onClose,
     });
+  modalRef = modal;
   const csiEnter = () => wantsCsiEnter(store.worker(workerId)?.kind);
   if (!inline)
-    current = {
+    setCurrentTerminal({
       workerId,
       modal,
-      streams: () => !threadView,
+      streams: () => !deskThread.isThreadView(),
       find: (f) => {
-        setThreadView('raw', false);
+        deskThread.setThreadView('raw', false);
         if (mirror.ready) jumpTo(f);
         else pendingFind = f;
       },
-    };
-  if (canThread && threadHost) {
-    const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
-    thread = mountWorkerThread(net, {
-      worker: info,
-      question,
-      queueKey: `droid-office.desk-queue:${workerId}`,
-      draft: threadDrafts.get(workerId) ?? '',
-      onDraft: (text) => (text ? threadDrafts.set(workerId, text) : threadDrafts.delete(workerId)),
-      send: async (msg) => {
-        const result = await net.request(msg);
-        return result.ok ? undefined : (result.error ?? 'The office refused that.');
-      },
-      screen: () => {
-        const s = store.screens.get(workerId);
-        return s && Array.from({ length: s.rows }, (_, i) => (s.lines[i] ?? []).map((run) => run[0]).join(''));
-      },
-      raw: () => setThreadView('raw'),
-      openWorker: (id) => openTeammate(id),
-      team: () => [...store.workers.values()],
-      floor: store.floor ?? undefined,
     });
-    threadHost.append(thread.element);
-    thread.dropZone(threadHost);
-    // A guest's socket carries no terminal stream, so Thread is all it has to open on.
-    const fallback = guestTokenOn() ? 'thread' : 'raw';
-    let saved = fallback;
-    try {
-      saved = localStorage.getItem(`${THREAD_VIEW_KEY}${workerId}`) ?? fallback;
-    } catch {}
-    setThreadView = (next, focus = true) => {
-      if (!thread || !threadHost || threadView === (next === 'thread')) return;
-      threadView = next === 'thread';
-      threadHost.hidden = !threadView;
-      host.hidden = threadView;
-      term.setRenderingPaused(threadView);
-      threadButton?.classList.toggle('on', threadView);
-      rawButton?.classList.toggle('on', !threadView);
-      threadButton?.setAttribute('aria-pressed', String(threadView));
-      rawButton?.setAttribute('aria-pressed', String(!threadView));
-      try {
-        localStorage.setItem(`${THREAD_VIEW_KEY}${workerId}`, next);
-      } catch {}
-      if (threadView) {
-        mirror.disconnect();
-        thread.activate(true);
-      } else {
-        thread.activate(false);
-        mirror.disconnect();
-        captureRawReader = true;
-        if (opened) net.send({ t: 'worker.attach', workerId });
-        if (focus) setTimeout(() => alive && term.focus(), 0);
-      }
-      refresh();
-    };
-    setThreadView(saved === 'raw' || saved === 'thread' ? saved : fallback, false);
-  }
+  deskThread.mount({
+    net,
+    workerId,
+    info,
+    host,
+    onEnterThread: () => {
+      term.setRenderingPaused(true);
+      mirror.disconnect();
+    },
+    onEnterRaw: (focus) => {
+      term.setRenderingPaused(false);
+      mirror.disconnect();
+      captureRawReader = true;
+      if (opened) net.send({ t: 'worker.attach', workerId });
+      if (focus) setTimeout(() => alive && term.focus(), 0);
+    },
+    onAfterSwitch: refresh,
+  });
   header?.zoom(termFontSize());
   const offFont = onTermFontSize((px) => {
     setFontSize(px);
@@ -621,65 +325,19 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   });
   const offTheme = onTermTheme(() => (term.options.theme = termTheme()));
 
-  // Files dropped in, or a screenshot pasted, go up to the office's machine and the terminal types
-  // where they are, as a terminal does with a file dragged into it: Droid attaches a picture.
-  let uploading = 0;
-  const insertFiles = async (files: File[]) => {
-    if (readOnly || !files.length || threadView) return;
-    if (!mirror.ready || !net.up) return toast('Disconnected. No files were sent.', 'warn');
-    el.classList.toggle('uploading', ++uploading > 0);
-    try {
-      const paths = await Promise.all(files.map((f) => uploadDrop(workerId, f)));
-      if (!alive || !mirror.ready || !net.up) return;
-      term.paste(droppedPaths(paths));
+  attachTerminalDrops({
+    el,
+    backdrop: modal.backdrop,
+    host,
+    workerId,
+    readOnly,
+    canStart: () => (deskThread.isThreadView() ? 'skip' : mirror.ready && net.up ? 'ok' : 'disconnected'),
+    canFinish: () => alive && mirror.ready && net.up,
+    onPaste: (text) => {
+      term.paste(text);
       term.focus();
-    } catch (err) {
-      toast((err as Error).message, 'warn');
-    } finally {
-      el.classList.toggle('uploading', --uploading > 0);
-    }
-  };
-  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
-  // The whole screen is the drop zone while the terminal is open, so a near miss doesn't open the file in the browser.
-  let dragDepth = 0;
-  const dragEnd = () => {
-    dragDepth = 0;
-    el.classList.remove('dropping');
-  };
-  modal.backdrop.addEventListener('dragenter', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    if (readOnly) return;
-    dragDepth++;
-    el.classList.add('dropping');
-  });
-  modal.backdrop.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer!.dropEffect = readOnly ? 'none' : 'copy';
-  });
-  modal.backdrop.addEventListener('dragleave', (e) => {
-    if (hasFiles(e) && --dragDepth <= 0) dragEnd();
-  });
-  modal.backdrop.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    dragEnd();
-    void insertFiles([...e.dataTransfer!.files]);
-  });
-  // A picture on the clipboard with no text (a screenshot) pastes like a dropped file. Caught on the
-  // way down, before the renderer treats it as an empty text paste.
-  host.addEventListener(
-    'paste',
-    (e) => {
-      const files = [...(e.clipboardData?.files ?? [])];
-      if (!files.length || e.clipboardData?.getData('text/plain')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void insertFiles(files);
     },
-    true,
-  );
+  });
 
   refresh();
   // The terminal measures glyphs when it opens. Opening after the shared font load prevents a
@@ -690,10 +348,10 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       await openTerminalRenderer(term, host, () => alive, !readOnly);
       if (!alive) return;
       opened = true;
-      adoptSharedSize = store.worker(workerId)?.open === true;
-      if (!threadView && (!inline || !document.hidden)) net.send({ t: 'worker.attach', workerId });
+      sizer.setAdoptShared(store.worker(workerId)?.open === true);
+      if (!deskThread.isThreadView() && (!inline || !document.hidden)) net.send({ t: 'worker.attach', workerId });
       setTimeout(() => {
-        if (alive && inline?.focus !== false && !threadView && !findOpen) term.focus();
+        if (alive && inline?.focus !== false && !deskThread.isThreadView() && !findOpen) term.focus();
       }, 50);
     })
     .catch((error: unknown) => {
@@ -712,256 +370,4 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       if (alive && opened && !document.hidden) net.send({ t: 'worker.attach', workerId });
     },
   };
-}
-
-/**
- * The boss monitor's shell. The same kind of terminal as a shell worker's, but there is no worker:
- * no status, no changes, no team. `OFFICE_SHELL_ID` is what `openTerminalFor` reports while it's open,
- * so a reconnect can attach again.
- */
-export function openOfficeShell(net: Net) {
-  if (current?.workerId === OFFICE_SHELL_ID) return;
-  current?.modal.close();
-  const where = store.project?.name || 'this floor';
-  const title = h('h2', {}, 'Shell');
-  const sub = h('p.sub', {}, where);
-  const pill = h('span.pill', {}, 'shell');
-  const smaller = h('button.btn.icon', { type: 'button', title: 'Smaller text', 'aria-label': 'Smaller terminal text' }, 'A−');
-  const bigger = h('button.btn.icon', { type: 'button', title: 'Bigger text', 'aria-label': 'Bigger terminal text' }, 'A+');
-  const zoom = h('span.seg.term-zoom', { role: 'group', 'aria-label': 'Terminal text size' }, smaller, bigger);
-  const closeBtn = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close' }, '✕');
-  const host = h('div.term-host', { 'data-drop': 'Drop screenshots or files to put them in the shell' });
-  const el = h('div.modal.full.term', { role: 'dialog', 'aria-label': 'Shell' }, h('header', {}, colorDot('#8d99ae'), h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, zoom), closeBtn), host);
-
-  const pathLinks = new TerminalPaths({ floor: () => store.floor ?? '', workerId: OFFICE_SHELL_ID });
-  const { term, features } = createWebTerminal(
-    {
-      ...terminalOptions(),
-      fontFamily: TERM_FONT,
-      fontSize: termFontSize(),
-      theme: termTheme(),
-      scrollback: 5000,
-      disableStdin: true,
-    },
-    {
-      onExpandImage: (img) =>
-        openKittyPicture(
-          img,
-          'Shell',
-          () => shellAlive,
-          () => term.focus(),
-          expanded,
-        ),
-    },
-    pathLinks,
-  );
-  term.beginSnapshot();
-  let shellAlive = true;
-  const expanded = { modal: null as Modal | null };
-  let opened = false;
-  let shared = false;
-  let lastSentSize = '';
-  let ptyCols = 0;
-  let ptyRows = 0;
-  const pendingSizes: string[] = [];
-  let boxChanged = false;
-
-  const sendSize = (claim: boolean, dimensions: () => typeof term.observedDimensions) => {
-    if (!mirror.ready || !opened || !net.up || term.options.disableStdin) return;
-    if (claim || boxChanged) shared = false;
-    boxChanged = false;
-    if (shared) {
-      if (ptyCols !== term.cols || ptyRows !== term.rows) term.resize(ptyCols, ptyRows);
-      return;
-    }
-    const size = dimensions();
-    if (!size) return;
-    term.resize(Math.max(20, Math.min(400, size.cols)), Math.max(5, Math.min(200, size.rows)));
-    const key = `${term.cols}x${term.rows}`;
-    if ((pendingSizes.length || ptyCols !== term.cols || ptyRows !== term.rows) && key !== lastSentSize) {
-      lastSentSize = key;
-      pendingSizes.push(key);
-      shared = false;
-      net.send({ t: 'shell.resize', cols: term.cols, rows: term.rows });
-    }
-  };
-
-  const mirror = new TerminalMirror(
-    term,
-    () => {
-      const focusIn = snapshotFocusReport(document.hasFocus() && document.activeElement === term.textarea, term.modes.sendFocusMode);
-      if (focusIn && !term.options.disableStdin) net.send({ t: 'shell.input', data: focusIn });
-      requestFit();
-      term.scrollToBottom();
-      term.endSnapshot();
-    },
-    () => net.send({ t: 'shell.attach' }),
-    (ready) => (term.options.disableStdin = !ready || !net.up || guestTokenOn()),
-    () => toast('Could not restore Boss Shell. Reopen it to try again.', 'error'),
-    (cols, rows) => {
-      if (cols === ptyCols && rows === ptyRows) return;
-      ptyCols = cols;
-      ptyRows = rows;
-      const key = `${cols}x${rows}`;
-      const acknowledged = pendingSizes.indexOf(key);
-      if (acknowledged >= 0) {
-        pendingSizes.splice(0, acknowledged + 1);
-      } else if (key !== lastSentSize) {
-        shared = true;
-        term.resize(cols, rows);
-        lastSentSize = '';
-        pendingSizes.length = 0;
-      }
-    },
-  );
-  const offPrefs = followTerminalPrefs(term);
-  term.attachCustomKeyEventHandler((e) => {
-    if (e.ctrlKey && e.key === ']') {
-      if (e.type === 'keydown') modal.close();
-      return false;
-    }
-    if (e.key === 'Escape' && e.shiftKey) return false;
-    return !features.keyException(e, false) && !features.handleKey(e);
-  });
-  term.onData((data) => {
-    if (term.options.disableStdin || !mirror.ready || !net.up) return;
-    if (!isFocusReport(data) && (shared || boxChanged)) requestFit(true);
-    net.send({ t: 'shell.input', data });
-  });
-  const offStatus = net.onStatus((up) => {
-    if (!up) mirror.disconnect();
-  });
-  const unbind = () => {
-    offStatus();
-    offPrefs();
-    mirror.disconnect();
-  };
-  const onMsg = (msg: ServerMsg) => {
-    if (!opened) return;
-    if (msg.t === 'term.data' && msg.workerId === OFFICE_SHELL_ID) mirror.data(msg.data);
-    else if (msg.t === 'term.geometry' && msg.workerId === OFFICE_SHELL_ID) mirror.geometry(msg.cols, msg.rows);
-    else if (msg.t === 'term.snapshot' && msg.workerId === OFFICE_SHELL_ID) {
-      shared = msg.shared === true;
-      ptyCols = msg.cols;
-      ptyRows = msg.rows;
-      lastSentSize = '';
-      pendingSizes.length = 0;
-      mirror.snapshot(msg);
-    }
-  };
-  listeners.add(onMsg);
-  const { requestFit, setFontSize, requestedFontSize } = followTerminalFit(term, () => (boxChanged = true), sendSize);
-
-  const modal = openModal(el, {
-    backdropCloses: true,
-    escCloses: (e) => {
-      if (e.shiftKey || !host.contains(document.activeElement)) return true;
-      if (!escHinted) {
-        escHinted = true;
-        hintToast('Esc went to the terminal. Shift+Esc or Ctrl+] leaves it');
-      }
-      return false;
-    },
-    doing: '💻 in the shell',
-    onClose: () => {
-      shellAlive = false;
-      listeners.delete(onMsg);
-      unbind();
-      offFont();
-      offTheme();
-      net.send({ t: 'shell.detach' });
-      term.dispose();
-      if (current?.modal === modal) current = null;
-    },
-  });
-  current = { workerId: OFFICE_SHELL_ID, modal, find: () => {}, streams: () => true };
-  const paintZoom = (px: number) => {
-    smaller.toggleAttribute('disabled', px <= TERM_FONT_MIN);
-    bigger.toggleAttribute('disabled', px >= TERM_FONT_MAX);
-    zoom.title = `Text size ${px} px`;
-  };
-  paintZoom(termFontSize());
-  const offFont = onTermFontSize((px) => {
-    setFontSize(px);
-    paintZoom(px);
-  });
-  const offTheme = onTermTheme(() => (term.options.theme = termTheme()));
-  const zoomBy = (dir: 1 | -1) => {
-    setTermFontSize(stepTermFont(requestedFontSize() ?? termFontSize(), dir));
-    term.focus();
-  };
-  smaller.addEventListener('click', () => zoomBy(-1));
-  bigger.addEventListener('click', () => zoomBy(1));
-  closeBtn.addEventListener('click', () => modal.close());
-
-  let uploading = 0;
-  const insertFiles = async (files: File[]) => {
-    if (!opened || !files.length) return;
-    el.classList.toggle('uploading', ++uploading > 0);
-    try {
-      const paths = await Promise.all(files.map((f) => uploadDrop(OFFICE_SHELL_ID, f)));
-      if (current?.modal !== modal) return;
-      term.paste(droppedPaths(paths));
-      term.focus();
-    } catch (err) {
-      toast((err as Error).message, 'warn');
-    } finally {
-      el.classList.toggle('uploading', --uploading > 0);
-    }
-  };
-  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
-  let dragDepth = 0;
-  const dragEnd = () => {
-    dragDepth = 0;
-    el.classList.remove('dropping');
-  };
-  modal.backdrop.addEventListener('dragenter', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    dragDepth++;
-    el.classList.add('dropping');
-  });
-  modal.backdrop.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer!.dropEffect = 'copy';
-  });
-  modal.backdrop.addEventListener('dragleave', (e) => {
-    if (hasFiles(e) && --dragDepth <= 0) dragEnd();
-  });
-  modal.backdrop.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    dragEnd();
-    void insertFiles([...e.dataTransfer!.files]);
-  });
-  host.addEventListener(
-    'paste',
-    (e) => {
-      const files = [...(e.clipboardData?.files ?? [])];
-      if (!files.length || e.clipboardData?.getData('text/plain')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void insertFiles(files);
-    },
-    true,
-  );
-
-  void loadFonts()
-    .then(async () => {
-      if (current?.modal !== modal) return;
-      await openTerminalRenderer(term, host, () => shellAlive, !guestTokenOn());
-      if (!shellAlive) return;
-      opened = true;
-      net.send({ t: 'shell.attach' });
-      setTimeout(() => {
-        if (current?.modal === modal) term.focus();
-      }, 50);
-    })
-    .catch((error: unknown) => {
-      if (shellAlive) {
-        toast(`Could not open shell: ${error}`, 'error');
-        modal.close();
-      }
-    });
 }
