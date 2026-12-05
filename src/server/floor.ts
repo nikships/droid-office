@@ -44,6 +44,7 @@ import type { WhiteboardRenderers } from './whiteboard-render.js';
 import { boardReaders } from './whiteboard-agent.js';
 import { waitingStatus } from './office-status.js';
 import type { BuildingAgents } from './building-agent.js';
+import type { SessionProvisioner } from './local-daemon.js';
 
 type ToastLevel = 'info' | 'warn' | 'error';
 
@@ -68,6 +69,8 @@ export interface FloorContext {
   sshApiKey?(): string | undefined;
   /** Path to the owner's local Droid settings.json, merged into staged SSH launch settings. */
   droidSettingsFile?: string;
+  /** Scratch `droid daemon` provisioner for 0-turn local Droid session init before TUI `droid resume`. */
+  sessionProvisioner?: SessionProvisioner;
   hook: HookEnv;
   /** The office's worker limit, across every floor. */
   capacity: Capacity;
@@ -414,6 +417,7 @@ export class Floor {
     this.workers.officeMcpOn = () => ctx.subagents().officeMcp;
     this.workers.sshApiKey = () => ctx.sshApiKey?.();
     this.workers.droidSettingsFile = ctx.droidSettingsFile;
+    this.workers.sessionProvisioner = ctx.sessionProvisioner;
     this.workers.beforeLaunch = () => ctx.beforeLaunch?.();
     this.workers.beforeStop = (info) => this.team.beforeStop(info);
     this.workers.nextTurn = (info) => this.team.nextTurn(info.id);

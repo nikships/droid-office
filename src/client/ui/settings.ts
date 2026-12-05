@@ -1368,7 +1368,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const subTask = radios(
     'Droid’s Task tool',
     [
-      [true, 'Refuse it'],
+      [true, 'Omit it'],
       [false, 'Allow it'],
     ] as const,
     () => store.subagents.denyTask ?? true,
@@ -1414,7 +1414,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     card('Where subagents work', { desc: desc('Own worktrees let subagents change files side by side, each on its own branch. A lead can still choose when hiring.'), control: subTree.row }),
     card('Waking the lead', { desc: desc('When a subagent reports back, a resting lead is nudged to read it. A busy lead hears it as its turn ends, and carries on with it.'), control: subWake.row }),
     card('Droid’s Task tool', {
-      desc: desc('Refused, a worker that reaches for Droid’s own Task subagents is told to hire with team_hire instead, so every helper gets a desk and a terminal you can watch. Workers pick a change up when they next start.'),
+      desc: desc('Omitted, Droid’s built-in Task tool is left out of new local sessions so workers delegate with team_hire instead, giving every helper a desk and a terminal you can watch. Applies to newly hired sessions.'),
       control: subTask.row,
     }),
     card('Subagent worker', { desc: subAgentNote, below: [subAgent.element, h('div.row', {}, subAgentSave, subAgentBack)] }),
