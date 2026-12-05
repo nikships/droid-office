@@ -91,6 +91,8 @@ export interface Worker {
   sshPreparing?: boolean;
   /** A local Droid worker is provisioning its 0-turn session on the scratch daemon before TUI resume. */
   provisioning?: boolean;
+  /** Monotonic counter fencing stale async daemon provisioning completions after halt/forget/kill/restart. */
+  provisionAttempt?: number;
   /** Until SessionStart gives the twin its own id, restarts must fork, never resume the source. */
   pendingFork?: { sessionId: string; prompt?: string };
   /** The rewind the office is driving in this terminal (worker.rewind). */

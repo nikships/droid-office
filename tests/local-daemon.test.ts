@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -308,8 +309,7 @@ test('LocalDaemon provisions 0-turn sessions with full settings, disabledToolIds
   await daemon.provisionSession({
     cwd,
     denyTask: false,
-    subagents: { officeMcp: false, denyTask: false },
-    mcp: { hookUrl: 'http://127.0.0.1:4699', workerHookToken: 'secret-tok', workerId: 'w-2', enabled: true },
+    mcp: { hookUrl: 'http://127.0.0.1:4699', workerHookToken: 'secret-tok', workerId: 'w-2', enabled: false },
   });
   const secondInit = clients[0].calls.filter((c) => c.method === 'initializeSession')[1].args as Record<string, unknown>;
   assert.equal(secondInit.disabledToolIds, undefined);
@@ -423,4 +423,227 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
   holdPending?.('sdk-sid-aborted');
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(f.launches().length, 2, 'killed worker does not spawn a PTY after provisioning resolves');
+});
+
+test('LocalDaemon resolves inherited FACTORY_API_KEY from env when no stored key or WorkOS file exists', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'local-daemon-env-key-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, 'data');
+  const home = path.join(root, 'empty-home');
+  const cwd = path.join(root, 'worktree');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+
+  const spawned: { env: Record<string, string> }[] = [];
+  const clients: ReturnType<typeof fakeClientDouble>[] = [];
+  const alivePids = new Set<number>();
+  let pidSeq = 42000;
+
+  const daemon = new LocalDaemon({
+    dataDir,
+    home,
+    agentCmd: '/usr/local/bin/droid',
+    resolveDroidPath: (cmd) => cmd,
+    env: () => ({ PATH: '/usr/bin:/bin', FACTORY_API_KEY: '  fk-env-only-secret  ' }),
+    pickPort: async () => 49222,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => {
+      alivePids.delete(pid);
+    },
+    spawnDaemon: (_droidPath, _args, env) => {
+      spawned.push({ env });
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      const d = fakeClientDouble();
+      clients.push(d);
+      return d.client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  const auth = await daemon.resolveAuth();
+  assert.equal(auth.kind, 'api-key');
+  if (auth.kind === 'api-key') {
+    assert.equal(auth.apiKey, 'fk-env-only-secret');
+    assert.equal(auth.token, 'fk-env-only-secret');
+  }
+
+  const provisioned = await daemon.provisionSession({ cwd });
+  assert.equal(provisioned.sessionId, 'sid-1');
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].env.FACTORY_API_KEY, 'fk-env-only-secret');
+  const initCall = clients[0].calls.find((c) => c.method === 'initializeSession')?.args as Record<string, unknown>;
+  assert.equal(initCall.token, 'fk-env-only-secret');
+});
+
+test('LocalDaemon does not signal unverified stale PIDs from droid-daemon.json on stop() or reattach failure', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'local-daemon-stale-pid-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const stateFile = path.join(dataDir, 'droid-daemon.json');
+
+  const killed: number[] = [];
+  const alivePids = new Set<number>([55555, 55556]);
+  let nextPid = 43000;
+
+  const makeDaemon = () =>
+    new LocalDaemon({
+      dataDir,
+      agentCmd: '/usr/local/bin/droid',
+      apiKey: () => 'fk-test-key',
+      resolveDroidPath: (cmd) => cmd,
+      pickPort: async () => 49333,
+      isPidAlive: (pid) => alivePids.has(pid),
+      verifyDaemonPid: () => false,
+      killPid: (pid) => {
+        killed.push(pid);
+        alivePids.delete(pid);
+      },
+      spawnDaemon: () => {
+        const pid = ++nextPid;
+        alivePids.add(pid);
+        return fakeSpawnedProcess(pid);
+      },
+      createClient: () => fakeClientDouble().client,
+    });
+
+  // Case 1: stop() refuses to signal an unverified PID from disk, but still removes the stale state file.
+  writeFileSync(stateFile, JSON.stringify({ pid: 55555, port: 49999, droidPath: '/usr/local/bin/droid', authFingerprint: 'stale', startedAt: Date.now() }));
+  const first = makeDaemon();
+  first.stop();
+  assert.deepEqual(killed, [], 'unverified PID must not be signaled on stop()');
+  assert.equal(existsSync(stateFile), false, 'stale droid-daemon.json is cleaned up');
+
+  // Case 2: reattach mismatch/failure refuses to signal an unverified recycled PID before spawning a fresh daemon.
+  writeFileSync(stateFile, JSON.stringify({ pid: 55556, port: 49998, droidPath: '/usr/local/bin/droid', authFingerprint: 'mismatch', startedAt: Date.now() }));
+  const second = makeDaemon();
+  await second.ensureStarted();
+  assert.deepEqual(killed, [], 'unverified stale PID must not be signaled when replacing daemon');
+  assert.equal(alivePids.has(55556), true);
+
+  // Stopping the daemon this instance spawned DOES signal its own tracked PID.
+  second.stop();
+  assert.deepEqual(killed, [43001], 'PID spawned by this LocalDaemon is tracked and signaled on stop()');
+});
+
+test('WorkerManager.halt cancels in-flight provisioning and fences stale completions across off->on races', async (t) => {
+  const f = fakeAgentFixture(t);
+  const workers = new WorkerManager(f.root, f.dataDir, f.script, [], { url: 'http://127.0.0.1:4778', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} }, undefined, undefined, undefined, true);
+  t.after(() => workers.shutdown());
+
+  const resolvers: ((sid: string) => void)[] = [];
+  workers.sessionProvisioner = {
+    async provisionSession() {
+      const sid = await new Promise<string>((resolve) => {
+        resolvers.push(resolve);
+      });
+      return { sessionId: sid, settings: {}, session: {} };
+    },
+  };
+
+  // Start worker #1 -> provisioning attempt 1 is in flight.
+  const worker = workers.spawn('desk-1', 'owner', 'Task 1');
+  assert.notEqual(typeof worker, 'string');
+  if (typeof worker === 'string') return;
+  await waitFor(
+    () => resolvers.length,
+    (n) => n === 1,
+  );
+
+  // halt() succeeds mid-provisioning and moves the worker to exited.
+  assert.equal(workers.halt(worker.id), true);
+  assert.equal(workers.get(worker.id)?.status, 'exited');
+
+  // Immediately resume (off -> on) -> starts attempt 2 while attempt 1 is still pending.
+  assert.equal(workers.resume(worker.id, 'Task 2'), undefined);
+  await waitFor(
+    () => resolvers.length,
+    (n) => n === 2,
+  );
+  assert.equal(workers.get(worker.id)?.status, 'starting');
+
+  // Stale attempt 1 resolves first -> must be ignored without spawning a PTY or recording its sessionId.
+  resolvers[0]('sdk-sid-stale');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(f.launches().length, 0, 'stale provisioning completion must not spawn a PTY');
+  assert.equal(workers.get(worker.id)?.sessionId, undefined, 'stale provisioning completion must not set sessionId');
+
+  // Live attempt 2 resolves -> spawns the single expected PTY with sdk-sid-live.
+  resolvers[1]('sdk-sid-live');
+  const launched = await waitFor(f.launches, (l) => l.length === 1);
+  assert.equal(workers.get(worker.id)?.sessionId, 'sdk-sid-live');
+  assert.equal(launched[0].args[0], 'resume');
+  assert.equal(launched[0].args[1], 'sdk-sid-live');
+
+  // Pure halt mid-provisioning (without resuming) also prevents any PTY spawn when the promise resolves.
+  const second = workers.spawn('desk-2', 'owner', 'Task 3');
+  assert.notEqual(typeof second, 'string');
+  if (typeof second === 'string') return;
+  await waitFor(
+    () => resolvers.length,
+    (n) => n === 3,
+  );
+  assert.equal(workers.halt(second.id), true);
+  assert.equal(workers.get(second.id)?.status, 'exited');
+  resolvers[2]('sdk-sid-halted');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(f.launches().length, 1, 'halted worker never spawns a PTY');
+  assert.equal(workers.get(second.id)?.status, 'exited');
+});
+
+test('WorkerManager preserves worktree setupPlan after provisioning failure so resume() still runs setup', async (t) => {
+  const f = fakeAgentFixture(t);
+  const git = (args: string[]) => execFileSync('git', args, { cwd: f.root, encoding: 'utf8', stdio: 'pipe' });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test User']);
+  writeFileSync(path.join(f.root, '.droid-office.json'), JSON.stringify({ worktree: { setup: 'echo setup-ok > setup-ran.txt' } }));
+  git(['add', '.droid-office.json']);
+  git(['commit', '-m', 'init']);
+
+  const workers = new WorkerManager(f.root, f.dataDir, f.script, [], { url: 'http://127.0.0.1:4779', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  t.after(() => workers.shutdown());
+
+  let failFirst = true;
+  workers.sessionProvisioner = {
+    async provisionSession() {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('transient daemon error');
+      }
+      return { sessionId: 'sdk-sid-retry', settings: {}, session: {} };
+    },
+  };
+
+  const w = workers.spawn('desk-1', 'owner', 'Worktree task', true, 'agent');
+  assert.notEqual(typeof w, 'string');
+  if (typeof w === 'string') return;
+  assert.ok(w.worktree, 'worktree created for fresh hire');
+  const worktreeDir = path.join(f.root, w.worktree.path);
+  const marker = path.join(worktreeDir, 'setup-ran.txt');
+
+  await waitFor(
+    () => workers.get(w.id)?.status,
+    (status) => status === 'exited',
+  );
+  assert.equal(f.launches().length, 0);
+  assert.equal(existsSync(marker), false, 'setup did not run during failed provisioning');
+
+  // Retry via resume(): setupPlan must still be present and run before droid resume launches.
+  assert.equal(workers.resume(w.id), undefined);
+  const launched = await waitFor(f.launches, (l) => l.length === 1);
+  assert.equal(launched[0].args[0], 'resume');
+  assert.equal(launched[0].args[1], 'sdk-sid-retry');
+  assert.equal(
+    await waitFor(
+      () => existsSync(marker),
+      (ok) => ok,
+    ),
+    true,
+    'worktree setup command ran on resume() retry after failed provisioning',
+  );
+  assert.equal(readFileSync(marker, 'utf8').trim(), 'setup-ok');
 });

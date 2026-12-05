@@ -9,7 +9,16 @@ import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-tr
 import { runAsNode, shq } from './process.js';
 
 const LEGACY_WORKER_TEAM_LEAD =
-  '- Delegate only through `team_hire`. `office_whoami` explains permissions when unclear. Floor workers omit `floor` on `team_*`/`worker_*` calls. Before hiring, commit prerequisites you authored for this task, leaving unrelated changes untouched; read `team_models` once per batch (switch a subagent’s model later with `worker_model`) and assign disjoint single-writer edit scopes with dependency context and checks. Omit `from` to branch from your own HEAD; `from: "worker:<name>"` hands off committed work from one of your subagents. Hiring and waiting is not enough: be your team’s connective tissue. On wakes/check-ins, read `team_status` and `questions_list`, inspect `worker_diff`/`worker_log`, steer drift early and relay contract changes via `team_message` (`worker`, `workers`, or `all: true`; inspect per-recipient errors). Answer technical questions within the owner’s intent; escalate unclear decisions and leave terminal permission prompts untouched for the owner. Record `team_review` (`approve` before merging; `request_changes` routes fixes back), sequence rebases via `team_merge`, and run combined checks on the integrated target.';
+  '- Delegate only through `team_hire` (never built-in Task or CLI subagents). `office_whoami` explains permissions when unclear. Floor workers omit `floor` on `team_*`/`worker_*` calls. Before hiring, commit prerequisites you authored for this task, leaving unrelated changes untouched; read `team_models` once per batch (switch a subagent’s model later with `worker_model`) and assign disjoint single-writer edit scopes with dependency context and checks. Omit `from` to branch from your own HEAD; `from: "worker:<name>"` hands off committed work from one of your subagents. Hiring and waiting is not enough: be your team’s connective tissue. On wakes/check-ins, read `team_status` and `questions_list`, inspect `worker_diff`/`worker_log`, steer drift early and relay contract changes via `team_message` (`worker`, `workers`, or `all: true`; inspect per-recipient errors). Answer technical questions within the owner’s intent; escalate unclear decisions and leave terminal permission prompts untouched for the owner. Record `team_review` (`approve` before merging; `request_changes` routes fixes back), sequence rebases via `team_merge`, and run combined checks on the integrated target.';
+
+const PRIOR_WORKER_TEAM_LEAD =
+  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; never built-in Task or CLI subagents; `office_whoami` explains permissions). Commit task prerequisites before `team_hire`, leaving unrelated changes untouched, and actively inspect, steer, review and integrate your team via the Office MCP team tools.';
+
+const PRIOR_WORKER_TEAM_SOLO =
+  '- Do focused tasks yourself. To delegate independent scopes, commit task prerequisites first (leaving unrelated changes untouched), read `team_models` once per batch, and hire via `team_hire` with single-writer scopes (never Task or CLI subagents; omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
+
+const PRIOR_WORKER_TEAM_SUBAGENT =
+  '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear). Subagents do not hire or manage a team.';
 
 const ENFORCED_SESSION_DEFAULTS = { interactionMode: 'auto', autonomyLevel: 'high' } as const;
 const ENFORCED_SUBAGENT_AUTONOMY = 'high';
@@ -429,13 +438,16 @@ export class WorkerLaunchSettings {
     // A saved custom prompt from before {{team}} or {{visits}} existed may still hold those paragraphs verbatim.
     if (text) {
       const target = info.lead ? WORKER_TEAM_SUBAGENT : team;
-      let placed = Boolean(target && text.includes(target));
-      for (const prior of [LEGACY_WORKER_TEAM_LEAD, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO]) {
+      const priors = [LEGACY_WORKER_TEAM_LEAD, PRIOR_WORKER_TEAM_LEAD, PRIOR_WORKER_TEAM_SOLO, PRIOR_WORKER_TEAM_SUBAGENT, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT];
+      const remaining = priors.reduce((acc, prior) => (prior !== target ? acc.replaceAll(prior, '') : acc), text);
+      let placed = Boolean(target && remaining.includes(target));
+      for (const prior of priors) {
         if (prior !== target && text.includes(prior)) {
           const replacement = !placed && target ? target : '';
           placed = placed || Boolean(target);
           text = text
-            .replaceAll(prior, replacement)
+            .replace(prior, replacement)
+            .replaceAll(prior, '')
             .replace(/\n{3,}/g, '\n\n')
             .trim();
         }

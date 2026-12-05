@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { WorkerInfo } from '../src/shared/protocol.js';
+import { WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT } from '../src/shared/prompts.js';
 import { CTRL_ENTER } from '../src/shared/csi-enter.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import { WorkerDelivery } from '../src/server/worker-runtime/delivery.js';
@@ -709,4 +710,71 @@ test('a closed worker state store cannot overwrite successor state except for it
   assert.equal(readFileSync(file, 'utf8'), 'successor state');
   state.save([worker], { closing: true, stopping: true, onShutdown: true });
   assert.equal(JSON.parse(readFileSync(file, 'utf8'))[0].midTurn, false);
+});
+
+test('WorkerLaunchSettings migrates legacy and pre-SDK saved custom worker.system prompts to current team paragraphs', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'worker-legacy-prompt-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const legacyLead =
+    '- Delegate only through `team_hire` (never built-in Task or CLI subagents). `office_whoami` explains permissions when unclear. Floor workers omit `floor` on `team_*`/`worker_*` calls. Before hiring, commit prerequisites you authored for this task, leaving unrelated changes untouched; read `team_models` once per batch (switch a subagent’s model later with `worker_model`) and assign disjoint single-writer edit scopes with dependency context and checks. Omit `from` to branch from your own HEAD; `from: "worker:<name>"` hands off committed work from one of your subagents. Hiring and waiting is not enough: be your team’s connective tissue. On wakes/check-ins, read `team_status` and `questions_list`, inspect `worker_diff`/`worker_log`, steer drift early and relay contract changes via `team_message` (`worker`, `workers`, or `all: true`; inspect per-recipient errors). Answer technical questions within the owner’s intent; escalate unclear decisions and leave terminal permission prompts untouched for the owner. Record `team_review` (`approve` before merging; `request_changes` routes fixes back), sequence rebases via `team_merge`, and run combined checks on the integrated target.';
+  const priorLead =
+    '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; never built-in Task or CLI subagents; `office_whoami` explains permissions). Commit task prerequisites before `team_hire`, leaving unrelated changes untouched, and actively inspect, steer, review and integrate your team via the Office MCP team tools.';
+  const priorSolo =
+    '- Do focused tasks yourself. To delegate independent scopes, commit task prerequisites first (leaving unrelated changes untouched), read `team_models` once per batch, and hire via `team_hire` with single-writer scopes (never Task or CLI subagents; omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
+  const priorSubagent =
+    '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear). Subagents do not hire or manage a team.';
+
+  let customTemplate = '';
+  let leading = false;
+  let canHire = true;
+  const settings = new WorkerLaunchSettings(root, {
+    canHire: () => canHire,
+    isLeading: () => leading,
+    allowTools: () => undefined,
+    systemPrompt: () => undefined,
+    visitsOn: () => false,
+    plain: true,
+    trees: new Worktrees(root, true),
+    prompts: {
+      text: (id) => (id === 'worker.system' ? customTemplate : undefined),
+      agent: () => undefined,
+    },
+  });
+
+  // 1. Original LEGACY_WORKER_TEAM_LEAD in a saved prompt migrates to WORKER_TEAM_LEAD / WORKER_TEAM_SOLO / WORKER_TEAM_SUBAGENT.
+  customTemplate = `You're {{name}}.\n\n${legacyLead}`;
+  leading = true;
+  const migratedLead = settings.systemPromptText(info()) ?? '';
+  assert.equal(migratedLead.includes(WORKER_TEAM_LEAD), true);
+  assert.equal(migratedLead.includes('never built-in Task'), false);
+
+  leading = false;
+  const migratedSoloFromLegacy = settings.systemPromptText(info()) ?? '';
+  assert.equal(migratedSoloFromLegacy.includes(WORKER_TEAM_SOLO), true);
+  assert.equal(migratedSoloFromLegacy.includes('never built-in Task'), false);
+
+  // 2. Pre-SDK WORKER_TEAM_SOLO, WORKER_TEAM_LEAD, and WORKER_TEAM_SUBAGENT migrate cleanly too.
+  customTemplate = `You're {{name}}.\n\n${priorSolo}`;
+  const migratedSolo = settings.systemPromptText(info()) ?? '';
+  assert.equal(migratedSolo.includes(WORKER_TEAM_SOLO), true);
+  assert.equal(migratedSolo.includes('never Task or CLI subagents'), false);
+
+  customTemplate = `You're {{name}}.\n\n${priorLead}`;
+  leading = true;
+  const migratedPriorLead = settings.systemPromptText(info()) ?? '';
+  assert.equal(migratedPriorLead.includes(WORKER_TEAM_LEAD), true);
+  assert.equal(migratedPriorLead.includes('never built-in Task'), false);
+
+  customTemplate = `You're {{name}}.\n\n${priorSubagent}`;
+  const subWorker: WorkerInfo = { ...info(), lead: 'lead-1' };
+  const migratedSub = settings.systemPromptText(subWorker) ?? '';
+  assert.equal(migratedSub.includes(WORKER_TEAM_SUBAGENT), true);
+  assert.equal(migratedSub.includes('Subagents do not hire or manage a team.'), false);
+
+  // 3. When hiring is disabled, stale team paragraphs are stripped cleanly.
+  leading = false;
+  canHire = false;
+  customTemplate = `You're {{name}}.\n\n${priorSolo}`;
+  assert.equal(settings.systemPromptText(info()), "You're Pixel.");
 });

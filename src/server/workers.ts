@@ -1136,12 +1136,16 @@ export class WorkerManager {
     return info;
   }
 
-  /** Stops a worker's process and keeps it, conversation and all, to resume later. */
+  /** Stops a worker's process (or cancels in-flight provisioning) and keeps it, conversation and all, to resume later. */
   halt(id: string): boolean {
     const w = this.workers.get(id);
     const proc = w?.pty;
-    if (!w || !proc) return false;
+    if (!w || (!proc && !w.provisioning)) return false;
     w.pty = undefined;
+    if (w.provisioning) {
+      w.provisioning = false;
+      w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
+    }
     w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
@@ -1149,7 +1153,7 @@ export class WorkerManager {
     w.sentQueue = [];
     w.queued = 0;
     try {
-      proc.kill();
+      proc?.kill();
     } catch {
       // already gone
     }
@@ -1173,6 +1177,8 @@ export class WorkerManager {
     this.viewers.delete(id);
     const proc = w.pty;
     w.pty = undefined;
+    w.provisioning = false;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);
@@ -1313,6 +1319,8 @@ export class WorkerManager {
     this.viewers.delete(id);
     const proc = w.pty;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
+    w.provisioning = false;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);
@@ -2279,9 +2287,10 @@ export class WorkerManager {
       this.startSsh(w, args, { cwd, env, prelude }, system);
       return;
     }
-    // Only a new worktree's first terminal: a resume finds it ready.
+    // Only a new worktree's first terminal: a resume finds it ready. Keep w.setupPlan intact until
+    // a PTY actually spawns so a failed or canceled daemon provision preserves worktree setup for retry.
     const plan = resumeSessionId ? undefined : w.setupPlan;
-    w.setupPlan = undefined;
+    if (resumeSessionId) w.setupPlan = undefined;
     if (provisionFresh) {
       this.startProvisioned(w, {
         cwd,
@@ -2328,6 +2337,7 @@ export class WorkerManager {
       this.startFailed(w, (err as Error).message);
       return;
     }
+    if (plan) w.setupPlan = undefined;
     if (isShell) info.status = 'idle';
     this.follow(w, proc, term);
     this.emitUpdate(w);
@@ -2346,6 +2356,8 @@ export class WorkerManager {
     const { info } = w;
     const provisioner = this.sessionProvisioner;
     if (!provisioner || w.provisioning) return;
+    const attempt = (w.provisionAttempt ?? 0) + 1;
+    w.provisionAttempt = attempt;
     w.provisioning = true;
     this.emitUpdate(w);
     this.persist();
@@ -2366,6 +2378,7 @@ export class WorkerManager {
       })
       .then(
         (provisioned) => {
+          if (w.provisionAttempt !== attempt) return;
           w.provisioning = false;
           if (this.workers.get(info.id) !== w || this.closing || !w.term) return;
           info.sessionId = provisioned.sessionId;
@@ -2383,6 +2396,7 @@ export class WorkerManager {
           });
         },
         (err: unknown) => {
+          if (w.provisionAttempt !== attempt) return;
           w.provisioning = false;
           if (this.workers.get(info.id) === w && !this.closing) this.startFailed(w, err instanceof Error ? err.message : String(err));
         },

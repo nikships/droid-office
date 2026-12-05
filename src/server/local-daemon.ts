@@ -1,11 +1,11 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createDecipheriv, createHash, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { AutonomyLevel, createWebSocketDaemonClient, type DaemonClient, DroidInteractionMode, LOCAL_MACHINE_ID, MachineType, type ReasoningEffort, SDK_VERSION } from '@factory/droid-sdk';
-import type { AgentEffort, SubagentSettings } from '../shared/protocol.js';
+import type { AgentEffort } from '../shared/protocol.js';
 import { childEnv, resolveAgent } from './worker-runtime/process.js';
 
 /** Ports reserved by Factory.app (`DEFAULT_PROD_PORT` / `DEFAULT_DEV_PORT`); Droid Office never picks them. */
@@ -57,17 +57,12 @@ export type DaemonHttpMcpServer = {
 
 export interface LocalInitializeSessionOptions {
   cwd: string;
-  sessionId?: string;
   modelId?: string;
-  reasoningEffort?: AgentEffort | ReasoningEffort | string;
+  reasoningEffort?: AgentEffort | ReasoningEffort;
   title?: string;
   workerSystemPrompt?: string;
   mcp?: OfficeMcpConnectionConfig;
-  mcpServers?: DaemonHttpMcpServer[];
   denyTask?: boolean;
-  subagents?: Pick<SubagentSettings, 'officeMcp' | 'denyTask'>;
-  disabledToolIds?: string[];
-  pullFromOrigin?: boolean;
 }
 
 export interface ProvisionedSession {
@@ -113,6 +108,7 @@ export interface LocalDaemonOptions {
   resolveDroidPath?: (cmd: string) => string | null;
   pickPort?: () => Promise<number>;
   isPidAlive?: (pid: number) => boolean;
+  verifyDaemonPid?: (pid: number, droidPath: string) => boolean;
   killPid?: (pid: number, signal?: NodeJS.Signals) => void;
   spawnDaemon?: (droidPath: string, args: string[], env: Record<string, string>, logFile: string) => SpawnedDaemonProcess;
   createClient?: (auth: LocalDaemonAuth) => LocalDaemonSdkClient;
@@ -264,6 +260,18 @@ function defaultIsPidAlive(pid: number): boolean {
   }
 }
 
+function defaultVerifyDaemonPid(pid: number, droidPath: string): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || process.platform === 'win32') return false;
+  try {
+    const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2_000 }).trim();
+    if (!cmd) return false;
+    const base = path.basename(droidPath);
+    return /\bdaemon\b/.test(cmd) && (cmd.includes(droidPath) || (base.length > 0 && cmd.includes(base)));
+  } catch {
+    return false;
+  }
+}
+
 function defaultKillPid(pid: number, signal: NodeJS.Signals = 'SIGTERM'): void {
   if (!Number.isInteger(pid) || pid <= 0) return;
   try {
@@ -329,29 +337,6 @@ function readPersistedDaemonInfo(file: string): PersistedDaemonInfo | null {
   }
 }
 
-function resolveDisabledTools(opts: { denyTask?: boolean; subagents?: Pick<SubagentSettings, 'denyTask'>; disabledToolIds?: string[] }): string[] | undefined {
-  const set = new Set<string>(opts.disabledToolIds ?? []);
-  const denyTask = opts.denyTask ?? opts.subagents?.denyTask ?? false;
-  if (denyTask) set.add('Task');
-  return set.size ? [...set] : undefined;
-}
-
-function resolveMcpServers(opts: { mcp?: OfficeMcpConnectionConfig; mcpServers?: DaemonHttpMcpServer[]; subagents?: Pick<SubagentSettings, 'officeMcp'> }): DaemonHttpMcpServer[] | undefined {
-  const out: DaemonHttpMcpServer[] = [];
-  if (opts.mcp && opts.subagents?.officeMcp !== false) {
-    const office = buildOfficeMcpServers(opts.mcp);
-    if (office) out.push(...office);
-  }
-  if (opts.mcpServers?.length) {
-    for (const s of opts.mcpServers) {
-      // Strip any accidental `oauth` key so `requireMcpOAuthOptOutSupport()` never trips.
-      const { type, name, url, headers } = s;
-      out.push({ type, name, url, headers });
-    }
-  }
-  return out.length ? out : undefined;
-}
-
 /**
  * Manages the office's scratch `droid daemon` process used for 0-turn session provisioning:
  * `initializeSession` writes `<sid>.jsonl` + `<sid>.settings.json` (model, effort, title,
@@ -369,6 +354,8 @@ export class LocalDaemon implements SessionProvisioner {
   private stopped = false;
 
   private readonly trustedFolders = new Set<string>();
+  /** PIDs spawned or authenticated by this instance, safe to signal without re-probing ps. */
+  private readonly verifiedPids = new Set<number>();
 
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -376,6 +363,7 @@ export class LocalDaemon implements SessionProvisioner {
   private readonly home: string;
   private readonly platform: NodeJS.Platform;
   private readonly isPidAlive: (pid: number) => boolean;
+  private readonly verifyDaemonPid: (pid: number, droidPath: string) => boolean;
   private readonly killPid: (pid: number, signal?: NodeJS.Signals) => void;
   private readonly spawnDaemon: (droidPath: string, args: string[], env: Record<string, string>, logFile: string) => SpawnedDaemonProcess;
   private readonly pickPort: () => Promise<number>;
@@ -390,6 +378,7 @@ export class LocalDaemon implements SessionProvisioner {
     this.home = opts.home ?? os.homedir();
     this.platform = opts.platform ?? process.platform;
     this.isPidAlive = opts.isPidAlive ?? defaultIsPidAlive;
+    this.verifyDaemonPid = opts.verifyDaemonPid ?? defaultVerifyDaemonPid;
     this.killPid = opts.killPid ?? defaultKillPid;
     this.spawnDaemon = opts.spawnDaemon ?? defaultSpawnDaemon;
     this.pickPort = opts.pickPort ?? pickFreeLoopbackPort;
@@ -422,20 +411,21 @@ export class LocalDaemon implements SessionProvisioner {
     this.closeClient();
     const persisted = this.activeDaemon ?? readPersistedDaemonInfo(this.stateFile);
     this.activeDaemon = undefined;
-    if (persisted) {
+    if (persisted && this.canSignalPid(persisted)) {
       this.killPid(persisted.pid, 'SIGTERM');
+      this.verifiedPids.delete(persisted.pid);
     }
     this.removeStateFile();
   }
 
-  /** Resolves current authentication credentials (`fk-*` API key or local WorkOS JWT). */
+  /** Resolves current authentication credentials (configured or inherited `FACTORY_API_KEY`, else local WorkOS JWT). */
   async resolveAuth(droidPath?: string): Promise<LocalDaemonAuth> {
-    const configuredKey = this.opts.apiKey?.()?.trim();
+    const baseEnv = this.env();
+    const configuredKey = this.opts.apiKey?.()?.trim() || baseEnv.FACTORY_API_KEY?.trim();
     if (configuredKey) {
       const hash = createHash('sha256').update(configuredKey).digest('hex').slice(0, 16);
       return { kind: 'api-key', apiKey: configuredKey, token: configuredKey, fingerprint: `api-key:${hash}` };
     }
-    const baseEnv = this.env();
     const disableKeyring = baseEnv.FACTORY_DISABLE_KEYRING === '1' || baseEnv.FACTORY_DISABLE_KEYRING === 'true';
     let creds = await readFactoryWorkOsAuth({
       home: this.home,
@@ -514,14 +504,13 @@ export class LocalDaemon implements SessionProvisioner {
     await this.ensureFolderTrusted(cwd);
     const client = await this.readyClient();
     const token = this.requireToken();
-    const mcpServers = resolveMcpServers(options);
-    const disabledToolIds = resolveDisabledTools(options);
+    const mcpServers = buildOfficeMcpServers(options.mcp);
+    const disabledToolIds = options.denyTask ? ['Task'] : undefined;
     const append = options.workerSystemPrompt?.trim() ? options.workerSystemPrompt : undefined;
 
     const result = await client.initializeSession({
       machineId: LOCAL_MACHINE_ID,
       cwd,
-      ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       token,
       skipPermissionsUnsafe: true,
       interactionMode: DroidInteractionMode.Auto,
@@ -533,7 +522,6 @@ export class LocalDaemon implements SessionProvisioner {
       ...(mcpServers ? { mcpServers } : {}),
       ...(disabledToolIds ? { disabledToolIds } : {}),
       ...(append ? { systemPrompt: { type: 'preset', preset: 'droid', append } } : {}),
-      ...(options.pullFromOrigin !== undefined ? { pullFromOrigin: options.pullFromOrigin } : {}),
     });
     return {
       sessionId: result.sessionId,
@@ -611,6 +599,7 @@ export class LocalDaemon implements SessionProvisioner {
       if (compatible) {
         const attached = await this.tryConnectOnce(persisted, auth);
         if (attached) {
+          this.verifiedPids.add(persisted.pid);
           if (!persisted.authFingerprint) {
             const updated: PersistedDaemonInfo = { ...persisted, authFingerprint: auth.fingerprint };
             writePrivateJson(this.stateFile, updated);
@@ -619,7 +608,10 @@ export class LocalDaemon implements SessionProvisioner {
           return;
         }
       }
-      if (alive) this.killPid(persisted.pid, 'SIGTERM');
+      if (alive && this.canSignalPid(persisted)) {
+        this.killPid(persisted.pid, 'SIGTERM');
+        this.verifiedPids.delete(persisted.pid);
+      }
       this.removeStateFile();
     }
 
@@ -647,6 +639,7 @@ export class LocalDaemon implements SessionProvisioner {
     });
     child.unref();
     if (!child.pid) throw new Error('Failed to spawn detached droid daemon (missing PID)');
+    this.verifiedPids.add(child.pid);
 
     const recordInfo: PersistedDaemonInfo = {
       pid: child.pid,
@@ -748,6 +741,10 @@ export class LocalDaemon implements SessionProvisioner {
     } catch {
       // ignore disconnect errors
     }
+  }
+
+  private canSignalPid(info: PersistedDaemonInfo): boolean {
+    return this.verifiedPids.has(info.pid) || this.verifyDaemonPid(info.pid, info.droidPath);
   }
 
   private removeStateFile(): void {
