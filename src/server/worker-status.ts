@@ -153,6 +153,119 @@ export interface WorkerInspection {
   releaseRun?: WorkerRunStatus;
 }
 
+export interface SlimWorkerPullStatus {
+  number: number;
+  url: string;
+  state: WorkerPullStatus['state'];
+  checks: GhPull['checks'];
+}
+
+export interface SlimWorkerRunStatus {
+  number: number;
+  workflow: string;
+  state: RunState;
+  branch: string;
+  url: string;
+  jobs?: WorkerRunStatus['jobs'];
+}
+
+export interface SlimWorkerInspection {
+  id: string;
+  name: string;
+  state: WorkerStatus | 'blocked_on_question';
+  model?: string;
+  effort?: string;
+  task?: string;
+  taskLabelStale?: true;
+  doing?: string;
+  plan?: WorkerPlanStatus;
+  currentTool?: { name: string; summary: string; runningForMs: number };
+  lastTool?: { name: string; summary: string; agoMs: number };
+  silentForMs?: number;
+  queuedMessages?: { terminal: number; notices: number; messages?: string[] };
+  retryingModel?: { attempt?: number; maxAttempts?: number; detail: string };
+  modelError?: string;
+  modelStatus?: WorkerModelCooldown;
+  lastReport?: WorkerLastReport;
+  pr?: SlimWorkerPullStatus;
+  ci?: SlimWorkerRunStatus;
+  releaseRun?: SlimWorkerRunStatus;
+}
+
+export interface SlimWorkerInspectionOpts {
+  detail?: 'compact' | 'full';
+  /** Include `plan.steps[]` (defaults to true; pass false when scanning terminal scrollback). */
+  includeSteps?: boolean;
+  /** Omit queued summary when caller already emits a top-level `queuedMessages` field. */
+  omitQueued?: boolean;
+}
+
+function slimPull(pr: WorkerPullStatus): SlimWorkerPullStatus {
+  return { number: pr.number, url: pr.url, state: pr.state, checks: pr.checks };
+}
+
+function slimRun(run: WorkerRunStatus): SlimWorkerRunStatus {
+  return {
+    number: run.number,
+    workflow: run.workflow,
+    state: run.state,
+    branch: run.branch,
+    url: run.url,
+    ...(run.jobs ? { jobs: { ...run.jobs } } : {}),
+  };
+}
+
+/** Projects a full `WorkerInspection` into compact or full form for `worker_log` and `office_look`. */
+export function slimWorkerInspection(s: WorkerInspection, opts?: SlimWorkerInspectionOpts): SlimWorkerInspection | WorkerInspection {
+  const detail = opts?.detail ?? 'compact';
+  const includeSteps = opts?.includeSteps ?? true;
+  if (detail === 'full') {
+    const plan = s.plan ? (includeSteps ? s.plan : { done: s.plan.done, total: s.plan.total, ...(s.plan.current ? { current: s.plan.current } : {}) }) : undefined;
+    const { queued, ...rest } = s;
+    return {
+      ...rest,
+      ...(plan ? { plan } : {}),
+      ...(!opts?.omitQueued && queued ? { queued } : {}),
+    };
+  }
+  const modelStatus = s.modelStatus
+    ? (() => {
+        const { windows: _windows, ...rest } = s.modelStatus;
+        return rest;
+      })()
+    : undefined;
+  const plan = s.plan
+    ? {
+        done: s.plan.done,
+        total: s.plan.total,
+        ...(s.plan.current ? { current: s.plan.current } : {}),
+        ...(includeSteps && s.plan.steps?.length ? { steps: s.plan.steps } : {}),
+      }
+    : undefined;
+  return {
+    id: s.id,
+    name: s.name,
+    state: s.state,
+    ...(s.model ? { model: s.model } : {}),
+    ...(s.effort ? { effort: s.effort } : {}),
+    ...(s.task ? { task: s.task } : {}),
+    ...(s.taskLabel?.stale ? { taskLabelStale: true as const } : {}),
+    ...(s.doing ? { doing: s.doing } : {}),
+    ...(plan ? { plan } : {}),
+    ...(s.currentTool ? { currentTool: { name: s.currentTool.name, summary: s.currentTool.summary, runningForMs: s.currentTool.runningForMs } } : {}),
+    ...(s.lastTool ? { lastTool: { name: s.lastTool.name, summary: s.lastTool.summary, agoMs: s.lastTool.agoMs } } : {}),
+    ...(s.silentForMs !== undefined ? { silentForMs: s.silentForMs } : {}),
+    ...(!opts?.omitQueued && s.queued ? { queuedMessages: s.queued } : {}),
+    ...(!modelStatus && s.retryingModel ? { retryingModel: s.retryingModel } : {}),
+    ...(!modelStatus && s.modelError ? { modelError: s.modelError } : {}),
+    ...(modelStatus ? { modelStatus } : {}),
+    ...(s.lastReport ? { lastReport: s.lastReport } : {}),
+    ...(s.pr ? { pr: slimPull(s.pr) } : {}),
+    ...(s.ci ? { ci: slimRun(s.ci) } : {}),
+    ...(s.releaseRun ? { releaseRun: slimRun(s.releaseRun) } : {}),
+  };
+}
+
 export interface ProviderQuotaSummary {
   provider: string;
   name: string;
@@ -676,7 +789,7 @@ export function briefAge(ms: number): string {
   return durationWords(ms);
 }
 
-export function formatForgeLines(forge: Pick<WorkerInspection, 'pr' | 'ci' | 'releaseRun'>): string[] {
+export function formatForgeLines(forge: Pick<WorkerInspection, 'pr' | 'ci' | 'releaseRun'> | Pick<SlimWorkerInspection, 'pr' | 'ci' | 'releaseRun'>): string[] {
   const lines: string[] = [];
   if (forge.pr) {
     if (forge.pr.state === 'unknown') {
@@ -698,11 +811,20 @@ export function formatForgeLines(forge: Pick<WorkerInspection, 'pr' | 'ci' | 're
 }
 
 /** Multi-line structured header for `office_look` and `worker_log` so leads see real state before raw terminal text. */
-export function formatWorkerInspection(s: WorkerInspection, opts?: { includeSteps?: boolean }): string {
+export function formatWorkerInspection(s: WorkerInspection | SlimWorkerInspection, opts?: { includeSteps?: boolean; detail?: 'compact' | 'full' }): string {
+  const full = opts?.detail === 'full';
   const lines: string[] = [];
-  const head = [`State: ${s.state}`, ...(s.model ? [`model ${s.model}${s.effort ? ` (${s.effort})` : ''}`] : []), ...(s.silentForMs !== undefined ? [`last hook ${briefAge(s.silentForMs)} ago (${s.lastActivityAt})`] : [])];
+  const lastActivityAt = 'lastActivityAt' in s ? s.lastActivityAt : undefined;
+  const head = [
+    `State: ${s.state}`,
+    ...(s.model ? [`model ${s.model}${s.effort ? ` (${s.effort})` : ''}`] : []),
+    ...(s.silentForMs !== undefined ? [`last hook ${briefAge(s.silentForMs)} ago${full && lastActivityAt ? ` (${lastActivityAt})` : ''}`] : []),
+  ];
   lines.push(head.join(' · '));
-  if (s.task) lines.push(`Task: ${s.task}${formatTaskTag(s.taskLabel)}`);
+  if (s.task) {
+    const taskTag = full && 'taskLabel' in s ? formatTaskTag(s.taskLabel) : ('taskLabelStale' in s && s.taskLabelStale) || ('taskLabel' in s && s.taskLabel?.stale) ? ' [stale label]' : '';
+    lines.push(`Task: ${s.task}${taskTag}`);
+  }
   if (s.modelStatus && s.modelStatus.state !== 'ok') {
     const label = s.modelStatus.state === 'cooldown' ? 'Model cooldown' : 'Model alert';
     lines.push(`${label}: ${s.modelStatus.summary}`);
@@ -714,7 +836,7 @@ export function formatWorkerInspection(s: WorkerInspection, opts?: { includeStep
   }
   if (s.currentTool) {
     lines.push(`Current tool: ${s.currentTool.summary} (running ${briefAge(s.currentTool.runningForMs)})`);
-  } else if (s.status === 'working') {
+  } else if (s.state === 'working') {
     const prev = s.lastTool ? `; last tool ${s.lastTool.summary} (${briefAge(s.lastTool.agoMs)} ago)` : '';
     const what = s.retryingModel ? s.retryingModel.detail : 'Model thinking/streaming (no tool running)';
     lines.push(`Activity: ${what}${prev}`);
@@ -730,10 +852,11 @@ export function formatWorkerInspection(s: WorkerInspection, opts?: { includeStep
       }
     }
   }
-  if (s.queued) {
+  const queued = 'queued' in s && s.queued ? s.queued : 'queuedMessages' in s ? s.queuedMessages : undefined;
+  if (queued) {
     const parts = [
-      ...(s.queued.terminal ? [`${s.queued.terminal} terminal queued${s.queued.messages?.length ? ` (${s.queued.messages.map((m) => `"${clipText(m, 60)}"`).join(', ')})` : ''}`] : []),
-      ...(s.queued.notices ? [`${s.queued.notices} next-step notice${s.queued.notices === 1 ? '' : 's'}`] : []),
+      ...(queued.terminal ? [`${queued.terminal} terminal queued${queued.messages?.length ? ` (${queued.messages.map((m) => `"${clipText(m, 60)}"`).join(', ')})` : ''}`] : []),
+      ...(queued.notices ? [`${queued.notices} next-step notice${queued.notices === 1 ? '' : 's'}`] : []),
     ];
     lines.push(`Queued: ${parts.join(', ')}`);
   }

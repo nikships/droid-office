@@ -358,7 +358,9 @@ test('split team tools have strict action-specific schemas and retain the deprec
   assert.ok(snapshot.structuredContent);
   assert.equal((snapshot.structuredContent.workers as { id: string }[])[0].id, 'sub');
   const terminal = await client.callTool({ name: 'worker_log', arguments: { worker: 'sub', tail: 20 } });
-  assert.equal(terminal.structuredContent?.terminal, '');
+  assert.equal('terminal' in (terminal.structuredContent ?? {}), false);
+  assert.equal(terminal.structuredContent?.tail, 20);
+  assert.equal(terminal.structuredContent?.terminalBytes, 0);
   assert.equal((await client.callTool({ name: 'worker_log', arguments: { worker: 'sub', tail: 401 } })).isError, true);
   assert.equal((await client.callTool({ name: 'worker_diff', arguments: { worker: 'sub', base: 'HEAD', commits: 1 } })).isError, true);
   assert.equal((await client.callTool({ name: 'worker_diff', arguments: { worker: 'sub', base: '--output=/tmp/no' } })).isError, true);

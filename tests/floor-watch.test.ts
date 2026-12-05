@@ -358,8 +358,9 @@ test('team_watch wakes Grok Bot on independent floor worker turns, terminal asks
   // 1. office_roster flags two writers sharing Survive's checkout on main without worktrees.
   const rosterRes = await callGrok('office_roster', { floor: 'survive' });
   assert.equal(rosterRes.isError, false, rosterRes.text);
-  assert.match(rosterRes.text, /Directory: .*survive \(shared checkout, no worktree\)/);
-  assert.match(rosterRes.text, /Branch: main/);
+  assert.match(rosterRes.text, /Branch: main \(shared checkout\)/);
+  const rosterWithPaths = await callGrok('office_roster', { floor: 'survive', include: ['paths'] });
+  assert.match(rosterWithPaths.text, /Directory: .*survive \(shared checkout, no worktree\)/);
   assert.match(rosterRes.text, /Checkout warnings[\s\S]*Pixel \(solo-a\), Nova \(solo-b\) share working tree .* without isolated worktrees on main/);
   const rosterWarnings = rosterRes.body.warnings as Array<{ kind: string }>;
   assert.deepEqual(

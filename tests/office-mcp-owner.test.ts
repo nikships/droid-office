@@ -208,12 +208,38 @@ test('an external worker sees the whole building and every worker’s terminal t
 
   const all = await r.call('office_roster');
   assert.equal(all.error, false, all.text);
-  assert.match(all.text, /^Floor 1: app \(f-app\), 1 worker\n {2}Byte \(b-1\) \[your subagent\]/);
-  assert.match(all.text, /Floor 2: api \(f-api\), 2 workers\n {2}Pixel \(pixel\), .*, idle, opus high\n {4}Task: Fix login: The session expires/);
-  assert.match(all.text, /Floor 3: docs \(f-docs\), 1 worker\n {2}Sandy 🐚 \(sh\) \[shell\]/);
+  assert.match(all.text, /^Floor 1: app \(f-app\), 1 worker\n {2}Byte \(b-1\) \[your subagent\], idle/);
+  assert.match(all.text, /Floor 2: api \(f-api\), 2 workers\n {2}Pixel \(pixel\), idle\n {4}Task: Fix login: The session expires/);
+  assert.match(all.text, /Floor 3: docs \(f-docs\), 1 worker\n {2}Sandy 🐚 \(sh\) \[shell\], idle/);
   assert.match(all.text, /\n\nMission Control\n {2}Grok \(.+\) \[you, external\], Mission Control, offline/);
   assert.equal((all.data!.workers as unknown[]).length, 4);
   assert.equal((all.data!.mission as unknown[]).length, 1);
+  assert.deepEqual((all.data!.mission as Array<Record<string, unknown>>)[0], {
+    id: r.grok.id,
+    name: 'Grok',
+    status: 'offline',
+    teamCount: 0,
+  });
+  assert.equal('workerLabelsEnabled' in all.data!, false);
+  const compactPixel = (all.data!.workers as Array<Record<string, unknown>>).find((w) => w.id === 'pixel')!;
+  for (const dropped of ['floorName', 'floorNumber', 'desk', 'you', 'worktree', 'model', 'effort', 'deepLink', 'cwd']) {
+    assert.equal(dropped in compactPixel, false, `compact office_roster drops ${dropped}`);
+  }
+  assert.equal(compactPixel.branch, 'office/pixel');
+
+  const fullRoster = await r.call('office_roster', { detail: 'full' });
+  assert.equal(fullRoster.error, false, fullRoster.text);
+  assert.match(fullRoster.text, /Floor 2: api \(f-api\), 2 workers\n {2}Pixel \(pixel\), .*, idle, opus high\n {4}Task: Fix login: The session expires/);
+  assert.equal(fullRoster.data!.workerLabelsEnabled, true);
+  const fullPixel = (fullRoster.data!.workers as Array<Record<string, unknown>>).find((w) => w.id === 'pixel')!;
+  assert.equal(fullPixel.model, 'opus');
+  assert.ok(typeof fullPixel.deepLink === 'string');
+
+  const withLinks = await r.call('office_roster', { include: ['links'] });
+  const linkedPixel = (withLinks.data!.workers as Array<Record<string, unknown>>).find((w) => w.id === 'pixel')!;
+  assert.ok(typeof linkedPixel.deepLink === 'string', 'include: ["links"] adds deepLink in compact mode');
+  assert.equal('model' in linkedPixel, false, 'include: ["links"] stays compact');
+
   const one = await r.call('office_roster', { floor: '3' });
   assert.deepEqual(
     (one.data!.workers as { id: string }[]).map((w) => w.id),
@@ -221,8 +247,22 @@ test('an external worker sees the whole building and every worker’s terminal t
   );
   assert.match((await r.call('office_roster', { floor: 'attic' })).text, /No floor attic/);
 
-  assert.match((await r.call('office_look', { name: 'Pixel', lines: 5 })).text, /Pixel on floor 2 \(api\):\n\nlast 5 lines of Pixel/);
-  assert.match((await r.call('office_look', { name: 'office-shell', floor: 'api' })).text, /api's shell:\n\nnpm test/);
+  const lookDefault = await r.call('office_look', { name: 'Pixel' });
+  assert.equal(lookDefault.error, false, lookDefault.text);
+  assert.equal(lookDefault.data?.lines, 0, 'agent workers default to lines: 0');
+  assert.match(lookDefault.text, /Pixel on floor 2 \(api\):\n\nState: idle/);
+  assert.doesNotMatch(lookDefault.text, /last .* lines of Pixel/);
+
+  const lookFive = await r.call('office_look', { name: 'Pixel', lines: 5 });
+  assert.match(lookFive.text, /Pixel on floor 2 \(api\):\n\nlast 5 lines of Pixel/);
+  assert.equal('text' in lookFive.data!, false, 'office_look does not duplicate terminal text in structuredContent');
+  assert.equal(lookFive.data?.tail, 5);
+  assert.equal(lookFive.data?.terminalBytes, Buffer.byteLength('last 5 lines of Pixel', 'utf8'));
+
+  const lookShell = await r.call('office_look', { name: 'office-shell', floor: 'api' });
+  assert.match(lookShell.text, /api's shell:\n\nnpm test/);
+  assert.equal(lookShell.data?.tail, 40, 'office-shell keeps default 40 lines');
+  assert.equal('text' in lookShell.data!, false);
   assert.equal((await r.call('office_look', { name: 'Byte' })).error, true, 'a repeated name needs a floor or id');
   assert.equal(r.calls.length, 0, 'reading the building takes no owner action');
 });
@@ -237,12 +277,16 @@ test('Mission Control is discoverable before a session and building agents canno
     { worker: dormant, team: [] },
     { worker: r.grok, team: [] },
   ];
-  const roster = await r.call('office_roster');
-  assert.match(roster.text, /Orchestrator \(orchestrator\) \[orchestrator\]/);
-  assert.match(roster.text, /Ready for its first prompt/);
-  const look = await r.call('office_look', { name: 'orchestrator' });
-  assert.equal(look.error, true);
-  assert.match(look.text, /has no terminal yet/, 'the fixed id never resolves to the bot with the same name');
+  const compactRoster = await r.call('office_roster');
+  assert.match(compactRoster.text, /Orchestrator \(orchestrator\) \[orchestrator\]/);
+  const fullRoster = await r.call('office_roster', { detail: 'full' });
+  assert.match(fullRoster.text, /Ready for its first prompt/);
+  const lookZero = await r.call('office_look', { name: 'orchestrator' });
+  assert.equal(lookZero.error, false, 'default lines: 0 reads dormant Orchestrator structured state');
+  assert.match(lookZero.text, /Orchestrator in Mission Control:\n\nState: idle/);
+  const lookTerm = await r.call('office_look', { name: 'orchestrator', lines: 20 });
+  assert.equal(lookTerm.error, true);
+  assert.match(lookTerm.text, /has no terminal yet/, 'the fixed id never resolves to the bot with the same name');
   for (const id of ['orchestrator', 'other-bot', r.grok.id]) {
     for (const [name, args] of [
       ['office_worker_prompt', { workerId: id, prompt: 'Do something' }],
@@ -275,12 +319,50 @@ test('office_look bounds worker and boss-shell output while preserving the lates
   ]) {
     const result = await r.call('office_look', args);
     assert.equal(result.error, false);
-    assert.equal(result.data?.text, long.slice(-48_000));
+    assert.equal('text' in (result.data ?? {}), false, 'terminal text stays in content only');
+    assert.equal(result.data?.tail, 400);
     assert.equal(result.data?.truncated, true);
+    assert.equal(result.data?.terminalBytes, 48_000);
     assert.match(result.text, /\[Truncated: latest 48,000 characters\]/);
     assert.ok(result.text.endsWith('latest output'));
     assert.ok(result.text.length < 48_100);
   }
+});
+
+test('office_roster compact default cuts payload size significantly vs full on a 12-worker building', async (t) => {
+  const r = await remoteRig(t);
+  const team = Array.from({ length: 12 }, (_, i) => ({
+    id: `w-${i + 1}`,
+    name: `Worker${i + 1}`,
+    floor: 'f-app',
+    floorName: 'app',
+    status: 'working' as const,
+  }));
+  const twelve = Array.from({ length: 12 }, (_, i) =>
+    worker(`w-${i + 1}`, `Worker${i + 1}`, {
+      deskId: `desk-${(i % 8) + 1}`,
+      status: 'working',
+      model: 'claude-opus-5-5',
+      effort: 'high',
+      lead: r.grok.id,
+      activity: `Running integration check suite #${i + 1}`,
+      title: `Legacy title ${i + 1}`,
+      task: { name: `Task ${i + 1}`, summary: `Implement scoped feature ${i + 1}`, generated: true, updatedAt: Date.parse('2026-04-17T22:00:00.000Z') },
+      worktree: { path: `.droid-office/worktrees/w-${i + 1}`, branch: `feat/worker-${i + 1}`, base: 'abc1234' },
+      pr: { number: 500 + i, url: `https://github.com/nikships/droid-office/pull/${500 + i}` },
+    }),
+  );
+  r.owner.floors = () => [{ id: 'f-app', name: 'app', dir: '/Users/owner/repos/droid-office', branch: 'main', baseBranch: 'main', workers: twelve }];
+  r.owner.mission = () => [{ worker: r.grok, team }];
+
+  const compact = await r.call('office_roster');
+  const full = await r.call('office_roster', { detail: 'full' });
+  assert.equal(compact.error, false);
+  assert.equal(full.error, false);
+
+  const compactBytes = Buffer.byteLength(compact.text, 'utf8') + Buffer.byteLength(JSON.stringify(compact.data), 'utf8');
+  const fullBytes = Buffer.byteLength(full.text, 'utf8') + Buffer.byteLength(JSON.stringify(full.data), 'utf8');
+  assert.ok(compactBytes < fullBytes * 0.5, `expected compact (${compactBytes} B) to be <50% of full (${fullBytes} B)`);
 });
 
 test('office_send_home sends anyone home through the owner’s path, keeping the worktree unless asked', async (t) => {
@@ -404,7 +486,7 @@ test('office_worker_answer forwards the exact captured review snapshot', async (
 test('focused tools resolve names, bind target floors and generate internal request ids', async (t) => {
   const r = await remoteRig(t);
   await r.call('office_worker_prompt', { workerId: 'Pixel', floor: '2', prompt: 'Continue' });
-  assert.deepEqual(r.calls.at(-1), { by: 'Grok', floor: 'f-api', msg: { t: 'worker.prompt', workerId: 'pixel', prompt: 'Continue', queue: false } });
+  assert.deepEqual(r.calls.at(-1), { by: 'Grok', floor: 'f-api', msg: { t: 'worker.prompt', workerId: 'pixel', prompt: 'Continue' } });
   await r.call('office_worker_thread', { workerId: 'Pixel', before: 10 });
   assert.equal(r.calls.at(-1)?.msg.before, 10);
   assert.equal(typeof r.calls.at(-1)?.msg.request, 'string');

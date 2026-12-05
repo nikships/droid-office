@@ -199,15 +199,17 @@ Set your self-reported office status and optional short activity. This does not 
 
 ### `office_roster`
 
-List every worker in the building, or on one floor: id, name, floor id and number (1-based, the elevator's order), desk, status, task, task-label provenance (`taskLabel`: whether the task text is a `generated` label vs `lead`/`prompt` assigned, its `updatedAt` ISO timestamp when generated, and `stale: true` when Worker labels are turned off), working directory, active branch/PR, checkout safety warnings (such as two live writers sharing one tree without isolated worktrees or sitting directly on `main`), model, lead, and whether it is you, your subagent or a watched worker. Includes owner-hired workers, subagents, shells and cloud workers. Mission Control's building agents have their own section, with no floor or desk: tools read them and never control them.
+List every worker in the building, or on one floor (compact by default): id, name, kind, floor id, status, task (`taskLabelStale: true` when Worker labels are off), active branch/PR, checkout safety warnings (such as two live writers sharing one tree without isolated worktrees or sitting directly on `main`), blocking commands, queued count, lead, and whether it is your subagent or a watched worker. Includes owner-hired workers, subagents, shells and cloud workers. Mission Control's building agents have their own section (`{ id, name, status, teamCount }` in compact mode), with no floor or desk: tools read them and never control them. Pass `include: ["paths"]` for `floors[].dir`/`workers[].cwd`, `include: ["links"]` for `deepLink` URLs, or `detail: "full"` for full metadata including desk, model/effort, `taskLabel` provenance, `queuedMessages`, `workerLabelsEnabled`, and `mission[].team[]`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
+| `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` worker/floor/mission metadata. |
+| `include` | array of "paths" \| "links" | no | Optional extra fields in compact mode: `paths` (`floors[].dir`, `workers[].cwd`), `links` (`deepLink`). |
 
 ### `office_look`
 
-Read structured worker state (plan steps and progress, current or last tool call, hook age, queued messages, model retry or subscription cooldown with reset time, and PR/CI/Release runs) plus the end of any worker's terminal, on any floor, without typing anything. Pass `lines: 0` for structured worker state without raw terminal output. `"office-shell"` reads the floor's boss shell (`lines >= 1`). In Mission Control, it reads the Orchestrator; an external bot has no terminal on this machine. At most 48,000 characters, with a truncation marker if older text was omitted. A snapshot, not a transcript; for conversation history or a cloud worker's thread use `office_worker_thread`.
+Read structured worker state (plan steps and progress, current or last tool call, hook age, queued messages, model retry or subscription cooldown with reset time, and PR/CI/Release runs) and optional terminal output of any worker, on any floor, without typing anything. Defaults to `lines: 0` (structured worker state only) for agent workers and `40` for `"office-shell"` (`lines >= 1`). When `lines > 0`, raw terminal text appears in `content[0].text` only (at most 48,000 characters, with a truncation marker if older text was omitted) while `structuredContent` carries `{ tail, truncated, terminalBytes }`. In Mission Control, it reads the Orchestrator; an external bot has no terminal on this machine. A snapshot, not a transcript; for conversation history or a cloud worker's thread use `office_worker_thread`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -215,7 +217,9 @@ Read structured worker state (plan steps and progress, current or last tool call
 | `name` | string | alias | Alias for `worker`. |
 | `workerId` | string | alias | Alias for `worker`. |
 | `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
-| `lines` | integer | no, default `80` | Latest terminal lines, default 80, at most 400 (`0` returns structured worker state only). |
+| `lines` | integer | no | Latest terminal lines (default `0` for agent workers = structured state only, `40` for `office-shell`; max 400). |
+| `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` inspection fields. |
+| `include` | array of "steps" \| "links" | no | Optional extra fields in compact mode: `steps` (`plan.steps[]` with `lines > 0`), `links` (`deepLink`). |
 
 ### `office_send_home`
 
@@ -442,13 +446,15 @@ Read a size-capped Git diff and stat for your subagent (including dismissed suba
 
 ### `worker_log`
 
-Read your subagent's structured runtime state (plan steps, current/last tool, hook age, queued messages, model retry or cooldown with reset time, PR/CI/Release runs) and recent terminal output, read-only. Pass `tail: 0` for structured state only; otherwise at most 400 lines and 48,000 characters.
+Read your subagent's structured runtime state (plan steps, current/last tool, hook age, queued messages, model retry or cooldown with reset time, PR/CI/Release runs) and optional terminal output, read-only. Defaults to `tail: 0` (structured state only); pass `tail: 1–400` for raw terminal text in `content[0].text` only (capped at 48,000 characters, with `{ tail, truncated, terminalBytes }` in `structuredContent`).
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | yes | Your subagent’s name or id, case-insensitive. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
-| `tail` | integer | no, default `80` | Latest terminal lines to read, 0 to 400 (`0` returns structured worker state only). |
+| `tail` | integer | no, default `0` | Latest terminal lines to read, 0 to 400 (default `0` = structured worker state only). |
+| `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` inspection fields. |
+| `include` | array of "steps" \| "links" | no | Optional extra fields in compact mode: `steps` (`plan.steps[]` with `tail > 0`), `links` (`deepLink`). |
 
 ### `worker_model`
 

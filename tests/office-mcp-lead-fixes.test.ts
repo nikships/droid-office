@@ -709,7 +709,7 @@ test('worker-targeting MCP tools consistently accept worker, workerId, and name 
 
   // office_look and office_send_home: accept worker, workerId, and name.
   for (const target of [{ worker: 'Pixel' }, { workerId: 'w-pixel' }, { name: 'Pixel' }]) {
-    const look = await bot.callTool({ name: 'office_look', arguments: target });
+    const look = await bot.callTool({ name: 'office_look', arguments: { ...target, lines: 20 } });
     assert.equal(look.isError, undefined);
     assert.match(JSON.stringify(look.content), /tail:w-pixel/);
 
