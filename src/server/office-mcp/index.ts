@@ -31,7 +31,6 @@ import { instructions as linearInstructions, register as registerLinear } from '
 import type { FloorLinear, LinearOffice } from '../linear.js';
 import { buildingInstructions, register as registerRemote } from './remote.js';
 import { register as registerTeamEvents } from './team-events.js';
-import { register as registerQueue } from './queue.js';
 import { hasOwnerAccess, ownerInstructions, register as registerOwner, type OwnerOffice } from './owner.js';
 import type { RemoteOffice } from '../remote-office.js';
 import type { RemoteKeyId } from '../remote-workers.js';
@@ -150,7 +149,6 @@ export const BUILDING_TOOLS = new Set([
   'question_answer',
   'worker_diff',
   'worker_log',
-  'worker_queue',
   'worker_model',
   'team_dismiss',
   'team_merge',
@@ -501,7 +499,6 @@ export function createOfficeMcp(deps: OfficeMcpDeps): OfficeMcpServer {
   const server = new OfficeMcpServer(deps);
   registerTeam(server, deps);
   registerTeamEvents(server, deps);
-  registerQueue(server, deps);
   registerWhiteboard(server, deps);
   registerVisits(server, deps);
   registerRemote(server, deps);

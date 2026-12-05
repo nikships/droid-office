@@ -259,7 +259,8 @@ test('steering covers startup, current and legacy working hooks, reported work, 
   }
   r.set('sub1', 'working');
   r.fake.hookDelivery = false;
-  assert.equal((await r.call('lead', { action: 'send', worker: 'Pixel', text: 'After turn.', queue: true })).body.delivery, 'queued_turn');
+  // The direct Team handle takes no queue flag: agents steer now, never queue behind a turn.
+  assert.equal((await r.call('lead', { action: 'send', worker: 'Pixel', text: 'After turn.' })).body.delivery, 'sent');
   await r.call('sub1', { action: 'report', text: 'Ready for follow-up.' });
   r.fake.hookDelivery = true;
   assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Revise this.' })).body.delivery, 'next_step');
@@ -346,7 +347,7 @@ test('hire snapshots cap multiline notes and the full context without changing l
   assert.doesNotMatch(snapshot, /details\ndetails/);
 });
 
-test('mid-turn steering uses existing hook notices and queued-turn fallback; broadcasts report each outcome', async (t) => {
+test('mid-turn steering uses existing hook notices with a direct send fallback; broadcasts report each outcome', async (t) => {
   const r = rig(t);
   await r.call('lead', { action: 'hire', task: 'one' });
   await r.call('lead', { action: 'hire', task: 'two' });
@@ -360,17 +361,13 @@ test('mid-turn steering uses existing hook notices and queued-turn fallback; bro
   r.fake.hookDelivery = false;
   assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Steer immediately.' })).body.delivery, 'sent');
   assert.deepEqual(r.fake.queued, []);
-  assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Keep going.', queue: true })).body.delivery, 'queued_turn');
-  assert.deepEqual(r.fake.queued, ['sub1']);
-  assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Normal submission.', queue: false })).body.delivery, 'sent');
-  assert.deepEqual(r.fake.queued, ['sub1']);
   r.set('sub2', 'needs_input');
   const all = await r.call('lead', { action: 'send', all: true, text: 'Shared constraint.' });
   assert.equal(all.body.results[0].delivery, 'sent');
   assert.match(all.body.results[1].error, /waiting on an answer/);
   assert.equal((await r.call('lead', { action: 'send', workers: ['Pixel'], text: 'One only.' })).body.results.length, 1);
-  const mixed = await r.call('lead', { action: 'send', workers: ['sub1', 'outsider'], text: 'Partial delivery.', queue: true });
-  assert.equal(mixed.body.results[0].delivery, 'queued_turn');
+  const mixed = await r.call('lead', { action: 'send', workers: ['sub1', 'outsider'], text: 'Partial delivery.' });
+  assert.equal(mixed.body.results[0].delivery, 'sent');
   assert.match(mixed.body.results[1].error, /No subagent called outsider/);
   r.set('sub2', 'exited');
   assert.equal((await r.call('lead', { action: 'send', worker: 'sub2', text: 'Continue.' })).body.delivery, 'resumed');

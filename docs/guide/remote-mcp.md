@@ -253,7 +253,7 @@ Hire an independent worker, shell or cloud worker on a floor. For a subagent tha
 
 ### `office_worker_prompt`
 
-Prompt or steer any floor worker as the owner, as a message in its session. Your own subagents take team_message. When `queue` is `false` (default), Droid steers during a running turn; `queue: true` queues behind the turn via Ctrl+Enter; `urgent: true` interrupts a running turn or blocking command via Escape and delivers immediately.
+Prompt or steer any floor worker as the owner, as a message in its session. Your own subagents take team_message. Droid steers during a running turn; `urgent: true` interrupts a running turn or blocking command via Escape and delivers immediately.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -265,8 +265,7 @@ Prompt or steer any floor worker as the owner, as a message in its session. Your
 | `text` | string | alias | Alias for `prompt`. |
 | `issue` | integer | no |  |
 | `images` | string[] | no | Existing office-upload image ids, not paths or image bytes. |
-| `queue` | boolean | no, default `false` | Queue behind the current turn using Ctrl+Enter instead of steering during the turn. |
-| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately (not with `queue: true`). |
+| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
 
 ### `office_worker_answer`
 
@@ -368,7 +367,7 @@ For an external worker, status news follows a cursor kept for that bot across re
 
 ### `team_message`
 
-Steer one subagent, a subset or all your teams. By default (`queue: false`), guidance steers during a running turn (at the next tool step through hooks, or via plain Enter in Droid's TUI). Set `queue: true` to queue behind the current turn via Ctrl+Enter, or `urgent: true` to cancel a running turn or blocking command via Escape and deliver immediately. Select exactly one of `worker`, `workers` or `all: true`. Responses give canonical worker ids, readable names, floors, blocking-command warnings, and per-recipient delivery (`next_step`, `queued_turn`, `interrupted`, `sent`, `resumed`) or errors. Names and ids resolving to the same worker deliver once. Empty teams and entirely failed broadcasts return tool errors; partial delivery keeps all recipient outcomes. A permission prompt still needs the person at its desk.
+Steer one subagent, a subset or all your teams. Guidance steers during a running turn (at the next tool step through hooks, or via plain Enter in Droid's TUI). Pass `urgent: true` to cancel a running turn or blocking command via Escape and deliver immediately. Select exactly one of `worker`, `workers` or `all: true`. Responses give canonical worker ids, readable names, floors, blocking-command warnings, and per-recipient delivery (`next_step`, `interrupted`, `sent`, `resumed`) or errors. Names and ids resolving to the same worker deliver once. Empty teams and entirely failed broadcasts return tool errors; partial delivery keeps all recipient outcomes. A permission prompt still needs the person at its desk.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -377,8 +376,7 @@ Steer one subagent, a subset or all your teams. By default (`queue: false`), gui
 | `all` | true | one selector | Broadcast to all your subagents on the selected floor, or across all floors. |
 | `text` | string | yes | Guidance or follow-up for the selected subagents. |
 | `images` | string[] | no | Uploaded image ids from POST /office/images to attach for the subagent. |
-| `queue` | boolean | no, default `false` | Default `false` steers during the running turn; `true` queues behind the current turn using Ctrl+Enter. |
-| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately (not with `queue: true`). |
+| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
 
 ### `team_review`
@@ -448,19 +446,6 @@ Read your subagent's structured runtime state (plan steps, current/last tool, ho
 | `worker` | string | yes | Your subagent’s name or id, case-insensitive. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
 | `tail` | integer | no, default `80` | Latest terminal lines to read, 0 to 400 (`0` returns structured worker state only). |
-
-### `worker_queue`
-
-Inspect, clear or promote pending messages on a worker (both office hook outbox notices and Droid's TUI queue), and see any active blocking command. When `promote` fails, the message stays visible in the queue with `stillPending` and `remaining` reported on `queue_error` (or `delivery: "already_delivered"` when the turn drained it first). Building agents with owner access may target any local floor worker; floor leads target their own subagents.
-
-| Argument | Type | Required | Description |
-| --- | --- | --- | --- |
-| `worker` | string | yes | Worker name or id, case-insensitive. |
-| `floor` | string | no | Building agents only: open floor id, name, elevator number or checkout path. |
-| `action` | "list" \| "clear" \| "promote" | no, default `"list"` | `list` inspects pending items; `clear` cancels one item or all; `promote` pulls queued item(s) forward to steer now. |
-| `index` | integer | no | 1-based queued message index from `list` (omit to clear all or promote the top queued item). |
-| `all` | boolean | no | Apply `clear` or `promote` to all pending items (not with `index`). |
-| `urgent` | boolean | no | For `promote` only: interrupt a running turn or blocking command via Escape and deliver immediately. |
 
 ### `worker_model`
 
