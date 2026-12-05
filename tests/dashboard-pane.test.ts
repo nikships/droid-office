@@ -553,7 +553,9 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
     fakeTerm.addEventListener('keydown', (e) => {
       if (!e.defaultPrevented) w.siblingKeys.push(e.key);
     });
-    sibling.append(fakeTerm);
+    const siblingComposer = document.createElement('textarea');
+    siblingComposer.className = 'sibling-composer';
+    sibling.append(fakeTerm, siblingComposer);
 
     w.pane = createPane(host, 1);
     document.querySelector('.dash-workspace')!.append(sibling, w.pane.el);
@@ -629,6 +631,18 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   await composerTa.press('Meta+Enter');
   await wbPane.locator('.wb-composer').waitFor({ state: 'detached' });
   await wbPane.locator('.wb-panel', { hasText: 'Check alignment' }).waitFor();
+
+  // S3: Renaming the inline card title and clicking a sibling pane textarea commits without stealing focus back to the Board.
+  const titleInput = wbPane.locator('input.wb-title');
+  await titleInput.fill('Renamed sketch');
+  await page.locator('.sibling-composer').click();
+  assert.equal(await page.evaluate(() => document.activeElement?.className), 'sibling-composer', 'clicking a sibling textarea from inline title rename keeps focus in the sibling pane');
+  assert.equal(await titleInput.inputValue(), 'Renamed sketch');
+
+  // Pressing Enter in the inline title editor keeps focus inside the inline Board.
+  await titleInput.click();
+  await titleInput.press('Enter');
+  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'Enter in inline title editor restores focus to the inline Board');
 
   // Sibling pane keeps Space, m, /, and Escape without inline Whiteboard stealing them.
   await page.locator('.fake-term').focus();

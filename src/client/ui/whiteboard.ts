@@ -678,15 +678,19 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
       };
       t.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') t.blur();
+        if (e.key === 'Enter') {
+          t.blur();
+          if (inline) el.focus({ preventScroll: true });
+        }
         if (e.key === 'Escape') {
           t.value = c.title;
           t.blur();
+          if (inline) el.focus({ preventScroll: true });
         }
       });
       t.addEventListener('blur', () => {
         commit();
-        if (document.activeElement === document.body) el.focus({ preventScroll: true });
+        if (!inline && document.activeElement === document.body) el.focus({ preventScroll: true });
       });
       titleEl.replaceChildren(t);
     }
@@ -826,7 +830,7 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
   function keepFocus(fn: () => void) {
     const had = inline && el.contains(document.activeElement);
     fn();
-    if (had && alive && (!document.activeElement || document.activeElement === document.body || !el.contains(document.activeElement))) {
+    if (had && alive && (!document.activeElement || document.activeElement === document.body)) {
       el.focus({ preventScroll: true });
     }
   }
