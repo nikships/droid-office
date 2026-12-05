@@ -155,13 +155,12 @@ test('orchestration-eval rig serves live Office MCP roles, keeps solo workers le
     assert.equal(rig.calls.at(-1)?.isError, false);
 
     if (role === 'solo-worker') {
-      assert.doesNotMatch(rig.fullSystemPrompt, /Factory Standard|DroidProxy|Benchmarks lines|Pace lines|connective tissue/);
+      assert.doesNotMatch(rig.fullSystemPrompt, /Benchmarks lines|Pace lines|no-images|connective tissue/);
       const modelsOut = await rig.executeTool(2, 'team_models', {});
-      assert.match(modelsOut, /Hiring & quota guide:/);
-      assert.match(modelsOut, /Factory Standard/);
+      assert.doesNotMatch(modelsOut, /Hiring & quota guide:/);
+      assert.match(modelsOut, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
       const hireOut = await rig.executeTool(3, 'team_hire', { title: 'Test slice', brief: 'Implement and verify.' });
-      assert.match(hireOut, /Team lead guide:/);
-      assert.match(hireOut, /connective tissue/);
+      assert.doesNotMatch(hireOut, /Team lead guide:/);
     } else if (role !== 'subagent') {
       // Every active lead role—including external MCP clients without orchestrator.system—receives active-manager guidance.
       const combinedLeadGuidance = [rig.fullSystemPrompt, ...rig.listedTools.filter((tool) => /^team_(?:hire|status|wait|message|review|merge)$|^worker_diff$/.test(tool.name)).map((tool) => tool.description ?? '')].join('\n');
@@ -177,8 +176,8 @@ test('orchestration-eval rig serves live Office MCP roles, keeps solo workers le
   const soloBreakdown = breakdowns.get('solo-worker')!;
   const leadBreakdown = breakdowns.get('floor-lead')!;
   assert.ok(soloBreakdown.systemPromptChars <= leadBreakdown.systemPromptChars);
-  assert.ok(soloBreakdown.mcpInstructionsChars + 2000 < leadBreakdown.mcpInstructionsChars, 'solo workers save >2,000 chars of MCP lead/quota manuals on startup');
-  assert.deepEqual(counts, { orchestrator: 33, 'external-bot': 30, 'floor-lead': 29, 'solo-worker': 29, subagent: 10 });
+  assert.ok(soloBreakdown.mcpInstructionsChars + 1000 < leadBreakdown.mcpInstructionsChars, 'solo workers omit the full active-lead workflow manual on startup');
+  assert.deepEqual(counts, { orchestrator: 31, 'external-bot': 29, 'floor-lead': 27, 'solo-worker': 27, subagent: 9 });
 });
 
 test('orchestration-eval scenario suite has unique ids and grades live MCP interactions end to end', async (t) => {

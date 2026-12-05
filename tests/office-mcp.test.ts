@@ -275,9 +275,10 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   const soloInstructions = solo.getInstructions() ?? '';
   assert.match(soloInstructions, /owner's instructions outrank/);
   assert.match(soloInstructions, /team_models/);
-  for (const omitted of [/Factory Standard/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /worker_model/, /connective tissue/, /team_review/]) {
+  for (const omitted of [/Benchmarks lines/, /Pace lines/, /no-images/, /connective tissue/, /team_review/, /droidproxy sol/]) {
     assert.doesNotMatch(soloInstructions, omitted, `solo worker MCP instructions should omit ${omitted}`);
   }
+  assert.match(soloInstructions, /Droid Core fallback does not make an exhausted Standard model runnable/);
   const identity = await sub.callTool({ name: 'office_whoami', arguments: {} });
   assert.equal(identity.structuredContent?.canHire, false);
   assert.equal(identity.structuredContent?.canVisit, false);
@@ -379,7 +380,9 @@ test('worker_model is Change Model for leads: it passes the /model words to the 
   assert.ok(tool, 'a lead with a subagent lists worker_model');
   assert.equal(tool.annotations?.title, 'Change Model');
   assert.equal(tool.inputSchema.additionalProperties, false);
-  assert.match(tool.description ?? '', /"Sol" is GPT Sol on Factory credits, "droidproxy sol" is DroidProxy's Sol/);
+  assert.match(tool.description ?? '', /"Sol" = Factory, "droidproxy sol" = DroidProxy/);
+  assert.doesNotMatch(tool.description ?? '', /slash commands/, 'slash-command rule lives only in canonical MCP instructions');
+  assert.doesNotMatch(JSON.stringify(tool.inputSchema), /droidproxy sol/, 'Sol examples live only in the tool description, not repeated on the model arg');
   assert.equal(
     (await (await r.connect('sub')).listTools()).tools.some((x) => x.name === 'worker_model'),
     false,

@@ -164,18 +164,41 @@ test("Claude Sonnet 5.5's efforts are Artificial Analysis's own rows (regression
     ],
     'each "(Effort, Default Fallback)" row is that effort, with nothing merged or shifted',
   );
-  assert.equal(benchmarkWords(sonnet, EFFORTS, 'high'), 'high* 41.5/46.2 $1.64 · low 25.6/33.4 $0.51 · medium 30.8/37.3 $0.78 · xhigh 49.9/53.8 $4.09 · max 54.5/58.5 $10.0');
+  assert.equal(benchmarkWords(sonnet, EFFORTS, 'high'), 'high* 41.5/46.2 $1.64 · medium 30.8/37.3 $0.78 · xhigh 49.9/53.8 $4.09');
   assert.equal(matchBenchmark('DroidProxy: Sonnet 5.5', models), sonnet);
   assert.equal(matchBenchmark('Sonnet 5', models), undefined);
 });
 
-test('benchmark lines are compact: default effort first and starred, only the efforts the model takes', () => {
+test('benchmark lines prune low/max by effort name, preserve top variant when max is absent, and keep reasoning-only models unchanged', () => {
   const models = groupBenchmarks([...PAGE_1, ...PAGE_2]);
   const opus = matchBenchmark('DroidProxy: Opus 5.5', models)!;
-  assert.equal(benchmarkWords(opus, EFFORTS, 'medium'), 'medium* 48.2/53.7 $2.45 · low 34.8/43.2 $0.98 · max 59.1/65.3 $10.0');
-  assert.equal(benchmarkWords(opus, ['low', 'medium'], 'medium'), 'medium* 48.2/53.7 $2.45 · low 34.8/43.2 $0.98');
+  assert.equal(benchmarkWords(opus, EFFORTS, 'medium'), 'medium* 48.2/53.7 $2.45');
+  assert.equal(benchmarkWords(opus, ['low', 'medium'], 'medium'), 'medium* 48.2/53.7 $2.45');
   assert.equal(benchmarkWords(matchBenchmark('Haiku 5.5', models)!, EFFORTS, 'medium'), 'high 29.9/36.5 $0.16');
   assert.equal(benchmarkWords(models[3]), '30/? $?');
+  const noMax: BenchmarkModel = {
+    name: 'GPT-6.1 Sol',
+    variants: [
+      { effort: 'low', intelligence: 38.0, engineering: 44.0, costPerTask: 0.22, tokensPerSecond: 70 },
+      { effort: 'medium', intelligence: 46.3, engineering: 52.1, costPerTask: 0.36, tokensPerSecond: 65 },
+      { effort: 'high', intelligence: 50.3, engineering: 55.4, costPerTask: 0.59, tokensPerSecond: 60 },
+      { effort: 'xhigh', intelligence: 55.1, engineering: 60.2, costPerTask: 1.25, tokensPerSecond: 54 },
+    ],
+  };
+  assert.equal(benchmarkWords(noMax, ['low', 'medium', 'high', 'xhigh'], 'medium'), 'medium* 46.3/52.1 $0.36 · high 50.3/55.4 $0.59 · xhigh 55.1/60.2 $1.25', 'model without max preserves its top xhigh variant');
+  const reasoningOnly: BenchmarkModel = {
+    name: 'DeepSeek R2',
+    variants: [
+      { effort: 'reasoning', intelligence: 47.0, engineering: 51.0, costPerTask: 0.45, tokensPerSecond: 42 },
+      { effort: 'non-reasoning', intelligence: 33.0, engineering: 38.0, costPerTask: 0.12, tokensPerSecond: 80 },
+    ],
+  };
+  assert.equal(benchmarkWords(reasoningOnly, ['low', 'medium', 'high'], 'medium'), 'reasoning 47/51 $0.45 · non-reasoning 33/38 $0.12', 'reasoning-only models render unchanged');
+  const brandNew: BenchmarkModel = {
+    name: 'Nova 9 Preview',
+    variants: [{ effort: 'medium', intelligence: 44.0, engineering: 49.0, costPerTask: 0.3, tokensPerSecond: 90 }],
+  };
+  assert.equal(benchmarkWords(brandNew, undefined, 'medium'), 'medium* 44/49 $0.30', 'new model renders default-effort pair cleanly');
 });
 
 function rig(
