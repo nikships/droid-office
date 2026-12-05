@@ -169,6 +169,39 @@ async function mountV3Thread(t: TestContext, mounted: WorkerInfo = baseWorker, f
   return { page, errors };
 }
 
+test('a new local reply reveals formatted blocks without replaying history or splitting a list', { skip: chromium }, async (t) => {
+  const { page } = await mountV3Thread(t);
+  await page.clock.install({ time: 100_000 });
+  await page.clock.pauseAt(100_500);
+  const push = (entries: ThreadEntry[]) =>
+    page.evaluate(({ entries, rows }) => (window as any).receive({ t: 'thread.snapshot', workerId: 'worker-1', request: 'push', push: true, sessionId: 'session-1', entries, hasMore: false, presentation: { version: 1, rows } }), {
+      entries,
+      rows: presentThread(entries, true),
+    });
+  const reply: ThreadEntry = { id: 'reply', seq: 3, role: 'assistant', kind: 'text', text: '**Today:** probably 30–45K tokens.\n\n**After all three issues land:** roughly half. The cuts:\n\n- Guide dedupe\n- `team_models` data pruning' };
+  const history: ThreadEntry[] = [
+    { ...reply, id: 'history', seq: 1 },
+    { id: 'prompt', seq: 2, role: 'user', kind: 'text', text: 'Just give me a rough estimate right now.' },
+  ];
+  const shown = (id: string) => page.locator(`[data-entry="${id}"] .wt-md > :visible`).evaluateAll((els) => els.map((e) => e.tagName));
+  await push(history);
+  assert.deepEqual(await shown('history'), ['P', 'P', 'UL']);
+  await push([...history, reply]);
+  await page.clock.runFor(32);
+  assert.deepEqual(await shown('reply'), ['P']);
+  assert.equal(await page.locator('[data-entry="reply"] p:visible strong').textContent(), 'Today:');
+  await page.clock.runFor(400);
+  await page.evaluate(() => (window as any).thread.update({ ...(window as any).worker, status: 'idle' }, true));
+  await push([...history, reply]);
+  assert.deepEqual(await shown('reply'), ['P', 'P']);
+  await page.clock.runFor(400);
+  assert.deepEqual(await shown('reply'), ['P', 'P', 'UL']);
+  assert.equal(await page.locator('[data-entry="reply"] li:visible').count(), 2);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await push([...history, reply, { ...reply, id: 'reduced', seq: 4 }]);
+  assert.deepEqual(await shown('reduced'), ['P', 'P', 'UL']);
+});
+
 test('scrolling near the top automatically loads one earlier page without losing the reading spot', { skip: chromium }, async (t) => {
   const { page, errors } = await mountV3Thread(t, { ...baseWorker, status: 'idle' });
   await page.setViewportSize({ width: 800, height: 500 });

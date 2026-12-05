@@ -1144,20 +1144,11 @@ export interface Arrival {
   removed?: boolean;
 }
 
-/** Accepted inputs in the human-facing Thread. Never part of a Droid message or terminal. */
-export interface ThreadReceipt {
-  at: number;
-  name: string;
-  action: 'prompted' | 'approved' | 'declined' | 'answered';
-  detail: string;
-}
-
 export type ServerMsg =
   | { t: 'chat.snapshot'; floor: string; you: ChatPerson; messages: ChatMessage[] }
   | { t: 'chat.owner'; floor: string; profile: ChatOwnerProfile }
   | { t: 'chat.message'; floor: string; message: ChatMessage }
   | { t: 'chat.presence'; floor: string; members: (ChatPerson & { typing: boolean })[] }
-  | { t: 'thread.receipts'; workerId: string; receipts: ThreadReceipt[] }
   /** `presentation` is how the clients show `entries`: the rows for them, built over everything the office has read (src/shared/thread-presentation.ts). */
   | { t: 'thread.snapshot'; workerId: string; request: string; before?: number; push?: boolean; sessionId?: string; child?: string; entries: ThreadEntry[]; hasMore: boolean; presentation?: ThreadPresentation; error?: string }
   /** The watched local worker's turn as it happens; replaces its previous live state wholesale. */

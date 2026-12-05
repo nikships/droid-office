@@ -32,7 +32,7 @@ export interface LiveView {
   turnStartedAt?: number;
   phaseSince?: number;
   after?: string;
-  stream?: { kind: 'thinking' | 'text'; text: string; since: number };
+  stream?: { text: string; since: number };
   tools: LiveTool[];
   waiting?: { kind: string; toolId?: string };
   settings?: LiveSettings;
@@ -70,8 +70,8 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
   if (!live || rev === undefined || at === undefined || !status) return undefined;
   if (previous && rev <= previous.rev) return undefined;
   const stream = obj(live.stream);
-  const streamKind = stream?.kind === 'thinking' || stream?.kind === 'text' ? stream.kind : undefined;
-  const streamText = str(stream?.text);
+  // Older offices sent a plaintext reply scraped from the terminal here. Only thoughts are live.
+  const thought = stream?.kind === 'thinking' ? str(stream.text) : undefined;
   const waiting = obj(live.waiting);
   const sideText = str(obj(live.side)?.text);
   const tools = Array.isArray(live.tools)
@@ -94,7 +94,7 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
     turnStartedAt: num(live.turnStartedAt),
     phaseSince: num(live.phaseSince),
     after: str(live.after),
-    ...(streamKind && streamText !== undefined ? { stream: { kind: streamKind, text: streamText, since: num(stream?.since) ?? at } } : {}),
+    ...(thought !== undefined ? { stream: { text: thought, since: num(stream?.since) ?? at } } : {}),
     tools,
     ...(waiting ? { waiting: { kind: str(waiting.kind) ?? 'other', toolId: str(waiting.toolId) } } : {}),
     settings: settingsOf(live.settings),

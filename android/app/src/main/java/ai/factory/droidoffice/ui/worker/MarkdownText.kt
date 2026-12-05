@@ -129,16 +129,23 @@ internal fun MarkdownText(
     streaming: Boolean = false,
     onOpenPath: ((WorkspacePaths.Ref) -> Unit)? = null,
     rich: Boolean = false,
+    revealBeat: Int? = null,
 ) {
     val paths = onOpenPath != null
     val blocks = remember(source, breaks, paths, rich) { Markdown.parse(source, breaks, paths, math = rich) }
+    val visibleCount = if (revealBeat == null) blocks.size else {
+        // The phone lays out list items separately, but reveals a whole list on the same beat.
+        val starts = remember(blocks) { blocks.indices.filter { i -> i == 0 || blocks[i] !is Markdown.Block.Item || blocks[i - 1] !is Markdown.Block.Item } }
+        starts.getOrNull(1 + revealBeat * ((starts.size + 1) / 3)) ?: blocks.size
+    }
     val open = rememberUpdatedState(onOpenPath)
     val opener: ((WorkspacePaths.Ref) -> Unit)? = if (paths) remember { { ref: WorkspacePaths.Ref -> open.value?.invoke(ref) } } else null
     val mono = LocalOfficeType.current.mono
     val shownBlocks = remember(streaming) { mutableIntStateOf(if (streaming) 0 else Int.MAX_VALUE) }
     val body = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = (-0.02).em)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)) {
-        for ((index, b) in blocks.withIndex()) {
+        for (index in 0 until visibleCount) {
+            val b = blocks[index]
             EnteringBlock(streaming && index >= shownBlocks.intValue, onEntered = { shownBlocks.intValue = maxOf(shownBlocks.intValue, index + 1) }) {
                 when (b) {
                     is Markdown.Block.Heading -> Text(
