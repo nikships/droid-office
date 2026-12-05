@@ -112,7 +112,19 @@ A plain `data-wb-action` press is only recorded, for the next read. A button tha
 
 ### Office MCP tools
 
-The authenticated [Office MCP](office-mcp.md) gives local workers and the Orchestrator tools to fetch the bundled Factory design guide (`whiteboard_guide`), read the board (`whiteboard_read`, including `onlyChanged: true` and `peek: true`), manage Markdown, Video, Image, HTML and Canvas cards (`whiteboard_card`), read and write state (`whiteboard_state`), edit marks (`whiteboard_marks`) and apply atomic batches (`whiteboard_apply`). The Orchestrator names the floor by id, name or path when more than one is open; floor workers remain scoped to their own floor. Rather than bloating every worker's system prompt, the Factory design rules, token palette, ready-to-paste 1280px dark/light stylesheet and official SVG brand marks live in `src/shared/whiteboard-design.ts` and are served on demand by `whiteboard_guide`. `whiteboard_read` can return PNG renders as MCP image content and advances read points only for returned cards unless `peek: true` is set. Local paths resolve against the caller's working folder, including the Orchestrator's scratch folder. Errors explain what to do next.
+The authenticated [Office MCP](office-mcp.md) gives local workers and the Orchestrator tools to read the board and card state (`whiteboard_read`, including `onlyChanged: true` and `peek: true`), manage Markdown, Video, Image, HTML and Canvas cards (`whiteboard_card`), write state (`whiteboard_state`: `set`, `merge`, `del`), edit marks (`whiteboard_marks`) and apply atomic batches (`whiteboard_apply`). The Orchestrator names the floor by id, name or path when more than one is open; floor workers remain scoped to their own floor. Rather than bloating every worker's system prompt or `tools/list`, the Factory design rules, token palette, ready-to-paste 1280px dark/light stylesheet, official SVG brand marks (`assets/*.svg`) and `whiteboard_apply` batch grammar ship in the bundled `whiteboard-guide` skill (`skills/whiteboard-guide/SKILL.md`, synced via `src/server/bundled-skills.ts`). `whiteboard_read` can return PNG renders as MCP image content and advances read points only for returned cards unless `peek: true` is set. Local paths resolve against the caller's working folder, including the Orchestrator's scratch folder. Errors explain what to do next.
+
+#### Atomic batch operations (`whiteboard_apply`)
+
+`whiteboard_apply` applies an ordered `ops` array all or nothing (errors name the failed op; new ids are 1–64 letters, digits, `_`, or `-`):
+
+- **Cards:** `card.create {card, kind: "html"|"canvas", title, content?}`; `card.title {card, title}`; `card.content {card, content}`; `card.rm {card}`; `card.linkTo {card, path, dir?, entry?}`; `card.unlink {card}`; `card.view {card, view: {x, y, w, h} | null}`.
+- **State:** `state.set|merge {card, path: [keys], value}`; `state.del {card, path}`; `state.action {card, name, data?}`.
+- **Comments:** `comment.add {card, thread, message, anchor, text}`; `comment.reply|edit {card, thread, message, text}`; `comment.resolve|reopen {card, thread}`; `comment.reattach {card, thread, anchor}`; `comment.rm {card, thread, message?}`.
+- **Stickies:** `sticky.add {card, id, anchor, box?, text?, color?}`; `sticky.edit {card, id, text?, color?}`; `sticky.move {card, id, box}`; `sticky.reattach {card, id, anchor}`; `sticky.rm {card, id}`.
+- **Pictures:** `picture.add {card, id, file, anchor, box?}`; `picture.file {card, id, file}`; `picture.move {card, id, box}`; `picture.reattach {card, id, anchor}`; `picture.rm {card, id}`.
+- **Board:** `show {selection: {kind: "grid"} | {kind: "card", id}}`; `read {cards: [ids], rev}`.
+- **Content, files & anchors:** `content` is `{load: {html} | {markdown, theme?, actions?} | {markdownFile, theme?, actions?} | {file} | {dir, entry?} | {video, poster?, caption?, theme?} | {image, caption?, theme?} | {link, entry?}}`; picture `file` is `{load: "path"}`. Batch anchors use the stored form `{kind: "point", point: {x, y}}` or `{kind: "element", wbId?, selector?, quote?, offset?: {x, y}, point: {x, y}}`, not `whiteboard_marks` shorthand.
 
 ### Reading the board
 

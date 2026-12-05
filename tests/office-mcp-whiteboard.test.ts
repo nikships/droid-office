@@ -19,7 +19,7 @@ import { OWNER, OWNER_AUTHOR, findCard, readPoint, type Op } from '../src/shared
 import type { ReadOut } from '../src/server/whiteboard-agent.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-const TOOL_NAMES = ['whiteboard_apply', 'whiteboard_card', 'whiteboard_guide', 'whiteboard_marks', 'whiteboard_read', 'whiteboard_state'];
+const TOOL_NAMES = ['whiteboard_apply', 'whiteboard_card', 'whiteboard_marks', 'whiteboard_read', 'whiteboard_state'];
 
 class Renderer implements WhiteboardRenderer {
   available = true;
@@ -176,7 +176,7 @@ test('both lead and subagent discover all six Whiteboard tools and their complet
       TOOL_NAMES,
     );
   const instructions = r.client.getInstructions() ?? '';
-  for (const detail of ['reviewable screenshots', 'name its title and id', 'Read feedback', 'window.whiteboard', 'data-wb-id', '1280', 'Never put secrets', 'state.fields', 'Linked cards', 'board.json', 'whiteboard_guide'])
+  for (const detail of ['reviewable screenshots', 'name its title and id', 'Read feedback', 'window.whiteboard', 'data-wb-id', '1280', 'Never put secrets', 'state.fields', 'Linked cards', 'board.json', 'whiteboard-guide'])
     assert.ok(instructions.includes(detail), detail);
   for (const detail of ['data-wb-ping="', 'pinged.<name>', 'data-wb-ping-state']) assert.ok(instructions.includes(detail), detail);
 });
@@ -198,8 +198,6 @@ test('the Orchestrator writes to the selected floor through every Whiteboard too
     TOOL_NAMES,
   );
   assert.match(client.getInstructions() ?? '', /Name the floor on Whiteboard calls/);
-  assert.equal((await ok('whiteboard_guide', { topic: 'tokens', exportLogosTo: 'logos' })).topic, 'tokens');
-  assert.ok(readFileSync(path.join(r.cwd, 'logos', 'rotor-white.svg')).length > 0);
   for (const floor of [undefined, 'Main', 'missing']) {
     const result = await call('whiteboard_card', { floor, action: 'create', card: 'bad', title: 'Bad', source: { canvas: true } });
     assert.equal(result.isError, true, String(floor));
@@ -220,7 +218,7 @@ test('the Orchestrator writes to the selected floor through every Whiteboard too
   assert.equal(r.store.board.cards.length, 0);
   await ok('whiteboard_card', { floor: r.floors[1].dir, action: 'update', card: 'plan', title: 'Revised' });
   await ok('whiteboard_state', { floor: 'other', card: 'plan', op: 'set', path: 'fields.answer', value: 'yes' });
-  assert.equal((await ok('whiteboard_state', { floor: 'other', card: 'plan', op: 'get', path: 'fields.answer' })).value, 'yes');
+  assert.equal((readOf(await ok('whiteboard_read', { floor: 'other', cards: ['plan'], peek: true })).cards[0].state as { fields?: { answer?: string } }).fields?.answer, 'yes');
   await ok('whiteboard_marks', { floor: 'other', card: 'plan', kind: 'sticky', op: 'add', text: 'Feedback', anchor: { at: { x: 10, y: 20 } } });
   await ok('whiteboard_apply', { floor: 'other', ops: [{ op: 'card.title', card: 'plan', title: 'Batch' }] });
   assert.equal(r.otherStore.board.cards[0].title, 'Batch');
@@ -517,21 +515,27 @@ test('directory and batch file loads preserve CLI containment and resolve paths 
   assert.equal(readFileSync(parent, 'utf8'), '<p>Parent</p>');
 });
 
-test('state reads do not hide feedback; set, merge and del keep dotted path semantics and reject invalid roots', async (t) => {
+test('whiteboard_state supports set, merge and del with dotted paths, rejects get and invalid roots, and peek reads do not advance read points', async (t) => {
   const r = await rig(t);
   const card = (await r.card()).card as string;
   r.owner({ op: 'state.set', card, path: ['fields', 'email'], value: 'owner@example.com' });
-  const get = await r.ok('whiteboard_state', { card, op: 'get', path: 'fields.email' });
-  assert.equal(get.value, 'owner@example.com');
+  const peeked = readOf(await r.ok('whiteboard_read', { cards: [card], peek: true }));
+  assert.deepEqual(peeked.cards[0].state, { fields: { email: 'owner@example.com' } });
   assert.equal(readPoint(r.store.board, 'sub', card), 0);
   await r.ok('whiteboard_state', { card, op: 'set', value: { fields: { name: 'Ada' }, list: [1, 2] } });
   await r.ok('whiteboard_state', { card, op: 'merge', value: { fields: { email: 'new@example.com' }, list: [3] } });
   await r.ok('whiteboard_state', { card, op: 'set', path: 'fields.choice', value: null });
-  assert.deepEqual((await r.ok('whiteboard_state', { card, op: 'get' })).value, { fields: { name: 'Ada', email: 'new@example.com', choice: null }, list: [3] });
+  assert.deepEqual(readOf(await r.ok('whiteboard_read', { cards: [card], peek: true })).cards[0].state, {
+    fields: { name: 'Ada', email: 'new@example.com', choice: null },
+    list: [3],
+  });
   await r.ok('whiteboard_state', { card, op: 'merge', path: 'fields', value: { name: 'Grace' } });
   await r.ok('whiteboard_state', { card, op: 'del', path: 'fields.choice' });
-  for (const args of [{ op: 'set', value: 1 }, { op: 'merge', value: [] }, { op: 'set' }, { op: 'get', path: 'fields.choice' }, { op: 'get', card: 'missing' }])
-    assert.equal((await r.call('whiteboard_state', { card, ...args })).isError, true);
+  assert.deepEqual(readOf(await r.ok('whiteboard_read', { cards: [card], peek: true })).cards[0].state, {
+    fields: { name: 'Grace', email: 'new@example.com' },
+    list: [3],
+  });
+  for (const args of [{ op: 'set', value: 1 }, { op: 'merge', value: [] }, { op: 'set' }, { op: 'get', path: 'fields.email' }]) assert.equal((await r.call('whiteboard_state', { card, ...args })).isError, true);
 });
 
 test('marks cover comment, sticky and picture edits, replies, reattachment, movement and removal', async (t) => {
@@ -607,28 +611,17 @@ test('invalid atomic batches and uncertain commit failures report what to do wit
   assert.equal(findCard(r.store.board, card)!.title, 'Committed');
 });
 
-test('whiteboard_guide serves Factory design system topics and safely exports official SVG logos inside the worktree', async (t) => {
+test('whiteboard_guide is removed and whiteboard_apply description is a concise pointer', async (t) => {
   const r = await rig(t);
-  const full = await r.call('whiteboard_guide', {});
-  assert.equal(full.isError, undefined);
-  assert.match(textOf(full), /Factory Design Guide/);
-  assert.match(textOf(full), /#EE6018/);
-  assert.match(textOf(full), /FACTORY_ARTIFACT_CSS/);
+  const removed = await r.call('whiteboard_guide', {});
+  assert.equal(removed.isError, true);
+  assert.equal(removed.structuredContent?.code, 'unknown_tool');
 
-  const exported = await r.call('whiteboard_guide', { topic: 'brand', exportLogosTo: 'assets/brand' });
-  assert.equal(exported.isError, undefined);
-  const glyph = readFileSync(path.join(r.cwd, 'assets', 'brand', 'rotor-white.svg'), 'utf8');
-  assert.match(glyph, /^<svg/);
-
-  for (const bad of ['../escaped', '/tmp/escaped', '.git/logos', '.droid-office/logos']) {
-    const res = await r.call('whiteboard_guide', { topic: 'brand', exportLogosTo: bad });
-    assert.equal(res.isError, true, bad);
-  }
-  const outside = mkdtempSync(path.join(tmpdir(), 'wb-guide-outside-'));
-  t.after(() => rmSync(outside, { recursive: true, force: true }));
-  symlinkSync(outside, path.join(r.cwd, 'linked-out'));
-  const symRes = await r.call('whiteboard_guide', { topic: 'brand', exportLogosTo: 'linked-out/brand' });
-  assert.equal(symRes.isError, true);
+  const tools = (await r.client.listTools()).tools;
+  const apply = tools.find((tool) => tool.name === 'whiteboard_apply')!;
+  assert.ok(apply);
+  assert.ok((apply.description ?? '').length < 220, `whiteboard_apply description should be a short pointer, got ${apply.description?.length} chars`);
+  assert.doesNotMatch(apply.description ?? '', /sticky\.reattach|picture\.reattach/);
 });
 
 test('markdown, markdownFile, video, SVG image, live .md links, show:true, onlyChanged and peek work end to end', async (t) => {

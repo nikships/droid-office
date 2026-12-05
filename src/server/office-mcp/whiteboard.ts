@@ -1,10 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { FACTORY_ARTIFACT_CSS, FACTORY_HTML_STARTER, FACTORY_LOGOS, FACTORY_TOKENS, GUIDE_TOPICS, formatWhiteboardGuide } from '../../shared/whiteboard-design.js';
 import { extractMarkdownTitle } from '../../shared/whiteboard-markdown.js';
-import { findCard, readerOf, stateAt, type Anchor, type Op } from '../../shared/whiteboard.js';
+import { findCard, readerOf, type Anchor, type Op } from '../../shared/whiteboard.js';
 import { formatImageLines, OfficeImageStore, type OfficeImageRef } from '../office-images.js';
 import { floorNamed } from '../remote-office.js';
 import type { WhiteboardStore } from '../whiteboard.js';
@@ -14,7 +13,7 @@ import { floorArg } from './team-events.js';
 import { formatRead, printable } from './whiteboard-format.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Prefer dedicated sources in whiteboard_card (markdown, markdownFile, video, image, or link) before hand-writing HTML; call whiteboard_guide first when building custom HTML or using Factory brand marks. Pass show: true on create/update/link to display on the 3D wall, and after creating a card, name its title and id in your terminal. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
+export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Prefer dedicated sources in whiteboard_card (markdown, markdownFile, video, image, or link) before hand-writing HTML; load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Pass show: true on create/update/link to display on the 3D wall, and after creating a card, name its title and id in your terminal. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
 window.whiteboard API: state.get(path?), state.set([path,]val), state.merge([path,]obj), state.del(path), on('state'|'ready'|'mode'|'seek',fn), action(name,data?), card {id,title,author}, rendering (skip side effects when true). Plain inputs save to state.fields; data-wb-action buttons record state.actions[name]. Decision buttons that notify you need data-wb-ping="message" (e.g. <button data-wb-action="accept" data-wb-ping="Approved">Approve</button>): pressing types into the last HTML editor's terminal, sets state.pinged[name], and disables the button (data-wb-ping-state="ready"|"sent"|"unavailable") until re-armed via whiteboard_state del pinged.<name>.
 Disk paths resolve against your working folder. Linked cards follow their local file (.html, .md, image, video) or folder until unlinked. Board state lives in .droid-office/whiteboard/board.json with read-only blob paths; mutate only via whiteboard_* tools.`;
 
@@ -41,7 +40,7 @@ const actionButton = z
 const SOURCES = ['html', 'markdown', 'markdownFile', 'file', 'dir', 'video', 'image', 'link', 'canvas'] as const;
 const source = z
   .object({
-    html: z.string().optional().describe('Inline HTML (1280px wide; call whiteboard_guide for Factory CSS).'),
+    html: z.string().optional().describe('Inline HTML (1280px wide; load the whiteboard-guide skill for Factory CSS).'),
     markdown: z.string().optional().describe('Inline GitHub-Flavored Markdown rendered in Factory design.'),
     markdownFile: z.string().optional().describe('A local .md file; relative images inside its folder are collected.'),
     file: z.string().optional().describe('An HTML file; its referenced assets are collected.'),
@@ -166,38 +165,6 @@ function inferTitle(explicit: string | undefined, picked: { kind: SourceKind; lo
   return '';
 }
 
-function exportBrandLogos(rawDir: string, baseDir: string): { dir: string; files: string[] } | string {
-  const trimmed = rawDir.trim();
-  if (!trimmed || path.isAbsolute(trimmed)) return 'exportLogosTo must be a relative folder path inside your working folder.';
-  const realBase = realpathSync(baseDir);
-  const target = path.resolve(realBase, trimmed);
-  const rel = path.relative(realBase, target);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return 'exportLogosTo must stay inside your working folder.';
-  const segments = rel.split(path.sep);
-  if (segments.includes('.git') || segments.includes('.droid-office')) {
-    return 'exportLogosTo cannot write into .git or .droid-office.';
-  }
-  let probe = realBase;
-  for (const seg of segments) {
-    probe = path.join(probe, seg);
-    if (existsSync(probe)) {
-      const realProbe = realpathSync(probe);
-      if (realProbe !== realBase && !realProbe.startsWith(realBase + path.sep)) {
-        return 'exportLogosTo cannot traverse a symlink outside your working folder.';
-      }
-    }
-  }
-  mkdirSync(target, { recursive: true });
-  const files: string[] = [];
-  for (const [name, logo] of Object.entries(FACTORY_LOGOS)) {
-    const dest = path.join(target, name);
-    if (existsSync(dest) && lstatSync(dest).isSymbolicLink()) return `Refusing to overwrite symlink ${name}.`;
-    writeFileSync(dest, logo.svg, 'utf8');
-    files.push(path.join(rel, name).split(path.sep).join('/'));
-  }
-  return { dir: target, files };
-}
-
 function anchorProblem(value: z.infer<typeof anchor>): string | undefined {
   if (value.on !== undefined && value.selector !== undefined) return 'An anchor takes on or selector, not both.';
   if (value.on === undefined && value.selector === undefined) {
@@ -230,37 +197,6 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     result.content.push({ type: 'text', text: printable(formatImageLines(refs).join('\n')) });
     return result;
   };
-  server.tool(
-    {
-      name: 'whiteboard_guide',
-      description: 'Fetch Factory design rules, 1280px CSS starter, tokens, interactive ping/state patterns, and official SVG brand marks. Call before crafting custom HTML/CSS or using Factory brand logos.',
-      inputSchema: z.object({
-        topic: z.enum(GUIDE_TOPICS).optional().describe('Section: all (default), design, tokens, css, interactive, artifacts, or brand.'),
-        exportLogosTo: z.string().optional().describe('Relative directory inside your working folder to write the 6 official Factory SVG marks.'),
-      }),
-      annotations: { destructiveHint: false, openWorldHint: false },
-    },
-    officeAccess.worker,
-    (args, caller) => {
-      const topic = args.topic ?? 'all';
-      let exported: string[] | undefined;
-      if (args.exportLogosTo !== undefined) {
-        if (caller.worker.ssh) return officeError('The office cannot export files into an SSH worker’s remote checkout. Use the inline SVG marks instead.');
-        const res = exportBrandLogos(args.exportLogosTo, caller.cwd ?? ownFloor(caller).dir);
-        if (typeof res === 'string') return officeError(res);
-        exported = res.files;
-      }
-      const guideText = formatWhiteboardGuide(topic);
-      const suffix = exported ? `\n\nExported official Factory SVG marks:\n${exported.map((f) => `- ${f}`).join('\n')}` : '';
-      return officeResult(guideText + suffix, {
-        topic,
-        logos: Object.keys(FACTORY_LOGOS),
-        ...(exported ? { exported } : {}),
-        ...(topic === 'tokens' || topic === 'all' ? { tokens: FACTORY_TOKENS } : {}),
-        ...(topic === 'css' ? { css: FACTORY_ARTIFACT_CSS, starterHtml: FACTORY_HTML_STARTER } : {}),
-      });
-    },
-  );
   server.tool(
     {
       name: 'whiteboard_read',
@@ -404,31 +340,22 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_state',
       description:
-        'Get, set, merge, or delete a dotted state path (e.g. fields.email, pinged.accept; omit for root). Merge recursively writes leaves and replaces arrays; same-leaf writes are last-writer-wins. Reading state does not mark feedback read.',
+        'Set, merge, or delete a dotted state path (e.g. fields.email, pinged.accept; omit for root). Merge recursively writes leaves and replaces arrays; same-leaf writes are last-writer-wins. Use whiteboard_read (with peek: true to leave read points unchanged) to read state.',
       inputSchema: z.object({
         floor: floorArg,
         card: z.string(),
-        op: z.enum(['get', 'set', 'merge', 'del']),
+        op: z.enum(['set', 'merge', 'del']),
         path: z.string().optional(),
         value: z.json().optional().describe('JSON value for set/merge (root set and merge require an object).'),
       }),
       annotations: { openWorldHint: false },
     },
     officeAccess.worker,
-    async (args, caller) => {
+    (args, caller) => {
       const floor = resolveBoardFloor(caller, deps, args.floor);
       if (typeof floor === 'string') return officeError(floor);
       const linkBase = mcpDeepLinkBase(deps);
       const path = dotted(args.path);
-      if (args.op === 'get') {
-        const out = await readBoard(floor.whiteboard, caller.worker.id, floor, { cards: [args.card] });
-        const card = out.cards[0];
-        if (!card) return officeError(`No such card: ${args.card}. Use whiteboard_read to list cards.`);
-        const value = stateAt(card.state, path);
-        return value === undefined
-          ? officeError(`${args.card} has nothing at ${args.path ?? '(root)'}.`)
-          : officeResult(JSON.stringify(value, null, 2), { card: args.card, deepLink: cardDeepLink(args.card, floor.id, linkBase), path, value });
-      }
       if (args.op !== 'del' && args.value === undefined) return officeError('Give a JSON value for set or merge.');
       return applyOnFloor(floor, caller, [{ op: `state.${args.op}`, card: args.card, path, ...(args.op === 'del' ? {} : { value: args.value }) }], { card: args.card }, linkBase);
     },
@@ -485,14 +412,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_apply',
-      description: `Apply an atomic batch, all or nothing; errors name the failed operation. New ids are yours to choose (1–64 letters/digits/_/-).
-Operations: card.create {card,kind:html|canvas,title,content?}; card.title {card,title}; card.content {card,content}; card.rm {card}; card.linkTo {card,path,dir?,entry?}; card.unlink {card}; card.view {card,view:{x,y,w,h}|null}.
-state.set|merge {card,path:[keys],value}; state.del {card,path}; state.action {card,name,data?}.
-comment.add {card,thread,message,anchor,text}; comment.reply|edit {card,thread,message,text}; comment.resolve|reopen {card,thread}; comment.reattach {card,thread,anchor}; comment.rm {card,thread,message?}.
-sticky.add {card,id,anchor,box?,text?,color?}; sticky.edit {card,id,text?,color?}; sticky.move {card,id,box}; sticky.reattach {card,id,anchor}; sticky.rm {card,id}.
-picture.add {card,id,file,anchor,box?}; picture.file {card,id,file}; picture.move {card,id,box}; picture.reattach {card,id,anchor}; picture.rm {card,id}.
-show {selection:{kind:"grid"}|{kind:"card",id}}; read {cards:[ids],rev}.
-Content: {load:{html}|{markdown,theme?,actions?}|{markdownFile,theme?,actions?}|{file}|{dir,entry?}|{video,poster?,caption?,theme?}|{image,caption?,theme?}|{link,entry?}}. Picture file: {load:"path"}. Disk inputs resolve against your working folder, package entries stay inside their folder. Batch anchors use the stored form {kind:"point",point:{x,y}} or {kind:"element",wbId?,selector?,quote?,offset?:{x,y},point:{x,y}}, not whiteboard_marks shorthand. Use the focused tools for ordinary work.`,
+      description: 'Apply an atomic batch of Whiteboard ops, all or nothing. See whiteboard_card / whiteboard_state / whiteboard_marks (or the whiteboard-guide skill) for op shapes.',
       inputSchema: z.object({ floor: floorArg, ops: z.array(z.record(z.string(), z.unknown())).describe('Ordered operations; any invalid op rejects the whole batch.') }),
       annotations: { openWorldHint: false },
     },
