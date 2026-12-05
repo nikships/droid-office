@@ -2156,6 +2156,7 @@ window.addEventListener(
   'keydown',
   (e) => {
     if (!live() || modalOpen() || workerMenu.isOpen()) return;
+    if (e.key === 'Enter' && !e.altKey && !e.shiftKey && (e.metaKey || e.ctrlKey) && e.target instanceof Element && e.target.closest('.modal.wb.inline textarea')) return;
     workspaceShortcut(
       e,
       (command) => {

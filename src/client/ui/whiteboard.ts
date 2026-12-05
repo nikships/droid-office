@@ -15,7 +15,7 @@ import type { Net } from '../net';
 import { store } from '../state';
 import { withToken } from '../token';
 import { copy } from './clipboard';
-import { claimEscape, h, modalOpen, openModal, setDoing, timeAgo, toast, type Modal } from './dom';
+import { claimEscape, escapeClaimed, h, modalOpen, openModal, setDoing, timeAgo, toast, type Modal } from './dom';
 import { colorDot, emptyState } from './kit';
 import { buildDroppedCard, confirmDelete, openAddCard, openEditMarkdown, openPing, routePinged } from './whiteboard-dialogs';
 import { Panel } from './whiteboard-panel';
@@ -41,7 +41,6 @@ import {
 
 export interface InlineWhiteboardHandle {
   floor: string;
-  showCard(card?: string): void;
   focus(): void;
   close(): void;
 }
@@ -203,20 +202,22 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
   // ---- Navigation ----
 
   function go(id: string | null, explicit = true) {
-    const b = board();
-    if (id && b && !findCard(b, id)) id = null;
-    if (id === card && (id !== null || main.querySelector('.wb-grid-wrap'))) return;
-    leaveCard();
-    card = id;
-    if (id) stopSelecting(false);
-    if (explicit) show(id ? { kind: 'card', id } : { kind: 'grid' });
-    if (id && b) {
-      since = ownerReadPoint(b, id);
-      openCard(findCard(b, id)!);
-      markRead();
-    } else paintGrid();
-    paintBars();
-    paintHeader();
+    keepFocus(() => {
+      const b = board();
+      if (id && b && !findCard(b, id)) id = null;
+      if (id === card && (id !== null || main.querySelector('.wb-grid-wrap'))) return;
+      leaveCard();
+      card = id;
+      if (id) stopSelecting(false);
+      if (explicit) show(id ? { kind: 'card', id } : { kind: 'grid' });
+      if (id && b) {
+        since = ownerReadPoint(b, id);
+        openCard(findCard(b, id)!);
+        markRead();
+      } else paintGrid();
+      paintBars();
+      paintHeader();
+    });
   }
 
   function leaveCard() {
@@ -685,7 +686,7 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
       });
       t.addEventListener('blur', () => {
         commit();
-        if (!inline && document.activeElement === document.body) el.focus({ preventScroll: true });
+        if (document.activeElement === document.body) el.focus({ preventScroll: true });
       });
       titleEl.replaceChildren(t);
     }
@@ -822,9 +823,19 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
 
   // ---- Selecting ----
 
+  function keepFocus(fn: () => void) {
+    const had = inline && el.contains(document.activeElement);
+    fn();
+    if (had && alive && (!document.activeElement || document.activeElement === document.body || !el.contains(document.activeElement))) {
+      el.focus({ preventScroll: true });
+    }
+  }
+
   function paintSelection() {
-    paintGrid();
-    paintHeader();
+    keepFocus(() => {
+      paintGrid();
+      paintHeader();
+    });
   }
 
   function startSelecting(first?: string) {
@@ -832,6 +843,7 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
     selected.clear();
     if (first) selected.add(first);
     paintSelection();
+    if (inline && (!document.activeElement || document.activeElement === document.body)) el.focus({ preventScroll: true });
   }
 
   function stopSelecting(paint = true) {
@@ -898,28 +910,30 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
   // ---- Live ----
 
   function onBoard() {
-    const b = board();
-    if (!b) return paintBars();
-    if (card) {
-      const c = findCard(b, card);
-      if (!c) {
-        const gone = b.tombstones.find((t) => t.kind === 'card' && t.id === card);
-        toast(gone && gone.author.kind === 'worker' ? `${gone.author.name} deleted that card` : 'That card is gone from the board', 'warn');
-        card = null;
-        leaveCard();
-        paintGrid();
-      } else if (surface) {
-        surface.update(c);
-        panel?.render(c);
-        markRead();
-      } else {
-        since = ownerReadPoint(b, c.id);
-        openCard(c);
-        markRead();
-      }
-    } else paintGrid();
-    paintHeader();
-    paintBars();
+    keepFocus(() => {
+      const b = board();
+      if (!b) return paintBars();
+      if (card) {
+        const c = findCard(b, card);
+        if (!c) {
+          const gone = b.tombstones.find((t) => t.kind === 'card' && t.id === card);
+          toast(gone && gone.author.kind === 'worker' ? `${gone.author.name} deleted that card` : 'That card is gone from the board', 'warn');
+          card = null;
+          leaveCard();
+          paintGrid();
+        } else if (surface) {
+          surface.update(c);
+          panel?.render(c);
+          markRead();
+        } else {
+          since = ownerReadPoint(b, c.id);
+          openCard(c);
+          markRead();
+        }
+      } else paintGrid();
+      paintHeader();
+      paintBars();
+    });
   }
 
   const offs = [store.on('whiteboard', onBoard), store.on('workers', () => (card ? surface?.refreshButtons() : paintGrid())), store.on('floor', () => store.floor !== floor && modal.close())];
@@ -932,7 +946,11 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
     if (inline ? !el.isConnected || modalOpen() : modal.backdrop.nextElementSibling) return;
     const t = e.target as HTMLElement | null;
     if (inline && e.key === 'Escape' && t && el.contains(t)) {
-      if (card ? (panel?.cancelEditing() ?? false) : selecting ? (stopSelecting(), true) : searchInput.value ? ((searchInput.value = ''), (gridQuery = ''), paintGridResults(), true) : false) {
+      let claimed = false;
+      keepFocus(() => {
+        claimed = escapeClaimed(el);
+      });
+      if (claimed) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -1002,22 +1020,20 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
   };
   window.addEventListener('paste', onPaste);
 
-  const unclaimEsc = inline
-    ? () => {}
-    : claimEscape(el, () => {
-        if (card) return panel?.cancelEditing() ?? false;
-        if (selecting) {
-          stopSelecting();
-          return true;
-        }
-        if (searchInput.value) {
-          searchInput.value = '';
-          gridQuery = '';
-          paintGridResults();
-          return true;
-        }
-        return false;
-      });
+  const unclaimEsc = claimEscape(el, () => {
+    if (card) return panel?.cancelEditing() ?? false;
+    if (selecting) {
+      stopSelecting();
+      return true;
+    }
+    if (searchInput.value) {
+      searchInput.value = '';
+      gridQuery = '';
+      paintGridResults();
+      return true;
+    }
+    return false;
+  });
 
   const ctl: WindowCtl = {
     floor,
@@ -1103,9 +1119,6 @@ export function openWhiteboard(net: Net, opts: { card?: string; queueOffline?: b
   if (!inline) return;
   return {
     floor,
-    showCard(id?: string) {
-      if (alive) ctl.showWindow(id);
-    },
     focus() {
       if (alive) (surface?.el ?? el).focus({ preventScroll: true });
     },

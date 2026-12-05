@@ -482,7 +482,7 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
     write: false,
     target: 'es2022',
   }).outputFiles[0].text;
-  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div>');
+  await page.setContent('<!doctype html><div id="dashboard"><div class="dash-workspace"></div></div><div id="modal-root"></div><div id="toasts"></div>');
   await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
   await page.addStyleTag({
     content:
@@ -502,6 +502,7 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
     store.floor = 'floor-a';
     store.floors = [{ id: 'floor-a', name: 'Alpha', dir: '/tmp/alpha' }];
     store.whiteboard.status(true);
+    store.whiteboard.handle({ t: 'floor.enter', floor: 'floor-a' } as any);
     const seed = applyOps(emptyBoard(), [{ op: 'card.create', card: 'c1', kind: 'canvas', title: 'Architecture sketch' }], { kind: 'worker', id: 'w1', name: 'Pixel', color: '#89d9ed' }, 1, 1000);
     if (!seed.ok) throw new Error('seed failed');
     store.apply({ t: 'whiteboard', floor: 'floor-a', update: { kind: 'snapshot', epoch: 'e1', board: seed.board, renders: {}, renderer: { available: true } } });
@@ -592,21 +593,69 @@ test('Whiteboard pane mounts inline beside a worker, stays live, isolates keys, 
   await wbPane.locator('.wb-tile').nth(1).waitFor();
   assert.match((await wbPane.locator('.dash-pane-task').textContent()) ?? '', /2 cards/);
 
-  // Open a card inline, check toolbar/surface/marks toggle, and verify sibling focus does not lose Space or / keys.
+  // S4: Open a card inline in a 588px pane — canvas uses full width while Marks is hidden, and reserves 240px only when Marks is shown.
   await wbPane.locator('.wb-tile', { hasText: 'Architecture sketch' }).click();
   await wbPane.locator('.wb-surface').waitFor();
+  const hiddenMarksWidths = await page.evaluate(() => {
+    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
+    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
+    return { art: Math.round(art.width), surface: Math.round(surface.width) };
+  });
+  assert.ok(hiddenMarksWidths.surface >= hiddenMarksWidths.art - 2, `expected full-width canvas when Marks is hidden, got ${JSON.stringify(hiddenMarksWidths)}`);
+
   await wbPane.getByRole('button', { name: 'Marks' }).click();
   assert.equal(await wbPane.locator('.wb-panel').isVisible(), true);
+  const shownMarksWidths = await page.evaluate(() => {
+    const art = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-art')!.getBoundingClientRect();
+    const surface = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-surface')!.getBoundingClientRect();
+    const panel = document.querySelector('.dash-pane[data-mode=whiteboard] .wb-panel')!.getBoundingClientRect();
+    return { art: Math.round(art.width), surface: Math.round(surface.width), panel: Math.round(panel.width) };
+  });
+  assert.ok(shownMarksWidths.panel >= 230 && shownMarksWidths.surface < shownMarksWidths.art - 200, `expected 240px Marks column when shown, got ${JSON.stringify(shownMarksWidths)}`);
 
+  // S2 + S1: Surface inline comment composer closes on Escape (shared Escape claims) and submits on ⌘Enter.
+  await wbPane.getByRole('radio', { name: 'Mark up' }).click();
+  const surfBox = await wbPane.locator('.wb-surface').boundingBox();
+  assert.ok(surfBox);
+  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
+  await wbPane.locator('.wb-composer textarea').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-composer').count(), 0, 'inline Escape runs Surface Escape claims to close the comment composer');
+
+  await page.mouse.click(surfBox.x + surfBox.width / 2, surfBox.y + surfBox.height / 2);
+  const composerTa = wbPane.locator('.wb-composer textarea');
+  await composerTa.waitFor();
+  await composerTa.fill('Check alignment');
+  await composerTa.press('Meta+Enter');
+  await wbPane.locator('.wb-composer').waitFor({ state: 'detached' });
+  await wbPane.locator('.wb-panel', { hasText: 'Check alignment' }).waitFor();
+
+  // Sibling pane keeps Space, m, /, and Escape without inline Whiteboard stealing them.
   await page.locator('.fake-term').focus();
   await page.keyboard.press('Space');
   await page.keyboard.press('m');
   await page.keyboard.press('/');
-  assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/'], 'inline Whiteboard does not steal keys from sibling panes');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => (window as any).siblingKeys), [' ', 'm', '/', 'Escape'], 'inline Whiteboard does not steal keys from sibling panes');
 
-  // Back to grid, maximize button and close button invoke pane host actions.
+  // S3: Back to grid, clicking Select keeps focus inside the inline Board so Escape cancels selection, without claiming Escape from BODY globally.
   await wbPane.getByRole('button', { name: '← Grid' }).click();
   await wbPane.locator('.wb-grid').waitFor();
+  await wbPane.getByRole('button', { name: 'Select' }).click();
+  await wbPane.locator('.wb-grid.selecting').waitFor();
+  assert.equal(await page.evaluate(() => document.querySelector('.modal.wb.inline')?.contains(document.activeElement) ?? false), true, 'clicking Select preserves focus inside the inline Board');
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0, 'Escape cancels selection while focus is inside the inline Board');
+
+  await wbPane.getByRole('button', { name: 'Select' }).click();
+  await wbPane.locator('.wb-grid.selecting').waitFor();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 1, 'inline Board does not claim Escape from document.body globally');
+  await page.evaluate(() => (document.querySelector('.modal.wb.inline') as HTMLElement).focus());
+  await page.keyboard.press('Escape');
+  assert.equal(await wbPane.locator('.wb-grid.selecting').count(), 0);
   await wbPane.getByRole('button', { name: 'Maximize pane' }).click();
   await wbPane.getByRole('button', { name: 'Close pane' }).click();
   assert.deepEqual(await page.evaluate(() => (window as any).calls.filter((c: any[]) => c[0] !== 'focus')), [

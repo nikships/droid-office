@@ -92,7 +92,7 @@ export function claimEscape(owner: HTMLElement, claim: () => boolean): () => voi
 }
 
 /** Whether a popup inside `modal` just took this Esc (the newest claim first). */
-function escapeClaimed(modal: HTMLElement): boolean {
+export function escapeClaimed(modal: HTMLElement): boolean {
   for (let i = escapeClaims.length - 1; i >= 0; i--) {
     const { owner, claim } = escapeClaims[i];
     if (modal.contains(owner) && claim()) return true;

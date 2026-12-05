@@ -2129,15 +2129,14 @@ li.cmp-muted:hover { background: none; }
 .modal.wb.inline .wb-toolbar { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
 @container pane (max-width: 720px) {
   .modal.wb.inline .wb-key-hint { display: none; }
-  .modal.wb.inline .wb-art { grid-template-columns: minmax(0, 1fr) 240px; }
+  .modal.wb.inline .wb-art:not(.marks-hidden) { grid-template-columns: minmax(0, 1fr) 240px; }
 }
 @container pane (max-width: 640px) {
   .modal.wb.inline .wb-search { flex: 1 1 100%; width: 100%; }
   .modal.wb.inline .wb-filters { flex: 1 1 100%; }
 }
 @container pane (max-width: 560px) {
-  .modal.wb.inline .wb-art { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(160px, 42%); }
-  .modal.wb.inline .wb-art.marks-hidden { grid-template-rows: minmax(0, 1fr); }
+  .modal.wb.inline .wb-art:not(.marks-hidden) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(160px, 42%); }
   .modal.wb.inline .wb-panel { border-left: 0; border-top: 1px solid var(--border); }
 }
 .modal.wb > header .wb-back { flex: none; }
