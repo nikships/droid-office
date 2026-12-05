@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -8,6 +7,7 @@ import { fitDiagramView, clampDiagramView, IMAGE_ZOOM_STEPS, nextImageZoom, zoom
 import { quoteAsMarkdown, quotePillPosition } from '../src/client/ui/thread-md-quote.js';
 import { codePathRef, fenceClosed, trimProvisionalTable } from '../src/client/ui/thread-markdown.js';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 test('Thread Markdown helper modules load in Node without DOM globals', () => {
   assert.equal(typeof globalThis.window, 'undefined');
@@ -96,7 +96,7 @@ test('real Chromium exercises Factory Thread Markdown blocks, streaming, lightbo
     target: 'es2022',
   }).outputFiles[0].text;
   await page.setContent('<!doctype html><div id="root"></div><div id="modal-root"></div><div id="toasts" data-single></div>');
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.addScriptTag({ content: bundle });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
 

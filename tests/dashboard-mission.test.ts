@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 test('Mission Control pins the building’s agents in the sidebar and opens the Orchestrator and bots in panes', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
@@ -27,7 +27,7 @@ test('Mission Control pins the building’s agents in the sidebar and opens the 
     target: 'es2022',
   }).outputFiles[0].text;
   await page.setContent('<!doctype html><nav id="mission" class="dash-mission"></nav><div id="panes"></div><div id="modal-root"></div>');
-  const css = readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8');
+  const css = readClientCss();
   const styles = await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
   await page.addScriptTag({ content: bundle });

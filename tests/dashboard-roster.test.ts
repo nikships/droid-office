@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 test('worker roster preserves hierarchy, focus and entry motion across updates', { skip: status.installed ? false : `Chromium is not installed in ${status.path}` }, async (t) => {
@@ -65,7 +65,7 @@ test('worker roster preserves hierarchy, focus and entry motion across updates',
   assert.deepEqual(await page.evaluate(() => (window as any).arrivals), [], 'initial snapshot does not animate');
   assert.equal(await page.locator('.dash-worker-team').count(), 1);
   assert.equal(await page.locator('.dash-subworker').count(), 1);
-  const rosterStyle = await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  const rosterStyle = await page.addStyleTag({ content: readClientCss() });
   const leadModel = page.locator('[data-worker=pixel] .dash-row-meta .model-badge');
   const subworkerModel = page.locator('[data-worker=nibble] .dash-row-meta .model-badge');
   assert.equal(await leadModel.isVisible(), true);
@@ -285,7 +285,7 @@ test('worker roster preserves hierarchy, focus and entry motion across updates',
     w.paintPane('dot');
   });
   assert.equal(await page.locator('.dash-team-nav').isHidden(), true);
-  await page.addStyleTag({ content: readFileSync(new URL('../src/client/style.css', import.meta.url), 'utf8') });
+  await page.addStyleTag({ content: readClientCss() });
   await page.evaluate(() => {
     const w = window as any;
     w.state.live = true;

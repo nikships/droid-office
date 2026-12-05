@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
+import { readClientCss } from './helpers/client-css.js';
 
 const status = browserStatus();
 
@@ -14,7 +15,7 @@ test('picture windows hug the image and fit the viewport without stretching or c
   const page = await context.newPage();
   await page.setContent('<!doctype html><div id="modal-root"></div>');
   await page.addScriptTag({ content: 'window.__name = (fn) => fn;' });
-  await page.addStyleTag({ path: fileURLToPath(new URL('../src/client/style.css', import.meta.url)) });
+  await page.addStyleTag({ content: readClientCss() });
   const bundle = buildSync({
     stdin: { contents: "export { viewPicture } from './src/client/ui/picture-viewer';", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
     bundle: true,
