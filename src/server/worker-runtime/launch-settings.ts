@@ -422,13 +422,11 @@ export class WorkerLaunchSettings {
     const visits = info.kind === 'agent' && !info.lead && this.context.visitsOn() ? WORKER_VISITS : '';
     let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits });
     // A saved custom prompt may hold the visits paragraph verbatim.
-    if (text) {
-      if (!visits && text.includes(WORKER_VISITS))
-        text = text
-          .replaceAll(WORKER_VISITS, '')
-          .replace(/\n{3,}/g, '\n\n')
-          .trim();
-    }
+    if (!visits && text.includes(WORKER_VISITS))
+      text = text
+        .replaceAll(WORKER_VISITS, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
     if (info.forkedFrom) {
       const files = info.worktree ? 'Your files are a private snapshot in your own worktree.' : 'You share this floor’s folder with the original worker. Files are not copied or isolated; coordinate before editing the same files.';
       const notice = `You are ${info.name}, an independent fork of ${info.forkedFrom.name}'s conversation. ${files} The original may keep working. You are not the original worker or its subagent: use your own worker id and do not act on its terminal, worktree or team.`;

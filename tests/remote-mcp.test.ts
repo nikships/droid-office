@@ -689,7 +689,7 @@ test('remote status starts at the current news, advances per caller, and timesta
   r.teams[0].onWorker(sub);
   sub.status = 'needs_input';
   r.teams[0].onWorker(sub);
-  assert.match(JSON.stringify((await status()).content), /\[1970-01-02T00:00:01\.000Z\] Office status: Byte needs someone/);
+  assert.match(JSON.stringify((await status()).content), /\[1970-01-02T00:00:01\.000Z\] Office status: Byte is waiting for input/);
   assert.equal(r.office.inbox(worker.id).messages.length, 4, 'status retains the separate explicit-ack inbox');
 });
 
