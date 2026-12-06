@@ -108,9 +108,6 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
   let artwork: HTMLImageElement | undefined;
   let lightMap: WebGLTexture | null = null;
   let mappedSrc = '';
-  let traffic: AbortController | undefined;
-  let drawOrbiter: Awaited<ReturnType<typeof import('./foundry-orbiter').createOrbiter>>;
-  let crop: [number, number, number, number] = [0, 0, 0, 0];
   let colors: Float32Array = new Float32Array(12);
   let count = 1;
   let alphaScale = 1;
@@ -210,9 +207,8 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
         const scale = Math.max(w / artwork.naturalWidth, h / artwork.naturalHeight);
         const sx = w / (artwork.naturalWidth * scale);
         const sy = h / (artwork.naturalHeight * scale);
-        crop = [sx, sy, (1 - sx) * x * 0.01, (1 - sy) * y * 0.01];
-      } else crop = [0, 0, 0, 0];
-      gl.uniform4f(p.uArt, ...crop);
+        gl.uniform4f(p.uArt, sx, sy, (1 - sx) * x * 0.01, (1 - sy) * y * 0.01);
+      } else gl.uniform4f(p.uArt, 0, 0, 0, 0);
       gl.uniform3fv(p.uColors, colors);
       gl.uniform1i(p.uColorCount, count);
       if (p.uAlphaScale) gl.uniform1f(p.uAlphaScale, alphaScale);
@@ -221,7 +217,6 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
     }
     gl.uniform1f(p.uTime, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (crop[0]) drawOrbiter?.(time, ...crop);
   }
 
   const running = () => animate && !!spec && !lost && !destroyed && !document.hidden;
@@ -309,23 +304,6 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
         return;
       }
       if (!next || !spec || next.shader !== spec.shader) time = next ? STILL_TIMES[next.shader] : 0;
-      if (next?.shader !== 'foundry' || !image) {
-        traffic?.abort();
-        traffic = drawOrbiter = undefined;
-      } else if (!traffic) {
-        traffic = new AbortController();
-        const { signal } = traffic;
-        void import('./foundry-orbiter')
-          .then(({ createOrbiter }) => (signal.aborted ? undefined : createOrbiter(canvas, image, signal)))
-          .then((render) => {
-            if (signal.aborted) return;
-            drawOrbiter = render;
-            if (!raf) draw();
-          })
-          .catch((error) => {
-            if (!signal.aborted) console.warn('Foundry orbiter unavailable', error);
-          });
-      }
       if (next && key !== specKey) {
         artwork = image;
         colors = colorUniforms(next.colors);
@@ -344,7 +322,6 @@ export function createThemeStage(canvas: HTMLCanvasElement): ThemeStage | null {
       if (destroyed) return;
       stop();
       destroyed = true;
-      traffic?.abort();
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onLost);
