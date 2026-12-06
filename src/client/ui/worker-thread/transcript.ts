@@ -225,8 +225,8 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
       return;
     }
     const distance = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
-    latest.classList.toggle('hidden', !ctx.history.historical && !inspecting && distance <= 120);
-    labelLatest(ctx.history.historical ? 'Back to the latest' : inspecting && atBottom() ? 'Follow latest' : 'Scroll to bottom');
+    latest.classList.toggle('hidden', !ctx.history.historical && distance <= 120);
+    labelLatest(ctx.history.historical ? 'Back to the latest' : 'Scroll to bottom');
   };
   const updatePin = () => {
     let candidate: HTMLElement | undefined;
@@ -285,8 +285,7 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
       if (details.open) {
         inspecting = true;
         followingLayout = false;
-        latest.classList.remove('hidden');
-        labelLatest(atBottom() ? 'Follow latest' : 'Scroll to bottom');
+        updateLatest();
       }
       updateClamps(details);
     },
