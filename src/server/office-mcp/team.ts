@@ -11,8 +11,6 @@ import { registerModelsList, registerTeamModels } from './team/models.js';
 import { registerReporting } from './team/reporting.js';
 import { attachImagesSchema, changesState, readOnly, reply, teamCommands, text, worker } from './team/shared.js';
 
-export const MODEL_SELECTION_GUIDE = `Model selection: call team_models once per batch and pass an exact model id. Honor owner notes first. Droid Core fallback does not make an exhausted Standard model runnable; Extra Usage only applies when allowed with a positive balance. Use worker_model to switch models (team_message cannot run slash commands).`;
-
 /** A building agent: Mission Control, no floor or desk, its teams across every floor and the owner's access. */
 function buildingWhoami(deps: OfficeMcpDeps, caller: OfficeMcpCaller) {
   const s = caller.settings;

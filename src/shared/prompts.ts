@@ -9,7 +9,7 @@ import { forgeWords } from './floors.js';
 
 /** How a message sent to a worker lands, by its flags. Shared by the messaging tools. */
 export const MESSAGE_DELIVERY = [
-  'A message without urgent reaches a working worker mid-turn: team_message hands it to the worker hooks at its next step, falling back to a typed steer (office_worker_prompt types it in as a steer). An idle or done worker starts a new turn with it.',
+  'A non-urgent message steers a working worker without ending its turn. An idle or done worker starts a new turn.',
   '`urgent: true` sends Escape to stop the running turn or blocking command, then types the message in once Droid has stopped; if Droid is still busy, it arrives as a steer.',
   'A blocking command (a watch, or a tool call running 15 seconds or more) holds non-urgent messages until it ends.',
 ];
