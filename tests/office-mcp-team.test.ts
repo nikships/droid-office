@@ -396,7 +396,9 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.match((await r.hire({ from: '--upload-pack=evil' })).output, /branch, tag or commit/);
   const soloInstructions = r.lead.getInstructions() ?? '';
   assert.doesNotMatch(soloInstructions, /team_hire|team_models|team_review|single-writer/);
-  assert.match((await r.lead.listTools()).tools.find((tool) => tool.name === 'team_hire')?.description ?? '', /starts from a commit/);
+  const hireDescription = (await r.lead.listTools()).tools.find((tool) => tool.name === 'team_hire')?.description ?? '';
+  assert.match(hireDescription, /starts from a commit/);
+  assert.match(hireDescription, /Leave conversation compaction to the Droid CLI harness/);
   assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
   const activeLead = await r.connect('lead');
   const leadInstructions = activeLead.getInstructions() ?? '';

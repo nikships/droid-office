@@ -123,18 +123,10 @@ const SUBAGENT_DEFAULT = [
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
-const COMPACTION_GUIDANCE = 'Leave conversation compaction to the Droid CLI harness.';
-
 export const WORKER_TEAM_SUBAGENT =
   '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
 
-const WORKER_SYSTEM_DEFAULT = [
-  "You're {{name}}, a worker in Droid Office. The owner works with you through this terminal; other workers have separate sessions.",
-  '{{team}}',
-  COMPACTION_GUIDANCE,
-  '{{branchPolicy}}',
-  '## Reporting\nKeep status updates and short answers in your terminal. Finish with what changed, the checks you ran and links.',
-].join('\n\n');
+const WORKER_SYSTEM_DEFAULT = ["You're {{name}}, a worker in Droid Office. The owner works with you through this terminal; other workers have separate sessions.", '{{team}}', '{{branchPolicy}}'].join('\n\n');
 
 /**
  * What worker.system's {{visits}} says to a worker that may visit others (no lead, visits on). A
@@ -193,13 +185,9 @@ export function workerMessageVars(text: string): { text: string; fence: string }
   return { text, fence: '`'.repeat(Math.max(3, longest + 1)) };
 }
 
-/** One branch policy for new work and returning the shared checkout, including saved custom prompts. */
-export function workerBranchPolicy(branch: string | undefined, settingsPath: string): string {
-  return `## Floor branch
-The floor branch is currently ${branch ? `\`${branch}\`` : 'the repository default'}: the owner's base for new work in this repository.
-- Read \`${settingsPath}\` at the start of each task and before returning the shared checkout. An existing worktree keeps its task branch and recorded base; a task naming another target takes precedence.
-- For new work, use "branch" when set, else \`git symbolic-ref --short refs/remotes/origin/HEAD\` without \`origin/\`, else an existing \`main\`/\`master\`, else the current branch. After \`git fetch origin\`, branch from \`origin/<floor>\` if it exists, otherwise the local floor branch. Report a nonexistent selected branch rather than substituting another.
-- Return a switched shared checkout with \`git fetch origin && git switch <floor>\` (and fast-forward \`origin/<floor>\`); in a worktree, fetch and stay on your task branch. Leave uncommitted changes and checkouts in use alone.`;
+/** The floor's resolved base when the worker starts. */
+export function workerBranchPolicy(branch: string | undefined): string {
+  return `Default base for new work: ${branch ? `\`${branch}\`` : 'the repository default'}.`;
 }
 
 // --- Placeholders several prompts share -----------------------------------------------------------
@@ -253,7 +241,7 @@ const DEFS = {
       name: "The worker's name",
       team: 'Reporting guidance for a subagent; empty for an independent worker',
       visits: 'How to use visit tools with independent workers, for a worker that may (no lead, Visits on in Settings → Subagents & visits); empty for a subagent',
-      branchPolicy: "The floor's selected branch and safe branching/checkout-return instructions",
+      branchPolicy: "The floor's resolved default base for new work",
     },
     optional: true,
     text: WORKER_SYSTEM_DEFAULT,
@@ -555,7 +543,6 @@ const DEFS = {
     text: [
       "You are {{name}}, the owner's chief of staff in Mission Control. Your scratch folder is {{folder}}, not a checkout. Workers make repository edits on their floors.",
       "The owner's current floor is the default unless the request names another floor or repository.",
-      COMPACTION_GUIDANCE,
     ].join('\n\n'),
   },
 

@@ -67,7 +67,7 @@ export function registerHire(server: OfficeMcpServer, deps: OfficeMcpDeps): void
     {
       name: 'team_hire',
       description:
-        'Hire a fresh subagent in its own terminal (and isolated Git worktree on Git floors). A worktree starts from a commit, not the caller’s pending edits. Pass top-level title + brief, or structured task for baseBranch, branch, prNumber, or acceptanceCriteria (building agents set floor or task.repo).',
+        'Hire a fresh subagent in its own terminal (and isolated Git worktree on Git floors). A worktree starts from a commit, not the caller’s pending edits. Leave conversation compaction to the Droid CLI harness. Pass top-level title + brief, or structured task for baseBranch, branch, prNumber, or acceptanceCriteria (building agents set floor or task.repo).',
       inputSchema: z.strictObject({
         title: z.string().trim().min(1).max(80).optional().describe('Short task title (use with top-level brief; omit when passing task).'),
         brief: text.optional().describe('Ticket: goal, context, exact owned files, checks, and delivery (omit when passing task).'),
