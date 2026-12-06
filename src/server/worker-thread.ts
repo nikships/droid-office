@@ -5,7 +5,7 @@ import { editedFilePaths } from '../shared/thread-diff.js';
 import { IMAGE_PLACEHOLDER, pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadFileText, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation.js';
 import type { ThreadEntry, ThreadImage } from '../shared/worker-thread.js';
 import { LABEL_TEXT_CHARS } from '../shared/worker-labels.js';
-import { hideOfficeText, isTeamUpdateNotice, OFFICE_SAYS } from '../shared/prompts.js';
+import { hideOfficeText, isTeamUpdateNotice, OFFICE_SAYS, stripTeamUpdateNotices } from '../shared/prompts.js';
 import { DROID_SESSIONS_DIR } from './droid-session.js';
 import { imageAddress, imageAt, imageRef, IMAGES_PER_ENTRY, promptPictures } from './thread-images.js';
 import { WorkspaceTexts } from './thread-workspace.js';
@@ -718,8 +718,8 @@ export class WorkerThreadReader {
       }
       const context = object(out.hookSpecificOutput).additionalContext;
       if ((event === 'PostToolUse' || event === 'UserPromptSubmit') && typeof context === 'string' && context.startsWith(OFFICE_SAYS)) {
-        const notice = clean(context, FIELD_CHARS, event === 'UserPromptSubmit');
-        if (notice && !isTeamUpdateNotice(notice)) this.add(state, { id: `${id}:office:${index}`, role: 'system', kind: 'notice', text: officeNotice(notice) });
+        const notice = stripTeamUpdateNotices(clean(context, FIELD_CHARS, event === 'UserPromptSubmit'));
+        if (notice) this.add(state, { id: `${id}:office:${index}`, role: 'system', kind: 'notice', text: officeNotice(notice) });
       } else if (event === 'Stop' && out.decision === 'block' && typeof out.reason === 'string' && out.reason.startsWith(OFFICE_SAYS)) state.blocked = clean(out.reason);
     }
   }
@@ -730,7 +730,8 @@ export class WorkerThreadReader {
     // The reason the office blocked a Stop with comes back as a user message: it's the office's, not the owner's.
     if (role === 'user' && state.blocked !== undefined && text === state.blocked) {
       state.blocked = undefined;
-      if (!isTeamUpdateNotice(text)) this.add(state, { id, role: 'system', kind: 'notice', text: officeNotice(text), ...when });
+      const kept = stripTeamUpdateNotices(text);
+      if (kept) this.add(state, { id, role: 'system', kind: 'notice', text: officeNotice(kept), ...when });
       return;
     }
     if (role === 'user' && isTeamUpdateNotice(text)) return;

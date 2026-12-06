@@ -737,20 +737,30 @@ test('what the office handed over through hooks shows as office notices, and oth
   assert.doesNotMatch(JSON.stringify(page), /PRIVATE_OTHER|PRIVATE_UPS|owner sent this|team update/);
 });
 
-test('automated team-update worker pings are screened out of thread view', async (t) => {
+test('automated team-update worker pings are screened out without dropping owner prose or batched notices', async (t) => {
   const ping = 'Droid Office notice: team update\nBolt reported back.\n\nThis is a status notice, not a message from a worker.';
+  const batched = `Droid Office notice: the owner pinged you from the Whiteboard.\n\n${ping}`;
+  const ownerQuote = "Please remove the phrase 'This is a status notice, not a message from a worker.' from the UI";
+  const ownerPrefix = 'Office notice: team update parser needs a regression test.';
   const { reader, source } = await rig(t, [
     text('u1', 'Coordinate the team', 'user'),
     text('ping-user', ping, 'user'),
+    text('u2', ownerQuote, 'user'),
+    text('u3', ownerPrefix, 'user'),
     hookRecord('stop-ping', 'Stop', JSON.stringify({ decision: 'block', reason: ping })),
     message('ping-stop', 'user', [{ type: 'text', text: ping }], { interactionMode: 'auto' }),
-    text('a1', 'Bolt reported back with the fix.', 'assistant'),
+    hookRecord('stop-batch', 'Stop', JSON.stringify({ decision: 'block', reason: batched })),
+    message('batch-stop', 'user', [{ type: 'text', text: batched }], { interactionMode: 'auto' }),
+    text('a1', ping, 'assistant'),
   ]);
   const page = await reader.read(source);
   const shown = page.entries.filter((e) => e.kind === 'notice' || e.kind === 'text').map((e) => [e.role, e.kind, e.text]);
   assert.deepEqual(shown, [
     ['user', 'text', 'Coordinate the team'],
-    ['assistant', 'text', 'Bolt reported back with the fix.'],
+    ['user', 'text', ownerQuote],
+    ['user', 'text', ownerPrefix],
+    ['system', 'notice', 'Office notice: the owner pinged you from the Whiteboard.'],
+    ['assistant', 'text', ping],
   ]);
 });
 
