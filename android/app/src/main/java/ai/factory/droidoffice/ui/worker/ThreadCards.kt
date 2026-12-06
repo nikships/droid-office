@@ -146,6 +146,7 @@ private class Cards(
     val deskWorker: (String) -> WorkerInfo?,
     val onOpenWorker: ((String) -> Unit)?,
     val floorDir: String?,
+    val onToggleActivity: (ThreadRow.Activity, Boolean) -> Unit,
     val onFlip: (String, Boolean) -> Unit,
     val live: ((String) -> ToolCards.Live?)?,
     val livePhaseSince: Long?,
@@ -168,13 +169,14 @@ internal fun Activity(
     onOpenWorker: ((String) -> Unit)?,
     floorDir: String?,
     onToggleExploration: (ThreadView.Segment.Exploration, Boolean) -> Unit,
+    onToggleActivity: (ThreadRow.Activity, Boolean) -> Unit,
     onFlip: (String, Boolean) -> Unit,
     live: ((String) -> ToolCards.Live?)? = null,
     livePhaseSince: Long? = null,
     groupToolSteps: Boolean = true,
 ) {
     val first = a.id.removePrefix("activity:")
-    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onFlip, live, livePhaseSince, groupToolSteps)
+    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onToggleActivity, onFlip, live, livePhaseSince, groupToolSteps)
     Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
         if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
     }
@@ -187,6 +189,58 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
         a.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { b -> b.actions.map { it.id to (b to it) } }.toMap()
     }
     val segments = if (c.groupToolSteps && a.stepSegments.isNotEmpty()) a.stepSegments else a.segments
+    if (ThreadView.shouldFoldActivity(segments, c.groupToolSteps)) {
+        val first = a.id.removePrefix("activity:")
+        val (verb, rest) = ToolCards.splitSummary(a.label.ifBlank { "Thought" })
+        val hasPending = actions.keys.any { c.live?.invoke(it)?.waitingPermission == true }
+        val isOpen = ThreadView.Open.foldedActivity(a, segments, hasPending, c.asking, c.open)
+        SummaryGroup(
+            action = verb,
+            details = rest,
+            live = a.live && !c.asking,
+            isOpen = isOpen,
+            onToggle = { c.onToggleActivity(a, isOpen) },
+            toggleTag = Tags.Worker.threadGroupToggle(first),
+            summaryTag = Tags.Worker.threadGroupSummary(first),
+            capped = false,
+            follows = a.live,
+            end = if (a.failed.isNotEmpty() || a.status != null) {
+                {
+                    if (a.failed.isNotEmpty()) {
+                        Text(
+                            "${a.failed.size} failed",
+                            style = endStyle().copy(color = ThreadPalette.Danger),
+                            maxLines = 1,
+                            modifier = Modifier.tagged(Tags.Worker.threadGroupError(first)),
+                        )
+                    }
+                    a.status?.let { s ->
+                        Text(s, style = endStyle(), maxLines = 1, modifier = Modifier.tagged(Tags.Worker.threadGroupStatus(first)))
+                    }
+                }
+            } else null,
+        ) {
+            val rail = ThreadPalette.Border
+            Column(
+                Modifier.fillMaxWidth().padding(start = 6.dp).drawBehind {
+                    drawLine(rail, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
+                }.padding(start = 12.dp),
+            ) {
+                SegmentList(segments, blocks, actions, c)
+            }
+        }
+    } else {
+        SegmentList(segments, blocks, actions, c)
+    }
+}
+
+@Composable
+private fun SegmentList(
+    segments: List<ThreadSegment>,
+    blocks: Map<String, ThreadBlock>,
+    actions: Map<String, Pair<ThreadBlock.Tools, ThreadModelAction>>,
+    c: Cards,
+) {
     for (seg in segments) key(seg.id) {
         when (seg) {
             is ThreadSegment.Explore -> {
@@ -203,7 +257,6 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
                             is ThreadBlock.Thought -> ThoughtRow(b, c)
                             is ThreadBlock.Tools -> {
                                 for (act in b.actions) if (seg.actionIds.isEmpty() || act.id in seg.actionIds) ActionRow(act, c, dense = true)
-                                b.plan?.let { PlanList(it, working = false, Modifier.padding(vertical = 4.dp).tagged(Tags.Worker.threadRunPlan(b.id.removePrefix("tools:")))) }
                             }
                             null -> Unit
                         }
@@ -249,7 +302,6 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
                         { Text("${seg.failed} failed", style = endStyle().copy(color = ThreadPalette.Danger)) }
                     } else null,
                 ) {
-                    val shownPlans = mutableSetOf<String>()
                     val rail = ThreadPalette.Border
                     Column(
                         Modifier.fillMaxWidth().padding(start = 6.dp).drawBehind {
@@ -258,8 +310,7 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
                     ) {
                         for (id in seg.actionIds) {
                             val (b, act) = actions[id] ?: continue
-                            val block = if (b.plan != null && shownPlans.add(b.id)) b else b.copy(plan = null)
-                            Tool(block, act, c, nested = true)
+                            Tool(b, act, c, nested = true)
                         }
                     }
                 }
@@ -300,7 +351,6 @@ private fun Legacy(a: ThreadRow.Activity, c: Cards, onToggleExploration: (Thread
                             is ThreadBlock.Thought -> ThoughtRow(block, c)
                             is ThreadBlock.Tools -> {
                                 for (action in block.actions) ActionRow(action, c, dense = true)
-                                block.plan?.let { PlanList(it, working = false, Modifier.padding(vertical = 4.dp).tagged(Tags.Worker.threadRunPlan(block.id.removePrefix("tools:")))) }
                             }
                         }
                     }
@@ -348,7 +398,6 @@ private fun Tool(block: ThreadBlock.Tools, action: ThreadModelAction, c: Cards, 
         ThreadCardKind.Delegate -> DelegationRow(action, c, nested)
         null -> ActionRow(action, c, dense = nested)
     }
-    block.plan?.let { PlanList(it, working = false, Modifier.padding(vertical = 4.dp).tagged(Tags.Worker.threadRunPlan(block.id.removePrefix("tools:")))) }
 }
 
 // --- The row (toolContainer) -------------------------------------------------------------------

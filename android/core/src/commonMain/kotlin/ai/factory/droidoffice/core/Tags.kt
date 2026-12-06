@@ -575,7 +575,7 @@ object Tags {
         fun threadGroupSummary(id: String) = "worker.thread.group.summary/$id"
         /** What failed in a run, shown even while it is closed. */
         fun threadGroupError(id: String) = "worker.thread.group.error/$id"
-        /** The plan as the run left it, inside the open run. Reserved: plans are now under [threadRunPlan]. */
+        /** Reserved tag name from an older layout; plans stay in the sticky bar above the composer. */
         fun threadGroupPlan(id: String) = "worker.thread.group.plan/$id"
         /** What didn't simply finish in an Activity: "2 failed · 1 no result". */
         fun threadGroupStatus(id: String) = "worker.thread.group.status/$id"
@@ -585,8 +585,6 @@ object Tags {
         fun threadRun(id: String) = "worker.thread.run/$id"
         /** Opens or closes a run's actions (`checked` is open). */
         fun threadRunToggle(id: String) = "worker.thread.run.toggle/$id"
-        /** The run's plan, when it changed since the last one shown, inside the open run. */
-        fun threadRunPlan(id: String) = "worker.thread.run.plan/$id"
         /** In an open call whose entry isn't loaded: Load earlier brings what it was given and returned. */
         fun threadNotLoaded(id: String) = "worker.thread.not_loaded/$id"
         /** A top-level File Change card, by the tool action id (or `actionId:index` for multi-file edits). */

@@ -9,7 +9,7 @@
     "activity": "{ kind: 'activity', id: 'activity:' + first entry id, from, to: seqs of its first and last entry (hidden ones included), sourceIds: every entry it stands for, label: the closed line, state, live: newest while busy, open: false (the default disclosure), status?: cancellation and missing-result counts only, running?: newest working action's title while live, failed: { id, title, preview }[] (diagnostic metadata, never a callout), blocks: Block[], segments: Segment[], stepSegments?: Segment[] }",
     "segment": "Factory rows for the Activity, in order: { kind: 'explore', id, blockIds, actionIds, action, details, providers?, live, open } for exploration tools and their thoughts; { kind: 'thought', blockId }; { kind: 'tool', blockId, actionId }; { kind: 'repeat', id, actionIds, summaries, times, live, open } for repeating Execute summaries; { kind: 'tasks', id, actionIds, label, settled, failed, live, open } for five or more consecutive Task calls; or (in stepSegments only) { kind: 'step', id, actionIds, label, count, failed, live, open } for a Droid CLI 1.25+ top-level Script statement clustering all calls (including edits and commands) under it. A live explore/repeat/tasks tail opens and later closes itself; tasks also start open when settled; step rows start closed and shimmer while live.",
     "thought": "{ kind: 'thought', id: entry id, preview: first non-blank line, asterisks stripped, clipped to 120, live: busy and the last entry, open: false }",
-    "tools": "{ kind: 'tools', id: 'tools:' + first visible entry id of the block, label, state, live, open: false, card?: 'change' | 'command' | 'delegate' (single-action V3 card block; absent on grouped exploration blocks), actions: Action[], plan?: { done, active, text }[] (the run's plan, only when it changed since the last one shown) }",
+    "tools": "{ kind: 'tools', id: 'tools:' + first visible entry id of the block, label, state, live, open: false, card?: 'change' | 'command' | 'delegate' (single-action V3 card block; absent on grouped exploration blocks), actions: Action[] }",
     "action": "{ id: tool entry id, title: human, never a raw command, JSON or home path, detail?: short path, pattern or subagent type, category, state: 'complete' | 'working' | 'failed' | 'incomplete' | 'cancelled', status: the state in words or '', causedBy?: the child entry whose failure this wrapper repeats, arguments?: { label, field? } (field: key of the input JSON, '.' for a JSON string, absent for the whole input), result: 'Result' | 'Error' | 'Cancelled', open: false, card?: 'change' | 'command' | 'delegate', changes?: (ThreadFileChange & { open?: boolean })[] (open is always false: Factory file rows start collapsed), command?: { command, summary? }, delegation?: { agent, role?, summary, workerId?, workerName?, branch? }, icon?: ThreadToolIcon, verb: Factory row action words ('' for Execute), subject?: row detail, failedLabel?: right-aligned failure copy }",
     "paging": "{ name, busy, steps: { snapshot: thread.snapshot fields (before?, entries, hasMore, presentation), expected: { entries: ids loaded, rows: ThreadRow[] held } }[] }. A latest page replaces the rows from its first row on; an earlier page adds only rows that end before the first row already held.",
     "rules": [
@@ -330,18 +330,6 @@
                   "icon": "read",
                   "verb": "Read",
                   "subject": ".../.github/workflows/release.yml"
-                }
-              ],
-              "plan": [
-                {
-                  "done": true,
-                  "active": false,
-                  "text": "Check the merged commit and main release workflow"
-                },
-                {
-                  "done": false,
-                  "active": true,
-                  "text": "Identify any release blocker and report the published status"
                 }
               ]
             },
@@ -1703,18 +1691,6 @@
                   "verb": "Read",
                   "subject": "/tmp/a.txt"
                 }
-              ],
-              "plan": [
-                {
-                  "done": false,
-                  "active": true,
-                  "text": "Read the files"
-                },
-                {
-                  "done": false,
-                  "active": false,
-                  "text": "Write the report"
-                }
               ]
             }
           ],
@@ -1848,18 +1824,6 @@
                   "icon": "read",
                   "verb": "Read",
                   "subject": "/tmp/c.txt"
-                }
-              ],
-              "plan": [
-                {
-                  "done": true,
-                  "active": false,
-                  "text": "Read the files"
-                },
-                {
-                  "done": false,
-                  "active": true,
-                  "text": "Write the report"
                 }
               ]
             }
@@ -2945,18 +2909,6 @@
                   "icon": "read",
                   "verb": "Read",
                   "subject": ".../client/ui/worker-thread.ts"
-                }
-              ],
-              "plan": [
-                {
-                  "done": false,
-                  "active": true,
-                  "text": "Audit the thread"
-                },
-                {
-                  "done": false,
-                  "active": false,
-                  "text": "Report back"
                 }
               ]
             }
@@ -4642,18 +4594,6 @@
                           "verb": "Read",
                           "subject": ".../.github/workflows/release.yml"
                         }
-                      ],
-                      "plan": [
-                        {
-                          "done": true,
-                          "active": false,
-                          "text": "Check the merged commit and main release workflow"
-                        },
-                        {
-                          "done": false,
-                          "active": true,
-                          "text": "Identify any release blocker and report the published status"
-                        }
                       ]
                     },
                     {
@@ -4853,18 +4793,6 @@
                         "icon": "read",
                         "verb": "Read",
                         "subject": ".../.github/workflows/release.yml"
-                      }
-                    ],
-                    "plan": [
-                      {
-                        "done": true,
-                        "active": false,
-                        "text": "Check the merged commit and main release workflow"
-                      },
-                      {
-                        "done": false,
-                        "active": true,
-                        "text": "Identify any release blocker and report the published status"
                       }
                     ]
                   },
@@ -5102,18 +5030,6 @@
                           "verb": "Read",
                           "subject": ".../.github/workflows/release.yml"
                         }
-                      ],
-                      "plan": [
-                        {
-                          "done": true,
-                          "active": false,
-                          "text": "Check the merged commit and main release workflow"
-                        },
-                        {
-                          "done": false,
-                          "active": true,
-                          "text": "Identify any release blocker and report the published status"
-                        }
                       ]
                     },
                     {
@@ -5309,18 +5225,6 @@
                         "icon": "read",
                         "verb": "Read",
                         "subject": ".../.github/workflows/release.yml"
-                      }
-                    ],
-                    "plan": [
-                      {
-                        "done": true,
-                        "active": false,
-                        "text": "Check the merged commit and main release workflow"
-                      },
-                      {
-                        "done": false,
-                        "active": true,
-                        "text": "Identify any release blocker and report the published status"
                       }
                     ]
                   },
@@ -5566,18 +5470,6 @@
                           "verb": "Read",
                           "subject": ".../.github/workflows/release.yml"
                         }
-                      ],
-                      "plan": [
-                        {
-                          "done": true,
-                          "active": false,
-                          "text": "Check the merged commit and main release workflow"
-                        },
-                        {
-                          "done": false,
-                          "active": true,
-                          "text": "Identify any release blocker and report the published status"
-                        }
                       ]
                     },
                     {
@@ -5785,18 +5677,6 @@
                         "icon": "read",
                         "verb": "Read",
                         "subject": ".../.github/workflows/release.yml"
-                      }
-                    ],
-                    "plan": [
-                      {
-                        "done": true,
-                        "active": false,
-                        "text": "Check the merged commit and main release workflow"
-                      },
-                      {
-                        "done": false,
-                        "active": true,
-                        "text": "Identify any release blocker and report the published status"
                       }
                     ]
                   },

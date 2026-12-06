@@ -151,7 +151,7 @@ export interface ThreadToolGroup {
 }
 export type ThreadBlock =
   | { kind: 'thought'; id: string; preview: string; live: boolean; open: boolean }
-  | { kind: 'tools'; id: string; label: string; state: ActivityState; live: boolean; open: boolean; card?: ThreadCardKind; actions: ThreadModelAction[]; plan?: PlanStep[] };
+  | { kind: 'tools'; id: string; label: string; state: ActivityState; live: boolean; open: boolean; card?: ThreadCardKind; actions: ThreadModelAction[] };
 /** `from` and `to` are the seqs of the first and last entry a row stands for, hidden ones included. */
 export type ThreadRow =
   | { kind: 'message'; id: string; from: number; to: number; role: 'user' | 'assistant'; startsTurn: boolean }

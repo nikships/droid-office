@@ -545,6 +545,12 @@ internal fun Thread(
         if (choices[seg.key] == true) inspect()
     }
 
+    fun toggleActivity(a: ThreadRow.Activity, isOpen: Boolean) {
+        val choices = ThreadView.Open.toggleFolded(a, isOpen)
+        open.putAll(choices)
+        if (choices[a.id] == true) inspect()
+    }
+
     /** Opens or closes a call's details, a card, a thought or a long message, by its key in [open]. */
     fun flip(key: String, isOpen: Boolean) {
         open[key] = !isOpen
@@ -620,6 +626,7 @@ internal fun Thread(
                                     },
                                     livePhaseSince = live?.phaseSince,
                                     groupToolSteps = store.settings.groupToolSteps,
+                                    onToggleActivity = ::toggleActivity,
                                 )
                             }
                         }

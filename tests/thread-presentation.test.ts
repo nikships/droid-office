@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { presentThread, type ThreadRow } from '../src/shared/thread-presentation.js';
+import { latestThreadPlan, presentThread, type ThreadRow } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 
 // Shapes observed in Byte's real local session, also shown in the owner's Android capture.
@@ -159,4 +159,27 @@ test('a filename mentioning cancelled cannot turn a genuine read failure into a 
     assert.equal(actionsOf(rows[0])[0].state, 'failed');
     assert.equal(cancelledOf(rows[0]), 0);
   }
+});
+test('todo updates feed latestThreadPlan without attaching inline plans to transcript tool blocks', () => {
+  const entries: ThreadEntry[] = [
+    tool('s1', 'Script', {}, { error: true, output: 'Script failed' }),
+    { id: 'todo:1', seq: 2, role: 'assistant', kind: 'todo', text: '1. [in_progress] Map references\n2. [pending] Run checks' },
+    tool('r1', 'Read', { file_path: '/repo/src/a.ts' }, { seq: 3 }),
+  ];
+  const rows = presentThread(entries, false);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'activity');
+  if (rows[0].kind === 'activity') {
+    for (const block of rows[0].blocks) {
+      assert.equal('plan' in block, false, 'inline plan snapshots stay out of transcript blocks');
+    }
+  }
+  const active = latestThreadPlan(entries, false);
+  assert.deepEqual(
+    active?.steps.map((s) => ({ done: s.done, active: s.active, text: s.text })),
+    [
+      { done: false, active: true, text: 'Map references' },
+      { done: false, active: false, text: 'Run checks' },
+    ],
+  );
 });

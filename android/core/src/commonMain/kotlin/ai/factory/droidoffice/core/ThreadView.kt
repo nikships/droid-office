@@ -351,6 +351,14 @@ object ThreadView {
     /** Pausing follow alone isn't a reason to jump: there must be content below the viewport. */
     fun showJump(follow: Boolean, stuck: Boolean, canScrollForward: Boolean): Boolean = canScrollForward && (!follow || stuck)
 
+    /**
+     * Whether an Activity row collapses into one summary line when [groupToolSteps] is on.
+     * Multi-segment stretches (including tool calls separated by thinking blocks) fold into one
+     * line; a lone segment stays unwrapped so it opens in one tap.
+     */
+    fun shouldFoldActivity(segments: List<ThreadSegment>, groupToolSteps: Boolean): Boolean =
+        groupToolSteps && segments.size > 1
+
     /** An Activity's closed line. While the worker waits on the owner its run isn't working: the question card says what it's on. */
     fun line(a: ThreadRow.Activity, asking: Boolean): String = if (a.live && !asking) WORKING + a.label else a.label
 
@@ -416,6 +424,35 @@ object ThreadView {
             return buildMap {
                 put(seg.key, next)
                 for (id in seg.sourceIds) put(SOURCE + id, next)
+            }
+        }
+
+        /**
+         * Whether a folded Activity row is open. Explicit user toggle on [a.id] wins; otherwise
+         * source-id history preserves the choice across earlier-page id shifts, any previously
+         * opened child segment keeps it open if a single segment grew into multiple, and a tool
+         * waiting for permission opens it while not asking.
+         */
+        fun foldedActivity(
+            a: ThreadRow.Activity,
+            segments: List<ThreadSegment>,
+            hasPending: Boolean,
+            asking: Boolean,
+            choices: Map<String, Boolean>,
+        ): Boolean {
+            choices[a.id]?.let { return it }
+            if (a.sourceIds.any { choices[SOURCE + it] == true }) return true
+            if (a.sourceIds.any { choices[SOURCE + it] == false }) return false
+            if (segments.any { choices[it.id] == true }) return true
+            return (a.open || hasPending) && !asking
+        }
+
+        /** The choices that flip a folded Activity from [currentOpen] to its opposite state. */
+        fun toggleFolded(a: ThreadRow.Activity, currentOpen: Boolean): Map<String, Boolean> {
+            val next = !currentOpen
+            return buildMap {
+                put(a.id, next)
+                for (id in a.sourceIds) put(SOURCE + id, next)
             }
         }
 
