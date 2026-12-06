@@ -76,18 +76,18 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px 13px;
-  border-radius: 14px;
+  gap: 7px;
+  padding: 9px 12px 10px;
+  border-radius: 10px;
   border: 1px solid var(--ep-card-border, rgba(255, 255, 255, .11));
   background: var(--ep-card-bg, linear-gradient(180deg, rgba(255, 255, 255, .048), rgba(255, 255, 255, .026)));
   box-shadow: var(--ep-card-shadow, inset 0 1px 0 rgba(255, 255, 255, .05));
   transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease), box-shadow var(--duration) var(--ease);
 }
-.ep-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 16px; }
+.ep-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 15px; }
 .effort-card .effort-label {
   margin: 0;
-  font: 500 12.5px/1.3 var(--font-sans);
+  font: 500 12px/1.25 var(--font-sans);
   text-transform: none;
   letter-spacing: 0;
   color: var(--ep-label, var(--text-secondary));
@@ -95,15 +95,15 @@
   user-select: none;
 }
 .ep-meta {
-  font: 500 10.5px/1.2 var(--font-mono);
+  font: 500 10px/1.2 var(--font-mono);
   letter-spacing: .04em;
   color: var(--ep-meta, var(--text-tertiary));
   white-space: nowrap;
 }
-.ep-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ep-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ep-track {
-  --ep-h: 36px;
-  --ep-thumb: 24px;
+  --ep-h: 28px;
+  --ep-thumb: 19px;
   --ep-p: 0;
   position: relative;
   flex: 1;
@@ -141,7 +141,7 @@
   top: 0;
   bottom: 0;
   left: calc(var(--ep-h) / 2 + (100% - var(--ep-h)) * var(--stop-p, 0));
-  width: 32px;
+  width: 26px;
   transform: translateX(-50%);
   padding: 0;
   border: 0;
@@ -152,8 +152,8 @@
 }
 .ep-stop:focus-visible { outline: none; }
 .ep-dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--ep-dot, rgba(255, 255, 255, .28));
   transition: background-color 220ms var(--ease), transform 180ms var(--ease);
@@ -175,7 +175,7 @@
 }
 .ep-thumb-halo {
   position: absolute;
-  inset: -6px;
+  inset: -5px;
   border-radius: 50%;
   background: radial-gradient(circle, var(--ep-glow, rgba(238, 96, 24, .52)) 0%, transparent 72%);
   opacity: .35;
@@ -194,10 +194,10 @@
 .ep-track:hover:not([aria-disabled="true"]) .ep-thumb-core { transform: scale(1.06); }
 .ep-track[data-dragging="true"] .ep-thumb-core { transform: scale(1.1); }
 .ep-track[data-dragging="true"] .ep-thumb-halo { opacity: .88; transform: scale(1.25); }
-.ep-value { flex: none; min-width: 72px; text-align: right; overflow: hidden; }
+.ep-value { flex: none; min-width: 80px; text-align: right; overflow: hidden; }
 .ep-value-text {
   display: inline-block;
-  font: 600 13.5px/1.2 var(--font-sans);
+  font: 600 13px/1.2 var(--font-sans);
   letter-spacing: -.01em;
   color: var(--ep-value-color, var(--text));
   white-space: nowrap;
@@ -241,11 +241,49 @@
 .mp-trigger:hover:not(:disabled, [aria-expanded=true]) { border-color: rgba(255, 255, 255, .28); }
 .mp-trigger:is(:focus-visible, [aria-expanded=true]) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-muted); outline: none; }
 .mp-trigger:disabled { opacity: .5; cursor: default; }
+/* Match Model picker emphasis with the Effort slider card directly beneath it while keeping .mp-trigger.sm and issue footers compact. */
+.model-choice .model-label,
+.dashboard .prompt-opts .model-choice .model-label {
+  font: 500 12px/1.25 var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+.model-choice .mp-trigger {
+  min-height: 44px;
+  padding: 0 38px 0 13px;
+  font: 500 14px/1.3 var(--font-sans);
+  border-radius: 10px;
+  border-color: var(--border-strong);
+  background-color: color-mix(in srgb, var(--text) 4.5%, var(--surface-raised));
+  background-position: right 13px center;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent), 0 1px 2px rgba(0, 0, 0, .18);
+}
+.model-choice .mp-trigger:hover:not(:disabled, [aria-expanded=true]) { border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong)); }
+.model-choice .mp-trigger:is(:focus-visible, [aria-expanded=true]) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-muted), inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
+}
+.model-choice .mp-trigger .ai-logo { width: 22px; height: 22px; }
+.model-choice .mp-trigger .mp-cost { padding: 2px 7px; font-size: 11px; }
+.model-choice .mp-trigger .mp-tag { padding: 1px 6px; font-size: 10px; }
+.modal.gh-window.issue footer .model-choice .mp-trigger {
+  min-height: var(--control-h-sm);
+  padding: 0 28px 0 8px;
+  font: 400 12.5px/18px var(--font-sans);
+  border-radius: var(--radius);
+  background-color: var(--surface-raised);
+  background-position: right 10px center;
+  box-shadow: none;
+}
+.modal.gh-window.issue footer .model-choice .mp-trigger .ai-logo { width: 16px; height: 16px; }
+.modal.gh-window.issue footer .model-choice .effort-card { gap: 4px; padding: 6px 8px; border-radius: var(--radius); }
 .mp-value { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
 .mp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-placeholder, .mp-note, .mp-family { color: var(--text-secondary); }
 .mp-note { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-trigger .glyph, .mp-row .glyph { flex: none; width: 14px; height: 14px; }
+.model-choice .mp-trigger .glyph { width: 16px; height: 16px; }
 .mp-cost { flex: none; padding: 1px 6px; border-radius: var(--radius-xs); background: rgba(255, 255, 255, .05); color: var(--text-secondary); font: 500 var(--text-label)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
 .mp-cost.cheap { color: var(--success); background: var(--success-muted); }
 .mp-cost.dear { color: var(--warning); background: var(--warning-muted); }

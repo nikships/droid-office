@@ -32,6 +32,18 @@ test('buildEffortOptions prepends Default with optional runs hint and disables e
     ],
   );
 
+  // Models whose reasoning ladder caps at Extra high (no Max stop).
+  const xhighOnly = buildEffortOptions(['low', 'medium', 'high', 'xhigh'], EFFORT_LABEL, 'medium');
+  assert.equal(xhighOnly.disabled, false);
+  assert.deepEqual(xhighOnly.options, [
+    { value: '', label: 'Default', runs: 'Medium' },
+    { value: 'low', label: 'Low' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'high', label: 'High' },
+    { value: 'xhigh', label: 'Extra high' },
+  ]);
+  assert.equal(stopFraction(xhighOnly.options.length - 1, xhighOnly.options.length), 1);
+
   const none = buildEffortOptions([], EFFORT_LABEL);
   assert.equal(none.disabled, true);
   assert.deepEqual(none.options, [{ value: '', label: 'Default' }]);

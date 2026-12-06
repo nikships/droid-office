@@ -312,6 +312,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     set: (nextOptions, value, disabled = false, animate = hasMounted) => {
       const prevIndex = activeIndex;
       const prevCount = options.length;
+      const prevFraction = fractionOf(prevIndex, prevCount);
       options = nextOptions.length ? [...nextOptions] : [{ value: '', label: 'Default' }];
       isDisabled = disabled || options.length <= 1;
       card.classList.toggle('disabled', isDisabled);
@@ -323,8 +324,9 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
 
       const nextIndex = findIndex(value);
       activeIndex = nextIndex;
-      const shouldAnimate = animate && hasMounted && !isDisabled && (nextIndex !== prevIndex || options.length !== prevCount);
-      syncVisuals(nextIndex, fractionOf(nextIndex), { animate: shouldAnimate, direction: nextIndex - prevIndex });
+      const nextFraction = fractionOf(nextIndex);
+      const shouldAnimate = animate && hasMounted && !isDisabled && Math.abs(nextFraction - prevFraction) > 1e-4;
+      syncVisuals(nextIndex, nextFraction, { animate: shouldAnimate, direction: nextIndex - prevIndex });
 
       if (!hasMounted) {
         hasMounted = true;

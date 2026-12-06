@@ -241,12 +241,12 @@ fun EffortSlider(
         }
     }
 
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     val selectedOption = options[selectedIndex]
     val readoutStyle = if (colors.monoReadout) {
-        LocalOfficeType.current.monoBody.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+        LocalOfficeType.current.monoBody.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
     } else {
-        MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+        MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
     }
 
     Column(
@@ -255,8 +255,8 @@ fun EffortSlider(
             .clip(shape)
             .background(colors.cardBrush)
             .border(1.dp, colors.cardBorder, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -265,12 +265,12 @@ fun EffortSlider(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Palette.TextSecondary),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.TextSecondary),
             )
             if (!meta.isNullOrEmpty()) {
                 Text(
                     text = meta,
-                    style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.5.sp, color = Palette.TextTertiary),
+                    style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp, color = Palette.TextTertiary),
                 )
             }
         }
@@ -278,12 +278,12 @@ fun EffortSlider(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(28.dp)
                     .pointerInput(options) {
                         val radius = size.height / 2f
                         val usable = (size.width - radius * 2f).coerceAtLeast(1f)
@@ -321,8 +321,8 @@ fun EffortSlider(
             ) {
                 val density = LocalDensity.current
                 val widthPx = with(density) { maxWidth.toPx() }
-                val heightPx = with(density) { 36.dp.toPx() }
-                val hitboxPx = with(density) { 32.dp.toPx() }
+                val heightPx = with(density) { 28.dp.toPx() }
+                val hitboxPx = with(density) { 26.dp.toPx() }
                 val radiusPx = heightPx / 2f
                 val usablePx = (widthPx - heightPx).coerceAtLeast(0f)
                 val f = if (dragging) dragFraction else animatedFraction
@@ -339,7 +339,7 @@ fun EffortSlider(
                         cornerRadius = corner,
                     )
 
-                    val dotRadius = 2.5.dp.toPx()
+                    val dotRadius = 2.dp.toPx()
                     val count = options.size
                     for (i in 0 until count) {
                         val stopP = if (count > 1) i.toFloat() / (count - 1) else 0f
@@ -349,7 +349,7 @@ fun EffortSlider(
                     }
 
                     val thumbCenter = Offset(radiusPx + usablePx * f, size.height / 2f)
-                    val thumbRadius = 12.dp.toPx()
+                    val thumbRadius = 9.5.dp.toPx()
                     drawCircle(
                         brush = Brush.radialGradient(listOf(colors.glow, Color.Transparent), center = thumbCenter, radius = thumbRadius * 1.8f),
                         radius = thumbRadius * 1.8f,
@@ -369,7 +369,7 @@ fun EffortSlider(
                     Box(
                         modifier = Modifier
                             .offset { IntOffset((centerPx - hitboxPx / 2f).roundToInt(), 0) }
-                            .width(32.dp)
+                            .width(26.dp)
                             .fillMaxHeight()
                             .semantics { contentDescription = opt.label }
                             .selectable(selected = isSelected, role = Role.RadioButton) { selectStop(idx) }
@@ -379,7 +379,7 @@ fun EffortSlider(
             }
 
             Box(
-                modifier = Modifier.widthIn(min = 58.dp),
+                modifier = Modifier.widthIn(min = 64.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 AnimatedContent(
