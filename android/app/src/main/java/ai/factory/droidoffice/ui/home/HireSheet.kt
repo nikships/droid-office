@@ -79,6 +79,7 @@ import ai.factory.droidoffice.core.Availability
 import ai.factory.droidoffice.core.Effort
 import ai.factory.droidoffice.core.FactoryCloud
 import ai.factory.droidoffice.core.ModelAvailability
+import ai.factory.droidoffice.core.ModelEffort
 import ai.factory.droidoffice.core.ModelSearch
 import ai.factory.droidoffice.core.RunsOn
 import ai.factory.droidoffice.core.SlashCommands
@@ -194,10 +195,12 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
         val preferredDefault = c.defaultModel?.takeIf(::isListedAndOffered)
         if (modelId == null) modelId = remembered ?: preferredDefault ?: c.models.firstOrNull { !it.legacy && isOffered(it.custom, it.id) }?.id
         if (effort == null) effort = last.hireEffort.takeIf { remembered != null && modelId == remembered }
-            ?: c.models.firstOrNull { it.id == modelId }?.defaultReasoningEffort ?: c.defaultReasoningEffort
+            ?: ModelEffort.defaultOf(modelId, c.models.firstOrNull { it.id == modelId }?.defaultReasoningEffort, c.defaultModel, c.defaultReasoningEffort)
     }
     val model = catalogue?.models?.firstOrNull { it.id == modelId }
     val efforts = model?.supportedReasoningEfforts?.mapNotNull(Effort::of).orEmpty()
+    // The stop the slider shows, and the one the hire starts on: the owner's pick, else the effort the model runs on.
+    val shownEffort = ModelEffort.shown(effort, model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
     // A computer or Environment that went away falls back to this machine.
     val place = places.firstOrNull { it.key == placeKey } ?: RunsOn.ThisMachine
     val cloud = place != RunsOn.ThisMachine
@@ -237,7 +240,7 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
             promptError = refused
             return
         }
-        val e = effort?.takeIf { w -> efforts.isEmpty() || efforts.any { it.wire == w } }
+        val e = shownEffort
         val ownWorktree = worktreeOption && worktree && !cloud
         val also = if (ownWorktree) repos.filter { id -> otherRepos.any { it.id == id } } else emptyList()
         val ok = connection.hire(expanded.takeIf { it.isNotBlank() }, "agent", modelId, e, ownWorktree, deskId, if (cloud) FactoryCloud.hire(place, folder) else null, also, ssh)
@@ -317,13 +320,13 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
                 Field("Model") {
                     ModelPicker(catalogue, loadingModels && connected, modelId, pickable) { m ->
                         modelId = m.id
-                        effort = m.defaultReasoningEffort ?: effort
+                        effort = ModelEffort.defaultOf(m.id, m.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort)
                     }
                 }
                 if (efforts.isNotEmpty()) EffortSlider(
                     label = "Reasoning",
                     options = efforts.map { EffortSliderOption(wire = it.wire, label = it.label) },
-                    selectedWire = effort,
+                    selectedWire = shownEffort,
                     onSelect = { effort = it },
                     tagFor = Tags.Hire::effort,
                 )

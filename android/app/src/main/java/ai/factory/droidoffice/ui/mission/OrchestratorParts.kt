@@ -80,6 +80,7 @@ import ai.factory.droidoffice.core.ClientMsg
 import ai.factory.droidoffice.core.Effort
 import ai.factory.droidoffice.core.MissionControl
 import ai.factory.droidoffice.core.MissionTeamMember
+import ai.factory.droidoffice.core.ModelEffort
 import ai.factory.droidoffice.core.ORCHESTRATOR_COLOR
 import ai.factory.droidoffice.core.ORCHESTRATOR_ID
 import ai.factory.droidoffice.core.ORCHESTRATOR_NAME
@@ -467,7 +468,9 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
         if (!connection.send(ClientMsg.orchestratorSet(next))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing changed.") }
     }
     val modelId = s.model ?: catalogue?.defaultModel
-    val efforts = catalogue?.models?.firstOrNull { it.id == modelId }?.supportedReasoningEfforts?.mapNotNull(Effort::of).orEmpty()
+    val model = catalogue?.models?.firstOrNull { it.id == modelId }
+    val efforts = model?.supportedReasoningEfforts?.mapNotNull(Effort::of).orEmpty()
+    val shownEffort = ModelEffort.shown(s.effort, model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -524,9 +527,8 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
             }
             if (efforts.isNotEmpty()) EffortSlider(
                 label = "Reasoning",
-                options = listOf(EffortSliderOption(wire = null, label = "Default", tagKey = "default")) +
-                    efforts.map { EffortSliderOption(wire = it.wire, label = it.label) },
-                selectedWire = s.effort,
+                options = efforts.map { EffortSliderOption(wire = it.wire, label = it.label) },
+                selectedWire = shownEffort,
                 onSelect = { w -> if (s.effort != w) set(s.copy(effort = w)) },
                 tagFor = Tags.Orchestrator::effort,
             )

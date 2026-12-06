@@ -28,10 +28,6 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-function optionText(option: EffortPickerOption): string {
-  return option.value === '' && option.runs ? `${option.label} (${option.runs})` : option.label;
-}
-
 /**
  * Discrete capsule-track effort slider inspired by a tactile stepped pill control:
  * clicking a stop, dragging along the track, or pressing arrow keys smoothly glides the
@@ -49,15 +45,14 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     },
     config.label ?? 'Effort',
   );
-  const metaEl = h('span.ep-meta', { 'aria-hidden': 'true' });
-  const head = h('div.ep-head', {}, labelEl, metaEl);
+  const head = h('div.ep-head', {}, labelEl);
 
   const fill = h('div.ep-fill', { 'aria-hidden': 'true' });
   const stopsLayer = h('div.ep-stops', { 'aria-hidden': 'true' });
   const thumbHalo = h('span.ep-thumb-halo');
   const thumbCore = h('span.ep-thumb-core');
   const thumb = h('div.ep-thumb', { 'aria-hidden': 'true' }, thumbHalo, thumbCore);
-  const valueText = h('span.ep-value-text', {}, 'Default');
+  const valueText = h('span.ep-value-text', {}, 'Not set');
   const valueBox = h('div.ep-value', { 'aria-hidden': 'true' }, valueText);
 
   const track = h(
@@ -70,7 +65,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
       'aria-valuemin': '0',
       'aria-valuemax': '0',
       'aria-valuenow': '0',
-      'aria-valuetext': 'Default',
+      'aria-valuetext': 'Not set',
     },
     fill,
     stopsLayer,
@@ -79,7 +74,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
 
   const card = h('div.effort-card', { 'data-effort': 'default' }, head, h('div.ep-row', {}, track, valueBox));
 
-  let options: EffortPickerOption[] = [{ value: '', label: 'Default' }];
+  let options: EffortPickerOption[] = [];
   let stopEls: HTMLButtonElement[] = [];
   let activeIndex = 0;
   let isDisabled = false;
@@ -122,25 +117,24 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
 
   const syncVisuals = (index: number, fraction: number, { animate = false, direction = 0 }: { animate?: boolean; direction?: number } = {}) => {
     const safeIndex = clamp(index, 0, Math.max(0, options.length - 1));
-    const current = options[safeIndex] ?? { value: '', label: 'Default' };
+    const current = index < 0 ? undefined : options[safeIndex];
     if (animate && !track.classList.contains('ep-ready')) {
       track.classList.add('ep-ready');
     }
     track.style.setProperty('--ep-p', String(Math.round(fraction * 10_000) / 10_000));
-    card.dataset.effort = current.value || 'default';
+    card.dataset.effort = current?.value ?? 'default';
+    card.dataset.unset = String(!current);
     card.dataset.step = String(safeIndex);
     card.dataset.count = String(options.length);
     track.setAttribute('aria-valuemax', String(Math.max(0, options.length - 1)));
     track.setAttribute('aria-valuenow', String(safeIndex));
-    track.setAttribute('aria-valuetext', optionText(current));
-    if (valueText.textContent !== current.label) valueText.textContent = current.label;
-    const meta = current.value === '' && current.runs ? `Default · ${current.runs}` : '';
-    if (metaEl.textContent !== meta) metaEl.textContent = meta;
+    track.setAttribute('aria-valuetext', current?.label ?? 'Not set');
+    if (valueText.textContent !== (current?.label ?? 'Not set')) valueText.textContent = current?.label ?? 'Not set';
 
     for (let i = 0; i < stopEls.length; i++) {
       const stop = stopEls[i];
-      stop.classList.toggle('passed', i < safeIndex);
-      stop.classList.toggle('active', i === safeIndex);
+      stop.classList.toggle('passed', index >= 0 && i < safeIndex);
+      stop.classList.toggle('active', i === index);
       stop.disabled = isDisabled;
     }
 
@@ -158,7 +152,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
           tabindex: -1,
           'data-effort': opt.value || 'default',
           'data-index': String(idx),
-          title: optionText(opt),
+          title: opt.label,
           'aria-hidden': 'true',
         },
         h('span.ep-dot'),
@@ -205,7 +199,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
   };
 
   track.addEventListener('pointerdown', (e: PointerEvent) => {
-    if (isDisabled || options.length <= 1 || e.button !== 0) return;
+    if (isDisabled || options.length === 0 || e.button !== 0) return;
     activePointerId = e.pointerId;
     startX = e.clientX;
     dragging = false;
@@ -270,19 +264,19 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     queueMicrotask(() => {
       handledPointerStop = false;
     });
-    commitIndex(targetIdx, { animate: true });
+    commitIndex(targetIdx, { animate: true, forceEmit: true });
   };
 
   track.addEventListener('pointerup', (e: PointerEvent) => finishPointer(e, false));
   track.addEventListener('pointercancel', (e: PointerEvent) => finishPointer(e, true));
   stopsLayer.addEventListener('click', (e: MouseEvent) => {
-    if (handledPointerStop || isDisabled || options.length <= 1) return;
+    if (handledPointerStop || isDisabled || options.length === 0) return;
     const idx = stopIndexFromTarget(e.target);
-    if (idx !== undefined) commitIndex(idx, { animate: true });
+    if (idx !== undefined) commitIndex(idx, { animate: true, forceEmit: true });
   });
 
   track.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (isDisabled || options.length <= 1) return;
+    if (isDisabled || options.length === 0) return;
     let next: number | undefined;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = activeIndex + 1;
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = activeIndex - 1;
@@ -293,18 +287,9 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     commitIndex(next, { animate: true });
   });
 
-  const findIndex = (val: AgentEffort | undefined) => {
-    const target = val ?? '';
-    const idx = options.findIndex((o) => o.value === target);
-    return idx >= 0 ? idx : 0;
-  };
-
   return {
     element: card,
-    value: () => {
-      const v = options[activeIndex]?.value;
-      return v || undefined;
-    },
+    value: () => options[activeIndex]?.value,
     disabled: () => isDisabled,
     focus: () => {
       if (!isDisabled) track.focus();
@@ -313,8 +298,8 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
       const prevIndex = activeIndex;
       const prevCount = options.length;
       const prevFraction = fractionOf(prevIndex, prevCount);
-      options = nextOptions.length ? [...nextOptions] : [{ value: '', label: 'Default' }];
-      isDisabled = disabled || options.length <= 1;
+      options = [...nextOptions];
+      isDisabled = disabled || (options.length === 1 && value !== undefined);
       card.classList.toggle('disabled', isDisabled);
       track.setAttribute('aria-disabled', isDisabled ? 'true' : 'false');
       track.tabIndex = isDisabled ? -1 : 0;
@@ -322,7 +307,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
       const sameStops = stopEls.length === options.length && stopEls.every((el, i) => el.dataset.effort === (options[i].value || 'default'));
       if (!sameStops) rebuildStops();
 
-      const nextIndex = findIndex(value);
+      const nextIndex = options.findIndex((o) => o.value === value);
       activeIndex = nextIndex;
       const nextFraction = fractionOf(nextIndex);
       const shouldAnimate = animate && hasMounted && !isDisabled && Math.abs(nextFraction - prevFraction) > 1e-4;
