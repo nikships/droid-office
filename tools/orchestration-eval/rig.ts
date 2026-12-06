@@ -20,7 +20,7 @@ import { WhiteboardStore } from '../../src/server/whiteboard.js';
 import { readMenu } from '../../src/shared/asks.js';
 import { DESKS } from '../../src/shared/layout.js';
 import { ORCHESTRATOR_ID, type MissionAgent } from '../../src/shared/mission-control.js';
-import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../src/shared/prompts.js';
+import { checkoutReturnInstruction, WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../src/shared/prompts.js';
 import { SUBAGENT_DEFAULTS, type SubagentSettings, type WorkerInfo } from '../../src/shared/protocol.js';
 import type { ModelAvailability, ModelUsage } from '../../src/shared/subscriptions.js';
 
@@ -763,6 +763,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
       : isFloorWorker
         ? officePrompt(undefined, 'worker.system', {
             name: 'Nibble',
+            branchPolicy: checkoutReturnInstruction(false),
             team: '',
             visits: settings.visits ? WORKER_VISITS : '',
           })
@@ -770,6 +771,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
           ? [
               officePrompt(undefined, 'worker.system', {
                 name: 'Pixel',
+                branchPolicy: checkoutReturnInstruction(true),
                 team: WORKER_TEAM_SUBAGENT,
                 visits: '',
               }),

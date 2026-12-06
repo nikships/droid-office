@@ -189,6 +189,7 @@ export class WorkerManager {
       heldDesk: (id) => !!this.holds?.desk(id),
     });
     const settings = new WorkerLaunchSettings(dataDir, {
+      floorBranch: plain ? undefined : () => this.trees.selectedBranch(),
       allowTools: () => this.allowTools,
       systemPrompt: () => this.systemPrompt,
       visitsOn: () => this.visitsOn?.() ?? false,

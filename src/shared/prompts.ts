@@ -121,6 +121,12 @@ const SUBAGENT_DEFAULT = [
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
+export function checkoutReturnInstruction(isolated: boolean, selectedBranch?: string): string {
+  return isolated
+    ? 'Leave the shared checkout untouched when working in your own worktree.'
+    : `When finished, return the shared checkout to ${selectedBranch ? `the floor branch ${JSON.stringify(selectedBranch)}` : 'the repository default branch'}. Leave it alone if it has uncommitted changes or another worker is using it.`;
+}
+
 export const WORKER_TEAM_SUBAGENT =
   '- Report to your lead with `team_report`: results, checks, remaining work, links, and contract changes other workers need. Set question: true for a blocking question, or progress: true before ending a turn that waits on a background job you started. Then end your turn.';
 
@@ -224,14 +230,15 @@ const DEFS = {
   'worker.system': {
     group: 'workers',
     label: 'Worker system prompt',
-    used: 'Subagents receive reporting guidance. A new independent worker gets no Office system prompt.',
+    used: 'Git workers receive checkout guidance; subagents also receive reporting guidance.',
     vars: {
       name: "The worker's name",
+      branchPolicy: 'Checkout return rule for this worker on a local Git floor',
       team: 'Reporting guidance for a subagent; empty for an independent worker',
       visits: 'How to use visit tools with independent workers, for a worker that may (no lead, Visits on in Settings → Subagents & visits); empty for a subagent',
     },
     optional: true,
-    text: '{{team}}',
+    text: '{{branchPolicy}}\n\n{{team}}',
   },
 
   // --- Issues board ---
