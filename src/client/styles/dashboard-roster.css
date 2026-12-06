@@ -93,6 +93,9 @@
 .dash-row-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 18px; }
 .dash-row-name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .dash-row-pane { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--border-strong); font: 400 9.5px/16px var(--font-mono); color: var(--text-secondary); }
+.dash-row-where { display: inline-flex; align-items: center; flex: 0 1 auto; gap: 3px; min-width: 0; max-width: 112px; padding: 0 var(--space-1); border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 38%, transparent); color: color-mix(in srgb, var(--info) 78%, var(--text)); font: 400 9.5px/16px var(--font-mono); white-space: nowrap; }
+.dash-row-where > .icon { flex: none; }
+.dash-row-where > span { overflow: hidden; text-overflow: ellipsis; }
 .dash-row-state { flex: none; display: flex; align-items: center; margin-left: auto; }
 .dash-row-todos { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin-top: 2px; }
 .dash-todo-bar { flex: 1; min-width: 24px; height: 3px; border: 0; border-radius: 2px; background: var(--border); overflow: hidden; appearance: none; }
