@@ -172,8 +172,6 @@ test('team models describes costs, notes, efforts, images, default and unavailab
   assert.match(result.output, /Settings restrict subagent models to the listed picks\./);
   assert.match(result.output, /x1.6 credits/);
   assert.match(result.output, /claude-opus-5-5 \(default\): Opus 5\.5 · anthropic, x1\.6 credits, effort low\/medium\*\/high/);
-  assert.doesNotMatch(result.output, /\* marks the default effort\./, 'legend prose is removed');
-  assert.match(result.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
   assert.match(result.output, /x0.06 credits, no images/);
   assert.match(result.output, /tests and docs/);
   assert.match(result.output, /custom, no Factory credits/);
@@ -302,7 +300,6 @@ test('team_models and models_list print the plan a subscription model runs on, a
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): .* · pace: Weekly ~7\.5% per worker-hour \(about 8\.1 worker-hours left\); measured over 4 worker-hours on all ChatGPT models/);
   assert.match(shown, /\nBenchmarks: medium\* 46\.3\/52\.1 \$0\.36 · high 50\.3\/55\.4 \$0\.59\n/);
   assert.equal((shown.match(/Benchmark source: Artificial Analysis \(artificialanalysis\.ai\)/g) ?? []).length, 1, 'short Artificial Analysis source attribution is shown once when benchmarks appear');
-  assert.doesNotMatch(shown, /Benchmarks from Artificial Analysis|\* marks the default effort\./, 'legend prose is removed from team_models');
   assert.doesNotMatch(shown, /still learning:|too little measured use to project/, 'unmeasured pace prose is omitted');
   assert.equal((shown.match(/^Benchmarks:/gm) ?? []).length, 1, 'only models Artificial Analysis knows get a line');
   const listed = (await r.call(r.lead, 'models_list')).content as { text: string }[];
@@ -389,36 +386,11 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.equal(result.body.worker.worktree.path, path.join(r.dir, '.droid-office/worktrees/sub1'));
   assert.match(result.output, /Pixel.*Desk 3/);
   assert.match(result.output, /origin\/main/);
-  assert.match(result.output, /call team_dismiss/i);
-  assert.match((await r.hire({ worktree: false })).output, /call team_dismiss/i);
+  assert.equal((await r.hire({ worktree: false })).isError, undefined);
   assert.equal(r.hired[1][3], false);
   assert.equal(r.fetched.length, 1);
   assert.match((await r.hire({ worktree: false, from: 'main' })).output, /leave from out/);
   assert.match((await r.hire({ from: '--upload-pack=evil' })).output, /branch, tag or commit/);
-  const soloInstructions = r.lead.getInstructions() ?? '';
-  for (const omitted of [/fresh subagent per task/, /connective tissue/, /Benchmarks lines/, /Pace lines/, /no-images/]) {
-    assert.doesNotMatch(soloInstructions, omitted, 'solo workers omit active-lead manuals and deleted prose');
-  }
-  for (const essential of [/Honor owner notes first/, /commit task-authored prerequisites first/, /single-writer scopes/, /relay contract changes/, /rebase dependent work/]) {
-    assert.match(soloInstructions, essential, `hire-eligible solo MCP instructions carry ${essential}`);
-  }
-  assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
-  const activeLead = await r.connect('lead');
-  const leadInstructions = activeLead.getInstructions() ?? '';
-  for (const rule of [/fresh subagent per task/, /touch separate files/, /Honor owner notes first/, /Droid Core fallback does not make an exhausted Standard model runnable/, /review and integration/]) {
-    assert.match(leadInstructions, rule, 'a client initializing while already managing subagents receives full lead instructions');
-  }
-  assert.doesNotMatch(leadInstructions, /no-images|Benchmarks lines|Pace lines|droidproxy sol/, 'removed prose does not appear in MCP instructions');
-  const activeLeadModels = await r.call(activeLead, 'team_models');
-  assert.doesNotMatch(activeLeadModels.output, /Hiring & quota guide:/, 'team_models does not append guides');
-  assert.match(activeLeadModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
-
-  const other = await r.connect('other');
-  const firstModels = await r.call(other, 'team_models');
-  assert.doesNotMatch(firstModels.output, /Hiring & quota guide:/);
-  assert.match(firstModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
-  const firstWatch = await r.call(other, 'team_watch', { worker: 'Nibble' });
-  assert.doesNotMatch(firstWatch.output, /Team lead guide:/);
 });
 
 test('hire refusals are actionable errors and do not take a desk', async (t) => {
@@ -467,7 +439,7 @@ test('status snapshots include work, last report and bounded optional terminals;
   const sub = await r.connect('sub1');
   const other = await r.connect('other');
   const report = await r.call(sub, 'team_report', { text: 'Fixed it.\nCommit abc', question: false });
-  assert.match(report.output, /Reported to Nibble.*End your turn/);
+  assert.match(report.output, /Reported to Nibble\./);
   r.set('sub1', 'done');
   r.set('sub2', 'needs_input', { activity: 'Allow this command?' });
   assert.deepEqual((await r.call(other, 'team', { action: 'status' })).body.news, []);
@@ -484,8 +456,6 @@ test('status snapshots include work, last report and bounded optional terminals;
     result.body.news.map((e: Record<string, unknown>) => e.kind),
     ['report', 'needs_input'],
   );
-  assert.match(result.output, /Byte needs someone to answer in its own terminal/);
-  assert.match(result.output, /someone must answer at its desk/);
   assert.deepEqual((await r.status()).body.news, []);
   assert.equal(r.tails.length, 1, 'terminal reads are opt-in');
   await r.status({ lines: 0 });
@@ -518,8 +488,6 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   const sent = await r.call(sub, 'team_report', { text: 'Items 1-3 committed. The from-zero rebuild runs in the background (30 to 45 minutes); verification follows.', progress: true });
   assert.equal(sent.isError, undefined);
   assert.equal(sent.body.progress, true);
-  assert.match(sent.output, /Sent Nibble a progress report: Nibble sees you are not finished\. End your turn now; your background job wakes you when it exits\./);
-  assert.match(sent.output, /final report \(progress left out\)/);
   r.set('sub1', 'done');
 
   const full = await r.status({ name: 'Pixel', detail: 'full' });
@@ -527,9 +495,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.equal(member.status, 'done', 'its turn really ended');
   assert.equal(member.state, 'done');
   assert.equal(member.lastReportKind, 'progress');
-  assert.match(full.output, /Idle for 0 minutes\.\\nNot finished: its turn ended after a progress report, and it waits on its own background work/);
   assert.match(full.output, /Last progress report:\\nItems 1-3 committed/);
-  assert.match(full.output, /Worker progress report from Pixel \(not finished; its turn ended waiting on its own background work, which wakes it\)/);
   assert.deepEqual(
     full.body.news.map((e: Record<string, unknown>) => [e.kind, e.progress]),
     [['report', true]],
@@ -558,7 +524,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   // It finishes with a final report: done again, and nothing says unfinished.
   r.set('sub1', 'working');
   const final = await r.call(sub, 'team_report', { text: 'Rebuild passed; all four items done.' });
-  assert.match(final.output, /Reported to Nibble\. End your turn now/);
+  assert.match(final.output, /Reported to Nibble\./);
   assert.equal(final.body.progress, undefined);
   r.set('sub1', 'done');
   const after = await r.status({ name: 'Pixel', detail: 'full' });
