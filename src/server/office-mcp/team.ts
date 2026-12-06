@@ -58,7 +58,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_board',
-      description: 'Read sibling tasks, status, edit areas, notes and reports without consuming lead news.',
+      description: 'Read sibling tasks, status, edit areas, notes and report summaries without consuming lead news.',
       inputSchema: z.strictObject({}),
       annotations: readOnly,
     },
@@ -68,7 +68,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_note',
-      description: 'Share a finding with siblings on the team board. This is not a report to the lead.',
+      description: 'Share a finding with siblings on the team board. Active siblings can receive the note mid-turn.',
       inputSchema: z.strictObject({
         text: z.string().trim().min(1).max(1000).describe('Finding to share.'),
         areas: z.array(z.string().trim().min(1).max(200)).max(20).optional().describe('Files or edit areas ([] clears).'),
@@ -125,7 +125,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_message',
-      description: ['Send a message to one worker, a list, or the whole team. Choose exactly one target.', ...MESSAGE_DELIVERY, MESSAGE_REPLY, 'Delivery can differ by recipient. Permission prompts are for the owner.'].join(' '),
+      description: ['Send a message to one worker, a list, or all hired subagents. Choose exactly one target.', ...MESSAGE_DELIVERY, MESSAGE_REPLY, 'Delivery can differ by recipient. Permission prompts are for the owner.'].join(' '),
       inputSchema: z.strictObject({
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),

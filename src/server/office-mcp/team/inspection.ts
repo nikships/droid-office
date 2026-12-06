@@ -110,7 +110,8 @@ export function registerStatus(server: OfficeMcpServer, deps: OfficeMcpDeps): vo
   server.tool(
     {
       name: 'team_status',
-      description: 'Read team members, watched workers and news. Local status reads mark matching news seen even if the news section is omitted; external bot reads do not acknowledge the inbox.',
+      description:
+        'Read team members, watched workers and news. Local status reads mark matching news seen even if the news section is omitted; cursorless external status advances its own news cursor without acknowledging the inbox. Keep cursors scoped to the same floors.',
       inputSchema: z.strictObject({
         worker: worker.optional().describe('Limit the roster to this worker; news still covers the team.'),
         floor: floorArg,
@@ -132,12 +133,12 @@ export function registerInspection(server: OfficeMcpServer, deps: OfficeMcpDeps)
   server.tool(
     {
       name: 'worker_diff',
-      description: 'Inspect a subagent’s Git stat and diff, including tracked working-tree changes. Available after dismissal if its branch or worktree remains. Specify at most one of base and commits.',
+      description: 'Inspect a subagent’s Git stat and diff, including tracked working-tree changes unless commits is set. Available after dismissal if its branch or worktree remains. Specify at most one of base and commits.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
         base: z.string().trim().min(1).max(200).optional().describe('Comparison ref; defaults to the recorded base for worktrees.'),
-        commits: z.number().int().min(1).max(1000).optional().describe('Compare against this many commits before HEAD.'),
+        commits: z.number().int().min(1).max(1000).optional().describe('Compare HEAD~N to HEAD, committed changes only.'),
       }),
       annotations: readOnly,
     },

@@ -37,7 +37,7 @@ const actionButton = z
 const SOURCES = ['html', 'markdown', 'markdownFile', 'file', 'dir', 'video', 'image', 'link', 'canvas'] as const;
 const source = z
   .object({
-    html: z.string().optional().describe('Inline HTML at 1280px width. The whiteboard-guide skill documents window.whiteboard, form state, data-wb-id anchors and action buttons. Card pages have network access; never include secrets.'),
+    html: z.string().optional().describe('Inline HTML at 1280px width. The whiteboard-guide skill documents window.whiteboard, form state, data-wb-id anchors and action buttons.'),
     markdown: z.string().optional().describe('Inline GitHub-Flavored Markdown rendered in Factory design.'),
     markdownFile: z.string().optional().describe('A local .md file; relative images inside its folder are collected.'),
     file: z.string().optional().describe('An HTML file; its referenced assets are collected.'),
@@ -266,13 +266,15 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_card',
-      description: 'Manage a Whiteboard card. Updates preserve marks and state; unlink a linked card before replacing its content.',
+      description: 'Publish no secrets: card pages have network access. An Orchestrator-authored card cannot receive button pings. Updates preserve marks and state; unlink a linked card before replacing its content.',
       inputSchema: z.object({
         floor: floorArg,
         action: z.enum(['create', 'update', 'link', 'unlink', 'remove', 'show']),
         card: z.string().optional().describe('Card id (optional on create).'),
         title: z.string().optional().describe('Required on create unless inferred from a Markdown heading, Markdown filename, or media filename.'),
-        source: source.optional().describe('One content source. Canvas is create-only; to change a link use the link action. Paths resolve from your working folder. SSH workers can supply only inline content.'),
+        source: source
+          .optional()
+          .describe('Required on create; update needs a title or source. Canvas is create-only; to change a link use the link action. Paths resolve from your working folder. SSH workers can supply only inline content.'),
         show: z.boolean().optional().describe('With create/update/link: select this card on the 3D wall in the same batch.'),
         grid: z.boolean().optional().describe('Show only: true selects the card grid (omit card).'),
       }),
@@ -406,7 +408,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_apply',
-      description: 'Apply an atomic batch of Whiteboard ops; any invalid op rejects the whole batch. The op names and shapes are in the whiteboard-guide skill.',
+      description: 'Apply an atomic batch of Whiteboard ops. Published pages have network access; keep secrets out. Any invalid op rejects the whole batch. The op names and shapes are in the whiteboard-guide skill.',
       inputSchema: z.object({ floor: floorArg, ops: z.array(z.record(z.string(), z.unknown())).describe('Ordered operations.') }),
       annotations: { openWorldHint: false },
     },

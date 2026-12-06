@@ -281,11 +281,11 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'linear_start',
-      description: 'Link a ticket to your worker and move it to In Progress. If unassigned it is assigned to the connected account; the Office then tracks its pull request.',
+      description: 'Link a ticket to your worker and move it to In Progress. If unassigned it is assigned to the connected account; the Office links its PR and moves the ticket to review on open and done on merge when those states exist.',
       inputSchema: z.object({ issue: z.string().trim().min(1).max(300).describe('DOFF-12, its linear.app URL, or its id.') }),
       annotations: { ...write, idempotentHint: true },
     },
-    (c) => linked(c) ?? (c.floor?.linear ? undefined : 'Only a worker on a connected floor can take a ticket.'),
+    (c) => linked(c) ?? (c.floor?.linear ? undefined : 'Only a floor worker can take a Linear ticket.'),
     async (args, caller) => {
       const ref = linearIssueRef(args.issue);
       if (!ref) return officeError(`${args.issue} isn't a Linear issue. Name one like DOFF-12.`);

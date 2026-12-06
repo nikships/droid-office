@@ -556,7 +556,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_wait',
-      description: 'Wait for matching team events or state transitions. Local waits mark matching events seen even when omitted from the response; external waits do not acknowledge the inbox. Reuse a cursor with the same filters.',
+      description:
+        'Wait for matching team events or state transitions. Local waits mark matching events seen even when omitted from the response; external waits without a cursor start at the latest event and do not acknowledge the inbox. Reuse a cursor with the same filters.',
       inputSchema: z.object({
         until: z
           .array(z.enum(WAIT_FOR))
