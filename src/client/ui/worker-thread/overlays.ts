@@ -1,17 +1,22 @@
 import type { ClientMsg } from '../../../shared/protocol';
 import { isAsleep, isBusy, needsOwnerInput } from '../../../shared/status';
 import { rewindFilesSince } from '../../../shared/thread-rewind';
+import { isDaemonRuntime } from '../../daemon-rpc';
+import type { Net } from '../../net';
 import { store } from '../../state';
 import { h } from '../dom';
 import { openFactoryLimits } from '../factory-limits';
 import { icon } from '../icons';
 import { openThreadCopy } from '../thread-copy';
 import { openThreadRewind, type ThreadRewindRestore } from '../thread-rewind';
+import { openDaemonRewindModal } from './rewind-modal';
 import type { ThreadContext } from './types';
 
 export interface OverlaysDeps {
+  net: Net;
   ctx: ThreadContext;
   onRetry: () => void;
+  onRewound: () => void;
   updateControls: () => void;
 }
 
@@ -104,9 +109,22 @@ export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
 
   const rewindConversation = (entryId: string) => {
     const worker = ctx.worker();
+    const entryText = ctx.history.entries.find((entry) => entry.id === entryId)?.text;
+    if (isDaemonRuntime(worker)) {
+      openDaemonRewindModal({
+        net: deps.net,
+        workerId: worker.id,
+        workerName: worker.name,
+        messageId: entryId,
+        text: entryText,
+        busy: isBusy(worker.status),
+        onRewound: deps.onRewound,
+      });
+      return;
+    }
     openThreadRewind({
       busy: isBusy(worker.status),
-      text: ctx.history.entries.find((entry) => entry.id === entryId)?.text,
+      text: entryText,
       files: rewindFilesSince(ctx.history.entries, entryId),
       send: async (restore: ThreadRewindRestore, files?: string[]) => {
         const msg: ClientMsg = { t: 'worker.rewind', workerId: worker.id, entryId, restore, ...(files ? { files } : {}) };

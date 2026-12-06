@@ -1,0 +1,1785 @@
+/* ============================================================================
+   Native Daemon Thread Controls, Interactive Prompts, MCP/Context/Rewind Modals,
+   Rich Droid Office & MCP Tool Cards, and Luminous Per-Theme Styling.
+   Base rules use :root tokens so Original/OG stays clean and crisp.
+   Luminous glassmorphism, spectral rims, and per-theme treatments live strictly
+   under .themed and .themed[data-theme="..."].
+   ============================================================================ */
+
+/* ---- Daemon Top Utility Bar & Handoff Banner ------------------------------- */
+
+.wt-daemon-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 6px var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.wt-daemon-bar[hidden] {
+  display: none;
+}
+
+.wt-daemon-pills {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wt-daemon-pills[hidden] {
+  display: none;
+}
+
+.wt-daemon-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wt-daemon-title-text {
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wt-daemon-rename {
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 150ms ease;
+}
+
+.wt-daemon-title:hover .wt-daemon-rename,
+.wt-daemon-rename:focus-visible {
+  opacity: 1;
+}
+
+.wt-daemon-pills-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wt-daemon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 180ms ease;
+}
+
+.wt-daemon-pill[hidden] {
+  display: none;
+}
+
+.wt-daemon-pill:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wt-daemon-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Context Meter Pill */
+.wt-ctx-mini-track {
+  display: inline-block;
+  width: 28px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.wt-ctx-mini-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+}
+
+.wt-ctx-pill[data-tone="healthy"] .wt-ctx-mini-fill {
+  background: var(--success);
+}
+
+.wt-ctx-pill[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--warning) 44%, var(--border));
+  color: var(--warning);
+}
+
+.wt-ctx-pill[data-tone="warn"] .wt-ctx-mini-fill {
+  background: var(--warning);
+}
+
+.wt-ctx-pill[data-tone="critical"] {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+  color: var(--danger);
+}
+
+.wt-ctx-pill[data-tone="critical"] .wt-ctx-mini-fill {
+  background: var(--danger);
+}
+
+/* MCP Status Pill */
+.wt-mcp-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.wt-mcp-pill-dot[data-tone="ok"] {
+  background: var(--success);
+}
+
+.wt-mcp-pill-dot[data-tone="warn"] {
+  background: var(--warning);
+}
+
+.wt-mcp-pill-dot[data-tone="bad"] {
+  background: var(--danger);
+}
+
+/* Background Processes Pill */
+.wt-bg-pill {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  color: var(--text);
+}
+
+.wt-bg-spinner {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+/* Handoff Transition Banner */
+.wt-handoff-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-muted);
+  color: var(--text);
+  font-size: var(--text-small);
+}
+
+.wt-handoff-banner[hidden] {
+  display: none;
+}
+
+.wt-handoff-banner .spinner {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---- Interactive Composer Controls (Auto/Spec, Model, Effort) -------------- */
+
+.wt-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 180ms ease, color 160ms ease, box-shadow 200ms ease;
+}
+
+.wt-mode-toggle[hidden] {
+  display: none;
+}
+
+.wt-mode-toggle:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wt-mode-toggle.is-spec {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  background: var(--accent-muted);
+  color: var(--text);
+}
+
+.wt-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.wt-mode-toggle.is-spec .wt-mode-dot {
+  background: var(--accent);
+}
+
+.wt-daemon-model-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 210px;
+}
+
+.wt-daemon-model-wrap[hidden] {
+  display: none;
+}
+
+.wt-daemon-model-trigger {
+  height: 24px;
+  min-height: 24px;
+  font-size: 11px;
+  padding: 0 8px;
+  border-radius: 999px;
+  max-width: 100%;
+}
+
+.wt-daemon-effort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.wt-daemon-effort-btn[hidden] {
+  display: none;
+}
+
+.wt-daemon-effort-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Effort Popover */
+.wt-effort-pop {
+  position: fixed;
+  z-index: 1200;
+  width: 186px;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-window);
+}
+
+.wt-effort-pop-title {
+  padding: 4px 8px 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.wt-effort-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wt-effort-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wt-effort-pop-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wt-effort-pop-item.on {
+  background: var(--accent-muted);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.wt-effort-pop-label {
+  flex: 1 1 auto;
+}
+
+/* Runtime Switcher Button (3D Terminal & Dashboard Header) */
+.wt-switch-native,
+.dash-switch-native {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.wt-switch-native[hidden],
+.dash-switch-native[hidden] {
+  display: none;
+}
+
+/* ---- Worktree Setup Progress / Error Card ---------------------------------- */
+
+.wt-setup-card {
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.wt-setup-card[hidden] {
+  display: none;
+}
+
+.wt-setup-card.is-error {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+
+.wt-setup-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.wt-setup-spinner {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.wt-setup-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wt-setup-titles strong {
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.wt-setup-error {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--danger);
+  word-break: break-word;
+}
+
+.wt-setup-log {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 150px;
+  overflow: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- Inline Interactive Prompt Cards --------------------------------------- */
+
+.wt-prompt-card-host {
+  padding: 0 var(--space-4) var(--space-3);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.wt-prompt-card-host[hidden] {
+  display: none;
+}
+
+.wt-prompt-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  max-height: min(56vh, 480px);
+  overflow-y: auto;
+}
+
+.wt-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.wt-prompt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-muted);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wt-prompt-count,
+.wt-prompt-hint-tag,
+.wt-prompt-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.wt-prompt-context {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.wt-prompt-questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.wt-prompt-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wt-prompt-q-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wt-prompt-step {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+}
+
+.wt-prompt-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.wt-prompt-q-text {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.wt-prompt-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wt-prompt-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 180ms ease;
+}
+
+.wt-prompt-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.wt-prompt-option.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.wt-prompt-opt-indicator {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.wt-prompt-option[data-multi="true"] .wt-prompt-opt-indicator {
+  border-radius: 4px;
+}
+
+.wt-prompt-option.is-selected .wt-prompt-opt-indicator {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+
+.wt-prompt-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.wt-prompt-opt-text strong {
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.wt-prompt-opt-text small {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.wt-prompt-other {
+  margin-top: 2px;
+}
+
+/* Spec Approval Card */
+.wt-spec-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wt-spec-plan {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--text-small);
+}
+
+.wt-spec-plan-compact {
+  max-height: 180px;
+}
+
+.wt-spec-edit-wrap,
+.wt-spec-feedback-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wt-spec-editor {
+  min-height: 160px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.wt-spec-feedback {
+  min-height: 76px;
+  resize: vertical;
+}
+
+/* Pick Options Card */
+.wt-pick-search {
+  width: 100%;
+}
+
+.wt-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.wt-pick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wt-pick-row:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.wt-pick-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
+.wt-pick-empty {
+  margin: 0;
+  padding: var(--space-3);
+  text-align: center;
+  font-size: var(--text-small);
+  color: var(--text-tertiary);
+}
+
+/* Tool Permission Card */
+.wt-perm-cmd {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wt-perm-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.wt-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+/* ---- Context Breakdown & Compaction Modal ---------------------------------- */
+
+.wt-context-modal .wt-ctx-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wt-ctx-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.wt-ctx-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wt-ctx-metric-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.wt-ctx-metric-val {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.wt-ctx-metric small {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.wt-ctx-model {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-ctx-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border);
+}
+
+.wt-ctx-seg {
+  height: 100%;
+  min-width: 2px;
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wt-ctx-seg[data-color="system"],
+.wt-ctx-swatch[data-color="system"] {
+  background: #60a5fa;
+}
+
+.wt-ctx-seg[data-color="tools"],
+.wt-ctx-swatch[data-color="tools"] {
+  background: #a78bfa;
+}
+
+.wt-ctx-seg[data-color="mcp"],
+.wt-ctx-swatch[data-color="mcp"] {
+  background: #38bdf8;
+}
+
+.wt-ctx-seg[data-color="messages"],
+.wt-ctx-swatch[data-color="messages"] {
+  background: var(--accent);
+}
+
+.wt-ctx-seg[data-color="skills"],
+.wt-ctx-swatch[data-color="skills"] {
+  background: #34d399;
+}
+
+.wt-ctx-seg[data-color="other"],
+.wt-ctx-swatch[data-color="other"] {
+  background: #9ca3af;
+}
+
+.wt-ctx-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wt-ctx-cat-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+.wt-ctx-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.wt-ctx-cat-name {
+  flex: 1 1 auto;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-ctx-cat-tokens,
+.wt-ctx-cat-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.wt-ctx-cat-pct {
+  width: 38px;
+  text-align: right;
+  color: var(--text-tertiary);
+}
+
+.wt-ctx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.wt-ctx-table th,
+.wt-ctx-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.wt-ctx-table th {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.wt-ctx-cell-name {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-ctx-compact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wt-ctx-compact-copy,
+.wt-ctx-compact-hint {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.wt-ctx-instructions {
+  min-height: 60px;
+  resize: vertical;
+}
+
+.wt-ctx-loading,
+.wt-mcp-loading,
+.wt-drewind-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+
+/* ---- MCP Servers & Skills Drawer ------------------------------------------- */
+
+.wt-mcp-tabs {
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.wt-mcp-list,
+.wt-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wt-mcp-card,
+.wt-skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wt-mcp-card-head,
+.wt-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.wt-mcp-card-main,
+.wt-skill-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wt-mcp-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.wt-mcp-card-name,
+.wt-skill-name {
+  font-weight: 500;
+  font-size: var(--text-body);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-mcp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-tertiary);
+}
+
+.wt-mcp-dot[data-status="connected"] {
+  background: var(--success);
+}
+
+.wt-mcp-dot[data-status="connecting"] {
+  background: var(--accent);
+}
+
+.wt-mcp-dot[data-status="needs_auth"] {
+  background: var(--warning);
+}
+
+.wt-mcp-dot[data-status="failed"] {
+  background: var(--danger);
+}
+
+.wt-mcp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.wt-mcp-badge.is-builtin {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-muted);
+  color: var(--text);
+}
+
+.wt-mcp-card-meta,
+.wt-skill-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.wt-mcp-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.wt-mcp-error {
+  margin: 0;
+  font-size: 12px;
+}
+
+.wt-mcp-auth-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface-raised));
+}
+
+.wt-mcp-auth-msg {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.wt-mcp-auth-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.wt-mcp-auth-code {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.wt-mcp-tools-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.wt-mcp-tool-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+}
+
+.wt-mcp-tool-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wt-mcp-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-mcp-tool-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-mcp-tool-desc {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.wt-mcp-tools-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.wt-mcp-add-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.wt-mcp-foot-hint {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* ---- Background Processes Modal -------------------------------------------- */
+
+.wt-bg-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wt-bg-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wt-bg-cmd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-bg-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* ---- Structured Daemon Rewind Modal ---------------------------------------- */
+
+.wt-drewind-quote {
+  margin: 0;
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-drewind-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.wt-drewind-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.wt-drewind-row:hover {
+  background: var(--surface-hover);
+}
+
+.wt-drewind-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-drewind-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.wt-drewind-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.wt-drewind-tag.is-restore {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.wt-drewind-tag.is-delete {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+.wt-drewind-bulk {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.wt-drewind-evicted-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+/* ---- Handoff Confirmation Modal -------------------------------------------- */
+
+.wt-handoff-copy {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* ---- Live Daemon Streaming Text -------------------------------------------- */
+
+.wt-live-text {
+  padding: 2px 0;
+}
+
+/* ---- Rich Droid Office & Generic MCP Tool Cards ---------------------------- */
+
+.wt-mcp-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.wt-mcp-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.wt-mcp-pill-badge.is-office {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-muted);
+  color: var(--text);
+}
+
+.wt-office-group-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.wt-office-urgent {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 48%, transparent);
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.wt-office-pr {
+  text-decoration: none;
+}
+
+.wt-office-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+
+.wt-office-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 11px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-office-chip-k {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.wt-office-chip-v {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Responsive 1024x700 & Compact Pane Adjustments ------------------------ */
+
+@media (max-width: 1100px) {
+  .wt-daemon-bar {
+    padding: 5px var(--space-3);
+  }
+
+  .wt-daemon-pill {
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .wt-ctx-mini-track {
+    width: 22px;
+  }
+
+  .wt-daemon-model-wrap {
+    max-width: 165px;
+  }
+
+  .wt-prompt-card-host {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+
+  .wt-prompt-card {
+    padding: var(--space-3);
+  }
+
+  .wt-mcp-add-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+   LUMINOUS DESIGN LANGUAGE LAYER (.themed)
+   Strictly scoped under .themed so Original/OG stays untouched.
+   ============================================================================ */
+
+.themed .wt-daemon-bar {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--th-lumen-core) 6%, transparent) 0%, transparent 48%, color-mix(in srgb, var(--th-lumen-accent2) 6%, transparent) 100%),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 76%, transparent);
+  backdrop-filter: blur(14px) saturate(1.18);
+  -webkit-backdrop-filter: blur(14px) saturate(1.18);
+  border-bottom-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 6%, transparent);
+}
+
+.themed .wt-daemon-pill {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 82%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 22%, var(--border));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 10%, transparent);
+}
+
+.themed .wt-daemon-pill:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 55%, transparent);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--th-lumen-core) 14%, var(--th-lumen-surface, var(--surface-raised))),
+    color-mix(in srgb, var(--th-lumen-accent2) 12%, var(--th-lumen-surface, var(--surface-raised)))
+  );
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 16%, transparent);
+}
+
+.themed .wt-ctx-pill[data-tone="healthy"] .wt-ctx-mini-fill {
+  background: linear-gradient(90deg, var(--th-lumen-core), var(--th-lumen-hi, var(--th-lumen-mid)), var(--th-lumen-accent2));
+}
+
+.themed .wt-mcp-pill-dot[data-tone="ok"] {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--success) 70%, transparent);
+}
+
+.themed .wt-bg-pill {
+  border-color: color-mix(in srgb, var(--th-lumen-core) 45%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--th-lumen-core) 16%, var(--th-lumen-surface, var(--surface-raised))),
+    color-mix(in srgb, var(--th-lumen-mix, var(--th-lumen-accent2)) 14%, var(--th-lumen-surface, var(--surface-raised)))
+  );
+  box-shadow: 0 0 12px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 22%, transparent);
+}
+
+.themed .wt-handoff-banner {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--th-lumen-core) 18%, var(--th-lumen-surface, var(--surface))),
+    color-mix(in srgb, var(--th-lumen-accent2) 16%, var(--th-lumen-surface, var(--surface)))
+  );
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 22%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+}
+
+/* Luminous Composer Spec Toggle, Model & Effort Controls */
+.themed .wt-mode-toggle {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 84%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 20%, var(--border));
+}
+
+.themed .wt-mode-toggle.is-spec {
+  border-color: color-mix(in srgb, var(--th-lumen-mix, var(--th-lumen-hi)) 55%, transparent);
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--th-lumen-core) 20%, transparent),
+    color-mix(in srgb, var(--th-lumen-mix, var(--th-lumen-mid)) 18%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 20%, transparent)
+  );
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 18%, transparent);
+}
+
+.themed .wt-mode-toggle.is-spec .wt-mode-dot {
+  background: var(--th-lumen-hi, var(--th-lumen-core));
+  box-shadow: 0 0 8px var(--th-lumen-core);
+}
+
+.themed .wt-daemon-effort-btn {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 84%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+}
+
+.themed .wt-daemon-effort-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+}
+
+.themed .wt-effort-pop {
+  background:
+    radial-gradient(90% 80% at 15% 0%, color-mix(in srgb, var(--th-lumen-core) 10%, transparent), transparent 65%),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 32%, var(--border));
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.45),
+    0 0 22px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 18%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+}
+
+.themed .wt-effort-pop-item.on {
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--th-lumen-core) 22%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, transparent)
+  );
+}
+
+/* Luminous Switch to Native CTA */
+.themed .wt-switch-native,
+.themed .dash-switch-native {
+  border-color: color-mix(in srgb, var(--th-lumen-core) 38%, var(--border));
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--th-lumen-core) 14%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 14%, transparent)
+  );
+}
+
+.themed .wt-switch-native:hover:not(:disabled),
+.themed .dash-switch-native:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 62%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 28%, transparent);
+}
+
+/* Luminous Inline Prompt Card (soft atmospheric rim + breathing glow) */
+.themed .wt-prompt-card {
+  isolation: isolate;
+  background:
+    radial-gradient(75% 110% at 10% 0%, color-mix(in srgb, var(--th-lumen-core) 9%, transparent), transparent 60%),
+    radial-gradient(65% 100% at 92% 100%, color-mix(in srgb, var(--th-lumen-accent2) 8%, transparent), transparent 60%),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 42%, var(--border));
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.44),
+    0 0 28px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 20%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+}
+
+.themed .wt-prompt-badge {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 50%, transparent);
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--th-lumen-core) 22%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 20%, transparent)
+  );
+}
+
+.themed .wt-prompt-question {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 74%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 16%, var(--border));
+}
+
+.themed .wt-prompt-option,
+.themed .wt-pick-row {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 78%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+}
+
+.themed .wt-prompt-option.is-selected,
+.themed .wt-pick-row.is-selected {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 68%, transparent);
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--th-lumen-core) 20%, var(--th-lumen-surface, var(--surface-raised))),
+    color-mix(in srgb, var(--th-lumen-accent2) 16%, var(--th-lumen-surface, var(--surface-raised)))
+  );
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 22%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 15%, transparent);
+}
+
+.themed .wt-prompt-option.is-selected .wt-prompt-opt-indicator {
+  border-color: var(--th-lumen-hi, var(--th-lumen-core));
+  background: linear-gradient(135deg, var(--th-lumen-core), var(--th-lumen-hi, var(--th-lumen-mid)));
+}
+
+/* Luminous Worktree Setup Card */
+.themed .wt-setup-card {
+  background:
+    radial-gradient(70% 100% at 8% 0%, color-mix(in srgb, var(--th-lumen-core) 8%, transparent), transparent 60%),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 84%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 28%, var(--border));
+}
+
+/* Luminous Modals (Context, MCP, Rewind, Background Processes) */
+.themed .wt-context-modal,
+.themed .wt-mcp-modal,
+.themed .wt-daemon-rewind,
+.themed .wt-bg-modal,
+.themed .wt-handoff-modal {
+  background:
+    radial-gradient(65% 85% at 12% 0%, color-mix(in srgb, var(--th-lumen-core) 8%, transparent), transparent 58%),
+    radial-gradient(58% 80% at 88% 100%, color-mix(in srgb, var(--th-lumen-accent2) 7%, transparent), transparent 58%),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 28%, var(--border));
+  box-shadow:
+    0 22px 60px rgba(0, 0, 0, 0.56),
+    0 0 32px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 16%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+}
+
+.themed .wt-mcp-card,
+.themed .wt-skill-card,
+.themed .wt-ctx-metric,
+.themed .wt-ctx-compact,
+.themed .wt-bg-item,
+.themed .wt-drewind-row {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 76%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+}
+
+.themed .wt-mcp-badge.is-builtin {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--th-lumen-core) 22%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, transparent)
+  );
+}
+
+/* Luminous Rich Droid Office & Generic MCP Tool Cards */
+.themed .wt-tr-office {
+  border-left: 2px solid color-mix(in srgb, var(--th-lumen-core) 68%, transparent);
+  padding-left: 6px;
+}
+
+.themed .wt-mcp-pill-badge.is-office {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--th-lumen-core) 20%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, transparent)
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+}
+
+.themed .wt-mcp-pill-badge {
+  border-color: color-mix(in srgb, var(--th-lumen-accent2) 32%, var(--border));
+  background: color-mix(in srgb, var(--th-lumen-accent2) 10%, var(--th-lumen-surface, var(--surface-raised)));
+}
+
+.themed .wt-office-chip {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 78%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+}
+
+/* ============================================================================
+   PER-THEME LUMINOUS ACCENT CALIBRATION (ALL 8 THEMES)
+   ============================================================================ */
+
+/* 1. Abyssal Biolume — deep-trench teal -> electric cyan -> ice sky -> violet */
+.themed[data-theme="abyssal-biolume"] .wt-prompt-card,
+.themed[data-theme="abyssal-biolume"] .wt-daemon-bar {
+  --th-lumen-core: #2ee6d6;
+  --th-lumen-hi: #79c8ff;
+  --th-lumen-accent2: #7a6bff;
+}
+
+/* 2. Astral Cathedral — sacred altar gold -> rose-champagne -> lavender-lilac */
+.themed[data-theme="astral-cathedral"] .wt-prompt-card,
+.themed[data-theme="astral-cathedral"] .wt-daemon-bar {
+  --th-lumen-core: #f0cb91;
+  --th-lumen-hi: #ffc0dc;
+  --th-lumen-accent2: #cc9fff;
+}
+
+/* 3. Carbon's Copy — molten copper-orange -> plasma-orchid -> cobalt weave */
+.themed[data-theme="carbons-copy"] .wt-prompt-card {
+  --th-lumen-core: #ff6a1f;
+  --th-lumen-hi: #e678ff;
+  --th-lumen-accent2: #7484ff;
+  background-image:
+    radial-gradient(70% 100% at 10% 100%, rgba(255, 106, 31, 0.08), transparent 58%),
+    radial-gradient(60% 95% at 90% 0%, rgba(116, 132, 255, 0.08), transparent 58%),
+    repeating-linear-gradient(125deg, rgba(255, 255, 255, 0.016) 0 2px, transparent 2px 6px);
+}
+
+/* 4. Kyoto Firefly — shoji lantern gold -> firefly chartreuse -> jade-mint */
+.themed[data-theme="kyoto-firefly"] .wt-prompt-card,
+.themed[data-theme="kyoto-firefly"] .wt-daemon-bar {
+  --th-lumen-core: #f3c45a;
+  --th-lumen-hi: #b8fb7a;
+  --th-lumen-accent2: #4fd1a1;
+}
+
+/* 5. Neo Tokyo — neon magenta -> ultraviolet-periwinkle -> river cyan */
+.themed[data-theme="neo-tokyo"] .wt-prompt-card,
+.themed[data-theme="neo-tokyo"] .wt-daemon-bar {
+  --th-lumen-core: #ff599d;
+  --th-lumen-hi: #9290ff;
+  --th-lumen-accent2: #2fe0ff;
+}
+
+/* 6. Nightly Orbit — planetary violet -> periwinkle sky -> solar-horizon rose-peach */
+.themed[data-theme="nightly-orbit"] .wt-prompt-card,
+.themed[data-theme="nightly-orbit"] .wt-daemon-bar {
+  --th-lumen-core: #a97bff;
+  --th-lumen-hi: #ff88b8;
+  --th-lumen-accent2: #ff7a45;
+}
+
+/* 7. Orbital Foundry — ring-forge plasma orange -> amber gold -> blued steel */
+.themed[data-theme="orbital-foundry"] .wt-prompt-card,
+.themed[data-theme="orbital-foundry"] .wt-daemon-bar {
+  --th-lumen-core: #ff803b;
+  --th-lumen-hi: #ffe088;
+  --th-lumen-accent2: #5b9ef0;
+}
+
+/* 8. Sakura Mist — cherry blossom pink -> warm peach-pearl -> twilight petal lavender */
+.themed[data-theme="sakura-mist"] .wt-prompt-card,
+.themed[data-theme="sakura-mist"] .wt-daemon-bar {
+  --th-lumen-core: #f49ab8;
+  --th-lumen-hi: #ffe3cf;
+  --th-lumen-accent2: #b996f8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-ctx-mini-fill,
+  .wt-ctx-seg,
+  .wt-daemon-pill,
+  .wt-mode-toggle,
+  .wt-prompt-option {
+    transition: none;
+  }
+}

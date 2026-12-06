@@ -1,6 +1,7 @@
 import { compactDiffRows, threadDeliverable, type ThreadFileChange } from '../../shared/thread-diff';
-import { threadArgumentsText, threadOutputText, type ThreadBlock, type ThreadModelAction, type ThreadRow, type ThreadSegment } from '../../shared/thread-presentation';
+import { threadArgumentsText, threadOutputText, type ThreadBlock, type ThreadMcpMeta, type ThreadModelAction, type ThreadRow, type ThreadSegment } from '../../shared/thread-presentation';
 import type { ThreadEntry } from '../../shared/worker-thread';
+import { formatPrettyJson, safeExternalUrl } from '../daemon-rpc';
 import { copy } from './clipboard';
 import { highlightLine } from './code-highlight';
 import { h } from './dom';
@@ -319,6 +320,117 @@ function taskRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx:
   });
 }
 
+const OFFICE_GROUP_LABELS = {
+  team: 'Team',
+  whiteboard: 'Whiteboard',
+  visit: 'Visit',
+  office: 'Office',
+} as const;
+
+function mcpResultSections(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext): (HTMLElement | null)[] {
+  if (!entry) return [missing('what this MCP call was given and returned')];
+  const images = ctx.pictures(entry, action.title, action.detail, ctx.owner);
+  const rawOutput = images ? threadOutputText(entry) : entry.output;
+  const argsRes = entry.input ? formatPrettyJson(entry.input) : undefined;
+  const outputRes = rawOutput ? formatPrettyJson(rawOutput) : undefined;
+  return [
+    argsRes?.formatted ? h('div.wt-detail-label', {}, 'Arguments') : null,
+    argsRes?.formatted ? renderToolCodeSection(argsRes.formatted, { lang: argsRes.isJson ? 'json' : 'txt', copyLabel: 'Copy arguments' }) : null,
+    outputRes?.formatted || !images ? h('div.wt-detail-label', {}, action.result) : null,
+    outputRes?.formatted
+      ? renderToolCodeSection(outputRes.formatted, { lang: outputRes.isJson ? 'json' : 'txt', copyLabel: 'Copy output', isOutput: true })
+      : !images
+        ? h('p.wt-tool-empty', {}, action.state === 'working' ? 'Pending...' : 'No result')
+        : null,
+    images,
+  ];
+}
+
+function resolveOfficeWorkerId(office: NonNullable<ThreadMcpMeta['office']>, ctx: ThreadActivityContext): string | undefined {
+  if (!ctx.openWorker) return undefined;
+  if (office.workerId && ctx.team?.some((w) => w.id === office.workerId)) return office.workerId;
+  if (office.workerName) {
+    const byName = ctx.team?.find((w) => w.name.toLowerCase() === office.workerName?.toLowerCase());
+    if (byName) return byName.id;
+  }
+  return undefined;
+}
+
+function officeMcpRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, nested: boolean): HTMLElement {
+  const mcp = action.mcp;
+  const office = mcp?.office;
+  const group = office?.group ?? 'office';
+  const state = rowState(action, rowLive, ctx.live?.(action.id));
+  const safePr = safeExternalUrl(office?.prUrl);
+  const targetWorker = office ? resolveOfficeWorkerId(office, ctx) : undefined;
+
+  const badgeCluster = h(
+    'span.wt-mcp-badges',
+    {},
+    h('span.wt-mcp-pill-badge.is-office', {}, mcp?.serverLabel ?? 'Droid Office'),
+    h(`span.wt-office-group-badge.is-${group}` as `span.${string}`, {}, OFFICE_GROUP_LABELS[group]),
+    office?.urgent ? h('span.wt-office-urgent', {}, 'Urgent') : null,
+  );
+
+  const headerActions: HTMLElement[] = [];
+  if (safePr) {
+    headerActions.push(h('a.wt-tr-action.wt-office-pr', { href: safePr, target: '_blank', rel: 'noopener noreferrer', 'data-row-action': 'true', title: safePr }, toolGlyph('external', 12), 'PR'));
+  }
+  if (targetWorker) {
+    headerActions.push(h('button.wt-tr-action.wt-delegate-open', { type: 'button', 'data-row-action': 'true', onclick: () => ctx.openWorker?.(targetWorker) }, 'Open thread', toolGlyph('arrowRight', 12)));
+  }
+
+  const metaChips: HTMLElement[] = [];
+  if (office?.workerName) metaChips.push(h('span.wt-office-chip', { title: `Worker: ${office.workerName}` }, h('span.wt-office-chip-k', {}, 'Worker'), h('span.wt-office-chip-v', {}, office.workerName)));
+  if (office?.role) metaChips.push(h('span.wt-office-chip', { title: `Role: ${office.role}` }, h('span.wt-office-chip-k', {}, 'Role'), h('span.wt-office-chip-v', {}, office.role)));
+  if (office?.model) metaChips.push(h('span.wt-office-chip', { title: `Model: ${office.model}` }, h('span.wt-office-chip-k', {}, 'Model'), h('span.wt-office-chip-v', {}, office.model)));
+  if (office?.branch) metaChips.push(h('span.wt-office-chip', { title: `Branch: ${office.branch}` }, h('span.wt-office-chip-k', {}, 'Branch'), h('code.wt-office-chip-v', {}, office.branch)));
+  if (office?.cardTitle) metaChips.push(h('span.wt-office-chip', { title: office.cardTitle }, h('span.wt-office-chip-k', {}, 'Card'), h('span.wt-office-chip-v', {}, office.cardTitle)));
+
+  const row = toolRow({
+    id: action.id,
+    scope: ctx.owner.id,
+    toggles: ctx.userToggles,
+    open: !!ctx.toolsOpen,
+    onLayoutChange: ctx.onLayoutChange,
+    icon: action.icon ?? (group === 'whiteboard' ? 'whiteboard' : group === 'visit' ? 'visit' : 'office'),
+    verb: mcp?.toolLabel ?? action.verb ?? action.title,
+    subject: office?.summary ?? office?.cardTitle ?? mcp?.primaryArg ?? action.subject ?? action.detail,
+    state,
+    failedLabel: action.failedLabel,
+    inlineSubtitle: badgeCluster,
+    headerAlways: headerActions.length ? h('span.wt-tr-actions', {}, ...headerActions) : null,
+    dense: nested,
+    body: () => h('div.wt-tool-body.wt-office-body', {}, metaChips.length ? h('div.wt-office-chips', {}, ...metaChips) : null, ...mcpResultSections(action, entry, ctx)),
+    testId: 'office-mcp-row',
+  });
+  row.classList.add('wt-tr-office', `is-office-${group}`);
+  return row;
+}
+
+function genericMcpRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, nested: boolean): HTMLElement {
+  const mcp = action.mcp!;
+  const state = rowState(action, rowLive, ctx.live?.(action.id));
+  const row = toolRow({
+    id: action.id,
+    scope: ctx.owner.id,
+    toggles: ctx.userToggles,
+    open: !!ctx.toolsOpen,
+    onLayoutChange: ctx.onLayoutChange,
+    icon: action.icon ?? 'mcp',
+    verb: mcp.toolLabel,
+    subject: mcp.primaryArg ?? action.subject ?? action.detail,
+    state,
+    failedLabel: action.failedLabel,
+    inlineSubtitle: h('span.wt-mcp-pill-badge', { title: mcp.server }, mcp.serverLabel),
+    dense: nested,
+    body: () => h('div.wt-tool-body.wt-mcp-body', {}, ...mcpResultSections(action, entry, ctx)),
+    testId: 'mcp-row',
+  });
+  row.classList.add('wt-tr-mcp');
+  return row;
+}
+
 function genericRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, asking: boolean, nested: boolean): HTMLElement {
   const state = rowState(action, rowLive, ctx.live?.(action.id));
   const name = action.icon;
@@ -410,6 +522,8 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     if (card === 'change') return changeRows(action, entry, ctx, row.live, nested);
     if (card === 'command') return [executeRow(action, entry, ctx, row.live, nested)];
     if (card === 'delegate') return [taskRow(action, entry, ctx, row.live, nested)];
+    if (card === 'office' || action.mcp?.office) return [officeMcpRow(action, entry, ctx, row.live, nested)];
+    if (action.mcp) return [genericMcpRow(action, entry, ctx, row.live, nested)];
     return [genericRow(action, entry, ctx, row.live, asking, nested)];
   };
 

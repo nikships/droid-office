@@ -3,6 +3,7 @@ import { isAsleep, workerActivity } from '../../shared/status';
 import { sshWhere } from '../../shared/factory-cloud';
 import { missionAgent, ORCHESTRATOR_ID } from '../../shared/mission-control';
 import { draftKey } from '../browser-session';
+import { isDaemonRuntime, isHandingOff } from '../daemon-rpc';
 import { orchestratorBlockedFor } from '../dashboard-guest';
 import { WHITEBOARD_PANE_ID, type PaneView } from '../dashboard-workspace';
 import { botLine, ORCHESTRATOR_EXAMPLES, ORCHESTRATOR_PITCH, orchestratorBlocked, orchestratorMessage, orchestratorSettingsPane, orchestratorStarted } from '../mission';
@@ -16,6 +17,7 @@ import { orchestratorHeroBus } from '../ui/svg/orchestrator-mark';
 import type { InlineTerminalHandle } from '../ui/terminal';
 import type { InlineWhiteboardHandle } from '../ui/whiteboard';
 import { mountWorkerThread, type WorkerThread } from '../ui/worker-thread';
+import { openRuntimeHandoffModal } from '../ui/worker-thread/handoff-modal';
 import { workerKind as kind } from '../worker-words';
 import { lines, renderPreview } from './screen';
 import { statusDot, workerDot } from './status';
@@ -95,8 +97,8 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     if (w.remote) return 'info';
     // Before its first prompt, or asleep, the Orchestrator has no terminal: its Thread is where a prompt starts it.
     if (w.id === ORCHESTRATOR_ID) return tty && view === 'terminal' && orchestratorAwake(host.mission()) ? 'terminal' : 'thread';
-    // A cloud worker has no terminal here. An SSH worker has a PTY but no local transcript.
-    if (w.cloud) return 'thread';
+    // A cloud worker has no terminal here. Daemon workers always stay in Thread until handed off to PTY.
+    if (w.cloud || isDaemonRuntime(w) || isHandingOff(w)) return 'thread';
     if (w.ssh) return tty && !isAsleep(w.status) ? 'terminal' : 'info';
     if (w.kind === 'agent' && (view === 'thread' || !tty)) return 'thread';
     return tty && !isAsleep(w.status) ? 'terminal' : 'info';
@@ -171,6 +173,16 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
           w.cloud || !tty
             ? undefined
             : () => {
+                const latest = host.worker(w.id) ?? w;
+                if (isDaemonRuntime(latest)) {
+                  openRuntimeHandoffModal({
+                    net: host.net,
+                    worker: latest,
+                    to: 'pty',
+                    onSuccess: () => host.setView(latest.id, 'terminal'),
+                  });
+                  return;
+                }
                 if (!orchestrator || orchestratorAwake(host.mission())) host.setView(w.id, 'terminal');
               },
         ...(tty ? {} : { noTerminal: true }),
