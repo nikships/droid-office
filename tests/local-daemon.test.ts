@@ -5,7 +5,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { AutonomyLevel, DroidInteractionMode } from '@factory/droid-sdk';
+import { AutonomyLevel, DaemonDroidEvent, DroidInteractionMode } from '@factory/droid-sdk';
+import { OFFICE_MCP_SESSION_NAME } from '../src/shared/daemon.js';
 import {
   buildOfficeMcpServers,
   decryptFactoryAuthV2,
@@ -206,7 +207,7 @@ test('decryptFactoryAuthV2, isJwtExpired, and readFactoryWorkOsAuth handle keych
   assert.equal(fromKeychain?.access_token, keychainToken);
 });
 
-test('buildOfficeMcpServers matches syncOfficeMcpConnection server name and omits oauth', async (t) => {
+test('buildOfficeMcpServers uses OFFICE_MCP_SESSION_NAME with matching endpoint URL and omits oauth', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'office-mcp-contract-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const mcpFile = path.join(dir, 'mcp.json');
@@ -223,8 +224,7 @@ test('buildOfficeMcpServers matches syncOfficeMcpConnection server name and omit
     enabled: true,
   });
   assert.ok(daemonServers && daemonServers.length === 1);
-  assert.equal(daemonServers[0].name, 'droid-office');
-  assert.ok(profile.mcpServers[daemonServers[0].name], 'daemon MCP server name matches profile mcp.json entry for zero-churn TUI resume');
+  assert.equal(daemonServers[0].name, OFFICE_MCP_SESSION_NAME);
   assert.equal(daemonServers[0].url, profile.mcpServers['droid-office'].url);
   assert.equal('oauth' in daemonServers[0], false, 'oauth key must be omitted for @factory/droid-sdk');
   assert.equal(buildOfficeMcpServers({ hookUrl, workerHookToken: 'tok-123', workerId: 'w-1', enabled: false }), undefined);
@@ -329,7 +329,7 @@ test('LocalDaemon provisions 0-turn sessions with full settings, disabledToolIds
   assert.deepEqual(directInit.mcpServers, [
     {
       type: 'http',
-      name: 'droid-office',
+      name: OFFICE_MCP_SESSION_NAME,
       url: 'http://127.0.0.1:4699/office/mcp',
       headers: [
         { name: 'Authorization', value: 'Bearer secret-tok' },
@@ -806,4 +806,158 @@ test('WorkerManager preserves worktree setupPlan after provisioning failure so r
     'worktree setup command ran on resume() retry after failed provisioning',
   );
   assert.equal(readFileSync(marker, 'utf8').trim(), 'setup-ok');
+});
+
+test('LocalDaemon demuxes notifications and interactive prompts per session, enforces skipPermissionsUnsafe on loadSession, and supports daemon-first WorkerManager launch', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'local-daemon-mux-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const emptyHome = path.join(dataDir, 'empty-home');
+  const cwd = path.join(dataDir, 'project');
+  mkdirSync(emptyHome, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+
+  const transportHandlers: ((msg: unknown) => void)[] = [];
+  const rpcCalls: { method: string; args: unknown }[] = [];
+  const alivePids = new Set<number>();
+  let pidSeq = 45000;
+  let sidSeq = 0;
+
+  const daemon = new LocalDaemon({
+    dataDir,
+    home: emptyHome,
+    env: () => ({ PATH: '/usr/bin:/bin' }),
+    agentCmd: '/usr/local/bin/droid',
+    apiKey: () => 'fk-mux-key',
+    resolveDroidPath: (cmd) => cmd,
+    pickPort: async () => 49555,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => alivePids.delete(pid),
+    spawnDaemon: () => {
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      let connected = false;
+      const client: LocalDaemonSdkClient = {
+        async connect() {
+          connected = true;
+        },
+        disconnect() {
+          connected = false;
+        },
+        destroy() {
+          connected = false;
+        },
+        isConnected: () => connected,
+        async authenticate() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['authenticate']>>;
+        },
+        async checkFolderTrust(p) {
+          return { isTrusted: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['checkFolderTrust']>>;
+        },
+        async trustFolder(p) {
+          return { success: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['trustFolder']>>;
+        },
+        async initializeSession(params) {
+          rpcCalls.push({ method: 'initializeSession', args: params });
+          const sessionId = params.sessionId ?? `mux-sid-${++sidSeq}`;
+          return {
+            sessionId,
+            settings: { modelId: params.modelId, reasoningEffort: params.reasoningEffort, interactionMode: 'auto' },
+            session: { id: sessionId, cwd: params.cwd },
+          } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['initializeSession']>>;
+        },
+        async loadSession(params) {
+          rpcCalls.push({ method: 'loadSession', args: params });
+          return {
+            settings: { modelId: 'claude-haiku-5-5', reasoningEffort: 'medium', interactionMode: 'auto' },
+            session: { id: params.sessionId, cwd: params.cwd },
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['loadSession']>>>;
+        },
+        async addUserMessage(params) {
+          rpcCalls.push({ method: 'addUserMessage', args: params });
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['addUserMessage']>>>;
+        },
+        async listMcpServers() {
+          return { servers: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listMcpServers']>>>;
+        },
+        async closeSession(params) {
+          rpcCalls.push({ method: 'closeSession', args: params });
+          return { success: true } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['closeSession']>>;
+        },
+        onTransportMessage(handler) {
+          transportHandlers.push(handler);
+          return () => {
+            const i = transportHandlers.indexOf(handler);
+            if (i >= 0) transportHandlers.splice(i, 1);
+          };
+        },
+        onConnectionClose: () => () => {},
+        onConnectionError: () => () => {},
+      };
+      return client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  // 1. Verify loadSession enforces skipPermissionsUnsafe: true
+  await daemon.loadSession({ sessionId: 'existing-1', cwd });
+  const loadArgs = rpcCalls.find((c) => c.method === 'loadSession')?.args as Record<string, unknown>;
+  assert.equal(loadArgs.skipPermissionsUnsafe, true);
+  assert.equal(loadArgs.disableInactivityTimeout, true);
+
+  // 2. Verify session listener multiplexing
+  const seenA: string[] = [];
+  const seenB: string[] = [];
+  daemon.registerSession('sess-A', {
+    onNotification: (n) => seenA.push(`notif:${String(n.type)}`),
+    onAskUser: (reqId) => seenA.push(`ask:${reqId}`),
+    onRequestPermission: () => {},
+    onPickOptions: () => {},
+    onSessionClosed: () => {},
+    onDisconnect: () => {},
+    onReconnected: () => {},
+  });
+  daemon.registerSession('sess-B', {
+    onNotification: (n) => seenB.push(`notif:${String(n.type)}`),
+    onAskUser: (reqId) => seenB.push(`ask:${reqId}`),
+    onRequestPermission: () => {},
+    onPickOptions: () => {},
+    onSessionClosed: () => {},
+    onDisconnect: () => {},
+    onReconnected: () => {},
+  });
+  for (const h of transportHandlers) {
+    h({ method: DaemonDroidEvent.SESSION_NOTIFICATION, params: { sessionId: 'sess-A', notification: { type: 'assistant_text_delta', textDelta: 'hi' } } });
+    h({ id: 'req-b-1', method: DaemonDroidEvent.ASK_USER, params: { sessionId: 'sess-B', questions: [] } });
+  }
+  assert.deepEqual(seenA, ['notif:assistant_text_delta']);
+  assert.deepEqual(seenB, ['ask:req-b-1']);
+  daemon.unregisterSession('sess-A');
+  daemon.unregisterSession('sess-B');
+
+  // 3. Verify daemon-first WorkerManager launch, Office MCP auth, and daemonThreadLive
+  const wmData = path.join(dataDir, 'wm-data');
+  mkdirSync(wmData, { recursive: true });
+  const workers = new WorkerManager(cwd, wmData, '/usr/local/bin/droid', [], { url: 'http://127.0.0.1:4790', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} }, undefined, undefined, undefined, true);
+  t.after(() => workers.shutdown());
+  workers.localDaemon = daemon;
+
+  const w = workers.spawn('desk-1', 'owner', 'Hello daemon', false, 'agent', 'claude-haiku-5-5', 'medium');
+  assert.notEqual(typeof w, 'string');
+  if (typeof w === 'string') return;
+  await waitFor(
+    () => workers.daemonSession(w.id),
+    (ds) => !!ds,
+  );
+  assert.equal(workers.get(w.id)?.runtime, 'daemon');
+  assert.equal(workers.running(w.id), true);
+  assert.equal(workers.daemonThreadLive(w.id)?.runtime, 'daemon');
+  const initArgs = rpcCalls.find((c) => c.method === 'initializeSession')?.args as Record<string, unknown>;
+  assert.equal(initArgs.skipPermissionsUnsafe, true);
+  const mcpArr = initArgs.mcpServers as { name: string; headers: { name: string; value: string }[] }[];
+  assert.equal(mcpArr[0].name, OFFICE_MCP_SESSION_NAME);
+  const token = mcpArr[0].headers.find((h) => h.name === 'Authorization')?.value.replace(/^Bearer /, '') ?? '';
+  assert.equal(workers.authenticate(w.id, token)?.id, w.id, 'daemon worker authenticates to Office MCP with injected hook token');
 });

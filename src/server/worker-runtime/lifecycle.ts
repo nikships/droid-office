@@ -12,10 +12,13 @@ import type { WorkerDelivery } from './delivery.js';
 import { type WorkerHookSpool, SPOOL_RECHECK_MS } from './hook-transport.js';
 import { truncate } from './activity.js';
 
+import type { LocalDaemon } from '../local-daemon.js';
 import { CARRY_ON_PROMPT, type WorkerEvents } from './contracts.js';
 import { lostMessage, clockWork } from './clock-and-banners.js';
 
 interface LifecycleDependencies {
+  readonly reattachDaemon: (w: Worker, sessionId: string) => Promise<void>;
+  readonly localDaemon: () => LocalDaemon | undefined;
   readonly adopt: (
     w: Worker,
     adopted: Adopted,
@@ -71,6 +74,16 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     if (ctx.closing()) return;
     await ctx.host.connect();
     if (ctx.closing()) return;
+    const daemon = ctx.localDaemon();
+    let openedDaemonIds: Set<string> | undefined;
+    if (daemon && [...ctx.workers.values()].some((w) => !w.info.remote && !w.saved && w.info.kind === 'agent' && !w.info.ssh && w.info.runtime === 'daemon' && w.info.sessionId)) {
+      try {
+        const opened = await daemon.listOpenedSessions();
+        openedDaemonIds = new Set(opened.map((s) => s.sessionId));
+      } catch {
+        openedDaemonIds = undefined;
+      }
+    }
     await Promise.all(
       [...ctx.workers.values()].map(async (w) => {
         if (w.info.remote) return;
@@ -86,9 +99,19 @@ export function createLifecycle(ctx: LifecycleDependencies) {
             // Notices from the last office: typed in if it's at rest by now, else handed over by its hooks.
             ctx.delivery.flushOutbox(w);
           }
+          return;
+        }
+        if (daemon && w.info.kind === 'agent' && !w.info.ssh && w.info.runtime === 'daemon' && w.info.sessionId && openedDaemonIds?.has(w.info.sessionId)) {
+          try {
+            await ctx.reattachDaemon(w, w.info.sessionId);
+            w.interrupted = false;
+            return;
+          } catch {
+            // fall through to normal wake/resume
+          }
         }
         // A process that didn't make it: its spooled hooks are about a turn that's over.
-        else rmSync(ctx.spool.file(w.info.id), { force: true });
+        rmSync(ctx.spool.file(w.info.id), { force: true });
       }),
     );
     // A hook that failed while this office was coming up (before its worker was picked back up) spooled meanwhile.
@@ -115,7 +138,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
     if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (w.pty || w.sshPreparing || w.provisioning) return 'Worker is already running';
+    if (w.pty || w.daemonSession || w.sshPreparing || w.provisioning) return 'Worker is already running';
     const modelError = w.info.kind === 'agent' ? ctx.modelGate(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (ctx.checkLost(w, true)) return lostMessage(w.info);
@@ -141,8 +164,11 @@ export function createLifecycle(ctx: LifecycleDependencies) {
   function halt(id: string): boolean {
     const w = ctx.workers.get(id);
     const proc = w?.pty;
-    if (!w || (!proc && !w.provisioning)) return false;
+    const daemonSession = w?.daemonSession;
+    if (!w || (!proc && !daemonSession && !w.provisioning)) return false;
     w.pty = undefined;
+    w.daemonSession = undefined;
+    w.setupRunner?.cancel();
     if (w.provisioning) {
       w.provisioning = false;
       w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
@@ -157,6 +183,9 @@ export function createLifecycle(ctx: LifecycleDependencies) {
       proc?.kill();
     } catch {
       // already gone
+    }
+    if (daemonSession) {
+      void daemonSession.close({ preserveEmptyDraft: true });
     }
     clockWork(w.info, 'exited');
     w.info.status = 'exited';
@@ -177,7 +206,11 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     ctx.subscribers.delete(id);
     ctx.viewers.delete(id);
     const proc = w.pty;
+    const daemonSession = w.daemonSession;
     w.pty = undefined;
+    w.daemonSession = undefined;
+    w.setupRunner?.dispose();
+    w.setupRunner = undefined;
     w.provisioning = false;
     w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -188,6 +221,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     } catch {
       // already gone
     }
+    if (daemonSession) void daemonSession.close();
     w.term?.dispose();
     ctx.scrollback.remove(id);
     ctx.drops.remove(id);
@@ -199,7 +233,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
 
   /** Starts every worker that isn't running: nobody should be found asleep at their desk. */
   function wakeAll() {
-    for (const w of ctx.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+    for (const w of ctx.workers.values()) if (!w.pty && !w.daemonSession && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
   }
 
   /** Normal hits only open terminals in the client. A fully charged shot dismisses immediately. */
@@ -254,7 +288,11 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     ctx.subscribers.delete(id);
     ctx.viewers.delete(id);
     const proc = w.pty;
+    const daemonSession = w.daemonSession;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
+    w.daemonSession = undefined;
+    w.setupRunner?.dispose();
+    w.setupRunner = undefined;
     w.provisioning = false;
     w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -265,6 +303,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     } catch {
       // already gone
     }
+    if (daemonSession) void daemonSession.close();
     w.term?.dispose();
     ctx.scrollback.remove(id);
     ctx.drops.remove(id);
@@ -310,6 +349,12 @@ export function stopWorkerTerminals(workers: Iterable<Worker>, keep: boolean, sa
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);
+    w.setupRunner?.cancel();
+    if (w.daemonSession) {
+      if (keep) w.daemonSession.detach();
+      else void w.daemonSession.close();
+      w.daemonSession = undefined;
+    }
     // Before the process goes, so the next office shows what it was doing, not how it was stopped.
     if (w.unsaved) saveScrollback(w);
     if (keep && w.pty?.id) continue;

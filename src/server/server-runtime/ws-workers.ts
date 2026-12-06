@@ -56,7 +56,7 @@ export function createWorkersHandler({
 }: WorkersDependencies) {
   const handleWorkers: WsDomain = (action, msg) => {
     const { c, who, here, done, refuse, stop, defer, auditOutcome } = action;
-    const { handleWorkerQueue, handleWorkerRewind, handleWorkerSetting, handleWorkerSide } = threadActions(action);
+    const { handleWorkerQueue, handleWorkerRewind, handleWorkerSetting, handleWorkerSide, handleWorkerHandoff, handleWorkerDaemon } = threadActions(action);
     switch (msg.t) {
       case 'worker.spawn': {
         const images = imageIds(msg.images);
@@ -531,12 +531,49 @@ export function createWorkersHandler({
         break;
       }
       case 'worker.interrupt': {
-        // Droid's own cancel key. A cloud worker's interrupt is answered by factory/cloud.ts above.
+        // Droid's own cancel key (or daemon interruptSession RPC). A cloud worker's interrupt is answered by factory/cloud.ts above.
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
         if (w.info.kind !== 'agent') return done(`${w.info.name} is a shell: there is no turn to stop`);
+        const ds = w.floor.workers.daemonSession(w.wid);
+        if (ds) {
+          defer();
+          void ds.interrupt().then(
+            () => done(undefined, w.wid),
+            (err: unknown) => done(err instanceof Error ? err.message : String(err), w.wid),
+          );
+          break;
+        }
         if (!w.floor.workers.write(w.wid, '\u001b')) return done(`${w.info.name} is not running. Nothing was stopped.`);
         done();
+        break;
+      }
+      case 'worker.handoff': {
+        const w = worker(msg.workerId);
+        handleWorkerHandoff(w ? { wid: w.wid, workers: w.floor.workers } : undefined, msg);
+        break;
+      }
+      case 'worker.daemon.settings':
+      case 'worker.daemon.prompt_reply':
+      case 'worker.daemon.queue':
+      case 'worker.daemon.context':
+      case 'worker.daemon.compact':
+      case 'worker.daemon.rewind_info':
+      case 'worker.daemon.rewind':
+      case 'worker.daemon.mcp_list':
+      case 'worker.daemon.mcp_toggle':
+      case 'worker.daemon.mcp_tools':
+      case 'worker.daemon.mcp_tool_toggle':
+      case 'worker.daemon.mcp_auth':
+      case 'worker.daemon.mcp_manage':
+      case 'worker.daemon.skills_list':
+      case 'worker.daemon.skill_toggle':
+      case 'worker.daemon.commands_list':
+      case 'worker.daemon.rename':
+      case 'worker.daemon.kill_bg':
+      case 'worker.daemon.retry_setup': {
+        const w = worker(msg.workerId);
+        handleWorkerDaemon(w ? { wid: w.wid, workers: w.floor.workers } : undefined, msg);
         break;
       }
       case 'term.input': {

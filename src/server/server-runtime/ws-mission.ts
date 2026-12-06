@@ -42,7 +42,7 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
     const interruptOrchestrator = () => done(orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.');
     if (workerTarget) {
       const orch = orchestrator.workers;
-      const { handleWorkerQueue, handleWorkerRewind, handleWorkerSetting, handleWorkerSide } = threadActions(action);
+      const { handleWorkerQueue, handleWorkerRewind, handleWorkerSetting, handleWorkerSide, handleWorkerHandoff, handleWorkerDaemon } = threadActions(action);
       switch (msg.t) {
         case 'worker.attach': {
           // Guests have no terminal stream: they open the Orchestrator for its Thread.
@@ -136,6 +136,28 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
           return handleWorkerSetting(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined, msg);
         case 'worker.side':
           return handleWorkerSide(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined);
+        case 'worker.handoff':
+          return handleWorkerHandoff(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined, msg);
+        case 'worker.daemon.settings':
+        case 'worker.daemon.prompt_reply':
+        case 'worker.daemon.queue':
+        case 'worker.daemon.context':
+        case 'worker.daemon.compact':
+        case 'worker.daemon.rewind_info':
+        case 'worker.daemon.rewind':
+        case 'worker.daemon.mcp_list':
+        case 'worker.daemon.mcp_toggle':
+        case 'worker.daemon.mcp_tools':
+        case 'worker.daemon.mcp_tool_toggle':
+        case 'worker.daemon.mcp_auth':
+        case 'worker.daemon.mcp_manage':
+        case 'worker.daemon.skills_list':
+        case 'worker.daemon.skill_toggle':
+        case 'worker.daemon.commands_list':
+        case 'worker.daemon.rename':
+        case 'worker.daemon.kill_bg':
+        case 'worker.daemon.retry_setup':
+          return handleWorkerDaemon(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined, msg);
         default:
           return done('The Orchestrator works from Mission Control: it has no desk, worktree or changes of its own.');
       }

@@ -30,7 +30,14 @@ export class WorkerDelivery {
 
   cancelTurn(id: string): boolean {
     const w = this.context.get(id);
-    if (!w?.pty || !w.term || w.info.kind !== 'agent' || w.info.status !== 'working') return false;
+    if (w?.info.kind !== 'agent') return false;
+    if (w.daemonSession) {
+      if (!w.daemonSession.isBusy() && w.info.status !== 'working') return false;
+      w.cancelAt = Date.now();
+      void w.daemonSession.interrupt().catch(() => {});
+      return true;
+    }
+    if (!w.pty || !w.term || w.info.status !== 'working') return false;
     if (readDroidScreen(screenRows(w.term)) !== 'busy') return false;
     w.pty.write('\x1b');
     w.cancelAt = Date.now();
@@ -46,10 +53,19 @@ export class WorkerDelivery {
   prompt(id: string, text: string, images?: readonly string[], queue = false): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
-    if (!w.pty) return 'Worker is not running';
+    if (!w.pty && !w.daemonSession) return 'Worker is not running';
     const typed = text.replace(/\r\n?/g, '\n').trim();
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return 'Empty prompt';
+    if (w.daemonSession) {
+      const shown = withoutReminders(typed) || 'See the attached images';
+      w.info.activity = truncate(shown, 80);
+      this.context.notePrompt(w, shown);
+      w.info.lastInputAt = Date.now();
+      this.context.update(w);
+      void w.daemonSession.sendPrompt(clean, { queue }).catch(() => {});
+      return undefined;
+    }
     // Droid's side chat (/btw) takes the keys while it is open: a follow-up /btw is asked in it, and
     // anything else waits for Esc to close it so it reaches the main input box.
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w.term)) : undefined;
@@ -61,7 +77,7 @@ export class WorkerDelivery {
       const pendingGroup = w.info.kind === 'agent' && w.info.status === 'working' ? (queuedTurn ? 'queued' : 'steering') : undefined;
       if (queuedTurn) w.queued++;
       const submit = ctrlEnter ? CTRL_ENTER : '\r';
-      if (side) {
+      if (side && w.pty) {
         w.pty.write('\x1b');
         setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup), 150);
       } else this.typeIn(w, clean, submit, queuedTurn, pendingGroup);
@@ -119,10 +135,19 @@ export class WorkerDelivery {
     return res;
   }
 
-  /** Pending messages waiting on `id` across the office hook outbox and Droid's TUI queue. */
+  /** Pending messages waiting on `id` across the office hook outbox and Droid's TUI or daemon queue. */
   queueState(id: string, now = Date.now()): WorkerQueueState | undefined {
     const w = this.context.get(id);
     if (w?.info.kind !== 'agent' || w.info.cloud || w.info.remote) return undefined;
+    if (w.daemonSession) {
+      const snap = w.daemonSession.queueSnapshot();
+      const items: QueuedMessageItem[] = [
+        ...snap.steering.map((item, idx) => ({ index: idx + 1, text: item.text, preview: false, moreLines: 0, source: 'droid' as const, delivery: 'steering' as const })),
+        ...snap.queued.map((item, idx) => ({ index: snap.steering.length + idx + 1, text: item.text, preview: false, moreLines: 0, source: 'droid' as const, delivery: 'after_turn' as const })),
+        ...w.outbox.map((text, idx) => ({ index: snap.steering.length + snap.queued.length + idx + 1, text, preview: false, moreLines: 0, source: 'outbox' as const, delivery: 'next_step' as const })),
+      ];
+      return { count: items.length, items, moreSteering: 0, moreQueued: 0 };
+    }
     const { count, items, moreSteering, moreQueued } = this.resolvedQueue(w, now);
     return { count, items, moreSteering, moreQueued };
   }
@@ -137,6 +162,26 @@ export class WorkerDelivery {
     if (w.info.status === 'starting') return { error: `${w.info.name} is still starting up: try again in a few seconds` };
     if (w.info.status === 'needs_input') {
       return { error: `${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there` };
+    }
+    if (w.daemonSession) {
+      const typed = text.replace(/\r\n?/g, '\n').trim();
+      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+      if (!clean) return { error: 'Empty prompt' };
+      let interrupted = false;
+      if (w.daemonSession.isBusy() || w.info.status === 'working') {
+        try {
+          await w.daemonSession.interrupt();
+          interrupted = true;
+        } catch {
+          // continue sending prompt
+        }
+        const deadline = Date.now() + 1500;
+        while (Date.now() < deadline && w.daemonSession?.isBusy()) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 40));
+        }
+      }
+      const error = this.prompt(id, text, images, false);
+      return { ...(error ? { error } : {}), ...(interrupted ? { interrupted: true } : {}) };
     }
     if (!w.pty) {
       const typed = text.replace(/\r\n?/g, '\n').trim();
@@ -180,6 +225,34 @@ export class WorkerDelivery {
     if (!w) return { error: 'No such worker', cleared: [], remaining: empty };
     if (w.info.kind === 'shell') return { error: `${w.info.name} is a shell: shells have no Droid message queue`, cleared: [], remaining: empty };
     if (w.info.cloud || w.info.remote) return { error: `${w.info.name} runs remotely and has no local message queue`, cleared: [], remaining: empty };
+    if (w.daemonSession) {
+      const snap = w.daemonSession.queueSnapshot();
+      const allDaemon = [...snap.steering.map((item) => ({ ...item, delivery: 'steering' as const })), ...snap.queued.map((item) => ({ ...item, delivery: 'after_turn' as const }))];
+      if (index !== undefined) {
+        const target = allDaemon[index - 1];
+        if (!target) {
+          const outIdx = index - 1 - allDaemon.length;
+          if (outIdx >= 0 && outIdx < w.outbox.length) {
+            const [text] = w.outbox.splice(outIdx, 1);
+            this.context.persist();
+            return { cleared: [{ index, text, preview: false, moreLines: 0, source: 'outbox', delivery: 'next_step' }], remaining: this.queueState(id) ?? empty };
+          }
+          return { error: `No queued message #${index} on ${w.info.name}`, cleared: [], remaining: this.queueState(id) ?? empty };
+        }
+        try {
+          await w.daemonSession.resolveQueue(target.requestId, 'delete');
+          return { cleared: [{ index, text: target.text, preview: false, moreLines: 0, source: 'droid', delivery: target.delivery }], remaining: this.queueState(id) ?? empty };
+        } catch (err) {
+          return { error: err instanceof Error ? err.message : String(err), cleared: [], remaining: this.queueState(id) ?? empty };
+        }
+      }
+      const cleared = this.queueState(id)?.items ?? [];
+      for (const item of allDaemon) {
+        await w.daemonSession.resolveQueue(item.requestId, 'delete').catch(() => {});
+      }
+      if (this.takeOutbox(w).length) this.context.persist();
+      return { cleared, remaining: this.queueState(id) ?? empty };
+    }
     const current = this.resolvedQueue(w);
     if (index !== undefined) {
       if (!current.resolved.length) return { error: `${w.info.name} has no queued messages to clear`, cleared: [], remaining: this.queueState(id) ?? empty };
@@ -287,6 +360,44 @@ export class WorkerDelivery {
     }
     if (w.info.status === 'needs_input') {
       return failWithPending(`${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there`);
+    }
+    if (w.daemonSession) {
+      const snap = w.daemonSession.queueSnapshot();
+      const allDaemon = [...snap.steering.map((item) => ({ ...item, delivery: 'steering' as const })), ...snap.queued.map((item) => ({ ...item, delivery: 'after_turn' as const }))];
+      if (!allDaemon.length) return failWithPending(`${w.info.name} has no queued messages to promote`, []);
+      const targets =
+        opts.index !== undefined
+          ? allDaemon[opts.index - 1]
+            ? [{ ...allDaemon[opts.index - 1], idx: opts.index }]
+            : []
+          : opts.all
+            ? allDaemon.map((item, idx) => ({ ...item, idx: idx + 1 })).filter((it) => opts.urgent || it.delivery === 'after_turn')
+            : (() => {
+                const pos = allDaemon.findIndex((it) => it.delivery === 'after_turn');
+                const i = pos >= 0 ? pos : 0;
+                return [{ ...allDaemon[i], idx: i + 1 }];
+              })();
+      if (!targets.length) return failWithPending(`No queued message matching selection on ${w.info.name}`, []);
+      const plainItems: QueuedMessageItem[] = targets.map((t) => ({ index: t.idx, text: t.text, preview: false, moreLines: 0, source: 'droid', delivery: t.delivery }));
+      if (opts.urgent) {
+        const joined = targets.map((t) => t.text).join('\n\n');
+        for (const t of targets) {
+          await w.daemonSession.resolveQueue(t.requestId, 'delete').catch(() => {});
+        }
+        const sent = await this.urgentPrompt(id, joined);
+        if (sent.error)
+          return failWithPending(
+            sent.error,
+            targets.map((t) => t.text),
+          );
+        return { promoted: plainItems, delivery: sent.interrupted ? 'interrupted' : 'sent', stillPending: false, remaining: this.queueState(id) ?? empty };
+      }
+      for (const t of targets) {
+        if (t.delivery === 'after_turn') {
+          await w.daemonSession.resolveQueue(t.requestId, 'steer');
+        }
+      }
+      return { promoted: plainItems, delivery: 'steering', stillPending: false, remaining: this.queueState(id) ?? empty };
     }
     const current = this.resolvedQueue(w);
     if (!current.resolved.length) return failWithPending(`${w.info.name} has no queued messages to promote`, []);
@@ -452,7 +563,14 @@ export class WorkerDelivery {
   notice(id: string, text: string, images?: readonly string[]): boolean {
     const w = this.context.get(id);
     const typed = text.replace(/\r\n?/g, '\n').trim();
-    if (!w?.pty || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working' || w.bootBlocked || w.hookVersion < HOOK_VERSION) return false;
+    if (!w || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working') return false;
+    if (w.daemonSession) {
+      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+      if (!clean) return false;
+      void w.daemonSession.sendPrompt(clean, { queue: false }).catch(() => {});
+      return true;
+    }
+    if (!w.pty || w.bootBlocked || w.hookVersion < HOOK_VERSION) return false;
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return false;
     w.outbox.push(clean);
@@ -469,7 +587,7 @@ export class WorkerDelivery {
   hold(id: string, text: string): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
-    if (!w.pty) return 'Worker is not running';
+    if (!w.pty && !w.daemonSession) return 'Worker is not running';
     const clean = text.replace(/\r\n?/g, '\n').trim();
     if (!clean) return 'Empty prompt';
     w.outbox.push(clean);

@@ -1,0 +1,207 @@
+import type { LocalDaemon } from '../local-daemon.js';
+import type { Worker } from './state.js';
+
+const INTERRUPT_WAIT_MS = 4_000;
+const PTY_EXIT_WAIT_MS = 2_500;
+const POLL_MS = 50;
+
+export type HandoffResult = { ok: true } | { ok: false; error: string; code?: string };
+
+export interface HandoffDependencies {
+  readonly localDaemon: () => LocalDaemon | undefined;
+  readonly emitUpdate: (w: Worker) => void;
+  readonly emitThreadLive: (workerId: string) => void;
+  readonly persist: () => void;
+  readonly attachDaemonSession: (w: Worker, sessionId: string) => Promise<void>;
+  readonly spawnPtyResume: (w: Worker, sessionId: string, extraEnv?: Record<string, string>) => void;
+  readonly saveScrollback: (w: Worker) => void;
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly now?: () => number;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export function createHandoffController(ctx: HandoffDependencies) {
+  const sleep = ctx.sleep ?? defaultSleep;
+  const now = ctx.now ?? Date.now;
+
+  async function waitUntil(pred: () => boolean, timeoutMs: number): Promise<boolean> {
+    const deadline = now() + timeoutMs;
+    while (now() < deadline) {
+      if (pred()) return true;
+      await sleep(POLL_MS);
+    }
+    return pred();
+  }
+
+  async function handOff(w: Worker, to: 'pty' | 'daemon', opts?: { interrupt?: boolean }): Promise<HandoffResult> {
+    const { info } = w;
+    if (info.kind !== 'agent' || info.cloud || info.ssh || info.remote) {
+      return { ok: false, error: `${info.name} is not a local Droid worker and cannot switch runtimes.` };
+    }
+    if (w.handoffLock || info.runtime === 'handing_off_to_pty' || info.runtime === 'handing_off_to_daemon') {
+      return { ok: false, error: `${info.name} is already switching runtimes.`, code: 'busy' };
+    }
+    if (!info.sessionId) {
+      return { ok: false, error: `${info.name} has no Droid session yet. Wait for it to finish starting.` };
+    }
+    const sessionId = info.sessionId;
+
+    if (to === 'pty') {
+      if (info.runtime === 'pty' && w.pty) return { ok: true };
+      return handOffToPty(w, sessionId, opts?.interrupt === true);
+    }
+    if (info.runtime === 'daemon' && w.daemonSession) return { ok: true };
+    return handOffToDaemon(w, sessionId, opts?.interrupt === true);
+  }
+
+  async function handOffToPty(w: Worker, sessionId: string, interrupt: boolean): Promise<HandoffResult> {
+    const { info } = w;
+    const session = w.daemonSession;
+    const isBusy = Boolean(session?.isBusy() || session?.hasPendingPrompt() || info.status === 'working' || info.status === 'needs_input');
+    if (isBusy) {
+      if (!interrupt) {
+        return {
+          ok: false,
+          error: `${info.name} is mid-turn. Wait for it to finish or confirm interrupting before opening Raw Terminal.`,
+          code: 'busy',
+        };
+      }
+      if (session) {
+        try {
+          await session.interrupt();
+        } catch {
+          // continue wait/close even if interrupt raced with turn end
+        }
+        await waitUntil(() => !session.isBusy() && !session.hasPendingPrompt(), INTERRUPT_WAIT_MS);
+      }
+    }
+
+    const prevRuntime = info.runtime ?? 'daemon';
+    w.handoffLock = true;
+    info.runtime = 'handing_off_to_pty';
+    ctx.emitUpdate(w);
+    ctx.emitThreadLive(info.id);
+
+    const extraEnv = ctx.localDaemon()?.handoffEnv();
+    try {
+      if (session) {
+        w.daemonSession = undefined;
+        await session.close({ preserveEmptyDraft: true });
+      }
+      w.setupRunner?.cancel();
+      info.runtime = 'pty';
+      ctx.spawnPtyResume(w, sessionId, extraEnv);
+      w.handoffLock = false;
+      ctx.emitUpdate(w);
+      ctx.emitThreadLive(info.id);
+      ctx.persist();
+      return { ok: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Roll back onto daemon if PTY resume failed.
+      try {
+        await ctx.attachDaemonSession(w, sessionId);
+        info.runtime = prevRuntime === 'pty' ? 'daemon' : prevRuntime;
+      } catch {
+        info.runtime = prevRuntime;
+      }
+      w.handoffLock = false;
+      ctx.emitUpdate(w);
+      ctx.emitThreadLive(info.id);
+      ctx.persist();
+      return { ok: false, error: `Could not open Raw Terminal for ${info.name}: ${message}` };
+    }
+  }
+
+  async function handOffToDaemon(w: Worker, sessionId: string, interrupt: boolean): Promise<HandoffResult> {
+    const { info } = w;
+    const daemon = ctx.localDaemon();
+    if (!daemon) {
+      return { ok: false, error: 'Local daemon is unavailable on this office.' };
+    }
+
+    const isBusy = info.status === 'working' || info.status === 'needs_input';
+    if (isBusy) {
+      if (!interrupt) {
+        return {
+          ok: false,
+          error: `${info.name} is mid-turn in its terminal. Wait for it to finish or confirm interrupting before returning to Thread Mode.`,
+          code: 'busy',
+        };
+      }
+      if (w.pty) {
+        w.pty.write('\x1b');
+        w.cancelAt = now();
+        await waitUntil(() => info.status !== 'working' && info.status !== 'needs_input', Math.min(INTERRUPT_WAIT_MS, 2_000));
+      }
+    }
+
+    const prevRuntime = info.runtime ?? 'pty';
+    w.handoffLock = true;
+    info.runtime = 'handing_off_to_daemon';
+    ctx.emitUpdate(w);
+    ctx.emitThreadLive(info.id);
+
+    try {
+      const proc = w.pty;
+      if (proc) {
+        if (w.unsaved) ctx.saveScrollback(w);
+        // Ask the interactive Droid TUI to exit cleanly so it flushes the session file.
+        let exited = false;
+        const exitPromise = new Promise<void>((resolve) => {
+          proc.onExit(() => {
+            exited = true;
+            resolve();
+          });
+        });
+        try {
+          proc.write('\x15/exit\r');
+        } catch {
+          // ignore write error on closing PTY
+        }
+        await Promise.race([exitPromise, sleep(PTY_EXIT_WAIT_MS)]);
+        w.pty = undefined;
+        if (!exited) {
+          try {
+            proc.kill();
+          } catch {
+            // already exited
+          }
+          await sleep(100);
+        }
+      }
+      for (const entry of w.inFlight) clearTimeout(entry.timer);
+      w.inFlight.clear();
+      clearTimeout(w.outboxTimer);
+      w.outboxTimer = undefined;
+
+      await ctx.attachDaemonSession(w, sessionId);
+      w.term?.dispose();
+      w.term = undefined;
+      w.snapshot = undefined;
+      info.runtime = 'daemon';
+      w.handoffLock = false;
+      ctx.emitUpdate(w);
+      ctx.emitThreadLive(info.id);
+      ctx.persist();
+      return { ok: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Roll back onto PTY resume so the worker is never stranded.
+      try {
+        info.runtime = prevRuntime === 'daemon' ? 'pty' : prevRuntime;
+        ctx.spawnPtyResume(w, sessionId, daemon.handoffEnv());
+      } catch {
+        info.runtime = prevRuntime;
+      }
+      w.handoffLock = false;
+      ctx.emitUpdate(w);
+      ctx.emitThreadLive(info.id);
+      ctx.persist();
+      return { ok: false, error: `Could not return ${info.name} to Thread Mode: ${message}` };
+    }
+  }
+
+  return { handOff };
+}

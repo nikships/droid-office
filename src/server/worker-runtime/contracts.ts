@@ -1,7 +1,9 @@
+import type { DaemonMcpServerInfo, DaemonMcpSummary } from '../../shared/daemon.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import type { GuestNamed } from '../../shared/guest-policy.js';
 import type { ToolRefresh } from '../hook-refresh.js';
 import type { ScreenFrame } from '../screen-frame.js';
+import type { DaemonMcpAuthPushEvent } from './daemon-session.js';
 
 /** Widescreen default PTY dimensions matching the 3D laptop's 106:63 display at 0.6:1.25 cell aspect. */
 export const DEFAULT_COLS = 136;
@@ -92,6 +94,12 @@ export interface WorkerEvents {
   checkout?(branch: string): void;
   /** A worker's tool call finished that may have changed what the office shows (see hook-refresh.ts). */
   tool?(workerId: string, refresh: ToolRefresh): void;
+  /** A daemon worker's live Thread state changed. */
+  threadLive?(workerId: string): void;
+  /** A daemon worker's MCP server list/summary updated live. */
+  daemonMcpList?(workerId: string, servers: DaemonMcpServerInfo[], summary: DaemonMcpSummary): void;
+  /** A daemon worker emitted an MCP OAuth event (`mcp_auth_required` / `mcp_auth_completed`). */
+  daemonMcpAuth?(workerId: string, event: DaemonMcpAuthPushEvent): void;
 }
 
 export interface WorkerHolds {
