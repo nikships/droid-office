@@ -455,9 +455,8 @@ test('default worker prompts omit tool recipes; explicit visit placeholders resp
   const sub = workers.spawn('desk-3', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
   if (typeof sub === 'string') return assert.fail(sub);
   await launched(sub.id);
-  for (const allowed of [/`team_board`/, /`team_note`/, /`team_report`/, /`lead_notify`/]) {
-    assert.match(systemOf(sub.id), allowed);
-  }
+  assert.match(systemOf(sub.id), /`team_report`/);
+  assert.doesNotMatch(systemOf(sub.id), /team_board|team_note|lead_notify/, 'sibling board and notes come from the tool descriptions, not the prompt');
   for (const omitted of [/visit_roster/, /team_hire/, /team_models/, /worker_model/, /team_merge/, /team_review/]) {
     assert.doesNotMatch(systemOf(sub.id), omitted, 'a subagent is never told lead or visit instructions');
   }
