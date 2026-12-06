@@ -1,6 +1,6 @@
 import type { ThreadEntry } from '../worker-thread.js';
 import { IMAGE_PLACEHOLDER } from './tool-entry.js';
-import type { ThreadModelAction, ThreadRow, ThreadTurnFile } from './types.js';
+import type { ThreadRow } from './types.js';
 
 function threadStop(reason: string): string {
   const copy: Record<string, string> = {
@@ -27,46 +27,15 @@ export function notice(entry: ThreadEntry): Extract<ThreadRow, { kind: 'notice' 
   return text ? row(text, entry.error ? 'danger' : 'quiet') : undefined;
 }
 
-const TURN_FILES = 20;
-
-/** What finished change cards changed, by file in first-changed order. A failed or unfinished edit changed nothing known. */
-function changeTotals(actions: readonly ThreadModelAction[]): { files: ThreadTurnFile[]; additions: number; deletions: number } {
-  const byPath = new Map<string, ThreadTurnFile>();
-  let additions = 0;
-  let deletions = 0;
-  for (const action of actions) {
-    if (action.card !== 'change' || action.state !== 'complete') continue;
-    for (const change of action.changes ?? []) {
-      const file = byPath.get(change.path) ?? { path: change.path, shortPath: change.shortPath, additions: 0, deletions: 0 };
-      file.additions += change.additions;
-      file.deletions += change.deletions;
-      byPath.set(change.path, file);
-      additions += change.additions;
-      deletions += change.deletions;
-    }
-  }
-  return { files: [...byPath.values()], additions, deletions };
-}
-
-/**
- * Turns run from one owner message to the next. Every diff starts closed, as Factory's file rows do; a
- * finished turn's last message or Activity says what it changed.
- */
-export function finishTurns(rows: ThreadRow[], busy: boolean): void {
-  const turns: ThreadRow[][] = [[]];
+/** Every diff starts closed, as Factory's file rows do, in every turn. */
+export function closeChangeFiles(rows: ThreadRow[]): void {
   for (const row of rows) {
-    if (row.kind === 'message' && row.role === 'user') turns.push([]);
-    else turns[turns.length - 1].push(row);
-  }
-  for (const [index, turn] of turns.entries()) {
-    const latest = index === turns.length - 1;
-    const actions = turn.flatMap((row) => (row.kind === 'activity' ? row.blocks.flatMap((block) => (block.kind === 'tools' && block.card === 'change' ? block.actions : [])) : []));
-    for (const change of actions.flatMap((action) => action.changes ?? [])) change.open = false;
-    if (latest && busy) continue;
-    const totals = changeTotals(actions);
-    let last: ThreadRow | undefined;
-    for (const row of turn) if (row.kind !== 'notice') last = row;
-    if (!totals.files.length || !last || last.kind === 'notice') continue;
-    last.turnChanges = { count: totals.files.length, additions: totals.additions, deletions: totals.deletions, files: totals.files.slice(0, TURN_FILES) };
+    if (row.kind !== 'activity') continue;
+    for (const block of row.blocks) {
+      if (block.kind !== 'tools' || block.card !== 'change') continue;
+      for (const action of block.actions) {
+        for (const change of action.changes ?? []) change.open = false;
+      }
+    }
   }
 }

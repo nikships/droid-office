@@ -604,8 +604,6 @@ object Tags {
         fun threadChangePreview(id: String) = "worker.thread.change.preview/$id"
         fun threadCardGroup(id: String) = "worker.thread.cards/$id"
         fun threadCardGroupToggle(id: String) = "worker.thread.cards.toggle/$id"
-        fun threadTurnChanges(id: String) = "worker.thread.turn.changes/$id"
-        fun threadTurnFile(id: String, index: Int) = "worker.thread.turn.file/$id/$index"
 
         // The Factory transcript shell: status line, search, message actions, composer toolbar and queue panel.
         /** The status line under a live turn; its description is the phrase it shows. */

@@ -961,7 +961,6 @@ private fun Message(
         Column(tag.then(if (offerActions) Modifier.clickable(onClick = onActions) else Modifier)) {
             val files = LocalFilePreview.current
             ThreadSelection { MarkdownText(text, streaming = streaming, onOpenPath = files?.let { it::open }, rich = true, revealBeat = revealBeat) }
-            m.turnChanges?.let { TurnChanges(m.id, it, floorDir, Modifier.padding(top = 10.dp)) }
             AnimatedVisibility(actions && offerActions) {
                 ThreadMessageActions(m.id, text, at, user = false, onQuote = onQuote, onRewind = null, modifier = Modifier.tagged(Tags.Worker.threadMessageActions(m.id)))
             }

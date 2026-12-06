@@ -961,5 +961,4 @@ test('nested Script calls record scriptId, stepId and stepText from Droid 1.25 s
       open: false,
     },
   ]);
-  assert.equal(activity.turnChanges?.count, 1);
 });

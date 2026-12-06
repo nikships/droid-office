@@ -204,18 +204,6 @@ data class ThreadToolGroup(
     val deletions: Int = 0,
 )
 
-data class ThreadTurnFile(val path: String, val shortPath: String, val additions: Int, val deletions: Int)
-
-/** What a finished turn changed, on its last message or Activity row. */
-data class ThreadTurnChanges(
-    /** Every file the turn's finished change cards changed, counted once. */
-    val count: Int,
-    val additions: Int,
-    val deletions: Int,
-    /** The first files it changed, in order. */
-    val files: List<ThreadTurnFile>,
-)
-
 data class PlanStep(val done: Boolean, val active: Boolean, val text: String)
 
 data class ActivePlan(
@@ -261,7 +249,6 @@ sealed interface ThreadRow {
         override val to: Long,
         val role: ThreadRole,
         val startsTurn: Boolean,
-        val turnChanges: ThreadTurnChanges? = null,
     ) : ThreadRow {
         override val sourceIds get() = listOf(id)
     }
@@ -286,7 +273,6 @@ sealed interface ThreadRow {
         val failed: List<ThreadFailure> = emptyList(),
         val blocks: List<ThreadBlock> = emptyList(),
         val groups: List<ThreadToolGroup> = emptyList(),
-        val turnChanges: ThreadTurnChanges? = null,
         /** The app's grouping of [blocks]; empty from an office that sends only blocks and groups. */
         val segments: List<ThreadSegment> = emptyList(),
         /** Clustered Script steps in order, present only when the Activity contains top-level Script statements. */
@@ -321,7 +307,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     to,
                     ThreadRole.of(o.str("role")) ?: return null,
                     o.bool("startsTurn") ?: false,
-                    (o["turnChanges"] as? JsonObject)?.let(::turnChanges),
                 )
                 "notice" -> ThreadRow.Notice(id, from, to, ThreadRole.of(o.str("role")) ?: return null, o.str("text").orEmpty(), NoticeTone.of(o.str("tone")) ?: return null)
                 "activity" -> ThreadRow.Activity(
@@ -338,7 +323,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     failed = (o["failed"] as? JsonArray)?.mapNotNull(::failure).orEmpty(),
                     blocks = (o["blocks"] as? JsonArray)?.mapNotNull(::block).orEmpty(),
                     groups = (o["groups"] as? JsonArray)?.mapNotNull(::group).orEmpty(),
-                    turnChanges = (o["turnChanges"] as? JsonObject)?.let(::turnChanges),
                     segments = (o["segments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                     stepSegments = (o["stepSegments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                 )
@@ -409,17 +393,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 deletions = o.int("deletions") ?: 0,
             )
         }
-
-        private fun turnChanges(o: JsonObject): ThreadTurnChanges = ThreadTurnChanges(
-            count = o.int("count") ?: 0,
-            additions = o.int("additions") ?: 0,
-            deletions = o.int("deletions") ?: 0,
-            files = (o["files"] as? JsonArray)?.mapNotNull { e ->
-                val f = e as? JsonObject ?: return@mapNotNull null
-                val path = f.str("path") ?: return@mapNotNull null
-                ThreadTurnFile(path, f.str("shortPath") ?: path, f.int("additions") ?: 0, f.int("deletions") ?: 0)
-            }.orEmpty(),
-        )
 
         private fun block(e: JsonElement): ThreadBlock? {
             val o = e as? JsonObject ?: return null
