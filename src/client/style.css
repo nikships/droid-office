@@ -28,5 +28,14 @@
 @import './styles/dashboard-questions-and-gates.css';
 @import './styles/companion-setup.css';
 @import './styles/thread-shell.css';
+@import './styles/thread-composer-luminous.css';
+@import './styles/luminous-themes/abyssal-biolume.css';
+@import './styles/luminous-themes/carbons-copy.css';
+@import './styles/luminous-themes/nightly-orbit.css';
+@import './styles/luminous-themes/neo-tokyo.css';
+@import './styles/luminous-themes/kyoto-firefly.css';
+@import './styles/luminous-themes/orbital-foundry.css';
+@import './styles/luminous-themes/astral-cathedral.css';
+@import './styles/luminous-themes/sakura-mist.css';
 @import './styles/appearance-settings.css';
 @import './styles/guest-sharing.css';

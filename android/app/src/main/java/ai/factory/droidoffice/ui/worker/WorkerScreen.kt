@@ -151,6 +151,32 @@ import kotlinx.coroutines.launch
 
 internal fun workerNowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
+/**
+ * Initial view override for a worker on mobile (`true` = Raw TTY, `false` = Thread, `null` = default).
+ * Threadable Droid workers default to Thread; shell and SSH workers always open Raw TTY, and explicit
+ * Raw TTY links or fallback drafts still open Raw TTY.
+ */
+internal fun initialWorkerTtyChoice(
+    isShell: Boolean,
+    isSsh: Boolean,
+    draft: String?,
+    initialView: WorkerLinkView?,
+): Boolean? = when {
+    isShell || isSsh -> true
+    draft != null -> true
+    initialView == WorkerLinkView.Tty -> true
+    initialView == WorkerLinkView.Thread -> false
+    else -> null
+}
+
+/** Resolves whether the worker screen currently renders Raw TTY (`true`) or Thread (`false`). */
+internal fun resolveWorkerTty(
+    isShell: Boolean,
+    isSsh: Boolean,
+    isCloud: Boolean,
+    ttyChoice: Boolean?,
+): Boolean = isShell || isSsh || (!isCloud && (ttyChoice ?: false))
+
 private val PhoneSizingSaver = Saver<PhoneSizing, List<Int>>(
     save = { listOf(it.original?.cols ?: 0, it.original?.rows ?: 0) + it.sentSizes.flatMap { size -> listOf(size.cols, size.rows) } },
     restore = { PhoneSizing(if (it[0] > 0) TermSize(it[0], it[1]) else null, it.drop(2).chunked(2).map { size -> TermSize(size[0], size[1]) }) },
@@ -298,19 +324,13 @@ fun WorkerScreen(
         val composing = live || mission
         val followTeamMember = rememberFollow(onOpenWorker)
         val screen = screens[workerId]
-        // Raw TTY unless the owner picks Thread or a link asks for it.
+        // Thread by default on mobile for threadable workers unless the owner switches to Raw TTY or a link/draft asks for it.
         val scope = rememberCoroutineScope()
         val snackbarHost = LocalSnackbar.current
         val threadable = !worker.isShell && !worker.isSsh
         // A cloud worker has no terminal here: its Thread is all there is to show.
         val cloud = worker.isCloud
-        val initialTtyChoice = when {
-            worker.isSsh -> true
-            draft != null -> true
-            initialView == WorkerLinkView.Tty -> true
-            initialView == WorkerLinkView.Thread -> false
-            else -> null
-        }
+        val initialTtyChoice = initialWorkerTtyChoice(worker.isShell, worker.isSsh, draft, initialView)
         var ttyChoice by rememberSaveable(workerId, initialView, openQuestion, launchId) { mutableStateOf<Boolean?>(initialTtyChoice) }
         // Raw TTY takes the Thread out of composition: its saved state (place, follow, what's open) and
         // its loaded feed wait here, so switching back shows the same conversation where it was left.
@@ -393,7 +413,7 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
-        val tty = worker.isSsh || (!cloud && (ttyChoice ?: true))
+        val tty = resolveWorkerTty(worker.isShell, worker.isSsh, cloud, ttyChoice)
         val terminalNav = remember(workerId, tty) { TerminalNavigation() }
         val pickView: (Boolean) -> Unit = {
             ttyChoice = it

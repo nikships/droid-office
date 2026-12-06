@@ -20,6 +20,13 @@ internal val NightlyOrbit = Artwork(
     accent = Color(0xFFA97BFF), accent2 = Color(0xFFFF7A45), line = Color(0xFFD9CCFF), glass = .72f,
     terminal = TerminalInk("#f1eeff", "#a97bff", "#05031a", "#33245c"),
     speed = .6f, stage = starfield(),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF050312), core = Color(0xFFA97BFF), mid = Color(0xFF8D9EFF), hi = Color(0xFFA3C4FF),
+        mix = Color(0xFFFF88B8), accent2 = Color(0xFFFF7A45), incandescent = Color(0xFFFFE9DC),
+        stop = Color(0xFFFF5268), stopHi = Color(0xFFFF79B0),
+        rimStops = listOf(Color(0x8A5C3EB8), Color(0xD6A97BFF), Color(0xCC8D9EFF), Color(0xD6A3C4FF), Color(0xDBFF88B8), Color(0xD1FF7A45), Color(0x5CFFB48B)),
+        bloomStops = listOf(Color(0x855C3EB8), Color(0xFFA97BFF), Color(0xFF8D9EFF), Color(0xFFA3C4FF), Color(0xFFFF88B8), Color(0xFFFF7A45), Color(0x57FFB48B)),
+    ),
 )
 
 private data class Star(

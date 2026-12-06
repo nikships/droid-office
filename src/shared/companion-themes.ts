@@ -3,6 +3,18 @@
 // shader. OG is the companion as it always looked and changes nothing; every other theme is turned
 // into CSS custom properties by companionThemeVars.
 
+import { ABYSSAL_BIOLUME_LUMINOUS } from './luminous-themes/abyssal-biolume.js';
+import { ASTRAL_CATHEDRAL_LUMINOUS } from './luminous-themes/astral-cathedral.js';
+import { CARBONS_COPY_LUMINOUS } from './luminous-themes/carbons-copy.js';
+import { KYOTO_FIREFLY_LUMINOUS } from './luminous-themes/kyoto-firefly.js';
+import { NEO_TOKYO_LUMINOUS } from './luminous-themes/neo-tokyo.js';
+import { NIGHTLY_ORBIT_LUMINOUS } from './luminous-themes/nightly-orbit.js';
+import { ORBITAL_FOUNDRY_LUMINOUS } from './luminous-themes/orbital-foundry.js';
+import { SAKURA_MIST_LUMINOUS } from './luminous-themes/sakura-mist.js';
+import type { ThemeLuminous } from './luminous-themes/types.js';
+
+export type { ThemeLuminous };
+
 /** The WebGL overlays a backdrop can run (theme-stage.ts in the client draws them). */
 export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'petals', 'rain'] as const;
 export type ThemeShader = (typeof THEME_SHADERS)[number];
@@ -66,6 +78,8 @@ export interface CompanionTheme {
   backdrop: ThemeBackdrop;
   terminal: ThemeTerminal;
   immersive?: ImmersiveTheme;
+  /** Per-theme Luminous Design Language composer tokens (omitted on OG). */
+  luminous?: ThemeLuminous;
 }
 
 const overlay = (shader: ThemeShader, colors: readonly string[], opts: Partial<Omit<ThemeStageSpec, 'shader' | 'colors'>> = {}): ThemeStageSpec => ({
@@ -126,6 +140,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#ff975d',
       imprint: '"CC—01     /     CARBON SERIES" / ""',
     },
+    luminous: CARBONS_COPY_LUMINOUS,
   },
   {
     id: 'nightly-orbit',
@@ -156,6 +171,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#ffe0c8',
       imprint: '"NIGHT PASS   /   01" / ""',
     },
+    luminous: NIGHTLY_ORBIT_LUMINOUS,
   },
   {
     id: 'neo-tokyo',
@@ -186,6 +202,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#c1f7ff',
       imprint: '"芝浦  /  SHIBAURA" / ""',
     },
+    luminous: NEO_TOKYO_LUMINOUS,
   },
   {
     id: 'kyoto-firefly',
@@ -218,6 +235,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#ffe1a0',
       imprint: '"蛍   /   POND PAVILION" / ""',
     },
+    luminous: KYOTO_FIREFLY_LUMINOUS,
   },
   {
     id: 'orbital-foundry',
@@ -246,6 +264,7 @@ export const COMPANION_THEMES = [
       'panel-edge': 'linear-gradient(90deg, #6b5a3a, #d9b26a 10%, #b9773f 24%, #8b4a52 38%, #6a3f8a 52%, #2f5a9e 68%, #4f86c0 84%, #7d8c99)',
       imprint: '"ORBITAL FOUNDRY" / ""',
     },
+    luminous: ORBITAL_FOUNDRY_LUMINOUS,
   },
   {
     id: 'abyssal-biolume',
@@ -276,6 +295,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#c6fff7',
       imprint: '"HADAL SURVEY   /   6 000 M" / ""',
     },
+    luminous: ABYSSAL_BIOLUME_LUMINOUS,
   },
   {
     id: 'astral-cathedral',
@@ -306,6 +326,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#ffe3ad',
       imprint: '"✧  VESPER CHAPEL" / ""',
     },
+    luminous: ASTRAL_CATHEDRAL_LUMINOUS,
   },
   {
     id: 'sakura-mist',
@@ -336,6 +357,7 @@ export const COMPANION_THEMES = [
       'badge-ink': '#ffebdc',
       imprint: '"HANAMI   /   花見" / ""',
     },
+    luminous: SAKURA_MIST_LUMINOUS,
   },
 ] as const satisfies readonly CompanionTheme[];
 
@@ -518,6 +540,27 @@ export function brightGray(pixels: ArrayLike<number>, quantile = 0.9): number {
  * The custom properties a theme sets on the companion's page. The kit's own tokens (--bg, --text,
  * --accent…) are retinted; `--th-*` are the glass and chrome the themed stylesheet layer reads.
  */
+function luminousVars(lumen: ThemeLuminous | undefined): Record<string, string> {
+  if (!lumen) return {};
+  const sendInk = contrastRatio('#ffffff', lumen.core) >= contrastRatio(lumen.surface, lumen.core) ? '#ffffff' : lumen.surface;
+  return {
+    '--th-lumen-surface': lumen.surface,
+    '--th-lumen-core': lumen.core,
+    '--th-lumen-mid': lumen.mid,
+    '--th-lumen-hi': lumen.hi,
+    '--th-lumen-mix': lumen.mix,
+    '--th-lumen-accent2': lumen.accent2,
+    '--th-lumen-incandescent': lumen.incandescent,
+    '--th-lumen-stop': lumen.stop,
+    '--th-lumen-stop-hi': lumen.stopHi,
+    '--th-lumen-send-ink': sendInk,
+    '--th-lumen-core-glow': rgba(lumen.core, 0.42),
+    '--th-lumen-mix-glow': rgba(lumen.mix, 0.28),
+    '--th-lumen-accent2-glow': rgba(lumen.accent2, 0.34),
+    '--th-lumen-stop-glow': rgba(lumen.stop, 0.32),
+  };
+}
+
 export function companionThemeVars(theme: CompanionTheme, level: GlassLevel = 'frosted'): Record<string, string> {
   const pane = glassAlpha(theme, level);
   const chrome = chromeAlpha(theme, level);
@@ -525,6 +568,7 @@ export function companionThemeVars(theme: CompanionTheme, level: GlassLevel = 'f
   const ink = accentInk(theme);
   return {
     ...Object.fromEntries(immersiveEntries(theme).map(([key, value]) => [`--th-${key}`, value])),
+    ...luminousVars(theme.luminous),
     '--bg': theme.bg,
     '--surface': mixHex(theme.bg, theme.text, 0.035),
     '--surface-raised': mixHex(theme.bg, theme.text, 0.06),

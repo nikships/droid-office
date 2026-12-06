@@ -18,6 +18,13 @@ val CarbonsCopy = Artwork(
     accent = Color(0xFFFF6A1F), accent2 = Color(0xFF7484FF), line = Color.White, glass = .74f,
     terminal = TerminalInk("#f2f0ed", "#ff6a1f", "#050507", "#3a2418"),
     speed = .8f, stage = embers(Color(0xFFFF7A2B), Color(0xFFFFB067), Color(0xFF7484FF), .7f),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF050508), core = Color(0xFFFF6A1F), mid = Color(0xFFFF8F61), hi = Color(0xFFFF9CB2),
+        mix = Color(0xFFE678FF), accent2 = Color(0xFF7484FF), incandescent = Color(0xFFFFF1E2),
+        stop = Color(0xFFFC423F), stopHi = Color(0xFFFF63A1),
+        rimStops = listOf(Color(0x8FB83A0C), Color(0xDBFF6A1F), Color(0xD1FF8F61), Color(0xD6FF9CB2), Color(0xC7E678FF), Color(0xC27484FF), Color(0x57FF6A1F)),
+        bloomStops = listOf(Color(0x85B83A0C), Color(0xFFFF6A1F), Color(0xFFFF9CB2), Color(0xFFE678FF), Color(0xFF7484FF), Color(0x52FF6A1F)),
+    ),
 )
 
 /** Native counterpart to the embers overlay: rising flecks, broad faint halos, rare cool sparks. */

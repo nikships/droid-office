@@ -1,6 +1,7 @@
 package ai.factory.droidoffice.ui.theme.artwork
 
 import ai.factory.droidoffice.ui.theme.DrawableId
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 
@@ -8,6 +9,22 @@ data class TerminalInk(val foreground: String, val cursor: String, val backgroun
 
 /** Cover alignment as fractions: 0 is left/top, .5 is centered, 1 is right/bottom. */
 data class PortraitArt(val image: DrawableId, val focalX: Float, val focalY: Float)
+
+/** Per-theme Luminous Design Language tokens for the ThreadView composer (mirrors src/shared/luminous-themes/). */
+@Immutable
+data class LuminousComposerPalette(
+    val surface: Color,
+    val core: Color,
+    val mid: Color,
+    val hi: Color,
+    val mix: Color,
+    val accent2: Color,
+    val incandescent: Color,
+    val stop: Color,
+    val stopHi: Color,
+    val rimStops: List<Color> = listOf(core.copy(alpha = 0.68f), core, mid, hi, mix, accent2, core.copy(alpha = 0.45f)),
+    val bloomStops: List<Color> = listOf(core.copy(alpha = 0.52f), core, mid, hi, mix, accent2, core.copy(alpha = 0.34f)),
+)
 
 /** The stage gets theme-scaled seconds. Draw over the image, beneath the dim and elliptical veil. */
 data class Artwork(
@@ -22,6 +39,7 @@ data class Artwork(
     val terminal: TerminalInk,
     val speed: Float,
     val stage: DrawScope.(Float) -> Unit,
+    val luminous: LuminousComposerPalette,
     val shade: Float = 0f,
     val veilStart: Float = .55f,
     val veil: Color = Color.Black.copy(alpha = .55f),

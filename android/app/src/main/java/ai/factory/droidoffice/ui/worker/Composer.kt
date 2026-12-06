@@ -54,8 +54,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -304,27 +307,60 @@ fun Composer(
 
     // Keep the composer's state and upload launcher alive while the terminal takes the keyboard.
     if (!visible) return
-    val themed = onArtwork || Palette.artwork != null
-    val cardShape = RoundedCornerShape(24.dp)
+    val artwork = Palette.artwork
+    val luminous = artwork?.luminous
+    val themed = onArtwork || artwork != null
+    var inputFocused by remember(w.id) { mutableStateOf(false) }
+    var wasBusy by remember(w.id) { mutableStateOf(w.state.busy) }
+    var justAnswered by remember(w.id) { mutableStateOf(false) }
+    LaunchedEffect(w.id, w.state.busy) {
+        if (w.state.busy) {
+            justAnswered = false
+        } else if (wasBusy) {
+            justAnswered = true
+            delay(320)
+            justAnswered = false
+        }
+        wasBusy = w.state.busy
+    }
+    val cadence = when {
+        w.state.busy -> LuminousCadence.Thinking
+        justAnswered -> LuminousCadence.Ready
+        inputFocused -> LuminousCadence.Focused
+        else -> LuminousCadence.Idle
+    }
+    val cardRadius = if (luminous != null) 26.dp else 24.dp
+    val cardShape = RoundedCornerShape(cardRadius)
     val cardBg = when {
+        luminous != null -> Color.Transparent
         themed -> Palette.SurfaceRaised.copy(alpha = if (onArtwork) .88f else 1f)
         thread -> ThreadPalette.SurfaceHover
         else -> Palette.SurfaceRaised
     }
     val cardBorder = if (themed) Palette.BorderStrong else if (thread) ThreadPalette.BorderStrong else Palette.BorderStrong
+    val primaryInk = if (themed) Palette.Text else if (thread) ThreadPalette.Text else Palette.Text
+    val tertiaryInk = if (themed) Palette.TextTertiary else if (thread) ThreadPalette.TextTertiary else Palette.TextTertiary
     val buttonFill = when {
+        luminous != null -> primaryInk.copy(alpha = 0.055f)
         themed -> Palette.SurfaceHigh.copy(alpha = if (onArtwork) .85f else 1f)
         thread -> ThreadPalette.SurfaceHigh
         else -> Palette.SurfaceHigh
     }
-    val buttonBorder = if (themed) Palette.Border else if (thread) ThreadPalette.BorderStrong else Palette.Border
-    val primaryInk = if (themed) Palette.Text else if (thread) ThreadPalette.Text else Palette.Text
-    val tertiaryInk = if (themed) Palette.TextTertiary else if (thread) ThreadPalette.TextTertiary else Palette.TextTertiary
-    val accentLum = Palette.Accent.luminance()
-    val bgLum = Palette.Bg.luminance()
-    val bgContrast = (maxOf(accentLum, bgLum) + 0.05f) / (minOf(accentLum, bgLum) + 0.05f)
-    val whiteContrast = 1.05f / (accentLum + 0.05f)
-    val accentInk = if (bgContrast >= whiteContrast) Palette.Bg else Color.White
+    val buttonBorder = when {
+        luminous != null -> primaryInk.copy(alpha = 0.16f)
+        themed -> Palette.Border
+        thread -> ThreadPalette.BorderStrong
+        else -> Palette.Border
+    }
+    val accentInk = if (luminous != null) {
+        luminousContrastInk(luminous.surface, luminous.core)
+    } else {
+        val accentLum = Palette.Accent.luminance()
+        val bgLum = Palette.Bg.luminance()
+        val bgContrast = (maxOf(accentLum, bgLum) + 0.05f) / (minOf(accentLum, bgLum) + 0.05f)
+        val whiteContrast = 1.05f / (accentLum + 0.05f)
+        if (bgContrast >= whiteContrast) Palette.Bg else Color.White
+    }
     val controlSize = 38.dp
     val thumb = RoundedCornerShape(12.dp)
     // On a wide screen the Thread's composer keeps to the conversation's reading width.
@@ -418,16 +454,33 @@ fun Composer(
                         KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
                     },
                     keyboardActions = KeyboardActions(onSend = { send(false) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).then(keys).semantics { contentDescription = hint.removeSuffix("…") }.tagged(Tags.Worker.INPUT),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused }.then(keys).semantics { contentDescription = hint.removeSuffix("…") }.tagged(Tags.Worker.INPUT),
                 )
             }
         }
         val sendButton: @Composable () -> Unit = {
+            val sendBgModifier = when {
+                ready && luminous != null -> Modifier
+                    .drawBehind {
+                        val r = size.maxDimension * 0.85f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to luminous.core.copy(alpha = 0.42f),
+                                1f to Color.Transparent,
+                                radius = r,
+                            ),
+                            radius = r,
+                        )
+                    }
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(luminous.core, luminous.mid, luminous.hi)))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                ready -> Modifier.clip(CircleShape).background(Palette.Accent)
+                else -> Modifier.clip(CircleShape).background(buttonFill).border(1.dp, buttonBorder, CircleShape)
+            }
             Box(
                 Modifier.size(controlSize)
-                    .clip(CircleShape)
-                    .background(if (ready) Palette.Accent else buttonFill)
-                    .then(if (ready) Modifier else Modifier.border(1.dp, buttonBorder, CircleShape))
+                    .then(sendBgModifier)
                     .clickable(enabled = ready) { send(false) }
                     .tagged(Tags.Worker.SEND),
                 contentAlignment = Alignment.Center,
@@ -435,9 +488,14 @@ fun Composer(
                 Icon(OfficeIcons.ArrowUp, if (queueable) "Send now" else "Send", Modifier.size(19.dp), tint = if (ready) accentInk else tertiaryInk)
             }
         }
-        Column(
-            Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(1.dp, cardBorder, cardShape),
-        ) {
+        val capsuleModifier = if (luminous != null) {
+            Modifier.fillMaxWidth()
+                .luminousComposerShell(luminous, cadence, cornerRadius = cardRadius, onArtwork = onArtwork)
+                .clip(cardShape)
+        } else {
+            Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(1.dp, cardBorder, cardShape)
+        }
+        Column(capsuleModifier) {
             if (thread && !queuePanel.isEmpty) {
                 ComposerQueue(
                     panel = queuePanel,
@@ -515,11 +573,13 @@ fun Composer(
                     }
                     Spacer(Modifier.weight(1f))
                     if (queueable) {
+                        val queueBg = if (luminous != null) luminous.hi.copy(alpha = if (canQueue) 0.11f else 0.05f) else buttonFill
+                        val queueBorder = if (luminous != null) luminous.hi.copy(alpha = if (canQueue) 0.34f else 0.16f) else if (canQueue) cardBorder else buttonBorder
                         Box(
                             Modifier.height(controlSize)
                                 .clip(CircleShape)
-                                .background(buttonFill)
-                                .border(1.dp, if (canQueue) cardBorder else buttonBorder, CircleShape)
+                                .background(queueBg)
+                                .border(1.dp, queueBorder, CircleShape)
                                 .clickable(enabled = canQueue, role = Role.Button, onClickLabel = "Queue for after this turn") { send(true) }
                                 .semantics { contentDescription = "Queue for after this turn" }
                                 .tagged(Tags.Worker.QUEUE_SEND)
@@ -534,11 +594,25 @@ fun Composer(
                     }
                     if (onStop != null) {
                         val stopDesc = if (thread) "Stop agent" else "Stop turn"
+                        val stopBgModifier = if (luminous != null && connected) {
+                            Modifier
+                                .background(Brush.linearGradient(listOf(luminous.stop.copy(alpha = 0.22f), luminous.stopHi.copy(alpha = 0.12f))))
+                                .border(1.dp, luminous.stop.copy(alpha = 0.48f), CircleShape)
+                        } else {
+                            Modifier
+                                .background(if (connected) (if (thread && !themed) ThreadPalette.StopFill else buttonFill) else buttonFill)
+                                .border(1.dp, cardBorder, CircleShape)
+                        }
+                        val stopMarkTint = when {
+                            !connected -> tertiaryInk
+                            luminous != null -> luminous.stopHi
+                            thread && !themed -> ThreadPalette.StopMark
+                            else -> primaryInk
+                        }
                         Box(
                             Modifier.size(controlSize)
                                 .clip(CircleShape)
-                                .background(if (connected) (if (thread && !themed) ThreadPalette.StopFill else buttonFill) else buttonFill)
-                                .border(1.dp, cardBorder, CircleShape)
+                                .then(stopBgModifier)
                                 .clickable(enabled = connected, role = Role.Button, onClickLabel = stopDesc) {
                                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                     onStop()
@@ -548,10 +622,7 @@ fun Composer(
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                Modifier.size(11.dp).background(
-                                    if (connected) (if (thread && !themed) ThreadPalette.StopMark else primaryInk) else tertiaryInk,
-                                    RoundedCornerShape(2.dp),
-                                ),
+                                Modifier.size(11.dp).background(stopMarkTint, RoundedCornerShape(2.dp)),
                             )
                         }
                     }
@@ -571,11 +642,14 @@ fun Composer(
  */
 @Composable
 internal fun SlashMenu(commands: List<SlashCommands.Command>, thread: Boolean, busy: Boolean, onPick: (SlashCommands.Command) -> Unit) {
-    val shape = RoundedCornerShape(4.dp)
+    val luminous = Palette.artwork?.luminous
+    val shape = RoundedCornerShape(if (luminous != null) 20.dp else 4.dp)
+    val menuBg = luminous?.surface?.copy(alpha = 0.94f) ?: Palette.Surface
+    val menuBorder = luminous?.hi?.copy(alpha = 0.24f) ?: Palette.BorderStrong
     val listState = rememberLazyListState()
     LaunchedEffect(commands) { listState.scrollToItem(0) }
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(Palette.Surface).border(1.dp, Palette.BorderStrong, shape)
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(menuBg).border(1.dp, menuBorder, shape)
             .tagged(Tags.Worker.SLASH_MENU).padding(vertical = 4.dp),
     ) {
         if (busy && thread) Text(
@@ -690,11 +764,14 @@ private const val FILES_TTL_MS = 10_000L
  */
 @Composable
 internal fun MentionMenu(items: List<WorkspaceMention.Item>, searching: Boolean, onPick: (WorkspaceMention.Item) -> Unit) {
-    val shape = RoundedCornerShape(4.dp)
+    val luminous = Palette.artwork?.luminous
+    val shape = RoundedCornerShape(if (luminous != null) 20.dp else 4.dp)
+    val menuBg = luminous?.surface?.copy(alpha = 0.94f) ?: Palette.Surface
+    val menuBorder = luminous?.hi?.copy(alpha = 0.24f) ?: Palette.BorderStrong
     val listState = rememberLazyListState()
     LaunchedEffect(items) { listState.scrollToItem(0) }
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(Palette.Surface).border(1.dp, Palette.BorderStrong, shape)
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(menuBg).border(1.dp, menuBorder, shape)
             .tagged(Tags.Worker.MENTION_MENU).padding(vertical = 4.dp),
     ) {
         Text("Files", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, color = Palette.TextTertiary), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
