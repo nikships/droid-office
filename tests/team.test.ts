@@ -341,8 +341,7 @@ test('hire snapshots cap multiline notes and the full context without changing l
   }
   const snapshot = r.team.siblingSnapshot('lead', 'not-hired-yet')!;
   assert.ok(snapshot.length < 2600);
-  assert.match(snapshot, /Current context: team_board/);
-  assert.doesNotMatch(snapshot, /team_note/);
+  assert.doesNotMatch(snapshot, /team_board|team_note/, 'the snapshot names no tool: the tools describe themselves');
   assert.doesNotMatch(snapshot, /details\ndetails/);
 });
 

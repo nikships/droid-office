@@ -115,15 +115,14 @@ export function mergeCommand(forge: Forge | undefined, n: number, method: 'merge
 const SUBAGENT_DEFAULT = [
   'Droid Office role: {{name}}, subagent of {{lead}} (a worker, not the owner).',
   '{{where}}',
-  'Keep edits within your assigned scope, and take mid-turn steering from {{lead}} at your next step without restarting. If a dependency needs changes outside your scope, ask {{lead}} with `team_report` and question: true.',
-  'When you finish, verify your changes, then call `team_report` with results, checks, remaining work, links ({{pullName}}, commits) and any schema or contract changes {{lead}} must relay to siblings, then end your turn. Before ending a turn that waits on a background job you started, call `team_report` with progress: true saying what you wait on. When blocked on a decision, call `team_report` with question: true and end your turn.',
+  "Where its task and the owner's instructions differ, the owner's instructions win.",
   '## Task from {{lead}}\n{{fence}}text\n{{text}}\n{{fence}}',
 ].join('\n\n');
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
 export const WORKER_TEAM_SUBAGENT =
-  '- Read `team_board` before editing shared areas, and post `team_note` with short findings and `areas` when boundaries change (never replaces `team_report`). Send results and blocking questions to your lead with `team_report`, or mid-turn updates via `lead_notify` when your lead is a Grok Bot. `office_whoami` explains permissions when unclear.';
+  '- Report to your lead with `team_report`: results, checks, remaining work, links, and any contract or schema change its siblings need. Set question: true for a blocking question, or progress: true before ending a turn that waits on a background job you started. Then end your turn.';
 
 /**
  * What worker.system's {{visits}} says to a worker that may visit others (no lead, visits on). A
@@ -218,13 +217,7 @@ const MERGE_VARS = {
   read: 'The command that shows it: gh pr view 12, or glab mr view 12 --comments',
   merge: 'The merge command for the method (and branch deletion) picked in the merge dialog',
 };
-const FLOOR_BRANCH =
-  "the owner's floor branch: the branch in .droid-office/floor-branch.json when set (read it from the floor's original project checkout, not your worker worktree), else origin/HEAD's default branch, else an existing main or master, else that checkout's branch";
-const RETURN_TO_FLOOR =
-  'Put the shared project checkout on it with `git fetch origin && git switch <floor>`, then `git merge --ff-only origin/<floor>` when origin has it. In your own worktree, fetch and stay on your task branch. Leave uncommitted changes, and any checkout another worker is using, as they are.';
-const SYNC_AFTER_MERGE = `Once it has merged, go back to ${FLOOR_BRANCH}. ${RETURN_TO_FLOOR}`;
-const CHECKOUT =
-  'Get onto its branch: `{{checkout}}`. If git says `{{branch}}` is already checked out in another worktree, use `git fetch origin {{branch}} && git checkout --detach FETCH_HEAD` instead and push with `git push origin HEAD:{{branch}}`.';
+const CHECKOUT = 'Get onto its branch: `{{checkout}}`. Leave uncommitted changes, and any checkout another worker is using, as they are.';
 
 const DEFS = {
   // --- Every worker ---
@@ -280,7 +273,6 @@ const DEFS = {
       '4. Verify your changes the way this project does (build, typecheck, tests), then commit and push.',
       '5. Wait for the checks with {{checks}} and fix anything that fails.',
       '6. When the checks pass and no feedback is left, merge it: `{{merge}}`. If something only a person can decide is in the way, stop and tell me instead of merging.',
-      `7. ${SYNC_AFTER_MERGE}`,
     ].join('\n'),
   },
   'pull.fixConflicts': {
@@ -297,7 +289,6 @@ const DEFS = {
       '4. Verify the result the way this project does (build, typecheck, tests), then commit the merge and push.',
       '5. Wait for the checks with {{checks}} and fix anything that fails.',
       '6. When the checks pass, merge it: `{{merge}}`. If a conflict needs a decision only a person can make, stop and tell me instead of merging.',
-      `7. ${SYNC_AFTER_MERGE}`,
     ].join('\n'),
   },
   'pull.ask': {
@@ -319,7 +310,6 @@ const DEFS = {
       where: 'Where it works: its own worktree and branch, or the main checkout',
       text: 'The task written by the lead',
       fence: 'Message boundary, longer than any backtick run in the task',
-      ...PULL_WORDS,
     },
     text: SUBAGENT_DEFAULT,
   },
@@ -337,7 +327,7 @@ const DEFS = {
     used: 'Given to a subagent as its turn ends without a team_report, once per turn, so it carries on and reports to its lead instead of stopping.',
     vars: { lead: "The lead's name" },
     needs: ['lead'],
-    text: 'Droid Office notice: report to your lead\nYour turn is ending without a report to {{lead}}. Call `team_report` with what you did, what is left and anything {{lead}} must decide (question: true for a blocking question; progress: true when you are not finished and wait on a background job of yours to wake you), then end your turn.',
+    text: 'Droid Office notice: report to your lead\nYour turn is ending without a report to {{lead}}. Call `team_report` now as your system prompt says, then end your turn.',
   },
   'subagent.message': {
     group: 'subagents',
@@ -349,7 +339,7 @@ const DEFS = {
       fence: 'Message boundary, longer than any backtick run in the message',
     },
     needs: ['from', 'text'],
-    text: 'Droid Office delivery: message from your lead {{from}} (a worker, not the owner)\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nHandle this within your assigned task, then report with `team_report` (question: true for a blocking question) and end your turn.',
+    text: "Droid Office delivery: message from your lead {{from}} (a worker, not the owner)\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nThis is your lead's message during your turn. Fold it into your assigned task: it is not necessarily a new task or the end of your turn.",
   },
 
   // --- Visits between workers (see server/visits.ts) ---
@@ -546,7 +536,7 @@ const DEFS = {
     label: 'Ship it',
     used: 'A close-range Ship it confetti pop sends this intent to the one worker under the crosshair. The worker chooses how to ship its work.',
     vars: {},
-    text: `Ship your current work to its intended target branch, or merge its pull request if that is where the work is. Use your judgment for this repository, respect its checks and branch protections, and report what shipped or what is blocking it. New work targets ${FLOOR_BRANCH}. ${RETURN_TO_FLOOR}`,
+    text: 'Ship your current work to its intended target branch, or merge its pull request if that is where the work is. Use your judgment for this repository, respect its checks and branch protections, and report what shipped or what is blocking it. Leave uncommitted changes and any checkout another worker is using as they are.',
   },
 
   // --- Worker signs ---
