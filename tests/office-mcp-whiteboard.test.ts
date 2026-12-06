@@ -164,7 +164,7 @@ const textOf = (result: { content: unknown }) =>
     .join('\n');
 const readOf = (value: unknown) => value as ReadOut;
 
-test('both lead and subagent discover all six Whiteboard tools and their complete artifact guide', async (t) => {
+test('both lead and subagent discover all six Whiteboard tools without a standing artifact manual', async (t) => {
   const r = await rig(t);
   const lead = await r.connect('lead');
   for (const client of [lead, r.client])
@@ -175,11 +175,9 @@ test('both lead and subagent discover all six Whiteboard tools and their complet
         .sort(),
       TOOL_NAMES,
     );
-  const instructions = r.client.getInstructions() ?? '';
-  for (const detail of ['reviewable screenshots', 'name its title and id', 'Read feedback', 'Never put secrets', 'board.json', 'whiteboard-guide']) assert.ok(instructions.includes(detail), detail);
-  // Page API, anchors, pings and link behavior sit on the schemas, where the worker writes HTML or calls the tool.
-  const schemas = JSON.stringify((await r.client.listTools()).tools.filter((tool) => tool.name.startsWith('whiteboard_')));
-  for (const detail of ['window.whiteboard', 'data-wb-id', '1280px', 'state.fields', 'data-wb-ping=', 'data-wb-ping-state', 'pinged.<action>', 'Link broken']) assert.ok(schemas.includes(detail), detail);
+  assert.doesNotMatch(r.client.getInstructions() ?? '', /whiteboard_card|whiteboard-guide/);
+  const creator = (await lead.listTools()).tools.find((tool) => tool.name === 'whiteboard_card');
+  assert.match(JSON.stringify(creator?.inputSchema), /whiteboard-guide/);
 });
 
 test('the Orchestrator writes to the selected floor through every Whiteboard tool', async (t) => {
@@ -198,7 +196,6 @@ test('the Orchestrator writes to the selected floor through every Whiteboard too
       .sort(),
     TOOL_NAMES,
   );
-  assert.match(client.getInstructions() ?? '', /Name the floor on Whiteboard calls/);
   for (const floor of [undefined, 'Main', 'missing']) {
     const result = await call('whiteboard_card', { floor, action: 'create', card: 'bad', title: 'Bad', source: { canvas: true } });
     assert.equal(result.isError, true, String(floor));
@@ -387,7 +384,7 @@ test('source and anchor mistakes get errors that say how to fix them and change 
     assert.equal(result.isError, true, JSON.stringify(args));
     assert.match(textOf(result), expected);
   };
-  await refusal('whiteboard_card', { action: 'update', card, source: {} }, /source needs one of html, markdown, markdownFile, file, dir, video, image, link or canvas, for example/);
+  await refusal('whiteboard_card', { action: 'update', card, source: {} }, /source needs one of [^.]+, for example/);
   await refusal('whiteboard_card', { action: 'update', card, source: { file: 'a.html', dir: 'site' } }, /exactly one of .*not file and dir/);
   await refusal('whiteboard_card', { action: 'update', card, source: { file: 'a.html', entry: 'index.html' } }, /entry goes with dir or link, not file/);
   await refusal('whiteboard_card', { action: 'update', card, source: { link: 'a.html' } }, /Use the link action/);

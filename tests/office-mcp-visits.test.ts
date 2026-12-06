@@ -135,8 +135,7 @@ test('real MCP discovery, auth and live permissions gate every visit tool', asyn
   assert.equal(result.isError, true);
   assert.match(JSON.stringify(result.content), /turned off/);
   assert.deepEqual(r.typed, []);
-  assert.match(lead.getInstructions() ?? '', /Otherwise keep to your own task/);
-  assert.match(lead.getInstructions() ?? '', /30 minutes/);
+  assert.doesNotMatch(lead.getInstructions() ?? '', /visit_reply/);
 });
 
 test('the roster and bounded terminal snapshot are readable, structured and floor-local', async (t) => {
