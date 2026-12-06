@@ -27,7 +27,7 @@ The Orchestrator and external Tailscale bots are building agents, visible in Mis
 Preconditions:
 
 - The baseline launch and doctor checks pass. Use a clone of the owner's office.
-- Live prompts require the owner's credit approval and a signed-in clone; follow office-clone's sign-in instructions. Use short, local-only tasks and native Factory Haiku 5.5 (`claude-haiku-5-5`, 0.04x) or DroidProxy Luna 6 / Haiku 5.5 (never legacy Haiku 4.5 at 0.4x).
+- Live prompts require the owner's credit approval. The clone is signed in already (office-clone's `start.sh`). Use short, local-only tasks and native Factory Haiku 5.5 (`claude-haiku-5-5`, 0.04x) or DroidProxy Luna 6 / Haiku 5.5 (never legacy Haiku 4.5 at 0.4x).
 - Bots must be real provisioned identities. Record a missing bot path as skipped rather than inserting fake state.
 
 - **Entry and shared settings.** Run `scripts/drive.sh "$RUN" .agents/skills/verify-droid-office/scripts/steps/mission-control.mjs mission-control`. It captures the room, the E window, the M/menu entry, Settings, the companion and a floor change. It turns the Orchestrator off and on through Settings, checks that both pages agree, and restores the original setting. The drive never sends an agent prompt.
@@ -41,7 +41,7 @@ Preconditions:
 
 ## Gotchas
 
-- A scratch HOME without Droid sign-in is a valid blocked state, not proof of a working session.
+- The signed-out state (no Factory key in the office) is a valid blocked state, not proof of a working session. `start.sh` prints it at launch.
 - A floor worker and a building agent have different MCP permissions. `office_move` and visit tools are absent from the building surface; hires explicitly name a floor/repository.
 - The Orchestrator's PTY host lives under the office's `orchestrator/.droid-office/` directory. Stop it during cleanup as well as floor hosts.
 - New conversation preserves its team. Turning it off stops only its own session.

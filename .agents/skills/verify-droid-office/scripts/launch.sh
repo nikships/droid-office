@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Starts an isolated Droid Office for verification and waits until it is usable.
 #
-#   .agents/skills/verify-droid-office/scripts/launch.sh [--fresh] [--office DIR] [--port N]
+#   .agents/skills/verify-droid-office/scripts/launch.sh [--fresh] [--office DIR] [--port N] [--companion]
 #
 # Default: a clone of the owner's installed office (office-clone's clone-office.sh).
 # --fresh: no owner office on this machine (the Mac Mini runner). A new office whose one floor is a
 #          local git clone of this checkout, with its real origin.
+# --companion: ready once / and /dashboard answer, without waiting for the 3D scene (Thread and other
+#              web companion checks; scripts/thread.mjs).
 # Prints RUN (scratch, removed by cleanup.sh) and EVIDENCE (kept). Never serves :4600.
 set -euo pipefail
 
@@ -15,12 +17,14 @@ source "$HERE/run-process.sh"
 MODE=clone
 CLONE_ARGS=()
 REQ_PORT=""
+COMPANION=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --fresh) MODE=fresh; shift ;;
     --office) [[ $# -ge 2 ]] || { echo "launch: $1 needs a value" >&2; exit 2; }; CLONE_ARGS+=("$1" "$2"); shift 2 ;;
+    --companion) COMPANION=true; shift ;;
     --port) [[ $# -ge 2 ]] || { echo "launch: $1 needs a value" >&2; exit 2; }; REQ_PORT=$2; CLONE_ARGS+=("$1" "$2"); shift 2 ;;
-    -h | --help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "launch: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -87,8 +91,9 @@ done
 [[ "$root" == 200 && "$dash" == 200 ]] || { echo "launch: :$PORT answered / $root, /dashboard $dash after 90 s" >&2; exit 1; }
 owns_listener "$PORT" "$PID" && kill -0 "$PID" 2>/dev/null || { echo "launch: :$PORT is not owned by this run" >&2; exit 1; }
 
-# Ready means usable: a real browser run reaches window.office with the loading screen gone.
-"$HERE/drive.sh" "$RUN" - launch
+# Ready means usable: a real browser run reaches window.office with the loading screen gone. A
+# companion-only check needs just the two pages answering, which the loop above already saw.
+[[ "$COMPANION" == true ]] || "$HERE/drive.sh" "$RUN" - launch
 
 echo "RUN=$RUN"
 echo "EVIDENCE=$EVIDENCE"

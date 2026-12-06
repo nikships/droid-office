@@ -67,6 +67,8 @@ Scale verification to risk: focused unit tests settle bounded logic changes; exe
 - **Clone (`office-clone` skill)**: default target for running-office checks, bug repros, and PR screenshots or video. Copies the owner's floors, Factory/Jira connections, decor, Whiteboards and browser settings without touching `:4600`.
 - **Owner's live office (`:4600` and paired adb devices)**: use when verifying web companion or Android changes directly against the owner's active setup.
 - **PR end-to-end proof (`verify-droid-office` skill)**: launches an isolated clone (or `--fresh` when no office is installed), drives the feature, and captures screenshots and transcripts.
+- **Thread view and transcript changes**: verify in the web companion with `verify-droid-office`'s `scripts/thread.mjs` on a `launch.sh --companion` clone, never the 3D office or a hand-written steps file.
+- **Droid sign-in in clones**: a clone's `start.sh` signs Droid in with the office's Factory key and copies the owner's Droid model settings under its scratch `HOME`. Never hand-build a scratch home, export the key yourself, or run a clone under the real `HOME`.
 
 Use real account state. When an item to show does not exist yet, create it through the product or API (with owner approval if it costs money or writes externally) and delete it afterwards; never substitute mocked, seeded or empty `git init` data. Unit-test stubs follow [tests/AGENTS.md](tests/AGENTS.md).
 
