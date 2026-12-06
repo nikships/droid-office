@@ -40,26 +40,7 @@ export function renderMarkdownArtifact(markdown: string, opts: MarkdownArtifactO
 <title>${escapeHtml(opts.title)}</title>
 <style>
 ${FACTORY_ARTIFACT_CSS}
-.md-layout {
-  display: grid;
-  grid-template-columns: ${hasToc ? '248px minmax(0, 1fr)' : 'minmax(0, 1fr)'};
-  gap: 40px;
-  max-width: ${hasToc ? '1200px' : '960px'};
-  width: 100%;
-  margin: 0 auto;
-  padding: 36px 40px 72px;
-}
-.md-rail {
-  position: sticky;
-  top: 24px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  align-self: start;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
+.md-layout { width: 100%; padding: 24px 12px 64px; }
 .md-rail nav { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
 .md-toc-link {
   display: flex;
@@ -168,7 +149,6 @@ ${FACTORY_ARTIFACT_CSS}
 .md-lightbox.open { display: flex; }
 .md-lightbox img { max-width: 100%; max-height: calc(100vh - 96px); object-fit: contain; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: var(--radius); background: #0a0a0a; cursor: default; }
 .md-lightbox-bar { display: flex; align-items: center; gap: 12px; color: #eeeeee; font: 500 13px/1.3 var(--font-sans); }
-[data-rendering="true"] .md-rail { position: static; max-height: none; overflow: visible; }
 [data-rendering="true"] .md-copy, [data-rendering="true"] #wb-copy-md, [data-rendering="true"] #wb-theme-toggle, [data-rendering="true"] .md-lightbox { display: none; }
 </style>
 </head>

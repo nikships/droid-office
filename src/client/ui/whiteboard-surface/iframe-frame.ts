@@ -1,5 +1,5 @@
 import { CARD_FRAME, actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
-import { CANONICAL_WIDTH, OWNER_AUTHOR, applyOps, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
+import { CANONICAL_WIDTH, OWNER_AUTHOR, applyOps, cardFormat, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
 import { h } from '../dom';
 import { artifactLayout, type ArtifactView, type Size } from '../whiteboard-view';
 import { TYPING_IDLE_MS, makeNonce, type Mode, type Slot, type SurfaceHost } from './storage';
@@ -129,7 +129,7 @@ export class FrameController {
       // A page that never says it's ready still comes in.
       setTimeout(() => this.incoming === slot && this.swapIn(slot), 5000);
     }
-    this.frameSize(iframe);
+    this.frameSize(slot);
     this.ctx.getPage().insertBefore(iframe, this.ctx.getCatcher());
   }
 
@@ -199,15 +199,22 @@ export class FrameController {
     else slot.sendFocus = f;
   }
 
-  frameSize(iframe: HTMLIFrameElement) {
+  private frameSize(slot: Slot) {
+    const { iframe } = slot;
     const art = this.ctx.getArt();
-    const lay = artifactLayout(this.ctx.getViewport(), art.zoom, art.panX);
+    const viewport = this.ctx.getViewport();
+    const lay = artifactLayout(viewport, art.zoom, art.panX);
     iframe.style.width = `${CANONICAL_WIDTH}px`;
     iframe.style.height = `${lay.frameH}px`;
+    if (!slot.ready || cardFormat(this.ctx.getCard()) !== 'markdown') return;
+    const width = Math.min(CANONICAL_WIDTH, viewport.w / art.zoom);
+    if (width <= 0 || (slot.indexViewport?.x === lay.panX && slot.indexViewport.width === width)) return;
+    slot.indexViewport = { x: lay.panX, width };
+    this.post(slot, { type: 'indexViewport', ...slot.indexViewport });
   }
 
   resizeFrames() {
-    for (const s of [this.slot, this.incoming]) if (s) this.frameSize(s.iframe);
+    for (const s of [this.slot, this.incoming]) if (s) this.frameSize(s);
   }
 
   post(slot: Slot, msg: HostMsg) {
@@ -237,6 +244,7 @@ export class FrameController {
     switch (msg.type) {
       case 'ready':
         slot.ready = true;
+        this.frameSize(slot);
         this.post(slot, { type: 'init', card: { id: card.id, title: card.title, author: card.author }, state: card.state, rendering: false, mode: this.ctx.getMode(), width: CANONICAL_WIDTH });
         if (slot === this.slot) this.frameState = card.state;
         slot.buttons = undefined;

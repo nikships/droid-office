@@ -13,7 +13,7 @@ import { LEGACY_MEDIA_SCRIPT } from './whiteboard-sdk/legacy-media.js';
 import { NAVIGATION_SCRIPT } from './whiteboard-sdk/navigation.js';
 
 /** Changes whenever the script does, so cached card pages are fetched again. */
-export const SDK_VERSION = '11';
+export const SDK_VERSION = '12';
 
 // The raw fragments run in the same closure, in their original listener registration order.
 export const SDK_SCRIPT = `(function () {
@@ -36,7 +36,7 @@ export const SDK_SCRIPT = `(function () {
   var started = false;
   // Who data-wb-ping buttons tell, as the host last said ({ to, reason }); null until it does.
   var buttons = null;
-  var listeners = { state: [], ready: [], mode: [], seek: [] };
+  var listeners = { state: [], ready: [], mode: [], seek: [], indexViewport: [] };
   var resolveReady;
   var ready = new Promise(function (r) { resolveReady = r; });
 
@@ -148,7 +148,7 @@ export const SDK_SCRIPT = `(function () {
       }
     },
     on: function (ev, fn) {
-      if (!listeners[ev]) throw new TypeError('whiteboard.on: "' + ev + '" is not an event (state, ready, mode or seek)');
+      if (!listeners[ev]) throw new TypeError('whiteboard.on: "' + ev + '" is not an event');
       if (typeof fn !== 'function') throw new TypeError('whiteboard.on needs a function');
       listeners[ev].push(fn);
       if (ev === 'ready' && started) fn(api);
@@ -380,6 +380,8 @@ ${LEGACY_MEDIA_SCRIPT}
       mode = d.mode;
       document.documentElement.setAttribute('data-wb-mode', mode);
       fire('mode', mode);
+    } else if (d.type === 'indexViewport') {
+      if (num(d.x) && d.x >= 0 && num(d.width) && d.width > 0) fire('indexViewport', d.x, d.width);
     } else if (d.type === 'scrollTo') {
       if (num(d.x) && num(d.y)) {
         if (Number.isSafeInteger(d.seq) && d.seq >= 0) scrollSeq = d.seq;
