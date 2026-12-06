@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Copies the owner's installed Droid Office into a scratch folder, so a build can be tested against
-# their real configuration without touching the office they use: the office folder (Factory, Jira and
-# Linear connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
-# with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team, Linear board setup),
+# their real configuration without touching the office they use: the office folder (Factory and Jira
+# connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
+# with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team),
 # the Mac app's browser settings (profile, graphics, per-desk models), and the owner's Droid model
 # settings. start.sh signs Droid in with the office's Factory key.
 #
@@ -16,7 +16,6 @@
 # Left out or disarmed on purpose, because a started office acts on them:
 #   workers.json, cloud-workers.json, guests.json  a started office resumes every saved worker, so a
 #                                                  copy would run the owner's real sessions twice
-#   linear-floor.json autopilot.on & links         keeps team/project setup, turns autopilot off, clears links
 #   guest-funnel.json                              the owner's public Funnel mapping; start.sh also keeps
 #                                                  external sharing locked (DROID_OFFICE_GUEST_SHARING=off)
 #   pty.sock, pty-host.*, hook-port, shell.*       the running office's terminals and hooks
@@ -89,40 +88,13 @@ EXCLUDES=(--exclude workers.json --exclude cloud-workers.json --exclude guests.j
   --exclude remote-workers.json --exclude remote-mcp.json --exclude tailnet-https.json --exclude guest-funnel.json
   --exclude pty.sock --exclude 'pty-host.*' --exclude hook-port --exclude 'shell.*'
   --exclude scrollback/ --exclude worktrees/ --exclude drops/ --exclude images/ --exclude 'wiki-run*'
-  --exclude bin/ --exclude 'droid-*.json' --exclude 'system-*.md' --exclude grok-home/ --exclude muse-home/)
+  --exclude bin/ --exclude 'droid-*.json' --exclude 'system-*.md' --exclude grok-home/ --exclude muse-home/
+  --exclude linear.json --exclude linear-floor.json)
 
 copy_state() { # <from dir> <to dir>: a .droid-office folder, minus what a started office would act on
   [[ -d "$1/.droid-office" ]] || return 0
   mkdir -p "$2/.droid-office"
   rsync -a "${EXCLUDES[@]}" "$1/.droid-office/" "$2/.droid-office/"
-  if [[ -f "$2/.droid-office/linear-floor.json" || -L "$2/.droid-office/linear-floor.json" ]]; then
-    node -e '
-const fs = require("fs");
-const file = process.argv[1];
-let s;
-try {
-  s = JSON.parse(fs.readFileSync(file, "utf8"));
-} catch {
-  fs.rmSync(file, { force: true });
-  process.exit(0);
-}
-if (!s || typeof s !== "object" || Array.isArray(s)) {
-  fs.rmSync(file, { force: true });
-  process.exit(0);
-}
-if (s.autopilot && typeof s.autopilot === "object" && !Array.isArray(s.autopilot)) {
-  s.autopilot = { ...s.autopilot, on: false };
-} else {
-  delete s.autopilot;
-}
-s.links = [];
-if ("skipped" in s) s.skipped = {};
-const tmp = `${file}.${process.pid}.tmp`;
-fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
-fs.chmodSync(tmp, 0o600);
-fs.renameSync(tmp, file);
-' "$2/.droid-office/linear-floor.json" </dev/null
-  fi
 }
 
 echo "==> office $OFFICE -> $DEST/office"

@@ -45,9 +45,8 @@ words are in `src/shared/guest-links.ts`.
   `changes.unwatch`, `changes.diff`) needs an edit preset and is not audited; only edit links receive the
   `changes` and `changes.diff` frames. View presets keep only the changed-picture route
   (`GET /api/changes/file`).
-- **Connections stay the owner's.** A guest's hire or prompt that hands a worker a Linear ticket is
-  refused, since the ticket would move on the owner's Linear account. Connecting, refreshing or changing
-  the Linear, Jira and Factory connections is owner-only, and their state never reaches a guest. A cloud
+- **Connections stay the owner's.** Connecting, refreshing or changing
+  the Jira and Factory connections is owner-only, and their state never reaches a guest. A cloud
   hire from an edit preset still runs on the owner's Factory computers.
 - **Mission Control without its settings.** Office presets get Mission Control with the Orchestrator's
   saved settings reduced to whether it is on (no model or effort), and without external bots. When the
@@ -64,10 +63,9 @@ words are in `src/shared/guest-links.ts`.
   only the workers the link sees, and a guest's press of a Whiteboard button reaches the card's last
   editor only when the link sees that worker.
 - **A floor's own news reaches its guests.** Notices about a floor that name no worker reach every link
-  that sees that floor's content (never a single-worker link). They include the floor's Linear and Jira
-  notices, such as a ticket identifier, an epic key, a team name and autopilot turning on or off, and
-  picture notices. A share link is for a teammate the owner trusts with the floor. The Linear and
-  Jira boards, their setup and their actions stay owner-only.
+  that sees that floor's content (never a single-worker link). They include the floor's Jira
+  notices (such as an epic key) and picture notices. A share link is for a teammate the owner trusts
+  with the floor. The Jira board, its setup and its actions stay owner-only.
 
 ## Transport: a Funnel-only guest backend
 
@@ -204,7 +202,7 @@ Everything is checked on the server and denied by default.
     button press (`deliverPress` in `src/server/whiteboard-buttons.ts`) whose target is out of scope is
     refused with the generic refusal and the press is taken back.
   - *No owner side effects.* A guest never counts as the owner looking: opening or acknowledging a worker,
-    last-visited floors, board polling, wake-ups, and Jira or Linear refreshes ignore guests. A guest is not
+    last-visited floors, board polling, wake-ups, and Jira refreshes ignore guests. A guest is not
     one of the owner's browsers: the web companion switch does not close guest sockets, and the Mac menu
     bar's device counts leave guests out.
   - *Closed floors.* When one floor of a multi-floor link closes, guests on it move to another open floor on
@@ -257,7 +255,7 @@ enforces every boundary itself; the page only avoids offering what the office wo
   The browser remembers this choice separately from the owner's Thread settings.
 - **Notices and visits.** A floor link shows a notice only when it sees every worker the notice names, and
   shows visits only between two workers it sees. A single-worker link shows no visits. A floor's own news
-  that names no worker, its Linear and Jira notices included, appears on links that see that floor.
+  that names no worker, its Jira notices included, appears on links that see that floor.
 - **Orchestrator unavailable.** When the Orchestrator cannot start, office links show **Not available right
   now** with no link to Settings, and a prompt from an `edit-office` link is refused with the same line.
 - **Edit presets only.** Work means prompts, the keys a Thread types, answering questions and
@@ -399,7 +397,7 @@ Refused attempts, and writes the forge or the office turned down, are not logged
   cross-repository worker comes and goes without a frame to a floor link, and a guest gets no terminal
   frames, cannot resize or hire a shell, and never sees a shell or a single-worker link to one.
 - `tests/guest-policy.test.ts`: the inbound and outbound policy, identical refusals, worker and floor
-  targets, write-only changes, refused Linear tickets, cross-repository workers and their departure,
+  targets, write-only changes, cross-repository workers and their departure,
   scoped welcome, roster and Mission Control, the Orchestrator's fixed line without a Settings pane,
   toasts that name workers (departed ones included), floor news, visits (one whose host was sent home
   mid-visit included) and visitors' lines, removal news, audit wording, no terminal frames, and shells

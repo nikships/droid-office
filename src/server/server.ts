@@ -181,10 +181,6 @@ export async function startServer(cfg: Config) {
   const hookUrl = `http://127.0.0.1:${hookPort}`;
   const preferences = createOfficePreferences({ cfg, transport, droidCommands, floors, hookUrl, missionChanged: () => missionChanged() });
   const { sky, prompts, syncDroidSettings, subagents, droidSettingsFile } = preferences;
-  // The office's one Linear workspace is shared by every floor's team and autopilot.
-  const linearConnectionChanged = () => {
-    for (const f of floors.values()) void f.linear.connectionChanged();
-  };
   const mission = createMissionControl({
     cfg,
     hookUrl,
@@ -202,11 +198,10 @@ export async function startServer(cfg: Config) {
     ownerOffice: () => ownerOffice,
     setOfficeMcp,
     deepLinkBase,
-    linearConnectionChanged,
     droidReadyNow: () => droidReady(setup.state()),
     threadWatches: () => threadWatches,
   });
-  const { orchestrator, workersOf, missionState, missionChanged, linear } = mission;
+  const { orchestrator, workersOf, missionState, missionChanged } = mission;
 
   // Every floor's Whiteboard renders with one headless Chromium, downloaded on the first render if it's missing.
   const renderer = cfg.renders
@@ -283,9 +278,7 @@ export async function startServer(cfg: Config) {
     benchmarks,
     machine,
     jira,
-    linear,
     goToFloor: (c, floor) => navigation.goToFloor(c, floor),
-    ownerOffice: () => ownerOffice,
     droidModels,
     remoteWorkers,
     remoteOffice,
@@ -311,7 +304,7 @@ export async function startServer(cfg: Config) {
 
   mission.startRemoteMcp();
 
-  const floorViews = createFloorViews({ jira, linear, floors, orchestrator, transport });
+  const floorViews = createFloorViews({ jira, floors, orchestrator, transport });
 
   const images = new ImageProxy();
 
@@ -439,7 +432,7 @@ export async function startServer(cfg: Config) {
     whiteboard,
     floorState,
   });
-  const routing = createWorkerRouting({ warn, toastFloor, floors, workersOf, workerFloor });
+  const routing = createWorkerRouting({ warn, floors, workersOf, workerFloor });
   const threadActions = createThreadActions({ sendTo, workerThreads, threadWatches: watches, droidModels });
   const handleMessage = createMessageRouter({
     guestGate,
@@ -477,11 +470,9 @@ export async function startServer(cfg: Config) {
         toastAll,
         toastFloor,
         floorOf,
-        linear,
         workerFloor,
         transport,
         routing,
-        linearConnectionChanged,
       }),
       settings: createSettingsHandler({ toastAll, floors, hiddenModels, droidModels, toastFloor, machine, transport, preferences, labels }),
       integrations: createIntegrationsHandler({ factory, gemini, flushWakeHolds: mission.flushWakeHolds, benchmarks, setup, subscriptions, upgrader, toastAll, transport }),

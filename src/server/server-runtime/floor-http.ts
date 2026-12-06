@@ -34,8 +34,7 @@ export function isFloorHttpPath(p: string, method: string | undefined): boolean 
     p.startsWith('/api/factory/') ||
     p.startsWith('/api/docs') ||
     p.startsWith('/api/whiteboard/') ||
-    (method === 'GET' &&
-      (p === '/api/thread/image' || p === '/api/thread/files' || p === '/api/thread/file' || p === '/api/linear/issue' || p === '/api/linear/image' || p === '/api/jira/ticket' || p === '/api/search' || p.startsWith('/api/gh/')))
+    (method === 'GET' && (p === '/api/thread/image' || p === '/api/thread/files' || p === '/api/thread/file' || p === '/api/jira/ticket' || p === '/api/search' || p.startsWith('/api/gh/')))
   );
 }
 
@@ -338,32 +337,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const r = await factory.registry.http(req.method ?? 'GET', p.slice('/api/factory'.length), url.searchParams, (limit) => readBody(req, limit), { trusted: ownRequest(), by: str(req.headers['x-droid-office-name'], 24) });
       if (r.download) return sendDownload(res, r.download);
       return send(res, r.status, r.body);
-    }
-    if (p === '/api/linear/issue' && req.method === 'GET') {
-      // What a Linear ticket's window shows beyond its card (see linear.ts). Only the floor's team's tickets.
-      if (!floor) return send(res, 404, { error: 'No such floor' });
-      try {
-        return send(res, 200, await floor.linear.detail(url.searchParams.get('id') ?? ''));
-      } catch (err) {
-        const status = (err as { status?: number }).status;
-        return send(res, status === 400 || status === 403 || status === 404 || status === 409 ? status : 502, { error: (err as Error).message });
-      }
-    }
-    if (p === '/api/linear/image' && req.method === 'GET') {
-      // An image on uploads.linear.app in a ticket's description or comments, fetched with the office's key.
-      if (!floor) return send(res, 404, { error: 'No such floor' });
-      const r = await floor.linear.image(url.searchParams.get('url') ?? '');
-      if ('error' in r) return send(res, r.status, { error: r.error });
-      res.writeHead(200, {
-        'content-type': r.type,
-        'content-length': String(r.body.length),
-        'cache-control': 'private, max-age=3600',
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        'cross-origin-resource-policy': 'same-origin',
-      });
-      res.end(r.body);
-      return;
     }
     if (p === '/api/jira/ticket' && req.method === 'GET') {
       // What a Jira ticket's window shows beyond its card (see jira.ts). Only the floor's epic's tickets.

@@ -12,7 +12,6 @@ import { toast, STATUS_LABEL } from '../ui/dom';
 import { orchestratorIcon } from '../ui/icons';
 import { deskApproach } from '../approach';
 import { openBoard } from '../ui/boards';
-import { openLinearTicket } from '../ui/linear';
 import { openIssue, openPull } from '../ui/pull';
 import { paletteOpen, togglePalette, type PaletteEntry } from '../ui/palette';
 import { pipelinePolicy } from '../../shared/pipelines';
@@ -211,18 +210,6 @@ export function mountCommandPalette(host: CommandPaletteHost) {
           title: `#${issue.number} ${issue.title}`,
           detail: [issue.state.toLowerCase(), ...issue.labels.map((l) => l.name), issue.author].join(' · '),
           open: () => openIssue(issue, net, boardActions()),
-        }),
-      );
-    }
-    for (const t of store.linearBoard?.items ?? []) {
-      out.push(
-        atSpot('issues', 'the Issues board', {
-          icon: '◆',
-          kind: 'Linear ticket',
-          title: `${t.identifier} ${t.title}`,
-          detail: [t.state.name, t.worker ? `with ${t.worker.name}` : (t.assignee ?? 'unassigned'), ...t.labels.map((l) => l.name)].join(' · '),
-          keywords: ['linear'],
-          open: () => openLinearTicket(t, boardActions()),
         }),
       );
     }

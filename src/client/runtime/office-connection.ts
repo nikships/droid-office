@@ -11,7 +11,6 @@ import { openTerminalFor, openTerminalStreams, routeTerminalMessage } from '../u
 import { changesLogFor, openChangesFor, routeChangesMessage } from '../ui/changes';
 import { routeWorktreeMessage } from '../ui/prompt';
 import { routeJiraMessage } from '../ui/jira';
-import { routeLinearMessage } from '../ui/linear';
 import { routePullMessage } from '../ui/pull';
 import { routePipelinesMessage } from '../ui/pipelines';
 import { restarting, showRestarting, showUpgraded } from '../ui/upgrade';
@@ -88,7 +87,6 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     'pipelines.detail',
     'pipelines.done',
     'jira.setup',
-    'linear.setup',
     'factory.setup',
     'gemini',
     'gemini.setup',
@@ -126,7 +124,6 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     routePullMessage(msg);
     routePipelinesMessage(msg);
     routeJiraMessage(msg);
-    routeLinearMessage(msg);
     routeElevatorMessage(msg);
     routeFolderMessage(msg);
     routeFloorMenuMessage(msg);

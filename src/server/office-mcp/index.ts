@@ -27,8 +27,6 @@ import { sendResponse, webRequest } from './node-http.js';
 import { instructions as teamInstructions, register as registerTeam, soloInstructions as soloTeamInstructions, subagentInstructions as subagentTeamInstructions } from './team.js';
 import { instructions as whiteboardInstructions, register as registerWhiteboard } from './whiteboard.js';
 import { instructions as visitInstructions, register as registerVisits } from './visits.js';
-import { instructions as linearInstructions, register as registerLinear } from './linear.js';
-import type { FloorLinear, LinearOffice } from '../linear.js';
 import { buildingInstructions, register as registerRemote } from './remote.js';
 import { register as registerTeamEvents } from './team-events.js';
 import { hasOwnerAccess, ownerInstructions, register as registerOwner, type OwnerOffice } from './owner.js';
@@ -56,8 +54,6 @@ export interface OfficeMcpFloor {
   team: Pick<Team, 'handle' | 'cannotHire' | 'hasNews' | TeamViews> & Partial<Pick<Team, 'wakeContext' | 'isManaging'>>;
   visits: Pick<Visits, 'handle' | 'cannotVisit'>;
   whiteboard: WhiteboardStore;
-  /** The floor's Linear team and the tickets its workers took; none in tests that leave Linear out. */
-  linear?: Pick<FloorLinear, 'linkOf' | 'take' | 'changed' | 'setup' | 'board'>;
 }
 
 export interface OfficeMcpDeps {
@@ -85,8 +81,6 @@ export interface OfficeMcpDeps {
   floor(workerId: string): OfficeMcpFloor | undefined;
   /** The office's one answer queue for terminal questions, shared with the phone's Asks so two answers never race. */
   answers: Pick<Answers, 'answer'>;
-  /** The office's Linear workspace: the linear_* tools are listed only while it's connected. */
-  linear?: LinearOffice;
   /** The inter-agent noise gate for lead_notify updates and visit tells (docs/office-mcp.md#inter-agent-noise-gate). */
   wakeFilter?: WakeGate;
   /** Optional override for the per-call server hold cap in team_wait (ms); defaults to WAIT_HOLD_MAX_SEC * 1000. */
@@ -162,13 +156,6 @@ export const BUILDING_TOOLS = new Set([
   'office_worker_answer',
   'office_worker_thread',
   'whiteboard_read',
-  'linear_issues',
-  'linear_issue',
-  'linear_create_issue',
-  'linear_update_issue',
-  'linear_comment',
-  'linear_workspace',
-  'linear_graphql',
 ]);
 
 /** Additional local Orchestrator tools; external bots remain read-only on Whiteboards. */
@@ -388,11 +375,10 @@ export class OfficeMcpServer {
     const activeLead = isManagingFloorTeam(caller);
     const floorInstructions = building ? undefined : this.floorInstructionsFor(caller, activeLead);
     const base = owner ? `${building}\n\n${ownerInstructions}` : (building ?? floorInstructions!);
-    const withWhiteboard =
+    const instructions =
       caller?.building && caller.worker.id === ORCHESTRATOR_ID && !caller.worker.remote
         ? `${base}\n\n${whiteboardInstructions}\nName the floor on Whiteboard calls when more than one floor is open. Button pings cannot reach you; use plain actions and read their state instead.`
         : base;
-    const instructions = this.deps.linear?.connection() ? `${withWhiteboard}\n\n${linearInstructions}` : withWhiteboard;
     const server = new Server({ name: 'droid-office', version: '1.0.0' }, { capabilities: { tools: {} }, instructions });
     server.setRequestHandler('tools/list', () => ({ tools: caller ? [...this.tools.values()].filter((t) => t.access(caller) === undefined).map((t) => t.listed) : [] }));
     server.setRequestHandler('tools/call', async ({ params }, ctx) => {
@@ -467,7 +453,6 @@ export function createOfficeMcp(deps: OfficeMcpDeps): OfficeMcpServer {
   registerVisits(server, deps);
   registerRemote(server, deps);
   registerOwner(server, deps);
-  registerLinear(server, deps);
   return server;
 }
 

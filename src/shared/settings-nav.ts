@@ -67,7 +67,7 @@ export const SETTINGS_PANES: PaneDef[] = [
     label: 'Connections',
     section: 'Office',
     scope: 'Office-wide',
-    blurb: 'Droid and Factory, the Claude or ChatGPT plans you already pay for, Gemini, Linear and Jira. Connect once; every floor uses them.',
+    blurb: 'Droid and Factory, the Claude or ChatGPT plans you already pay for, Gemini and Jira. Connect once; every floor uses them.',
     companionBlurb: 'Droid and Factory, the Claude or ChatGPT plans you already pay for, and Gemini. Connect once; every floor uses them.',
   },
   {
@@ -106,7 +106,7 @@ export function resolveSettingsPane(want: string | undefined): SettingsPane | un
   return SETTINGS_PANES.find((p) => p.id === want)?.id ?? SETTINGS_PANE_ALIASES[want];
 }
 
-/** Settings only the 3D office has: your character and controls, its sound, how it draws, Linear and Jira (shown on its issue board) and the sky. */
+/** Settings only the 3D office has: your character and controls, its sound, how it draws, Jira (shown on its issue board) and the sky. */
 const OFFICE = ['office'] as const;
 /** The companion's own look: the 3D office draws its own world instead. */
 const COMPANIONS = ['companion', 'mac-companion'] as const;
@@ -197,9 +197,6 @@ export const SETTINGS_CARDS = [
     title: 'Gemini Decisions API',
     keywords: 'gemini decision decisions api key google aistudio benchmarks model names noise gate wakeup wake filter inter-agent chatter batch hold lead nudge',
   },
-  { pane: 'connections', title: 'Linear', keywords: 'linear connect api key workspace tickets issues issue board', on: OFFICE },
-  { pane: 'connections', title: "This floor's Linear team", keywords: 'linear team project floor issue board tickets', on: OFFICE },
-  { pane: 'connections', title: 'Linear autopilot', keywords: 'linear autopilot automatic hire workers tickets todo backlog triage', on: OFFICE },
   { pane: 'connections', title: 'Jira', keywords: 'jira connect atlassian account tickets issue board', on: OFFICE },
   { pane: 'connections', title: "This floor's Jira epic", keywords: 'jira epic floor issue board tickets', on: OFFICE },
   { pane: 'office', title: 'Workspace folder', keywords: 'workspace folder projects elevator floors git look for' },

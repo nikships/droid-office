@@ -40,10 +40,9 @@ export function mountWallBoards(host: WallBoardsHost) {
     // The card in your hands is missing from the board until you put it back.
     const held = host.carrying?.issue;
     issuesTex.setJira(store.jiraBoard);
-    issuesTex.setLinear(store.linearBoard);
     issuesTex.render(held === undefined ? store.issues : { ...store.issues, items: store.issues.items.filter((i) => i.number !== held) });
   };
-  mountBoard(office.boardMeshes.issues, issuesTex.texture, renderIssuesBoard, ['issues', 'jiraBoard', 'linearBoard']);
+  mountBoard(office.boardMeshes.issues, issuesTex.texture, renderIssuesBoard, ['issues', 'jiraBoard']);
   const pullsTex = new BoardTexture('pulls');
   const renderPullsBoard = () => pullsTex.render(store.pulls, store.workers);
   mountBoard(office.boardMeshes.pulls, pullsTex.texture, renderPullsBoard, ['pulls']);

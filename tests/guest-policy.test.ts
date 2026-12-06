@@ -78,7 +78,6 @@ test('every guest refusal is the same for owner-only types, unknown types and ju
     'prompts.set',
     'factory.connect',
     'jira.connect',
-    'linear.connect',
     'gemini.connect',
     'subscriptions.connect',
     'setup.droid.install',
@@ -151,18 +150,6 @@ test('a worker’s changed files and diffs are for write links only, unaudited',
   const state = { t: 'changes', state: { workerId: 'a1', dir: '', base: 'HEAD', ahead: 0, files: [{ path: '.env', status: '?' }], more: 0, at: 1 } };
   const diff = { t: 'changes.diff', workerId: 'a1', path: '.env', diff: 'TOKEN=x', truncated: false };
   for (const preset of GUEST_PRESETS) for (const msg of [state, diff]) for (const via of ['direct', 'floor', 'all'] as const) assert.equal(!!out(preset, msg, ctx({ via, floor: 'A' })), WRITES.has(preset), `${preset} ${msg.t} ${via}`);
-});
-
-test('a guest never hands a Linear ticket to a worker: that would move it on the owner’s Linear account', () => {
-  for (const preset of ['edit-floor', 'edit-office'] as const) {
-    const g = GRANTS[preset];
-    assert.ok(guestAdmit(g, { t: 'worker.spawn', deskId: 'auto', prompt: 'fix it' }, 'A', world));
-    assert.ok(guestAdmit(g, { t: 'worker.prompt', workerId: 'a1', prompt: 'fix it', issue: 7 }, 'A', world), 'a GitHub issue on its own floor is fine');
-    for (const linear of ['ENG-12', '', null]) {
-      assert.equal(guestAdmit(g, { t: 'worker.spawn', deskId: 'auto', prompt: 'fix it', linear }, 'A', world), undefined, `${preset} hire ${linear}`);
-      assert.equal(guestAdmit(g, { t: 'worker.prompt', workerId: 'a1', prompt: 'fix it', linear }, 'A', world), undefined, `${preset} prompt ${linear}`);
-    }
-  }
 });
 
 test('a plain shell never reaches a guest, and a guest never hires one', () => {
@@ -250,7 +237,7 @@ test('outbound: owner-only messages never reach a guest, worker and floor messag
   const dropped = Object.entries(GUEST_OUTBOUND)
     .filter(([, r]) => r.pass === 'drop')
     .map(([t]) => t);
-  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'automation.run', 'upgrade', 'machine', 'projectsDir', 'floor.added', 'jira', 'linear', 'gemini', 'decor']) assert.ok(dropped.includes(t), t);
+  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'automation.run', 'upgrade', 'machine', 'projectsDir', 'floor.added', 'jira', 'gemini', 'decor']) assert.ok(dropped.includes(t), t);
   for (const preset of GUEST_PRESETS) {
     for (const t of dropped) assert.equal(out(preset, { t }), undefined, `${preset} ${t}`);
     assert.equal(out(preset, { t: 'no.such.message' }), undefined);
@@ -335,8 +322,6 @@ const VIEW = {
   decor: [{ id: 'plant' }],
   jira: { site: 'owner.atlassian.net' },
   jiraBoard: { issues: [] },
-  linear: { autopilot: {}, working: 3 },
-  linearBoard: { issues: [] },
 } as unknown as FloorView;
 
 test('a guest’s welcome, floor list and roster hold only its scope, without paths or connections', () => {
@@ -371,7 +356,7 @@ test('a guest’s welcome, floor list and roster hold only its scope, without pa
     ['a1'],
   );
   assert.deepEqual(w.building, [{ floor: 'A', workers: [worker('a1')], pulls: [] }]);
-  assert.deepEqual([w.project.dir, w.project.agentCmd, w.decor, w.jira, w.jiraBoard, w.linearBoard], ['', '', [], {}, null, null]);
+  assert.deepEqual([w.project.dir, w.project.agentCmd, w.decor, w.jira, w.jiraBoard], ['', '', [], {}, null]);
   assert.deepEqual((w.issues as { items: unknown[] }).items, [], 'one worker sees no floor boards');
   assert.deepEqual(w.guest, { preset: 'view-worker' });
 

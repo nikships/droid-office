@@ -181,12 +181,6 @@ export function createMessageRouter({ guestGate, workerInfo, sendTo, warn, worke
       case 'jira.disconnect':
       case 'jira.epic':
       case 'jira.refresh':
-      case 'linear.connect':
-      case 'linear.disconnect':
-      case 'linear.team':
-      case 'linear.autopilot':
-      case 'linear.create':
-      case 'linear.refresh':
       case 'changes.watch':
       case 'changes.unwatch':
       case 'changes.diff':

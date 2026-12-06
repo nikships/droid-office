@@ -1,10 +1,7 @@
 import { existsSync } from 'node:fs';
 import { guestFloorIds } from '../../shared/guest-links.js';
-import { AUTOPILOT_NAME } from '../linear.js';
 import type { FloorDef } from '../building.js';
 import { Floor, type FloorContext } from '../floor.js';
-import type { WorkerInfo } from '../../shared/protocol.js';
-import { AUTO_DESK } from '../../shared/protocol.js';
 import { isAsleep } from '../../shared/status.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 
@@ -17,21 +14,16 @@ import type { WorkerLabelPreferences } from '../worker-label-settings.js';
 import type { RenderEngine } from '../whiteboard-render.js';
 import type { LocalDaemon } from '../local-daemon.js';
 import type { Subscriptions } from '../subscriptions/index.js';
-import type { OwnerOffice } from '../office-mcp/owner.js';
 import type { RemoteWorkers } from '../remote-workers.js';
 import type { RemoteOffice } from '../remote-office.js';
 import type { Benchmarks } from '../benchmarks.js';
 import type { Answers } from '../answers.js';
 import type { JiraOffice } from '../jira.js';
-import type { LinearOffice } from '../linear.js';
 import type { Machine } from '../machine.js';
 import type { FloorNavigation } from './floor-navigation.js';
 import type { createFloorState } from './floor-state.js';
 import type { createMissionControl } from './mission-control.js';
 import type { createOfficePreferences } from './office-preferences.js';
-
-/** Who a floor's Linear autopilot hires as, through the owner's own handler (see FloorContext.linearHire). */
-const LINEAR_AUTOPILOT: WorkerInfo = { id: 'linear-autopilot', kind: 'agent', deskId: '', name: AUTOPILOT_NAME, color: '#5e6ad2', status: 'idle', acked: true, createdBy: AUTOPILOT_NAME, createdAt: 0, cols: 80, rows: 24, open: false };
 
 interface FloorOpenerDependencies {
   floorState: Pick<ReturnType<typeof createFloorState>, 'chatProfile' | 'toastFloor' | 'floorActivity' | 'floorsChanged'>;
@@ -55,9 +47,7 @@ interface FloorOpenerDependencies {
   benchmarks: Benchmarks;
   machine: Machine;
   jira: JiraOffice;
-  linear: LinearOffice;
   goToFloor: FloorNavigation['goToFloor'];
-  ownerOffice: () => OwnerOffice;
   droidModels: DroidCatalogue;
   remoteWorkers: RemoteWorkers;
   remoteOffice: RemoteOffice;
@@ -85,9 +75,7 @@ export function createFloorOpener({
   benchmarks,
   machine,
   jira,
-  linear,
   goToFloor,
-  ownerOffice,
   droidModels,
   remoteWorkers,
   remoteOffice,
@@ -104,12 +92,6 @@ export function createFloorOpener({
     hook: { url: `http://127.0.0.1:${hookPort}`, token: '' },
     capacity: machine,
     jira,
-    linear,
-    linearHire: async (floor, prompt, identifier, model) => {
-      // Through the owner's own handler, as the Linear tab's Hand to a worker would hire, named for autopilot.
-      const r = await ownerOffice().act(LINEAR_AUTOPILOT, { t: 'worker.spawn', deskId: AUTO_DESK, prompt, worktree: !floor.plain, linear: identifier, ...(model ? { model } : {}) }, { floor: floor.id, owner: true });
-      return r.error ? { error: r.error } : { workerId: r.workerId };
-    },
     prompts,
     emit: toFloor,
     toast: toastFloor,

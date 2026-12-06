@@ -56,8 +56,7 @@ it never bypasses an OS or Droid permission prompt at the desk.
    checks, and note that in your `team_report` (or ask your lead via
    `team_report(question: true)` if Sol review is required before shipping).
 4. **File the PR** with [file-pr](../file-pr/SKILL.md) (`--body-file`, passing
-   `--repo <owner>/<repo>` on forks, and including `Fixes <IDENTIFIER>` if
-   linked to a Linear ticket via `linear_issue`). Rebase onto the latest base
+   `--repo <owner>/<repo>` on forks). Rebase onto the latest base
    branch first and include a concise proof summary in the PR description.
 5. **Babysit the PR** with [babysit-pr](../babysit-pr/SKILL.md). Launch
    `pr-wait` via `Execute` with `fireAndForget: true` (Droid Office subagents:
