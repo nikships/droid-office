@@ -13,9 +13,9 @@ object ModelEffort {
         picked?.takeIf { it in supported } ?: ownDefault?.takeIf { it in supported }
 
     /**
-     * A model's own default. Droid's settings default belongs to the one model Droid runs by default,
-     * so it applies to that model alone.
+     * The effort a model runs on by default. The model Droid runs by default uses Droid's configured
+     * default effort when it has one, as the web picker does; any other model uses its own default.
      */
     fun defaultOf(model: String?, own: String?, droidModel: String?, droidDefault: String?): String? =
-        own ?: droidDefault?.takeIf { model != null && model == droidModel }
+        if (model != null && model == droidModel) droidDefault ?: own else own
 }

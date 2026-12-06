@@ -33,8 +33,18 @@ class ModelEffortTest {
     }
 
     @Test
-    fun ownDefaultWinsOverDroidDefault() {
-        assertEquals("low", ModelEffort.defaultOf("glm", "low", "glm", "max"))
+    fun droidDefaultWinsForTheDroidModel() {
+        assertEquals("max", ModelEffort.defaultOf("glm", "low", "glm", "max"))
+    }
+
+    @Test
+    fun ownDefaultStandsWhenDroidHasNoDefault() {
+        assertEquals("low", ModelEffort.defaultOf("glm", "low", "glm", null))
+    }
+
+    @Test
+    fun otherModelKeepsItsOwnDefault() {
+        assertEquals("low", ModelEffort.defaultOf("other", "low", "glm", "max"))
     }
 
     @Test
