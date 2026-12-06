@@ -1,6 +1,6 @@
 # Terminal engine and reconnects
 
-The PTY host, in-process mirror, web, Mac, Android and iOS all use the same pinned [libghostty-vt 1.0.2 WASM](../src/client/public/terminal/PROVENANCE.md). [Wterm](https://github.com/vercel-labs/wterm) draws the browser grid, including the companion panes, Boss Shell and Changes Log. The mobile WebViews use that renderer with their own input bridge. Desk screens draw compact server previews, not another interactive terminal instance.
+The PTY host, in-process mirror, web, Mac, Android and iOS all use the same pinned [libghostty-vt 1.0.2 WASM](../src/client/public/terminal/PROVENANCE.md). [Wterm](https://github.com/vercel-labs/wterm) draws the browser grid, including the companion panes, Boss Shell and Changes Log. The mobile WebViews use that renderer with their own input bridge. Desk screens draw compact server previews, not another interactive terminal instance. Daemon-hosted agents have no terminal, so their desk screens draw the synthetic frame from `src/shared/synthetic-screen.ts` instead.
 
 Both web entry points warm the runtime when idle. Concurrent loads share one download and compiled module; each pane owns and disposes its own core and memory. If opening fails, the pane stays open with an inline **Retry** button and one toast. It sends no input while unavailable, and does not retry automatically. Settings control presentation and input. **Settings → Terminal → GPU text** (off by default, web and Mac only) opens new terminals with wterm's WebGL2 renderer; see [GPU text](#gpu-text-webgl2).
 
@@ -17,6 +17,15 @@ Use clients from the same release. Ghostty's snapshot format is not covered by i
 A program can respond to a resize by clearing and reprinting its entire history. A synchronized clear destroys native cell positions, so the reader restore matches text from the visible passage across the replacement rows, ignoring changes in wrapping and indentation. Tail followers do not search the history.
 
 Wterm 0.6.0's pending pixel offset mounts the reader's virtual rows before paint; a DOM scroll afterwards leaves one empty frame. The adapter checks that the two native viewport fields still exist before using them and otherwise restores after paint. A scheduled reader position survives intervening output until the next paint, but yields to a new scroll or explicit navigation. After a synchronized clear it waits for the update to end, even if the native timeout has already painted partial output.
+
+## When a terminal is allocated
+
+Local agent workers launch without a PTY on native `droid daemon`, so no terminal engine is allocated for them. Ghostty (Desktop), wterm (web) and Android's terminal view start only when:
+
+- the worker is a plain shell (`kind === 'shell'`), which always runs in a PTY, or
+- the owner hands an agent to Raw TTY (`daemon → pty`). The PTY runs `droid resume <sessionId>`, and the terminal takes its checkpoint from the PTY host as usual.
+
+Switching back (`pty → daemon`) stops the PTY after its session files are flushed, then disposes the terminal's renderer, mirror and input handlers, so no hidden terminal keeps running. Handoff states and rollback are described in [how it works](guide/how-it-works.md).
 
 ## Adapter contract
 
