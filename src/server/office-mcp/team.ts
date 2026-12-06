@@ -89,7 +89,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_watch',
-      description: 'Follow or unfollow independent workers without interrupting them. Their status and events appear alongside your subagents. Choose one target: worker, workers, or all.',
+      description: 'Follow or unfollow independent workers without interrupting them. Their events can notify you. Choose one target: worker, workers, or all.',
       inputSchema: z.strictObject({
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),
