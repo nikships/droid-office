@@ -27,13 +27,26 @@ export class Worktrees extends FloorCheckout {
    * returns is relative to `root`.
    */
   create(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): (Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string }) | string {
+    const made = this.createOwned(slug, sub, root, start, requestedBranch);
+    if (typeof made === 'string') return made;
+    const { ownership: _ownership, ...ref } = made;
+    return ref;
+  }
+
+  /**
+   * Creates a worktree and returns both the worktree ref and its pre-hire branch ownership snapshot,
+   * reusing the ref scan already performed for `startOf` instead of running `git for-each-ref` twice.
+   */
+  createOwned(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): (Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string; ownership: WorktreeOwnership }) | string {
     try {
-      const { base, from, note } = this.startOf(start);
+      const { base, from, note, existingHeads } = this.startOf(start);
       const rel = path.join(WORKTREES_DIR, slug, sub ?? '');
       const branch = requestedBranch ?? `${BRANCH_PREFIX}${slug}`;
-      this.gitSync(['check-ref-format', '--branch', branch]);
+      const fastSafeBranch = !requestedBranch && /^[a-z0-9][a-z0-9._-]*$/i.test(slug) && !slug.includes('..') && !slug.endsWith('.lock') && !slug.endsWith('.');
+      if (!fastSafeBranch) this.gitSync(['check-ref-format', '--branch', branch]);
       this.gitSync(['worktree', 'add', '-b', branch, path.resolve(root, rel), base]);
-      return { path: rel, branch, base, from, note };
+      const ownership: WorktreeOwnership = existingHeads ? { branch, existing: existingHeads.filter((b) => b !== branch), createdAt: Math.floor(Date.now() / 1000) } : this.ownership(branch);
+      return { path: rel, branch, base, from, note, ownership };
     } catch (err) {
       return `Could not create a git worktree: ${gitError(err)}`;
     }

@@ -123,17 +123,19 @@ export function createSeating(ctx: SeatingDependencies) {
     const id = randomBytes(6).toString('hex');
     let wt: WorkerInfo['worktree'];
     let others: WorkerRepo[] | undefined;
+    let primaryOwnership: ReturnType<Worktrees['ownership']> | undefined;
     if (!worktree && fresh && kind === 'agent' && lead === undefined && !ssh) ctx.freshenCheckout(name);
     if (worktree) {
       const slug = `${name.toLowerCase()}-${id.slice(0, 4)}`;
-      const made = repos.length ? ctx.makeWorkspace(slug, repos, start) : ctx.trees.create(slug, undefined, ctx.dir, start, branch);
+      const made = repos.length ? ctx.makeWorkspace(slug, repos, start) : ctx.trees.createOwned(slug, undefined, ctx.dir, start, branch);
       if (typeof made === 'string') return made;
       if ('repos' in made) {
         ({ worktree: wt, repos: others } = made);
         for (const note of made.notes) ctx.events.toast(`🌿 ${name}'s worktree of ${note}`, 'info', undefined, [{ id, repos: others }]);
       } else {
-        const { note, ...ref } = made;
+        const { note, ownership, ...ref } = made;
         wt = ref;
+        primaryOwnership = ownership;
         if (note) ctx.events.toast(`🌿 ${name}'s worktree ${note}`, 'info');
       }
     }
@@ -166,7 +168,10 @@ export function createSeating(ctx: SeatingDependencies) {
     };
     const w = newWorker(info);
     ctx.notePrompt(w, shown ?? '');
-    if (info.worktree) w.worktreeOwnership = Object.fromEntries(ctx.treesOf(info).map((t) => [t.dir, t.trees.ownership(t.ref.branch)]));
+    if (info.worktree) {
+      w.worktreeOwnership =
+        primaryOwnership && !others?.length ? { [ctx.dir]: primaryOwnership } : Object.fromEntries(ctx.treesOf(info).map((t) => [t.dir, t.dir === ctx.dir && primaryOwnership ? primaryOwnership : t.trees.ownership(t.ref.branch)]));
+    }
     if (wt) w.setupPlan = ctx.planSetup(id, wt, others);
     ctx.workers.set(id, w);
     ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), undefined);

@@ -214,12 +214,6 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         reasoningEffort: info.effort,
         title: info.task?.name || info.name,
         workerSystemPrompt: opts.systemPrompt,
-        mcp: {
-          hookUrl: ctx.hook.url,
-          workerHookToken: w.hookToken,
-          workerId: info.id,
-          enabled: ctx.officeMcpOn() ?? true,
-        },
         denyTask: ctx.denyTask() ?? true,
       })
       .then(

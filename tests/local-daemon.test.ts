@@ -301,32 +301,43 @@ test('LocalDaemon provisions 0-turn sessions with full settings, disabledToolIds
   assert.equal(initCall.skipPermissionsUnsafe, true);
   assert.deepEqual(initCall.disabledToolIds, ['Task']);
   assert.deepEqual(initCall.systemPrompt, { type: 'preset', preset: 'droid', append: 'You are Byte.' });
-  assert.deepEqual(initCall.mcpServers, [
-    {
-      type: 'http',
-      name: 'droid-office',
-      url: 'http://127.0.0.1:4699/office/mcp',
-      headers: [
-        { name: 'Authorization', value: 'Bearer secret-tok' },
-        { name: 'x-droid-office-worker-id', value: 'w-byte' },
-        { name: 'x-droid-office-url', value: 'http://127.0.0.1:4699' },
-      ],
-    },
-  ]);
+  assert.equal(initCall.mcpServers, undefined, '0-turn provisionSession skips throwaway MCP handshake because closeSession discards in-memory MCP before droid resume');
 
   const closeCall = clients[0].calls.find((c) => c.method === 'closeSession')?.args as Record<string, unknown>;
   assert.deepEqual(closeCall, { sessionId: 'sid-1', preserveEmptyDraft: true });
 
-  // Second provision with denyTask: false and officeMcp disabled omits disabledToolIds & mcpServers and reuses cached trust.
+  // Second provision in a child worktree with denyTask: false omits disabledToolIds and reuses cached ancestor folder trust.
+  const nestedWorktree = path.join(cwd, '.droid-office', 'worktrees', 'w-2');
+  mkdirSync(nestedWorktree, { recursive: true });
   await daemon.provisionSession({
-    cwd,
+    cwd: nestedWorktree,
     denyTask: false,
     mcp: { hookUrl: 'http://127.0.0.1:4699', workerHookToken: 'secret-tok', workerId: 'w-2', enabled: false },
   });
   const secondInit = clients[0].calls.filter((c) => c.method === 'initializeSession')[1].args as Record<string, unknown>;
   assert.equal(secondInit.disabledToolIds, undefined);
   assert.equal(secondInit.mcpServers, undefined);
+  assert.equal(clients[0].calls.filter((c) => c.method === 'checkFolderTrust').length, 1, 'ancestor folder trust skips child worktree checkFolderTrust RPCs');
   assert.equal(clients[0].calls.filter((c) => c.method === 'trustFolder').length, 1, 'folder trust is cached');
+
+  // Direct initializeSession() (without immediate close) still passes mcpServers when enabled.
+  await daemon.initializeSession({
+    cwd: nestedWorktree,
+    mcp: { hookUrl: 'http://127.0.0.1:4699', workerHookToken: 'secret-tok', workerId: 'w-direct', enabled: true },
+  });
+  const directInit = clients[0].calls.filter((c) => c.method === 'initializeSession')[2].args as Record<string, unknown>;
+  assert.deepEqual(directInit.mcpServers, [
+    {
+      type: 'http',
+      name: 'droid-office',
+      url: 'http://127.0.0.1:4699/office/mcp',
+      headers: [
+        { name: 'Authorization', value: 'Bearer secret-tok' },
+        { name: 'x-droid-office-worker-id', value: 'w-direct' },
+        { name: 'x-droid-office-url', value: 'http://127.0.0.1:4699' },
+      ],
+    },
+  ]);
 
   // disconnect() leaves the daemon alive so a new LocalDaemon reuses it without respawning.
   daemon.disconnect();
@@ -346,7 +357,7 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
   const workers = new WorkerManager(f.root, f.dataDir, f.script, [], { url: 'http://127.0.0.1:4777', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} }, undefined, undefined, undefined, true);
   t.after(() => workers.shutdown());
 
-  const calls: { opts: LocalInitializeSessionOptions; authedDuringProvision: boolean }[] = [];
+  const calls: { opts: LocalInitializeSessionOptions }[] = [];
   let seq = 0;
   let holdPending: ((sid: string) => void) | undefined;
   let holdNext = false;
@@ -354,8 +365,7 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
 
   const provisioner: SessionProvisioner = {
     async provisionSession(opts) {
-      const authedDuringProvision = Boolean(opts.mcp && workers.authenticate(opts.mcp.workerId, opts.mcp.workerHookToken));
-      calls.push({ opts, authedDuringProvision });
+      calls.push({ opts });
       if (failNext) {
         const err = failNext;
         failNext = undefined;
@@ -380,7 +390,7 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
 
   const afterRoot = await waitFor(f.launches, (l) => l.length === 1);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].authedDuringProvision, true, 'Office MCP authenticates the worker token during daemon provisioning');
+  assert.equal(calls[0].opts.mcp, undefined, '0-turn provisioning omits throwaway daemon MCP config');
   assert.equal(calls[0].opts.modelId, 'claude-haiku-5-5');
   assert.equal(calls[0].opts.reasoningEffort, 'medium');
   assert.equal(calls[0].opts.denyTask, true);
@@ -391,7 +401,7 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
   assert.equal(afterRoot[0].args[2], '--settings');
   assert.equal(afterRoot[0].args.includes('--append-system-prompt-file'), false, 'systemPrompt is already baked into session state');
   assert.equal(afterRoot[0].args.includes('--auto'), false, 'autonomy is already baked into session state');
-  assert.equal(afterRoot[0].hookToken, calls[0].opts.mcp?.workerHookToken, 'daemon and TUI share the same worker hook token');
+  assert.ok(afterRoot[0].hookToken, 'resumed TUI receives its worker hook token');
 
   // 2. Subagent hire (lead set) uses the exact same provisioning -> droid resume path
   const sub = workers.spawn('desk-2', 'lead', 'Subtask brief', false, 'agent', 'claude-haiku-5-5', undefined, [], rootWorker.id);

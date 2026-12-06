@@ -116,16 +116,54 @@ export abstract class FloorCheckout {
     renameSync(`${file}.tmp`, file);
   }
 
+  /** Snapshot of all local heads, origin remotes, and origin/HEAD symref in one git call. */
+  protected readRefSnapshot(): { heads: Map<string, string>; remotes: Map<string, string>; originHead?: string } {
+    const heads = new Map<string, string>();
+    const remotes = new Map<string, string>();
+    let originHead: string | undefined;
+    try {
+      const out = this.gitSync(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads/', 'refs/remotes/origin/']);
+      for (const line of out.split('\n')) {
+        if (!line) continue;
+        const [ref, sha, symref] = line.split('\0');
+        if (ref === 'refs/remotes/origin/HEAD') {
+          if (symref?.startsWith('refs/remotes/origin/')) originHead = symref.slice('refs/remotes/origin/'.length);
+          continue;
+        }
+        if (ref.startsWith('refs/heads/') && sha) heads.set(ref.slice('refs/heads/'.length), sha);
+        else if (ref.startsWith('refs/remotes/origin/') && sha) remotes.set(ref.slice('refs/remotes/origin/'.length), sha);
+      }
+    } catch {
+      // repository may have no refs yet
+    }
+    return { heads, remotes, originHead };
+  }
+
   /** The branch a worktree made from `start` is cut from: the default branch for 'main' (the checkout's when there's none). */
   private branchFor(start: 'main' | 'checkout'): string | undefined {
     return start === 'main' || this.selectedBranch() ? (this.baseBranch() ?? this.currentBranch()) : this.currentBranch();
   }
 
-  protected startOf(start: WorktreeStart): { base: string; from?: string; note?: string } {
+  protected startOf(start: WorktreeStart): { base: string; from?: string; note?: string; existingHeads?: string[] } {
     if (typeof start === 'object') return { base: start.commit, from: start.branch };
-    const from = this.branchFor(start);
-    if (this.selectedBranch() && from && !this.commitOf(`refs/heads/${from}`) && !this.commitOf(`refs/remotes/origin/${from}`)) throw new Error(`The selected floor branch ${from} no longer exists`);
-    return { from, ...this.startPoint(from) };
+    const snap = this.readRefSnapshot();
+    const selected = this.selectedBranch();
+    const cur = this.currentBranch();
+    const fallbackDefault = snap.originHead ?? ['main', 'master'].find((b) => snap.remotes.has(b) || snap.heads.has(b));
+    const from = start === 'main' || selected ? (selected ?? fallbackDefault ?? cur) : cur;
+    if (selected && from && !snap.heads.has(from) && !snap.remotes.has(from)) {
+      throw new Error(`The selected floor branch ${from} no longer exists`);
+    }
+    const existingHeads = [...snap.heads.keys()];
+    const head = (cur ? snap.heads.get(cur) : undefined) ?? this.gitSync(['rev-parse', 'HEAD']);
+    if (!from) return { base: head, existingHeads };
+    const local = from === cur ? head : snap.heads.get(from);
+    const remote = snap.remotes.get(from);
+    if (!remote) return { from, base: local ?? head, existingHeads };
+    if (local === remote || !local || this.isAncestor(local, remote)) return { from, base: remote, existingHeads };
+    if (this.isAncestor(remote, local)) return { from, base: local, existingHeads };
+    const n = Number(this.gitSync(['rev-list', '--count', local, '--not', remote]));
+    return { from, base: remote, note: `starts from origin/${from}, without the ${n} commit${n === 1 ? '' : 's'} on ${from} that origin doesn't have`, existingHeads };
   }
 
   /**
@@ -342,25 +380,6 @@ export abstract class FloorCheckout {
     } catch {
       return false;
     }
-  }
-
-  /**
-   * Where a worktree cut from `from` starts: origin's copy of it, which its pull request goes to, so
-   * it has every PR merged there even if nobody pulled them into the project. The project's own copy
-   * instead when it already has all of that (it's ahead with commits not pushed yet), or when origin
-   * doesn't have the branch; HEAD when neither has it.
-   */
-  private startPoint(from: string | undefined): { base: string; note?: string } {
-    const head = this.gitSync(['rev-parse', 'HEAD']);
-    if (!from) return { base: head };
-    const local = from === this.currentBranch() ? head : this.commitOf(`refs/heads/${from}`);
-    const remote = this.commitOf(`refs/remotes/origin/${from}`);
-    if (!remote) return { base: local ?? head };
-    if (!local || this.isAncestor(local, remote)) return { base: remote };
-    if (this.isAncestor(remote, local)) return { base: local };
-    // Both moved on: the PR goes to origin's, so start there and say what's left behind.
-    const n = Number(this.gitSync(['rev-list', '--count', local, '--not', remote]));
-    return { base: remote, note: `starts from origin/${from}, without the ${n} commit${n === 1 ? '' : 's'} on ${from} that origin doesn't have` };
   }
 
   private isAncestor(a: string, b: string): boolean {
