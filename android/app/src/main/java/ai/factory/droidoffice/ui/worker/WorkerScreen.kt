@@ -110,7 +110,9 @@ import ai.factory.droidoffice.core.ThreadQueue
 import ai.factory.droidoffice.core.ThreadTurns
 import ai.factory.droidoffice.core.WorkerInfo
 import ai.factory.droidoffice.core.WorkerLinkView
+import ai.factory.droidoffice.core.WorkerRuntime
 import ai.factory.droidoffice.core.WorkerStatus
+import ai.factory.droidoffice.session.DaemonWorkerState
 import ai.factory.droidoffice.core.MissionAgent
 import ai.factory.droidoffice.core.MissionControl
 import ai.factory.droidoffice.core.MissionTeamMember
@@ -215,6 +217,9 @@ fun WorkerScreen(
     val screens by connection.screens.collectAsStateWithLifecycle()
     val link by connection.link.collectAsStateWithLifecycle()
     val factory by connection.factory.collectAsStateWithLifecycle()
+    val daemonMap by connection.daemon.collectAsStateWithLifecycle()
+    val catalogue by connection.catalogue.collectAsStateWithLifecycle()
+    val availability by connection.availability.collectAsStateWithLifecycle()
     // Building agents aren't on any floor: the Orchestrator and the bots come from Mission Control.
     val mission = workerId == ORCHESTRATOR_ID
     // An office that predates Mission Control lists its external bots as ordinary floor workers.
@@ -292,7 +297,7 @@ fun WorkerScreen(
     val ptySize by rememberUpdatedState(worker?.let { TermSize(it.cols, it.rows) })
 
     DisposableEffect(workerId) {
-        connection.attach(workerId)
+        connection.attach(workerId, stream = !(worker?.isDaemon == true))
         graph.visibility.viewing.value = workerId
         graph.alerts.cancel(workerId)
         onDispose {
@@ -358,6 +363,53 @@ fun WorkerScreen(
             }
         }
         val currentThreadLive = threadLive?.takeIf { liveState.session == worker.sessionId }
+        val daemonState = daemonMap[workerId] ?: DaemonWorkerState()
+        var showModelPicker by remember(workerId) { mutableStateOf(false) }
+        var showEffortSheet by remember(workerId) { mutableStateOf(false) }
+        var showContextSheet by remember(workerId) { mutableStateOf(false) }
+        var showMcpSheet by remember(workerId) { mutableStateOf(false) }
+        var specMode by rememberSaveable(workerId) { mutableStateOf(false) }
+        var promptSubmitting by remember(workerId) { mutableStateOf(false) }
+        var handoffTarget by remember(workerId) { mutableStateOf<String?>(null) }
+        var handoffBusy by remember(workerId) { mutableStateOf(false) }
+        var handoffError by remember(workerId) { mutableStateOf<String?>(null) }
+        var handoffSubmitting by remember(workerId) { mutableStateOf(false) }
+        var lastRuntime by remember(workerId) { mutableStateOf(worker.runtime) }
+        LaunchedEffect(currentThreadLive?.prompt?.requestId) {
+            promptSubmitting = false
+        }
+        LaunchedEffect(workerId, worker.isDaemon, link.phase) {
+            if (worker.isDaemon && link.phase == Phase.Connected) {
+                connection.requestDaemonCommandsList(workerId)
+            }
+        }
+        LaunchedEffect(workerId) {
+            connection.daemonCompacted.collect { msg ->
+                if (msg.workerId != workerId) return@collect
+                val text = if (msg.ok) "Session compacted." else (msg.error ?: "Failed to compact session.")
+                scope.launch { snackbarHost.showSnackbar(text) }
+            }
+        }
+        LaunchedEffect(workerId) {
+            connection.daemonRewound.collect { msg ->
+                if (msg.workerId != workerId) return@collect
+                rewinding = false
+                if (msg.ok) {
+                    rewindError = null
+                    sent++
+                    val parts = buildList {
+                        val restored = msg.restoredCount ?: 0
+                        val deleted = msg.deletedCount ?: 0
+                        if (restored > 0) add("restored $restored file(s)")
+                        if (deleted > 0) add("deleted $deleted file(s)")
+                    }
+                    val note = if (parts.isEmpty()) "Rewound conversation." else "Rewound conversation (${parts.joinToString(", ")})."
+                    scope.launch { snackbarHost.showSnackbar(note) }
+                } else {
+                    rewindError = msg.error ?: "Failed to rewind conversation"
+                }
+            }
+        }
         LaunchedEffect(workerId) {
             connection.workerRewounds.collect { msg ->
                 if (msg.workerId != workerId) return@collect
@@ -413,11 +465,31 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
-        val tty = resolveWorkerTty(worker.isShell, worker.isSsh, cloud, ttyChoice)
+        LaunchedEffect(worker.runtime) {
+            val prev = lastRuntime
+            val cur = worker.runtime
+            if (prev != cur) {
+                if (prev == WorkerRuntime.HANDING_OFF_TO_PTY && cur == WorkerRuntime.PTY) ttyChoice = true
+                else if (prev == WorkerRuntime.HANDING_OFF_TO_DAEMON && cur == WorkerRuntime.DAEMON) ttyChoice = false
+                lastRuntime = cur
+            }
+        }
+        val tty = if (worker.isDaemon) false else resolveWorkerTty(worker.isShell, worker.isSsh, cloud, ttyChoice)
+        LaunchedEffect(workerId, worker.runtime, tty, link.phase) {
+            if (link.phase == Phase.Connected) {
+                connection.attach(workerId, stream = tty || !worker.isDaemon)
+            }
+        }
         val terminalNav = remember(workerId, tty) { TerminalNavigation() }
-        val pickView: (Boolean) -> Unit = {
-            ttyChoice = it
-            directInput = false
+        val pickView: (Boolean) -> Unit = { targetTty ->
+            if (targetTty && worker.isDaemon) {
+                handoffTarget = WorkerRuntime.PTY
+                handoffBusy = false
+                handoffError = null
+            } else {
+                ttyChoice = targetTty
+                directInput = false
+            }
         }
         // The view switch shares the PR and branch row; on a compact phone it moves up beside the name
         // instead, so it costs the terminal no row of its own. Send home stays in the header.
@@ -441,8 +513,44 @@ fun WorkerScreen(
         }
         val inHeader = compactWorkerWindow && viewSwitch != null
         Header(worker, embedded, link.phase == Phase.Connected, onBack, onSendHome = { if (mission) orchestratorMenu = true else sendingHome = true }, mission = mission, blocked = blocked != null, views = if (inHeader) viewSwitch else null)
+        val onSwitchToNative: (() -> Unit)? = if (worker.isPty && threadable && !cloud && !mission && link.phase == Phase.Connected) {
+            {
+                handoffTarget = WorkerRuntime.DAEMON
+                handoffBusy = false
+                handoffError = null
+            }
+        } else null
         if (threadable && !cloud) Column(Modifier.fillMaxWidth().background(if (themedPhoneWorker) Color.Transparent else Palette.Bg)) {
-            Actions(worker, lead = if (inHeader) null else viewSwitch, resumable = !mission, square = true)
+            Actions(worker, lead = if (inHeader) null else viewSwitch, resumable = !mission, square = true, onSwitchToNative = onSwitchToNative)
+            if (!tty && worker.isDaemon) {
+                DaemonControlBar(
+                    worker = worker,
+                    catalogue = catalogue,
+                    context = currentThreadLive?.context,
+                    mcpSummary = currentThreadLive?.mcpSummary ?: daemonState.mcpSummary,
+                    bgProcesses = currentThreadLive?.backgroundProcesses.orEmpty(),
+                    specMode = specMode,
+                    connected = link.phase == Phase.Connected,
+                    onOpenModel = { showModelPicker = true },
+                    onOpenEffort = { showEffortSheet = true },
+                    onToggleSpecMode = {
+                        val next = !specMode
+                        specMode = next
+                        if (!connection.send(ClientMsg.workerDaemonSettings(workerId, interactionMode = if (next) "spec" else "auto"))) {
+                            specMode = !next
+                            scope.launch { snackbarHost.showSnackbar("Couldn't reach the office.") }
+                        }
+                    },
+                    onOpenContext = { showContextSheet = true },
+                    onOpenMcp = { showMcpSheet = true },
+                    onKillBg = { pid ->
+                        if (!connection.send(ClientMsg.workerDaemonKillBg(workerId, pid))) {
+                            scope.launch { snackbarHost.showSnackbar("Couldn't reach the office.") }
+                        }
+                    },
+                )
+            }
+            if (worker.isHandingOff) DaemonHandoffBar(worker.runtime.orEmpty())
             if (mission) TeamStrip(MissionControl.team(orchestrator), onOpen = { followTeamMember?.invoke(it) })
             if (!themedPhoneWorker) {
                 if (!compactWorkerWindow) Box(Modifier.fillMaxWidth().height(4.dp))
@@ -524,7 +632,7 @@ fun WorkerScreen(
                         onQueuePanel = { queuePanel = it },
                         live = currentThreadLive,
                         // An office from before these actions leaves them unanswered: "This action was not confirmed".
-                        onRewind = if (link.phase == Phase.Connected && !cloud && !worker.isShell && data.threadActions) { entryId, restore, files ->
+                        onRewind = if (link.phase == Phase.Connected && !cloud && !worker.isShell && (data.threadActions || worker.isDaemon)) { entryId, restore, files ->
                             rewinding = true
                             rewindError = null
                             if (!connection.send(ClientMsg.rewind(workerId, entryId, restore, files))) {
@@ -537,6 +645,21 @@ fun WorkerScreen(
                         onRewindCancel = { rewindError = null },
                         feeds = threadFeeds,
                         onEntries = { threadEntries = it },
+                        daemonState = daemonState,
+                        onDaemonRewindInfo = { messageId -> connection.requestDaemonRewindInfo(workerId, messageId) },
+                        onDaemonRewind = if (link.phase == Phase.Connected && worker.isDaemon) { messageId, restore, delete, forkTitle ->
+                            rewinding = true
+                            rewindError = null
+                            if (!connection.send(ClientMsg.workerDaemonRewind(workerId, messageId, restore, delete, forkTitle))) {
+                                rewinding = false
+                                rewindError = "Couldn't reach the office. Nothing was rewound."
+                            }
+                        } else null,
+                        onRetrySetup = {
+                            if (!connection.send(ClientMsg.workerDaemonRetrySetup(workerId))) {
+                                scope.launch { snackbarHost.showSnackbar("Couldn't reach the office.") }
+                            }
+                        },
                     )
                 } } }
             }
@@ -571,64 +694,111 @@ fun WorkerScreen(
                         },
                     )
                 }
-                // A prompt from the thread would be typed into the question its terminal is showing.
-                val waiting = !tty && worker.state == WorkerStatus.NeedsInput
-                if (waiting) ThreadWaiting(worker, onTty = if (cloud) null else { { ttyChoice = true } })
                 val snackbar = LocalSnackbar.current
                 val connected = link.phase == Phase.Connected
+                val activePrompt = if (!tty) currentThreadLive?.prompt else null
+                if (activePrompt != null) {
+                    ThreadPromptCard(
+                        prompt = activePrompt,
+                        connected = connected,
+                        submitting = promptSubmitting,
+                        onReply = { promptRequestId, kind, payload ->
+                            promptSubmitting = true
+                            val reqId = "pr-${workerNowMillis()}"
+                            val frame = ClientMsg.workerDaemonPromptReply(workerId, promptRequestId, kind, payload, reqId)
+                            scope.launch {
+                                val res = connection.actionConfirmed(reqId, frame)
+                                promptSubmitting = false
+                                if (res?.ok != true) {
+                                    snackbar.showSnackbar(res?.error ?: "Couldn't send your answer.")
+                                }
+                            }
+                        },
+                    )
+                }
+                // A prompt from the thread would be typed into the question its terminal is showing.
+                val waiting = !tty && worker.state == WorkerStatus.NeedsInput && activePrompt == null
+                if (waiting) ThreadWaiting(worker, onTty = if (cloud) null else { { ttyChoice = true } })
                 if (cloud && cloudError != null) CloudError(worker, cloudError)
                 if (blocked != null && !waiting) OrchestratorBlocked(blocked)
                 val side = currentThreadLive?.side
                 if (!tty && side != null) ThreadSideChat(side, onClose = if (connected && data.threadActions) {
                     { if (!connection.send(ClientMsg.closeSide(workerId))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The side chat is still open.") } }
                 } else null)
+                val effectiveQueuePanel = if (worker.isDaemon) remember(currentThreadLive?.queue) { daemonQueueToPanel(currentThreadLive?.queue) } else queuePanel
                 Composer(
-                    worker, draft, visible = blocked == null && !waiting && (!directInput || !tty || worker.isCloud), focusRequest = composerFocus, thread = !tty, onArtwork = themedPhoneWorker,
+                    worker, draft, visible = blocked == null && !waiting && activePrompt == null && (!directInput || !tty || worker.isCloud), focusRequest = composerFocus, thread = !tty, onArtwork = themedPhoneWorker,
                     quote = quote, onQuoted = { quote = null },
                     fill = composerFill, onFilled = { composerFill = null },
                     prompts = remember(threadEntries) { ThreadTurns.prompts(threadEntries) },
                     queueState = queueState, onQueued = { queueRevision++ },
-                    queuePanel = queuePanel,
-                    onQueueAction = if (connected && !cloud && !worker.isShell && data.threadActions) { action, item ->
-                        val kind = if (action == "edit") "delete" else action
-                        val reqId = "q-${workerNowMillis()}-${item.index}"
-                        val payload = ClientMsg.queueAction(
-                            workerId,
-                            kind,
-                            index = item.index + 1,
-                            group = item.group.name.lowercase(),
-                            text = item.text.takeIf { !item.preview && it.isNotEmpty() },
-                            requestId = reqId,
-                        )
-                        scope.launch {
-                            val result = connection.actionConfirmed(reqId, payload)
-                            if (result?.ok == true) {
-                                when (action) {
-                                    "edit" -> {
-                                        queueState.removeKey(item.key)
-                                        queueRevision++
-                                        composerFill = item.text
-                                    }
-                                    "delete" -> {
-                                        queueState.removeKey(item.key)
-                                        queueRevision++
-                                    }
-                                    "promote" -> {
-                                        queueState.promoteKey(item.key)
-                                        queueRevision++
-                                    }
-                                }
-                            } else {
-                                snackbar.showSnackbar(result?.error ?: "Couldn't reach the office. The queue is unchanged.")
+                    queuePanel = effectiveQueuePanel,
+                    canDemoteQueue = worker.isDaemon,
+                    daemonCommands = if (worker.isDaemon) daemonState.commands else emptyList(),
+                    onClearQueue = if (worker.isDaemon) {
+                        {
+                            for (item in effectiveQueuePanel.items) {
+                                val id = item.key.removePrefix("daemon:")
+                                connection.send(ClientMsg.workerDaemonQueue(workerId, queueRequestId = id, action = "delete"))
                             }
                         }
                     } else null,
+                    onQueueAction = when {
+                        worker.isDaemon && connected -> { action, item ->
+                            val id = item.key.removePrefix("daemon:")
+                            val wireAction = when (action) {
+                                "promote" -> "steer"
+                                "demote" -> "queue"
+                                else -> "delete"
+                            }
+                            if (connection.send(ClientMsg.workerDaemonQueue(workerId, queueRequestId = id, action = wireAction))) {
+                                if (action == "edit") composerFill = item.text
+                            } else {
+                                scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
+                            }
+                        }
+                        connected && !cloud && !worker.isShell && data.threadActions -> { action, item ->
+                            val kind = if (action == "edit") "delete" else action
+                            val reqId = "q-${workerNowMillis()}-${item.index}"
+                            val payload = ClientMsg.queueAction(
+                                workerId,
+                                kind,
+                                index = item.index + 1,
+                                group = item.group.name.lowercase(),
+                                text = item.text.takeIf { !item.preview && it.isNotEmpty() },
+                                requestId = reqId,
+                            )
+                            scope.launch {
+                                val result = connection.actionConfirmed(reqId, payload)
+                                if (result?.ok == true) {
+                                    when (action) {
+                                        "edit" -> {
+                                            queueState.removeKey(item.key)
+                                            queueRevision++
+                                            composerFill = item.text
+                                        }
+                                        "delete" -> {
+                                            queueState.removeKey(item.key)
+                                            queueRevision++
+                                        }
+                                        "promote" -> {
+                                            queueState.promoteKey(item.key)
+                                            queueRevision++
+                                        }
+                                    }
+                                } else {
+                                    snackbar.showSnackbar(result?.error ?: "Couldn't reach the office. The queue is unchanged.")
+                                }
+                            }
+                        }
+                        else -> null
+                    },
                     onSent = { prompt, queue ->
                         sent++
                         // A slash command that opens one of Droid's dialogs is answered there: show it.
                         val slash = SlashCommands.of(prompt)
                         if (!tty && !queue && slash != null) {
-                            if (slash.second?.kind == SlashCommands.Kind.Tty && !cloud) {
+                            if (slash.second?.kind == SlashCommands.Kind.Tty && !cloud && !worker.isDaemon) {
                                 ttyChoice = true
                                 scope.launch { snackbar.showSnackbar("/${slash.first} opens in Raw TTY, where Droid shows it.") }
                             } else {
@@ -637,12 +807,12 @@ fun WorkerScreen(
                         }
                     },
                     connected = connected,
-                    blocked = cloud && cloudError != null,
+                    blocked = (cloud && cloudError != null) || worker.isHandingOff,
                     // The same Esc Raw TTY's key sends, through the terminal this screen is attached to;
-                    // a cloud worker's Factory session is interrupted by the office instead.
+                    // a cloud or daemon worker is interrupted by the office directly.
                     onStop = if (!tty && worker.state.busy) {
                         {
-                            if (!connection.send(if (cloud || mission) ClientMsg.interrupt(workerId) else ClientMsg.termInput(workerId, Keys.ESC))) {
+                            if (!connection.send(if (cloud || mission || worker.isDaemon) ClientMsg.interrupt(workerId) else ClientMsg.termInput(workerId, Keys.ESC))) {
                                 scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing was sent.") }
                             }
                         }
@@ -695,6 +865,107 @@ fun WorkerScreen(
         if (orchestratorMenu && orchestrator != null) OrchestratorSheet(orchestrator, onDismiss = { orchestratorMenu = false })
         if (factoryLimits) ai.factory.droidoffice.ui.offices.SubscriptionsSheet { factoryLimits = false }
         if (copying) ThreadCopyDialog(threadEntries, worker.sessionId, onDismiss = { copying = false })
+        if (showModelPicker && catalogue != null) {
+            DaemonModelPickerDialog(
+                catalogue = catalogue!!,
+                selected = Workers.modelId(worker),
+                availability = availability,
+                onPick = { opt ->
+                    showModelPicker = false
+                    if (!connection.send(ClientMsg.workerDaemonSettings(workerId, modelId = opt.id))) {
+                        scope.launch { snackbarHost.showSnackbar("Couldn't reach the office.") }
+                    }
+                },
+                onDismiss = { showModelPicker = false },
+            )
+        }
+        if (showEffortSheet) {
+            DaemonEffortSheet(
+                current = Workers.effort(worker),
+                onPick = { picked ->
+                    showEffortSheet = false
+                    if (!connection.send(ClientMsg.workerDaemonSettings(workerId, reasoningEffort = picked.wire))) {
+                        scope.launch { snackbarHost.showSnackbar("Couldn't reach the office.") }
+                    }
+                },
+                onDismiss = { showEffortSheet = false },
+            )
+        }
+        if (showContextSheet) {
+            ThreadContextSheet(
+                workerId = workerId,
+                usage = currentThreadLive?.context,
+                daemonState = daemonState,
+                connected = link.phase == Phase.Connected,
+                onRefresh = { connection.requestDaemonContext(workerId) },
+                onCompact = { custom -> connection.requestDaemonCompact(workerId, custom) },
+                onDismiss = { showContextSheet = false },
+            )
+        }
+        if (showMcpSheet) {
+            ThreadMcpSheet(
+                workerId = workerId,
+                daemonState = daemonState,
+                connected = link.phase == Phase.Connected,
+                onRefreshMcp = { connection.requestDaemonMcpList(workerId) },
+                onRefreshSkills = { connection.requestDaemonSkillsList(workerId) },
+                onToggleServer = { name, enabled ->
+                    connection.send(ClientMsg.workerDaemonMcpToggle(workerId, name, enabled))
+                },
+                onFetchTools = { name -> connection.requestDaemonMcpTools(workerId, name) },
+                onToggleTool = { server, tool, enabled ->
+                    connection.send(ClientMsg.workerDaemonMcpToolToggle(workerId, server, tool, enabled))
+                },
+                onAuthAction = { server, action, code ->
+                    connection.send(ClientMsg.workerDaemonMcpAuth(workerId, server, action, code))
+                },
+                onAddServer = { name, config ->
+                    connection.send(ClientMsg.workerDaemonMcpManage(workerId, "add", name, config))
+                },
+                onRemoveServer = { name ->
+                    connection.send(ClientMsg.workerDaemonMcpManage(workerId, "remove", name))
+                },
+                onToggleSkill = { name, disabled ->
+                    connection.send(ClientMsg.workerDaemonSkillToggle(workerId, name, disabled))
+                },
+                onDismiss = { showMcpSheet = false },
+            )
+        }
+        handoffTarget?.let { target ->
+            DaemonHandoffDialog(
+                targetRuntime = target,
+                busy = handoffBusy,
+                error = handoffError,
+                submitting = handoffSubmitting,
+                onConfirm = { interrupt ->
+                    handoffSubmitting = true
+                    handoffError = null
+                    scope.launch {
+                        val res = connection.handoffWorker(workerId, target, interrupt)
+                        handoffSubmitting = false
+                        when {
+                            res?.ok == true -> {
+                                handoffTarget = null
+                                handoffBusy = false
+                                if (target == WorkerRuntime.PTY) ttyChoice = true
+                                else if (target == WorkerRuntime.DAEMON) ttyChoice = false
+                            }
+                            res?.code == "busy" && !interrupt -> {
+                                handoffBusy = true
+                            }
+                            else -> {
+                                handoffError = res?.error ?: "Couldn't switch worker runtime."
+                            }
+                        }
+                    }
+                },
+                onDismiss = {
+                    handoffTarget = null
+                    handoffBusy = false
+                    handoffError = null
+                },
+            )
+        }
         openedQuestionMenu?.let { menu ->
             QuestionWorkspaceDialog(
                 worker = worker,
@@ -759,14 +1030,14 @@ private fun Header(w: WorkerInfo, embedded: Boolean, connected: Boolean, onBack:
 }
 
 @Composable
-private fun Actions(w: WorkerInfo, lead: (@Composable () -> Unit)? = null, resumable: Boolean = true, square: Boolean = lead != null) {
+private fun Actions(w: WorkerInfo, lead: (@Composable () -> Unit)? = null, resumable: Boolean = true, square: Boolean = lead != null, onSwitchToNative: (() -> Unit)? = null) {
     val graph = LocalGraph.current
     val data by graph.connection.data.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
     val pr = Workers.pr(w, data.pullsForWorker(w.id))
     val branch = w.worktree?.branch?.takeIf { it.isNotBlank() }
     // With nothing to show, no empty strip takes the terminal's height.
-    if (lead == null && pr == null && branch == null && !(w.state.asleep && resumable)) return
+    if (lead == null && pr == null && branch == null && !(w.state.asleep && resumable) && onSwitchToNative == null) return
     Row(
         Modifier.fillMaxWidth().then(if (lead != null) Modifier.tagged(Tags.Worker.THREAD_BAR) else Modifier)
             .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = if (compactWorkerWindow && lead != null) 0.dp else 4.dp),
@@ -782,6 +1053,7 @@ private fun Actions(w: WorkerInfo, lead: (@Composable () -> Unit)? = null, resum
             null -> Unit
         }
         if (branch != null) ActionChip(OfficeIcons.Branch, branch, Palette.TextSecondary, Tags.Worker.BRANCH, square = square, onClick = null)
+        if (onSwitchToNative != null) ActionChip(OfficeIcons.Bolt, "Switch to Native", Palette.Accent, Tags.Worker.THREAD_HANDOFF_NATIVE, square = square, onClick = onSwitchToNative)
     }
 }
 

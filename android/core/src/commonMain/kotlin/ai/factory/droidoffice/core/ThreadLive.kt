@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * What a worker's turn is doing right now, beyond what its session file says yet (`ThreadLive` in
@@ -17,6 +18,8 @@ data class ThreadLive(
     val rev: Long,
     /** The office's clock when it was worked out: timers offset by how far this phone's clock is from it. */
     val at: Long,
+    /** Present on local agent workers: `daemon`, `pty`, or transitional handoff states. */
+    val runtime: String? = null,
     val status: Status,
     val working: String,
     val label: String? = null,
@@ -28,6 +31,18 @@ data class ThreadLive(
     val tools: List<Tool> = emptyList(),
     val waiting: Waiting? = null,
     val settings: ThreadSessionSettings? = null,
+    /** Token usage and context window budget pushed from the daemon. */
+    val context: DaemonContextUsage? = null,
+    /** Native daemon steering and queued messages (each carries its daemon `requestId`). */
+    val queue: DaemonQueueState? = null,
+    /** Structured interactive RPC prompt currently awaiting a reply. */
+    val prompt: ThreadInteractivePrompt? = null,
+    /** Compact MCP server health counts for the Thread header pill. */
+    val mcpSummary: DaemonMcpSummary? = null,
+    /** Worktree setup progress while running or after a failure (daemon-first workers). */
+    val setup: DaemonSetupState? = null,
+    /** Long-running background shell processes tracked by the daemon session. */
+    val backgroundProcesses: List<DaemonBackgroundProcess> = emptyList(),
     /** The office-driven rewind in progress, if any. */
     val rewind: Rewind? = null,
     /** Droid's side chat (/btw) as the terminal shows it, while it is open. */
@@ -46,8 +61,14 @@ data class ThreadLive(
         }
     }
 
-    /** The assistant message being written, as plain text read off the terminal. */
-    data class Stream(val kind: String, val text: String, val since: Long)
+    /** The assistant message being written, streamed from the daemon or read off the terminal. */
+    data class Stream(
+        val kind: String,
+        val text: String,
+        val since: Long,
+        /** Canonical message id when known (daemon streaming). */
+        val messageId: String? = null,
+    )
 
     data class Tool(
         val id: String?,
@@ -66,23 +87,40 @@ data class ThreadLive(
     data class Rewind(val entryId: String, val since: Long)
 
     companion object {
+        /** Mirrors `liveStatus` in src/shared/thread-live.ts, handling `authenticating` cleanly. */
+        fun liveStatus(working: String, waiting: Boolean = false): Status = when {
+            waiting || working == "waiting_for_tool_confirmation" -> Status.Waiting
+            working == "streaming_assistant_message" -> Status.Responding
+            working == "compacting_conversation" -> Status.Compacting
+            working == "thinking" || working == "executing_tool" || working == "authenticating" -> Status.Pondering
+            else -> Status.Idle
+        }
+
         fun of(e: JsonElement?): ThreadLive? {
             val o = e as? JsonObject ?: return null
             val rev = o.long("rev") ?: return null
             val at = o.long("at") ?: return null
+            val working = o.str("working") ?: "idle"
+            val waiting = (o["waiting"] as? JsonObject)?.let { Waiting(it.str("kind") ?: "other", it.str("toolId")) }
             val status = Status.of(o.str("status")) ?: return null
             return ThreadLive(
                 rev = rev,
                 at = at,
+                runtime = o.str("runtime"),
                 status = status,
-                working = o.str("working") ?: "idle",
+                working = working,
                 label = o.str("label"),
                 turnStartedAt = o.long("turnStartedAt"),
                 phaseSince = o.long("phaseSince"),
                 after = o.str("after"),
                 stream = (o["stream"] as? JsonObject)?.let { s ->
                     val text = s.str("text") ?: return@let null
-                    Stream(s.str("kind") ?: "text", text.take(STREAM_CHARS), s.long("since") ?: at)
+                    Stream(
+                        kind = s.str("kind") ?: "text",
+                        text = text.take(STREAM_CHARS),
+                        since = s.long("since") ?: at,
+                        messageId = s.str("messageId"),
+                    )
                 },
                 tools = (o["tools"] as? JsonArray)?.mapNotNull { t ->
                     val obj = t as? JsonObject ?: return@mapNotNull null
@@ -97,8 +135,16 @@ data class ThreadLive(
                         more = obj.long("more")?.toInt(),
                     )
                 }?.take(64).orEmpty(),
-                waiting = (o["waiting"] as? JsonObject)?.let { Waiting(it.str("kind") ?: "other", it.str("toolId")) },
+                waiting = waiting,
                 settings = ThreadSessionSettings.of(o["settings"]),
+                context = (o["context"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonContextUsage>(it) }.getOrNull() },
+                queue = (o["queue"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonQueueState>(it) }.getOrNull() },
+                prompt = ThreadInteractivePrompt.of(o["prompt"]),
+                mcpSummary = (o["mcpSummary"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonMcpSummary>(it) }.getOrNull() },
+                setup = (o["setup"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonSetupState>(it) }.getOrNull() },
+                backgroundProcesses = (o["backgroundProcesses"] as? JsonArray)?.mapNotNull { p ->
+                    runCatching { OfficeJson.decodeFromJsonElement<DaemonBackgroundProcess>(p) }.getOrNull()
+                }?.take(64).orEmpty(),
                 rewind = (o["rewind"] as? JsonObject)?.let { r -> r.str("entryId")?.let { Rewind(it, r.long("since") ?: at) } },
                 side = (o["side"] as? JsonObject)?.str("text")?.take(STREAM_CHARS),
             )

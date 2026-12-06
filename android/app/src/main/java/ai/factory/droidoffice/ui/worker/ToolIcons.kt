@@ -52,6 +52,7 @@ internal object ToolIcons {
     val TriangleAlert = icon("TriangleAlert", "M10.3 3.7L2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01")
     val CircleAlert = icon("CircleAlert", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 8v4", "M12 16h.01")
     val MoreHorizontal = icon("MoreHorizontal", "M5 12h.01", "M12 12h.01", "M19 12h.01")
+    val Plug = icon("Plug", "M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z")
 
     fun of(glyph: ToolCards.Glyph): ImageVector = when (glyph) {
         ToolCards.Glyph.Read -> BookOpen
@@ -71,6 +72,10 @@ internal object ToolIcons {
         ToolCards.Glyph.Wrench -> Wrench
         ToolCards.Glyph.Spec -> FileText
         ToolCards.Glyph.Image -> ImageFile
+        ToolCards.Glyph.Office -> OfficeIcons.Building
+        ToolCards.Glyph.Whiteboard -> OfficeIcons.Whiteboard
+        ToolCards.Glyph.Visit -> OfficeIcons.Comment
+        ToolCards.Glyph.Mcp -> Plug
         ToolCards.Glyph.File -> OfficeIcons.File
     }
 }
