@@ -126,8 +126,6 @@ const SUBAGENT_DEFAULT = [
 export const WORKER_TEAM_SUBAGENT =
   '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
 
-const WORKER_SYSTEM_DEFAULT = ["You're {{name}}, a worker in Droid Office. The owner works with you through this terminal; other workers have separate sessions.", '{{team}}', '{{branchPolicy}}'].join('\n\n');
-
 /**
  * What worker.system's {{visits}} says to a worker that may visit others (no lead, visits on). A
  * subagent gets nothing, so it never hears of visit tools.
@@ -185,11 +183,6 @@ export function workerMessageVars(text: string): { text: string; fence: string }
   return { text, fence: '`'.repeat(Math.max(3, longest + 1)) };
 }
 
-/** The floor's resolved base when the worker starts. */
-export function workerBranchPolicy(branch: string | undefined): string {
-  return `Default base for new work: ${branch ? `\`${branch}\`` : 'the repository default'}.`;
-}
-
 // --- Placeholders several prompts share -----------------------------------------------------------
 
 const FORGE_VARS = {
@@ -236,15 +229,14 @@ const DEFS = {
   'worker.system': {
     group: 'workers',
     label: 'Worker system prompt',
-    used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent.',
+    used: 'Subagents receive reporting guidance. A new independent worker gets no Office system prompt.',
     vars: {
       name: "The worker's name",
       team: 'Reporting guidance for a subagent; empty for an independent worker',
       visits: 'How to use visit tools with independent workers, for a worker that may (no lead, Visits on in Settings → Subagents & visits); empty for a subagent',
-      branchPolicy: "The floor's resolved default base for new work",
     },
     optional: true,
-    text: WORKER_SYSTEM_DEFAULT,
+    text: '{{team}}',
   },
 
   // --- Issues board ---

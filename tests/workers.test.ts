@@ -115,11 +115,8 @@ test('Droid workers launch with their own hook overlay and resume the correct se
     )
   ).find((r) => r.kind === 'droid' && r.args.includes('--settings'))!;
   const systemFile = path.join(f.data, `system-${worker.id}.md`);
-  assert.deepEqual(first.args.slice(0, 7), ['--settings', path.join(f.data, 'droid-hooks.json'), '--append-system-prompt-file', systemFile, '--auto', 'high', '--from-test']);
-  const system = readFileSync(systemFile, 'utf8');
-  assert.match(system, new RegExp(`^You're ${worker.name}, a worker in Droid Office`));
-  assert.doesNotMatch(system, /team_hire|whiteboard_card/);
-  assert.doesNotMatch(system, /\{\{/, 'every placeholder is filled in');
+  assert.deepEqual(first.args, ['--settings', path.join(f.data, 'droid-hooks.json'), '--auto', 'high', '--from-test']);
+  assert.equal(existsSync(systemFile), false);
   // Droid started with a prompt argument never opens /rewind-conversation: the prompt is typed in instead.
   assert.equal(first.args.at(-1), '--from-test');
   assert.equal(first.env.workerId, worker.id);
@@ -177,7 +174,7 @@ test('Droid workers launch with their own hook overlay and resume the correct se
     )
   )[1];
   assert.deepEqual(second.args.slice(-2), ['--resume', 'droid-1']);
-  assert.equal(second.args[second.args.indexOf('--append-system-prompt-file') + 1], systemFile, 'a resume gets the system prompt too');
+  assert.equal(second.args.includes('--append-system-prompt-file'), false);
   assert.notEqual(second.env.hookToken, first.env.hookToken);
   assert.equal(hook('Stop', {}), false, 'hooks from the old process must not control a resumed worker');
   assert.equal(hook('SessionStart', { source: 'resume' }, second.env.hookToken!), true);
@@ -416,9 +413,7 @@ test('the worker system prompt is the office’s as rewritten, filled in for eac
   if (typeof custom === 'string') return assert.fail(custom);
   await launchOf(custom.id);
   const customSystem = readFileSync(path.join(f.data, `system-${custom.id}.md`), 'utf8');
-  assert.match(customSystem, new RegExp(`^You are ${custom.name}, at a desk\\.`));
-  assert.match(customSystem, /Default base for new work: `release\/next`\./);
-  assert.doesNotMatch(customSystem, /floor-branch\.json/);
+  assert.equal(customSystem, `You are ${custom.name}, at a desk.\n`);
   await workers.kill(custom.id);
 
   system = '';
@@ -455,8 +450,7 @@ test('default worker prompts omit tool recipes; explicit visit placeholders resp
   const lead = workers.spawn('desk-2', 'test', 'look around');
   if (typeof lead === 'string') return assert.fail(lead);
   await launched(lead.id);
-  assert.doesNotMatch(systemOf(lead.id), /compaction|## Reporting|floor-branch\.json|git fetch/i);
-  assert.doesNotMatch(systemOf(lead.id), /team_hire|team_models|worker_model|team_merge|team_review|visit_roster|whiteboard_card/);
+  assert.equal(existsSync(path.join(f.data, `system-${lead.id}.md`)), false);
 
   const sub = workers.spawn('desk-3', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
   if (typeof sub === 'string') return assert.fail(sub);
@@ -517,10 +511,7 @@ test("a plain folder's workers get no branch policy, no worktrees, and git that 
   ).find((r) => r.kind === 'droid' && r.env.workerId === w.id && r.args.includes('--settings'))!;
   assert.equal(launch.env.ceiling?.split(path.delimiter)[0], realpathSync(f.root), "git run in the folder doesn't climb into the checkout around it");
   assert.match(String(await workers.fork(w.id, 'test')), /session to start/);
-  const system = readFileSync(path.join(data, `system-${w.id}.md`), 'utf8');
-  assert.match(system, new RegExp(`^You're ${w.name}, a worker in Droid Office`));
-  assert.doesNotMatch(system, /Default base for new work|floor branch|floor-branch\.json|git fetch/);
-  assert.doesNotMatch(system, /\n{3,}/, 'no gap where the branch policy was');
+  assert.equal(launch.args.includes('--append-system-prompt-file'), false);
 });
 
 test('a worker nobody picked for starts on the office default worker', async (t) => {
