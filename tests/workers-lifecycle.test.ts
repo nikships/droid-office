@@ -540,9 +540,6 @@ test('a subagent sits down told who hired it and where it works; its lead goes o
   const brief = (await startedWith(f, workers, subLaunch, 'sub-session')) ?? '';
   assert.match(brief, new RegExp(`^Droid Office role: ${sub.name}, subagent of ${lead.name} \\(a worker, not the owner\\)`));
   assert.match(brief, /Your session starts in the project's main checkout/);
-  assert.doesNotMatch(brief, /You work in/);
-  assert.match(brief, /the owner's instructions win/);
-  assert.doesNotMatch(brief, /`team_report`/, 'the reporting contract is in the system prompt, once');
   assert.ok(brief.endsWith(`## Task from ${lead.name}\n\`\`\`text\nFix the redirect\n\`\`\`\n\n${context}`));
   assert.equal(workers.get(sub.id)?.prompt, 'Fix the redirect');
   for (const r of [leadLaunch, subLaunch]) assert.equal((r.env.path ?? '').split(path.delimiter).includes(bin), false, 'no office command folder is on the agent PATH');

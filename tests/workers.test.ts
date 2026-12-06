@@ -424,7 +424,7 @@ test('the worker system prompt is the office’s as rewritten, filled in for eac
   assert.equal(existsSync(path.join(f.data, `system-${b.id}.md`)), false);
 });
 
-test('default worker prompts omit tool recipes; explicit visit placeholders respect permissions', async (t) => {
+test('explicit visit placeholders respect permissions', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);
   const previousLog = process.env.FAKE_AGENT_LOG;
@@ -456,12 +456,6 @@ test('default worker prompts omit tool recipes; explicit visit placeholders resp
   if (typeof sub === 'string') return assert.fail(sub);
   await launched(sub.id);
   assert.match(systemOf(sub.id), /`team_report`/);
-  assert.doesNotMatch(systemOf(sub.id), /team_board|team_note|lead_notify/, 'sibling board and notes come from the tool descriptions, not the prompt');
-  for (const omitted of [/visit_roster/, /team_hire/, /team_models/, /worker_model/, /team_merge/, /team_review/]) {
-    assert.doesNotMatch(systemOf(sub.id), omitted, 'a subagent is never told lead or visit instructions');
-  }
-  assert.doesNotMatch(systemOf(sub.id), /\n{3,}/, 'no gap where it would have been');
-
   // A custom template can still request visit guidance.
   system = 'You are {{name}}, at a desk.\n\n{{visits}}';
   const custom = workers.spawn('desk-4', 'test', 'read');

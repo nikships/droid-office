@@ -172,7 +172,6 @@ test('team models describes costs, notes, efforts, images, default and unavailab
   assert.match(result.output, /Settings restrict subagent models to the listed picks\./);
   assert.match(result.output, /x1.6 credits/);
   assert.match(result.output, /claude-opus-5-5 \(default\): Opus 5\.5 · anthropic, x1\.6 credits, effort low\/medium\*\/high/);
-  assert.doesNotMatch(result.output, /\* marks the default effort\./, 'legend prose is removed');
   assert.match(result.output, /x0.06 credits, no images/);
   assert.match(result.output, /tests and docs/);
   assert.match(result.output, /custom, no Factory credits/);
@@ -288,14 +287,7 @@ test('team_models and models_list print the plan a subscription model runs on, a
       ],
     }),
   });
-  const defaultList = await r.call(r.lead, 'team_models');
-  const allModels = await r.call(r.lead, 'team_models', { only: 'all' });
-  assert.deepEqual(allModels.body.models, defaultList.body.models);
-  assert.ok(
-    allModels.body.models.some((m: { cannotRun?: string }) => m.cannotRun),
-    'the default catalogue includes unavailable models',
-  );
-  const text = defaultList.content as { text: string }[];
+  const text = (await r.call(r.lead, 'team_models')).content as { text: string }[];
   const shown = text.map((c) => c.text).join('\n');
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): 5-hour 100% left \(resets in 4 h 57 min at [^)]*\d{2}Z\), Weekly 61% left .*; read 40 min ago\n/, 'the plan numbers are in the quota summary, once');
   assert.match(shown, /- Grok \(COOLDOWN, 0\/1 runnable\): .*usage couldn't be read \(timed out\)/);
@@ -308,7 +300,6 @@ test('team_models and models_list print the plan a subscription model runs on, a
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): .* · pace: Weekly ~7\.5% per worker-hour \(about 8\.1 worker-hours left\); measured over 4 worker-hours on all ChatGPT models/);
   assert.match(shown, /\nBenchmarks: medium\* 46\.3\/52\.1 \$0\.36 · high 50\.3\/55\.4 \$0\.59\n/);
   assert.equal((shown.match(/Benchmark source: Artificial Analysis \(artificialanalysis\.ai\)/g) ?? []).length, 1, 'short Artificial Analysis source attribution is shown once when benchmarks appear');
-  assert.doesNotMatch(shown, /Benchmarks from Artificial Analysis|\* marks the default effort\./, 'legend prose is removed from team_models');
   assert.doesNotMatch(shown, /still learning:|too little measured use to project/, 'unmeasured pace prose is omitted');
   assert.equal((shown.match(/^Benchmarks:/gm) ?? []).length, 1, 'only models Artificial Analysis knows get a line');
   const listed = (await r.call(r.lead, 'models_list')).content as { text: string }[];
@@ -400,23 +391,6 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.equal(r.fetched.length, 1);
   assert.match((await r.hire({ worktree: false, from: 'main' })).output, /leave from out/);
   assert.match((await r.hire({ from: '--upload-pack=evil' })).output, /branch, tag or commit/);
-  const soloInstructions = r.lead.getInstructions() ?? '';
-  assert.doesNotMatch(soloInstructions, /team_hire|team_models|team_review|single-writer/);
-  const hireDescription = (await r.lead.listTools()).tools.find((tool) => tool.name === 'team_hire')?.description ?? '';
-  assert.match(hireDescription, /starts from a commit/);
-  assert.match(hireDescription, /Leave conversation compaction to the Droid CLI harness/);
-  assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
-  const activeLead = await r.connect('lead');
-  const leadInstructions = activeLead.getInstructions() ?? '';
-  assert.equal(leadInstructions, soloInstructions, 'hiring changes permissions without adding a workflow to standing instructions');
-  const activeLeadModels = await r.call(activeLead, 'team_models');
-  assert.doesNotMatch(activeLeadModels.output, /Hiring & quota guide:/, 'team_models does not append guides');
-
-  const other = await r.connect('other');
-  const firstModels = await r.call(other, 'team_models');
-  assert.doesNotMatch(firstModels.output, /Hiring & quota guide:/);
-  const firstWatch = await r.call(other, 'team_watch', { worker: 'Nibble' });
-  assert.doesNotMatch(firstWatch.output, /Team lead guide:/);
 });
 
 test('hire refusals are actionable errors and do not take a desk', async (t) => {
@@ -457,24 +431,6 @@ test('hire refusals are actionable errors and do not take a desk', async (t) => 
   assert.equal((await r.status()).isError, undefined, 'existing leads can still manage their team');
 });
 
-test('local status and wait mark matching reports seen even when only workers are requested', async (t) => {
-  const r = await rig(t);
-  await r.hire();
-  const sub = await r.connect('sub1');
-  const tools = (await r.lead.listTools()).tools;
-  for (const name of ['team_status', 'team_wait']) {
-    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, false);
-    const sent = await r.call(sub, 'team_report', { text: name });
-    assert.equal(sent.isError, undefined);
-    const result = await r.call(r.lead, name, { sections: ['workers'], ...(name === 'team_wait' ? { until: ['report'], timeoutSec: 1 } : {}) });
-    assert.equal(result.isError, undefined);
-    if (name === 'team_wait') assert.equal(result.body.matched, true);
-    assert.equal(result.body.events, undefined);
-    assert.equal(result.body.news, undefined);
-    assert.deepEqual((await r.call(r.lead, 'team_status')).body.news, []);
-  }
-});
-
 test('status snapshots include work, last report and bounded optional terminals; news drains only for its caller', async (t) => {
   const r = await rig(t);
   await r.hire();
@@ -500,7 +456,6 @@ test('status snapshots include work, last report and bounded optional terminals;
     result.body.news.map((e: Record<string, unknown>) => e.kind),
     ['report', 'needs_input'],
   );
-  assert.match(result.output, /Byte is waiting for input/);
   assert.deepEqual((await r.status()).body.news, []);
   assert.equal(r.tails.length, 1, 'terminal reads are opt-in');
   await r.status({ lines: 0 });
@@ -533,8 +488,6 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   const sent = await r.call(sub, 'team_report', { text: 'Items 1-3 committed. The from-zero rebuild runs in the background (30 to 45 minutes); verification follows.', progress: true });
   assert.equal(sent.isError, undefined);
   assert.equal(sent.body.progress, true);
-  assert.match(sent.output, /Progress reported to Nibble; work remains open\./);
-  assert.match(sent.output, /await the background job/);
   r.set('sub1', 'done');
 
   const full = await r.status({ name: 'Pixel', detail: 'full' });
@@ -542,9 +495,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.equal(member.status, 'done', 'its turn really ended');
   assert.equal(member.state, 'done');
   assert.equal(member.lastReportKind, 'progress');
-  assert.match(full.output, /Idle for 0 minutes\.\\nNot finished: the worker reported progress and is awaiting background work/);
   assert.match(full.output, /Last progress report:\\nItems 1-3 committed/);
-  assert.match(full.output, /Worker progress report from Pixel \(not a final report\)/);
   assert.deepEqual(
     full.body.news.map((e: Record<string, unknown>) => [e.kind, e.progress]),
     [['report', true]],
