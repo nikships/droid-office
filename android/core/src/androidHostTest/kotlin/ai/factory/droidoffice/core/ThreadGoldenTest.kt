@@ -131,7 +131,6 @@ class ThreadGoldenTest {
                     put("to", r.to)
                     put("role", r.role.wire)
                     put("startsTurn", r.startsTurn)
-                    r.turnChanges?.let { put("turnChanges", encode(it)) }
                 }
                 is ThreadRow.Notice -> {
                     put("kind", "notice")
@@ -179,7 +178,6 @@ class ThreadGoldenTest {
                     }
                     if (r.segments.isNotEmpty()) put("segments", buildJsonArray { r.segments.forEach { add(encode(it)) } })
                     if (r.stepSegments.isNotEmpty()) put("stepSegments", buildJsonArray { r.stepSegments.forEach { add(encode(it)) } })
-                    r.turnChanges?.let { put("turnChanges", encode(it)) }
                 }
             }
         }
@@ -238,20 +236,6 @@ class ThreadGoldenTest {
                     put("open", s.open)
                 }
             }
-        }
-
-        private fun encode(t: ThreadTurnChanges): JsonObject = buildJsonObject {
-            put("count", t.count)
-            put("additions", t.additions)
-            put("deletions", t.deletions)
-            put("files", buildJsonArray {
-                for (f in t.files) add(buildJsonObject {
-                    put("path", f.path)
-                    put("shortPath", f.shortPath)
-                    put("additions", f.additions)
-                    put("deletions", f.deletions)
-                })
-            })
         }
 
         private fun encode(b: ThreadBlock): JsonObject = buildJsonObject {

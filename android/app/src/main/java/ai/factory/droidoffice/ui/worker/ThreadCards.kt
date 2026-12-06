@@ -15,7 +15,6 @@ import ai.factory.droidoffice.core.ThreadFileChange
 import ai.factory.droidoffice.core.ThreadModelAction
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadSegment
-import ai.factory.droidoffice.core.ThreadTurnChanges
 import ai.factory.droidoffice.core.ThreadView
 import ai.factory.droidoffice.core.ToolCards
 import ai.factory.droidoffice.core.WorkerInfo
@@ -102,7 +101,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
@@ -179,7 +177,6 @@ internal fun Activity(
     val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onFlip, live, livePhaseSince, groupToolSteps)
     Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
         if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
-        a.turnChanges?.let { TurnChanges(a.id, it, floorDir, Modifier.padding(top = 8.dp)) }
     }
 }
 
@@ -1134,55 +1131,3 @@ internal fun StickyPlanBar(plan: ActivePlan, isOpen: Boolean, onToggle: () -> Un
     }
 }
 
-// --- Turn changes ------------------------------------------------------------------------------
-
-private fun filesWord(count: Int) = if (count == 1) "1 file" else "$count files"
-
-/** What a finished turn changed, under its last message or Activity: each file opens in the file preview where there is one. */
-@Composable
-internal fun TurnChanges(rowId: String, changes: ThreadTurnChanges, floorDir: String?, modifier: Modifier = Modifier) {
-    val preview = LocalFilePreview.current
-    Column(modifier.fillMaxWidth().panel(Rounded4, ThreadPalette.Surface, ToolBorder).tagged(Tags.Worker.threadTurnChanges(rowId))) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = ROW_MIN).padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(ToolIcons.FileDiff, null, Modifier.size(14.dp), tint = ToolLabel)
-            Text(toolLine("Changed", filesWord(changes.count)), style = toolStyle(), modifier = Modifier.weight(1f))
-            DiffCounts(changes.additions, changes.deletions)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ToolBorder))
-        Column(Modifier.padding(vertical = 4.dp)) {
-            changes.files.forEachIndexed { i, file ->
-                val rel = remember(file.path, floorDir) { ThreadView.workspacePath(file.path, floorDir) }
-                val openFile: (() -> Unit)? = if (preview != null && rel != null) {
-                    { preview.openFilePreview(rel) }
-                } else null
-                Row(
-                    Modifier.fillMaxWidth()
-                        .then(if (openFile != null) Modifier.clickable(onClickLabel = "Open file", role = Role.Button, onClick = openFile) else Modifier)
-                        .tagged(Tags.Worker.threadTurnFile(rowId, i))
-                        .heightIn(min = 32.dp)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        file.shortPath,
-                        style = LocalOfficeType.current.monoBody.copy(
-                            fontSize = 12.sp, lineHeight = 16.sp, color = ThreadPalette.TextSecondary,
-                            textDecoration = if (openFile != null) TextDecoration.Underline else null,
-                        ),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    DiffCounts(file.additions, file.deletions)
-                }
-            }
-            val more = changes.count - changes.files.size
-            if (more > 0) {
-                Text("and $more more", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = ToolDetail), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-            }
-        }
-    }
-}

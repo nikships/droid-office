@@ -4,7 +4,7 @@ import { clip } from './thread-presentation/format.js';
 import { cardKindFor, modelAction, threadAction } from './thread-presentation/tool-actions.js';
 import { argumentsOf, bookkeeping } from './thread-presentation/tool-entry.js';
 import { lateResults, ownerCancellations, scriptChildren, scriptFailureCause } from './thread-presentation/tool-results.js';
-import { finishTurns, notice } from './thread-presentation/turns.js';
+import { closeChangeFiles, notice } from './thread-presentation/turns.js';
 import type { ActivePlan, PlanStep, ThreadAction, ThreadBlock, ThreadCardKind, ThreadRow } from './thread-presentation/types.js';
 import { todoItems } from './todos.js';
 import type { ThreadEntry } from './worker-thread.js';
@@ -33,8 +33,6 @@ export {
   type ThreadSegment,
   type ThreadToolGroup,
   type ThreadToolIcon,
-  type ThreadTurnChanges,
-  type ThreadTurnFile,
 } from './thread-presentation/types.js';
 
 function threadPlan(text: string): PlanStep[] {
@@ -249,7 +247,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
     }
   }
   flush(busy);
-  finishTurns(rows, busy);
+  closeChangeFiles(rows);
   return rows;
 }
 

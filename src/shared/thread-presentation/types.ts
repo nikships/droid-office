@@ -149,27 +149,12 @@ export interface ThreadToolGroup {
   additions: number;
   deletions: number;
 }
-export interface ThreadTurnFile {
-  path: string;
-  shortPath: string;
-  additions: number;
-  deletions: number;
-}
-/** What a finished turn changed, on its last message or Activity row. */
-export interface ThreadTurnChanges {
-  /** Every file the turn's finished change cards changed, counted once. */
-  count: number;
-  additions: number;
-  deletions: number;
-  /** The first files it changed, in order. */
-  files: ThreadTurnFile[];
-}
 export type ThreadBlock =
   | { kind: 'thought'; id: string; preview: string; live: boolean; open: boolean }
   | { kind: 'tools'; id: string; label: string; state: ActivityState; live: boolean; open: boolean; card?: ThreadCardKind; actions: ThreadModelAction[]; plan?: PlanStep[] };
 /** `from` and `to` are the seqs of the first and last entry a row stands for, hidden ones included. */
 export type ThreadRow =
-  | { kind: 'message'; id: string; from: number; to: number; role: 'user' | 'assistant'; startsTurn: boolean; turnChanges?: ThreadTurnChanges }
+  | { kind: 'message'; id: string; from: number; to: number; role: 'user' | 'assistant'; startsTurn: boolean }
   | { kind: 'notice'; id: string; from: number; to: number; role: ThreadEntry['role']; text: string; tone: 'quiet' | 'danger' | 'attachment' }
   | {
       kind: 'activity';
@@ -192,5 +177,4 @@ export type ThreadRow =
       segments?: ThreadSegment[];
       /** Clustered Script steps in order, present only when the Activity contains top-level Script statements. */
       stepSegments?: ThreadSegment[];
-      turnChanges?: ThreadTurnChanges;
     };

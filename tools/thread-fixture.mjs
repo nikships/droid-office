@@ -18,15 +18,12 @@ const ABOUT =
 const SCHEMA = {
   case: '{ name: string (unique), busy: boolean (the worker is in a turn), entries: ThreadEntry[] (wire shape, oldest first), expected: ThreadRow[] }',
   presentation: `{ version: ${THREAD_MODEL_VERSION}, rows: ThreadRow[] } on thread.snapshot. A client that gets a version it doesn't know, or none, says so and offers Raw TTY instead of guessing.`,
-  message:
-    "{ kind: 'message', id: entry id, from, to: its seq, role: 'user' | 'assistant', startsTurn: boolean (first assistant message after the owner's, or the first one: the only one that carries the worker's name), turnChanges?: TurnChanges }",
+  message: "{ kind: 'message', id: entry id, from, to: its seq, role: 'user' | 'assistant', startsTurn: boolean (first assistant message after the owner's, or the first one: the only one that carries the worker's name) }",
   notice: "{ kind: 'notice', id: entry id, from, to: its seq, role, text: string (the copy shown), tone: 'quiet' | 'danger' | 'attachment' }",
   activity:
-    "{ kind: 'activity', id: 'activity:' + first entry id, from, to: seqs of its first and last entry (hidden ones included), sourceIds: every entry it stands for, label: the closed line, state, live: newest while busy, open: false (the default disclosure), status?: cancellation and missing-result counts only, running?: newest working action's title while live, failed: { id, title, preview }[] (diagnostic metadata, never a callout), blocks: Block[], segments: Segment[], stepSegments?: Segment[], turnChanges?: TurnChanges }",
+    "{ kind: 'activity', id: 'activity:' + first entry id, from, to: seqs of its first and last entry (hidden ones included), sourceIds: every entry it stands for, label: the closed line, state, live: newest while busy, open: false (the default disclosure), status?: cancellation and missing-result counts only, running?: newest working action's title while live, failed: { id, title, preview }[] (diagnostic metadata, never a callout), blocks: Block[], segments: Segment[], stepSegments?: Segment[] }",
   segment:
     "Factory rows for the Activity, in order: { kind: 'explore', id, blockIds, actionIds, action, details, providers?, live, open } for exploration tools and their thoughts; { kind: 'thought', blockId }; { kind: 'tool', blockId, actionId }; { kind: 'repeat', id, actionIds, summaries, times, live, open } for repeating Execute summaries; { kind: 'tasks', id, actionIds, label, settled, failed, live, open } for five or more consecutive Task calls; or (in stepSegments only) { kind: 'step', id, actionIds, label, count, failed, live, open } for a Droid CLI 1.25+ top-level Script statement clustering all calls (including edits and commands) under it. A live explore/repeat/tasks tail opens and later closes itself; tasks also start open when settled; step rows start closed and shimmer while live.",
-  turnChanges:
-    "{ count: files the turn's finished change cards changed, each counted once, additions, deletions, files: { path, shortPath, additions, deletions }[] (the first 20, in first-changed order) }, on the last message or Activity row of a turn that changed files, absent on the latest turn while busy",
   thought: "{ kind: 'thought', id: entry id, preview: first non-blank line, asterisks stripped, clipped to 120, live: busy and the last entry, open: false }",
   tools:
     "{ kind: 'tools', id: 'tools:' + first visible entry id of the block, label, state, live, open: false, card?: 'change' | 'command' | 'delegate' (single-action V3 card block; absent on grouped exploration blocks), actions: Action[], plan?: { done, active, text }[] (the run's plan, only when it changed since the last one shown) }",
@@ -43,7 +40,7 @@ const SCHEMA = {
     "A call with no output is 'working' only in the live run; otherwise 'incomplete'. Never 'complete' without output.",
     "Labels: verb phrases per kind in first-seen order, then 'N more' past three kinds; edited and created files are unique; failed bookkeeping isn't counted. An Activity with only thoughts is 'Thought'.",
     "Every tool row and file diff starts closed. A live explore, repeat or tasks group at the newest working tail starts open and closes itself when it stops unless the owner chose a state; tasks groups start open when settled too. Clients keep the owner's choices by id across polls, result updates and earlier pages, and drop them for a new session.",
-    'Exploration tools and the thoughts between them fold into one explore segment. Consecutive Execute summaries repeating with period 1..8 for at least two cycles fold into a repeat segment; five or more consecutive Task calls fold into a tasks segment. File changes never fold into card groups. A finished turn that changed files ends with what it changed, on its last message or Activity row.',
+    'Exploration tools and the thoughts between them fold into one explore segment. Consecutive Execute summaries repeating with period 1..8 for at least two cycles fold into a repeat segment; five or more consecutive Task calls fold into a tasks segment. File changes never fold into card groups.',
   ],
 };
 
