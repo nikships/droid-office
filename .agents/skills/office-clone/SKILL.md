@@ -23,6 +23,7 @@ Source resolution order: `--office DIR`, `$DROID_OFFICE_HOME`, `officeDir` in `~
 | The three smallest Git project floors as local clones keeping the real `origin` (all if fewer than three) | ranked by estimated tracked bytes from the local Git index, then floor ID |
 | Per-floor state (decor, jukebox, Whiteboard, team, `linear-floor.json` team/project setup) and Home floor state | `<floor>/.droid-office/`, `~/.droid-office/` |
 | Mac app browser settings (profile, graphics, per-desk models, active floor) | `localStorage` LevelDB (`uv`) |
+| Droid settings (custom and DroidProxy models, defaults, favorites) and DroidProxy's control file, never Droid's login | `~/.factory/settings.json`, `~/.droidproxy/control.json` → `$T/home` |
 
 Other floors retain their office state without a Git checkout. Use a checked-out floor for repository or worker tests. Home does not count toward the three.
 
@@ -42,6 +43,7 @@ $T/start.sh                  # run with fireAndForget; prints URL (port 4677 or 
 
 - Launch `$T/start.sh` with `fireAndForget` (a `&` job inside a one-off shell dies when that shell exits).
 - `start.sh` binds `127.0.0.1` with `--home $T/office --projects $T/floors` and `HOME=$T/home`, isolating Home-floor state and PTY hosts inside `$T` while preserving `GH_CONFIG_DIR`, `GIT_CONFIG_GLOBAL`, `factory.json` and Whiteboard Chromium.
+- **Droid is signed in.** `start.sh` exports `FACTORY_API_KEY` from the clone's `factory.json` (an exported `FACTORY_API_KEY` wins), and `$T/home` holds copies of the owner's `~/.factory/settings.json` and `~/.droidproxy/control.json`, so the hire picker offers the owner's models and Droid workers run. Without a Factory key it prints that workers are signed out. The scratch `HOME` is required: the owner's office folder can be their home, so a real `HOME` would resume their live workers and share their PTY host. Never point a clone at the real `HOME`, copy `~/.factory/` auth files, hand-build another scratch home, or export the key yourself.
 - After any source edit, rerun `npm run build` and restart `$T/start.sh`; clone state persists across restarts.
 - `start.sh` exports `DROID_OFFICE_REMOTE_MCP`, `DROID_OFFICE_TAILNET_HTTPS` and `DROID_OFFICE_GUEST_SHARING` as `off` unless the run sets them, so a clone never changes the owner's Tailscale Serve or publishes anything through Funnel, even when the copied `guest-links.json` has external sharing on. `DROID_OFFICE_GUEST_SHARING=on` is refused (exit 2) unless `DROID_OFFICE_TAILSCALE_BIN` names a stub `tailscale`; the office then runs only that executable, with no fallback to the installed CLI.
 
@@ -81,7 +83,7 @@ export default async ({ page, js, open, click, shot, sleep, waitFor, rig, reload
 Use real account state (unit-test stubs follow [tests/AGENTS.md](../../../tests/AGENTS.md)). When an item to verify is absent from the owner's account, create it through the product or API after getting owner approval for paid or external writes, and delete it during cleanup; never substitute mocked APIs, seeded data or empty `git init` repos.
 
 - **Factory & GitHub**: reads are free; creating/deleting computers or Environments, starting cloud sessions, rebuilding, starting wiki runs, or opening/commenting on issues and PRs mutates the real account or repository. Ask first unless already authorized, track every created resource, and delete it afterwards.
-- **Local workers & Orchestrator**: scratch `HOME=$T/home` has no Droid sign-in, so hire dialogs are safe to exercise, while completing a live hire requires owner approval. For an approved signed-in check, pass `FACTORY_API_KEY` read silently from `$T/office/.droid-office/factory.json` into the process env while keeping `HOME=$T/home` (never point a clone at the real `HOME`, copy `~/.factory/`, or edit owner Droid settings). For cheap live test/repro hires, use native Factory Haiku 5.5 (`claude-haiku-5-5`, 0.04x) or DroidProxy Luna 6 / Haiku 5.5 (never legacy `claude-haiku-4-5-20251001`, 0.4x). Record the actual model used and honor any no-push/no-PR limits.
+- **Local workers & Orchestrator**: Droid in the clone is signed in (see section 2), so a completed hire runs a real session on the owner's credits. Hire when the task's verification needs a live worker, keep tasks short and local, and send workers home afterwards. Never edit the owner's own Droid settings. For cheap live test/repro hires, use native Factory Haiku 5.5 (`claude-haiku-5-5`, 0.04x) or DroidProxy Luna 6 / Haiku 5.5 (never legacy `claude-haiku-4-5-20251001`, 0.4x). Record the actual model used and honor any no-push/no-PR limits.
 - **Cloud workers**: launch real Factory sessions; send them home and delete their artifacts when finished.
 
 ## 5. Clean up

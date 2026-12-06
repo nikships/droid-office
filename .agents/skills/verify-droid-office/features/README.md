@@ -5,7 +5,8 @@ This directory is the maintained source for verifying the user-facing behavior o
 ## Baseline preconditions
 
 - Build this checkout with `npm ci` or `npm run build`.
-- Launch with `scripts/launch.sh` (clone of the owner's office) or `scripts/launch.sh --fresh` (no installed office on this machine). Keep the printed `RUN` and `EVIDENCE`.
+- Launch with `scripts/launch.sh` (clone of the owner's office) or `scripts/launch.sh --fresh` (no installed office on this machine). Add `--companion` for web companion checks such as the Thread. Keep the printed `RUN` and `EVIDENCE`.
+- The clone's Droid is signed in with the office's Factory key (`start.sh`), so Droid hires work without setup. Never build your own scratch `HOME` or point a clone at the real one.
 - Run `scripts/doctor.sh "$RUN"` and require no `fail` lines.
 - Drive only the office this run launched; the helpers refuse :4600.
 
@@ -37,6 +38,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 | Feature | Surface | Last live proof |
 | --- | --- | --- |
+| [Worker Thread](./thread.md) | Web companion | `thread.mjs` on an owner clone (`launch.sh --companion`): live fold labels, fold opened mid-run, steps view, 1440×900 and 1024×700, 2026-12-05. |
 | [Hire a worker](./hire-worker.md) | Office page, web companion | All but `hire-droid-dialog` (`hire-shell.mjs`), Mac Mini, fresh office, 2026-11-02. Crew deck: cross-floor shell open, workspace return and departure on a fresh Linux office at 1120px and 375px, 2026-11-30. |
 | [Whiteboard](./whiteboard.md) | Office page, web companion, Android | `wb-marks` on an owner clone in Chromium, 3D office at 1440×900 and 1024×700 and `/dashboard` at 1024×700, 2026-11-23. Other browser flows (Markdown, video, SVG, Factory HTML, canvas, search/filters, in-place edit, comment edit and `@mm:ss` seek) verified 2026-11-11. Android JVM unit/lint/R8 verified; live adb device pending. |
 | [Office MCP tool call](./office-mcp.md) | Office MCP over HTTP | `mcp-refuse-anon` and `mcp-refuse-shell` (`mcp-shell-refusal.mjs`), Mac Mini, fresh office, 2026-11-02 |

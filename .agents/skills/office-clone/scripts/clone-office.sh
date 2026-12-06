@@ -3,7 +3,8 @@
 # their real configuration without touching the office they use: the office folder (Factory, Jira and
 # Linear connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
 # with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team, Linear board setup),
-# and the Mac app's browser settings (profile, graphics, per-desk models).
+# the Mac app's browser settings (profile, graphics, per-desk models), and the owner's Droid model
+# settings. start.sh signs Droid in with the office's Factory key.
 #
 #   .agents/skills/office-clone/scripts/clone-office.sh [--fresh | --office DIR] [--dest DIR] [--port N]
 #
@@ -34,7 +35,7 @@ while [[ $# -gt 0 ]]; do
     --office) OFFICE=$2; shift 2 ;;
     --dest) DEST=$2; shift 2 ;;
     --port) PORT=$2; shift 2 ;;
-    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "clone-office: unknown option $1" >&2; exit 2 ;;
   esac
 done

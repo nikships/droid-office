@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// Drives one worker's Thread in the web companion (/dashboard) of a verify-droid-office run or an
+// office-clone. There is no 3D scene and no shader warm-up, so a Thread check starts in seconds.
+// Hires a Droid with a prompt (or opens a worker that already exists), applies Thread view settings,
+// samples the Thread while the turn runs and screenshots every change, then the finished Thread at
+// each size, and sends a worker it hired home.
+//
+//   node .agents/skills/verify-droid-office/scripts/thread.mjs <run-or-clone-dir> [options]
+//
+//   --prompt TEXT   task for a new worker (default: three slow commands, a read and a listing; edits nothing;
+//                   phrased to work whether Droid calls tools directly or only through Script)
+//   --worker ID     open this worker instead of hiring one
+//   --model IDS     models for a new worker, first one the picker offers (default: native Factory
+//                   Haiku 5.5, then DroidProxy Haiku 5.5, then DroidProxy GPT 6 Luna)
+//   --floor ID      floor to work on (default: the clone's droid-office floor, else its first checkout)
+//   --view JSON     Thread settings merged into droid-office.thread-view, e.g. '{"work":"fold"}'
+//   --sizes LIST    viewport sizes, the first used while the turn runs (default 1440x900,1024x700)
+//   --interval S    seconds between samples (default 2)
+//   --timeout S     longest the turn may run (default 300)
+//   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env, else <dir>/thread)
+//   --keep          leave a hired worker at its desk
+//   --open-live     open the running stretch's fold once it appears (with "work":"fold")
+//
+// Writes <out>/live-NN.png each time what the Thread shows changes, <out>/done-<size>.png,
+// <out>/samples.jsonl (one snapshot per sample: rows, fold labels, open state, live stream) and
+// <out>/proof.json. Exits 1 with <out>/failure.png when a step fails.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { headlessShell } from '../../office-clone/scripts/office-run-options.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../../../..');
+const DEFAULT_PROMPT =
+  'This is a UI test. Run these three shell commands one after another, waiting for each to finish before starting the next, as separate tool calls (or separate statements if your tools run through a script): `sleep 6; echo one`, `sleep 6; echo two`, `sleep 6; echo three`. Then read package.json and list the src folder. Then reply with only the word done. Do not edit any files.';
+
+const { values: o, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    prompt: { type: 'string', default: DEFAULT_PROMPT },
+    worker: { type: 'string' },
+    model: { type: 'string', default: 'claude-haiku-5-5,custom:droidproxy:haiku-5-5,custom:droidproxy:gpt-6-luna' },
+    floor: { type: 'string' },
+    view: { type: 'string', default: '{}' },
+    sizes: { type: 'string', default: '1440x900,1024x700' },
+    interval: { type: 'string', default: '2' },
+    timeout: { type: 'string', default: '300' },
+    out: { type: 'string' },
+    keep: { type: 'boolean', default: false },
+    'open-live': { type: 'boolean', default: false },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+const dir = positionals[0] && path.resolve(positionals[0]);
+if (o.help || !dir) {
+  console.log(
+    readFileSync(new URL(import.meta.url), 'utf8')
+      .split('\n')
+      .slice(1, 27)
+      .map((l) => l.replace(/^\/\/ ?/, ''))
+      .join('\n'),
+  );
+  process.exit(o.help ? 0 : 1);
+}
+const start = path.join(dir, 'start.sh');
+if (!existsSync(start)) throw new Error(`${dir} has no start.sh: pass a verify-droid-office RUN or an office-clone folder`);
+const port = Number(/--port (\d+)/.exec(readFileSync(start, 'utf8'))?.[1]);
+if (!port || port === 4600) throw new Error(`refusing port ${port || '?'}: this drives a clone, never the owner's office`);
+const base = `http://127.0.0.1:${port}`;
+const env = existsSync(path.join(dir, 'verify.env')) ? readFileSync(path.join(dir, 'verify.env'), 'utf8') : '';
+const evidence = /^EVIDENCE=(.+)$/m.exec(env)?.[1]?.replace(/^'|'$/g, '');
+const out = path.resolve(o.out ?? (evidence ? path.join(evidence, 'thread') : path.join(dir, 'thread')));
+mkdirSync(out, { recursive: true });
+const sizes = o.sizes.split(',').map((s) => s.trim().split('x').map(Number));
+if (!sizes.length || sizes.some(([w, h]) => !(w > 0 && h > 0))) throw new Error('--sizes is a comma list of WIDTHxHEIGHT');
+const view = JSON.parse(o.view);
+const interval = Number(o.interval) * 1000;
+const timeout = Number(o.timeout) * 1000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log(...a);
+
+// The floor: --floor, else the checked-out droid-office floor, else the first checkout in the clone.
+const floors = JSON.parse(readFileSync(path.join(dir, 'office/.droid-office/floors.json'), 'utf8'));
+const checkedOut = floors.filter((f) => existsSync(path.join(f.dir, '.git')));
+const floor = o.floor ?? (checkedOut.find((f) => f.id === 'droid-office') ?? checkedOut[0] ?? floors[0])?.id;
+if (!floor) throw new Error('the clone has no floors');
+
+const exe = headlessShell();
+if (!exe) throw new Error('no headless shell: run `node bin/droid-office.js browser install` from the repository root');
+const { chromium } = await import(pathToFileURL(path.join(repo, 'node_modules/playwright-core/index.mjs')).href);
+const browser = await chromium.launch({ executablePath: exe, headless: true });
+const [width, height] = sizes[0];
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+const storagePath = path.join(dir, 'local-storage.json');
+const storage = existsSync(storagePath) ? JSON.parse(readFileSync(storagePath, 'utf8')) : {};
+await context.addInitScript(
+  ([d, v]) => {
+    if (sessionStorage.getItem('thread-run.loaded')) return;
+    for (const [k, val] of Object.entries(d)) localStorage.setItem(k, val);
+    let prefs = {};
+    try {
+      prefs = JSON.parse(localStorage.getItem('droid-office.thread-view') ?? '{}') ?? {};
+    } catch {}
+    localStorage.setItem('droid-office.thread-view', JSON.stringify({ ...prefs, ...v }));
+    sessionStorage.setItem('thread-run.loaded', '1');
+  },
+  [storage, view],
+);
+const page = await context.newPage();
+const problems = [];
+page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text().slice(0, 300)}`));
+page.on('dialog', (d) => d.accept().catch(() => undefined));
+const shot = async (name) => {
+  const file = path.join(out, `${name}.png`);
+  await page.screenshot({ path: file });
+  log(`shot ${file}`);
+};
+
+/** What the Thread shows now, in reading order: what a reviewer would see, not how it is built. */
+const snapshot = () =>
+  page.evaluate(() => {
+    const root = document.querySelector('.worker-thread');
+    if (!root) return null;
+    const flat = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    // A closed <details> hides its content with content-visibility, which still has client rects.
+    const shown = (el) => el.checkVisibility();
+    const rows = [...root.querySelectorAll('.wt-list > .wt-entry:not(.wt-stream)')]
+      .filter((e) => !e.hidden)
+      .map((e) => {
+        if (e.dataset.entry?.startsWith('activity:')) {
+          const fold = e.querySelector(':scope > details.wt-activity');
+          const label = fold?.querySelector(':scope > summary .wt-fold-label');
+          return {
+            kind: 'activity',
+            fold: fold ? { label: flat(label), live: !!label?.classList.contains('is-shimmer'), open: fold.open } : null,
+            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary, .wt-running')].filter(shown).map(flat),
+          };
+        }
+        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e) };
+      });
+    const stream = root.querySelector('.wt-stream:not([hidden])');
+    return { rows, stream: stream ? { text: flat(stream), open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null };
+  });
+
+let hired;
+let code = 0;
+const proof = { base, floor, view, model: null, worker: null, samples: 0, live: [], done: null };
+try {
+  await page.goto(`${base}/dashboard`);
+  // Floors past the tab strip's width fold under "+N more"; their chip is still the way to switch.
+  const chip = page.locator(`button.dash-floor-chip[data-floor="${floor}"]`);
+  await chip.waitFor({ state: 'attached', timeout: 30_000 });
+  await chip.evaluate((el) => el.click());
+  const rowOf = (id) => page.locator(`button.dash-row-open[data-worker="${id}"]`);
+  let worker = o.worker;
+  if (!worker) {
+    const before = new Set(await page.locator('button.dash-row-open').evaluateAll((els) => els.map((e) => e.dataset.worker)));
+    const models = (await (await fetch(`${base}/api/agents/droid/models`)).json()).models ?? [];
+    const wanted = o.model.split(',').map((id) => id.trim());
+    const candidates = wanted.map((id) => models.find((m) => m.id === id)).filter(Boolean);
+    if (!candidates.length) throw new Error(`the office lists none of ${wanted.join(', ')}; it lists ${models.map((m) => m.id).join(', ')}`);
+    await page.locator('.dash-hire-primary').click();
+    const dialog = page
+      .locator('[role=dialog]')
+      .filter({ has: page.locator('textarea[aria-label=Prompt]') })
+      .last();
+    await dialog.waitFor({ timeout: 15_000 });
+    // The first wanted model the picker offers: a stopped DroidProxy or a spent quota marks a model unavailable.
+    for (const model of candidates) {
+      if (!(await page.locator('.mp-list').count())) await dialog.locator('.mp-trigger').first().click();
+      await page.getByRole('combobox', { name: /^Search/ }).fill(model.displayName);
+      const option = page
+        .locator('.mp-list [role=option]')
+        .filter({ hasText: model.displayName })
+        .filter({ hasNot: page.locator('.mp-tag', { hasText: /unavailable/i }) });
+      if (
+        !(await option
+          .first()
+          .waitFor({ timeout: 15_000 })
+          .then(
+            () => true,
+            () => false,
+          ))
+      )
+        continue;
+      await option.first().click();
+      // Native and DroidProxy models can share a display name: the trigger's title ends with the id it took.
+      await sleep(300);
+      const chosen = (await dialog.locator('.mp-trigger').first().getAttribute('title'))?.split(' · ').at(-1);
+      if (chosen && wanted.includes(chosen)) {
+        proof.model = chosen;
+        break;
+      }
+      log(`picker took ${chosen} for ${model.id}`);
+    }
+    if (!proof.model) throw new Error(`the hire picker offers none of ${candidates.map((m) => m.id).join(', ')} (read 00-hire.png)`);
+    log(`model ${proof.model}`);
+    await dialog.locator('textarea[aria-label=Prompt]').fill(o.prompt);
+    await shot('00-hire');
+    await dialog.locator('button[type=submit]').click();
+    const deadline = Date.now() + 60_000;
+    while (!worker && Date.now() < deadline) {
+      const now = await page.locator('button.dash-row-open').evaluateAll((els) => els.map((e) => e.dataset.worker));
+      worker = now.find((id) => !before.has(id));
+      if (!worker) await sleep(500);
+    }
+    if (!worker) throw new Error('no new worker appeared within 60 s (read 00-hire.png and the office log)');
+    hired = worker;
+  }
+  proof.worker = worker;
+  // The companion's worker link opens the worker's floor and its Thread (worker-link.ts).
+  await page.evaluate(
+    ([w, f]) => {
+      location.hash = new URLSearchParams({ worker: w, floor: f, view: 'thread' }).toString();
+    },
+    [worker, floor],
+  );
+  await page.locator('.worker-thread').first().waitFor({ timeout: 30_000 });
+  log(`thread ${worker} on ${floor} at ${base}/dashboard (view ${JSON.stringify(view)})`);
+
+  await rowOf(worker).waitFor({ state: 'attached', timeout: 30_000 });
+  // The roster row says "Open <name>, <status>: <what it's doing>" (STATUS_LABEL in ui/dom.ts).
+  const status = async () => /, (starting|ready|working|needs input|done|exited|asleep):/.exec((await rowOf(worker).getAttribute('aria-label')) ?? '')?.[1] ?? 'unknown';
+  // A new worker is starting, then ready, before its prompt runs: the turn is over once it has worked.
+  let worked = false;
+  let last = '';
+  let shots = 0;
+  const begin = Date.now();
+  while (Date.now() - begin < timeout) {
+    const s = { t: Math.round((Date.now() - begin) / 1000), status: await status(), ...(await snapshot()) };
+    proof.samples++;
+    appendFileSync(path.join(out, 'samples.jsonl'), `${JSON.stringify(s)}\n`);
+    const busy = /working|starting|needs/i.test(s.status);
+    worked ||= /working|needs/i.test(s.status);
+    const key = JSON.stringify([s.rows, s.stream?.open]);
+    if (key !== last) {
+      last = key;
+      const folds = (s.rows ?? []).filter((r) => r.fold).map((r) => r.fold);
+      log(`t=${s.t}s ${s.status} rows=${s.rows?.length ?? 0} folds=${JSON.stringify(folds)} stream=${JSON.stringify(s.stream?.open ?? null)}`);
+      if (busy && shots < 12) {
+        await shot(`live-${String(++shots).padStart(2, '0')}`);
+        proof.live.push({ t: s.t, folds, stream: s.stream, shot: `live-${String(shots).padStart(2, '0')}.png` });
+      }
+      // --open-live: open the running fold the way the owner would, once, to check it stays open as it finishes.
+      if (o['open-live'] && !proof.openedLive && folds.some((f) => f.live)) {
+        await page.locator('.worker-thread details.wt-activity:has(.wt-fold-label.is-shimmer) > summary').last().click();
+        proof.openedLive = s.t;
+        log(`opened the live fold at t=${s.t}s`);
+      }
+    }
+    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) break;
+    await sleep(interval);
+  }
+  await sleep(1000);
+  proof.done = await snapshot();
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await sleep(400);
+    await shot(`done-${w}x${h}`);
+  }
+} catch (err) {
+  code = 1;
+  console.error(`thread: ${err.message}`);
+  await shot('failure').catch(() => undefined);
+} finally {
+  if (hired && !o.keep) {
+    try {
+      // Its own pane's Send home: another worker's pane can sit beside it.
+      const name = (await page.locator(`button.dash-row-open[data-worker="${hired}"]`).getAttribute('title'))?.split(' · ')[0];
+      const pane = page.locator('section.dash-pane').filter({ has: page.locator('.dash-pane-name', { hasText: name }) });
+      await pane.locator('.dash-home').first().click({ timeout: 10_000 });
+      const confirm = page.locator(`[role=alertdialog][aria-label="Send ${name} home?"], [role=dialog]:has-text("${name}")`).last();
+      await confirm
+        .getByRole('button', { name: /^Send home|^Keep|^Remove/i })
+        .first()
+        .click({ timeout: 10_000 });
+      await page.locator(`button.dash-row-open[data-worker="${hired}"]`).waitFor({ state: 'detached', timeout: 30_000 });
+      log(`sent ${hired} home`);
+    } catch (err) {
+      console.error(`thread: could not send ${hired} home (${err.message}); send it home from the office before cleanup`);
+    }
+  }
+  writeFileSync(path.join(out, 'proof.json'), `${JSON.stringify(proof, null, 2)}\n`);
+  log(`proof ${path.join(out, 'proof.json')}`);
+  if (problems.length) log(`thread: the page reported:\n  ${[...new Set(problems)].slice(0, 20).join('\n  ')}`);
+  await browser.close();
+  process.exit(code);
+}
