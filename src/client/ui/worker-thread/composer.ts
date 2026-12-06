@@ -44,7 +44,7 @@ export interface ComposerController {
 
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
 
-/** Composer textarea, paste chips, images/dropzone, slash/@file autocomplete, queue panel, model/effort chips, and send/steer/queue/stop actions. */
+/** Composer textarea, paste chips, images/dropzone, slash/@file autocomplete, queue panel, Spec mark and model badge, and send/steer/queue/stop actions. */
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const { net, ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
@@ -133,15 +133,12 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     file.value = '';
   });
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
-  const settingsUi = mountThreadSettings({
-    workerId: () => ctx.worker().id,
-    send: (msg) => ctx.opts.send(msg),
-    told: (text) => {
-      ctx.setTold(text);
-      deps.updateControls();
-    },
-  });
-  const paintSettings = () => settingsUi.paint(ctx.liveView()?.settings, !ctx.cloud && ctx.connected() && ctx.worker().kind === 'agent');
+  const settingsUi = mountThreadSettings();
+  const paintSettings = () => {
+    const worker = ctx.worker();
+    const agent = worker.kind === 'agent';
+    settingsUi.paint(ctx.liveView()?.settings, agent ? (worker.activeModel ?? worker.model) : undefined, agent ? (worker.activeEffort ?? worker.effort) : undefined);
+  };
 
   // While a turn runs, Send steers it (Droid reads the message now) and Queue holds it for after the turn.
   const queue = h('button.btn.sm.wt-queue', { type: 'button', title: 'Send once this turn is over', onclick: () => void submit(true) }, 'Queue');
@@ -153,7 +150,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   box.addEventListener('click', (event) => {
     if (!input.disabled && event.target instanceof Element && !event.target.closest('button, .pimgs, textarea')) input.focus();
   });
-  const form = h('form.wt-composer', {}, mentionMenu, slashMenu, settingsUi.menu, deps.sidePanel, file, queuePanel.element, box);
+  const form = h('form.wt-composer', {}, mentionMenu, slashMenu, deps.sidePanel, file, queuePanel.element, box);
   if (!ctx.readOnly) images.dropZone(form);
 
   const clearDraft = () => {
@@ -281,7 +278,6 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     if (input.disabled) {
       assist.paintSlash();
       assist.closeMention();
-      settingsUi.close();
     }
     attach.disabled = input.disabled;
     const busy = isBusy(worker.status);
@@ -347,7 +343,6 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     },
     dispose: () => {
       assist.dispose();
-      settingsUi.dispose();
       detachQuote?.();
       images.discard();
     },

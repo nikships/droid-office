@@ -107,8 +107,3 @@ export const entryAt = (entry: ThreadEntry | undefined): number | undefined => n
 
 /** How long the model thought before a thinking entry landed, once the office sends it. */
 export const entryTook = (entry: ThreadEntry | undefined): number | undefined => num((entry as { tookMs?: unknown } | undefined)?.tookMs);
-
-const EFFORT: Record<string, string> = { off: 'Off', none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
-
-/** "High" for a `reasoningEffort` id. */
-export const effortLabel = (effort: string | undefined) => (effort ? (EFFORT[effort.toLowerCase()] ?? effort) : undefined);
