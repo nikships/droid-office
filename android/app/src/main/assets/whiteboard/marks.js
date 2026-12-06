@@ -9,6 +9,12 @@ export const CARD_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups
 /** What the frame is granted (CARD_ALLOW): clipboard writes, for an artifact's own Copy button, and full screen, which a video's own controls need. */
 export const CARD_ALLOW = 'clipboard-write *; fullscreen *';
 export const BRIDGE_CHANNEL = 'droid-office-whiteboard';
+/** The visible horizontal slice of the canonical frame in layout viewport coordinates. */
+export function indexViewport(frameLeft, frameWidth, viewportLeft, viewportWidth) {
+  const left = Math.max(0, Math.min(frameWidth, viewportLeft - frameLeft));
+  const right = Math.max(left, Math.min(frameWidth, viewportLeft + viewportWidth - frameLeft));
+  return { x: left, width: right - left };
+}
 export const STICKY_COLORS = { yellow: '#ffd866', pink: '#ff9fc6', blue: '#8fd3ff', green: '#a6e3a1', orange: '#ffb070', purple: '#cdb4ff' };
 export const STICKY_SIZE = { w: 200, h: 160 };
 const DRAG_MIN = 40;

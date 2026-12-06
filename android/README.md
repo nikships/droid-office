@@ -2,6 +2,8 @@
 
 A companion app for your phone. Pair it with your office once over Tailscale HTTPS, and from anywhere on your tailnet you can see every worker, hire new ones, watch their live terminals, prompt them, and read and comment on the floor's Whiteboard. Both devices need Tailscale, even on the same Wi-Fi. Current offices no longer expose plain HTTP or LAN-only access. If you paired over HTTP before, scan the new HTTPS pairing code and remove the old office entry from the phone. Older hosts' pairing links remain readable for compatibility.
 
+Markdown cards keep their floating index in the visible portion of the card as you pinch and pan, and the surrounding surface follows the card's light or dark theme.
+
 <p>
   <img src="docs/workers.jpg" alt="The Workers tab: every worker across every floor, each with its floor, repository, model, status and task" width="24%">
   <img src="docs/home.jpg" alt="The Office tab: the floor chips, Mission Control's Orchestrator and Grok Bot, and the current floor's workers" width="24%">

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLocal, normalize, parseStatePathKey, stateChanges, stateWith, writeOp as phoneWriteOp } from '../android/app/src/main/assets/whiteboard/marks.js';
+import { applyLocal, indexViewport, normalize, parseStatePathKey, stateChanges, stateWith, writeOp as phoneWriteOp } from '../android/app/src/main/assets/whiteboard/marks.js';
 import { OWNER_AUTHOR, applyOps, emptyBoard, findCard, statePathKey, type Board, type Card, type Op } from '../src/shared/whiteboard.js';
 import { writeOp } from '../src/shared/whiteboard-bridge.js';
 
@@ -22,6 +22,14 @@ function run(b: Board, ops: Op[], who = OWNER_AUTHOR): Board {
 
 const cardOf = (b: Board): Card => findCard(b, 'c1')!;
 const phoneCard = (b: Board) => normalize(JSON.parse(JSON.stringify(cardOf(b))));
+
+test('index viewport follows the visible canonical frame slice when zoomed and panned', () => {
+  assert.deepEqual(indexViewport(0, 1280, 0, 1280), { x: 0, width: 1280 });
+  assert.deepEqual(indexViewport(0, 1280, 400, 320), { x: 400, width: 320 });
+  assert.deepEqual(indexViewport(20, 1280, 0, 400), { x: 0, width: 380 });
+  assert.deepEqual(indexViewport(0, 1280, 1200, 400), { x: 1200, width: 80 });
+  assert.deepEqual(indexViewport(0, 1280, 1400, 400), { x: 1280, width: 0 });
+});
 
 test("the phone's host page frames cards with the sandbox and loads nothing but its own files", () => {
   const html = readFileSync('android/app/src/main/assets/whiteboard/index.html', 'utf8');
