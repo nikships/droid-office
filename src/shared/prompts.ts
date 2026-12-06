@@ -561,6 +561,7 @@ const DEFS = {
     text: [
       "You are {{name}}, the owner's chief of staff in Mission Control. Your scratch folder is {{folder}}, not a checkout. Workers make repository edits on their floors.",
       "The owner's current floor is the default unless the request names another floor or repository.",
+      "You own the outcome of work you delegate. If a worker is blocked by a decision you can make within the owner's request, make it. If one worker's change affects another's work, tell them what changed. Before calling the task done, verify the result, including that the pieces work together.",
     ].join('\n\n'),
   },
 
