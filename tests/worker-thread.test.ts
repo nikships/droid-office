@@ -431,12 +431,12 @@ test('ignores malformed records and waits for a complete final line, including s
 test('paginates all history with exclusive stable sequences beyond the bounded recent cache', async (t) => {
   const { reader, source } = await rig(
     t,
-    Array.from({ length: 325 }, (_, i) => text(`m-${i}`, `Message ${i}`)),
-    { sessions: 2, entries: 120, bytes: 100_000 },
+    Array.from({ length: 1125 }, (_, i) => text(`m-${i}`, `Message ${i}`)),
+    { sessions: 2, entries: 520, bytes: 200_000 },
   );
   let page = await reader.read(source);
-  assert.equal(page.entries.length, 100);
-  assert.equal(page.entries[0].seq, 225);
+  assert.equal(page.entries.length, 500);
+  assert.equal(page.entries[0].seq, 625);
   const collected = [...page.entries];
   while (page.hasMore) {
     const before = page.entries[0].seq;
@@ -446,9 +446,9 @@ test('paginates all history with exclusive stable sequences beyond the bounded r
   }
   assert.deepEqual(
     collected.map((entry) => entry.seq),
-    Array.from({ length: 325 }, (_, i) => i),
+    Array.from({ length: 1125 }, (_, i) => i),
   );
-  assert.equal(new Set(collected.map((entry) => entry.id)).size, 325);
+  assert.equal(new Set(collected.map((entry) => entry.id)).size, 1125);
   assert.deepEqual((await reader.read(source, 0)).entries, []);
   assert.equal((await reader.read(source, 0)).hasMore, false);
 });
@@ -672,17 +672,17 @@ test('WorkerManager exposes only a server-known local agent session and cwd', ()
 test('pages carry the presentation built over the whole window, so a group keeps its first entry', async (t) => {
   const { reader, source } = await rig(t, [
     text('prompt', 'Read the project', 'user'),
-    ...Array.from({ length: 150 }, (_, i) => message(`tool-${i}`, 'assistant', [{ type: 'tool_use', id: `call-${i}`, name: 'Read', input: { file_path: `/project/file-${i}.ts` } }])),
+    ...Array.from({ length: 550 }, (_, i) => message(`tool-${i}`, 'assistant', [{ type: 'tool_use', id: `call-${i}`, name: 'Read', input: { file_path: `/project/file-${i}.ts` } }])),
   ]);
   const latest = await reader.read(source, undefined, true);
-  assert.equal(latest.entries.length, 100);
+  assert.equal(latest.entries.length, 500);
   assert.equal(latest.presentation?.version, 1);
   const [row] = latest.presentation?.rows ?? [];
   assert.ok(row?.kind === 'activity');
   assert.equal(row.id, 'activity:tool:call-0');
-  assert.equal(row.label, 'Read 150 files');
+  assert.equal(row.label, 'Read 550 files');
   assert.equal(row.live, true);
-  assert.equal(row.running, 'Read file-149.ts');
+  assert.equal(row.running, 'Read file-549.ts');
   assert.equal(latest.presentation?.rows.length, 1);
   const idle = await reader.read(source, undefined, false);
   assert.ok(idle.presentation?.rows[0].kind === 'activity' && idle.presentation.rows[0].state === 'incomplete');

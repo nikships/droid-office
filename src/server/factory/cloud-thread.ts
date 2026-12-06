@@ -12,7 +12,7 @@ import { CloudStreamMessages } from './cloud-stream-messages.js';
 // `thread.read` about once a second while it's open; Factory is read far less often than that.
 
 /** Entries per page, as for a local thread. */
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 500;
 const RESPONSE_BYTES = 900_000;
 /** Messages read when a session is first opened, or after a gap. */
 const FIRST_PAGE = 100;
@@ -305,7 +305,7 @@ export class CloudThreadReader {
     }
     return {
       entries,
-      hasMore: candidates.length > entries.length || !!held.older || !!held.trimmed,
+      hasMore: candidates.length > entries.length || !!held.older || !!held.trimmed || !!held.history,
       presentation: { version: THREAD_MODEL_VERSION, rows: pageRows(view.rows, entries, before) },
     };
   }

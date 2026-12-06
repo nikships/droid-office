@@ -10,7 +10,7 @@ import { DROID_SESSIONS_DIR } from './droid-session.js';
 import { imageAddress, imageAt, imageRef, IMAGES_PER_ENTRY, promptPictures } from './thread-images.js';
 import { WorkspaceTexts } from './thread-workspace.js';
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 500;
 const FIELD_CHARS = 12_000;
 const RESPONSE_BYTES = 900_000;
 const LINE_BYTES = 4 * 1024 * 1024;
