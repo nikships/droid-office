@@ -58,6 +58,7 @@ Orbital Foundry omits `heading-font`, `badge-face` and `badge-ink` and uses the 
 | Buttons, segments, filters and rows | **No** `control-finish`, `control-radius`, `control-motion`, `row-hover` or `row-active`. Keep the kit radius and semantic states. Zero added shadows, bevels, images, textures, glows or travel. Use the existing hover/active wash (6% / 9% text in transparent for themed chrome); do not increase saturation on hover. |
 | Focus, selection and scrollbars | Keep the component keyboard indicator; no `focus-outline` or double ring. Omit `selection` and `scrollbar-thumb` unless one flat color is needed. Verify selected text at ≥4.5:1. No custom scrollbar width or always-visible thumb. Never recolor terminal selection through these keys. |
 | Sheets, panels and edges | No `sheet-finish`, `panel-radius` or decorative edge outside the nameplate. Use existing glass and a single kit hairline. No gradient, shadow stack or ornamental corners. |
+| Effort slider card | The Hire Droid / model effort slider card (`src/client/ui/effort-picker.ts`) adapts to each artwork theme's card glass, hairline, dual-accent pill fill, dot contrast ink, and glow (`OG` and the 3D office keep the stock dark + Factory orange look). |
 
 **Carbon’s Copy is the reference:** woven carbon and copper stay on the wallpaper and the maker’s plate. Buttons, filter states, panels, menus, focus, selection and scrollbars use their component defaults.
 

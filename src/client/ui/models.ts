@@ -1,3 +1,4 @@
+import { buildEffortOptions } from '../../shared/effort-picker';
 import { isModelHidden } from '../../shared/model-visibility';
 import type { AgentChoice, AgentEffort } from '../../shared/protocol';
 import { isLabelEffort, type LabelEffort } from '../../shared/worker-labels';
@@ -8,6 +9,7 @@ import { withToken } from '../token';
 import { h } from './dom';
 import { effortDial } from './effort-dial';
 import { EFFORT_LABEL } from './effort-label';
+import { effortPicker } from './effort-picker';
 import { modelLogo } from './model-logo';
 import { modelPicker, type NoneOption } from './model-picker';
 import { availabilityOf, multiplierLabel, type PickerModel } from './model-search';
@@ -339,9 +341,9 @@ export function agentFields(id: string, initial: AgentChoice): AgentFields {
  */
 function buildFields(id: string, key: string | undefined, initialModel: string | undefined, initialEffort: AgentEffort | undefined, fallback: () => AgentChoice): AgentFields {
   const picker = modelPicker({ id, label: 'Droid model', models: initialModel ? [unlisted(initialModel)] : [], value: initialModel, none: SETTINGS_DEFAULT });
-  const effortSelect = h('select.select.effort-select', { id: `${id}-effort`, 'aria-label': 'Reasoning effort' }) as HTMLSelectElement;
+  const effort = effortPicker({ id: `${id}-effort`, label: 'Effort' });
   const hint = h('small.model-hint', {}, LOADING_HINT);
-  const selectedEffort = () => (effortSelect.value ? (effortSelect.value as AgentEffort) : undefined);
+  const selectedEffort = () => effort.value();
   const remember = (kind: 'model' | 'effort', value: string) => {
     if (key === undefined) return;
     if (key.startsWith('desk:') && !loadSettings().rememberDeskModels) return;
@@ -355,25 +357,19 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
   /** The model the fields are on, as the user last picked it while the catalogue loads. */
   let wantedModel = initialModel;
   let wantedEffort = initialEffort;
+  let hydrated = false;
 
   /** The model "Default" runs: the office's default worker, else Droid's own default. */
   const defaultModel = () => fallback().model ?? catalogue?.defaultModel;
   /** The model picked, or the one droid runs on "Default". */
   const pickedModel = () => catalogue?.models.find((x) => x.id === (picker.value() || defaultModel()));
-  /** The efforts to offer: the model's own list, else its default plus the fixed ladder. */
-  const effortOptions = (): AgentEffort[] => {
-    const m = pickedModel();
-    if (m?.supportedReasoningEfforts) return m.supportedReasoningEfforts;
-    if (m?.defaultReasoningEffort) return [m.defaultReasoningEffort, ...AGENT_EFFORTS.filter((e) => e !== m.defaultReasoningEffort)];
-    return [...AGENT_EFFORTS];
-  };
   /** Only the efforts the picked model takes, its own default named on "Default". */
-  const applyEfforts = () => {
-    const options = effortOptions();
-    const runs = (!picker.value() && (fallback().effort ?? catalogue?.defaultReasoningEffort)) || pickedModel()?.defaultReasoningEffort;
-    effortSelect.replaceChildren(h('option', { value: '' }, runs ? `Default (${EFFORT_LABEL[runs]})` : 'Default'), ...options.map((e) => h('option', { value: e }, EFFORT_LABEL[e])));
-    effortSelect.value = wantedEffort && options.includes(wantedEffort) ? wantedEffort : '';
-    effortSelect.disabled = !options.length;
+  const applyEfforts = (animate = true) => {
+    const m = pickedModel();
+    const runs = (!picker.value() && (fallback().effort ?? catalogue?.defaultReasoningEffort)) || m?.defaultReasoningEffort;
+    const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL, runs);
+    const active = wantedEffort && built.options.some((o) => o.value === wantedEffort) ? wantedEffort : undefined;
+    effort.set(built.options, active, built.disabled, animate);
   };
 
   const fill = () => {
@@ -389,28 +385,31 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
         picker.setModels(keep && !resolved ? [unlisted(keep), ...listed] : listed, defaultOption(defaultModel(), models));
         picker.set(keep ?? '');
         hint.textContent = models.length ? OVERRIDE_HINT : 'No Droid models found in the office settings — the worker runs the global default.';
-        applyEfforts();
+        applyEfforts(hydrated);
+        hydrated = true;
       })
       .catch(() => {
         picker.setModels(selected ? [unlisted(selected)] : [], SETTINGS_DEFAULT);
         picker.set(selected ?? '');
         hint.textContent = 'Model list unavailable; the worker runs the global default.';
-        applyEfforts();
+        applyEfforts(hydrated);
+        hydrated = true;
       });
   };
   picker.element.addEventListener('change', () => {
     wantedModel = picker.value() || undefined;
     remember('model', picker.value());
-    applyEfforts();
+    applyEfforts(true);
   });
   picker.element.addEventListener('click', fill);
-  effortSelect.addEventListener('change', () => {
+  effort.element.addEventListener('change', () => {
     wantedEffort = selectedEffort();
-    remember('effort', effortSelect.value);
+    remember('effort', wantedEffort ?? '');
   });
+  applyEfforts(false);
   fill();
   return {
-    element: h('div.model-choice', {}, h('div.model-field', {}, h('label.model-label', { for: id }, 'Model'), picker.element), h('div.effort-field', {}, h('label.effort-label', { for: `${id}-effort` }, 'Effort'), effortSelect), hint),
+    element: h('div.model-choice', {}, h('div.model-field', {}, h('label.model-label', { for: id }, 'Model'), picker.element), h('div.effort-field', {}, effort.element), hint),
     model: () => picker.value() || undefined,
     effort: selectedEffort,
     set: (choice) => {
@@ -418,7 +417,7 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
       wantedEffort = choice.effort;
       fill();
     },
-    choice: () => ({ ...(picker.value() ? { model: picker.value() } : {}), ...(effortSelect.value ? { effort: effortSelect.value as AgentEffort } : {}) }),
+    choice: () => ({ ...(picker.value() ? { model: picker.value() } : {}), ...(selectedEffort() ? { effort: selectedEffort() } : {}) }),
     cannotRun: () => {
       const id = picker.value() || defaultModel();
       return availabilityOf(id, store.subscriptions, Date.now(), store.factory, pickedModel()).reason;

@@ -90,6 +90,8 @@ import ai.factory.droidoffice.net.ModelCatalogue
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.Chip
+import ai.factory.droidoffice.ui.components.EffortSlider
+import ai.factory.droidoffice.ui.components.EffortSliderOption
 import ai.factory.droidoffice.ui.components.Eyebrow
 import ai.factory.droidoffice.ui.components.PrimaryButton
 import ai.factory.droidoffice.ui.components.panel
@@ -318,11 +320,13 @@ fun HireSheet(onDismiss: () -> Unit, deskId: String? = null) {
                         effort = m.defaultReasoningEffort ?: effort
                     }
                 }
-                if (efforts.isNotEmpty()) Field("Reasoning") {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        efforts.forEach { e -> Chip(e.label, effort == e.wire, { effort = e.wire }, Modifier.tagged(Tags.Hire.effort(e.wire))) }
-                    }
-                }
+                if (efforts.isNotEmpty()) EffortSlider(
+                    label = "Reasoning",
+                    options = efforts.map { EffortSliderOption(wire = it.wire, label = it.label) },
+                    selectedWire = effort,
+                    onSelect = { effort = it },
+                    tagFor = Tags.Hire::effort,
+                )
                 if (places.size > 1) Field("Runs on") {
                     RunsOnMenu(places, place) { placeKey = it.key }
                     if (cloudBlocked) Text(

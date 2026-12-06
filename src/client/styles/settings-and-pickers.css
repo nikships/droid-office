@@ -59,16 +59,158 @@
 .sub-model.refused .list-meta { color: var(--warning); }
 .sub-model-pick { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; margin: 0; font: 500 var(--text-body)/var(--leading-body) var(--font-sans); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; }
 .sub-model-note { flex: 1 1 100%; min-width: 0; margin-left: var(--space-7); }
-/* The Droid model and effort a new worker runs on: the model picker and the effort select side by side, the hint under. */
-.model-choice { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); min-width: 190px; }
-.model-field { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 240px; min-width: 0; }
-.effort-field { display: flex; flex-direction: column; gap: var(--space-1); flex: 0 1 176px; min-width: 0; }
+/* The Droid model and effort a new worker runs on: the model picker on top, the stepped Effort slider card beneath, and the hint under. */
+@property --ep-p { syntax: '<number>'; inherits: true; initial-value: 0; }
+.model-choice { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); min-width: 190px; }
+.model-field { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 100%; min-width: 0; }
+.effort-field { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 100%; min-width: 0; }
 .model-choice label { margin: 0; white-space: nowrap; }
 .model-choice select { width: 100%; min-width: 132px; }
 .model-hint { display: block; flex: 1 1 100%; min-width: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.25; }
 .modal.gh-window.issue footer .model-choice { margin: 0; flex-direction: column; align-items: stretch; gap: 2px; }
 .modal.gh-window.issue footer .model-choice label { font-size: 10px; }
 .modal.gh-window.issue footer .model-hint { flex: 0 1 auto; max-width: 150px; }
+
+/* Discrete capsule-track Effort picker (ui/effort-picker.ts): stock OLED/Factory-orange look here and in 3D office; companion themes restyle via --ep-* tokens. */
+.effort-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--ep-card-border, rgba(255, 255, 255, .11));
+  background: var(--ep-card-bg, linear-gradient(180deg, rgba(255, 255, 255, .048), rgba(255, 255, 255, .026)));
+  box-shadow: var(--ep-card-shadow, inset 0 1px 0 rgba(255, 255, 255, .05));
+  transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease), box-shadow var(--duration) var(--ease);
+}
+.ep-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 16px; }
+.effort-card .effort-label {
+  margin: 0;
+  font: 500 12.5px/1.3 var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ep-label, var(--text-secondary));
+  cursor: pointer;
+  user-select: none;
+}
+.ep-meta {
+  font: 500 10.5px/1.2 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--ep-meta, var(--text-tertiary));
+  white-space: nowrap;
+}
+.ep-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ep-track {
+  --ep-h: 36px;
+  --ep-thumb: 24px;
+  --ep-p: 0;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--ep-h);
+  border-radius: 999px;
+  background: var(--ep-track-bg, rgba(255, 255, 255, .075));
+  box-shadow: inset 0 0 0 1px var(--ep-track-border, rgba(255, 255, 255, .08)), var(--ep-track-shadow, inset 0 1px 3px rgba(0, 0, 0, .42));
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.ep-track.ep-ready:not([data-dragging="true"]) {
+  transition: --ep-p 340ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow var(--duration) var(--ease);
+}
+.ep-track:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-muted), var(--ep-track-shadow, inset 0 1px 3px rgba(0, 0, 0, .42));
+}
+.ep-fill {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--ep-h) + (100% - var(--ep-h)) * var(--ep-p));
+  border-radius: 999px;
+  background: var(--ep-fill, linear-gradient(90deg, #cf4e0e 0%, #ee6018 58%, #ff7c3a 100%));
+  box-shadow: var(--ep-fill-shadow, 0 0 calc(8px + 10px * var(--ep-p)) rgba(238, 96, 24, .34)), inset 0 1px 0 rgba(255, 255, 255, .2);
+  pointer-events: none;
+}
+.ep-stops { position: absolute; inset: 0; z-index: 2; }
+.ep-stop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--ep-h) / 2 + (100% - var(--ep-h)) * var(--stop-p, 0));
+  width: 32px;
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.ep-stop:focus-visible { outline: none; }
+.ep-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ep-dot, rgba(255, 255, 255, .28));
+  transition: background-color 220ms var(--ease), transform 180ms var(--ease);
+}
+.ep-stop.passed .ep-dot { background: var(--ep-dot-on, rgba(255, 255, 255, .62)); }
+.ep-stop:hover:not(:disabled) .ep-dot { transform: scale(1.45); background: var(--ep-dot-hover, rgba(255, 255, 255, .72)); }
+.ep-stop.passed:hover:not(:disabled) .ep-dot { background: var(--ep-dot-on-hover, rgba(255, 255, 255, .9)); }
+.ep-thumb {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: calc(var(--ep-h) / 2 + (100% - var(--ep-h)) * var(--ep-p));
+  width: var(--ep-thumb);
+  height: var(--ep-thumb);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.ep-thumb-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ep-glow, rgba(238, 96, 24, .52)) 0%, transparent 72%);
+  opacity: .35;
+  pointer-events: none;
+  transition: opacity 220ms var(--ease), transform 220ms var(--ease);
+}
+.ep-thumb-core {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ep-thumb-bg, linear-gradient(180deg, #ffffff 0%, #f0f0f2 100%));
+  box-shadow: var(--ep-thumb-shadow, 0 2px 6px rgba(0, 0, 0, .44), 0 0 0 1px rgba(0, 0, 0, .1));
+  transition: transform 160ms var(--ease), box-shadow 220ms var(--ease);
+}
+.ep-track:hover:not([aria-disabled="true"]) .ep-thumb-core { transform: scale(1.06); }
+.ep-track[data-dragging="true"] .ep-thumb-core { transform: scale(1.1); }
+.ep-track[data-dragging="true"] .ep-thumb-halo { opacity: .88; transform: scale(1.25); }
+.ep-value { flex: none; min-width: 72px; text-align: right; overflow: hidden; }
+.ep-value-text {
+  display: inline-block;
+  font: 600 13.5px/1.2 var(--font-sans);
+  letter-spacing: -.01em;
+  color: var(--ep-value-color, var(--text));
+  white-space: nowrap;
+}
+.effort-card.disabled { opacity: .52; }
+.effort-card.disabled .ep-track,
+.effort-card.disabled .ep-stop,
+.effort-card.disabled .effort-label { cursor: default; }
+.effort-card.disabled .ep-fill { background: rgba(255, 255, 255, .14); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ep-track.ep-ready:not([data-dragging="true"]) { transition: box-shadow var(--duration) var(--ease); }
+  .ep-dot, .ep-thumb-core, .ep-thumb-halo { transition: none; }
+}
 
 /* Model identities share local LobeHub marks, never remote image requests. */
 .ai-logo { display: inline-block; width: 20px; height: 20px; flex: none; object-fit: contain; vertical-align: -.2em; }
