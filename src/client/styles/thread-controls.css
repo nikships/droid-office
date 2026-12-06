@@ -181,34 +181,39 @@
 .wt-composer[hidden] { display: none; }
 /* Inactive panes are for reading; keep the draft mounted but give its entire space to history. */
 .dash-pane:not(.focused) .wt-composer { display: none; }
-/* One box holds the pictures, the draft and its controls, so the composer reads as a single control. */
-.wt-compose-box { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); cursor: text; transition: border-color var(--duration) var(--ease); }
-.wt-compose-box:hover { border-color: var(--wt-input-hover, rgba(255, 255, 255, .28)); }
-.wt-compose-box:focus-within { border-color: var(--wt-input-focus, var(--accent)); }
+/* One floating rounded card holds the pictures, the draft and its controls, so the composer reads as a single control. */
+.wt-compose-box { display: flex; flex-direction: column; border: 1px solid var(--wt-input-border, var(--border-strong)); border-radius: 22px; background: var(--surface-raised); cursor: text; transition: border-color var(--duration) var(--ease); }
+.wt-compose-box:hover { border-color: var(--wt-input-hover, rgba(255, 255, 255, .24)); }
+.wt-compose-box:focus-within { border-color: var(--wt-input-focus, rgba(255, 255, 255, .32)); }
 .wt-compose-box:has(.wt-input:disabled) { background: var(--surface); border-color: var(--border); cursor: default; }
 .wt-composer.dropping .wt-compose-box { border-style: dashed; border-color: var(--accent); background: var(--surface-hover); }
-.wt-input { display: block; width: 100%; min-height: 36px; max-height: 200px; field-sizing: content; resize: none; margin: 0; padding: var(--space-3) var(--space-3) 0; border: 0; outline: none; background: transparent; color: var(--text); font: 400 calc(14px * var(--wt-text-scale, 1))/1.4 var(--font-sans); letter-spacing: -.13px; }
+.wt-input { display: block; width: 100%; min-height: 40px; max-height: 200px; field-sizing: content; resize: none; margin: 0; padding: 14px 16px 6px; border: 0; outline: none; background: transparent; color: var(--text); font: 400 calc(15px * var(--wt-text-scale, 1))/1.45 var(--font-sans); letter-spacing: -.13px; }
 .wt-input::placeholder { color: var(--text-tertiary); }
 /* field-sizing: content also sizes to the placeholder, so a long one would wrap and grow the empty composer. */
 .wt-input:placeholder-shown, .wt-input::placeholder { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .wt-input:disabled { cursor: default; opacity: .6; }
-.wt-compose-box .pimgs { flex: none; padding: var(--space-3) var(--space-3) 0; }
-.wt-pastes { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-3) 0; cursor: default; }
-.wt-paste-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
-.wt-paste-open { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 0; border-radius: var(--radius) 0 0 var(--radius); background: none; color: var(--text); font: 500 calc(var(--text-small) * var(--wt-text-scale, 1))/1 var(--font-sans); cursor: pointer; }
+.wt-compose-box .pimgs { flex: none; padding: 12px 14px 0; }
+.wt-pastes { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 12px 14px 0; cursor: default; }
+.wt-paste-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.wt-paste-open { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--control-h-sm); padding: 0 var(--space-2); border: 0; border-radius: 10px 0 0 10px; background: none; color: var(--text); font: 500 calc(var(--text-small) * var(--wt-text-scale, 1))/1 var(--font-sans); cursor: pointer; }
 .wt-paste-open:hover { background: var(--surface-hover); }
 .wt-paste-name { white-space: nowrap; }
 .wt-paste-size { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-family: var(--font-mono); font-size: calc(11px * var(--wt-text-scale, 1)); }
-.wt-paste-x { display: grid; place-items: center; flex-shrink: 0; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--radius) var(--radius) 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.wt-paste-x { display: grid; place-items: center; flex-shrink: 0; width: var(--control-h-sm); height: var(--control-h-sm); padding: 0; border: 0; border-left: 1px solid var(--border); border-radius: 0 10px 10px 0; background: none; color: var(--text-secondary); cursor: pointer; }
 .wt-paste-x:hover { background: var(--surface-hover); color: var(--danger); }
 /* Floats under the end of a selection in the conversation; worker-thread.ts sets its offsets. */
 .wt-quote { position: absolute; top: 0; left: 0; z-index: 3; transform: translate(var(--quote-x, 0), var(--quote-y, 0)); box-shadow: var(--shadow-pop); }
-.wt-compose-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2); cursor: default; }
-.wt-compose-bar .btn { border-radius: var(--radius-xs); }
+.wt-compose-bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 6px 10px 10px; cursor: default; }
+.wt-compose-bar .btn { border-radius: 999px; }
+.wt-compose-bar .wt-attach { width: 32px; min-width: 32px; height: 32px; min-height: 32px; border: 1px solid var(--border-strong); background: var(--surface-hover); color: var(--text); }
+.wt-compose-bar .wt-attach:hover:not(:disabled) { border-color: var(--wt-input-hover, rgba(255, 255, 255, .28)); background: var(--surface-hover); color: var(--text); }
 .wt-send-buttons { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; flex-shrink: 0; }
-/* Plain Send is Factory's square arrow; the steer, queue and sending states keep their words. */
+/* Plain Send is a circular accent arrow; the steer, queue and sending states expand to a pill with their words. */
 .wt-send.icon > span { display: none; }
-.wt-compose-box:has(.wt-input:placeholder-shown):not(:has(.pimg)) .wt-send:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); color: var(--text-tertiary); }
+.wt-compose-bar .wt-send.accent,
+.wt-compose-bar .wt-send.accent:hover:where(:not(:disabled)),
+.wt-compose-bar .wt-send.accent:active:where(:not(:disabled)) { color: var(--th-accent-ink, var(--text-inverse)); }
+.wt-compose-box:has(.wt-input:placeholder-shown):not(:has(.pimg)) .wt-send.accent:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); color: var(--text-tertiary); }
 .wt-stop-symbol { width: 8px; height: 8px; flex-shrink: 0; border-radius: 1px; background: currentColor; }
 .wt-send-hint { min-width: 0; display: flex; align-items: center; gap: var(--space-3); overflow: hidden; white-space: nowrap; color: var(--text-tertiary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); transition: opacity var(--duration) var(--ease); }
 .wt-compose-box:not(:focus-within, :hover) .wt-send-hint { opacity: 0; }
@@ -218,12 +223,15 @@
 @container (max-width: 600px) {
   .wt-send-hint { display: none; }
 }
+@container (max-width: 560px) {
+  .wt-compose-bar { flex-wrap: wrap; row-gap: 6px; }
+}
 @container (max-width: 360px) {
   .wt-stop { width: var(--control-h-sm); min-width: var(--control-h-sm); padding: 0; }
   .wt-stop-label { display: none; }
 }
 .wt-composer > * { width: 100%; max-width: var(--wt-measure); margin: 0 auto; }
-.wt-slash, .wt-mention { flex: none; display: flex; flex-direction: column; max-height: min(264px, 30dvh); overflow: auto; overscroll-behavior: contain; padding: var(--space-1); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
+.wt-slash, .wt-mention { flex: none; display: flex; flex-direction: column; max-height: min(264px, 30dvh); overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-pop); }
 .wt-slash[hidden], .wt-mention[hidden] { display: none; }
 .wt-slash-item, .wt-mention-item { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .wt-slash-item { align-items: baseline; gap: var(--space-3); }
@@ -233,8 +241,8 @@
 .wt-slash-tag, .wt-mention-tag { flex-shrink: 0; color: var(--text-tertiary); font: 500 calc(var(--text-label) * var(--wt-text-scale, 1)) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 .wt-mention-icon { flex: none; display: grid; place-items: center; color: var(--text-secondary); }
 .wt-mention-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(var(--text-small) * var(--wt-text-scale, 1))/1.4 var(--font-mono); color: var(--text); }
-.wt-composer .pimg { width: 64px; height: 48px; padding-right: var(--space-6); }
-.wt-composer .pimg-x { top: 0; right: 0; width: 32px; height: 48px; border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-raised); color: var(--text-secondary); opacity: 1; font-weight: 400; }
+.wt-composer .pimg { width: 64px; height: 48px; padding-right: var(--space-6); border-radius: 10px; }
+.wt-composer .pimg-x { top: 0; right: 0; width: 32px; height: 48px; border-radius: 0 10px 10px 0; background: var(--surface-raised); color: var(--text-secondary); opacity: 1; font-weight: 400; }
 .wt-composer .pimg-x:hover { color: var(--text); background: var(--surface-hover); }
 @media (max-width: 720px) {
   .wt-scroll, .wt-feedback, .wt-composer { padding: var(--space-3); }

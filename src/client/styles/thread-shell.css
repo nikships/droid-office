@@ -58,8 +58,8 @@
 .wt-queued-more { padding-inline: var(--space-3); text-align: left; }
 .wt-queued-foot { padding-inline: var(--space-3); }
 
-.wt-setting { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; min-width: 0; height: 24px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-secondary); font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; }
-button.wt-setting:hover { background: var(--surface-hover); color: var(--text); cursor: pointer; }
+.wt-setting { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-hover); color: var(--text-secondary); font: 400 calc(12.5px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; transition: border-color var(--duration) var(--ease), color var(--duration) var(--ease), background var(--duration) var(--ease); }
+button.wt-setting:hover { border-color: var(--border-strong); background: var(--surface-hover); color: var(--text); cursor: pointer; }
 .wt-model { flex: 0 1 auto; max-width: 180px; overflow: hidden; }
 .wt-model > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wt-model-effort { flex: none; color: var(--text-tertiary); }
@@ -84,10 +84,11 @@ button.wt-setting:hover { background: var(--surface-hover); color: var(--text); 
 .wt-copy-range { display: flex; align-items: center; gap: var(--space-3); }
 .wt-copy-range label { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-secondary); font: 400 13px/20px var(--font-sans); letter-spacing: 0; text-transform: none; }
 .wt-copy-turns { width: 64px; }
-.wt-send-buttons > .btn { height: 24px; min-height: 24px; }
-.wt-send-buttons > :is(.wt-send.icon, .wt-stop) { width: 24px; min-width: 24px; padding: 0; }
+.wt-send-buttons > .btn { height: 32px; min-height: 32px; border-radius: 999px; }
+.wt-send-buttons > :is(.wt-send.icon, .wt-stop) { width: 32px; min-width: 32px; padding: 0; }
+.wt-send-buttons > :is(.wt-queue, .wt-send:not(.icon)) { padding: 0 12px; font: 500 calc(12.5px * var(--wt-text-scale, 1))/1 var(--font-sans); text-transform: none; letter-spacing: 0; }
 .wt-stop-label { display: none; }
-.wt-recent { max-height: 180px; overflow: auto; overscroll-behavior: contain; padding: var(--space-1); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); }
+.wt-recent { max-height: 180px; overflow: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-pop); }
 .wt-recent-title { padding: var(--space-1) var(--space-2); color: var(--text-tertiary); font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); }
 .wt-recent-item { display: block; width: 100%; padding: var(--space-2); overflow: hidden; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text); font: 400 calc(13px * var(--wt-text-scale, 1))/calc(20px * var(--wt-text-scale, 1)) var(--font-sans); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .wt-recent-item:hover, .wt-recent-item[aria-selected='true'] { background: var(--surface-hover); }

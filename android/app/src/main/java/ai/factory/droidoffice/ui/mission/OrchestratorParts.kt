@@ -108,6 +108,7 @@ import ai.factory.droidoffice.ui.theme.LocalOfficeType
 import ai.factory.droidoffice.ui.theme.OfficeIcons
 import ai.factory.droidoffice.ui.theme.Palette
 import ai.factory.droidoffice.ui.worker.Composer
+import ai.factory.droidoffice.ui.worker.themedPhoneWorker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -286,7 +287,7 @@ internal fun OrchestratorIdle(state: OrchestratorState?, synced: Boolean, embedd
         }
         if (on) {
             if (blocked != null) OrchestratorBlocked(blocked)
-            else Composer(IdleOrchestrator, connected = connected, thread = true, fill = fill, onFilled = { fill = null })
+            else Composer(IdleOrchestrator, connected = connected, thread = true, onArtwork = themedPhoneWorker, fill = fill, onFilled = { fill = null })
         }
     }
     if (menu && state != null) OrchestratorSheet(state, onDismiss = { menu = false })

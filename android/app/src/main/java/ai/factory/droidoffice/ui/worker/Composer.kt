@@ -8,9 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -34,7 +33,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -305,17 +304,32 @@ fun Composer(
 
     // Keep the composer's state and upload launcher alive while the terminal takes the keyboard.
     if (!visible) return
-    // The Thread view's composer is near-square and mono like the rest of its chrome; Raw TTY's keeps its round controls.
-    val field = RoundedCornerShape(if (thread) 4.dp else 14.dp)
-    val fieldFace = if (onArtwork) Modifier.background(Palette.SurfaceRaised.copy(alpha = .65f), field)
-        else Modifier.clip(field).background(if (thread) ThreadPalette.Surface else Palette.Surface)
-            .border(1.dp, if (thread) ThreadPalette.InputBorder else Palette.BorderStrong, field)
-    val hit = if (onArtwork) 48.dp else if (thread) 32.dp else 38.dp
-    val control = if (thread) RoundedCornerShape(3.dp) else CircleShape
-    val thumb = RoundedCornerShape(if (thread) 3.dp else 9.dp)
+    val themed = onArtwork || Palette.artwork != null
+    val cardShape = RoundedCornerShape(24.dp)
+    val cardBg = when {
+        themed -> Palette.SurfaceRaised.copy(alpha = if (onArtwork) .88f else 1f)
+        thread -> ThreadPalette.SurfaceHover
+        else -> Palette.SurfaceRaised
+    }
+    val cardBorder = if (themed) Palette.BorderStrong else if (thread) ThreadPalette.BorderStrong else Palette.BorderStrong
+    val buttonFill = when {
+        themed -> Palette.SurfaceHigh.copy(alpha = if (onArtwork) .85f else 1f)
+        thread -> ThreadPalette.SurfaceHigh
+        else -> Palette.SurfaceHigh
+    }
+    val buttonBorder = if (themed) Palette.Border else if (thread) ThreadPalette.BorderStrong else Palette.Border
+    val primaryInk = if (themed) Palette.Text else if (thread) ThreadPalette.Text else Palette.Text
+    val tertiaryInk = if (themed) Palette.TextTertiary else if (thread) ThreadPalette.TextTertiary else Palette.TextTertiary
+    val accentLum = Palette.Accent.luminance()
+    val bgLum = Palette.Bg.luminance()
+    val bgContrast = (maxOf(accentLum, bgLum) + 0.05f) / (minOf(accentLum, bgLum) + 0.05f)
+    val whiteContrast = 1.05f / (accentLum + 0.05f)
+    val accentInk = if (bgContrast >= whiteContrast) Palette.Bg else Color.White
+    val controlSize = 38.dp
+    val thumb = RoundedCornerShape(12.dp)
     // On a wide screen the Thread's composer keeps to the conversation's reading width.
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.then(if (thread) Modifier.widthIn(max = READING_WIDTH + 20.dp) else Modifier).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = if (compactWorkerWindow) 2.dp else 10.dp)) {
+    Column(Modifier.then(if (thread) Modifier.widthIn(max = READING_WIDTH + 24.dp) else Modifier).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = if (compactWorkerWindow) 6.dp else 10.dp)) {
         val mentions = if (mention != null) mentionItems else emptyList()
         AnimatedVisibility(mention != null) {
             MentionMenu(mentions, searching = connected && files.base == null) { item ->
@@ -335,39 +349,10 @@ fun Composer(
                 focus.requestFocus()
             }
         }
-        AnimatedVisibility(images.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                images.forEachIndexed { i, a ->
-                    Box(Modifier.size(58.dp).clip(thumb).border(1.dp, Palette.BorderStrong, thumb)) {
-                        a.thumb?.let { Image(it, "Image ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        if (a.id == null) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) { Spinner(Modifier.size(16.dp)) }
-                        Text(
-                            "${i + 1}",
-                            style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, color = Color.White),
-                            modifier = Modifier.align(Alignment.BottomStart).padding(3.dp).background(Color(0xCC000000), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp),
-                        )
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(3.dp).size(18.dp).clip(CircleShape).background(Color(0xCC000000)).clickable {
-                                images -= a
-                                a.id?.let { graph.connection.unstageImage(it, w.id) }
-                            }.tagged(Tags.Worker.removeImage(i + 1)),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Default.Close, "Remove image ${i + 1}", Modifier.size(12.dp), tint = Color.White) }
-                    }
-                }
-            }
-        }
-        val live = ThreadCompose.livePastes(text, pastes)
-        AnimatedVisibility(live.isNotEmpty()) {
-            PasteChips(live) { paste, replacement ->
-                ThreadCompose.replacePaste(value.text, paste, replacement)?.let { edit(TextFieldValue(it.value, selection = TextRange(it.cursor))) }
-                focus.requestFocus()
-            }
-        }
         told?.let {
             Text(
                 it, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, color = Palette.Warning),
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.tagged(Tags.Worker.COMPOSER_TOO_LONG),
+                modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.tagged(Tags.Worker.COMPOSER_TOO_LONG),
             )
         }
         // Offline, the screen's one notice under the header says Send is off (Tags.Worker.COMPOSER_OFFLINE).
@@ -409,109 +394,21 @@ fun Composer(
                 else -> false
             }
         }
-        if (thread) {
-            Column(
-                Modifier.fillMaxWidth().then(fieldFace),
-            ) {
-                if (!queuePanel.isEmpty) {
-                    ComposerQueue(
-                        panel = queuePanel,
-                        connected = connected,
-                        onClear = {
-                            val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear"))
-                            if (cleared) {
-                                queueState?.clear()
-                                onQueued()
-                            } else {
-                                scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
-                            }
-                        },
-                        onAction = onQueueAction,
-                    )
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
-                }
-                // One row keeps the composer short: the draft grows upward and the buttons stay on its last line.
-                val controls: @Composable RowScope.() -> Unit = {
-                    if (!w.isShell && !w.isSsh) {
-                        Box(
-                            Modifier.size(hit).clip(control).clickable(onClick = pickPictures).tagged(Tags.Worker.ATTACH),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Default.Add, "Attach pictures", tint = ThreadPalette.TextSecondary) }
-                    }
-                    Box(Modifier.weight(1f).then(if (onArtwork) Modifier.widthIn(min = 96.dp) else Modifier).heightIn(min = hit).padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.CenterStart) {
-                        if (text.isEmpty()) Text(
-                            hint, style = MaterialTheme.typography.bodyLarge, color = if (onArtwork) Palette.TextSecondary else ThreadPalette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
-                        BasicTextField(
-                            value = value,
-                            onValueChange = ::typed,
-                            textStyle = if (w.isShell) LocalOfficeType.current.monoBody.copy(fontSize = 15.sp) else MaterialTheme.typography.bodyLarge.copy(color = ThreadPalette.Text),
-                            cursorBrush = SolidColor(ThreadPalette.Accent),
-                            singleLine = w.isShell,
-                            maxLines = if (w.isShell) 1 else if (ime) 3 else 6,
-                            keyboardOptions = if (w.isShell) {
-                                KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send)
-                            } else {
-                                KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
-                            },
-                            keyboardActions = KeyboardActions(onSend = { send(false) }),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus).then(keys).semantics { contentDescription = hint.removeSuffix("…") }.tagged(Tags.Worker.INPUT),
-                        )
-                    }
-                    if (queueable) {
-                        Box(Modifier.clip(control).clickable(enabled = canQueue, role = Role.Button, onClickLabel = "Queue for after this turn") { send(true) }
-                            .semantics { contentDescription = "Queue for after this turn" }.tagged(Tags.Worker.QUEUE_SEND)
-                            .then(if (onArtwork) Modifier.heightIn(min = hit).widthIn(min = hit) else Modifier)
-                            .padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text("Queue", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = if (canQueue) ThreadPalette.Text else ThreadPalette.TextTertiary))
-                        }
-                    }
-                    if (onStop != null) {
-                        Box(
-                            Modifier.size(hit).clip(control).clickable(enabled = connected, role = Role.Button, onClickLabel = "Stop agent") {
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                onStop()
-                            }.semantics { contentDescription = "Stop agent" }.tagged(Tags.Worker.STOP),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(24.dp).background(if (connected) ThreadPalette.StopFill else ThreadPalette.SurfaceHigh, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(8.dp).background(if (connected) ThreadPalette.StopMark else ThreadPalette.TextTertiary, RoundedCornerShape(1.dp)))
-                            }
-                        }
-                    }
-                    Box(
-                        Modifier.size(hit).clip(control).clickable(enabled = ready) { send(false) }.tagged(Tags.Worker.SEND),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(24.dp).background(if (ready) ThreadPalette.Text else ThreadPalette.SurfaceHigh, control), contentAlignment = Alignment.Center) {
-                            Icon(OfficeIcons.ArrowUp, if (queueable) "Send now" else "Send", Modifier.size(16.dp), tint = if (ready) ThreadPalette.Bg else ThreadPalette.TextTertiary)
-                        }
-                    }
-                }
-                val row = Modifier.fillMaxWidth().padding(4.dp)
-                if (onArtwork) FlowRow(row, itemVerticalAlignment = Alignment.Bottom) { controls() }
-                else Row(row, verticalAlignment = Alignment.Bottom, content = controls)
-            }
-        } else Row(
-            Modifier.fillMaxWidth().then(fieldFace).padding(horizontal = if (onArtwork) 2.dp else 6.dp, vertical = if (onArtwork) 0.dp else 6.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            if (!w.isShell && !w.isSsh) {
-                Box(
-                    Modifier.size(hit).clip(control).clickable(onClick = pickPictures).tagged(Tags.Worker.ATTACH),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Add, "Attach pictures", tint = Palette.TextSecondary) }
-            }
-            Box(Modifier.weight(1f).heightIn(min = hit).padding(horizontal = 8.dp, vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
+        val live = ThreadCompose.livePastes(text, pastes)
+        val inputField: @Composable (Modifier) -> Unit = { boxMod ->
+            Box(boxMod, contentAlignment = Alignment.CenterStart) {
                 if (text.isEmpty()) Text(
-                    hint, style = MaterialTheme.typography.bodyLarge, color = if (onArtwork) Palette.TextSecondary else Palette.TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    hint,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (themed) Palette.TextSecondary else tertiaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clearAndSetSemantics {},
                 )
                 BasicTextField(
                     value = value,
                     onValueChange = ::typed,
-                    textStyle = if (w.isShell) LocalOfficeType.current.monoBody.copy(fontSize = 15.sp) else MaterialTheme.typography.bodyLarge,
+                    textStyle = if (w.isShell) LocalOfficeType.current.monoBody.copy(fontSize = 15.sp, color = primaryInk) else MaterialTheme.typography.bodyLarge.copy(color = primaryInk),
                     cursorBrush = SolidColor(Palette.Accent),
                     singleLine = w.isShell,
                     maxLines = if (w.isShell) 1 else if (ime) 3 else 6,
@@ -524,40 +421,142 @@ fun Composer(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).then(keys).semantics { contentDescription = hint.removeSuffix("…") }.tagged(Tags.Worker.INPUT),
                 )
             }
-            if (onStop != null) {
-                Box(
-                    Modifier.padding(end = 6.dp).size(hit).clip(control)
-                        .border(1.dp, Palette.BorderStrong, control)
-                        .clickable(enabled = connected, role = Role.Button, onClickLabel = "Stop turn") {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onStop()
-                        }
-                        .semantics { contentDescription = "Stop turn" }
-                        .tagged(Tags.Worker.STOP),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(Modifier.size(11.dp).background(if (connected) Palette.Text else Palette.TextTertiary, RoundedCornerShape(1.dp)))
-                }
-            }
-            if (queueable) {
-                val square = RoundedCornerShape(3.dp)
-                Box(
-                    Modifier.padding(end = 6.dp).height(hit).clip(square)
-                        .border(1.dp, if (canQueue) Palette.BorderStrong else Palette.Border, square)
-                        .clickable(enabled = canQueue, role = Role.Button, onClickLabel = "Queue for after this turn") { send(true) }
-                        .semantics { contentDescription = "Queue for after this turn" }
-                        .tagged(Tags.Worker.QUEUE_SEND)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("QUEUE", style = LocalOfficeType.current.eyebrow.copy(color = if (canQueue) Palette.Text else Palette.TextTertiary))
-                }
-            }
+        }
+        val sendButton: @Composable () -> Unit = {
             Box(
-                Modifier.size(hit).clip(control).background(if (onArtwork) Color.Transparent else if (ready) Palette.Accent else Palette.SurfaceHigh).clickable(enabled = ready) { send(false) }.tagged(Tags.Worker.SEND),
+                Modifier.size(controlSize)
+                    .clip(CircleShape)
+                    .background(if (ready) Palette.Accent else buttonFill)
+                    .then(if (ready) Modifier else Modifier.border(1.dp, buttonBorder, CircleShape))
+                    .clickable(enabled = ready) { send(false) }
+                    .tagged(Tags.Worker.SEND),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(OfficeIcons.ArrowUp, if (queueable) "Send now" else "Send", Modifier.size(20.dp), tint = if (!ready) Palette.TextTertiary else if (onArtwork) Palette.Text else Palette.Bg)
+                Icon(OfficeIcons.ArrowUp, if (queueable) "Send now" else "Send", Modifier.size(19.dp), tint = if (ready) accentInk else tertiaryInk)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(1.dp, cardBorder, cardShape),
+        ) {
+            if (thread && !queuePanel.isEmpty) {
+                ComposerQueue(
+                    panel = queuePanel,
+                    connected = connected,
+                    onClear = {
+                        val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear"))
+                        if (cleared) {
+                            queueState?.clear()
+                            onQueued()
+                        } else {
+                            scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
+                        }
+                    },
+                    onAction = onQueueAction,
+                )
+                Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
+            }
+            AnimatedVisibility(images.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    images.forEachIndexed { i, a ->
+                        Box(Modifier.size(56.dp).clip(thumb).border(1.dp, cardBorder, thumb)) {
+                            a.thumb?.let { Image(it, "Image ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            if (a.id == null) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) { Spinner(Modifier.size(16.dp)) }
+                            Text(
+                                "${i + 1}",
+                                style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, color = Color.White),
+                                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                            )
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0xCC000000)).clickable {
+                                    images -= a
+                                    a.id?.let { graph.connection.unstageImage(it, w.id) }
+                                }.tagged(Tags.Worker.removeImage(i + 1)),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Default.Close, "Remove image ${i + 1}", Modifier.size(11.dp), tint = Color.White) }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(live.isNotEmpty()) {
+                PasteChips(live, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) { paste, replacement ->
+                    ThreadCompose.replacePaste(value.text, paste, replacement)?.let { edit(TextFieldValue(it.value, selection = TextRange(it.cursor))) }
+                    focus.requestFocus()
+                }
+            }
+            if (w.isShell) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    inputField(Modifier.weight(1f).heightIn(min = controlSize))
+                    sendButton()
+                }
+            } else {
+                inputField(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).heightIn(min = 28.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!w.isSsh) {
+                        Box(
+                            Modifier.size(controlSize)
+                                .clip(CircleShape)
+                                .background(buttonFill)
+                                .border(1.dp, buttonBorder, CircleShape)
+                                .clickable(onClick = pickPictures)
+                                .tagged(Tags.Worker.ATTACH),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(OfficeIcons.Plus, "Attach pictures", Modifier.size(18.dp), tint = primaryInk) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (queueable) {
+                        Box(
+                            Modifier.height(controlSize)
+                                .clip(CircleShape)
+                                .background(buttonFill)
+                                .border(1.dp, if (canQueue) cardBorder else buttonBorder, CircleShape)
+                                .clickable(enabled = canQueue, role = Role.Button, onClickLabel = "Queue for after this turn") { send(true) }
+                                .semantics { contentDescription = "Queue for after this turn" }
+                                .tagged(Tags.Worker.QUEUE_SEND)
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "Queue",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, color = if (canQueue) primaryInk else tertiaryInk),
+                            )
+                        }
+                    }
+                    if (onStop != null) {
+                        val stopDesc = if (thread) "Stop agent" else "Stop turn"
+                        Box(
+                            Modifier.size(controlSize)
+                                .clip(CircleShape)
+                                .background(if (connected) (if (thread && !themed) ThreadPalette.StopFill else buttonFill) else buttonFill)
+                                .border(1.dp, cardBorder, CircleShape)
+                                .clickable(enabled = connected, role = Role.Button, onClickLabel = stopDesc) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    onStop()
+                                }
+                                .semantics { contentDescription = stopDesc }
+                                .tagged(Tags.Worker.STOP),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.size(11.dp).background(
+                                    if (connected) (if (thread && !themed) ThreadPalette.StopMark else primaryInk) else tertiaryInk,
+                                    RoundedCornerShape(2.dp),
+                                ),
+                            )
+                        }
+                    }
+                    sendButton()
+                }
             }
         }
     }
@@ -631,10 +630,10 @@ internal fun SlashMenu(commands: List<SlashCommands.Command>, thread: Boolean, b
  * place of its token, and its X removes it.
  */
 @Composable
-internal fun PasteChips(pastes: List<ThreadCompose.PastedText>, onEdit: (ThreadCompose.PastedText, String) -> Unit) {
+internal fun PasteChips(pastes: List<ThreadCompose.PastedText>, modifier: Modifier = Modifier.padding(bottom = 8.dp), onEdit: (ThreadCompose.PastedText, String) -> Unit) {
     val shape = RoundedCornerShape(4.dp)
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp).tagged(Tags.Worker.PASTES),
+        modifier.horizontalScroll(rememberScrollState()).tagged(Tags.Worker.PASTES),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (paste in pastes) {
