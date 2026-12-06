@@ -540,7 +540,7 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                 onSelect = { w -> if (s.effort != w) set(s.copy(effort = w)) },
                 tagFor = Tags.Orchestrator::effort,
                 pinSelected = true,
-            ) else if (model == null && knownEffort != null) Text(
+            ) else if (knownEffort != null) Text(
                 OrchestratorPick.effortNote(knownEffort),
                 style = MaterialTheme.typography.bodySmall,
                 color = Palette.TextSecondary,
