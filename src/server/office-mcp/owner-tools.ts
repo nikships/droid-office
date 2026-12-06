@@ -67,11 +67,7 @@ export const OWNER_TOOLS = [
   tool(
     'worker.prompt',
     'office_worker_prompt',
-    [
-      'Prompt or steer an independent floor worker (check office_look first; for subagents use team_message; never prompt a worker at a permission prompt). Accepts worker (or workerId/name) and prompt (or text).',
-      ...MESSAGE_DELIVERY,
-      'Cloud workers take no urgent: to stop one, call office_worker_interrupt, then send the prompt without it.',
-    ].join(' '),
+    ['Prompt or steer an independent floor worker. For subagents use team_message; never prompt a worker at a permission prompt.', ...MESSAGE_DELIVERY, 'Cloud workers do not accept urgent.'].join(' '),
     z
       .strictObject({
         ...worker,
@@ -100,11 +96,11 @@ export const OWNER_TOOLS = [
         text: text.optional().describe('Typed answer.'),
       })
       .refine(hasWorker, WORKER_TARGET_ERROR)
-      .refine((a) => (a.choice !== undefined ? a.choices === undefined && a.text === undefined : a.choices !== undefined || a.text !== undefined), 'Send one choice, checkbox choices, or text; do not combine choice with the others.'),
+      .refine((a) => (a.choice !== undefined ? a.choices === undefined && a.text === undefined : a.choices !== undefined || a.text !== undefined), 'Send choice alone, or choices and/or text without choice.'),
     'worker',
-    'write',
+    'delete',
   ),
-  tool('worker.interrupt', 'office_worker_interrupt', 'Interrupt a floor worker’s running turn without dismissing it.', z.strictObject({ ...worker }).refine(hasWorker, WORKER_TARGET_ERROR), 'worker', 'write', true),
+  tool('worker.interrupt', 'office_worker_interrupt', 'Interrupt a floor worker’s running turn without dismissing it.', z.strictObject({ ...worker }).refine(hasWorker, WORKER_TARGET_ERROR), 'worker', 'delete', true),
   tool(
     'thread.read',
     'office_worker_thread',
