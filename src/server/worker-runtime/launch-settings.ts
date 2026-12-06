@@ -421,7 +421,7 @@ export class WorkerLaunchSettings {
     const systemPrompt = this.context.systemPrompt();
     if (systemPrompt) return systemPrompt(info) || undefined;
     // A plain folder has no branches to keep in sync.
-    const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch(), this.context.trees.branchFile);
+    const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch());
     const template = this.context.prompts?.text('worker.system') ?? PROMPTS['worker.system'].text;
     const team = info.lead ? WORKER_TEAM_SUBAGENT : '';
     // Only a worker with no lead may visit the others; a subagent isn't told the visit tools exist.

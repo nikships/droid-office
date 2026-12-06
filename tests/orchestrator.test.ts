@@ -120,7 +120,7 @@ test('the Orchestrator starts on its first prompt, takes the next one in the sam
   const brief = readFileSync(first.args[first.args.indexOf('--append-system-prompt-file') + 1], 'utf8');
   assert.match(brief, /Mission Control/);
   assert.ok(brief.includes(r.dir));
-  assert.match(brief, /Leave conversation compaction to the Droid CLI harness\./);
+  assert.doesNotMatch(brief, /compaction/i);
   assert.doesNotMatch(brief, /team_hire|team_models|office_roster|team_review|workarounds/);
   assert.deepEqual(r.orchestrator.authenticate(ORCHESTRATOR_ID, first.token)?.id, ORCHESTRATOR_ID);
   assert.equal(r.orchestrator.authenticate(ORCHESTRATOR_ID, 'another-worker-token'), undefined);

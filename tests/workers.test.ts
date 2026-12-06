@@ -417,8 +417,8 @@ test('the worker system prompt is the office’s as rewritten, filled in for eac
   await launchOf(custom.id);
   const customSystem = readFileSync(path.join(f.data, `system-${custom.id}.md`), 'utf8');
   assert.match(customSystem, new RegExp(`^You are ${custom.name}, at a desk\\.`));
-  assert.match(customSystem, /floor branch is currently `release\/next`/);
-  assert.match(customSystem, /floor-branch\.json/);
+  assert.match(customSystem, /Default base for new work: `release\/next`\./);
+  assert.doesNotMatch(customSystem, /floor-branch\.json/);
   await workers.kill(custom.id);
 
   system = '';
@@ -455,7 +455,7 @@ test('default worker prompts omit tool recipes; explicit visit placeholders resp
   const lead = workers.spawn('desk-2', 'test', 'look around');
   if (typeof lead === 'string') return assert.fail(lead);
   await launched(lead.id);
-  assert.match(systemOf(lead.id), /Leave conversation compaction to the Droid CLI harness\./);
+  assert.doesNotMatch(systemOf(lead.id), /compaction|## Reporting|floor-branch\.json|git fetch/i);
   assert.doesNotMatch(systemOf(lead.id), /team_hire|team_models|worker_model|team_merge|team_review|visit_roster|whiteboard_card/);
 
   const sub = workers.spawn('desk-3', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
@@ -519,7 +519,7 @@ test("a plain folder's workers get no branch policy, no worktrees, and git that 
   assert.match(String(await workers.fork(w.id, 'test')), /session to start/);
   const system = readFileSync(path.join(data, `system-${w.id}.md`), 'utf8');
   assert.match(system, new RegExp(`^You're ${w.name}, a worker in Droid Office`));
-  assert.doesNotMatch(system, /floor branch|floor-branch\.json|git fetch/);
+  assert.doesNotMatch(system, /Default base for new work|floor branch|floor-branch\.json|git fetch/);
   assert.doesNotMatch(system, /\n{3,}/, 'no gap where the branch policy was');
 });
 

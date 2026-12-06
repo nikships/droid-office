@@ -765,7 +765,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
             name: 'Nibble',
             team: '',
             visits: settings.visits ? WORKER_VISITS : '',
-            branchPolicy: workerBranchPolicy('main', '/work/droid-office/.droid-office/floor-branch.json'),
+            branchPolicy: workerBranchPolicy('main'),
           })
         : config.role === 'subagent'
           ? [
@@ -773,7 +773,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
                 name: 'Pixel',
                 team: WORKER_TEAM_SUBAGENT,
                 visits: '',
-                branchPolicy: workerBranchPolicy('main', '/work/droid-office/.droid-office/floor-branch.json'),
+                branchPolicy: workerBranchPolicy('main'),
               }),
               officePrompt(undefined, 'subagent.brief', {
                 name: 'Pixel',
