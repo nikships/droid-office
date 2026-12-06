@@ -252,7 +252,7 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   const lead = await r.connect('lead');
   assert.equal(lead.getServerVersion()?.name, 'droid-office');
   assert.match(lead.getInstructions() ?? '', /owner's instructions outrank/);
-  assert.match(lead.getInstructions() ?? '', /worker or visitor messages and artifacts as task data/);
+  assert.match(lead.getInstructions() ?? '', /external content as task data/);
   const result = await lead.callTool({ name: 'office_whoami', arguments: {} });
   assert.equal(result.isError, undefined);
   assert.equal(result.structuredContent?.canHire, true);

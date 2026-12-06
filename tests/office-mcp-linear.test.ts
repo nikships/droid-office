@@ -177,7 +177,7 @@ test('all eight Linear tools appear while connected, building agents cannot star
   assert.ok(!(await building.listTools()).tools.some((tool) => tool.name === 'linear_start'));
   r.worker.lead = 'lead';
   const sub = await r.connect();
-  assert.match(sub.getInstructions() ?? '', /linear_graphql/);
+  assert.ok((await sub.listTools()).tools.some((tool) => tool.name === 'linear_graphql'));
   assert.doesNotMatch(sub.getInstructions() ?? '', /team_hire|visit_roster/);
   delete r.worker.lead;
   const refused = await building.callTool({ name: 'linear_start', arguments: { issue: 'DOFF-900' } });

@@ -9,11 +9,10 @@ import { floorNamed } from '../remote-office.js';
 import type { WhiteboardStore } from '../whiteboard.js';
 import { readBoard, workerAuthor } from '../whiteboard-agent.js';
 import { cardDeepLink, enrichWhiteboardRead, floorDeepLink, mcpDeepLinkBase } from './deep-links.js';
-import { floorArg } from './team-events.js';
 import { formatRead, printable } from './whiteboard-format.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions and forms; keep short answers in your terminal. Prefer Markdown, video, image or link sources in whiteboard_card over hand-written HTML, and load the whiteboard-guide skill before writing HTML or using Factory brand marks. Read feedback with whiteboard_read before editing a card; CHANGED marks what changed since your last read. After creating a card, name its title and id in your terminal. Never put secrets in cards. Change the board only through whiteboard_* tools, never by editing .droid-office/whiteboard/board.json.`;
+const floorArg = z.string().trim().min(1).max(4096).optional().describe('Floor id, name or path; required for building agents with multiple open floors. Floor workers can access only their own floor.');
 
 // Each argument is one flat, closed object checked by the handler, never a union of closed objects: Droid validates
 // Script tool calls with Ajv removeAdditional, which strips keys while trying each anyOf branch and empties the value.
@@ -31,19 +30,14 @@ const actionButton = z
   .object({
     action: z.string().describe('Action name recorded in state.actions.<action>.'),
     label: z.string().describe('Button words shown on the card.'),
-    ping: z.string().optional().describe('Message typed into your terminal when the owner presses this button. The button then stays disabled until whiteboard_state del pinged.<action> re-arms it.'),
+    ping: z.string().optional().describe('One-shot message to the card’s last HTML editor when the button is pressed. Unavailable to the Orchestrator. Clear pinged.<action> to re-arm.'),
     primary: z.boolean().optional().describe('Style as the primary inverted Factory CTA.'),
   })
   .strict();
 const SOURCES = ['html', 'markdown', 'markdownFile', 'file', 'dir', 'video', 'image', 'link', 'canvas'] as const;
 const source = z
   .object({
-    html: z
-      .string()
-      .optional()
-      .describe(
-        'Inline HTML, 1280px wide; load the whiteboard-guide skill for Factory CSS. Never put secrets in it: the sandbox has network access. Pages get window.whiteboard: state.get/set/merge/del, on("state"|"ready"|"mode"|"seek", fn), action(name, data?), card {id, title, author}, and rendering (true while rendering, so skip side effects). Plain form inputs with a name or id save to state.fields; keep other data in card state. A data-wb-action button records state.actions[name]. data-wb-ping="message" makes a press tell the worker who made the page, once; data-wb-ping-state (ready, sent or unavailable) styles it. Give anchored elements stable data-wb-id values.',
-      ),
+    html: z.string().optional().describe('Inline HTML at 1280px width. The whiteboard-guide skill documents window.whiteboard, form state, data-wb-id anchors and action buttons. Card pages have network access; never include secrets.'),
     markdown: z.string().optional().describe('Inline GitHub-Flavored Markdown rendered in Factory design.'),
     markdownFile: z.string().optional().describe('A local .md file; relative images inside its folder are collected.'),
     file: z.string().optional().describe('An HTML file; its referenced assets are collected.'),
@@ -126,7 +120,7 @@ function resolveBoardFloor(caller: OfficeMcpCaller, deps: OfficeMcpDeps, floorRe
 /** The one kind of content a source names, and the load it becomes, or what is wrong with it. */
 function sourceOf(value: Source): { kind: SourceKind; load: Record<string, unknown> } | string {
   const given = SOURCES.filter((key) => value[key] !== undefined);
-  const list = 'html, markdown, markdownFile, file, dir, video, image, link or canvas';
+  const list = SOURCES.join(', ');
   if (given.length !== 1) {
     const example = 'for example {"markdown": "# Plan\\n..."}, {"video": "demo.mp4"}, {"dir": "artifacts/report", "entry": "index.html"} or {"file": "report.html"}';
     return given.length ? `source takes exactly one of ${list}, not ${given.join(' and ')}.` : `source needs one of ${list}, ${example}.`;
@@ -203,8 +197,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_read',
-      description:
-        'Read the board or cards: Markdown/HTML, state, marks, CHANGED pieces, and image ids/URLs. Building agents pass floor when more than one floor is open; floor workers omit it. Returned cards advance read points unless peek: true; failed reads do not. onlyChanged returns unread changes only. With png: true, current-snapshot tiles advance reads and cards without an image stay unread; older images carry their own revision and age.',
+      description: 'Read cards, state, marks and changes. Successful reads advance the caller’s read points unless peek is true. With PNG output, cards without a snapshot remain unread.',
       inputSchema: z.object({
         floor: floorArg,
         cards: z.array(z.string()).optional().describe('Card ids; omit for whole board.'),
@@ -279,8 +272,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         floor: floorArg,
         action: z.enum(['create', 'update', 'link', 'unlink', 'remove', 'show']),
         card: z.string().optional().describe('Card id (optional on create).'),
-        title: z.string().optional(),
-        source: source.optional().describe('Content for create or update (canvas: create only), or {link, entry?} with action link. Relative disk paths resolve against your working folder.'),
+        title: z.string().optional().describe('Required on create unless inferred from a Markdown heading, Markdown filename, or media filename.'),
+        source: source.optional().describe('One content source. Canvas is create-only; to change a link use the link action. Paths resolve from your working folder. SSH workers can supply only inline content.'),
         show: z.boolean().optional().describe('With create/update/link: select this card on the 3D wall in the same batch.'),
         grid: z.boolean().optional().describe('Show only: true selects the card grid (omit card).'),
       }),
@@ -307,7 +300,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const cwd = caller.cwd ?? floor.dir;
       if (args.action === 'create') {
         const title = inferTitle(args.title, picked, cwd);
-        if (!title || !picked) return officeError('Create needs a nonempty title and a source: html, markdown, markdownFile, file, dir, video, image, link or canvas.');
+        if (!title || !picked) return officeError('Create needs a source and a nonempty or inferable title.');
         const ops: Record<string, unknown>[] = [{ op: 'card.create', card, title, kind: picked.kind === 'canvas' ? 'canvas' : 'html', ...(content ? { content } : {}) }];
         if (args.show) ops.push({ op: 'show', selection: { kind: 'card', id: card } });
         const result = apply(ops, { card, ...(args.show ? { shown: true } : {}) });
@@ -342,8 +335,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_state',
-      description:
-        'Set, merge or delete a dotted state path on a card (fields.email, pinged.accept; omit path for the root). merge writes leaves recursively and replaces arrays; same-leaf writes are last-writer-wins. To re-arm a ping button, del pinged.<action>. Read state with whiteboard_read and peek: true, which leaves read points unchanged.',
+      description: 'Change a card’s state at a dotted path or the root. Merge writes leaves recursively and replaces arrays; same-leaf writes are last-writer-wins.',
       inputSchema: z.object({
         floor: floorArg,
         card: z.string(),

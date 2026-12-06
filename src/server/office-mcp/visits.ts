@@ -2,8 +2,6 @@ import { z } from 'zod';
 import type { RosterEntry, VisitReply } from '../visits.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `Visit an independent peer on your floor only to resolve an overlap or get facts only it has. Otherwise keep to your own task. Visits never approve permission prompts. Answer a delivered ask with visit_reply within 30 minutes.`;
-
 const name = z.string().trim().min(1).describe('Independent worker name or id on your floor (from visit_roster).');
 const peerFields = {
   worker: name.optional().describe('Peer name or id from visit_roster.'),
@@ -57,8 +55,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'visit_message',
-      description:
-        'Walk over and send a peer a tell, an ask or a proposed handoff. Visits wake a sleeping worker or steer a busy one after its current tool call. Returns a v-… id at once; the reply to an ask arrives later, within 30 minutes, so keep working without polling.',
+      description: 'Send a message to an independent peer on this floor. Delivery may wake or steer the peer; it cannot approve permission prompts. An accepted visit returns an id without waiting for delivery or a reply.',
       inputSchema: z
         .object({
           ...peerFields,
@@ -96,7 +93,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       }
       return result(floor.visits.handle(caller.worker, { ...rest, action: 'visit', worker: peer }), (body) => {
         const host = body.host as { name: string };
-        return `${body.visit}: ${body.delivered ? `delivered to ${host.name}` : `queued for ${host.name}; it will be delivered after the walk when its session can take it`}.${args.kind === 'ask' ? ' Its answer will arrive later in your session. Continue your task; do not wait or poll.' : ''}`;
+        return `${body.visit}: ${body.delivered ? `delivered to ${host.name}` : `queued for ${host.name}; it will be delivered after the walk when its session can take it`}.${args.kind === 'ask' ? ' A reply, if sent, arrives separately in your session.' : ''}`;
       });
     },
   );
