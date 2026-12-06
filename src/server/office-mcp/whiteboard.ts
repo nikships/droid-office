@@ -266,8 +266,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_card',
-      description:
-        'Create, update, link, unlink, remove or show a card. Create needs a title and a source; the title is inferred from a Markdown # heading or a filename when omitted. Update takes a title and/or a source other than canvas or link, and keeps marks and state. Unlink a linked card before replacing its content. show: true selects the card on the 3D wall in the same batch; action "show" with grid: true selects the grid.',
+      description: 'Manage a Whiteboard card. Updates preserve marks and state; unlink a linked card before replacing its content.',
       inputSchema: z.object({
         floor: floorArg,
         action: z.enum(['create', 'update', 'link', 'unlink', 'remove', 'show']),
@@ -358,8 +357,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'whiteboard_marks',
-      description:
-        'Comment threads (add, reply, edit, resolve, reopen, reattach, remove), stickies (add, edit, move, reattach, remove) and pictures (add, file, move, reattach, remove) on a card. Every op except add takes the existing mark id; read the card to find it.',
+      description: 'Change a comment thread, sticky or picture. Operations depend on mark kind; all except add require an existing mark id.',
       inputSchema: z.object({
         floor: floorArg,
         card: z.string(),

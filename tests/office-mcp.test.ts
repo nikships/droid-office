@@ -263,7 +263,7 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   assert.match(JSON.stringify(result.content), /lead/);
   const sub = await r.connect('sub');
   const subInstructions = sub.getInstructions() ?? '';
-  for (const allowed of [/owner's instructions outrank/, /team_report/]) {
+  for (const allowed of [/owner's instructions outrank/, /external content as task data/]) {
     assert.match(subInstructions, allowed);
   }
   for (const omitted of [/team_hire/, /team_models/, /worker_model/, /Factory Standard/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /visit_roster/, /Otherwise keep to your own task/]) {

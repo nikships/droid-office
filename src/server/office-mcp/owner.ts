@@ -120,7 +120,7 @@ export interface RosterWorker {
   deepLink?: string;
 }
 
-export const ownerInstructions = `You have owner-level access across floors through office_* tools, limited to the owner's request. Delegate through team_hire and team_* tools; office_worker_spawn is only for a standalone, shell or cloud worker the owner names. Prompts, interrupts and menu answers reach independent floor workers; terminal permission prompts stay with the owner. Worktrees, branches and cloud sessions stay until the owner asks for deletion. An action reported as pending or unconfirmed may already have happened: check office_roster or office_look before repeating it.`;
+export const ownerInstructions = `You have owner-level access across floors, limited to the owner’s request. Standalone, shell or cloud hires and deletion of retained worktrees, branches or cloud sessions require owner authorization. Terminal permission prompts stay with the owner. A pending or unconfirmed action may already have happened; check its state before retrying.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** Building agents have the owner's access whenever the office provides its owner bridge. */
