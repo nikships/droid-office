@@ -213,14 +213,14 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       restoreFocus();
       return;
     }
-    const queueReceipt = (queueSend || ctx.cloud) && isBusy(current.status);
+    const pendingGroup = isBusy(current.status) ? (queueSend || ctx.cloud ? 'queued' : 'steering') : undefined;
     // Without a loaded history fence, no old matching message can prove delivery when the screen reconciles the queue.
     const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
     const hasImage = images.ids().length > 0;
     const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: images.ids(), queue: queueSend });
     sending = false;
     if (!result) {
-      if (queueReceipt) queuePanel.recordSent(text, hasImage, after);
+      if (pendingGroup) queuePanel.recordSent(text, hasImage, after, pendingGroup);
       images.take();
       clearDraft();
       if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
@@ -322,21 +322,22 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     send.disabled = input.disabled || sending;
     send.hidden = (busy || waiting) && !hasDraft;
     // Factory holds a cloud worker's message until its turn is over: there's nothing to steer with.
-    queue.hidden = !busy || ctx.cloud;
+    queue.hidden = !busy || ctx.cloud || !hasDraft;
     queue.disabled = input.disabled || sending || !canQueueSlash(draftText()) || queuePanel.busy();
+    queue.title = 'Queue for after this turn  Ctrl+Enter';
     stop.hidden = !busy && !waiting;
     stop.disabled = !allowed || sending || stopping;
-    const label = sending ? 'Sending…' : busy ? (ctx.cloud ? 'Queue' : 'Send now') : 'Send';
+    const label = sending ? 'Sending…' : busy ? (ctx.cloud ? 'Queue' : 'Steer') : 'Send';
     sendLabel.textContent = label;
     send.classList.toggle('icon', !sending && !busy);
     send.setAttribute('aria-label', busy || sending ? label : 'Send message');
-    send.title = busy ? (ctx.cloud ? `Sent to ${worker.name} once this turn is over` : `Steer ${worker.name}: it reads this now, during the turn`) : 'Send ⏎';
+    send.title = busy ? (ctx.cloud ? `Sent to ${worker.name} once this turn is over` : `Steer ${worker.name} at its next step  ⏎`) : 'Send ⏎';
     const placeholder = () => {
       if (broken) return `${worker.name} can’t take messages`;
       if (waiting) return 'Respond to the questionnaire above...';
       if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
       if (ctx.introNow()) return `Tell ${worker.name} what you want done…`;
-      if (busy) return 'Send follow-up  ·  Ctrl+Enter to queue for later';
+      if (busy) return 'Enter to steer  ·  Ctrl+Enter to queue';
       return 'Type your message...';
     };
     input.placeholder = placeholder();

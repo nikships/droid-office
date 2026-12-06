@@ -294,8 +294,9 @@ fun Composer(
         // Without a loaded history fence, no old matching message can prove delivery of this send.
         val after = queueState?.sequence?.takeIf { it >= 0 } ?: Long.MAX_VALUE
         if (graph.connection.send(ClientMsg.prompt(w.id, prompt, ids, queue))) {
-            if (queue && queueState != null) {
-                queueState.sent(prompt, ids.isNotEmpty(), after)
+            if (queueState != null && (queue || w.state.busy)) {
+                val group = if (queue || w.isCloud) ai.factory.droidoffice.core.DroidQueue.Group.Queued else ai.factory.droidoffice.core.DroidQueue.Group.Steering
+                queueState.sent(prompt, ids.isNotEmpty(), after, group = group)
                 onQueued()
             }
             value = TextFieldValue("")

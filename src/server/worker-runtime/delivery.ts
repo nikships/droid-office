@@ -58,12 +58,13 @@ export class WorkerDelivery {
     else {
       const ctrlEnter = queue && wantsCsiEnter(w.info.kind);
       const queuedTurn = ctrlEnter && w.info.status === 'working';
+      const pendingGroup = w.info.kind === 'agent' && w.info.status === 'working' ? (queuedTurn ? 'queued' : 'steering') : undefined;
       if (queuedTurn) w.queued++;
       const submit = ctrlEnter ? CTRL_ENTER : '\r';
       if (side) {
         w.pty.write('\x1b');
-        setTimeout(() => this.typeIn(w, clean, submit, queuedTurn), 150);
-      } else this.typeIn(w, clean, submit, queuedTurn);
+        setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup), 150);
+      } else this.typeIn(w, clean, submit, queuedTurn, pendingGroup);
     }
     const shown = withoutReminders(typed) || 'See the attached images';
     w.info.activity = truncate(shown, 80);
@@ -74,7 +75,7 @@ export class WorkerDelivery {
   }
 
   /** Types a message into the agent's input box and submits it with `submit`. */
-  private typeIn(w: Worker, text: string, submit = '\r', queued = false) {
+  private typeIn(w: Worker, text: string, submit = '\r', queued = false, pendingGroup?: 'steering' | 'queued') {
     // Bracketed paste keeps multi-line prompts in one message, then Enter submits.
     w.pty?.write(`\x1b[200~${text}\x1b[201~`);
     const entry = {
@@ -83,8 +84,8 @@ export class WorkerDelivery {
       queued,
       timer: setTimeout(() => {
         w.inFlight.delete(entry);
-        if (entry.queued && w.info.status === 'working') {
-          w.sentQueue.push({ id: ++w.sentQueueSeq, text: entry.text, group: 'queued', at: Date.now() });
+        if (pendingGroup && w.info.status === 'working') {
+          w.sentQueue.push({ id: ++w.sentQueueSeq, text: entry.text, group: pendingGroup, at: Date.now() });
           if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
         }
         w.pty?.write(entry.submit);

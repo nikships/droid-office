@@ -1,3 +1,4 @@
+import { splitImages } from '../../shared/drops.js';
 import type { ClientMsg } from '../../shared/protocol.js';
 import type { DroidSetting } from '../worker-settings.js';
 import { str } from './validation.js';
@@ -32,11 +33,12 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
         const pool = delivery ? items.filter((item) => item.source === 'droid' && item.delivery === delivery) : items;
         let selected = rawIndex !== undefined ? (delivery ? pool[rawIndex - 1] : items.find((item) => item.index === rawIndex)) : undefined;
         if (text) {
+          const matchesText = (candidate: string) => candidate === text || splitImages(candidate)?.text === text;
           if (!selected && rawIndex === undefined) {
-            const matches = pool.filter((item) => item.text === text);
+            const matches = pool.filter((item) => matchesText(item.text));
             if (matches.length === 1) selected = matches[0];
           }
-          if (!selected || selected.text !== text) return stop('That queued message changed. Read the queue again.');
+          if (!selected || !matchesText(selected.text)) return stop('That queued message changed. Read the queue again.');
         }
         if (delivery && (!selected || selected.delivery !== delivery)) {
           return stop('That queued message changed groups. Read the queue again.');

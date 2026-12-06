@@ -63,6 +63,7 @@ object OfficeIcons {
     )
     val Trash = icon("Trash", "M3.5 6h17", "M9 6V3.5h6V6", "M5.5 6l1 14h11l1-14", "M10 10v6", "M14 10v6")
     val Bolt = icon("Bolt", fills = listOf("M13.2 2.5L4.8 13.4h6l-1.1 8.1 8.5-11.1h-6.1z" to 1f))
+    val Clock = icon("Clock", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z", "M12 6v6l4 2")
     val Paste = icon("Paste", "M8.5 4.5h-2a2 2 0 0 0-2 2v12.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2", "M9 3h6v3H9z", "M8.5 12h7", "M8.5 15.5h4.5")
     val Keyboard = icon("Keyboard", "M2.5 7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z", "M6 9.5h.01", "M10 9.5h.01", "M14 9.5h.01", "M18 9.5h.01", "M6 12.5h.01", "M18 12.5h.01", "M8 15.5h8")
     val Moon = icon("Moon", "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z")

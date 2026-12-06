@@ -80,3 +80,99 @@ test('a cut row says it is a preview, and when it was seen does not survive a re
   assert.deepEqual(saved.items, [{ id: 1, text: 'kept', hasImage: false, after: 0, at: 10 }]);
   assert.equal(new ThreadQueue(saved).pending[0].at, 10);
 });
+
+test('panel separates steering and queued, avoids cross-group theft, overflow double-counting, and unrelated key mutations', () => {
+  const queue = new ThreadQueue();
+  queue.sync('session', []);
+  queue.sent('Steer on line one\nwith details on line two', false, 0, 1_000, 'steering');
+  queue.sent('Queue for after turn\nmore context', false, 0, 1_100, 'queued');
+  queue.sent('Second queued item', false, 0, 1_200, 'queued');
+
+  // Round-trip serialization keeps steering group while omitting default queued group.
+  const restored = new ThreadQueue(JSON.parse(JSON.stringify(queue)));
+  const snap = {
+    items: [
+      { group: 'steering' as const, text: 'Steer on line one', cut: false, more: 1 },
+      // Terminal-origin steering row with same first line as a queued local receipt must NOT steal it.
+      { group: 'steering' as const, text: 'Queue for after turn', cut: true, more: 0 },
+      { group: 'queued' as const, text: 'Queue for after turn', cut: false, more: 1 },
+      { group: 'queued' as const, text: 'From terminal only', cut: true, more: 0 },
+    ],
+    moreSteering: 0,
+    moreQueued: 1,
+    reviewActive: false,
+  };
+  const panel = restored.panel(snap, 2_000);
+  assert.equal(panel.moreSteering, 0);
+  assert.equal(panel.moreQueued, 1);
+  // Overflowed local receipt ("Second queued item") is NOT double-counted alongside moreQueued=1.
+  assert.deepEqual(
+    panel.steering.map((it) => [it.index, it.text, it.preview]),
+    [
+      [1, 'Steer on line one\nwith details on line two', false],
+      [2, 'Queue for after turn', true],
+    ],
+  );
+  assert.deepEqual(
+    panel.queued.map((it) => [it.index, it.text, it.preview]),
+    [
+      [1, 'Queue for after turn\nmore context', false],
+      [2, 'From terminal only', true],
+    ],
+  );
+
+  // Screen-only keys never mutate local receipts.
+  restored.removeKey('queued:3:From terminal only');
+  restored.promoteKey('queued:3:From terminal only', 2_050);
+  assert.equal(restored.pending.length, 3);
+
+  // Promoting by exact receipt key moves only that queued receipt into steering.
+  const queuedKey = panel.queued[0].key;
+  restored.promoteKey(queuedKey, 2_100);
+  const afterPromote = restored.panel(undefined, 2_100);
+  assert.deepEqual(
+    afterPromote.steering.map((it) => it.text),
+    ['Steer on line one\nwith details on line two', 'Queue for after turn\nmore context'],
+  );
+  assert.deepEqual(
+    afterPromote.queued.map((it) => it.text),
+    ['Second queued item'],
+  );
+
+  // Removing by exact receipt key drops only that targeted receipt.
+  restored.removeKey(panel.steering[0].key);
+  const afterRemove = restored.panel(undefined, 2_200);
+  assert.deepEqual(
+    afterRemove.steering.map((it) => it.text),
+    ['Queue for after turn\nmore context'],
+  );
+  assert.deepEqual(
+    afterRemove.queued.map((it) => it.text),
+    ['Second queued item'],
+  );
+});
+
+test('ThreadQueue matches image-only receipts with spaces in drop paths without matching prose', () => {
+  const q = new ThreadQueue();
+  q.sent('', true, -1, 100, 'queued');
+  const withSpaces = {
+    items: [{ text: 'Image 1: /tmp/My Project/.droid-office/drops/w1/a.png', cut: false, group: 'queued' as const }],
+    moreSteering: 0,
+    moreQueued: 0,
+  };
+  const p1 = q.panel(withSpaces, 150);
+  assert.equal(p1.queued.length, 1);
+  assert.equal(p1.queued[0].hasImage, true);
+  assert.equal(p1.queued[0].text, '');
+
+  const q2 = new ThreadQueue();
+  q2.sent('', true, -1, 100, 'queued');
+  const prose = {
+    items: [{ text: 'Image 1: Compare the two screenshots', cut: false, group: 'queued' as const }],
+    moreSteering: 0,
+    moreQueued: 0,
+  };
+  const p2 = q2.panel(prose, 150);
+  assert.equal(p2.queued.length, 2);
+  assert.equal(p2.queued[0].text, 'Image 1: Compare the two screenshots');
+});

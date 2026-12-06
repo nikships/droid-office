@@ -142,16 +142,7 @@
 
 @keyframes wt-work-pulse { 0%, 100% { opacity: .3; } 40% { opacity: 1; } 80% { opacity: .3; } }
 .wt-feedback { display: none; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--border); }
-.wt-queued { width: 100%; max-width: var(--wt-measure); margin: var(--space-5) auto 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .wt-queued[hidden] { display: none; }
-.wt-queued-title { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font: 500 calc(var(--text-label) * var(--wt-text-scale, 1)) var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
-.wt-queued-title::before, .wt-queued-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-/* A message waiting its turn: the owner's message, hollow, so it reads as not sent yet. */
-.wt-queued-message { align-self: flex-end; max-width: 88%; }
-.wt-queued-message .wt-user-text { background: transparent; border-color: var(--border-strong); border-style: dashed; color: var(--text-secondary); overflow-wrap: anywhere; }
-.wt-queued-more { margin-top: var(--space-1); text-align: right; color: var(--text-tertiary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); }
-.wt-queued-foot { display: flex; align-items: center; gap: var(--space-2); color: var(--text-tertiary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); }
-.wt-queued-foot > span { flex: 1; }
 .worker-thread.has-feedback .wt-feedback { display: flex; }
 .wt-notice { flex: 1; min-width: 200px; margin: 0; color: var(--text-secondary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); line-height: 1.5; }
 
