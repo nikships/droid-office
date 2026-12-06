@@ -7,7 +7,6 @@ import { refreshMessageTimes } from '../thread-message-actions';
 import { refreshLiveOutput } from '../thread-tool-activity';
 import type { ComposerController } from './composer';
 import type { OverlaysController } from './overlays';
-import type { TeamRollupController } from './team-rollup';
 import type { TranscriptController } from './transcript';
 import { RECONCILE_INTERVAL_MS, STARTUP_RETRY_MS, type PendingRead, type ThreadContext } from './types';
 
@@ -19,11 +18,9 @@ export interface SyncDeps {
   transcript: () => TranscriptController;
   composer: () => ComposerController;
   overlays: () => OverlaysController;
-  teamRollup: () => TeamRollupController;
   setReceived: (next: boolean) => void;
   setPending: (next: PendingRead | undefined) => void;
   setLiveView: (next: LiveView | undefined) => void;
-  paintProgress: () => void;
   updateControls: () => void;
 }
 
@@ -128,7 +125,6 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     const transcript = deps.transcript();
     const composer = deps.composer();
     const overlays = deps.overlays();
-    const teamRollup = deps.teamRollup();
 
     const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
     if (nextLive) {
@@ -140,7 +136,6 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       transcript.paintLive();
       composer.paintSettings();
       overlays.paintSide();
-      deps.paintProgress();
       if (stick) transcript.followSmooth();
       return;
     }
@@ -167,15 +162,8 @@ export function createThreadSync(deps: SyncDeps): SyncController {
         hasPushed = false;
       }
       if (msg.t === 'welcome' || attachedWorkerId !== ORCHESTRATOR_ID) attachedWorkerId = '';
-      teamRollup.clear();
       syncAttach();
       syncWatch();
-      teamRollup.paint();
-      return;
-    }
-    if (msg.t === 'thread.snapshot' && msg.workerId !== worker.id) {
-      teamRollup.sync();
-      if (teamRollup.receive(msg, Date.now())) teamRollup.paint();
       return;
     }
     if (msg.t !== 'thread.snapshot' || !ctx.active() || msg.workerId !== worker.id) return;
@@ -222,7 +210,6 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       timer = setInterval(() => {
         if (!ctx.active() || !ctx.connected() || document.hidden) return;
         const now = Date.now();
-        deps.teamRollup().read();
         deps.composer().paintQueue();
         deps.transcript().paintLive();
         if (now - lastTimeRefreshAt >= 15_000) {
@@ -254,8 +241,6 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     syncTimer();
     syncAttach();
     syncWatch();
-    deps.paintProgress();
-    deps.teamRollup().read();
     if (!document.hidden && ctx.active()) {
       lastTimeRefreshAt = Date.now();
       refreshMessageTimes(deps.rootElement());

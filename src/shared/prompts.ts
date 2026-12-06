@@ -163,7 +163,19 @@ const REMINDER_BLOCK = /<(system-(?:reminder|notification))\b[^>]*>[\s\S]*?(?:<\
 // Droid escapes both tags of a reserved block typed into a prompt (`&lt;system-reminder&gt;…&lt;/system-reminder&gt;`). An assistant can quote a lone escaped tag, so only a closed block goes.
 const ESCAPED_BLOCK = /&lt;(system-(?:reminder|notification))\b(?:(?!&gt;)[^\n])*&gt;[\s\S]*?&lt;\/\1\s*&gt;/gi;
 const FLOOR_LINE = /^[ \t]*Droid Office notice: The owner sent this from the .+ floor \(.+\)\.[ \t]*$/gm;
+const TEAM_UPDATE_BLOCK = /(?:^|\r?\n\r?\n)(?:Droid )?Office notice:\s*team update\r?\n[\s\S]*?(?:\r?\n\r?\nThis is a status notice, not a message from a worker\.|(?=\r?\n\r?\n(?:Droid )?Office notice:|$))/gi;
+const CANONICAL_TEAM_UPDATE = /^Droid Office notice:\s*team update\r?\n[\s\S]*\r?\n\r?\nThis is a status notice, not a message from a worker\.$/i;
 const CUT = '\uE000';
+
+/** Strip automated team-update ping blocks from an office notice or batched Stop reason. */
+export function stripTeamUpdateNotices(text: string): string {
+  return text.replace(TEAM_UPDATE_BLOCK, '').trim();
+}
+
+/** True only when an entire user message is a canonical automated team-update ping. */
+export function isTeamUpdateNotice(text: string): boolean {
+  return CANONICAL_TEAM_UPDATE.test(text.trim());
+}
 
 /**
  * Text without what the office or Droid added around it: raw reminder and notification blocks always,

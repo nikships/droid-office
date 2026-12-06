@@ -1,7 +1,6 @@
 import { ORCHESTRATOR_ID } from '../../shared/mission-control';
 import type { WorkerInfo } from '../../shared/protocol';
-import { isBusy } from '../../shared/status';
-import { statusMode } from '../../shared/thread-status';
+
 import type { Net } from '../net';
 import { store } from '../state';
 import { ThreadHistory } from '../thread-history';
@@ -9,13 +8,11 @@ import { h } from './dom';
 import { openFilePreviewModal } from './file-preview';
 import type { LiveTool, LiveView } from './thread-live-view';
 import type { WorkspacePathRef } from './thread-markdown';
-import { mountThreadStatusRow } from './thread-status-row';
 import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, threadViewPrefs, threadViewRowKey, threadViewVars, type ThreadViewPrefs } from './thread-view-prefs';
 import { mountThreadComposer } from './worker-thread/composer';
 import { mountThreadOverlays } from './worker-thread/overlays';
 import { createRowRenderer } from './worker-thread/row-renderer';
 import { createThreadSync } from './worker-thread/sync';
-import { mountTeamRollup } from './worker-thread/team-rollup';
 import { mountTodoBar } from './worker-thread/todo-bar';
 import { mountTranscript } from './worker-thread/transcript';
 import { RECONCILE_INTERVAL_MS, type PendingRead, type ThreadContext, type ThreadOptions, type WorkerThread } from './worker-thread/types';
@@ -99,18 +96,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
 
   let element: HTMLElement;
-  const progress = mountThreadStatusRow();
   const todoBar = mountTodoBar({ worker: () => worker, entries: () => history.entries });
-
-  // One stable signal outside the scrolling transcript, including gaps between recorded messages.
-  // The JSONL isn't a token stream: don't infer "Thinking" or "Generating" from its last entry.
-  const paintProgress = () => {
-    const show = active && connected && !disposed && !document.hidden && !worker.lost && !error && isBusy(worker.status);
-    const label = !show ? '' : worker.status === 'starting' ? 'Starting worker…' : worker.status === 'needs_input' ? 'Waiting for you' : 'Working…';
-    const last = history.rows.at(-1);
-    const detail = show && worker.status === 'working' && !history.historical && history.sessionId === worker.sessionId && last?.kind === 'activity' && last.live ? (last.running ?? '') : '';
-    progress.paint({ show, running: show && worker.status !== 'needs_input', label, mode: statusMode(liveView?.status, worker.status), detail: liveView?.label || detail });
-  };
 
   const sync = createThreadSync({
     net,
@@ -120,7 +106,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     transcript: () => transcript,
     composer: () => composer,
     overlays: () => overlays,
-    teamRollup: () => teamRollup,
     setReceived: (next) => {
       received = next;
     },
@@ -130,7 +115,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     setLiveView: (next) => {
       liveView = next;
     },
-    paintProgress,
     updateControls: () => updateControls(),
   });
 
@@ -171,24 +155,12 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     },
     updateControls: () => updateControls(),
   });
-  const teamRollup = mountTeamRollup({
-    net,
-    ctx,
-    scroll: transcript.scroll,
-    isElementConnected: () => element.isConnected,
-    renderRow: (row, loaded, asking, renderOpts) => renderRowRef(row, loaded, asking, renderOpts),
-    updateClamps: (within) => transcript.updateClamps(within),
-  });
-
   element = h(
     'section.worker-thread',
     { 'aria-label': `${worker.name} thread` },
-    teamRollup.element,
-    transcript.pin,
     transcript.search.element,
     transcript.scroll,
     transcript.latestAnchor,
-    progress.element,
     overlays.feedbackBar,
     overlays.limitsBar,
     overlays.blockedNote,
@@ -215,7 +187,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     todoBar.paint();
     composer.paintQueue();
     composer.paintSettings();
-    paintProgress();
   };
 
   const off = net.onMessage(sync.receive);
@@ -229,12 +200,10 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     if (disposed) return;
     if (opts.sharedView) {
       transcript.clearToggles();
-      teamRollup.clearToggles();
     }
     applyViewPrefs();
     if (received) transcript.paintEntries(false);
     transcript.paintLive();
-    teamRollup.paint(true);
   });
 
   return {
@@ -254,7 +223,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       connected = online;
       if (!online) {
         sync.onDisconnected();
-        teamRollup.resetWatches();
       }
       sync.syncAttach();
       sync.syncWatch();
@@ -262,7 +230,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       updateControls();
       if (reconnected || sessionChanged) sync.read(undefined, 0);
       else sync.read(undefined, received && sync.hasPushed() ? RECONCILE_INTERVAL_MS : 1000);
-      teamRollup.read();
     },
     dropZone: (zone, mark) => composer.dropZone(zone, mark),
     activate(on) {
@@ -279,7 +246,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
         composer.loadSlash();
       }
       updateControls();
-      teamRollup.read();
     },
     dispose() {
       if (disposed) return;
@@ -288,12 +254,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       sync.syncTimer();
       sync.syncAttach();
       sync.syncWatch();
-      paintProgress();
-      progress.dispose();
       composer.dispose();
       transcript.dispose();
       overlays.dispose();
-      teamRollup.dispose();
       document.removeEventListener('visibilitychange', sync.onVisibility);
       off();
       offFactory();

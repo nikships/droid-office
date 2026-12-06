@@ -65,7 +65,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.factory.droidoffice.core.Tags
-import ai.factory.droidoffice.core.ThreadStatus
 import ai.factory.droidoffice.ui.components.Spinner
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.OfficeIcons
@@ -207,42 +206,4 @@ internal fun ThinkingBlock(
     }
 }
 
-/**
- * The line under a live turn, as Factory's droidStatusIndicator: a small spinner and a phrase for
- * what the turn is doing, shimmering, swapped for another every ten seconds with a fade out and in.
- * Every frame of it runs in the draw phase; only the swap recomposes.
- */
-@Composable
-internal fun StatusIndicator(mode: ThreadStatus.Mode, modifier: Modifier = Modifier) {
-    if (mode == ThreadStatus.Mode.Idle) return
-    var index by remember(mode) { mutableIntStateOf(ThreadStatus.pick(mode, -1, Random::nextInt)) }
-    val alpha = remember(mode) { Animatable(0f) }
-    LaunchedEffect(mode) {
-        alpha.animateTo(1f, tween(ThreadStatus.FADE_MS))
-        while (true) {
-            delay(ThreadStatus.ROTATE_MS)
-            if (ThreadStatus.phrases(mode).size <= 1) continue
-            alpha.animateTo(0f, tween(ThreadStatus.FADE_MS))
-            index = ThreadStatus.pick(mode, index, Random::nextInt)
-            alpha.animateTo(1f, tween(ThreadStatus.FADE_MS))
-        }
-    }
-    val phrase = ThreadStatus.phrases(mode).getOrElse(index) { "" }
-    val sweep = rememberSweep(ThreadStatus.SHIMMER_MS)
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 28.dp).clearAndSetSemantics {
-            contentDescription = phrase
-            liveRegion = LiveRegionMode.Polite
-        }.tagged(Tags.Worker.THREAD_STATUS),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spinner(Modifier.size(12.dp), ThreadPalette.TextSecondary)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            phrase,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = ThreadPalette.TextSecondary),
-            maxLines = 1,
-            modifier = Modifier.graphicsLayer { this.alpha = alpha.value }.shimmer(sweep, ThreadPalette.Text, ThreadPalette.TextSecondary, span = 2f),
-        )
-    }
-}
+

@@ -25,7 +25,6 @@ export interface TranscriptDeps {
 
 export interface TranscriptController {
   scroll: HTMLElement;
-  pin: HTMLButtonElement;
   latestAnchor: HTMLElement;
   search: ReturnType<typeof mountThreadSearch>;
   expandedMessages: Set<string>;
@@ -47,7 +46,7 @@ export interface TranscriptController {
   dispose: () => void;
 }
 
-/** Transcript list rendering, content-visibility clamps, row height pinning, scroll/auto-follow, pin/latest controls, and search. */
+/** Transcript list rendering, content-visibility clamps, row height pinning, scroll/auto-follow, latest control, and search. */
 export function mountTranscript(deps: TranscriptDeps): TranscriptController {
   const { ctx } = deps;
   const nodes = new Map<string, { key: string; node: HTMLElement; sourceIds: string[] }>();
@@ -66,7 +65,6 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
   const scroll = h('div.wt-scroll', { tabindex: 0, 'aria-label': 'Conversation history' }, earlier, list, streamNode, empty, ctx.opts.question);
   const motion = new ThreadScrollMotion(scroll, () => {
     updateLatest();
-    updatePin();
   });
   const search = mountThreadSearch(
     () => [list],
@@ -81,25 +79,6 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
       el?.scrollIntoView({ block: 'center' });
       updateLatest();
     },
-  );
-  const pinText = h('span.wt-pin-text');
-  let pinnedRow: HTMLElement | undefined;
-  const pin = h(
-    'button.wt-pin.hidden',
-    {
-      type: 'button',
-      title: 'Scroll to pinned message',
-      'aria-label': 'Scroll to pinned message',
-      onclick: () => {
-        if (!pinnedRow) return;
-        followingLayout = false;
-        const top = scroll.getBoundingClientRect().top;
-        scroll.scrollTop += pinnedRow.getBoundingClientRect().top - top - 8;
-        updateLatest();
-        updatePin();
-      },
-    },
-    pinText,
   );
   const latest = h(
     'button.btn.icon.wt-latest.hidden',
@@ -228,22 +207,6 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     latest.classList.toggle('hidden', !ctx.history.historical && distance <= 120);
     labelLatest(ctx.history.historical ? 'Back to the latest' : 'Scroll to bottom');
   };
-  const updatePin = () => {
-    let candidate: HTMLElement | undefined;
-    if (!ctx.history.historical && ctx.received() && scroll.scrollTop >= 4) {
-      const top = scroll.getBoundingClientRect().top;
-      for (const el of list.children) {
-        if (!(el instanceof HTMLElement) || !el.matches('.wt-entry.user.text')) continue;
-        if (el.getBoundingClientRect().top > top) break;
-        candidate = el;
-      }
-    }
-    const text = candidate?.nextElementSibling && candidate.querySelector('.wt-user-content')?.textContent?.trim();
-    pinnedRow = text ? candidate : undefined;
-    pin.classList.toggle('hidden', !text);
-    if (text && pinText.textContent !== text) pinText.textContent = text;
-  };
-
   let lastScrollTop = scroll.scrollTop;
   scroll.addEventListener('scroll', () => {
     const top = scroll.scrollTop;
@@ -255,7 +218,6 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
       else if (distance <= 16 && !inspecting) followingLayout = true;
     }
     updateLatest();
-    updatePin();
     if (!showingIntro() && top <= EARLIER_SCROLL_PX && ctx.history.hasMore && ctx.history.entries.length) deps.read(ctx.history.entries[0].seq, 0);
   });
   scroll.addEventListener('click', (event) => {
@@ -425,14 +387,12 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     if (ctx.history.historical) latest.classList.remove('hidden');
     paintedOnce = true;
     liveStream.paint();
-    updatePin();
     search.refresh();
     refreshMessageTimes(deps.rootElement());
   };
 
   return {
     scroll,
-    pin,
     latestAnchor,
     search,
     expandedMessages,
