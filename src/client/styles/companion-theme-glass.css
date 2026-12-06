@@ -18,7 +18,7 @@ html:has(body.dashboard), body.dashboard { overflow: auto; }
 .dashboard .prompt-box .field-hint, .dashboard .prompt-box .model-hint { color: var(--text-secondary); }
 .dashboard .prompt-box footer .send-hint { display: none; }
 .dashboard .modal .prompt-input textarea:is(:focus, :hover) { border-color: transparent; box-shadow: none; }
-.dashboard .prompt-opts :is(.model-label, .effort-label) { font: 500 var(--text-body)/var(--leading-body) var(--font-sans); text-transform: none; letter-spacing: 0; color: var(--text); }
+.dashboard .prompt-opts .model-label { font: 500 var(--text-body)/var(--leading-body) var(--font-sans); text-transform: none; letter-spacing: 0; color: var(--text); }
 .dashboard .modal .prompt-input textarea { min-height: 96px; padding: var(--space-3) var(--space-3) var(--space-1); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: transparent; box-shadow: none; resize: none; }
 .dashboard .prompt-input > :is(.pimgs, .wt-pastes) { order: 1; padding: var(--space-1) var(--space-3) 0; }
 .dashboard .prompt-input > .prompt-attach { order: 2; padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3); }
@@ -53,6 +53,26 @@ body.themed { background: transparent; }
 .themed .dash-count { color: var(--th-accent-ink); }
 .themed .prompt-input:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); }
 .themed .prompt-input:focus-within { border-color: var(--th-focus); }
+.themed .effort-card {
+  --ep-card-bg: color-mix(in srgb, var(--text) 4.5%, color-mix(in srgb, var(--bg) 78%, transparent));
+  --ep-card-border: var(--border-strong);
+  --ep-card-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  --ep-label: var(--text-secondary);
+  --ep-meta: var(--text-tertiary);
+  --ep-track-bg: color-mix(in srgb, var(--text) 7%, color-mix(in srgb, var(--bg) 74%, transparent));
+  --ep-track-border: var(--border);
+  --ep-fill: linear-gradient(90deg, color-mix(in srgb, var(--th-accent2) 55%, var(--accent)), var(--accent));
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) var(--th-glow), inset 0 1px 0 rgba(255, 255, 255, .2);
+  --ep-glow: var(--th-glow);
+  --ep-dot: color-mix(in srgb, var(--text) 30%, transparent);
+  --ep-dot-hover: color-mix(in srgb, var(--text) 65%, transparent);
+  --ep-dot-on: color-mix(in srgb, var(--th-accent-ink) 62%, transparent);
+  --ep-dot-on-hover: color-mix(in srgb, var(--th-accent-ink) 90%, transparent);
+  --ep-value-color: var(--text);
+}
+.themed .effort-card .ep-track:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--th-focus), 0 0 0 3px var(--th-focus-ring), var(--ep-track-shadow, inset 0 1px 3px rgba(0, 0, 0, .42));
+}
 .themed :is(.input, .modal textarea, .modal input, .modal select):focus { border-color: var(--th-focus); box-shadow: 0 0 0 3px var(--th-focus-ring); }
 
 /* Its glass makes the header a stacking context: lift it over the panes so its menus open above them. */

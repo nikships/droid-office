@@ -374,3 +374,111 @@
 @supports not selector(::-webkit-scrollbar) {
   .themed[data-immersive~="scrollbar-thumb"] :is(.settings-pane, .settings-nav, .dash-workers, .dash-building).user-scrolling { scrollbar-color: var(--th-scrollbar-thumb) transparent; }
 }
+
+/* Signature Effort picker treatments per companion artwork theme (OG and 3D office keep settings-and-pickers.css defaults). */
+.themed[data-theme="carbons-copy"] .effort-card {
+  --ep-card-bg: linear-gradient(125deg, rgba(24, 24, 30, .9), rgba(10, 10, 14, .94)), repeating-linear-gradient(135deg, rgba(255, 255, 255, .025) 0 2px, transparent 2px 5px);
+  --ep-card-border: rgba(255, 255, 255, .13);
+  --ep-card-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  --ep-track-bg: rgba(5, 5, 8, .78);
+  --ep-track-border: rgba(255, 255, 255, .1);
+  --ep-fill: linear-gradient(90deg, #4b57c4 0%, #c65018 46%, #ff6a1f 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(255, 106, 31, .38), inset 0 1px 0 rgba(255, 224, 194, .32);
+  --ep-glow: rgba(255, 106, 31, .62);
+  --ep-dot-on: rgba(255, 246, 238, .66);
+}
+.themed[data-theme="carbons-copy"] .effort-card .ep-value-text { font-family: var(--font-mono); letter-spacing: -.02em; }
+
+.themed[data-theme="nightly-orbit"] .effort-card {
+  --ep-card-bg: radial-gradient(ellipse at 94% 120%, rgba(255, 122, 69, .14), transparent 56%), linear-gradient(135deg, rgba(16, 13, 44, .88), rgba(10, 8, 28, .92));
+  --ep-card-border: rgba(217, 204, 255, .18);
+  --ep-track-bg: rgba(7, 5, 22, .72);
+  --ep-track-border: rgba(217, 204, 255, .14);
+  --ep-fill: linear-gradient(90deg, #5d47bf 0%, #a97bff 54%, #ff824d 100%);
+  --ep-fill-shadow: 0 0 calc(9px + 13px * var(--ep-p)) rgba(169, 123, 255, .42), inset 0 1px 0 rgba(255, 255, 255, .26);
+  --ep-glow: rgba(169, 123, 255, .64);
+  --ep-dot: rgba(217, 204, 255, .34);
+  --ep-dot-on: rgba(255, 246, 255, .66);
+}
+
+.themed[data-theme="neo-tokyo"] .effort-card {
+  --ep-card-bg: linear-gradient(112deg, rgba(36, 16, 42, .84), rgba(12, 16, 31, .9) 60%, rgba(12, 36, 50, .84));
+  --ep-card-border: rgba(226, 220, 255, .18);
+  --ep-card-shadow: inset 0 1px 0 rgba(131, 245, 255, .1);
+  --ep-track-bg: rgba(6, 7, 15, .78);
+  --ep-track-border: rgba(226, 220, 255, .14);
+  --ep-fill: linear-gradient(90deg, #ff3f8e 0%, #cf4fc8 46%, #2fe0ff 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(255, 89, 157, .42), 0 0 calc(10px + 14px * var(--ep-p)) rgba(47, 224, 255, .22), inset 0 1px 0 rgba(255, 255, 255, .28);
+  --ep-glow: rgba(47, 224, 255, .65);
+  --ep-dot-on: rgba(6, 6, 13, .6);
+  --ep-dot-on-hover: rgba(6, 6, 13, .85);
+}
+
+.themed[data-theme="kyoto-firefly"] .effort-card {
+  --ep-card-bg: linear-gradient(108deg, rgba(5, 20, 15, .92), rgba(13, 33, 25, .86) 66%, rgba(34, 44, 28, .82));
+  --ep-card-border: rgba(243, 196, 90, .22);
+  --ep-card-shadow: inset 0 1px 0 rgba(243, 196, 90, .1);
+  --ep-track-bg: rgba(3, 12, 9, .8);
+  --ep-track-border: rgba(215, 240, 224, .14);
+  --ep-fill: linear-gradient(90deg, #278a67 0%, #63bd7b 46%, #f3c45a 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(243, 196, 90, .38), inset 0 1px 0 rgba(255, 245, 205, .32);
+  --ep-glow: rgba(243, 196, 90, .62);
+  --ep-dot: rgba(215, 240, 224, .3);
+  --ep-dot-on: rgba(4, 16, 12, .62);
+  --ep-dot-on-hover: rgba(4, 16, 12, .88);
+}
+
+.themed[data-theme="orbital-foundry"] .effort-card {
+  --ep-card-bg: linear-gradient(122deg, rgba(36, 44, 56, .84), rgba(17, 21, 29, .9) 62%, rgba(44, 24, 20, .86));
+  --ep-card-border: rgba(255, 217, 204, .16);
+  --ep-card-shadow: inset 0 1px 0 rgba(173, 182, 189, .14);
+  --ep-track-bg: rgba(9, 10, 14, .78);
+  --ep-track-border: rgba(255, 217, 204, .12);
+  --ep-fill: linear-gradient(90deg, #4370a6 0%, #a5523b 40%, #ff803b 78%, #ffb347 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(255, 128, 59, .4), inset 0 1px 0 rgba(255, 232, 200, .28);
+  --ep-glow: rgba(255, 179, 71, .62);
+  --ep-dot-on: rgba(16, 8, 5, .58);
+  --ep-dot-on-hover: rgba(16, 8, 5, .85);
+}
+
+.themed[data-theme="abyssal-biolume"] .effort-card {
+  --ep-card-bg: radial-gradient(ellipse at 90% -25%, rgba(122, 107, 255, .18), transparent 56%), linear-gradient(150deg, rgba(8, 42, 54, .84), rgba(3, 15, 26, .92));
+  --ep-card-border: rgba(46, 230, 214, .22);
+  --ep-card-shadow: inset 0 1px 0 rgba(166, 255, 240, .1);
+  --ep-track-bg: rgba(2, 11, 20, .8);
+  --ep-track-border: rgba(201, 244, 255, .14);
+  --ep-fill: linear-gradient(90deg, #6254dc 0%, #229fc4 48%, #2ee6d6 100%);
+  --ep-fill-shadow: 0 0 calc(9px + 12px * var(--ep-p)) rgba(46, 230, 214, .4), inset 0 1px 0 rgba(201, 255, 248, .32);
+  --ep-glow: rgba(46, 230, 214, .65);
+  --ep-dot: rgba(201, 244, 255, .32);
+  --ep-dot-on: rgba(2, 11, 20, .62);
+  --ep-dot-on-hover: rgba(2, 11, 20, .88);
+}
+
+.themed[data-theme="astral-cathedral"] .effort-card {
+  --ep-card-bg: linear-gradient(145deg, rgba(48, 29, 66, .84), rgba(21, 13, 33, .92));
+  --ep-card-border: rgba(240, 203, 145, .24);
+  --ep-card-shadow: inset 0 1px 0 rgba(255, 240, 205, .1);
+  --ep-track-bg: rgba(11, 8, 20, .8);
+  --ep-track-border: rgba(230, 219, 255, .15);
+  --ep-fill: linear-gradient(90deg, #7e59b2 0%, #bf83aa 48%, #f0cb91 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(240, 203, 145, .36), inset 0 1px 0 rgba(255, 244, 214, .34);
+  --ep-glow: rgba(240, 203, 145, .62);
+  --ep-dot: rgba(230, 219, 255, .32);
+  --ep-dot-on: rgba(13, 10, 22, .62);
+  --ep-dot-on-hover: rgba(13, 10, 22, .88);
+}
+
+.themed[data-theme="sakura-mist"] .effort-card {
+  --ep-card-bg: linear-gradient(125deg, rgba(64, 34, 52, .84), rgba(35, 20, 32, .92));
+  --ep-card-border: rgba(239, 172, 192, .26);
+  --ep-card-shadow: inset 0 1px 0 rgba(255, 226, 236, .11);
+  --ep-track-bg: rgba(22, 13, 19, .78);
+  --ep-track-border: rgba(255, 224, 236, .16);
+  --ep-fill: linear-gradient(90deg, #8b4366 0%, #c86b8e 52%, #efacc0 100%);
+  --ep-fill-shadow: 0 0 calc(8px + 12px * var(--ep-p)) rgba(239, 172, 192, .38), inset 0 1px 0 rgba(255, 240, 246, .35);
+  --ep-glow: rgba(239, 172, 192, .62);
+  --ep-dot: rgba(255, 224, 236, .34);
+  --ep-dot-on: rgba(26, 17, 23, .6);
+  --ep-dot-on-hover: rgba(26, 17, 23, .86);
+}

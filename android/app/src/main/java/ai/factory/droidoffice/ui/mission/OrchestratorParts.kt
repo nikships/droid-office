@@ -92,7 +92,8 @@ import ai.factory.droidoffice.session.OfficeConnection
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.LocalSnackbar
-import ai.factory.droidoffice.ui.components.Chip
+import ai.factory.droidoffice.ui.components.EffortSlider
+import ai.factory.droidoffice.ui.components.EffortSliderOption
 import ai.factory.droidoffice.ui.components.Eyebrow
 import ai.factory.droidoffice.ui.components.PrimaryButton
 import ai.factory.droidoffice.ui.components.SecondaryButton
@@ -520,13 +521,14 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                 }
                 Text(MissionControl.MODEL_CHANGE, style = MaterialTheme.typography.bodySmall, color = Palette.TextTertiary)
             }
-            if (efforts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Eyebrow("Reasoning")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Default", s.effort == null, { if (s.effort != null) set(s.copy(effort = null)) }, Modifier.tagged(Tags.Orchestrator.effort("default")))
-                    efforts.forEach { e -> Chip(e.label, s.effort == e.wire, { if (s.effort != e.wire) set(s.copy(effort = e.wire)) }, Modifier.tagged(Tags.Orchestrator.effort(e.wire))) }
-                }
-            }
+            if (efforts.isNotEmpty()) EffortSlider(
+                label = "Reasoning",
+                options = listOf(EffortSliderOption(wire = null, label = "Default", tagKey = "default")) +
+                    efforts.map { EffortSliderOption(wire = it.wire, label = it.label) },
+                selectedWire = s.effort,
+                onSelect = { w -> if (s.effort != w) set(s.copy(effort = w)) },
+                tagFor = Tags.Orchestrator::effort,
+            )
             SecondaryButton(
                 "New conversation", { resetting = true },
                 Modifier.fillMaxWidth().tagged(Tags.Orchestrator.NEW_CONVERSATION),
