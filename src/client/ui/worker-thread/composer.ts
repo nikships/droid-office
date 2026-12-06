@@ -306,10 +306,10 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       return 'Type your message...';
     };
     input.placeholder = placeholder();
-    if (ctx.cloud) hint.replaceChildren(shortcut('Enter', busy ? 'queue' : 'send'), shortcut('⇧ Enter', 'new line'));
-    else if (busy) hint.replaceChildren(shortcut('Enter', 'steer'), shortcut('Ctrl Enter', 'queue'), shortcut('⇧ Enter', 'new line'));
-    else if (worker.kind === 'agent') hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('@', 'files'), shortcut('/', 'commands'));
-    else hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('/', 'commands'));
+    if (ctx.cloud) hint.replaceChildren();
+    else if (busy) hint.replaceChildren(shortcut('Ctrl Enter', 'queue'));
+    else if (worker.kind === 'agent') hint.replaceChildren(shortcut('@', 'files'), shortcut('/', 'commands'));
+    else hint.replaceChildren(shortcut('/', 'commands'));
   };
 
   let detachQuote: (() => void) | undefined;
