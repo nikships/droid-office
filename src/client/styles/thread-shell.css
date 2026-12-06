@@ -1,21 +1,10 @@
 /* ---- Factory Thread shell: transcript overlays, status, message actions, queue and composer ---- */
 .wt-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%) !important; white-space: nowrap !important; border: 0 !important; }
-.wt-status-phrase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); background: linear-gradient(90deg, var(--text-tertiary), var(--text), var(--text-tertiary)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: wt-status-shimmer 6s linear infinite; transition: opacity 200ms ease; }
-.wt-status-phrase.changing { opacity: 0; }
-.wt-progress-line { font-size: calc(12px * var(--wt-text-scale, 1)); }
-.wt-progress-glyph { position: relative; display: block; width: 12px; height: 12px; border: 1.5px solid var(--border-strong); border-top-color: var(--text-secondary); border-radius: 50%; }
-.wt-progress.running .wt-progress-glyph { animation: wt-status-spin 1s linear infinite; }
-.worker-thread .wt-progress-glyph > span { display: block; width: 1px; height: 1px; background: transparent; opacity: 0; }
-.wt-progress-status { width: 0; height: 0; overflow: hidden; }
-.wt-progress-detail::before { margin-left: var(--space-1); }
-@keyframes wt-status-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@keyframes wt-status-spin { to { transform: rotate(360deg); } }
+
 
 .wt-latest-anchor { z-index: 3; }
 .wt-latest { right: auto; left: 50%; bottom: var(--space-4); width: 28px; min-width: 28px; height: 28px; padding: 0; transform: translateX(-50%); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-secondary); box-shadow: none; }
 .wt-latest:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); }
-.wt-pin { flex: none; align-self: center; margin-top: var(--space-2); width: min(var(--wt-measure), calc(100% - var(--space-7))); padding: var(--space-2) var(--space-3); overflow: hidden; border: 1px solid color-mix(in srgb, var(--text) 8%, var(--wt-user-bubble)); border-radius: var(--radius); background: var(--wt-user-bubble); color: var(--text); font: 400 calc(13px * var(--wt-text-scale, 1))/calc(20px * var(--wt-text-scale, 1)) var(--font-sans); text-align: left; cursor: pointer; }
-.wt-pin-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .wt-search { position: absolute; z-index: 4; top: var(--space-3); right: var(--space-5); display: flex; align-items: center; gap: var(--space-1); box-sizing: border-box; width: min(420px, calc(100% - var(--space-7))); padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; transform: translateY(-4px); transition: opacity 100ms ease-out, transform 100ms ease-out; }
 .wt-search.open { opacity: 1; pointer-events: auto; transform: translateY(0); }
@@ -120,8 +109,8 @@ button.wt-setting:hover { background: var(--surface-hover); color: var(--text); 
   .wt-model { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wt-status-phrase, .wt-shimmer, .wt-progress.running .wt-progress-glyph, .wt-thinking[open] > .wt-thinking-text, .wt-enter { animation: none; }
-  .wt-search, .wt-status-phrase { transition: none; }
+  .wt-shimmer, .wt-thinking[open] > .wt-thinking-text, .wt-enter { animation: none; }
+  .wt-search { transition: none; }
 }
 
 /* The desk window keeps both views mounted; only their visibility changes. */

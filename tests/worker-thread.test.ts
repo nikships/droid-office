@@ -717,6 +717,7 @@ test('what the office handed over through hooks shows as office notices, and oth
     message('call', 'assistant', [{ type: 'tool_use', id: 'call-1', name: 'Execute', input: { command: 'echo hi' } }]),
     message('result', 'user', [{ type: 'tool_result', tool_use_id: 'call-1', content: 'hi' }]),
     hookRecord('post', 'PostToolUse', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'Droid Office notice: team update\nPixel reported back.' } })),
+    hookRecord('post-wb', 'PostToolUse', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'Droid Office notice: the owner pinged you from the Whiteboard.' } })),
     hookRecord('other', 'PostToolUse', JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'Someone else said PRIVATE_OTHER' } })),
     hookRecord('broken', 'PostToolUse', '{ not json'),
     hookRecord('stop', 'Stop', JSON.stringify({ decision: 'block', reason: 'Droid Office notice: report to your lead\nCall team_report.' })),
@@ -729,11 +730,28 @@ test('what the office handed over through hooks shows as office notices, and oth
     ['user', 'text', 'Fix the login'],
     ['system', 'notice', 'Office notice: Hold off on auth refactor.'],
     ['system', 'notice', 'Office notice: Whiteboard button pressed.'],
-    ['system', 'notice', 'Office notice: team update\nPixel reported back.'],
+    ['system', 'notice', 'Office notice: the owner pinged you from the Whiteboard.'],
     ['system', 'notice', 'Office notice: report to your lead\nCall team_report.'],
     ['assistant', 'text', 'Reported.'],
   ]);
-  assert.doesNotMatch(JSON.stringify(page), /PRIVATE_OTHER|PRIVATE_UPS|owner sent this/);
+  assert.doesNotMatch(JSON.stringify(page), /PRIVATE_OTHER|PRIVATE_UPS|owner sent this|team update/);
+});
+
+test('automated team-update worker pings are screened out of thread view', async (t) => {
+  const ping = 'Droid Office notice: team update\nBolt reported back.\n\nThis is a status notice, not a message from a worker.';
+  const { reader, source } = await rig(t, [
+    text('u1', 'Coordinate the team', 'user'),
+    text('ping-user', ping, 'user'),
+    hookRecord('stop-ping', 'Stop', JSON.stringify({ decision: 'block', reason: ping })),
+    message('ping-stop', 'user', [{ type: 'text', text: ping }], { interactionMode: 'auto' }),
+    text('a1', 'Bolt reported back with the fix.', 'assistant'),
+  ]);
+  const page = await reader.read(source);
+  const shown = page.entries.filter((e) => e.kind === 'notice' || e.kind === 'text').map((e) => [e.role, e.kind, e.text]);
+  assert.deepEqual(shown, [
+    ['user', 'text', 'Coordinate the team'],
+    ['assistant', 'text', 'Bolt reported back with the fix.'],
+  ]);
 });
 
 test("the conversation file the worker's hooks named is read first, and only from the sessions folder", async (t) => {

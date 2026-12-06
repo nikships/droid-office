@@ -163,7 +163,15 @@ const REMINDER_BLOCK = /<(system-(?:reminder|notification))\b[^>]*>[\s\S]*?(?:<\
 // Droid escapes both tags of a reserved block typed into a prompt (`&lt;system-reminder&gt;…&lt;/system-reminder&gt;`). An assistant can quote a lone escaped tag, so only a closed block goes.
 const ESCAPED_BLOCK = /&lt;(system-(?:reminder|notification))\b(?:(?!&gt;)[^\n])*&gt;[\s\S]*?&lt;\/\1\s*&gt;/gi;
 const FLOOR_LINE = /^[ \t]*Droid Office notice: The owner sent this from the .+ floor \(.+\)\.[ \t]*$/gm;
+const TEAM_UPDATE_PREFIX = /^(?:Droid )?Office notice:\s*team update\b/i;
+const TEAM_UPDATE_MARKER = 'This is a status notice, not a message from a worker.';
 const CUT = '\uE000';
+
+/** Automated team-update pings from the office to a lead worker, screened out of Thread view. */
+export function isTeamUpdateNotice(text: string): boolean {
+  const trimmed = text.trim();
+  return TEAM_UPDATE_PREFIX.test(trimmed) || trimmed.includes(TEAM_UPDATE_MARKER);
+}
 
 /**
  * Text without what the office or Droid added around it: raw reminder and notification blocks always,

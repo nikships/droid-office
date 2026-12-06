@@ -139,18 +139,7 @@
 .wt-latest { position: absolute; right: 0; bottom: var(--space-2); background: var(--surface-raised); border-color: var(--border-strong); color: var(--text); box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
 .wt-latest:hover { background: var(--surface-hover); }
 /* A small, persistent work signal; only its four tiles animate, never the transcript or text. */
-.wt-progress { flex-shrink: 0; padding: var(--space-2) var(--space-5) 0; }
-.wt-progress[hidden] { display: none; }
-.wt-progress-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; max-width: var(--wt-measure); min-height: 24px; margin: 0 auto; font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); }
-.wt-progress-glyph { display: grid; grid-template-columns: repeat(2, 5px); gap: var(--space-1); flex-shrink: 0; color: var(--accent); }
-.wt-progress-glyph > span { width: 5px; height: 5px; border-radius: 1px; background: currentColor; opacity: .65; }
-.wt-progress.running .wt-progress-glyph > span { animation: wt-work-pulse 1.6s cubic-bezier(.45, 0, .55, 1) infinite; }
-.wt-progress.running .wt-progress-glyph > span:nth-child(2) { animation-delay: -.4s; }
-.wt-progress.running .wt-progress-glyph > span:nth-child(3) { animation-delay: -1.2s; }
-.wt-progress.running .wt-progress-glyph > span:nth-child(4) { animation-delay: -.8s; }
-.wt-progress-status { flex-shrink: 0; color: var(--text-secondary); }
-.wt-progress-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-tertiary); }
-.wt-progress-detail::before { content: '·'; margin-right: var(--space-2); }
+
 @keyframes wt-work-pulse { 0%, 100% { opacity: .3; } 40% { opacity: 1; } 80% { opacity: .3; } }
 .wt-feedback { display: none; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--border); }
 .wt-queued { width: 100%; max-width: var(--wt-measure); margin: var(--space-5) auto 0; display: flex; flex-direction: column; gap: var(--space-2); }
@@ -220,7 +209,6 @@
 /* Plain Send is Factory's square arrow; the steer, queue and sending states keep their words. */
 .wt-send.icon > span { display: none; }
 .wt-compose-box:has(.wt-input:placeholder-shown):not(:has(.pimg)) .wt-send:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); color: var(--text-tertiary); }
-.dashboard .wt-progress-glyph > span { background: var(--warning); }
 .wt-stop-symbol { width: 8px; height: 8px; flex-shrink: 0; border-radius: 1px; background: currentColor; }
 .wt-send-hint { min-width: 0; display: flex; align-items: center; gap: var(--space-3); overflow: hidden; white-space: nowrap; color: var(--text-tertiary); font-size: calc(var(--text-small) * var(--wt-text-scale, 1)); transition: opacity var(--duration) var(--ease); }
 .wt-compose-box:not(:focus-within, :hover) .wt-send-hint { opacity: 0; }
@@ -249,9 +237,8 @@
 .wt-composer .pimg-x { top: 0; right: 0; width: 32px; height: 48px; border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface-raised); color: var(--text-secondary); opacity: 1; font-weight: 400; }
 .wt-composer .pimg-x:hover { color: var(--text); background: var(--surface-hover); }
 @media (max-width: 720px) {
-  .wt-progress { padding: var(--space-2) var(--space-3) 0; }
   .wt-scroll, .wt-feedback, .wt-composer { padding: var(--space-3); }
-  .wt-latest-anchor, .wt-plan-bar, .wt-team, .wt-blocked { width: calc(100% - var(--space-3) * 2); }
+  .wt-latest-anchor, .wt-plan-bar, .wt-blocked { width: calc(100% - var(--space-3) * 2); }
   .wt-plan-track { flex-basis: 48px; }
   .wt-list { gap: var(--space-5); }
   .wt-entry .md, .wt-user-text { font-size: calc(14px * var(--wt-text-scale, 1)); }
@@ -261,5 +248,4 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .wt-chevron, .wt-explore summary, .wt-activity summary, .wt-tool summary, .wt-file-link, .wt-image, .wt-plan-fill, .jr-bar-fill, .jr-progress-fill { transition: none; }
-  .wt-progress.running .wt-progress-glyph > span { animation: none; opacity: 1; }
 }

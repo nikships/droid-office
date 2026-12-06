@@ -95,7 +95,6 @@ import ai.factory.droidoffice.core.ThreadQueue
 import ai.factory.droidoffice.core.ThreadRole
 import ai.factory.droidoffice.core.ThreadScroll
 import ai.factory.droidoffice.core.ThreadSearch
-import ai.factory.droidoffice.core.ThreadStatus
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadState
 import ai.factory.droidoffice.core.ThreadSupport
@@ -655,10 +654,7 @@ internal fun Thread(
                         }
                     }
                 }
-                val status = ThreadStatus.mode(w, live, w.state.busy && rows.lastOrNull()?.let { it is ThreadRow.Message && it.role == ThreadRole.Assistant } == true)
-                if (status != ThreadStatus.Mode.Idle) item(key = STATUS) {
-                    StatusIndicator(status, Modifier.padding(top = 14.dp))
-                }
+
             }
             if (!themedPhoneWorker) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(8.dp).background(Brush.verticalGradient(listOf(ThreadPalette.Bg, Color.Transparent))))
             // Floats over the conversation's bottom corner rather than taking a row of its own above the composer.

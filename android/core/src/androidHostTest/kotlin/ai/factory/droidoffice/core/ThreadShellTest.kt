@@ -10,58 +10,6 @@ class ThreadScrollTest {
 
 }
 
-class ThreadStatusTest {
-    private fun worker(status: String, activity: String? = null) = WorkerInfo(id = "w", status = status, activity = activity)
-
-    @Test
-    fun waitingAndRunningWorkerStatesOverrideAnOlderLiveStatus() {
-        for (status in ThreadLive.Status.entries) {
-            val live = ThreadLive(rev = 1, at = 0, status = status, working = "thinking")
-            assertEquals(status.name, ThreadStatus.Mode.Waiting, ThreadStatus.mode(worker("needs_input"), live, streaming = true))
-        }
-        val idle = ThreadLive(rev = 2, at = 0, status = ThreadLive.Status.Idle, working = "idle")
-        assertEquals(ThreadStatus.Mode.Pondering, ThreadStatus.mode(worker("working"), idle, streaming = false))
-        assertEquals(ThreadStatus.Mode.Pondering, ThreadStatus.mode(worker("starting"), idle, streaming = false))
-        assertEquals(ThreadStatus.Mode.Idle, ThreadStatus.mode(worker("idle"), idle, streaming = false))
-        assertEquals(ThreadStatus.Mode.Idle, ThreadStatus.mode(worker("exited"), idle, streaming = false))
-    }
-
-    @Test
-    fun theModeComesFromTheOfficesLiveStateFirst() {
-        val live = ThreadLive(rev = 1, at = 0, status = ThreadLive.Status.Responding, working = "streaming_assistant_message")
-        assertEquals(ThreadStatus.Mode.Responding, ThreadStatus.mode(worker("working"), live, streaming = false))
-        assertEquals(ThreadStatus.Mode.Compacting, ThreadStatus.mode(worker("working"), live.copy(status = ThreadLive.Status.Compacting), false))
-        assertEquals(ThreadStatus.Mode.Idle, ThreadStatus.mode(worker("idle"), live.copy(status = ThreadLive.Status.Idle), false))
-    }
-
-    @Test
-    fun withoutItTheWorkersStatusDecides() {
-        assertEquals(ThreadStatus.Mode.Waiting, ThreadStatus.mode(worker("needs_input"), null, false))
-        assertEquals(ThreadStatus.Mode.Idle, ThreadStatus.mode(worker("idle"), null, false))
-        assertEquals(ThreadStatus.Mode.Compacting, ThreadStatus.mode(worker("working", ThreadStatus.WORKER_COMPACTING), null, false))
-        assertEquals(ThreadStatus.Mode.Responding, ThreadStatus.mode(worker("working"), null, streaming = true))
-        assertEquals(ThreadStatus.Mode.Pondering, ThreadStatus.mode(worker("working"), null, streaming = false))
-    }
-
-    @Test
-    fun phrasesAreFactorysAndNeverRepeatBackToBack() {
-        assertEquals(92, ThreadStatus.PONDERS.size)
-        assertEquals(10, ThreadStatus.RESPONDS.size)
-        assertEquals(77, ThreadStatus.WAITS.size)
-        assertEquals("Following a thread here...", ThreadStatus.PONDERS.first())
-        assertEquals(listOf("Compacting conversation…"), ThreadStatus.phrases(ThreadStatus.Mode.Compacting))
-        val r = java.util.Random(7)
-        var last = -1
-        repeat(500) {
-            val next = ThreadStatus.pick(ThreadStatus.Mode.Responding, last, r::nextInt)
-            assertNotEquals(last, next)
-            assertTrue(next in 0 until 10)
-            last = next
-        }
-        assertEquals(0, ThreadStatus.pick(ThreadStatus.Mode.Compacting, 0) { 0 })
-    }
-}
-
 class ThreadLiveTest {
     @Test
     fun liveUpdatesMustMatchTheWorkersCurrentSessionEvenWhenMissing() {
