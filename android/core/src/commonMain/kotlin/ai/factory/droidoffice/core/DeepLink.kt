@@ -11,7 +11,7 @@ sealed interface DeepLinkTarget {
     data class Worker(
         val workerId: String,
         val floorId: String? = null,
-        val view: WorkerLinkView = WorkerLinkView.Tty,
+        val view: WorkerLinkView = WorkerLinkView.Thread,
     ) : DeepLinkTarget
 
     @Serializable
@@ -128,8 +128,9 @@ object DeepLinks {
             "worker" -> {
                 val workerId = validId(rawId) ?: return null
                 val view = when (params["view"]?.firstOrNull()?.lowercase()) {
+                    "tty" -> WorkerLinkView.Tty
                     "thread" -> WorkerLinkView.Thread
-                    else -> WorkerLinkView.Tty
+                    else -> WorkerLinkView.Thread
                 }
                 DeepLinkTarget.Worker(workerId = workerId, floorId = floorParam, view = view)
             }
