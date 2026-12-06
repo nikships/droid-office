@@ -453,6 +453,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   'chat.message': CHAT,
   'chat.presence': CHAT,
   'thread.snapshot': ABOUT_WORKER,
+  'thread.delta': ABOUT_WORKER,
   'thread.live': ABOUT_WORKER,
   'worker.rewound': ABOUT_WORKER,
   'action.result': ALWAYS,

@@ -328,7 +328,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             }
         }
 
-        private fun segment(e: JsonElement): ThreadSegment? {
+        internal fun segment(e: JsonElement): ThreadSegment? {
             val o = e as? JsonObject ?: return null
             fun id() = o.str("id")?.takeIf { it.isNotEmpty() }
             return when (o.str("kind")) {
@@ -377,7 +377,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             }
         }
 
-        private fun group(e: JsonElement): ThreadToolGroup? {
+        internal fun group(e: JsonElement): ThreadToolGroup? {
             val o = e as? JsonObject ?: return null
             return ThreadToolGroup(
                 id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null,
@@ -392,7 +392,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             )
         }
 
-        private fun block(e: JsonElement): ThreadBlock? {
+        internal fun block(e: JsonElement): ThreadBlock? {
             val o = e as? JsonObject ?: return null
             val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null
             return when (o.str("kind")) {
@@ -410,7 +410,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             }
         }
 
-        private fun action(e: JsonElement): ThreadModelAction? {
+        internal fun action(e: JsonElement): ThreadModelAction? {
             val o = e as? JsonObject ?: return null
             return ThreadModelAction(
                 id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null,
@@ -485,7 +485,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             )
         }
 
-        private fun failure(e: JsonElement): ThreadFailure? {
+        internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null
             return ThreadFailure(o.str("id") ?: return null, o.str("title").orEmpty(), o.str("preview").orEmpty())
         }

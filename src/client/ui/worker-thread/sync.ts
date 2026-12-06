@@ -50,7 +50,7 @@ export function createThreadSync(deps: SyncDeps): SyncController {
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastTimeRefreshAt = 0;
 
-  const read = (before?: number, minIntervalMs = 1000) => {
+  const read = (before?: number, minIntervalMs = 1000, skipHave = false) => {
     const worker = ctx.worker();
     if (!ctx.active() || !ctx.connected() || ctx.disposed() || document.hidden || ctx.pending()) return;
     if (threadStarting(worker) && !worker.sessionId) return;
@@ -58,7 +58,8 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     if (before === undefined && ctx.history.historical) return;
     if (before === undefined && minIntervalMs > 0 && Date.now() - lastReadAt < minIntervalMs) return;
     const request = `thread-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    if (net.send({ t: 'thread.read', workerId: worker.id, request, ...(before !== undefined ? { before } : {}) })) {
+    const have = !skipHave && before === undefined && !ctx.history.historical && ctx.history.sessionId === worker.sessionId ? ctx.history.rev : undefined;
+    if (net.send({ t: 'thread.read', workerId: worker.id, request, ...(before !== undefined ? { before } : {}), ...(have ? { have } : {}) })) {
       lastReadAt = Date.now();
       if (startupReadUntil === Infinity) startupReadUntil = lastReadAt + 8000;
       deps.setPending({ request, before, at: lastReadAt });
@@ -87,7 +88,8 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       net.send({ t: 'thread.watch', workerId: watchedWorkerId, on: false });
       watchedWorkerId = '';
     }
-    if (watchedWorkerId !== worker.id && net.send({ t: 'thread.watch', workerId: worker.id, on: true })) {
+    const have = !ctx.history.historical && ctx.history.sessionId === worker.sessionId ? ctx.history.rev : undefined;
+    if (watchedWorkerId !== worker.id && net.send({ t: 'thread.watch', workerId: worker.id, on: true, ...(have ? { have } : {}) })) {
       watchedWorkerId = worker.id;
     }
   };
@@ -155,7 +157,7 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       }
       return;
     }
-    if (msg.t === 'thread.snapshot' && msg.child) return;
+    if ((msg.t === 'thread.snapshot' || msg.t === 'thread.delta') && msg.child) return;
     if (msg.t === 'floor.enter' || msg.t === 'welcome') {
       if (msg.t === 'welcome' || watchedWorkerId !== ORCHESTRATOR_ID) {
         watchedWorkerId = '';
@@ -166,13 +168,14 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       syncWatch();
       return;
     }
-    if (msg.t !== 'thread.snapshot' || !ctx.active() || msg.workerId !== worker.id) return;
+    if ((msg.t !== 'thread.snapshot' && msg.t !== 'thread.delta') || !ctx.active() || msg.workerId !== worker.id) return;
     const pending = ctx.pending();
     const isPush = msg.push === true && msg.before === undefined && !ctx.history.historical;
     const isReply = Boolean(pending && msg.request === pending.request);
     if (!isPush && !isReply) return;
 
-    if (!msg.error && worker.sessionId && msg.sessionId !== worker.sessionId) {
+    const msgError = msg.t === 'thread.snapshot' ? msg.error : (msg.error ?? undefined);
+    if (!msgError && worker.sessionId && msg.sessionId !== worker.sessionId) {
       if (isReply) {
         deps.setPending(undefined);
         deps.updateControls();
@@ -189,17 +192,41 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       lastReadAt = Date.now();
     }
 
-    ctx.setError(threadSnapshotError(worker, msg.error, !ctx.received() && Date.now() < startupReadUntil));
-    if (!msg.error) {
+    ctx.setError(threadSnapshotError(worker, msgError, !ctx.received() && Date.now() < startupReadUntil));
+    if (!msgError) {
+      if (msg.t === 'thread.snapshot' && msg.unchanged) {
+        if (!ctx.history.apply(msg)) {
+          read(undefined, 0, true);
+          return;
+        }
+        if (!older) sawLatest = !document.hidden;
+        deps.setReceived(true);
+        deps.updateControls();
+        return;
+      }
       // An overlap with the last visible page distinguishes a new reply from a load, rewind or gap.
       const tail = sawLatest && !older && ctx.history.sessionId === msg.sessionId ? ctx.history.entries.at(-1) : undefined;
-      const revealAfter = tail && msg.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
-      ctx.history.apply(msg);
-      if (!older) sawLatest = !document.hidden;
-      if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
-      ctx.opts.onEntries?.();
-      deps.setReceived(true);
-      transcript.paintEntries(older, revealAfter);
+      if (msg.t === 'thread.delta') {
+        const res = ctx.history.applyDelta(msg);
+        if (!res.ok) {
+          read(undefined, 0, true);
+          return;
+        }
+        const revealAfter = tail && res.page.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
+        if (!older) sawLatest = !document.hidden;
+        if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
+        ctx.opts.onEntries?.();
+        deps.setReceived(true);
+        transcript.paintEntries(older, revealAfter);
+      } else {
+        const revealAfter = tail && msg.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
+        ctx.history.apply(msg);
+        if (!older) sawLatest = !document.hidden;
+        if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
+        ctx.opts.onEntries?.();
+        deps.setReceived(true);
+        transcript.paintEntries(older, revealAfter);
+      }
     }
     deps.updateControls();
   };

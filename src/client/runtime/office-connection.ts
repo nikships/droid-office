@@ -65,6 +65,8 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     'term.data',
     'term.snapshot',
     'thread.snapshot',
+    'thread.delta',
+    'thread.live',
     'action.result',
     'pong',
     'building.worker',

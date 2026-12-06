@@ -25,6 +25,11 @@ export function registerSocketUpgrade({ server, guestLinks, onConnection, access
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 2 * 1024 * 1024,
+    // Keep server deflate context across frames so delta payloads and repeated JSON field names share the LZ77 window.
+    perMessageDeflate: {
+      zlibDeflateOptions: { level: 3, memLevel: 7 },
+      zlibInflateOptions: { chunkSize: 16 * 1024 },
+    },
     // A guest page offers [GUEST_WS_PROTOCOL, token]: answer with the protocol, never the token. Everyone else keeps ws's default (the first offered).
     handleProtocols: (protocols, req) => (isGuestRequest(req) ? (protocols.has(GUEST_WS_PROTOCOL) ? GUEST_WS_PROTOCOL : false) : (protocols.values().next().value ?? false)),
   });

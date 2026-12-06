@@ -19,6 +19,7 @@ export interface TeamThreadMember {
   received: boolean;
   error: string;
   pending?: { request: string; at: number };
+  forceFull?: boolean;
   nextReadAt: number;
   lastAttemptAt: number;
 }
@@ -141,7 +142,9 @@ export class TeamThread {
       }
     }
     for (const id of desired) {
-      if (!this.watched.has(id) && send({ t: 'thread.watch', workerId: id, on: true })) {
+      const member = this.members.get(id);
+      const have = member && member.history.sessionId === member.worker.sessionId ? member.history.rev : undefined;
+      if (!this.watched.has(id) && send({ t: 'thread.watch', workerId: id, on: true, ...(have ? { have } : {}) })) {
         this.watched.add(id);
       }
     }
@@ -169,13 +172,14 @@ export class TeamThread {
       const member = members[index];
       if (member.pending || member.worker.lost || !member.worker.sessionId) continue;
       const interval = member.received && !member.error ? TEAM_RECONCILE_INTERVAL : READ_INTERVAL;
-      const readyAt = Math.max(member.nextReadAt, member.lastAttemptAt ? member.lastAttemptAt + interval : 0);
+      const readyAt = member.forceFull ? member.nextReadAt : Math.max(member.nextReadAt, member.lastAttemptAt ? member.lastAttemptAt + interval : 0);
       if (now < readyAt) continue;
       const id = request();
       this.nextReadAt = now + READ_INTERVAL;
       this.nextWorker = (index + 1) % members.length;
       member.nextReadAt = now + READ_INTERVAL;
-      if (send({ t: 'thread.read', workerId: member.worker.id, request: id })) {
+      const have = !member.forceFull && member.history.sessionId === member.worker.sessionId ? member.history.rev : undefined;
+      if (send({ t: 'thread.read', workerId: member.worker.id, request: id, ...(have ? { have } : {}) })) {
         member.lastAttemptAt = now;
         member.pending = { request: id, at: now };
       } else {
@@ -186,24 +190,46 @@ export class TeamThread {
   }
 
   receive(msg: ServerMsg, now?: number): boolean {
-    if (!this.enabled || msg.t !== 'thread.snapshot' || msg.before !== undefined) return false;
+    if (!this.enabled || (msg.t !== 'thread.snapshot' && msg.t !== 'thread.delta') || msg.before !== undefined) return false;
     const member = this.members.get(msg.workerId);
     if (!member) return false;
     const isPush = msg.push === true;
     const isReply = !!member.pending && member.pending.request === msg.request;
     if (!isPush && !isReply) return false;
     if (isPush && (member.worker.lost || !member.worker.sessionId)) return false;
-    if (!msg.error && member.worker.sessionId && msg.sessionId !== member.worker.sessionId) {
+    const msgError = msg.t === 'thread.snapshot' ? msg.error : (msg.error ?? undefined);
+    if (!msgError && member.worker.sessionId && msg.sessionId !== member.worker.sessionId) {
       if (isReply) member.pending = undefined;
       return false;
     }
     member.pending = undefined;
-    if (now !== undefined && !msg.error) member.lastAttemptAt = now;
-    if (member.error !== (msg.error ?? '')) this.revision++;
-    member.error = msg.error ?? '';
-    if (!member.error) {
+    if (now !== undefined && !msgError) member.lastAttemptAt = now;
+    if (member.error !== (msgError ?? '')) this.revision++;
+    member.error = msgError ?? '';
+    if (!msgError) {
+      if (msg.t === 'thread.snapshot' && msg.unchanged) {
+        if (!member.history.apply(msg)) {
+          member.forceFull = true;
+          member.nextReadAt = 0;
+          return true;
+        }
+        member.forceFull = false;
+        if (!member.received) this.revision++;
+        member.received = true;
+        return true;
+      }
       const previous = JSON.stringify([member.history.sessionId, member.history.entries, member.history.rows, member.history.hasMore]);
-      member.history.apply(msg);
+      if (msg.t === 'thread.delta') {
+        const res = member.history.applyDelta(msg);
+        if (!res.ok) {
+          member.forceFull = true;
+          member.nextReadAt = 0;
+          return true;
+        }
+      } else {
+        member.history.apply(msg);
+      }
+      member.forceFull = false;
       const entries = boundedEntries(member.history.entries);
       member.history.hasMore = msg.hasMore || entries.length < member.history.entries.length;
       member.history.entries = entries;

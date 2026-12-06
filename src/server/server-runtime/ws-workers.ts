@@ -466,6 +466,7 @@ export function createWorkersHandler({
         const request = str(msg.request, 128);
         const before = typeof msg.before === 'number' ? msg.before : undefined;
         const child = str(msg.child, 160) || undefined;
+        const have = str(msg.have, 64) || undefined;
         const cloudOwner = cloud.find(workerId);
         const floor = workerFloor(workerId) ?? (cloudOwner ? floors.get(cloudOwner.floor.id) : undefined) ?? floorOf(c);
         const source = floor?.workers.threadSession(workerId);
@@ -484,8 +485,8 @@ export function createWorkersHandler({
               sendTo(c, { ...reply, entries: [], hasMore: false, error: 'The active floor or worker session changed. Read the thread again.' });
               return;
             }
-            if (before === undefined && still) threadWatches?.seed(workerId, page, still.info.status === 'working' || still.info.status === 'starting');
-            sendTo(c, { ...reply, ...page });
+            const busy = Boolean(still && (still.info.status === 'working' || still.info.status === 'starting'));
+            sendTo(c, threadWatches ? threadWatches.prepareReadReply(c.id, workerId, request, page, busy, { before, child, have }) : { ...reply, ...page });
           });
           break;
         }
@@ -506,15 +507,18 @@ export function createWorkersHandler({
             sendTo(c, { ...reply, entries: [], hasMore: false, error: 'The active floor or worker session changed. Read the thread again.' });
             return;
           }
-          if (before === undefined) threadWatches?.seed(workerId, page, busy, child, c.id);
-          sendTo(c, { ...reply, ...page });
+          sendTo(c, threadWatches ? threadWatches.prepareReadReply(c.id, workerId, request, page, busy, { before, child, have }) : { ...reply, ...page });
         })();
         break;
       }
       case 'thread.watch': {
         if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
         const workerId = str(msg.workerId, 32);
-        if (workerId) threadWatches?.watch(c.id, workerId, msg.on, str(msg.child, 160) || undefined);
+        if (workerId) {
+          threadWatches?.watch(c.id, workerId, msg.on, str(msg.child, 160) || undefined, {
+            have: str(msg.have, 64) || undefined,
+          });
+        }
         done(undefined, workerId || undefined);
         break;
       }

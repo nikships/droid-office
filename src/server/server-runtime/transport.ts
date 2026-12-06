@@ -26,10 +26,14 @@ export function createClientTransport({ clients, floors }: TransportContext) {
     const out = guestOutbound(c.guest, msg, { ...ctx, here: c.floor }, world);
     return out && JSON.stringify(out);
   };
+  const sendFrame = (c: Client, frame: string) => {
+    // Skip deflate for tiny control/keystroke frames while keeping the persistent LZ77 window intact.
+    c.ws.send(frame, { compress: frame.length >= 256 || Buffer.byteLength(frame) >= 256 });
+  };
   const sendTo = (c: Client, msg: ServerMsg) => {
     if (c.ws.readyState !== WebSocket.OPEN) return;
     const json = frameFor(c, msg, { via: 'direct' }, () => JSON.stringify(msg));
-    if (json) c.ws.send(json);
+    if (json) sendFrame(c, json);
   };
   /** To every connection. `about`: workers the message names that may have left, for guests' scope. */
   const broadcast = (msg: ServerMsg, except?: string, droppable = false, about?: readonly GuestNamed[]): boolean => {
@@ -43,7 +47,7 @@ export function createClientTransport({ clients, floors }: TransportContext) {
         continue;
       }
       const frame = frameFor(c, msg, { via: 'all', ...(about ? { about } : {}) }, shared);
-      if (frame) c.ws.send(frame);
+      if (frame) sendFrame(c, frame);
     }
     return dropped;
   };
@@ -59,7 +63,7 @@ export function createClientTransport({ clients, floors }: TransportContext) {
         continue;
       }
       const frame = frameFor(c, msg, { via: 'floor', floor: floor.id, ...(about ? { about } : {}) }, shared);
-      if (frame) c.ws.send(frame);
+      if (frame) sendFrame(c, frame);
     }
     return dropped;
   };
@@ -73,7 +77,7 @@ export function createClientTransport({ clients, floors }: TransportContext) {
       // A connection on a slow link skips output and gets a fresh snapshot once it catches up,
       // instead of queueing unbounded data in server memory.
       if (c.stale.has(workerId) || c.ws.bufferedAmount > SLOW_CLIENT_BYTES) c.stale.add(workerId);
-      else c.ws.send(json);
+      else sendFrame(c, json);
     }
   };
   const termData = (workerId: string, data: string, ids: string[]) => termEvent({ t: 'term.data', workerId, data }, ids);
