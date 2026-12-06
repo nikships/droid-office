@@ -102,9 +102,9 @@ export const OWNER_TOOLS = [
       .refine(hasWorker, WORKER_TARGET_ERROR)
       .refine((a) => (a.choice !== undefined ? a.choices === undefined && a.text === undefined : a.choices !== undefined || a.text !== undefined), 'Send one choice, checkbox choices, or text; do not combine choice with the others.'),
     'worker',
-    'delete',
+    'write',
   ),
-  tool('worker.interrupt', 'office_worker_interrupt', 'Interrupt a floor worker’s running turn without dismissing it.', z.strictObject({ ...worker }).refine(hasWorker, WORKER_TARGET_ERROR), 'worker', 'delete', true),
+  tool('worker.interrupt', 'office_worker_interrupt', 'Interrupt a floor worker’s running turn without dismissing it.', z.strictObject({ ...worker }).refine(hasWorker, WORKER_TARGET_ERROR), 'worker', 'write', true),
   tool(
     'thread.read',
     'office_worker_thread',

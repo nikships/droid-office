@@ -575,7 +575,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_send_home',
-      description: 'Send a floor worker home (prefer team_dismiss for subagents; accepts worker, name, or workerId). cleanup defaults to keep; pass worktree/all or deleteSession: true only when the owner asked.',
+      description: 'Send a floor worker home (prefer team_dismiss for subagents; accepts worker, name, or workerId). cleanup defaults to keep; pass worktree/all, or deleteSession: true (cloud workers only), only when the owner asked.',
       inputSchema: z
         .strictObject({
           ...workerTarget,
