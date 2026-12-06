@@ -1,7 +1,5 @@
 import { WebSocket } from 'ws';
 import { MAX_REPOS, type RepoSource } from '../workers.js';
-import { AUTOPILOT_NAME } from '../linear.js';
-import { linearIssueRef } from '../../shared/linear.js';
 import { formatBlockingSteerWarning } from '../worker-queue.js';
 import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { AUTO_DESK, isAgentEffort } from '../../shared/protocol.js';
@@ -23,7 +21,7 @@ import type { createThreadActions } from './ws-thread-actions.js';
 
 interface WorkersDependencies {
   transport: Pick<ClientTransport, 'sendTo'>;
-  routing: Pick<WorkerRouting, 'worker' | 'takeIssue' | 'takeLinear' | 'withFreshBase' | 'attachTerminal'>;
+  routing: Pick<WorkerRouting, 'worker' | 'takeIssue' | 'withFreshBase' | 'attachTerminal'>;
   warn: Warn;
   toastFloor: ToastFloor;
   floorOf: FloorOf;
@@ -41,7 +39,7 @@ interface WorkersDependencies {
 
 export function createWorkersHandler({
   transport: { sendTo },
-  routing: { worker, takeIssue, takeLinear, withFreshBase, attachTerminal },
+  routing: { worker, takeIssue, withFreshBase, attachTerminal },
   warn,
   toastFloor,
   floorOf,
@@ -174,19 +172,11 @@ export function createWorkersHandler({
           const r = floor.workers.spawn(deskId, who, str(msg.prompt, 20000) || undefined, msg.worktree === true, kind, model, effort, repos, undefined, images);
           floor.workers.unstage(images);
           const issue = kind === 'agent' ? issueNumber(msg.issue) : undefined;
-          const ticket = kind === 'agent' ? linearIssueRef(msg.linear) : undefined;
           const across = repos.length ? ` across ${[floor.def.name, ...repos.map((x) => x.name)].join(' + ')}` : '';
           if (typeof r === 'string') refuse(r);
-          else
-            toastFloor(
-              floor,
-              kind === 'shell' ? `${who} opened a shell at a desk` : `${who} hired ${r.name}${issue ? ` for issue #${issue}` : ticket ? ` for ${ticket}` : r.prompt ? ' with a task' : ''}${kind === 'agent' ? across : ''}`,
-              'info',
-              r.id,
-            );
+          else toastFloor(floor, kind === 'shell' ? `${who} opened a shell at a desk` : `${who} hired ${r.name}${issue ? ` for issue #${issue}` : r.prompt ? ' with a task' : ''}${kind === 'agent' ? across : ''}`, 'info', r.id);
           if (typeof r !== 'string') done(undefined, r.id);
           if (typeof r !== 'string' && issue) takeIssue(c, floor, issue);
-          if (typeof r !== 'string' && ticket) takeLinear(c, floor, ticket, r, who === AUTOPILOT_NAME);
         };
         // Every project it gets a worktree of starts from what's on the forge now, and so does an
         // agent in the checkout (see WorkerManager.fetchBase).
@@ -376,8 +366,6 @@ export function createWorkersHandler({
             toastFloor(target.floor, `${who} handed issue #${issue} to ${target.info.name}`, 'info', target.info.id);
             takeIssue(c, target.floor, issue);
           }
-          const ticket = target?.info.kind === 'agent' ? linearIssueRef(msg.linear) : undefined;
-          if (target && !err && ticket) takeLinear(c, target.floor, ticket, target.info, false);
         };
         if (msg.urgent === true) {
           if (!w) {

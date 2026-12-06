@@ -68,7 +68,7 @@ Prefer a workspace without the walk? Switch to **Office Companion** from the Mac
 - **Parallel work.** Workers can use separate git worktrees and branches, or work across several repositories. A worker can hire its own subagents through the [Office MCP](docs/office-mcp.md).
 - **Mission Control.** Ask the Orchestrator to plan, hire and direct workers across projects. External agents can join Mission Control through [Tailscale MCP](docs/mission-control.md).
 - **Your tools and models.** Workers run [Factory Droid](https://factory.ai) with models available to your account, including configured custom models. Connect Claude or ChatGPT subscriptions on a Mac through DroidProxy, or use Factory computers for cloud workers.
-- **Issues, pull requests and CI.** Connect GitHub, GitLab or Linear; use Jira Cloud's read-only boards; and opt in to a Pipeline agent that investigates failing CI.
+- **Issues, pull requests and CI.** Connect GitHub or GitLab; use Jira Cloud's read-only boards; and opt in to a Pipeline agent that investigates failing CI.
 - **Shared work.** Give someone a scoped, expiring or revocable share link to view a worker, a floor or the whole office, or to work on a floor or across the office. Guests use the web companion's Threads, not raw terminals. This is a single-owner office, not multiplayer: there are no human avatars, presence, chat or voice. [Guest sharing →](docs/guest-sharing.md)
 - **Private remote access.** Pair your own browser or Android device over Tailscale HTTPS. External share links use a separate Tailscale Funnel address only while sharing is enabled. [Access and sharing →](docs/guide/getting-started.md#access)
 - **Room to unwind.** City weather, a jukebox, spatial sound and a gong for celebrating merges.

@@ -117,7 +117,7 @@ test('remote staging replaces its directory marker and merges only the office MC
   const home = mkdtempSync(path.join(tmpdir(), 'office-remote-stage-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(path.join(home, '.factory'), { recursive: true });
-  writeFileSync(path.join(home, '.factory', 'mcp.json'), JSON.stringify({ other: true, mcpServers: { linear: { type: 'http', url: 'https://linear.example' } } }));
+  writeFileSync(path.join(home, '.factory', 'mcp.json'), JSON.stringify({ other: true, mcpServers: { github: { type: 'http', url: 'https://github.example' } } }));
   const first = stage(home, stagePayload());
   assert.equal(first.status, 0, first.stderr);
   const result = JSON.parse(first.stdout.trim()) as { dir: string; user: string; droid: string };
@@ -139,7 +139,7 @@ test('remote staging replaces its directory marker and merges only the office MC
   assert.equal(statSync(path.join(dir, 'auth.sh')).mode & 0o777, 0o600);
   const profile = JSON.parse(readFileSync(path.join(home, '.factory', 'mcp.json'), 'utf8'));
   assert.equal(profile.other, true);
-  assert.equal(profile.mcpServers.linear.url, 'https://linear.example');
+  assert.equal(profile.mcpServers.github.url, 'https://github.example');
   assert.equal(profile.mcpServers['droid-office'].url, 'http://127.0.0.1:23456/office/mcp');
   assert.equal(profile.mcpServers['droid-office'].headers.Authorization, 'Bearer $' + '{DROID_OFFICE_HOOK_TOKEN}');
   // A resume owns this entry and may update its forwarded port.

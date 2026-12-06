@@ -12,7 +12,6 @@ import { openOfficeShell } from '../ui/terminal';
 import { worktreePref } from '../ui/prompt';
 import { issuePrompt, openBoard } from '../ui/boards';
 import { openTicket } from '../ui/jira';
-import { openLinearTicket } from '../ui/linear';
 import { openIssue } from '../ui/pull';
 import { rememberedChoice } from '../ui/models';
 import { openWhiteboard } from '../ui/whiteboard';
@@ -376,12 +375,6 @@ export function createWorldInteraction(host: WorldInteractionHost) {
         renderIssuesBoard();
         sound.paper();
       }
-      return true;
-    }
-    if (issuesTex.tab === 'linear') {
-      const lt = store.linearBoard?.items.find((x) => x.identifier === spot.key);
-      if (!lt) return false;
-      openLinearTicket(lt, boardActions());
       return true;
     }
     const t = store.jiraBoard?.items.find((x) => x.key === spot.key);

@@ -80,7 +80,7 @@ export function subagentSettings(): SubagentSettings {
   return { officeMcp: officeMcp ?? true, on, worktree, maxPerLead, wakeLead, visits: visits ?? true, denyTask: denyTask ?? true, ...(agent ? { agent } : {}), ...(models?.length ? { models } : {}) };
 }
 
-/** What only the 3D office's Settings has: you, your sound, how it draws, Linear and Jira, the sky and source hot reload. */
+/** What only the 3D office's Settings has: you, your sound, how it draws, Jira, the sky and source hot reload. */
 export interface OfficeSettings {
   /** This browser's own settings; `onChange` saves and applies them. */
   settings: Settings;

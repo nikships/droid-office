@@ -50,10 +50,6 @@ GOOD
 
 > My "new worktree" default was ignored when starting new threads on existing worktrees. Super unintuitive. Now your preferences always apply.
 
-If the worker is linked to a Linear ticket in Droid Office (`linear_issue`),
-include `Fixes <IDENTIFIER>` so Droid Office and Linear move the ticket to
-review on PR open and to done on merge.
-
 End the description with the verified public model name and harness:
 
 - In Droid Office (`DROID_OFFICE_WORKER_ID` is set):

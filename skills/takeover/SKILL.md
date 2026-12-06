@@ -33,9 +33,6 @@ Locate and inspect the full context before editing:
   - **Forked worker**: if your system prompt marks you as a fork of another
     worker, you already hold a private snapshot; never mutate the original
     worker's terminal, team, or worktree.
-  - **Linear ticket**: if the inherited work belongs to a Linear ticket, inspect
-    `linear_issue` and link/update it (`linear_start` / `linear_comment`) so
-    ticket tracking stays current.
 - **Standalone Droid session**: find and inspect prior session history with
   `droid search "<query>" --json` (or fork interactively with
   `droid --fork <session-id>`).

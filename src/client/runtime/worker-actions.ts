@@ -89,8 +89,8 @@ export function createWorkerActions(host: WorkerActionsHost) {
     return true;
   }
 
-  function hire(deskId: string, prompt?: string, worktree = false, model?: string, effort?: AgentEffort, issue?: number, repos?: string[], images?: string[], linear?: string) {
-    const sent = net.send({ t: 'worker.spawn', deskId, prompt, worktree, model, effort, issue, linear, repos: repos?.length ? repos : undefined, images: images?.length ? images : undefined });
+  function hire(deskId: string, prompt?: string, worktree = false, model?: string, effort?: AgentEffort, issue?: number, repos?: string[], images?: string[]) {
+    const sent = net.send({ t: 'worker.spawn', deskId, prompt, worktree, model, effort, issue, repos: repos?.length ? repos : undefined, images: images?.length ? images : undefined });
     // The moment notifications start to matter: ask once (it has to come from a key press or click).
     if (settings.notify && notifyPermission() === 'default' && !askedToNotify) {
       askedToNotify = true;
@@ -363,8 +363,8 @@ export function createWorkerActions(host: WorkerActionsHost) {
     openChanges(net, id, () => openWorkerTerminal(id), repo);
   }
 
-  /** A prompt from the boards goes to a new worker at a free desk, or to one already at a desk. With `issue`, that worker takes the issue, as with a carried card; with `linear`, that Linear ticket. */
-  function sendToWorker(title: string, text: { context?: string; initial?: string }, issue?: number, linear?: string) {
+  /** A prompt from the boards goes to a new worker at a free desk, or to one already at a desk. With `issue`, that worker takes the issue, as with a carried card. */
+  function sendToWorker(title: string, text: { context?: string; initial?: string }, issue?: number) {
     const desk = freeDesk();
     const awake = [...store.workers.values()].filter((w) => (w.kind === 'agent' || (w.kind === 'cloud' && !w.cloud?.error)) && !isAsleep(w.status));
     if (!desk && !awake.length) {
@@ -381,15 +381,15 @@ export function createWorkerActions(host: WorkerActionsHost) {
       repoOptions: repoChoices(),
       floor: store.floor ?? undefined,
       onSubmit: (prompt, to, worktree, model, effort, repos, images) => {
-        if (to) net.send({ t: 'worker.prompt', workerId: to, prompt, issue, linear, images: images?.length ? images : undefined });
-        else if (desk) hire(desk, prompt, worktree, model, effort, issue, repos, images, linear);
+        if (to) net.send({ t: 'worker.prompt', workerId: to, prompt, issue, images: images?.length ? images : undefined });
+        else if (desk) hire(desk, prompt, worktree, model, effort, issue, repos, images);
       },
     });
   }
 
   function boardActions() {
     return {
-      assign: (prompt: string, title: string, issue?: number, linear?: string) => sendToWorker(`🤖 ${title}`, { initial: prompt }, issue, linear),
+      assign: (prompt: string, title: string, issue?: number) => sendToWorker(`🤖 ${title}`, { initial: prompt }, issue),
       ask: (context: string, title: string) => sendToWorker(`✍️ ${title}`, { context }),
       goToDesk,
       pickUp,

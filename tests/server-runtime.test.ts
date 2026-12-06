@@ -237,12 +237,12 @@ test('asynchronous extracted floor failures retain the HTTP handler error respon
 test('floor route selection preserves method fallthrough and prefix semantics', () => {
   const writes = ['/api/term/drop', '/api/prompt/image', '/api/decor/picture', '/api/changes/file', '/api/factory/x', '/api/docs-extra', '/api/whiteboard/blob'];
   for (const method of ['GET', 'POST', 'PUT', 'DELETE']) for (const route of writes) assert.equal(isFloorHttpPath(route, method), true, `${method} ${route}`);
-  const reads = ['/api/thread/image', '/api/linear/issue', '/api/linear/image', '/api/jira/ticket', '/api/search', '/api/gh/pull'];
+  const reads = ['/api/thread/image', '/api/jira/ticket', '/api/search', '/api/gh/pull'];
   for (const route of reads) {
     assert.equal(isFloorHttpPath(route, 'GET'), true, route);
     assert.equal(isFloorHttpPath(route, 'POST'), false, route);
   }
-  for (const route of ['/', '/index.html', '/api/health', '/api/factory', '/api/whiteboard', '/api/linear/image/extra']) assert.equal(isFloorHttpPath(route, 'GET'), false, route);
+  for (const route of ['/', '/index.html', '/api/health', '/api/factory', '/api/whiteboard', '/api/jira/ticket/extra']) assert.equal(isFloorHttpPath(route, 'GET'), false, route);
 });
 
 test('/api/agents/droid/commands resolves worker, orchestrator, and floor folders and 404s unknown or empty targets', async () => {

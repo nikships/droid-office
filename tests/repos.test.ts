@@ -141,15 +141,6 @@ function manager(f: Fixture, t: { after(fn: () => void): void }, on: WorkerEvent
 
 const source = (floor: string, dir: string): RepoSource => ({ floor, name: path.basename(dir), repo: `acme/${path.basename(dir)}`, dir });
 
-/** The fake agent fires no hooks, so its worker is seated the way Droid's SessionStart would seat it. */
-async function sessionStart(workers: WorkerManager, data: string, id: string) {
-  const token = await waitFor(
-    () => (JSON.parse(readFileSync(path.join(data, 'workers.json'), 'utf8')) as { id: string; hookToken?: string }[]).find((s) => s.id === id)?.hookToken,
-    (t) => typeof t === 'string' && t.length > 0,
-  );
-  assert.equal(workers.hookReply(id, token, 'SessionStart', { hook_event_name: 'SessionStart', session_id: 'session-1' }) !== undefined, true);
-}
-
 async function waitFor<T>(read: () => T, ok: (v: T) => boolean, timeout = 5000): Promise<T> {
   const end = Date.now() + timeout;
   let v = read();
@@ -316,34 +307,6 @@ test('kill and sending a worker across repositories home make one branch decisio
   assert.equal(kept.note, `Deleted ${held.name}'s worktrees in web, api: web worktree and branch ${held.worktree!.branch}; api worktree and kept branch ${held.worktree!.branch} — it has 1 unpushed commit`);
   assert.equal(branches(f.b, 'release', held.worktree!.branch), `${held.worktree!.branch}\nrelease`);
   assert.equal(git(f.b, 'log', '-1', '--format=%s', held.worktree!.branch), 'only on the office branch');
-});
-
-test('Linear tasks title pull requests and close the ticket only from the home repository', async (t) => {
-  const f = fixture(t);
-  const workers = manager(f, t);
-  const w = workers.spawn('desk-1', 'Cody', 'Work on Linear issue DOFF-12: "Sign in with passkeys".\n\nKeep the existing login.', true, 'agent', undefined, undefined, [source('floor-api', f.b)]);
-  assert.notEqual(typeof w, 'string');
-  if (typeof w === 'string') return;
-  await sessionStart(workers, path.join(f.a, '.droid-office'), w.id);
-  for (const rel of [w.worktree!.path, w.repos![0].path]) {
-    const cwd = path.join(f.a, rel);
-    writeFileSync(path.join(cwd, 'passkeys.js'), '// passkeys\n');
-    git(cwd, 'add', 'passkeys.js');
-    git(cwd, 'commit', '-qm', 'Add passkeys');
-  }
-  w.status = 'done';
-  const result = await workers.openPr(w.id, 'Cody');
-  assert.notEqual(typeof result, 'string', String(result));
-  if (typeof result === 'string') return;
-  assert.deepEqual(result.failed, []);
-  const home = f.prs().find((p) => p.repo === 'acme/web')!;
-  const other = f.prs().find((p) => p.repo === 'acme/api')!;
-  assert.equal(home.title, 'Sign in with passkeys');
-  assert.equal(other.title, home.title);
-  assert.match(home.body, /\nFixes DOFF-12\n/);
-  assert.match(other.body, /\nPart of DOFF-12\n/);
-  assert.doesNotMatch(other.body, /Fixes DOFF-12/);
-  assert.match(home.body, /Keep the existing login/);
 });
 
 test('the list of related pull requests goes in once and is replaced after', () => {

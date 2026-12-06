@@ -1,17 +1,13 @@
-import { linearPriority } from '../../shared/linear.js';
 import { str, repoOf } from './validation.js';
 import type { WsDomain } from './ws-types.js';
-import { MODEL_MAX } from './ws-validation.js';
 
 import type { Floor } from '../floor.js';
 import type { ClientTransport, ToastAll, ToastFloor, FloorOf, WorkerFloor } from './runtime-types.js';
 import type { JiraOffice } from '../jira.js';
-import type { LinearOffice } from '../linear.js';
 import type { WorkerRouting } from './ws-worker-routing.js';
 import type { createBoardCommands } from './board-commands.js';
 
 interface BoardsDependencies {
-  linearConnectionChanged: () => void;
   transport: Pick<ClientTransport, 'sendTo'>;
   routing: Pick<WorkerRouting, 'worker'>;
   floors: Map<string, Floor>;
@@ -20,11 +16,10 @@ interface BoardsDependencies {
   toastAll: ToastAll;
   toastFloor: ToastFloor;
   floorOf: FloorOf;
-  linear: LinearOffice;
   workerFloor: WorkerFloor;
 }
 
-export function createBoardsHandler({ transport: { sendTo }, routing: { worker }, floors, handleBoardCommand, jira, toastAll, toastFloor, floorOf, linear, workerFloor, linearConnectionChanged }: BoardsDependencies) {
+export function createBoardsHandler({ transport: { sendTo }, routing: { worker }, floors, handleBoardCommand, jira, toastAll, toastFloor, floorOf, workerFloor }: BoardsDependencies) {
   /** Every floor's Jira tab starts over with the office's new connection (or none). */
   const jiraConnectionChanged = () => {
     for (const f of floors.values()) void f.jira.connectionChanged();
@@ -82,70 +77,6 @@ export function createBoardsHandler({ transport: { sendTo }, routing: { worker }
       case 'jira.refresh':
         void floorOf(c)?.jira.refresh(true);
         break;
-      case 'linear.connect': {
-        void linear.connect(str(msg.key, 300), who).then((error) => {
-          sendTo(c, { t: 'linear.setup', step: 'connect', ok: !error, error });
-          if (error) return;
-          console.log(`  ${who} connected the office to Linear (${linear.connection()?.workspace})`);
-          toastAll(`◆ ${who} connected the office to Linear: ${linear.connection()?.workspace}`);
-          linearConnectionChanged();
-        });
-        break;
-      }
-      case 'linear.disconnect': {
-        if (!linear.connection()) break;
-        linear.disconnect();
-        console.log(`  ${who} disconnected the office from Linear`);
-        toastAll(`${who} disconnected the office from Linear`);
-        linearConnectionChanged();
-        break;
-      }
-      case 'linear.team': {
-        const floor = here();
-        if (!floor) break;
-        const team = str(msg.team, 100).trim();
-        const error = floor.linear.setTeam(team, str(msg.project, 100).trim() || undefined, who);
-        sendTo(c, { t: 'linear.setup', step: 'team', ok: !error, error });
-        if (error) break;
-        const setup = floor.linear.setup;
-        toastFloor(floor, setup ? `◆ ${who} put Linear team ${setup.team.name}${setup.project ? ` (${setup.project.name})` : ''} on this floor` : `${who} took Linear off this floor`);
-        break;
-      }
-      case 'linear.autopilot': {
-        const floor = here();
-        if (!floor) break;
-        const was = floor.linear.autopilot.on;
-        const change = {
-          ...(typeof msg.on === 'boolean' ? { on: msg.on } : {}),
-          ...(Array.isArray(msg.pickup) ? { pickup: msg.pickup.slice(0, 8) } : {}),
-          ...(typeof msg.max === 'number' ? { max: msg.max } : {}),
-          ...(typeof msg.existing === 'boolean' ? { existing: msg.existing } : {}),
-          ...(msg.model !== undefined ? { model: str(msg.model, MODEL_MAX) } : {}),
-        };
-        const error = floor.linear.setAutopilot(change, who);
-        sendTo(c, { t: 'linear.setup', step: 'autopilot', ok: !error, error });
-        if (!error && was !== floor.linear.autopilot.on)
-          toastFloor(floor, floor.linear.autopilot.on ? `🛰️ ${who} turned on Linear autopilot: new ${floor.linear.setup?.team.key} tickets get a worker of their own` : `${who} turned off Linear autopilot`);
-        break;
-      }
-      case 'linear.create': {
-        const floor = here();
-        if (!floor) break;
-        const priority = linearPriority(msg.priority);
-        void floor.linear
-          .create({ title: str(msg.title, 250), description: str(msg.description, 20_000), ...(priority !== undefined ? { priority } : {}), state: msg.state === 'backlog' ? 'backlog' : 'unstarted' })
-          .then((t) => {
-            sendTo(c, { t: 'linear.setup', step: 'create', ok: true, identifier: t.identifier });
-            console.log(`  ${who} wrote ${t.identifier} in Linear: ${t.title}`);
-          })
-          .catch((err) => sendTo(c, { t: 'linear.setup', step: 'create', ok: false, error: (err as Error).message }));
-        break;
-      }
-      case 'linear.refresh': {
-        void linear.refreshTeams(true);
-        void floorOf(c)?.linear.refresh(true);
-        break;
-      }
       case 'changes.watch': {
         const w = worker(msg.workerId);
         if (w) w.floor.changes.watch(w.wid, c.id, repoOf(msg.repo));

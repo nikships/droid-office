@@ -11,7 +11,6 @@ import { ORCHESTRATOR_ID, type MissionControlState } from './mission-control.js'
 import { OFFICE_SHELL_ID } from './office-shell.js';
 import { ROOF } from './rooftop.js';
 import { NO_PIPELINES } from './pipelines.js';
-import { DEFAULT_AUTOPILOT } from './linear.js';
 
 /** The part of a share link's grant that decides scope. */
 export interface GuestScopeGrant {
@@ -182,12 +181,6 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'jira.disconnect': NEVER,
   'jira.epic': NEVER,
   'jira.refresh': NEVER,
-  'linear.connect': NEVER,
-  'linear.disconnect': NEVER,
-  'linear.team': NEVER,
-  'linear.autopilot': NEVER,
-  'linear.refresh': NEVER,
-  'linear.create': NEVER,
   'factory.connect': NEVER,
   'factory.disconnect': NEVER,
   'factory.refresh': NEVER,
@@ -287,8 +280,6 @@ export function guestAdmit(g: GuestScopeGrant, msg: unknown, here: string | null
   if (isWrite && !canWrite(g)) return undefined;
   const audit = rule.access === 'write' ? rule.audit : null;
   const m = msg as Record<string, unknown>;
-  // Guests have no Linear board: a ticket handed over with a hire or prompt moves on the owner's Linear account.
-  if ((t === 'worker.spawn' || t === 'worker.prompt') && m.linear !== undefined) return undefined;
   // A shell is all terminal, and guests have none.
   if (t === 'worker.spawn' && m.kind === 'shell') return undefined;
   const ok = (target: GuestTargetRef): GuestAdmitted => ({ write: isWrite, audit, target });
@@ -394,8 +385,6 @@ export function guestFloorView(view: FloorView, g: GuestScopeGrant, world: Guest
     decor: [],
     jira: {},
     jiraBoard: null,
-    linear: { autopilot: DEFAULT_AUTOPILOT, working: 0 },
-    linearBoard: null,
   };
   if (!id || !world.isOpen(id) || !guestListsFloor(g, id)) return empty;
   const content = guestSeesFloor(g, id);
@@ -532,9 +521,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   jira: DROP,
   'jira.board': DROP,
   'jira.setup': DROP,
-  linear: DROP,
-  'linear.board': DROP,
-  'linear.setup': DROP,
   factory: DROP,
   'factory.setup': DROP,
   gemini: DROP,

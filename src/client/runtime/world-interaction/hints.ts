@@ -62,20 +62,15 @@ export function hintFor(it: Interactable, ctx: HintContext): Hint {
       return it.deskId ? deskHint(it.deskId, host) : { k: '', parts: [] };
     case 'issues':
       if (aimedSpot?.kind === 'tab') {
-        const label = aimedSpot.tab === 'jira' ? `🎫 Jira · ${store.jiraBoard?.epic ?? 'epic'}` : aimedSpot.tab === 'linear' ? `◆ Linear · ${store.linearBoard?.team ?? 'team'}` : `📌 ${words().site} issues`;
+        const label = aimedSpot.tab === 'jira' ? `🎫 Jira · ${store.jiraBoard?.epic ?? 'epic'}` : `📌 ${words().site} issues`;
         return { k: `tab:${aimedSpot.tab}:${issuesTex.tab}`, parts: issuesTex.tab === aimedSpot.tab ? [title(label), aside('showing')] : [title(label), key('E', 'Show it')] };
       }
       if (aimedSpot?.kind === 'ticket') {
         const ticketKey = aimedSpot.key;
-        if (issuesTex.tab === 'linear') {
-          const t = store.linearBoard?.items.find((x) => x.identifier === ticketKey);
-          return { k: `ticket:${ticketKey}`, parts: [title(clip(`◆ ${ticketKey} ${t?.title ?? ''}`, 60)), key('E', 'Read it'), ...(t?.worker ? [aside(`with ${t.worker.name}`)] : [])] };
-        }
         const t = store.jiraBoard?.items.find((x) => x.key === ticketKey);
         return { k: `ticket:${ticketKey}`, parts: [title(clip(`🎫 ${ticketKey} ${t?.summary ?? ''}`, 60)), key('E', 'Read it')] };
       }
       if (issuesTex.tab === 'jira') return board(`🎫 Jira · ${store.jiraBoard?.epic ?? 'epic'}`);
-      if (issuesTex.tab === 'linear') return board(`◆ Linear · ${store.linearBoard?.team ?? 'team'}`);
       if (aimedNote) return { k: String(aimedNote.number), parts: [title(clip(`📌 #${aimedNote.number} ${aimedNote.title}`, 60)), key('E', 'Take it'), key('O', 'Read it')] };
       return issuesTex.hasNotes ? { k: 'notes', parts: [title('📌 Issues board'), key('E', 'Open'), aside('or point at a note to take it')] } : board('📌 Issues board');
     case 'pulls':

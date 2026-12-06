@@ -18,7 +18,6 @@ import type { RemoteOffice } from '../remote-office.js';
 import type { Subagents } from '../subagents.js';
 import type { OfficePrompts } from '../prompts.js';
 import type { Answers } from '../answers.js';
-import { LinearOffice } from '../linear.js';
 
 interface MissionControlDependencies {
   threadWatches: () => ThreadWatchHub | undefined;
@@ -39,7 +38,6 @@ interface MissionControlDependencies {
   ownerOffice: () => OwnerOffice;
   setOfficeMcp: (server: OfficeMcpServer) => void;
   deepLinkBase: () => string | undefined;
-  linearConnectionChanged: () => void;
 }
 
 export function createMissionControl({
@@ -61,7 +59,6 @@ export function createMissionControl({
   setOfficeMcp,
   deepLinkBase,
   threadWatches,
-  linearConnectionChanged,
 }: MissionControlDependencies) {
   // --- Mission Control: the building's agents, with no desk on any floor (docs/mission-control.md) ---
   const orchestrator = new Orchestrator({
@@ -123,11 +120,9 @@ export function createMissionControl({
       broadcast({ t: 'missionControl', state });
     }, 150);
   };
-  // The office's one Linear workspace, which every floor's team, autopilot and the workers' linear_* tools go through (docs/linear.md).
-  const linear = new LinearOffice(cfg.dataDir, fetch, linearConnectionChanged);
   const officeMcpFloor = (id: string) => {
     const floor = workerFloor(id);
-    return floor ? { id: floor.id, name: floor.def.name, dir: floor.dir, workers: floor.workers, team: floor.team, visits: floor.visits, whiteboard: floor.whiteboard, linear: floor.linear } : undefined;
+    return floor ? { id: floor.id, name: floor.def.name, dir: floor.dir, workers: floor.workers, team: floor.team, visits: floor.visits, whiteboard: floor.whiteboard } : undefined;
   };
   // ownerOffice is declared with the message handler below; nothing calls it before the office is serving.
   const ownerBridge: OwnerOffice = {
@@ -169,7 +164,6 @@ export function createMissionControl({
       remote: remoteOffice,
       images: remoteOffice.images,
       owner: ownerBridge,
-      linear,
       orchestrator: { authenticate: (id, token) => orchestrator.authenticate(id, token), cwd: orchestrator.cwd },
     }),
   );
@@ -203,7 +197,6 @@ export function createMissionControl({
   };
 
   return {
-    linear,
     orchestrator,
     workersOf,
     buildingAgents,
