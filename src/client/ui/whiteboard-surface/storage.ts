@@ -55,6 +55,7 @@ export interface Slot {
   ready: boolean;
   layout?: { width: number; height: number; scrollX: number; scrollY: number; seq?: number };
   scrollSeq?: number;
+  indexViewport?: { x: number; width: number; height: number; zoom: number };
   restore?: Point;
   loadedAt: number;
   /** What has focus in the frame, as it last said. */

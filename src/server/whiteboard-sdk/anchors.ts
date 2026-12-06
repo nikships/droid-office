@@ -16,6 +16,7 @@ export const ANCHORS_SCRIPT = String.raw`  // ---- Anchors ----
     var vy = p.y - window.scrollY;
     if (vx >= 0 && vy >= 0 && vx < window.innerWidth && vy < window.innerHeight) {
       var el = document.elementFromPoint(vx, vy);
+      if (el && el.closest('[data-wb-reader-index]')) el = document.elementsFromPoint(vx, vy).find(function (item) { return !item.closest('[data-wb-reader-index]'); });
       if (el && !ours(el)) return el;
     }
     var best = null;
@@ -163,7 +164,7 @@ export const ANCHORS_SCRIPT = String.raw`  // ---- Anchors ----
   function find(a) {
     if (a.wbId) {
       var w = document.querySelector('[data-wb-id="' + CSS.escape(a.wbId) + '"]');
-      if (w) return w;
+      if (w) return w.hasAttribute('data-wb-reader-index') ? null : w;
     }
     var q = a.quote ? norm(a.quote) : '';
     var tag = tagOf(a.selector);

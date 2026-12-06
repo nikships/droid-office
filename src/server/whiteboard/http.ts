@@ -1,6 +1,9 @@
 import { CARD_SANDBOX } from '../../shared/whiteboard-bridge.js';
-import type { CardContent } from '../../shared/whiteboard.js';
+import { cardFormat, type CardContent } from '../../shared/whiteboard.js';
 import { SDK_SCRIPT, SDK_VERSION } from '../whiteboard-sdk.js';
+import { MARKDOWN_READER } from '../whiteboard-sdk/markdown-reader.js';
+
+const MARKDOWN_SDK = SDK_SCRIPT + MARKDOWN_READER;
 
 export { CARD_SANDBOX };
 
@@ -81,12 +84,13 @@ export function cardResponse(content: CardContent | undefined, rel: string, blob
   const ref = Object.hasOwn(content.files, name) ? content.files[name] : undefined;
   if (!ref) return fail(404, 'Not found');
   const page = name === content.entry;
-  const etag = `"${ref.hash.slice(0, 32)}${page ? `-${SDK_VERSION}` : ''}"`;
+  const markdown = page && cardFormat({ kind: 'html', content }) === 'markdown';
+  const etag = `"${ref.hash.slice(0, 32)}${page ? `-${SDK_VERSION}` : ''}${markdown ? '-md' : ''}"`;
   const headers = { ...CARD_HEADERS, 'content-type': ref.mime, etag, 'accept-ranges': 'bytes' };
   if (opts.ifNoneMatch === etag) return { status: 304, headers, body: Buffer.alloc(0) };
   const bytes = blob(ref.hash);
   if (!bytes) return fail(404, 'Not found');
-  const body = page && /^text\/html\b/i.test(ref.mime) ? Buffer.from(injectSdk(bytes.toString('utf8'))) : bytes;
+  const body = page && /^text\/html\b/i.test(ref.mime) ? Buffer.from(injectSdk(bytes.toString('utf8'), markdown ? MARKDOWN_SDK : SDK_SCRIPT)) : bytes;
   const head = opts.method === 'HEAD';
   const range = opts.ifRange === undefined || opts.ifRange === etag ? byteRange(opts.range, body.length) : undefined;
   if (range === 'unsatisfiable') return { status: 416, headers: { ...headers, 'content-range': `bytes */${body.length}`, 'content-length': '0' }, body: Buffer.alloc(0) };

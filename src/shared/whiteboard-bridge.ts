@@ -72,6 +72,8 @@ export type HostMsg =
   /** Where these marks' anchors are on the page now: answered with `positions`. */
   | { type: 'locate'; req: number; anchors: { id: string; anchor: Anchor }[] }
   | { type: 'mode'; mode: BridgeMode }
+  /** Part of the canonical Markdown frame visible after the host's zoom and pan. */
+  | { type: 'indexViewport'; x: number; y: number; width: number; height: number; zoom: number }
   /** Restores a scroll position, when the frame scrolls itself. */
   | { type: 'scrollTo'; x: number; y: number; seq?: number }
   /**
@@ -91,6 +93,8 @@ export type HostMsg =
 /** Frame to host. */
 export type FrameMsg =
   | { type: 'ready'; version: number }
+  /** The rendered Markdown document's theme, after state restoration and whenever it changes. */
+  | { type: 'markdownTheme'; theme: 'dark' | 'light' }
   | { type: 'write'; write: StateWrite }
   /** `whiteboard.action(name, data)`, or a `data-wb-action` button; `ping` when the button has `data-wb-ping`. */
   | { type: 'action'; name: string; data?: Json; ping?: ActionPing }
@@ -152,6 +156,10 @@ export function parseHostMsg(data: unknown, nonce: string): HostMsg | undefined 
       return isMode(d.mode) ? { type: 'mode', mode: d.mode } : undefined;
     case 'scrollTo':
       return isNum(d.x) && isNum(d.y) && (d.seq === undefined || (isReq(d.seq) && d.seq >= 0)) ? { type: 'scrollTo', x: d.x, y: d.y, ...(d.seq === undefined ? {} : { seq: d.seq }) } : undefined;
+    case 'indexViewport':
+      return isNum(d.x) && d.x >= 0 && isNum(d.y) && d.y >= 0 && isNum(d.width) && d.width > 0 && isNum(d.height) && d.height > 0 && isNum(d.zoom) && d.zoom > 0
+        ? { type: 'indexViewport', x: d.x, y: d.y, width: d.width, height: d.height, zoom: d.zoom }
+        : undefined;
     case 'focus': {
       const field = focusedField(d.field);
       return field ? { type: 'focus', field } : undefined;
@@ -177,6 +185,8 @@ export function parseFrameMsg(data: unknown, nonce: string): FrameMsg | undefine
   switch (d.type) {
     case 'ready':
       return isNum(d.version) ? { type: 'ready', version: d.version } : undefined;
+    case 'markdownTheme':
+      return d.theme === 'dark' || d.theme === 'light' ? { type: 'markdownTheme', theme: d.theme } : undefined;
     case 'write': {
       const w = d.write;
       if (!isObject(w) || !isPath(w.path)) return undefined;

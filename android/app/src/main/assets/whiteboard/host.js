@@ -31,6 +31,8 @@ import {
   dragPreview,
   findMark,
   isAnchor,
+  indexViewport,
+  isMarkdown,
   isNum,
   isObj,
   isPoint,
@@ -163,9 +165,27 @@ const slop = () => SLOP_DP / zoom();
 
 function applyZoom() {
   root.style.setProperty('--unzoom', String(Math.max(1, Math.min(6, 1 / zoom()))));
+  sendIndexViewport();
 }
 
 window.visualViewport?.addEventListener('resize', applyZoom);
+window.visualViewport?.addEventListener('scroll', sendIndexViewport);
+
+function sendIndexViewport() {
+  if (!isMarkdown(card)) return;
+  const viewport = window.visualViewport;
+  for (const s of [slot, incoming]) {
+    if (!s?.ready) continue;
+    const rect = s.iframe.getBoundingClientRect();
+    const visible = indexViewport(rect.left, rect.width, viewport?.offsetLeft ?? 0, viewport?.width ?? window.innerWidth);
+    const vertical = indexViewport(rect.top, rect.height, viewport?.offsetTop ?? 0, viewport?.height ?? window.innerHeight);
+    post(s, { type: 'indexViewport', ...visible, y: vertical.x, height: vertical.width, zoom: zoom() });
+  }
+}
+
+function applyTheme(s) {
+  root.dataset.markdownTheme = isMarkdown(card) ? (s?.theme ?? '') : '';
+}
 
 // ---- The app's messages ----
 
@@ -235,6 +255,7 @@ function open(m) {
   root.classList.toggle('canvas', canvas);
   root.classList.toggle('html', !canvas);
   root.classList.toggle('markup', mode === 'markup');
+  applyTheme(null);
   boardEl.replaceChildren();
   marks = h('div', 'marks');
   if (canvas) {
@@ -427,6 +448,7 @@ function swapIn(s) {
   const hadFocus = !!old && document.activeElement === old.iframe;
   incoming = null;
   slot = s;
+  applyTheme(s);
   s.iframe.classList.remove('incoming');
   old?.iframe.remove();
   if (hadFocus) {
@@ -470,12 +492,18 @@ function onFrame(s, d) {
       if (!isNum(d.version)) return;
       s.ready = true;
       post(s, { type: 'init', card: { id: card.id, title: card.title ?? '', author: card.author ?? { kind: 'owner' } }, state: card.state, rendering: false, mode, width: CANONICAL_WIDTH });
+      sendIndexViewport();
       if (buttons) post(s, { type: 'buttons', ...buttons });
       if (s === slot) frameState = card.state;
       if (s.sendFocus) {
         post(s, { type: 'focus', field: s.sendFocus });
         s.sendFocus = null;
       }
+      break;
+    case 'markdownTheme':
+      if (d.theme !== 'dark' && d.theme !== 'light') return;
+      s.theme = d.theme;
+      if (s === slot) applyTheme(s);
       break;
     case 'focus': {
       const f = isObj(d.field) ? d.field : null;
