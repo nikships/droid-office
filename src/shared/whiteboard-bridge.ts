@@ -93,6 +93,8 @@ export type HostMsg =
 /** Frame to host. */
 export type FrameMsg =
   | { type: 'ready'; version: number }
+  /** The rendered Markdown document's theme, after state restoration and whenever it changes. */
+  | { type: 'markdownTheme'; theme: 'dark' | 'light' }
   | { type: 'write'; write: StateWrite }
   /** `whiteboard.action(name, data)`, or a `data-wb-action` button; `ping` when the button has `data-wb-ping`. */
   | { type: 'action'; name: string; data?: Json; ping?: ActionPing }
@@ -181,6 +183,8 @@ export function parseFrameMsg(data: unknown, nonce: string): FrameMsg | undefine
   switch (d.type) {
     case 'ready':
       return isNum(d.version) ? { type: 'ready', version: d.version } : undefined;
+    case 'markdownTheme':
+      return d.theme === 'dark' || d.theme === 'light' ? { type: 'markdownTheme', theme: d.theme } : undefined;
     case 'write': {
       const w = d.write;
       if (!isObject(w) || !isPath(w.path)) return undefined;

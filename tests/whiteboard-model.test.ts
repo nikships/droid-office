@@ -46,6 +46,16 @@ const PIXEL: Author = { kind: 'worker', id: 'a1b2c3d4e5f6', name: 'Pixel', color
 const NIBBLE: Author = { kind: 'worker', id: '0f9e8d7c6b5a', name: 'Nibble', color: '#00aaff' };
 const ME = OWNER_AUTHOR;
 
+test('the bridge accepts only a dark or light Markdown theme from the current load', () => {
+  const nonce = 'markdown-nonce-000000';
+  for (const theme of ['dark', 'light'] as const) {
+    const msg = { type: 'markdownTheme', theme } as const;
+    assert.deepEqual(parseFrameMsg(wrap(msg, nonce), nonce), msg);
+    assert.equal(parseFrameMsg(wrap(msg, 'previous-load'), nonce), undefined);
+  }
+  for (const theme of [undefined, null, '#fff', 0]) assert.equal(parseFrameMsg({ channel: BRIDGE_CHANNEL, nonce, type: 'markdownTheme', theme }, nonce), undefined);
+});
+
 test('bridge navigation validates gestures, sequence numbers and load nonces', () => {
   const nonce = 'navigation-nonce-000000';
   const wheel = { type: 'wheel' as const, point: { x: 200.5, y: 100 }, dx: 12, dy: -3, deltaMode: 0, zoom: true, shift: false };

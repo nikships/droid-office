@@ -276,6 +276,20 @@ ${NAVIGATION_SCRIPT}
   });
 
 ${ANCHORS_SCRIPT}
+  function watchMarkdownTheme() {
+    if (!document.querySelector('.md-doc')) return;
+    var root = document.documentElement;
+    var last;
+    function report() {
+      var theme = root.getAttribute('data-theme');
+      if (theme === last || (theme !== 'dark' && theme !== 'light')) return;
+      last = theme;
+      post({ type: 'markdownTheme', theme: theme });
+    }
+    report();
+    new MutationObserver(report).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
   // ---- Layout ----
 
   var queued = false;
@@ -349,6 +363,7 @@ ${LEGACY_MEDIA_SCRIPT}
       if (first) {
         resolveReady(api);
         fire('ready', api);
+        watchMarkdownTheme();
       }
       layout();
       reportFocus();

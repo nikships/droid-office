@@ -114,6 +114,7 @@ export class FrameController {
     }
     const iframe = h('iframe.wb-frame', {
       ...CARD_FRAME,
+      'data-markdown-theme': cardFormat(card) === 'markdown' ? '' : undefined,
       title: card.title,
       src: url,
     });
@@ -253,6 +254,9 @@ export class FrameController {
           this.post(slot, { type: 'focus', field: slot.sendFocus });
           slot.sendFocus = undefined;
         }
+        break;
+      case 'markdownTheme':
+        if (slot.iframe.hasAttribute('data-markdown-theme')) slot.iframe.dataset.markdownTheme = msg.theme;
         break;
       case 'focus':
         if (msg.field?.value !== slot.focus?.value || msg.field?.composing !== slot.focus?.composing) slot.typedAt = performance.now();
