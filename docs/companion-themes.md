@@ -34,7 +34,7 @@ Floor chat uses the same glass tint and blur as the floor sidebar, including whe
 The stage maps the window back into the bundled painting's crop. A 512 × 286 lighting texture lets glass bend the city's neon and metal pick up the color of the forge without keeping another full-size wallpaper on the GPU. Scene-specific actors disappear on a custom wallpaper or no wallpaper; ambient weather and particles remain. OG has no stage.
 
 - **Orbital Foundry:** sparks drift across the painting and the corona flickers behind the ring’s dark framework.
-- **Neo Tokyo:** city lights refract through sliding beads on the window. Rain falls beyond the mullions and sill, leaving the desk dry.
+- **Neo Tokyo:** rain falls beyond the mullions and sill, tinted by the city neon and leaving the desk dry.
 - **Nightly Orbit:** a rotating, cratered moon sets behind the planet. Two auroral curtains fold at different depths above the horizon.
 - **Kyoto Firefly:** koi flex and turn beneath the pond surface; wakes disturb the lantern reflections while fireflies hover above the water.
 - **Abyssal:** two jellyfish pulse at different depths. The bells refract the light behind them, tentacles trail each stroke, and caustics move across rock ledges.
