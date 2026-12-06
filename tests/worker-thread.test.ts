@@ -706,7 +706,7 @@ const hookRecord = (id: string, hookEventName: string, stdout: string) =>
     ],
   });
 
-test('what the office handed over through hooks shows as office notices, and other hooks or floor reminders stay hidden', async (t) => {
+test('nothing the office handed over through hooks or a blocked Stop shows in the Thread', async (t) => {
   const floor = 'Droid Office notice: The owner sent this from the droid-office floor (/Users/nik/repos/droid-office).';
   const { reader, source } = await rig(t, [
     text('prompt', 'Fix the login', 'user'),
@@ -728,16 +728,13 @@ test('what the office handed over through hooks shows as office notices, and oth
   const shown = page.entries.filter((e) => e.kind === 'notice' || e.kind === 'text').map((e) => [e.role, e.kind, e.text]);
   assert.deepEqual(shown, [
     ['user', 'text', 'Fix the login'],
-    ['system', 'notice', 'Office notice: Hold off on auth refactor.'],
-    ['system', 'notice', 'Office notice: Whiteboard button pressed.'],
-    ['system', 'notice', 'Office notice: the owner pinged you from the Whiteboard.'],
-    ['system', 'notice', 'Office notice: report to your lead\nCall team_report.'],
     ['assistant', 'text', 'Reported.'],
   ]);
-  assert.doesNotMatch(JSON.stringify(page), /PRIVATE_OTHER|PRIVATE_UPS|owner sent this|team update/);
+  assert.doesNotMatch(JSON.stringify(page), /PRIVATE_OTHER|PRIVATE_UPS|owner sent this|team update|Office notice|auth refactor|Whiteboard|team_report/);
 });
 
-test('automated team-update worker pings are screened out without dropping owner prose or batched notices', async (t) => {
+test('notices and deliveries the office typed in are screened out without dropping owner prose', async (t) => {
+  const delivery = 'Droid Office delivery: question from Pixel (Desk 1), a worker, not the owner\n## Worker message\n```text\nIs it safe to switch the checkout?\n```';
   const ping = 'Droid Office notice: team update\nBolt reported back.\n\nThis is a status notice, not a message from a worker.';
   const batched = `Droid Office notice: the owner pinged you from the Whiteboard.\n\n${ping}`;
   const ownerQuote = "Please remove the phrase 'This is a status notice, not a message from a worker.' from the UI";
@@ -751,6 +748,8 @@ test('automated team-update worker pings are screened out without dropping owner
     message('ping-stop', 'user', [{ type: 'text', text: ping }], { interactionMode: 'auto' }),
     hookRecord('stop-batch', 'Stop', JSON.stringify({ decision: 'block', reason: batched })),
     message('batch-stop', 'user', [{ type: 'text', text: batched }], { interactionMode: 'auto' }),
+    text('typed-delivery', delivery, 'user'),
+    text('typed-notice', 'Droid Office notice: restart recovery\nContinue your existing task.', 'user'),
     text('a1', ping, 'assistant'),
   ]);
   const page = await reader.read(source);
@@ -759,7 +758,6 @@ test('automated team-update worker pings are screened out without dropping owner
     ['user', 'text', 'Coordinate the team'],
     ['user', 'text', ownerQuote],
     ['user', 'text', ownerPrefix],
-    ['system', 'notice', 'Office notice: the owner pinged you from the Whiteboard.'],
     ['assistant', 'text', ping],
   ]);
 });
