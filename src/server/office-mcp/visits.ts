@@ -2,11 +2,11 @@ import { z } from 'zod';
 import type { RosterEntry, VisitReply } from '../visits.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `Visit an independent peer on your floor only to resolve an overlap or get facts only it has. Otherwise keep to your own task. Visits wake sleeping workers or steer after the current tool call, never approve permission prompts, and delivered asks expect visit_reply within 30 minutes.`;
+export const instructions = `Visit an independent peer on your floor only to resolve an overlap or get facts only it has. Otherwise keep to your own task. Visits never approve permission prompts. Answer a delivered ask with visit_reply within 30 minutes.`;
 
 const name = z.string().trim().min(1).describe('Independent worker name or id on your floor (from visit_roster).');
 const peerFields = {
-  worker: name.optional().describe('Independent worker name or id on your floor (from visit_roster).'),
+  worker: name.optional().describe('Peer name or id from visit_roster.'),
   name: name.optional().describe('Alias for worker.'),
 };
 const resolvePeer = (a: { worker?: string; name?: string }) => {
@@ -57,7 +57,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'visit_message',
-      description: 'Walk over and send an independent worker a tell, ask, or proposed handoff (returns v-… id immediately; ask replies arrive later within 30 minutes, so continue your work without polling).',
+      description:
+        'Walk over and send a peer a tell, an ask or a proposed handoff. Visits wake a sleeping worker or steer a busy one after its current tool call. Returns a v-… id at once; the reply to an ask arrives later, within 30 minutes, so keep working without polling.',
       inputSchema: z
         .object({
           ...peerFields,
