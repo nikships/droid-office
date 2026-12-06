@@ -179,21 +179,34 @@ function decodeBase64Key(raw: string | null | undefined): Buffer | null {
   return buf.length === AES_KEY_BYTES ? buf : null;
 }
 
-/**
- * Reads Droid's local WorkOS credentials in Droid's exact resolution order:
- * 1. macOS Keychain (`~/.factory/auth.v2.loginkeychain` + `security` key) unless `FACTORY_DISABLE_KEYRING` is set,
- * 2. Keyfile (`~/.factory/auth.v2.file` + `~/.factory/auth.v2.key`).
- */
-export async function readFactoryWorkOsAuth(opts: { home: string; platform: NodeJS.Platform; disableKeyring?: boolean; readKeychainKey?: () => Promise<string | null> }): Promise<FactoryWorkOsCredentials | null> {
+function tryReadText(filePath: string): string | null {
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+interface WorkOsAuthDetail {
+  kind: 'keychain' | 'keyfile';
+  filePath: string;
+  cipher: string;
+  keyText?: string;
+  creds: FactoryWorkOsCredentials;
+}
+
+async function readFactoryWorkOsAuthDetail(opts: { home: string; platform: NodeJS.Platform; disableKeyring?: boolean; readKeychainKey?: () => Promise<string | null> }): Promise<WorkOsAuthDetail | null> {
   const factoryDir = path.join(opts.home, '.factory');
   if (!opts.disableKeyring && opts.platform === 'darwin') {
     const keychainFile = path.join(factoryDir, 'auth.v2.loginkeychain');
-    if (existsSync(keychainFile)) {
+    const cipher = tryReadText(keychainFile);
+    if (cipher !== null) {
       try {
-        const cipher = readFileSync(keychainFile, 'utf8');
         const keyB64 = await (opts.readKeychainKey ?? readMacKeychainAuthKey)();
         const key = decodeBase64Key(keyB64);
-        if (key) return decryptFactoryAuthV2(cipher, key);
+        if (key) {
+          return { kind: 'keychain', filePath: keychainFile, cipher, creds: decryptFactoryAuthV2(cipher, key) };
+        }
       } catch {
         // fall back to keyfile-v2
       }
@@ -201,14 +214,25 @@ export async function readFactoryWorkOsAuth(opts: { home: string; platform: Node
   }
   const authFile = path.join(factoryDir, 'auth.v2.file');
   const keyFile = path.join(factoryDir, 'auth.v2.key');
-  if (!existsSync(authFile) || !existsSync(keyFile)) return null;
+  const cipher = tryReadText(authFile);
+  const keyText = tryReadText(keyFile);
+  if (cipher === null || keyText === null) return null;
   try {
-    const key = decodeBase64Key(readFileSync(keyFile, 'utf8'));
+    const key = decodeBase64Key(keyText);
     if (!key) return null;
-    return decryptFactoryAuthV2(readFileSync(authFile, 'utf8'), key);
+    return { kind: 'keyfile', filePath: authFile, cipher, keyText, creds: decryptFactoryAuthV2(cipher, key) };
   } catch {
     return null;
   }
+}
+
+/**
+ * Reads Droid's local WorkOS credentials in Droid's exact resolution order:
+ * 1. macOS Keychain (`~/.factory/auth.v2.loginkeychain` + `security` key) unless `FACTORY_DISABLE_KEYRING` is set,
+ * 2. Keyfile (`~/.factory/auth.v2.file` + `~/.factory/auth.v2.key`).
+ */
+export async function readFactoryWorkOsAuth(opts: { home: string; platform: NodeJS.Platform; disableKeyring?: boolean; readKeychainKey?: () => Promise<string | null> }): Promise<FactoryWorkOsCredentials | null> {
+  return (await readFactoryWorkOsAuthDetail(opts))?.creds ?? null;
 }
 
 /**
@@ -369,7 +393,7 @@ function readPersistedDaemonInfo(file: string): PersistedDaemonInfo | null {
 /**
  * Manages the office's scratch `droid daemon` process used for 0-turn session provisioning:
  * `initializeSession` writes `<sid>.jsonl` + `<sid>.settings.json` (model, effort, title,
- * autonomy, systemPrompt, disabledToolIds, preloaded MCP) and `closeSession({ preserveEmptyDraft: true })`
+ * autonomy, systemPrompt, disabledToolIds) and `closeSession({ preserveEmptyDraft: true })`
  * releases the session cleanly for `droid resume <sessionId>` in the interactive TUI.
  */
 export class LocalDaemon implements SessionProvisioner {
@@ -379,6 +403,7 @@ export class LocalDaemon implements SessionProvisioner {
   private client?: LocalDaemonSdkClient;
   private activeDaemon?: PersistedDaemonInfo;
   private activeAuth?: LocalDaemonAuth;
+  private cachedWorkOs?: { kind: 'keychain' | 'keyfile'; filePath: string; cipher: string; keyText?: string; disableKeyring: boolean; creds: FactoryWorkOsCredentials };
   private starting?: Promise<void>;
   private stopped = false;
 
@@ -428,6 +453,7 @@ export class LocalDaemon implements SessionProvisioner {
    * `droid daemon` process and `.droid-office/droid-daemon.json` intact so the next office reuses it.
    */
   disconnect(): void {
+    this.cachedWorkOs = undefined;
     this.closeClient();
   }
 
@@ -437,6 +463,8 @@ export class LocalDaemon implements SessionProvisioner {
    */
   stop(): void {
     this.stopped = true;
+    this.cachedWorkOs = undefined;
+    this.trustedFolders.clear();
     const connectedPid = this.client?.isConnected() ? this.activeDaemon?.pid : undefined;
     this.closeClient();
     const persisted = this.activeDaemon ?? readPersistedDaemonInfo(this.stateFile);
@@ -446,6 +474,44 @@ export class LocalDaemon implements SessionProvisioner {
       this.verifiedPids.delete(persisted.pid);
     }
     this.removeStateFile();
+  }
+
+  private matchCachedWorkOs(disableKeyring: boolean): FactoryWorkOsCredentials | null {
+    const cached = this.cachedWorkOs;
+    if (!cached || cached.disableKeyring !== disableKeyring) return null;
+    if (isJwtExpired(cached.creds.access_token, this.now())) {
+      this.cachedWorkOs = undefined;
+      return null;
+    }
+    const cipher = tryReadText(cached.filePath);
+    if (cipher === null || cipher !== cached.cipher) {
+      this.cachedWorkOs = undefined;
+      return null;
+    }
+    if (cached.kind === 'keyfile') {
+      const keyText = tryReadText(path.join(this.home, '.factory', 'auth.v2.key'));
+      if (keyText === null || keyText !== cached.keyText) {
+        this.cachedWorkOs = undefined;
+        return null;
+      }
+    }
+    return cached.creds;
+  }
+
+  private async readWorkOsCached(disableKeyring: boolean): Promise<FactoryWorkOsCredentials | null> {
+    const hit = this.matchCachedWorkOs(disableKeyring);
+    if (hit) return hit;
+    const detail = await readFactoryWorkOsAuthDetail({
+      home: this.home,
+      platform: this.platform,
+      disableKeyring,
+      readKeychainKey: this.opts.readKeychainKey,
+    });
+    if (!detail) return null;
+    if (!isJwtExpired(detail.creds.access_token, this.now())) {
+      this.cachedWorkOs = { ...detail, disableKeyring };
+    }
+    return detail.creds;
   }
 
   /**
@@ -463,22 +529,13 @@ export class LocalDaemon implements SessionProvisioner {
       return { kind: 'api-key', apiKey: envKey, token: envKey, fingerprint: `api-key:${hash}`, source: 'env' };
     }
     const disableKeyring = baseEnv.FACTORY_DISABLE_KEYRING === '1' || baseEnv.FACTORY_DISABLE_KEYRING === 'true';
-    let creds = await readFactoryWorkOsAuth({
-      home: this.home,
-      platform: this.platform,
-      disableKeyring,
-      readKeychainKey: this.opts.readKeychainKey,
-    });
+    let creds = await this.readWorkOsCached(disableKeyring);
     if (creds && isJwtExpired(creds.access_token, this.now())) {
+      this.cachedWorkOs = undefined;
       const resolvedDroid = droidPath ?? this.resolveDroidBinary();
       if (resolvedDroid) {
         await (this.opts.refreshWorkOsAuth ?? defaultRefreshWorkOsAuth)(resolvedDroid, baseEnv);
-        const refreshed = await readFactoryWorkOsAuth({
-          home: this.home,
-          platform: this.platform,
-          disableKeyring,
-          readKeychainKey: this.opts.readKeychainKey,
-        });
+        const refreshed = await this.readWorkOsCached(disableKeyring);
         if (refreshed) creds = refreshed;
       }
     }
@@ -506,22 +563,31 @@ export class LocalDaemon implements SessionProvisioner {
     throw new Error('Droid is not signed in and no Factory API key is configured.');
   }
 
+  /** Pre-warms `droid daemon`, auth, and optional folder trust asynchronously (e.g. at server boot). */
+  async prewarm(folderPath?: string): Promise<void> {
+    if (this.stopped) return;
+    await this.ensureStarted();
+    if (folderPath && !this.stopped) {
+      await this.ensureFolderTrusted(folderPath);
+    }
+  }
+
   /** Ensures a matching `droid daemon` is running and authenticated over WebSocket. */
   async ensureStarted(): Promise<void> {
     if (this.stopped) throw new Error('LocalDaemon has been stopped');
     const droidPath = this.resolveDroidBinary();
     if (!droidPath) throw new Error('Droid CLI executable could not be found');
-    const auth = await this.resolveAuth(droidPath);
-
-    if (this.client?.isConnected() && this.activeDaemon && this.activeDaemon.droidPath === droidPath && this.activeDaemon.authFingerprint === auth.fingerprint && this.sameToken(this.activeAuth, auth)) {
-      return;
-    }
 
     if (this.starting) {
       await this.starting;
-      if (this.client?.isConnected() && this.activeDaemon?.droidPath === droidPath && this.activeDaemon?.authFingerprint === auth.fingerprint && this.sameToken(this.activeAuth, auth)) {
-        return;
-      }
+      if (this.stopped) throw new Error('LocalDaemon has been stopped');
+    }
+
+    const auth = await this.resolveAuth(droidPath);
+    if (this.stopped) throw new Error('LocalDaemon has been stopped');
+
+    if (this.client?.isConnected() && this.activeDaemon && this.activeDaemon.droidPath === droidPath && this.activeDaemon.authFingerprint === auth.fingerprint && this.sameToken(this.activeAuth, auth)) {
+      return;
     }
 
     const run = this.startOrAttach(droidPath, auth).finally(() => {
@@ -531,11 +597,18 @@ export class LocalDaemon implements SessionProvisioner {
     await run;
   }
 
-  /** Ensures `folderPath` is trusted by `droid daemon` so session init succeeds on new worktrees/checkouts. */
-  async ensureFolderTrusted(folderPath: string): Promise<void> {
-    const resolved = path.resolve(folderPath);
-    if (this.trustedFolders.has(resolved)) return;
-    const client = await this.readyClient();
+  private hasTrustedAncestor(resolved: string): boolean {
+    let cur = resolved;
+    for (;;) {
+      if (this.trustedFolders.has(cur)) return true;
+      const parent = path.dirname(cur);
+      if (parent === cur) return false;
+      cur = parent;
+    }
+  }
+
+  private async ensureFolderTrustedWithClient(client: LocalDaemonSdkClient, resolved: string): Promise<void> {
+    if (this.hasTrustedAncestor(resolved)) return;
     const status = await client.checkFolderTrust({ path: resolved });
     if (!status.isTrusted) {
       const trusted = await client.trustFolder({ path: resolved });
@@ -546,14 +619,18 @@ export class LocalDaemon implements SessionProvisioner {
     this.trustedFolders.add(resolved);
   }
 
-  /** Creates a new local Droid session on the daemon with full office session settings. */
-  async initializeSession(options: LocalInitializeSessionOptions): Promise<ProvisionedSession> {
-    await this.ensureStarted();
-    const cwd = path.resolve(options.cwd);
-    await this.ensureFolderTrusted(cwd);
+  /** Ensures `folderPath` is trusted by `droid daemon` so session init succeeds on new worktrees/checkouts. */
+  async ensureFolderTrusted(folderPath: string): Promise<void> {
+    const resolved = path.resolve(folderPath);
+    if (this.hasTrustedAncestor(resolved)) return;
     const client = await this.readyClient();
+    await this.ensureFolderTrustedWithClient(client, resolved);
+  }
+
+  private async initializeSessionWithClient(client: LocalDaemonSdkClient, options: LocalInitializeSessionOptions, includeMcp: boolean): Promise<ProvisionedSession> {
+    const cwd = path.resolve(options.cwd);
     const token = this.requireToken();
-    const mcpServers = buildOfficeMcpServers(options.mcp);
+    const mcpServers = includeMcp ? buildOfficeMcpServers(options.mcp) : undefined;
     const disabledToolIds = options.denyTask ? ['Task'] : undefined;
     const append = options.workerSystemPrompt?.trim() ? options.workerSystemPrompt : undefined;
 
@@ -581,6 +658,14 @@ export class LocalDaemon implements SessionProvisioner {
     };
   }
 
+  /** Creates a new local Droid session on the daemon with full office session settings. */
+  async initializeSession(options: LocalInitializeSessionOptions): Promise<ProvisionedSession> {
+    const client = await this.readyClient();
+    const cwd = path.resolve(options.cwd);
+    await this.ensureFolderTrustedWithClient(client, cwd);
+    return this.initializeSessionWithClient(client, options, true);
+  }
+
   /** Closes `sessionId` on the daemon, preserving an empty 0-turn draft on disk when requested. */
   async closeSession(sessionId: string, opts?: { preserveEmptyDraft?: boolean }): Promise<void> {
     const client = await this.readyClient();
@@ -592,12 +677,20 @@ export class LocalDaemon implements SessionProvisioner {
 
   /**
    * 0-turn session provisioning for interactive TUI handoff:
-   * initializes the session with full settings on the daemon, then closes it with
-   * `preserveEmptyDraft: true` so `droid resume <sessionId>` inherits all persisted state with zero LLM spend.
+   * initializes the session on the daemon (without throwaway MCP connections that `closeSession`
+   * immediately discards), then closes it with `preserveEmptyDraft: true` so `droid resume`
+   * inherits all persisted state and connects Office MCP directly from `~/.factory/mcp.json`.
    */
   async provisionSession(options: LocalInitializeSessionOptions): Promise<ProvisionedSession> {
-    const provisioned = await this.initializeSession(options);
-    await this.closeSession(provisioned.sessionId, { preserveEmptyDraft: true });
+    const client = await this.readyClient();
+    const cwd = path.resolve(options.cwd);
+    await this.ensureFolderTrustedWithClient(client, cwd);
+    const provisioned = await this.initializeSessionWithClient(client, options, false);
+    const closeClient = client.isConnected() ? client : await this.readyClient();
+    await closeClient.closeSession({
+      sessionId: provisioned.sessionId,
+      preserveEmptyDraft: true,
+    });
     return provisioned;
   }
 
@@ -659,6 +752,7 @@ export class LocalDaemon implements SessionProvisioner {
     }
 
     const port = await this.pickPort();
+    if (this.stopped) throw new Error('LocalDaemon has been stopped');
     const baseEnv = this.env();
     const daemonEnv: Record<string, string> = {
       ...baseEnv,
@@ -708,6 +802,10 @@ export class LocalDaemon implements SessionProvisioner {
       }
       try {
         await this.connectAndAuthenticate(recordInfo, auth);
+        if (this.stopped) {
+          this.closeClient();
+          break;
+        }
         return;
       } catch (err) {
         lastError = err;

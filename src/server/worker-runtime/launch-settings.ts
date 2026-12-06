@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
@@ -333,6 +333,8 @@ interface LaunchSettingsContext {
 export class WorkerLaunchSettings {
   private droidHooks: Record<string, unknown[]> = {};
   private droidSettingsPath: string;
+  private lastDroidSettingsJson?: string;
+  private lastWorkerSettingsJson = new Map<string, string>();
   constructor(
     private dataDir: string,
     private context: LaunchSettingsContext,
@@ -379,19 +381,26 @@ export class WorkerLaunchSettings {
   /** Droid reads its hooks once, at start: written again before each launch, so a change in Settings reaches the next one. */
   private writeDroidSettings() {
     this.droidHooks = this.hookEntries();
-    writeFileSync(this.droidSettingsPath, JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings: { ...ENFORCED_SESSION_DEFAULTS }, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2), { mode: 0o600 });
+    const json = JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings: { ...ENFORCED_SESSION_DEFAULTS }, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2);
+    if (json === this.lastDroidSettingsJson && existsSync(this.droidSettingsPath)) return;
+    writeFileSync(this.droidSettingsPath, json, { mode: 0o600 });
+    this.lastDroidSettingsJson = json;
   }
   /**
    * The settings file a Droid worker launches with: office hooks plus enforced high autonomy, and
    * when a model or effort is pinned for this worker, its own overlay merged for that process only.
-   * Rewritten on every launch, so a resume pins the same model and autonomy again.
+   * Rewritten when settings change, so a resume pins the same model and autonomy again.
    */
   droidSettings(info: WorkerInfo): string {
     this.writeDroidSettings();
     if (info.model === undefined && info.effort === undefined) return this.droidSettingsPath;
     const file = path.join(this.dataDir, `droid-${info.id}.json`);
     const sessionDefaultSettings = mergeSessionDefaults(undefined, { model: info.model, effort: info.effort });
-    writeFileSync(file, JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2), { mode: 0o600 });
+    const json = JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2);
+    if (json === this.lastWorkerSettingsJson.get(info.id) && existsSync(file)) return file;
+    writeFileSync(file, json, { mode: 0o600 });
+    if (this.lastWorkerSettingsJson.size > 64) this.lastWorkerSettingsJson.clear();
+    this.lastWorkerSettingsJson.set(info.id, json);
     return file;
   }
 
