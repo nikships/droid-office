@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
-import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
+import { checkoutReturnInstruction, WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { runAsNode, shq } from './process.js';
 
@@ -317,6 +317,7 @@ export function syncDroidProfile(file: string | undefined, opts: { platform?: No
 }
 
 interface LaunchSettingsContext {
+  floorBranch?: () => string | undefined;
   allowTools(): { matcher: string; reason: string } | undefined;
   systemPrompt(): ((info: WorkerInfo) => string | undefined) | undefined;
   visitsOn(): boolean;
@@ -420,7 +421,8 @@ export class WorkerLaunchSettings {
     const team = info.lead ? WORKER_TEAM_SUBAGENT : '';
     // Only a worker with no lead may visit the others; a subagent isn't told the visit tools exist.
     const visits = info.kind === 'agent' && !info.lead && this.context.visitsOn() ? WORKER_VISITS : '';
-    let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits });
+    const branchPolicy = this.context.floorBranch && !info.ssh ? checkoutReturnInstruction(!!info.worktree, this.context.floorBranch()) : '';
+    let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits, branchPolicy });
     // A saved custom prompt may hold the visits paragraph verbatim.
     if (!visits && text.includes(WORKER_VISITS))
       text = text

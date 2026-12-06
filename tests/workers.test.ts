@@ -115,8 +115,8 @@ test('Droid workers launch with their own hook overlay and resume the correct se
     )
   ).find((r) => r.kind === 'droid' && r.args.includes('--settings'))!;
   const systemFile = path.join(f.data, `system-${worker.id}.md`);
-  assert.deepEqual(first.args, ['--settings', path.join(f.data, 'droid-hooks.json'), '--auto', 'high', '--from-test']);
-  assert.equal(existsSync(systemFile), false);
+  assert.deepEqual(first.args, ['--settings', path.join(f.data, 'droid-hooks.json'), '--append-system-prompt-file', systemFile, '--auto', 'high', '--from-test']);
+  assert.match(readFileSync(systemFile, 'utf8'), /repository default branch/);
   // Droid started with a prompt argument never opens /rewind-conversation: the prompt is typed in instead.
   assert.equal(first.args.at(-1), '--from-test');
   assert.equal(first.env.workerId, worker.id);
@@ -174,7 +174,7 @@ test('Droid workers launch with their own hook overlay and resume the correct se
     )
   )[1];
   assert.deepEqual(second.args.slice(-2), ['--resume', 'droid-1']);
-  assert.equal(second.args.includes('--append-system-prompt-file'), false);
+  assert.equal(second.args[second.args.indexOf('--append-system-prompt-file') + 1], systemFile);
   assert.notEqual(second.env.hookToken, first.env.hookToken);
   assert.equal(hook('Stop', {}), false, 'hooks from the old process must not control a resumed worker');
   assert.equal(hook('SessionStart', { source: 'resume' }, second.env.hookToken!), true);
@@ -447,10 +447,11 @@ test('explicit visit placeholders respect permissions', async (t) => {
     );
   const systemOf = (id: string) => readFileSync(path.join(f.data, `system-${id}.md`), 'utf8');
 
+  new Worktrees(f.root).saveBranch('release/next');
   const lead = workers.spawn('desk-2', 'test', 'look around');
   if (typeof lead === 'string') return assert.fail(lead);
   await launched(lead.id);
-  assert.equal(existsSync(path.join(f.data, `system-${lead.id}.md`)), false);
+  assert.ok(systemOf(lead.id).includes('release/next'));
 
   const sub = workers.spawn('desk-3', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
   if (typeof sub === 'string') return assert.fail(sub);
