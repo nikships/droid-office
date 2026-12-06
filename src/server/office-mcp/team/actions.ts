@@ -23,7 +23,7 @@ export function registerIntegration(server: OfficeMcpServer, deps: OfficeMcpDeps
   server.tool(
     {
       name: 'team_merge',
-      description: 'Integrate committed worker changes into a local target branch. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution.',
+      description: 'Integrate committed changes from a worker worktree into a local target branch. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
@@ -42,7 +42,7 @@ export function registerIntegration(server: OfficeMcpServer, deps: OfficeMcpDeps
   server.tool(
     {
       name: 'team_pr',
-      description: 'Open an owner-authorized PR or MR from a pushed worker branch. Building agents can also open one for a watched worker. Does not push or merge.',
+      description: 'Open an owner-authorized PR or MR from a worker worktree’s pushed branch. Building agents can also open one for a watched worker. Does not push or merge.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,

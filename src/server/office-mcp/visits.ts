@@ -55,7 +55,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'visit_message',
-      description: 'Send a message to an independent peer on this floor. Delivery may wake or steer the peer; it cannot approve permission prompts. An accepted visit returns an id without waiting for delivery or a reply.',
+      description: 'Send a message to an independent peer on this floor. Delivery may wake or steer the peer; it cannot approve permission prompts. Queued asks expire after 30 minutes; delivery starts a fresh 30-minute reply window.',
       inputSchema: z
         .object({
           ...peerFields,
@@ -93,7 +93,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       }
       return result(floor.visits.handle(caller.worker, { ...rest, action: 'visit', worker: peer }), (body) => {
         const host = body.host as { name: string };
-        return `${body.visit}: ${body.delivered ? `delivered to ${host.name}` : `queued for ${host.name}; it will be delivered after the walk when its session can take it`}.${args.kind === 'ask' ? ' A reply, if sent, arrives separately in your session.' : ''}`;
+        return `${body.visit}: ${body.delivered ? `delivered to ${host.name}` : `queued for ${host.name}`}.${args.kind === 'ask' ? ' A reply, if sent, arrives separately in your session.' : ''}`;
       });
     },
   );

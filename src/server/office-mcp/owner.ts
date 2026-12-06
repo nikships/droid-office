@@ -463,7 +463,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_look',
-      description: `Read a local worker’s, a floor’s boss shell’s or the Orchestrator’s structured state and, when lines is set, its terminal output. Read-only. Use office_worker_thread for cloud workers and history.`,
+      description: `Read a local agent’s or the Orchestrator’s structured state with optional terminal output. The floor shell returns terminal lines only (default 40). Read-only. Use office_worker_thread for cloud workers and history.`,
       inputSchema: z
         .strictObject({
           ...workerTarget,

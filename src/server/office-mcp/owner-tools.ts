@@ -67,7 +67,7 @@ export const OWNER_TOOLS = [
   tool(
     'worker.prompt',
     'office_worker_prompt',
-    ['Prompt or steer an independent floor worker. For subagents use team_message; never prompt a worker at a permission prompt.', ...MESSAGE_DELIVERY, 'Cloud workers do not accept urgent.'].join(' '),
+    ['Prompt or steer an independent floor worker. For subagents use team_message; use office_look to rule out a terminal permission prompt before steering.', ...MESSAGE_DELIVERY, 'Cloud workers do not accept urgent.'].join(' '),
     z
       .strictObject({
         ...worker,
