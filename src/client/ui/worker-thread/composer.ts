@@ -302,12 +302,12 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       if (waiting) return 'Respond to the questionnaire above...';
       if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
       if (ctx.introNow()) return `Tell ${worker.name} what you want done…`;
-      if (busy) return 'Send follow-up  ·  Ctrl+Enter to queue for later';
+      if (busy) return 'Send follow-up  ·  or queue for later';
       return 'Type your message...';
     };
     input.placeholder = placeholder();
     if (ctx.cloud) hint.replaceChildren(shortcut('Enter', busy ? 'queue' : 'send'), shortcut('⇧ Enter', 'new line'));
-    else if (busy) hint.replaceChildren(shortcut('Enter', 'steer'), shortcut('Ctrl Enter', 'queue'), shortcut('⇧ Enter', 'new line'));
+    else if (busy) hint.replaceChildren(shortcut('Enter', 'steer'), shortcut('⇧ Enter', 'new line'));
     else if (worker.kind === 'agent') hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('@', 'files'), shortcut('/', 'commands'));
     else hint.replaceChildren(shortcut('Enter', 'send'), shortcut('⇧ Enter', 'new line'), shortcut('/', 'commands'));
   };
