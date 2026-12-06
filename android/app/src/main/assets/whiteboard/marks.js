@@ -15,6 +15,12 @@ export function indexViewport(frameLeft, frameWidth, viewportLeft, viewportWidth
   const right = Math.max(left, Math.min(frameWidth, viewportLeft + viewportWidth - frameLeft));
   return { x: left, width: right - left };
 }
+export function isMarkdown(card) {
+  if (card?.kind === 'canvas' || !card?.content) return false;
+  const { format, files } = card.content;
+  if (['markdown', 'video', 'image', 'html'].includes(format)) return format === 'markdown';
+  return Object.hasOwn(files ?? {}, 'document.md');
+}
 export const STICKY_COLORS = { yellow: '#ffd866', pink: '#ff9fc6', blue: '#8fd3ff', green: '#a6e3a1', orange: '#ffb070', purple: '#cdb4ff' };
 export const STICKY_SIZE = { w: 200, h: 160 };
 const DRAG_MIN = 40;

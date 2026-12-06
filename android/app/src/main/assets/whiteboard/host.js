@@ -32,6 +32,7 @@ import {
   findMark,
   isAnchor,
   indexViewport,
+  isMarkdown,
   isNum,
   isObj,
   isPoint,
@@ -176,12 +177,13 @@ function sendIndexViewport() {
     if (!s?.ready) continue;
     const rect = s.iframe.getBoundingClientRect();
     const visible = indexViewport(rect.left, rect.width, viewport?.offsetLeft ?? 0, viewport?.width ?? window.innerWidth);
-    post(s, { type: 'indexViewport', ...visible });
+    const vertical = indexViewport(rect.top, rect.height, viewport?.offsetTop ?? 0, viewport?.height ?? window.innerHeight);
+    post(s, { type: 'indexViewport', ...visible, y: vertical.x, height: vertical.width });
   }
 }
 
 function applyTheme(s) {
-  root.dataset.markdownTheme = s?.theme ?? '';
+  root.dataset.markdownTheme = isMarkdown(card) ? (s?.theme ?? '') : '';
 }
 
 // ---- The app's messages ----

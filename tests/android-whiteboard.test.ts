@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { applyLocal, indexViewport, normalize, parseStatePathKey, stateChanges, stateWith, writeOp as phoneWriteOp } from '../android/app/src/main/assets/whiteboard/marks.js';
+import { applyLocal, indexViewport, isMarkdown, normalize, parseStatePathKey, stateChanges, stateWith, writeOp as phoneWriteOp } from '../android/app/src/main/assets/whiteboard/marks.js';
 import { OWNER_AUTHOR, applyOps, emptyBoard, findCard, statePathKey, type Board, type Card, type Op } from '../src/shared/whiteboard.js';
 import { writeOp } from '../src/shared/whiteboard-bridge.js';
 
@@ -29,6 +29,14 @@ test('index viewport follows the visible canonical frame slice when zoomed and p
   assert.deepEqual(indexViewport(20, 1280, 0, 400), { x: 0, width: 380 });
   assert.deepEqual(indexViewport(0, 1280, 1200, 400), { x: 1200, width: 80 });
   assert.deepEqual(indexViewport(0, 1280, 1400, 400), { x: 1280, width: 0 });
+});
+
+test('only Markdown cards set the Markdown backdrop', () => {
+  assert.equal(isMarkdown({ kind: 'html', content: { format: 'markdown', files: {} } }), true);
+  assert.equal(isMarkdown({ kind: 'html', content: { files: { 'document.md': {} } } }), true);
+  assert.equal(isMarkdown({ kind: 'html', content: { format: 'html', files: { 'document.md': {} } } }), false);
+  assert.equal(isMarkdown({ kind: 'canvas', content: { format: 'markdown' } }), false);
+  assert.equal(isMarkdown({ kind: 'html', content: { format: 'video', files: {} } }), false);
 });
 
 test("the phone's host page frames cards with the sandbox and loads nothing but its own files", () => {
