@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
-import { PROMPTS, WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../shared/prompts.js';
+import { PROMPTS, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../shared/prompts.js';
 import type { Worktrees } from '../worktrees.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { runAsNode, shq } from './process.js';
@@ -318,8 +318,6 @@ export function syncDroidProfile(file: string | undefined, opts: { platform?: No
 }
 
 interface LaunchSettingsContext {
-  canHire?: (info: WorkerInfo) => boolean;
-  isLeading?: (id: string) => boolean;
   allowTools(): { matcher: string; reason: string } | undefined;
   systemPrompt(): ((info: WorkerInfo) => string | undefined) | undefined;
   visitsOn(): boolean;
@@ -425,10 +423,7 @@ export class WorkerLaunchSettings {
     // A plain folder has no branches to keep in sync.
     const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch(), this.context.trees.branchFile);
     const template = this.context.prompts?.text('worker.system') ?? PROMPTS['worker.system'].text;
-    let team = '';
-    if (info.lead) team = WORKER_TEAM_SUBAGENT;
-    else if (this.context.isLeading?.(info.id)) team = WORKER_TEAM_LEAD;
-    else if (info.kind === 'agent' && (this.context.canHire?.(info) ?? true)) team = WORKER_TEAM_SOLO;
+    const team = info.lead ? WORKER_TEAM_SUBAGENT : '';
     // Only a worker with no lead may visit the others; a subagent isn't told the visit tools exist.
     const visits = info.kind === 'agent' && !info.lead && this.context.visitsOn() ? WORKER_VISITS : '';
     let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits, branchPolicy });
@@ -440,8 +435,6 @@ export class WorkerLaunchSettings {
           .replace(/\n{3,}/g, '\n\n')
           .trim();
     }
-    // A saved system prompt from before visits existed still tells the worker about them.
-    if (text && visits && !template.includes('{{visits}}')) text += `\n\n${visits}`;
     // A saved system prompt may predate the floor selector. Keep it, but don't let its generic
     // default-branch instructions override an explicit owner choice.
     if (text && branchPolicy && this.context.trees.selectedBranch() && !template.includes('{{branchPolicy}}')) text += `\n\n${branchPolicy}`;

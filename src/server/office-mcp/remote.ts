@@ -20,8 +20,8 @@ const ORCHESTRATOR = `You are the office's Orchestrator, a Droid session the off
 
 /** What a building agent is told at `initialize`: Mission Control, then what is particular to it. */
 export function buildingInstructions(worker: Pick<WorkerInfo, 'id' | 'name' | 'remote'>, grokBot = false): string {
-  const role = worker.remote ? (grokBot ? GROK_BOT : EXTERNAL) : ORCHESTRATOR;
-  return [MISSION_CONTROL, role, MODEL_SELECTION_GUIDE, worker.remote ? remoteIdentityInstructions(worker) : `You are ${worker.name}, worker id ${worker.id}.`].join('\n');
+  if (!worker.remote) return [MISSION_CONTROL, ORCHESTRATOR, `You are ${worker.name}, worker id ${worker.id}.`].join('\n');
+  return [MISSION_CONTROL, grokBot ? GROK_BOT : EXTERNAL, MODEL_SELECTION_GUIDE, remoteIdentityInstructions(worker)].join('\n');
 }
 
 /** The office issues each bot its worker id with its key; this says it at `initialize`, so the client needn't keep it. */

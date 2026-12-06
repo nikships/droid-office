@@ -118,8 +118,7 @@ test('Droid workers launch with their own hook overlay and resume the correct se
   assert.deepEqual(first.args.slice(0, 7), ['--settings', path.join(f.data, 'droid-hooks.json'), '--append-system-prompt-file', systemFile, '--auto', 'high', '--from-test']);
   const system = readFileSync(systemFile, 'utf8');
   assert.match(system, new RegExp(`^You're ${worker.name}, a worker in Droid Office`));
-  assert.match(system, /team_hire/);
-  assert.match(system, /whiteboard_card/);
+  assert.doesNotMatch(system, /team_hire|whiteboard_card/);
   assert.doesNotMatch(system, /\{\{/, 'every placeholder is filled in');
   // Droid started with a prompt argument never opens /rewind-conversation: the prompt is typed in instead.
   assert.equal(first.args.at(-1), '--from-test');
@@ -430,7 +429,7 @@ test('the worker system prompt is the office’s as rewritten, filled in for eac
   assert.equal(existsSync(path.join(f.data, `system-${b.id}.md`)), false);
 });
 
-test('only a worker with no lead is told about the visit tools, and only while visits are on', async (t) => {
+test('default worker prompts omit tool recipes; explicit visit placeholders respect permissions', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);
   const previousLog = process.env.FAKE_AGENT_LOG;
@@ -456,17 +455,13 @@ test('only a worker with no lead is told about the visit tools, and only while v
   const lead = workers.spawn('desk-2', 'test', 'look around');
   if (typeof lead === 'string') return assert.fail(lead);
   await launched(lead.id);
-  assert.match(systemOf(lead.id), /`visit_roster`, `visit_look` and `visit_message`/);
-  assert.match(systemOf(lead.id), /when your task needs something from an independent worker/);
-  assert.match(systemOf(lead.id), /Use the Droid Office MCP tools/);
-  assert.match(systemOf(lead.id), /`team_hire`/);
-  assert.match(systemOf(lead.id), /`team_models`/);
-  assert.doesNotMatch(systemOf(lead.id), /worker_model|team_merge|team_review|worker_diff|connective tissue/, 'a solo worker is not sent active-lead manuals');
+  assert.match(systemOf(lead.id), /Leave conversation compaction to the Droid CLI harness\./);
+  assert.doesNotMatch(systemOf(lead.id), /team_hire|team_models|worker_model|team_merge|team_review|visit_roster|whiteboard_card/);
 
   const sub = workers.spawn('desk-3', 'test', 'help out', false, 'agent', undefined, undefined, [], lead.id);
   if (typeof sub === 'string') return assert.fail(sub);
   await launched(sub.id);
-  for (const allowed of [/`team_board`/, /`team_note`/, /`team_report`/, /`lead_notify`/, /`whiteboard_card`/]) {
+  for (const allowed of [/`team_board`/, /`team_note`/, /`team_report`/, /`lead_notify`/]) {
     assert.match(systemOf(sub.id), allowed);
   }
   for (const omitted of [/visit_roster/, /team_hire/, /team_models/, /worker_model/, /team_merge/, /team_review/]) {
@@ -474,16 +469,15 @@ test('only a worker with no lead is told about the visit tools, and only while v
   }
   assert.doesNotMatch(systemOf(sub.id), /\n{3,}/, 'no gap where it would have been');
 
-  // An owner's own system prompt from before visits still tells a worker about them.
-  system = 'You are {{name}}, at a desk.';
+  // A custom template can still request visit guidance.
+  system = 'You are {{name}}, at a desk.\n\n{{visits}}';
   const custom = workers.spawn('desk-4', 'test', 'read');
   if (typeof custom === 'string') return assert.fail(custom);
   await launched(custom.id);
   assert.match(systemOf(custom.id), /^You are .*, at a desk\.\n\n- Use `visit_roster`/);
 
   on = false;
-  workers.canHire = () => false;
-  system = PROMPTS['worker.system'].text;
+
   const off = workers.spawn('desk-5', 'test', 'read');
   if (typeof off === 'string') return assert.fail(off);
   await launched(off.id);
