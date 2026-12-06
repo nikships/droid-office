@@ -367,7 +367,8 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
   const applyEfforts = (animate = true) => {
     const m = pickedModel();
     const inherited = picker.value() ? undefined : fallback();
-    const runs = inherited?.effort ?? (inherited && !inherited.model && catalogue?.defaultModel ? catalogue.defaultReasoningEffort : undefined) ?? m?.defaultReasoningEffort;
+    const effectiveModel = picker.value() || inherited?.model;
+    const runs = inherited?.effort ?? (!effectiveModel || effectiveModel === catalogue?.defaultModel ? catalogue?.defaultReasoningEffort : undefined) ?? m?.defaultReasoningEffort;
     const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL);
     effort.set(built.options, selectEffort(built.options, wantedEffort, runs), built.disabled, animate);
   };

@@ -45,8 +45,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     },
     config.label ?? 'Effort',
   );
-  const metaEl = h('span.ep-meta', { 'aria-hidden': 'true' });
-  const head = h('div.ep-head', {}, labelEl, metaEl);
+  const head = h('div.ep-head', {}, labelEl);
 
   const fill = h('div.ep-fill', { 'aria-hidden': 'true' });
   const stopsLayer = h('div.ep-stops', { 'aria-hidden': 'true' });
@@ -265,7 +264,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     queueMicrotask(() => {
       handledPointerStop = false;
     });
-    commitIndex(targetIdx, { animate: true });
+    commitIndex(targetIdx, { animate: true, forceEmit: true });
   };
 
   track.addEventListener('pointerup', (e: PointerEvent) => finishPointer(e, false));
@@ -273,7 +272,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
   stopsLayer.addEventListener('click', (e: MouseEvent) => {
     if (handledPointerStop || isDisabled || options.length === 0) return;
     const idx = stopIndexFromTarget(e.target);
-    if (idx !== undefined) commitIndex(idx, { animate: true });
+    if (idx !== undefined) commitIndex(idx, { animate: true, forceEmit: true });
   });
 
   track.addEventListener('keydown', (e: KeyboardEvent) => {
