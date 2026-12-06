@@ -1,14 +1,14 @@
 import type { ThemeLuminous } from './types.js';
 
-/** Neo Tokyo: placeholder ramp to be refined by Neon agent. */
+/** Neo Tokyo: rain-slicked Shibaura neon magenta shifting through electric orchid and lavender into ultraviolet-periwinkle and electric river cyan. */
 export const NEO_TOKYO_LUMINOUS: ThemeLuminous = {
-  surface: '#05050b',
+  surface: '#05050c',
   core: '#ff599d',
-  mid: '#ff77c4',
-  hi: '#ffb6e8',
-  mix: '#a58cff',
+  mid: '#fa66d2',
+  hi: '#ec9bff',
+  mix: '#9290ff',
   accent2: '#2fe0ff',
-  incandescent: '#ffe6f4',
-  stop: '#fc423f',
-  stopHi: '#ff63a1',
+  incandescent: '#f4e8ff',
+  stop: '#ff4252',
+  stopHi: '#ff6ea8',
 };
