@@ -11,7 +11,22 @@ import { FactoryRegistry } from '../src/server/factory/registry.js';
 import { toolAction } from '../src/shared/actions.js';
 import { computerOf, type FactoryComputer, type FactoryComputersState } from '../src/shared/factory-computers.js';
 import { emptyEnvironments, environmentOf, type FactoryEnvironmentsState } from '../src/shared/factory-environments.js';
-import { SEND_SETTLE_MS, answeredByAssistant, canHost, cloudBadge, cloudHire, cloudSessionUrl, cloudStatus, computerHome, latestReply, latestTool, officeAutonomy, sessionCwd, toolActivity } from '../src/shared/factory-cloud.js';
+import {
+  SEND_SETTLE_MS,
+  answeredByAssistant,
+  canHost,
+  cloudBadge,
+  cloudHire,
+  cloudSessionUrl,
+  cloudStatus,
+  computerHome,
+  latestReply,
+  latestTool,
+  officeAutonomy,
+  sessionCwd,
+  toolActivity,
+  workerPlace,
+} from '../src/shared/factory-cloud.js';
 import { DESKS } from '../src/shared/layout.js';
 import type { ClientMsg, WorkerInfo } from '../src/shared/protocol.js';
 
@@ -145,6 +160,14 @@ test('shared: autonomy, folders, badge and the session link', () => {
   assert.equal(canHost({ status: 'provisioning' }), false);
   assert.equal(cloudBadge({ computerName: 'orb' }), '☁ orb');
   assert.equal(cloudSessionUrl('a b'), 'https://app.factory.ai/sessions/a%20b');
+});
+
+test('shared: workerPlace names the remote computer, and is empty for a worker on this machine', () => {
+  const cloud = { computerId: 'c1', computerName: 'orb', autonomy: 'high' as const };
+  assert.deepEqual(workerPlace({ cloud }), { kind: 'cloud', host: 'orb', title: 'Runs on orb, a Factory computer' });
+  assert.equal(workerPlace({ cloud: { ...cloud, environmentName: 'droid-office-default' } })?.host, 'droid-office-default');
+  assert.deepEqual(workerPlace({ ssh: { computerId: 'c2', computerName: 'macbook' } }), { kind: 'ssh', host: 'macbook', title: 'Runs on macbook over SSH' });
+  assert.equal(workerPlace({}), undefined);
 });
 
 test('shared: a session’s status, and the turn that tells done from not started yet', () => {
