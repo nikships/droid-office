@@ -302,8 +302,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       return 'Type your message...';
     };
     input.placeholder = placeholder();
-    if (ctx.cloud) hint.replaceChildren();
-    else if (busy) hint.replaceChildren(shortcut('Ctrl Enter', 'queue'));
+    if (ctx.cloud || busy) hint.replaceChildren();
     else if (worker.kind === 'agent') hint.replaceChildren(shortcut('@', 'files'), shortcut('/', 'commands'));
     else hint.replaceChildren(shortcut('/', 'commands'));
   };
