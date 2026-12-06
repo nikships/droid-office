@@ -9,14 +9,14 @@ import { forgeWords } from './floors.js';
 
 /** How a message sent to a worker lands, by its flags. Shared by the messaging tools. */
 export const MESSAGE_DELIVERY = [
-  'By default a working worker takes the message mid-turn, without ending its turn: team_message hands it to the worker hooks at its next step, falling back to a typed steer; office_worker_prompt types it in as a steer. An idle or done worker starts a new turn with it.',
-  '`urgent: true`: Sends Escape to stop the running turn or blocking command, then types the message in once Droid has stopped, waiting briefly for that; if Droid is still busy, it arrives as a steer.',
-  'A blocking command (a watch, or a tool call that has run 15 seconds or more) holds default (non-urgent) messages until it ends.',
+  'A message without urgent reaches a working worker mid-turn: team_message hands it to the worker hooks at its next step, falling back to a typed steer (office_worker_prompt types it in as a steer). An idle or done worker starts a new turn with it.',
+  '`urgent: true` sends Escape to stop the running turn or blocking command, then types the message in once Droid has stopped; if Droid is still busy, it arrives as a steer.',
+  'A blocking command (a watch, or a tool call running 15 seconds or more) holds non-urgent messages until it ends.',
 ];
 
 /** What the team_message reply's `delivery` says about the path a message took. */
 export const MESSAGE_REPLY =
-  'The team_message reply names the path it took in `delivery`: next_step (steered at its next step), interrupted (Escape was sent to its running turn, then the message was typed in), sent (typed in now), or resumed (a sleeping worker was woken with it). A `warning` means a blocking command is holding the message.';
+  'The `delivery` in a team_message reply names the path: next_step (steered at its next step), interrupted (Escape sent, then typed in), sent (typed in now) or resumed (a sleeping worker woken with it). A `warning` means a blocking command is holding the message.';
 
 export type PromptGroup = 'workers' | 'issues' | 'pulls' | 'repos' | 'worktrees' | 'subagents' | 'visits' | 'whiteboard' | 'orchestrator' | 'wand' | 'office';
 
@@ -114,17 +114,16 @@ export function mergeCommand(forge: Forge | undefined, n: number, method: 'merge
 
 const SUBAGENT_DEFAULT = [
   'Droid Office role: {{name}}, subagent of {{lead}} (a worker, not the owner).',
-  '## Office instructions',
   '{{where}}',
-  'Read `team_board` before editing shared areas (shows siblings’ tasks, status, branches, edit areas, and findings) and post `team_note` with short findings and `areas` when boundaries change (never replaces `team_report`). Incorporate mid-turn `team_message` steering from {{lead}} at your next step without restarting.',
-  `Keep edits within your assigned scope; if a dependency needs changes outside it, ask {{lead}} to coordinate ownership. Verify your changes, then call \`team_report\` with results, checks, remaining work, links ({{pullName}}, commits), and any schema or contract changes {{lead}} must relay to siblings, then end your turn. Before ending your turn while a background job you started runs and will wake you on exit, call \`team_report\` with progress: true saying what you wait on. When blocked on a decision, call \`team_report\` with question: true and end your turn.`,
+  'Keep edits within your assigned scope, and take mid-turn steering from {{lead}} at your next step without restarting. If a dependency needs changes outside your scope, ask {{lead}} with `team_report` and question: true.',
+  'When you finish, verify your changes, then call `team_report` with results, checks, remaining work, links ({{pullName}}, commits) and any schema or contract changes {{lead}} must relay to siblings, then end your turn. Before ending a turn that waits on a background job you started, call `team_report` with progress: true saying what you wait on. When blocked on a decision, call `team_report` with question: true and end your turn.',
   '## Task from {{lead}}\n{{fence}}text\n{{text}}\n{{fence}}',
 ].join('\n\n');
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
 export const WORKER_TEAM_SUBAGENT =
-  '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
+  '- Read `team_board` before editing shared areas, and post `team_note` with short findings and `areas` when boundaries change (never replaces `team_report`). Send results and blocking questions to your lead with `team_report`, or mid-turn updates via `lead_notify` when your lead is a Grok Bot. `office_whoami` explains permissions when unclear.';
 
 /**
  * What worker.system's {{visits}} says to a worker that may visit others (no lead, visits on). A
@@ -219,8 +218,11 @@ const MERGE_VARS = {
   read: 'The command that shows it: gh pr view 12, or glab mr view 12 --comments',
   merge: 'The merge command for the method (and branch deletion) picked in the merge dialog',
 };
-const SYNC_AFTER_MERGE =
-  "Once it has merged, return the shared project checkout to the owner's floor branch. Read .droid-office/floor-branch.json in the floor's original project checkout (not your worker worktree): use its branch value when set, else origin/HEAD's default branch, else an existing main or master, else the checkout's branch. Run `git fetch origin && git switch <floor>`, then `git merge --ff-only origin/<floor>` when origin has it. In your own worktree, fetch and stay on your task branch. Leave uncommitted changes, and any checkout another worker is using, as they are.";
+const FLOOR_BRANCH =
+  "the owner's floor branch: the branch in .droid-office/floor-branch.json when set (read it from the floor's original project checkout, not your worker worktree), else origin/HEAD's default branch, else an existing main or master, else that checkout's branch";
+const RETURN_TO_FLOOR =
+  'Put the shared project checkout on it with `git fetch origin && git switch <floor>`, then `git merge --ff-only origin/<floor>` when origin has it. In your own worktree, fetch and stay on your task branch. Leave uncommitted changes, and any checkout another worker is using, as they are.';
+const SYNC_AFTER_MERGE = `Once it has merged, go back to ${FLOOR_BRANCH}. ${RETURN_TO_FLOOR}`;
 const CHECKOUT =
   'Get onto its branch: `{{checkout}}`. If git says `{{branch}}` is already checked out in another worktree, use `git fetch origin {{branch}} && git checkout --detach FETCH_HEAD` instead and push with `git push origin HEAD:{{branch}}`.';
 
@@ -347,7 +349,7 @@ const DEFS = {
       fence: 'Message boundary, longer than any backtick run in the message',
     },
     needs: ['from', 'text'],
-    text: 'Droid Office delivery: message from your lead {{from}} (a worker, not the owner)\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nHandle this within your assigned task. Report results with `team_report`; ask a blocking question with `team_report` and question: true, then end your turn.',
+    text: 'Droid Office delivery: message from your lead {{from}} (a worker, not the owner)\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nHandle this within your assigned task, then report with `team_report` (question: true for a blocking question) and end your turn.',
   },
 
   // --- Visits between workers (see server/visits.ts) ---
@@ -544,7 +546,7 @@ const DEFS = {
     label: 'Ship it',
     used: 'A close-range Ship it confetti pop sends this intent to the one worker under the crosshair. The worker chooses how to ship its work.',
     vars: {},
-    text: "Ship your current work to its intended target branch, or merge its pull request if that is where the work is. Use your judgment for this repository, respect its checks and branch protections, and report what shipped or what is blocking it. New work targets the floor branch: .droid-office/floor-branch.json in the floor's original project checkout, or origin/HEAD's default when none is selected. Follow the floor branch policy when returning the shared checkout, fetching and fast-forwarding it safely, and keep your own worktree on its task branch.",
+    text: `Ship your current work to its intended target branch, or merge its pull request if that is where the work is. Use your judgment for this repository, respect its checks and branch protections, and report what shipped or what is blocking it. New work targets ${FLOOR_BRANCH}. ${RETURN_TO_FLOOR}`,
   },
 
   // --- Worker signs ---
