@@ -345,20 +345,20 @@ test('reader: reads Factory far less often than the clients ask, and catches up 
 });
 
 test('reader: pages back through older messages with Factory’s cursor', async () => {
-  const all = Array.from({ length: 250 }, (_, i) => say(i));
+  const all = Array.from({ length: 450 }, (_, i) => say(i));
   const f = messages(() => all);
   const reader = new CloudThreadReader(() => f.api, { now: () => 1 });
   const src = { sessionId: 's1', createdAt: 0, busy: false };
   const newest = await reader.read(src);
   assert.equal(newest.entries.length, 100);
   assert.equal(newest.hasMore, true);
-  assert.equal(newest.entries[0].text, 'message 150');
+  assert.equal(newest.entries[0].text, 'message 350');
 
   const older = await reader.read(src, newest.entries[0].seq);
-  assert.equal(f.calls.at(-1)?.query.get('cursor'), '100');
-  assert.equal(older.entries.length, 100);
+  assert.equal(f.calls.at(-1)?.query.get('cursor'), '300');
+  assert.equal(older.entries.length, 300);
   assert.equal(older.entries[0].text, 'message 50');
-  assert.equal(older.entries.at(-1)?.text, 'message 149');
+  assert.equal(older.entries.at(-1)?.text, 'message 349');
   assert.equal(older.hasMore, true);
   assert.ok(older.presentation!.rows.every((r) => r.from < newest.entries[0].seq));
 
@@ -369,8 +369,8 @@ test('reader: pages back through older messages with Factory’s cursor', async 
 
   // A reader asked for a page before anything was read reads the newest first.
   const fresh = new CloudThreadReader(() => f.api, { now: () => 1 });
-  const before = await fresh.read(src, 200 * SEQ_STRIDE);
-  assert.equal(before.entries.at(-1)?.text, 'message 199');
+  const before = await fresh.read(src, 400 * SEQ_STRIDE);
+  assert.equal(before.entries.at(-1)?.text, 'message 399');
 });
 
 test('reader: after the oldest held messages give way to new ones, paging back finds its cursor again', async () => {
@@ -381,29 +381,29 @@ test('reader: after the oldest held messages give way to new ones, paging back f
   const src = { sessionId: 's1', createdAt: 0, busy: true };
   await reader.read(src);
   // A long turn: past 1,500 held, new messages push the oldest out.
-  for (let i = 100; i < 1620; i++) all.push(say(i));
+  for (let i = 100; i < 1820; i++) all.push(say(i));
   reader.absorb('s1', [...all].reverse());
   now += 2000;
   const latest = await reader.read(src);
-  assert.equal(latest.entries.at(-1)?.text, 'message 1619');
+  assert.equal(latest.entries.at(-1)?.text, 'message 1819');
   assert.equal(reader.messages('s1').length, 1500);
   const oldestHeld = reader.messages('s1')[0].seq!;
-  assert.equal(oldestHeld, 120);
+  assert.equal(oldestHeld, 320);
   assert.equal(latest.hasMore, true);
 
   const back = await reader.read(src, oldestHeld * SEQ_STRIDE);
-  assert.equal(back.entries.at(-1)?.text, 'message 119', 'the page just before what was held');
-  assert.equal(back.entries.length, 100);
+  assert.equal(back.entries.at(-1)?.text, 'message 319', 'the page just before what was held');
+  assert.equal(back.entries.length, 300);
   assert.equal(back.hasMore, true);
 
   // What was paged back to stays while the turn goes on, and the tail still joins on to it.
-  for (let i = 1620; i < 1640; i++) all.push(say(i));
+  for (let i = 1820; i < 1840; i++) all.push(say(i));
   now += 2000;
   const calls = f.calls.length;
-  assert.equal((await reader.read(src)).entries.at(-1)?.text, 'message 1639');
+  assert.equal((await reader.read(src)).entries.at(-1)?.text, 'message 1839');
   assert.equal(f.calls.length, calls + 1);
   assert.equal(f.calls.at(-1)?.query.get('limit'), '30');
-  assert.equal(reader.messages('s1').length, 1620);
+  assert.equal(reader.messages('s1').length, 1820);
   assert.equal(reader.messages('s1')[0].seq, 20);
 
   const first = await reader.read(src, back.entries[0].seq);
