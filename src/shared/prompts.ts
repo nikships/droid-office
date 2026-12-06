@@ -115,14 +115,14 @@ export function mergeCommand(forge: Forge | undefined, n: number, method: 'merge
 const SUBAGENT_DEFAULT = [
   'Droid Office role: {{name}}, subagent of {{lead}} (a worker, not the owner).',
   '{{where}}',
-  "Where its task and the owner's instructions differ, the owner's instructions win.",
+  "The owner's instructions take precedence over the task below.",
   '## Task from {{lead}}\n{{fence}}text\n{{text}}\n{{fence}}',
 ].join('\n\n');
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
 export const WORKER_TEAM_SUBAGENT =
-  '- Report to your lead with `team_report`: results, checks, remaining work, links, and any contract or schema change its siblings need. Set question: true for a blocking question, or progress: true before ending a turn that waits on a background job you started. Then end your turn.';
+  '- Report to your lead with `team_report`: results, checks, remaining work, links, and contract changes other workers need. Set question: true for a blocking question, or progress: true before ending a turn that waits on a background job you started. Then end your turn.';
 
 /**
  * What worker.system's {{visits}} says to a worker that may visit others (no lead, visits on). A
@@ -354,7 +354,7 @@ const DEFS = {
     used: 'Given to a subagent as its turn ends without a team_report, once per turn, so it carries on and reports to its lead instead of stopping.',
     vars: { lead: "The lead's name" },
     needs: ['lead'],
-    text: 'Droid Office notice: report to your lead\nYour turn is ending without a report to {{lead}}. Call `team_report` now as your system prompt says, then end your turn.',
+    text: 'Droid Office notice: report to your lead\nYour turn is ending without a report to {{lead}}. Call `team_report` before ending your turn.',
   },
   'subagent.message': {
     group: 'subagents',

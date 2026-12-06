@@ -204,7 +204,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         onlyChanged: z.boolean().optional().describe('Return only cards and removals with unread changes since your last read.'),
         peek: z.boolean().optional().describe('Inspect without advancing your read points.'),
         json: z.boolean().optional().describe('Format text output as JSON.'),
-        png: z.boolean().optional().describe('Include rendered PNG tiles with marks.'),
+        png: z.boolean().optional().describe('Include rendered tiles with marks. png.current, rev and ageMs identify a stale snapshot.'),
       }),
       annotations: { destructiveHint: false, openWorldHint: false },
     },
