@@ -137,6 +137,26 @@ export const cloudBadge = (c: Pick<CloudWorker, 'computerName' | 'environmentNam
 /** The short name of an SSH worker's remote home: its Environment when started from one, else its computer. */
 export const sshWhere = (s: Pick<SshWorker, 'computerName' | 'environmentName'>) => s.environmentName || s.computerName;
 
+/** Where a worker's Droid runs when that isn't this machine: a Factory session ('cloud') or the Droid CLI over SSH ('ssh'), on the computer `host`. */
+export interface WorkerPlace {
+  kind: 'cloud' | 'ssh';
+  host: string;
+  title: string;
+}
+
+/** A worker's remote computer for the roster's indicator; undefined for a worker on this machine. */
+export function workerPlace(w: { cloud?: CloudWorker; ssh?: SshWorker }): WorkerPlace | undefined {
+  if (w.cloud) {
+    const host = w.cloud.environmentName || w.cloud.computerName;
+    return { kind: 'cloud', host, title: `Runs on ${host}, a Factory computer` };
+  }
+  if (w.ssh) {
+    const host = sshWhere(w.ssh);
+    return { kind: 'ssh', host, title: `Runs on ${host} over SSH` };
+  }
+  return undefined;
+}
+
 /** What sending an SSH worker home does, matching Android's FactoryCloud.sendHome copy. */
 export function sshSendHomeCopy(name: string, ssh: Pick<SshWorker, 'computerName' | 'environmentName' | 'instance'>): string {
   const where = ssh.computerName || 'its computer';

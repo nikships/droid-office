@@ -1,12 +1,10 @@
 import { AGENT_EFFORTS, type AgentEffort } from './protocol.js';
 
 export interface EffortPickerOption {
-  /** Wire effort ('low' | 'medium' | 'high' | 'xhigh' | 'max') or '' for Default. */
-  value: AgentEffort | '';
+  /** Wire effort ('low' | 'medium' | 'high' | 'xhigh' | 'max'). */
+  value: AgentEffort;
   /** Short label shown on the right readout when selected. */
   label: string;
-  /** Quiet note shown in the header when Default is active (what the model runs by default). */
-  runs?: string;
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -17,13 +15,18 @@ export function orderEfforts(efforts: readonly AgentEffort[] | undefined): Agent
   return [...new Set(list)].sort((a, b) => AGENT_EFFORTS.indexOf(a) - AGENT_EFFORTS.indexOf(b));
 }
 
-/** Builds the ordered slider stops (Default first, followed by supported efforts Low → Max). */
-export function buildEffortOptions(efforts: readonly AgentEffort[] | undefined, labels: Readonly<Record<AgentEffort, string>>, defaultRuns?: AgentEffort): { options: EffortPickerOption[]; disabled: boolean } {
+/** Builds the supported slider stops from Low to Max. */
+export function buildEffortOptions(efforts: readonly AgentEffort[] | undefined, labels: Readonly<Record<AgentEffort, string>>): { options: EffortPickerOption[]; disabled: boolean } {
   const ordered = orderEfforts(efforts);
   return {
-    options: [{ value: '', label: 'Default', ...(defaultRuns ? { runs: labels[defaultRuns] } : {}) }, ...ordered.map((e) => ({ value: e, label: labels[e] }))],
+    options: ordered.map((e) => ({ value: e, label: labels[e] })),
     disabled: ordered.length === 0,
   };
+}
+
+/** Select the saved effort when supported, otherwise the resolved default, without guessing. */
+export function selectEffort(options: readonly EffortPickerOption[], selected?: AgentEffort, fallback?: AgentEffort): AgentEffort | undefined {
+  return [selected, fallback].find((value) => value !== undefined && options.some((option) => option.value === value));
 }
 
 /** Normalized 0..1 stop fraction along the capsule track. */

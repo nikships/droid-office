@@ -1,3 +1,4 @@
+import { workerPlace } from '../shared/factory-cloud';
 import type { MissionControlState } from '../shared/mission-control';
 import type { TodoProgress, WorkerInfo } from '../shared/protocol';
 import { isAsleep, needsOwnerInput } from '../shared/status';
@@ -138,12 +139,13 @@ export function createWorkerRoster(el: HTMLElement, open: (id: string) => void, 
       const meta = [w.kind === 'agent' ? modelBadgeLabel(model, effort) : workerKind(w), duration].filter(Boolean).join(' · ');
       const relationship = parent ? `Subworker of ${parent.name}` : w.lead ? 'Lead unavailable' : hasChildren ? 'Main worker' : '';
       const todos = w.kind === 'shell' ? undefined : w.todos;
-      const key = JSON.stringify([w.name, w.color, w.status, w.acked, w.lead, doingLine(w), meta, relationship, next.pane(w.id), todos]);
+      const place = workerPlace(w);
+      const key = JSON.stringify([w.name, w.color, w.status, w.acked, w.lead, doingLine(w), meta, relationship, next.pane(w.id), todos, place]);
       if (key !== r.key) {
         r.key = key;
         const status = STATUS_LABEL[w.status] ?? w.status;
-        r.open.title = [w.name, relationship, status, doingLine(w), todos && `Todos ${todoLine(todos)}`, meta].filter(Boolean).join(' · ');
-        r.open.setAttribute('aria-label', `Open ${w.name}${relationship ? `, ${relationship}` : ''}, ${status}: ${doingLine(w)}${todos ? `, todo list ${todoLine(todos)}` : ''}`);
+        r.open.title = [w.name, relationship, status, place?.title, doingLine(w), todos && `Todos ${todoLine(todos)}`, meta].filter(Boolean).join(' · ');
+        r.open.setAttribute('aria-label', `Open ${w.name}${relationship ? `, ${relationship}` : ''}, ${status}${place ? `, runs on ${place.host}` : ''}: ${doingLine(w)}${todos ? `, todo list ${todoLine(todos)}` : ''}`);
         r.split.setAttribute('aria-label', `Open ${w.name} in a new pane`);
         r.open.replaceChildren(
           workerDot(w, true),
@@ -154,6 +156,7 @@ export function createWorkerRoster(el: HTMLElement, open: (id: string) => void, 
               'span.dash-row-top',
               {},
               h('span.dash-row-name', {}, w.name),
+              place ? h('span.dash-row-where', { 'data-where': place.kind, title: place.title }, icon('cloud', 10), h('span', {}, place.host)) : null,
               next.pane(w.id) >= 0 ? h('span.dash-row-pane', { title: `In pane ${next.pane(w.id) + 1}` }, `P${next.pane(w.id) + 1}`) : null,
               h('span.dash-row-state', {}, workerStatusIcon(w)),
             ),

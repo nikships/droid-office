@@ -206,7 +206,7 @@ fun OfficesScreen(onBack: () -> Unit, onPairNew: () -> Unit, onSwitched: () -> U
                     Toggle(
                         OfficeIcons.Layers,
                         "Group tool steps",
-                        "Show one collapsible line per step instead of individual tool calls.",
+                        "Collapse tool calls and thoughts between replies into one line.",
                         store.settings.groupToolSteps,
                         Tags.Offices.GROUP_TOOL_STEPS,
                     ) { on ->

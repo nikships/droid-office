@@ -1,3 +1,4 @@
+import { applyThreadDelta, type ThreadDeltaPayload, type ThreadSnapshotState } from '../shared/thread-delta';
 import { activityState, detailedThreadAction, THREAD_MODEL_VERSION, type ThreadBlock, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation';
 import type { ThreadEntry } from '../shared/worker-thread';
 
@@ -105,8 +106,10 @@ export class ThreadHistory {
   sessionId?: string;
   hasMore = false;
   historical = false;
+  rev?: string;
   /** The office sent no presentation this client can read. */
   unsupported = false;
+  private lastPage?: ThreadSnapshotState & { rev: string };
 
   clear(sessionId?: string) {
     this.entries = [];
@@ -114,12 +117,23 @@ export class ThreadHistory {
     this.sessionId = sessionId;
     this.hasMore = false;
     this.historical = false;
+    this.rev = undefined;
+    this.lastPage = undefined;
   }
 
-  apply(page: { sessionId?: string; entries: ThreadEntry[]; hasMore: boolean; before?: number; presentation?: ThreadPresentation }) {
+  apply(page: { sessionId?: string; entries: ThreadEntry[]; hasMore: boolean; before?: number; presentation?: ThreadPresentation; rev?: string; unchanged?: boolean }): boolean {
+    if (page.unchanged) {
+      if (page.sessionId !== this.sessionId || !this.rev) return false;
+      this.hasMore = page.hasMore;
+      if (page.rev) {
+        this.rev = page.rev;
+        if (this.lastPage) this.lastPage = { ...this.lastPage, rev: page.rev, hasMore: page.hasMore };
+      }
+      return true;
+    }
     if (page.sessionId !== this.sessionId) this.clear(page.sessionId);
     const latest = page.before === undefined;
-    if (latest && this.historical) return;
+    if (latest && this.historical) return true;
     this.unsupported = page.presentation?.version !== THREAD_MODEL_VERSION;
     const incoming = this.unsupported ? [] : (page.presentation?.rows ?? []);
     const first = page.entries[0]?.seq;
@@ -170,5 +184,31 @@ export class ThreadHistory {
       }
       this.rows = rowsWithin(this.rows, this.entries);
     }
+    if (latest && !this.historical) {
+      if (page.rev) {
+        this.rev = page.rev;
+        this.lastPage = {
+          ...(page.sessionId !== undefined ? { sessionId: page.sessionId } : {}),
+          entries: page.entries,
+          hasMore: page.hasMore,
+          ...(page.presentation !== undefined ? { presentation: page.presentation } : {}),
+          rev: page.rev,
+        };
+      } else {
+        this.rev = undefined;
+        this.lastPage = undefined;
+      }
+    }
+    return true;
+  }
+
+  applyDelta(msg: ThreadDeltaPayload & { before?: number }): { ok: true; page: ThreadSnapshotState } | { ok: false } {
+    if (msg.before !== undefined) return { ok: false };
+    if (this.historical) return { ok: true, page: { sessionId: this.sessionId, entries: [], hasMore: this.hasMore } };
+    if (!this.lastPage || this.lastPage.rev !== msg.baseRev) return { ok: false };
+    const next = applyThreadDelta(this.lastPage, msg);
+    if (!next) return { ok: false };
+    this.apply({ ...next, rev: next.rev });
+    return { ok: true, page: next };
   }
 }

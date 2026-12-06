@@ -18,34 +18,15 @@
 // Without a steps file it saves <out>/office.png: a smoke check that the clone renders.
 // Exit code 1 when the office never got ready, the page crashed or a step threw.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkDesktop, createDesktop } from './office-desktop.mjs';
-import { nativeClonePage, runnerOptions, runnerUrl } from './office-run-options.mjs';
+import { headlessShell, nativeClonePage, runnerOptions, runnerUrl } from './office-run-options.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
-
-/** The headless shell `droid-office browser install` puts in the office's browser cache. */
-function headlessShell() {
-  const roots = [process.env.DROID_OFFICE_BROWSERS_PATH, path.join(os.homedir(), 'Library/Caches/droid-office/browsers'), path.join(os.homedir(), '.cache/droid-office/browsers')].filter(Boolean);
-  for (const root of roots) {
-    if (!existsSync(root)) continue;
-    for (const dir of readdirSync(root)
-      .filter((d) => d.startsWith('chromium_headless_shell-'))
-      .sort()
-      .reverse()) {
-      for (const sub of readdirSync(path.join(root, dir))) {
-        const exe = path.join(root, dir, sub, process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell');
-        if (existsSync(exe)) return exe;
-      }
-    }
-  }
-  return undefined;
-}
 
 const opts = runnerOptions(process.argv.slice(2));
 const [cloneDir, stepsFile] = opts.positional;

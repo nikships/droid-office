@@ -35,31 +35,82 @@ const controls: Partial<Record<ActionKind, [string, string, string]>> = {
   loopResume: ['resume loops', 'Resuming a loop', 'Loop resume cancelled'],
   loopCancel: ['cancel loops', 'Cancelling a loop', 'Loop cancellation cancelled'],
 };
-export function activityLabel(actions: ThreadAction[]): string {
-  const counted = actions.filter((action) => !action.causedBy && !(action.state === 'failed' && (action.category === 'plan' || action.category === 'skill')));
-  if (!counted.length && actions.length) return (actions.find((action) => !action.causedBy) ?? actions[0]).title;
+const doing: Record<ActionKind, [string, string]> = {
+  read: ['Reading a file', 'Reading %d files'],
+  list: ['Listing a folder', 'Listing %d folders'],
+  search: ['Searching the code', 'Searching %d times'],
+  command: ['Running a command', 'Running %d commands'],
+  edit: ['Editing a file', 'Editing %d files'],
+  create: ['Creating a file', 'Creating %d files'],
+  web: ['Reading a web page', 'Reading %d web pages'],
+  webSearch: ['Searching the web', 'Searching the web %d times'],
+  delegate: ['Running a subagent', 'Running %d subagents'],
+  skill: ['Using a skill', 'Using %d skills'],
+  ask: ['Asking you a question', 'Asking you %d questions'],
+  memory: ['Checking memory', 'Using memory %d times'],
+  script: ['Running a script', 'Running %d scripts'],
+  plan: ['Updating the plan', 'Updating the plan %d times'],
+  taskStop: ['Stopping a background task', 'Stopping %d background tasks'],
+  loopCreate: ['Scheduling a loop', 'Scheduling %d loops'],
+  loopList: ['Checking scheduled loops', 'Checking scheduled loops %d times'],
+  loopPause: ['Pausing a loop', 'Pausing %d loops'],
+  loopResume: ['Resuming a loop', 'Resuming %d loops'],
+  loopCancel: ['Cancelling a loop', 'Cancelling %d loops'],
+  other: ['Using a tool', 'Using %d tools'],
+};
+
+/** What a summary line counts of one call: edits and creations count files, everything else counts calls. */
+interface LabelItem {
+  units: readonly string[];
+  category: ActionKind;
+  state: ActivityState;
+  causedBy?: string;
+  title: string;
+}
+
+function summaryLabel(items: readonly LabelItem[], live: boolean): string {
+  const counted = items.filter((item) => !item.causedBy && !(item.state === 'failed' && (item.category === 'plan' || item.category === 'skill')));
+  if (!counted.length && items.length) return (items.find((item) => !item.causedBy) ?? items[0]).title;
   const kinds = new Map<ActionKind, Set<string>>();
-  for (const action of counted) {
-    const units = ['edit', 'create'].includes(action.category) ? (action.paths.length ? action.paths : [action.title]) : [action.entry.id];
-    if (!kinds.has(action.category)) kinds.set(action.category, new Set());
-    for (const unit of units) kinds.get(action.category)?.add(unit);
+  for (const item of counted) {
+    if (!kinds.has(item.category)) kinds.set(item.category, new Set());
+    for (const unit of item.units) kinds.get(item.category)?.add(unit);
   }
+  const words = live ? doing : counts;
   const entries = [...kinds.entries()];
   const parts = entries.slice(0, 3).map(([kind, units]) => {
     const control = controls[kind];
-    const group = counted.filter((action) => action.category === kind);
+    const group = counted.filter((item) => item.category === kind);
     if (control && units.size === 1) {
       const first = group[0];
       if (first.state === 'cancelled') return control[2];
-      return first.state === 'working' || first.state === 'incomplete' ? control[1] : first.title;
+      return (live && first.state !== 'failed') || first.state === 'working' || first.state === 'incomplete' ? control[1] : first.title;
     }
-    if (control && group.some((action) => action.state !== 'complete')) return `${units.size} attempts to ${control[0]}`;
-    return units.size === 1 ? counts[kind][0] : counts[kind][1].replace('%d', String(units.size));
+    if (control && group.some((item) => item.state === 'failed' || item.state === 'cancelled' || (!live && item.state !== 'complete'))) return `${units.size} attempts to ${control[0]}`;
+    return units.size === 1 ? words[kind][0] : words[kind][1].replace('%d', String(units.size));
   });
   const folded = new Set(entries.slice(3).map(([kind]) => kind));
-  const more = counted.filter((action) => folded.has(action.category)).length;
+  const more = counted.filter((item) => folded.has(item.category)).length;
   if (more) parts.push(`${more} more`);
-  return parts.join(' · ') || 'Thought';
+  return parts.join(' · ') || (live ? 'Thinking' : 'Thought');
+}
+
+const countsFiles = (category: ActionKind) => category === 'edit' || category === 'create';
+
+export function activityLabel(actions: ThreadAction[]): string {
+  return summaryLabel(
+    actions.map((action) => ({ ...action, units: countsFiles(action.category) ? (action.paths.length ? action.paths : [action.title]) : [action.entry.id] })),
+    false,
+  );
+}
+
+/** The one line a stretch of work still running folds into, in the present tense ("Running 3 commands · Reading a file"). */
+export function activityLiveLabel(blocks: readonly ThreadBlock[]): string {
+  const actions = blocks.flatMap((block) => (block.kind === 'tools' ? block.actions : []));
+  return summaryLabel(
+    actions.map((action) => ({ ...action, units: countsFiles(action.category) ? (action.changes?.length ? action.changes.map((change) => change.path) : [action.title]) : [action.id] })),
+    true,
+  );
 }
 
 const EXPLORE = new Set(['read', 'grep', 'glob', 'ls', 'websearch']);

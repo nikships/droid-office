@@ -276,10 +276,10 @@ class OfficeConnection(
     /** What became of a Whiteboard ping this phone sent. */
     val pinged: SharedFlow<WbPinged> = _pinged.asSharedFlow()
 
-    private val _threads = MutableSharedFlow<ServerMsg.ThreadSnapshot>(extraBufferCapacity = 16)
+    private val _threads = MutableSharedFlow<ServerMsg.ThreadMsg>(extraBufferCapacity = 16)
 
     /** Pages of workers' conversations, each answering one `thread.read`; a [ai.factory.droidoffice.core.ThreadFeed] keeps the ones it asked for. */
-    val threads: SharedFlow<ServerMsg.ThreadSnapshot> = _threads.asSharedFlow()
+    val threads: SharedFlow<ServerMsg.ThreadMsg> = _threads.asSharedFlow()
 
     private val _threadLives = MutableSharedFlow<ServerMsg.ThreadLiveUpdate>(extraBufferCapacity = 32)
     val threadLives: SharedFlow<ServerMsg.ThreadLiveUpdate> = _threadLives.asSharedFlow()
@@ -885,7 +885,7 @@ class OfficeConnection(
             is ServerMsg.Worktree -> _worktrees.tryEmit(msg)
             is ServerMsg.Whiteboard -> whiteboard.handle(msg.t, msg.obj)
             is ServerMsg.Pinged -> _pinged.tryEmit(msg.result)
-            is ServerMsg.ThreadSnapshot -> _threads.tryEmit(msg)
+            is ServerMsg.ThreadMsg -> _threads.tryEmit(msg)
             is ServerMsg.ThreadLiveUpdate -> _threadLives.tryEmit(msg)
             is ServerMsg.WorkerRewound -> _workerRewounds.tryEmit(msg)
             is ServerMsg.ActionResult -> actionRequests.getAndUpdate { it - msg.requestId }[msg.requestId]?.complete(msg)

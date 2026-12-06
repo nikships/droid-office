@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -193,12 +194,16 @@ private fun AnswerWorkspace(worker: WorkerInfo, initial: Menu, entries: List<Thr
     val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     val feed = remember(identity) { ThreadFeed(worker.id) }
     var metadata by remember(feed) { mutableStateOf(entries) }
+    var polls by remember(feed) { mutableIntStateOf(0) }
     LaunchedEffect(feed) {
         connection.threads.collect {
-            if (feed.receive(it) && feed.state.sessionId == worker.sessionId) metadata = feed.state.entries
+            if (feed.receive(it)) {
+                if (feed.needsFullRefresh) polls++
+                else if (feed.state.sessionId == worker.sessionId) metadata = feed.state.entries
+            }
         }
     }
-    LaunchedEffect(feed, link.phase, visible) {
+    LaunchedEffect(feed, link.phase, visible, polls) {
         if (link.phase != Phase.Connected) {
             feed.disconnected()
             return@LaunchedEffect
@@ -207,7 +212,7 @@ private fun AnswerWorkspace(worker: WorkerInfo, initial: Menu, entries: List<Thr
         while (isActive) {
             val now = workerNowMillis()
             feed.latest(now)?.let { request ->
-                if (!connection.send(ClientMsg.threadRead(worker.id, request))) feed.unsent(request)
+                if (!connection.send(ClientMsg.threadRead(worker.id, request, have = feed.latestHave(worker.sessionId)))) feed.unsent(request)
             }
             feed.tick(now)
             delay(1_000)

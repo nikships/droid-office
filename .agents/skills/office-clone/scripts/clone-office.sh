@@ -3,7 +3,8 @@
 # their real configuration without touching the office they use: the office folder (Factory, Jira and
 # Linear connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
 # with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team, Linear board setup),
-# and the Mac app's browser settings (profile, graphics, per-desk models).
+# the Mac app's browser settings (profile, graphics, per-desk models), and the owner's Droid model
+# settings. start.sh signs Droid in with the office's Factory key.
 #
 #   .agents/skills/office-clone/scripts/clone-office.sh [--fresh | --office DIR] [--dest DIR] [--port N]
 #
@@ -34,7 +35,7 @@ while [[ $# -gt 0 ]]; do
     --office) OFFICE=$2; shift 2 ;;
     --dest) DEST=$2; shift 2 ;;
     --port) PORT=$2; shift 2 ;;
-    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "clone-office: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -179,13 +180,27 @@ while IFS=$'\t' read -r -u 3 id from to; do
 done 3<<<"$MAP"
 fi
 
+# Droid in the clone runs as the owner: a copy of their Droid settings (custom and DroidProxy models,
+# defaults, favorites); the copy keeps the office's own writes (bundled skills) out of the owner's file.
+# Droid's WorkOS login is never copied: refreshing a copied token would rotate the owner's out.
+# DroidProxy's control file is never copied either: its token lets an office rewrite the owner's real
+# Droid settings (Update models runs on its own). DroidProxy models still run through the copied settings.
+mkdir -p "$DEST/home/.factory"
+chmod 700 "$DEST/home/.factory"
+if [[ -f "$REAL_HOME/.factory/settings.json" ]]; then cp "$REAL_HOME/.factory/settings.json" "$DEST/home/.factory/settings.json" && chmod 600 "$DEST/home/.factory/settings.json"; fi
+
 # HOME is the scratch home: the office always adds a Home floor there, and the owner's real one holds
-# their workers. gh and git keep the owner's sign-in, so the boards read the real forge; the
-# Whiteboard renderer uses the owner's downloaded Chromium. %q keeps any path a single word.
+# their workers (the owner's office folder can be their home itself, so a real HOME would resume their
+# live workers). gh and git keep the owner's sign-in, so the boards read the real forge; the
+# Whiteboard renderer uses the owner's downloaded Chromium. Droid signs in with the office's Factory
+# key, read when the clone starts rather than written into start.sh. %q keeps any path a single word.
 {
   echo '#!/usr/bin/env bash'
   printf 'cd %q\n' "$CHECKOUT"
   printf 'export HOME=%q\n' "$DEST/home"
+  printf 'FACTORY_JSON=%q\n' "$DEST/office/.droid-office/factory.json"
+  echo 'if [[ -z "${FACTORY_API_KEY:-}" && -f "$FACTORY_JSON" ]]; then FACTORY_API_KEY=$(node -e '\''try { process.stdout.write(String(require(process.argv[1]).key ?? "")) } catch {}'\'' "$FACTORY_JSON"); fi'
+  echo 'if [[ -n "${FACTORY_API_KEY:-}" ]]; then export FACTORY_API_KEY; else unset FACTORY_API_KEY; echo "start.sh: the office has no Factory key (connect Factory in Settings, or set FACTORY_API_KEY): Droid workers in this clone are signed out" >&2; fi'
   printf 'export GH_CONFIG_DIR=%q\n' "${GH_CONFIG_DIR:-$REAL_HOME/.config/gh}"
   printf 'export GIT_CONFIG_GLOBAL=%q\n' "$REAL_HOME/.gitconfig"
   printf 'export DROID_OFFICE_BROWSERS_PATH=%q\n' "$BROWSERS"

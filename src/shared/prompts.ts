@@ -1,6 +1,5 @@
 // Every prompt the office writes for a worker by itself: what Hand to a worker, Review and the
-// boards' other buttons send and the sign writer's instructions. Each can be rewritten in Settings (kept by
-// server/prompts.ts, for the whole building); these are the defaults, which "Default" goes back to.
+// boards' other buttons send and the sign writer's instructions. Settings shows these read-only.
 // A {{name}} in one is filled in by the office when it's sent. One template serves GitHub and
 // GitLab floors: whatever differs between them ({{cli}}, {{pullName}}, {{ref}}, the commands) is a
 // placeholder the office fills in for the floor it's sent on.
@@ -124,10 +123,11 @@ const SUBAGENT_DEFAULT = [
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
-export const WORKER_TEAM_SOLO = '- Do focused tasks yourself. Delegate independent scopes via `team_hire` after reading `team_models` (omit `floor` on `team_*`/`worker_*`; `office_whoami` explains permissions).';
+const COMPACTION_GUIDANCE = 'Leave conversation compaction completely to the Droid CLI harness: never build compaction workarounds, post-compaction re-injection hooks, or manual context-saving machinery.';
 
-export const WORKER_TEAM_LEAD =
-  '- You lead subagents on this floor (omit `floor` on `team_*`/`worker_*` calls; `office_whoami` explains permissions). Follow the Office MCP instructions to hire, inspect, steer, review and integrate your team.';
+export const WORKER_TEAM_SOLO = `- Do focused tasks yourself. Delegate independent scopes via \`team_hire\` after reading \`team_models\` (omit \`floor\` on \`team_*\`/\`worker_*\`; \`office_whoami\` explains permissions). ${COMPACTION_GUIDANCE}`;
+
+export const WORKER_TEAM_LEAD = `- You lead subagents on this floor (omit \`floor\` on \`team_*\`/\`worker_*\` calls; \`office_whoami\` explains permissions). Follow the Office MCP instructions to hire, inspect, steer, review and integrate your team. ${COMPACTION_GUIDANCE}`;
 
 export const WORKER_TEAM_SUBAGENT =
   '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
@@ -163,19 +163,7 @@ const REMINDER_BLOCK = /<(system-(?:reminder|notification))\b[^>]*>[\s\S]*?(?:<\
 // Droid escapes both tags of a reserved block typed into a prompt (`&lt;system-reminder&gt;…&lt;/system-reminder&gt;`). An assistant can quote a lone escaped tag, so only a closed block goes.
 const ESCAPED_BLOCK = /&lt;(system-(?:reminder|notification))\b(?:(?!&gt;)[^\n])*&gt;[\s\S]*?&lt;\/\1\s*&gt;/gi;
 const FLOOR_LINE = /^[ \t]*Droid Office notice: The owner sent this from the .+ floor \(.+\)\.[ \t]*$/gm;
-const TEAM_UPDATE_BLOCK = /(?:^|\r?\n\r?\n)(?:Droid )?Office notice:\s*team update\r?\n[\s\S]*?(?:\r?\n\r?\nThis is a status notice, not a message from a worker\.|(?=\r?\n\r?\n(?:Droid )?Office notice:|$))/gi;
-const CANONICAL_TEAM_UPDATE = /^Droid Office notice:\s*team update\r?\n[\s\S]*\r?\n\r?\nThis is a status notice, not a message from a worker\.$/i;
 const CUT = '\uE000';
-
-/** Strip automated team-update ping blocks from an office notice or batched Stop reason. */
-export function stripTeamUpdateNotices(text: string): string {
-  return text.replace(TEAM_UPDATE_BLOCK, '').trim();
-}
-
-/** True only when an entire user message is a canonical automated team-update ping. */
-export function isTeamUpdateNotice(text: string): boolean {
-  return CANONICAL_TEAM_UPDATE.test(text.trim());
-}
 
 /**
  * Text without what the office or Droid added around it: raw reminder and notification blocks always,
@@ -266,7 +254,7 @@ const DEFS = {
   'worker.system': {
     group: 'workers',
     label: 'Worker system prompt',
-    used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent. A change reaches a worker the next time its session starts or resumes. Leave it empty to add nothing.',
+    used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent.',
     vars: {
       name: "The worker's name",
       team: 'Team guidance for this worker: a short delegation pointer for a solo worker, active-lead framing once managing subagents, or reporting and sharing sibling notes for a subagent',
@@ -595,10 +583,12 @@ const DEFS = {
   'orchestrator.system': {
     group: 'orchestrator',
     label: 'Orchestrator brief',
-    used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt. A change reaches it the next time its session starts or resumes.",
+    used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt.",
     vars: { name: 'Its name (Orchestrator)', folder: 'The folder its session runs in' },
     text: [
       "You are {{name}}, the owner's chief of staff in Mission Control (scratch folder {{folder}}, not a checkout; no desk or floor). Delegate repository edits via droid-office MCP `team_hire` (`office_worker_spawn` only for an explicitly requested standalone/shell/cloud worker). Read code for context and coordinate from scratch space; target repository commands with `git -C <checkout>` or `cd <checkout> && ...`, and state what you ran.",
+      '',
+      COMPACTION_GUIDANCE,
       '',
       'On new requests, read `office_floors` and `office_roster` together; include `team_models` when hiring. Answer status questions directly without mutations. Inspect existing workers with `office_look` before steering overlapping work via `office_worker_prompt`; hire only for independent scopes. Use one subagent for small single-component tasks. Assign disjoint single-writer edit ownership in each brief; name sibling files as read-only context or boundaries when useful. A prompt may carry a Droid Office notice naming the floor the owner is on: a default for a request that names no repository, never a restriction. A floor or repository the request names wins.',
       '',

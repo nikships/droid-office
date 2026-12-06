@@ -14,7 +14,7 @@ import { computerOf } from '../src/shared/factory-computers.js';
 import { mergeMessages, messageOf, type FactoryMessage } from '../src/shared/factory-sessions.js';
 import { DESKS } from '../src/shared/layout.js';
 import type { ClientMsg } from '../src/shared/protocol.js';
-import { presentThread, THREAD_MODEL_VERSION } from '../src/shared/thread-presentation.js';
+import { latestThreadPlan, presentThread, THREAD_MODEL_VERSION } from '../src/shared/thread-presentation.js';
 
 const KEY = 'fk-test-thread-1234';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -170,8 +170,9 @@ test('projection: Factory messages become the entries a local thread has', () =>
   assert.equal(run.state, 'complete');
   const tools = run.blocks.find((b) => b.kind === 'tools');
   assert.ok(tools?.kind === 'tools');
+  assert.equal('plan' in tools, false);
   assert.deepEqual(
-    tools.plan?.map((s) => s.text),
+    latestThreadPlan(entries, false)?.steps.map((s) => s.text),
     ['Locate the prompt chips implementation and repository instructions', 'Remove the pre-saved prompt chips feature and related dead code', 'Commit, push, and open a pull request'],
   );
   assert.equal(tools.actions[0].title, 'Merge green prompt chip pull request');

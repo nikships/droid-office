@@ -33,7 +33,7 @@ Floor chat uses the same glass tint and blur as the floor sidebar, including whe
 
 The stage maps the window back into the bundled painting's crop. A 512 × 286 lighting texture lets glass bend the city's neon and metal pick up the color of the forge without keeping another full-size wallpaper on the GPU. Scene-specific actors disappear on a custom wallpaper or no wallpaper; ambient weather and particles remain. OG has no stage.
 
-- **Orbital Foundry:** a textured shuttle coasts across the original ring aperture. The trusses occlude its hull, the viewing angle changes along the pass, and low-angle sunlight catches the tiles. Only Foundry with its bundled artwork loads the model. `foundry-orbiter.glb` combines the body, payload doors, engine bells and thrusters from [NASA’s Space Shuttle (D) model](https://github.com/nasa/NASA-3D-Resources/tree/11ebb4ee043715aefbba6aeec8a61746fad67fa7/3D%20Models/Space%20Shuttle%20(D)).
+- **Orbital Foundry:** sparks drift across the painting and the corona flickers behind the ring’s dark framework.
 - **Neo Tokyo:** city lights refract through sliding beads on the window. Rain falls beyond the mullions and sill, leaving the desk dry.
 - **Nightly Orbit:** a rotating, cratered moon sets behind the planet. Two auroral curtains fold at different depths above the horizon.
 - **Kyoto Firefly:** koi flex and turn beneath the pond surface; wakes disturb the lantern reflections while fireflies hover above the water.

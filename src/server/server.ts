@@ -522,6 +522,7 @@ export async function startServer(cfg: Config) {
   }
   await hotReload.start();
   workerLabels.start();
+  void localDaemon?.prewarm(building.projectsDir).catch(() => {});
   const httpsReady = cfg.tailnetHttps ? httpsGateway.start() : Promise.resolve(httpsGateway.state());
   void guestFunnel.start(guestLinks.on);
 

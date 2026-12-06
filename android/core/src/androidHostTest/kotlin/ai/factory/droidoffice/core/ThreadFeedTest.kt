@@ -581,4 +581,69 @@ class ThreadFeedTest {
         feed.receive(page(feed, feed.latest(now + 10_000)!!, listOf(inWindow) + run(newest + 1, newest + 2), hasMore = true, presentation = ThreadPresentation(1, listOf(edited, msg("e${newest + 1}", newest + 1)))))
         assertEquals(feed.state.entries.map { it.id }, feed.state.rows.map { it.id })
         assertEquals(edited, feed.state.rows.last())
-    }}
+    }
+
+    @Test
+    fun appliesThreadDeltasUnchangedRepliesAndRecoversFromBaseMismatch() {
+        val feed = ThreadFeed("w1", "delta")
+        val r1 = feed.latest(0, "s1")!!
+        val e1 = ThreadEntry("e1", 1, ThreadRole.User, ThreadKind.Text, "Hello")
+        val e2 = ThreadEntry("e2", 2, ThreadRole.Assistant, ThreadKind.Text, "Work")
+        val row1 = ThreadRow.Message("e1", 1, 1, ThreadRole.User, startsTurn = true)
+        val row2 = ThreadRow.Message("e2", 2, 2, ThreadRole.Assistant, startsTurn = false)
+        assertTrue(
+            feed.receive(
+                ServerMsg.ThreadSnapshot(
+                    workerId = "w1",
+                    request = r1,
+                    before = null,
+                    sessionId = "s1",
+                    entries = listOf(e1, e2),
+                    hasMore = false,
+                    error = null,
+                    presentation = ThreadPresentation(1, listOf(row1, row2)),
+                    rev = "rev-1",
+                ),
+            ),
+        )
+        assertEquals("rev-1", feed.latestHave("s1"))
+
+        // Unchanged poll keeps state intact and updates rev.
+        val r2 = feed.latest(100, "s1")!!
+        assertTrue(
+            feed.receive(
+                ServerMsg.ThreadSnapshot(
+                    workerId = "w1",
+                    request = r2,
+                    before = null,
+                    sessionId = "s1",
+                    entries = emptyList(),
+                    hasMore = false,
+                    error = null,
+                    rev = "rev-1",
+                    unchanged = true,
+                ),
+            ),
+        )
+        assertEquals("Work", feed.state.entries[1].text)
+        assertFalse(feed.needsFullRefresh)
+
+        // Incremental pushed delta upserts updated/added entries and preserves rows via keepRows.
+        val delta = Protocol.decode("""
+            {"t":"thread.delta","workerId":"w1","request":"push","push":true,"baseRev":"rev-1","rev":"rev-2","sessionId":"s1","hasMore":false,
+             "addedEntries":[{"id":"e2","seq":2,"role":"assistant","kind":"text","text":"Working cleanly"},{"id":"e3","seq":3,"role":"assistant","kind":"text","text":"Done"}],
+             "presentationMode":"patch","presentationVersion":1,"keepRows":2,
+             "rowsTail":[{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}]}
+        """.trimIndent()) as ServerMsg.ThreadDelta
+        assertTrue(feed.receive(delta))
+        assertEquals("rev-2", feed.latestHave("s1"))
+        assertEquals("Working cleanly", feed.state.entries[1].text)
+        assertEquals(listOf("e1", "e2", "e3"), feed.state.rows.map { it.id })
+        assertTrue(feed.latestContains("e2", 2))
+
+        // Base mismatch clears `latestHave` and flags `needsFullRefresh` for immediate full read.
+        assertTrue(feed.receive(delta.copy(baseRev = "wrong-rev", rev = "rev-3")))
+        assertTrue(feed.needsFullRefresh)
+        assertNull(feed.latestHave("s1"))
+    }
+}

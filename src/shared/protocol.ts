@@ -21,6 +21,7 @@ import type { Visit } from './visits.js';
 import type { SetupState } from './setup.js';
 import type { SubscriptionProviderKey, SubscriptionsState } from './subscriptions.js';
 import type { ThreadPresentation } from './thread-presentation.js';
+import type { ThreadDeltaPayload } from './thread-delta.js';
 import type { ThreadLive } from './thread-live.js';
 import type { ThreadEntry } from './worker-thread.js';
 import type { TerminalSnapshot } from './terminal-snapshot.js';
@@ -929,8 +930,8 @@ type ClientMessage =
   /** Push a worktree worker's branch and open a pull request for it, drafted from its task. */
   | { t: 'worker.pr'; workerId: string }
   | { t: 'term.input'; workerId: string; data: string }
-  | { t: 'thread.read'; workerId: string; request: string; before?: number; child?: string }
-  | { t: 'thread.watch'; workerId: string; on: boolean; child?: string }
+  | { t: 'thread.read'; workerId: string; request: string; before?: number; child?: string; have?: string }
+  | { t: 'thread.watch'; workerId: string; on: boolean; child?: string; have?: string }
   /** Drives Droid's pending-message review: a 1-based index, optionally checked by group and text. */
   | { t: 'worker.queue'; workerId: string; action: 'promote' | 'delete' | 'clear'; index?: number; group?: 'steering' | 'queued'; text?: string }
   /**
@@ -1150,7 +1151,23 @@ export type ServerMsg =
   | { t: 'chat.message'; floor: string; message: ChatMessage }
   | { t: 'chat.presence'; floor: string; members: (ChatPerson & { typing: boolean })[] }
   /** `presentation` is how the clients show `entries`: the rows for them, built over everything the office has read (src/shared/thread-presentation.ts). */
-  | { t: 'thread.snapshot'; workerId: string; request: string; before?: number; push?: boolean; sessionId?: string; child?: string; entries: ThreadEntry[]; hasMore: boolean; presentation?: ThreadPresentation; error?: string }
+  | {
+      t: 'thread.snapshot';
+      workerId: string;
+      request: string;
+      before?: number;
+      push?: boolean;
+      sessionId?: string;
+      child?: string;
+      entries: ThreadEntry[];
+      hasMore: boolean;
+      presentation?: ThreadPresentation;
+      error?: string;
+      rev?: string;
+      unchanged?: boolean;
+    }
+  /** Incremental lossless delta from a prior latest-page revision (`baseRev`) to `rev`. */
+  | ({ t: 'thread.delta'; workerId: string; request: string; before?: number; push?: boolean; child?: string } & ThreadDeltaPayload)
   /** The watched local worker's turn as it happens; replaces its previous live state wholesale. */
   | { t: 'thread.live'; workerId: string; sessionId?: string; live: ThreadLive }
   /** The outcome of worker.rewind. text is the rewound prompt, ready for the composer. */

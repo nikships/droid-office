@@ -84,6 +84,7 @@ import ai.factory.droidoffice.core.NoticeTone
 import ai.factory.droidoffice.core.ORCHESTRATOR_ID
 import ai.factory.droidoffice.core.PendingAsk
 import ai.factory.droidoffice.core.ScreenState
+import ai.factory.droidoffice.core.ServerMsg
 import ai.factory.droidoffice.core.Tags
 import ai.factory.droidoffice.core.ThreadActions
 import ai.factory.droidoffice.core.ThreadEntry
@@ -225,18 +226,23 @@ internal fun Thread(
             val previous = feed.state
             if (!feed.receive(msg)) return@collect
             state = feed.state
-            if (msg.before != null || msg.error != null) return@collect
+            if (feed.needsFullRefresh) {
+                polls++
+                return@collect
+            }
+            if (msg.before != null || feed.state.error != null) return@collect
+            if (msg is ServerMsg.ThreadSnapshot && msg.unchanged) return@collect
             val tail = previous.entries.lastOrNull()
             val last = state.rows.lastOrNull() as? ThreadRow.Message
-            if (sawLatest && w.cloud == null && !previous.newerTrimmed && previous.sessionId == msg.sessionId &&
-                tail != null && last != null && last.role == ThreadRole.Assistant && last.from > tail.seq && msg.entries.any { it.id == tail.id && it.seq == tail.seq }
+            if (sawLatest && w.cloud == null && !previous.newerTrimmed && previous.sessionId == feed.state.sessionId &&
+                tail != null && last != null && last.role == ThreadRole.Assistant && last.from > tail.seq && feed.latestContains(tail.id, tail.seq)
             ) arriving = last.id
             sawLatest = visible && connected
         }
     }
     DisposableEffect(feed, connected, visible) {
         if (connected && visible) {
-            connection.send(ClientMsg.threadWatch(w.id, true))
+            connection.send(ClientMsg.threadWatch(w.id, true, have = feed.latestHave(w.sessionId)))
         }
         onDispose {
             if (connected && visible) {
@@ -253,7 +259,9 @@ internal fun Thread(
         if (!visible) return@LaunchedEffect
         while (isActive) {
             val now = workerNowMillis()
-            feed.latest(now, w.sessionId)?.let { req -> if (!connection.send(ClientMsg.threadRead(w.id, req))) feed.unsent(req) }
+            feed.latest(now, w.sessionId)?.let { req ->
+                if (!connection.send(ClientMsg.threadRead(w.id, req, have = feed.latestHave(w.sessionId)))) feed.unsent(req)
+            }
             feed.tick(now)
             state = feed.state
             delay(if (feed.state.phase == ThreadPhase.Loading) LOADING_POLL_MS else RECONCILE_POLL_MS)
@@ -545,6 +553,12 @@ internal fun Thread(
         if (choices[seg.key] == true) inspect()
     }
 
+    fun toggleActivity(a: ThreadRow.Activity, isOpen: Boolean) {
+        val choices = ThreadView.Open.toggleFolded(a, isOpen)
+        open.putAll(choices)
+        if (choices[a.id] == true) inspect()
+    }
+
     /** Opens or closes a call's details, a card, a thought or a long message, by its key in [open]. */
     fun flip(key: String, isOpen: Boolean) {
         open[key] = !isOpen
@@ -620,6 +634,7 @@ internal fun Thread(
                                     },
                                     livePhaseSince = live?.phaseSince,
                                     groupToolSteps = store.settings.groupToolSteps,
+                                    onToggleActivity = ::toggleActivity,
                                 )
                             }
                         }

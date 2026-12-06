@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EFFORT_LABEL } from '../src/client/ui/effort-label.js';
-import { buildEffortOptions, nearestStopIndex, orderEfforts, pointerStepFraction, stopFraction } from '../src/shared/effort-picker.js';
+import { buildEffortOptions, nearestStopIndex, orderEfforts, pointerStepFraction, selectEffort, stopFraction } from '../src/shared/effort-picker.js';
 
 test('orderEfforts deduplicates and sorts efforts along the canonical Low → Max ladder', () => {
   assert.deepEqual(orderEfforts(undefined), ['low', 'medium', 'high', 'xhigh', 'max']);
@@ -9,11 +9,20 @@ test('orderEfforts deduplicates and sorts efforts along the canonical Low → Ma
   assert.deepEqual(orderEfforts([]), []);
 });
 
-test('buildEffortOptions prepends Default with optional runs hint and disables empty lists', () => {
-  const full = buildEffortOptions(undefined, EFFORT_LABEL, 'high');
+test('selection uses a supported explicit effort or the supported default without guessing', () => {
+  const { options } = buildEffortOptions(['low', 'medium', 'high'], EFFORT_LABEL);
+  assert.equal(selectEffort(options, undefined, 'high'), 'high');
+  assert.equal(selectEffort(options, 'low', 'high'), 'low');
+  assert.equal(selectEffort(options, 'max', 'medium'), 'medium');
+  assert.equal(selectEffort(options, undefined, 'max'), undefined);
+  assert.equal(selectEffort(options), undefined);
+  assert.equal(selectEffort([], 'high', 'high'), undefined);
+});
+
+test('buildEffortOptions includes only supported effort levels and disables empty lists', () => {
+  const full = buildEffortOptions(undefined, EFFORT_LABEL);
   assert.equal(full.disabled, false);
   assert.deepEqual(full.options, [
-    { value: '', label: 'Default', runs: 'High' },
     { value: 'low', label: 'Low' },
     { value: 'medium', label: 'Medium' },
     { value: 'high', label: 'High' },
@@ -26,17 +35,15 @@ test('buildEffortOptions prepends Default with optional runs hint and disables e
   assert.deepEqual(
     subset.options.map((o) => [o.value, o.label]),
     [
-      ['', 'Default'],
       ['low', 'Low'],
       ['high', 'High'],
     ],
   );
 
   // Models whose reasoning ladder caps at Extra high (no Max stop).
-  const xhighOnly = buildEffortOptions(['low', 'medium', 'high', 'xhigh'], EFFORT_LABEL, 'medium');
+  const xhighOnly = buildEffortOptions(['low', 'medium', 'high', 'xhigh'], EFFORT_LABEL);
   assert.equal(xhighOnly.disabled, false);
   assert.deepEqual(xhighOnly.options, [
-    { value: '', label: 'Default', runs: 'Medium' },
     { value: 'low', label: 'Low' },
     { value: 'medium', label: 'Medium' },
     { value: 'high', label: 'High' },
@@ -46,7 +53,7 @@ test('buildEffortOptions prepends Default with optional runs hint and disables e
 
   const none = buildEffortOptions([], EFFORT_LABEL);
   assert.equal(none.disabled, true);
-  assert.deepEqual(none.options, [{ value: '', label: 'Default' }]);
+  assert.deepEqual(none.options, []);
 });
 
 test('stopFraction, pointerStepFraction, and nearestStopIndex map stops symmetrically across the capsule track', () => {

@@ -19,7 +19,7 @@ Every local Droid worker gets the `droid-office` MCP server, which has tools for
 Preconditions:
 
 - `doctor.sh "$RUN"` passes. Its Office MCP line names the hook port.
-- For `mcp-whoami`, a Droid worker that is signed in. A clone or fresh office has no Droid sign-in under its scratch `HOME`, so this needs the owner's go-ahead.
+- For `mcp-whoami`, a Droid worker. A clone's Droid is signed in with the office's Factory key; hiring one spends credits, so it needs the owner's go-ahead.
 
 - **Anonymous refusal.** `doctor.sh` posts `tools/list` with no credentials to `http://127.0.0.1:<hook port>/office/mcp`. The answer is `401`.
 - **Shell refusal.** Run `.agents/skills/verify-droid-office/scripts/drive.sh "$RUN" .agents/skills/verify-droid-office/scripts/steps/mcp-shell-refusal.mjs mcp-shell`. It hires a Shell and runs, through its P window, a `curl` that posts `tools/list` to `$DROID_OFFICE_HOOK_URL/office/mcp` with the Shell's own `$DROID_OFFICE_HOOK_TOKEN` and `$DROID_OFFICE_WORKER_ID`. Exit code `0`. `mcp-shell-status.txt` holds `401`, and `01-shell-mcp-call.png` shows the command with the variables unexpanded. The Shell is then sent home.
@@ -27,7 +27,7 @@ Preconditions:
 
 ## Gotchas
 
-- `mcp-whoami` and `mcp-filtered-list` are not yet driven: they need a signed-in Droid worker.
+- `mcp-whoami` and `mcp-filtered-list` are not yet driven: they need a live Droid worker.
 - The MCP is on the hook port, not the office port. The office port answers `/office/mcp` with `404`, which proves nothing about the MCP.
 - Keep the token in `$DROID_OFFICE_HOOK_TOKEN`. Never echo it, write it to evidence, or paste it into a PR.
 - A request whose `Host` is not a loopback name is refused. Use `127.0.0.1` or `localhost`.

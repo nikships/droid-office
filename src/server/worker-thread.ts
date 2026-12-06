@@ -5,7 +5,7 @@ import { editedFilePaths } from '../shared/thread-diff.js';
 import { IMAGE_PLACEHOLDER, pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadFileText, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation.js';
 import type { ThreadEntry, ThreadImage } from '../shared/worker-thread.js';
 import { LABEL_TEXT_CHARS } from '../shared/worker-labels.js';
-import { hideOfficeText, isTeamUpdateNotice, OFFICE_SAYS, stripTeamUpdateNotices } from '../shared/prompts.js';
+import { hideOfficeText, OFFICE_SAYS } from '../shared/prompts.js';
 import { DROID_SESSIONS_DIR } from './droid-session.js';
 import { imageAddress, imageAt, imageRef, IMAGES_PER_ENTRY, promptPictures } from './thread-images.js';
 import { WorkspaceTexts } from './thread-workspace.js';
@@ -18,10 +18,8 @@ const CHUNK_BYTES = 64 * 1024;
 const TRUNCATED = '\n[… truncated]';
 const SESSION_ID = /^[a-zA-Z0-9-]{1,160}$/;
 
-/** An office notice as the Thread shows it. */
-function officeNotice(text: string): string {
-  return `Office notice: ${text.replace(/^Droid Office notice:\s*/, '')}`;
-}
+/** What the office types into a worker's session itself (notices, worker deliveries): the worker's to read, never the owner's. */
+const OFFICE_MESSAGE = /^Droid Office (?:notice|delivery)\b/;
 
 export interface ThreadSession {
   sessionId: string;
@@ -587,7 +585,7 @@ export class WorkerThreadReader {
     const message = object(row.message);
     if (message.role !== 'user' && message.role !== 'assistant') return;
     if ([message, row].some((item) => Object.keys(item).some((key) => key.startsWith('hook')))) {
-      if (!this.textOnly) this.officeHook(state, id, message);
+      if (!this.textOnly) this.officeHook(state, message);
       return;
     }
     if ([message.visibility, row.visibility].some((visibility) => visibility !== undefined && visibility !== 'both' && visibility !== 'user_only')) return;
@@ -700,14 +698,13 @@ export class WorkerThreadReader {
   }
 
   /**
-   * The record of a hook run. Only what the office said through it shows: a notice it handed over
-   * on UserPromptSubmit (floor reminders omitted) or with a tool's result, and the reason it gave
-   * for blocking a Stop, whose user message follows.
+   * The record of a hook run, which never shows. The reason the office gave for blocking a Stop is
+   * kept to hide the user message that carries it next.
    */
-  private officeHook(state: Projection, id: string, message: Record<string, unknown>): void {
-    const event = message.hookEventName;
+  private officeHook(state: Projection, message: Record<string, unknown>): void {
+    if (message.hookEventName !== 'Stop') return;
     const results = Array.isArray(message.hookResults) ? message.hookResults.slice(0, 16) : [];
-    for (const [index, result] of results.entries()) {
+    for (const result of results) {
       const stdout = object(result).stdout;
       if (typeof stdout !== 'string' || !stdout.trimStart().startsWith('{')) continue;
       let out: Record<string, unknown>;
@@ -716,11 +713,7 @@ export class WorkerThreadReader {
       } catch {
         continue;
       }
-      const context = object(out.hookSpecificOutput).additionalContext;
-      if ((event === 'PostToolUse' || event === 'UserPromptSubmit') && typeof context === 'string' && context.startsWith(OFFICE_SAYS)) {
-        const notice = stripTeamUpdateNotices(clean(context, FIELD_CHARS, event === 'UserPromptSubmit'));
-        if (notice) this.add(state, { id: `${id}:office:${index}`, role: 'system', kind: 'notice', text: officeNotice(notice) });
-      } else if (event === 'Stop' && out.decision === 'block' && typeof out.reason === 'string' && out.reason.startsWith(OFFICE_SAYS)) state.blocked = clean(out.reason);
+      if (out.decision === 'block' && typeof out.reason === 'string' && out.reason.startsWith(OFFICE_SAYS)) state.blocked = clean(out.reason);
     }
   }
 
@@ -730,11 +723,9 @@ export class WorkerThreadReader {
     // The reason the office blocked a Stop with comes back as a user message: it's the office's, not the owner's.
     if (role === 'user' && state.blocked !== undefined && text === state.blocked) {
       state.blocked = undefined;
-      const kept = stripTeamUpdateNotices(text);
-      if (kept) this.add(state, { id, role: 'system', kind: 'notice', text: officeNotice(kept), ...when });
       return;
     }
-    if (role === 'user' && isTeamUpdateNotice(text)) return;
+    if (role === 'user' && OFFICE_MESSAGE.test(text)) return;
     const sent = role === 'user' ? await promptPictures(text, state.drops) : undefined;
     if (sent) this.add(state, { id, role, kind: 'text', text: sent.text, images: sent.images, ...when });
     else if (text) this.add(state, { id, role, kind: 'text', text, ...when });

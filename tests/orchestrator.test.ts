@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Orchestrator, type OrchestratorFloor } from '../src/server/orchestrator.js';
+import type { PromptSource } from '../src/server/prompts.js';
 import { Team } from '../src/server/team.js';
 import { HOOK_VERSION, WorkerManager } from '../src/server/workers.js';
 import { ORCHESTRATOR_ID, type OrchestratorBlock } from '../src/shared/mission-control.js';
@@ -35,7 +36,7 @@ async function until<T>(read: () => T | undefined | false, what: string): Promis
 }
 
 /** An Orchestrator whose Droid is `fakeDroid`, with its launches and the hooks a real session would send. */
-function rig(t: { after(fn: () => void): void }, dir = mkdtempSync(path.join(tmpdir(), 'orchestrator-')), floors: () => OrchestratorFloor[] = () => []) {
+function rig(t: { after(fn: () => void): void }, dir = mkdtempSync(path.join(tmpdir(), 'orchestrator-')), floors: () => OrchestratorFloor[] = () => [], prompts?: PromptSource) {
   const droid = path.join(dir, 'droid');
   const log = path.join(dir, 'launches.jsonl');
   if (!existsSync(droid)) {
@@ -51,6 +52,7 @@ function rig(t: { after(fn: () => void): void }, dir = mkdtempSync(path.join(tmp
     agentArgs: [],
     hook: { url: 'http://127.0.0.1:1', token: '' },
     floors,
+    prompts,
     unready: () => blocked,
     changed() {},
     data() {},
@@ -122,6 +124,37 @@ test('the Orchestrator starts on its first prompt, takes the next one in the sam
   assert.deepEqual([...r.typed(first)].sort(), ['And list the risks', 'Plan the release']);
   assert.equal(r.launches().length, 1, 'one session, however fast the prompts came');
   assert.equal(r.orchestrator.interrupt(), false, 'at rest, so nothing to stop');
+});
+
+test('the state names the model and effort its next session starts on: its own pick, else the office default worker’s', async (t) => {
+  const bare = rig(t);
+  assert.deepEqual(bare.orchestrator.state().choice, {}, 'no pick and no office default names nothing: Droid’s own default');
+  bare.orchestrator.set({ on: true, model: 'glm-5.3', effort: 'high' });
+  assert.deepEqual(bare.orchestrator.state().choice, { model: 'glm-5.3', effort: 'high' }, 'its own pick');
+
+  const prompts: PromptSource = { text: () => '', agent: () => ({ model: 'gpt-6-luna', effort: 'low' }) };
+  const office = rig(t, undefined, undefined, prompts);
+  assert.deepEqual(office.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'low' }, 'it takes the office default worker’s');
+  office.orchestrator.set({ on: true, effort: 'high' });
+  assert.deepEqual(office.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'high' }, 'its own effort wins; its model stays the office default’s');
+});
+
+test('the state names what an existing session resumes on, not the office default a later change made', async (t) => {
+  let office = { model: 'gpt-6-luna', effort: 'low' as const };
+  const prompts: PromptSource = { text: () => '', agent: () => office };
+  const r = rig(t, undefined, undefined, prompts);
+  r.orchestrator.prompt('Plan the release');
+  const first = await r.launched(1);
+  r.hook(first, 'SessionStart', { source: 'startup' });
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'low' });
+
+  office = { model: 'glm-5.3', effort: 'low' };
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'low' }, 'the session keeps the model it started on');
+
+  r.orchestrator.set({ on: true, model: 'glm-5.3' });
+  assert.equal(r.orchestrator.state().choice?.model, 'glm-5.3', 'a pick is what it launches on next');
+  r.orchestrator.reset();
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'glm-5.3' }, 'a new conversation starts on the pick');
 });
 
 test('a prompt for an Orchestrator whose session ended carries its conversation on, pictures included', async (t) => {

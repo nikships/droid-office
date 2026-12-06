@@ -1,4 +1,4 @@
-import { buildEffortOptions } from '../../shared/effort-picker';
+import { buildEffortOptions, selectEffort } from '../../shared/effort-picker';
 import { isModelHidden } from '../../shared/model-visibility';
 import type { AgentChoice, AgentEffort } from '../../shared/protocol';
 import { isLabelEffort, type LabelEffort } from '../../shared/worker-labels';
@@ -363,13 +363,14 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
   const defaultModel = () => fallback().model ?? catalogue?.defaultModel;
   /** The model picked, or the one droid runs on "Default". */
   const pickedModel = () => catalogue?.models.find((x) => x.id === (picker.value() || defaultModel()));
-  /** Only the efforts the picked model takes, its own default named on "Default". */
+  /** Only the efforts the picked model takes, with its resolved default selected. */
   const applyEfforts = (animate = true) => {
     const m = pickedModel();
-    const runs = (!picker.value() && (fallback().effort ?? catalogue?.defaultReasoningEffort)) || m?.defaultReasoningEffort;
-    const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL, runs);
-    const active = wantedEffort && built.options.some((o) => o.value === wantedEffort) ? wantedEffort : undefined;
-    effort.set(built.options, active, built.disabled, animate);
+    const inherited = picker.value() ? undefined : fallback();
+    const effectiveModel = picker.value() || inherited?.model;
+    const runs = inherited?.effort ?? (!effectiveModel || effectiveModel === catalogue?.defaultModel ? catalogue?.defaultReasoningEffort : undefined) ?? m?.defaultReasoningEffort;
+    const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL);
+    effort.set(built.options, selectEffort(built.options, wantedEffort, runs), built.disabled, animate);
   };
 
   const fill = () => {

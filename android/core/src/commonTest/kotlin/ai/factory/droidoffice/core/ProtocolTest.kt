@@ -343,7 +343,6 @@ class ProtocolTest {
         assertEquals(listOf(ThreadFailure("t2", "Read a.ts", "ENOENT")), a.failed)
         assertEquals(ThreadBlock.Thought("th", "Checking", live = false), a.blocks[0])
         val run = a.blocks[1] as ThreadBlock.Tools
-        assertEquals(listOf(PlanStep(done = true, active = false, text = "Look")), run.plan)
         assertEquals(ThreadArgumentsRef("Command", "command"), run.actions.single().arguments)
         assertNull(run.actions.single().detail)
 
@@ -376,8 +375,30 @@ class ProtocolTest {
 
         val pushed = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"push","push":true,"entries":[],"hasMore":false}""") as ServerMsg.ThreadSnapshot
         assertTrue(pushed.push)
-        val polled = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"ab-1","entries":[],"hasMore":false}""") as ServerMsg.ThreadSnapshot
+        val polled = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"ab-1","entries":[],"hasMore":false,"rev":"r1","unchanged":true}""") as ServerMsg.ThreadSnapshot
         assertFalse(polled.push)
+        assertEquals("r1", polled.rev)
+        assertTrue(polled.unchanged)
+
+        val readWithHave = json(ClientMsg.threadRead("w1", "ab-3", have = "r1"))
+        assertEquals("r1", readWithHave.getValue("have").jsonPrimitive.content)
+        assertFalse(json(ClientMsg.threadRead("w1", "ab-4", before = 10, have = "r1")).containsKey("have"))
+        val watchWithState = json(ClientMsg.threadWatch("w1", true, have = "r1"))
+        assertEquals("r1", watchWithState.getValue("have").jsonPrimitive.content)
+
+        val pageDelta = Protocol.decode("""
+            {"t":"thread.delta","workerId":"w1","request":"push","push":true,"baseRev":"r1","rev":"r2","sessionId":"s1","hasMore":true,
+             "dropBeforeSeq":2,
+             "addedEntries":[{"id":"e3","seq":3,"role":"assistant","kind":"text","text":"Hi"}],
+             "presentationMode":"patch","presentationVersion":1,"keepRows":1,
+             "rowsTail":[{"op":"keep","prevIndex":2,"count":2},{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}]}
+        """.trimIndent()) as ServerMsg.ThreadDelta
+        assertTrue(pageDelta.push)
+        assertEquals("r1", pageDelta.baseRev)
+        assertEquals("r2", pageDelta.rev)
+        assertEquals(2L, pageDelta.dropBeforeSeq)
+        assertEquals("e3", pageDelta.addedEntries.single().id)
+        assertEquals(2, pageDelta.rowsTail.size)
     }
 
     @Test

@@ -4,7 +4,7 @@
 // office_send_home, team_* across floors), sit in Mission Control on every floor, and hire onto any floor by
 // naming it. See docs/mission-control.md.
 
-import type { AgentEffort, WorkerInfo, WorkerStatus } from './protocol.js';
+import type { AgentChoice, AgentEffort, WorkerInfo, WorkerStatus } from './protocol.js';
 
 /**
  * The Orchestrator's worker id everywhere: `worker.attach`, `term.*`, `thread.read` and `worker.answer`
@@ -64,6 +64,11 @@ export interface OrchestratorState {
    * while it is off, when there is no `agent` to carry them.
    */
   team: MissionTeamMember[];
+  /**
+   * The model and effort its next launch runs on: those saved on its existing session (a resume pins them), else
+   * its own pick, else the office default worker's. A missing `model` is Droid's own default.
+   */
+  choice: AgentChoice;
   /** Why it can't start now (Droid missing or signed out, Office MCP off, its model can't run); shown in place of the composer. */
   blocked?: string;
   /** The Settings pane where what blocks it is fixed. Absent when that is its own pane (a model that can't run). */

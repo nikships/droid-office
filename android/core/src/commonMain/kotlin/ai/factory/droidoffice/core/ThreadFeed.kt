@@ -178,6 +178,8 @@ data class ThreadState(
 class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random().toString().take(8)) {
     var state = ThreadState()
         private set
+    var needsFullRefresh = false
+        private set
 
     private data class Pending(val request: String, val at: Long, val before: Long? = null)
 
@@ -186,14 +188,28 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
     private var earlier: Pending? = null
     private var askedSince: Long? = null
     private var answered = false
+    private var lastPage: ServerMsg.ThreadSnapshot? = null
 
     private fun nextId() = "$prefix-${++count}"
+
+    /** Revision token to attach as `have` on the next latest `thread.read` or `thread.watch`, or null when a full snapshot is needed. */
+    fun latestHave(sessionId: String? = state.sessionId): String? {
+        if (needsFullRefresh || state.newerTrimmed || state.error != null) return null
+        if (sessionId != null && state.sessionId != sessionId) return null
+        return lastPage?.rev
+    }
+
+    /** Whether the last received server page contains entry ([id], [seq]), for reply reveal animations across deltas. */
+    fun latestContains(id: String, seq: Long): Boolean =
+        (lastPage?.entries ?: state.entries).any { it.id == id && it.seq == seq }
 
     /** A new request for the latest page, or null while one is still out, or once the office has shown it can't answer. */
     fun latest(now: Long, sessionId: String? = state.sessionId): String? {
         if (sessionId != null && sessionId != state.sessionId) {
             latest = null
             askedSince = null
+            lastPage = null
+            needsFullRefresh = false
             if (state.phase == ThreadPhase.Unavailable) state = state.copy(phase = ThreadPhase.Loading)
         }
         if (state.phase == ThreadPhase.Unavailable) return null
@@ -254,6 +270,8 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
     fun backToLatest() {
         latest = null
         earlier = null
+        lastPage = null
+        needsFullRefresh = false
         state = state.copy(phase = ThreadPhase.Loading, entries = emptyList(), rows = emptyList(), hasMore = false, error = null, loadingEarlier = false, earlierError = null, newerTrimmed = false)
     }
 
@@ -268,31 +286,66 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         )
     }
 
-    /** Applies an answer when it is to a request still out from this feed, or a pushed latest snapshot. True when it was. */
-    fun receive(msg: ServerMsg.ThreadSnapshot): Boolean {
+    /** Applies an answer when it is to a request still out from this feed, or a pushed latest snapshot/delta. True when it was. */
+    fun receive(msg: ServerMsg.ThreadMsg): Boolean {
         if (msg.workerId != workerId) return false
         val isLatest = msg.before == null && latest?.request == msg.request
         val isPush = msg.push && msg.before == null && state.phase != ThreadPhase.Unavailable
-        val isEarlier = earlier?.let { it.request == msg.request && it.before == msg.before } == true
+        if (msg is ServerMsg.ThreadDelta) {
+            if (!isLatest && !isPush) return false
+            answered = true
+            latest = null
+            if (msg.error != null) {
+                state = state.copy(phase = if (state.entries.isEmpty()) ThreadPhase.Error else ThreadPhase.Ready, error = msg.error)
+                return true
+            }
+            val base = lastPage
+            val rebuilt = if (base != null && base.rev == msg.baseRev) ThreadDeltaCodec.applyPageDelta(base, msg) else null
+            if (rebuilt == null) {
+                lastPage = null
+                needsFullRefresh = true
+                return true
+            }
+            return applySnapshot(rebuilt)
+        }
+        val snap = msg as ServerMsg.ThreadSnapshot
+        val isEarlier = earlier?.let { it.request == snap.request && it.before == snap.before } == true
         if (!isLatest && !isPush && !isEarlier) return false
         answered = true
         if (isEarlier) {
             val before = earlier?.before
             earlier = null
             state = when {
-                msg.error != null -> state.copy(loadingEarlier = false, earlierError = msg.error)
+                snap.error != null -> state.copy(loadingEarlier = false, earlierError = snap.error)
                 // The session moved on, or the list's first entry changed, while this page was out: it
                 // no longer joins onto what is shown.
-                msg.sessionId != state.sessionId || state.entries.firstOrNull()?.seq != before -> state.copy(loadingEarlier = false)
-                else -> older(msg, before ?: Long.MAX_VALUE)
+                snap.sessionId != state.sessionId || state.entries.firstOrNull()?.seq != before -> state.copy(loadingEarlier = false)
+                else -> older(snap, before ?: Long.MAX_VALUE)
             }
             return true
         }
         latest = null
-        if (msg.error != null) {
-            state = state.copy(phase = if (state.entries.isEmpty()) ThreadPhase.Error else ThreadPhase.Ready, error = msg.error)
+        if (snap.error != null) {
+            state = state.copy(phase = if (state.entries.isEmpty()) ThreadPhase.Error else ThreadPhase.Ready, error = snap.error)
             return true
         }
+        if (snap.unchanged) {
+            val base = lastPage
+            if (snap.sessionId != state.sessionId || base == null) {
+                lastPage = null
+                needsFullRefresh = true
+                return true
+            }
+            lastPage = base.copy(rev = snap.rev ?: base.rev, hasMore = snap.hasMore)
+            needsFullRefresh = false
+            state = state.copy(phase = ThreadPhase.Ready, error = null)
+            return true
+        }
+        return applySnapshot(snap)
+    }
+
+    private fun applySnapshot(msg: ServerMsg.ThreadSnapshot): Boolean {
+        needsFullRefresh = false
         val page = msg.entries.sortedBy { it.seq }.distinctBy { it.id }
         val support = ThreadSupport.of(msg.presentation)
         val incoming = incoming(msg, support)
@@ -305,6 +358,7 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
             // Reading older history: keep the window where it is and only update what's in it.
             val byId = page.associateBy { it.id }
             val rowsById = incoming.associateBy { it.id }
+            lastPage = if (msg.rev != null) msg else null
             state = state.copy(phase = ThreadPhase.Ready, entries = base.map { byId[it.id] ?: it }, rows = state.rows.map { rowsById[it.id] ?: it }, support = support, error = null)
             return true
         }
@@ -320,6 +374,7 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         val cut = minOf(incoming.firstOrNull()?.from ?: Long.MAX_VALUE, page.firstOrNull()?.seq ?: Long.MAX_VALUE)
         val rows = if (page.isEmpty()) emptyList() else rowsBefore(held, cut, kept) + incoming
         if (reset || kept.size < entries.size) earlier = null
+        lastPage = if (msg.rev != null) msg else null
         state = state.copy(
             phase = ThreadPhase.Ready,
             sessionId = msg.sessionId,

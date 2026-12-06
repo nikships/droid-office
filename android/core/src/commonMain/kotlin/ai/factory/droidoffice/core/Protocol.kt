@@ -304,11 +304,18 @@ sealed interface ServerMsg {
     /** `whiteboard`, `whiteboard.rendered` or `whiteboard.renderer`, read by [WhiteboardSync]. */
     data class Whiteboard(val t: String, val obj: JsonObject) : ServerMsg
     data class Pinged(val result: WbPinged) : ServerMsg
+    sealed interface ThreadMsg : ServerMsg {
+        val workerId: String
+        val request: String
+        val before: Long?
+        val push: Boolean
+        val child: String?
+    }
     /** One page of a worker's conversation, answering the `thread.read` named by [request] or pushed while watched. */
     data class ThreadSnapshot(
-        val workerId: String,
-        val request: String,
-        val before: Long?,
+        override val workerId: String,
+        override val request: String,
+        override val before: Long?,
         val sessionId: String?,
         val entries: List<ThreadEntry>,
         val hasMore: Boolean,
@@ -316,10 +323,33 @@ sealed interface ServerMsg {
         /** How to show [entries]; null from an office that predates the presentation model. */
         val presentation: ThreadPresentation? = null,
         /** Sent unprompted while `thread.watch` is active for [workerId]. */
-        val push: Boolean = false,
+        override val push: Boolean = false,
         /** The subagent session this page answers, when thread.read/watch named one. */
-        val child: String? = null,
-    ) : ServerMsg
+        override val child: String? = null,
+        val rev: String? = null,
+        val unchanged: Boolean = false,
+    ) : ThreadMsg
+    /** Incremental lossless patch from [baseRev] to [rev]. */
+    data class ThreadDelta(
+        override val workerId: String,
+        override val request: String,
+        override val before: Long?,
+        override val push: Boolean = false,
+        override val child: String? = null,
+        val baseRev: String,
+        val rev: String,
+        val sessionId: String?,
+        val hasMore: Boolean,
+        val error: String? = null,
+        val dropBeforeSeq: Long? = null,
+        val removedIds: Set<String> = emptySet(),
+        val addedEntries: List<ThreadEntry> = emptyList(),
+        val presentationMode: String = "same",
+        val presentationVersion: Int? = null,
+        val keepRows: Int = 0,
+        val rowsTail: List<ThreadDeltaCodec.RowDelta> = emptyList(),
+        val presentation: ThreadPresentation? = null,
+    ) : ThreadMsg
     /** A watched local worker's live turn state; each one replaces the last by rev. */
     data class ThreadLiveUpdate(val workerId: String, val sessionId: String?, val live: ThreadLive) : ServerMsg
     /** The result of ClientMsg.rewind; text is the rewound prompt for the composer. */
@@ -407,6 +437,7 @@ object Protocol {
         "whiteboard", "whiteboard.rendered", "whiteboard.renderer" -> ServerMsg.Whiteboard(t, o)
         "whiteboard.pinged" -> WbPinged.of(o)?.let { ServerMsg.Pinged(it) } ?: ServerMsg.Ignored(t)
         "thread.snapshot" -> threadSnapshot(o) ?: ServerMsg.Ignored(t)
+        "thread.delta" -> ThreadDeltaCodec.decodePageDelta(o) ?: ServerMsg.Ignored(t)
         "thread.live" -> ThreadLive.of(o["live"])?.let { live -> ServerMsg.ThreadLiveUpdate(o.str("workerId").orEmpty(), o.str("sessionId"), live) } ?: ServerMsg.Ignored(t)
         "worker.rewound" -> ServerMsg.WorkerRewound(o.str("workerId").orEmpty(), o.str("entryId").orEmpty(), o.bool("ok") == true, o.str("sessionId"), o.str("text"), o.str("error"), o.str("note"))
         "action.result" -> ServerMsg.ActionResult(o.str("requestId").orEmpty(), o.bool("ok") == true, o.str("error"))
@@ -471,6 +502,8 @@ object Protocol {
             error = o.str("error")?.takeIf { it.isNotBlank() },
             presentation = ThreadPresentation.of(o["presentation"]),
             push = o.bool("push") == true,
+            rev = o.str("rev")?.takeIf { it.isNotEmpty() },
+            unchanged = o.bool("unchanged") == true,
         )
     }
 
@@ -573,18 +606,20 @@ object ClientMsg {
     }
 
     /** The latest page of a worker's conversation, or the page before seq [before]; [request] comes back on the answer. */
-    fun threadRead(workerId: String, request: String, before: Long? = null, child: String? = null) = obj("thread.read") {
+    fun threadRead(workerId: String, request: String, before: Long? = null, child: String? = null, have: String? = null) = obj("thread.read") {
         put("workerId", workerId)
         put("request", request)
         if (before != null) put("before", before)
         child?.let { put("child", it) }
+        if (before == null) have?.let { put("have", it) }
     }
 
     /** Subscribes ([on] true) or unsubscribes ([on] false) to snapshots and live state, optionally for one subagent. */
-    fun threadWatch(workerId: String, on: Boolean, child: String? = null) = obj("thread.watch") {
+    fun threadWatch(workerId: String, on: Boolean, child: String? = null, have: String? = null) = obj("thread.watch") {
         put("workerId", workerId)
         put("on", on)
         child?.let { put("child", it) }
+        if (on) have?.let { put("have", it) }
     }
 
     /** Send now, remove, or clear Droid's pending messages; index is 1-based when one item is chosen. */

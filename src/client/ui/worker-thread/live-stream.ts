@@ -26,7 +26,10 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
     const shared = ctx.opts.sharedView;
-    const thinkingHidden = ctx.viewPrefs().thinking === 'hidden';
+    const prefs = ctx.viewPrefs();
+    const thinkingHidden = prefs.thinking === 'hidden';
+    // Folded work keeps the thought it's on to one line as well, until it's opened.
+    const folded = prefs.work === 'fold';
     const occurrences = new Map<string, number>();
     const pendingKeys = shared
       ? pendingTools.map((tool) => {
@@ -36,7 +39,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
           return `pending:${identity}:${occurrence}`;
         })
       : [];
-    const structureKey = JSON.stringify([showStream ? stream?.since : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden]);
+    const structureKey = JSON.stringify([showStream ? stream?.since : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden, folded]);
     const textKey = showStream && stream ? stream.text : '';
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
@@ -51,10 +54,10 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
       };
       if (showStream && stream) {
         const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-        keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
+        keepLive(`thinking:${stream.since}:${thinkingHidden}:${folded}`, () =>
           h(
             'details.wt-thinking.wt-live-thinking',
-            { open: !thinkingHidden && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
+            { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
             h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
             thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
           ),

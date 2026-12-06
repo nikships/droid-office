@@ -59,16 +59,10 @@
 .wt-queued-foot { padding-inline: var(--space-3); }
 
 .wt-setting { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-hover); color: var(--text-secondary); font: 400 calc(12.5px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; transition: border-color var(--duration) var(--ease), color var(--duration) var(--ease), background var(--duration) var(--ease); }
-button.wt-setting:hover { border-color: var(--border-strong); background: var(--surface-hover); color: var(--text); cursor: pointer; }
-.wt-model { flex: 0 1 auto; max-width: 180px; overflow: hidden; }
-.wt-model > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wt-model-effort { flex: none; color: var(--text-tertiary); }
 .wt-mode { color: var(--accent); }
-.wt-setting.fixed { cursor: default; pointer-events: none; }
-.wt-setting[aria-busy='true'] { opacity: .6; }
-.wt-settings-menu { max-height: min(320px, 40dvh); }
-.wt-settings-item[aria-checked='true'] { color: var(--accent); }
-.wt-settings-item:disabled { color: var(--text-tertiary); cursor: default; }
+/* The worker list's model badge, in the composer's own type. */
+.wt-model { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 200px; padding: 0 var(--space-1); overflow: hidden; color: var(--text-tertiary); font: 400 calc(12.5px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; }
+.wt-model[hidden] { display: none; }
 .wt-side { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(320px, 40dvh); padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
 .wt-side[hidden] { display: none; }
 .wt-side-head { display: flex; align-items: center; gap: var(--space-2); }

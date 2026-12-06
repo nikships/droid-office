@@ -3,12 +3,13 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { ThreadHistory } from '../src/client/thread-history.js';
 import { CloudWorkers } from '../src/server/cloud-workers.js';
 import { FactoryApi } from '../src/server/factory/api.js';
 import { mountCloud, type CloudFeature, type CloudFloor } from '../src/server/factory/cloud.js';
 import type { FeatureHost } from '../src/server/factory/feature.js';
 import type { FactoryRegistry } from '../src/server/factory/registry.js';
-import { ThreadWatchHub, type ThreadPushMsg, type WatchedThreadTarget } from '../src/server/thread-watch.js';
+import { ThreadWatchHub, type ThreadWatchMsg, type WatchedThreadTarget } from '../src/server/thread-watch.js';
 import { WorkerThreadReader } from '../src/server/worker-thread.js';
 import { computerOf } from '../src/shared/factory-computers.js';
 import { DESKS } from '../src/shared/layout.js';
@@ -37,7 +38,7 @@ async function setupHub(t: TestContext, maxWatchesPerClient = 16) {
   await mkdir(sessionsDir, { recursive: true });
   const reader = new WorkerThreadReader(sessionsDir);
   const targets = new Map<string, WatchedThreadTarget>();
-  const sent: { clientId: string; msg: ThreadPushMsg }[] = [];
+  const sent: { clientId: string; msg: ThreadWatchMsg }[] = [];
 
   const hub = new ThreadWatchHub({
     workerThreads: reader,
@@ -54,6 +55,15 @@ async function setupHub(t: TestContext, maxWatchesPerClient = 16) {
   });
 
   return { root, sessionsDir, reader, targets, sent, hub };
+}
+
+function reconstruct(events: readonly ThreadWatchMsg[]): ThreadHistory {
+  const h = new ThreadHistory();
+  for (const msg of events) {
+    if (msg.t === 'thread.snapshot') h.apply(msg);
+    else if (msg.t === 'thread.delta') assert.equal(h.applyDelta(msg).ok, true);
+  }
+  return h;
 }
 
 test('local fs.watch pushes coalesced snapshots on JSONL appends, busy transitions and pre-file creation', async (t) => {
@@ -82,13 +92,14 @@ test('local fs.watch pushes coalesced snapshots on JSONL appends, busy transitio
 
   await waitUntil(() => sent.length >= 1);
   assert.equal(sent[0].clientId, 'c1');
+  assert.equal(sent[0].msg.t, 'thread.snapshot');
   assert.equal(sent[0].msg.push, true);
   assert.equal(sent[0].msg.request, 'push');
   assert.equal(sent[0].msg.entries.length, 2);
   const firstActivity = sent[0].msg.presentation?.rows.find((r) => r.kind === 'activity');
   assert.ok(firstActivity?.kind === 'activity' && firstActivity.live === true);
 
-  // Rapid appends coalesce and push updated entries.
+  // Rapid appends coalesce and push incremental deltas reconstructing full state.
   const countBeforeAppend = sent.length;
   await appendFile(
     file,
@@ -103,8 +114,9 @@ test('local fs.watch pushes coalesced snapshots on JSONL appends, busy transitio
     ),
   );
 
-  await waitUntil(() => sent.some((s) => s.msg.entries.some((e) => e.text === 'Checked the file.')));
+  await waitUntil(() => reconstruct(sent.map((s) => s.msg)).entries.some((e) => e.text === 'Checked the file.'));
   assert.ok(sent.length >= countBeforeAppend + 1);
+  assert.equal(sent.at(-1)?.msg.t, 'thread.delta');
 
   // Turn ends (`busy: true -> false`) with NO new JSONL line: notifyWorker pushes live -> false transition.
   await appendFile(
@@ -116,16 +128,16 @@ test('local fs.watch pushes coalesced snapshots on JSONL appends, busy transitio
       message: { role: 'assistant', content: [{ type: 'tool_use', id: 'call-2', name: 'Read', input: { file_path: '/tmp/b.ts' } }] },
     }),
   );
-  await waitUntil(() => sent.some((s) => s.msg.entries.some((e) => e.id === 'tool:call-2')));
+  await waitUntil(() => reconstruct(sent.map((s) => s.msg)).entries.some((e) => e.id === 'tool:call-2'));
 
   targets.set('w1', { kind: 'local', floorId: 'f1', busy: false, local: source });
   hub.notifyWorker('w1');
   await waitUntil(() => {
-    const last = sent.at(-1)?.msg.presentation?.rows.at(-1);
+    const last = reconstruct(sent.map((s) => s.msg)).rows.at(-1);
     return last?.kind === 'activity' && last.live === false;
   });
-  const idleSnap = sent.at(-1)!.msg;
-  const trailing = idleSnap.presentation?.rows.at(-1);
+  const idleHistory = reconstruct(sent.map((s) => s.msg));
+  const trailing = idleHistory.rows.at(-1);
   assert.ok(trailing?.kind === 'activity');
   assert.equal(trailing.live, false);
   assert.equal(trailing.state, 'incomplete');
@@ -199,7 +211,7 @@ test('cloud stream events notify ThreadWatchHub and push coalesced snapshots wit
   }) as typeof fetch);
 
   let hubRef: ThreadWatchHub | undefined;
-  const sent: ThreadPushMsg[] = [];
+  const sent: ThreadWatchMsg[] = [];
   const registry = {
     register: (make: (host: FeatureHost) => CloudFeature) => make({ changed: () => {}, pollSoon: () => {}, api: () => api, toast: () => {} }),
     feature: (k: string) => (k === 'computers' ? { state: () => ({ items: [orb], instances: [], metrics: {}, providers: [], waking: {}, secrets: [], fetchedAt: 1 }) } : undefined),
@@ -271,8 +283,10 @@ test('cloud stream events notify ThreadWatchHub and push coalesced snapshots wit
 
   await waitUntil(() => sent.length >= 1);
   assert.equal(restMessagesCalls, 0, 'held CloudStream state serves thread pushes without REST calls');
-  assert.equal(sent.at(-1)?.push, true);
-  assert.equal(sent.at(-1)?.entries.at(-1)?.text, 'Working on the fix.');
+  const firstCloud = sent.at(-1);
+  assert.ok(firstCloud && (firstCloud.t === 'thread.snapshot' || firstCloud.t === 'thread.delta'));
+  assert.equal(firstCloud.push, true);
+  assert.equal(reconstruct(sent).entries.at(-1)?.text, 'Working on the fix.');
 });
 
 test('flush re-runs cleanly when busy flips from true to false mid-read instead of poisoning lastDigest', async (t) => {
@@ -298,7 +312,7 @@ test('flush re-runs cleanly when busy flips from true to false mid-read instead 
 
   const realReader = new WorkerThreadReader(sessionsDir);
   const targets = new Map<string, WatchedThreadTarget>([['w1', { kind: 'local', floorId: 'f1', busy: true, local: source }]]);
-  const sent: ThreadPushMsg[] = [];
+  const sent: ThreadWatchMsg[] = [];
 
   let flippedMidRead = false;
   let hubRef: ThreadWatchHub | undefined;
@@ -336,11 +350,12 @@ test('flush re-runs cleanly when busy flips from true to false mid-read instead 
   hub.notifyWorker('w1');
 
   await waitUntil(() => {
-    const last = sent.at(-1)?.presentation?.rows.at(-1);
+    const last = reconstruct(sent).rows.at(-1);
     return last?.kind === 'activity' && last.live === false;
   });
   assert.equal(flippedMidRead, true);
   assert.equal(sent.length, 1, 'stale mid-transition page was not pushed before final idle snapshot');
+  assert.equal(sent[0].t, 'thread.snapshot');
   const finalRow = sent[0].presentation?.rows.at(-1);
   assert.ok(finalRow?.kind === 'activity');
   assert.equal(finalRow.live, false);

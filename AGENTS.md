@@ -47,7 +47,7 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 
 ## Conventions
 
-- Leave conversation compaction completely to the Droid CLI harness: never build compaction workarounds, post-compaction re-injection hooks, or manual context-saving machinery in this repository.
+- Assume users update to the latest versions. Never add backward compatibility for older clients, servers, or releases.
 - Keep `.droid-office/` (runtime config, workers, scrollback, worktrees) and `.env*` files untracked. Update `.env.example` whenever adding, renaming or removing an env var (`tests/env-example.test.ts` enforces parity).
 - The signed Mac app release (with the paired Android APK) is the only supported production distribution, and `package.json` stays `"private": true` (no standalone tarballs, installers or npm publishing).
 - The Mac app ships unpacked (`asar: false`) and runs the office, PTY host and worker hooks on `process.execPath` with `ELECTRON_RUN_AS_NODE=1`. Route any new `process.execPath` script through `runAsNode` in `src/server/workers.ts` as a file on disk.
@@ -67,6 +67,8 @@ Scale verification to risk: focused unit tests settle bounded logic changes; exe
 - **Clone (`office-clone` skill)**: default target for running-office checks, bug repros, and PR screenshots or video. Copies the owner's floors, Factory/Jira connections, decor, Whiteboards and browser settings without touching `:4600`.
 - **Owner's live office (`:4600` and paired adb devices)**: use when verifying web companion or Android changes directly against the owner's active setup.
 - **PR end-to-end proof (`verify-droid-office` skill)**: launches an isolated clone (or `--fresh` when no office is installed), drives the feature, and captures screenshots and transcripts.
+- **Thread view and transcript changes**: verify in the web companion with `verify-droid-office`'s `scripts/thread.mjs` on a `launch.sh --companion` clone, never the 3D office or a hand-written steps file.
+- **Droid sign-in in clones**: a clone's `start.sh` signs Droid in with the office's Factory key and copies the owner's Droid model settings under its scratch `HOME`. Never hand-build a scratch home, export the key yourself, or run a clone under the real `HOME`.
 
 Use real account state. When an item to show does not exist yet, create it through the product or API (with owner approval if it costs money or writes externally) and delete it afterwards; never substitute mocked, seeded or empty `git init` data. Unit-test stubs follow [tests/AGENTS.md](tests/AGENTS.md).
 

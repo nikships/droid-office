@@ -103,6 +103,7 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
           const request = str(msg.request, 128);
           const before = typeof msg.before === 'number' ? msg.before : undefined;
           const child = str(msg.child, 160) || undefined;
+          const have = str(msg.have, 64) || undefined;
           const reply = { t: 'thread.snapshot' as const, workerId: ORCHESTRATOR_ID, request, ...(before !== undefined ? { before } : {}), ...(child ? { child } : {}) };
           const none = (error: string) => sendTo(c, { ...reply, entries: [], hasMore: false, error });
           const source = orch.threadSession(ORCHESTRATOR_ID);
@@ -115,14 +116,15 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
               if (!selected) return none('That subagent conversation does not belong to the Orchestrator.');
               const page = await workerThreads.read(selected, before, busy);
               if (orch.threadSession(ORCHESTRATOR_ID)?.sessionId !== source.sessionId) return none('The Orchestrator’s conversation changed. Read the thread again.');
-              if (before === undefined) threadWatches?.seed(ORCHESTRATOR_ID, page, busy, child, c.id);
-              sendTo(c, { ...reply, ...page });
+              sendTo(c, threadWatches ? threadWatches.prepareReadReply(c.id, ORCHESTRATOR_ID, request, page, busy, { before, child, have }) : { ...reply, ...page });
             })();
           return unanswered();
         }
         case 'thread.watch':
           if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-          threadWatches?.watch(c.id, ORCHESTRATOR_ID, msg.on, str(msg.child, 160) || undefined);
+          threadWatches?.watch(c.id, ORCHESTRATOR_ID, msg.on, str(msg.child, 160) || undefined, {
+            have: str(msg.have, 64) || undefined,
+          });
           return done(undefined, ORCHESTRATOR_ID);
         case 'worker.queue':
           return handleWorkerQueue(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined, msg);

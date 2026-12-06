@@ -198,6 +198,7 @@ fun EffortSlider(
     tagFor: (String) -> String,
     modifier: Modifier = Modifier,
     meta: String? = null,
+    pinSelected: Boolean = false,
 ) {
     if (options.isEmpty()) return
     val haptics = LocalHapticFeedback.current
@@ -232,10 +233,10 @@ fun EffortSlider(
         label = "effort_fraction",
     )
 
-    fun selectStop(index: Int) {
+    fun selectStop(index: Int, tapped: Boolean = false) {
         val clamped = index.coerceIn(0, options.lastIndex)
         val picked = options[clamped]
-        if (clamped != selectedIndex || picked.wire != selectedWire) {
+        if (clamped != selectedIndex || picked.wire != selectedWire || (tapped && pinSelected)) {
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             onSelect(picked.wire)
         }
@@ -291,7 +292,7 @@ fun EffortSlider(
                         fun indexAt(f: Float) = if (options.size > 1) (f * (options.size - 1)).roundToInt() else 0
 
                         detectTapGestures { offset ->
-                            if (options.size > 1) selectStop(indexAt(fractionAt(offset.x)))
+                            if (options.size > 1) selectStop(indexAt(fractionAt(offset.x)), tapped = true)
                         }
                     }
                     .pointerInput(options) {
@@ -372,7 +373,7 @@ fun EffortSlider(
                             .width(26.dp)
                             .fillMaxHeight()
                             .semantics { contentDescription = opt.label }
-                            .selectable(selected = isSelected, role = Role.RadioButton) { selectStop(idx) }
+                            .selectable(selected = isSelected, role = Role.RadioButton) { selectStop(idx, tapped = true) }
                             .tagged(tagFor(opt.tagKey)),
                     )
                 }

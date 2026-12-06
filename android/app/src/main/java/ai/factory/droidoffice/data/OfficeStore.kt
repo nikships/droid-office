@@ -83,7 +83,7 @@ data class AppSettings(
     val recentModels: List<String> = emptyList(),
     /** The quick keys' ids in the order the owner arranged them; null is the default order. */
     val quickKeys: List<String>? = null,
-    /** Show Droid's grouped Script tool steps as one collapsible statement row instead of individual calls. */
+    /** Collapse each turn's tool calls and thoughts between replies into one line. */
     val groupToolSteps: Boolean = true,
     val artworkId: String? = null,
     val look: AppearanceLook = AppearanceLook(),

@@ -20,6 +20,8 @@ Build first (`npm ci` or `npm run build`), then launch from the repository root:
 ```
 
 - **Isolation:** each run allocates its own `RUN`, `HOME`, floors, process group and port (`>=4677`; helpers refuse `:4600`, and `VERIFY_EVIDENCE_ROOT` overrides `$EVIDENCE`, which cannot resolve inside `$RUN`). Owner clones carry live Factory and GitHub credentials—follow [`office-clone`](../office-clone/SKILL.md) section 4. Stop and report if isolation or port ownership fails; check against `:4600` directly only when following root `AGENTS.md` ("Testing the running office").
+- **Sign-in:** the clone's Droid is signed in with the office's Factory key and the owner's copied Droid settings, so Droid hires (native and DroidProxy models) and live turns work as launched. A clone never gets DroidProxy's control token, so Settings → Subscriptions there cannot read or change DroidProxy. Never build a scratch `HOME` by hand, export a key yourself, or point a clone at the real `HOME`.
+- **Web companion only (`--companion`):** ready once `/` and `/dashboard` answer, skipping the 3D warm-up drive. Use it for Thread and other `/dashboard` checks.
 - **Rebuilds:** `start.sh` serves `dist/`; after any source edit, run `npm run build`, `cleanup.sh "$RUN"`, and a fresh `launch.sh`.
 
 Ready when `launch.sh` prints `RUN` and `EVIDENCE` and writes `$EVIDENCE/launch/office.png`.
@@ -44,6 +46,7 @@ Verifies port != `4600`, process-group listener ownership, HTTP `200` on `/` and
 `drive.sh` runs `office-run.mjs` (`{ page, js, open, click, shot, waitFor, sleep, rig, reload, log, out, url }`, with `process.env.VERIFY_OUT` pointing to `$EVIDENCE/<name>`; see [`office-clone`](../office-clone/SKILL.md) section 3). Built-in drivers include `scripts/steps/{hire-shell,mcp-shell-refusal,mission-control,mission-control-native}.mjs` and `node .agents/skills/verify-droid-office/scripts/website-sections.mjs <url> <out-dir>`.
 
 - **Office page (default):** headless GPU WebGL; pass `--native` for isolated Electron (base M-series Macs warn in `doctor.sh`—report the hardware limit rather than setting CI-only `DROID_OFFICE_ALLOW_ANY_CHIP`; use [`native-desktop.md`](../office-clone/references/native-desktop.md) for macOS menus/sheets).
+- **Worker Thread (any Thread view or transcript change):** run `node .agents/skills/verify-droid-office/scripts/thread.mjs "$RUN" [--view '{"work":"fold"}'] [--prompt …] [--worker ID] [--open-live]` against a `--companion` launch. It hires a cheap Droid in the web companion, samples and screenshots the live Thread, captures the finished one at both sizes and sends the worker home ([`features/thread.md`](features/thread.md)). Never drive the 3D office or write a steps file for a Thread check.
 - **Web companion:** open `new URL('/dashboard', url)` via `page.context().newPage()` inside the same steps file (`hire-shell.mjs`).
 - **Office MCP, Android, website:** follow each surface's recipe in `features/*.md`.
 

@@ -1,3 +1,6 @@
+import { existsSync, readdirSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 
 export function runnerOptions(argv) {
@@ -28,4 +31,22 @@ export function nativeClonePage(url, port) {
   } catch {
     return false;
   }
+}
+
+/** The headless shell `droid-office browser install` puts in the office's browser cache. */
+export function headlessShell() {
+  const roots = [process.env.DROID_OFFICE_BROWSERS_PATH, path.join(os.homedir(), 'Library/Caches/droid-office/browsers'), path.join(os.homedir(), '.cache/droid-office/browsers')].filter(Boolean);
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    for (const dir of readdirSync(root)
+      .filter((d) => d.startsWith('chromium_headless_shell-'))
+      .sort()
+      .reverse()) {
+      for (const sub of readdirSync(path.join(root, dir))) {
+        const exe = path.join(root, dir, sub, process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell');
+        if (existsSync(exe)) return exe;
+      }
+    }
+  }
+  return undefined;
 }

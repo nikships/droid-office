@@ -207,6 +207,8 @@
 .effort-card.disabled .ep-stop,
 .effort-card.disabled .effort-label { cursor: default; }
 .effort-card.disabled .ep-fill { background: rgba(255, 255, 255, .14); box-shadow: none; }
+.effort-card[data-unset="true"] .ep-fill,
+.effort-card[data-unset="true"] .ep-thumb { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .ep-track.ep-ready:not([data-dragging="true"]) { transition: box-shadow var(--duration) var(--ease); }
   .ep-dot, .ep-thumb-core, .ep-thumb-halo { transition: none; }

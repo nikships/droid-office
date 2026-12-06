@@ -230,8 +230,6 @@ sealed interface ThreadBlock {
         override val open: Boolean = false,
         val card: ThreadCardKind? = null,
         val actions: List<ThreadModelAction>,
-        /** The run's plan, only when it changed since the last one shown. */
-        val plan: List<PlanStep>? = null,
     ) : ThreadBlock
 }
 
@@ -330,7 +328,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             }
         }
 
-        private fun segment(e: JsonElement): ThreadSegment? {
+        internal fun segment(e: JsonElement): ThreadSegment? {
             val o = e as? JsonObject ?: return null
             fun id() = o.str("id")?.takeIf { it.isNotEmpty() }
             return when (o.str("kind")) {
@@ -379,7 +377,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             }
         }
 
-        private fun group(e: JsonElement): ThreadToolGroup? {
+        internal fun group(e: JsonElement): ThreadToolGroup? {
             val o = e as? JsonObject ?: return null
             return ThreadToolGroup(
                 id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null,
@@ -394,7 +392,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             )
         }
 
-        private fun block(e: JsonElement): ThreadBlock? {
+        internal fun block(e: JsonElement): ThreadBlock? {
             val o = e as? JsonObject ?: return null
             val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null
             return when (o.str("kind")) {
@@ -407,13 +405,12 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     open = o.bool("open") ?: false,
                     card = ThreadCardKind.of(o.str("card")),
                     actions = (o["actions"] as? JsonArray)?.mapNotNull(::action).orEmpty(),
-                    plan = (o["plan"] as? JsonArray)?.mapNotNull(::step),
                 )
                 else -> null
             }
         }
 
-        private fun action(e: JsonElement): ThreadModelAction? {
+        internal fun action(e: JsonElement): ThreadModelAction? {
             val o = e as? JsonObject ?: return null
             return ThreadModelAction(
                 id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null,
@@ -488,14 +485,9 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             )
         }
 
-        private fun failure(e: JsonElement): ThreadFailure? {
+        internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null
             return ThreadFailure(o.str("id") ?: return null, o.str("title").orEmpty(), o.str("preview").orEmpty())
-        }
-
-        private fun step(e: JsonElement): PlanStep? {
-            val o = e as? JsonObject ?: return null
-            return PlanStep(o.bool("done") ?: false, o.bool("active") ?: false, o.str("text").orEmpty())
         }
 
         private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
