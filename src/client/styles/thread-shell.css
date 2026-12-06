@@ -60,8 +60,8 @@
 
 .wt-setting { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-hover); color: var(--text-secondary); font: 400 calc(12.5px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; transition: border-color var(--duration) var(--ease), color var(--duration) var(--ease), background var(--duration) var(--ease); }
 .wt-mode { color: var(--accent); }
-/* The worker list's model badge (.dash-row-meta), as it reads there. */
-.wt-model { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 200px; padding: 0 var(--space-1); overflow: hidden; color: var(--text-tertiary); font: 400 10px/13px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+/* The worker list's model badge, in the composer's own type. */
+.wt-model { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 200px; padding: 0 var(--space-1); overflow: hidden; color: var(--text-tertiary); font: 400 calc(12.5px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); white-space: nowrap; }
 .wt-model[hidden] { display: none; }
 .wt-side { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(320px, 40dvh); padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); }
 .wt-side[hidden] { display: none; }
