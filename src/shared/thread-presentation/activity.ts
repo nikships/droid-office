@@ -84,7 +84,7 @@ function summaryLabel(items: readonly LabelItem[], live: boolean): string {
     if (control && units.size === 1) {
       const first = group[0];
       if (first.state === 'cancelled') return control[2];
-      return live || first.state === 'working' || first.state === 'incomplete' ? control[1] : first.title;
+      return (live && first.state !== 'failed') || first.state === 'working' || first.state === 'incomplete' ? control[1] : first.title;
     }
     if (control && group.some((item) => item.state !== 'complete')) return `${units.size} attempts to ${control[0]}`;
     return units.size === 1 ? words[kind][0] : words[kind][1].replace('%d', String(units.size));

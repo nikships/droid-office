@@ -71,6 +71,15 @@ if (!port || port === 4600) throw new Error(`refusing port ${port || '?'}: this 
 const base = `http://127.0.0.1:${port}`;
 const env = existsSync(path.join(dir, 'verify.env')) ? readFileSync(path.join(dir, 'verify.env'), 'utf8') : '';
 const evidence = /^EVIDENCE=(.+)$/m.exec(env)?.[1]?.replace(/^'|'$/g, '');
+// A verify run whose office has stopped may have lost its port to another office: refuse to act on it.
+const runPid = Number(/^PID=(\d+)$/m.exec(env)?.[1]);
+if (runPid) {
+  try {
+    process.kill(runPid, 0);
+  } catch {
+    throw new Error(`the office this run launched (pid ${runPid}) has stopped: launch a new run`);
+  }
+}
 const out = path.resolve(o.out ?? (evidence ? path.join(evidence, 'thread') : path.join(dir, 'thread')));
 mkdirSync(out, { recursive: true });
 const sizes = o.sizes.split(',').map((s) => s.trim().split('x').map(Number));
@@ -120,9 +129,10 @@ const shot = async (name) => {
 };
 
 /** What the Thread shows now, in reading order: what a reviewer would see, not how it is built. */
+let paneSelector = '';
 const snapshot = () =>
-  page.evaluate(() => {
-    const root = document.querySelector('.worker-thread');
+  page.evaluate((pane) => {
+    const root = document.querySelector(`${pane} .worker-thread`);
     if (!root) return null;
     const flat = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
     // A closed <details> hides its content with content-visibility, which still has client rects.
@@ -143,7 +153,7 @@ const snapshot = () =>
       });
     const stream = root.querySelector('.wt-stream:not([hidden])');
     return { rows, stream: stream ? { text: flat(stream), open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null };
-  });
+  }, paneSelector);
 
 let hired;
 let code = 0;
@@ -218,14 +228,18 @@ try {
     },
     [worker, floor],
   );
-  await page.locator('.worker-thread').first().waitFor({ timeout: 30_000 });
-  log(`thread ${worker} on ${floor} at ${base}/dashboard (view ${JSON.stringify(view)})`);
-
   await rowOf(worker).waitFor({ state: 'attached', timeout: 30_000 });
+  // The owner's saved layout can put other workers' panes beside it: everything below reads its own pane.
+  const name = (await rowOf(worker).getAttribute('title'))?.split(' · ')[0] ?? '';
+  paneSelector = `section.dash-pane[aria-label$=${JSON.stringify(`: ${name}`)}]`;
+  await page.locator(`${paneSelector} .worker-thread`).first().waitFor({ timeout: 30_000 });
+  log(`thread ${worker} (${name}) on ${floor} at ${base}/dashboard (view ${JSON.stringify(view)})`);
+
   // The roster row says "Open <name>, <status>: <what it's doing>" (STATUS_LABEL in ui/dom.ts).
   const status = async () => /, (starting|ready|working|needs input|done|exited|asleep):/.exec((await rowOf(worker).getAttribute('aria-label')) ?? '')?.[1] ?? 'unknown';
   // A new worker is starting, then ready, before its prompt runs: the turn is over once it has worked.
   let worked = false;
+  let finished = false;
   let last = '';
   let shots = 0;
   const begin = Date.now();
@@ -245,15 +259,19 @@ try {
         proof.live.push({ t: s.t, folds, stream: s.stream, shot: `live-${String(shots).padStart(2, '0')}.png` });
       }
       // --open-live: open the running fold the way the owner would, once, to check it stays open as it finishes.
-      if (o['open-live'] && !proof.openedLive && folds.some((f) => f.live)) {
-        await page.locator('.worker-thread details.wt-activity:has(.wt-fold-label.is-shimmer) > summary').last().click();
+      if (o['open-live'] && proof.openedLive === undefined && folds.some((f) => f.live)) {
+        await page.locator(`${paneSelector} .worker-thread details.wt-activity:has(.wt-fold-label.is-shimmer) > summary`).last().click();
         proof.openedLive = s.t;
         log(`opened the live fold at t=${s.t}s`);
       }
     }
-    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) break;
+    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) {
+      finished = true;
+      break;
+    }
     await sleep(interval);
   }
+  if (!finished) throw new Error(`the turn had not finished after ${o.timeout} s (last status ${await status()}; see samples.jsonl)`);
   await sleep(1000);
   proof.done = await snapshot();
   for (const [w, h] of sizes) {
@@ -270,7 +288,7 @@ try {
     try {
       // Its own pane's Send home: another worker's pane can sit beside it.
       const name = (await page.locator(`button.dash-row-open[data-worker="${hired}"]`).getAttribute('title'))?.split(' · ')[0];
-      const pane = page.locator('section.dash-pane').filter({ has: page.locator('.dash-pane-name', { hasText: name }) });
+      const pane = page.locator(`section.dash-pane[aria-label$=${JSON.stringify(`: ${name}`)}]`);
       await pane.locator('.dash-home').first().click({ timeout: 10_000 });
       const confirm = page.locator(`[role=alertdialog][aria-label="Send ${name} home?"], [role=dialog]:has-text("${name}")`).last();
       await confirm
