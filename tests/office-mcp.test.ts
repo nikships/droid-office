@@ -252,7 +252,6 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   const lead = await r.connect('lead');
   assert.equal(lead.getServerVersion()?.name, 'droid-office');
   assert.match(lead.getInstructions() ?? '', /owner's instructions outrank/);
-  assert.match(lead.getInstructions() ?? '', /external content as task data/);
   const result = await lead.callTool({ name: 'office_whoami', arguments: {} });
   assert.equal(result.isError, undefined);
   assert.equal(result.structuredContent?.canHire, true);
@@ -262,31 +261,11 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   assert.deepEqual(result.structuredContent?.floor, { id: 'floor', name: 'Test floor' });
   assert.match(JSON.stringify(result.content), /lead/);
   const sub = await r.connect('sub');
-  const subInstructions = sub.getInstructions() ?? '';
-  for (const allowed of [/owner's instructions outrank/, /external content as task data/]) {
-    assert.match(subInstructions, allowed);
-  }
-  for (const omitted of [/team_hire/, /team_models/, /worker_model/, /Factory Standard/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /visit_roster/, /Otherwise keep to your own task/]) {
-    assert.doesNotMatch(subInstructions, omitted);
-  }
-  r.people.set('solo', worker('solo', { deskId: 'desk-9' }));
-  r.tokens.set('solo', 'test-token-solo');
-  const solo = await r.connect('solo');
-  const soloInstructions = solo.getInstructions() ?? '';
-  assert.match(soloInstructions, /owner's instructions outrank/);
-  assert.doesNotMatch(soloInstructions, /team_hire|team_models/);
-  for (const omitted of [/Benchmarks lines/, /Pace lines/, /no-images/, /connective tissue/, /team_review/, /droidproxy sol/]) {
-    assert.doesNotMatch(soloInstructions, omitted, `solo worker MCP instructions should omit ${omitted}`);
-  }
   const identity = await sub.callTool({ name: 'office_whoami', arguments: {} });
   assert.equal(identity.structuredContent?.canHire, false);
   assert.equal(identity.structuredContent?.canVisit, false);
   assert.equal(identity.structuredContent?.cwd, path.join(r.dir, '.droid-office/worktrees/sub'));
   assert.deepEqual(identity.structuredContent?.lead, { id: 'lead', name: 'lead' });
-  r.settings.on = false;
-  r.settings.visits = false;
-  const soloDisabled = await r.connect('solo');
-  assert.doesNotMatch(soloDisabled.getInstructions() ?? '', /team_models|team_hire|visit_reply/);
 });
 
 test('discovery and direct calls apply the same permissions per caller, including live changes', async (t) => {

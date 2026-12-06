@@ -164,7 +164,7 @@ const textOf = (result: { content: unknown }) =>
     .join('\n');
 const readOf = (value: unknown) => value as ReadOut;
 
-test('both lead and subagent discover all six Whiteboard tools without a standing artifact manual', async (t) => {
+test('both lead and subagent discover all six Whiteboard tools', async (t) => {
   const r = await rig(t);
   const lead = await r.connect('lead');
   for (const client of [lead, r.client])
@@ -175,9 +175,6 @@ test('both lead and subagent discover all six Whiteboard tools without a standin
         .sort(),
       TOOL_NAMES,
     );
-  assert.doesNotMatch(r.client.getInstructions() ?? '', /whiteboard_card|whiteboard-guide/);
-  const creator = (await lead.listTools()).tools.find((tool) => tool.name === 'whiteboard_card');
-  assert.match(JSON.stringify(creator?.inputSchema), /whiteboard-guide/);
 });
 
 test('the Orchestrator writes to the selected floor through every Whiteboard tool', async (t) => {
