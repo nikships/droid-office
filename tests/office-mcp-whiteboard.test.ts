@@ -176,9 +176,10 @@ test('both lead and subagent discover all six Whiteboard tools and their complet
       TOOL_NAMES,
     );
   const instructions = r.client.getInstructions() ?? '';
-  for (const detail of ['reviewable screenshots', 'name its title and id', 'Read feedback', 'window.whiteboard', 'data-wb-id', '1280', 'Never put secrets', 'state.fields', 'Linked cards', 'board.json', 'whiteboard-guide'])
-    assert.ok(instructions.includes(detail), detail);
-  for (const detail of ['data-wb-ping="', 'pinged.<name>', 'data-wb-ping-state']) assert.ok(instructions.includes(detail), detail);
+  for (const detail of ['reviewable screenshots', 'name its title and id', 'Read feedback', 'Never put secrets', 'board.json', 'whiteboard-guide']) assert.ok(instructions.includes(detail), detail);
+  // Page API, anchors, pings and link behavior sit on the schemas, where the worker writes HTML or calls the tool.
+  const schemas = JSON.stringify((await r.client.listTools()).tools.filter((tool) => tool.name.startsWith('whiteboard_')));
+  for (const detail of ['window.whiteboard', 'data-wb-id', '1280px', 'state.fields', 'data-wb-ping=', 'data-wb-ping-state', 'pinged.<action>', 'Link broken']) assert.ok(schemas.includes(detail), detail);
 });
 
 test('the Orchestrator writes to the selected floor through every Whiteboard tool', async (t) => {
