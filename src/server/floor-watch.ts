@@ -226,7 +226,7 @@ export function buildOtherFloorWorkers(floor: FloorTreeContext & { workers: read
 
 export function formatOtherFloorWorkers(workers: readonly OtherFloorWorker[], verbose = true): string[] {
   if (!workers.length) return [];
-  const header = 'Other workers on floor (not in your team; call team_watch to follow):';
+  const header = 'Other workers on floor:';
   if (!verbose) {
     return [
       header,

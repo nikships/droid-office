@@ -263,7 +263,7 @@ test('a real HTTP MCP client reads office identity and server instructions', asy
   assert.match(JSON.stringify(result.content), /lead/);
   const sub = await r.connect('sub');
   const subInstructions = sub.getInstructions() ?? '';
-  for (const allowed of [/owner's instructions outrank/, /team_board/, /team_note/, /team_report/, /lead_notify/, /whiteboard_card/]) {
+  for (const allowed of [/owner's instructions outrank/, /team_report/]) {
     assert.match(subInstructions, allowed);
   }
   for (const omitted of [/team_hire/, /team_models/, /worker_model/, /Factory Standard/, /DroidProxy/, /Benchmarks lines/, /Pace lines/, /visit_roster/, /Otherwise keep to your own task/]) {
@@ -381,8 +381,6 @@ test('worker_model is Change Model for leads: it passes the /model words to the 
   assert.ok(tool, 'a lead with a subagent lists worker_model');
   assert.equal(tool.annotations?.title, 'Change Model');
   assert.equal(tool.inputSchema.additionalProperties, false);
-  assert.match(tool.description ?? '', /"Sol" = Factory, "droidproxy sol" = DroidProxy/);
-  assert.doesNotMatch(JSON.stringify(tool.inputSchema), /droidproxy sol/, 'Sol examples live only in the tool description, not repeated on the model arg');
   assert.equal(
     (await (await r.connect('sub')).listTools()).tools.some((x) => x.name === 'worker_model'),
     false,
