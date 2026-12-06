@@ -1,14 +1,14 @@
 import type { ThemeLuminous } from './types.js';
 
-/** Sakura Mist: placeholder ramp to be refined by Neon agent. */
+/** Sakura Mist: blossom pink hue-shifting through warm peach-pearl and sunlit pearl into twilight petal lavender. */
 export const SAKURA_MIST_LUMINOUS: ThemeLuminous = {
-  surface: '#140c12',
-  core: '#efacc0',
-  mid: '#f8bdd6',
-  hi: '#ffdff0',
-  mix: '#ffd5c2',
-  accent2: '#ffd1e0',
-  incandescent: '#fff6fa',
-  stop: '#fe577d',
-  stopHi: '#ff63a1',
+  surface: '#11090f',
+  core: '#f49ab8',
+  mid: '#ffbfa8',
+  hi: '#ffe3cf',
+  mix: '#e59eff',
+  accent2: '#b996f8',
+  incandescent: '#fff6f0',
+  stop: '#fb526b',
+  stopHi: '#ff78b4',
 };
