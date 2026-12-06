@@ -7,16 +7,24 @@ import kotlinx.serialization.Transient
 private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
 /**
- * The messages this phone sent to Droid's queue, held until the conversation shows them, as the web
- * holds them (src/shared/thread-queue.ts). Droid's own queue, read off its screen ([DroidQueue]), is
- * what the thread shows: these only fill in the whole text of a row Droid cut short, and stand in
- * for it while the screen can't be read.
+ * The messages this phone sent to Droid's pending lists (steering mid-turn, queued after-turn),
+ * held until the conversation shows them, as the web holds them (src/shared/thread-queue.ts).
+ * Droid's own screen ([DroidQueue]) is what the thread shows: these only fill in the whole text of
+ * a row Droid cut short, and stand in for it while the screen can't be read.
  */
 class ThreadQueue(saved: String? = null) {
     @Serializable
-    data class Prompt(val id: Int, val text: String, val hasImage: Boolean, val after: Long, val at: Long = 0) {
+    data class Prompt(
+        val id: Int,
+        val text: String,
+        val hasImage: Boolean,
+        val after: Long,
+        val at: Long = 0,
+        val group: String = "queued",
+    ) {
         /** When Droid's queue last showed it on the screen. */
         @Transient var seen: Long = 0
+        fun pendingGroup(): DroidQueue.Group = if (group == "steering") DroidQueue.Group.Steering else DroidQueue.Group.Queued
     }
 
     /** One message waiting for its turn, as the thread shows it. [preview] when only Droid's cut-short row is known. */
@@ -45,14 +53,36 @@ class ThreadQueue(saved: String? = null) {
 
     fun snapshot(): String = OfficeJson.encodeToString(Saved.serializer(), Saved(session, sequence, pending, consumed.toList()))
 
-    fun sent(text: String, hasImage: Boolean, after: Long = sequence, at: Long = nowMs()) {
-        pending = (pending + Prompt(++serial, text, hasImage, after, at)).takeLast(32)
+    fun sent(
+        text: String,
+        hasImage: Boolean,
+        after: Long = sequence,
+        at: Long = nowMs(),
+        group: DroidQueue.Group = DroidQueue.Group.Queued,
+    ) {
+        val groupName = if (group == DroidQueue.Group.Steering) "steering" else "queued"
+        pending = (pending + Prompt(++serial, text, hasImage, after, at, groupName)).takeLast(32)
     }
 
     /** Forgets every message here, after Droid's queue was cleared. */
     fun clear() {
         pending = emptyList()
         consumed.clear()
+    }
+
+    private fun receiptId(key: String): Int? = key.takeIf { it.startsWith("sent:") }?.substring(5)?.toIntOrNull()?.takeIf { it > 0 }
+
+    /** Drops only the exact local receipt (`sent:<id>`) after a confirmed delete or edit action. */
+    fun removeKey(key: String) {
+        val id = receiptId(key) ?: return
+        pending = pending.filterNot { it.id == id }
+        if (pending.isEmpty()) consumed.clear()
+    }
+
+    /** Moves only the exact local receipt (`sent:<id>`) into steering after a confirmed promote action. */
+    fun promoteKey(key: String, now: Long = nowMs()) {
+        val id = receiptId(key) ?: return
+        pending = pending.map { p -> if (p.id == id) p.copy(group = "steering", at = now).also { it.seen = 0 } else p }
     }
 
     fun sync(sessionId: String?, entries: List<ThreadEntry>): List<Prompt> {
@@ -119,15 +149,17 @@ class ThreadQueue(saved: String? = null) {
     }
 
     /**
-     * Factory's queued messages panel: what Droid's screen shows as sent mid-turn (steering, read at
-     * its next step) and, after it, what waits for the turn's end, each queued one with the whole
-     * text sent from here when this phone sent it.
+     * Factory's pending messages panel: what Droid's screen shows as sent mid-turn (steering, read at
+     * its next step) and, after it, what waits for the turn's end, each enriched with the whole text
+     * sent from here when this phone sent it.
      */
     data class Panel(val steering: List<Item>, val queued: List<Item>, val moreSteering: Int = 0, val moreQueued: Int = 0, val review: Boolean = false) {
         /** [index] is its place in its [group], from 0, as Droid's queue review counts it. */
         data class Item(val key: String, val group: DroidQueue.Group, val index: Int, val text: String, val hasImage: Boolean, val preview: Boolean, val more: Int)
         val items get() = steering + queued
-        val total get() = steering.size + queued.size + moreSteering + moreQueued
+        val steeringTotal get() = steering.size + moreSteering
+        val queuedTotal get() = queued.size + moreQueued
+        val total get() = steeringTotal + queuedTotal
         val isEmpty get() = total == 0
 
         companion object {
@@ -135,18 +167,97 @@ class ThreadQueue(saved: String? = null) {
         }
     }
 
-    /** [shown] split into Droid's groups: [droid] null when its screen doesn't say, so all that is known is what was queued from here. */
+    /** Reconciles both steering and queued rows off Droid's screen with local full-text receipts. */
     fun panel(droid: DroidQueue.PendingSnapshot?, now: Long = nowMs()): Panel {
-        val steering = droid?.steering.orEmpty().mapIndexed { i, p ->
-            Panel.Item("steer:$i:${p.row.text}", DroidQueue.Group.Steering, i, p.row.text, false, p.row.cut || p.row.more > 0, p.row.more)
+        if (droid == null) {
+            val steering = pending.filter { it.pendingGroup() == DroidQueue.Group.Steering }
+                .mapIndexed { i, p -> Panel.Item("sent:${p.id}", DroidQueue.Group.Steering, i, p.text, p.hasImage, false, 0) }
+            val queued = pending.filter { it.pendingGroup() == DroidQueue.Group.Queued }
+                .mapIndexed { i, p -> Panel.Item("sent:${p.id}", DroidQueue.Group.Queued, i, p.text, p.hasImage, false, 0) }
+            return Panel(steering, queued)
         }
-        val queued = shown(droid?.queued?.map { it.row }, now).mapIndexed { i, s ->
-            Panel.Item(s.key, DroidQueue.Group.Queued, i, s.text, s.hasImage, s.preview, s.more)
+        val used = HashSet<Int>()
+        val updated = pending.toMutableList()
+        val matchedIdx = IntArray(droid.items.size) { -1 }
+        fun matchesRow(row: DroidQueue.Row, p: Prompt): Boolean =
+            if (p.text.isNotEmpty()) DroidQueue.showsAs(row, p.text) else p.hasImage && IMAGE_ONLY_ROW.containsMatchIn(row.text)
+        // Pass 1: reserve same-group matches across the entire snapshot so a terminal-origin row in one
+        // group cannot steal a local receipt belonging to the other group.
+        droid.items.forEachIndexed { i, entry ->
+            val idx = updated.indexOfFirst { it.id !in used && it.pendingGroup() == entry.group && matchesRow(entry.row, it) }
+            if (idx >= 0) {
+                used += updated[idx].id
+                matchedIdx[i] = idx
+            }
         }
-        return Panel(steering, queued, droid?.moreSteering ?: 0, droid?.moreQueued ?: 0, droid?.reviewActive ?: false)
+        // Pass 2: match remaining rows across groups only when the receipt's original group has no
+        // collapsed overflow and the match is unique across both receipts and unmatched rows.
+        val unmatchedRows = droid.items.indices.filter { matchedIdx[it] < 0 }
+        for (i in unmatchedRows) {
+            val entry = droid.items[i]
+            val candidates = updated.indices.filter { idx ->
+                val p = updated[idx]
+                if (p.id in used) return@filter false
+                val orig = p.pendingGroup()
+                if ((orig == DroidQueue.Group.Steering && droid.moreSteering > 0) || (orig == DroidQueue.Group.Queued && droid.moreQueued > 0)) return@filter false
+                matchesRow(entry.row, p)
+            }
+            if (candidates.size != 1) continue
+            val candidateIdx = candidates[0]
+            val candidate = updated[candidateIdx]
+            val matchingRows = unmatchedRows.count { u -> matchesRow(droid.items[u].row, candidate) }
+            if (matchingRows != 1) continue
+            used += candidate.id
+            matchedIdx[i] = candidateIdx
+        }
+
+        val steeringRaw = ArrayList<Panel.Item>()
+        val queuedRaw = ArrayList<Panel.Item>()
+        droid.items.forEachIndexed { i, entry ->
+            val idx = matchedIdx[i]
+            val item = if (idx >= 0) {
+                val p = updated[idx]
+                val nextGroup = if (entry.group == DroidQueue.Group.Steering) "steering" else "queued"
+                val next = if (p.group != nextGroup) p.copy(group = nextGroup) else p
+                next.seen = now
+                updated[idx] = next
+                Panel.Item("sent:${next.id}", entry.group, 0, next.text, next.hasImage, false, 0)
+            } else {
+                val prefix = if (entry.group == DroidQueue.Group.Steering) "steer" else "droid"
+                Panel.Item("$prefix:$i:${entry.row.text}", entry.group, 0, entry.row.text, false, entry.row.cut || entry.row.more > 0, entry.row.more)
+            }
+            if (entry.group == DroidQueue.Group.Steering) steeringRaw += item else queuedRaw += item
+        }
+        pending = updated.filter { p ->
+            if (p.id in used) return@filter true
+            val g = p.pendingGroup()
+            if (g == DroidQueue.Group.Steering && droid.moreSteering > 0) return@filter true
+            if (g == DroidQueue.Group.Queued && droid.moreQueued > 0) return@filter true
+            now - maxOf(p.at, p.seen) < GRACE_MS
+        }
+        // Only append unshown local receipts when Droid isn't collapsing overflow for that group;
+        // otherwise those receipts are already counted in moreSteering / moreQueued.
+        for (p in pending) {
+            if (p.id in used) continue
+            val g = p.pendingGroup()
+            if (g == DroidQueue.Group.Steering && droid.moreSteering > 0) continue
+            if (g == DroidQueue.Group.Queued && droid.moreQueued > 0) continue
+            val item = Panel.Item("sent:${p.id}", g, 0, p.text, p.hasImage, false, 0)
+            if (g == DroidQueue.Group.Steering) steeringRaw += item else queuedRaw += item
+        }
+        if (pending.isEmpty()) consumed.clear()
+        return Panel(
+            steering = steeringRaw.mapIndexed { i, it -> it.copy(index = i) },
+            queued = queuedRaw.mapIndexed { i, it -> it.copy(index = i) },
+            moreSteering = droid.moreSteering,
+            moreQueued = droid.moreQueued,
+            review = droid.reviewActive,
+        )
     }
+
     companion object {
         /** How long a message sent to the queue shows without Droid's screen showing it: for Droid to draw it, or, once drained, for the conversation to pick it up. */
         const val GRACE_MS = 4_000L
+        private val IMAGE_ONLY_ROW = Regex("""^Image 1: (?:/|[A-Za-z]:[\\/]).+""")
     }
 }

@@ -182,7 +182,8 @@ export class WorkerHooks {
     // A message queued with Ctrl+Enter runs next, without a UserPromptSubmit of its own.
     if (w.queued > 0) {
       w.queued--;
-      w.sentQueue.shift();
+      const qi = w.sentQueue.findIndex((s) => s.group === 'queued');
+      if (qi >= 0) w.sentQueue.splice(qi, 1);
       this.context.nextTurn(w.info);
       return undefined;
     }

@@ -356,10 +356,53 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--th-lumen-hi) 26%, transparent);
 }
 
-/* Queued messages waiting their turn */
-.themed .wt-queued-message .wt-user-text {
-  border-color: color-mix(in srgb, var(--th-lumen-hi) 36%, transparent);
-  background: color-mix(in srgb, var(--th-lumen-surface, var(--bg)) 60%, transparent);
+/* Pending steering & queued messages tray: frosted luminous glass matching the composer */
+.themed .wt-composer > .wt-queued {
+  border-radius: 20px;
+  border-color: color-mix(in srgb, var(--th-lumen-hi) 22%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--bg)) 86%, transparent);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #ffffff) 8%, transparent),
+    0 12px 30px rgba(0, 0, 0, 0.36);
+}
+.themed .wt-queue-group + .wt-queue-group,
+.themed .wt-queued-foot {
+  border-top-color: color-mix(in srgb, var(--th-lumen-hi) 14%, transparent);
+}
+.themed .wt-queue-group.is-steering .wt-queue-badge {
+  color: var(--th-lumen-hi, var(--accent));
+}
+.themed .wt-queue-group.is-steering .wt-queue-count {
+  background: color-mix(in srgb, var(--th-lumen-core) 22%, transparent);
+  color: var(--th-lumen-incandescent, var(--text));
+}
+.themed .wt-queue-marker.is-steering {
+  background: linear-gradient(180deg, var(--th-lumen-core), var(--th-lumen-hi));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--th-lumen-core) 45%, transparent);
+}
+.themed .wt-queue-group.is-queued .wt-queue-count,
+.themed .wt-queue-marker.is-queued,
+.themed .wt-queue-tag {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.themed .wt-queued-message:hover,
+.themed .wt-queued-message:focus-within {
+  background: color-mix(in srgb, var(--th-lumen-hi) 8%, transparent);
+}
+.themed .wt-queue-action.wt-queue-promote {
+  border-color: color-mix(in srgb, var(--th-lumen-hi) 26%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-core) 12%, transparent);
+  color: var(--text);
+}
+.themed .wt-queue-action.wt-queue-promote:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi) 56%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-core) 22%, transparent);
+  color: var(--th-lumen-incandescent, var(--text));
+}
+.themed .wt-queued-foot {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--bg)) 45%, transparent);
 }
 
 /* Reduced motion & companion Motion: Still — preserve static luminous rim, stop animation */

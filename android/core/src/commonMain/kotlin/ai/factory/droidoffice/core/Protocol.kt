@@ -623,13 +623,14 @@ object ClientMsg {
     }
 
     /** Send now, remove, or clear Droid's pending messages; index is 1-based when one item is chosen. */
-    fun queueAction(workerId: String, action: String, index: Int? = null, group: String? = null, text: String? = null) = obj("worker.queue") {
+    fun queueAction(workerId: String, action: String, index: Int? = null, group: String? = null, text: String? = null, requestId: String? = null) = obj("worker.queue") {
         require(action == "promote" || action == "delete" || action == "clear")
         put("workerId", workerId)
         put("action", action)
         index?.let { put("index", it) }
         group?.let { put("group", it) }
         text?.let { put("text", it) }
+        requestId?.let { put("requestId", it) }
     }
 
     /**

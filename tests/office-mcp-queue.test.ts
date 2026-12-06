@@ -137,3 +137,26 @@ test('detectBlockingTool flags watch commands immediately and long-running tools
     reason: 'long_running',
   });
 });
+
+test('resolveWorkerQueue preserves overflowed receipts without double-counting or cross-group theft', () => {
+  const rows = droidBoxRows(['   Steering messages:', '   Shared prefix…', '   Queued messages:', '   Visible queued 1', '   +1 more queued item', '   Ctrl+R to modify queue   Ctrl+G to pull top   Ctrl+X to clear queue']);
+  const res = resolveWorkerQueue({
+    outbox: [],
+    sent: [
+      { id: 1, text: 'Visible queued 1', group: 'queued', at: 1_000 },
+      { id: 2, text: 'Shared prefix with hidden queued details', group: 'queued', at: 1_100 },
+    ],
+    inFlight: [],
+    rows,
+    now: 2_000,
+  });
+  assert.equal(res.count, 3);
+  assert.equal(res.items.length, 2);
+  // Terminal-origin steering row must NOT steal the hidden queued receipt behind +1 more queued item.
+  assert.equal(res.items[0].delivery, 'steering');
+  assert.equal(res.items[0].text, 'Shared prefix');
+  assert.equal(res.items[0].preview, true);
+  // Hidden queued receipt is retained in keptSent without inflating items/count.
+  assert.equal(res.keptSent.length, 2);
+  assert.equal(res.keptSent[1].group, 'queued');
+});

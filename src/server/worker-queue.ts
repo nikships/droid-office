@@ -174,12 +174,33 @@ export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue 
   let keptSent = clonedSent;
   if (droid) {
     const used = new Set<SentPendingMessage>();
+    const matchedByRow = new Array<SentPendingMessage | undefined>(droid.items.length);
     for (let d = 0; d < droid.items.length; d++) {
       const row = droid.items[d];
       const exactGroup = clonedSent.find((it) => !used.has(it) && it.group === row.group && showsAs(row, it.text));
-      const matched = exactGroup ?? clonedSent.find((it) => !used.has(it) && showsAs(row, it.text));
+      if (exactGroup) {
+        used.add(exactGroup);
+        matchedByRow[d] = exactGroup;
+      }
+    }
+    const unmatchedRows = droid.items.map((row, d) => ({ row, d })).filter(({ d }) => !matchedByRow[d]);
+    for (const { row, d } of unmatchedRows) {
+      const candidates = clonedSent.filter((it) => {
+        if (used.has(it)) return false;
+        if ((it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0)) return false;
+        return showsAs(row, it.text);
+      });
+      if (candidates.length !== 1) continue;
+      const candidate = candidates[0];
+      const matchingRows = unmatchedRows.filter((u) => showsAs(u.row, candidate.text));
+      if (matchingRows.length !== 1) continue;
+      used.add(candidate);
+      matchedByRow[d] = candidate;
+    }
+    for (let d = 0; d < droid.items.length; d++) {
+      const row = droid.items[d];
+      const matched = matchedByRow[d];
       if (matched) {
-        used.add(matched);
         matched.seen = now;
         matched.group = row.group;
       }
@@ -194,9 +215,14 @@ export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue 
         ...(matched ? { sentId: matched.id } : {}),
       });
     }
-    keptSent = clonedSent.filter((it) => used.has(it) || inFlightTexts.has(it.text) || (it.seen === undefined && now - it.at < QUEUE_GRACE_MS));
+    keptSent = clonedSent.filter((it) => {
+      if (used.has(it) || inFlightTexts.has(it.text)) return true;
+      if ((it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0)) return true;
+      return it.seen === undefined && now - it.at < QUEUE_GRACE_MS;
+    });
     for (const it of keptSent) {
       if (used.has(it) || inFlightTexts.has(it.text)) continue;
+      if ((it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0)) continue;
       resolved.push({
         index: resolved.length + 1,
         text: it.text,

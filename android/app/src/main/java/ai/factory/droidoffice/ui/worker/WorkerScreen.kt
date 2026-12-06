@@ -591,15 +591,37 @@ fun WorkerScreen(
                     queuePanel = queuePanel,
                     onQueueAction = if (connected && !cloud && !worker.isShell && data.threadActions) { action, item ->
                         val kind = if (action == "edit") "delete" else action
-                        val sent = connection.send(ClientMsg.queueAction(
+                        val reqId = "q-${workerNowMillis()}-${item.index}"
+                        val payload = ClientMsg.queueAction(
                             workerId,
                             kind,
                             index = item.index + 1,
                             group = item.group.name.lowercase(),
-                            text = item.text.takeUnless { item.preview },
-                        ))
-                        if (sent && action == "edit") composerFill = item.text
-                        if (!sent) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
+                            text = item.text.takeIf { !item.preview && it.isNotEmpty() },
+                            requestId = reqId,
+                        )
+                        scope.launch {
+                            val result = connection.actionConfirmed(reqId, payload)
+                            if (result?.ok == true) {
+                                when (action) {
+                                    "edit" -> {
+                                        queueState.removeKey(item.key)
+                                        queueRevision++
+                                        composerFill = item.text
+                                    }
+                                    "delete" -> {
+                                        queueState.removeKey(item.key)
+                                        queueRevision++
+                                    }
+                                    "promote" -> {
+                                        queueState.promoteKey(item.key)
+                                        queueRevision++
+                                    }
+                                }
+                            } else {
+                                snackbar.showSnackbar(result?.error ?: "Couldn't reach the office. The queue is unchanged.")
+                            }
+                        }
                     } else null,
                     onSent = { prompt, queue ->
                         sent++
