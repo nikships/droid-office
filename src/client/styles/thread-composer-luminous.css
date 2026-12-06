@@ -40,10 +40,12 @@
   background: var(--th-lumen-bloom-gradient);
   background-size: 220% 220%;
   filter: blur(16px);
-  opacity: 0.16;
+  opacity: 0.18;
   pointer-events: none;
   transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1), filter 300ms cubic-bezier(0.22, 1, 0.36, 1), inset 300ms cubic-bezier(0.22, 1, 0.36, 1);
-  animation: wt-lumen-idle-breath 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation:
+    wt-lumen-idle-breath 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    wt-lumen-aurora-drift 14s ease-in-out infinite;
 }
 
 /* Crisp thin spectral perimeter rim */
@@ -59,40 +61,50 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  opacity: 0.38;
+  opacity: 0.40;
   pointer-events: none;
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: wt-lumen-aurora-drift 14s ease-in-out infinite;
 }
 
 /* Hover: subtle invitation before focus */
 .themed .wt-compose-shell:hover::before {
-  opacity: 0.28;
+  opacity: 0.30;
+  animation:
+    wt-lumen-hover-breath 4.4s cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    wt-lumen-aurora-drift 11s ease-in-out infinite;
 }
 .themed .wt-compose-shell:hover::after {
-  opacity: 0.62;
+  opacity: 0.64;
+  animation: wt-lumen-aurora-drift 11s ease-in-out infinite;
 }
 
-/* Focused / Drafting: presence gathers, glow tightens & brightens */
+/* Focused / Drafting: presence gathers with calm breathing and unhurried hue drift */
 .themed .wt-compose-shell:focus-within::before {
   inset: -3px;
-  opacity: 0.54;
+  opacity: 0.52;
   filter: blur(15px);
-  animation: none;
+  animation:
+    wt-lumen-focus-breath 4s cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    wt-lumen-aurora-drift 9s ease-in-out infinite;
 }
 .themed .wt-compose-shell:focus-within::after {
-  opacity: 0.96;
+  opacity: 0.94;
+  animation: wt-lumen-aurora-drift 9s ease-in-out infinite;
 }
 
-/* Thinking / Working: calm aurora drift along the perimeter */
+/* Thinking / Working: livelier aurora drift and soft pulse along the perimeter */
 .themed .wt-composer[data-lumen-state="thinking"] .wt-compose-shell::before {
   inset: -4px;
   opacity: 0.66;
   filter: blur(19px);
-  animation: wt-lumen-aurora-drift 5.2s linear infinite;
+  animation:
+    wt-lumen-thinking-breath 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    wt-lumen-aurora-drift 4.8s linear infinite;
 }
 .themed .wt-composer[data-lumen-state="thinking"] .wt-compose-shell::after {
   opacity: 1;
-  animation: wt-lumen-aurora-drift 5.2s linear infinite;
+  animation: wt-lumen-aurora-drift 4.8s linear infinite;
 }
 
 /* Ready / Answered: energy recedes promptly so the response leads */
@@ -104,6 +116,7 @@
 }
 .themed .wt-composer[data-lumen-state="ready"] .wt-compose-shell::after {
   opacity: 0.28;
+  animation: none;
   transition-duration: 240ms;
 }
 
@@ -111,10 +124,11 @@
 .themed .wt-composer.dropping .wt-compose-shell::before {
   opacity: 0.72;
   filter: blur(20px);
-  animation: none;
+  animation: wt-lumen-aurora-drift 4.8s linear infinite;
 }
 .themed .wt-composer.dropping .wt-compose-shell::after {
   opacity: 1;
+  animation: wt-lumen-aurora-drift 4.8s linear infinite;
 }
 
 /* Disabled composer stays quiet */
@@ -128,8 +142,23 @@
 }
 
 @keyframes wt-lumen-idle-breath {
-  0%, 100% { opacity: 0.12; filter: blur(15px); }
-  50% { opacity: 0.23; filter: blur(18px); }
+  0%, 100% { opacity: 0.13; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes wt-lumen-hover-breath {
+  0%, 100% { opacity: 0.24; }
+  50% { opacity: 0.36; }
+}
+
+@keyframes wt-lumen-focus-breath {
+  0%, 100% { opacity: 0.44; }
+  50% { opacity: 0.58; }
+}
+
+@keyframes wt-lumen-thinking-breath {
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 0.72; }
 }
 
 @keyframes wt-lumen-aurora-drift {
