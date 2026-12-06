@@ -170,4 +170,5 @@ body.themed { background: transparent; }
   --wt-input-focus: var(--th-focus);
   background: transparent;
 }
+.themed .wt-compose-box { background: color-mix(in srgb, var(--bg) 52%, var(--surface-raised)); }
 .themed :is(.wt-latest, .wt-search, .wt-mermaid-menu) { background: var(--th-pop); backdrop-filter: blur(20px) saturate(1.5); }
