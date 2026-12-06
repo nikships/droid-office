@@ -74,7 +74,7 @@ export function threadRows() {
       group(
         'Tools & thinking',
         card('Work between replies', {
-          desc: desc('The tool calls and thoughts a worker runs between its messages. Folded, each stretch is one line you can open. Work still running, or waiting on you, stays open.'),
+          desc: desc('The tool calls and thoughts a worker runs between its messages. Folded, each stretch is one line you can open, and work still running says what it is doing on that line. Work waiting on you stays open.'),
           control: work.row,
         }),
         card('Tool steps', {

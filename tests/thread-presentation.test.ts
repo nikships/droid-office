@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { latestThreadPlan, presentThread, type ThreadRow } from '../src/shared/thread-presentation.js';
+import { activityLiveLabel, latestThreadPlan, presentThread, type ThreadRow } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 
 // Shapes observed in Byte's real local session, also shown in the owner's Android capture.
@@ -182,4 +182,19 @@ test('todo updates feed latestThreadPlan without attaching inline plans to trans
       { done: false, active: false, text: 'Run checks' },
     ],
   );
+});
+
+test('a running stretch folds into one present-tense line that turns past tense once it finishes', () => {
+  const entries = [tool('e1', 'Execute', { summary: 'Build' }), tool('e2', 'Execute', { summary: 'Test' }), tool('r3', 'Read', { file_path: '/repo/a.ts' }), tool('e4', 'Execute', { summary: 'Lint' }, { output: undefined })];
+  const live = presentThread(entries, true)[0];
+  assert.ok(live.kind === 'activity' && live.live);
+  assert.equal(activityLiveLabel(live.blocks), 'Running 3 commands · Reading a file');
+  const done = presentThread([...entries.slice(0, 3), { ...entries[3], output: 'Done' }], false)[0];
+  assert.ok(done.kind === 'activity' && !done.live);
+  assert.equal(done.label, 'Ran 3 commands · Read a file');
+  // Edits count the files they touch, live as they do once done.
+  const edits = presentThread([tool('d1', 'Edit', { file_path: '/repo/a.ts' }), tool('d2', 'Edit', { file_path: '/repo/a.ts' }), tool('d3', 'Create', { file_path: '/repo/b.ts' }, { output: undefined })], true)[0];
+  assert.ok(edits.kind === 'activity');
+  assert.equal(activityLiveLabel(edits.blocks), edits.label.replace('Edited', 'Editing').replace('Created', 'Creating'));
+  assert.equal(activityLiveLabel([]), 'Thinking');
 });

@@ -10,7 +10,7 @@ import { todoItems } from './todos.js';
 import type { ThreadEntry } from './worker-thread.js';
 
 export type { ThreadDiffLine, ThreadDiffSpan, ThreadFileChange, ThreadFileText } from './thread-diff.js';
-export { activityState } from './thread-presentation/activity.js';
+export { activityLiveLabel, activityState } from './thread-presentation/activity.js';
 export { threadList, threadToolName, threadToolPath } from './thread-presentation/format.js';
 export { detailedThreadAction, threadAction } from './thread-presentation/tool-actions.js';
 export { IMAGE_PLACEHOLDER, threadArguments, threadArgumentsText, threadOutputText } from './thread-presentation/tool-entry.js';

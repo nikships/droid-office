@@ -1,6 +1,6 @@
 import type { WorkerInfo } from '../../../shared/protocol';
 import { isBusy } from '../../../shared/status';
-import type { ThreadBlock, ThreadRow } from '../../../shared/thread-presentation';
+import { activityLiveLabel, type ThreadBlock, type ThreadRow } from '../../../shared/thread-presentation';
 import { thoughtLabel } from '../../../shared/thread-status';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import { withToken } from '../../token';
@@ -65,10 +65,10 @@ export function createRowRenderer(deps: RowRendererDeps) {
     );
   };
 
-  /** A finished stretch of work as one disclosure: its summary line, and the steps inside. */
+  /** A stretch of work as one disclosure: its summary line, and the steps inside. A running stretch says what it's doing now. */
   const foldActivity = (node: HTMLElement, row: Extract<ThreadRow, { kind: 'activity' }>, toggles: ReadonlyMap<string, boolean>) => {
-    const label = row.label;
-    const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-fold-label', {}, label), chevron());
+    const label = row.live ? activityLiveLabel(row.blocks) : row.label;
+    const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-fold-label', { class: row.live ? 'is-shimmer' : '' }, label), chevron());
     const details = h('details.wt-activity', { 'data-disclosure': `fold:${row.id}` }, summary, h('div.wt-activity-body', {}, ...node.childNodes));
     details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${label}`));
     node.append(setDisclosureOpen(details, toggles.get(`fold:${row.id}`) ?? false));
@@ -112,8 +112,8 @@ export function createRowRenderer(deps: RowRendererDeps) {
         node.hidden = true;
         return node;
       }
-      // The live stretch and one the worker is asking in stay as steps; the fold is for work that is done.
-      return work === 'fold' && !row.live && !asking ? foldActivity(node, row, toggles) : node;
+      // A stretch the worker is asking in stays as steps so the question shows; running work folds too.
+      return work === 'fold' && !asking ? foldActivity(node, row, toggles) : node;
     }
 
     node.classList.add(row.role, row.kind === 'message' ? 'text' : 'notice');

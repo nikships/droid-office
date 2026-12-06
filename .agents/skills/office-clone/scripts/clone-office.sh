@@ -179,13 +179,28 @@ while IFS=$'\t' read -r -u 3 id from to; do
 done 3<<<"$MAP"
 fi
 
+# Droid in the clone runs as the owner: a copy of their Droid settings (custom and DroidProxy models,
+# defaults, favorites) and DroidProxy's control file, so the hire picker offers the same models. The
+# copies keep the office's own writes (DroidProxy model sync, bundled skills) out of the owner's files.
+# Droid's WorkOS login is never copied: refreshing a copied token would rotate the owner's out.
+mkdir -p "$DEST/home/.factory" "$DEST/home/.droidproxy"
+chmod 700 "$DEST/home/.factory" "$DEST/home/.droidproxy"
+for f in .factory/settings.json .droidproxy/control.json; do
+  if [[ -f "$REAL_HOME/$f" ]]; then cp "$REAL_HOME/$f" "$DEST/home/$f" && chmod 600 "$DEST/home/$f"; fi
+done
+
 # HOME is the scratch home: the office always adds a Home floor there, and the owner's real one holds
-# their workers. gh and git keep the owner's sign-in, so the boards read the real forge; the
-# Whiteboard renderer uses the owner's downloaded Chromium. %q keeps any path a single word.
+# their workers (the owner's office folder can be their home itself, so a real HOME would resume their
+# live workers). gh and git keep the owner's sign-in, so the boards read the real forge; the
+# Whiteboard renderer uses the owner's downloaded Chromium. Droid signs in with the office's Factory
+# key, read when the clone starts rather than written into start.sh. %q keeps any path a single word.
 {
   echo '#!/usr/bin/env bash'
   printf 'cd %q\n' "$CHECKOUT"
   printf 'export HOME=%q\n' "$DEST/home"
+  printf 'FACTORY_JSON=%q\n' "$DEST/office/.droid-office/factory.json"
+  echo 'if [[ -z "${FACTORY_API_KEY:-}" && -f "$FACTORY_JSON" ]]; then FACTORY_API_KEY=$(node -e '\''try { process.stdout.write(String(require(process.argv[1]).key ?? "")) } catch {}'\'' "$FACTORY_JSON"); fi'
+  echo 'if [[ -n "${FACTORY_API_KEY:-}" ]]; then export FACTORY_API_KEY; else unset FACTORY_API_KEY; echo "start.sh: the office has no Factory key (connect Factory in Settings, or set FACTORY_API_KEY): Droid workers in this clone are signed out" >&2; fi'
   printf 'export GH_CONFIG_DIR=%q\n' "${GH_CONFIG_DIR:-$REAL_HOME/.config/gh}"
   printf 'export GIT_CONFIG_GLOBAL=%q\n' "$REAL_HOME/.gitconfig"
   printf 'export DROID_OFFICE_BROWSERS_PATH=%q\n' "$BROWSERS"
