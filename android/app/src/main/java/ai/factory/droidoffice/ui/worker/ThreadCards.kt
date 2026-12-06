@@ -1308,7 +1308,7 @@ private fun OfficeMcpCard(a: ThreadModelAction, c: Cards, nested: Boolean) {
                             .clip(RoundedCornerShape(6.dp))
                             .background(color.copy(alpha = 0.12f))
                             .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
-                            .then(if (prUrl != null) Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(prUrl) } } else Modifier)
+                            .then(if (prUrl != null) Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(prUrl) }.let {} } else Modifier)
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                     ) {
                         Text(label, style = LocalOfficeType.current.monoBody.copy(fontSize = 11.sp, color = color), maxLines = 1)

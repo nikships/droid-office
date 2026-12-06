@@ -437,8 +437,11 @@ private fun McpServerCard(
                             enabled = connected,
                             tag = Tags.Worker.mcpAuthStart(server.name),
                         ) {
-                            if (authUrl != null) runCatching { uri.openUri(authUrl) }
-                            else onAuthAction("start", null)
+                            if (authUrl != null) {
+                                runCatching { uri.openUri(authUrl) }.let {}
+                            } else {
+                                onAuthAction("start", null)
+                            }
                         }
                     }
                     if (authUrl != null) {
