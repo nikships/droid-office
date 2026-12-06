@@ -150,7 +150,8 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   box.addEventListener('click', (event) => {
     if (!input.disabled && event.target instanceof Element && !event.target.closest('button, .pimgs, textarea')) input.focus();
   });
-  const form = h('form.wt-composer', {}, mentionMenu, slashMenu, deps.sidePanel, file, queuePanel.element, box);
+  const shell = h('div.wt-compose-shell', {}, box);
+  const form = h('form.wt-composer', { 'data-lumen-state': 'idle', 'data-has-draft': 'false' }, mentionMenu, slashMenu, deps.sidePanel, file, queuePanel.element, shell);
   if (!ctx.readOnly) images.dropZone(form);
 
   const clearDraft = () => {
@@ -267,6 +268,9 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     }
   });
 
+  let wasThinking = false;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+
   const updateControls = () => {
     const worker = ctx.worker();
     const broken = worker.cloud?.error;
@@ -281,8 +285,28 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     }
     attach.disabled = input.disabled;
     const busy = isBusy(worker.status);
+    const thinking = busy || sending;
+    const hasDraft = Boolean(input.value.trim() || images.ids().length);
+    form.dataset.hasDraft = String(hasDraft);
+    if (thinking) {
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = undefined;
+      }
+      form.dataset.lumenState = 'thinking';
+    } else if (wasThinking) {
+      form.dataset.lumenState = 'ready';
+      if (readyTimer) clearTimeout(readyTimer);
+      readyTimer = setTimeout(() => {
+        readyTimer = undefined;
+        if (form.dataset.lumenState === 'ready') form.dataset.lumenState = 'idle';
+      }, 320);
+    } else if (!readyTimer) {
+      form.dataset.lumenState = 'idle';
+    }
+    wasThinking = thinking;
     send.disabled = input.disabled;
-    send.hidden = (busy || waiting) && !input.value.trim() && !images.ids().length;
+    send.hidden = (busy || waiting) && !hasDraft;
     // Factory holds a cloud worker's message until its turn is over: there's nothing to steer with.
     queue.hidden = !busy || ctx.cloud;
     queue.disabled = input.disabled || !canQueueSlash(draftText()) || queuePanel.busy();
@@ -342,6 +366,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       );
     },
     dispose: () => {
+      if (readyTimer) clearTimeout(readyTimer);
       assist.dispose();
       detachQuote?.();
       images.discard();
