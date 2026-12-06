@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { PROMPTS, PROMPT_IDS, PROMPT_MAX, fillPrompt, floorHint, hideOfficeText, placeholders, promptText, withoutReminders, workerMessageVars } from '../src/shared/prompts.js';
+import { PROMPTS, PROMPT_IDS, fillPrompt, floorHint, hideOfficeText, placeholders, promptText, withoutReminders, workerMessageVars } from '../src/shared/prompts.js';
 import { OfficePrompts, officePrompt, type PromptSource } from '../src/server/prompts.js';
 import type { AgentChoice, PromptsState } from '../src/shared/protocol.js';
 
@@ -39,13 +39,13 @@ test('retired kiosk and healing prompts cannot return through saved custom promp
   const custom = Object.fromEntries([...retired, 'office.namer', 'whiteboard.ping'].map((id) => [id, { text: `custom ${id}`, by: 'owner', at: 1 }]));
   writeFileSync(path.join(dir, 'prompts.json'), JSON.stringify({ custom }));
   const prompts = new OfficePrompts(dir, () => {});
-  assert.deepEqual(Object.keys(prompts.state().custom).sort(), ['office.namer', 'whiteboard.ping']);
+  assert.deepEqual(Object.keys(prompts.state().custom), []);
   for (const id of retired) {
     assert.ok(!PROMPT_IDS.some((offered) => offered === id));
     assert.equal(prompts.setPrompt(id, 'bring it back', 'owner'), 'Unknown prompt');
   }
-  assert.equal(prompts.text('office.namer'), 'custom office.namer');
-  assert.equal(prompts.text('whiteboard.ping'), 'custom whiteboard.ping');
+  assert.equal(prompts.text('office.namer'), PROMPTS['office.namer'].text);
+  assert.equal(prompts.text('whiteboard.ping'), PROMPTS['whiteboard.ping'].text);
 });
 
 test('worker deliveries separate sender text from office guidance without reinterpreting its contents', () => {
@@ -64,55 +64,37 @@ test('worker deliveries separate sender text from office guidance without reinte
   assert.equal(officePrompt(source, 'visit.tell', vars), `Pixel says ${text}`, 'custom templates still receive the raw text');
 });
 
-test('a rewritten prompt is kept, used, and put back to the default', (t) => {
+test('prompts reject rewrites and use the shipped text', (t) => {
   const dir = scratch(t);
   const told: PromptsState[] = [];
   const book = new OfficePrompts(dir, (s) => told.push(s));
-  assert.equal(book.setPrompt('issue.work', 'Just do #{{number}}\r\n', 'Ada'), undefined);
-  assert.equal(book.text('issue.work'), 'Just do #{{number}}');
-  assert.equal(book.state().custom['issue.work']?.by, 'Ada');
-  assert.equal(told.length, 1);
-
-  // It's there after a restart.
-  const again = new OfficePrompts(dir, () => {});
-  assert.equal(officePrompt(again, 'issue.work', { number: 4 }), 'Just do #4');
-
-  // The default's own text, or null, puts the default back.
-  assert.equal(book.setPrompt('issue.work', PROMPTS['issue.work'].text, 'Ada'), undefined);
-  assert.equal(book.state().custom['issue.work'], undefined);
-  book.setPrompt('pull.review', 'Look at it', 'Ada');
-  assert.equal(book.setPrompt('pull.review', null, 'Grace'), undefined);
-  assert.equal(book.text('pull.review'), PROMPTS['pull.review'].text);
-
-  // Empty only where empty means "send nothing"; never too long, never an unknown prompt.
-  assert.match(book.setPrompt('issue.work', '  ', 'Ada') ?? '', /can’t be empty/);
-  assert.equal(book.setPrompt('issue.ask', '', 'Ada'), undefined);
-  assert.equal(book.text('issue.ask'), '');
-  assert.match(book.setPrompt('issue.work', 'x'.repeat(PROMPT_MAX + 1), 'Ada') ?? '', /at most/);
+  for (const id of PROMPT_IDS) {
+    assert.match(book.setPrompt(id, 'rewritten', 'Ada') ?? '', /read-only/);
+    assert.equal(book.text(id), PROMPTS[id].text);
+  }
+  assert.equal(told.length, 0);
   assert.match(book.setPrompt('nope', 'x', 'Ada') ?? '', /Unknown prompt/);
   assert.match(book.setPrompt('constructor', 'x', 'Ada') ?? '', /Unknown prompt/);
   assert.equal(promptText(book.state().custom, 'office.namer'), PROMPTS['office.namer'].text);
 });
 
-test('an update at a new prompts epoch resets a saved worker.system once and keeps everything else', (t) => {
+test('saved rewrites reset to shipped prompts and preserve the default worker', (t) => {
   const dir = scratch(t);
   const file = path.join(dir, 'prompts.json');
   const old = { text: 'old \u2014 never built-in Task or CLI subagents', by: 'Ada', at: 1 };
-  writeFileSync(file, JSON.stringify({ custom: { 'worker.system': old, 'issue.work': { text: 'Do #{{number}}', by: 'Ada', at: 2 } }, agent: { model: 'opus', by: 'Ada', at: 3 } }));
+  writeFileSync(file, JSON.stringify({ epoch: 1, custom: { 'worker.system': old, 'orchestrator.system': old, 'issue.work': { text: 'Do #{{number}}', by: 'Ada', at: 2 } }, agent: { model: 'opus', by: 'Ada', at: 3 } }));
 
   const book = new OfficePrompts(dir, () => {});
   assert.equal(book.text('worker.system'), PROMPTS['worker.system'].text);
   assert.equal(book.state().custom['worker.system'], undefined);
-  assert.equal(book.text('issue.work'), 'Do #{{number}}');
+  assert.equal(book.text('orchestrator.system'), PROMPTS['orchestrator.system'].text);
+  assert.equal(book.text('issue.work'), PROMPTS['issue.work'].text);
   assert.deepEqual(book.agent(), { model: 'opus' });
   const stamped = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(typeof stamped.epoch, 'number');
-  assert.equal(stamped.custom['worker.system'], undefined);
+  assert.deepEqual(stamped.custom, {});
   assert.equal(stamped.agent.model, 'opus');
 
-  // A rewrite after the update sticks across restarts.
-  assert.equal(book.setPrompt('worker.system', 'Fresh rewrite', 'Ada'), undefined);
-  assert.equal(new OfficePrompts(dir, () => {}).text('worker.system'), 'Fresh rewrite');
+  assert.equal(new OfficePrompts(dir, () => {}).text('worker.system'), PROMPTS['worker.system'].text);
 });
 
 test('the default worker is checked before it is kept, and one the office can no longer start is forgotten', (t) => {

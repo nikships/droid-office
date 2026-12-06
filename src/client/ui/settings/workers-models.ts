@@ -9,7 +9,7 @@ import { hiddenModelSettings } from '../hidden-models';
 import { disclosure, field, toggle as kitToggle } from '../kit';
 import { agentFields, modelBadge, officeChoice } from '../models';
 import { newOrchestratorConversation } from '../orchestrator';
-import { openPromptEditor, rewrittenPrompts } from '../prompts';
+import { openPromptEditor } from '../prompts';
 import { subagentModelPicker } from '../subagent-models';
 import { workerLabelSettings } from '../worker-labels';
 import { card, choiceLabel, desc, group, nest, radios, subagentSettings, toggle, type OfficeSettings } from './helpers';
@@ -163,12 +163,11 @@ export function workersRows(net: Net, onHireForSetup?: () => void) {
   setupHire.addEventListener('click', () => onHireForSetup?.());
   net.send({ t: 'worktreeSetup.get' });
 
-  // Every prompt the office writes for workers, subagents and visits included, in one editor.
-  const promptsOpen = h('button.btn.sm', { type: 'button', onclick: () => openPromptEditor(net) }, 'Edit prompts…');
+  // Every prompt the office writes for workers, subagents and visits included.
+  const promptsOpen = h('button.btn.sm', { type: 'button', onclick: () => openPromptEditor(net) }, 'View prompts…');
   const promptsNote = desc();
   const paintPrompts = () => {
-    const n = rewrittenPrompts();
-    promptsNote.textContent = `What the office tells workers for you: handoffs, reviews, subagent briefs, visits and the sign writer. ${n ? `${n} rewritten.` : 'All as the office wrote them.'}`;
+    promptsNote.textContent = 'What the office tells workers for you: handoffs, reviews, subagent briefs, visits and the sign writer.';
   };
   paintPrompts();
 
@@ -536,11 +535,11 @@ export function orchestratorRows(net: Net) {
   });
   const orcReset = h('button.btn.sm', { type: 'button', onclick: () => newOrchestratorConversation(net) }, 'New conversation…');
   const orcResetNote = desc();
-  const orcBrief = h('button.btn.sm', { type: 'button', onclick: () => openPromptEditor(net, 'orchestrator.system') }, 'Edit brief…');
+  const orcBrief = h('button.btn.sm', { type: 'button', onclick: () => openPromptEditor(net, 'orchestrator.system') }, 'View brief…');
   const orcOptions = nest(
     card('Orchestrator model', { desc: orcAgentNote, below: [orcAgent.element, h('div.row', {}, orcSave, orcBack)] }),
     card('New conversation', { desc: orcResetNote, control: orcReset }),
-    card('Orchestrator brief', { desc: desc('What the office tells the Orchestrator about its job and its tools. It reads a change the next time its session starts or resumes.'), control: orcBrief }),
+    card('Orchestrator brief', { desc: desc('What the office tells the Orchestrator about its job and its tools.'), control: orcBrief }),
   );
   const paintOrchestrator = () => {
     const s = orcSettings();

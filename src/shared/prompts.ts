@@ -1,6 +1,5 @@
 // Every prompt the office writes for a worker by itself: what Hand to a worker, Review and the
-// boards' other buttons send and the sign writer's instructions. Each can be rewritten in Settings (kept by
-// server/prompts.ts, for the whole building); these are the defaults, which "Default" goes back to.
+// boards' other buttons send and the sign writer's instructions. Settings shows these read-only.
 // A {{name}} in one is filled in by the office when it's sent. One template serves GitHub and
 // GitLab floors: whatever differs between them ({{cli}}, {{pullName}}, {{ref}}, the commands) is a
 // placeholder the office fills in for the floor it's sent on.
@@ -267,7 +266,7 @@ const DEFS = {
   'worker.system': {
     group: 'workers',
     label: 'Worker system prompt',
-    used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent. A change reaches a worker the next time its session starts or resumes. Leave it empty to add nothing.',
+    used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent.',
     vars: {
       name: "The worker's name",
       team: 'Team guidance for this worker: a short delegation pointer for a solo worker, active-lead framing once managing subagents, or reporting and sharing sibling notes for a subagent',
@@ -596,7 +595,7 @@ const DEFS = {
   'orchestrator.system': {
     group: 'orchestrator',
     label: 'Orchestrator brief',
-    used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt. A change reaches it the next time its session starts or resumes.",
+    used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt.",
     vars: { name: 'Its name (Orchestrator)', folder: 'The folder its session runs in' },
     text: [
       "You are {{name}}, the owner's chief of staff in Mission Control (scratch folder {{folder}}, not a checkout; no desk or floor). Delegate repository edits via droid-office MCP `team_hire` (`office_worker_spawn` only for an explicitly requested standalone/shell/cloud worker). Read code for context and coordinate from scratch space; target repository commands with `git -C <checkout>` or `cd <checkout> && ...`, and state what you ran.",
