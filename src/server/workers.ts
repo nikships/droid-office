@@ -193,8 +193,6 @@ export class WorkerManager {
       systemPrompt: () => this.systemPrompt,
       visitsOn: () => this.visitsOn?.() ?? false,
       userSettingsFile: () => this.droidSettingsFile,
-      plain,
-      trees: this.trees,
       prompts,
     });
     // The task queue's command, from before the queue was taken out.

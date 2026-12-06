@@ -5,7 +5,6 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { CTRL_ENTER } from '../src/shared/csi-enter.js';
-import { Worktrees } from '../src/server/worktrees.js';
 import { WorkerDelivery } from '../src/server/worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from '../src/server/worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SSH_REMOTE_DIR } from '../src/server/worker-runtime/hook-transport.js';
@@ -326,8 +325,6 @@ test('launch settings read current policies each launch, enforce high autonomy, 
     allowTools: () => allowed,
     systemPrompt: () => () => system,
     visitsOn: () => false,
-    plain: true,
-    trees: new Worktrees(root, true),
   });
   const worker = info();
   const initial = JSON.parse(readFileSync(settings.droidSettings(worker), 'utf8'));
@@ -438,8 +435,6 @@ test('SSH launch settings carry portable user preferences underneath enforced of
     systemPrompt: () => undefined,
     visitsOn: () => false,
     userSettingsFile: () => userSettingsPath,
-    plain: true,
-    trees: new Worktrees(root, true),
   });
 
   const worker = info();

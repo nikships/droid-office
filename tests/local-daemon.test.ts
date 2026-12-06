@@ -394,8 +394,7 @@ test('WorkerManager routes fresh local hires and subagents through sessionProvis
   assert.equal(calls[0].opts.modelId, 'claude-haiku-5-5');
   assert.equal(calls[0].opts.reasoningEffort, 'medium');
   assert.equal(calls[0].opts.denyTask, true);
-  assert.match(calls[0].opts.workerSystemPrompt ?? '', /a worker in Droid Office/);
-  assert.doesNotMatch(calls[0].opts.workerSystemPrompt ?? '', /team_hire|team_models|whiteboard_card/);
+  assert.equal(calls[0].opts.workerSystemPrompt, undefined);
   assert.equal(workers.get(rootWorker.id)?.sessionId, 'sdk-sid-1');
   assert.equal(afterRoot[0].args[0], 'resume');
   assert.equal(afterRoot[0].args[1], 'sdk-sid-1');

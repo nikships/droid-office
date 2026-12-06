@@ -3,8 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
-import { PROMPTS, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../shared/prompts.js';
-import type { Worktrees } from '../worktrees.js';
+import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { runAsNode, shq } from './process.js';
 
@@ -322,8 +321,6 @@ interface LaunchSettingsContext {
   systemPrompt(): ((info: WorkerInfo) => string | undefined) | undefined;
   visitsOn(): boolean;
   userSettingsFile?: () => string | undefined;
-  plain: boolean;
-  trees: Worktrees;
   prompts?: PromptSource;
 }
 
@@ -420,13 +417,10 @@ export class WorkerLaunchSettings {
   systemPromptText(info: WorkerInfo): string | undefined {
     const systemPrompt = this.context.systemPrompt();
     if (systemPrompt) return systemPrompt(info) || undefined;
-    // A plain folder has no branches to keep in sync.
-    const branchPolicy = this.context.plain || info.ssh ? '' : workerBranchPolicy(this.context.trees.baseBranch() ?? this.context.trees.currentBranch());
-    const template = this.context.prompts?.text('worker.system') ?? PROMPTS['worker.system'].text;
     const team = info.lead ? WORKER_TEAM_SUBAGENT : '';
     // Only a worker with no lead may visit the others; a subagent isn't told the visit tools exist.
     const visits = info.kind === 'agent' && !info.lead && this.context.visitsOn() ? WORKER_VISITS : '';
-    let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits, branchPolicy });
+    let text = officePrompt(this.context.prompts, 'worker.system', { name: info.name, team, visits });
     // A saved custom prompt may hold the visits paragraph verbatim.
     if (text) {
       if (!visits && text.includes(WORKER_VISITS))
@@ -435,12 +429,10 @@ export class WorkerLaunchSettings {
           .replace(/\n{3,}/g, '\n\n')
           .trim();
     }
-    // A saved system prompt may predate the floor selector. Keep it, but don't let its generic
-    // default-branch instructions override an explicit owner choice.
-    if (text && branchPolicy && this.context.trees.selectedBranch() && !template.includes('{{branchPolicy}}')) text += `\n\n${branchPolicy}`;
-    if (text && info.forkedFrom) {
+    if (info.forkedFrom) {
       const files = info.worktree ? 'Your files are a private snapshot in your own worktree.' : 'You share this floor’s folder with the original worker. Files are not copied or isolated; coordinate before editing the same files.';
-      text += `\n\nYou are ${info.name}, an independent fork of ${info.forkedFrom.name}'s conversation. ${files} The original may keep working. You are not the original worker or its subagent: use your own worker id and do not act on its terminal, worktree or team.`;
+      const notice = `You are ${info.name}, an independent fork of ${info.forkedFrom.name}'s conversation. ${files} The original may keep working. You are not the original worker or its subagent: use your own worker id and do not act on its terminal, worktree or team.`;
+      text = [text, notice].filter(Boolean).join('\n\n');
     }
     return text || undefined;
   }
