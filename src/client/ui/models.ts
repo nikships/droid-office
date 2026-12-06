@@ -363,12 +363,13 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
   const defaultModel = () => fallback().model ?? catalogue?.defaultModel;
   /** The model picked, or the one droid runs on "Default". */
   const pickedModel = () => catalogue?.models.find((x) => x.id === (picker.value() || defaultModel()));
-  /** Only the efforts the picked model takes, its own default named on "Default". */
+  /** Only the efforts the picked model takes, with its resolved default selected. */
   const applyEfforts = (animate = true) => {
     const m = pickedModel();
-    const runs = (!picker.value() && (fallback().effort ?? catalogue?.defaultReasoningEffort)) || m?.defaultReasoningEffort;
-    const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL, runs);
-    const active = wantedEffort && built.options.some((o) => o.value === wantedEffort) ? wantedEffort : undefined;
+    const runs = (!picker.value() && fallback().effort) || (!picker.value() && !fallback().model && catalogue?.defaultModel && catalogue.defaultReasoningEffort) || m?.defaultReasoningEffort;
+    const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL);
+    const supported = (value: AgentEffort | undefined) => (value && built.options.some((o) => o.value === value) ? value : undefined);
+    const active = supported(wantedEffort) ?? supported(runs || undefined);
     effort.set(built.options, active, built.disabled, animate);
   };
 
