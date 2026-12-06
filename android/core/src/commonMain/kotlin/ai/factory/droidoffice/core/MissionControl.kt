@@ -60,8 +60,8 @@ data class OrchestratorState(
     val blocked: String? = null,
     /** Its subagents across every open floor, in hiring order: still its own with no session and while it is off. */
     val team: List<MissionTeamMember> = emptyList(),
-    /** What its next session starts on, as the office resolved it. Absent from an office from before this field. */
-    val choice: OrchestratorChoice? = null,
+    /** What its next launch runs on, as the office resolved it. */
+    val choice: OrchestratorChoice = OrchestratorChoice(),
 )
 
 /** The model and effort the Orchestrator's next session starts on; a null model is Droid's own default. */
@@ -198,16 +198,12 @@ object MissionControl {
 
     /** ORCHESTRATOR_MODEL_CHANGE: when a new model or reasoning level takes over. */
     const val MODEL_CHANGE = "A change takes over when its current turn ends, in the same conversation."
-    /** Shown under the model when the office does not say what its default is (an office from before OrchestratorState.choice). */
-    const val OFFICE_DEFAULT_UNKNOWN = "Uses the office default. This office doesn't say which model that is."
-
     /**
      * Under the model while it is unset: what its next launch uses, when the office says. That is the office
      * default for a new conversation but the saved model of a session that already exists, so it names the
      * model without calling it the office default. `name` is the model's display name when the catalogue has one.
      */
-    fun officeDefaultNote(choice: OrchestratorChoice?, name: String?): String = when {
-        choice == null -> OFFICE_DEFAULT_UNKNOWN
+    fun officeDefaultNote(choice: OrchestratorChoice, name: String?): String = when {
         choice.model == null -> if (name == null) "Uses Droid's own default model." else "Uses Droid's own default model: $name."
         else -> "Uses ${name ?: choice.model}."
     }

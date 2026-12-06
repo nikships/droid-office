@@ -21,12 +21,6 @@ class OrchestratorPickTest {
     }
 
     @Test
-    fun anOlderServerKeepsTheSliderOnDroidsCatalogueDefault() {
-        assertEquals("droid", OrchestratorPick.model(null, null, "droid"))
-        assertNull(OrchestratorPick.model(null, null, null))
-    }
-
-    @Test
     fun effortNoteNamesTheKnownEffort() {
         assertEquals("Reasoning: ${Effort.High.label}", OrchestratorPick.effortNote("high"))
         assertEquals("Reasoning: max-ish", OrchestratorPick.effortNote("max-ish"))
@@ -43,7 +37,7 @@ class OrchestratorPickTest {
     }
 
     @Test
-    fun noEffortWithoutAServerChoice() {
-        assertNull(OrchestratorPick.effort(null, null))
+    fun noEffortWhenNoneIsChosen() {
+        assertNull(OrchestratorPick.effort(null, OrchestratorChoice()))
     }
 }

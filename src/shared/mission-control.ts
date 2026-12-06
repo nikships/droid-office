@@ -66,10 +66,9 @@ export interface OrchestratorState {
   team: MissionTeamMember[];
   /**
    * The model and effort its next launch runs on: those saved on its existing session (a resume pins them), else
-   * its own pick, else the office default worker's. A missing
-   * `model` is Droid's own default. Absent from an office from before this field, so clients name no model then.
+   * its own pick, else the office default worker's. A missing `model` is Droid's own default.
    */
-  choice?: AgentChoice;
+  choice: AgentChoice;
   /** Why it can't start now (Droid missing or signed out, Office MCP off, its model can't run); shown in place of the composer. */
   blocked?: string;
   /** The Settings pane where what blocks it is fixed. Absent when that is its own pane (a model that can't run). */
