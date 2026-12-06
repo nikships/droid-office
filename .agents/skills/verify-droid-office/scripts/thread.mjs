@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Drives one worker's Thread in the web companion (/dashboard) of a verify-droid-office run or an
-// office-clone. There is no 3D scene and no shader warm-up, so a Thread check starts in seconds.
+// Drives one worker's Thread in the web companion (/dashboard) of a verify-droid-office run
+// (scripts/launch.sh --companion). There is no 3D scene and no shader warm-up, so a Thread check starts in seconds.
 // Hires a Droid with a prompt (or opens a worker that already exists), applies Thread view settings,
 // samples the Thread while the turn runs and screenshots every change, then the finished Thread at
 // each size, and sends a worker it hired home.
 //
-//   node .agents/skills/verify-droid-office/scripts/thread.mjs <run-or-clone-dir> [options]
+//   node .agents/skills/verify-droid-office/scripts/thread.mjs <run-dir> [options]
 //
 //   --prompt TEXT   task for a new worker (default: three slow commands, a read and a listing; edits nothing;
 //                   phrased to work whether Droid calls tools directly or only through Script)
@@ -17,7 +17,7 @@
 //   --sizes LIST    viewport sizes, the first used while the turn runs (default 1440x900,1024x700)
 //   --interval S    seconds between samples (default 2)
 //   --timeout S     longest the turn may run (default 300)
-//   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env, else <dir>/thread)
+//   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env)
 //   --keep          leave a hired worker at its desk
 //   --open-live     open the running stretch's fold once it appears (with "work":"fold")
 //
@@ -25,6 +25,7 @@
 // <out>/samples.jsonl (one snapshot per sample: rows, fold labels, open state, live stream) and
 // <out>/proof.json. Exits 1 with <out>/failure.png when a step fails.
 
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -64,23 +65,21 @@ if (o.help || !dir) {
   );
   process.exit(o.help ? 0 : 1);
 }
-const start = path.join(dir, 'start.sh');
-if (!existsSync(start)) throw new Error(`${dir} has no start.sh: pass a verify-droid-office RUN or an office-clone folder`);
-const port = Number(/--port (\d+)/.exec(readFileSync(start, 'utf8'))?.[1]);
-if (!port || port === 4600) throw new Error(`refusing port ${port || '?'}: this drives a clone, never the owner's office`);
-const base = `http://127.0.0.1:${port}`;
-const env = existsSync(path.join(dir, 'verify.env')) ? readFileSync(path.join(dir, 'verify.env'), 'utf8') : '';
-const evidence = /^EVIDENCE=(.+)$/m.exec(env)?.[1]?.replace(/^'|'$/g, '');
-// A verify run whose office has stopped may have lost its port to another office: refuse to act on it.
-const runPid = Number(/^PID=(\d+)$/m.exec(env)?.[1]);
-if (runPid) {
-  try {
-    process.kill(runPid, 0);
-  } catch {
-    throw new Error(`the office this run launched (pid ${runPid}) has stopped: launch a new run`);
-  }
+if (!existsSync(path.join(dir, 'verify.env'))) throw new Error(`${dir} has no verify.env: start a run with scripts/launch.sh --companion`);
+const env = readFileSync(path.join(dir, 'verify.env'), 'utf8');
+const field = (name) => new RegExp(`^${name}=(.+)$`, 'm').exec(env)?.[1]?.replace(/^'|'$/g, '');
+const port = Number(field('PORT'));
+const runPid = Number(field('PID'));
+const evidence = field('EVIDENCE');
+if (!port || port === 4600 || !runPid) throw new Error(`refusing port ${port || '?'} (pid ${runPid || '?'}): this drives a verify run's clone, never the owner's office`);
+// The same guard as drive.sh: the port's listener must be this run's office, not whoever took the port after it stopped.
+try {
+  execFileSync('bash', ['-c', 'source "$1" && owns_listener "$2" "$3"', 'owns', path.join(here, 'run-process.sh'), String(port), String(runPid)], { stdio: 'ignore' });
+} catch {
+  throw new Error(`:${port} is not owned by this run's office (pid ${runPid}): launch a new run`);
 }
-const out = path.resolve(o.out ?? (evidence ? path.join(evidence, 'thread') : path.join(dir, 'thread')));
+const base = `http://127.0.0.1:${port}`;
+const out = path.resolve(o.out ?? path.join(evidence ?? dir, 'thread'));
 mkdirSync(out, { recursive: true });
 const sizes = o.sizes.split(',').map((s) => s.trim().split('x').map(Number));
 if (!sizes.length || sizes.some(([w, h]) => !(w > 0 && h > 0))) throw new Error('--sizes is a comma list of WIDTHxHEIGHT');
@@ -248,7 +247,8 @@ try {
     proof.samples++;
     appendFileSync(path.join(out, 'samples.jsonl'), `${JSON.stringify(s)}\n`);
     const busy = /working|starting|needs/i.test(s.status);
-    worked ||= /working|needs/i.test(s.status);
+    // done is a finished turn even when it ended before the first sample saw it working; ready is not (a new hire is ready before its prompt runs).
+    worked ||= /working|needs|done/i.test(s.status);
     const key = JSON.stringify([s.rows, s.stream?.open]);
     if (key !== last) {
       last = key;

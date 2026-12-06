@@ -197,4 +197,8 @@ test('a running stretch folds into one present-tense line that turns past tense 
   assert.ok(edits.kind === 'activity');
   assert.equal(activityLiveLabel(edits.blocks), edits.label.replace('Edited', 'Editing').replace('Created', 'Creating'));
   assert.equal(activityLiveLabel([]), 'Thinking');
+  // A control step that has not failed reads present tense too, not as attempts.
+  const pauses = presentThread([tool('p1', 'Loop', { action: 'pause' }), tool('p2', 'Loop', { action: 'pause' }, { output: undefined })], true)[0];
+  assert.ok(pauses.kind === 'activity');
+  assert.equal(activityLiveLabel(pauses.blocks), 'Pausing 2 loops');
 });
