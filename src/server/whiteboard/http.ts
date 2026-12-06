@@ -1,6 +1,5 @@
 import { CARD_SANDBOX } from '../../shared/whiteboard-bridge.js';
-import type { CardContent } from '../../shared/whiteboard.js';
-import { cardFormat } from '../../shared/whiteboard.js';
+import { cardFormat, type CardContent } from '../../shared/whiteboard.js';
 import { SDK_SCRIPT, SDK_VERSION } from '../whiteboard-sdk.js';
 import { MARKDOWN_READER } from '../whiteboard-sdk/markdown-reader.js';
 

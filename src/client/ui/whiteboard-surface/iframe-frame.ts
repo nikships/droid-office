@@ -207,7 +207,7 @@ export class FrameController {
     const lay = artifactLayout(viewport, art.zoom, art.panX);
     iframe.style.width = `${CANONICAL_WIDTH}px`;
     iframe.style.height = `${lay.frameH}px`;
-    if (!slot.ready || cardFormat(this.ctx.getCard()) !== 'markdown') return;
+    if (!slot.ready || !iframe.hasAttribute('data-markdown-theme')) return;
     const width = Math.min(CANONICAL_WIDTH, viewport.w / art.zoom);
     if (width <= 0 || (slot.indexViewport?.x === lay.panX && slot.indexViewport.width === width)) return;
     slot.indexViewport = { x: lay.panX, width };
