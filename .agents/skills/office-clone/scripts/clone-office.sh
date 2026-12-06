@@ -181,14 +181,13 @@ done 3<<<"$MAP"
 fi
 
 # Droid in the clone runs as the owner: a copy of their Droid settings (custom and DroidProxy models,
-# defaults, favorites) and DroidProxy's control file, so the hire picker offers the same models. The
-# copies keep the office's own writes (DroidProxy model sync, bundled skills) out of the owner's files.
+# defaults, favorites); the copy keeps the office's own writes (bundled skills) out of the owner's file.
 # Droid's WorkOS login is never copied: refreshing a copied token would rotate the owner's out.
-mkdir -p "$DEST/home/.factory" "$DEST/home/.droidproxy"
-chmod 700 "$DEST/home/.factory" "$DEST/home/.droidproxy"
-for f in .factory/settings.json .droidproxy/control.json; do
-  if [[ -f "$REAL_HOME/$f" ]]; then cp "$REAL_HOME/$f" "$DEST/home/$f" && chmod 600 "$DEST/home/$f"; fi
-done
+# DroidProxy's control file is never copied either: its token lets an office rewrite the owner's real
+# Droid settings (Update models runs on its own). DroidProxy models still run through the copied settings.
+mkdir -p "$DEST/home/.factory"
+chmod 700 "$DEST/home/.factory"
+if [[ -f "$REAL_HOME/.factory/settings.json" ]]; then cp "$REAL_HOME/.factory/settings.json" "$DEST/home/.factory/settings.json" && chmod 600 "$DEST/home/.factory/settings.json"; fi
 
 # HOME is the scratch home: the office always adds a Home floor there, and the owner's real one holds
 # their workers (the owner's office folder can be their home itself, so a real HOME would resume their

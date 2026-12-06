@@ -20,7 +20,7 @@ Build first (`npm ci` or `npm run build`), then launch from the repository root:
 ```
 
 - **Isolation:** each run allocates its own `RUN`, `HOME`, floors, process group and port (`>=4677`; helpers refuse `:4600`, and `VERIFY_EVIDENCE_ROOT` overrides `$EVIDENCE`, which cannot resolve inside `$RUN`). Owner clones carry live Factory and GitHub credentials—follow [`office-clone`](../office-clone/SKILL.md) section 4. Stop and report if isolation or port ownership fails; check against `:4600` directly only when following root `AGENTS.md` ("Testing the running office").
-- **Sign-in:** the clone's Droid is signed in with the office's Factory key and the owner's copied Droid settings (models, DroidProxy), so Droid hires and live turns work as launched. Never build a scratch `HOME` by hand, export a key yourself, or point a clone at the real `HOME`.
+- **Sign-in:** the clone's Droid is signed in with the office's Factory key and the owner's copied Droid settings, so Droid hires (native and DroidProxy models) and live turns work as launched. A clone never gets DroidProxy's control token, so Settings → Subscriptions there cannot read or change DroidProxy. Never build a scratch `HOME` by hand, export a key yourself, or point a clone at the real `HOME`.
 - **Web companion only (`--companion`):** ready once `/` and `/dashboard` answer, skipping the 3D warm-up drive. Use it for Thread and other `/dashboard` checks.
 - **Rebuilds:** `start.sh` serves `dist/`; after any source edit, run `npm run build`, `cleanup.sh "$RUN"`, and a fresh `launch.sh`.
 

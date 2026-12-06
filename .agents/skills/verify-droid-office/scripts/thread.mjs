@@ -66,11 +66,10 @@ if (o.help || !dir) {
   process.exit(o.help ? 0 : 1);
 }
 if (!existsSync(path.join(dir, 'verify.env'))) throw new Error(`${dir} has no verify.env: start a run with scripts/launch.sh --companion`);
-const env = readFileSync(path.join(dir, 'verify.env'), 'utf8');
-const field = (name) => new RegExp(`^${name}=(.+)$`, 'm').exec(env)?.[1]?.replace(/^'|'$/g, '');
-const port = Number(field('PORT'));
-const runPid = Number(field('PID'));
-const evidence = field('EVIDENCE');
+// launch.sh writes verify.env with printf %q: bash reads it back the way drive.sh sources it.
+const [port, runPid, evidence] = execFileSync('bash', ['-c', 'source "$1" && printf "%s\\0" "$PORT" "$PID" "$EVIDENCE"', 'env', path.join(dir, 'verify.env')], { encoding: 'utf8' })
+  .split('\0')
+  .map((v, i) => (i < 2 ? Number(v) : v || undefined));
 if (!port || port === 4600 || !runPid) throw new Error(`refusing port ${port || '?'} (pid ${runPid || '?'}): this drives a verify run's clone, never the owner's office`);
 // The same guard as drive.sh: the port's listener must be this run's office, not whoever took the port after it stopped.
 try {
@@ -177,14 +176,13 @@ try {
       .filter({ has: page.locator('textarea[aria-label=Prompt]') })
       .last();
     await dialog.waitFor({ timeout: 15_000 });
-    // The first wanted model the picker offers: a stopped DroidProxy or a spent quota marks a model unavailable.
+    // The first wanted model the picker offers: native models can be hidden in Settings → Models, and a spent quota refuses a model.
     for (const model of candidates) {
       if (!(await page.locator('.mp-list').count())) await dialog.locator('.mp-trigger').first().click();
-      await page.getByRole('combobox', { name: /^Search/ }).fill(model.displayName);
-      const option = page
-        .locator('.mp-list [role=option]')
-        .filter({ hasText: model.displayName })
-        .filter({ hasNot: page.locator('.mp-tag', { hasText: /unavailable/i }) });
+      // A custom model's row reads "Haiku 5.5 DroidProxy", not its display name "DroidProxy: Haiku 5.5": search by the name alone.
+      const query = model.displayName.replace(/^[^:]+:\s*/, '');
+      await page.getByRole('combobox', { name: /^Search/ }).fill(query);
+      const option = page.locator('.mp-list [role=option]:not([aria-disabled=true])').filter({ hasText: query });
       if (
         !(await option
           .first()
@@ -195,15 +193,20 @@ try {
           ))
       )
         continue;
-      await option.first().click();
-      // Native and DroidProxy models can share a display name: the trigger's title ends with the id it took.
-      await sleep(300);
-      const chosen = (await dialog.locator('.mp-trigger').first().getAttribute('title'))?.split(' · ').at(-1);
-      if (chosen && wanted.includes(chosen)) {
-        proof.model = chosen;
-        break;
+      // Native and DroidProxy models can share a display name: try each row until the trigger's title ends with this id.
+      const rows = await option.count();
+      for (let i = 0; i < rows && !proof.model; i++) {
+        if (i && !(await page.locator('.mp-list').count())) {
+          await dialog.locator('.mp-trigger').first().click();
+          await page.getByRole('combobox', { name: /^Search/ }).fill(query);
+        }
+        await option.nth(i).click();
+        await sleep(300);
+        const chosen = (await dialog.locator('.mp-trigger').first().getAttribute('title'))?.split(' · ').at(-1);
+        if (chosen === model.id) proof.model = chosen;
+        else log(`picker row ${i + 1} took ${chosen} for ${model.id}`);
       }
-      log(`picker took ${chosen} for ${model.id}`);
+      if (proof.model) break;
     }
     if (!proof.model) throw new Error(`the hire picker offers none of ${candidates.map((m) => m.id).join(', ')} (read 00-hire.png)`);
     log(`model ${proof.model}`);
@@ -265,6 +268,7 @@ try {
         log(`opened the live fold at t=${s.t}s`);
       }
     }
+    if (/exited|asleep/.test(s.status) && !o.worker) throw new Error(`the worker went ${s.status} at t=${s.t}s (open its Raw TTY in the office; see samples.jsonl)`);
     if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) {
       finished = true;
       break;
