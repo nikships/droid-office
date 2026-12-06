@@ -288,16 +288,9 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     commitIndex(next, { animate: true });
   });
 
-  const findIndex = (val: AgentEffort | undefined) => {
-    return options.findIndex((o) => o.value === val);
-  };
-
   return {
     element: card,
-    value: () => {
-      const v = options[activeIndex]?.value;
-      return v || undefined;
-    },
+    value: () => options[activeIndex]?.value,
     disabled: () => isDisabled,
     focus: () => {
       if (!isDisabled) track.focus();
@@ -315,7 +308,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
       const sameStops = stopEls.length === options.length && stopEls.every((el, i) => el.dataset.effort === (options[i].value || 'default'));
       if (!sameStops) rebuildStops();
 
-      const nextIndex = findIndex(value);
+      const nextIndex = options.findIndex((o) => o.value === value);
       activeIndex = nextIndex;
       const nextFraction = fractionOf(nextIndex);
       const shouldAnimate = animate && hasMounted && !isDisabled && Math.abs(nextFraction - prevFraction) > 1e-4;

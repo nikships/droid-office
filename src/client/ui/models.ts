@@ -366,11 +366,11 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
   /** Only the efforts the picked model takes, with its resolved default selected. */
   const applyEfforts = (animate = true) => {
     const m = pickedModel();
-    const runs = (!picker.value() && fallback().effort) || (!picker.value() && !fallback().model && catalogue?.defaultModel && catalogue.defaultReasoningEffort) || m?.defaultReasoningEffort;
+    const inherited = picker.value() ? undefined : fallback();
+    const runs = inherited?.effort ?? (inherited && !inherited.model && catalogue?.defaultModel ? catalogue.defaultReasoningEffort : undefined) ?? m?.defaultReasoningEffort;
     const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL);
     const supported = (value: AgentEffort | undefined) => (value && built.options.some((o) => o.value === value) ? value : undefined);
-    const active = supported(wantedEffort) ?? supported(runs || undefined);
-    effort.set(built.options, active, built.disabled, animate);
+    effort.set(built.options, supported(wantedEffort) ?? supported(runs), built.disabled, animate);
   };
 
   const fill = () => {
