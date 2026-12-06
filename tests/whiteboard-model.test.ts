@@ -46,6 +46,16 @@ const PIXEL: Author = { kind: 'worker', id: 'a1b2c3d4e5f6', name: 'Pixel', color
 const NIBBLE: Author = { kind: 'worker', id: '0f9e8d7c6b5a', name: 'Nibble', color: '#00aaff' };
 const ME = OWNER_AUTHOR;
 
+test('the bridge accepts only a dark or light Markdown theme from the current load', () => {
+  const nonce = 'markdown-nonce-000000';
+  for (const theme of ['dark', 'light'] as const) {
+    const msg = { type: 'markdownTheme', theme } as const;
+    assert.deepEqual(parseFrameMsg(wrap(msg, nonce), nonce), msg);
+    assert.equal(parseFrameMsg(wrap(msg, 'previous-load'), nonce), undefined);
+  }
+  for (const theme of [undefined, null, '#fff', 0]) assert.equal(parseFrameMsg({ channel: BRIDGE_CHANNEL, nonce, type: 'markdownTheme', theme }, nonce), undefined);
+});
+
 test('bridge navigation validates gestures, sequence numbers and load nonces', () => {
   const nonce = 'navigation-nonce-000000';
   const wheel = { type: 'wheel' as const, point: { x: 200.5, y: 100 }, dx: 12, dy: -3, deltaMode: 0, zoom: true, shift: false };
@@ -65,6 +75,9 @@ test('bridge navigation validates gestures, sequence numbers and load nonces', (
   }
   assert.equal(parseFrameMsg({ ...wrap({ type: 'pan', phase: 'start', point: { x: 0, y: 0 } }, nonce), phase: 'wrong' }, nonce), undefined);
   const scroll = { type: 'scrollTo' as const, x: 0, y: 100, seq: 7 };
+  const viewport = { type: 'indexViewport' as const, x: 230.5, y: 80, width: 514, height: 308, zoom: 2 };
+  assert.deepEqual(parseHostMsg(wrap(viewport, nonce), nonce), viewport);
+  for (const bad of [{ x: -1 }, { y: -1 }, { width: 0 }, { height: 0 }, { width: Infinity }]) assert.equal(parseHostMsg({ ...wrap(viewport, nonce), ...bad }, nonce), undefined);
   assert.deepEqual(parseHostMsg(wrap(scroll, nonce), nonce), scroll);
   assert.equal(parseHostMsg({ ...wrap(scroll, nonce), seq: -1 }, nonce), undefined);
   const layout = { type: 'layout' as const, width: 1280, height: 5000, scrollX: 0, scrollY: 100, seq: 7 };
