@@ -22,6 +22,18 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
     if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return `${w.info.name} has no local Droid session to change`;
+    if (w.daemonSession) {
+      try {
+        if (want.setting === 'effort') {
+          await w.daemonSession.updateSettings({ reasoningEffort: want.value as AgentEffort });
+          return undefined;
+        }
+        await w.daemonSession.updateSettings({ ...(want.effort ? { reasoningEffort: want.effort as AgentEffort } : {}) });
+        return undefined;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    }
     if (!w.pty || !w.term) return `${w.info.name} is not running`;
     if (w.rewind) return `${w.info.name} is rewinding its conversation`;
     if (w.info.status === 'starting') return `${w.info.name} is still starting up: try again in a few seconds`;
@@ -46,6 +58,14 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
     if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return { error: `${w.info.name} has no local Droid session to change` };
     const invalid = validateWorkerModel('agent', model.id) ?? validateWorkerEffort('agent', effort) ?? ctx.modelGate(model.id);
     if (invalid) return { error: invalid };
+    if (w.daemonSession) {
+      try {
+        await w.daemonSession.updateSettings({ modelId: model.id, ...(effort !== undefined ? { reasoningEffort: effort } : {}) });
+        return { applied: 'now' };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    }
     if (isAsleep(w.info.status) || !w.pty) {
       const error = ctx.choose(id, model.id, effort);
       return error ? { error } : { applied: 'next_launch' };

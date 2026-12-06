@@ -21,7 +21,7 @@ import { floorNamed } from '../remote-office.js';
 export interface TeamScope {
   id: string;
   team: Pick<Team, 'handle' | Exclude<TeamViews, 'isWatching'>> & Partial<Pick<Team, 'isWatching'>>;
-  workers: Pick<WorkerManager, 'get' | 'list'> & Partial<Pick<WorkerManager, 'screenLines' | 'screenMenu' | 'write'>>;
+  workers: Pick<WorkerManager, 'get' | 'list'> & Partial<Pick<WorkerManager, 'screenLines' | 'screenMenu' | 'write' | 'daemonSession'>>;
 }
 
 /** What a filter or wait may name: every event kind, plus blocked (a subagent needs input in its own terminal). */
@@ -40,7 +40,7 @@ const COMPACT_SUMMARY_MAX = 160;
 const COMPACT_TASK_MAX = 100;
 const HISTORY_MAX = 20;
 const EVENT_ID = /^team:([a-z0-9-]+):(\d+)$/;
-const ASK_ID = /^ask:([a-z0-9-]+):(.+):([0-9a-f]{12}|permission|terminal)$/;
+const ASK_ID = /^ask:([a-z0-9-]+):(.+):([0-9a-f]{12}|permission|terminal|daemon-[^:]+)$/;
 
 export const DETAIL_LEVELS = ['compact', 'full'] as const;
 export type DetailLevel = (typeof DETAIL_LEVELS)[number];
@@ -430,6 +430,47 @@ export function terminalQuestion(scope: TeamScope, w: WorkerInfo): OpenQuestion 
   const atDesk = `Someone has to answer it at ${w.name}'s desk: tell whoever asked you.`;
   if (w.ask?.kind === 'permission')
     return { ...base, id: `ask:${scope.id}:${w.id}:permission`, kind: 'permission', question: permissionLine(w.ask), options: [], multiSelect: false, takesText: false, answerable: false, why: `A permission prompt. ${atDesk}` };
+  const daemonPrompt = scope.workers.daemonSession?.(w.id)?.pendingPrompt();
+  if (daemonPrompt) {
+    if (daemonPrompt.kind === 'tool_permission' || daemonPrompt.kind === 'exit_spec_mode') {
+      return {
+        ...base,
+        id: `ask:${scope.id}:${w.id}:permission`,
+        kind: 'permission',
+        question: w.activity ?? 'Waiting for approval',
+        options: [],
+        multiSelect: false,
+        takesText: false,
+        answerable: false,
+        why: `A permission prompt. ${atDesk}`,
+      };
+    }
+    if (daemonPrompt.kind === 'ask_user') {
+      const first = daemonPrompt.questions[0];
+      return {
+        ...base,
+        id: `ask:${scope.id}:${w.id}:daemon-${daemonPrompt.requestId}`,
+        kind: 'terminal',
+        question: daemonPrompt.questions.map((q) => q.question).join('\n') || w.activity || 'Question',
+        options: (first?.options ?? []).map((label, i) => ({ id: String(i + 1), label })),
+        multiSelect: false,
+        takesText: true,
+        answerable: true,
+      };
+    }
+    if (daemonPrompt.kind === 'pick_options') {
+      return {
+        ...base,
+        id: `ask:${scope.id}:${w.id}:daemon-${daemonPrompt.requestId}`,
+        kind: 'terminal',
+        question: daemonPrompt.title,
+        options: daemonPrompt.rows.map((o, i) => ({ id: String(i + 1), label: o.label, ...(o.detail ? { description: o.detail } : {}) })),
+        multiSelect: daemonPrompt.multi,
+        takesText: false,
+        answerable: true,
+      };
+    }
+  }
   const lines = scope.workers.screenLines?.(w.id);
   const menu = w.ask?.kind === 'question' && canAnswer(w, lines) ? scope.workers.screenMenu?.(w.id) : undefined;
   if (!menu || !scope.workers.write)
@@ -819,6 +860,38 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (now?.kind === 'permission') return officeError(now.why ?? 'Only the person at its desk can answer a permission prompt.');
       if (!now?.answerable || now.id !== args.questionId) return officeError('The question changed or was already answered, so nothing was sent. questions_list shows the current one.');
       if (args.optionId !== undefined && args.text !== undefined) return officeError('A terminal question takes optionId or text, not both: text alone types your own answer, and a multi-select takes optionIds with text.');
+      const daemonSession = scope.workers.daemonSession?.(w.id);
+      const daemonPrompt = daemonSession?.pendingPrompt();
+      if (daemonSession && daemonPrompt && ask[3] === `daemon-${daemonPrompt.requestId}`) {
+        const number = (id: string) => (/^\d+$/.test(id) ? Number(id) : NaN);
+        if (daemonPrompt.kind === 'ask_user') {
+          const first = daemonPrompt.questions[0];
+          const chosen = args.optionId !== undefined ? first?.options?.[number(args.optionId) - 1] : args.optionIds?.length ? args.optionIds.map((id) => first?.options?.[number(id) - 1] ?? id).join(', ') : args.text;
+          if (!chosen) return officeError('Send a valid optionId or text answer.');
+          const answers = daemonPrompt.questions.map((q, i) => ({
+            index: q.index,
+            question: q.question,
+            answer: i === 0 ? chosen : (args.text ?? chosen),
+          }));
+          try {
+            await daemonSession.replyPrompt(daemonPrompt.requestId, 'ask_user', { kind: 'ask_user', answers });
+            return done(w.name, w.id);
+          } catch (err) {
+            return officeError(err instanceof Error ? err.message : String(err));
+          }
+        }
+        if (daemonPrompt.kind === 'pick_options') {
+          const ids = args.optionIds ?? (args.optionId ? [args.optionId] : []);
+          const selectedIds = ids.map((id) => daemonPrompt.rows[number(id) - 1]?.id).filter((v): v is string => !!v);
+          if (!selectedIds.length) return officeError('Choose at least one valid option.');
+          try {
+            await daemonSession.replyPrompt(daemonPrompt.requestId, 'pick_options', { kind: 'pick_options', selectedIds });
+            return done(w.name, w.id);
+          } catch (err) {
+            return officeError(err instanceof Error ? err.message : String(err));
+          }
+        }
+      }
       const shown = scope.workers.screenMenu?.(w.id);
       // The menu answered must be the one the id names, not one that replaced it since.
       if (!shown || menuHash(shown) !== args.questionId.slice(args.questionId.lastIndexOf(':') + 1)) return officeError('The question changed or was already answered, so nothing was sent.');

@@ -53,6 +53,8 @@ export function createThreadWatches({ transport: { sendTo }, workerThreads, orch
     readCloud: (workerId) => cloud.thread(workerId),
     live: async (workerId, entries, session) => {
       const manager = workerId === ORCHESTRATOR_ID ? orchestrator.workers : workerFloor(workerId)?.workers;
+      const daemonLive = manager?.daemonThreadLive(workerId);
+      if (daemonLive) return daemonLive;
       const inputs = manager?.threadLive(workerId);
       if (!inputs) return undefined;
       inputs.modelName = (id) => droidModels.peek()?.models.find((m) => m.id === id)?.displayName;

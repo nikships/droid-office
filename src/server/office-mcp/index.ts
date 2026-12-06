@@ -50,7 +50,7 @@ export interface OfficeMcpFloor {
   name: string;
   dir: string;
   /** Without the screen methods, questions_list shows no terminal questions. */
-  workers: Pick<WorkerManager, 'authenticate' | 'get' | 'list'> & Partial<Pick<WorkerManager, 'screenLines' | 'screenMenu' | 'write' | 'queueState' | 'clearQueue' | 'promoteQueue' | 'blockingTool' | 'stagedPicture'>>;
+  workers: Pick<WorkerManager, 'authenticate' | 'get' | 'list'> & Partial<Pick<WorkerManager, 'screenLines' | 'screenMenu' | 'write' | 'queueState' | 'clearQueue' | 'promoteQueue' | 'blockingTool' | 'stagedPicture' | 'daemonSession'>>;
   team: Pick<Team, 'handle' | 'cannotHire' | 'hasNews' | TeamViews> & Partial<Pick<Team, 'wakeContext' | 'isManaging'>>;
   visits: Pick<Visits, 'handle' | 'cannotVisit'>;
   whiteboard: WhiteboardStore;

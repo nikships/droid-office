@@ -9,11 +9,19 @@ import type { Pty } from '../ptys.js';
 import type { ServerTerminal } from '../screen.js';
 import type { DroidScreen } from '../droid-screen.js';
 import type { TodoItem } from '../../shared/todos.js';
+import type { DaemonSessionRuntime } from './daemon-session.js';
+import type { WorktreeSetupRunner } from './worktree-setup-runner.js';
 
 export interface Worker {
   info: WorkerInfo;
   pty?: Pty;
   term?: ServerTerminal;
+  /** Native local `droid daemon` session when `info.runtime === 'daemon'`. */
+  daemonSession?: DaemonSessionRuntime;
+  /** Managed worktree setup child process for daemon-first workers. */
+  setupRunner?: WorktreeSetupRunner;
+  /** True while a live `daemon <-> pty` handoff is in flight. */
+  handoffLock?: boolean;
   /** The screen so far, for a browser opening the terminal (see screen.ts). */
   snapshot?: () => TerminalCheckpoint;
   screenDirty: boolean;

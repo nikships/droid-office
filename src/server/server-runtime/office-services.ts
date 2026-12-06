@@ -130,6 +130,8 @@ export function createOfficeServices({
       })
     : undefined;
   orchestrator.workers.sessionProvisioner = localDaemon;
+  orchestrator.workers.localDaemon = localDaemon;
+  orchestrator.workers.modelName = (id) => droidModels.peek()?.models.find((m) => m.id === id)?.displayName;
   orchestrator.workers.officeMcpOn = () => subagents.settings.officeMcp;
   orchestrator.workers.denyTask = () => {
     const s = subagents.settings;

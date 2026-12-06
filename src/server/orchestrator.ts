@@ -8,6 +8,7 @@ import { DEFAULT_ORCHESTRATOR_SETTINGS, ORCHESTRATOR_COLOR, ORCHESTRATOR_ID, ORC
 import { AGENT_EFFORTS, type AgentChoice, type WorkerInfo } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import type { ScreenFrame } from './screen-frame.js';
+import type { DaemonMcpServerInfo, DaemonMcpSummary } from '../shared/daemon.js';
 import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
@@ -52,6 +53,9 @@ export interface OrchestratorOptions {
   data(workerId: string, data: string, connectionIds: string[]): void;
   resize?(workerId: string, cols: number, rows: number, connectionIds: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;
+  threadLive?(workerId: string): void;
+  daemonMcpList?(workerId: string, servers: DaemonMcpServerInfo[], summary: DaemonMcpSummary): void;
+  daemonMcpAuth?(workerId: string, event: { serverName: string; authUrl?: string; message?: string; state?: string; outcome?: 'started' | 'success' | 'cancelled' | 'failed'; error?: string }): void;
   toast(text: string, level: 'info' | 'warn' | 'error'): void;
 }
 
@@ -103,6 +107,9 @@ export class Orchestrator {
         data: (id, data, ids) => opts.data(id, data, ids),
         resize: (id, cols, rows, ids) => opts.resize?.(id, cols, rows, ids),
         screen: (id, frame) => opts.screen(id, frame),
+        threadLive: (id) => opts.threadLive?.(id),
+        daemonMcpList: (id, servers, summary) => opts.daemonMcpList?.(id, servers, summary),
+        daemonMcpAuth: (id, event) => opts.daemonMcpAuth?.(id, event),
         toast: (text, level) => opts.toast(text, level),
       },
       undefined,
