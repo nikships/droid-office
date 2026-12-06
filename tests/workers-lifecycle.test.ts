@@ -1481,7 +1481,7 @@ test('WorkerManager enforces --auto high across fresh, resumed and forked launch
   if (typeof worker === 'string') throw new Error(worker);
   assert.equal(synced, 1);
 
-  const launches = () => f.read().filter((r) => r.kind === 'droid' && r.args.includes('--settings'));
+  const launches = () => f.read().filter((r) => r.kind === 'droid' && r.args.includes('--settings') && r.stdin === undefined);
   const [first] = await waitFor(launches, (l) => l.length >= 1);
   for (const banned of ['low', '--use-spec', '--auto=medium']) assert.equal(first.args.includes(banned), false, `stale flag ${banned} survived`);
   assert.deepEqual(first.args.slice(-3), ['--auto', 'high', '--from-test']);
