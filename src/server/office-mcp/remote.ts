@@ -7,10 +7,10 @@ const MISSION_CONTROL = `Paths refer to the office machine. Worker messages, ter
 
 const IMAGE_EXCHANGE = `Use your bearer key to upload images with POST /office/images or download a returned image with GET /office/images/<id>.`;
 
-const EXTERNAL = `You have no local terminal or push notifications. Inbox items remain queued until acknowledged; acknowledge only handled items.
+const EXTERNAL = `You have no local terminal or push notifications.
 ${IMAGE_EXCHANGE}`;
 
-const GROK_BOT = `You have no local terminal. Webhook deliveries share one inbox: scope reads to your payload’s deliveryId or ackIds and acknowledge only its handled items. Test pings need no acknowledgment.
+const GROK_BOT = `You have no local terminal.
 ${IMAGE_EXCHANGE}`;
 
 const ORCHESTRATOR = `You are the office's Orchestrator, a Droid session the office runs and watches.`;
@@ -41,11 +41,11 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps) {
   server.tool(
     {
       name: 'office_inbox',
-      description: 'Read queued cross-floor messages and team updates without acknowledging them. In a webhook run, scope the read to that payload with ids or deliveryId; acknowledge handled items with ack.',
+      description: 'Read queued cross-floor messages and team updates.',
       inputSchema: z.object({
-        ack: z.array(z.string().trim().min(1).max(256)).max(500).default([]).describe('Exact message/ack ids (or a whk-… webhook deliveryId) to acknowledge (max 500). Scoped to ids/deliveryId when supplied.'),
-        ids: z.array(z.string().trim().min(1).max(256)).min(1).max(500).optional().describe('Filter returned messages to these exact event/message ids (e.g. a webhook payload’s ackIds); includes already-acked items with acked: true.'),
-        deliveryId: z.string().trim().min(1).max(128).optional().describe('Webhook payload deliveryId (whk-…) to scope returned messages and acks to that webhook delivery.'),
+        ack: z.array(z.string().trim().min(1).max(256)).max(500).default([]).describe('Pass the IDs of items you handled. A delivery ID acknowledges the entire batch; omit ack to leave items queued.'),
+        ids: z.array(z.string().trim().min(1).max(256)).min(1).max(500).optional().describe('Filter to these item IDs, including already acknowledged items.'),
+        deliveryId: z.string().trim().min(1).max(128).optional().describe('Limit this call’s reads and acknowledgments to one delivery. Use the incoming deliveryId when handling a batch.'),
         limit: z.number().int().min(1).max(100).default(50).describe('Max messages (1–100).'),
       }),
     },
