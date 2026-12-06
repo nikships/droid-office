@@ -300,6 +300,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         runtime.setSetupState(setupRunner.state());
       }
       runtime.refreshMcpSummary();
+      runtime.refreshContextUsage();
       ctx.emitUpdate(w);
       ctx.persist();
 

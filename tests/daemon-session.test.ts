@@ -106,7 +106,13 @@ function makeFakeDaemon() {
     },
     async getContextBreakdown(sessionId: string) {
       calls.push({ method: 'getContextBreakdown', args: [sessionId] });
-      return { totalTokens: 1000, contextWindow: 200_000, categories: [] };
+      return {
+        modelId: 'claude-opus-4-7',
+        usedTokens: 14_500,
+        contextBudget: 200_000,
+        freeTokens: 185_500,
+        categories: [{ name: 'System', tokens: 14_500, colorKey: 'system' }],
+      };
     },
     async compactSession(sessionId: string, instructions?: string) {
       calls.push({ method: 'compactSession', args: [sessionId, instructions] });
@@ -436,4 +442,104 @@ test('WorktreeSetupRunner copies matching files without overwriting, executes se
   assert.equal(failRes.failed[0].code, 42);
   assert.equal(failRunner.hasError(), true);
   assert.match(failRunner.state().error ?? '', /exit 42/);
+});
+
+test('DaemonSessionRuntime populates ThreadLive.context via getContextBreakdown when session_token_usage_changed omits contextBudget', async () => {
+  const { daemon, listeners, calls } = makeFakeDaemon();
+  const worker = makeWorker('w-ctx');
+  let liveBumps = 0;
+
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-ctx',
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {
+        liveBumps++;
+      },
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+
+  const listener = listeners.get('sid-ctx')!;
+  // Matches real @factory/droid-sdk SessionTokenUsageChangedNotificationSchema (no contextBudget field).
+  listener.onNotification({
+    type: 'session_token_usage_changed',
+    tokenUsage: { inputTokens: 8_000, outputTokens: 1_000, cacheCreationTokens: 4_000, cacheReadTokens: 1_500, thinkingTokens: 0 },
+    lastCallTokenUsage: { inputTokens: 5_000, outputTokens: 1_000, cacheCreationTokens: 2_000, cacheReadTokens: 1_500, thinkingTokens: 0 },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.ok(calls.some((c) => c.method === 'getContextBreakdown' && c.args[0] === 'sid-ctx'));
+  assert.equal(rt.threadLive().context?.usedTokens, 14_500);
+  assert.equal(rt.threadLive().context?.contextBudget, 200_000);
+  assert.equal(rt.threadLive().context?.freeTokens, 185_500);
+  assert.ok(liveBumps > 0);
+
+  // Subsequent token updates update immediately from lastCallTokenUsage using cached contextBudget.
+  listener.onNotification({
+    type: 'session_token_usage_changed',
+    tokenUsage: { inputTokens: 20_000, outputTokens: 4_000, cacheCreationTokens: 4_000, cacheReadTokens: 1_500, thinkingTokens: 0 },
+    lastCallTokenUsage: { inputTokens: 12_000, outputTokens: 2_000, cacheCreationTokens: 0, cacheReadTokens: 6_000, thinkingTokens: 0 },
+  });
+  assert.equal(rt.threadLive().context?.usedTokens, 20_000);
+  assert.equal(rt.threadLive().context?.contextBudget, 200_000);
+  assert.equal(rt.threadLive().context?.freeTokens, 180_000);
+
+  rt.detach();
+});
+
+test('DaemonSessionRuntime deduplicates failing PTY-only droid-office MCP entry and surfaces built-in droid-office-session', async () => {
+  const { daemon } = makeFakeDaemon();
+  (daemon as unknown as { listMcpServers: () => Promise<{ servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary }> }).listMcpServers = async () => ({
+    servers: [
+      {
+        name: 'droid-office',
+        status: 'failed',
+        serverType: 'http',
+        error: 'MCP server credential references an unset environment variable "DROID_OFFICE_HOOK_TOKEN"',
+      },
+    ],
+    summary: { total: 1, connected: 0, failing: 1, needsAuth: 0 },
+  });
+
+  const worker = makeWorker('w-mcp');
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-mcp',
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => ({ hookUrl: 'http://127.0.0.1:4601', workerId: worker.info.id, workerHookToken: worker.hookToken }),
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+
+  const res = await rt.listMcpServers();
+  assert.equal(res.servers.length, 1);
+  assert.equal(res.servers[0]?.name, OFFICE_MCP_SESSION_NAME);
+  assert.equal(res.servers[0]?.displayName, 'Droid Office');
+  assert.equal(res.servers[0]?.status, 'connected');
+  assert.equal(res.servers[0]?.builtIn, true);
+  assert.deepEqual(res.summary, { total: 1, connected: 1, failing: 0, needsAuth: 0 });
+  assert.deepEqual(rt.threadLive().mcpSummary, { total: 1, connected: 1, failing: 0, needsAuth: 0 });
+
+  rt.detach();
 });

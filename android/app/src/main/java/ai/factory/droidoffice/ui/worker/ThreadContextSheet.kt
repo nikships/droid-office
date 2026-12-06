@@ -352,9 +352,12 @@ private fun TokenBreakdownTable(
 }
 
 private fun categoryColor(colorKey: String?, index: Int, luminous: LuminousComposerPalette?): Color = when (colorKey?.lowercase()) {
-    "system", "system_prompt" -> luminous?.core ?: Palette.Accent
-    "tools", "system_tools" -> luminous?.mid ?: Palette.Info
-    "mcp", "mcp_tools" -> luminous?.accent2 ?: Color(0xFFB689EF)
+    "system", "system_prompt", "systemprompt" -> luminous?.core ?: Palette.Accent
+    "tools", "system_tools", "systemtools" -> luminous?.mid ?: Palette.Info
+    "mcp", "mcp_tools", "mcptools" -> luminous?.accent2 ?: Color(0xFFB689EF)
+    "user_info", "userinfo" -> Color(0xFFF59E0B)
+    "agents_md", "agentsmd" -> Color(0xFF2DD4BF)
+    "custom_agents", "customagents" -> Color(0xFFFB7185)
     "messages", "conversation" -> luminous?.hi ?: Palette.Success
     "skills" -> Palette.Warning
     "free" -> Color.Transparent

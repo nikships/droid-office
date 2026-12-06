@@ -1079,6 +1079,7 @@ export class WorkerManager {
     w.info.sessionId = loaded.sessionId;
     const runtime = this.attachDaemonSession(w, loaded.sessionId, loaded);
     runtime.refreshMcpSummary();
+    runtime.refreshContextUsage();
     if (w.info.status === 'exited' || w.info.status === 'starting') {
       this.turns.setStatus(w, 'idle');
     } else {

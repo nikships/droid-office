@@ -252,7 +252,7 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  max-width: 210px;
+  max-width: 245px;
 }
 
 .wt-daemon-model-wrap[hidden] {
@@ -263,7 +263,8 @@
   height: 24px;
   min-height: 24px;
   font-size: 11px;
-  padding: 0 8px;
+  padding: 0 26px 0 9px;
+  background-position: right 8px center;
   border-radius: 999px;
   max-width: 100%;
 }
@@ -824,22 +825,48 @@
 .wt-ctx-seg {
   height: 100%;
   min-width: 2px;
+  background: #9ca3af;
   transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.wt-ctx-swatch {
+  background: #9ca3af;
+}
+
 .wt-ctx-seg[data-color="system"],
-.wt-ctx-swatch[data-color="system"] {
+.wt-ctx-seg[data-color="systemPrompt"],
+.wt-ctx-swatch[data-color="system"],
+.wt-ctx-swatch[data-color="systemPrompt"] {
   background: #60a5fa;
 }
 
 .wt-ctx-seg[data-color="tools"],
-.wt-ctx-swatch[data-color="tools"] {
+.wt-ctx-seg[data-color="systemTools"],
+.wt-ctx-swatch[data-color="tools"],
+.wt-ctx-swatch[data-color="systemTools"] {
   background: #a78bfa;
 }
 
 .wt-ctx-seg[data-color="mcp"],
-.wt-ctx-swatch[data-color="mcp"] {
+.wt-ctx-seg[data-color="mcpTools"],
+.wt-ctx-swatch[data-color="mcp"],
+.wt-ctx-swatch[data-color="mcpTools"] {
   background: #38bdf8;
+}
+
+.wt-ctx-seg[data-color="userInfo"],
+.wt-ctx-swatch[data-color="userInfo"] {
+  background: #f59e0b;
+}
+
+.wt-ctx-seg[data-color="agentsMd"],
+.wt-ctx-swatch[data-color="agentsMd"] {
+  background: #2dd4bf;
+}
+
+.wt-ctx-seg[data-color="customAgents"],
+.wt-ctx-swatch[data-color="customAgents"] {
+  background: #fb7185;
 }
 
 .wt-ctx-seg[data-color="messages"],
@@ -962,6 +989,7 @@
 /* ---- MCP Servers & Skills Drawer ------------------------------------------- */
 
 .wt-mcp-tabs {
+  flex: none;
   padding: 0 var(--space-4);
   border-bottom: 1px solid var(--border);
 }
@@ -1425,7 +1453,7 @@
   }
 
   .wt-daemon-model-wrap {
-    max-width: 165px;
+    max-width: 195px;
   }
 
   .wt-prompt-card-host {
@@ -1526,6 +1554,15 @@
 .themed .wt-mode-toggle.is-spec .wt-mode-dot {
   background: var(--th-lumen-hi, var(--th-lumen-core));
   box-shadow: 0 0 8px var(--th-lumen-core);
+}
+
+.themed .wt-daemon-model-trigger {
+  background-color: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 84%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+}
+
+.themed .wt-daemon-model-trigger:hover:not(:disabled, [aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
 }
 
 .themed .wt-daemon-effort-btn {

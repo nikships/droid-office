@@ -1,23 +1,25 @@
 import { FAILS_TO_DESPAIR, outputFailed, toolAction } from '../../shared/actions.js';
-import type {
-  AskUserPromptQuestion,
-  DaemonBackgroundProcess,
-  DaemonContextBreakdown,
-  DaemonContextUsage,
-  DaemonMcpServerAddConfig,
-  DaemonMcpServerInfo,
-  DaemonMcpSummary,
-  DaemonMcpToolInfo,
-  DaemonPromptReplyPayload,
-  DaemonQueuedItem,
-  DaemonQueueState,
-  DaemonRewindFileSnapshot,
-  DaemonRewindInfo,
-  DaemonSetupState,
-  DaemonSkillInfo,
-  DaemonSlashCommandInfo,
-  PickOptionsPromptRow,
-  ThreadInteractivePrompt,
+import {
+  OFFICE_MCP_SESSION_NAME,
+  OFFICE_MCP_USER_NAME,
+  type AskUserPromptQuestion,
+  type DaemonBackgroundProcess,
+  type DaemonContextBreakdown,
+  type DaemonContextUsage,
+  type DaemonMcpServerAddConfig,
+  type DaemonMcpServerInfo,
+  type DaemonMcpSummary,
+  type DaemonMcpToolInfo,
+  type DaemonPromptReplyPayload,
+  type DaemonQueuedItem,
+  type DaemonQueueState,
+  type DaemonRewindFileSnapshot,
+  type DaemonRewindInfo,
+  type DaemonSetupState,
+  type DaemonSkillInfo,
+  type DaemonSlashCommandInfo,
+  type PickOptionsPromptRow,
+  type ThreadInteractivePrompt,
 } from '../../shared/daemon.js';
 import type { FactoryBlock, FactoryMessage } from '../../shared/factory-sessions.js';
 import { isAgentEffort, type AgentEffort, type AskedQuestion, type WorkerAsk, type WorkerInfo, type WorkerStatus } from '../../shared/protocol.js';
@@ -25,7 +27,7 @@ import { SYNTHETIC_SCREEN_COLS, SYNTHETIC_SCREEN_ROWS, syntheticScreen, type Syn
 import { liveStatus, type ThreadLive, type ThreadLiveStream, type ThreadLiveTool, type ThreadLiveWorking, type ThreadSessionSettings } from '../../shared/thread-live.js';
 import { todoItems, todoProgress, todosFinished } from '../../shared/todos.js';
 import { toolRefresh, type ToolRefresh } from '../hook-refresh.js';
-import { normalizeMcpServerInfo, summarizeMcpServers, type DaemonSessionListener, type LocalDaemon, type OfficeMcpConnectionConfig, type ProvisionedSession } from '../local-daemon.js';
+import { buildOfficeMcpServers, normalizeMcpServerInfo, summarizeMcpServers, type DaemonSessionListener, type LocalDaemon, type OfficeMcpConnectionConfig, type ProvisionedSession } from '../local-daemon.js';
 import type { ScreenFrame } from '../screen-frame.js';
 
 import { permissionAsk, truncate } from './activity.js';
@@ -206,6 +208,8 @@ export class DaemonSessionRuntime {
   private disposed = false;
   private reattaching = false;
   private beforeStopBlocked = false;
+  private contextRefreshInFlight = false;
+  private contextRefreshPending = false;
 
   private stream?: ThreadLiveStream;
   private readonly liveTools = new Map<string, ActiveDaemonTool>();
@@ -435,6 +439,7 @@ export class DaemonSessionRuntime {
     this.cb.emitUpdate(this.worker);
     this.cb.persist();
     this.scheduleScreenEmit(true);
+    if (next.modelId !== undefined) this.refreshContextUsage();
   }
 
   async replyPrompt(promptRequestId: string, kind: 'ask_user' | 'permission' | 'pick_options', payload: DaemonPromptReplyPayload): Promise<void> {
@@ -463,7 +468,9 @@ export class DaemonSessionRuntime {
 
   async getContextBreakdown(): Promise<DaemonContextBreakdown> {
     if (this.disposed) throw new Error('Daemon session is closed');
-    return this.daemon.getContextBreakdown(this._sessionId);
+    const breakdown = await this.daemon.getContextBreakdown(this._sessionId);
+    this.applyContextBreakdown(breakdown);
+    return breakdown;
   }
 
   async compact(customInstructions?: string): Promise<{ newSessionId?: string; removedCount?: number }> {
@@ -498,13 +505,14 @@ export class DaemonSessionRuntime {
   async listMcpServers(): Promise<{ servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary }> {
     if (this.disposed) throw new Error('Daemon session is closed');
     const res = await this.daemon.listMcpServers(this._sessionId);
-    this.mcpServers = res.servers;
-    this.mcpSummary = res.summary;
-    for (const s of res.servers) {
+    const normalized = this.normalizeSessionMcpServers(res.servers);
+    this.mcpServers = normalized.servers;
+    this.mcpSummary = normalized.summary;
+    for (const s of normalized.servers) {
       if (s.pendingAuthState) this.pendingAuthStates.set(s.name, s.pendingAuthState);
     }
     this.bumpLive();
-    return res;
+    return normalized;
   }
 
   async toggleMcpServer(serverName: string, enabled: boolean): Promise<{ servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary }> {
@@ -600,6 +608,91 @@ export class DaemonSessionRuntime {
     void this.listMcpServers().catch(() => {
       // ignore if daemon doesn't support or session closed early
     });
+  }
+
+  /**
+   * Refreshes authoritative context window usage (`usedTokens`, `contextBudget`, `freeTokens`)
+   * from `getContextBreakdown`, coalescing overlapping refreshes.
+   */
+  refreshContextUsage(): void {
+    if (this.disposed) return;
+    if (this.contextRefreshInFlight) {
+      this.contextRefreshPending = true;
+      return;
+    }
+    this.contextRefreshInFlight = true;
+    void this.daemon
+      .getContextBreakdown(this._sessionId)
+      .then((breakdown) => {
+        if (this.disposed) return;
+        this.applyContextBreakdown(breakdown);
+      })
+      .catch(() => {
+        // ignore if daemon doesn't support or session closed early
+      })
+      .finally(() => {
+        this.contextRefreshInFlight = false;
+        if (this.contextRefreshPending && !this.disposed) {
+          this.contextRefreshPending = false;
+          this.refreshContextUsage();
+        }
+      });
+  }
+
+  private applyContextBreakdown(breakdown: DaemonContextBreakdown): void {
+    if (this.disposed || typeof breakdown.contextBudget !== 'number' || !Number.isFinite(breakdown.contextBudget) || breakdown.contextBudget <= 0) {
+      return;
+    }
+    const usedTokens = typeof breakdown.usedTokens === 'number' && Number.isFinite(breakdown.usedTokens) ? breakdown.usedTokens : 0;
+    const freeTokens = typeof breakdown.freeTokens === 'number' && Number.isFinite(breakdown.freeTokens) ? breakdown.freeTokens : Math.max(0, breakdown.contextBudget - usedTokens);
+    const next: DaemonContextUsage = {
+      modelId: breakdown.modelId || this.settings.model || this.worker.info.activeModel || this.worker.info.model || '',
+      usedTokens,
+      contextBudget: breakdown.contextBudget,
+      freeTokens,
+    };
+    const prev = this.context;
+    if (prev && prev.modelId === next.modelId && prev.usedTokens === next.usedTokens && prev.contextBudget === next.contextBudget && prev.freeTokens === next.freeTokens) {
+      return;
+    }
+    this.context = next;
+    this.bumpLive();
+  }
+
+  /**
+   * Deduplicates the PTY-only `~/.factory/mcp.json` `droid-office` entry (which always fails in the
+   * shared daemon because per-worker `DROID_OFFICE_HOOK_TOKEN` is unset) and ensures the session-injected
+   * `droid-office-session` built-in server is represented when Office MCP is enabled for this worker.
+   */
+  private normalizeSessionMcpServers(rawServers: readonly DaemonMcpServerInfo[]): { servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary } {
+    const officeInjected = Boolean(buildOfficeMcpServers(this.cb.mcpConfig(this.worker)));
+    const hasSessionOffice = rawServers.some((s) => s.builtIn || s.name.trim().toLowerCase() === OFFICE_MCP_SESSION_NAME);
+    const suppressUserOffice = officeInjected || hasSessionOffice;
+    const servers: DaemonMcpServerInfo[] = [];
+    for (const s of rawServers) {
+      const lower = s.name.trim().toLowerCase();
+      if (suppressUserOffice && !s.builtIn && (lower === OFFICE_MCP_USER_NAME || lower === 'droid_office')) {
+        continue;
+      }
+      if (lower === OFFICE_MCP_SESSION_NAME) {
+        servers.push({ ...s, builtIn: true, displayName: s.displayName ?? 'Droid Office' });
+      } else {
+        servers.push(s);
+      }
+    }
+    if (officeInjected && !hasSessionOffice) {
+      const prevBuiltIn = this.mcpServers.find((s) => s.name === OFFICE_MCP_SESSION_NAME);
+      servers.unshift({
+        name: OFFICE_MCP_SESSION_NAME,
+        displayName: 'Droid Office',
+        status: 'connected',
+        serverType: 'http',
+        builtIn: true,
+        source: 'session',
+        ...(prevBuiltIn?.toolCount !== undefined ? { toolCount: prevBuiltIn.toolCount } : {}),
+      });
+    }
+    return { servers, summary: summarizeMcpServers(servers) };
   }
 
   // ── Inbound Notification & RPC Handling ────────────────────────────────────────────────────────
@@ -844,10 +937,16 @@ export class DaemonSessionRuntime {
 
       case 'session_token_usage_changed': {
         const usage = record(n.tokenUsage ?? n.usage ?? n);
+        const lastCall = record(n.lastCallTokenUsage);
+        const lastCallUsed =
+          num(lastCall.inputTokens) !== undefined || num(lastCall.cacheReadTokens) !== undefined || num(lastCall.cacheCreationTokens) !== undefined
+            ? (num(lastCall.inputTokens) ?? 0) + (num(lastCall.outputTokens) ?? 0) + (num(lastCall.cacheReadTokens) ?? 0) + (num(lastCall.cacheCreationTokens) ?? 0)
+            : undefined;
         const summed = num(usage.inputTokens) !== undefined ? (num(usage.inputTokens) ?? 0) + (num(usage.outputTokens) ?? 0) + (num(usage.cacheReadTokens) ?? 0) + (num(usage.cacheCreationTokens) ?? 0) : undefined;
-        const usedTokens = num(usage.usedTokens) ?? num(usage.totalTokens) ?? summed;
-        const contextBudget = num(usage.contextBudget) ?? num(usage.contextWindow) ?? num(usage.maxTokens) ?? num(n.contextBudget) ?? num(n.contextWindow);
-        if (usedTokens !== undefined && contextBudget !== undefined) {
+        const explicitBudget = num(usage.contextBudget) ?? num(usage.contextWindow) ?? num(usage.maxTokens) ?? num(n.contextBudget) ?? num(n.contextWindow);
+        const usedTokens = num(usage.usedTokens) ?? num(usage.totalTokens) ?? lastCallUsed ?? summed;
+        const contextBudget = explicitBudget ?? this.context?.contextBudget;
+        if (usedTokens !== undefined && contextBudget !== undefined && contextBudget > 0) {
           this.context = {
             modelId: str(usage.modelId) ?? this.settings.model ?? this.worker.info.activeModel ?? this.worker.info.model ?? '',
             usedTokens,
@@ -855,6 +954,10 @@ export class DaemonSessionRuntime {
             freeTokens: num(usage.freeTokens) ?? Math.max(0, contextBudget - usedTokens),
           };
           this.bumpLive();
+        }
+        // Real SDK `session_token_usage_changed` omits `contextBudget`; sync exact breakdown from daemon.
+        if (explicitBudget === undefined) {
+          this.refreshContextUsage();
         }
         break;
       }
@@ -904,11 +1007,13 @@ export class DaemonSessionRuntime {
       }
 
       case 'settings_updated': {
+        const prevModel = this.settings.model;
         const nextSettings = record(n.settings ?? n);
         this.applySettingsObject(nextSettings);
         this.cb.emitUpdate(this.worker);
         this.bumpLive();
         this.scheduleScreenEmit(false);
+        if (this.settings.model && this.settings.model !== prevModel) this.refreshContextUsage();
         break;
       }
 
@@ -928,14 +1033,17 @@ export class DaemonSessionRuntime {
         this.stream = undefined;
         this.bumpLive();
         this.scheduleScreenEmit(true);
+        this.refreshContextUsage();
         break;
       }
 
       case 'mcp_status_changed': {
         const rawList = Array.isArray(n.servers) ? n.servers : [];
         if (rawList.length) {
-          this.mcpServers = rawList.map((s) => normalizeMcpServerInfo(s)).filter((x): x is DaemonMcpServerInfo => Boolean(x));
-          this.mcpSummary = summarizeMcpServers(this.mcpServers);
+          const parsed = rawList.map((s) => normalizeMcpServerInfo(s)).filter((x): x is DaemonMcpServerInfo => Boolean(x));
+          const normalized = this.normalizeSessionMcpServers(parsed);
+          this.mcpServers = normalized.servers;
+          this.mcpSummary = normalized.summary;
           for (const s of this.mcpServers) {
             if (s.pendingAuthState) this.pendingAuthStates.set(s.name, s.pendingAuthState);
           }
@@ -1045,6 +1153,7 @@ export class DaemonSessionRuntime {
         }
         this.bumpLive();
         this.scheduleScreenEmit(true);
+        this.refreshContextUsage();
         void this.cb.syncBranch(this.worker);
         break;
       }
@@ -1282,6 +1391,7 @@ export class DaemonSessionRuntime {
           this.bumpLive();
           this.scheduleScreenEmit(true);
           this.refreshMcpSummary();
+          this.refreshContextUsage();
         },
         (err: unknown) => {
           this.reattaching = false;
