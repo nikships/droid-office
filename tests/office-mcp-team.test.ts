@@ -173,7 +173,6 @@ test('team models describes costs, notes, efforts, images, default and unavailab
   assert.match(result.output, /x1.6 credits/);
   assert.match(result.output, /claude-opus-5-5 \(default\): Opus 5\.5 · anthropic, x1\.6 credits, effort low\/medium\*\/high/);
   assert.doesNotMatch(result.output, /\* marks the default effort\./, 'legend prose is removed');
-  assert.match(result.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
   assert.match(result.output, /x0.06 credits, no images/);
   assert.match(result.output, /tests and docs/);
   assert.match(result.output, /custom, no Factory credits/);
@@ -396,27 +395,18 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.match((await r.hire({ worktree: false, from: 'main' })).output, /leave from out/);
   assert.match((await r.hire({ from: '--upload-pack=evil' })).output, /branch, tag or commit/);
   const soloInstructions = r.lead.getInstructions() ?? '';
-  for (const omitted of [/fresh subagent per task/, /connective tissue/, /Benchmarks lines/, /Pace lines/, /no-images/]) {
-    assert.doesNotMatch(soloInstructions, omitted, 'solo workers omit active-lead manuals and deleted prose');
-  }
-  for (const essential of [/Honor owner notes first/, /commit task-authored prerequisites first/, /single-writer scopes/, /relay contract changes/, /rebase dependent work/]) {
-    assert.match(soloInstructions, essential, `hire-eligible solo MCP instructions carry ${essential}`);
-  }
+  assert.doesNotMatch(soloInstructions, /team_hire|team_models|team_review|single-writer/);
+  assert.match((await r.lead.listTools()).tools.find((tool) => tool.name === 'team_hire')?.description ?? '', /starts from a commit/);
   assert.doesNotMatch(result.output, /Subagents cannot hire|Team lead guide:|Hiring & quota guide:/, 'team_hire does not re-emit guides');
   const activeLead = await r.connect('lead');
   const leadInstructions = activeLead.getInstructions() ?? '';
-  for (const rule of [/fresh subagent per task/, /touch separate files/, /Honor owner notes first/, /Droid Core fallback does not make an exhausted Standard model runnable/, /review and integration/]) {
-    assert.match(leadInstructions, rule, 'a client initializing while already managing subagents receives full lead instructions');
-  }
-  assert.doesNotMatch(leadInstructions, /no-images|Benchmarks lines|Pace lines|droidproxy sol/, 'removed prose does not appear in MCP instructions');
+  assert.equal(leadInstructions, soloInstructions, 'hiring changes permissions without adding a workflow to standing instructions');
   const activeLeadModels = await r.call(activeLead, 'team_models');
   assert.doesNotMatch(activeLeadModels.output, /Hiring & quota guide:/, 'team_models does not append guides');
-  assert.match(activeLeadModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
 
   const other = await r.connect('other');
   const firstModels = await r.call(other, 'team_models');
   assert.doesNotMatch(firstModels.output, /Hiring & quota guide:/);
-  assert.match(firstModels.output, /See MCP instructions for model-selection rules; use worker_model to switch an existing worker\./);
   const firstWatch = await r.call(other, 'team_watch', { worker: 'Nibble' });
   assert.doesNotMatch(firstWatch.output, /Team lead guide:/);
 });

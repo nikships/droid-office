@@ -11,18 +11,7 @@ import { registerModelsList, registerTeamModels } from './team/models.js';
 import { registerReporting } from './team/reporting.js';
 import { attachImagesSchema, changesState, readOnly, reply, teamCommands, text, worker } from './team/shared.js';
 
-export const ACTIVE_LEAD_GUIDE = `Subagents are real workers with their own terminals and (by default) git worktrees reporting to you, their lead.
-Have task-authored prerequisites committed BEFORE hiring (worktrees see committed state only; leave unrelated changes untouched). Hire one fresh subagent per task, only as many as independent scopes need. Independent scopes touch separate files: assign single-writer edit ownership in each brief, plus goal, dependency context, boundaries, checks and delivery; sibling files can be referenced as read-only context. Subagents share areas/findings via team_board and team_note. Continue a subagent's committed work via from / task.baseBranch set to worker:<name/id> or its absolute worktree path; floor leads omit from for their own current HEAD.
-Hiring and waiting is not enough: run the team as its connective tissue. On wakes/check-ins read team_status and questions_list, inspect relevant worker_diff/worker_log and full reports with team_report_get. Steer drift and relay contract changes via team_message (images attaches uploaded image ids; workers/all: true broadcasts; inspect per-recipient errors). ${MESSAGE_DELIVERY.join(' ')} ${MESSAGE_REPLY} Answer technical questions within the owner's intent; escalate unclear decisions and leave workers at permission prompts untouched for the owner. Record team_review approve before merging (a lead workflow gate, not a server-enforced lock; request_changes routes fixes back). Integrate via team_merge (building agents name target), land foundations first, then have dependent siblings rebase/align and re-verify. Resolve returned conflict hunks in the reported worktree, run combined target checks after review and integration, and dismiss finished subagents with team_dismiss. team_pr requires authorization and a pushed branch. With Wake the lead on, end your turn when nothing else remains; otherwise use team_wait. Subagents can attach produced screenshots/images (or Whiteboard card ids) on team_report so you receive downloadable image ids and Tailnet URLs.`;
-
 export const MODEL_SELECTION_GUIDE = `Model selection: call team_models once per batch and pass an exact model id. Honor owner notes first. Droid Core fallback does not make an exhausted Standard model runnable; Extra Usage only applies when allowed with a positive balance. Use worker_model to switch models (team_message cannot run slash commands).`;
-
-export const soloInstructions = [
-  'Subagents are optional: handle focused tasks yourself. Before delegating independent scopes via team_hire, commit task-authored prerequisites first, call team_models once, and assign disjoint single-writer scopes; relay contract changes to working siblings, rebase dependent work onto landed foundations, and dismiss finished subagents.',
-  MODEL_SELECTION_GUIDE,
-].join('\n');
-
-export const instructions = [ACTIVE_LEAD_GUIDE, MODEL_SELECTION_GUIDE].join('\n');
 
 export const subagentInstructions = `You are a subagent reporting to your lead.
 Read team_board before editing shared areas to inspect sibling tasks, status, branches, edit areas and notes, and post short findings or updated edit areas with team_note ([] clears areas; never replaces team_report). Incorporate mid-turn steering from your lead at your next step.
@@ -175,7 +164,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'worker_model',
       description:
-        'Change Model: switch a subagent\'s model (building agents: also watched floor workers). Filter matches whole words/prefixes and prefix selects gateway ("Sol" = Factory, "droidproxy sol" = DroidProxy), or pass an exact team_models id. Running sessions switch live; asleep ones switch on next launch. Same allowlist and quota gates as team_hire.',
+        'Change Model: switch a subagent\'s model (building agents: also watched floor workers). Filter matches whole words/prefixes and prefix selects gateway ("Sol" = Factory, "droidproxy sol" = DroidProxy), or pass an exact team_models id. Running sessions switch live; asleep ones switch on next launch. team_message sends text; it cannot execute /model. Same allowlist and quota gates as team_hire.',
       inputSchema: z.strictObject({
         worker,
         model: z.string().trim().min(1).max(200).describe('Filter words or an exact team_models id/name.'),

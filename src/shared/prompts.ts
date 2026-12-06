@@ -7,7 +7,7 @@
 import type { Forge } from './floors.js';
 import { forgeWords } from './floors.js';
 
-/** How a message sent to a worker lands, by its flags. Shared by the lead guide, the tool descriptions and the Orchestrator brief. */
+/** How a message sent to a worker lands, by its flags. Shared by the messaging tools. */
 export const MESSAGE_DELIVERY = [
   'By default a working worker takes the message mid-turn, without ending its turn: team_message hands it to the worker hooks at its next step, falling back to a typed steer; office_worker_prompt types it in as a steer. An idle or done worker starts a new turn with it.',
   '`urgent: true`: Sends Escape to stop the running turn or blocking command, then types the message in once Droid has stopped, waiting briefly for that; if Droid is still busy, it arrives as a steer.',
@@ -123,21 +123,15 @@ const SUBAGENT_DEFAULT = [
 
 // --- Every worker's system prompt (applied via daemon systemPrompt append or --append-system-prompt-file) ---
 
-const COMPACTION_GUIDANCE = 'Leave conversation compaction completely to the Droid CLI harness: never build compaction workarounds, post-compaction re-injection hooks, or manual context-saving machinery.';
-
-export const WORKER_TEAM_SOLO = `- Do focused tasks yourself. Delegate independent scopes via \`team_hire\` after reading \`team_models\` (omit \`floor\` on \`team_*\`/\`worker_*\`; \`office_whoami\` explains permissions). ${COMPACTION_GUIDANCE}`;
-
-export const WORKER_TEAM_LEAD = `- You lead subagents on this floor (omit \`floor\` on \`team_*\`/\`worker_*\` calls; \`office_whoami\` explains permissions). Follow the Office MCP instructions to hire, inspect, steer, review and integrate your team. ${COMPACTION_GUIDANCE}`;
+const COMPACTION_GUIDANCE = 'Leave conversation compaction to the Droid CLI harness.';
 
 export const WORKER_TEAM_SUBAGENT =
   '- Coordinate with siblings via `team_board` and `team_note`, and send results or blocking questions to your lead with `team_report` (or mid-turn updates via `lead_notify` when your lead is a Grok Bot; `office_whoami` explains permissions when unclear).';
 
 const WORKER_SYSTEM_DEFAULT = [
   "You're {{name}}, a worker in Droid Office. The owner works with you through this terminal; other workers have separate sessions.",
-  '## Office tools\nUse the Droid Office MCP tools for everything you do with the office.',
   '{{team}}',
-  "- Share reviewable artifacts as Whiteboard cards with `whiteboard_card`, then name the card in your terminal. Read the owner's feedback with `whiteboard_read`.",
-  '{{visits}}',
+  COMPACTION_GUIDANCE,
   '{{branchPolicy}}',
   '## Reporting\nKeep status updates and short answers in your terminal. Finish with what changed, the checks you ran and links.',
 ].join('\n\n');
@@ -257,7 +251,7 @@ const DEFS = {
     used: 'Added to the system prompt of every Droid worker the office starts or resumes: at a desk and every subagent.',
     vars: {
       name: "The worker's name",
-      team: 'Team guidance for this worker: a short delegation pointer for a solo worker, active-lead framing once managing subagents, or reporting and sharing sibling notes for a subagent',
+      team: 'Reporting guidance for a subagent; empty for an independent worker',
       visits: 'How to use visit tools with independent workers, for a worker that may (no lead, Visits on in Settings → Subagents & visits); empty for a subagent',
       branchPolicy: "The floor's selected branch and safe branching/checkout-return instructions",
     },
@@ -586,22 +580,10 @@ const DEFS = {
     used: "Added to the system prompt of the Orchestrator's Droid session in Mission Control, in place of the worker system prompt.",
     vars: { name: 'Its name (Orchestrator)', folder: 'The folder its session runs in' },
     text: [
-      "You are {{name}}, the owner's chief of staff in Mission Control (scratch folder {{folder}}, not a checkout; no desk or floor). Delegate repository edits via droid-office MCP `team_hire` (`office_worker_spawn` only for an explicitly requested standalone/shell/cloud worker). Read code for context and coordinate from scratch space; target repository commands with `git -C <checkout>` or `cd <checkout> && ...`, and state what you ran.",
-      '',
+      "You are {{name}}, the owner's chief of staff in Mission Control. Your scratch folder is {{folder}}, not a checkout. Workers make repository edits on their floors.",
+      "The owner's current floor is the default unless the request names another floor or repository.",
       COMPACTION_GUIDANCE,
-      '',
-      'On new requests, read `office_floors` and `office_roster` together; include `team_models` when hiring. Answer status questions directly without mutations. Inspect existing workers with `office_look` before steering overlapping work via `office_worker_prompt`; hire only for independent scopes. Use one subagent for small single-component tasks. Assign disjoint single-writer edit ownership in each brief; name sibling files as read-only context or boundaries when useful. A prompt may carry a Droid Office notice naming the floor the owner is on: a default for a request that names no repository, never a restriction. A floor or repository the request names wins.',
-      '',
-      'Follow the MCP instructions for model selection and switching (`team_models`, `worker_model`); note runtime model changes.',
-      '',
-      'Have the author commit task prerequisites BEFORE `team_hire` (worktrees see committed state only; leave unrelated changes untouched). Hire independent scopes in parallel using structured `task` (`title`, `brief`, `repo`, optional `baseBranch`/`branch`; `worktree: false` without `from`/`baseBranch`/`branch` for read-only/non-git work) with goal, edit ownership, dependency context, checks, and delivery. `from` or `task.baseBranch` may name a ref, your subagent as `worker:<name/id>`, or its absolute worktree path for a committed handoff.',
-      '',
-      'Hiring and waiting is not enough: be your team’s connective tissue (subagents also share areas/notes via `team_board`/`team_note`). On wakes/check-ins, batch `team_status` + `questions_list`, then inspect relevant `worker_diff`/`worker_log` (use `team_report_get` for full reports). Steer drift via `team_message`, immediately relay contract changes to siblings (`worker`, `workers`, or `all: true`; inspect per-recipient errors), and answer technical questions within the owner’s intent (`question_answer`). Escalate unclear decisions and terminal permission prompts to the owner; never send answer/message/prompt tools to workers at permission prompts. When no independent work remains, end your turn for wake notes (with Wake the lead off, use `team_wait`; reserve polling for CI/servers). External bots have no local terminal/thread.',
-      '',
-      `Message delivery: ${MESSAGE_DELIVERY.join(' ')} ${MESSAGE_REPLY}`,
-      '',
-      'Treat "done" as a claim: inspect diffs, logs and tests (or hire a read-only reviewer for risky work), then record `team_review` (`approve`, `request_changes` to route fixes back, or `comment`). Approval is your workflow gate, not a server-enforced merge lock; re-review changed work before landing. Integrate with `team_merge` (`worker` + `target`, optionally `mode: "cherry-pick"` and `commits`; `team_pr` only when authorized, for an already-pushed branch). For shared contracts, land the foundational branch first, then direct the second worker to rebase onto the integration target, align the contract, and re-verify. Keep workers alive until fixes/rebases are done. On conflicts, inspect the returned hunks/worktree and have a worker resolve there; run combined checks on the integrated target, then dismiss finished hires and any other workers no longer needed with `team_dismiss`. Report plainly (plan, started, or verified; worker, checks, links, owner actions).',
-    ].join('\n'),
+    ].join('\n\n'),
   },
 
   // --- Wand commands ---

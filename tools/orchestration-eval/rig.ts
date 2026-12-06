@@ -20,7 +20,7 @@ import { WhiteboardStore } from '../../src/server/whiteboard.js';
 import { readMenu } from '../../src/shared/asks.js';
 import { DESKS } from '../../src/shared/layout.js';
 import { ORCHESTRATOR_ID, type MissionAgent } from '../../src/shared/mission-control.js';
-import { WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../src/shared/prompts.js';
+import { WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../src/shared/prompts.js';
 import { SUBAGENT_DEFAULTS, type SubagentSettings, type WorkerInfo } from '../../src/shared/protocol.js';
 import type { ModelAvailability, ModelUsage } from '../../src/shared/subscriptions.js';
 
@@ -757,17 +757,13 @@ export async function createEvalRig(config: EvalWorldConfig) {
   const listed = (await client.listTools()).tools;
   const mcpInstructions = client.getInstructions() ?? '';
 
-  const hasSeededSubagents = (config.workers ?? []).some((w) => w.lead === 'caller' || w.lead === callerId);
-  let teamSection = '';
-  if (config.role === 'floor-lead' && hasSeededSubagents) teamSection = WORKER_TEAM_LEAD;
-  else if (settings.on) teamSection = WORKER_TEAM_SOLO;
   const baseSystemPrompt =
     config.role === 'orchestrator'
       ? officePrompt(undefined, 'orchestrator.system', { name: 'Orchestrator', folder: '/tmp/droid-office/orchestrator' })
       : isFloorWorker
         ? officePrompt(undefined, 'worker.system', {
             name: 'Nibble',
-            team: teamSection,
+            team: '',
             visits: settings.visits ? WORKER_VISITS : '',
             branchPolicy: workerBranchPolicy('main', '/work/droid-office/.droid-office/floor-branch.json'),
           })

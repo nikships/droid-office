@@ -6,7 +6,6 @@ import { formatProviderQuotas, modelPlanName, shortIso, type ProviderQuotaSummar
 import { officeAccess, officeError, officeResult, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from '../index.js';
 import { readOnly, reply } from './shared.js';
 
-const MODEL_GUIDE_POINTER = 'See MCP instructions for model-selection rules; use worker_model to switch an existing worker.';
 const BENCHMARK_ATTRIBUTION = 'Benchmark source: Artificial Analysis (artificialanalysis.ai)';
 
 /** Drops unmeasured ("learning") pace and windows with too little measured use to project. */
@@ -89,7 +88,8 @@ export function registerTeamModels(server: OfficeMcpServer, deps: OfficeMcpDeps)
   server.tool(
     {
       name: 'team_models',
-      description: 'List runnable models, benchmarks, and quotas (Factory Standard/Droid Core, Extra Usage, DroidProxy, cooldowns). Filter with only: "quotas" | "subscriptions" | "available".',
+      description:
+        'List runnable models, benchmarks, and quotas (Factory Standard/Droid Core, Extra Usage, DroidProxy, cooldowns). A Core fallback does not make an exhausted Standard model runnable. Filter with only: "quotas" | "subscriptions" | "available".',
       inputSchema: z.strictObject({
         only: z
           .enum(['all', 'subscriptions', 'available', 'quotas'])
@@ -131,7 +131,6 @@ export function registerTeamModels(server: OfficeMcpServer, deps: OfficeMcpDeps)
           ...(filtered.some((m) => m.benchmarks) ? [BENCHMARK_ATTRIBUTION] : []),
           ...filtered.map(modelText),
           defaultLine,
-          MODEL_GUIDE_POINTER,
         ].join('\n\n'),
         body,
       );
