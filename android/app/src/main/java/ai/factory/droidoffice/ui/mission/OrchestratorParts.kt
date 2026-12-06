@@ -84,6 +84,7 @@ import ai.factory.droidoffice.core.ModelEffort
 import ai.factory.droidoffice.core.ORCHESTRATOR_COLOR
 import ai.factory.droidoffice.core.ORCHESTRATOR_ID
 import ai.factory.droidoffice.core.ORCHESTRATOR_NAME
+import ai.factory.droidoffice.core.OrchestratorPick
 import ai.factory.droidoffice.core.OrchestratorSettings
 import ai.factory.droidoffice.core.OrchestratorState
 import ai.factory.droidoffice.core.Tags
@@ -467,10 +468,10 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
     fun set(next: OrchestratorSettings) {
         if (!connection.send(ClientMsg.orchestratorSet(next))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing changed.") }
     }
-    val modelId = s.model ?: catalogue?.defaultModel
+    val modelId = OrchestratorPick.model(s.model, state.choice, catalogue?.defaultModel)
     val model = catalogue?.models?.firstOrNull { it.id == modelId }
     val efforts = model?.supportedReasoningEfforts?.mapNotNull(Effort::of).orEmpty()
-    val shownEffort = ModelEffort.shown(s.effort, model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
+    val shownEffort = ModelEffort.shown(OrchestratorPick.effort(s.effort, state.choice), model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -523,6 +524,12 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                 ModelPicker(catalogue, loading && connected, s.model, availability) { m ->
                     set(s.copy(model = m.id, effort = s.effort?.takeIf { e -> m.supportedReasoningEfforts?.contains(e) == true }))
                 }
+                if (s.model == null) Text(
+                    MissionControl.officeDefaultNote(known = state.choice != null, model = model?.displayName ?: modelId),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.TextTertiary,
+                    modifier = Modifier.tagged(Tags.Orchestrator.OFFICE_DEFAULT),
+                )
                 Text(MissionControl.MODEL_CHANGE, style = MaterialTheme.typography.bodySmall, color = Palette.TextTertiary)
             }
             if (efforts.isNotEmpty()) EffortSlider(

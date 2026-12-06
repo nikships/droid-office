@@ -60,7 +60,13 @@ data class OrchestratorState(
     val blocked: String? = null,
     /** Its subagents across every open floor, in hiring order: still its own with no session and while it is off. */
     val team: List<MissionTeamMember> = emptyList(),
+    /** What its next session starts on, as the office resolved it. Absent from an office from before this field. */
+    val choice: OrchestratorChoice? = null,
 )
+
+/** The model and effort the Orchestrator's next session starts on; a null model is Droid's own default. */
+@Serializable
+data class OrchestratorChoice(val model: String? = null, val effort: String? = null)
 
 @Serializable
 data class MissionControlState(
@@ -192,6 +198,15 @@ object MissionControl {
 
     /** ORCHESTRATOR_MODEL_CHANGE: when a new model or reasoning level takes over. */
     const val MODEL_CHANGE = "A change takes over when its current turn ends, in the same conversation."
+    /** Shown under the model when the office does not say what its default is (an office from before OrchestratorState.choice). */
+    const val OFFICE_DEFAULT_UNKNOWN = "Runs on the office default. This office doesn't say which model that is."
+
+    /** Under the model while it is unset: what the office default runs, when the office says. */
+    fun officeDefaultNote(known: Boolean, model: String?): String = when {
+        !known -> OFFICE_DEFAULT_UNKNOWN
+        model == null -> "Runs on Droid's own default model."
+        else -> "Runs on the office default: $model."
+    }
 
     data class Example(val tag: String, val prompt: String)
 

@@ -298,6 +298,8 @@ object Tags {
         /** On or off, a toggle row (`checked` is on). */
         const val SWITCH = "orchestrator.on"
         const val MODEL_DEFAULT = "orchestrator.model_default"
+        /** The note under the model while it is unset: what the office default runs. */
+        const val OFFICE_DEFAULT = "orchestrator.office_default"
         const val NEW_CONVERSATION = "orchestrator.new_conversation"
         const val NEW_DIALOG = "orchestrator.new_dialog"
         const val NEW_CONFIRM = "orchestrator.new_confirm"
