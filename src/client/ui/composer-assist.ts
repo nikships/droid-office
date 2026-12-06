@@ -2,6 +2,7 @@
 // `/` slash command autocomplete, `@` workspace file mentions, and large paste chips.
 // Free of window/document calls at import time so Node unit tests import it directly.
 
+import type { DaemonSlashCommandInfo } from '../../shared/daemon';
 import { applySlash, findSlashQuery, nativeLimits, slashCommands, slashSuggestions, type DroidSlashCommand, type SlashCommand, type SlashQuery } from '../../shared/slash-commands';
 import { withToken } from '../token';
 import { h } from './dom';
@@ -57,6 +58,8 @@ export interface ComposerAssist {
   slashList(): readonly SlashCommand[];
   /** Loads the folder's or worker's live skills and custom commands (cached 60s). */
   loadSlash(): void;
+  /** Supplies live slash commands from `worker.daemon.commands_list` for daemon workers. */
+  setDaemonCommands(commands: readonly DaemonSlashCommandInfo[] | undefined): void;
   /** Expands large paste tokens in `input.value` into the full prompt text. */
   expand(): string;
   /** Syncs pastes, resets dismissals/cursors, loads slash commands if typing `/`, and repaints both menus. */
@@ -105,6 +108,7 @@ export function attachComposerAssist(opts: ComposerAssistOptions): ComposerAssis
   let slashAsked = 0;
   let slashAbort: AbortController | undefined;
   let slashEntries: SlashCommand[] = opts.scope().slash ? slashCommands() : [];
+  let daemonCommandsActive = false;
 
   // Large pastes wait in the draft as tokens shown as chips; the draft and the message carry their text.
   const pastes: PastedText[] = [];
@@ -241,10 +245,26 @@ export function attachComposerAssist(opts: ComposerAssistOptions): ComposerAssis
     );
   };
 
+  const setDaemonCommands = (commands: readonly DaemonSlashCommandInfo[] | undefined) => {
+    if (!commands) {
+      daemonCommandsActive = false;
+      return;
+    }
+    daemonCommandsActive = true;
+    const mapped: DroidSlashCommand[] = commands.map((c) => ({
+      name: c.name.replace(/^\/+/, ''),
+      description: c.description,
+      source: 'command',
+      ...(c.argumentHint ? { argumentHint: c.argumentHint } : {}),
+    }));
+    slashEntries = slashCommands(mapped);
+    paintSlash();
+  };
+
   const loadSlash = () => {
     const s = opts.scope();
     const key = commandsScopeKey(s);
-    if (!s.slash || !key) return;
+    if (!s.slash || !key || daemonCommandsActive) return;
     if (key === slashScopeKey && Date.now() - slashAsked < SLASH_CACHE_TTL_MS) return;
     slashScopeKey = key;
     slashAsked = Date.now();
@@ -574,6 +594,7 @@ export function attachComposerAssist(opts: ComposerAssistOptions): ComposerAssis
     pasteChips,
     slashList: () => slashEntries,
     loadSlash,
+    setDaemonCommands,
     expand,
     onInput,
     paintSlash,

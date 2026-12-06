@@ -35,8 +35,17 @@ export interface WorkerTerminalHeader {
   zoom(px: number): void;
 }
 
-export function createWorkerHeader(opts: { net: Net; workerId: string; info: WorkerInfo; viewSwitch: HTMLElement | null; onChanges?: () => void; onClose: () => void; onZoomBy: (dir: 1 | -1) => void }): WorkerTerminalHeader {
-  const { net, workerId, info, viewSwitch, onChanges, onClose, onZoomBy } = opts;
+export function createWorkerHeader(opts: {
+  net: Net;
+  workerId: string;
+  info: WorkerInfo;
+  viewSwitch: HTMLElement | null;
+  nativeSwitch?: HTMLElement | null;
+  onChanges?: () => void;
+  onClose: () => void;
+  onZoomBy: (dir: 1 | -1) => void;
+}): WorkerTerminalHeader {
+  const { net, workerId, info, viewSwitch, nativeSwitch, onChanges, onClose, onZoomBy } = opts;
   const title = h('h2');
   const sub = h('p.sub.reserved-subtitle');
   const pill = h('span.pill');
@@ -63,7 +72,7 @@ export function createWorkerHeader(opts: { net: Net; workerId: string; info: Wor
   const close = h('button.btn.icon.close', { title: 'Leave terminal (Shift+Esc or Ctrl+]) · Esc goes to the terminal', 'aria-label': 'Close', onclick: () => onClose() }, '✕');
   const orchestratorMark = info.id === ORCHESTRATOR_ID ? orchestratorIcon(11) : undefined;
   const mark = orchestratorMark ? h('span.dash-mission-mark.sm', { 'aria-hidden': 'true' }, orchestratorMark) : colorDot(info.color);
-  const element = h('header', {}, mark, h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, viewSwitch, zoom, changes, fork), close);
+  const element = h('header', {}, mark, h('div.titles', {}, h('div.term-title', {}, title, pill), sub), h('div.actions', {}, nativeSwitch ?? null, viewSwitch, zoom, changes, fork), close);
   return {
     element,
     refresh(w: WorkerInfo) {

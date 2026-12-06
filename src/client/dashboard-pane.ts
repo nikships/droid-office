@@ -4,6 +4,7 @@ import type { WorkerInfo } from '../shared/protocol';
 import { ORCHESTRATOR_ID, missionAgent } from '../shared/mission-control';
 import { needsOwnerInput } from '../shared/status';
 import { OWNER, cardChanged, cardsNewestFirst } from '../shared/whiteboard';
+import { isDaemonRuntime, isHandingOff, isLocalAgentWorker } from './daemon-rpc';
 import { WHITEBOARD_PANE_ID } from './dashboard-workspace';
 import { botLine, orchestratorBlocked, orchestratorLine } from './mission';
 import { orchestratorAwake } from './mission-office';
@@ -20,6 +21,7 @@ import { workerDot, workerStatusIcon } from './dashboard-pane/status';
 import { createTeamNavigation } from './dashboard-pane/team';
 import type { Pane, PaneHost, PaneMode, PaneState } from './dashboard-pane/types';
 import type { WorkerThread } from './ui/worker-thread';
+import { openRuntimeHandoffModal } from './ui/worker-thread/handoff-modal';
 
 export { WORKER_MIME } from './dashboard-pane/gestures';
 export { statusDot, statusIcon, workerDot, workerStatusIcon } from './dashboard-pane/status';
@@ -37,6 +39,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   const task = h('span.dash-pane-task');
   const model = h('span.dash-pane-model');
   const state = h('span.dash-pane-state');
+  const nativeBtn = h('button.btn.sm.ghost.dash-switch-native', { type: 'button', hidden: true, title: 'Switch to Native Daemon Thread' }, icon('sparkles', 12), h('span', {}, 'Native'));
   const views = h('div.seg.dash-pane-views', { role: 'group' });
   const flip = h('button.btn.icon.sm.ghost.dash-pane-flip', { type: 'button' });
   const actions = h('div.dash-pane-actions', { role: 'group', 'aria-label': 'Worker actions' });
@@ -60,7 +63,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', onclick: () => host.toggleMax(index) });
   const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
-  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
+  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, nativeBtn, views, flip, actions, maxBtn, closeBtn);
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
   const stage = h('div.dash-stage');
   const body = h('div.dash-pane-body', {}, question, stage);
@@ -118,7 +121,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     const blocked = w?.id === ORCHESTRATOR_ID && !!orchestratorBlocked(host.mission());
     const toggles = tty && local && w.kind === 'agent' && (w.id !== ORCHESTRATOR_ID || !!orchestratorAwake(host.mission()));
     const key = JSON.stringify([
-      w && [w.id, w.name, w.color, w.status, w.acked, w.lead, bot?.grokBot, blocked, headLine(w), w.activeModel ?? w.model, w.activeEffort ?? w.effort],
+      w && [w.id, w.name, w.color, w.status, w.runtime, w.acked, w.lead, bot?.grokBot, blocked, headLine(w), w.activeModel ?? w.model, w.activeEffort ?? w.effort],
       isBoard ? [boardCards, boardUnread] : null,
       toggles,
       mode,
@@ -145,7 +148,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       task.title = summary;
       model.replaceChildren();
       state.replaceChildren();
-      views.hidden = flip.hidden = true;
+      nativeBtn.hidden = views.hidden = flip.hidden = true;
       return;
     }
     if (!w) {
@@ -154,7 +157,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       task.textContent = '';
       model.replaceChildren();
       state.replaceChildren();
-      views.hidden = flip.hidden = true;
+      nativeBtn.hidden = views.hidden = flip.hidden = true;
       return;
     }
     who.replaceChildren(
@@ -172,6 +175,32 @@ export function createPane(host: PaneHost, index: number): Pane {
     const engine = w.kind === 'agent' ? modelBadgeNode(w.activeModel ?? w.model, w.activeEffort ?? w.effort) : kind(w);
     model.replaceChildren(...(engine ? [engine] : []));
     state.replaceChildren(workerStatusIcon(w, 16, blocked));
+    const daemon = isDaemonRuntime(w);
+    const handingOff = isHandingOff(w);
+    const showNativeBtn = toggles && works && w.runtime === 'pty' && isLocalAgentWorker(w);
+    nativeBtn.hidden = !showNativeBtn;
+    nativeBtn.disabled = !host.live() || handingOff;
+    nativeBtn.onclick = () =>
+      openRuntimeHandoffModal({
+        net: host.net,
+        worker: w,
+        to: 'daemon',
+        onSuccess: () => host.setView(w.id, 'thread'),
+      });
+
+    const switchView = (value: 'thread' | 'terminal') => {
+      if (value === 'terminal' && daemon) {
+        openRuntimeHandoffModal({
+          net: host.net,
+          worker: w,
+          to: 'pty',
+          onSuccess: () => host.setView(w.id, 'terminal'),
+        });
+        return;
+      }
+      host.setView(w.id, value);
+    };
+
     views.hidden = flip.hidden = !toggles;
     views.setAttribute('aria-label', `${w.name} view`);
     views.replaceChildren(
@@ -182,7 +211,8 @@ export function createPane(host: PaneHost, index: number): Pane {
             type: 'button',
             class: `btn sm ${(threaded ? 'thread' : 'terminal') === value ? 'on' : ''}`,
             'aria-pressed': String((threaded ? 'thread' : 'terminal') === value),
-            onclick: () => host.setView(w.id, value),
+            disabled: handingOff,
+            onclick: () => switchView(value),
           },
           value === 'thread' ? 'Thread' : 'TTY',
         ),
@@ -191,7 +221,8 @@ export function createPane(host: PaneHost, index: number): Pane {
     flip.replaceChildren(icon(threaded ? 'terminal' : 'message', 14));
     flip.setAttribute('aria-label', threaded ? 'Show raw terminal' : 'Show thread');
     flip.title = flip.getAttribute('aria-label') ?? '';
-    flip.onclick = () => host.setView(w.id, threaded ? 'terminal' : 'thread');
+    flip.disabled = handingOff;
+    flip.onclick = () => switchView(threaded ? 'terminal' : 'thread');
   }
 
   const pane: Pane = {
