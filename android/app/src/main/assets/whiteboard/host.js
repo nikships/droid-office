@@ -172,13 +172,14 @@ window.visualViewport?.addEventListener('resize', applyZoom);
 window.visualViewport?.addEventListener('scroll', sendIndexViewport);
 
 function sendIndexViewport() {
+  if (!isMarkdown(card)) return;
   const viewport = window.visualViewport;
   for (const s of [slot, incoming]) {
     if (!s?.ready) continue;
     const rect = s.iframe.getBoundingClientRect();
     const visible = indexViewport(rect.left, rect.width, viewport?.offsetLeft ?? 0, viewport?.width ?? window.innerWidth);
     const vertical = indexViewport(rect.top, rect.height, viewport?.offsetTop ?? 0, viewport?.height ?? window.innerHeight);
-    post(s, { type: 'indexViewport', ...visible, y: vertical.x, height: vertical.width });
+    post(s, { type: 'indexViewport', ...visible, y: vertical.x, height: vertical.width, zoom: zoom() });
   }
 }
 

@@ -75,7 +75,7 @@ test('bridge navigation validates gestures, sequence numbers and load nonces', (
   }
   assert.equal(parseFrameMsg({ ...wrap({ type: 'pan', phase: 'start', point: { x: 0, y: 0 } }, nonce), phase: 'wrong' }, nonce), undefined);
   const scroll = { type: 'scrollTo' as const, x: 0, y: 100, seq: 7 };
-  const viewport = { type: 'indexViewport' as const, x: 230.5, y: 80, width: 514, height: 308 };
+  const viewport = { type: 'indexViewport' as const, x: 230.5, y: 80, width: 514, height: 308, zoom: 2 };
   assert.deepEqual(parseHostMsg(wrap(viewport, nonce), nonce), viewport);
   for (const bad of [{ x: -1 }, { y: -1 }, { width: 0 }, { height: 0 }, { width: Infinity }]) assert.equal(parseHostMsg({ ...wrap(viewport, nonce), ...bad }, nonce), undefined);
   assert.deepEqual(parseHostMsg(wrap(scroll, nonce), nonce), scroll);

@@ -14,6 +14,8 @@ html, body, .wb-shell { width: 100%; }
 .md-toc-link { margin: 0; padding: 7px 6px; }
 .md-toc-link:hover { background: var(--surface-raised); }
 @media(max-width: 620px) { .wb-band { padding: 12px 16px; flex-wrap: wrap; } }
+@media(pointer: coarse) { .idx-button { min-height: 44px; } .md-toc-link { min-height: 40px; } }
+[data-wb-mode="markup"] .md-rail,
 [data-rendering="true"] .md-rail { display: none; }
 `;
 
@@ -21,6 +23,7 @@ html, body, .wb-shell { width: 100%; }
 // served so existing cards get the same layout as new ones, without rewriting a card or its marks.
 export const MARKDOWN_READER = `
 document.addEventListener('DOMContentLoaded', () => {
+  if (!document.querySelector('.wb-shell > .md-layout > article.md-doc[data-wb-id="document"]')) return;
   const style = document.createElement('style');
   style.textContent = ${JSON.stringify(READER_CSS)};
   document.head.append(style);
@@ -29,6 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const nav = rail.querySelector('nav');
   const heading = rail.querySelector('.wb-eyebrow');
   if (!nav || !heading) return;
+  rail.setAttribute('data-wb-reader-index', '');
   rail.insertAdjacentHTML('afterbegin', '<button type="button" class="idx-button" aria-controls="index-panel" aria-expanded="false" aria-label="Document index" title="Document index · drag to move"><svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 4h2m2 0h10M1 8h2m2 0h10M1 12h2m2 0h10"/></svg>INDEX</button><div class="idx-panel" id="index-panel" hidden><div class="idx-sheet"><div class="idx-head"><span class="idx-note">Drag badge to move</span></div></div></div>');
   const button = rail.querySelector('button');
   const panel = rail.querySelector('.idx-panel');
@@ -38,6 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
   nav.setAttribute('aria-label', 'Document sections');
 
   let hostViewport;
+  let zoom = 1;
   const viewport = () => hostViewport || { x: 0, y: 0, width: innerWidth, height: innerHeight };
   let anchor = { x: 0, y: 1 };
   let gesture, dragged = false, pinned = false;
@@ -49,12 +54,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function layoutPanel() {
     const b = button.getBoundingClientRect();
     const v = viewport();
-    const spaceAbove = b.top - v.y, spaceBelow = v.y + v.height - b.bottom;
+    const spaceAbove = b.top * zoom - v.y, spaceBelow = v.y + v.height - b.bottom * zoom;
     const above = spaceAbove > spaceBelow;
     panel.style.top = above ? 'auto' : '100%';
     panel.style.bottom = above ? '100%' : 'auto';
     panel.style.padding = above ? '0 0 4px' : '4px 0 0';
-    panel.style.left = Math.min(0, v.x + v.width - inset - panel.offsetWidth - b.left) + 'px';
+    panel.style.left = Math.min(0, v.x + v.width - inset - panel.offsetWidth - b.left * zoom) + 'px';
     sheet.style.maxHeight = Math.max(0, Math.max(spaceAbove, spaceBelow) - inset) + 'px';
   }
   function position() {
@@ -70,8 +75,11 @@ document.addEventListener('DOMContentLoaded', () => {
     else pinned = false;
   }
   window.whiteboard.on('indexViewport', v => {
-    hostViewport = v;
-    rail.style.setProperty('--index-view-width', v.width + 'px');
+    // Keep reader controls usable in screen pixels while the page itself zooms.
+    zoom = v.zoom;
+    rail.style.zoom = String(1 / zoom);
+    hostViewport = { x: v.x * zoom, y: v.y * zoom, width: v.width * zoom, height: v.height * zoom };
+    rail.style.setProperty('--index-view-width', hostViewport.width + 'px');
     position();
   });
   window.addEventListener('resize', position);
@@ -87,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   button.addEventListener('pointermove', e => {
     if (!gesture || gesture.id !== e.pointerId) return;
-    const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+    const dx = (e.clientX - gesture.x) * zoom, dy = (e.clientY - gesture.y) * zoom;
     if (!dragged && Math.hypot(dx, dy) < 5) return;
     if (!dragged) show(false);
     dragged = true;

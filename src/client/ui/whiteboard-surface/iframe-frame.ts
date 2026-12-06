@@ -210,8 +210,8 @@ export class FrameController {
     if (!slot.ready || !iframe.hasAttribute('data-markdown-theme')) return;
     const width = Math.min(CANONICAL_WIDTH, viewport.w / art.zoom);
     const last = slot.indexViewport;
-    if (width <= 0 || (last && last.x === x && last.width === width && last.height === height)) return;
-    slot.indexViewport = { x, width, height };
+    if (width <= 0 || (last && last.x === x && last.width === width && last.height === height && last.zoom === art.zoom)) return;
+    slot.indexViewport = { x, width, height, zoom: art.zoom };
     this.post(slot, { type: 'indexViewport', y: 0, ...slot.indexViewport });
   }
 
@@ -246,6 +246,7 @@ export class FrameController {
     switch (msg.type) {
       case 'ready':
         slot.ready = true;
+        slot.indexViewport = undefined;
         this.frameSize(slot);
         this.post(slot, { type: 'init', card: { id: card.id, title: card.title, author: card.author }, state: card.state, rendering: false, mode: this.ctx.getMode(), width: CANONICAL_WIDTH });
         if (slot === this.slot) this.frameState = card.state;

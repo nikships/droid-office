@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { cardResponse } from '../src/server/whiteboard/http.js';
+import { wrap, type HostMsg } from '../src/shared/whiteboard-bridge.js';
 import { renderMarkdownArtifact } from '../src/shared/whiteboard-markdown.js';
 
 test('a served Markdown index floats over the full-width article and moves without activating a link', { skip: !browserStatus().installed && 'Whiteboard Chromium is not installed' }, async (t) => {
@@ -41,4 +42,35 @@ test('a served Markdown index floats over the full-width article and moves witho
   await links.getByRole('link').nth(1).click();
   await page.waitForFunction(() => scrollY > 0);
   assert.equal(await links.isVisible(), false);
+
+  // A 280 × 200 surface at 400% zoom shows only 70 × 50 canonical pixels.
+  const nonce = 'reader-navigation-1234';
+  await page.route('http://reader.test/card', (route) => route.fulfill({ contentType: 'text/html', body: response.body }));
+  await page.setContent(
+    `<div style="position:relative;width:280px;height:200px;overflow:hidden"><iframe title="Markdown card" src="http://reader.test/card#wb=${nonce}" style="position:absolute;left:-800px;transform-origin:0 0;transform:scale(4);width:1280px;height:50px;border:0"></iframe></div>`,
+  );
+  const frame = page.frameLocator('iframe');
+  const control = frame.getByRole('button', { name: 'Document index' });
+  await control.waitFor();
+  const send = async (msg: HostMsg) => page.evaluate((data) => document.querySelector('iframe')!.contentWindow!.postMessage(data, '*'), wrap(msg, nonce));
+  await send({ type: 'indexViewport', x: 200, y: 0, width: 70, height: 50, zoom: 4 });
+  const screenRect = () => control.evaluate((el) => ({ x: el.getBoundingClientRect().x, w: el.getBoundingClientRect().width }));
+  await frame.locator('body').evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+  const atZoom = await screenRect();
+  assert(atZoom.x >= 200 && atZoom.x + atZoom.w <= 270 && atZoom.w * 4 >= 64);
+  await control.focus();
+  await control.press('Enter');
+  const sectionLink = frame.getByRole('link', { name: /Choosing a model/ });
+  const sectionRect = await sectionLink.evaluate((el) => el.getBoundingClientRect().toJSON());
+  assert(sectionRect.x >= 200 && sectionRect.right <= 270 && sectionRect.y >= 0 && sectionRect.bottom <= 50);
+
+  // An HTML package may have a Markdown sidecar without being a generated document.
+  const custom = Buffer.from('<!doctype html><style>body{width:470px}</style><body>Custom page</body>');
+  const withSidecar = cardResponse(
+    { entry: 'index.html', files: { 'index.html': { hash: 'a'.repeat(64), size: custom.length, mime: 'text/html' }, 'document.md': { hash: 'b'.repeat(64), size: 1, mime: 'text/markdown' } } },
+    '',
+    () => custom,
+  );
+  await page.setContent(withSidecar.body.toString());
+  assert.equal(await page.locator('body').evaluate((el) => getComputedStyle(el).width), '470px');
 });
