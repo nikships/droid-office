@@ -196,6 +196,13 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       deps.updateControls();
       return;
     }
+    const active = document.activeElement;
+    const keepFocus = active === input || (active instanceof Node && form.contains(active));
+    const restoreFocus = () => {
+      if (keepFocus && !input.disabled && !form.hidden && input.isConnected && (!document.activeElement || document.activeElement === document.body || form.contains(document.activeElement))) {
+        input.focus({ preventScroll: true });
+      }
+    };
     sending = true;
     deps.updateControls();
     await images.settled();
@@ -203,6 +210,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     if (ctx.disposed() || !ctx.active() || !ctx.connected() || current.status === 'needs_input' || ctx.opts.blocked?.()) {
       sending = false;
       deps.updateControls();
+      restoreFocus();
       return;
     }
     const queueReceipt = (queueSend || ctx.cloud) && isBusy(current.status);
@@ -222,6 +230,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     deps.updateControls();
     // Droid answers most of its slash commands with a dialog, which only its terminal shows.
     if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
+    else restoreFocus();
   };
 
   const stopTurn = () => {
@@ -248,6 +257,10 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
 
   input.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
+    if (sending) {
+      if (event.key === 'Enter' && !event.shiftKey) event.preventDefault();
+      return;
+    }
     if (assist.handleKeydown(event)) return;
     if (recall(event)) {
       event.preventDefault();
@@ -278,12 +291,13 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const allowed = !ctx.readOnly && ctx.active() && ctx.connected() && !ctx.disposed() && (ctx.opts.promptWakes || !isAsleep(worker.status)) && !worker.lost && !broken && !blocked;
     const waiting = worker.status === 'needs_input';
     form.hidden = ctx.readOnly || waiting || !!blocked;
-    input.disabled = !allowed || sending || waiting;
-    if (input.disabled) {
+    input.disabled = !allowed || waiting;
+    input.readOnly = sending;
+    if (input.disabled || sending) {
       assist.paintSlash();
       assist.closeMention();
     }
-    attach.disabled = input.disabled;
+    attach.disabled = input.disabled || sending;
     const busy = isBusy(worker.status);
     const thinking = busy || sending;
     const hasDraft = Boolean(input.value.trim() || images.ids().length);
@@ -305,11 +319,11 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       form.dataset.lumenState = 'idle';
     }
     wasThinking = thinking;
-    send.disabled = input.disabled;
+    send.disabled = input.disabled || sending;
     send.hidden = (busy || waiting) && !hasDraft;
     // Factory holds a cloud worker's message until its turn is over: there's nothing to steer with.
     queue.hidden = !busy || ctx.cloud;
-    queue.disabled = input.disabled || !canQueueSlash(draftText()) || queuePanel.busy();
+    queue.disabled = input.disabled || sending || !canQueueSlash(draftText()) || queuePanel.busy();
     stop.hidden = !busy && !waiting;
     stop.disabled = !allowed || sending || stopping;
     const label = sending ? 'Sending…' : busy ? (ctx.cloud ? 'Queue' : 'Send now') : 'Send';
