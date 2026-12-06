@@ -1,4 +1,4 @@
-import { buildEffortOptions } from '../../shared/effort-picker';
+import { buildEffortOptions, selectEffort } from '../../shared/effort-picker';
 import { isModelHidden } from '../../shared/model-visibility';
 import type { AgentChoice, AgentEffort } from '../../shared/protocol';
 import { isLabelEffort, type LabelEffort } from '../../shared/worker-labels';
@@ -369,8 +369,7 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
     const inherited = picker.value() ? undefined : fallback();
     const runs = inherited?.effort ?? (inherited && !inherited.model && catalogue?.defaultModel ? catalogue.defaultReasoningEffort : undefined) ?? m?.defaultReasoningEffort;
     const built = buildEffortOptions(m?.supportedReasoningEfforts, EFFORT_LABEL);
-    const supported = (value: AgentEffort | undefined) => (value && built.options.some((o) => o.value === value) ? value : undefined);
-    effort.set(built.options, supported(wantedEffort) ?? supported(runs), built.disabled, animate);
+    effort.set(built.options, selectEffort(built.options, wantedEffort, runs), built.disabled, animate);
   };
 
   const fill = () => {

@@ -24,6 +24,11 @@ export function buildEffortOptions(efforts: readonly AgentEffort[] | undefined, 
   };
 }
 
+/** Select the saved effort when supported, otherwise the resolved default, without guessing. */
+export function selectEffort(options: readonly EffortPickerOption[], selected?: AgentEffort, fallback?: AgentEffort): AgentEffort | undefined {
+  return [selected, fallback].find((value) => value !== undefined && options.some((option) => option.value === value));
+}
+
 /** Normalized 0..1 stop fraction along the capsule track. */
 export function stopFraction(index: number, count: number): number {
   return count > 1 ? clamp(index, 0, count - 1) / (count - 1) : 0;

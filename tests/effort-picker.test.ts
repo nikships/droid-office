@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EFFORT_LABEL } from '../src/client/ui/effort-label.js';
-import { buildEffortOptions, nearestStopIndex, orderEfforts, pointerStepFraction, stopFraction } from '../src/shared/effort-picker.js';
+import { buildEffortOptions, nearestStopIndex, orderEfforts, pointerStepFraction, selectEffort, stopFraction } from '../src/shared/effort-picker.js';
 
 test('orderEfforts deduplicates and sorts efforts along the canonical Low → Max ladder', () => {
   assert.deepEqual(orderEfforts(undefined), ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(orderEfforts(['max', 'low', 'high', 'low']), ['low', 'high', 'max']);
   assert.deepEqual(orderEfforts([]), []);
+});
+
+test('selection uses a supported explicit effort or the supported default without guessing', () => {
+  const { options } = buildEffortOptions(['low', 'medium', 'high'], EFFORT_LABEL);
+  assert.equal(selectEffort(options, undefined, 'high'), 'high');
+  assert.equal(selectEffort(options, 'low', 'high'), 'low');
+  assert.equal(selectEffort(options, 'max', 'medium'), 'medium');
+  assert.equal(selectEffort(options, undefined, 'max'), undefined);
+  assert.equal(selectEffort(options), undefined);
+  assert.equal(selectEffort([], 'high', 'high'), undefined);
 });
 
 test('buildEffortOptions includes only supported effort levels and disables empty lists', () => {
