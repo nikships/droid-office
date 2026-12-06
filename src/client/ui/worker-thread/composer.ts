@@ -298,7 +298,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       if (waiting) return 'Respond to the questionnaire above...';
       if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
       if (ctx.introNow()) return `Tell ${worker.name} what you want done…`;
-      if (busy) return 'Send follow-up  ·  or queue for later';
+      if (busy) return 'Send follow-up  ·  Ctrl+Enter to queue for later';
       return 'Type your message...';
     };
     input.placeholder = placeholder();
