@@ -300,6 +300,8 @@ object Tags {
         const val MODEL_DEFAULT = "orchestrator.model_default"
         /** The note under the model while it is unset: what the office default runs. */
         const val OFFICE_DEFAULT = "orchestrator.office_default"
+        /** Its reasoning effort as plain text, while the model catalogue can't say which stops its model takes. */
+        const val EFFORT_KNOWN = "orchestrator.effort_known"
         const val NEW_CONVERSATION = "orchestrator.new_conversation"
         const val NEW_DIALOG = "orchestrator.new_dialog"
         const val NEW_CONFIRM = "orchestrator.new_confirm"

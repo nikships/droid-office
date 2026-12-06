@@ -471,7 +471,8 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
     val modelId = OrchestratorPick.model(s.model, state.choice, catalogue?.defaultModel)
     val model = catalogue?.models?.firstOrNull { it.id == modelId }
     val efforts = model?.supportedReasoningEfforts?.mapNotNull(Effort::of).orEmpty()
-    val shownEffort = ModelEffort.shown(OrchestratorPick.effort(s.effort, state.choice), model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
+    val knownEffort = OrchestratorPick.effort(s.effort, state.choice)
+    val shownEffort = ModelEffort.shown(knownEffort, model?.supportedReasoningEfforts.orEmpty(), ModelEffort.defaultOf(modelId, model?.defaultReasoningEffort, catalogue?.defaultModel, catalogue?.defaultReasoningEffort))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -525,7 +526,7 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                     set(s.copy(model = m.id, effort = s.effort?.takeIf { e -> m.supportedReasoningEfforts?.contains(e) == true }))
                 }
                 if (s.model == null) Text(
-                    MissionControl.officeDefaultNote(known = state.choice != null, model = model?.displayName ?: modelId),
+                    MissionControl.officeDefaultNote(state.choice, model?.displayName ?: modelId),
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.TextTertiary,
                     modifier = Modifier.tagged(Tags.Orchestrator.OFFICE_DEFAULT),
@@ -538,6 +539,12 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                 selectedWire = shownEffort,
                 onSelect = { w -> if (s.effort != w) set(s.copy(effort = w)) },
                 tagFor = Tags.Orchestrator::effort,
+                pinSelected = true,
+            ) else if (model == null && knownEffort != null) Text(
+                OrchestratorPick.effortNote(knownEffort),
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextSecondary,
+                modifier = Modifier.tagged(Tags.Orchestrator.EFFORT_KNOWN),
             )
             SecondaryButton(
                 "New conversation", { resetting = true },

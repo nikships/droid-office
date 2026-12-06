@@ -8,9 +8,15 @@ import kotlin.test.assertNull
 class MissionControlStateTest {
     @Test
     fun officeDefaultNoteNamesTheResolvedModel() {
-        assertEquals("Runs on the office default: gpt-6-luna.", MissionControl.officeDefaultNote(known = true, model = "gpt-6-luna"))
-        assertEquals("Runs on Droid's own default model.", MissionControl.officeDefaultNote(known = true, model = null))
-        assertEquals(MissionControl.OFFICE_DEFAULT_UNKNOWN, MissionControl.officeDefaultNote(known = false, model = null))
+        assertEquals("Uses GPT Luna.", MissionControl.officeDefaultNote(OrchestratorChoice("gpt-6-luna"), "GPT Luna"))
+        assertEquals("Uses gpt-6-luna.", MissionControl.officeDefaultNote(OrchestratorChoice("gpt-6-luna"), null))
+        assertEquals(MissionControl.OFFICE_DEFAULT_UNKNOWN, MissionControl.officeDefaultNote(null, null))
+    }
+
+    @Test
+    fun droidsOwnDefaultIsNotCalledTheOfficeDefault() {
+        assertEquals("Uses Droid's own default model: Opus.", MissionControl.officeDefaultNote(OrchestratorChoice(), "Opus"))
+        assertEquals("Uses Droid's own default model.", MissionControl.officeDefaultNote(OrchestratorChoice(), null))
     }
 
     @Test

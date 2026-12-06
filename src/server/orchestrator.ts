@@ -287,7 +287,8 @@ export class Orchestrator {
     const info = this.info;
     const blocked = this.settings.on ? this.blocked() : undefined;
     const team = missionTeam(this.opts.floors(), ORCHESTRATOR_ID);
-    const { model, effort } = this.choice();
+    // A session that exists resumes on the model it has saved (`choose` keeps that current), not on the office default.
+    const { model, effort } = info ?? this.choice();
     return {
       settings: { ...this.settings },
       ...(info ? { agent: { worker: info, team } } : {}),

@@ -139,6 +139,24 @@ test('the state names the model and effort its next session starts on: its own p
   assert.deepEqual(office.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'high' }, 'its own effort wins; its model stays the office default’s');
 });
 
+test('the state names what an existing session resumes on, not the office default a later change made', async (t) => {
+  let office = { model: 'gpt-6-luna', effort: 'low' as const };
+  const prompts: PromptSource = { text: () => '', agent: () => office };
+  const r = rig(t, undefined, undefined, prompts);
+  r.orchestrator.prompt('Plan the release');
+  const first = await r.launched(1);
+  r.hook(first, 'SessionStart', { source: 'startup' });
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'low' });
+
+  office = { model: 'glm-5.3', effort: 'low' };
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'gpt-6-luna', effort: 'low' }, 'the session keeps the model it started on');
+
+  r.orchestrator.set({ on: true, model: 'glm-5.3' });
+  assert.equal(r.orchestrator.state().choice?.model, 'glm-5.3', 'a pick is what it launches on next');
+  r.orchestrator.reset();
+  assert.deepEqual(r.orchestrator.state().choice, { model: 'glm-5.3' }, 'a new conversation starts on the pick');
+});
+
 test('a prompt for an Orchestrator whose session ended carries its conversation on, pictures included', async (t) => {
   const r = rig(t);
   r.orchestrator.prompt('Plan the release');

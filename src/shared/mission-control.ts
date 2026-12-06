@@ -65,7 +65,8 @@ export interface OrchestratorState {
    */
   team: MissionTeamMember[];
   /**
-   * The model and effort its next session starts on: its own pick, else the office default worker's. A missing
+   * The model and effort its next launch runs on: those saved on its existing session (a resume pins them), else
+   * its own pick, else the office default worker's. A missing
    * `model` is Droid's own default. Absent from an office from before this field, so clients name no model then.
    */
   choice?: AgentChoice;
