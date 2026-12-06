@@ -19,6 +19,13 @@ internal val NeoTokyo = Artwork(
     accent = Color(0xFFFF3F8E), accent2 = Color(0xFF2FE0FF), line = Color(0xFFE2DCFF), glass = .72f,
     terminal = TerminalInk("#f4f1ff", "#ff3f8e", "#05050c", "#4a1a33"),
     speed = 1f, stage = rain(Color(0xFF9FEAFF), Color(0xFFFF8CC0), Color.White, .55f),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF05050C), core = Color(0xFFFF599D), mid = Color(0xFFFA66D2), hi = Color(0xFFEC9BFF),
+        mix = Color(0xFF9290FF), accent2 = Color(0xFF2FE0FF), incandescent = Color(0xFFF4E8FF),
+        stop = Color(0xFFFF4252), stopHi = Color(0xFFFF6EA8),
+        rimStops = listOf(Color(0x8FD62676), Color(0xDBFF599D), Color(0xD1FA66D2), Color(0xCCEC9BFF), Color(0xD69290FF), Color(0xDB2FE0FF), Color(0x6674E8FF)),
+        bloomStops = listOf(Color(0x85D62676), Color(0xFFFF599D), Color(0xFFFA66D2), Color(0xFF9290FF), Color(0xFF2FE0FF), Color(0x5C2FE0FF)),
+    ),
 )
 
 private data class Drop(val x: Float, val y: Float, val fall: Float, val length: Float, val width: Float, val light: Float)

@@ -22,6 +22,13 @@ internal val AbyssalBiolume = Artwork(
     accent = Color(0xFF2EE6D6), accent2 = Color(0xFF7A6BFF), line = Color(0xFFC9F4FF), glass = .72f,
     terminal = TerminalInk("#eaf8fb", "#2ee6d6", "#010910", "#0f3a44"),
     speed = .7f, stage = caustics(Color(0xFF2EE6D6), Color(0xFF7A6BFF), Color(0xFFBAFCFF), .55f),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF030A0E), core = Color(0xFF2EE6D6), mid = Color(0xFF3CC9EC), hi = Color(0xFF79C8FF),
+        mix = Color(0xFF84A2FF), accent2 = Color(0xFF7A6BFF), incandescent = Color(0xFFD8FFFA),
+        stop = Color(0xFFFE577D), stopHi = Color(0xFFFF63A1),
+        rimStops = listOf(Color(0x940E8F98), Color(0xC72EE6D6), Color(0xC23CC9EC), Color(0xD179C8FF), Color(0xB884A2FF), Color(0xA87A6BFF), Color(0x572EE6D6)),
+        bloomStops = listOf(Color(0x8C0E8F98), Color(0xFF2EE6D6), Color(0xFF79C8FF), Color(0xFF84A2FF), Color(0xFF7A6BFF), Color(0x592EE6D6)),
+    ),
 )
 
 /** Refracted light makes a drifting net near the surface; only motes remain bright at depth. */

@@ -23,6 +23,13 @@ internal val AstralCathedral = Artwork(
     accent = lavender, accent2 = gold, line = Color(0xFFE6DBFF), glass = .74f,
     terminal = TerminalInk("#f5f0ff", "#c39bff", "#0a0712", "#3a2c5a"),
     speed = .5f, stage = nebula(.5f),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF080510), core = Color(0xFFF0CB91), mid = Color(0xFFF7B6A2), hi = Color(0xFFFFC0DC),
+        mix = Color(0xFFE5A6FF), accent2 = Color(0xFFCC9FFF), incandescent = Color(0xFFFFF5E1),
+        stop = Color(0xFFF95B84), stopHi = Color(0xFFFF7EB6),
+        rimStops = listOf(Color(0x8A8561A2), Color(0xDBF0CB91), Color(0xD1F7B6A2), Color(0xD6FFC0DC), Color(0xCCE5A6FF), Color(0xB8CC9FFF), Color(0x5CF0CB91)),
+        bloomStops = listOf(Color(0x858561A2), Color(0xFFF0CB91), Color(0xFFF7B6A2), Color(0xFFFFC0DC), Color(0xFFE5A6FF), Color(0xFFCC9FFF), Color(0x57F0CB91)),
+    ),
 )
 
 /** Overlapping soft wisps stand in for the shader's drifting noise; the distant stars stay in place. */

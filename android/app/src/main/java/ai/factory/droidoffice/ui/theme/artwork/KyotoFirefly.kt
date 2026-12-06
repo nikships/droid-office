@@ -26,6 +26,13 @@ internal val KyotoFirefly = Artwork(
         swarm(4, 2.2f, .75f, t, 0f, t * .004f)
         swarm(9, 1f, .8f, t * .9f, 3.1f, 1.7f + t * .003f)
     },
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF030C08), core = Color(0xFFF3C45A), mid = Color(0xFFFFA963), hi = Color(0xFFFF9E84),
+        mix = Color(0xFFB8FB7A), accent2 = Color(0xFF4FD1A1), incandescent = Color(0xFFFFF2CF),
+        stop = Color(0xFFFC5A54), stopHi = Color(0xFFFF7A98),
+        rimStops = listOf(Color(0x8FC47248), Color(0xB8FF9E84), Color(0xCCFFA963), Color(0xDBF3C45A), Color(0xD6B8FB7A), Color(0xC24FD1A1), Color(0x61268A6C)),
+        bloomStops = listOf(Color(0x80C47248), Color(0xFFFF9E84), Color(0xFFFFA963), Color(0xFFF3C45A), Color(0xFFB8FB7A), Color(0xFF4FD1A1), Color(0x57268A6C)),
+    ),
 )
 
 // Unit-radius sprites approximate the shader's Gaussian profiles; transform the same brush for every light.

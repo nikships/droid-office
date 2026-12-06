@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemScale > 0f && composeScale > 0f
 
 @Composable
+fun isArtworkMotionLive(): Boolean = artworkMotionEnabled() && Palette.look.motion == BackdropMotion.Live
+
+@Composable
 fun ArtworkBackdrop(theme: Artwork) = ArtworkLayer {
     val look = Palette.look
     val full = Modifier.fillMaxSize()

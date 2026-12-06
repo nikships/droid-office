@@ -23,6 +23,13 @@ internal val SakuraMist = Artwork(
     terminal = TerminalInk("#fff4f8", "#ff8fb8", "#160e13", "#5a2c40"),
     shade = .06f, veilStart = .6f, veil = Color(0xFF28121E).copy(alpha = .35f),
     speed = .7f, stage = petals(),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF11090F), core = Color(0xFFF49AB8), mid = Color(0xFFFFBFA8), hi = Color(0xFFFFE3CF),
+        mix = Color(0xFFE59EFF), accent2 = Color(0xFFB996F8), incandescent = Color(0xFFFFF6F0),
+        stop = Color(0xFFFB526B), stopHi = Color(0xFFFF78B4),
+        rimStops = listOf(Color(0x8FA8587C), Color(0xD6F49AB8), Color(0xD1FFBFA8), Color(0xDBFFE3CF), Color(0xC7E59EFF), Color(0xB3B996F8), Color(0x57F49AB8)),
+        bloomStops = listOf(Color(0x85A8587C), Color(0xFFF49AB8), Color(0xFFFFBFA8), Color(0xFFFFE3CF), Color(0xFFE59EFF), Color(0xFFB996F8), Color(0x57F49AB8)),
+    ),
 )
 
 private class PetalLayer(val cells: Float, val speed: Float, val alpha: Float, chance: Float, random: Random) {

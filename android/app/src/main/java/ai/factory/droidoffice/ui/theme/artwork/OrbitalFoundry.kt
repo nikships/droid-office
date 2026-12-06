@@ -12,4 +12,11 @@ internal val OrbitalFoundry = Artwork(
     accent = Color(0xFFFF5A36), accent2 = Color(0xFFFFB347), line = Color(0xFFFFD9CC), glass = .74f,
     terminal = TerminalInk("#fbefea", "#ff5a36", "#080303", "#4a1d14"),
     speed = 1.1f, stage = embers(Color(0xFFFF5A36), Color(0xFFFFB347), Color(0xFFFFE2A8), .85f),
+    luminous = LuminousComposerPalette(
+        surface = Color(0xFF070609), core = Color(0xFFFF803B), mid = Color(0xFFFFB347), hi = Color(0xFFFFE088),
+        mix = Color(0xFFC978FF), accent2 = Color(0xFF5B9EF0), incandescent = Color(0xFFFFF1D6),
+        stop = Color(0xFFFC423F), stopHi = Color(0xFFFF63A1),
+        rimStops = listOf(Color(0x85C4723A), Color(0xD6FF803B), Color(0xDBFFB347), Color(0xD6FFE088), Color(0xBDC978FF), Color(0xC75B9EF0), Color(0x52FF803B)),
+        bloomStops = listOf(Color(0x7AB96630), Color(0xFFFF803B), Color(0xFFFFB347), Color(0xFFFFE088), Color(0xFFC978FF), Color(0xFF5B9EF0), Color(0x57FF803B)),
+    ),
 )
