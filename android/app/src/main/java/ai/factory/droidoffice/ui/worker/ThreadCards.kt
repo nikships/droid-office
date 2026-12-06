@@ -396,6 +396,7 @@ private fun Tool(block: ThreadBlock.Tools, action: ThreadModelAction, c: Cards, 
         }
         ThreadCardKind.Command -> CommandRow(action, c, nested)
         ThreadCardKind.Delegate -> DelegationRow(action, c, nested)
+        ThreadCardKind.Office -> OfficeMcpCard(action, c, nested)
         null -> ActionRow(action, c, dense = nested)
     }
 }
@@ -631,6 +632,10 @@ private fun Capped(follows: Boolean, content: @Composable () -> Unit) {
 
 @Composable
 private fun ActionRow(a: ThreadModelAction, c: Cards, dense: Boolean) {
+    if (a.mcp != null) {
+        GenericMcpRow(a, c, dense)
+        return
+    }
     val isOpen = ThreadView.Open.action(a, c.open)
     val (verb, subject) = ToolCards.words(a)
     ToolRow(
@@ -1180,3 +1185,276 @@ internal fun StickyPlanBar(plan: ActivePlan, isOpen: Boolean, onToggle: () -> Un
     }
 }
 
+
+@Composable
+private fun OfficeMcpCard(a: ThreadModelAction, c: Cards, nested: Boolean) {
+    val mcp = a.mcp
+    val office = mcp?.office
+    val isOpen = ThreadView.Open.action(a, c.open)
+    val luminous = ai.factory.droidoffice.ui.theme.Palette.artwork?.luminous
+    val accent = luminous?.hi ?: ai.factory.droidoffice.ui.theme.Palette.Accent
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val group = office?.group ?: "office"
+    val glyph = when (group) {
+        "whiteboard" -> ToolCards.Glyph.Whiteboard
+        "visit" -> ToolCards.Glyph.Visit
+        else -> ToolCards.Glyph.Office
+    }
+    val domainLabel = when (group) {
+        "team" -> "TEAM"
+        "whiteboard" -> "WHITEBOARD"
+        "visit" -> "VISIT"
+        else -> "DROID OFFICE"
+    }
+    val matchedWorker = remember(office?.workerId, office?.workerName, c.allWorkers) {
+        office?.workerId?.let(c.deskWorker)
+            ?: office?.workerName?.let { name -> c.allWorkers.firstOrNull { it.name.equals(name, ignoreCase = true) } }
+    }
+    val summary = office?.summary?.takeIf { it.isNotBlank() }
+        ?: a.detail?.takeIf { it.isNotBlank() }
+        ?: mcp?.primaryArg?.takeIf { it.isNotBlank() }
+        ?: a.title
+    val actionTitle = mcp?.toolLabel?.takeIf { it.isNotBlank() } ?: mcp?.tool?.let(ToolCards::humanizeToolName) ?: a.title
+    val urgent = office?.urgent == true
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = if (nested) 2.dp else 4.dp)
+            .luminousSurfaceCard(
+                luminous,
+                cornerRadius = if (luminous != null) 14.dp else 6.dp,
+                accentOverride = if (urgent) ThreadPalette.Danger else null,
+            )
+            .tagged(Tags.Worker.threadOfficeCard(a.id))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .disclosure(isOpen) { c.onFlip(a.id, isOpen) }
+                .tagged(Tags.Worker.threadToggle(a.id)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(ToolIcons.of(glyph), null, Modifier.size(15.dp), tint = if (urgent) ThreadPalette.Danger else accent)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background((if (urgent) ThreadPalette.Danger else accent).copy(alpha = 0.16f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    domainLabel,
+                    style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = if (urgent) ThreadPalette.Danger else accent),
+                )
+            }
+            if (urgent) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(ThreadPalette.Danger.copy(alpha = 0.22f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text("URGENT", style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = ThreadPalette.Danger))
+                }
+            }
+            Text(
+                actionTitle,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, color = ThreadPalette.Text),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (a.state == ActivityState.Working) {
+                Spinner(Modifier.size(12.dp), accent)
+            } else {
+                ToolCards.endLabel(a)?.let { Text(it, style = endStyle(), maxLines = 1) }
+            }
+            Chevron(isOpen)
+        }
+
+        if (summary.isNotBlank() && summary != actionTitle) {
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, color = ThreadPalette.TextSecondary),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        val badges = buildList<Pair<String, Color>> {
+            office?.workerName?.takeIf { it.isNotBlank() }?.let { add(it to ThreadPalette.Text) }
+            office?.model?.takeIf { it.isNotBlank() }?.let { add(it to ThreadPalette.TextSecondary) }
+            office?.branch?.takeIf { it.isNotBlank() }?.let { add(it to ThreadPalette.Info) }
+            office?.cardTitle?.takeIf { it.isNotBlank() }?.let { add(it to accent) }
+            office?.prUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                val num = Regex("""/pull/(\d+)""").find(url)?.groupValues?.get(1)
+                add((if (num != null) "PR #$num" else "Pull Request") to ThreadPalette.Success)
+            }
+        }
+        if (badges.isNotEmpty() || (c.onOpenWorker != null && matchedWorker != null)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for ((label, color) in badges) {
+                    val isPr = label.startsWith("PR #") || label == "Pull Request"
+                    val prUrl = office?.prUrl?.takeIf { isPr && it.isNotBlank() }
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(color.copy(alpha = 0.12f))
+                            .border(1.dp, color.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                            .then(if (prUrl != null) Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(prUrl) } } else Modifier)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    ) {
+                        Text(label, style = LocalOfficeType.current.monoBody.copy(fontSize = 11.sp, color = color), maxLines = 1)
+                    }
+                }
+                if (c.onOpenWorker != null && matchedWorker != null) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .clickable(role = Role.Button, onClickLabel = "Open ${matchedWorker.name}") { c.onOpenWorker(matchedWorker.id) }
+                            .tagged(Tags.Worker.threadDelegateOpen(a.id))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("Jump to ${matchedWorker.name}", style = MaterialTheme.typography.labelSmall.copy(color = accent, fontWeight = FontWeight.Medium))
+                        Icon(ToolIcons.ArrowRight, null, Modifier.size(11.dp), tint = accent)
+                    }
+                }
+            }
+        }
+
+        Disclosed(isOpen) {
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                ActionDetailsBody(a, c.loaded[a.id])
+            }
+        }
+    }
+}
+
+@Composable
+private fun GenericMcpRow(a: ThreadModelAction, c: Cards, dense: Boolean) {
+    val mcp = a.mcp ?: return
+    val isOpen = ThreadView.Open.action(a, c.open)
+    val luminous = ai.factory.droidoffice.ui.theme.Palette.artwork?.luminous
+    val accent = luminous?.hi ?: ai.factory.droidoffice.ui.theme.Palette.Accent
+    val serverLabel = mcp.serverLabel.ifBlank { ToolCards.mcpServerLabel(mcp.server) }
+    val toolLabel = mcp.toolLabel.ifBlank { ToolCards.humanizeToolName(mcp.tool) }
+    val subject = mcp.primaryArg?.takeIf { it.isNotBlank() } ?: a.detail?.takeIf { it.isNotBlank() }
+    ToolRow(
+        glyph = ToolCards.Glyph.Mcp,
+        line = remember(toolLabel, subject) { toolLine(toolLabel, subject) },
+        working = a.state == ActivityState.Working,
+        isOpen = isOpen,
+        onToggle = { c.onFlip(a.id, isOpen) },
+        modifier = Modifier.tagged(Tags.Worker.threadMcpCard(a.id)),
+        toggleTag = Tags.Worker.threadToggle(a.id),
+        dense = dense,
+        inline = {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accent.copy(alpha = 0.14f))
+                    .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    serverLabel,
+                    style = LocalOfficeType.current.monoBody.copy(fontSize = 10.sp, color = accent),
+                    maxLines = 1,
+                )
+            }
+        },
+        endLabel = ToolCards.endLabel(a) ?: a.status.takeIf { it.isNotEmpty() },
+    ) {
+        ToolBox { ActionDetailsBody(a, c.loaded[a.id], Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) }
+    }
+}
+
+/** Worktree / repo setup progress card shown at the top of a daemon worker's Thread. */
+@Composable
+internal fun WorktreeSetupCard(
+    setup: ai.factory.droidoffice.core.DaemonSetupState,
+    connected: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val luminous = ai.factory.droidoffice.ui.theme.Palette.artwork?.luminous
+    val accent = luminous?.hi ?: ai.factory.droidoffice.ui.theme.Palette.Accent
+    val failed = !setup.running && !setup.error.isNullOrBlank()
+    val running = setup.running
+    val tone = when {
+        failed -> ThreadPalette.Danger
+        running -> accent
+        else -> ThreadPalette.Success
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .luminousSurfaceCard(
+                luminous,
+                cornerRadius = if (luminous != null) 14.dp else 6.dp,
+                accentOverride = if (failed) ThreadPalette.Danger else null,
+            )
+            .tagged(Tags.Worker.THREAD_SETUP)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (running) Spinner(Modifier.size(14.dp), tone)
+            else Box(Modifier.size(8.dp).clip(CircleShape).background(tone))
+            Text(
+                when {
+                    running -> "Setting up worktree…"
+                    failed -> "Worktree setup failed"
+                    else -> "Worktree ready"
+                },
+                style = MaterialTheme.typography.titleSmall.copy(color = ThreadPalette.Text),
+                modifier = Modifier.weight(1f),
+            )
+            if (failed) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tone.copy(alpha = 0.16f))
+                        .border(1.dp, tone.copy(alpha = 0.38f), RoundedCornerShape(6.dp))
+                        .clickable(enabled = connected, role = Role.Button, onClickLabel = "Retry setup", onClick = onRetry)
+                        .tagged(Tags.Worker.THREAD_SETUP_RETRY)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        "Retry setup",
+                        style = MaterialTheme.typography.labelMedium.copy(color = if (connected) tone else ThreadPalette.TextTertiary, fontWeight = FontWeight.SemiBold),
+                    )
+                }
+            }
+        }
+        setup.error?.takeIf { it.isNotBlank() }?.let { err ->
+            Text(err, style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.Danger))
+        }
+        if (setup.lines.isNotEmpty()) {
+            val shown = setup.lines.takeLast(8).joinToString("\n")
+            Text(
+                shown,
+                style = LocalOfficeType.current.monoBody.copy(fontSize = 11.sp, lineHeight = 16.sp, color = ThreadPalette.TextSecondary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(Rounded4)
+                    .background(ThreadPalette.SurfaceRaised)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+}

@@ -42,7 +42,8 @@ enum class NoticeTone(val wire: String) {
 enum class ThreadCardKind(val wire: String) {
     Change("change"),
     Command("command"),
-    Delegate("delegate");
+    Delegate("delegate"),
+    Office("office");
 
     companion object {
         fun of(wire: String?): ThreadCardKind? = entries.firstOrNull { it.wire == wire }
@@ -105,6 +106,29 @@ data class ThreadDelegationMeta(
     val branch: String? = null,
 )
 
+data class ThreadMcpOfficeMeta(
+    val group: String = "office",
+    val workerName: String? = null,
+    val workerId: String? = null,
+    val role: String? = null,
+    val model: String? = null,
+    val branch: String? = null,
+    val prUrl: String? = null,
+    val cardId: String? = null,
+    val cardTitle: String? = null,
+    val urgent: Boolean = false,
+    val summary: String? = null,
+)
+
+data class ThreadMcpMeta(
+    val server: String,
+    val serverLabel: String,
+    val tool: String,
+    val toolLabel: String,
+    val office: ThreadMcpOfficeMeta? = null,
+    val primaryArg: String? = null,
+)
+
 /** Where an action's arguments are in its entry's input: a key of the JSON object, `.` for a JSON string, or the whole input. */
 data class ThreadArgumentsRef(val label: String, val field: String? = null) {
     /** The text this points at in [input], as the office's `threadArgumentsText` reads it. */
@@ -140,7 +164,8 @@ data class ThreadModelAction(
     val changes: List<ThreadFileChange>? = null,
     val command: ThreadCommandMeta? = null,
     val delegation: ThreadDelegationMeta? = null,
-    /** The app's per-tool icon name (`ThreadToolIcon`): read, search, glob, list, web, link, terminal, edit, create, delete, patch, ask, plan, bot, skill, spec, image, memory, tool. */
+    val mcp: ThreadMcpMeta? = null,
+    /** The app's per-tool icon name (`ThreadToolIcon`): read, search, glob, list, web, link, terminal, edit, create, delete, patch, ask, plan, bot, skill, spec, image, memory, office, whiteboard, visit, mcp, tool. */
     val icon: String? = null,
     /** The row's action words in the tool-label colour ("Read", "Edit 12 lines"); empty for an Execute, whose title is its summary. */
     val verb: String? = null,
@@ -427,6 +452,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 changes = (o["changes"] as? JsonArray)?.mapNotNull(::fileChange),
                 command = (o["command"] as? JsonObject)?.let(::commandMeta),
                 delegation = (o["delegation"] as? JsonObject)?.let(::delegationMeta),
+                mcp = (o["mcp"] as? JsonObject)?.let(::mcpMeta),
                 icon = o.str("icon"),
                 verb = o.str("verb"),
                 subject = o.str("subject"),
@@ -482,6 +508,36 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 workerId = o.str("workerId"),
                 workerName = o.str("workerName"),
                 branch = o.str("branch"),
+            )
+        }
+
+        private fun mcpMeta(o: JsonObject): ThreadMcpMeta? {
+            val server = o.str("server") ?: return null
+            val tool = o.str("tool") ?: return null
+            val serverLabel = o.str("serverLabel")?.takeIf { it.isNotBlank() } ?: ToolCards.mcpServerLabel(server)
+            val toolLabel = o.str("toolLabel")?.takeIf { it.isNotBlank() } ?: ToolCards.humanizeToolName(tool)
+            val office = (o["office"] as? JsonObject)?.let { om ->
+                ThreadMcpOfficeMeta(
+                    group = om.str("group") ?: "office",
+                    workerName = om.str("workerName"),
+                    workerId = om.str("workerId"),
+                    role = om.str("role"),
+                    model = om.str("model"),
+                    branch = om.str("branch"),
+                    prUrl = om.str("prUrl"),
+                    cardId = om.str("cardId"),
+                    cardTitle = om.str("cardTitle"),
+                    urgent = om.bool("urgent") == true,
+                    summary = om.str("summary"),
+                )
+            }
+            return ThreadMcpMeta(
+                server = server,
+                serverLabel = serverLabel,
+                tool = tool,
+                toolLabel = toolLabel,
+                office = office,
+                primaryArg = o.str("primaryArg"),
             )
         }
 
