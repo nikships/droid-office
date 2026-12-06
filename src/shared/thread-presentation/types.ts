@@ -12,6 +12,7 @@ export type ActionKind =
   | 'web'
   | 'webSearch'
   | 'delegate'
+  | 'office'
   | 'skill'
   | 'ask'
   | 'memory'
@@ -25,10 +26,62 @@ export type ActionKind =
   | 'loopCancel'
   | 'other';
 
-export type ThreadCardKind = 'change' | 'command' | 'delegate';
+export type ThreadCardKind = 'change' | 'command' | 'delegate' | 'office';
 
 /** Factory's per-tool row icon (a Lucide name on each client). */
-export type ThreadToolIcon = 'read' | 'search' | 'glob' | 'list' | 'web' | 'link' | 'terminal' | 'edit' | 'create' | 'delete' | 'patch' | 'ask' | 'plan' | 'bot' | 'skill' | 'spec' | 'image' | 'memory' | 'tool';
+export type ThreadToolIcon =
+  | 'read'
+  | 'search'
+  | 'glob'
+  | 'list'
+  | 'web'
+  | 'link'
+  | 'terminal'
+  | 'edit'
+  | 'create'
+  | 'delete'
+  | 'patch'
+  | 'ask'
+  | 'plan'
+  | 'bot'
+  | 'skill'
+  | 'spec'
+  | 'image'
+  | 'memory'
+  | 'office'
+  | 'whiteboard'
+  | 'visit'
+  | 'mcp'
+  | 'tool';
+
+export interface ThreadMcpOfficeMeta {
+  group: 'team' | 'whiteboard' | 'visit' | 'office';
+  workerName?: string;
+  workerId?: string;
+  role?: string;
+  model?: string;
+  branch?: string;
+  prUrl?: string;
+  cardId?: string;
+  cardTitle?: string;
+  urgent?: boolean;
+  summary?: string;
+}
+
+export interface ThreadMcpMeta {
+  /** Raw server name from the tool call (`droid-office`, `droid-office-session`, `linear`, `firecrawl`, ...). */
+  server: string;
+  /** Human-facing server badge (`Droid Office`, `Linear`, `Firecrawl`, ...). */
+  serverLabel: string;
+  /** Raw tool name without server prefix. */
+  tool: string;
+  /** Human-cased tool label (`Team Hire`, `Whiteboard Card`, `Create Issue`, ...). */
+  toolLabel: string;
+  /** Structured metadata for Droid Office MCP tools. */
+  office?: ThreadMcpOfficeMeta;
+  /** First meaningful inline argument (query, url, title, worker, path, id). */
+  primaryArg?: string;
+}
 
 export interface ThreadCommandMeta {
   command: string;
@@ -104,6 +157,7 @@ export interface ThreadModelAction {
   changes?: ThreadFileChange[];
   command?: ThreadCommandMeta;
   delegation?: ThreadDelegationMeta;
+  mcp?: ThreadMcpMeta;
   /** The row's icon. */
   icon?: ThreadToolIcon;
   /** The row's action words in the tool-label color ("Read", "Grepped for", "Edit 12 lines"); empty for Execute. */

@@ -27,6 +27,48 @@ import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
 import type { GeminiConnectionState } from './gemini-decisions.js';
 import type { BenchmarksState } from './benchmarks.js';
+import type {
+  DaemonContextBreakdown,
+  DaemonMcpServerAddConfig,
+  DaemonMcpServerInfo,
+  DaemonMcpSummary,
+  DaemonMcpToolInfo,
+  DaemonPromptReplyPayload,
+  DaemonRewindFileSnapshot,
+  DaemonRewindInfo,
+  DaemonSkillInfo,
+  DaemonSlashCommandInfo,
+  WorkerRuntime,
+} from './daemon.js';
+
+export type {
+  AskUserPromptQuestion,
+  DaemonBackgroundProcess,
+  DaemonContextBreakdown,
+  DaemonContextCategory,
+  DaemonContextUsage,
+  DaemonMcpServerAddConfig,
+  DaemonMcpServerInfo,
+  DaemonMcpServerStatus,
+  DaemonMcpServerType,
+  DaemonMcpSummary,
+  DaemonMcpToolInfo,
+  DaemonPermissionOutcome,
+  DaemonPromptReplyPayload,
+  DaemonQueuedItem,
+  DaemonQueueState,
+  DaemonRewindCreatedFile,
+  DaemonRewindEvictedFile,
+  DaemonRewindFileSnapshot,
+  DaemonRewindInfo,
+  DaemonSetupState,
+  DaemonSkillInfo,
+  DaemonSlashCommandInfo,
+  PickOptionsPromptRow,
+  ThreadInteractivePrompt,
+  WorkerRuntime,
+} from './daemon.js';
+export { isOfficeMcpServerName, OFFICE_MCP_SESSION_NAME, OFFICE_MCP_USER_NAME } from './daemon.js';
 
 export type WorkerStatus =
   | 'starting' // PTY launched, agent booting
@@ -89,6 +131,8 @@ export interface WorkerInfo {
   id: string;
   /** 'agent' runs Droid; 'shell' is a plain shared login shell; 'cloud' runs its Droid session on a Factory computer (see `cloud`). */
   kind: WorkerKind;
+  /** Execution runtime for local agent workers ('daemon' by default; 'pty' after handoff or fallback). */
+  runtime?: WorkerRuntime;
   /** External agent with its own desk and MCP inbox, not a local Droid or PTY. */
   remote?: boolean;
   /** Droid model requested for this worker, instead of Droid's own default. */
@@ -937,6 +981,53 @@ type ClientMessage =
   | { t: 'worker.setting'; workerId: string; setting: 'effort' | 'model'; value: string; effort?: string }
   /** Closes Droid's side chat (/btw) when the terminal shows it. */
   | { t: 'worker.side'; workerId: string; close: true }
+  /** Live runtime handoff between native `droid daemon` and interactive PTY (`droid --resume`). */
+  | { t: 'worker.handoff'; workerId: string; to: 'pty' | 'daemon'; interrupt?: boolean }
+  /** Instant daemon session settings update (model, reasoning effort, Auto/Spec interaction mode). */
+  | { t: 'worker.daemon.settings'; workerId: string; modelId?: string; reasoningEffort?: AgentEffort; interactionMode?: 'auto' | 'spec' }
+  /** Structured reply to a pending daemon interactive prompt (`daemon.ask_user`, `daemon.request_permission`, `daemon.pick_options`). */
+  | { t: 'worker.daemon.prompt_reply'; workerId: string; promptRequestId: string; kind: 'ask_user' | 'permission' | 'pick_options'; payload: DaemonPromptReplyPayload }
+  /** Resolve a queued/steering daemon message (`steer`, `queue`, or `delete`). */
+  | { t: 'worker.daemon.queue'; workerId: string; queueRequestId: string; action: 'steer' | 'queue' | 'delete' }
+  /** Fetch full token breakdown by category, MCP servers, skills, and droids (`getContextBreakdown`). */
+  | { t: 'worker.daemon.context'; workerId: string }
+  /** Compact the daemon session (`compactSession`), optionally with custom summary instructions. */
+  | { t: 'worker.daemon.compact'; workerId: string; customInstructions?: string }
+  /** Inspect restorable/created/evicted files for a structured daemon rewind (`getRewindInfo`). */
+  | { t: 'worker.daemon.rewind_info'; workerId: string; messageId: string }
+  /** Execute a structured daemon rewind (`executeRewind`) with selected files and fork title. */
+  | {
+      t: 'worker.daemon.rewind';
+      workerId: string;
+      messageId: string;
+      filesToRestore: DaemonRewindFileSnapshot[];
+      filesToDelete: { filePath: string }[];
+      forkTitle: string;
+    }
+  /** List MCP servers attached to this daemon session (`listMcpServers`). */
+  | { t: 'worker.daemon.mcp_list'; workerId: string }
+  /** Enable or disable an MCP server on this daemon session (`toggleMcpServer`). */
+  | { t: 'worker.daemon.mcp_toggle'; workerId: string; serverName: string; enabled: boolean }
+  /** List tools exposed by MCP server(s) (`listMcpTools`). */
+  | { t: 'worker.daemon.mcp_tools'; workerId: string; serverName?: string }
+  /** Enable or disable a specific MCP tool (`toggleMcpTool`). */
+  | { t: 'worker.daemon.mcp_tool_toggle'; workerId: string; serverName: string; toolName: string; enabled: boolean }
+  /** Manage OAuth authentication for an MCP server (`authenticateMcpServer`, `submitMcpAuthCode`, `cancelMcpAuth`, `clearMcpAuth`). */
+  | { t: 'worker.daemon.mcp_auth'; workerId: string; serverName: string; action: 'start' | 'submit_code' | 'cancel' | 'clear'; code?: string }
+  /** Add or remove an MCP server on this daemon session (`addMcpServer`, `removeMcpServer`). */
+  | { t: 'worker.daemon.mcp_manage'; workerId: string; action: 'add' | 'remove'; serverName: string; config?: DaemonMcpServerAddConfig }
+  /** List skills visible to this daemon session (`listSkills`). */
+  | { t: 'worker.daemon.skills_list'; workerId: string }
+  /** Enable or disable a skill for this daemon session (`setSkillDisabled`). */
+  | { t: 'worker.daemon.skill_toggle'; workerId: string; skillName: string; disabled: boolean }
+  /** List executable slash commands for composer autocomplete (`listCommands`). */
+  | { t: 'worker.daemon.commands_list'; workerId: string }
+  /** Rename the daemon session (`renameSession`). */
+  | { t: 'worker.daemon.rename'; workerId: string; title: string }
+  /** Terminate a background shell process running under the daemon session (`killBackgroundProcess`). */
+  | { t: 'worker.daemon.kill_bg'; workerId: string; processId: string }
+  /** Retry a failed worktree setup command on a daemon-first worker. */
+  | { t: 'worker.daemon.retry_setup'; workerId: string }
   | { t: 'term.resize'; workerId: string; cols: number; rows: number }
   /** Open the boss monitor's shell (see OFFICE_SHELL_ID). It is not a worker. */
   | { t: 'shell.attach' }
@@ -1154,7 +1245,47 @@ export type ServerMsg =
   | { t: 'thread.live'; workerId: string; sessionId?: string; live: ThreadLive }
   /** The outcome of worker.rewind. text is the rewound prompt, ready for the composer. */
   | { t: 'worker.rewound'; workerId: string; entryId: string; ok: boolean; sessionId?: string; text?: string; error?: string; note?: string }
-  | { t: 'action.result'; requestId: string; ok: boolean; error?: string; workerId?: string; note?: string }
+  /** Full daemon context breakdown returned for `worker.daemon.context`. */
+  | { t: 'worker.daemon.context'; workerId: string; requestId?: string; breakdown?: DaemonContextBreakdown; error?: string }
+  /** Result of `worker.daemon.compact`. */
+  | { t: 'worker.daemon.compacted'; workerId: string; requestId?: string; ok: boolean; newSessionId?: string; removedCount?: number; error?: string }
+  /** Result of `worker.daemon.rewind_info`. */
+  | { t: 'worker.daemon.rewind_info'; workerId: string; requestId?: string; messageId: string; info?: DaemonRewindInfo; error?: string }
+  /** Result of `worker.daemon.rewind`. */
+  | {
+      t: 'worker.daemon.rewound';
+      workerId: string;
+      requestId?: string;
+      messageId: string;
+      ok: boolean;
+      newSessionId?: string;
+      restoredCount?: number;
+      deletedCount?: number;
+      failedRestoreCount?: number;
+      failedDeleteCount?: number;
+      error?: string;
+    }
+  /** MCP servers list & summary returned for `worker.daemon.mcp_list` or pushed live on status change. */
+  | { t: 'worker.daemon.mcp_list'; workerId: string; requestId?: string; servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary; error?: string }
+  /** MCP tools list returned for `worker.daemon.mcp_tools`. */
+  | { t: 'worker.daemon.mcp_tools'; workerId: string; requestId?: string; serverName?: string; tools: DaemonMcpToolInfo[]; error?: string }
+  /** MCP OAuth state returned for `worker.daemon.mcp_auth` or pushed live on `mcp_auth_required` / `mcp_auth_completed`. */
+  | {
+      t: 'worker.daemon.mcp_auth';
+      workerId: string;
+      requestId?: string;
+      serverName: string;
+      authUrl?: string;
+      message?: string;
+      state?: string;
+      outcome?: 'started' | 'success' | 'cancelled' | 'failed';
+      error?: string;
+    }
+  /** Skills list returned for `worker.daemon.skills_list`. */
+  | { t: 'worker.daemon.skills_list'; workerId: string; requestId?: string; skills: DaemonSkillInfo[]; projectAvailable?: boolean; error?: string }
+  /** Slash commands list returned for `worker.daemon.commands_list`. */
+  | { t: 'worker.daemon.commands_list'; workerId: string; requestId?: string; commands: DaemonSlashCommandInfo[]; error?: string }
+  | { t: 'action.result'; requestId: string; ok: boolean; error?: string; code?: string; workerId?: string; note?: string }
   | ({
       t: 'welcome';
       /** This connection's transport id; never shown, never a player. */

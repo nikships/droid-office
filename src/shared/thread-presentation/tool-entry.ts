@@ -1,6 +1,7 @@
+import { isOfficeMcpServerName } from '../daemon.js';
 import { toolLeaf as leaf } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
-import { str } from './format.js';
+import { str, threadToolName } from './format.js';
 import type { ThreadArgumentsRef } from './types.js';
 
 export const bookkeeping = new Set(['todowrite', 'todoread', 'toolsearch', 'skill', 'todo_write', 'todo_read', 'update_plan', 'waitforscript', 'taskoutput']);
@@ -71,3 +72,23 @@ export const mcpParts = (rawName = '') => {
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(rawName);
   return mcp ? { server: mcp[1], tool: mcp[2] } : undefined;
 };
+
+/** Whether a tool call comes from Droid Office's MCP server (`droid-office` or `droid-office-session`). */
+export const isOfficeMcpTool = (rawName = ''): boolean => {
+  const parts = mcpParts(rawName);
+  return Boolean(parts && isOfficeMcpServerName(parts.server));
+};
+
+/** Human-facing label for an MCP server name; normalizes `droid-office-session` to `Droid Office`. */
+export function mcpServerLabel(server: string): string {
+  if (isOfficeMcpServerName(server)) return 'Droid Office';
+  return threadToolName(server);
+}
+
+export function officeMcpGroup(toolName: string): 'team' | 'whiteboard' | 'visit' | 'office' {
+  const lower = toolName.toLowerCase();
+  if (lower.startsWith('whiteboard_')) return 'whiteboard';
+  if (lower.startsWith('visit_')) return 'visit';
+  if (lower.startsWith('team_') || lower.startsWith('worker_') || lower === 'office_worker_spawn') return 'team';
+  return 'office';
+}
