@@ -204,14 +204,15 @@ export class FrameController {
     const { iframe } = slot;
     const art = this.ctx.getArt();
     const viewport = this.ctx.getViewport();
-    const lay = artifactLayout(viewport, art.zoom, art.panX);
+    const { frameH: height, panX: x } = artifactLayout(viewport, art.zoom, art.panX);
     iframe.style.width = `${CANONICAL_WIDTH}px`;
-    iframe.style.height = `${lay.frameH}px`;
+    iframe.style.height = `${height}px`;
     if (!slot.ready || !iframe.hasAttribute('data-markdown-theme')) return;
     const width = Math.min(CANONICAL_WIDTH, viewport.w / art.zoom);
-    if (width <= 0 || (slot.indexViewport?.x === lay.panX && slot.indexViewport.width === width)) return;
-    slot.indexViewport = { x: lay.panX, width };
-    this.post(slot, { type: 'indexViewport', ...slot.indexViewport });
+    const last = slot.indexViewport;
+    if (width <= 0 || (last && last.x === x && last.width === width && last.height === height)) return;
+    slot.indexViewport = { x, width, height };
+    this.post(slot, { type: 'indexViewport', y: 0, ...slot.indexViewport });
   }
 
   resizeFrames() {

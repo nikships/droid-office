@@ -72,8 +72,8 @@ export type HostMsg =
   /** Where these marks' anchors are on the page now: answered with `positions`. */
   | { type: 'locate'; req: number; anchors: { id: string; anchor: Anchor }[] }
   | { type: 'mode'; mode: BridgeMode }
-  /** Horizontal slice of the canonical Markdown page visible after the host's zoom and pan. */
-  | { type: 'indexViewport'; x: number; width: number }
+  /** Part of the canonical Markdown frame visible after the host's zoom and pan. */
+  | { type: 'indexViewport'; x: number; y: number; width: number; height: number }
   /** Restores a scroll position, when the frame scrolls itself. */
   | { type: 'scrollTo'; x: number; y: number; seq?: number }
   /**
@@ -157,7 +157,7 @@ export function parseHostMsg(data: unknown, nonce: string): HostMsg | undefined 
     case 'scrollTo':
       return isNum(d.x) && isNum(d.y) && (d.seq === undefined || (isReq(d.seq) && d.seq >= 0)) ? { type: 'scrollTo', x: d.x, y: d.y, ...(d.seq === undefined ? {} : { seq: d.seq }) } : undefined;
     case 'indexViewport':
-      return isNum(d.x) && d.x >= 0 && isNum(d.width) && d.width > 0 ? { type: 'indexViewport', x: d.x, width: d.width } : undefined;
+      return isNum(d.x) && d.x >= 0 && isNum(d.y) && d.y >= 0 && isNum(d.width) && d.width > 0 && isNum(d.height) && d.height > 0 ? { type: 'indexViewport', x: d.x, y: d.y, width: d.width, height: d.height } : undefined;
     case 'focus': {
       const field = focusedField(d.field);
       return field ? { type: 'focus', field } : undefined;

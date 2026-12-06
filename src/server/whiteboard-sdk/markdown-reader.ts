@@ -37,26 +37,30 @@ document.addEventListener('DOMContentLoaded', () => {
   sheet.append(nav);
   nav.setAttribute('aria-label', 'Document sections');
 
-  let left = 0, width = innerWidth;
+  let hostViewport;
+  const viewport = () => hostViewport || { x: 0, y: 0, width: innerWidth, height: innerHeight };
   let anchor = { x: 0, y: 1 };
   let gesture, dragged = false, pinned = false;
   const inset = 12;
   const clamp = n => Math.min(1, Math.max(0, n));
-  const travelX = () => Math.max(1, width - button.offsetWidth - 2 * inset);
-  const travelY = () => Math.max(1, innerHeight - button.offsetHeight - 2 * inset);
+  const travelX = () => Math.max(1, viewport().width - button.offsetWidth - 2 * inset);
+  const travelY = () => Math.max(1, viewport().height - button.offsetHeight - 2 * inset);
 
   function layoutPanel() {
     const b = button.getBoundingClientRect();
-    const above = b.top > innerHeight - b.bottom;
+    const v = viewport();
+    const spaceAbove = b.top - v.y, spaceBelow = v.y + v.height - b.bottom;
+    const above = spaceAbove > spaceBelow;
     panel.style.top = above ? 'auto' : '100%';
     panel.style.bottom = above ? '100%' : 'auto';
     panel.style.padding = above ? '0 0 4px' : '4px 0 0';
-    panel.style.left = Math.min(0, left + width - inset - panel.offsetWidth - b.left) + 'px';
-    sheet.style.maxHeight = Math.max(0, (above ? b.top : innerHeight - b.bottom) - inset) + 'px';
+    panel.style.left = Math.min(0, v.x + v.width - inset - panel.offsetWidth - b.left) + 'px';
+    sheet.style.maxHeight = Math.max(0, Math.max(spaceAbove, spaceBelow) - inset) + 'px';
   }
   function position() {
-    rail.style.left = (left + inset + anchor.x * travelX()) + 'px';
-    rail.style.top = (inset + anchor.y * travelY()) + 'px';
+    const v = viewport();
+    rail.style.left = (v.x + inset + anchor.x * travelX()) + 'px';
+    rail.style.top = (v.y + inset + anchor.y * travelY()) + 'px';
     if (!panel.hidden) layoutPanel();
   }
   function show(open) {
@@ -65,17 +69,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (open) layoutPanel();
     else pinned = false;
   }
-  function updateViewport(x, w) {
-    left = x; width = w;
-    rail.style.setProperty('--index-view-width', width + 'px');
+  window.whiteboard.on('indexViewport', v => {
+    hostViewport = v;
+    rail.style.setProperty('--index-view-width', v.width + 'px');
     position();
-  }
-  let hostViewport = false;
-  window.whiteboard.on('indexViewport', (x, w) => {
-    hostViewport = true;
-    updateViewport(x, w);
   });
-  window.addEventListener('resize', () => updateViewport(left, hostViewport ? width : innerWidth));
+  window.addEventListener('resize', position);
   position();
 
   button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !gesture) show(true); });

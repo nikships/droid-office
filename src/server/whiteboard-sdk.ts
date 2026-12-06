@@ -396,7 +396,7 @@ ${LEGACY_MEDIA_SCRIPT}
       document.documentElement.setAttribute('data-wb-mode', mode);
       fire('mode', mode);
     } else if (d.type === 'indexViewport') {
-      if (num(d.x) && d.x >= 0 && num(d.width) && d.width > 0) fire('indexViewport', d.x, d.width);
+      if (num(d.x) && d.x >= 0 && num(d.y) && d.y >= 0 && num(d.width) && d.width > 0 && num(d.height) && d.height > 0) fire('indexViewport', { x: d.x, y: d.y, width: d.width, height: d.height });
     } else if (d.type === 'scrollTo') {
       if (num(d.x) && num(d.y)) {
         if (Number.isSafeInteger(d.seq) && d.seq >= 0) scrollSeq = d.seq;
