@@ -288,7 +288,14 @@ test('team_models and models_list print the plan a subscription model runs on, a
       ],
     }),
   });
-  const text = (await r.call(r.lead, 'team_models')).content as { text: string }[];
+  const defaultList = await r.call(r.lead, 'team_models');
+  const allModels = await r.call(r.lead, 'team_models', { only: 'all' });
+  assert.deepEqual(allModels.body.models, defaultList.body.models);
+  assert.ok(
+    allModels.body.models.some((m: { cannotRun?: string }) => m.cannotRun),
+    'the default catalogue includes unavailable models',
+  );
+  const text = defaultList.content as { text: string }[];
   const shown = text.map((c) => c.text).join('\n');
   assert.match(shown, /- ChatGPT \(best of 2 accounts, 1\/1 runnable\): 5-hour 100% left \(resets in 4 h 57 min at [^)]*\d{2}Z\), Weekly 61% left .*; read 40 min ago\n/, 'the plan numbers are in the quota summary, once');
   assert.match(shown, /- Grok \(COOLDOWN, 0\/1 runnable\): .*usage couldn't be read \(timed out\)/);
@@ -388,8 +395,7 @@ test('hiring preserves the literal brief, uses nearest desk and a worktree, and 
   assert.equal(result.body.worker.worktree.path, path.join(r.dir, '.droid-office/worktrees/sub1'));
   assert.match(result.output, /Pixel.*Desk 3/);
   assert.match(result.output, /origin\/main/);
-  assert.match(result.output, /call team_dismiss/i);
-  assert.match((await r.hire({ worktree: false })).output, /call team_dismiss/i);
+  assert.equal((await r.hire({ worktree: false })).isError, undefined);
   assert.equal(r.hired[1][3], false);
   assert.equal(r.fetched.length, 1);
   assert.match((await r.hire({ worktree: false, from: 'main' })).output, /leave from out/);
@@ -451,6 +457,24 @@ test('hire refusals are actionable errors and do not take a desk', async (t) => 
   assert.equal((await r.status()).isError, undefined, 'existing leads can still manage their team');
 });
 
+test('local status and wait mark matching reports seen even when only workers are requested', async (t) => {
+  const r = await rig(t);
+  await r.hire();
+  const sub = await r.connect('sub1');
+  const tools = (await r.lead.listTools()).tools;
+  for (const name of ['team_status', 'team_wait']) {
+    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, false);
+    const sent = await r.call(sub, 'team_report', { text: name });
+    assert.equal(sent.isError, undefined);
+    const result = await r.call(r.lead, name, { sections: ['workers'], ...(name === 'team_wait' ? { until: ['report'], timeoutSec: 1 } : {}) });
+    assert.equal(result.isError, undefined);
+    if (name === 'team_wait') assert.equal(result.body.matched, true);
+    assert.equal(result.body.events, undefined);
+    assert.equal(result.body.news, undefined);
+    assert.deepEqual((await r.call(r.lead, 'team_status')).body.news, []);
+  }
+});
+
 test('status snapshots include work, last report and bounded optional terminals; news drains only for its caller', async (t) => {
   const r = await rig(t);
   await r.hire();
@@ -459,7 +483,7 @@ test('status snapshots include work, last report and bounded optional terminals;
   const sub = await r.connect('sub1');
   const other = await r.connect('other');
   const report = await r.call(sub, 'team_report', { text: 'Fixed it.\nCommit abc', question: false });
-  assert.match(report.output, /Reported to Nibble.*End your turn/);
+  assert.match(report.output, /Reported to Nibble\./);
   r.set('sub1', 'done');
   r.set('sub2', 'needs_input', { activity: 'Allow this command?' });
   assert.deepEqual((await r.call(other, 'team', { action: 'status' })).body.news, []);
@@ -476,8 +500,7 @@ test('status snapshots include work, last report and bounded optional terminals;
     result.body.news.map((e: Record<string, unknown>) => e.kind),
     ['report', 'needs_input'],
   );
-  assert.match(result.output, /Byte needs someone to answer in its own terminal/);
-  assert.match(result.output, /someone must answer at its desk/);
+  assert.match(result.output, /Byte is waiting for input/);
   assert.deepEqual((await r.status()).body.news, []);
   assert.equal(r.tails.length, 1, 'terminal reads are opt-in');
   await r.status({ lines: 0 });
@@ -510,8 +533,8 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   const sent = await r.call(sub, 'team_report', { text: 'Items 1-3 committed. The from-zero rebuild runs in the background (30 to 45 minutes); verification follows.', progress: true });
   assert.equal(sent.isError, undefined);
   assert.equal(sent.body.progress, true);
-  assert.match(sent.output, /Sent Nibble a progress report: Nibble sees you are not finished\. End your turn now; your background job wakes you when it exits\./);
-  assert.match(sent.output, /final report \(progress left out\)/);
+  assert.match(sent.output, /Progress reported to Nibble; work remains open\./);
+  assert.match(sent.output, /await the background job/);
   r.set('sub1', 'done');
 
   const full = await r.status({ name: 'Pixel', detail: 'full' });
@@ -519,9 +542,9 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.equal(member.status, 'done', 'its turn really ended');
   assert.equal(member.state, 'done');
   assert.equal(member.lastReportKind, 'progress');
-  assert.match(full.output, /Idle for 0 minutes\.\\nNot finished: its turn ended after a progress report, and it waits on its own background work/);
+  assert.match(full.output, /Idle for 0 minutes\.\\nNot finished: the worker reported progress and is awaiting background work/);
   assert.match(full.output, /Last progress report:\\nItems 1-3 committed/);
-  assert.match(full.output, /Worker progress report from Pixel \(not finished; its turn ended waiting on its own background work, which wakes it\)/);
+  assert.match(full.output, /Worker progress report from Pixel \(not a final report\)/);
   assert.deepEqual(
     full.body.news.map((e: Record<string, unknown>) => [e.kind, e.progress]),
     [['report', true]],
@@ -550,7 +573,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   // It finishes with a final report: done again, and nothing says unfinished.
   r.set('sub1', 'working');
   const final = await r.call(sub, 'team_report', { text: 'Rebuild passed; all four items done.' });
-  assert.match(final.output, /Reported to Nibble\. End your turn now/);
+  assert.match(final.output, /Reported to Nibble\./);
   assert.equal(final.body.progress, undefined);
   r.set('sub1', 'done');
   const after = await r.status({ name: 'Pixel', detail: 'full' });

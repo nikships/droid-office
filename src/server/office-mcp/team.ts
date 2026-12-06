@@ -13,10 +13,6 @@ import { attachImagesSchema, changesState, readOnly, reply, teamCommands, text, 
 
 export const MODEL_SELECTION_GUIDE = `Model selection: call team_models once per batch and pass an exact model id. Honor owner notes first. Droid Core fallback does not make an exhausted Standard model runnable; Extra Usage only applies when allowed with a positive balance. Use worker_model to switch models (team_message cannot run slash commands).`;
 
-export const subagentInstructions = `You are a subagent reporting to your lead.
-Read team_board before editing shared areas to inspect sibling tasks, status, branches, edit areas and notes, and post short findings or updated edit areas with team_note ([] clears areas; never replaces team_report). Incorporate mid-turn steering from your lead at your next step.
-Finish by calling team_report with your results, verified checks, remaining work, links, optional structured result, and any contract or schema changes your lead must relay to siblings (pass question: true for a blocking question, or progress: true only when ending your turn while a background job you started will wake you on exit), then end your turn. Attach produced screenshots/images (or Whiteboard card ids) via images on team_report and lead_notify so your lead receives downloadable image ids and Tailnet URLs. When your lead is a Grok Bot (office_whoami shows leadPush: true), team_report pushes straight to its webhook on turn end and lead_notify sends immediate mid-turn updates, questions, blockers, or test pings without ending your turn.`;
-
 /** A building agent: Mission Control, no floor or desk, its teams across every floor and the owner's access. */
 function buildingWhoami(deps: OfficeMcpDeps, caller: OfficeMcpCaller) {
   const s = caller.settings;
@@ -52,7 +48,7 @@ function buildingWhoami(deps: OfficeMcpDeps, caller: OfficeMcpCaller) {
           ? 'Wake webhook: on (subagent reports, questions, terminal blockers and lead_notify push JSON to your webhook and remain in office_inbox until acknowledged).'
           : 'Wake notes: none; poll office_inbox or team_wait.'
         : `Wake notes: ${s.wakeLead ? 'on' : 'off'}.`,
-      'May visit: no. Reach any worker with office_worker_prompt.',
+      'May visit: no.',
       ...(owner ? ['Owner access: yes. Focused office_* tools act across the building as the owner does. Use team_* for your subagents.'] : []),
     ].join('\n'),
     identity,
@@ -64,7 +60,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_board',
-      description: 'Subagents only: read sibling context (tasks, status, branches, edit areas, notes, report summaries) without reading terminals or consuming lead news.',
+      description: 'Read sibling tasks, status, edit areas, notes and reports without consuming lead news.',
       inputSchema: z.strictObject({}),
       annotations: readOnly,
     },
@@ -74,9 +70,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_note',
-      description: 'Subagents only: post a short finding and optionally update edit areas ([] clears). Active siblings receive notes at tool steps when possible; others read team_board. Never replaces team_report.',
+      description: 'Share a finding with siblings on the team board. This is not a report to the lead.',
       inputSchema: z.strictObject({
-        text: z.string().trim().min(1).max(1000).describe('Short finding (1–1000 chars).'),
+        text: z.string().trim().min(1).max(1000).describe('Finding to share.'),
         areas: z.array(z.string().trim().min(1).max(200)).max(20).optional().describe('Files or edit areas ([] clears).'),
       }),
       annotations: changesState,
@@ -86,22 +82,21 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       reply(await ownFloor(caller).team.handle(caller.worker, { action: 'note', ...args }), (body) => {
         if (body.blocked) return String(body.coach ?? 'Not shared: the noise gate read this as chatter.');
         if (body.traffic === 'record_silently') {
-          return 'Posted on the team board without interrupting working siblings (the noise gate read it as a routine update). Continue your task; report results to your lead with team_report.';
+          return 'Posted on the team board without interrupting working siblings (the noise gate read it as a routine update).';
         }
-        return 'Shared with your siblings. Continue your task; report results to your lead with team_report.';
+        return 'Shared with your siblings.';
       }),
   );
   registerIntegration(server, deps);
   server.tool(
     {
       name: 'team_watch',
-      description:
-        'Follow or unfollow independent floor workers without re-hiring or interrupting them. Watched workers appear in team_status, team_wait and questions_list, and wake you on turn completion, terminal questions, stops, departures, and PR updates.',
+      description: 'Follow or unfollow independent workers without interrupting them. Their status and events appear alongside your subagents. Choose one target: worker, workers, or all.',
       inputSchema: z.strictObject({
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),
         all: z.literal(true).optional().describe('Watch (or unwatch) every independent worker on the floor.'),
-        watch: z.boolean().default(true).describe('Default true to watch; false to stop watching.'),
+        watch: z.boolean().default(true).describe('False to stop watching.'),
         floor: floorArg,
       }),
       annotations: changesState,
@@ -132,12 +127,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_message',
-      description: [
-        'Choose exactly one target: worker, workers, or all: true. Send course corrections, contract updates or rebase instructions (plus optional uploaded image ids in images).',
-        ...MESSAGE_DELIVERY,
-        MESSAGE_REPLY,
-        'Inspect per-recipient errors and blocking warnings. Never message workers at permission prompts.',
-      ].join(' '),
+      description: ['Send a message to one worker, a list, or the whole team. Choose exactly one target.', ...MESSAGE_DELIVERY, MESSAGE_REPLY, 'Delivery can differ by recipient. Permission prompts are for the owner.'].join(' '),
       inputSchema: z.strictObject({
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),
@@ -145,7 +135,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         text,
         images: attachImagesSchema,
         floor: floorArg,
-        urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately.'),
+        urgent: z.boolean().optional().describe('Attempt to interrupt a running turn or blocking command before delivery.'),
       }),
       annotations: changesState,
     },
@@ -163,12 +153,11 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'worker_model',
-      description:
-        'Change Model: switch a subagent\'s model (building agents: also watched floor workers). Filter matches whole words/prefixes and prefix selects gateway ("Sol" = Factory, "droidproxy sol" = DroidProxy), or pass an exact team_models id. Running sessions switch live; asleep ones switch on next launch. team_message sends text; it cannot execute /model. Same allowlist and quota gates as team_hire.',
+      description: 'Switch a subagent’s model, or a watched worker’s model for building agents. Applies live or at next launch. Sending /model as a message does not switch models.',
       inputSchema: z.strictObject({
         worker,
-        model: z.string().trim().min(1).max(200).describe('Filter words or an exact team_models id/name.'),
-        effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe("Effort from team_models to pick with the model; omit to keep Droid's selection for it."),
+        model: z.string().trim().min(1).max(200).describe('Model id, display name, or word prefixes. Prefix matches prefer Factory models unless a gateway is named.'),
+        effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional().describe('Reasoning effort supported by the chosen model.'),
         floor: floorArg,
       }),
       annotations: { ...changesState, title: 'Change Model' },
@@ -192,8 +181,13 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_dismiss',
-      description: 'Dismiss a subagent after review and integration (keeps worktree/branch by default; pruneWorktree: true removes clean worktree; keepBranch: false deletes merged branch). Keep workers alive while fixes or rebases remain.',
-      inputSchema: z.strictObject({ worker, floor: floorArg, pruneWorktree: z.boolean().optional(), keepBranch: z.boolean().optional() }),
+      description: 'Send a subagent home. Its worktree and branch are kept by default.',
+      inputSchema: z.strictObject({
+        worker,
+        floor: floorArg,
+        pruneWorktree: z.boolean().optional().describe('Remove the clean worktree.'),
+        keepBranch: z.boolean().optional().describe('False also deletes the merged branch; requires pruneWorktree.'),
+      }),
       annotations: { ...changesState, destructiveHint: true },
     },
     officeAccess.team,
@@ -208,7 +202,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_whoami',
-      description: 'Read your office identity, floor/room, permissions (hire, visit, owner), team count, worktree default, and wake setting. Skip when your role is already known.',
+      description: 'Read your Office identity, floor, working directory, permissions and team settings.',
       inputSchema: z.object({}),
       annotations: readOnly,
     },
@@ -237,7 +231,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           `${caller.worker.name} (${caller.worker.id}), ${floor.name}, ${lead ? `subagent of ${lead}` : 'independent worker'}.`,
           `Working folder: ${caller.cwd}`,
           `May hire: ${body.canHire ? 'yes' : 'no'}. Subagents: ${body.subagents ?? 0}${typeof body.max === 'number' ? `/${body.max}` : ', no limit'}. Wake the lead: ${body.wakeLead ? 'on' : 'off'}.`,
-          ...(leadPush ? [`Grok Bot push: on (team_report and lead_notify wake ${lead} immediately by webhook).`] : []),
+          ...(leadPush ? [`Grok Bot lead: ${lead} (webhook enabled).`] : []),
           ...(typeof body.why === 'string' ? [body.why] : []),
           `May visit: ${visitRefusal ? `no. ${visitRefusal}` : 'yes'}.`,
         ].join('\n'),

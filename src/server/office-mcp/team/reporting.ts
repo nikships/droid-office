@@ -82,8 +82,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
   server.tool(
     {
       name: 'lead_notify',
-      description:
-        'Grok Bot subagents only: push a direct JSON notification to your Grok Bot lead’s webhook immediately without ending your turn (mid-turn checkpoints, early artifact links, screenshots/images, blockers, questions, or a clearly marked test ping). Use team_report for your turn-ending final report or blocking question.',
+      description: 'Notify your Grok Bot lead without ending the turn. Routine updates may be deferred or filtered.',
       inputSchema: z.strictObject({
         text: text.describe('Message, blocker details, question, or test note pushed directly to your Grok Bot lead.'),
         kind: z
@@ -134,7 +133,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
         { ...notifyArgs, ...(ingested.images.length ? { images: ingested.images } : {}), ...(quiet ? { quiet } : {}) },
       );
       if (sent.deferred) {
-        return officeResult(`Recorded in ${sent.lead}'s office_inbox (${sent.ackId}) without waking it: the noise gate read this as a routine update, so it rides along with the next webhook push. Continue your task.`, {
+        return officeResult(`Recorded in ${sent.lead}'s office_inbox (${sent.ackId}) without waking it: the noise gate read this as a routine update, so it rides along with the next webhook push.`, {
           lead: sent.lead,
           kind: args.kind,
           pushed: false,
@@ -161,8 +160,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
   server.tool(
     {
       name: 'team_report',
-      description:
-        'Subagents only: send your lead results, checks, remaining work, links, screenshots/images, structured result, and any schema/contract changes siblings need (or set question: true for a blocking question, or progress: true before ending your turn while a background job runs), then end your turn.',
+      description: 'Record a report for your lead or ask a blocking question. A report is visible before your turn ends.',
       inputSchema: z.object({
         text: text.describe('Results, checks, contract changes, remaining work and links, or the blocking question.'),
         question: z.boolean().optional().describe('True for a blocking question to your lead; omit or false for a report.'),
@@ -208,8 +206,8 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
         args.question
           ? `Asked ${body.lead}.${webhookNote} End your turn now; the answer arrives as a later message.`
           : args.progress
-            ? `Sent ${body.lead} a progress report: ${body.lead} sees you are not finished.${webhookNote} End your turn now; your background job wakes you when it exits. Then check its result, carry on, and finish with a final report (progress left out).`
-            : `Reported to ${body.lead}.${webhookNote} End your turn now; any reply arrives as a later message.`,
+            ? `Progress reported to ${body.lead}; work remains open.${webhookNote} End your turn to await the background job.`
+            : `Reported to ${body.lead}.${webhookNote}`,
       );
     },
   );
