@@ -256,15 +256,6 @@ class ThreadGoldenTest {
                     put("open", b.open)
                     b.card?.let { put("card", it.wire) }
                     put("actions", buildJsonArray { b.actions.forEach { add(encode(it)) } })
-                    b.plan?.let { steps ->
-                        put("plan", buildJsonArray {
-                            for (s in steps) add(buildJsonObject {
-                                put("done", s.done)
-                                put("active", s.active)
-                                put("text", s.text)
-                            })
-                        })
-                    }
                 }
             }
         }

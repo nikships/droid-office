@@ -101,16 +101,12 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
   let blockActions = new Map<string, ThreadAction[]>();
   let actions: ThreadAction[] = [];
   let run: ThreadEntry[] = [];
-  let lastPlan = '';
-  let plan: PlanStep[] = [];
   let previousRole: ThreadEntry['role'] | undefined;
   const late = lateResults(entries);
   const flushRun = (live: boolean) => {
     if (!run.length) return;
     const source = run;
     run = [];
-    const todo = source.filter((entry) => entry.kind === 'todo').at(-1);
-    if (todo) plan = threadPlan(todo.text ?? '');
     const items: ThreadAction[] = [];
     const cancellations = ownerCancellations(source, late);
     for (const [index, entry] of source.entries()) {
@@ -148,15 +144,10 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
       }
     }
 
-    const planKey = JSON.stringify(plan);
-    const changedPlan = plan.length && planKey !== lastPlan ? plan : undefined;
-    if (changedPlan) lastPlan = planKey;
-
     for (const [groupIndex, group] of groups.entries()) {
       const wired = group.items.map((item) => modelAction(item, options.fileText));
       const isLast = groupIndex === groups.length - 1;
       const blockLive = live && (isLast || wired.some((a) => a.state === 'working'));
-      const includePlan = groupIndex === 0 ? changedPlan : undefined;
       blockActions.set(`tools:${group.items[0].entry.id}`, group.items);
       blocks.push({
         kind: 'tools',
@@ -167,7 +158,6 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
         open: false,
         ...(group.card ? { card: group.card } : {}),
         actions: wired,
-        ...(includePlan ? { plan: includePlan } : {}),
       });
     }
   };

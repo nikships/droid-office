@@ -343,7 +343,6 @@ class ProtocolTest {
         assertEquals(listOf(ThreadFailure("t2", "Read a.ts", "ENOENT")), a.failed)
         assertEquals(ThreadBlock.Thought("th", "Checking", live = false), a.blocks[0])
         val run = a.blocks[1] as ThreadBlock.Tools
-        assertEquals(listOf(PlanStep(done = true, active = false, text = "Look")), run.plan)
         assertEquals(ThreadArgumentsRef("Command", "command"), run.actions.single().arguments)
         assertNull(run.actions.single().detail)
 
