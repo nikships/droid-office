@@ -20,9 +20,11 @@ Source resolution order: `--office DIR`, `$DROID_OFFICE_HOME`, `officeDir` in `~
 | Copied | Source |
 | --- | --- |
 | Office config (`factory.json`, `jira.json`, `linear.json`, `floors.json`, `orchestrator.json` settings, prompts, subagent settings, theme, credits ledger, paired devices) | `<office>/.droid-office/` |
-| Project floors as local `git clone`s keeping the real `origin` | each floor's checkout |
+| The three smallest Git project floors as local clones keeping the real `origin` (all if fewer than three) | ranked by estimated tracked bytes from the local Git index, then floor ID |
 | Per-floor state (decor, jukebox, Whiteboard, team, `linear-floor.json` team/project setup) and Home floor state | `<floor>/.droid-office/`, `~/.droid-office/` |
 | Mac app browser settings (profile, graphics, per-desk models, active floor) | `localStorage` LevelDB (`uv`) |
+
+Other floors retain their office state without a Git checkout. Use a checked-out floor for repository or worker tests. Home does not count toward the three.
 
 **Excluded or disarmed so starting the clone cannot resume live sessions or mutate real issues:** `workers.json`, `cloud-workers.json`, `guests.json`, the entire `/orchestrator/` session directory, `remote-workers.json`, `remote-mcp.json`, `tailnet-https.json`, `guest-funnel.json` (the owner's public Funnel mapping), PTY/hook sockets (`pty.sock`, `pty-host.*`, `hook-port`, `shell.*`), `scrollback/`, `worktrees/`, `drops/`, `images/` and `wiki-run*`; cloned `linear-floor.json` files turn `autopilot.on` off and clear `links`.
 

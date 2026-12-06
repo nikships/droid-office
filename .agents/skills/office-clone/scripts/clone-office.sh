@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copies the owner's installed Droid Office into a scratch folder, so a build can be tested against
 # their real configuration without touching the office they use: the office folder (Factory, Jira and
-# Linear connections, floors, prompts, theme, credits ledger), every floor as a clone of its checkout
+# Linear connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
 # with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team, Linear board setup),
 # and the Mac app's browser settings (profile, graphics, per-desk models).
 #
@@ -146,12 +146,22 @@ fs.renameSync(`${file}.tmp`, file);
 console.log(rows.join("\n"));
 ' "$DEST/office/.droid-office/floors.json" "$REAL_HOME" "$DEST")
 
+# Rank by cached tracked-file sizes; do not walk the worktrees or download blobs to measure them.
+SELECTED=$(
+  while IFS=$'\t' read -r -u 3 id from to; do
+    [[ -n "$id" && "$to" != "$DEST/home" ]] || continue
+    [[ "$(git -C "$from" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] || continue
+    bytes=$(git -C "$from" ls-files --debug | awk '/^  size: [0-9]+[[:space:]]+flags:/ {sum += $2} END {printf "%.0f", sum}')
+    printf '%s\t%s\n' "$bytes" "$id"
+  done 3<<<"$MAP" | LC_ALL=C sort -k1,1n -k2,2 | awk 'NR <= 3 {print $2}'
+)
+
 # Read on fd 3: git and rsync in the loop may read stdin.
 while IFS=$'\t' read -r -u 3 id from to; do
   [[ -n "$id" ]] || continue
   if [[ "$to" == "$DEST/home" ]]; then
     echo "==> floor $id (Home) -> $to"
-  elif git -C "$from" rev-parse --git-dir >/dev/null 2>&1; then
+  elif grep -Fxq -- "$id" <<<"$SELECTED"; then
     echo "==> floor $id $from -> $to"
     # A shallow or partial checkout can't be copied whole; the tip of each of its branches can.
     if [[ "$(git -C "$from" rev-parse --is-shallow-repository)" == true || -n "$(git -C "$from" config --get remote.origin.promisor || true)" ]]; then
@@ -161,9 +171,8 @@ while IFS=$'\t' read -r -u 3 id from to; do
     fi
     origin=$(git -C "$from" remote get-url origin 2>/dev/null || true)
     if [[ -n "$origin" ]]; then git -C "$to" remote set-url origin "$origin"; else git -C "$to" remote remove origin; fi
-    git -C "$to" fetch -q origin 2>/dev/null || true
   else
-    echo "==> floor $id $from (not a git checkout) -> $to"
+    echo "==> floor $id $from (state only) -> $to"
     mkdir -p "$to"
   fi
   copy_state "$from" "$to"
