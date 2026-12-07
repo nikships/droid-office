@@ -1527,3 +1527,156 @@ test('WorkerManager fences handOffToPty against halt() and fences daemonRetrySet
   assert.equal(internalW.pty, undefined, 'cancelled handoff must not spawn PTY');
   assert.equal(f.launches().length, launchesBefore, 'no PTY process launched after halt');
 });
+test('WorkerManager.start() reattaches open daemon sessions out of offline status on office restart', async (t) => {
+  const f = fakeAgentFixture(t);
+  const dataDir = path.join(f.dataDir, 'daemon-reattach');
+  const emptyHome = path.join(f.dataDir, 'home-reattach');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(emptyHome, { recursive: true });
+  const alivePids = new Set<number>();
+  let pidSeq = 49000;
+  let seq = 0;
+  const openedSessions = new Set<string>();
+  const workingBySession = new Map<string, string>();
+  const promptsDelivered: { sessionId: string; text: string }[] = [];
+
+  const daemon = new LocalDaemon({
+    dataDir,
+    home: emptyHome,
+    env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin' }),
+    agentCmd: '/usr/local/bin/droid',
+    apiKey: () => 'fk-test',
+    resolveDroidPath: (cmd) => cmd,
+    pickPort: async () => 49669,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => alivePids.delete(pid),
+    spawnDaemon: () => {
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      let connected = false;
+      const client: LocalDaemonSdkClient = {
+        async connect() {
+          connected = true;
+        },
+        disconnect() {
+          connected = false;
+        },
+        destroy() {
+          connected = false;
+        },
+        isConnected: () => connected,
+        async authenticate() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['authenticate']>>;
+        },
+        async checkFolderTrust(p) {
+          return { isTrusted: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['checkFolderTrust']>>;
+        },
+        async trustFolder(p) {
+          return { success: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['trustFolder']>>;
+        },
+        async initializeSession(params) {
+          const sessionId = `sess-reattach-${++seq}`;
+          openedSessions.add(sessionId);
+          workingBySession.set(sessionId, 'idle');
+          return {
+            sessionId,
+            settings: { modelId: params.modelId, interactionMode: 'auto' },
+            session: { id: sessionId, cwd: params.cwd },
+            workingState: 'idle',
+          } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['initializeSession']>>;
+        },
+        async loadSession(params) {
+          return {
+            settings: { modelId: 'claude-haiku-5-5' },
+            session: { id: params.sessionId, cwd: params.cwd },
+            workingState: workingBySession.get(params.sessionId) ?? 'idle',
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['loadSession']>>>;
+        },
+        async listOpenedSessions() {
+          return {
+            sessions: [...openedSessions].map((sessionId) => ({ sessionId })),
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listOpenedSessions']>>>;
+        },
+        async addUserMessage(params) {
+          promptsDelivered.push({ sessionId: params.sessionId, text: params.text });
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['addUserMessage']>>>;
+        },
+        async listMcpServers() {
+          return { servers: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listMcpServers']>>>;
+        },
+        async getContextBreakdown() {
+          return { modelId: 'claude-haiku-5-5', totalTokens: 0, contextWindow: 200_000, freeTokens: 200_000, categories: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['getContextBreakdown']>>>;
+        },
+        async closeSession(params) {
+          openedSessions.delete(params.sessionId);
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['closeSession']>>;
+        },
+        onTransportMessage: () => () => {},
+        onConnectionClose: () => () => {},
+        onConnectionError: () => () => {},
+      };
+      return client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  const wmData = path.join(dataDir, 'wm-reattach');
+  mkdirSync(wmData, { recursive: true });
+  const workers1 = new WorkerManager(f.root, wmData, '/usr/local/bin/droid', [], { url: 'http://127.0.0.1:4794', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  workers1.localDaemon = daemon;
+
+  const idleWorker = workers1.spawn('desk-1', 'owner', undefined, false, 'agent', 'claude-haiku-5-5', 'low');
+  const busyWorker = workers1.spawn('desk-2', 'owner', undefined, false, 'agent', 'claude-haiku-5-5', 'low');
+  assert.notEqual(typeof idleWorker, 'string');
+  assert.notEqual(typeof busyWorker, 'string');
+  if (typeof idleWorker === 'string' || typeof busyWorker === 'string') return;
+
+  await waitFor(
+    () => Boolean(workers1.daemonSession(idleWorker.id) && workers1.daemonSession(busyWorker.id)),
+    (ready) => ready,
+  );
+  const idleSid = workers1.get(idleWorker.id)?.sessionId;
+  const busySid = workers1.get(busyWorker.id)?.sessionId;
+  assert.ok(idleSid && busySid);
+
+  // Simulate office restart keeping daemon sessions open; busyWorker is mid-turn when office comes back.
+  workers1.shutdown(true);
+  workingBySession.set(idleSid, 'idle');
+  workingBySession.set(busySid, 'thinking');
+
+  const updates: { id: string; status: string }[] = [];
+  const workers2 = new WorkerManager(
+    f.root,
+    wmData,
+    '/usr/local/bin/droid',
+    [],
+    { url: 'http://127.0.0.1:4794', token: '' },
+    {
+      update(w) {
+        updates.push({ id: w.id, status: w.status });
+      },
+      remove() {},
+      data() {},
+      screen() {},
+      toast() {},
+    },
+  );
+  t.after(() => workers2.shutdown());
+  workers2.localDaemon = daemon;
+  await workers2.start();
+
+  assert.ok(workers2.daemonSession(idleWorker.id), 'idle worker reattached to open daemon session');
+  assert.equal(workers2.get(idleWorker.id)?.status, 'idle', 'reattached idle daemon worker must transition out of offline');
+  assert.equal(updates.filter((u) => u.id === idleWorker.id).at(-1)?.status, 'idle', 'clients must receive idle status update after reattach');
+  assert.equal(workers2.prompt(idleWorker.id, 'Follow-up after restart'), undefined, 'reattached idle worker accepts prompts immediately');
+  await waitFor(
+    () => promptsDelivered.some((p) => p.sessionId === idleSid && p.text === 'Follow-up after restart'),
+    (ok) => ok,
+  );
+
+  assert.ok(workers2.daemonSession(busyWorker.id), 'busy worker reattached to open daemon session');
+  assert.equal(workers2.get(busyWorker.id)?.status, 'working', 'reattached working daemon worker keeps working status');
+});

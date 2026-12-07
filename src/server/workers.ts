@@ -12,7 +12,7 @@ import type { DroidSetting } from './worker-settings.js';
 import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from './worktrees.js';
 import type { DeskDef } from '../shared/layout.js';
 import type { PromptSource } from './prompts.js';
-import { isBusy } from '../shared/status.js';
+import { isAsleep, isBusy } from '../shared/status.js';
 import type { WorkerRuntimeSnapshot } from './worker-status.js';
 import { githubPulls } from './github.js';
 import type { PullHost, PullRef } from './forge.js';
@@ -1160,7 +1160,8 @@ export class WorkerManager {
     const runtime = this.attachDaemonSession(w, loaded.sessionId, loaded);
     runtime.refreshMcpSummary();
     runtime.refreshContextUsage();
-    if (w.info.status === 'exited' || w.info.status === 'starting') {
+    if (isAsleep(w.info.status) || w.info.status === 'starting') {
+      clockWork(w.info, 'idle');
       this.turns.setStatus(w, 'idle');
     } else {
       this.emitUpdate(w);
