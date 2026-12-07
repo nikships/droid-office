@@ -7,6 +7,7 @@ import { withoutReminders } from '../../shared/prompts.js';
 import type { PtyHost, Adopted } from '../ptys.js';
 import type { ScrollbackStore } from '../history.js';
 import type { DropStore } from '../drops.js';
+import type { DaemonImageBlock } from './daemon-session.js';
 import { midTurn, type Worker } from './state.js';
 import type { WorkerDelivery } from './delivery.js';
 import { type WorkerHookSpool, SPOOL_RECHECK_MS } from './hook-transport.js';
@@ -44,7 +45,7 @@ interface LifecycleDependencies {
   readonly emitUpdate: (w: Worker) => void;
   readonly events: WorkerEvents;
   readonly host: PtyHost;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opts?: { daemonPrompt?: string; imageBlocks?: DaemonImageBlock[] }) => void;
   readonly modelGate: (model: string | undefined) => string | undefined;
   readonly notePrompt: (w: Worker, prompt: string) => void;
   readonly startOfficeShell: () => Promise<void> | undefined;
@@ -145,9 +146,12 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     clockWork(w.info, 'starting');
     w.info.status = 'starting';
     w.info.exitCode = undefined;
+    const imageBlocks = images?.length ? ctx.drops.daemonImages(images) : undefined;
     const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt;
     // A subagent with no session to carry on starts over, so it needs telling what it's for again.
     const first = w.info.sessionId ? text : ctx.briefed(w, text);
+    const daemonText = prompt?.replace(/\r\n?/g, '\n').trim() || undefined;
+    const daemonFirst = w.info.sessionId ? daemonText : ctx.briefed(w, daemonText);
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) {
       w.info.activity = truncate(shown, 80);
@@ -156,7 +160,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     // Cut off mid-turn by a restart: it gets on with it, as whoever was watching would have told it to.
     const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
     w.interrupted = false;
-    ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId);
+    ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId, imageBlocks?.length ? { daemonPrompt: carryOn ? CARRY_ON_PROMPT : daemonFirst, imageBlocks } : undefined);
     return undefined;
   }
 

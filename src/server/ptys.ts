@@ -56,6 +56,8 @@ export interface Pty {
   /** Ordered with `onData` for hosted PTYs so mirrors resize at the exact host boundary. */
   onResize?(cb: (cols: number, rows: number) => void): void;
   onExit(cb: (e: PtyExit) => void): void;
+  /** For hosted PTYs, resolves once the host confirms spawn or rejects if spawn failed before starting. */
+  waitForSpawn?(timeoutMs?: number): Promise<void>;
 }
 
 /** A terminal the host was still running when the office came back. */
@@ -118,6 +120,8 @@ class RemotePty implements Pty {
   /** Output and resize boundaries arriving before anyone listened (between attach and follow). */
   private held: ({ t: 'data'; data: string } | { t: 'resized'; cols: number; rows: number })[] = [];
   private exited?: PtyExit;
+  private spawned = false;
+  private spawnWaiters: { resolve: () => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }[] = [];
 
   constructor(
     readonly id: string,
@@ -163,8 +167,44 @@ class RemotePty implements Pty {
     else for (const cb of this.resizeCbs) cb(cols, rows);
   }
 
+  waitForSpawn(timeoutMs = 5_000): Promise<void> {
+    if (this.spawned) return Promise.resolve();
+    if (this.exited) {
+      return Promise.reject(new Error(this.exited.error ?? (this.exited.lost ? 'PTY host disconnected during spawn' : `PTY exited during startup (code ${this.exited.exitCode})`)));
+    }
+    return new Promise<void>((resolve, reject) => {
+      const waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          const idx = this.spawnWaiters.indexOf(waiter);
+          if (idx >= 0) this.spawnWaiters.splice(idx, 1);
+          reject(new Error('Timed out waiting for PTY host to spawn terminal'));
+        }, timeoutMs),
+      };
+      waiter.timer.unref();
+      this.spawnWaiters.push(waiter);
+    });
+  }
+
+  emitSpawned(pid: number) {
+    this.pid = pid;
+    this.spawned = true;
+    for (const w of this.spawnWaiters.splice(0)) {
+      clearTimeout(w.timer);
+      w.resolve();
+    }
+  }
+
   emitExit(e: PtyExit) {
     this.exited = e;
+    if (!this.spawned && this.spawnWaiters.length) {
+      const err = new Error(e.error ?? (e.lost ? 'PTY host disconnected during spawn' : `PTY exited during startup (code ${e.exitCode})`));
+      for (const w of this.spawnWaiters.splice(0)) {
+        clearTimeout(w.timer);
+        w.reject(err);
+      }
+    }
     for (const cb of this.exitCbs) cb(e);
   }
 }
@@ -275,7 +315,7 @@ export class PtyHost {
       this.send({ t: 'kill', id });
       return undefined;
     }
-    p.pid = msg.pid;
+    p.emitSpawned(msg.pid);
     return { pty: p, cols: msg.cols, rows: msg.rows, title: msg.title, snapshot: msg.snapshot };
   }
 
@@ -316,8 +356,7 @@ export class PtyHost {
   private onMessage(msg: FromHost) {
     switch (msg.t) {
       case 'spawned': {
-        const p = this.ptys.get(msg.id);
-        if (p) p.pid = msg.pid;
+        this.ptys.get(msg.id)?.emitSpawned(msg.pid);
         break;
       }
       case 'attached':

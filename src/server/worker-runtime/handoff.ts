@@ -3,6 +3,7 @@ import type { Worker } from './state.js';
 
 const INTERRUPT_WAIT_MS = 4_000;
 const PTY_EXIT_WAIT_MS = 2_500;
+const PTY_KILL_WAIT_MS = 1_500;
 const POLL_MS = 50;
 
 export type HandoffResult = { ok: true } | { ok: false; error: string; code?: string };
@@ -13,7 +14,7 @@ export interface HandoffDependencies {
   readonly emitThreadLive: (workerId: string) => void;
   readonly persist: () => void;
   readonly attachDaemonSession: (w: Worker, sessionId: string) => Promise<void>;
-  readonly spawnPtyResume: (w: Worker, sessionId: string, extraEnv?: Record<string, string>) => void;
+  readonly spawnPtyResume: (w: Worker, sessionId: string, extraEnv?: Record<string, string>) => Promise<void> | void;
   readonly saveScrollback: (w: Worker) => void;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
@@ -59,22 +60,12 @@ export function createHandoffController(ctx: HandoffDependencies) {
     const { info } = w;
     const session = w.daemonSession;
     const isBusy = Boolean(session?.isBusy() || session?.hasPendingPrompt() || info.status === 'working' || info.status === 'needs_input');
-    if (isBusy) {
-      if (!interrupt) {
-        return {
-          ok: false,
-          error: `${info.name} is mid-turn. Wait for it to finish or confirm interrupting before opening Raw Terminal.`,
-          code: 'busy',
-        };
-      }
-      if (session) {
-        try {
-          await session.interrupt();
-        } catch {
-          // continue wait/close even if interrupt raced with turn end
-        }
-        await waitUntil(() => !session.isBusy() && !session.hasPendingPrompt(), INTERRUPT_WAIT_MS);
-      }
+    if (isBusy && !interrupt) {
+      return {
+        ok: false,
+        error: `${info.name} is mid-turn. Wait for it to finish or confirm interrupting before opening Raw Terminal.`,
+        code: 'busy',
+      };
     }
 
     const prevRuntime = info.runtime ?? 'daemon';
@@ -83,15 +74,25 @@ export function createHandoffController(ctx: HandoffDependencies) {
     ctx.emitUpdate(w);
     ctx.emitThreadLive(info.id);
 
+    let daemonClosed = false;
     const extraEnv = ctx.localDaemon()?.handoffEnv();
     try {
+      if (isBusy && session) {
+        try {
+          await session.interrupt();
+        } catch {
+          // continue wait/close even if interrupt raced with turn end
+        }
+        await waitUntil(() => !session.isBusy() && !session.hasPendingPrompt(), INTERRUPT_WAIT_MS);
+      }
       if (session) {
-        w.daemonSession = undefined;
-        await session.close({ preserveEmptyDraft: true });
+        await session.close({ preserveEmptyDraft: true, strict: true });
+        daemonClosed = true;
+        if (w.daemonSession === session) w.daemonSession = undefined;
       }
       w.setupRunner?.cancel();
       info.runtime = 'pty';
-      ctx.spawnPtyResume(w, sessionId, extraEnv);
+      await ctx.spawnPtyResume(w, sessionId, extraEnv);
       w.handoffLock = false;
       ctx.emitUpdate(w);
       ctx.emitThreadLive(info.id);
@@ -99,11 +100,15 @@ export function createHandoffController(ctx: HandoffDependencies) {
       return { ok: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Roll back onto daemon if PTY resume failed.
-      try {
-        await ctx.attachDaemonSession(w, sessionId);
-        info.runtime = prevRuntime === 'pty' ? 'daemon' : prevRuntime;
-      } catch {
+      // Roll back onto daemon only if the previous daemon session was actually closed.
+      if (daemonClosed) {
+        try {
+          await ctx.attachDaemonSession(w, sessionId);
+          info.runtime = prevRuntime === 'pty' ? 'daemon' : prevRuntime;
+        } catch {
+          info.runtime = prevRuntime;
+        }
+      } else {
         info.runtime = prevRuntime;
       }
       w.handoffLock = false;
@@ -111,6 +116,8 @@ export function createHandoffController(ctx: HandoffDependencies) {
       ctx.emitThreadLive(info.id);
       ctx.persist();
       return { ok: false, error: `Could not open Raw Terminal for ${info.name}: ${message}` };
+    } finally {
+      w.handoffLock = false;
     }
   }
 
@@ -122,19 +129,12 @@ export function createHandoffController(ctx: HandoffDependencies) {
     }
 
     const isBusy = info.status === 'working' || info.status === 'needs_input';
-    if (isBusy) {
-      if (!interrupt) {
-        return {
-          ok: false,
-          error: `${info.name} is mid-turn in its terminal. Wait for it to finish or confirm interrupting before returning to Thread Mode.`,
-          code: 'busy',
-        };
-      }
-      if (w.pty) {
-        w.pty.write('\x1b');
-        w.cancelAt = now();
-        await waitUntil(() => info.status !== 'working' && info.status !== 'needs_input', Math.min(INTERRUPT_WAIT_MS, 2_000));
-      }
+    if (isBusy && !interrupt) {
+      return {
+        ok: false,
+        error: `${info.name} is mid-turn in its terminal. Wait for it to finish or confirm interrupting before returning to Thread Mode.`,
+        code: 'busy',
+      };
     }
 
     const prevRuntime = info.runtime ?? 'pty';
@@ -143,7 +143,14 @@ export function createHandoffController(ctx: HandoffDependencies) {
     ctx.emitUpdate(w);
     ctx.emitThreadLive(info.id);
 
+    let ptyStopped = !w.pty;
     try {
+      if (isBusy && w.pty) {
+        w.pty.write('\x1b');
+        w.cancelAt = now();
+        await waitUntil(() => info.status !== 'working' && info.status !== 'needs_input', Math.min(INTERRUPT_WAIT_MS, 2_000));
+      }
+
       const proc = w.pty;
       if (proc) {
         if (w.unsaved) ctx.saveScrollback(w);
@@ -161,15 +168,19 @@ export function createHandoffController(ctx: HandoffDependencies) {
           // ignore write error on closing PTY
         }
         await Promise.race([exitPromise, sleep(PTY_EXIT_WAIT_MS)]);
-        w.pty = undefined;
         if (!exited) {
           try {
             proc.kill();
           } catch {
             // already exited
           }
-          await sleep(100);
+          await Promise.race([exitPromise, sleep(PTY_KILL_WAIT_MS)]);
         }
+        if (!exited) {
+          throw new Error('Raw Terminal process did not exit in time');
+        }
+        if (w.pty === proc) w.pty = undefined;
+        ptyStopped = true;
       }
       for (const entry of w.inFlight) clearTimeout(entry.timer);
       w.inFlight.clear();
@@ -188,11 +199,15 @@ export function createHandoffController(ctx: HandoffDependencies) {
       return { ok: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Roll back onto PTY resume so the worker is never stranded.
-      try {
-        info.runtime = prevRuntime === 'daemon' ? 'pty' : prevRuntime;
-        ctx.spawnPtyResume(w, sessionId, daemon.handoffEnv());
-      } catch {
+      // Roll back onto PTY resume only if the original PTY actually exited; never spawn a second PTY beside a live one.
+      if (ptyStopped && !w.pty) {
+        try {
+          info.runtime = prevRuntime === 'daemon' ? 'pty' : prevRuntime;
+          await ctx.spawnPtyResume(w, sessionId, daemon.handoffEnv());
+        } catch {
+          info.runtime = prevRuntime;
+        }
+      } else {
         info.runtime = prevRuntime;
       }
       w.handoffLock = false;
@@ -200,6 +215,8 @@ export function createHandoffController(ctx: HandoffDependencies) {
       ctx.emitThreadLive(info.id);
       ctx.persist();
       return { ok: false, error: `Could not return ${info.name} to Thread Mode: ${message}` };
+    } finally {
+      w.handoffLock = false;
     }
   }
 

@@ -961,3 +961,213 @@ test('LocalDaemon demuxes notifications and interactive prompts per session, enf
   const token = mcpArr[0].headers.find((h) => h.name === 'Authorization')?.value.replace(/^Bearer /, '') ?? '';
   assert.equal(workers.authenticate(w.id, token)?.id, w.id, 'daemon worker authenticates to Office MCP with injected hook token');
 });
+
+test('LocalDaemon loadSession hydrates top-level state, dispatches session_process_exited notifications, enforces S11/S12/S13/S15 on WorkerManager', async (t) => {
+  const f = fakeAgentFixture(t);
+  const git = (args: string[]) => execFileSync('git', args, { cwd: f.root, encoding: 'utf8', stdio: 'pipe' });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test User']);
+  writeFileSync(path.join(f.root, '.droid-office.json'), JSON.stringify({ worktree: { setup: 'test -f "$DROID_OFFICE_WORKTREE_PATH/allow-setup.ok" || exit 7' } }));
+  git(['add', '.droid-office.json']);
+  git(['commit', '-m', 'init']);
+
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'local-daemon-sol-fixes-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const emptyHome = path.join(dataDir, 'empty-home');
+  mkdirSync(emptyHome, { recursive: true });
+
+  const transportHandlers: ((msg: unknown) => void)[] = [];
+  const rpcCalls: { method: string; args: unknown }[] = [];
+  let failAddUserMessage = false;
+  const alivePids = new Set<number>();
+  let pidSeq = 46000;
+  let sidSeq = 0;
+
+  const daemon = new LocalDaemon({
+    dataDir,
+    home: emptyHome,
+    env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin' }),
+    agentCmd: '/usr/local/bin/droid',
+    apiKey: () => 'fk-sol-key',
+    resolveDroidPath: (cmd) => cmd,
+    pickPort: async () => 49666,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => alivePids.delete(pid),
+    spawnDaemon: () => {
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      let connected = false;
+      const client: LocalDaemonSdkClient = {
+        async connect() {
+          connected = true;
+        },
+        disconnect() {
+          connected = false;
+        },
+        destroy() {
+          connected = false;
+        },
+        isConnected: () => connected,
+        async authenticate() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['authenticate']>>;
+        },
+        async checkFolderTrust(p) {
+          return { isTrusted: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['checkFolderTrust']>>;
+        },
+        async trustFolder(p) {
+          return { success: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['trustFolder']>>;
+        },
+        async initializeSession(params) {
+          rpcCalls.push({ method: 'initializeSession', args: params });
+          const sessionId = params.sessionId ?? `sol-sid-${++sidSeq}`;
+          return {
+            sessionId,
+            settings: { modelId: params.modelId, interactionMode: 'auto' },
+            session: { id: sessionId, cwd: params.cwd },
+          } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['initializeSession']>>;
+        },
+        async loadSession(params) {
+          rpcCalls.push({ method: 'loadSession', args: params });
+          return {
+            settings: { modelId: 'claude-haiku-5-5' },
+            session: { id: params.sessionId, cwd: params.cwd, messages: [{ id: 'm1', role: 'user', content: 'hi' }] },
+            workingState: 'thinking',
+            pendingAskUserRequests: [{ requestId: 'ask-1', toolCallId: 'tc-1', questions: [] }],
+            queuedMessagesSnapshot: [{ requestId: 'q-1', text: 'later', queuePlacement: 'end_of_loop', imageCount: 0, fileCount: 0 }],
+            backgroundProcesses: { capturedAtMs: 1234, processes: [{ id: 'p-1', pid: 42, command: 'vite', startedAtMs: 1200 }] },
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['loadSession']>>>;
+        },
+        async addUserMessage(params) {
+          rpcCalls.push({ method: 'addUserMessage', args: params });
+          if (failAddUserMessage) throw new Error('daemon rejected prompt');
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['addUserMessage']>>>;
+        },
+        async listMcpServers() {
+          return { servers: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listMcpServers']>>>;
+        },
+        async closeSession(params) {
+          rpcCalls.push({ method: 'closeSession', args: params });
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['closeSession']>>;
+        },
+        onTransportMessage(handler) {
+          transportHandlers.push(handler);
+          return () => {
+            const i = transportHandlers.indexOf(handler);
+            if (i >= 0) transportHandlers.splice(i, 1);
+          };
+        },
+        onConnectionClose: () => () => {},
+        onConnectionError: () => () => {},
+      };
+      return client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  // 1. S9: loadSession preserves top-level runtime state and session.messages
+  const loaded = await daemon.loadSession({ sessionId: 'hydrate-1', cwd: f.root });
+  assert.equal(loaded.workingState, 'thinking');
+  assert.equal(loaded.messages?.length, 1);
+  assert.equal(loaded.pendingAskUserRequests?.length, 1);
+  assert.equal(loaded.queuedMessagesSnapshot?.length, 1);
+  assert.equal(loaded.backgroundProcesses?.processes?.length, 1);
+
+  // 2. S10: session_process_exited inside daemon.session_notification triggers onSessionClosed
+  const closedReasons: string[] = [];
+  daemon.registerSession('sess-close', {
+    onSessionClosed: (reason) => closedReasons.push(reason),
+  });
+  for (const h of transportHandlers) {
+    h({
+      method: DaemonDroidEvent.SESSION_NOTIFICATION,
+      params: { sessionId: 'sess-close', notification: { type: 'session_process_exited' } },
+    });
+  }
+  assert.deepEqual(closedReasons, ['session_process_exited']);
+  daemon.unregisterSession('sess-close');
+
+  // 3. S11 + S12 + S13 + S15 on daemon-first WorkerManager
+  const wmData = path.join(dataDir, 'wm-sol');
+  mkdirSync(wmData, { recursive: true });
+  const workers = new WorkerManager(f.root, wmData, '/usr/local/bin/droid', [], { url: 'http://127.0.0.1:4791', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  t.after(() => workers.shutdown());
+  workers.localDaemon = daemon;
+
+  // Stage a valid PNG before spawn (S13)
+  const tinyPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const imgId = workers.stageImage('shot.png', tinyPng);
+  assert.ok(imgId);
+
+  // Spawn with worktree -> setup fails (allow-setup.ok missing) -> S11 halts launch without calling initializeSession
+  const w = workers.spawn('desk-1', 'owner', 'Check this shot', true, 'agent', 'claude-haiku-5-5', 'medium', [], undefined, [imgId]);
+  assert.notEqual(typeof w, 'string');
+  if (typeof w === 'string') return;
+  // Simulate ws-workers unstaging immediately after spawn returns
+  workers.unstage([imgId]);
+
+  await waitFor(
+    () => workers.get(w.id)?.status,
+    (status) => status === 'exited',
+  );
+  assert.equal(rpcCalls.filter((c) => c.method === 'initializeSession').length, 0, 'failed setup must not launch daemon session');
+  assert.equal(workers.daemonSession(w.id), undefined);
+
+  // Fix setup condition and retry via daemonRetrySetup -> resumes saved launch + image blocks!
+  const wtDir = path.join(f.root, w.worktree!.path);
+  writeFileSync(path.join(wtDir, 'allow-setup.ok'), 'ok');
+  const retryRes = await workers.daemonRetrySetup(w.id);
+  assert.equal(retryRes.ok, true);
+  await waitFor(
+    () => workers.daemonSession(w.id),
+    (ds) => !!ds,
+  );
+  await waitFor(
+    () => rpcCalls.filter((c) => c.method === 'addUserMessage').length,
+    (n) => n >= 1,
+  );
+  const firstPrompt = rpcCalls.find((c) => c.method === 'addUserMessage')?.args as { text: string; content?: { type: string; source?: { mediaType?: string } }[] };
+  assert.equal(firstPrompt.text, 'Check this shot');
+  assert.equal(firstPrompt.content?.[1]?.type, 'image');
+  assert.equal(firstPrompt.content?.[1]?.source?.mediaType, 'image/png');
+
+  // S15: terminal write() refuses keystrokes (including Escape) on daemon workers
+  assert.equal(workers.write(w.id, '\x1b'), false);
+
+  // S12: promptAsync awaits addUserMessage rejection and returns error string
+  failAddUserMessage = true;
+  const err = await workers.promptAsync(w.id, 'Follow up that fails');
+  assert.match(err ?? '', /daemon rejected prompt/);
+  failAddUserMessage = false;
+
+  // S13: normal promptAsync with staged image sends base64 image block
+  const imgId2 = workers.stageImage('shot2.png', tinyPng)!;
+  const okErr = await workers.promptAsync(w.id, 'Second shot', [imgId2]);
+  assert.equal(okErr, undefined);
+  const lastMsg = rpcCalls.filter((c) => c.method === 'addUserMessage').at(-1)?.args as { text: string; content?: { type: string }[] };
+  assert.equal(lastMsg.text, 'Second shot');
+  assert.equal(
+    lastMsg.content?.some((b) => b.type === 'image'),
+    true,
+  );
+
+  // S10 end-to-end: session_process_exited clears worker.daemonSession so resume() succeeds
+  const sid = workers.get(w.id)!.sessionId!;
+  for (const h of transportHandlers) {
+    h({
+      method: DaemonDroidEvent.SESSION_NOTIFICATION,
+      params: { sessionId: sid, notification: { type: 'session_process_exited' } },
+    });
+  }
+  assert.equal(workers.daemonSession(w.id), undefined);
+  assert.equal(workers.get(w.id)?.status, 'exited');
+  const imgId3 = workers.stageImage('shot3.png', tinyPng)!;
+  assert.equal(workers.resume(w.id, 'Resume with shot', [imgId3]), undefined);
+  await waitFor(
+    () => workers.daemonSession(w.id),
+    (ds) => !!ds,
+  );
+});

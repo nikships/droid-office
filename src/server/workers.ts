@@ -41,6 +41,8 @@ import { DaemonSessionRuntime } from './worker-runtime/daemon-session.js';
 import { WorktreeSetupRunner } from './worker-runtime/worktree-setup-runner.js';
 import { createHandoffController, type HandoffResult } from './worker-runtime/handoff.js';
 import { WorkerStateStore } from './worker-runtime/persistence.js';
+import { clockWork } from './worker-runtime/clock-and-banners.js';
+import { truncate } from './worker-runtime/activity.js';
 
 import { createPullRequests } from './worker-runtime/pr-workflow.js';
 import { createWorkspace } from './worker-runtime/workspace.js';
@@ -737,6 +739,12 @@ export class WorkerManager {
     return this.workers.get(id)?.daemonSession;
   }
 
+  /** Whether a live `daemon <-> pty` handoff is currently in progress for `id`. */
+  handingOff(id: string): boolean {
+    const w = this.workers.get(id);
+    return Boolean(w?.handoffLock || w?.info.runtime === 'handing_off_to_pty' || w?.info.runtime === 'handing_off_to_daemon');
+  }
+
   /** Authoritative `ThreadLive` state from a daemon-backed worker (or its in-flight worktree setup). */
   daemonThreadLive(id: string): ThreadLive | undefined {
     const w = this.workers.get(id);
@@ -769,6 +777,8 @@ export class WorkerManager {
   async daemonRetrySetup(id: string): Promise<{ ok: boolean; error?: string }> {
     const w = this.workers.get(id);
     if (!w) return { ok: false, error: 'No such worker' };
+    if (w.handoffLock) return { ok: false, error: `${w.info.name} is switching runtimes. Try again in a moment.` };
+    if (w.settingUp || w.provisioning) return { ok: false, error: `${w.info.name} is already setting up its worktree.` };
     const plan = w.setupPlan;
     const onState = (state: ReturnType<WorktreeSetupRunner['state']>) => {
       if (this.workers.get(id) !== w || this.closing) return;
@@ -784,17 +794,32 @@ export class WorkerManager {
     if (!runner) return { ok: false, error: 'No worktree setup plan to retry' };
     w.setupRunner = runner;
     w.settingUp = true;
+    w.info.activity = 'Retrying worktree setup…';
+    this.emitUpdate(w);
     const result = await runner.run();
     w.settingUp = false;
     w.setupDoneAt = Date.now();
     if (result.ok) {
       w.setupPlan = undefined;
       w.setupRunner = undefined;
-      w.daemonSession?.setSetupState(undefined);
+      if (w.daemonSession) {
+        w.daemonSession.setSetupState(undefined);
+        this.events.threadLive?.(id);
+        return { ok: true };
+      }
+      const saved = w.launchPrompt;
+      clockWork(w.info, 'starting');
+      w.info.status = 'starting';
+      w.info.activity = undefined;
+      this.emitUpdate(w);
+      this.sessionLaunch.launch(w, saved?.text || undefined, w.info.sessionId, saved?.imageBlocks?.length ? { daemonPrompt: saved.text || undefined, imageBlocks: saved.imageBlocks } : undefined);
       this.events.threadLive?.(id);
       return { ok: true };
     }
     const err = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}${f.command} (exit ${f.code})`).join(', ') || 'Worktree setup failed';
+    w.info.activity = truncate(`Worktree setup failed: ${err}`, 80);
+    this.emitUpdate(w);
+    this.events.threadLive?.(id);
     return { ok: false, error: err };
   }
 
@@ -894,6 +919,16 @@ export class WorkerManager {
       return this.building.agents.tell(id, text, this.building.floor);
     }
     return this.delivery.prompt(id, text, images, queue);
+  }
+
+  /** Async prompt delivery that awaits native daemon acknowledgment before returning. */
+  async promptAsync(id: string, text: string, images?: readonly string[], queue = false): Promise<string | undefined> {
+    if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
+    if (this.building && this.buildingIdentity(id)) {
+      if (images?.length) return 'Building agents take text, not pictures, from a floor';
+      return this.building.agents.tell(id, text, this.building.floor);
+    }
+    return this.delivery.promptAsync(id, text, images, queue);
   }
 
   /** Active blocking tool call on `id` (watch command or tool running >= BLOCKING_TOOL_MS), if any. */

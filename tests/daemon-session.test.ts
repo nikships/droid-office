@@ -543,3 +543,260 @@ test('DaemonSessionRuntime deduplicates failing PTY-only droid-office MCP entry 
 
   rt.detach();
 });
+
+test('DaemonSessionRuntime handles strict close, fork load on rewind/compact, nested SDK tool shapes, reattach hydration, session exit, image blocks, and one-shot beforeStop (S2, S6, S8, S9, S10, S13, S14)', async () => {
+  // 1. S2: strict close propagates errors without detaching listener
+  {
+    const { daemon, listeners } = makeFakeDaemon();
+    (daemon as unknown as { closeSession: () => Promise<void> }).closeSession = async () => {
+      throw new Error('daemon refused close');
+    };
+    const worker = makeWorker('w-s2');
+    const rt = new DaemonSessionRuntime({
+      worker,
+      daemon,
+      sessionId: 'sid-s2',
+      callbacks: {
+        emitUpdate() {},
+        setStatus(w, s) {
+          w.info.status = s;
+        },
+        emitScreen() {},
+        emitThreadLive() {},
+        persist() {},
+        async syncBranch() {},
+        mcpConfig: () => undefined,
+        denyTask: () => true,
+        cwd: () => '/tmp/project',
+      },
+    });
+    await assert.rejects(() => rt.close({ preserveEmptyDraft: true, strict: true }), /daemon refused close/);
+    assert.ok(listeners.has('sid-s2'), 'listener stays registered when strict close fails');
+    rt.detach();
+  }
+
+  // 2. S6: executeRewind and compact load the forked session and close the previous session
+  {
+    const { daemon, listeners, calls } = makeFakeDaemon();
+    (daemon as unknown as { loadSession: (opts: { sessionId: string }) => Promise<unknown> }).loadSession = async (opts) => {
+      calls.push({ method: 'loadSession', args: [opts] });
+      return {
+        sessionId: opts.sessionId,
+        settings: { modelId: 'claude-opus-4-7' },
+        session: { id: opts.sessionId, title: 'Forked session', messages: [] },
+        workingState: 'idle',
+      };
+    };
+    const worker = makeWorker('w-s6');
+    worker.info.sessionId = 'sid-orig';
+    const rt = new DaemonSessionRuntime({
+      worker,
+      daemon,
+      sessionId: 'sid-orig',
+      callbacks: {
+        emitUpdate() {},
+        setStatus(w, s) {
+          w.info.status = s;
+        },
+        emitScreen() {},
+        emitThreadLive() {},
+        persist() {},
+        async syncBranch() {},
+        mcpConfig: () => undefined,
+        denyTask: () => true,
+        cwd: () => '/tmp/project',
+      },
+    });
+    await rt.executeRewind({ messageId: 'm-1', filesToRestore: [], filesToDelete: [], forkTitle: 'Rewind fork' });
+    assert.equal(rt.sessionId, 'sid-rewound');
+    assert.equal(worker.info.sessionId, 'sid-rewound');
+    assert.ok(listeners.has('sid-rewound'));
+    assert.equal(listeners.has('sid-orig'), false);
+    assert.ok(calls.some((c) => c.method === 'loadSession' && (c.args[0] as { sessionId: string }).sessionId === 'sid-rewound'));
+    assert.ok(calls.some((c) => c.method === 'closeSession' && c.args[0] === 'sid-orig'));
+
+    await rt.compact('summarize');
+    assert.equal(rt.sessionId, 'sid-2');
+    assert.ok(calls.some((c) => c.method === 'loadSession' && (c.args[0] as { sessionId: string }).sessionId === 'sid-2'));
+    assert.ok(calls.some((c) => c.method === 'closeSession' && c.args[0] === 'sid-rewound'));
+    rt.detach();
+  }
+
+  // 3. S8: real SDK nested tool_call (toolUse), tool_progress_update (toolUseId), and tool_result (toolUseId + array content)
+  {
+    const { daemon, listeners } = makeFakeDaemon();
+    const worker = makeWorker('w-s8');
+    const rt = new DaemonSessionRuntime({
+      worker,
+      daemon,
+      sessionId: 'sid-s8',
+      callbacks: {
+        emitUpdate() {},
+        setStatus(w, s) {
+          w.info.status = s;
+        },
+        emitScreen() {},
+        emitThreadLive() {},
+        persist() {},
+        async syncBranch() {},
+        mcpConfig: () => undefined,
+        denyTask: () => true,
+        cwd: () => '/tmp/project',
+      },
+    });
+    const listener = listeners.get('sid-s8')!;
+    listener.onNotification!({
+      type: 'tool_call',
+      toolUse: { type: 'tool_use', id: 'tu-42', name: 'Execute', input: { command: 'npm test' } },
+    });
+    assert.equal(rt.threadLive().tools.length, 1);
+    assert.equal(rt.threadLive().tools[0]?.id, 'tool:tu-42');
+    assert.equal(rt.threadLive().tools[0]?.name, 'Execute');
+    assert.equal(worker.currentTool?.name, 'Execute');
+
+    listener.onNotification!({ type: 'tool_progress_update', toolUseId: 'tu-42', output: 'running suite...' });
+    assert.equal(rt.threadLive().tools[0]?.output, 'running suite...');
+
+    listener.onNotification!({
+      type: 'tool_result',
+      toolUseId: 'tu-42',
+      content: [{ type: 'text', text: 'FAIL: assertion error' }],
+      isError: true,
+    });
+    assert.equal(rt.threadLive().tools.length, 0);
+    assert.equal(worker.failStreak, 1);
+    rt.detach();
+  }
+
+  // 4. S9 & S10: reattach hydration overwrites stale busy state with idle, hydrates pending prompts/queue/bg, and handleSessionClosed clears worker.daemonSession
+  {
+    const { daemon, listeners } = makeFakeDaemon();
+    const loadResponse: Record<string, unknown> = {
+      sessionId: 'sid-s9',
+      settings: {},
+      session: { id: 'sid-s9', messages: [] },
+      workingState: 'idle',
+      queuedMessagesSnapshot: [{ requestId: 'q-1', text: 'queued follow-up', queuePlacement: 'end_of_loop' }],
+      backgroundProcesses: { capturedAtMs: 5000, processes: [{ id: 'bg-1', pid: 999, command: 'npm run dev', startedAtMs: 4000 }] },
+    };
+    (daemon as unknown as { loadSession: () => Promise<unknown> }).loadSession = async () => loadResponse;
+
+    const worker = makeWorker('w-s9');
+    const rt = new DaemonSessionRuntime({
+      worker,
+      daemon,
+      sessionId: 'sid-s9',
+      initial: {
+        sessionId: 'sid-s9',
+        settings: {},
+        session: { id: 'sid-s9' },
+        workingState: 'waiting_for_tool_confirmation',
+        pendingPermissions: [
+          {
+            requestId: 'perm-init-1',
+            options: [{ value: 'proceed_once', label: 'Allow once' }],
+            toolUses: [
+              {
+                toolUse: { type: 'tool_use', id: 'tu-p1', name: 'Execute', input: { command: 'rm -rf tmp' } },
+                details: { type: 'execute', command: 'rm -rf tmp' },
+                confirmationType: 'execute',
+              },
+            ],
+          },
+        ],
+      },
+      callbacks: {
+        emitUpdate() {},
+        setStatus(w, s) {
+          w.info.status = s;
+        },
+        emitScreen() {},
+        emitThreadLive() {},
+        persist() {},
+        async syncBranch() {},
+        mcpConfig: () => undefined,
+        denyTask: () => true,
+        cwd: () => '/tmp/project',
+      },
+    });
+    worker.daemonSession = rt;
+    assert.equal(rt.hasPendingPrompt(), true);
+    assert.equal(rt.threadLive().prompt?.kind, 'tool_permission');
+    assert.equal(worker.info.status, 'needs_input');
+
+    // Reconnect returns idle state -> must clear stale prompt & busy state, and hydrate queue/backgroundProcesses
+    const listener = listeners.get('sid-s9')!;
+    listener.onReconnected!();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(rt.currentWorking, 'idle');
+    assert.equal(rt.hasPendingPrompt(), false);
+    assert.equal(worker.info.status, 'done');
+    assert.equal(rt.queueSnapshot().queued.length, 1);
+    assert.equal(rt.threadLive().backgroundProcesses?.[0]?.id, 'bg-1');
+
+    // S10: session close clears worker.daemonSession so worker can be resumed
+    listener.onSessionClosed!('session_process_exited');
+    assert.equal(worker.daemonSession, undefined);
+    assert.equal(worker.info.status, 'exited');
+  }
+
+  // 5. S13 & S14: sendPrompt with image blocks & one-shot beforeStop reminder does not loop infinitely
+  {
+    const { daemon, listeners, calls } = makeFakeDaemon();
+    const worker = makeWorker('w-s13');
+    let beforeStopCount = 0;
+    const rt = new DaemonSessionRuntime({
+      worker,
+      daemon,
+      sessionId: 'sid-s13',
+      callbacks: {
+        emitUpdate() {},
+        setStatus(w, s) {
+          w.info.status = s;
+        },
+        emitScreen() {},
+        emitThreadLive() {},
+        persist() {},
+        async syncBranch() {},
+        beforeStop: () => {
+          beforeStopCount++;
+          return 'Please call team_report before stopping.';
+        },
+        mcpConfig: () => undefined,
+        denyTask: () => true,
+        cwd: () => '/tmp/project',
+      },
+    });
+
+    await rt.sendPrompt('Inspect screenshot', {
+      images: [{ type: 'image', source: { type: 'base64', data: 'iVBORw0KGgo=', mediaType: 'image/png' } }],
+    });
+    const sentMsg = calls.find((c) => c.method === 'addUserMessage')?.args[1] as { text: string; content?: unknown[] };
+    assert.equal(sentMsg.text, 'Inspect screenshot');
+    assert.deepEqual(sentMsg.content, [
+      { type: 'text', text: 'Inspect screenshot' },
+      { type: 'image', source: { type: 'base64', data: 'iVBORw0KGgo=', mediaType: 'image/png' } },
+    ]);
+
+    // Image-only prompt works too
+    await rt.sendPrompt('', {
+      images: [{ type: 'image', source: { type: 'base64', data: 'iVBORw0KGgo=', mediaType: 'image/png' } }],
+    });
+    const imgOnlyMsg = calls.filter((c) => c.method === 'addUserMessage')[1]?.args[1] as { text: string; content?: unknown[] };
+    assert.equal(imgOnlyMsg.content?.length, 1);
+
+    // S14: first turn completion sends reminder once; second turn completion settles to done instead of looping
+    const listener = listeners.get('sid-s13')!;
+    listener.onNotification!({ type: 'agent_turn_completed' });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(beforeStopCount, 1);
+    assert.equal(calls.filter((c) => c.method === 'addUserMessage').length, 3);
+
+    listener.onNotification!({ type: 'agent_turn_completed' });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(beforeStopCount, 1, 'beforeStop must not re-fire on reminder turn completion');
+    assert.equal(calls.filter((c) => c.method === 'addUserMessage').length, 3, 'no second reminder sent');
+    assert.equal(worker.info.status, 'done');
+    rt.detach();
+  }
+});

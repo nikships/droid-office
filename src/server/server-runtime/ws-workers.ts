@@ -357,7 +357,7 @@ export function createWorkersHandler({
           return done(err, w?.wid);
         }
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
-          (target?.floor ?? fallbackFloor)?.workers.unstage(images);
+          if (!err) (target?.floor ?? fallbackFloor)?.workers.unstage(images);
           warn(c, err);
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
           done(err, target?.wid ?? w?.wid);
@@ -386,6 +386,20 @@ export function createWorkersHandler({
           break;
         }
         const blocking = w && msg.queue !== true && w.info.status === 'working' ? w.floor.workers.blockingTool(w.wid) : undefined;
+        if (w?.floor.workers.daemonSession(w.wid)) {
+          const wid = w.wid;
+          const origFloor = w.floor;
+          const infoText = blocking ? formatBlockingSteerWarning(w.info.name, blocking) : undefined;
+          defer();
+          void origFloor.workers.promptAsync(wid, str(msg.prompt, 20000), images, msg.queue === true).then(
+            (err) => {
+              const fresh = worker(wid);
+              finishPrompt(fresh, err, infoText, origFloor);
+            },
+            (err: unknown) => finishPrompt(worker(wid), err instanceof Error ? err.message : 'The prompt could not be delivered.', undefined, origFloor),
+          );
+          break;
+        }
         const err = w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true) : 'No such worker';
         finishPrompt(w, err, blocking && w ? formatBlockingSteerWarning(w.info.name, blocking) : undefined);
         break;
@@ -535,6 +549,7 @@ export function createWorkersHandler({
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
         if (w.info.kind !== 'agent') return done(`${w.info.name} is a shell: there is no turn to stop`);
+        if (w.floor.workers.handingOff(w.wid)) return done(`${w.info.name} is switching runtimes. Try again in a moment.`);
         const ds = w.floor.workers.daemonSession(w.wid);
         if (ds) {
           defer();

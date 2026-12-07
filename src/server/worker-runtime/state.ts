@@ -35,7 +35,14 @@ export interface Worker {
   /** Droid never reported SessionStart: it's stuck on a login or hooks screen. */
   bootBlocked?: boolean;
   /** The first message for this run of its droid, typed in once droid can take it (see launch), and when the run started. */
-  launchPrompt?: { text: string; at: number };
+  launchPrompt?: {
+    text: string;
+    at: number;
+    imageBlocks?: {
+      type: 'image';
+      source: { type: 'base64'; data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' };
+    }[];
+  };
   /**
    * Sessions of the subagents its droid started with the Task tool. Their hooks come with this
    * worker's token but their own session id, and their SessionStart and Stop are theirs, not its.

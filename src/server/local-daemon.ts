@@ -115,6 +115,12 @@ export interface ProvisionedSession {
   settings: Record<string, unknown>;
   session: Record<string, unknown>;
   messages?: unknown[];
+  workingState?: string;
+  pendingPermissions?: unknown[];
+  pendingAskUserRequests?: unknown[];
+  pendingPickOptionsRequests?: unknown[];
+  queuedMessagesSnapshot?: unknown[];
+  backgroundProcesses?: { capturedAtMs?: number; processes?: unknown[] };
   /** Extra environment variables for the resumed TUI when provisioning fell back to Office's saved API key. */
   env?: Record<string, string>;
 }
@@ -924,12 +930,32 @@ export class LocalDaemon implements SessionProvisioner {
 
     const result = await client.loadSession(params);
     const env = this.handoffEnv();
-    const loadedMessages = (result as unknown as { messages?: unknown }).messages;
+    const raw = record(result);
+    const sess = record(result.session);
+    const loadedMessages = Array.isArray(sess.messages) ? sess.messages : Array.isArray(raw.messages) ? raw.messages : undefined;
+    const workingState = str(raw.workingState) ?? str(sess.workingState);
+    const pendingPermissions = Array.isArray(raw.pendingPermissions) ? raw.pendingPermissions : Array.isArray(raw.pendingPermissionRequests) ? raw.pendingPermissionRequests : undefined;
+    const pendingAskUserRequests = Array.isArray(raw.pendingAskUserRequests) ? raw.pendingAskUserRequests : undefined;
+    const pendingPickOptionsRequests = Array.isArray(raw.pendingPickOptionsRequests) ? raw.pendingPickOptionsRequests : undefined;
+    const queuedMessagesSnapshot = Array.isArray(raw.queuedMessagesSnapshot) ? raw.queuedMessagesSnapshot : Array.isArray(raw.queuedMessages) ? raw.queuedMessages : undefined;
+    const rawBg = record(raw.backgroundProcesses);
+    const backgroundProcesses = Array.isArray(rawBg.processes)
+      ? {
+          ...(num(rawBg.capturedAtMs) !== undefined ? { capturedAtMs: num(rawBg.capturedAtMs) } : {}),
+          processes: rawBg.processes,
+        }
+      : undefined;
     return {
       sessionId: options.sessionId,
       settings: record(result.settings),
-      session: record(result.session),
-      ...(Array.isArray(loadedMessages) ? { messages: loadedMessages } : {}),
+      session: sess,
+      ...(loadedMessages ? { messages: loadedMessages } : {}),
+      ...(workingState ? { workingState } : {}),
+      ...(pendingPermissions ? { pendingPermissions } : {}),
+      ...(pendingAskUserRequests ? { pendingAskUserRequests } : {}),
+      ...(pendingPickOptionsRequests ? { pendingPickOptionsRequests } : {}),
+      ...(queuedMessagesSnapshot ? { queuedMessagesSnapshot } : {}),
+      ...(backgroundProcesses ? { backgroundProcesses } : {}),
       ...(env ? { env } : {}),
     };
   }
@@ -1634,7 +1660,12 @@ export class LocalDaemon implements SessionProvisioner {
 
     if (method === DaemonDroidEvent.SESSION_NOTIFICATION) {
       const notification = record(params.notification);
-      if (str(notification.type)) listener.onNotification?.(notification);
+      const nType = str(notification.type);
+      if (nType === 'session_process_exited' || nType === 'session_closed' || nType === 'session_unsubscribed') {
+        listener.onSessionClosed?.(nType);
+        return;
+      }
+      if (nType) listener.onNotification?.(notification);
       return;
     }
     if (method === DaemonDroidEvent.ASK_USER) {
