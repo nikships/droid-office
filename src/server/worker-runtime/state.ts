@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type { WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { stripKittyPlaceholders } from '../../shared/kitty.js';
@@ -22,6 +23,14 @@ export interface Worker {
   setupRunner?: WorktreeSetupRunner;
   /** True while a live `daemon <-> pty` handoff is in flight. */
   handoffLock?: boolean;
+  /** Monotonic counter bumped on halt/forget/kill/shutdown to fence async handoff continuations. */
+  lifecycleGen?: number;
+  /** Durable ownership fence set when a hosted PTY's host socket drops or spawn ack times out without confirmed process exit. */
+  ptyExitUnconfirmed?: boolean;
+  /** Serialization tail for session-mutating daemon ops (rewind, compact, session switch). */
+  sessionOpTail?: Promise<void>;
+  /** True while a serialized session mutation (rewind, compact, session switch) holds the gate. */
+  sessionOpActive?: boolean;
   /** The screen so far, for a browser opening the terminal (see screen.ts). */
   snapshot?: () => TerminalCheckpoint;
   screenDirty: boolean;
@@ -35,7 +44,14 @@ export interface Worker {
   /** Droid never reported SessionStart: it's stuck on a login or hooks screen. */
   bootBlocked?: boolean;
   /** The first message for this run of its droid, typed in once droid can take it (see launch), and when the run started. */
-  launchPrompt?: { text: string; at: number };
+  launchPrompt?: {
+    text: string;
+    at: number;
+    imageBlocks?: {
+      type: 'image';
+      source: { type: 'base64'; data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp' };
+    }[];
+  };
   /**
    * Sessions of the subagents its droid started with the Task tool. Their hooks come with this
    * worker's token but their own session id, and their SessionStart and Stop are theirs, not its.
@@ -94,6 +110,8 @@ export interface Worker {
   setupPlan?: string;
   /** Its terminal is running that plan; when it finished, so the agent gets its own time to start after it. */
   settingUp?: boolean;
+  /** True when the daemon-first worktree setup failed and is waiting for Retry Setup (never auto-bypassed by wakeAll). */
+  setupFailed?: boolean;
   setupDoneAt?: number;
   /** An SSH worker is staging its remote launch files but has no PTY yet. */
   sshPreparing?: boolean;
@@ -109,6 +127,38 @@ export interface Worker {
   rewindFork?: { from: string; until: number };
   /** Latest grid size sent to a hosted PTY while waiting for its ordered `resized` ack. */
   requestedSize?: { cols: number; rows: number };
+}
+
+export const PTY_EXIT_UNCONFIRMED_ERROR = 'Previous terminal host disconnected; waiting for confirmed exit or reconnection before switching runtimes.';
+
+const activeSessionGates = new AsyncLocalStorage<Set<Worker>>();
+
+/**
+ * Serializes session-mutating operations (rewind validation+execution, compaction, session switching)
+ * per worker. Re-entrant within the same async call chain via AsyncLocalStorage so nested helpers
+ * (e.g. rewind -> switchToSession) run under the outer lock without deadlocking.
+ */
+export async function withWorkerSessionGate<T>(w: Worker, fn: () => Promise<T>): Promise<T> {
+  const held = activeSessionGates.getStore();
+  if (held?.has(w)) return fn();
+  const prev = w.sessionOpTail ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => current);
+  w.sessionOpTail = tail;
+  await prev;
+  w.sessionOpActive = true;
+  const nextHeld = new Set(held);
+  nextHeld.add(w);
+  try {
+    return await activeSessionGates.run(nextHeld, fn);
+  } finally {
+    w.sessionOpActive = false;
+    release();
+    if (w.sessionOpTail === tail) w.sessionOpTail = undefined;
+  }
 }
 
 /** Cut off if it stopped now. A turn that already sent its Stop has finished, even before its screen confirms it. */

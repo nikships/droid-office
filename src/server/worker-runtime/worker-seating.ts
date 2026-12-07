@@ -13,6 +13,7 @@ import { validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import type { DropStore } from '../drops.js';
 import type { Capacity } from '../machine.js';
 import { pickUniqueWorkerName } from '../floor-watch.js';
+import type { DaemonImageBlock } from './daemon-session.js';
 import { newWorker, type Worker } from './state.js';
 import { truncate } from './activity.js';
 
@@ -34,7 +35,7 @@ interface SeatingDependencies {
   readonly freshenCheckout: (name: string) => void;
   readonly get: (id: string) => WorkerInfo | undefined;
   readonly holds: () => WorkerHolds | undefined;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opts?: { daemonPrompt?: string; imageBlocks?: DaemonImageBlock[] }) => void;
   readonly leadStart: (lead: WorkerInfo, from: string | undefined) => string | { commit: string; branch?: string | undefined };
   readonly list: () => WorkerInfo[];
   readonly localDeskOccupied: (deskId: string) => boolean;
@@ -140,6 +141,7 @@ export function createSeating(ctx: SeatingDependencies) {
       }
     }
     const team = lead !== undefined ? formTeam(lead) : undefined;
+    const imageBlocks = kind === 'agent' && images?.length ? ctx.drops.daemonImages(images) : undefined;
     const text = kind === 'agent' && images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt?.trim();
     // What the card shows when the prompt was pictures alone.
     const shown = prompt?.trim() || (text ? 'See the attached images' : undefined);
@@ -174,7 +176,7 @@ export function createSeating(ctx: SeatingDependencies) {
     }
     if (wt) w.setupPlan = ctx.planSetup(id, wt, others);
     ctx.workers.set(id, w);
-    ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), undefined);
+    ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), undefined, imageBlocks?.length ? { daemonPrompt: briefed(w, prompt?.trim() || undefined), imageBlocks } : undefined);
     ctx.persist();
     return info;
   }
@@ -232,6 +234,7 @@ export function createSeating(ctx: SeatingDependencies) {
     const modelError = validateWorkerModel('agent', model) ?? validateWorkerEffort('agent', effort) ?? ctx.modelGate(model);
     if (modelError) return modelError;
     const typed = prompt.replace(/\r\n?/g, '\n').trim();
+    const imageBlocks = images?.length ? ctx.drops.daemonImages(images) : undefined;
     const text = images?.length ? withImages(typed, ctx.drops.adopt(id, images)) : typed;
     if (!text) return 'Empty prompt';
     const shown = withoutReminders(typed) || 'See the attached images';
@@ -256,7 +259,7 @@ export function createSeating(ctx: SeatingDependencies) {
     const w = newWorker(info);
     ctx.notePrompt(w, shown);
     ctx.workers.set(id, w);
-    ctx.launch(w, text, undefined);
+    ctx.launch(w, text, undefined, imageBlocks?.length ? { daemonPrompt: typed || undefined, imageBlocks } : undefined);
     ctx.persist();
     return info;
   }

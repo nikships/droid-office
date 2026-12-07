@@ -224,6 +224,24 @@ export class Orchestrator {
     return error;
   }
 
+  /** Async variant of `prompt` that awaits daemon acknowledgment when the Orchestrator runs on LocalDaemon. */
+  async promptAsync(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }): Promise<string | undefined> {
+    if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
+    const blocked = this.blocked();
+    if (blocked) return blocked.why;
+    const hint = floor ? floorHint(floor) : undefined;
+    const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
+    const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
+    const error = await this.sendAsync(inline ? `${text}\n\n${hint}` : text, images, queue);
+    if (!error && give) {
+      if (inline) {
+        this.hint = hint;
+        this.pendingHint = undefined;
+      } else this.pendingHint = hint;
+    }
+    return error;
+  }
+
   private send(text: string, images: readonly string[] | undefined, queue: boolean): string | undefined {
     const info = this.info;
     if (!info) {
@@ -234,6 +252,17 @@ export class Orchestrator {
     // Not running: carry its conversation on, with this as its next message.
     if (!this.running()) return this.workers.resume(ORCHESTRATOR_ID, text, images);
     return this.workers.prompt(ORCHESTRATOR_ID, text, images, queue);
+  }
+
+  private async sendAsync(text: string, images: readonly string[] | undefined, queue: boolean): Promise<string | undefined> {
+    const info = this.info;
+    if (!info) {
+      const { model, effort } = this.choice();
+      const started = this.workers.spawnDeskless(ORCHESTRATOR_ID, ORCHESTRATOR_NAME, ORCHESTRATOR_COLOR, 'owner', text, model, effort, images);
+      return typeof started === 'string' ? started : undefined;
+    }
+    if (!this.running()) return this.workers.resume(ORCHESTRATOR_ID, text, images);
+    return this.workers.promptAsync(ORCHESTRATOR_ID, text, images, queue);
   }
 
   private running(): boolean {

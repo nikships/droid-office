@@ -40,9 +40,15 @@ export function createWorkerFork(ctx: WorkerForkDependencies) {
     if (modelError) return modelError;
     const why = forkRefusal(source.info);
     if (why) return why;
+    if (source.handoffLock || source.info.runtime === 'handing_off_to_pty' || source.info.runtime === 'handing_off_to_daemon') {
+      return 'Wait for its runtime switch to finish before forking';
+    }
+    if (source.daemonSession?.isBusy() || source.daemonSession?.hasPendingPrompt()) {
+      return 'Wait until its turn ends before forking';
+    }
     const screen = source.term && readDroidScreen(screenRows(source.term));
     if (screen === 'busy' || screen === 'asking') return 'Wait until its turn ends before forking';
-    if (source.launchPrompt || source.settingUp) return 'Wait for its first prompt and worktree setup to finish';
+    if (source.launchPrompt || source.settingUp || source.provisioning) return 'Wait for its first prompt and worktree setup to finish';
     const full = ctx.capacity?.full();
     if (full) return full;
     const sourceDesk = DESK_BY_ID.get(source.info.deskId);

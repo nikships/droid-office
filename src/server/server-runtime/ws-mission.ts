@@ -32,12 +32,22 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
       const images = imageIds(m.images);
       const at = floorOf(c);
       const blocked = c.guest ? orchestrator.blocked()?.why : undefined;
-      const said = orchestrator.prompt(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir });
-      // What blocks it is the owner's setup (their sign-in, their model's subscription): a guest gets one fixed line.
-      const err = blocked !== undefined && said === blocked ? GUEST_ORCHESTRATOR_BLOCKED : said;
-      orchestrator.workers.unstage(images);
-      warn(c, err);
-      done(err, ORCHESTRATOR_ID);
+      const finish = (said: string | undefined) => {
+        // What blocks it is the owner's setup (their sign-in, their model's subscription): a guest gets one fixed line.
+        const err = blocked !== undefined && said === blocked ? GUEST_ORCHESTRATOR_BLOCKED : said;
+        if (!err) orchestrator.workers.unstage(images);
+        warn(c, err);
+        done(err, ORCHESTRATOR_ID);
+      };
+      if (orchestrator.workers.daemonSession(ORCHESTRATOR_ID)) {
+        defer();
+        void orchestrator.promptAsync(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir }).then(
+          (said) => finish(said),
+          (e: unknown) => finish(e instanceof Error ? e.message : 'The prompt could not be delivered.'),
+        );
+        return;
+      }
+      finish(orchestrator.prompt(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir }));
     };
     const interruptOrchestrator = () => done(orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.');
     if (workerTarget) {
@@ -164,8 +174,7 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
     }
     switch (msg.t) {
       case 'orchestrator.prompt':
-        promptOrchestrator(msg);
-        break;
+        return promptOrchestrator(msg);
       case 'orchestrator.interrupt':
         interruptOrchestrator();
         break;

@@ -189,9 +189,7 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
         return;
       }
 
-      const ds = target.workers.daemonSession(wid);
-      if (!ds) {
-        const error = 'This worker is not running on the native daemon runtime.';
+      const rejectDaemon = (error: string) => {
         if (m.t === 'worker.daemon.context') sendTo(c, { t: 'worker.daemon.context', workerId: wid, ...req, error });
         else if (m.t === 'worker.daemon.compact') sendTo(c, { t: 'worker.daemon.compacted', workerId: wid, ...req, ok: false, error });
         else if (m.t === 'worker.daemon.rewind_info') sendTo(c, { t: 'worker.daemon.rewind_info', workerId: wid, ...req, messageId: str(m.messageId, 180), error });
@@ -202,6 +200,15 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
         else if (m.t === 'worker.daemon.skills_list') sendTo(c, { t: 'worker.daemon.skills_list', workerId: wid, ...req, skills: [], error });
         else if (m.t === 'worker.daemon.commands_list') sendTo(c, { t: 'worker.daemon.commands_list', workerId: wid, ...req, commands: [], error });
         return refuse(error);
+      };
+
+      if (target.workers.handingOff(wid)) {
+        return rejectDaemon('This worker is switching runtimes. Try again in a moment.');
+      }
+
+      const ds = target.workers.daemonSession(wid);
+      if (!ds) {
+        return rejectDaemon('This worker is not running on the native daemon runtime.');
       }
 
       defer();
@@ -269,7 +276,15 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
             const messageId = str(m.messageId, 180);
             if (!messageId) return stop('Missing message id.');
             try {
-              const info = await ds.getRewindInfo(messageId);
+              const source = target.workers.threadSession(wid);
+              const resolvedId = source ? await workerThreads.daemonRewindMessageId(source, messageId) : undefined;
+              if (!resolvedId) {
+                const error = 'That user message is no longer in the active conversation.';
+                sendTo(c, { t: 'worker.daemon.rewind_info', workerId: wid, ...req, messageId, error });
+                refuse(error);
+                return;
+              }
+              const info = await ds.getRewindInfo(resolvedId);
               sendTo(c, { t: 'worker.daemon.rewind_info', workerId: wid, ...req, messageId, info });
               done(undefined, wid);
             } catch (err) {
@@ -282,25 +297,95 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
           case 'worker.daemon.rewind': {
             const messageId = str(m.messageId, 180);
             if (!messageId) return stop('Missing message id.');
-            const filesToRestore = Array.isArray(m.filesToRestore) ? m.filesToRestore.slice(0, 200) : [];
-            const filesToDelete = Array.isArray(m.filesToDelete) ? m.filesToDelete.slice(0, 200) : [];
+            const rawRestore = Array.isArray(m.filesToRestore) ? m.filesToRestore.slice(0, 200) : [];
+            const rawDelete = Array.isArray(m.filesToDelete) ? m.filesToDelete.slice(0, 200) : [];
             const forkTitle = str(m.forkTitle, 200) || 'Rewound conversation';
+            const runGated = typeof ds.withSessionGate === 'function' ? ds.withSessionGate.bind(ds) : <T>(fn: () => Promise<T>) => fn();
             try {
-              const res = await ds.executeRewind({ messageId, filesToRestore, filesToDelete, forkTitle });
-              sendTo(c, {
-                t: 'worker.daemon.rewound',
-                workerId: wid,
-                ...req,
-                messageId,
-                ok: true,
-                ...(res.newSessionId ? { newSessionId: res.newSessionId } : {}),
-                ...(res.restoredCount !== undefined ? { restoredCount: res.restoredCount } : {}),
-                ...(res.deletedCount !== undefined ? { deletedCount: res.deletedCount } : {}),
-                ...(res.failedRestoreCount !== undefined ? { failedRestoreCount: res.failedRestoreCount } : {}),
-                ...(res.failedDeleteCount !== undefined ? { failedDeleteCount: res.failedDeleteCount } : {}),
+              await runGated(async () => {
+                const pinnedSessionId = ds.sessionId;
+                const checkPinned = (): string | undefined => {
+                  if (target.workers.handingOff(wid) || target.workers.daemonSession(wid) !== ds || ds.sessionId !== pinnedSessionId) {
+                    return 'The active conversation changed before rewind could run. Refresh and try again.';
+                  }
+                  return undefined;
+                };
+                const initialStale = checkPinned();
+                if (initialStale) {
+                  sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error: initialStale });
+                  refuse(initialStale);
+                  return;
+                }
+                const source = target.workers.threadSession(wid);
+                const resolvedId = source && source.sessionId === pinnedSessionId ? await workerThreads.daemonRewindMessageId(source, messageId) : undefined;
+                const afterResolveStale = checkPinned();
+                if (afterResolveStale) {
+                  sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error: afterResolveStale });
+                  refuse(afterResolveStale);
+                  return;
+                }
+                if (!resolvedId) {
+                  const error = 'That user message is no longer in the active conversation.';
+                  sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error });
+                  refuse(error);
+                  return;
+                }
+                const rewindInfo = await ds.getRewindInfo(resolvedId);
+                const afterInfoStale = checkPinned();
+                if (afterInfoStale) {
+                  sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error: afterInfoStale });
+                  refuse(afterInfoStale);
+                  return;
+                }
+                const availableByPath = new Map(rewindInfo.availableFiles.map((f) => [f.filePath, f]));
+                const createdSet = new Set(rewindInfo.createdFiles.map((f) => f.filePath));
+                const seenRestore = new Set<string>();
+                const filesToRestore = [];
+                for (const item of rawRestore) {
+                  const filePath = typeof item?.filePath === 'string' ? item.filePath : '';
+                  const authoritative = filePath ? availableByPath.get(filePath) : undefined;
+                  if (!authoritative) {
+                    const error = 'One or more selected files are not valid rewind restore targets.';
+                    sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error });
+                    refuse(error);
+                    return;
+                  }
+                  if (!seenRestore.has(filePath)) {
+                    seenRestore.add(filePath);
+                    filesToRestore.push(authoritative);
+                  }
+                }
+                const seenDelete = new Set<string>();
+                const filesToDelete: { filePath: string }[] = [];
+                for (const item of rawDelete) {
+                  const filePath = typeof item?.filePath === 'string' ? item.filePath : '';
+                  if (!filePath || !createdSet.has(filePath)) {
+                    const error = 'One or more selected files are not valid rewind delete targets.';
+                    sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error });
+                    refuse(error);
+                    return;
+                  }
+                  if (!seenDelete.has(filePath)) {
+                    seenDelete.add(filePath);
+                    filesToDelete.push({ filePath });
+                  }
+                }
+                const res = await ds.executeRewind({ messageId: resolvedId, filesToRestore, filesToDelete, forkTitle, expectedSessionId: pinnedSessionId });
+                sendTo(c, {
+                  t: 'worker.daemon.rewound',
+                  workerId: wid,
+                  ...req,
+                  messageId,
+                  ok: true,
+                  ...(res.newSessionId ? { newSessionId: res.newSessionId } : {}),
+                  ...(res.restoredCount !== undefined ? { restoredCount: res.restoredCount } : {}),
+                  ...(res.deletedCount !== undefined ? { deletedCount: res.deletedCount } : {}),
+                  ...(res.failedRestoreCount !== undefined ? { failedRestoreCount: res.failedRestoreCount } : {}),
+                  ...(res.failedDeleteCount !== undefined ? { failedDeleteCount: res.failedDeleteCount } : {}),
+                });
+                threadWatches?.notifyWorker(wid);
+                done(undefined, wid);
               });
-              threadWatches?.notifyWorker(wid);
-              done(undefined, wid);
             } catch (err) {
               const error = err instanceof Error ? err.message : String(err);
               sendTo(c, { t: 'worker.daemon.rewound', workerId: wid, ...req, messageId, ok: false, error });

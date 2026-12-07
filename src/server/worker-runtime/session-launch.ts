@@ -5,17 +5,18 @@ import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { SYNTHETIC_SCREEN_COLS, SYNTHETIC_SCREEN_ROWS, syntheticScreen } from '../../shared/synthetic-screen.js';
 import { prepareSshLaunch } from './remote-ssh.js';
 import type { Worktrees } from '../worktrees.js';
-import { type PtyHost, SCROLLBACK, type Pty } from '../ptys.js';
+import { type PtyHost, PtySpawnAmbiguousError, SCROLLBACK, type Pty } from '../ptys.js';
 import { type ScrollbackStore, terminalTail } from '../history.js';
 import type { ServerTerminal } from '../screen.js';
 import type { ScreenFrame } from '../screen-frame.js';
 import { interactiveShell } from '../shell-integration.js';
 import type { Worker } from './state.js';
 import { type WorkerLaunchSettings, enforcedAgentArgs } from './launch-settings.js';
-import { childEnv, defaultShell, setupFailedNote, setupLine, WIN, shellRun, shq } from './process.js';
+import { childEnv, defaultShell, setupLine, WIN, shellRun, shq } from './process.js';
 import type { LocalDaemon, OfficeMcpConnectionConfig, ProvisionedSession, SessionProvisioner } from '../local-daemon.js';
-import type { DaemonSessionRuntime } from './daemon-session.js';
+import type { DaemonImageBlock, DaemonSessionRuntime } from './daemon-session.js';
 import { WorktreeSetupRunner } from './worktree-setup-runner.js';
+import { truncate } from './activity.js';
 
 import type { HookEnv } from './contracts.js';
 import { clockWork, RESTORED_NOTE } from './clock-and-banners.js';
@@ -52,6 +53,7 @@ interface SessionLaunchDependencies {
   readonly toast: (text: string, level: 'info' | 'warn' | 'error', workerId?: string) => void;
   readonly trees: Worktrees;
   readonly workers: Map<string, Worker>;
+  readonly ptyKillWaitMs?: number;
 }
 
 export function createSessionLaunch(ctx: SessionLaunchDependencies) {
@@ -93,8 +95,9 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     delete info.ask;
   }
 
-  function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) {
+  function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, launchOpts?: { daemonPrompt?: string; imageBlocks?: DaemonImageBlock[] }) {
     const { info } = w;
+    if (w.ptyExitUnconfirmed) return;
     // Its folder was deleted meanwhile: it waits, marked lost, for someone to rebuild it or send it home.
     if (ctx.checkLost(w)) {
       clockWork(info, 'exited');
@@ -118,15 +121,18 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         ctx.startFailed(w, (err as Error).message);
         return;
       }
+      const imageBlocks = launchOpts?.imageBlocks?.length ? launchOpts.imageBlocks : undefined;
+      const daemonFirst = w.pendingFork?.prompt ?? (imageBlocks ? launchOpts?.daemonPrompt : prompt);
       resetLaunchState(w);
-      w.launchPrompt = first ? { text: first, at: Date.now() } : undefined;
+      w.launchPrompt = daemonFirst || imageBlocks ? { text: daemonFirst ?? '', at: Date.now(), ...(imageBlocks ? { imageBlocks } : {}) } : undefined;
       info.runtime = 'daemon';
       const plan = resumeSessionId ? undefined : w.setupPlan;
       if (resumeSessionId) w.setupPlan = undefined;
       startDaemon(w, daemon, {
         cwd,
         systemPrompt: systemText,
-        first,
+        first: daemonFirst,
+        imageBlocks,
         resumeSessionId,
         plan,
       });
@@ -211,9 +217,9 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
    * via `WorktreeSetupRunner` first, then initializing/forking/loading the session with
    * `skipPermissionsUnsafe: true` and `OFFICE_MCP_SESSION_NAME`.
    */
-  function startDaemon(w: Worker, daemon: LocalDaemon, opts: { cwd: string; systemPrompt?: string; first?: string; resumeSessionId?: string; plan?: string }) {
+  function startDaemon(w: Worker, daemon: LocalDaemon, opts: { cwd: string; systemPrompt?: string; first?: string; imageBlocks?: DaemonImageBlock[]; resumeSessionId?: string; plan?: string }) {
     const { info } = w;
-    if (w.provisioning || w.daemonSession) return;
+    if (w.provisioning || w.daemonSession || w.ptyExitUnconfirmed) return;
     const attempt = (w.provisionAttempt ?? 0) + 1;
     w.provisionAttempt = attempt;
     w.provisioning = true;
@@ -221,7 +227,8 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     ctx.persist();
 
     void (async () => {
-      let promptText = opts.first;
+      const promptText = opts.first;
+      const imageBlocks = opts.imageBlocks;
       let setupRunner: WorktreeSetupRunner | undefined;
       if (opts.plan) {
         w.settingUp = true;
@@ -244,15 +251,23 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         w.setupDoneAt = Date.now();
         if (result.ok) {
           w.setupPlan = undefined;
+          w.setupFailed = undefined;
           w.setupRunner = undefined;
-        } else if (result.failed.length) {
-          const what = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}\`${f.command}\` (exit ${f.code})`).join(', ');
-          const output = result.failed
-            .map((f) => f.output ?? '')
-            .filter(Boolean)
-            .join('\n\n');
-          if (promptText) promptText = `${setupFailedNote(what, output)}\n\n${promptText}`;
+        } else {
+          // Stop launch on failed worktree setup; keep setupPlan, setupRunner, and launchPrompt intact for Retry Setup.
+          const what = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}\`${f.command}\` (exit ${f.code})`).join(', ') || 'Worktree setup failed';
+          w.provisioning = false;
+          w.setupFailed = true;
+          clockWork(info, 'exited');
+          info.status = 'exited';
+          info.activity = truncate(`Worktree setup failed: ${what}`, 80);
+          const frame = syntheticScreen([], { cols: SYNTHETIC_SCREEN_COLS, rows: SYNTHETIC_SCREEN_ROWS, setup: setupRunner.state() });
+          if (frame) ctx.emitScreen(info.id, { ...frame, full: true });
           ctx.toast(`🌿 ${info.name}'s worktree setup failed: ${what}.`, 'warn', info.id);
+          ctx.emitUpdate(w);
+          ctx.emitThreadLive(info.id);
+          ctx.persist();
+          return;
         }
       }
 
@@ -296,16 +311,13 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
       w.launchPrompt = undefined;
       info.sessionId = loaded.sessionId;
       const runtime = ctx.attachDaemonSession(w, loaded.sessionId, loaded);
-      if (setupRunner?.hasError()) {
-        runtime.setSetupState(setupRunner.state());
-      }
       runtime.refreshMcpSummary();
       runtime.refreshContextUsage();
       ctx.emitUpdate(w);
       ctx.persist();
 
-      if (promptText?.trim()) {
-        await runtime.sendPrompt(promptText);
+      if (promptText?.trim() || imageBlocks?.length) {
+        await runtime.sendPrompt(promptText ?? '', { images: imageBlocks });
       } else if (runtime.currentWorking === 'idle') {
         clockWork(info, 'idle');
         ctx.setStatus(w, 'idle');
@@ -321,7 +333,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
   }
 
   /** Spawns an interactive PTY resuming `sessionId` (used by Daemon -> PTY handoff). */
-  function spawnPtyResume(w: Worker, sessionId: string, extraEnv?: Record<string, string>) {
+  async function spawnPtyResume(w: Worker, sessionId: string, extraEnv?: Record<string, string>): Promise<void> {
     const { info } = w;
     const cwd = ctx.cwd(info);
     ctx.beforeLaunch();
@@ -336,14 +348,63 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     const commandPath = ctx.agentPath();
     const args = ['resume', sessionId, '--settings', settingsPath, '--auto', 'high', ...enforcedAgentArgs(ctx.agentArgs)];
     const env = buildWorkerEnv(w, cwd, extraEnv);
-    spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell: false, command, commandPath, args });
+    let proc: Pty | undefined;
+    let exited = false;
+    let hostLost = false;
+    let resolveExit: (() => void) | undefined;
+    const exitPromise = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+    const disposeMirror = () => {
+      if (proc && w.pty === proc) w.pty = undefined;
+      if (w.term === term) {
+        term.dispose();
+        w.term = undefined;
+        w.snapshot = undefined;
+      }
+    };
+    try {
+      proc = spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell: false, command, commandPath, args }, true);
+      proc?.onExit((e) => {
+        if (e.lost) hostLost = true;
+        else exited = true;
+        resolveExit?.();
+      });
+      if (proc?.waitForSpawn) await proc.waitForSpawn();
+    } catch (err) {
+      // Confirmed failure (synchronous spawn throw or non-lost exit): safe to dispose and roll back.
+      if (!proc || exited) {
+        w.ptyExitUnconfirmed = false;
+        disposeMirror();
+        throw err;
+      }
+      // Ambiguous failure (ack timeout or lost host socket): try to kill and confirm exit before allowing rollback.
+      const killWaitMs = ctx.ptyKillWaitMs ?? 1_500;
+      if (!hostLost) {
+        try {
+          proc.kill();
+        } catch {
+          // ignore kill error
+        }
+        await Promise.race([exitPromise, new Promise<void>((resolve) => setTimeout(resolve, killWaitMs))]);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      if (exited) {
+        w.ptyExitUnconfirmed = false;
+        disposeMirror();
+        throw err instanceof PtySpawnAmbiguousError ? new PtySpawnAmbiguousError(message, true) : err;
+      }
+      w.ptyExitUnconfirmed = true;
+      throw new PtySpawnAmbiguousError(message, false);
+    }
   }
 
   function spawnLocalPty(
     w: Worker,
     term: ServerTerminal,
     opts: { cwd: string; env: Record<string, string>; prelude?: string; shell: string; isShell: boolean; command: string; commandPath: string | null | undefined; args: string[]; plan?: string },
-  ) {
+    throwOnError = false,
+  ): Pty | undefined {
     const { info } = w;
     const { cwd, env, prelude, shell, isShell, command, commandPath, args, plan } = opts;
     const where = { cwd, env, cols: info.cols, rows: info.rows, prelude };
@@ -365,14 +426,16 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         proc = ctx.host.spawn({ file: shell, args: shellRun(line), ...where });
       }
     } catch (err) {
+      if (throwOnError) throw err;
       ctx.startFailed(w, (err as Error).message);
-      return;
+      return undefined;
     }
     if (plan) w.setupPlan = undefined;
     if (isShell) info.status = 'idle';
     ctx.follow(w, proc, term);
     ctx.emitUpdate(w);
     ctx.persist();
+    return proc;
   }
 
   /**

@@ -384,6 +384,42 @@ export class WorkerThreadReader {
     return found;
   }
 
+  /**
+   * Resolves a projected user entry id (`<recordId>:0` / `<recordId>:text`) or raw `<recordId>`
+   * against the worker's active session transcript and returns the daemon message id (`recordId`).
+   */
+  async daemonRewindMessageId(source: ThreadSession, rawId: string): Promise<string | undefined> {
+    if (!rawId || rawId.length > 180) return undefined;
+    const selected = /^(.*):(?:text|\d+)$/.exec(rawId);
+    const recordId = selected ? selected[1] : rawId;
+    if (!recordId || recordId.length > 160) return undefined;
+    const file = await this.find(source);
+    if (!file) return undefined;
+    const raw = await readFile(file, 'utf8').catch(() => undefined);
+    if (!raw) return undefined;
+    let found: string | undefined;
+    for (const line of raw.split('\n')) {
+      if (!line.includes(recordId)) continue;
+      let row: Record<string, unknown>;
+      try {
+        row = object(JSON.parse(line));
+      } catch {
+        continue;
+      }
+      if (row.type !== 'message' || clean(row.id, 160) !== recordId) continue;
+      const message = object(row.message);
+      if (message.role !== 'user' || Object.keys(message).some((key) => key.startsWith('hook'))) return undefined;
+      if (message.visibility !== undefined && message.visibility !== 'both' && message.visibility !== 'user_only') return undefined;
+      if (selected) {
+        const suffix = rawId.slice(recordId.length + 1);
+        if (suffix === 'text' ? typeof message.content !== 'string' : object(Array.isArray(message.content) ? message.content[Number(suffix)] : undefined).type !== 'text') return undefined;
+      }
+      if (found) return undefined;
+      found = recordId;
+    }
+    return found;
+  }
+
   private unavailable(error = 'Conversation is unavailable for this worker.'): ThreadPage {
     return { entries: [], hasMore: false, error };
   }

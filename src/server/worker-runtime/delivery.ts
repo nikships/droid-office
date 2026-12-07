@@ -18,7 +18,7 @@ interface DeliveryContext {
   update(worker: Worker): void;
   notePrompt(worker: Worker, text: string): void;
   resume(id: string, text: string): string | undefined;
-  drops: Pick<DropStore, 'adopt'>;
+  drops: Pick<DropStore, 'adopt' | 'daemonImages'>;
 }
 
 /** How long the owner's typing holds back office notices typed in once a worker comes to rest. */
@@ -53,19 +53,22 @@ export class WorkerDelivery {
   prompt(id: string, text: string, images?: readonly string[], queue = false): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
+    if (w.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
     if (!w.pty && !w.daemonSession) return 'Worker is not running';
     const typed = text.replace(/\r\n?/g, '\n').trim();
-    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-    if (!clean) return 'Empty prompt';
     if (w.daemonSession) {
+      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
+      if (!typed && !imageBlocks?.length) return 'Empty prompt';
       const shown = withoutReminders(typed) || 'See the attached images';
       w.info.activity = truncate(shown, 80);
       this.context.notePrompt(w, shown);
       w.info.lastInputAt = Date.now();
       this.context.update(w);
-      void w.daemonSession.sendPrompt(clean, { queue }).catch(() => {});
+      void w.daemonSession.sendPrompt(typed, { queue, images: imageBlocks }).catch(() => {});
       return undefined;
     }
+    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+    if (!clean) return 'Empty prompt';
     // Droid's side chat (/btw) takes the keys while it is open: a follow-up /btw is asked in it, and
     // anything else waits for Esc to close it so it reaches the main input box.
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w.term)) : undefined;
@@ -81,6 +84,28 @@ export class WorkerDelivery {
         w.pty.write('\x1b');
         setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup), 150);
       } else this.typeIn(w, clean, submit, queuedTurn, pendingGroup);
+    }
+    const shown = withoutReminders(typed) || 'See the attached images';
+    w.info.activity = truncate(shown, 80);
+    this.context.notePrompt(w, shown);
+    w.info.lastInputAt = Date.now();
+    this.context.update(w);
+    return undefined;
+  }
+
+  /** Sends a prompt and awaits native daemon acknowledgment so callers can surface errors and preserve drafts. */
+  async promptAsync(id: string, text: string, images?: readonly string[], queue = false): Promise<string | undefined> {
+    const w = this.context.get(id);
+    if (!w) return 'No such worker';
+    if (w.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
+    if (!w.daemonSession) return this.prompt(id, text, images, queue);
+    const typed = text.replace(/\r\n?/g, '\n').trim();
+    const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
+    if (!typed && !imageBlocks?.length) return 'Empty prompt';
+    try {
+      await w.daemonSession.sendPrompt(typed, { queue, images: imageBlocks });
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
     }
     const shown = withoutReminders(typed) || 'See the attached images';
     w.info.activity = truncate(shown, 80);
@@ -159,14 +184,15 @@ export class WorkerDelivery {
   async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker' };
+    if (w.handoffLock) return { error: `${w.info.name} is switching runtimes. Try again in a moment.` };
     if (w.info.status === 'starting') return { error: `${w.info.name} is still starting up: try again in a few seconds` };
     if (w.info.status === 'needs_input') {
       return { error: `${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there` };
     }
     if (w.daemonSession) {
       const typed = text.replace(/\r\n?/g, '\n').trim();
-      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-      if (!clean) return { error: 'Empty prompt' };
+      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
+      if (!typed && !imageBlocks?.length) return { error: 'Empty prompt' };
       let interrupted = false;
       if (w.daemonSession.isBusy() || w.info.status === 'working') {
         try {
@@ -180,7 +206,7 @@ export class WorkerDelivery {
           await new Promise<void>((resolve) => setTimeout(resolve, 40));
         }
       }
-      const error = this.prompt(id, text, images, false);
+      const error = await this.promptAsync(id, text, images, false);
       return { ...(error ? { error } : {}), ...(interrupted ? { interrupted: true } : {}) };
     }
     if (!w.pty) {
@@ -223,6 +249,7 @@ export class WorkerDelivery {
     const empty: WorkerQueueState = { count: 0, items: [], moreSteering: 0, moreQueued: 0 };
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker', cleared: [], remaining: empty };
+    if (w.handoffLock) return { error: `${w.info.name} is switching runtimes. Try again in a moment.`, cleared: [], remaining: empty };
     if (w.info.kind === 'shell') return { error: `${w.info.name} is a shell: shells have no Droid message queue`, cleared: [], remaining: empty };
     if (w.info.cloud || w.info.remote) return { error: `${w.info.name} runs remotely and has no local message queue`, cleared: [], remaining: empty };
     if (w.daemonSession) {
@@ -330,6 +357,7 @@ export class WorkerDelivery {
     const empty: WorkerQueueState = { count: 0, items: [], moreSteering: 0, moreQueued: 0 };
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker', promoted: [], stillPending: false, remaining: empty };
+    if (w.handoffLock) return { error: `${w.info.name} is switching runtimes. Try again in a moment.`, promoted: [], stillPending: false, remaining: empty };
     if (w.info.kind === 'shell') return { error: `${w.info.name} is a shell: shells have no Droid message queue`, promoted: [], stillPending: false, remaining: empty };
     if (w.info.cloud || w.info.remote) return { error: `${w.info.name} runs remotely and has no local message queue`, promoted: [], stillPending: false, remaining: empty };
 
@@ -563,11 +591,11 @@ export class WorkerDelivery {
   notice(id: string, text: string, images?: readonly string[]): boolean {
     const w = this.context.get(id);
     const typed = text.replace(/\r\n?/g, '\n').trim();
-    if (!w || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working') return false;
+    if (!w || w.handoffLock || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working') return false;
     if (w.daemonSession) {
-      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-      if (!clean) return false;
-      void w.daemonSession.sendPrompt(clean, { queue: false }).catch(() => {});
+      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
+      if (!typed && !imageBlocks?.length) return false;
+      void w.daemonSession.sendPrompt(typed, { queue: false, images: imageBlocks }).catch(() => {});
       return true;
     }
     if (!w.pty || w.bootBlocked || w.hookVersion < HOOK_VERSION) return false;
