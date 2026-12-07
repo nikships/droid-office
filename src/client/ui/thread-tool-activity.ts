@@ -533,6 +533,17 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
     segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
   }
+  const inlineReadPictures = (actionIds: readonly string[]) => {
+    const out: HTMLElement[] = [];
+    for (const id of actionIds) {
+      const action = actions.get(id)?.action;
+      const entry = loaded.get(id);
+      if (action?.icon !== 'read' || !entry?.images?.length) continue;
+      const pics = ctx.pictures(entry, action.title, action.detail, ctx.owner);
+      if (pics) out.push(pics);
+    }
+    return out;
+  };
   for (const segment of segments) {
     if (segment.kind === 'thought') {
       const block = blocks.get(segment.blockId);
@@ -541,7 +552,7 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
       continue;
     }
     if (segment.kind === 'tool') {
-      node.append(...toolNodes(segment.actionId, false));
+      node.append(...toolNodes(segment.actionId, false), ...inlineReadPictures([segment.actionId]));
       continue;
     }
     const live = segment.live && rowLive;
@@ -559,7 +570,7 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
       const providers = segment.providers?.length
         ? h('span.wt-sg-providers', {}, ...segment.providers.slice(0, 3).map((provider) => h('span.wt-sg-provider', { title: provider }, toolGlyph(provider.toLowerCase().includes('memory') ? 'memory' : 'tool', 14))))
         : null;
-      node.append(summaryGroup({ ...group, action: segment.action, details: segment.details, lead: providers, rows, testId: 'explore-group' }));
+      node.append(summaryGroup({ ...group, action: segment.action, details: segment.details, lead: providers, rows, testId: 'explore-group' }), ...inlineReadPictures(segment.actionIds));
     } else if (segment.kind === 'repeat') {
       const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
       node.append(summaryGroup({ ...group, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: toolGlyph('terminal', 14), rows, capped: false, testId: 'repeat-group' }));
@@ -567,7 +578,7 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
       const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
       const pending = segment.actionIds.some((id) => ctx.live?.(id)?.phase === 'waiting_permission');
       const end = segment.failed ? h('span.wt-sg-meta', {}, h('span.wt-sg-failed', {}, `${segment.failed} failed`)) : null;
-      node.append(summaryGroup({ ...group, open: (segment.open || pending) && !asking, action: segment.label, details: '', headerEnd: end, rows, capped: false, testId: 'step-group' }));
+      node.append(summaryGroup({ ...group, open: (segment.open || pending) && !asking, action: segment.label, details: '', headerEnd: end, rows, capped: false, testId: 'step-group' }), ...inlineReadPictures(segment.actionIds));
     } else {
       const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
       const end = h('span.wt-sg-meta', {}, segment.failed ? h('span.wt-sg-failed', {}, `${segment.failed} failed`) : null, h('span.wt-sg-count', {}, `${segment.settled}/${segment.actionIds.length}`));

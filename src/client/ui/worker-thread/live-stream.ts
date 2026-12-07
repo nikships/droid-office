@@ -73,7 +73,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
               'details.wt-thinking.wt-live-thinking',
               { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
               h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
-              thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
+              thinkingHidden ? null : h('div.wt-thinking-text', {}, renderLiveMarkdown(stream.text, `thinking:${stream.since}`)),
             ),
           );
         }
@@ -117,7 +117,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         if (textWrap) textWrap.replaceChildren(renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since)));
       } else {
         const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
-        if (body) body.textContent = stream.text;
+        if (body) body.replaceChildren(renderLiveMarkdown(stream.text, `thinking:${stream.since}`));
       }
     }
     if (shared) {

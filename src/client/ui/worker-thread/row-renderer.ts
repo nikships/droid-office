@@ -36,7 +36,8 @@ export function createRowRenderer(deps: RowRendererDeps) {
     if (thinking === 'hidden') return null;
     const label = thoughtLabel(entryTook(entry));
     const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-thought-label', {}, label), chevron());
-    const details = h('details.wt-thinking', { 'data-disclosure': block.id }, summary, h('div.wt-thinking-text', {}, entry?.text ?? block.preview));
+    const body = threadMarkdown(entry?.text ?? block.preview, { onOpenPath: ctx.onOpenPathFor(ctx.worker()) });
+    const details = h('details.wt-thinking', { 'data-disclosure': block.id }, summary, h('div.wt-thinking-text', {}, body));
     details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${label}`));
     return setDisclosureOpen(details, toggles.get(block.id) ?? (block.open || thinking === 'open'));
   };
