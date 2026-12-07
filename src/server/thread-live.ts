@@ -122,7 +122,22 @@ export class ThreadLiveTracker {
     else if (busy && inputs.activity && COMPACTING.test(inputs.activity)) working = 'compacting_conversation';
     else if (busy && screen?.working) working = screen.working;
     else if (busy && inputs.activeTool.size) working = 'executing_tool';
-    else if (busy) working = 'thinking';
+    else if (busy) working = 'working';
+
+    let stream: ThreadLive['stream'];
+    if (screen && !screen.side && (working === 'working' || working === 'thinking')) {
+      const shown = readScreenStream(screen.transcript);
+      // Terminal prose has neither Markdown nor a message id. After Send it can still be the
+      // previous reply followed by the user's prompt. Publish replies only from the session file.
+      if (shown?.kind === 'thinking' && !landed(shown.text, entries)) {
+        const key = `${shown.kind}:${textSignature(shown.text).slice(0, 40)}`;
+        if (state.stream?.key !== key) state.stream = { key, since: now };
+        stream = { ...shown, since: state.stream.since };
+        // A thought being written on screen is the evidence of thinking.
+        working = 'thinking';
+      }
+    }
+    if (!stream) state.stream = undefined;
     if (working !== state.working) {
       state.working = working;
       state.phaseSince = now;
@@ -135,19 +150,6 @@ export class ThreadLiveTracker {
       waiting = { kind: waitingFor.kind, ...(tool ? { toolId: tool.id } : {}) };
       for (const t of tools) if (tool && t.id === tool.id) t.phase = 'waiting_permission';
     }
-
-    let stream: ThreadLive['stream'];
-    if (screen && !screen.side && working === 'thinking') {
-      const shown = readScreenStream(screen.transcript);
-      // Terminal prose has neither Markdown nor a message id. After Send it can still be the
-      // previous reply followed by the user's prompt. Publish replies only from the session file.
-      if (shown?.kind === 'thinking' && !landed(shown.text, entries)) {
-        const key = `${shown.kind}:${textSignature(shown.text).slice(0, 40)}`;
-        if (state.stream?.key !== key) state.stream = { key, since: now };
-        stream = { ...shown, since: state.stream.since };
-      }
-    }
-    if (!stream) state.stream = undefined;
 
     const settings = await this.settings(state, file, now);
     const shown = screen?.model ? modelOnScreen(screen.model) : undefined;

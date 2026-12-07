@@ -1,5 +1,5 @@
-import { workingLabel, type ThreadLiveWorking } from '../../../shared/thread-live';
-import { thinkingSeconds } from '../../../shared/thread-status';
+import { textSignature, threadLivePhase } from '../../../shared/thread-live';
+import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
 import { setDisclosureOpen } from '../thread-diff-view';
@@ -16,6 +16,22 @@ export interface LiveStreamController {
 /** Live thinking text and pending-tool stream rendered at the bottom of the transcript during an active turn. */
 export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boolean>): LiveStreamController {
   const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
+  // The message holding a thought lands in the conversation only once the model has written all of it (the
+  // calls or reply after the thought too), so a finished thought stays here, settled, until then. Its time
+  // comes with that message ("Thought for 4s"): the stream only knows when its text began.
+  let thoughts: { since: number; text: string; done?: boolean }[] = [];
+  /** Whether the conversation holds this thought yet, looking back over the turn so far. */
+  const landed = (text: string) => {
+    const mine = textSignature(text).slice(0, 80);
+    const entries = ctx.history.entries;
+    for (let i = entries.length - 1; i >= 0 && !(entries[i].role === 'user' && entries[i].kind === 'text'); i--) {
+      const entry = entries[i];
+      if (entry.kind !== 'thinking') continue;
+      const theirs = textSignature(entry.text ?? '');
+      if (theirs.startsWith(mine) || mine.startsWith(theirs.slice(0, 80))) return true;
+    }
+    return false;
+  };
 
   const paint = () => {
     const liveView = ctx.liveView();
@@ -24,20 +40,38 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const stream = liveView?.stream;
     const current = !!liveView && !ctx.history.historical && (liveView.after === undefined || liveView.after === ctx.history.entries.at(-1)?.id);
     const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
-    const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id) ?? []) : [];
-    const busyLive = active && connected && current && liveView.status !== 'idle' && liveView.working !== 'idle' && liveView.working !== 'waiting_for_tool_confirmation';
-    const statusLabel = busyLive ? liveView.label || workingLabel(liveView.working as ThreadLiveWorking, liveView.tools[0]?.name) : undefined;
-    const isRetry = Boolean(statusLabel && /retry|error|fail/i.test(statusLabel));
-    const showStatus = Boolean(statusLabel) && (isRetry || !(showStream && stream?.kind === 'thinking'));
-    const statusSince = liveView?.phaseSince ?? liveView?.turnStartedAt;
-    streamNode.hidden = !showStream && !pendingTools.length && !showStatus;
+    // A subagent's calls run beside the turn; the worker's own unfiled call is named by the live line.
+    const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id && tool.session) ?? []) : [];
+    const rows = ctx.history.rows;
+    const tail = rows.at(-1);
+    const liveRow = tail?.kind === 'activity' && tail.live ? tail : undefined;
+    const phase = active && connected && current && liveView.status !== 'idle' ? threadLivePhase(liveView, liveRow?.running ? { label: liveRow.running, more: liveRow.runningMore ?? 0 } : undefined) : undefined;
+    // The turn's first stretch carries the clock once it is on screen; until then the live line does.
+    const headed = rows.some((row) => row.kind === 'activity' && row.turn?.current && row.turn.first);
+    const showStatus = !!phase?.line && !(phase.kind === 'working' && headed);
+    const statusLabel = showStatus ? phase?.label : undefined;
+    const isRetry = phase?.kind === 'operation' && /retry|error|fail/i.test(phase.label);
+    const statusMore = phase?.more ?? 0;
+    const statusSince = !headed ? liveView?.turnStartedAt : undefined;
+    const holding = active && connected && current && liveView.status !== 'idle';
+    const thinkingNow = holding && showStream && stream?.kind === 'thinking' ? stream : undefined;
+    if (!holding) thoughts = [];
+    if (thinkingNow) {
+      const known = thoughts.find((thought) => thought.since === thinkingNow.since);
+      if (known) known.text = thinkingNow.text;
+      else thoughts.push({ since: thinkingNow.since, text: thinkingNow.text });
+    }
+    for (const thought of thoughts) if (thought.since !== thinkingNow?.since) thought.done = true;
+    thoughts = thoughts.filter((thought) => !thought.done || (thought.text.trim() && !landed(thought.text)));
+    const settled = ctx.viewPrefs().thinking === 'hidden' ? [] : thoughts.filter((thought) => thought.done);
+    streamNode.hidden = !showStream && !pendingTools.length && !showStatus && !settled.length;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
     const shared = ctx.opts.sharedView;
     const prefs = ctx.viewPrefs();
+    // Running work shows its steps in either Work setting, so the thought being written opens as it streams
+    // (and settles to a folded "Thought" line, as Thinking says) unless Thinking is hidden.
     const thinkingHidden = prefs.thinking === 'hidden';
-    // Folded work keeps the thought it's on to one line as well, until it's opened.
-    const folded = prefs.work === 'fold';
     const occurrences = new Map<string, number>();
     const pendingKeys = shared
       ? pendingTools.map((tool) => {
@@ -48,11 +82,11 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         })
       : [];
     const structureKey = JSON.stringify([
+      settled.map((thought) => thought.since),
       showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined,
       shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]),
-      showStatus ? [statusLabel, isRetry, statusSince] : undefined,
+      showStatus ? [statusLabel, isRetry, statusSince, statusMore] : undefined,
       thinkingHidden,
-      folded,
     ]);
     const textKey = showStream && stream ? `${stream.kind}:${stream.text}` : '';
     const renderLiveMarkdown = (textVal: string, msgId: string) => {
@@ -75,17 +109,31 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         if (shared) node.dataset.liveKey = key;
         children.push(node);
       };
+      for (const thought of settled) {
+        const key = `live-thought:${thought.since}`;
+        keepLive(key, () => {
+          const label = 'Thought';
+          const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-thought-label', {}, label), chevron());
+          const details = h('details.wt-thinking.wt-live-thinking', { 'data-disclosure': key, 'data-settled': '' }, summary, h('div.wt-thinking-text', {}, renderLiveMarkdown(thought.text, `thinking:${thought.since}`)));
+          details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${label}`));
+          return setDisclosureOpen(details, userToggles.get(key) ?? (prefs.thinking === 'open' && !shared));
+        });
+      }
       if (showStream && stream) {
         if (stream.kind === 'text') {
           keepLive(`text:${stream.messageId ?? stream.since}`, () => h('div.wt-live-text', {}, renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since))));
         } else {
           const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-          keepLive(`thinking:${stream.since}:${thinkingHidden}:${folded}`, () =>
-            h(
-              'details.wt-thinking.wt-live-thinking',
-              { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
-              h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
-              thinkingHidden ? null : h('div.wt-thinking-text', {}, renderLiveMarkdown(stream.text, `thinking:${stream.since}`)),
+          const key = `live-thought:${stream.since}`;
+          keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
+            setDisclosureOpen(
+              h(
+                'details.wt-thinking.wt-live-thinking',
+                { class: thinkingHidden ? 'is-textless' : '', ...(thinkingHidden ? {} : { 'data-disclosure': key }) },
+                h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
+                thinkingHidden ? null : h('div.wt-thinking-text', {}, renderLiveMarkdown(stream.text, `thinking:${stream.since}`)),
+              ),
+              !thinkingHidden && (userToggles.get(key) ?? !shared),
             ),
           );
         }
@@ -112,9 +160,18 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
       if (showStatus && statusLabel) {
-        const timeEl = statusSince !== undefined ? h('span.wt-live-time', { 'data-since': statusSince }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - statusSince)) : null;
-        keepLive(`status:${statusLabel}:${isRetry}:${statusSince ?? ''}`, () =>
-          h('div.wt-live-status', { role: 'status', class: isRetry ? 'is-retry' : '' }, h('span.wt-live-glyph', { 'aria-hidden': 'true' }, '✳'), h('span.wt-live-label.wt-shimmer', {}, statusLabel), timeEl),
+        const timeEl = statusSince !== undefined ? h('span.wt-live-time.wt-turn-time', { 'data-since': statusSince, 'aria-hidden': 'true' }, turnDuration(Date.now() - (liveView?.skew ?? 0) - statusSince)) : null;
+        const label = phase?.kind === 'working' && timeEl ? [h('span.wt-live-label.wt-shimmer', {}, 'Working for '), timeEl] : [h('span.wt-live-label.wt-shimmer', {}, statusLabel), timeEl];
+        keepLive(`status:${statusLabel}:${isRetry}:${statusSince ?? ''}:${statusMore}`, () =>
+          h(
+            'div.wt-live-status',
+            { class: isRetry ? 'is-retry' : '' },
+            h('span.wt-live-glyph', { 'aria-hidden': 'true' }, '✳'),
+            // Phase changes are announced; the clock beside them is not.
+            h('span.wt-live-phase', { role: 'status', 'aria-live': 'polite' }, ...label.slice(0, 1)),
+            ...label.slice(1),
+            statusMore ? h('span.wt-live-more', {}, `+${statusMore} running`) : null,
+          ),
         );
       }
       if (existing) {
@@ -134,7 +191,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         const textWrap = streamNode.querySelector<HTMLElement>('.wt-live-text');
         if (textWrap) textWrap.replaceChildren(renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since)));
       } else {
-        const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
+        const body = streamNode.querySelector<HTMLElement>('.wt-live-thinking:not([data-settled]) > .wt-thinking-text');
         if (body) body.replaceChildren(renderLiveMarkdown(stream.text, `thinking:${stream.since}`));
       }
     }
@@ -155,8 +212,8 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     }
     for (const el of streamNode.querySelectorAll<HTMLElement>('.wt-live-time[data-since]')) {
       const since = Number(el.dataset.since);
-      const elapsed = thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - since);
-      const text = el.classList.contains('wt-thought-duration') ? `for ${elapsed}` : elapsed;
+      const ms = Date.now() - (liveView?.skew ?? 0) - since;
+      const text = el.classList.contains('wt-thought-duration') ? `for ${thinkingSeconds(ms)}` : el.classList.contains('wt-turn-time') ? turnDuration(ms) : thinkingSeconds(ms);
       if (el.textContent !== text) el.textContent = text;
     }
   };

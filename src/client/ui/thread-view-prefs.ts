@@ -17,7 +17,7 @@ export interface ThreadViewPrefs {
   font: (typeof THREAD_FONTS)[number];
   spacing: (typeof THREAD_SPACINGS)[number];
   width: (typeof THREAD_WIDTHS)[number];
-  /** Whether the tool calls and thoughts between assistant messages show each step or fold into one line. */
+  /** Whether the tool calls and thoughts between assistant messages show each step, or fold under their turn's line once finished. */
   work: (typeof THREAD_WORK)[number];
   /** Whether Droid's grouped Script steps show as one collapsible top-level statement or as individual tool calls. */
   steps: (typeof THREAD_STEPS)[number];
@@ -25,7 +25,7 @@ export interface ThreadViewPrefs {
   thinking: (typeof THREAD_THINKING)[number];
 }
 
-export const THREAD_VIEW_DEFAULTS: Readonly<ThreadViewPrefs> = Object.freeze({ textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'steps', steps: 'statements', tools: 'folded', thinking: 'folded' });
+export const THREAD_VIEW_DEFAULTS: Readonly<ThreadViewPrefs> = Object.freeze({ textSize: 'md', font: 'sans', spacing: 'default', width: 'default', work: 'fold', steps: 'statements', tools: 'folded', thinking: 'folded' });
 
 const OPTIONS: PrefOptions<ThreadViewPrefs> = {
   textSize: THREAD_TEXT_SIZES,

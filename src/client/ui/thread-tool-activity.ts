@@ -491,14 +491,12 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
   node.classList.add('activity');
   const blocks = new Map(row.blocks.map((block) => [block.id, block] as const));
   const actions = new Map(row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((action) => [action.id, { action, block }] as const) : [])));
-  let working = false;
   const rowLive = row.live && !asking;
 
   const toolNodes = (id: string, nested: boolean): HTMLElement[] => {
     const found = actions.get(id);
     if (!found) return [];
     const { action, block } = found;
-    if (action.state === 'working') working = true;
     const entry = loaded.get(action.id);
     const card = action.card ?? block.card;
     if (ctx.flatTools && card === 'change' && (action.changes?.length ?? 0) > 1) {
@@ -586,6 +584,5 @@ export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded
     }
   }
 
-  if (rowLive && !working && row.running && row.running !== row.label) node.append(h('p.wt-running', { role: 'status' }, row.running));
   return node;
 }

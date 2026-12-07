@@ -1,10 +1,10 @@
 import { type ThreadFileText, toolLeaf as leaf } from './thread-diff.js';
 import { activityLabel, activitySegments, activityState, activityStepSegments } from './thread-presentation/activity.js';
-import { clip } from './thread-presentation/format.js';
-import { cardKindFor, modelAction, threadAction } from './thread-presentation/tool-actions.js';
+import { baseName, clip, distinctNames } from './thread-presentation/format.js';
+import { cardKindFor, doingLabel, modelAction, threadAction } from './thread-presentation/tool-actions.js';
 import { argumentsOf, bookkeeping } from './thread-presentation/tool-entry.js';
 import { lateResults, ownerCancellations, scriptChildren, scriptFailureCause } from './thread-presentation/tool-results.js';
-import { closeChangeFiles, notice } from './thread-presentation/turns.js';
+import { annotateTurns, closeChangeFiles, notice } from './thread-presentation/turns.js';
 import type { ActivePlan, PlanStep, ThreadAction, ThreadBlock, ThreadCardKind, ThreadRow } from './thread-presentation/types.js';
 import { todoItems } from './todos.js';
 import type { ThreadEntry } from './worker-thread.js';
@@ -35,6 +35,8 @@ export {
   type ThreadSegment,
   type ThreadToolGroup,
   type ThreadToolIcon,
+  type ThreadTurnEdit,
+  type ThreadTurnFold,
 } from './thread-presentation/types.js';
 
 function threadPlan(text: string): PlanStep[] {
@@ -84,6 +86,23 @@ export function latestThreadPlan(entries: readonly ThreadEntry[], busy: boolean)
     allDone,
     stale,
   };
+}
+
+/**
+ * What the newest foreground call of a live stretch is doing, and how many others run beside it. A
+ * Script that is running its own calls gives way to them. Files with one name are told apart by folder.
+ */
+function runningNow(actions: readonly ThreadAction[]): { running: string; more: number } | undefined {
+  const working = actions.filter((action) => action.state === 'working');
+  const calls = working.filter((action) => action.category !== 'script');
+  const shown = calls.length ? calls : working;
+  const newest = shown.at(-1);
+  if (!newest) return undefined;
+  const paths = shown.map((action) => action.paths[0] ?? '');
+  const names = distinctNames(paths.map((path, i) => path || `${i}`));
+  const index = shown.length - 1;
+  const file = paths[index] && names[index] !== baseName(paths[index]) ? names[index] : undefined;
+  return { running: doingLabel(newest, file), more: shown.length - 1 };
 }
 
 export interface PresentOptions {
@@ -179,7 +198,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
     const cancelled = all.filter((a) => a.state === 'cancelled' && !a.causedBy).length;
     const noResult = all.filter((a) => a.state === 'incomplete').length;
     const status = [cancelled ? `${cancelled} cancelled` : '', noResult ? `${noResult} no result` : ''].filter(Boolean).join(' · ');
-    const running = live ? all.filter((a) => a.state === 'working').at(-1)?.title : undefined;
+    const now = live ? runningNow(all) : undefined;
     rows.push({
       kind: 'activity',
       id: `activity:${source[0].id}`,
@@ -194,7 +213,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
       live,
       open: false,
       ...(status ? { status } : {}),
-      ...(running ? { running } : {}),
+      ...(now ? { running: now.running, ...(now.more ? { runningMore: now.more } : {}) } : {}),
       failed: failed.map((a) => ({
         id: a.entry.id,
         title: a.title,
@@ -240,6 +259,7 @@ export function presentThread(entries: readonly ThreadEntry[], busy: boolean, op
   }
   flush(busy);
   closeChangeFiles(rows);
+  annotateTurns(rows, entries, busy);
   return rows;
 }
 

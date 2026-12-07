@@ -19,7 +19,12 @@
 //   --timeout S     longest the turn may run (default 300)
 //   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env)
 //   --keep          leave a hired worker at its desk
-//   --open-live     open the running stretch's fold once it appears (with "work":"fold")
+//   --open-live     open a settled stretch's fold while the turn still runs (with "work":"fold")
+//   --answer        answer each question the worker asks (AskUser) with its first choice, as the owner would
+//   --actions       once done, open the first file's Preview, then Send to Whiteboard, shooting each
+//   --stop-after S  press Stop once the turn has run S seconds
+//   --reduced-motion  emulate prefers-reduced-motion: reduce
+//   --local JSON    localStorage keys for this run, e.g. '{"droid-office.companion-appearance":"{\"theme\":\"neo-tokyo\"}"}'
 //
 // Writes <out>/live-NN.png each time what the Thread shows changes, <out>/done-<size>.png,
 // <out>/samples.jsonl (one snapshot per sample: rows, fold labels, open state, live stream) and
@@ -51,6 +56,11 @@ const { values: o, positionals } = parseArgs({
     out: { type: 'string' },
     keep: { type: 'boolean', default: false },
     'open-live': { type: 'boolean', default: false },
+    answer: { type: 'boolean', default: false },
+    actions: { type: 'boolean', default: false },
+    'stop-after': { type: 'string' },
+    'reduced-motion': { type: 'boolean', default: false },
+    local: { type: 'string', default: '{}' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -59,7 +69,7 @@ if (o.help || !dir) {
   console.log(
     readFileSync(new URL(import.meta.url), 'utf8')
       .split('\n')
-      .slice(1, 27)
+      .slice(1, 32)
       .map((l) => l.replace(/^\/\/ ?/, ''))
       .join('\n'),
   );
@@ -99,11 +109,13 @@ if (!exe) throw new Error('no headless shell: run `node bin/droid-office.js brow
 const { chromium } = await import(pathToFileURL(path.join(repo, 'node_modules/playwright-core/index.mjs')).href);
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 const [width, height] = sizes[0];
-const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ...(o['reduced-motion'] ? { reducedMotion: 'reduce' } : {}) });
 const storagePath = path.join(dir, 'local-storage.json');
-const storage = existsSync(storagePath) ? JSON.parse(readFileSync(storagePath, 'utf8')) : {};
+const storage = { ...(existsSync(storagePath) ? JSON.parse(readFileSync(storagePath, 'utf8')) : {}), ...JSON.parse(o.local) };
 await context.addInitScript(
   ([d, v]) => {
+    // Sandboxed frames (Whiteboard cards) have no storage: only the page itself takes the settings.
+    if (window !== window.top) return;
     if (sessionStorage.getItem('thread-run.loaded')) return;
     for (const [k, val] of Object.entries(d)) localStorage.setItem(k, val);
     let prefs = {};
@@ -138,19 +150,27 @@ const snapshot = () =>
     const rows = [...root.querySelectorAll('.wt-list > .wt-entry:not(.wt-stream)')]
       .filter((e) => !e.hidden)
       .map((e) => {
+        const edits = e.querySelector(':scope > .wt-edits');
         if (e.dataset.entry?.startsWith('activity:')) {
-          const fold = e.querySelector(':scope > details.wt-activity');
-          const label = fold?.querySelector(':scope > summary .wt-fold-label');
+          // The turn line: a settled stretch's fold ("Worked for 23s"), or the running turn's "Working for 12s" over its steps.
+          const fold = e.querySelector(':scope > details.wt-turn-fold');
+          const head = e.querySelector(':scope > .wt-turn-head');
           return {
             kind: 'activity',
-            fold: fold ? { label: flat(label), live: !!label?.classList.contains('is-shimmer'), open: fold.open } : null,
-            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary, .wt-running')].filter(shown).map(flat),
+            fold: fold
+              ? { label: flat(fold.querySelector(':scope > summary .wt-turn-label')), live: false, open: fold.open }
+              : head
+                ? { label: flat(head), live: !!head.querySelector('.wt-turn-clock') || flat(head) === 'Working', open: true }
+                : null,
+            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary')].filter(shown).map(flat),
+            ...(edits ? { edits: flat(edits) } : {}),
           };
         }
-        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e) };
+        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e), ...(edits ? { edits: flat(edits) } : {}) };
       });
     const stream = root.querySelector('.wt-stream:not([hidden])');
-    return { rows, stream: stream ? { text: flat(stream), open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null };
+    const ask = document.querySelector(pane)?.querySelector('.dash-question-card');
+    return { rows, stream: stream ? { text: flat(stream), open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null, ...(ask && shown(ask) ? { ask: flat(ask) } : {}) };
   }, paneSelector);
 
 let hired;
@@ -257,16 +277,97 @@ try {
       last = key;
       const folds = (s.rows ?? []).filter((r) => r.fold).map((r) => r.fold);
       log(`t=${s.t}s ${s.status} rows=${s.rows?.length ?? 0} folds=${JSON.stringify(folds)} stream=${JSON.stringify(s.stream?.open ?? null)}`);
-      if (busy && shots < 12) {
+      if (busy && shots < 24) {
         await shot(`live-${String(++shots).padStart(2, '0')}`);
         proof.live.push({ t: s.t, folds, stream: s.stream, shot: `live-${String(shots).padStart(2, '0')}.png` });
       }
-      // --open-live: open the running fold the way the owner would, once, to check it stays open as it finishes.
-      if (o['open-live'] && proof.openedLive === undefined && folds.some((f) => f.live)) {
-        await page.locator(`${paneSelector} .worker-thread details.wt-activity:has(.wt-fold-label.is-shimmer) > summary`).last().click();
+      // --open-live: open a settled stretch's fold mid-turn the way the owner would, once, to check it stays open as the turn finishes.
+      if (o['open-live'] && proof.openedLive === undefined && busy && folds.some((f) => !f.live)) {
+        await page.locator(`${paneSelector} .worker-thread details.wt-turn-fold > summary`).last().click();
         proof.openedLive = s.t;
         log(`opened the live fold at t=${s.t}s`);
       }
+    }
+    // --stop-after: the owner presses Stop mid-turn.
+    if (o['stop-after'] && proof.stopped === undefined && busy && s.t >= Number(o['stop-after'])) {
+      await page.locator(`${paneSelector} .wt-stop`).first().click();
+      proof.stopped = s.t;
+      log(`pressed Stop at t=${s.t}s`);
+    }
+    // --answer, Native Thread: the daemon's AskUser card in the Thread, one question per step, then Submit.
+    const option = page.locator(`${paneSelector} .wt-prompt-option:enabled`).first();
+    if (o.answer && /needs/.test(s.status) && (await option.count()) && (await option.isVisible())) {
+      const n = String((proof.asks ??= []).length + 1).padStart(2, '0');
+      await shot(`ask-${n}-card`);
+      for (let step = 0; step < 8; step++) {
+        const group = page.locator(`${paneSelector} .wt-prompt-options`).first();
+        const question = (await group.getAttribute('aria-label').catch(() => '')) ?? '';
+        const first = group.locator('.wt-prompt-option:enabled').first();
+        const picked = (
+          await first
+            .locator('strong')
+            .innerText()
+            .catch(() => '')
+        ).trim();
+        await first.click();
+        await sleep(400);
+        await shot(`ask-${n}-step-${step + 1}`);
+        proof.asks.push({ t: s.t, question, answer: picked });
+        log(`answered "${question}" with "${picked}"`);
+        const submit = page.locator(`${paneSelector} .wt-prompt-submit:not([hidden]):enabled`).first();
+        if (await submit.count()) {
+          await submit.click();
+          log('submitted the answers');
+          break;
+        }
+        await page.locator(`${paneSelector} .wt-prompt-next:not([hidden])`).first().click();
+        await sleep(400);
+      }
+      await sleep(1500);
+      await shot(`ask-${n}-sent`);
+    }
+    // --answer, terminal workers: the pane's question card and its Answer questions window.
+    const card = page.locator(`${paneSelector} .dash-question-card button.btn.accent:enabled`).first();
+    if (o.answer && /needs/.test(s.status) && (await card.count()) && /Answer questions|Review answers/.test(await card.innerText())) {
+      const n = String((proof.asks ??= []).length + 1).padStart(2, '0');
+      await shot(`ask-${n}-card`);
+      await card.click();
+      const dialog = page.locator('[role=dialog][aria-label="Answer questions"]').last();
+      await dialog.waitFor({ timeout: 10_000 });
+      // Each question in a questionnaire, then its review, until the window closes or stops moving on.
+      for (let step = 0; step < 8 && (await dialog.isVisible()); step++) {
+        await sleep(600);
+        const question = (
+          await dialog
+            .locator('.qw-question')
+            .innerText()
+            .catch(() => '')
+        ).trim();
+        const choice = dialog.locator('label.qw-choice').first();
+        const picked = (await choice.count()) ? (await choice.locator('.qw-choice-copy > span').first().innerText()).trim() : null;
+        if (picked) await choice.click();
+        await sleep(500);
+        await shot(`ask-${n}-dialog-${step + 1}`);
+        proof.asks.push({ t: s.t, question, answer: picked ?? 'Submit answers' });
+        log(`answered "${question}" with "${picked ?? 'Submit answers'}"`);
+        await dialog.locator('button[type=submit]').click();
+        const moved = await page
+          .waitForFunction(
+            ([q]) => {
+              const d = [...document.querySelectorAll('[role=dialog][aria-label="Answer questions"]')].at(-1);
+              return !d || d.querySelector('.qw-question')?.textContent?.trim() !== q;
+            },
+            [question],
+            { timeout: 20_000 },
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        if (!moved) break;
+      }
+      if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Back to thread' }).click();
+      await shot(`ask-${n}-sent`);
     }
     if (/exited|asleep/.test(s.status) && !o.worker) throw new Error(`the worker went ${s.status} at t=${s.t}s (open its Raw TTY in the office; see samples.jsonl)`);
     if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) {
@@ -282,6 +383,61 @@ try {
     await page.setViewportSize({ width: w, height: h });
     await sleep(400);
     await shot(`done-${w}x${h}`);
+    // A transcript taller than the pane gets a second shot from its top, where the prompt and the first turn are.
+    const scroll = page.locator(`${paneSelector} .worker-thread .wt-scroll`).first();
+    const end = await scroll.evaluate((el) => (el.scrollHeight > el.clientHeight + 4 ? el.scrollTop : null)).catch(() => null);
+    if (end !== null) {
+      await scroll.evaluate((el) => el.scrollTo({ top: 0 }));
+      await sleep(400);
+      await shot(`done-${w}x${h}-top`);
+      await scroll.evaluate((el, top) => el.scrollTo({ top }), end);
+      await sleep(200);
+    }
+  }
+  // "Files edited (N)": its first link should open the fold holding that change and the change itself.
+  const edit = page.locator(`${paneSelector} .worker-thread .wt-edit-link`).first();
+  if (await edit.count()) {
+    await edit.click();
+    await sleep(500);
+    proof.editOpened = await page.evaluate((pane) => {
+      const root = document.querySelector(`${pane} .worker-thread`);
+      return {
+        folds: [...(root?.querySelectorAll('details.wt-turn-fold') ?? [])].map((d) => d.open),
+        changes: [...(root?.querySelectorAll('.wt-tr.is-open[data-disclosure^="change:"]') ?? [])].filter((el) => !el.closest('.wt-turn-pinned')).length,
+        focused: document.activeElement?.classList.contains('wt-tr-trigger') ?? false,
+      };
+    }, paneSelector);
+    log(`opened the first edited file: ${JSON.stringify(proof.editOpened)}`);
+    await shot('done-edit-opened');
+  }
+  // --actions: a deliverable's Preview, then Send to Whiteboard, as the owner would click them.
+  if (o.actions) {
+    const preview = page.locator(`${paneSelector} .worker-thread .wt-change-preview`).first();
+    if (await preview.count()) {
+      await preview.scrollIntoViewIfNeeded();
+      await preview.click();
+      await sleep(1200);
+      proof.preview = await page.evaluate(() => [...document.querySelectorAll('[role=dialog]')].map((d) => d.getAttribute('aria-label') ?? d.querySelector('h2')?.textContent ?? '').filter(Boolean));
+      log(`preview opened: ${JSON.stringify(proof.preview)}`);
+      await shot('action-preview');
+      await page.keyboard.press('Escape');
+      await sleep(400);
+    } else log('no deliverable to preview');
+    const board = page.locator(`${paneSelector} .worker-thread .wt-change-board`).first();
+    if (await board.count()) {
+      await board.scrollIntoViewIfNeeded();
+      await board.click();
+      await sleep(2500);
+      proof.whiteboard = await page.evaluate(() => ({
+        dialogs: [...document.querySelectorAll('[role=dialog]')].map((d) => d.getAttribute('aria-label') ?? '').filter(Boolean),
+        toasts: [...document.querySelectorAll('.toast')].map((t) => t.textContent?.trim()).filter(Boolean),
+        boardPane: !!document.querySelector('[data-pane="whiteboard"], .dash-pane.whiteboard, .wb-root, .whiteboard'),
+      }));
+      log(`sent to the Whiteboard: ${JSON.stringify(proof.whiteboard)}`);
+      await shot('action-whiteboard');
+      await page.keyboard.press('Escape');
+      await sleep(400);
+    } else log('no deliverable to send to the Whiteboard');
   }
 } catch (err) {
   code = 1;

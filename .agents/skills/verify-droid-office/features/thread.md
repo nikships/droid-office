@@ -4,10 +4,10 @@ A worker's Thread reads its conversation as messages, and the tool calls and thi
 
 ## Sub-features
 
-- `thread-live` shows a running turn as it happens: the live thought, pending tools and the current stretch of work.
-- `thread-fold` with "Work between replies" set to "Fold into one line", folds each stretch into one line, running work included, whose label says what it is doing ("Running 3 commands · Reading a file") and turns past tense when it ends.
-- `thread-steps` with "Show each step" (the default), shows each tool row and thought.
-- `thread-done` shows the finished turn at 1440×900 and 1024×700.
+- `thread-live` shows a running turn as it happens: the turn line ("Working for 12s"), its steps, and one live line under the transcript saying what it is on now ("Running ls notes", "Writing the reply").
+- `thread-fold` with "Work between replies" set to "Fold finished work" (the default), folds each settled stretch in place under its turn line ("Worked for 23s ›", "Work details ›"); failures, handoffs and files to preview stay below the shut fold, and "Files edited (N)" sits beside the answer. See [docs/companion-thread.md](../../../../docs/companion-thread.md).
+- `thread-steps` with "Show each step", shows each tool row and thought.
+- `thread-done` shows the finished turn at 1440×900 and 1024×700. The web companion always runs full screen; the phone is the Android app, not a narrow web view.
 
 ## How to get to it (user POV)
 
@@ -22,9 +22,15 @@ Preconditions:
 - Launch with `scripts/launch.sh --companion` (skips the 3D scene). `start.sh` signs the clone's Droid in with the office's Factory key, so hires run as the owner with no extra setup.
 - The default hire uses native Factory Haiku 5.5, else DroidProxy Haiku 5.5, else DroidProxy GPT 6 Luna (the owner can hide native models in Settings → Models), and edits no files.
 
-- **Live and finished turn.** `node .agents/skills/verify-droid-office/scripts/thread.mjs "$RUN" --view '{"work":"fold"}'`. Exit code `0`. The transcript prints one line each time the Thread changes (`t=12s working rows=2 folds=[{"label":"Running 2 commands","live":true,"open":false}]`), `$EVIDENCE/thread/live-NN.png` shows each change, `done-1440x900.png` and `done-1024x700.png` the end, and `samples.jsonl` holds every snapshot. The worker it hired is sent home.
-- **Opened while running.** Add `--open-live`: the driver opens the running fold once it appears; later samples must keep `"open":true` through the turn's end.
-- **Default view.** `--view '{"work":"steps"}'` (or no `--view` with the owner's saved settings) shows the step rows; `folds` stays empty.
+- **Live and finished turn.** `node .agents/skills/verify-droid-office/scripts/thread.mjs "$RUN" --view '{"work":"fold"}'`. Exit code `0`. The transcript prints one line each time the Thread changes (`t=12s working rows=2 folds=[{"label":"Working for 12s","live":true,"open":true}]`, settling to `{"label":"Worked for 23s","live":false,"open":false}`), `$EVIDENCE/thread/live-NN.png` shows each change, `done-1440x900.png` and `done-1024x700.png` the end, `done-WxH-top.png` the top of a transcript taller than the pane, and `samples.jsonl` holds every snapshot. The worker it hired is sent home.
+- **Opened while running.** Add `--open-live`: the driver opens a settled stretch's fold while the turn still runs (a prompt whose reply comes between two stretches of work); later samples must keep `"open":true` through the turn's end.
+- **Each step.** `--view '{"work":"steps"}'` shows the step rows; `folds` holds only the turn line over the first stretch.
+- **Files edited.** A prompt that writes a file adds `"edits":"Files edited (1) hello.md"` to the row holding the answer.
+- **Every Thread setting on one turn.** Hire with `--keep`, then rerun with `--worker <id> --view '…'` per setting (`{"work":"steps"}`, `{"thinking":"open"}`, `{"thinking":"hidden"}`, `{"tools":"open"}`, `{"steps":"calls"}`, text size, spacing, width and font): each rerun only reads the finished Thread, so it costs no model time.
+- **Questions.** `--answer` answers each AskUser question through the pane's question card and **Answer questions** window with its first choice: `ask-NN-card.png`, `ask-NN-dialog-N.png` per question and review, `ask-NN-sent.png`, and `proof.asks`. The turn clock stops while the worker waits.
+- **Deliverables.** `--actions` opens the first created file's **Preview** (`action-preview.png`), then **Send to Whiteboard** (`action-whiteboard.png`, the new card open, and `proof.whiteboard.toasts`).
+- **Stop.** `--stop-after 10` presses the composer's Stop 10 s in; the turn settles to `Stopped after …` (or `Stopped`).
+- **Appearance and motion.** `--local '{"droid-office.companion-appearance":"{\"theme\":\"neo-tokyo\"}"}'` sets an artwork theme for the run; `--reduced-motion` emulates the OS setting.
 - **Another task or worker.** `--prompt "…"` gives the hire a different task; `--worker <id>` samples a worker that already exists (no hire, nothing sent home).
 
 ## Gotchas

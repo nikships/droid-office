@@ -99,7 +99,7 @@ function wireDisclosure(root: HTMLElement, trigger: HTMLButtonElement, content: 
 export interface SummaryGroupOptions extends DisclosureState {
   action: string;
   details: string;
-  /** Shimmers the label while the group is still working. */
+  /** The group is still working: it follows its newest row. */
   live: boolean;
   lead?: Node | null;
   headerEnd?: Node | null;
@@ -116,7 +116,7 @@ export function summaryGroup(opts: SummaryGroupOptions): HTMLElement {
     'button.wt-sg-trigger',
     { type: 'button', 'data-transcript-row': 'true' },
     opts.lead ? h('span.wt-sg-lead', {}, opts.lead) : null,
-    h('span.wt-sg-label', { class: opts.live ? 'is-shimmer' : '', title: label }, h('span.wt-sg-action', {}, opts.action), opts.details ? ' ' : null, opts.details ? h('span.wt-sg-details', {}, opts.details) : null),
+    h('span.wt-sg-label', { title: label }, h('span.wt-sg-action', {}, opts.action), opts.details ? ' ' : null, opts.details ? h('span.wt-sg-details', {}, opts.details) : null),
     h('span.wt-caret', { 'aria-hidden': 'true' }, toolGlyph('chevronDown', 12)),
     opts.headerEnd ? h('span.wt-sg-end', {}, opts.headerEnd) : null,
   );
@@ -187,8 +187,8 @@ export function toolRow(opts: ToolRowOptions): HTMLElement {
     'button.wt-tr-trigger',
     { type: 'button', disabled: !interactive && !opts.onActivate, ...(interactive || opts.onActivate ? {} : { tabindex: -1 }) },
     opts.icon ? h('span.wt-tr-icon', {}, toolGlyph(opts.icon, 14)) : null,
-    opts.verb ? h('span.wt-tr-verb', { class: opts.state === 'working' && !opts.subject ? 'is-shimmer' : '' }, opts.verb) : null,
-    titleEl ? (opts.state === 'working' && !opts.chip ? (titleEl.classList.add('is-shimmer'), titleEl) : titleEl) : null,
+    opts.verb ? h('span.wt-tr-verb', {}, opts.verb) : null,
+    titleEl,
     opts.inlineSubtitle ?? null,
     interactive ? h('span.wt-caret', { 'aria-hidden': 'true' }, toolGlyph('chevronDown', 12)) : null,
   );

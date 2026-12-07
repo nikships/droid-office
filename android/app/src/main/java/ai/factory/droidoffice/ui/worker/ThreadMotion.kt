@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,17 +210,31 @@ internal fun ThinkingBlock(
 
 private val RETRY_PATTERN = Regex("retry|error|fail", RegexOption.IGNORE_CASE)
 
-/** Live model activity row at the bottom of the transcript ("Thinking…", "Executing…", "Retrying model request…"). */
+/**
+ * The turn's one live phase at the bottom of the transcript ("Reading package.json", "Thinking",
+ * "Compacting conversation", "Retrying…"), with "+2 running" when calls run beside it. Before the
+ * turn's line is on screen it carries the clock ([since]): plain work reads "Working for 12s".
+ * TalkBack hears the phase change, never the clock.
+ */
 @Composable
-internal fun LiveStatusRow(label: String, modifier: Modifier = Modifier) {
-    val isRetry = RETRY_PATTERN.containsMatchIn(label)
+internal fun LiveStatusRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    more: Int = 0,
+    /** A real operation (sign-in, compaction, a retry): only those can read as a retry. */
+    operation: Boolean = true,
+    working: Boolean = false,
+    since: Long? = null,
+) {
+    val isRetry = operation && RETRY_PATTERN.containsMatchIn(label)
     val sweep = rememberSweep(ThreadMotion.THINKING_SHIMMER_MS)
     val spin = rememberSweep(3_200)
     val glyphColor = if (isRetry) Color(0xFFE5A93C) else MaterialTheme.colorScheme.primary
     val baseColor = if (isRetry) Color(0xFFE5A93C).copy(alpha = 0.6f) else ThreadPalette.ToolLabel
     val highlightColor = if (isRetry) Color(0xFFE5A93C) else ThreadPalette.Text
+    val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = baseColor, fontFeatureSettings = "tnum")
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = label }.tagged(Tags.Worker.THREAD_STATUS).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -227,11 +243,24 @@ internal fun LiveStatusRow(label: String, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(end = 8.dp).graphicsLayer { rotationZ = spin.value * 360f },
         )
         Text(
-            label,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = baseColor),
+            if (working && since != null) "Working for " else label,
+            style = style,
             maxLines = 1,
-            modifier = Modifier.shimmer(sweep, highlightColor, baseColor, span = 4f),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }.shimmer(sweep, highlightColor, baseColor, span = 4f),
         )
+        if (since != null) {
+            if (!working) Spacer(Modifier.width(6.dp))
+            TurnClock(since, style.copy(color = ThreadPalette.TextTertiary))
+        }
+        if (more > 0) {
+            Text(
+                "+$more running",
+                style = style.copy(color = ThreadPalette.TextTertiary),
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp).tagged(Tags.Worker.THREAD_STATUS_MORE),
+            )
+        }
     }
 }
 

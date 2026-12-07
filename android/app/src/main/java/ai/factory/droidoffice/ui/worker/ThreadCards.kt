@@ -15,7 +15,11 @@ import ai.factory.droidoffice.core.ThreadFileChange
 import ai.factory.droidoffice.core.ThreadModelAction
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadSegment
+import ai.factory.droidoffice.core.ThreadTurnEdit
+import ai.factory.droidoffice.core.ThreadTurnFold
+import ai.factory.droidoffice.core.ThreadTurnLine
 import ai.factory.droidoffice.core.ThreadView
+import ai.factory.droidoffice.core.TurnOutcome
 import ai.factory.droidoffice.core.ToolCards
 import ai.factory.droidoffice.core.WorkerInfo
 import ai.factory.droidoffice.ui.components.Spinner
@@ -47,6 +51,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -69,6 +74,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -151,6 +157,8 @@ private class Cards(
     val live: ((String) -> ToolCards.Live?)?,
     val livePhaseSince: Long?,
     val groupToolSteps: Boolean,
+    /** When the running turn started, in this phone's time; null while its clock must not tick. */
+    val turnSince: Long?,
 )
 
 /**
@@ -174,11 +182,14 @@ internal fun Activity(
     live: ((String) -> ToolCards.Live?)? = null,
     livePhaseSince: Long? = null,
     groupToolSteps: Boolean = true,
+    turnSince: Long? = null,
+    onRevealEdit: (ThreadTurnEdit) -> Unit = {},
 ) {
     val first = a.id.removePrefix("activity:")
-    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onToggleActivity, onFlip, live, livePhaseSince, groupToolSteps)
+    val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onToggleActivity, onFlip, live, livePhaseSince, groupToolSteps, turnSince)
     Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
         if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
+        if (a.edits.isNotEmpty()) TurnEdits(first, a.edits, floorDir, onRevealEdit)
     }
 }
 
@@ -189,7 +200,10 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
         a.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { b -> b.actions.map { it.id to (b to it) } }.toMap()
     }
     val segments = if (c.groupToolSteps && a.stepSegments.isNotEmpty()) a.stepSegments else a.segments
-    if (ThreadView.shouldFoldActivity(segments, c.groupToolSteps)) {
+    val turn = a.turn
+    if (turn != null) {
+        TurnStretch(a, turn, segments, blocks, actions, c)
+    } else if (ThreadView.shouldFoldActivity(segments, c.groupToolSteps)) {
         val first = a.id.removePrefix("activity:")
         val (verb, rest) = ToolCards.splitSummary(a.label.ifBlank { "Thought" })
         val hasPending = actions.keys.any { c.live?.invoke(it)?.waitingPermission == true }
@@ -231,6 +245,114 @@ private fun Segments(a: ThreadRow.Activity, c: Cards) {
         }
     } else {
         SegmentList(segments, blocks, actions, c)
+    }
+}
+
+/**
+ * A stretch of work as part of its turn: finished, it folds under its turn line ("Worked for 23s ›")
+ * with its failures, handoffs and files to preview still showing below while shut; running, or with a
+ * question waiting in it, its steps show, under the line when it is the turn's first stretch.
+ */
+@Composable
+private fun TurnStretch(
+    a: ThreadRow.Activity,
+    turn: ThreadTurnFold,
+    segments: List<ThreadSegment>,
+    blocks: Map<String, ThreadBlock>,
+    actions: Map<String, Pair<ThreadBlock.Tools, ThreadModelAction>>,
+    c: Cards,
+) {
+    val first = a.id.removePrefix("activity:")
+    Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadTurn(first))) {
+        if (ThreadTurnLine.folds(a, c.asking)) {
+            val foldKey = ThreadTurnLine.key(a)
+            val isOpen = c.open[foldKey] == true
+            TurnLine(turn, first, c.turnSince, isOpen) { c.onFlip(foldKey, isOpen) }
+            Disclosed(isOpen) {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) { SegmentList(segments, blocks, actions, c) }
+            }
+            val pinned = remember(a) { ThreadTurnLine.pinned(a) }
+            if (!isOpen && pinned.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(top = 2.dp).tagged(Tags.Worker.threadTurnPinned(first))) {
+                    for ((b, act) in pinned) key(act.id) { Tool(b, act, c, nested = false) }
+                }
+            }
+        } else {
+            if (ThreadTurnLine.heads(a, c.asking)) TurnLine(turn, first, c.turnSince, isOpen = null, onToggle = null)
+            SegmentList(segments, blocks, actions, c)
+        }
+    }
+}
+
+/**
+ * The turn's line: muted words over a hairline, a chevron when there is work folded under it. On the
+ * running turn's first stretch it is "Working for 12s", only the time recomposing as it ticks.
+ */
+@Composable
+private fun TurnLine(turn: ThreadTurnFold, tagId: String, since: Long?, isOpen: Boolean?, onToggle: (() -> Unit)?) {
+    val rail = ThreadPalette.Border
+    val spoken = ThreadTurnLine.spoken(turn)
+    val style = toolStyle().copy(color = if (turn.outcome == TurnOutcome.Failed) ThreadPalette.Danger else ToolDetail, fontFeatureSettings = "tnum")
+    val toggle = if (isOpen != null && onToggle != null) {
+        Modifier.clip(Rounded4).disclosure(isOpen, onToggle).tagged(Tags.Worker.threadTurnToggle(tagId))
+            .semantics { contentDescription = "${if (isOpen) "Collapse" else "Expand"} $spoken" }
+            .heightIn(min = 48.dp)
+    } else Modifier.heightIn(min = DENSE_MIN)
+    Row(
+        Modifier.fillMaxWidth().then(toggle).drawBehind {
+            val y = size.height - 0.5.dp.toPx()
+            drawLine(rail, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+        }.padding(bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.weight(1f, fill = false).tagged(Tags.Worker.threadTurnLabel(tagId)), verticalAlignment = Alignment.CenterVertically) {
+            if (ThreadTurnLine.ticks(turn) && since != null) {
+                Text("Working for ", style = style, maxLines = 1)
+                TurnClock(since, style)
+            } else {
+                Text(ThreadTurnLine.label(turn, null), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (isOpen != null) Chevron(isOpen)
+    }
+}
+
+/** The running turn's time, moved on each second; TalkBack never hears it tick. */
+@Composable
+internal fun TurnClock(since: Long, style: TextStyle, modifier: Modifier = Modifier) {
+    var now by remember(since) { mutableLongStateOf(workerNowMillis()) }
+    LaunchedEffect(since) {
+        while (true) {
+            now = workerNowMillis()
+            delay(1_000 - (now - since).mod(1_000L))
+        }
+    }
+    Text(ThreadTurnLine.duration(now - since), style = style, maxLines = 1, modifier = modifier.clearAndSetSemantics { })
+}
+
+/** "Files edited (N)": each file a finished turn changed, opening its fold and its changes in place. */
+@Composable
+internal fun TurnEdits(holderId: String, edits: List<ThreadTurnEdit>, floorDir: String?, onOpen: (ThreadTurnEdit) -> Unit, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp, color = ToolDetail)
+    val link = LocalOfficeType.current.monoBody.copy(fontSize = 12.sp, lineHeight = 18.sp, color = ThreadPalette.Link)
+    FlowRow(
+        modifier.fillMaxWidth().padding(top = 4.dp).tagged(Tags.Worker.threadEdits(holderId)),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            Text("Files edited (${edits.size})", style = style, maxLines = 1)
+        }
+        edits.forEachIndexed { i, edit ->
+            val shown = ThreadView.workspacePath(edit.path, floorDir) ?: edit.path
+            Box(
+                Modifier.clip(Rounded4).clickable(role = Role.Button, onClickLabel = "Show the changes to $shown") { onOpen(edit) }
+                    .tagged(Tags.Worker.threadEdit(holderId, i + 1)).heightIn(min = 48.dp).padding(horizontal = 2.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(edit.name, style = link, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

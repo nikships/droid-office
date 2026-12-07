@@ -137,6 +137,7 @@ test('projects actual text, thinking, tool/error, attachment and nested todo rec
   assert.equal(tool.resultSeq, 5, 'the result came before the todo snapshot took seq 5');
   assert.equal(page.entries[5].text, '1. [completed] Inspect code\n2. [in progress] Fix bug\n3. [pending] Run tests');
   assert.equal(page.entries[6].text, 'Turn cancelled');
+  assert.equal(page.entries[6].at, Date.parse('2026-10-26T12:00:00Z'), 'an outcome without a timestamp ends with the record before it');
   assert.deepEqual(page.entries[7], { id: 'compaction:compact', role: 'system', kind: 'notice', name: 'compaction', text: 'Compacted', seq: 7 });
   assert.deepEqual(
     page.entries.map((entry) => entry.seq),
@@ -682,7 +683,7 @@ test('pages carry the presentation built over the whole window, so a group keeps
   assert.equal(row.id, 'activity:tool:call-0');
   assert.equal(row.label, 'Read 550 files');
   assert.equal(row.live, true);
-  assert.equal(row.running, 'Read file-549.ts');
+  assert.equal(row.running, 'Reading file-549.ts');
   assert.equal(latest.presentation?.rows.length, 1);
   const idle = await reader.read(source, undefined, false);
   assert.ok(idle.presentation?.rows[0].kind === 'activity' && idle.presentation.rows[0].state === 'incomplete');
@@ -959,4 +960,54 @@ test('nested Script calls record scriptId, stepId and stepText from Droid 1.25 s
       open: false,
     },
   ]);
+});
+
+test('parallel Scripts whose calls interleave keep one step each, in the order they started', async (t) => {
+  const call = (id: string, run: string, name: string, input: Record<string, unknown>, seen: number) => ({ type: 'tool_use', id, name, input, script_execution: { run_id: run, outer_tool_use_id: run, seen } });
+  const { reader, source } = await rig(t, [
+    text('prompt', 'Track the task and write the haiku', 'user'),
+    message('outer', 'assistant', [
+      { type: 'tool_use', id: 'script-1', name: 'Script', input: { script: '// Track the task and read package.json' } },
+      { type: 'tool_use', id: 'script-2', name: 'Script', input: { script: '// Create the haiku file and list the folder' } },
+    ]),
+    message(
+      'repl',
+      'assistant',
+      [
+        call('n1', 'script-2', 'Create', { file_path: '/repo/notes/haiku.md', content: '# Quiet Office\n' }, 0),
+        call('n2', 'script-1', 'TodoWrite', { todos: '1. [in_progress] Read package.json' }, 0),
+        call('n3', 'script-1', 'Read', { file_path: '/repo/package.json' }, 1),
+        call('n4', 'script-2', 'Execute', { command: 'ls notes' }, 1),
+      ],
+      {
+        visibility: 'user_only',
+        scriptCalls: {
+          n1: { site: 1, step: { offset: 0, text: 'Create the haiku file and list the folder' } },
+          n2: { site: 1, step: { offset: 0, text: 'Track the task and read package.json' } },
+          n3: { site: 2, step: { offset: 0, text: 'Track the task and read package.json' } },
+          n4: { site: 2, step: { offset: 0, text: 'Create the haiku file and list the folder' } },
+        },
+      },
+    ),
+    message(
+      'repl-res',
+      'user',
+      ['n1', 'n2', 'n3', 'n4'].map((id) => ({ type: 'tool_result', tool_use_id: id, content: 'ok' })),
+      { visibility: 'user_only' },
+    ),
+    message('outer-res', 'user', [
+      { type: 'tool_result', tool_use_id: 'script-1', content: '[Script completed]' },
+      { type: 'tool_result', tool_use_id: 'script-2', content: '[Script completed]' },
+    ]),
+  ]);
+  const page = await reader.read(source, undefined, false);
+  const activity = page.presentation?.rows.find((row) => row.kind === 'activity');
+  assert.ok(activity?.kind === 'activity');
+  assert.deepEqual(
+    activity.stepSegments?.map((segment) => (segment.kind === 'step' ? [segment.label, segment.actionIds] : [segment.kind])),
+    [
+      ['Create the haiku file and list the folder', ['tool:n1', 'tool:n4']],
+      ['Track the task and read package.json', ['tool:n3']],
+    ],
+  );
 });

@@ -86,15 +86,70 @@ data class ThreadLive(
 
     data class Rewind(val entryId: String, val since: Long)
 
+    /** The one thing a worker's foreground turn is doing now, as the Thread says it (`ThreadLivePhase`). */
+    data class Phase(
+        val kind: PhaseKind,
+        val label: String,
+        /** Other foreground calls running beside the one named ("+2 running"). */
+        val more: Int = 0,
+        /** False when another row owns it on the web: the decision card, the setup card, the growing reply or the live thought. */
+        val line: Boolean,
+    )
+
+    enum class PhaseKind { Blocked, Operation, Reply, Tool, Thinking, Working }
+
+    /** The live Activity row's running call ([ThreadRow.Activity.running]) and how many run beside it. */
+    data class Running(val label: String, val more: Int = 0)
+
+    /**
+     * The turn's primary live phase, by evidence, as `threadLivePhase` in src/shared/thread-live.ts: a
+     * request blocking on the owner wins, then a real operation (setup, sign-in, compaction, retry), then
+     * arriving reply text, then the running foreground call, then explicit reasoning, then plain work.
+     * Null when the turn is idle.
+     */
+    fun phase(running: Running? = null): Phase? {
+        val blocked = waiting?.kind ?: when {
+            prompt != null -> "other"
+            working == "waiting_for_tool_confirmation" -> "permission"
+            else -> null
+        }
+        if (blocked != null) return Phase(PhaseKind.Blocked, BLOCKED[blocked] ?: "Needs your input", line = false)
+        if (working == "idle") return null
+        if (setup?.running == true) return Phase(PhaseKind.Operation, "Setting up worktree", line = false)
+        if (working == "authenticating") return Phase(PhaseKind.Operation, "Authenticating", line = true)
+        if (working == "compacting_conversation") return Phase(PhaseKind.Operation, "Compacting conversation", line = true)
+        label?.takeIf { RETRY.containsMatchIn(it) }?.let { return Phase(PhaseKind.Operation, it, line = true) }
+        if (stream?.kind == "text" && stream.text.isNotBlank()) return Phase(PhaseKind.Reply, "Writing reply", line = false)
+        // Calls the conversation file doesn't hold yet; a subagent's own calls don't keep this turn busy.
+        val unfiled = tools.filter { it.id == null && it.session == null }
+        if (running != null) return Phase(PhaseKind.Tool, running.label, running.more + unfiled.size, line = true)
+        unfiled.lastOrNull()?.let { return Phase(PhaseKind.Tool, "Running ${toolName(it.name)}", unfiled.size - 1, line = true) }
+        val thought = stream?.kind == "thinking" && stream.text.isNotBlank()
+        if (thought || working == "thinking") return Phase(PhaseKind.Thinking, "Thinking", line = !thought)
+        // Streaming with no text yet is no reply: the model streams a call it is writing (a file, a command) the same way.
+        return Phase(PhaseKind.Working, "Working", line = true)
+    }
+
     companion object {
         /** Mirrors `liveStatus` in src/shared/thread-live.ts, handling `authenticating` cleanly. */
         fun liveStatus(working: String, waiting: Boolean = false): Status = when {
             waiting || working == "waiting_for_tool_confirmation" -> Status.Waiting
             working == "streaming_assistant_message" -> Status.Responding
             working == "compacting_conversation" -> Status.Compacting
-            working == "thinking" || working == "executing_tool" || working == "authenticating" -> Status.Pondering
+            working == "working" || working == "thinking" || working == "executing_tool" || working == "authenticating" -> Status.Pondering
             else -> Status.Idle
         }
+
+        private val BLOCKED = mapOf("permission" to "Needs approval", "question" to "Waiting for your answer", "spec" to "Awaiting review")
+        private val RETRY = Regex("retry|error|fail", RegexOption.IGNORE_CASE)
+        private val CAMEL = Regex("([a-z0-9])([A-Z])")
+        private val NON_WORD = Regex("[^a-zA-Z0-9]+")
+
+        /** A tool's name in words, as `threadToolName` in src/shared/thread-presentation/format.ts says it. */
+        fun toolName(name: String): String =
+            name.replace(CAMEL, "$1 $2").split(NON_WORD).filter { it.isNotEmpty() }
+                .joinToString(" ") { word -> word.replaceFirstChar { it.uppercaseChar() } }
+                .ifEmpty { name }
 
         fun of(e: JsonElement?): ThreadLive? {
             val o = e as? JsonObject ?: return null

@@ -222,6 +222,8 @@ export class DaemonSessionRuntime {
   private transientLabel?: string;
   private phaseSince: number;
   private hasWorked = false;
+  /** When the turn it's in started, its waits on the owner included: workingSince restarts after each wait. */
+  private turnSince?: number;
   private disposed = false;
   private reattaching = false;
   private sessionGen = 0;
@@ -357,7 +359,7 @@ export class DaemonSessionRuntime {
       status: liveStatus(this.working, Boolean(prompt)),
       working: this.working,
       ...(label ? { label } : {}),
-      ...(this.working !== 'idle' && this.worker.info.workingSince ? { turnStartedAt: this.worker.info.workingSince } : {}),
+      ...(this.working !== 'idle' && (this.turnSince ?? this.worker.info.workingSince) ? { turnStartedAt: this.turnSince ?? this.worker.info.workingSince } : {}),
       ...(this.working !== 'idle' ? { phaseSince: this.phaseSince } : {}),
       ...(this.stream ? { stream: { ...this.stream } } : {}),
       tools,
@@ -435,6 +437,7 @@ export class DaemonSessionRuntime {
     if (!this.isBusy()) {
       this.hasWorked = true;
       this.worker.info.workingSince = this.now();
+      this.turnSince = this.worker.info.workingSince;
       clockWork(this.worker.info, 'working');
       this.cb.setStatus(this.worker, 'working');
     }
@@ -547,6 +550,7 @@ export class DaemonSessionRuntime {
       this.resolvedPromptIds.clear();
       this.beforeStopBlocked = false;
       this.hasWorked = false;
+      this.turnSince = undefined;
       this.working = 'idle';
       this.phaseSince = this.now();
       this.daemon.registerSession(created.sessionId, this.listener);
@@ -899,6 +903,7 @@ export class DaemonSessionRuntime {
           this.worker.activeTool.delete(this._sessionId);
           this.worker.currentTool = undefined;
         }
+        if (!this.prompt) this.turnSince = undefined;
         if (!this.prompt && (this.worker.info.status === 'working' || this.worker.info.status === 'needs_input')) {
           const target: WorkerStatus = this.hasWorked ? 'done' : 'idle';
           clockWork(this.worker.info, target);
@@ -907,6 +912,7 @@ export class DaemonSessionRuntime {
       } else {
         this.hasWorked = true;
         this.phaseSince = this.now();
+        this.turnSince ??= this.now();
         if (!this.prompt) {
           const target: WorkerStatus = workingState === 'waiting_for_tool_confirmation' ? 'needs_input' : 'working';
           clockWork(this.worker.info, target);
@@ -1032,6 +1038,7 @@ export class DaemonSessionRuntime {
         if (next === 'idle') {
           this.stream = undefined;
           if (!this.prompt) {
+            this.turnSince = undefined;
             const target: WorkerStatus = this.hasWorked ? 'done' : 'idle';
             clockWork(this.worker.info, target);
             this.cb.setStatus(this.worker, target);
@@ -1049,6 +1056,7 @@ export class DaemonSessionRuntime {
             this.worker.info.activity = 'Compacting conversation…';
           }
           if (!this.worker.info.workingSince) this.worker.info.workingSince = this.now();
+          this.turnSince ??= this.worker.info.workingSince;
           clockWork(this.worker.info, 'working');
           this.cb.setStatus(this.worker, 'working');
           this.bumpLive();
@@ -1395,6 +1403,7 @@ export class DaemonSessionRuntime {
         this.worker.activeTool.delete(this._sessionId);
         this.worker.currentTool = undefined;
         this.working = 'idle';
+        this.turnSince = undefined;
         this.phaseSince = this.now();
         if (this.worker.info.todos && todosFinished(this.worker.info.todos)) {
           delete this.worker.info.todos;
@@ -1699,6 +1708,7 @@ export class DaemonSessionRuntime {
     this.detach();
     if (this.worker.daemonSession === this) this.worker.daemonSession = undefined;
     this.working = 'idle';
+    this.turnSince = undefined;
     this.stream = undefined;
     this.liveTools.clear();
     this.worker.activeTool.delete(this._sessionId);

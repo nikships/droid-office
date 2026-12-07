@@ -168,6 +168,32 @@ export interface ThreadModelAction {
   failedLabel?: string;
 }
 /**
+ * A stretch of work as part of its turn (`turn` on an Activity row). Each contiguous stretch folds in
+ * place; only a turn's first stretch carries its time and outcome.
+ */
+export interface ThreadTurnFold {
+  /** The entry the turn started at (its prompt), or `partial:` + the first entry held when the prompt is out of the window. */
+  id: string;
+  first: boolean;
+  /** The worker is still in this turn. */
+  current: boolean;
+  outcome?: 'completed' | 'cancelled' | 'failed';
+  /** Wall time from the prompt to the turn's last record, waits included; only when the outcome names that prompt and both ends carry a time. */
+  durationMs?: number;
+  /** The settled summary line: "Worked for 23s", "Stopped after 4s", "Turn failed", or "Work details". */
+  label: string;
+  /** Actions that stay reachable while the fold is shut: failures, handoffs, PRs and deliverables. */
+  pinned: string[];
+}
+/** A file the turn changed, for "Files edited (N)" beside its answer. */
+export interface ThreadTurnEdit {
+  path: string;
+  /** Its base name, with parent folders only as far as needed to tell it from the turn's other files. */
+  name: string;
+  /** The successful changes to it, in order, and the Activity rows holding them. */
+  changes: { actionId: string; rowId: string }[];
+}
+/**
  * How an Activity's blocks read as Factory rows, in order. Exploration tools and the thoughts between
  * them fold into one summary row; every other call is its own row, except repeating commands and long
  * runs of subagents, which fold too. A live summary at the tail starts open and closes once it stops.
@@ -208,7 +234,16 @@ export type ThreadBlock =
   | { kind: 'tools'; id: string; label: string; state: ActivityState; live: boolean; open: boolean; card?: ThreadCardKind; actions: ThreadModelAction[] };
 /** `from` and `to` are the seqs of the first and last entry a row stands for, hidden ones included. */
 export type ThreadRow =
-  | { kind: 'message'; id: string; from: number; to: number; role: 'user' | 'assistant'; startsTurn: boolean }
+  | {
+      kind: 'message';
+      id: string;
+      from: number;
+      to: number;
+      role: 'user' | 'assistant';
+      startsTurn: boolean;
+      /** On a settled turn's answer: the distinct files the turn changed successfully. */
+      edits?: ThreadTurnEdit[];
+    }
   | { kind: 'notice'; id: string; from: number; to: number; role: ThreadEntry['role']; text: string; tone: 'quiet' | 'danger' | 'attachment' }
   | {
       kind: 'activity';
@@ -222,8 +257,13 @@ export type ThreadRow =
       open: boolean;
       /** Cancellation and missing-result counts, never tool-failure counts. */
       status?: string;
-      /** The newest working action's title while live. */
+      /** While live: what the newest foreground call is doing ("Reading thread-status.ts", "Running the unit tests"). */
       running?: string;
+      /** While live: how many other foreground calls are running beside it. */
+      runningMore?: number;
+      turn?: ThreadTurnFold;
+      /** On a settled turn's last stretch when the turn has no answer after it: the files it changed. */
+      edits?: ThreadTurnEdit[];
       failed: ThreadFailure[];
       blocks: ThreadBlock[];
       /** No longer produced: segments say how blocks group. Kept for older offices' snapshots. */

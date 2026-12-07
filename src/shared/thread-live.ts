@@ -6,12 +6,16 @@
 // read the same shapes, and the screen readers here are checked against real Droid screens.
 
 import type { DaemonBackgroundProcess, DaemonContextUsage, DaemonMcpSummary, DaemonQueueState, DaemonSetupState, ThreadInteractivePrompt, WorkerRuntime } from './daemon.js';
+import { threadToolName } from './thread-presentation/format.js';
 
 /** Factory's droidStatusIndicator states. */
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 
-/** Droid's daemon `DroidWorkingState`, as near as the terminal or daemon shows it. */
-export type ThreadLiveWorking = 'idle' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'authenticating';
+/**
+ * Droid's daemon `DroidWorkingState`, as near as the terminal or daemon shows it. `working` is the
+ * office's own: the worker is in a turn and nothing says more (a terminal with no telling spinner).
+ */
+export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'authenticating';
 
 export interface ThreadLiveTool {
   /** The canonical entry (`tool:<tool_use_id>`), when the call is in the conversation file. */
@@ -87,13 +91,15 @@ export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadL
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
   if (working === 'streaming_assistant_message') return 'responding';
   if (working === 'compacting_conversation') return 'compacting';
-  if (working === 'thinking' || working === 'executing_tool' || working === 'authenticating') return 'pondering';
+  if (working === 'working' || working === 'thinking' || working === 'executing_tool' || working === 'authenticating') return 'pondering';
   return 'idle';
 }
 
 /** Human-readable status label for a live working state, matching Droid CLI's spinner wording. */
 export function workingLabel(working: ThreadLiveWorking, toolName?: string): string | undefined {
   switch (working) {
+    case 'working':
+      return 'Working…';
     case 'thinking':
       return 'Thinking…';
     case 'streaming_assistant_message':
@@ -161,7 +167,60 @@ export function spinnerWorking(label: string): ThreadLiveWorking {
   if (/compact/i.test(label)) return 'compacting_conversation';
   if (/^Streaming/i.test(label)) return 'streaming_assistant_message';
   if (/^(Executing|Invoking tools|Running)/i.test(label)) return 'executing_tool';
-  return 'thinking';
+  if (/^Thinking/i.test(label)) return 'thinking';
+  return 'working';
+}
+
+/** What the Thread's live line can know of a turn: a `ThreadLive`, read structurally so each client's parsed view fits. */
+export interface ThreadLivePhaseInput {
+  working: string;
+  label?: string;
+  waiting?: { kind: string };
+  prompt?: unknown;
+  setup?: { running?: boolean };
+  stream?: { kind: string; text: string };
+  tools: readonly { id?: string; name: string; session?: string }[];
+}
+
+export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'working';
+
+/** The one thing a worker's foreground turn is doing now, as the Thread says it. */
+export interface ThreadLivePhase {
+  kind: ThreadLivePhaseKind;
+  label: string;
+  /** Other foreground calls running beside the one named ("+2 running"). */
+  more: number;
+  /** False when another row already owns it: the decision card, the setup card, the growing reply or the live thought. */
+  line: boolean;
+}
+
+const BLOCKED: Record<string, string> = { permission: 'Needs approval', question: 'Waiting for your answer', spec: 'Awaiting review' };
+
+/**
+ * The turn's primary live phase, by evidence: a request blocking on the owner wins, then a real
+ * operation (setup, sign-in, compaction, retry), then arriving reply text, then the running foreground
+ * call (`running`: the live Activity row's `running` and `runningMore`), then explicit reasoning, then
+ * plain work. Undefined when the turn is idle.
+ */
+export function threadLivePhase(live: ThreadLivePhaseInput, running?: { label: string; more: number }): ThreadLivePhase | undefined {
+  const blocked = live.waiting?.kind ?? (live.prompt ? 'other' : live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
+  if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input', more: 0, line: false };
+  if (live.working === 'idle') return undefined;
+  const operation = (label: string, line = true): ThreadLivePhase => ({ kind: 'operation', label, more: 0, line });
+  if (live.setup?.running) return operation('Setting up worktree', false);
+  if (live.working === 'authenticating') return operation('Authenticating');
+  if (live.working === 'compacting_conversation') return operation('Compacting conversation');
+  if (live.label && /retry|error|fail/i.test(live.label)) return operation(live.label);
+  if (live.stream?.kind === 'text' && live.stream.text.trim()) return { kind: 'reply', label: 'Writing reply', more: 0, line: false };
+  // Calls the conversation file doesn't hold yet; a subagent's own calls don't keep this turn busy.
+  const unfiled = live.tools.filter((tool) => !tool.id && !tool.session);
+  if (running) return { kind: 'tool', label: running.label, more: running.more + unfiled.length, line: true };
+  const newest = unfiled.at(-1);
+  if (newest) return { kind: 'tool', label: `Running ${threadToolName(newest.name)}`, more: unfiled.length - 1, line: true };
+  const thought = live.stream?.kind === 'thinking' && !!live.stream.text.trim();
+  if (thought || live.working === 'thinking') return { kind: 'thinking', label: 'Thinking', more: 0, line: !thought };
+  // Streaming with no text yet is no reply: the model streams a call it is writing (a file, a command) the same way.
+  return { kind: 'working', label: 'Working', more: 0, line: true };
 }
 
 /** The side chat's question and answer, from its titled rule down to its input line. */

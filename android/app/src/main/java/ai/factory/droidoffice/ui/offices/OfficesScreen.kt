@@ -206,7 +206,7 @@ fun OfficesScreen(onBack: () -> Unit, onPairNew: () -> Unit, onSwitched: () -> U
                     Toggle(
                         OfficeIcons.Layers,
                         "Group tool steps",
-                        "Collapse tool calls and thoughts between replies into one line.",
+                        "Show each script statement as one step you can open, rather than each of its calls.",
                         store.settings.groupToolSteps,
                         Tags.Offices.GROUP_TOOL_STEPS,
                     ) { on ->
