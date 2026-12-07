@@ -592,7 +592,15 @@ export class WorkerThreadReader {
     const when = at !== undefined ? { at } : {};
     if (row.type === 'agent_turn_outcome') {
       const reason = clean(row.reason, 80);
-      this.add(state, { id: `turn:${clean(row.turnId, 160) || id}:${reason}`, role: 'system', kind: 'notice', text: reason === 'cancelled' ? 'Turn cancelled' : reason ? `Turn ended · ${reason}` : 'Turn ended' });
+      // Droid writes the outcome without a timestamp of its own: the turn ended with its last record.
+      const end = at ?? before;
+      this.add(state, {
+        id: `turn:${clean(row.turnId, 160) || id}:${reason}`,
+        role: 'system',
+        kind: 'notice',
+        text: reason === 'cancelled' ? 'Turn cancelled' : reason ? `Turn ended · ${reason}` : 'Turn ended',
+        ...(end !== undefined ? { at: end } : {}),
+      });
       return;
     }
     if (row.type === 'todo_state') {

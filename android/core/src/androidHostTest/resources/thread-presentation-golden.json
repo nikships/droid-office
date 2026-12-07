@@ -166,7 +166,14 @@
               "live": true,
               "open": true
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:read-before",
+            "first": false,
+            "current": true,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -463,7 +470,14 @@
               "blockId": "tools:tool:toolu_9",
               "actionId": "tool:toolu_9"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -685,7 +699,18 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:toolu_2",
+              "tool:toolu_3",
+              "tool:toolu_4"
+            ]
+          }
         },
         {
           "kind": "message",
@@ -748,7 +773,7 @@
           "state": "working",
           "live": true,
           "open": false,
-          "running": "Run the tests",
+          "running": "Running the tests",
           "failed": [],
           "blocks": [
             {
@@ -831,7 +856,14 @@
               "blockId": "tools:tool:toolu_3",
               "actionId": "tool:toolu_3"
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": true,
+            "current": true,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -969,7 +1001,14 @@
               "blockId": "tools:tool:toolu_3",
               "actionId": "tool:toolu_3"
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": true,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -1073,7 +1112,14 @@
               "blockId": "tools:tool:toolu_2",
               "actionId": "tool:toolu_2"
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": true,
+            "current": true,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -1139,7 +1185,14 @@
               "live": true,
               "open": true
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": false,
+            "current": true,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -1294,7 +1347,14 @@
               "blockId": "tools:tool:toolu_4",
               "actionId": "tool:toolu_4"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -1429,7 +1489,14 @@
               "blockId": "tools:tool:toolu_2",
               "actionId": "tool:toolu_3"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -1709,7 +1776,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -1776,7 +1850,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -1843,7 +1924,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -2011,7 +2099,15 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": true,
+            "current": false,
+            "outcome": "completed",
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "notice",
@@ -2220,7 +2316,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "msg-1:0",
+            "first": true,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -2804,7 +2907,16 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:toolu_1",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:toolu_4"
+            ]
+          }
         }
       ]
     },
@@ -2941,7 +3053,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -3235,7 +3354,19 @@
               "blockId": "tools:tool:toolu_5",
               "actionId": "tool:toolu_10"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:msg-1:0",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:toolu_5",
+              "tool:toolu_6",
+              "tool:toolu_8",
+              "tool:toolu_10"
+            ]
+          }
         },
         {
           "kind": "message",
@@ -3324,7 +3455,15 @@
               "blockId": "tools:cancel-exec",
               "actionId": "cancel-exec"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:cancel-exec",
+            "first": false,
+            "current": false,
+            "outcome": "cancelled",
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "notice",
@@ -3471,7 +3610,17 @@
               "blockId": "tools:cancel-exec",
               "actionId": "cancel-exec"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:read-error",
+            "first": false,
+            "current": false,
+            "outcome": "cancelled",
+            "label": "Work details",
+            "pinned": [
+              "read-error"
+            ]
+          }
         },
         {
           "kind": "notice",
@@ -3594,7 +3743,16 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:call_VQcFUTlfVZhozstnKccatcj3",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:7d7fdb70-0682-46b9-8a9a-fc9e2ca18575-1"
+            ]
+          }
         }
       ]
     },
@@ -3665,7 +3823,16 @@
               "blockId": "tools:tool:call_RjMKNJ5YECZzR8v7nL8qIF8b",
               "actionId": "tool:call_RjMKNJ5YECZzR8v7nL8qIF8b"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:call_RjMKNJ5YECZzR8v7nL8qIF8b",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:call_RjMKNJ5YECZzR8v7nL8qIF8b"
+            ]
+          }
         }
       ]
     },
@@ -3787,7 +3954,14 @@
               "blockId": "tools:tool:470475c1-285b-437b-ad46-4aff10045eac-1",
               "actionId": "tool:5dab4e53-c5fb-4a7c-8572-e4a7e2adcb0d-3"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:470475c1-285b-437b-ad46-4aff10045eac-1",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         }
       ]
     },
@@ -3961,7 +4135,17 @@
               "blockId": "tools:tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1",
               "actionId": "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:call_R5hLkXpPVQuUKNbqvGnjqA5V",
+            "first": false,
+            "current": false,
+            "outcome": "completed",
+            "label": "Work details",
+            "pinned": [
+              "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
+            ]
+          }
         },
         {
           "kind": "message",
@@ -4035,7 +4219,15 @@
               "blockId": "tools:tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1",
               "actionId": "tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1"
             }
-          ]
+          ],
+          "turn": {
+            "id": "18ea64b8-d625-4e8c-b071-29e134a98d89:0",
+            "first": true,
+            "current": false,
+            "outcome": "cancelled",
+            "label": "Stopped",
+            "pinned": []
+          }
         },
         {
           "kind": "notice",
@@ -4140,7 +4332,16 @@
               "blockId": "tools:tool:7fdacbd3-892b-458a-a5e0-940b7fcdbee3-1",
               "actionId": "tool:7fdacbd3-892b-458a-a5e0-940b7fcdbee3-1"
             }
-          ]
+          ],
+          "turn": {
+            "id": "partial:tool:call_xbxG6sCnSkQ2JvkQj4FY11Cy",
+            "first": false,
+            "current": false,
+            "label": "Work details",
+            "pinned": [
+              "tool:7fdacbd3-892b-458a-a5e0-940b7fcdbee3-1"
+            ]
+          }
         },
         {
           "kind": "message",
@@ -4501,7 +4702,14 @@
               "live": false,
               "open": false
             }
-          ]
+          ],
+          "turn": {
+            "id": "u1:0",
+            "first": true,
+            "current": false,
+            "label": "Work details",
+            "pinned": []
+          }
         },
         {
           "kind": "message",
@@ -4509,7 +4717,19 @@
           "from": 9,
           "to": 9,
           "role": "assistant",
-          "startsTurn": true
+          "startsTurn": true,
+          "edits": [
+            {
+              "path": "/repo/src/helper.ts",
+              "name": "helper.ts",
+              "changes": [
+                {
+                  "actionId": "tool:e1",
+                  "rowId": "activity:th1:0"
+                }
+              ]
+            }
+          ]
         }
       ]
     }
@@ -4739,7 +4959,14 @@
                       "blockId": "tools:tool:toolu_9",
                       "actionId": "tool:toolu_9"
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "partial:msg-1:0",
+                    "first": false,
+                    "current": false,
+                    "label": "Work details",
+                    "pinned": []
+                  }
                 },
                 {
                   "kind": "message",
@@ -4939,7 +5166,14 @@
                     "blockId": "tools:tool:toolu_9",
                     "actionId": "tool:toolu_9"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "partial:msg-1:0",
+                  "first": false,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -5175,7 +5409,14 @@
                       "blockId": "tools:tool:toolu_9",
                       "actionId": "tool:toolu_9"
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "partial:msg-1:0",
+                    "first": false,
+                    "current": false,
+                    "label": "Work details",
+                    "pinned": []
+                  }
                 }
               ]
             }
@@ -5371,7 +5612,14 @@
                     "blockId": "tools:tool:toolu_9",
                     "actionId": "tool:toolu_9"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "partial:msg-1:0",
+                  "first": false,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -5615,7 +5863,14 @@
                       "blockId": "tools:tool:toolu_9",
                       "actionId": "tool:toolu_9"
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "partial:msg-1:0",
+                    "first": false,
+                    "current": false,
+                    "label": "Work details",
+                    "pinned": []
+                  }
                 }
               ]
             }
@@ -5823,7 +6078,14 @@
                     "blockId": "tools:tool:toolu_9",
                     "actionId": "tool:toolu_9"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "partial:msg-1:0",
+                  "first": false,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -6038,7 +6300,14 @@
                       "live": false,
                       "open": false
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "msg-1:0",
+                    "first": true,
+                    "current": false,
+                    "label": "Work details",
+                    "pinned": []
+                  }
                 }
               ]
             }
@@ -6154,7 +6423,14 @@
                     "live": false,
                     "open": false
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "msg-1:0",
+                  "first": true,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -6304,7 +6580,14 @@
                       "live": false,
                       "open": false
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "msg-1:0",
+                    "first": true,
+                    "current": false,
+                    "label": "Work details",
+                    "pinned": []
+                  }
                 }
               ]
             }
@@ -6422,7 +6705,14 @@
                     "live": false,
                     "open": false
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "msg-1:0",
+                  "first": true,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -6593,7 +6883,14 @@
                     "live": false,
                     "open": false
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "msg-1:0",
+                  "first": true,
+                  "current": false,
+                  "label": "Work details",
+                  "pinned": []
+                }
               },
               {
                 "kind": "message",
@@ -6714,7 +7011,15 @@
                       "blockId": "tools:tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1",
                       "actionId": "tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1"
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "18ea64b8-d625-4e8c-b071-29e134a98d89:0",
+                    "first": true,
+                    "current": false,
+                    "outcome": "cancelled",
+                    "label": "Stopped",
+                    "pinned": []
+                  }
                 },
                 {
                   "kind": "notice",
@@ -6791,7 +7096,15 @@
                     "blockId": "tools:tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1",
                     "actionId": "tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "18ea64b8-d625-4e8c-b071-29e134a98d89:0",
+                  "first": true,
+                  "current": false,
+                  "outcome": "cancelled",
+                  "label": "Stopped",
+                  "pinned": []
+                }
               },
               {
                 "kind": "notice",
@@ -6937,7 +7250,15 @@
                     "blockId": "tools:tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1",
                     "actionId": "tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "18ea64b8-d625-4e8c-b071-29e134a98d89:0",
+                  "first": true,
+                  "current": false,
+                  "outcome": "cancelled",
+                  "label": "Stopped",
+                  "pinned": []
+                }
               },
               {
                 "kind": "notice",
@@ -7075,7 +7396,17 @@
                       "blockId": "tools:tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1",
                       "actionId": "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
                     }
-                  ]
+                  ],
+                  "turn": {
+                    "id": "partial:tool:call_R5hLkXpPVQuUKNbqvGnjqA5V",
+                    "first": false,
+                    "current": false,
+                    "outcome": "completed",
+                    "label": "Work details",
+                    "pinned": [
+                      "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
+                    ]
+                  }
                 }
               ]
             }
@@ -7184,7 +7515,17 @@
                     "blockId": "tools:tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1",
                     "actionId": "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "partial:tool:call_R5hLkXpPVQuUKNbqvGnjqA5V",
+                  "first": false,
+                  "current": false,
+                  "outcome": "completed",
+                  "label": "Work details",
+                  "pinned": [
+                    "tool:17df3d74-4d35-4185-b98c-c6b1cf2d1154-1"
+                  ]
+                }
               },
               {
                 "kind": "message",
@@ -7258,7 +7599,15 @@
                     "blockId": "tools:tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1",
                     "actionId": "tool:5c8a4c65-8f54-4a4d-a67f-bba5f34bc311-1"
                   }
-                ]
+                ],
+                "turn": {
+                  "id": "18ea64b8-d625-4e8c-b071-29e134a98d89:0",
+                  "first": true,
+                  "current": false,
+                  "outcome": "cancelled",
+                  "label": "Stopped",
+                  "pinned": []
+                }
               },
               {
                 "kind": "notice",

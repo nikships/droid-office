@@ -12,6 +12,7 @@ import { refreshMessageTimes } from '../thread-message-actions';
 import { ThreadScrollMotion } from '../thread-scroll-motion';
 import { mountThreadSearch } from '../thread-search';
 import { mountLiveStream } from './live-stream';
+import { tickTurnClocks, turnClock, turnClockKey } from './turn-fold';
 import { EARLIER_SCROLL_PX, hasDelegateCard, rowContent, type ThreadContext, type ThreadRenderOptions } from './types';
 
 export interface TranscriptDeps {
@@ -306,6 +307,7 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     const asking = worker.status === 'needs_input';
     const rosterKey = (ctx.opts.team?.() ?? []).map((w) => `${w.id}:${w.name}:${w.lead ?? ''}`).join(',');
     const viewKey = ctx.viewRowKey();
+    const clock = turnClock(ctx);
 
     for (const [rowIndex, row] of rows.entries()) {
       const isLastRow = row === lastRow;
@@ -318,7 +320,7 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
         rowSerialized = JSON.stringify(row);
         rowJson.set(row, rowSerialized);
       }
-      const key = `${rowSerialized}|${row.kind === 'activity' && asking}|${streamFlag}|${turnEnd}|${hasDelegateCard(row) ? rosterKey : ''}|${JSON.stringify(rowContent(row, loaded))}|${viewKey}`;
+      const key = `${rowSerialized}|${row.kind === 'activity' && asking}|${streamFlag}|${turnEnd}|${hasDelegateCard(row) ? rosterKey : ''}|${JSON.stringify(rowContent(row, loaded))}|${viewKey}|${turnClockKey(row, clock)}`;
       let had = nodes.get(row.id);
       if (!had || had.key !== key) {
         const groupPositions = new Map(
@@ -404,7 +406,10 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     isSticking: () => ctx.received() && !inspecting && atBottom(),
     followSmooth: () => motion.follow(),
     paintEntries,
-    paintLive: liveStream.paint,
+    paintLive: () => {
+      liveStream.paint();
+      tickTurnClocks(list, ctx.liveView()?.skew ?? 0);
+    },
     updateControls: () => {
       const pending = ctx.pending();
       earlier.disabled = !!pending || !ctx.connected();

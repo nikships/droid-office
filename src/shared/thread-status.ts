@@ -3,6 +3,15 @@ export function thinkingSeconds(ms: number): string {
   return `${Math.max(1, Math.floor(ms / 1000))}s`;
 }
 
+/** "23s", "2m 14s", "1h 5m": a turn's wall time in whole seconds, at least 1. */
+export function turnDuration(ms: number): string {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 /** "Thought for 25s", or "Thought" when the time isn't known. */
 export function thoughtLabel(ms: number | undefined): string {
   return ms !== undefined && Number.isFinite(ms) && ms >= 0 ? `Thought for ${thinkingSeconds(ms)}` : 'Thought';

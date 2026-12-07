@@ -229,6 +229,48 @@ data class ThreadToolGroup(
     val deletions: Int = 0,
 )
 
+/** How a settled turn ended: from the outcome record that closes it. */
+enum class TurnOutcome(val wire: String) {
+    Completed("completed"),
+    Cancelled("cancelled"),
+    Failed("failed");
+
+    companion object {
+        fun of(wire: String?): TurnOutcome? = entries.firstOrNull { it.wire == wire }
+    }
+}
+
+/**
+ * A stretch of work as part of its turn (`turn` on an Activity row, ThreadTurnFold in
+ * src/shared/thread-presentation/types.ts). Each contiguous stretch folds in place; only a turn's first
+ * stretch carries its time and outcome.
+ */
+data class ThreadTurnFold(
+    /** The entry the turn started at (its prompt), or `partial:` + the first entry held when the prompt is out of the window. */
+    val id: String,
+    val first: Boolean,
+    /** The worker is still in this turn. */
+    val current: Boolean,
+    val outcome: TurnOutcome? = null,
+    /** Wall time from the prompt to the turn's last record, waits included; only when both ends are known. */
+    val durationMs: Long? = null,
+    /** The settled summary line: "Worked for 23s", "Stopped after 4s", "Turn failed", or "Work details". */
+    val label: String,
+    /** Actions that stay reachable while the fold is shut: failures, handoffs, PRs and deliverables. */
+    val pinned: List<String> = emptyList(),
+)
+
+/** A file the turn changed, for "Files edited (N)" beside its answer. */
+data class ThreadTurnEdit(
+    val path: String,
+    /** Its base name, with parent folders only as far as needed to tell it from the turn's other files. */
+    val name: String,
+    /** The successful changes to it, in order, and the Activity rows holding them. */
+    val changes: List<Change>,
+) {
+    data class Change(val actionId: String, val rowId: String)
+}
+
 data class PlanStep(val done: Boolean, val active: Boolean, val text: String)
 
 data class ActivePlan(
@@ -272,6 +314,8 @@ sealed interface ThreadRow {
         override val to: Long,
         val role: ThreadRole,
         val startsTurn: Boolean,
+        /** On a settled turn's answer: the distinct files the turn changed successfully. */
+        val edits: List<ThreadTurnEdit> = emptyList(),
     ) : ThreadRow {
         override val sourceIds get() = listOf(id)
     }
@@ -291,8 +335,10 @@ sealed interface ThreadRow {
         val open: Boolean = false,
         /** Cancellation and missing-result counts, never tool-failure counts. */
         val status: String? = null,
-        /** The newest working action's title while live. */
+        /** While live: what the newest foreground call is doing ("Reading thread-status.ts", "Running the unit tests"). */
         val running: String? = null,
+        /** While live: how many other foreground calls are running beside it. */
+        val runningMore: Int = 0,
         val failed: List<ThreadFailure> = emptyList(),
         val blocks: List<ThreadBlock> = emptyList(),
         val groups: List<ThreadToolGroup> = emptyList(),
@@ -300,6 +346,10 @@ sealed interface ThreadRow {
         val segments: List<ThreadSegment> = emptyList(),
         /** Clustered Script steps in order, present only when the Activity contains top-level Script statements. */
         val stepSegments: List<ThreadSegment> = emptyList(),
+        /** Its part in its turn; null from an office that doesn't group turns. */
+        val turn: ThreadTurnFold? = null,
+        /** On a settled turn's last stretch when the turn has no answer after it: the files it changed. */
+        val edits: List<ThreadTurnEdit> = emptyList(),
     ) : ThreadRow
 }
 
@@ -330,6 +380,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     to,
                     ThreadRole.of(o.str("role")) ?: return null,
                     o.bool("startsTurn") ?: false,
+                    edits(o),
                 )
                 "notice" -> ThreadRow.Notice(id, from, to, ThreadRole.of(o.str("role")) ?: return null, o.str("text").orEmpty(), NoticeTone.of(o.str("tone")) ?: return null)
                 "activity" -> ThreadRow.Activity(
@@ -343,11 +394,14 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     open = o.bool("open") ?: false,
                     status = o.str("status"),
                     running = o.str("running"),
+                    runningMore = o.int("runningMore") ?: 0,
                     failed = (o["failed"] as? JsonArray)?.mapNotNull(::failure).orEmpty(),
                     blocks = (o["blocks"] as? JsonArray)?.mapNotNull(::block).orEmpty(),
                     groups = (o["groups"] as? JsonArray)?.mapNotNull(::group).orEmpty(),
                     segments = (o["segments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                     stepSegments = (o["stepSegments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
+                    turn = (o["turn"] as? JsonObject)?.let(::turnFold),
+                    edits = edits(o),
                 )
                 else -> null
             }
@@ -540,6 +594,26 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 primaryArg = o.str("primaryArg"),
             )
         }
+
+        private fun turnFold(o: JsonObject): ThreadTurnFold? = ThreadTurnFold(
+            id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null,
+            first = o.bool("first") ?: false,
+            current = o.bool("current") ?: false,
+            outcome = TurnOutcome.of(o.str("outcome")),
+            durationMs = o.long("durationMs"),
+            label = o.str("label").orEmpty(),
+            pinned = o.strings("pinned"),
+        )
+
+        private fun edits(o: JsonObject): List<ThreadTurnEdit> = (o["edits"] as? JsonArray)?.mapNotNull { e ->
+            val edit = e as? JsonObject ?: return@mapNotNull null
+            val path = edit.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val changes = (edit["changes"] as? JsonArray)?.mapNotNull { c ->
+                val change = c as? JsonObject ?: return@mapNotNull null
+                ThreadTurnEdit.Change(change.str("actionId") ?: return@mapNotNull null, change.str("rowId") ?: return@mapNotNull null)
+            }.orEmpty()
+            ThreadTurnEdit(path, edit.str("name") ?: path.substringAfterLast('/'), changes)
+        }.orEmpty()
 
         internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null

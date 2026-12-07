@@ -40,7 +40,7 @@ export function threadRows() {
   ]);
   const work = choose('work', 'Work between replies', [
     ['steps', 'Show each step'],
-    ['fold', 'Fold into one line'],
+    ['fold', 'Fold finished work'],
   ]);
   const steps = choose('steps', 'Tool steps', [
     ['statements', 'Top-level statements'],
@@ -74,7 +74,9 @@ export function threadRows() {
       group(
         'Tools & thinking',
         card('Work between replies', {
-          desc: desc('The tool calls and thoughts a worker runs between its messages. Folded, each stretch is one line you can open, and work still running says what it is doing on that line. Work waiting on you stays open.'),
+          desc: desc(
+            'The tool calls and thoughts a worker runs between its messages. Folded, finished work closes under one line you can open (“Worked for 23s”), while work still running shows each step. Failures, handoffs and files to preview stay outside the fold, and work waiting on you stays open.',
+          ),
           control: work.row,
         }),
         card('Tool steps', {

@@ -225,6 +225,101 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
   }
 }
 
+/** Verbs a command's summary can start with ("Run the unit tests"); anything else reads as a noun phrase. */
+const IMPERATIVE = new Set(
+  'add apply audit build bump capture change check clean clone collect commit compare compile confirm configure copy count create delete deploy diff download dump extract fetch find fix format generate grep inspect install launch lint list load locate look make map measure merge move open package prepare print probe publish pull push query read rebuild regenerate remove rename render reproduce rerun resolve restart restore review run save scan search set show split stage start stop survey sync tail test typecheck update upgrade validate verify view wait watch write'.split(
+    ' ',
+  ),
+);
+const DOUBLED = new Set(['run', 'rerun', 'set', 'stop', 'get', 'put', 'cut', 'map', 'plan', 'ship', 'grep', 'drop', 'tag', 'log']);
+
+function gerund(verb: string): string {
+  const word = verb.toLowerCase();
+  const ing = DOUBLED.has(word) ? `${word}${word.at(-1)}ing` : word.endsWith('ie') ? `${word.slice(0, -2)}ying` : word.endsWith('e') && !word.endsWith('ee') ? `${word.slice(0, -1)}ing` : `${word}ing`;
+  return ing.charAt(0).toUpperCase() + ing.slice(1);
+}
+
+/** "Run the unit tests" → "Running the unit tests"; "Line counts of a file" → "Running line counts of a file". */
+function runningPhrase(summary: string): string {
+  const [first, ...rest] = sentence(summary).split(' ');
+  if (IMPERATIVE.has(first.toLowerCase())) return [gerund(first), ...rest].join(' ');
+  const lowered = /^[A-Z][a-z]/.test(first) ? first.charAt(0).toLowerCase() + first.slice(1) : first;
+  return ['Running', lowered, ...rest].join(' ');
+}
+
+/**
+ * What a running call is doing, as the Thread's live line says it: the verb in the present tense and
+ * only subjects the call names ("Reading thread-status.ts", "Running the unit tests"). `file` is the
+ * call's file name when it must be told apart from another running call's.
+ */
+export function doingLabel(action: ThreadAction, file?: string): string {
+  const entry = action.entry;
+  const name = leaf(entry.name);
+  const args = argumentsOf(entry);
+  const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
+  const subject = file ?? (path ? baseName(path) : '');
+  const files = file ?? [...new Set(action.paths.map(baseName))].join(', ');
+  switch (name) {
+    case 'read':
+      return subject ? `Reading ${subject}` : 'Reading a file';
+    case 'ls':
+      return subject ? `Listing ${subject}` : 'Listing a folder';
+    case 'glob': {
+      const patterns = strings(args.patterns);
+      return patterns.length ? `Searching for ${more(patterns, 2)}` : 'Searching for files';
+    }
+    case 'grep':
+      return str(args.pattern) ? `Searching for ${clip(str(args.pattern), 48)}` : 'Searching the code';
+    case 'fetchurl': {
+      const host = str(args.url)
+        .split('://')
+        .at(-1)
+        ?.split(/[/?]/)[0]
+        .replace(/^www\./, '');
+      return host ? `Fetching ${host}` : 'Fetching a web page';
+    }
+    case 'websearch':
+      return str(args.query) ? `Searching the web for ${clip(str(args.query), 48)}` : 'Searching the web';
+    case 'edit':
+    case 'multiedit':
+    case 'applypatch':
+    case 'apply_patch':
+      return files ? `Editing ${files}` : 'Editing a file';
+    case 'create':
+    case 'write':
+      return subject ? `Creating ${subject}` : 'Creating a file';
+    case 'delete':
+      return subject ? `Deleting ${subject}` : 'Deleting a file';
+    case 'execute': {
+      const summary = str(args.summary);
+      if (summary) return runningPhrase(summary);
+      return action.detail ? `Running ${clip(action.detail, 60)}` : 'Running a command';
+    }
+    case 'task':
+      return str(args.subagent_type) ? `Delegating to ${str(args.subagent_type)}` : 'Delegating to a subagent';
+    case 'team_hire':
+    case 'office_worker_spawn':
+      return 'Hiring a teammate';
+    case 'skill':
+      return str(args.skill) ? `Loading the ${str(args.skill)} skill` : 'Loading a skill';
+    case 'askuser':
+      return 'Waiting for your answer';
+    case 'exitspecmode':
+      return 'Awaiting review';
+    case 'generateimage':
+      return 'Generating an image';
+    case 'script':
+      return 'Running a script';
+    default: {
+      if (bookkeeping.has(name)) return 'Updating the plan';
+      if (isMemoryTool(entry.name)) return 'Checking memory';
+      const mcp = mcpParts(entry.name);
+      if (mcp) return `Running ${threadToolName(mcp.tool)}`;
+      return entry.name ? `Running ${threadToolName(entry.name)}` : 'Running a tool';
+    }
+  }
+}
+
 const STATUS: Record<ActivityState, string> = { complete: '', working: 'Running', failed: '', incomplete: 'No result', cancelled: 'Cancelled' };
 
 export function cardKindFor(category: ActionKind): ThreadCardKind | undefined {

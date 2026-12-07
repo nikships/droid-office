@@ -137,6 +137,7 @@ test('projects actual text, thinking, tool/error, attachment and nested todo rec
   assert.equal(tool.resultSeq, 5, 'the result came before the todo snapshot took seq 5');
   assert.equal(page.entries[5].text, '1. [completed] Inspect code\n2. [in progress] Fix bug\n3. [pending] Run tests');
   assert.equal(page.entries[6].text, 'Turn cancelled');
+  assert.equal(page.entries[6].at, Date.parse('2026-10-26T12:00:00Z'), 'an outcome without a timestamp ends with the record before it');
   assert.deepEqual(page.entries[7], { id: 'compaction:compact', role: 'system', kind: 'notice', name: 'compaction', text: 'Compacted', seq: 7 });
   assert.deepEqual(
     page.entries.map((entry) => entry.seq),
@@ -682,7 +683,7 @@ test('pages carry the presentation built over the whole window, so a group keeps
   assert.equal(row.id, 'activity:tool:call-0');
   assert.equal(row.label, 'Read 550 files');
   assert.equal(row.live, true);
-  assert.equal(row.running, 'Read file-549.ts');
+  assert.equal(row.running, 'Reading file-549.ts');
   assert.equal(latest.presentation?.rows.length, 1);
   const idle = await reader.read(source, undefined, false);
   assert.ok(idle.presentation?.rows[0].kind === 'activity' && idle.presentation.rows[0].state === 'incomplete');

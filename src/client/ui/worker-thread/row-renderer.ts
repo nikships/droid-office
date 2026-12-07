@@ -1,6 +1,6 @@
 import type { WorkerInfo } from '../../../shared/protocol';
 import { isBusy } from '../../../shared/status';
-import { activityLiveLabel, type ThreadBlock, type ThreadRow } from '../../../shared/thread-presentation';
+import type { ThreadBlock, ThreadRow, ThreadTurnEdit } from '../../../shared/thread-presentation';
 import { thoughtLabel } from '../../../shared/thread-status';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import { withToken } from '../../token';
@@ -13,6 +13,7 @@ import { threadMarkdown, threadUserMarkdown } from '../thread-markdown';
 import { openImageLightbox } from '../thread-md-lightbox';
 import { threadMessageActions } from '../thread-message-actions';
 import { renderThreadActivity } from '../thread-tool-activity';
+import { pinnedRow, turnClock, turnHead } from './turn-fold';
 import type { ThreadContext, ThreadRenderOptions } from './types';
 
 export interface RowRendererDeps {
@@ -66,14 +67,57 @@ export function createRowRenderer(deps: RowRendererDeps) {
     );
   };
 
-  /** A stretch of work as one disclosure: its summary line, and the steps inside. A running stretch says what it's doing now. */
-  const foldActivity = (node: HTMLElement, row: Extract<ThreadRow, { kind: 'activity' }>, toggles: ReadonlyMap<string, boolean>) => {
-    const label = row.live ? activityLiveLabel(row.blocks) : row.label;
-    const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-fold-label', { class: row.live ? 'is-shimmer' : '' }, label), chevron());
-    const details = h('details.wt-activity', { 'data-disclosure': `fold:${row.id}` }, summary, h('div.wt-activity-body', {}, ...node.childNodes));
-    details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${label}`));
-    node.append(setDisclosureOpen(details, toggles.get(`fold:${row.id}`) ?? false));
+  /**
+   * A settled stretch of work folded in place under its turn line ("Worked for 23s", "Work details"),
+   * its steps inside in their order. Failures, handoffs and deliverables stay below it while it is shut.
+   */
+  const foldActivity = (node: HTMLElement, row: Extract<ThreadRow, { kind: 'activity' }>, toggles: ReadonlyMap<string, boolean>, pinned: HTMLElement | null) => {
+    const key = `turn:${row.id}`;
+    const head = turnHead(row, turnClock(ctx));
+    const summary = h('summary', { 'aria-label': `Expand ${head.text}` }, head.label, chevron());
+    const details = h('details.wt-turn-fold', { 'data-disclosure': key, 'data-search-fold': '' }, summary, h('div.wt-turn-body', {}, ...node.childNodes));
+    details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${head.text}`));
+    node.append(setDisclosureOpen(details, toggles.get(key) ?? false));
+    if (pinned?.childElementCount) node.append(pinned);
     return node;
+  };
+
+  /** Opens the folds and rows holding a file's changes, and brings the first into view. */
+  const revealEdit = (from: HTMLElement, edit: ThreadTurnEdit) => {
+    const list = from.closest('.wt-list');
+    let first: HTMLElement | undefined;
+    for (const change of edit.changes) {
+      const row = [...(list?.children ?? [])].find((el): el is HTMLElement => el instanceof HTMLElement && el.dataset.entry === change.rowId);
+      const fold = row?.querySelector<HTMLDetailsElement>(':scope > details.wt-turn-fold');
+      if (fold && !fold.open) {
+        setDisclosureOpen(fold, true);
+        if (fold.dataset.disclosure) deps.userToggles.set(fold.dataset.disclosure, true);
+      }
+      const id = `change:${change.actionId}:${edit.path}`;
+      const target = [...(row?.querySelectorAll<HTMLElement>('.wt-turn-body .wt-tr[data-disclosure], :scope > .wt-tr[data-disclosure]') ?? [])].find((el) => el.dataset.disclosure === id);
+      // A change grouped under a step summary opens that summary first.
+      const group = target?.parentElement?.closest<HTMLElement>('.wt-sg');
+      if (group && !group.classList.contains('is-open')) group.querySelector<HTMLButtonElement>(':scope > .wt-sg-trigger')?.click();
+      if (target && !target.classList.contains('is-open')) target.querySelector<HTMLButtonElement>(':scope > .wt-tr-head > .wt-tr-trigger')?.click();
+      first ??= target;
+    }
+    first?.scrollIntoView({ block: 'center' });
+    first?.querySelector<HTMLButtonElement>('.wt-tr-trigger')?.focus({ preventScroll: true });
+  };
+
+  /** "Files edited (N)": each file the turn changed, opening its changes in place. */
+  const editsList = (edits: readonly ThreadTurnEdit[] | undefined, author: WorkerInfo) => {
+    if (!edits?.length) return null;
+    const floorDir = ctx.resolveFloorDir();
+    const title = (path: string) => (floorDir && path.startsWith(`${floorDir}/`) ? path.slice(floorDir.length + 1) : path);
+    const label = `Files edited (${edits.length})`;
+    const nav: HTMLElement = h(
+      'nav.wt-edits',
+      { 'aria-label': label, 'data-owner': author.id },
+      h('span.wt-edits-label', {}, label),
+      h('ul.wt-edits-list', {}, ...edits.map((edit) => h('li', {}, h('button.wt-edit-link', { type: 'button', title: title(edit.path), onclick: () => revealEdit(nav, edit) }, edit.name)))),
+    );
+    return nav;
   };
 
   // While the worker waits on the owner, its run isn't working: the question card says what it's on.
@@ -100,21 +144,32 @@ export function createRowRenderer(deps: RowRendererDeps) {
         ...(ctx.opts.sendToWhiteboard && ctx.canOpenFiles(author) ? { sendToWhiteboard: (path: string) => ctx.opts.sendToWhiteboard?.(author.id, path) } : {}),
       };
       const { work, steps, tools } = ctx.viewPrefs();
-      renderThreadActivity(node, row, loaded, asking, {
+      const activityCtx = {
         ...cardCtx,
-        thought: (block, entry) => thought(block, entry, toggles),
-        live: (id) => ctx.liveTools.get(id),
+        thought: (block: Extract<ThreadBlock, { kind: 'thought' }>, entry: ThreadEntry | undefined) => thought(block, entry, toggles),
+        live: (id: string) => ctx.liveTools.get(id),
         toolsOpen: tools === 'open',
         clusterSteps: steps === 'statements',
         flatTools: ctx.sharedLevel() === 'Detailed',
-      });
+      };
+      renderThreadActivity(node, row, loaded, asking, activityCtx);
       // Hidden thinking can leave a stretch of nothing but thoughts with nothing to show: no fold, and no row to take a gap in the list.
       if (!node.childElementCount) {
         node.hidden = true;
         return node;
       }
-      // A stretch the worker is asking in stays as steps so the question shows; running work folds too.
-      return work === 'fold' && !asking ? foldActivity(node, row, toggles) : node;
+      const edits = editsList(row.edits, author);
+      // Finished work folds; running work and a stretch the worker is asking in show their steps.
+      if (work === 'fold' && !asking && !row.live) {
+        const pinned = pinnedRow(row);
+        const shown = pinned ? renderThreadActivity(h('div.wt-turn-pinned', { 'data-search-skip': '' }), pinned, loaded, asking, activityCtx) : null;
+        foldActivity(node, row, toggles, shown);
+      } else if (row.turn?.first) {
+        const head = turnHead(row, turnClock(ctx));
+        node.prepend(h('div.wt-turn-head', {}, head.label));
+      }
+      if (edits) node.append(edits);
+      return node;
     }
 
     node.classList.add(row.role, row.kind === 'message' ? 'text' : 'notice');
@@ -153,6 +208,8 @@ export function createRowRenderer(deps: RowRendererDeps) {
         node.append(setDisclosureOpen(reply, toggles.get(key) ?? false));
       } else {
         node.append(body);
+        const edits = editsList(row.edits, author);
+        if (edits) node.append(edits);
         if (actions) node.append(actions);
       }
       return node;

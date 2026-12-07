@@ -38,7 +38,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 | Feature | Surface | Last live proof |
 | --- | --- | --- |
-| [Worker Thread](./thread.md) | Web companion | `thread.mjs` on an owner clone (`launch.sh --companion`): live fold labels, fold opened mid-run, steps view, 1440×900 and 1024×700, 2026-12-05. |
+| [Worker Thread](./thread.md) | Web companion | `thread.mjs` on a fresh Linux office (`launch.sh --fresh --companion`, Haiku 5.5): turn line ticking and settling, a fold per stretch around commentary, a settled fold opened mid-turn, pinned Preview/Whiteboard row, Files edited opening its change, fresh-profile default and steps view, 1440×900, 1024×700 and 420×860, 2026-12-07. |
 | [Hire a worker](./hire-worker.md) | Office page, web companion | All but `hire-droid-dialog` (`hire-shell.mjs`), Mac Mini, fresh office, 2026-11-02. Crew deck: cross-floor shell open, workspace return and departure on a fresh Linux office at 1120px and 375px, 2026-11-30. |
 | [Whiteboard](./whiteboard.md) | Office page, web companion, Android | Markdown reader on an owner clone: 3D window, companion at 1440×900 and 1024×700 (black/white gutter pixels), and Android emulator (index after pinch and vertical pan), 2026-12-05. `wb-marks` on an owner clone in Chromium, 3D office at 1440×900 and 1024×700 and `/dashboard` at 1024×700, 2026-11-23. Other browser flows (Markdown, video, SVG, Factory HTML, canvas, search/filters, in-place edit, comment edit and `@mm:ss` seek) verified 2026-11-11. Android JVM unit/lint/R8 verified. |
 | [Office MCP tool call](./office-mcp.md) | Office MCP over HTTP | `mcp-refuse-anon` and `mcp-refuse-shell` (`mcp-shell-refusal.mjs`), Mac Mini, fresh office, 2026-11-02 |

@@ -66,6 +66,19 @@ test('an earlier thought saying the same words cannot suppress the current live 
   assert.equal(canonical.live.stream, undefined);
 });
 
+test('a busy terminal with no telling spinner is plain work, and only a thought on screen is thinking', async () => {
+  const tracker = new ThreadLiveTracker(() => 5000);
+  const prompt = entry('p', { role: 'user', text: 'Tidy the notes' });
+  const quiet = await tracker.compute('w', { ...base(), status: 'working', screen: ['   Tidy the notes', '', '╭────╮', '│ > │', '╰────╯'] }, [prompt]);
+  assert.equal(quiet.live.working, 'working');
+  assert.equal(quiet.live.status, 'pondering');
+  const planning = await tracker.compute('w', { ...base(), status: 'working', screen: ['   Tidy the notes', '', ' ⠰ Planning 2 actions  (Press ESC to stop)', '', '╭────╮', '│ > │', '╰────╯'] }, [prompt]);
+  assert.equal(planning.live.working, 'working');
+  const thinking = await tracker.compute('w', { ...base(), status: 'working', screen: ['   Thinking:', '   Which notes first', '', '╭────╮', '│ > │', '╰────╯'] }, [prompt]);
+  assert.equal(thinking.live.working, 'thinking');
+  assert.equal(thinking.live.stream?.text, 'Which notes first');
+});
+
 test('idle live state still carries settings, and an unchanged computation keeps its rev', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'office-live-settings-'));
   t.after(() => rm(root, { recursive: true, force: true }));

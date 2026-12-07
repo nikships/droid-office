@@ -101,6 +101,8 @@ import ai.factory.droidoffice.core.ThreadSearch
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadState
 import ai.factory.droidoffice.core.ThreadSupport
+import ai.factory.droidoffice.core.ThreadTurnEdit
+import ai.factory.droidoffice.core.ThreadTurnLine
 import ai.factory.droidoffice.core.ThreadTurns
 import ai.factory.droidoffice.core.ThreadView
 import ai.factory.droidoffice.core.ToolCards
@@ -572,6 +574,37 @@ internal fun Thread(
         if (!isOpen) inspect()
     }
 
+    /** Opens the folds and rows holding each change to [edit]'s file, and scrolls to the first. */
+    fun revealEdit(edit: ThreadTurnEdit) {
+        open.putAll(ThreadTurnLine.reveal(edit, rows))
+        inspect()
+        val at = rows.indexOfFirst { it.id == edit.changes.firstOrNull()?.rowId }
+        if (at < 0) return
+        val before = if (live?.setup != null) 2 else 1
+        scope.launch {
+            autoScrolling = true
+            try {
+                list.animateScrollToItem(at + before)
+            } finally {
+                autoScrolling = false
+            }
+        }
+    }
+
+    // The office's live view of this turn, only while it speaks for the newest entry this phone holds.
+    val liveNow = live?.takeIf {
+        connected && !state.newerTrimmed && it.status != ThreadLive.Status.Idle && (it.after == null || it.after == state.entries.lastOrNull()?.id)
+    }
+    // How far this phone's clock is ahead of the office's, as of the newest live update.
+    val liveSkew = remember(live?.rev, live?.at) { live?.let { workerNowMillis() - it.at } ?: 0L }
+    // The turn clock stops while the worker waits on the owner or the phone is disconnected.
+    val blocked = asking || liveNow?.waiting != null || liveNow?.prompt != null || liveNow?.working == "waiting_for_tool_confirmation"
+    val turnSince = liveNow?.turnStartedAt?.takeIf { !blocked }?.let { it + liveSkew }
+    val phase = remember(liveNow, rows) { liveNow?.phase(ThreadTurnLine.running(rows)) }
+    val showPhase = phase != null && ThreadTurnLine.showsLive(phase, rows)
+    // Until the turn's first stretch is on screen, the live line carries the clock.
+    val phaseSince = turnSince?.takeIf { !ThreadTurnLine.headed(rows) }
+
     val allWorkers = remember(data) { data.allDeskWorkers }
     val activePlan = remember(state.entries, w.state.busy, w.todos) {
         val fromEntries = ThreadView.latestPlan(state.entries, w.state.busy)
@@ -632,6 +665,7 @@ internal fun Thread(
                                         onMore = { flip(MORE + r.id, all) },
                                         onQuote = onQuote,
                                         onRewind = onRewind?.let { { rewindTarget = r } },
+                                        onRevealEdit = ::revealEdit,
                                     )
                                 }
                                 is ThreadRow.Notice -> Notice(w, r, loaded[r.id])
@@ -652,6 +686,8 @@ internal fun Thread(
                                     livePhaseSince = live?.phaseSince,
                                     groupToolSteps = store.settings.groupToolSteps,
                                     onToggleActivity = ::toggleActivity,
+                                    turnSince = turnSince,
+                                    onRevealEdit = ::revealEdit,
                                 )
                             }
                         }
@@ -666,23 +702,14 @@ internal fun Thread(
                         QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp))
                     }
                 }
-                val liveStatusLabel = live?.takeIf {
-                    connected && !state.newerTrimmed &&
-                        it.status != ThreadLive.Status.Idle &&
-                        it.working != "idle" &&
-                        it.working != "waiting_for_tool_confirmation"
-                }?.let { snapshot ->
-                    snapshot.label ?: when (snapshot.working) {
-                        "thinking" -> "Thinking…"
-                        "streaming_assistant_message" -> "Responding…"
-                        "executing_tool" -> snapshot.tools.firstOrNull()?.name?.let { "Executing $it…" } ?: "Executing…"
-                        "compacting_conversation" -> "Compacting conversation…"
-                        "authenticating" -> "Authenticating…"
-                        else -> null
-                    }
-                }
-                if (liveStatusLabel != null) item(key = "live:status") {
-                    LiveStatusRow(liveStatusLabel)
+                if (phase != null && showPhase) item(key = "live:status") {
+                    LiveStatusRow(
+                        phase.label,
+                        more = phase.more,
+                        operation = phase.kind == ThreadLive.PhaseKind.Operation,
+                        working = phase.kind == ThreadLive.PhaseKind.Working,
+                        since = phaseSince,
+                    )
                 }
                 if (showAsk) item(key = ASK) {
                     Box(Modifier.padding(top = 12.dp)) {
@@ -975,7 +1002,18 @@ private fun Modifier.clampLines(lines: Int, onClipped: (Boolean) -> Unit) = this
     layout(p.width, p.height.coerceAtMost(limit).coerceIn(constraints.minHeight, constraints.maxHeight)) { p.place(0, 0) }
 }
 
-/** The owner's own words: a raised, near-square slab across the reading column, as the Factory app sets them. */
+/** A prompt is as wide as its text, at most 90% of a phone's reading column and 80% of a wider one. */
+private fun Modifier.promptWidth() = this.layout { measurable, constraints ->
+    val cap = if (!constraints.hasBoundedWidth) constraints.maxWidth
+    else (constraints.maxWidth * if (constraints.maxWidth.toDp() < NARROW_COLUMN) 0.9f else 0.8f).toInt()
+    val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = cap))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/** Below this reading width the prompt bubble may take 90% of it, as on a narrow web view. */
+private val NARROW_COLUMN = 560.dp
+
+/** The owner's own words: a raised, near-square slab, as the Factory app sets them. */
 private fun Modifier.userBlock() = this.background(ThreadPalette.UserSlab, RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 9.dp)
 
 @Composable
@@ -995,6 +1033,7 @@ private fun Message(
     onMore: () -> Unit,
     onQuote: (String) -> Unit,
     onRewind: (() -> Unit)?,
+    onRevealEdit: (ThreadTurnEdit) -> Unit,
 ) {
     val tag = Modifier.fillMaxWidth().tagged(Tags.Worker.threadEntry(m.id))
     if (m.role == ThreadRole.User) {
@@ -1007,7 +1046,7 @@ private fun Message(
             horizontalAlignment = Alignment.End,
         ) {
             if (pictures) ThreadPictures(images, "Picture you sent", null, end = true)
-            if (!pictures || text.isNotBlank()) Column(Modifier.fillMaxWidth().userBlock()) {
+            if (!pictures || text.isNotBlank()) Column(Modifier.promptWidth().userBlock()) {
                 var clipped by remember(m.id) { mutableStateOf(false) }
                 ThreadSelection {
                     MarkdownText(text, if (all) Modifier else Modifier.clampLines(USER_LINES) { if (clipped != it) clipped = it }, surface = ThreadPalette.UserSlab, breaks = true)
@@ -1035,6 +1074,7 @@ private fun Message(
         Column(tag.then(if (offerActions) Modifier.clickable(onClick = onActions) else Modifier)) {
             val files = LocalFilePreview.current
             ThreadSelection { MarkdownText(text, streaming = streaming, onOpenPath = files?.let { it::open }, rich = true, revealBeat = revealBeat) }
+            if (m.edits.isNotEmpty()) TurnEdits(m.id, m.edits, floorDir, onRevealEdit)
             AnimatedVisibility(actions && offerActions) {
                 ThreadMessageActions(m.id, text, at, user = false, onQuote = onQuote, onRewind = null, modifier = Modifier.tagged(Tags.Worker.threadMessageActions(m.id)))
             }

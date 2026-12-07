@@ -19,7 +19,7 @@
 //   --timeout S     longest the turn may run (default 300)
 //   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env)
 //   --keep          leave a hired worker at its desk
-//   --open-live     open the running stretch's fold once it appears (with "work":"fold")
+//   --open-live     open a settled stretch's fold while the turn still runs (with "work":"fold")
 //
 // Writes <out>/live-NN.png each time what the Thread shows changes, <out>/done-<size>.png,
 // <out>/samples.jsonl (one snapshot per sample: rows, fold labels, open state, live stream) and
@@ -138,16 +138,23 @@ const snapshot = () =>
     const rows = [...root.querySelectorAll('.wt-list > .wt-entry:not(.wt-stream)')]
       .filter((e) => !e.hidden)
       .map((e) => {
+        const edits = e.querySelector(':scope > .wt-edits');
         if (e.dataset.entry?.startsWith('activity:')) {
-          const fold = e.querySelector(':scope > details.wt-activity');
-          const label = fold?.querySelector(':scope > summary .wt-fold-label');
+          // The turn line: a settled stretch's fold ("Worked for 23s"), or the running turn's "Working for 12s" over its steps.
+          const fold = e.querySelector(':scope > details.wt-turn-fold');
+          const head = e.querySelector(':scope > .wt-turn-head');
           return {
             kind: 'activity',
-            fold: fold ? { label: flat(label), live: !!label?.classList.contains('is-shimmer'), open: fold.open } : null,
-            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary, .wt-running')].filter(shown).map(flat),
+            fold: fold
+              ? { label: flat(fold.querySelector(':scope > summary .wt-turn-label')), live: false, open: fold.open }
+              : head
+                ? { label: flat(head), live: !!head.querySelector('.wt-turn-clock') || flat(head) === 'Working', open: true }
+                : null,
+            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary')].filter(shown).map(flat),
+            ...(edits ? { edits: flat(edits) } : {}),
           };
         }
-        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e) };
+        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e), ...(edits ? { edits: flat(edits) } : {}) };
       });
     const stream = root.querySelector('.wt-stream:not([hidden])');
     return { rows, stream: stream ? { text: flat(stream), open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null };
@@ -261,9 +268,9 @@ try {
         await shot(`live-${String(++shots).padStart(2, '0')}`);
         proof.live.push({ t: s.t, folds, stream: s.stream, shot: `live-${String(shots).padStart(2, '0')}.png` });
       }
-      // --open-live: open the running fold the way the owner would, once, to check it stays open as it finishes.
-      if (o['open-live'] && proof.openedLive === undefined && folds.some((f) => f.live)) {
-        await page.locator(`${paneSelector} .worker-thread details.wt-activity:has(.wt-fold-label.is-shimmer) > summary`).last().click();
+      // --open-live: open a settled stretch's fold mid-turn the way the owner would, once, to check it stays open as the turn finishes.
+      if (o['open-live'] && proof.openedLive === undefined && busy && folds.some((f) => !f.live)) {
+        await page.locator(`${paneSelector} .worker-thread details.wt-turn-fold > summary`).last().click();
         proof.openedLive = s.t;
         log(`opened the live fold at t=${s.t}s`);
       }
@@ -282,6 +289,32 @@ try {
     await page.setViewportSize({ width: w, height: h });
     await sleep(400);
     await shot(`done-${w}x${h}`);
+    // A transcript taller than the pane gets a second shot from its top, where the prompt and the first turn are.
+    const scroll = page.locator(`${paneSelector} .worker-thread .wt-scroll`).first();
+    const end = await scroll.evaluate((el) => (el.scrollHeight > el.clientHeight + 4 ? el.scrollTop : null)).catch(() => null);
+    if (end !== null) {
+      await scroll.evaluate((el) => el.scrollTo({ top: 0 }));
+      await sleep(400);
+      await shot(`done-${w}x${h}-top`);
+      await scroll.evaluate((el, top) => el.scrollTo({ top }), end);
+      await sleep(200);
+    }
+  }
+  // "Files edited (N)": its first link should open the fold holding that change and the change itself.
+  const edit = page.locator(`${paneSelector} .worker-thread .wt-edit-link`).first();
+  if (await edit.count()) {
+    await edit.click();
+    await sleep(500);
+    proof.editOpened = await page.evaluate((pane) => {
+      const root = document.querySelector(`${pane} .worker-thread`);
+      return {
+        folds: [...(root?.querySelectorAll('details.wt-turn-fold') ?? [])].map((d) => d.open),
+        changes: [...(root?.querySelectorAll('.wt-tr.is-open[data-disclosure^="change:"]') ?? [])].length,
+        focused: document.activeElement?.classList.contains('wt-tr-trigger') ?? false,
+      };
+    }, paneSelector);
+    log(`opened the first edited file: ${JSON.stringify(proof.editOpened)}`);
+    await shot('done-edit-opened');
   }
 } catch (err) {
   code = 1;

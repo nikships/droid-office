@@ -1,5 +1,5 @@
-import { workingLabel, type ThreadLiveWorking } from '../../../shared/thread-live';
-import { thinkingSeconds } from '../../../shared/thread-status';
+import { threadLivePhase } from '../../../shared/thread-live';
+import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
 import { setDisclosureOpen } from '../thread-diff-view';
@@ -24,12 +24,19 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const stream = liveView?.stream;
     const current = !!liveView && !ctx.history.historical && (liveView.after === undefined || liveView.after === ctx.history.entries.at(-1)?.id);
     const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
-    const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id) ?? []) : [];
-    const busyLive = active && connected && current && liveView.status !== 'idle' && liveView.working !== 'idle' && liveView.working !== 'waiting_for_tool_confirmation';
-    const statusLabel = busyLive ? liveView.label || workingLabel(liveView.working as ThreadLiveWorking, liveView.tools[0]?.name) : undefined;
-    const isRetry = Boolean(statusLabel && /retry|error|fail/i.test(statusLabel));
-    const showStatus = Boolean(statusLabel) && (isRetry || !(showStream && stream?.kind === 'thinking'));
-    const statusSince = liveView?.phaseSince ?? liveView?.turnStartedAt;
+    // A subagent's calls run beside the turn; the worker's own unfiled call is named by the live line.
+    const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id && tool.session) ?? []) : [];
+    const rows = ctx.history.rows;
+    const tail = rows.at(-1);
+    const liveRow = tail?.kind === 'activity' && tail.live ? tail : undefined;
+    const phase = active && connected && current && liveView.status !== 'idle' ? threadLivePhase(liveView, liveRow?.running ? { label: liveRow.running, more: liveRow.runningMore ?? 0 } : undefined) : undefined;
+    // The turn's first stretch carries the clock once it is on screen; until then the live line does.
+    const headed = rows.some((row) => row.kind === 'activity' && row.turn?.current && row.turn.first);
+    const showStatus = !!phase?.line && !(phase.kind === 'working' && headed);
+    const statusLabel = showStatus ? phase?.label : undefined;
+    const isRetry = phase?.kind === 'operation' && /retry|error|fail/i.test(phase.label);
+    const statusMore = phase?.more ?? 0;
+    const statusSince = !headed ? liveView?.turnStartedAt : undefined;
     streamNode.hidden = !showStream && !pendingTools.length && !showStatus;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
@@ -50,7 +57,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const structureKey = JSON.stringify([
       showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined,
       shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]),
-      showStatus ? [statusLabel, isRetry, statusSince] : undefined,
+      showStatus ? [statusLabel, isRetry, statusSince, statusMore] : undefined,
       thinkingHidden,
       folded,
     ]);
@@ -112,9 +119,18 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
       }
       if (showStatus && statusLabel) {
-        const timeEl = statusSince !== undefined ? h('span.wt-live-time', { 'data-since': statusSince }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - statusSince)) : null;
-        keepLive(`status:${statusLabel}:${isRetry}:${statusSince ?? ''}`, () =>
-          h('div.wt-live-status', { role: 'status', class: isRetry ? 'is-retry' : '' }, h('span.wt-live-glyph', { 'aria-hidden': 'true' }, '✳'), h('span.wt-live-label.wt-shimmer', {}, statusLabel), timeEl),
+        const timeEl = statusSince !== undefined ? h('span.wt-live-time.wt-turn-time', { 'data-since': statusSince, 'aria-hidden': 'true' }, turnDuration(Date.now() - (liveView?.skew ?? 0) - statusSince)) : null;
+        const label = phase?.kind === 'working' && timeEl ? [h('span.wt-live-label.wt-shimmer', {}, 'Working for '), timeEl] : [h('span.wt-live-label.wt-shimmer', {}, statusLabel), timeEl];
+        keepLive(`status:${statusLabel}:${isRetry}:${statusSince ?? ''}:${statusMore}`, () =>
+          h(
+            'div.wt-live-status',
+            { class: isRetry ? 'is-retry' : '' },
+            h('span.wt-live-glyph', { 'aria-hidden': 'true' }, '✳'),
+            // Phase changes are announced; the clock beside them is not.
+            h('span.wt-live-phase', { role: 'status', 'aria-live': 'polite' }, ...label.slice(0, 1)),
+            ...label.slice(1),
+            statusMore ? h('span.wt-live-more', {}, `+${statusMore} running`) : null,
+          ),
         );
       }
       if (existing) {
@@ -155,8 +171,8 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     }
     for (const el of streamNode.querySelectorAll<HTMLElement>('.wt-live-time[data-since]')) {
       const since = Number(el.dataset.since);
-      const elapsed = thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - since);
-      const text = el.classList.contains('wt-thought-duration') ? `for ${elapsed}` : elapsed;
+      const ms = Date.now() - (liveView?.skew ?? 0) - since;
+      const text = el.classList.contains('wt-thought-duration') ? `for ${thinkingSeconds(ms)}` : el.classList.contains('wt-turn-time') ? turnDuration(ms) : thinkingSeconds(ms);
       if (el.textContent !== text) el.textContent = text;
     }
   };

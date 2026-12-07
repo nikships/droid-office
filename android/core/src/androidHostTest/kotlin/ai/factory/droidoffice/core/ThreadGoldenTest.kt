@@ -91,6 +91,17 @@ class ThreadGoldenTest {
     }
 
     @Test
+    fun everyActivityKnowsItsTurnAndASettledTurnNamesItsFiles() {
+        val rows = fixture.getValue("cases").jsonArray.flatMap { c -> c.jsonObject.getValue("expected").jsonArray.mapNotNull(ThreadPresentation::row) }
+        val activities = rows.filterIsInstance<ThreadRow.Activity>()
+        assertTrue(activities.isNotEmpty() && activities.all { it.turn != null })
+        assertTrue(activities.any { it.turn?.outcome == TurnOutcome.Cancelled && it.turn?.label == "Stopped" })
+        assertTrue(activities.any { it.turn?.pinned?.isNotEmpty() == true })
+        val edited = rows.filterIsInstance<ThreadRow.Message>().flatMap { it.edits }
+        assertTrue(edited.isNotEmpty() && edited.all { e -> e.changes.isNotEmpty() && e.changes.all { c -> activities.any { it.id == c.rowId } } })
+    }
+
+    @Test
     fun caseNamesAreUnique() {
         val names = fixture.getValue("cases").jsonArray.map { it.jsonObject.getValue("name").jsonPrimitive.content }
         assertEquals(names.size, names.toSet().size)
@@ -131,6 +142,7 @@ class ThreadGoldenTest {
                     put("to", r.to)
                     put("role", r.role.wire)
                     put("startsTurn", r.startsTurn)
+                    if (r.edits.isNotEmpty()) put("edits", encodeEdits(r.edits))
                 }
                 is ThreadRow.Notice -> {
                     put("kind", "notice")
@@ -153,6 +165,7 @@ class ThreadGoldenTest {
                     put("open", r.open)
                     r.status?.let { put("status", it) }
                     r.running?.let { put("running", it) }
+                    if (r.runningMore > 0) put("runningMore", r.runningMore)
                     put("failed", buildJsonArray {
                         for (f in r.failed) add(buildJsonObject {
                             put("id", f.id)
@@ -178,11 +191,36 @@ class ThreadGoldenTest {
                     }
                     if (r.segments.isNotEmpty()) put("segments", buildJsonArray { r.segments.forEach { add(encode(it)) } })
                     if (r.stepSegments.isNotEmpty()) put("stepSegments", buildJsonArray { r.stepSegments.forEach { add(encode(it)) } })
+                    r.turn?.let { t ->
+                        put("turn", buildJsonObject {
+                            put("id", t.id)
+                            put("first", t.first)
+                            put("current", t.current)
+                            t.outcome?.let { put("outcome", it.wire) }
+                            t.durationMs?.let { put("durationMs", it) }
+                            put("label", t.label)
+                            put("pinned", strings(t.pinned))
+                        })
+                    }
+                    if (r.edits.isNotEmpty()) put("edits", encodeEdits(r.edits))
                 }
             }
         }
 
         private fun strings(list: List<String>) = buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }
+
+        private fun encodeEdits(edits: List<ThreadTurnEdit>) = buildJsonArray {
+            for (e in edits) add(buildJsonObject {
+                put("path", e.path)
+                put("name", e.name)
+                put("changes", buildJsonArray {
+                    for (c in e.changes) add(buildJsonObject {
+                        put("actionId", c.actionId)
+                        put("rowId", c.rowId)
+                    })
+                })
+            })
+        }
 
         private fun encode(s: ThreadSegment): JsonObject = buildJsonObject {
             when (s) {

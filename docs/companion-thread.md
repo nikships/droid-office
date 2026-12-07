@@ -1,6 +1,6 @@
 # Companion thread design
 
-**Proposal · web/Mac companion and the shared Android/iOS Thread screen.** Give each turn a quiet elapsed-time line, name the action actually in progress, and let completed work fold away from the answer. Borrow T3 Code’s reading order and progressive disclosure. Keep Droid Office’s tools, artwork, worker identity, and composer.
+**Implemented spec · web/Mac companion and the shared Android/iOS Thread screen.** Each turn has a quiet elapsed-time line, the live line names the action actually in progress, and completed work folds away from the answer. The reading order and progressive disclosure come from T3 Code; Droid Office keeps its tools, artwork, worker identity, and composer.
 
 ## What to borrow, and why
 
@@ -65,4 +65,15 @@ Use the following copy as a contract. Examples are illustrative. There is at mos
 | Reconnect or switch worker while text is arriving; PTY has previous reply on screen | No stale prose, timer, approval or “still working” survives the switch. Cloud, read-only guest and missing-timestamp cases degrade to permitted content and truthful labels. |
 | Owner receives a deliverable, patch, Office handoff and active plan | Original preview, Whiteboard, file, child/PR and plan actions remain discoverable where supported; opening output never submits a prompt. Same composer before/after, including keyboard open and draft retained. |
 
-For implementation sign-off, extend the existing shared Thread golden cases and live/delta suites with these sequences; assert visible outcomes, not CSS selectors or clock ticks. Use the repository’s `verify-droid-office` companion launch and `scripts/thread.mjs` for a real live and settled turn at 1440×900 and 1024×700, plus a narrow web view. Compare the same turn on paired Android and the iOS Compose host. Include Original and an artwork theme, reduced motion, large text, keyboard/screen-reader focus and read-only sharing. This proposal changes no runtime behavior.
+Changes to this area extend the shared Thread golden cases (`tests/thread-turns.test.ts`, `tools/thread-fixture.mjs` → `android/core/src/androidHostTest/resources/thread-presentation-golden.json`) and the live/delta suites with these sequences; assert visible outcomes, not CSS selectors or clock ticks. Use the repository’s `verify-droid-office` companion launch and `scripts/thread.mjs` for a real live and settled turn at 1440×900 and 1024×700, plus a narrow web view (`--sizes 1440x900,420x860,1024x700`). Compare the same turn on paired Android and the iOS Compose host. Include Original and an artwork theme, reduced motion, large text, keyboard/screen-reader focus and read-only sharing.
+
+## Where it lives
+
+| Concern | Shared / server | Web and Mac companion | Android and iOS (Compose) |
+| --- | --- | --- | --- |
+| Turn boundaries, fold per stretch, label (`Worked for 23s`, `Work details`, `Stopped`, `Turn failed`), pinned actions, `Files edited` | `annotateTurns` in `src/shared/thread-presentation/turns.ts` sets `ThreadTurnFold` (`turn`) and `ThreadTurnEdit[]` (`edits`) on presentation rows; `turnDuration` in `src/shared/thread-status.ts` | `ui/worker-thread/turn-fold.ts` (turn line and ticking clock), `row-renderer.ts` (`details.wt-turn-fold` keyed `turn:<row.id>`, `.wt-turn-pinned`, `nav.wt-edits`) | `core/ThreadPresentation.kt` decodes `turn` and `edits`; `ui/worker/Thread.kt`, `ThreadCards.kt` |
+| Specific live verbs (`Reading …`, `Creating …`, `Running …`) and `+N running` | `doingLabel` in `thread-presentation/tool-actions.ts` (activity `running`, `runningMore`) | `live-stream.ts` | `core/ThreadLive.kt` |
+| One primary live phase and its precedence | `threadLivePhase` in `src/shared/thread-live.ts`; generic busy is `working: 'working'` from `src/server/thread-live.ts` | `live-stream.ts` (polite `aria-live` on the phase only) | `core/ThreadLive.kt` |
+| Matched turn end time | `src/server/worker-thread.ts` stamps the `turn:` entry with its outcome record's time (or, as Droid writes it without one, the time of the turn's last record) | | |
+| Prompt bubble (80% of the column, 90% when the pane is under 560px) | | `styles/thread-transcript.css` | `ui/worker/Thread.kt` |
+| Fresh-profile default | `work: 'fold'` (**Settings → Thread → Work between replies → Fold finished work**); a saved **Show each step** keeps steps visible | `ui/thread-view-prefs.ts` | Thread settings |
