@@ -561,7 +561,27 @@ test('a worker nobody picked for starts on the office default worker', async (t)
   assert.equal(overlay.sessionDefaultSettings.model, 'custom:droidproxy:opus-5-5');
   assert.equal(overlay.sessionDefaultSettings.reasoningEffort, 'high');
 
+  // An explicit effort wins even when the model stays on the office default.
+  agent = { model: 'gemini-4-neon', effort: 'low' };
+  const overrideEffort = workers.spawn('desk-5', 'Ada', 'think hard', false, 'agent', undefined, 'high');
+  if (typeof overrideEffort === 'string') return assert.fail(overrideEffort);
+  assert.deepEqual([overrideEffort.model, overrideEffort.effort], ['gemini-4-neon', 'high']);
+  const overrideOverlay = JSON.parse(readFileSync(path.join(f.data, `droid-${overrideEffort.id}.json`), 'utf8'));
+  assert.equal(overrideOverlay.sessionDefaultSettings.model, 'gemini-4-neon');
+  assert.equal(overrideOverlay.sessionDefaultSettings.reasoningEffort, 'high');
+
+  // An office default without an effort still keeps an explicit effort pick.
+  agent = { model: 'gemini-4-neon' };
+  const modelOnlyDefault = workers.spawn('desk-6', 'Ada', 'think hard too', false, 'agent', undefined, 'high');
+  if (typeof modelOnlyDefault === 'string') return assert.fail(modelOnlyDefault);
+  assert.deepEqual([modelOnlyDefault.model, modelOnlyDefault.effort], ['gemini-4-neon', 'high']);
+
+  // An invalid effort is still rejected rather than overwritten by the office default.
+  agent = { model: 'gemini-4-neon', effort: 'low' };
+  assert.match(workers.spawn('desk-7', 'Ada', 'bad effort', false, 'agent', undefined, 'overdrive' as AgentEffort) as string, /effort/i);
+
   // A picked model wins, and a shell is never given one.
+  agent = { model: 'custom:droidproxy:opus-5-5', effort: 'high' };
   const picked = workers.spawn('desk-1', 'Ada', 'fix it', false, 'agent', 'glm-5.3-flash');
   if (typeof picked === 'string') return assert.fail(picked);
   assert.deepEqual([picked.model, picked.effort], ['glm-5.3-flash', undefined]);

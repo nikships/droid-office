@@ -85,9 +85,12 @@ export function createSeating(ctx: SeatingDependencies) {
     if (ssh && (kind !== 'agent' || worktree || repos.length || lead !== undefined || from !== undefined || branch !== undefined)) return 'An SSH worker uses one existing remote folder, without worktrees or subagents';
     if (ssh && images?.length) return 'Pictures are not available to SSH workers yet: send text, or paste the picture on the remote computer';
     if (ctx.selectingBranch()) return 'Wait for the floor branch switch to finish before hiring';
-    // Nobody picked a model: the office's default worker, model and effort included.
+    // Nobody picked a model: inherit the office's default model, and its default effort unless one was picked.
     const picked = kind === 'agent' && model === undefined ? ctx.officeDefault() : undefined;
-    if (picked) ({ model, effort } = picked);
+    if (picked) {
+      model = picked.model;
+      effort ??= picked.effort;
+    }
     const modelError = validateWorkerModel(kind, model);
     if (modelError) return modelError;
     const effortError = validateWorkerEffort(kind, effort);
