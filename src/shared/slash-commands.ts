@@ -42,7 +42,7 @@ export interface DroidSlashCommand {
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: 'compress', aliases: ['compact'], description: 'Compress the session in place. Add instructions to shape the summary', kind: 'thread' },
   { name: 'clear', description: 'Clear the conversation, keeping the model', kind: 'thread' },
-  { name: 'new', description: 'Start a fresh session with the default model', kind: 'thread' },
+  { name: 'new', description: 'Clear the conversation, keeping the model', kind: 'thread' },
   { name: 'handoff', description: 'Start a new session with a summary of this one', kind: 'thread' },
   { name: 'fast', description: 'Turn fast mode on for the current model (/fast off to turn it off)', kind: 'thread' },
   { name: 'favorite', aliases: ['pin'], description: 'Pin this session for quick access', kind: 'thread', midTurn: true },
@@ -124,6 +124,12 @@ export function nativeLimits(draft: string, factoryConnected: boolean): boolean 
 /** A bare `/copy` opens the Thread's own copy choices (Droid's /copy menu) instead of the terminal's. */
 export function nativeCopy(draft: string): boolean {
   return slashOf(draft)?.command?.name === 'copy' && !/\s\S/.test(draft.trim());
+}
+
+/** A bare `/clear` or `/new` (alias for `/clear`) starts a fresh session, keeping the model. */
+export function isClearSlash(draft: string): boolean {
+  const name = slashOf(draft)?.command?.name;
+  return (name === 'clear' || name === 'new') && !/\s\S/.test(draft.trim());
 }
 
 /** The question a `/btw` (or `/side`) draft asks, or undefined for any other draft. */

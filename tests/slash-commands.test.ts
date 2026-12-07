@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applySlash, canQueueSlash, findSlashQuery, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
+import { applySlash, canQueueSlash, findSlashQuery, isClearSlash, SLASH_COMMANDS, slashCommands, slashKind, slashOf, slashRefusal, slashSuggestions } from '../src/shared/slash-commands.js';
 
 test('reads the command a draft asks for, by name or alias', () => {
   assert.equal(slashOf('hello'), undefined);
@@ -152,4 +152,13 @@ test('findSlashQuery, applySlash, and mid-prompt slashSuggestions offer skills i
   assert.deepEqual(applySlash('fix bug\n\n/full', 9, 14, 'full-send'), { value: 'fix bug\n\n/full-send ', cursor: 20 });
   assert.deepEqual(applySlash('fix /fu please', 4, 7, 'full-send'), { value: 'fix /full-send please', cursor: 15 });
   assert.deepEqual(applySlash('/full-sen check', 0, 9, 'full-send'), { value: '/full-send check', cursor: 11 });
+});
+
+test('isClearSlash matches bare /clear and /new commands case-insensitively', () => {
+  for (const draft of ['/clear', ' /clear ', '/CLEAR', '/new', '  /NEW  ']) {
+    assert.equal(isClearSlash(draft), true, `expected true for ${JSON.stringify(draft)}`);
+  }
+  for (const draft of ['/clear now', '/new topic', 'please /clear', '/compact', '/etc/clear', '']) {
+    assert.equal(isClearSlash(draft), false, `expected false for ${JSON.stringify(draft)}`);
+  }
 });

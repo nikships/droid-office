@@ -165,6 +165,7 @@ export class WorkerManager {
   private forking: ReturnType<typeof createWorkerFork>;
   private lifecycle: ReturnType<typeof createLifecycle>;
   private terminal: ReturnType<typeof createTerminal>;
+  private launchSettings: WorkerLaunchSettings;
   private sessionLaunch: ReturnType<typeof createSessionLaunch>;
   private turns: ReturnType<typeof createWorkerTurns>;
   private sessionSettings: ReturnType<typeof createSessionSettings>;
@@ -217,6 +218,7 @@ export class WorkerManager {
       trees: this.trees,
       prompts,
     });
+    this.launchSettings = settings;
     // The task queue's command, from before the queue was taken out.
     rmSync(path.join(dataDir, 'bin', 'office-queue'), { force: true });
     rmSync(path.join(dataDir, 'bin', 'office-queue.cmd'), { force: true });
@@ -1136,6 +1138,7 @@ export class WorkerManager {
         mcpConfig: (worker) => this.mcpConfigFor(worker),
         denyTask: () => this.denyTask?.() ?? true,
         cwd: (info) => this.cwd(info),
+        systemPrompt: (info) => this.launchSettings.systemPromptText(info),
       },
     });
     w.daemonSession = runtime;

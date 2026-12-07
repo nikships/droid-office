@@ -13,6 +13,7 @@ import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
 import { floorHint } from '../shared/prompts.js';
+import { isClearSlash } from '../shared/slash-commands.js';
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 
@@ -211,6 +212,19 @@ export class Orchestrator {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
+    if (!images?.length && isClearSlash(text)) {
+      if (!this.info) return undefined;
+      if (!this.running()) {
+        this.reset();
+        return undefined;
+      }
+      const error = this.workers.prompt(ORCHESTRATOR_ID, text, images, queue);
+      if (!error) {
+        this.hint = undefined;
+        this.pendingHint = undefined;
+      }
+      return error;
+    }
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
@@ -229,6 +243,19 @@ export class Orchestrator {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
+    if (!images?.length && isClearSlash(text)) {
+      if (!this.info) return undefined;
+      if (!this.running()) {
+        this.reset();
+        return undefined;
+      }
+      const error = await this.workers.promptAsync(ORCHESTRATOR_ID, text, images, queue);
+      if (!error) {
+        this.hint = undefined;
+        this.pendingHint = undefined;
+      }
+      return error;
+    }
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));

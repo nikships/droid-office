@@ -6,7 +6,7 @@ import { clearDroidPendingAll, driveDroidQueueItem, resolveWorkerQueue, type Que
 import type { DropStore } from '../drops.js';
 import { readDroidScreen, type DroidScreen } from '../droid-screen.js';
 import { readSideChat } from '../../shared/thread-live.js';
-import { sideQuestion } from '../../shared/slash-commands.js';
+import { isClearSlash, sideQuestion, slashOf } from '../../shared/slash-commands.js';
 import { screenRows, type Worker } from './state.js';
 import { HOOK_VERSION } from './hook-transport.js';
 import { truncate } from './activity.js';
@@ -59,6 +59,15 @@ export class WorkerDelivery {
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return 'Empty prompt';
     if (w.daemonSession) {
+      if (!images?.length && isClearSlash(typed)) {
+        const cmd = slashOf(typed)?.name ?? 'clear';
+        if (queue) return `/${cmd} is a Droid command and can’t be queued.`;
+        if (w.daemonSession.isBusy() || w.info.status === 'working' || w.info.status === 'needs_input') {
+          return `/${cmd} runs once ${w.info.name} finishes this turn. Stop it to run it now.`;
+        }
+        void w.daemonSession.clearSession().catch(() => {});
+        return undefined;
+      }
       const shown = withoutReminders(typed) || 'See the attached images';
       w.info.activity = truncate(shown, 80);
       this.context.notePrompt(w, shown);
@@ -100,6 +109,19 @@ export class WorkerDelivery {
     const typed = text.replace(/\r\n?/g, '\n').trim();
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return 'Empty prompt';
+    if (!images?.length && isClearSlash(typed)) {
+      const cmd = slashOf(typed)?.name ?? 'clear';
+      if (queue) return `/${cmd} is a Droid command and can’t be queued.`;
+      if (w.daemonSession.isBusy() || w.info.status === 'working' || w.info.status === 'needs_input') {
+        return `/${cmd} runs once ${w.info.name} finishes this turn. Stop it to run it now.`;
+      }
+      try {
+        await w.daemonSession.clearSession();
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+      return undefined;
+    }
     try {
       await w.daemonSession.sendPrompt(clean, { queue });
     } catch (err) {

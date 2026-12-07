@@ -298,7 +298,8 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     syncTimer,
     onVisibility,
     onSessionChanged: (prev, next) => {
-      startupReadUntil = threadStarting(prev) || threadStarting(next) ? Infinity : 0;
+      const sameWorkerNewSession = prev.id === next.id && Boolean(next.sessionId) && next.sessionId !== prev.sessionId;
+      startupReadUntil = threadStarting(prev) || threadStarting(next) || sameWorkerNewSession ? Infinity : 0;
       ctx.history.clear(next.sessionId);
       deps.setReceived(false);
       hasPushed = false;

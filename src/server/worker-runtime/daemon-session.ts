@@ -169,6 +169,7 @@ export interface DaemonSessionRuntimeCallbacks {
   mcpConfig(w: Worker): OfficeMcpConnectionConfig | undefined;
   denyTask(): boolean | undefined;
   cwd(info: WorkerInfo): string;
+  systemPrompt?(info: WorkerInfo): string | undefined;
 }
 
 interface ActiveDaemonTool {
@@ -512,6 +513,88 @@ export class DaemonSessionRuntime {
     return breakdown;
   }
 
+  /** Starts a fresh daemon session in place (`/clear`, `/new`), keeping the active model and effort. */
+  async clearSession(): Promise<{ newSessionId: string }> {
+    if (this.disposed) throw new Error('Daemon session is closed');
+    if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+    if (this.isBusy() || this.worker.info.status === 'working' || this.worker.info.status === 'needs_input') {
+      throw new Error(`Cannot clear while ${this.worker.info.name} is busy. Stop the current turn first.`);
+    }
+    return withWorkerSessionGate(this.worker, async () => {
+      if (this.disposed) throw new Error('Daemon session is closed');
+      if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+      if (this.worker.daemonSession && this.worker.daemonSession !== this) throw new Error('Daemon session was replaced');
+      if (this.isBusy() || this.worker.info.status === 'working' || this.worker.info.status === 'needs_input') {
+        throw new Error(`Cannot clear while ${this.worker.info.name} is busy. Stop the current turn first.`);
+      }
+      const prevSessionId = this._sessionId;
+      const modelId = this.settings.model ?? this.worker.info.activeModel ?? this.worker.info.model;
+      const rawEffort = this.settings.reasoningEffort ?? this.worker.info.activeEffort ?? this.worker.info.effort;
+      const reasoningEffort = isAgentEffort(rawEffort) ? rawEffort : undefined;
+      const created = await this.daemon.initializeSession({
+        cwd: this.cb.cwd(this.worker.info),
+        ...(modelId ? { modelId } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        workerSystemPrompt: this.cb.systemPrompt?.(this.worker.info),
+        mcp: this.cb.mcpConfig(this.worker),
+        denyTask: this.cb.denyTask() ?? true,
+      });
+      if (this.disposed || this.worker.handoffLock || (this.worker.daemonSession && this.worker.daemonSession !== this)) {
+        await this.daemon.closeSession(created.sessionId).catch(() => {});
+        throw new Error('Daemon session changed before clear finished');
+      }
+      this.sessionGen++;
+      this.resolvedPromptIds.clear();
+      this.beforeStopBlocked = false;
+      this.hasWorked = false;
+      this.working = 'idle';
+      this.phaseSince = this.now();
+      this.daemon.registerSession(created.sessionId, this.listener);
+      this.daemon.unregisterSession(prevSessionId, this.listener);
+      this._sessionId = created.sessionId;
+      this.worker.info.sessionId = created.sessionId;
+      this.worker.transcript = undefined;
+      this.worker.activeTool.delete(prevSessionId);
+      this.worker.lastTool.delete(prevSessionId);
+      this.worker.currentTool = undefined;
+      this.worker.completedTool = undefined;
+      this.worker.failStreak = 0;
+      this.stream = undefined;
+      this.liveTools.clear();
+      this.queue = { steering: [], queued: [] };
+      this.worker.queued = 0;
+      this.backgroundProcesses = [];
+      this.recentMessages = [];
+      this.context = undefined;
+      this.clearPrompt();
+      this.worker.taskEpoch++;
+      this.worker.info.taskSince = this.now();
+      this.worker.info.task = undefined;
+      this.worker.info.title = undefined;
+      this.worker.info.activity = undefined;
+      this.worker.info.action = undefined;
+      this.worker.info.prompt = undefined;
+      this.worker.info.workingSince = undefined;
+      delete this.worker.info.todos;
+      delete this.worker.todoSteps;
+      this.settings = {
+        ...(modelId ? { model: modelId, ...(this.cb.modelName?.(modelId) ? { modelName: this.cb.modelName(modelId) } : {}) } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+      };
+      this.applyInitialState(created);
+      clockWork(this.worker.info, 'idle');
+      this.cb.setStatus(this.worker, 'idle');
+      await this.daemon.closeSession(prevSessionId).catch(() => {});
+      this.cb.emitUpdate(this.worker);
+      this.cb.persist();
+      this.bumpLive();
+      this.scheduleScreenEmit(true);
+      this.refreshMcpSummary();
+      this.refreshContextUsage();
+      return { newSessionId: created.sessionId };
+    });
+  }
+
   async compact(customInstructions?: string): Promise<{ newSessionId?: string; removedCount?: number }> {
     if (this.disposed) throw new Error('Daemon session is closed');
     if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
@@ -671,10 +754,11 @@ export class DaemonSessionRuntime {
       return;
     }
     this.contextRefreshInFlight = true;
+    const gen = this.sessionGen;
     void this.daemon
       .getContextBreakdown(this._sessionId)
       .then((breakdown) => {
-        if (this.disposed) return;
+        if (this.disposed || this.sessionGen !== gen) return;
         this.applyContextBreakdown(breakdown);
       })
       .catch(() => {

@@ -9,6 +9,7 @@ import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
 import type { ScreenFrame } from '../src/server/screen-frame.js';
 import type { DaemonSessionListener, LocalDaemon } from '../src/server/local-daemon.js';
 import { DaemonSessionRuntime } from '../src/server/worker-runtime/daemon-session.js';
+import { WorkerDelivery } from '../src/server/worker-runtime/delivery.js';
 import { WorktreeSetupRunner } from '../src/server/worker-runtime/worktree-setup-runner.js';
 import type { Worker } from '../src/server/worker-runtime/state.js';
 
@@ -93,6 +94,10 @@ function makeFakeDaemon() {
         { name: 'github', type: 'http', status: 'needs_auth', requiresAuth: true },
       ];
       return { servers, summary: { total: 2, connected: 1, failing: 0, needsAuth: 1 } };
+    },
+    async initializeSession(opts: unknown) {
+      calls.push({ method: 'initializeSession', args: [opts] });
+      return { sessionId: 'sid-fresh', settings: {}, session: {} };
     },
     async loadSession(opts: unknown) {
       calls.push({ method: 'loadSession', args: [opts] });
@@ -1124,5 +1129,207 @@ test('DaemonSessionRuntime seeds rev past initialRev and updates onRev across ha
   assert.equal(afterAsk.rev, 43);
   assert.equal(afterAsk.prompt?.kind, 'ask_user');
   assert.deepEqual(seenRevs, [42, 43]);
+  rt.detach();
+});
+
+test('DaemonSessionRuntime.clearSession starts a fresh session preserving model/effort and resetting state', async () => {
+  let initSeq = 0;
+  let releaseOldContext!: () => void;
+  const oldContextBlocked = new Promise<void>((resolve) => {
+    releaseOldContext = resolve;
+  });
+  const initCalls: Record<string, unknown>[] = [];
+  const closedSessions: string[] = [];
+  const listeners = new Map<string, DaemonSessionListener>();
+
+  const fakeDaemon = {
+    registerSession(sid: string, listener: DaemonSessionListener) {
+      listeners.set(sid, listener);
+    },
+    unregisterSession(sid: string, listener?: DaemonSessionListener) {
+      if (!listener || listeners.get(sid) === listener) listeners.delete(sid);
+    },
+    async initializeSession(opts: Record<string, unknown>) {
+      initCalls.push(opts);
+      const nextId = `sid-fresh-${++initSeq}`;
+      return {
+        sessionId: nextId,
+        settings: { modelId: opts.modelId, reasoningEffort: opts.reasoningEffort, interactionMode: 'auto' },
+        session: {},
+      };
+    },
+    async closeSession(sid: string) {
+      closedSessions.push(sid);
+    },
+    async listMcpServers() {
+      return { servers: [] };
+    },
+    async getContextBreakdown(sid: string) {
+      if (sid === 'sid-1') {
+        await oldContextBlocked;
+        return { modelId: 'claude-opus-4-7', usedTokens: 99_000, contextBudget: 200_000, freeTokens: 101_000, categories: [] };
+      }
+      return { modelId: 'claude-opus-4-7', usedTokens: 1_200, contextBudget: 200_000, freeTokens: 198_800, categories: [] };
+    },
+  } as unknown as LocalDaemon;
+
+  const worker = makeWorker('w-clear');
+  worker.info.status = 'done';
+  worker.info.activeModel = 'claude-opus-4-7';
+  worker.info.activeEffort = 'high';
+  worker.info.task = { name: 'Old task', summary: 'Old summary' };
+  worker.info.title = 'Old title';
+  worker.info.activity = 'Old activity';
+  worker.info.prompt = 'Old initial prompt';
+  worker.info.todos = { done: 1, total: 3, current: 'Step 2' };
+  worker.todoSteps = [{ text: 'Step 1', status: 'completed' }];
+  worker.transcript = '/tmp/old/sid-1.jsonl';
+  worker.failStreak = 3;
+
+  let nowMs = 5_000;
+  const statuses: WorkerStatus[] = [];
+  let persistCount = 0;
+  let updateCount = 0;
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon: fakeDaemon,
+    sessionId: 'sid-1',
+    initial: {
+      sessionId: 'sid-1',
+      settings: { modelId: 'claude-opus-4-7', reasoningEffort: 'high', interactionMode: 'spec' },
+      session: {},
+      messages: [{ role: 'user', content: 'old message' }],
+    },
+    now: () => nowMs,
+    callbacks: {
+      emitUpdate() {
+        updateCount++;
+      },
+      setStatus(w, s) {
+        w.info.status = s;
+        statuses.push(s);
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {
+        persistCount++;
+      },
+      async syncBranch() {},
+      mcpConfig: () => ({ hookUrl: 'http://127.0.0.1:1', workerId: worker.info.id, workerHookToken: worker.hookToken }),
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+      systemPrompt: () => 'Worker system instructions',
+      modelName: (id) => (id === 'claude-opus-4-7' ? 'Opus 4.7' : undefined),
+    },
+  });
+  worker.daemonSession = rt;
+
+  // Start an in-flight context refresh on the old session before clearing.
+  rt.refreshContextUsage();
+  nowMs = 6_000;
+  const res = await rt.clearSession();
+  releaseOldContext();
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(res.newSessionId, 'sid-fresh-1');
+  assert.equal(rt.sessionId, 'sid-fresh-1');
+  assert.equal(worker.info.sessionId, 'sid-fresh-1');
+  assert.equal(worker.info.status, 'idle');
+  assert.equal(statuses.at(-1), 'idle');
+  assert.equal(worker.info.task, undefined);
+  assert.equal(worker.info.todos, undefined);
+  assert.equal(worker.todoSteps, undefined);
+  assert.equal(worker.info.title, undefined);
+  assert.equal(worker.info.activity, undefined);
+  assert.equal(worker.info.prompt, undefined);
+  assert.equal(worker.info.taskSince, 6_000);
+  assert.equal(worker.taskEpoch, 1);
+  assert.equal(worker.transcript, undefined);
+  assert.equal(worker.failStreak, 0);
+  assert.equal(listeners.has('sid-1'), false);
+  assert.equal(listeners.has('sid-fresh-1'), true);
+  assert.deepEqual(closedSessions, ['sid-1']);
+  assert.equal(initCalls.length, 1);
+  assert.equal(initCalls[0].modelId, 'claude-opus-4-7');
+  assert.equal(initCalls[0].reasoningEffort, 'high');
+  assert.equal(initCalls[0].cwd, '/tmp/project');
+  assert.equal(initCalls[0].workerSystemPrompt, 'Worker system instructions');
+  assert.equal(initCalls[0].title, undefined);
+  assert.equal(initCalls[0].denyTask, true);
+  assert.ok(updateCount >= 1);
+  assert.ok(persistCount >= 1);
+
+  const live = rt.threadLive();
+  assert.equal(live.status, 'idle');
+  assert.equal(live.settings?.model, 'claude-opus-4-7');
+  assert.equal(live.settings?.reasoningEffort, 'high');
+  assert.equal(live.settings?.interactionMode, 'auto');
+  // Stale 99k context from sid-1 must not overwrite the fresh 1.2k context from sid-fresh-1.
+  assert.equal(live.context?.usedTokens, 1_200);
+  assert.equal(rt.plainTail(10).includes('old message'), false);
+
+  // Busy sessions refuse clearSession.
+  listeners.get('sid-fresh-1')!.onNotification({ type: 'droid_working_state_changed', newState: 'executing_tool' });
+  await assert.rejects(() => rt.clearSession(), /busy/i);
+
+  rt.detach();
+});
+
+test('WorkerDelivery routes /clear and /new to clearSession on daemon workers instead of sendPrompt', async () => {
+  const { daemon, calls } = makeFakeDaemon();
+  const worker = makeWorker('w-delivery-clear');
+  worker.info.status = 'idle';
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-1',
+    initial: { sessionId: 'sid-1', settings: { modelId: 'claude-opus-4-7', reasoningEffort: 'medium' }, session: {} },
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+  worker.daemonSession = rt;
+
+  const notedPrompts: string[] = [];
+  const delivery = new WorkerDelivery({
+    get: (id) => (id === worker.info.id ? worker : undefined),
+    closing: () => false,
+    persist: () => {},
+    update: () => {},
+    notePrompt: (_w, text) => notedPrompts.push(text),
+    resume: () => undefined,
+    drops: { adopt: (_id, ids) => ids.map((i) => `/tmp/${i}.png`) },
+  });
+
+  // /clear invokes initializeSession instead of addUserMessage and leaves prompt/activity clean.
+  assert.equal(await delivery.promptAsync(worker.info.id, ' /clear '), undefined);
+  assert.equal(calls.filter((c) => c.method === 'initializeSession').length, 1);
+  assert.equal(calls.filter((c) => c.method === 'addUserMessage').length, 0);
+  assert.deepEqual(notedPrompts, []);
+  assert.equal(worker.info.activity, undefined);
+
+  // /new is an alias for /clear and invokes initializeSession too.
+  assert.equal(await delivery.promptAsync(worker.info.id, '/NEW'), undefined);
+  assert.equal(calls.filter((c) => c.method === 'initializeSession').length, 2);
+  assert.equal(calls.filter((c) => c.method === 'addUserMessage').length, 0);
+
+  // Queued /clear and /new are refused.
+  assert.match((await delivery.promptAsync(worker.info.id, '/clear', undefined, true)) ?? '', /can’t be queued/);
+  assert.match((await delivery.promptAsync(worker.info.id, '/new', undefined, true)) ?? '', /can’t be queued/);
+
+  // Non-bare /clear text still sends as a normal prompt.
+  assert.equal(await delivery.promptAsync(worker.info.id, '/clear something'), undefined);
+  assert.equal(calls.filter((c) => c.method === 'addUserMessage').length, 1);
+
   rt.detach();
 });
