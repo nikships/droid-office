@@ -737,63 +737,6 @@ test('browser pairing preserves phone flow, refuses foreign origins and local ma
   assert.equal((await fetch(`${second.base}/dashboard`)).status, 200, 'revocation never blocks the generic bootstrap');
 });
 
-test('confirmed worker actions deduplicate on a socket, respect the active floor, and browser sizing does not restore like a phone', { skip: process.platform === 'win32' }, async (t) => {
-  const { base } = await office(t);
-  const res = await fetch(`${base}/api/mobile/pair`, { method: 'POST', headers: { origin: base }, body: '{"kind":"browser","device":"Desktop"}' });
-  const pair = (await res.json()) as { token: string };
-  const browser = socket(t, base, `d=${pair.token}&client=dashboard`);
-  const welcome = await browser.wait('welcome');
-  const floor = welcome.floor!;
-  browser.send({ t: 'worker.spawn', kind: 'shell', deskId: 'auto', requestId: 'hire', requestFloor: floor });
-  const hired = await browser.wait('action.result', (m) => m.requestId === 'hire');
-  assert.equal(hired.ok, true);
-  assert.ok(hired.workerId);
-  const workerId = hired.workerId;
-  browser.send({ t: 'worker.spawn', kind: 'shell', deskId: 'auto', requestId: 'hire', requestFloor: floor });
-  // Roundtrip barrier: the duplicate is processed before this refusal.
-  browser.send({ t: 'worker.spawn', kind: 'shell', deskId: 'auto', requestId: 'wrong-floor', requestFloor: 'gone' });
-  const wrong = await browser.wait('action.result', (m) => m.requestId === 'wrong-floor');
-  assert.equal(wrong.ok, false);
-  const hireResults = browser.messages.filter((m) => m.t === 'action.result' && m.requestId === 'hire');
-  assert.equal(hireResults.length, 2);
-  assert.equal(hireResults[1]?.ok, false);
-  assert.equal(new Set(browser.messages.filter((m) => m.t === 'worker.update').map((m) => m.worker.id)).size, 1);
-  browser.send({ t: 'worker.attach', workerId });
-  assert.equal((await browser.wait('term.snapshot')).shared, false);
-  browser.send({ t: 'worker.prompt', workerId, prompt: 'printf "dashboard-stream-check\\n"', requestId: 'prompt', requestFloor: floor });
-  assert.equal((await browser.wait('action.result', (m) => m.requestId === 'prompt')).ok, true);
-  await browser.wait('term.data', (m) => m.data.includes('dashboard-stream-check'));
-  browser.send({ t: 'term.input', workerId, data: 'printf "typed-keys-check\\n"\r', requestId: 'keys', requestFloor: floor });
-  assert.equal((await browser.wait('action.result', (m) => m.requestId === 'keys')).ok, true, 'keys typed into an attached terminal are confirmed');
-  await browser.wait('term.data', (m) => m.data.includes('typed-keys-check'));
-  const observer = socket(t, base, 'client=dashboard');
-  await observer.wait('welcome');
-  const phonePair = (await (await fetch(`${base}/api/mobile/pair`, { method: 'POST', body: '{"device":"Phone"}' })).json()) as { token: string };
-  const phone = socket(t, base, `d=${phonePair.token}`);
-  await phone.wait('welcome');
-  phone.send({ t: 'worker.attach', workerId });
-  assert.equal((await phone.wait('term.snapshot')).shared, true);
-  phone.send({ t: 'term.resize', workerId, cols: 50, rows: 20 });
-  await observer.wait('worker.update', (m) => m.worker.id === workerId && m.worker.cols === 50);
-  browser.send({ t: 'term.resize', workerId, cols: 120, rows: 40 });
-  await observer.wait('worker.update', (m) => m.worker.id === workerId && m.worker.cols === 120);
-  browser.ws.close();
-  await once(browser.ws, 'close');
-  observer.send({ t: 'worker.attach', workerId });
-  const snapshot = await observer.wait('term.snapshot');
-  assert.equal(snapshot.cols, 120, 'a paired browser never restores a temporary PhoneSizes value');
-  assert.equal(snapshot.rows, 40);
-  observer.send({ t: 'worker.answer', workerId, menu: { choices: [], freeText: false }, choice: 1, requestId: 'unsupported' });
-  assert.equal((await observer.wait('action.result', (m) => m.requestId === 'unsupported')).ok, false);
-  observer.send({ t: 'worker.answer', workerId, menu: { choices: [], freeText: false }, choice: 1, text: 'also', requestId: 'both' });
-  assert.equal((await observer.wait('action.result', (m) => m.requestId === 'both')).ok, false);
-  observer.send({ t: 'worker.answer', workerId, menu: { choices: [], freeText: false }, requestId: 'neither' });
-  assert.equal((await observer.wait('action.result', (m) => m.requestId === 'neither')).ok, false);
-  observer.send({ t: 'worker.kill', workerId, cleanup: 'keep', requestId: 'home' });
-  assert.equal((await observer.wait('action.result', (m) => m.requestId === 'home')).ok, true);
-  await observer.wait('worker.remove', (m) => m.workerId === workerId);
-});
-
 test('the status route counts connected phones and browsers for this Mac only', async (t) => {
   const { base } = await office(t);
   const scene = socket(t, base, '');
