@@ -186,6 +186,12 @@ class ThreadLiveState {
         private set
     var live: ThreadLive? = null
         private set
+    private var revResetPending = false
+
+    /** Allows the next incoming frame for the same session to reset the monotonic `rev` watermark (handoff / reconnect). */
+    fun allowRevReset() {
+        revResetPending = true
+    }
 
     /** True when [next] replaced what was held. */
     fun receive(sessionId: String?, next: ThreadLive): Boolean = receive(sessionId, next, sessionId)
@@ -194,13 +200,16 @@ class ThreadLiveState {
     fun receive(sessionId: String?, next: ThreadLive, expectedSession: String?): Boolean {
         if (sessionId != expectedSession) return false
         val held = live
-        if (held != null && sessionId == session && next.rev <= held.rev) return false
+        val runtimeChanged = held?.runtime != null && next.runtime != null && held.runtime != next.runtime
+        if (held != null && sessionId == session && !revResetPending && !runtimeChanged && next.rev <= held.rev) return false
+        revResetPending = false
         session = sessionId
         live = next
         return true
     }
 
     fun clear() {
+        revResetPending = false
         session = null
         live = null
     }

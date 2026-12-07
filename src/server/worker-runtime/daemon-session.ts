@@ -205,6 +205,9 @@ export interface DaemonSessionRuntimeOptions {
   daemon: LocalDaemon;
   sessionId: string;
   initial?: ProvisionedSession;
+  /** Minimum prior `thread.live` revision so handoff / reattach never regresses client `rev` tracking. */
+  initialRev?: number;
+  onRev?: (rev: number) => void;
   callbacks: DaemonSessionRuntimeCallbacks;
   now?: () => number;
 }
@@ -221,7 +224,8 @@ export class DaemonSessionRuntime {
   private readonly now: () => number;
   private _sessionId: string;
 
-  private rev = 0;
+  private rev: number;
+  private readonly onRev?: (rev: number) => void;
   private liveRevs = {
     settings: 0,
     messages: 0,
@@ -274,6 +278,9 @@ export class DaemonSessionRuntime {
     this.worker = opts.worker;
     this.daemon = opts.daemon;
     this._sessionId = opts.sessionId;
+    this.rev = Math.max(0, opts.initialRev ?? 0) + 1;
+    this.onRev = opts.onRev;
+    this.onRev?.(this.rev);
     this.cb = opts.callbacks;
     this.now = opts.now ?? Date.now;
     this.phaseSince = this.now();
@@ -1646,6 +1653,7 @@ export class DaemonSessionRuntime {
 
   private bumpLive(): void {
     this.rev++;
+    this.onRev?.(this.rev);
     this.cb.emitThreadLive(this.worker.info.id);
   }
 

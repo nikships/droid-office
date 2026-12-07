@@ -61,7 +61,9 @@ export function createThreadWatches({ transport: { sendTo }, workerThreads, orch
       inputs.modelId = (name) => droidModels.peek()?.models.find((m) => m.displayName === name)?.id;
       const source = session ?? manager?.threadSession(workerId);
       const file = source?.transcript ?? (source ? (await workerThreads.sessionPaths(source))?.file : undefined);
-      return (await threadLive.compute(workerId, inputs, entries, file)).live;
+      const result = await threadLive.compute(workerId, inputs, entries, file, manager?.liveRev(workerId));
+      manager?.noteLiveRev(workerId, result.live.rev);
+      return result.live;
     },
     send: (clientId, msg) => {
       const target = clients.get(clientId);

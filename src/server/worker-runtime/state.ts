@@ -125,6 +125,8 @@ export interface Worker {
   rewind?: { entryId: string; since: number };
   /** A completed rewind whose asynchronous SessionStart hook has not arrived yet. */
   rewindFork?: { from: string; until: number };
+  /** Monotonic counter fenced across DaemonSessionRuntime and ThreadLiveTracker so `thread.live.rev` never regresses on runtime handoff. */
+  liveRev: number;
   /** Latest grid size sent to a hosted PTY while waiting for its ordered `resized` ack. */
   requestedSize?: { cols: number; rows: number };
 }
@@ -186,6 +188,7 @@ export function screenRows(term: ServerTerminal): string[] {
 export function newWorker(info: WorkerInfo, hookToken = randomBytes(16).toString('hex')): Worker {
   return {
     info,
+    liveRev: 0,
     screenDirty: true,
     lastLines: [],
     leftNeedsInputAt: 0,

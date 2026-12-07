@@ -3,6 +3,7 @@ package ai.factory.droidoffice.ui.worker
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +36,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -210,73 +214,287 @@ private fun AskUserPromptBody(
     submitting: Boolean,
     onReply: (String, String, DaemonPromptReplyPayload) -> Unit,
 ) {
+    val questions = prompt.questions
+    val total = questions.size
+    var activeStep by remember(prompt.requestId) { mutableIntStateOf(0) }
+    val safeStep = activeStep.coerceIn(0, (total - 1).coerceAtLeast(0))
     val selectedByQ = remember(prompt.requestId) { mutableStateMapOf<Int, Set<String>>() }
     val customByQ = remember(prompt.requestId) { mutableStateMapOf<Int, String>() }
     val accent = luminous?.hi ?: Palette.Accent
 
+    fun questionAnswered(q: AskUserPromptQuestion): Boolean {
+        val sel = selectedByQ[q.index].orEmpty()
+        val custom = customByQ[q.index].orEmpty().trim()
+        return sel.isNotEmpty() || custom.isNotEmpty()
+    }
+
+    val answeredCount = questions.count(::questionAnswered)
+    val canSubmit = enabled && total > 0 && answeredCount == total
+    val activeQuestion = questions.getOrNull(safeStep)
+    val firstUnansweredPos = if (total > 1) {
+        (1..total).map { (safeStep + it) % total }.firstOrNull { !questionAnswered(questions[it]) }
+    } else {
+        null
+    }
+
     Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 380.dp)
-            .verticalScroll(rememberScrollState())
-            .tagged(Tags.Worker.PROMPT_ASK_USER),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().tagged(Tags.Worker.PROMPT_ASK_USER),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PromptHeaderChip(if (prompt.questions.size == 1) "Question" else "Questions (${prompt.questions.size})", luminous)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PromptHeaderChip(if (total <= 1) "Question" else "Question ${safeStep + 1} of $total", luminous)
+            if (total > 1) {
+                Text(
+                    if (answeredCount == total) "Ready to submit" else "$answeredCount/$total answered",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        color = if (answeredCount == total) accent else ThreadPalette.TextSecondary,
+                    ),
+                )
+            }
+        }
+
         prompt.context?.takeIf { it.isNotBlank() }?.let { ctx ->
             Text(ctx, style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.TextSecondary))
         }
-        prompt.questions.forEachIndexed { qPos, q ->
-            AskQuestionBlock(
-                question = q,
-                qPos = qPos,
-                selected = selectedByQ[q.index].orEmpty(),
-                customText = customByQ[q.index].orEmpty(),
-                luminous = luminous,
-                accent = accent,
-                enabled = enabled,
-                onToggleOption = { option ->
-                    val current = selectedByQ[q.index].orEmpty()
-                    selectedByQ[q.index] = if (q.multiSelect) {
-                        if (option in current) current - option else current + option
-                    } else {
-                        setOf(option)
+
+        if (total > 1) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                questions.forEachIndexed { idx, q ->
+                    val isCurrent = idx == safeStep
+                    val isDone = questionAnswered(q)
+                    val chipShape = RoundedCornerShape(999.dp)
+                    val chipBg = when {
+                        isCurrent && luminous != null -> Brush.horizontalGradient(
+                            listOf(
+                                luminous.core.copy(alpha = 0.22f),
+                                luminous.accent2.copy(alpha = 0.18f),
+                            ),
+                        )
+                        isCurrent -> Brush.horizontalGradient(listOf(Palette.AccentMuted, Palette.AccentMuted))
+                        luminous != null -> Brush.horizontalGradient(
+                            listOf(luminous.surface.copy(alpha = 0.65f), luminous.surface.copy(alpha = 0.65f)),
+                        )
+                        else -> Brush.horizontalGradient(listOf(ThreadPalette.SurfaceHover, ThreadPalette.SurfaceHover))
                     }
-                },
-                onCustomChange = { customByQ[q.index] = it },
-            )
+                    val chipBorder = when {
+                        isCurrent -> accent.copy(alpha = 0.72f)
+                        isDone -> (luminous?.core ?: Palette.Accent).copy(alpha = 0.44f)
+                        luminous != null -> luminous.hi.copy(alpha = 0.18f)
+                        else -> ThreadPalette.Border
+                    }
+                    Row(
+                        Modifier
+                            .clip(chipShape)
+                            .background(chipBg)
+                            .border(1.dp, chipBorder, chipShape)
+                            .clickable(enabled = !submitting) { activeStep = idx }
+                            .tagged(Tags.Worker.promptStep(idx))
+                            .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isDone -> accent
+                                        isCurrent -> accent.copy(alpha = 0.20f)
+                                        else -> ThreadPalette.SurfaceHigh
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isDone) {
+                                Icon(
+                                    OfficeIcons.Check,
+                                    contentDescription = null,
+                                    tint = luminousPrimaryInk(luminous),
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            } else {
+                                Text(
+                                    "${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isCurrent) accent else ThreadPalette.TextSecondary,
+                                    ),
+                                )
+                            }
+                        }
+                        Text(
+                            q.topic?.takeIf { it.isNotBlank() } ?: "Q${idx + 1}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isCurrent || isDone) ThreadPalette.Text else ThreadPalette.TextSecondary,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(ThreadPalette.Border),
+            ) {
+                val fraction = (answeredCount.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                if (fraction > 0f) {
+                    val fillBrush = if (luminous != null) {
+                        Brush.horizontalGradient(listOf(luminous.core, luminous.hi, luminous.accent2))
+                    } else {
+                        Brush.horizontalGradient(listOf(Palette.Accent, Palette.Accent))
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(fillBrush),
+                    )
+                }
+            }
+        }
+
+        if (activeQuestion != null) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 310.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AskQuestionBlock(
+                    question = activeQuestion,
+                    qPos = safeStep,
+                    selected = selectedByQ[activeQuestion.index].orEmpty(),
+                    customText = customByQ[activeQuestion.index].orEmpty(),
+                    luminous = luminous,
+                    accent = accent,
+                    enabled = enabled,
+                    onToggleOption = { option ->
+                        val current = selectedByQ[activeQuestion.index].orEmpty()
+                        if (activeQuestion.multiSelect) {
+                            selectedByQ[activeQuestion.index] = if (option in current) current - option else current + option
+                        } else {
+                            selectedByQ[activeQuestion.index] = setOf(option)
+                            customByQ[activeQuestion.index] = ""
+                        }
+                    },
+                    onCustomChange = { value ->
+                        customByQ[activeQuestion.index] = value
+                        if (!activeQuestion.multiSelect && value.trim().isNotEmpty()) {
+                            selectedByQ[activeQuestion.index] = emptySet()
+                        }
+                    },
+                )
+            }
         }
     }
 
-    val canSubmit = enabled && prompt.questions.all { q ->
-        val sel = selectedByQ[q.index].orEmpty()
-        val custom = customByQ[q.index].orEmpty().trim()
-        sel.isNotEmpty() || custom.isNotEmpty()
+    val submitAnswers = {
+        val answers = questions.map { q ->
+            val parts = buildList {
+                addAll(selectedByQ[q.index].orEmpty())
+                customByQ[q.index]?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            }
+            DaemonPromptAnswer(index = q.index, question = q.question, answer = parts.joinToString(", "))
+        }
+        onReply(prompt.requestId, "ask_user", DaemonPromptReplyPayload.AskUser(answers = answers))
     }
 
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PromptSecondaryButton("Cancel", luminous, enabled, Tags.Worker.PROMPT_CANCEL) {
             onReply(prompt.requestId, "ask_user", DaemonPromptReplyPayload.AskUser(cancelled = true))
         }
-        PromptPrimaryButton(
-            label = if (prompt.questions.size > 1) "Submit answers" else "Submit",
-            luminous = luminous,
-            enabled = canSubmit,
-            loading = submitting,
-            tag = Tags.Worker.PROMPT_SUBMIT,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val answers = prompt.questions.map { q ->
-                val parts = buildList {
-                    addAll(selectedByQ[q.index].orEmpty())
-                    customByQ[q.index]?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            if (total > 1) {
+                PromptSecondaryButton("Back", luminous, enabled && safeStep > 0, Tags.Worker.PROMPT_STEP_PREV) {
+                    activeStep = (safeStep - 1).coerceAtLeast(0)
                 }
-                DaemonPromptAnswer(index = q.index, question = q.question, answer = parts.joinToString(", "))
+                val onLast = safeStep >= total - 1
+                if (!onLast) {
+                    val currentDone = activeQuestion?.let(::questionAnswered) == true
+                    if (canSubmit) {
+                        PromptSecondaryButton("Next", luminous, enabled, Tags.Worker.PROMPT_STEP_NEXT) {
+                            activeStep = (safeStep + 1).coerceAtMost(total - 1)
+                        }
+                        PromptPrimaryButton(
+                            label = "Submit answers",
+                            luminous = luminous,
+                            enabled = true,
+                            loading = submitting,
+                            tag = Tags.Worker.PROMPT_SUBMIT,
+                            onClick = submitAnswers,
+                        )
+                    } else if (currentDone) {
+                        PromptPrimaryButton(
+                            label = "Next",
+                            luminous = luminous,
+                            enabled = enabled,
+                            loading = false,
+                            tag = Tags.Worker.PROMPT_STEP_NEXT,
+                        ) {
+                            activeStep = (safeStep + 1).coerceAtMost(total - 1)
+                        }
+                    } else {
+                        PromptSecondaryButton("Skip", luminous, enabled, Tags.Worker.PROMPT_STEP_NEXT) {
+                            activeStep = (safeStep + 1).coerceAtMost(total - 1)
+                        }
+                    }
+                } else {
+                    if (!canSubmit && firstUnansweredPos != null && firstUnansweredPos != safeStep) {
+                        PromptSecondaryButton(
+                            "Q${firstUnansweredPos + 1}",
+                            luminous,
+                            enabled,
+                            Tags.Worker.PROMPT_STEP_NEXT,
+                        ) {
+                            activeStep = firstUnansweredPos
+                        }
+                    }
+                    PromptPrimaryButton(
+                        label = "Submit answers",
+                        luminous = luminous,
+                        enabled = canSubmit,
+                        loading = submitting,
+                        tag = Tags.Worker.PROMPT_SUBMIT,
+                        onClick = submitAnswers,
+                    )
+                }
+            } else {
+                PromptPrimaryButton(
+                    label = "Submit",
+                    luminous = luminous,
+                    enabled = canSubmit,
+                    loading = submitting,
+                    tag = Tags.Worker.PROMPT_SUBMIT,
+                    onClick = submitAnswers,
+                )
             }
-            onReply(prompt.requestId, "ask_user", DaemonPromptReplyPayload.AskUser(answers = answers))
         }
     }
 }

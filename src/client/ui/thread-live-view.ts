@@ -276,7 +276,7 @@ function promptOf(raw: unknown): ThreadInteractivePrompt | undefined {
  * The live view in [msg] for [workerId] and [sessionId], or undefined when it is not one, is for another
  * worker or session, or is not newer than [previous] (each message replaces the last one wholesale).
  */
-export function liveFrom(msg: unknown, workerId: string, sessionId: string | undefined, previous: LiveView | undefined, now = Date.now()): LiveView | undefined {
+export function liveFrom(msg: unknown, workerId: string, sessionId: string | undefined, previous: LiveView | undefined, now = Date.now(), opts?: { forceRev?: boolean }): LiveView | undefined {
   const m = obj(msg);
   if (m?.t !== 'thread.live' || m.workerId !== workerId) return undefined;
   if (m.sessionId !== sessionId) return undefined;
@@ -285,8 +285,9 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
   const at = num(live?.at);
   const status = str(live?.status);
   if (!live || rev === undefined || at === undefined || !status) return undefined;
-  if (previous && rev <= previous.rev) return undefined;
   const runtime = runtimeOf(live.runtime);
+  const runtimeChanged = Boolean(previous?.runtime && runtime && previous.runtime !== runtime);
+  if (previous && !opts?.forceRev && !runtimeChanged && rev <= previous.rev) return undefined;
   const streamRaw = obj(live.stream);
   const streamText = str(streamRaw?.text);
   const streamKind = streamRaw?.kind === 'thinking' ? 'thinking' : streamRaw?.kind === 'text' ? 'text' : undefined;

@@ -242,10 +242,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const reconnected = online && !connected;
       const workerChanged = next.id !== worker.id;
       const sessionChanged = next.sessionId !== worker.sessionId || workerChanged;
+      const runtimeChanged = next.runtime !== worker.runtime;
       if (sessionChanged) {
         sync.onSessionChanged(worker, next);
         transcript.resetSession();
         transcript.paintEntries(false);
+      } else if (runtimeChanged) {
+        sync.onRuntimeChanged();
       }
       worker = next;
       if (workerChanged) composer.syncScope();

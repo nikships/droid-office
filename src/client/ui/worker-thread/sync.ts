@@ -38,6 +38,7 @@ export interface SyncController {
   syncTimer: () => void;
   onVisibility: () => void;
   onSessionChanged: (prev: WorkerInfo, next: WorkerInfo) => void;
+  onRuntimeChanged: () => void;
   onDisconnected: () => void;
   onBackToLatest: () => void;
   hasPushed: () => boolean;
@@ -53,6 +54,7 @@ export function createThreadSync(deps: SyncDeps): SyncController {
   // Start the grace clock on the first read, not during potentially long worktree setup.
   let startupReadUntil = threadStarting(ctx.worker()) ? Infinity : 0;
   let lastReadAt = 0;
+  let resetLiveRev = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastTimeRefreshAt = 0;
 
@@ -128,14 +130,16 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     if (msg.t === 'welcome' || msg.t === 'floors') {
       floorDirs.clear();
       for (const f of msg.floors) floorDirs.set(f.id, f.dir);
+      if (msg.t === 'welcome') resetLiveRev = true;
     }
     const worker = ctx.worker();
     const transcript = deps.transcript();
     const composer = deps.composer();
     const overlays = deps.overlays();
 
-    const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
+    const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView(), Date.now(), resetLiveRev ? { forceRev: true } : undefined);
     if (nextLive) {
+      resetLiveRev = false;
       const stick = transcript.isSticking();
       const hadPrompt = deps.promptCard().isShowing();
       deps.setLiveView(nextLive);
@@ -303,11 +307,16 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       ctx.setError('');
       deps.setLiveView(undefined);
       ctx.liveTools.clear();
+      resetLiveRev = false;
+    },
+    onRuntimeChanged: () => {
+      resetLiveRev = true;
     },
     onDisconnected: () => {
       watchedWorkerId = '';
       attachedWorkerId = '';
       hasPushed = false;
+      resetLiveRev = true;
       deps.setPending(undefined);
       ctx.setError('');
     },

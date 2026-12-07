@@ -465,10 +465,14 @@ fun WorkerScreen(
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
         }
+        LaunchedEffect(worker.runtime, link.phase) {
+            if (link.phase == Phase.Connected) liveState.allowRevReset()
+        }
         LaunchedEffect(worker.runtime) {
             val prev = lastRuntime
             val cur = worker.runtime
             if (prev != cur) {
+                liveState.allowRevReset()
                 if (prev == WorkerRuntime.HANDING_OFF_TO_PTY && cur == WorkerRuntime.PTY) ttyChoice = true
                 else if (prev == WorkerRuntime.HANDING_OFF_TO_DAEMON && cur == WorkerRuntime.DAEMON) ttyChoice = false
                 lastRuntime = cur

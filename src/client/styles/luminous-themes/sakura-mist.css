@@ -1,5 +1,6 @@
 /* Sakura Mist (sakura-mist): cherry blossom pink shifting through warm peach-pearl and sunlit pearl into twilight petal lavender. */
-.themed[data-theme="sakura-mist"] .wt-compose-shell {
+.themed[data-theme="sakura-mist"] .wt-compose-shell,
+.themed[data-theme="sakura-mist"] .wt-prompt-card-shell {
   --th-lumen-rim-gradient: linear-gradient(
     108deg,
     rgba(168, 88, 124, 0.56) 0%,
@@ -26,7 +27,8 @@
     radial-gradient(58% 105% at 88% 100%, rgba(185, 150, 248, 0.075), transparent 60%);
 }
 
-.themed[data-theme="sakura-mist"] .wt-compose-box {
+.themed[data-theme="sakura-mist"] .wt-compose-box,
+.themed[data-theme="sakura-mist"] .wt-prompt-card {
   box-shadow:
     inset 0 1px 0 rgba(255, 246, 240, 0.11),
     0 14px 36px rgba(14, 6, 12, 0.5);
