@@ -182,7 +182,7 @@ export interface ThreadLivePhaseInput {
   tools: readonly { id?: string; name: string; session?: string }[];
 }
 
-export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'writing' | 'working';
+export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'working';
 
 /** The one thing a worker's foreground turn is doing now, as the Thread says it. */
 export interface ThreadLivePhase {
@@ -199,8 +199,8 @@ const BLOCKED: Record<string, string> = { permission: 'Needs approval', question
 /**
  * The turn's primary live phase, by evidence: a request blocking on the owner wins, then a real
  * operation (setup, sign-in, compaction, retry), then arriving reply text, then the running foreground
- * call (`running`: the live Activity row's `running` and `runningMore`), then explicit reasoning or the
- * reply phase, then plain work. Undefined when the turn is idle.
+ * call (`running`: the live Activity row's `running` and `runningMore`), then explicit reasoning, then
+ * plain work. Undefined when the turn is idle.
  */
 export function threadLivePhase(live: ThreadLivePhaseInput, running?: { label: string; more: number }): ThreadLivePhase | undefined {
   const blocked = live.waiting?.kind ?? (live.prompt ? 'other' : live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
@@ -219,7 +219,7 @@ export function threadLivePhase(live: ThreadLivePhaseInput, running?: { label: s
   if (newest) return { kind: 'tool', label: `Running ${threadToolName(newest.name)}`, more: unfiled.length - 1, line: true };
   const thought = live.stream?.kind === 'thinking' && !!live.stream.text.trim();
   if (thought || live.working === 'thinking') return { kind: 'thinking', label: 'Thinking', more: 0, line: !thought };
-  if (live.working === 'streaming_assistant_message') return { kind: 'writing', label: 'Writing reply', more: 0, line: true };
+  // Streaming with no text yet is no reply: the model streams a call it is writing (a file, a command) the same way.
   return { kind: 'working', label: 'Working', more: 0, line: true };
 }
 

@@ -4228,15 +4228,6 @@
             "label": "Stopped",
             "pinned": []
           }
-        },
-        {
-          "kind": "notice",
-          "id": "turn:18ea64b8-d625-4e8c-b071-29e134a98d89:cancelled",
-          "from": 225,
-          "to": 225,
-          "role": "system",
-          "text": "Turn cancelled",
-          "tone": "quiet"
         }
       ]
     },
@@ -7020,15 +7011,6 @@
                     "label": "Stopped",
                     "pinned": []
                   }
-                },
-                {
-                  "kind": "notice",
-                  "id": "turn:18ea64b8-d625-4e8c-b071-29e134a98d89:cancelled",
-                  "from": 225,
-                  "to": 225,
-                  "role": "system",
-                  "text": "Turn cancelled",
-                  "tone": "quiet"
                 }
               ]
             }
@@ -7105,15 +7087,6 @@
                   "label": "Stopped",
                   "pinned": []
                 }
-              },
-              {
-                "kind": "notice",
-                "id": "turn:18ea64b8-d625-4e8c-b071-29e134a98d89:cancelled",
-                "from": 225,
-                "to": 225,
-                "role": "system",
-                "text": "Turn cancelled",
-                "tone": "quiet"
               }
             ]
           }
@@ -7259,15 +7232,6 @@
                   "label": "Stopped",
                   "pinned": []
                 }
-              },
-              {
-                "kind": "notice",
-                "id": "turn:18ea64b8-d625-4e8c-b071-29e134a98d89:cancelled",
-                "from": 225,
-                "to": 225,
-                "role": "system",
-                "text": "Turn cancelled",
-                "tone": "quiet"
               }
             ]
           }
@@ -7608,15 +7572,6 @@
                   "label": "Stopped",
                   "pinned": []
                 }
-              },
-              {
-                "kind": "notice",
-                "id": "turn:18ea64b8-d625-4e8c-b071-29e134a98d89:cancelled",
-                "from": 225,
-                "to": 225,
-                "role": "system",
-                "text": "Turn cancelled",
-                "tone": "quiet"
               }
             ]
           }

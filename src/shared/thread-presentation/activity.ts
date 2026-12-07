@@ -236,7 +236,9 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
   const seenStepIds = new Set<string>();
   let plainBlocks: ThreadBlock[] = [];
   let plainActions = new Map<string, ThreadAction[]>();
-  let currentStep: { stepId: string; label: string; items: { action: ThreadAction; model: ThreadModelAction }[] } | undefined;
+  // Scripts run in parallel interleave their calls, so each step in an unbroken run of steps stays open
+  // and gathers its own calls rather than splitting into repeats.
+  let run: { stepId: string; label: string; items: { action: ThreadAction; model: ThreadModelAction }[] }[] = [];
 
   const flushPlain = () => {
     if (!plainBlocks.length) return;
@@ -246,24 +248,24 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
   };
 
   const flushStep = () => {
-    if (!currentStep) return;
-    const { stepId, label, items } = currentStep;
-    currentStep = undefined;
-    const baseId = `step:${stepId}`;
-    const id = seenStepIds.has(baseId) ? `${baseId}:${items[0].model.id}` : baseId;
-    seenStepIds.add(id);
-    const real = items.filter((item) => !item.model.causedBy);
-    const working = live && items.some((item) => item.model.state === 'working');
-    segments.push({
-      kind: 'step',
-      id,
-      actionIds: items.map((item) => item.model.id),
-      label,
-      count: real.length || items.length,
-      failed: real.filter((item) => item.model.state === 'failed').length,
-      live: working,
-      open: false,
-    });
+    for (const { stepId, label, items } of run) {
+      const baseId = `step:${stepId}`;
+      const id = seenStepIds.has(baseId) ? `${baseId}:${items[0].model.id}` : baseId;
+      seenStepIds.add(id);
+      const real = items.filter((item) => !item.model.causedBy);
+      const working = live && items.some((item) => item.model.state === 'working');
+      segments.push({
+        kind: 'step',
+        id,
+        actionIds: items.map((item) => item.model.id),
+        label,
+        count: real.length || items.length,
+        failed: real.filter((item) => item.model.state === 'failed').length,
+        live: working,
+        open: false,
+      });
+    }
+    run = [];
   };
 
   for (const block of blocks) {
@@ -293,11 +295,12 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
       }
       flushPendingPlain();
       flushPlain();
-      if (currentStep?.stepId !== step.id) {
-        flushStep();
-        currentStep = { stepId: step.id, label: step.text, items: [] };
+      let current = run.find((open) => open.stepId === step.id);
+      if (!current) {
+        current = { stepId: step.id, label: step.text, items: [] };
+        run.push(current);
       }
-      currentStep.items.push({ action, model });
+      current.items.push({ action, model });
     }
     flushPendingPlain();
   }

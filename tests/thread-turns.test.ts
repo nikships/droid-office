@@ -142,7 +142,8 @@ test('the live line names the action in progress, and a command or a file write 
   assert.equal(threadLivePhase(live({ working: 'executing_tool' }), running([tool('c', 'Create', { file_path: '/repo/notes/hello.md', content: 'hello' }, { output: undefined })]))?.label, 'Creating hello.md');
   assert.equal(threadLivePhase(live({ working: 'executing_tool' }), running([tool('e', 'Execute', { command: 'npm test', summary: 'Run thread label tests' }, { output: undefined })]))?.label, 'Running thread label tests');
   assert.equal(threadLivePhase(live({ working: 'executing_tool' }), running([tool('e', 'Execute', { command: 'wc -l a', summary: 'Line counts of thread files' }, { output: undefined })]))?.label, 'Running line counts of thread files');
-  assert.deepEqual(threadLivePhase(live({ working: 'streaming_assistant_message' })), { kind: 'writing', label: 'Writing reply', more: 0, line: true });
+  // Streaming before any text may be a file or command the model is writing, not a reply.
+  assert.deepEqual(threadLivePhase(live({ working: 'streaming_assistant_message' })), { kind: 'working', label: 'Working', more: 0, line: true });
   assert.equal(threadLivePhase(live({ working: 'streaming_assistant_message', stream: { kind: 'text', text: 'The release' } }))?.line, false, 'the growing reply is the activity');
   assert.equal(threadLivePhase(live({ working: 'idle' })), undefined);
 });
@@ -174,4 +175,34 @@ test('failures, handoffs and deliverables stay pinned outside a shut fold', () =
     false,
   );
   assert.deepEqual(activities(rows)[0].turn?.pinned, ['tool:w1', 'tool:x1']);
+});
+
+test('a thought after the answer is not a stretch of work: it keeps its own Thought line, unfolded', () => {
+  const rows = presentThread(
+    [
+      prompt('q1'),
+      { id: 'q1t:0', seq: seq++, role: 'assistant', kind: 'thinking', text: 'Read it first.', ...at(500) },
+      tool('r1', 'Read', { file_path: '/repo/a.txt' }, at(1_000)),
+      reply('q1m:0', 2_000),
+      { id: 'q1t2:0', seq: seq++, role: 'assistant', kind: 'thinking', text: 'That answers it.', ...at(2_500) },
+      outcome('q1', 'completed', 3_000),
+    ],
+    false,
+  );
+  const [work, after] = activities(rows);
+  assert.equal(work.turn?.label, 'Worked for 3s');
+  assert.ok(after, 'the trailing thought is still a row');
+  assert.equal(after.turn, undefined, 'no "Work details" fold around a lone thought');
+});
+
+test('a stopped turn says so once, on its turn line, not again as a notice', () => {
+  const rows = presentThread([prompt('s1'), tool('x1', 'Execute', { command: 'sleep 30' }, { error: true, output: 'Tool execution cancelled by user', ...at(10_000) }), outcome('s1', 'cancelled', 10_000)], false);
+  assert.equal(activities(rows)[0].turn?.label, 'Stopped after 10s');
+  assert.equal(rows.filter((row) => row.kind === 'notice').length, 0);
+  // Stopped before any work: the notice is all there is to say it.
+  const early = presentThread([prompt('s2'), outcome('s2', 'cancelled', 1_000)], false);
+  assert.deepEqual(
+    early.filter((row) => row.kind === 'notice').map((row) => row.kind === 'notice' && row.text),
+    ['Turn cancelled'],
+  );
 });

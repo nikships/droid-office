@@ -1,4 +1,4 @@
-import { threadLivePhase } from '../../../shared/thread-live';
+import { textSignature, threadLivePhase } from '../../../shared/thread-live';
 import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
@@ -16,6 +16,22 @@ export interface LiveStreamController {
 /** Live thinking text and pending-tool stream rendered at the bottom of the transcript during an active turn. */
 export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boolean>): LiveStreamController {
   const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
+  // The message holding a thought lands in the conversation only once the model has written all of it (the
+  // calls or reply after the thought too), so a finished thought stays here, settled, until then. Its time
+  // comes with that message ("Thought for 4s"): the stream only knows when its text began.
+  let thoughts: { since: number; text: string; done?: boolean }[] = [];
+  /** Whether the conversation holds this thought yet, looking back over the turn so far. */
+  const landed = (text: string) => {
+    const mine = textSignature(text).slice(0, 80);
+    const entries = ctx.history.entries;
+    for (let i = entries.length - 1; i >= 0 && !(entries[i].role === 'user' && entries[i].kind === 'text'); i--) {
+      const entry = entries[i];
+      if (entry.kind !== 'thinking') continue;
+      const theirs = textSignature(entry.text ?? '');
+      if (theirs.startsWith(mine) || mine.startsWith(theirs.slice(0, 80))) return true;
+    }
+    return false;
+  };
 
   const paint = () => {
     const liveView = ctx.liveView();
@@ -37,14 +53,25 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const isRetry = phase?.kind === 'operation' && /retry|error|fail/i.test(phase.label);
     const statusMore = phase?.more ?? 0;
     const statusSince = !headed ? liveView?.turnStartedAt : undefined;
-    streamNode.hidden = !showStream && !pendingTools.length && !showStatus;
+    const holding = active && connected && current && liveView.status !== 'idle';
+    const thinkingNow = holding && showStream && stream?.kind === 'thinking' ? stream : undefined;
+    if (!holding) thoughts = [];
+    if (thinkingNow) {
+      const known = thoughts.find((thought) => thought.since === thinkingNow.since);
+      if (known) known.text = thinkingNow.text;
+      else thoughts.push({ since: thinkingNow.since, text: thinkingNow.text });
+    }
+    for (const thought of thoughts) if (thought.since !== thinkingNow?.since) thought.done = true;
+    thoughts = thoughts.filter((thought) => !thought.done || (thought.text.trim() && !landed(thought.text)));
+    const settled = ctx.viewPrefs().thinking === 'hidden' ? [] : thoughts.filter((thought) => thought.done);
+    streamNode.hidden = !showStream && !pendingTools.length && !showStatus && !settled.length;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
     const shared = ctx.opts.sharedView;
     const prefs = ctx.viewPrefs();
+    // Running work shows its steps in either Work setting, so the thought being written opens as it streams
+    // (and settles to a folded "Thought" line, as Thinking says) unless Thinking is hidden.
     const thinkingHidden = prefs.thinking === 'hidden';
-    // Folded work keeps the thought it's on to one line as well, until it's opened.
-    const folded = prefs.work === 'fold';
     const occurrences = new Map<string, number>();
     const pendingKeys = shared
       ? pendingTools.map((tool) => {
@@ -55,11 +82,11 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         })
       : [];
     const structureKey = JSON.stringify([
+      settled.map((thought) => thought.since),
       showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined,
       shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]),
       showStatus ? [statusLabel, isRetry, statusSince, statusMore] : undefined,
       thinkingHidden,
-      folded,
     ]);
     const textKey = showStream && stream ? `${stream.kind}:${stream.text}` : '';
     const renderLiveMarkdown = (textVal: string, msgId: string) => {
@@ -82,17 +109,31 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         if (shared) node.dataset.liveKey = key;
         children.push(node);
       };
+      for (const thought of settled) {
+        const key = `live-thought:${thought.since}`;
+        keepLive(key, () => {
+          const label = 'Thought';
+          const summary = h('summary', { 'aria-label': `Expand ${label}` }, h('span.wt-thought-label', {}, label), chevron());
+          const details = h('details.wt-thinking.wt-live-thinking', { 'data-disclosure': key, 'data-settled': '' }, summary, h('div.wt-thinking-text', {}, renderLiveMarkdown(thought.text, `thinking:${thought.since}`)));
+          details.addEventListener('toggle', () => summary.setAttribute('aria-label', `${details.open ? 'Collapse' : 'Expand'} ${label}`));
+          return setDisclosureOpen(details, userToggles.get(key) ?? (prefs.thinking === 'open' && !shared));
+        });
+      }
       if (showStream && stream) {
         if (stream.kind === 'text') {
           keepLive(`text:${stream.messageId ?? stream.since}`, () => h('div.wt-live-text', {}, renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since))));
         } else {
           const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-          keepLive(`thinking:${stream.since}:${thinkingHidden}:${folded}`, () =>
-            h(
-              'details.wt-thinking.wt-live-thinking',
-              { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
-              h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
-              thinkingHidden ? null : h('div.wt-thinking-text', {}, renderLiveMarkdown(stream.text, `thinking:${stream.since}`)),
+          const key = `live-thought:${stream.since}`;
+          keepLive(`thinking:${stream.since}:${thinkingHidden}`, () =>
+            setDisclosureOpen(
+              h(
+                'details.wt-thinking.wt-live-thinking',
+                { class: thinkingHidden ? 'is-textless' : '', ...(thinkingHidden ? {} : { 'data-disclosure': key }) },
+                h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
+                thinkingHidden ? null : h('div.wt-thinking-text', {}, renderLiveMarkdown(stream.text, `thinking:${stream.since}`)),
+              ),
+              !thinkingHidden && (userToggles.get(key) ?? !shared),
             ),
           );
         }
@@ -150,7 +191,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         const textWrap = streamNode.querySelector<HTMLElement>('.wt-live-text');
         if (textWrap) textWrap.replaceChildren(renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since)));
       } else {
-        const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
+        const body = streamNode.querySelector<HTMLElement>('.wt-live-thinking:not([data-settled]) > .wt-thinking-text');
         if (body) body.replaceChildren(renderLiveMarkdown(stream.text, `thinking:${stream.since}`));
       }
     }

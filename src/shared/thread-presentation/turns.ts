@@ -149,6 +149,7 @@ export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[]
   }
   for (const row of rows) turnAt.get(row.from)?.rows.push(row);
   const latest = turns.at(-1);
+  const said = new Set<ThreadRow>();
   for (const t of turns) {
     const current = busy && !t.end && t === latest;
     const outcome: ThreadTurnFold['outcome'] = !t.end ? undefined : !t.end.reason || t.end.reason === 'completed' ? 'completed' : t.end.reason === 'cancelled' ? 'cancelled' : 'failed';
@@ -156,6 +157,9 @@ export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[]
     let first = t.whole;
     for (const row of t.rows) {
       if (row.kind !== 'activity') continue;
+      // A later stretch of nothing but thinking (a thought after the answer, say) is no work to fold: its
+      // own "Thought for 3s" line already folds it. The first stretch keeps the turn's line for its time.
+      if (!first && row.blocks.every((block) => block.kind === 'thought')) continue;
       row.turn = {
         id: t.id,
         first,
@@ -167,6 +171,10 @@ export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[]
       };
       first = false;
     }
+    // "Stopped after 10s" on the turn's line already says it: no "Turn cancelled" under it as well.
+    if (outcome === 'cancelled' && t.rows.some((row) => row.kind === 'activity' && row.turn?.first)) {
+      for (const row of t.rows) if (row.kind === 'notice' && row.text === 'Turn cancelled') said.add(row);
+    }
     if (current || !t.whole) continue;
     const edits = turnEdits(t.rows);
     if (!edits.length) continue;
@@ -175,4 +183,5 @@ export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[]
     for (const row of t.rows.slice(lastEdit + 1)) if (row.kind === 'message' && row.role === 'assistant') holder = row;
     if (holder && (holder.kind === 'message' || holder.kind === 'activity')) holder.edits = edits;
   }
+  if (said.size) rows.splice(0, rows.length, ...rows.filter((row) => !said.has(row)));
 }

@@ -96,7 +96,7 @@ data class ThreadLive(
         val line: Boolean,
     )
 
-    enum class PhaseKind { Blocked, Operation, Reply, Tool, Thinking, Writing, Working }
+    enum class PhaseKind { Blocked, Operation, Reply, Tool, Thinking, Working }
 
     /** The live Activity row's running call ([ThreadRow.Activity.running]) and how many run beside it. */
     data class Running(val label: String, val more: Int = 0)
@@ -104,8 +104,8 @@ data class ThreadLive(
     /**
      * The turn's primary live phase, by evidence, as `threadLivePhase` in src/shared/thread-live.ts: a
      * request blocking on the owner wins, then a real operation (setup, sign-in, compaction, retry), then
-     * arriving reply text, then the running foreground call, then explicit reasoning or the reply phase,
-     * then plain work. Null when the turn is idle.
+     * arriving reply text, then the running foreground call, then explicit reasoning, then plain work.
+     * Null when the turn is idle.
      */
     fun phase(running: Running? = null): Phase? {
         val blocked = waiting?.kind ?: when {
@@ -126,7 +126,7 @@ data class ThreadLive(
         unfiled.lastOrNull()?.let { return Phase(PhaseKind.Tool, "Running ${toolName(it.name)}", unfiled.size - 1, line = true) }
         val thought = stream?.kind == "thinking" && stream.text.isNotBlank()
         if (thought || working == "thinking") return Phase(PhaseKind.Thinking, "Thinking", line = !thought)
-        if (working == "streaming_assistant_message") return Phase(PhaseKind.Writing, "Writing reply", line = true)
+        // Streaming with no text yet is no reply: the model streams a call it is writing (a file, a command) the same way.
         return Phase(PhaseKind.Working, "Working", line = true)
     }
 

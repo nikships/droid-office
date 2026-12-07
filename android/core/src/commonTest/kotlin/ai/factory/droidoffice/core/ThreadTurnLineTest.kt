@@ -32,7 +32,8 @@ class ThreadTurnLineTest {
         assertEquals(ThreadLive.Phase(ThreadLive.PhaseKind.Thinking, "Thinking", 0, line = false), live("thinking", stream = text("thinking", "Which file?")).phase())
         assertEquals(ThreadLive.Phase(ThreadLive.PhaseKind.Thinking, "Thinking", 0, line = true), live("thinking").phase())
         assertEquals("Reading thread-status.ts", live("executing_tool").phase(ThreadLive.Running("Reading thread-status.ts"))?.label)
-        assertEquals(ThreadLive.Phase(ThreadLive.PhaseKind.Writing, "Writing reply", 0, line = true), live("streaming_assistant_message").phase())
+        // Streaming before any text may be a file or command the model is writing, not a reply.
+        assertEquals(ThreadLive.Phase(ThreadLive.PhaseKind.Working, "Working", 0, line = true), live("streaming_assistant_message").phase())
         val reply = live("streaming_assistant_message", stream = text("text", "The release")).phase()
         assertEquals(ThreadLive.PhaseKind.Reply, reply?.kind)
         assertFalse(reply!!.line, "the growing reply is the activity")

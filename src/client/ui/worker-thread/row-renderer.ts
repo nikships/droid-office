@@ -94,10 +94,12 @@ export function createRowRenderer(deps: RowRendererDeps) {
         if (fold.dataset.disclosure) deps.userToggles.set(fold.dataset.disclosure, true);
       }
       const id = `change:${change.actionId}:${edit.path}`;
-      const target = [...(row?.querySelectorAll<HTMLElement>('.wt-turn-body .wt-tr[data-disclosure], :scope > .wt-tr[data-disclosure]') ?? [])].find((el) => el.dataset.disclosure === id);
-      // A change grouped under a step summary opens that summary first.
-      const group = target?.parentElement?.closest<HTMLElement>('.wt-sg');
-      if (group && !group.classList.contains('is-open')) group.querySelector<HTMLButtonElement>(':scope > .wt-sg-trigger')?.click();
+      // The change in its place in the steps, not its pinned copy under a shut fold.
+      const target = [...(row?.querySelectorAll<HTMLElement>('.wt-tr[data-disclosure]') ?? [])].find((el) => el.dataset.disclosure === id && !el.closest('.wt-turn-pinned'));
+      // A change grouped under a step or summary opens what holds it first, outermost first.
+      const holders: HTMLElement[] = [];
+      for (let el = target?.parentElement?.closest<HTMLElement>('.wt-sg, .wt-tr'); el && row?.contains(el); el = el.parentElement?.closest<HTMLElement>('.wt-sg, .wt-tr')) holders.unshift(el);
+      for (const holder of holders) if (!holder.classList.contains('is-open')) holder.querySelector<HTMLButtonElement>(':scope > .wt-sg-trigger, :scope > .wt-tr-head > .wt-tr-trigger')?.click();
       if (target && !target.classList.contains('is-open')) target.querySelector<HTMLButtonElement>(':scope > .wt-tr-head > .wt-tr-trigger')?.click();
       first ??= target;
     }
@@ -159,8 +161,9 @@ export function createRowRenderer(deps: RowRendererDeps) {
         return node;
       }
       const edits = editsList(row.edits, author);
-      // Finished work folds; running work and a stretch the worker is asking in show their steps.
-      if (work === 'fold' && !asking && !row.live) {
+      // Finished work folds; running work and a stretch the worker is asking in show their steps. A row with no
+      // turn line (a lone thought after the answer) is no work to fold.
+      if (work === 'fold' && row.turn && !asking && !row.live) {
         const pinned = pinnedRow(row);
         const shown = pinned ? renderThreadActivity(h('div.wt-turn-pinned', { 'data-search-skip': '' }), pinned, loaded, asking, activityCtx) : null;
         foldActivity(node, row, toggles, shown);

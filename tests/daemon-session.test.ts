@@ -263,6 +263,54 @@ test('DaemonSessionRuntime projects notifications to WorkerInfo, ThreadLive, tod
   assert.equal(listeners.has('sid-1'), false);
 });
 
+test('DaemonSessionRuntime keeps the turn clock running from the prompt through an answered question', async () => {
+  const { daemon, listeners } = makeFakeDaemon();
+  const worker = makeWorker('w-clock');
+  let nowMs = 10_000;
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-clock',
+    now: () => nowMs,
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+  const listener = listeners.get('sid-clock')!;
+
+  await rt.sendPrompt('Ask me two questions');
+  listener.onNotification({ type: 'droid_working_state_changed', newState: 'thinking' });
+  assert.equal(rt.threadLive().turnStartedAt, 10_000);
+
+  nowMs = 14_000;
+  listener.onAskUser('req-clock', { toolCallId: 'tc-ask', questions: [{ index: 0, question: 'Which colour?', options: ['Red', 'Blue'] }] });
+  nowMs = 30_000;
+  await rt.replyPrompt('req-clock', 'ask_user', { kind: 'ask_user', answers: [{ index: 0, question: 'Which colour?', answer: 'Red' }] });
+  listener.onNotification({ type: 'droid_working_state_changed', newState: 'thinking' });
+  // The wait counts toward the turn, as its settled "Worked for" line does.
+  assert.equal(rt.threadLive().turnStartedAt, 10_000);
+
+  nowMs = 35_000;
+  listener.onNotification({ type: 'agent_turn_completed' });
+  listener.onNotification({ type: 'droid_working_state_changed', newState: 'idle' });
+  assert.equal(rt.threadLive().turnStartedAt, undefined);
+
+  nowMs = 50_000;
+  await rt.sendPrompt('Once more');
+  listener.onNotification({ type: 'droid_working_state_changed', newState: 'thinking' });
+  assert.equal(rt.threadLive().turnStartedAt, 50_000);
+  rt.detach();
+});
 test('DaemonSessionRuntime handles interactive prompts (ask_user, ExitSpecMode, general tool_permission, pick_options) and resolves them', async () => {
   const { daemon, listeners, calls } = makeFakeDaemon();
   const worker = makeWorker('w-prompts');
