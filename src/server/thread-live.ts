@@ -11,6 +11,7 @@ import {
   readScreenToolOutput,
   sameCommand,
   textSignature,
+  workingLabel,
   type ThreadLive,
   type ThreadLiveTool,
   type ThreadLiveWorking,
@@ -166,10 +167,13 @@ export class ThreadLiveTracker {
       if (name ?? shown?.name) merged.modelName = name ?? shown?.name;
     }
 
+    const fallbackLabel = busy ? workingLabel(working, tools[0]?.name) : undefined;
+    const label = inputs.rewind ? 'Rewinding conversation...' : busy ? (screen?.label ?? fallbackLabel) : undefined;
     const body: Omit<ThreadLive, 'rev' | 'at'> = {
       status: inputs.rewind ? 'idle' : liveStatus(working, !!waitingFor),
       working,
-      ...(inputs.rewind ? { label: 'Rewinding conversation...', rewind: inputs.rewind } : busy && screen?.label ? { label: screen.label } : {}),
+      ...(label ? { label } : {}),
+      ...(inputs.rewind ? { rewind: inputs.rewind } : {}),
       ...(busy && inputs.workingSince ? { turnStartedAt: inputs.workingSince } : {}),
       ...(working !== 'idle' ? { phaseSince: state.phaseSince } : {}),
       ...(entries.length ? { after: entries[entries.length - 1].id } : {}),

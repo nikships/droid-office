@@ -666,6 +666,24 @@ internal fun Thread(
                         QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp))
                     }
                 }
+                val liveStatusLabel = live?.takeIf {
+                    connected && !state.newerTrimmed &&
+                        it.status != ThreadLive.Status.Idle &&
+                        it.working != "idle" &&
+                        it.working != "waiting_for_tool_confirmation"
+                }?.let { snapshot ->
+                    snapshot.label ?: when (snapshot.working) {
+                        "thinking" -> "Thinking…"
+                        "streaming_assistant_message" -> "Responding…"
+                        "executing_tool" -> snapshot.tools.firstOrNull()?.name?.let { "Executing $it…" } ?: "Executing…"
+                        "compacting_conversation" -> "Compacting conversation…"
+                        "authenticating" -> "Authenticating…"
+                        else -> null
+                    }
+                }
+                if (liveStatusLabel != null) item(key = "live:status") {
+                    LiveStatusRow(liveStatusLabel)
+                }
                 if (showAsk) item(key = ASK) {
                     Box(Modifier.padding(top = 12.dp)) {
                         if (menu == null) {

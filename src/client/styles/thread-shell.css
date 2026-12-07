@@ -37,6 +37,12 @@
 .wt-thinking[open] > .wt-thinking-text { transform-origin: top left; animation: wt-thought-open 280ms cubic-bezier(.22, 1, .36, 1); }
 @keyframes wt-thought-open { from { opacity: 0; filter: blur(2px); transform: translateY(8px) scale(.985); } to { opacity: 1; filter: blur(0); transform: translateY(0) scale(1); } }
 .wt-shimmer { background: linear-gradient(90deg, var(--text-tertiary), var(--text), var(--text-tertiary)); background-size: 400% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: wt-status-shimmer 2s linear infinite; }
+.wt-live-status { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: var(--space-1) 0; color: var(--text-secondary); font: 400 calc(13px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); font-variant-numeric: tabular-nums; }
+.wt-live-glyph { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--accent); font-size: 14px; line-height: 1; animation: wt-glyph-spin 3.2s linear infinite; }
+.wt-live-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-live-status.is-retry .wt-live-glyph { color: var(--warn, #e5a93c); }
+.wt-live-status.is-retry .wt-live-label { background: linear-gradient(90deg, color-mix(in srgb, var(--warn, #e5a93c) 55%, transparent), var(--warn, #e5a93c), color-mix(in srgb, var(--warn, #e5a93c) 55%, transparent)); background-size: 400% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+@keyframes wt-glyph-spin { 0% { transform: rotate(0deg) scale(1); opacity: .82; } 50% { transform: rotate(180deg) scale(1.12); opacity: 1; } 100% { transform: rotate(360deg) scale(1); opacity: .82; } }
 .wt-enter { animation: wt-row-enter 150ms ease-in-out 50ms both; }
 @keyframes wt-row-enter { from { opacity: 0; filter: blur(2px); transform: translateY(8px); } to { opacity: 1; filter: blur(0); transform: translateY(0); } }
 .wt-compact-divider { display: flex; align-items: center; gap: var(--space-3); color: var(--text-tertiary); font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); }
@@ -314,7 +320,7 @@
   .wt-model { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wt-shimmer, .wt-thinking[open] > .wt-thinking-text, .wt-enter { animation: none; }
+  .wt-shimmer, .wt-live-glyph, .wt-thinking[open] > .wt-thinking-text, .wt-enter { animation: none; }
   .wt-search { transition: none; }
 }
 

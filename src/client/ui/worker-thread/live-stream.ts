@@ -1,3 +1,4 @@
+import { workingLabel, type ThreadLiveWorking } from '../../../shared/thread-live';
 import { thinkingSeconds } from '../../../shared/thread-status';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
@@ -21,10 +22,15 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const active = ctx.active();
     const connected = ctx.connected();
     const stream = liveView?.stream;
-    const current = !!liveView && liveView.after !== undefined && liveView.after === ctx.history.entries.at(-1)?.id && !ctx.history.historical;
+    const current = !!liveView && !ctx.history.historical && (liveView.after === undefined || liveView.after === ctx.history.entries.at(-1)?.id);
     const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
     const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id) ?? []) : [];
-    streamNode.hidden = !showStream && !pendingTools.length;
+    const busyLive = active && connected && current && liveView.status !== 'idle' && liveView.working !== 'idle' && liveView.working !== 'waiting_for_tool_confirmation';
+    const statusLabel = busyLive ? liveView.label || workingLabel(liveView.working as ThreadLiveWorking, liveView.tools[0]?.name) : undefined;
+    const isRetry = Boolean(statusLabel && /retry|error|fail/i.test(statusLabel));
+    const showStatus = Boolean(statusLabel) && (isRetry || !(showStream && stream?.kind === 'thinking'));
+    const statusSince = liveView?.phaseSince ?? liveView?.turnStartedAt;
+    streamNode.hidden = !showStream && !pendingTools.length && !showStatus;
     streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream';
     if (streamNode.hidden) return;
     const shared = ctx.opts.sharedView;
@@ -41,7 +47,13 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
           return `pending:${identity}:${occurrence}`;
         })
       : [];
-    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden, folded]);
+    const structureKey = JSON.stringify([
+      showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined,
+      shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]),
+      showStatus ? [statusLabel, isRetry, statusSince] : undefined,
+      thinkingHidden,
+      folded,
+    ]);
     const textKey = showStream && stream ? `${stream.kind}:${stream.text}` : '';
     const renderLiveMarkdown = (textVal: string, msgId: string) => {
       const author = ctx.worker();
@@ -98,6 +110,12 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
             ),
           );
         } else children.push(h('div.wt-live-tool', {}, ...line, output, more));
+      }
+      if (showStatus && statusLabel) {
+        const timeEl = statusSince !== undefined ? h('span.wt-live-time', { 'data-since': statusSince }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - statusSince)) : null;
+        keepLive(`status:${statusLabel}:${isRetry}:${statusSince ?? ''}`, () =>
+          h('div.wt-live-status', { role: 'status', class: isRetry ? 'is-retry' : '' }, h('span.wt-live-glyph', { 'aria-hidden': 'true' }, '✳'), h('span.wt-live-label.wt-shimmer', {}, statusLabel), timeEl),
+        );
       }
       if (existing) {
         const focus = document.activeElement;

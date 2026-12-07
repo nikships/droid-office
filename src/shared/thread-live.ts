@@ -91,6 +91,26 @@ export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadL
   return 'idle';
 }
 
+/** Human-readable status label for a live working state, matching Droid CLI's spinner wording. */
+export function workingLabel(working: ThreadLiveWorking, toolName?: string): string | undefined {
+  switch (working) {
+    case 'thinking':
+      return 'Thinking…';
+    case 'streaming_assistant_message':
+      return 'Responding…';
+    case 'executing_tool':
+      return toolName ? `Executing ${toolName}…` : 'Executing…';
+    case 'waiting_for_tool_confirmation':
+      return 'Waiting for input';
+    case 'compacting_conversation':
+      return 'Compacting conversation…';
+    case 'authenticating':
+      return 'Authenticating…';
+    case 'idle':
+      return undefined;
+  }
+}
+
 // ── Reading Droid's terminal ───────────────────────────────────────────────────────────────────────
 // Droid 1.12's TUI, as its rows read with wrapped rows joined back into lines (see the server's
 // screenLines). An assistant message starts with "⛬" in the first column and goes on indented three

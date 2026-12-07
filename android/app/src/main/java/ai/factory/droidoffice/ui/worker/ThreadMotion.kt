@@ -206,4 +206,33 @@ internal fun ThinkingBlock(
     }
 }
 
+private val RETRY_PATTERN = Regex("retry|error|fail", RegexOption.IGNORE_CASE)
+
+/** Live model activity row at the bottom of the transcript ("Thinking…", "Executing…", "Retrying model request…"). */
+@Composable
+internal fun LiveStatusRow(label: String, modifier: Modifier = Modifier) {
+    val isRetry = RETRY_PATTERN.containsMatchIn(label)
+    val sweep = rememberSweep(ThreadMotion.THINKING_SHIMMER_MS)
+    val spin = rememberSweep(3_200)
+    val glyphColor = if (isRetry) Color(0xFFE5A93C) else MaterialTheme.colorScheme.primary
+    val baseColor = if (isRetry) Color(0xFFE5A93C).copy(alpha = 0.6f) else ThreadPalette.ToolLabel
+    val highlightColor = if (isRetry) Color(0xFFE5A93C) else ThreadPalette.Text
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "✳",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 16.sp, color = glyphColor),
+            modifier = Modifier.padding(end = 8.dp).graphicsLayer { rotationZ = spin.value * 360f },
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = baseColor),
+            maxLines = 1,
+            modifier = Modifier.shimmer(sweep, highlightColor, baseColor, span = 4f),
+        )
+    }
+}
+
 

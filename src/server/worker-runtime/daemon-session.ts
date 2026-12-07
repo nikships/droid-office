@@ -24,7 +24,7 @@ import {
 import type { FactoryBlock, FactoryMessage } from '../../shared/factory-sessions.js';
 import { isAgentEffort, type AgentEffort, type AskedQuestion, type WorkerAsk, type WorkerInfo, type WorkerStatus } from '../../shared/protocol.js';
 import { SYNTHETIC_SCREEN_COLS, SYNTHETIC_SCREEN_ROWS, syntheticScreen, type SyntheticLiveTool } from '../../shared/synthetic-screen.js';
-import { liveStatus, type ThreadLive, type ThreadLiveStream, type ThreadLiveTool, type ThreadLiveWorking, type ThreadSessionSettings } from '../../shared/thread-live.js';
+import { liveStatus, workingLabel, type ThreadLive, type ThreadLiveStream, type ThreadLiveTool, type ThreadLiveWorking, type ThreadSessionSettings } from '../../shared/thread-live.js';
 import { todoItems, todoProgress, todosFinished } from '../../shared/todos.js';
 import { toolRefresh, type ToolRefresh } from '../hook-refresh.js';
 import { buildOfficeMcpServers, normalizeMcpServerInfo, summarizeMcpServers, type DaemonSessionListener, type LocalDaemon, type OfficeMcpConnectionConfig, type ProvisionedSession } from '../local-daemon.js';
@@ -62,25 +62,6 @@ function normalizeWorking(raw: unknown): ThreadLiveWorking {
       return raw;
     default:
       return 'idle';
-  }
-}
-
-function workingLabel(working: ThreadLiveWorking, toolName?: string): string | undefined {
-  switch (working) {
-    case 'thinking':
-      return 'Thinking…';
-    case 'streaming_assistant_message':
-      return 'Responding…';
-    case 'executing_tool':
-      return toolName ? `Running ${toolName}…` : 'Running tool…';
-    case 'waiting_for_tool_confirmation':
-      return 'Waiting for input';
-    case 'compacting_conversation':
-      return 'Compacting conversation…';
-    case 'authenticating':
-      return 'Authenticating…';
-    case 'idle':
-      return undefined;
   }
 }
 
@@ -237,6 +218,7 @@ export class DaemonSessionRuntime {
     prompt: 0,
   };
   private working: ThreadLiveWorking = 'idle';
+  private transientLabel?: string;
   private phaseSince: number;
   private hasWorked = false;
   private disposed = false;
@@ -359,7 +341,7 @@ export class DaemonSessionRuntime {
       }
     }
     const firstTool = this.liveTools.values().next().value as ActiveDaemonTool | undefined;
-    const label = workingLabel(this.working, firstTool?.name);
+    const label = this.transientLabel ?? workingLabel(this.working, firstTool?.name);
     const settings: ThreadSessionSettings | undefined = Object.keys(this.settings).length
       ? {
           ...this.settings,
@@ -961,6 +943,7 @@ export class DaemonSessionRuntime {
         const next = normalizeWorking(n.newState ?? n.workingState ?? n.state);
         const prev = this.working;
         this.working = next;
+        this.transientLabel = undefined;
         if (next !== prev) this.phaseSince = this.now();
         if (next === 'idle') {
           this.stream = undefined;
@@ -993,6 +976,7 @@ export class DaemonSessionRuntime {
       case 'assistant_text_delta': {
         const delta = typeof n.textDelta === 'string' ? n.textDelta : typeof n.delta === 'string' ? n.delta : '';
         if (!delta) break;
+        this.transientLabel = undefined;
         this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream?.kind === 'text' && (!messageId || !this.stream.messageId || this.stream.messageId === messageId)) {
@@ -1032,6 +1016,7 @@ export class DaemonSessionRuntime {
       case 'thinking_text_delta': {
         const delta = typeof n.textDelta === 'string' ? n.textDelta : typeof n.delta === 'string' ? n.delta : '';
         if (!delta) break;
+        this.transientLabel = undefined;
         this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream?.kind === 'thinking' && (!messageId || !this.stream.messageId || this.stream.messageId === messageId)) {
@@ -1321,6 +1306,7 @@ export class DaemonSessionRuntime {
         this.liveRevs.stream++;
         this.liveRevs.tools++;
         this.stream = undefined;
+        this.transientLabel = undefined;
         this.liveTools.clear();
         this.worker.activeTool.delete(this._sessionId);
         this.worker.currentTool = undefined;
@@ -1361,14 +1347,17 @@ export class DaemonSessionRuntime {
 
       case 'llm_retry': {
         const msg = str(n.message) ?? str(n.reason) ?? 'Retrying model request…';
-        this.worker.info.activity = truncate(msg, 80);
+        this.transientLabel = truncate(msg, 80);
+        this.worker.info.activity = this.transientLabel;
         this.cb.emitUpdate(this.worker);
+        this.bumpLive();
         break;
       }
 
       case 'error': {
         const msg = str(n.message) ?? str(n.error) ?? 'Daemon session error';
-        this.worker.info.activity = truncate(msg, 80);
+        this.transientLabel = truncate(msg, 80);
+        this.worker.info.activity = this.transientLabel;
         this.cb.emitUpdate(this.worker);
         this.bumpLive();
         this.scheduleScreenEmit(true);
