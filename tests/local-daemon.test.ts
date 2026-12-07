@@ -1377,3 +1377,161 @@ test('WorkerManager fences resume during handoffLock and settingUp, and persists
   const hoRes = await handoffPromise;
   assert.equal(hoRes.ok, true);
 });
+
+test('WorkerManager fences handOffToPty against halt() and fences daemonRetrySetup against halt()+resume() (S1, S11)', async (t) => {
+  const f = fakeAgentFixture(t);
+  const git = (args: string[]) => execFileSync('git', args, { cwd: f.root, encoding: 'utf8', stdio: 'pipe' });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test User']);
+  writeFileSync(path.join(f.root, '.droid-office.json'), JSON.stringify({ worktree: { setup: 'if [ -f "$DROID_OFFICE_WORKTREE_PATH/slow.ok" ]; then sleep 0.35; fi; test -f "$DROID_OFFICE_WORKTREE_PATH/allow.ok" || exit 7' } }));
+  git(['add', '.droid-office.json']);
+  git(['commit', '-m', 'init']);
+
+  let closeSessionHold: Promise<void> | undefined;
+  let releaseCloseSession: (() => void) | undefined;
+  let closeSessionEntered: (() => void) | undefined;
+
+  const dataDir = path.join(f.dataDir, 'daemon-r3');
+  const emptyHome = path.join(f.dataDir, 'home-r3');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(emptyHome, { recursive: true });
+  const alivePids = new Set<number>();
+  let pidSeq = 48000;
+
+  const daemon = new LocalDaemon({
+    dataDir,
+    home: emptyHome,
+    env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin' }),
+    agentCmd: '/usr/local/bin/droid',
+    apiKey: () => 'fk-test',
+    resolveDroidPath: (cmd) => cmd,
+    pickPort: async () => 49668,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => alivePids.delete(pid),
+    spawnDaemon: () => {
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      let connected = false;
+      const client: LocalDaemonSdkClient = {
+        async connect() {
+          connected = true;
+        },
+        disconnect() {
+          connected = false;
+        },
+        destroy() {
+          connected = false;
+        },
+        isConnected: () => connected,
+        async authenticate() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['authenticate']>>;
+        },
+        async checkFolderTrust(p) {
+          return { isTrusted: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['checkFolderTrust']>>;
+        },
+        async trustFolder(p) {
+          return { success: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['trustFolder']>>;
+        },
+        async initializeSession(params) {
+          return {
+            sessionId: 'sess-r3',
+            settings: { modelId: params.modelId, interactionMode: 'auto' },
+            session: { id: 'sess-r3', cwd: params.cwd },
+          } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['initializeSession']>>;
+        },
+        async loadSession(params) {
+          return {
+            settings: { modelId: 'claude-haiku-5-5' },
+            session: { id: params.sessionId, cwd: params.cwd },
+            workingState: 'idle',
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['loadSession']>>>;
+        },
+        async addUserMessage() {
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['addUserMessage']>>>;
+        },
+        async interruptSession() {
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['interruptSession']>>>;
+        },
+        async listMcpServers() {
+          return { servers: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listMcpServers']>>>;
+        },
+        async getContextBreakdown() {
+          return { modelId: 'claude-haiku-5-5', totalTokens: 0, contextWindow: 200_000, freeTokens: 200_000, categories: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['getContextBreakdown']>>>;
+        },
+        async closeSession() {
+          closeSessionEntered?.();
+          if (closeSessionHold) await closeSessionHold;
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['closeSession']>>;
+        },
+        onTransportMessage: () => () => {},
+        onConnectionClose: () => () => {},
+        onConnectionError: () => () => {},
+      };
+      return client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  const wmData = path.join(dataDir, 'wm-r3');
+  mkdirSync(wmData, { recursive: true });
+  const workers = new WorkerManager(f.root, wmData, f.script, [], { url: 'http://127.0.0.1:4793', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  t.after(() => workers.shutdown());
+  workers.localDaemon = daemon;
+
+  // Part 1 (S11): Spawn -> setup fails -> start slow daemonRetrySetup -> halt() + resume() -> old cancelled retry must NOT clobber new attempt's settingUp or setupFailed!
+  const w = workers.spawn('desk-1', 'owner', 'Build it', true, 'agent', 'claude-haiku-5-5', 'medium');
+  assert.notEqual(typeof w, 'string');
+  if (typeof w === 'string') return;
+  await waitFor(
+    () => workers.get(w.id)?.status,
+    (s) => s === 'exited',
+  );
+
+  const wtDir = path.join(f.root, w.worktree!.path);
+  writeFileSync(path.join(wtDir, 'slow.ok'), '1');
+  const oldRetryPromise = workers.daemonRetrySetup(w.id);
+  await waitFor(
+    () => workers.get(w.id)?.activity,
+    (a) => a === 'Retrying worktree setup…',
+  );
+
+  // Halt the worker while oldRetryPromise is running, fix setup, then resume() to start a new attempt
+  assert.equal(workers.halt(w.id), true);
+  writeFileSync(path.join(wtDir, 'allow.ok'), '1');
+  assert.equal(workers.resume(w.id), undefined);
+
+  const oldRetryRes = await oldRetryPromise;
+  assert.equal(oldRetryRes.ok, false);
+  assert.match(oldRetryRes.error ?? '', /cancelled/i);
+
+  // Wait for the resumed attempt to finish setup and attach daemon cleanly (proving oldRetry did not clobber it!)
+  await waitFor(
+    () => workers.daemonSession(w.id),
+    (ds) => !!ds,
+  );
+  const internalW = (workers as unknown as { workers: Map<string, { setupFailed?: boolean; pty?: unknown }> }).workers.get(w.id)!;
+  assert.notEqual(internalW.setupFailed, true, 'cancelled retry must NOT mark setupFailed on new attempt');
+
+  // Part 2 (S1): Start daemon -> pty handoff; halt() while closeSession is awaiting -> must NOT spawn PTY and must keep worker exited
+  const closeEnteredPromise = new Promise<void>((r) => (closeSessionEntered = r));
+  closeSessionHold = new Promise<void>((r) => (releaseCloseSession = r));
+  const launchesBefore = f.launches().length;
+
+  const handoffPromise = workers.handOff(w.id, 'pty', { interrupt: true });
+  await closeEnteredPromise;
+  assert.equal(workers.halt(w.id), true, 'halt succeeds while handoff awaits closeSession');
+  assert.equal(workers.get(w.id)?.status, 'exited');
+
+  releaseCloseSession!();
+  closeSessionHold = undefined;
+  const hoRes = await handoffPromise;
+  assert.equal(hoRes.ok, false);
+  if (!hoRes.ok) assert.equal(hoRes.code, 'cancelled');
+  assert.equal(workers.get(w.id)?.status, 'exited', 'cancelled handoff must not clobber exited status');
+  assert.equal(internalW.pty, undefined, 'cancelled handoff must not spawn PTY');
+  assert.equal(f.launches().length, launchesBefore, 'no PTY process launched after halt');
+});

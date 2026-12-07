@@ -23,6 +23,10 @@ export interface Worker {
   setupRunner?: WorktreeSetupRunner;
   /** True while a live `daemon <-> pty` handoff is in flight. */
   handoffLock?: boolean;
+  /** Monotonic counter bumped on halt/forget/kill/shutdown to fence async handoff continuations. */
+  lifecycleGen?: number;
+  /** Durable ownership fence set when a hosted PTY's host socket drops or spawn ack times out without confirmed process exit. */
+  ptyExitUnconfirmed?: boolean;
   /** Serialization tail for session-mutating daemon ops (rewind, compact, session switch). */
   sessionOpTail?: Promise<void>;
   /** True while a serialized session mutation (rewind, compact, session switch) holds the gate. */
@@ -124,6 +128,8 @@ export interface Worker {
   /** Latest grid size sent to a hosted PTY while waiting for its ordered `resized` ack. */
   requestedSize?: { cols: number; rows: number };
 }
+
+export const PTY_EXIT_UNCONFIRMED_ERROR = 'Previous terminal host disconnected; waiting for confirmed exit or reconnection before switching runtimes.';
 
 const activeSessionGates = new AsyncLocalStorage<Set<Worker>>();
 

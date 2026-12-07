@@ -423,6 +423,7 @@ export class WorkerManager {
       attachDaemonSession: (w, sessionId) => this.reattachDaemon(w, sessionId),
       spawnPtyResume: (w, sessionId, extraEnv) => this.sessionLaunch.spawnPtyResume(w, sessionId, extraEnv),
       saveScrollback: (w) => this.terminal.saveScrollback(w),
+      isAlive: (w) => this.workers.get(w.info.id) === w && !this.closing,
     });
     this.turns = createWorkerTurns({
       ...workerState,
@@ -794,8 +795,10 @@ export class WorkerManager {
     if (w.settingUp || w.provisioning) return { ok: false, error: `${w.info.name} is already setting up its worktree.` };
     if (w.pty || w.sshPreparing) return { ok: false, error: `${w.info.name} is already running.` };
     const plan = w.setupPlan;
+    const attempt = (w.provisionAttempt ?? 0) + 1;
+    w.provisionAttempt = attempt;
     const onState = (state: ReturnType<WorktreeSetupRunner['state']>) => {
-      if (this.workers.get(id) !== w || this.closing) return;
+      if (w.provisionAttempt !== attempt || this.workers.get(id) !== w || this.closing) return;
       if (w.daemonSession) {
         w.daemonSession.setSetupState(state);
       } else {
@@ -804,16 +807,18 @@ export class WorkerManager {
         this.events.threadLive?.(id);
       }
     };
-    const runner = w.setupRunner ?? (plan ? new WorktreeSetupRunner(plan, onState) : undefined);
+    const runner = plan ? new WorktreeSetupRunner(plan, onState) : w.setupRunner;
     if (!runner) return { ok: false, error: 'No worktree setup plan to retry' };
     w.setupRunner = runner;
     w.settingUp = true;
     w.info.activity = 'Retrying worktree setup…';
     this.emitUpdate(w);
     const result = await runner.run();
+    if (w.provisionAttempt !== attempt || this.workers.get(id) !== w || this.closing) {
+      return { ok: false, error: 'Worktree setup retry was cancelled' };
+    }
     w.settingUp = false;
     w.setupDoneAt = Date.now();
-    if (this.workers.get(id) !== w || this.closing) return { ok: false, error: 'Worker was removed during worktree setup' };
     if (result.ok) {
       w.setupPlan = undefined;
       w.setupFailed = undefined;

@@ -8,7 +8,7 @@ import type { PtyHost, Adopted } from '../ptys.js';
 import type { ScrollbackStore } from '../history.js';
 import type { DropStore } from '../drops.js';
 import type { DaemonImageBlock } from './daemon-session.js';
-import { midTurn, type Worker } from './state.js';
+import { midTurn, PTY_EXIT_UNCONFIRMED_ERROR, type Worker } from './state.js';
 import type { WorkerDelivery } from './delivery.js';
 import { type WorkerHookSpool, SPOOL_RECHECK_MS } from './hook-transport.js';
 import { truncate } from './activity.js';
@@ -111,6 +111,8 @@ export function createLifecycle(ctx: LifecycleDependencies) {
             // fall through to normal wake/resume
           }
         }
+        // Reconciliation confirmed the host no longer holds a live terminal for this worker.
+        w.ptyExitUnconfirmed = false;
         // A process that didn't make it: its spooled hooks are about a turn that's over.
         rmSync(ctx.spool.file(w.info.id), { force: true });
       }),
@@ -142,6 +144,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     if (w.handoffLock || w.info.runtime === 'handing_off_to_pty' || w.info.runtime === 'handing_off_to_daemon') {
       return `${w.info.name} is switching runtimes. Try again in a moment.`;
     }
+    if (w.ptyExitUnconfirmed) return PTY_EXIT_UNCONFIRMED_ERROR;
     if (w.settingUp) return `${w.info.name} is already setting up its worktree.`;
     if (w.pty || w.daemonSession || w.sshPreparing || w.provisioning) return 'Worker is already running';
     const modelError = w.info.kind === 'agent' ? ctx.modelGate(w.info.activeModel ?? w.info.model) : undefined;
@@ -176,16 +179,19 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const w = ctx.workers.get(id);
     const proc = w?.pty;
     const daemonSession = w?.daemonSession;
-    if (!w || (!proc && !daemonSession && !w.provisioning && !w.settingUp)) return false;
+    if (!w || (!proc && !daemonSession && !w.provisioning && !w.settingUp && !w.handoffLock)) return false;
+    w.lifecycleGen = (w.lifecycleGen ?? 0) + 1;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
+    if (w.handoffLock) {
+      w.handoffLock = false;
+      if (w.info.runtime === 'handing_off_to_pty') w.info.runtime = 'daemon';
+      else if (w.info.runtime === 'handing_off_to_daemon') w.info.runtime = 'pty';
+    }
     w.pty = undefined;
     w.daemonSession = undefined;
     w.setupRunner?.cancel();
-    const wasSettingUp = w.settingUp;
     w.settingUp = false;
-    if (w.provisioning || wasSettingUp) {
-      w.provisioning = false;
-      w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
-    }
+    w.provisioning = false;
     // Keep launchPrompt if worktree setup was interrupted before completing so retry/resume retains it.
     if (!w.setupPlan) w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -221,10 +227,14 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     ctx.viewers.delete(id);
     const proc = w.pty;
     const daemonSession = w.daemonSession;
+    w.lifecycleGen = (w.lifecycleGen ?? 0) + 1;
+    w.handoffLock = false;
+    w.ptyExitUnconfirmed = false;
     w.pty = undefined;
     w.daemonSession = undefined;
     w.setupRunner?.dispose();
     w.setupRunner = undefined;
+    w.settingUp = false;
     w.provisioning = false;
     w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -256,7 +266,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
         }
         continue;
       }
-      if (!w.pty && !w.daemonSession && !w.sshPreparing && !w.provisioning && !w.settingUp && !w.handoffLock && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+      if (!w.pty && !w.daemonSession && !w.sshPreparing && !w.provisioning && !w.settingUp && !w.handoffLock && !w.ptyExitUnconfirmed && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
     }
   }
 
@@ -313,10 +323,14 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     ctx.viewers.delete(id);
     const proc = w.pty;
     const daemonSession = w.daemonSession;
+    w.lifecycleGen = (w.lifecycleGen ?? 0) + 1;
+    w.handoffLock = false;
+    w.ptyExitUnconfirmed = false;
     w.pty = undefined; // so the exit handler knows this worker is gone and stays quiet
     w.daemonSession = undefined;
     w.setupRunner?.dispose();
     w.setupRunner = undefined;
+    w.settingUp = false;
     w.provisioning = false;
     w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -370,6 +384,9 @@ export function createLifecycle(ctx: LifecycleDependencies) {
 
 export function stopWorkerTerminals(workers: Iterable<Worker>, keep: boolean, saveScrollback: (w: Worker) => void) {
   for (const w of workers) {
+    w.lifecycleGen = (w.lifecycleGen ?? 0) + 1;
+    w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
+    w.handoffLock = false;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     clearTimeout(w.outboxTimer);

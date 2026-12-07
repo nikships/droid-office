@@ -1,6 +1,6 @@
 import type { LocalDaemon } from '../local-daemon.js';
 import { PtySpawnAmbiguousError } from '../ptys.js';
-import type { Worker } from './state.js';
+import { PTY_EXIT_UNCONFIRMED_ERROR, type Worker } from './state.js';
 
 const INTERRUPT_WAIT_MS = 4_000;
 const PTY_EXIT_WAIT_MS = 2_500;
@@ -17,11 +17,27 @@ export interface HandoffDependencies {
   readonly attachDaemonSession: (w: Worker, sessionId: string) => Promise<void>;
   readonly spawnPtyResume: (w: Worker, sessionId: string, extraEnv?: Record<string, string>) => Promise<void> | void;
   readonly saveScrollback: (w: Worker) => void;
+  readonly isAlive?: (w: Worker) => boolean;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function teardownSpawnedPty(w: Worker): void {
+  const spawned = w.pty;
+  if (spawned) {
+    w.pty = undefined;
+    try {
+      spawned.kill();
+    } catch {
+      // already exited
+    }
+  }
+  w.term?.dispose();
+  w.term = undefined;
+  w.snapshot = undefined;
+}
 
 export function createHandoffController(ctx: HandoffDependencies) {
   const sleep = ctx.sleep ?? defaultSleep;
@@ -46,6 +62,9 @@ export function createHandoffController(ctx: HandoffDependencies) {
     }
     if (w.sessionOpActive || w.sessionOpTail) {
       return { ok: false, error: `${info.name} is rewinding or switching conversations. Try again in a moment.`, code: 'busy' };
+    }
+    if (w.ptyExitUnconfirmed) {
+      return { ok: false, error: PTY_EXIT_UNCONFIRMED_ERROR, code: 'pty_exit_unconfirmed' };
     }
     if (!info.sessionId) {
       return { ok: false, error: `${info.name} has no Droid session yet. Wait for it to finish starting.` };
@@ -73,6 +92,10 @@ export function createHandoffController(ctx: HandoffDependencies) {
     }
 
     const prevRuntime = info.runtime ?? 'daemon';
+    const startGen = w.lifecycleGen ?? 0;
+    const isCancelled = () => (w.lifecycleGen ?? 0) !== startGen || (ctx.isAlive ? !ctx.isAlive(w) : false);
+    const cancelledResult = (): HandoffResult => ({ ok: false, code: 'cancelled', error: `${info.name} was stopped while switching runtimes.` });
+
     w.handoffLock = true;
     info.runtime = 'handing_off_to_pty';
     ctx.emitUpdate(w);
@@ -87,33 +110,51 @@ export function createHandoffController(ctx: HandoffDependencies) {
         } catch {
           // continue wait/close even if interrupt raced with turn end
         }
-        await waitUntil(() => !session.isBusy() && !session.hasPendingPrompt(), INTERRUPT_WAIT_MS);
+        if (isCancelled()) return cancelledResult();
+        await waitUntil(() => isCancelled() || (!session.isBusy() && !session.hasPendingPrompt()), INTERRUPT_WAIT_MS);
+        if (isCancelled()) return cancelledResult();
       }
       if (session) {
         await session.close({ preserveEmptyDraft: true, strict: true });
         daemonClosed = true;
         if (w.daemonSession === session) w.daemonSession = undefined;
+        if (isCancelled()) return cancelledResult();
       }
       w.setupRunner?.cancel();
       info.runtime = 'pty';
       await ctx.spawnPtyResume(w, sessionId, extraEnv);
+      if (isCancelled()) {
+        teardownSpawnedPty(w);
+        return cancelledResult();
+      }
       w.handoffLock = false;
       ctx.emitUpdate(w);
       ctx.emitThreadLive(info.id);
       ctx.persist();
       return { ok: true };
     } catch (err) {
+      if (isCancelled()) return cancelledResult();
       const message = err instanceof Error ? err.message : String(err);
       const ambiguousUnconfirmed = err instanceof PtySpawnAmbiguousError && !err.ptyConfirmedExited;
+      if (ambiguousUnconfirmed) w.ptyExitUnconfirmed = true;
       // Roll back onto daemon only if the previous daemon session closed AND no unconfirmed PTY may be running.
-      if (daemonClosed && !ambiguousUnconfirmed) {
+      if (daemonClosed && !ambiguousUnconfirmed && !w.ptyExitUnconfirmed) {
         try {
           await ctx.attachDaemonSession(w, sessionId);
+          if (isCancelled()) {
+            const ds = w.daemonSession;
+            if (ds) {
+              w.daemonSession = undefined;
+              void ds.close({ preserveEmptyDraft: true }).catch(() => {});
+            }
+            return cancelledResult();
+          }
           info.runtime = prevRuntime === 'pty' ? 'daemon' : prevRuntime;
         } catch {
+          if (isCancelled()) return cancelledResult();
           info.runtime = prevRuntime;
         }
-      } else if (ambiguousUnconfirmed) {
+      } else if (ambiguousUnconfirmed || w.ptyExitUnconfirmed) {
         // Keep runtime off daemon so we never create dual ownership alongside an unconfirmed PTY.
         info.runtime = 'pty';
       } else {
@@ -125,7 +166,7 @@ export function createHandoffController(ctx: HandoffDependencies) {
       ctx.persist();
       return { ok: false, error: `Could not open Raw Terminal for ${info.name}: ${message}` };
     } finally {
-      w.handoffLock = false;
+      if ((w.lifecycleGen ?? 0) === startGen) w.handoffLock = false;
     }
   }
 
@@ -146,6 +187,10 @@ export function createHandoffController(ctx: HandoffDependencies) {
     }
 
     const prevRuntime = info.runtime ?? 'pty';
+    const startGen = w.lifecycleGen ?? 0;
+    const isCancelled = () => (w.lifecycleGen ?? 0) !== startGen || (ctx.isAlive ? !ctx.isAlive(w) : false);
+    const cancelledResult = (): HandoffResult => ({ ok: false, code: 'cancelled', error: `${info.name} was stopped while switching runtimes.` });
+
     w.handoffLock = true;
     info.runtime = 'handing_off_to_daemon';
     ctx.emitUpdate(w);
@@ -156,7 +201,8 @@ export function createHandoffController(ctx: HandoffDependencies) {
       if (isBusy && w.pty) {
         w.pty.write('\x1b');
         w.cancelAt = now();
-        await waitUntil(() => info.status !== 'working' && info.status !== 'needs_input', Math.min(INTERRUPT_WAIT_MS, 2_000));
+        await waitUntil(() => isCancelled() || (info.status !== 'working' && info.status !== 'needs_input'), Math.min(INTERRUPT_WAIT_MS, 2_000));
+        if (isCancelled()) return cancelledResult();
       }
 
       const proc = w.pty;
@@ -182,6 +228,7 @@ export function createHandoffController(ctx: HandoffDependencies) {
           // ignore write error on closing PTY
         }
         await Promise.race([exitPromise, sleep(PTY_EXIT_WAIT_MS)]);
+        if (isCancelled()) return cancelledResult();
         if (!exited && !hostLost) {
           try {
             proc.kill();
@@ -189,15 +236,21 @@ export function createHandoffController(ctx: HandoffDependencies) {
             // already exited
           }
           await Promise.race([exitPromise, sleep(PTY_KILL_WAIT_MS)]);
+          if (isCancelled()) return cancelledResult();
         }
         if (hostLost) {
+          w.ptyExitUnconfirmed = true;
           throw new Error('Raw Terminal host disconnected; process exit could not be confirmed');
         }
         if (!exited) {
           throw new Error('Raw Terminal process did not exit in time');
         }
+        w.ptyExitUnconfirmed = false;
         if (w.pty === proc) w.pty = undefined;
         ptyStopped = true;
+      }
+      if (w.ptyExitUnconfirmed) {
+        throw new Error(PTY_EXIT_UNCONFIRMED_ERROR);
       }
       for (const entry of w.inFlight) clearTimeout(entry.timer);
       w.inFlight.clear();
@@ -205,6 +258,14 @@ export function createHandoffController(ctx: HandoffDependencies) {
       w.outboxTimer = undefined;
 
       await ctx.attachDaemonSession(w, sessionId);
+      if (isCancelled()) {
+        const ds = w.daemonSession;
+        if (ds) {
+          w.daemonSession = undefined;
+          void ds.close({ preserveEmptyDraft: true }).catch(() => {});
+        }
+        return cancelledResult();
+      }
       w.term?.dispose();
       w.term = undefined;
       w.snapshot = undefined;
@@ -215,13 +276,19 @@ export function createHandoffController(ctx: HandoffDependencies) {
       ctx.persist();
       return { ok: true };
     } catch (err) {
+      if (isCancelled()) return cancelledResult();
       const message = err instanceof Error ? err.message : String(err);
-      // Roll back onto PTY resume only if the original PTY actually exited; never spawn a second PTY beside a live one.
-      if (ptyStopped && !w.pty) {
+      // Roll back onto PTY resume only if the original PTY actually exited; never spawn a second PTY beside a live or unconfirmed one.
+      if (ptyStopped && !w.pty && !w.ptyExitUnconfirmed) {
         try {
           info.runtime = prevRuntime === 'daemon' ? 'pty' : prevRuntime;
           await ctx.spawnPtyResume(w, sessionId, daemon.handoffEnv());
+          if (isCancelled()) {
+            teardownSpawnedPty(w);
+            return cancelledResult();
+          }
         } catch {
+          if (isCancelled()) return cancelledResult();
           info.runtime = prevRuntime;
         }
       } else {
@@ -233,7 +300,7 @@ export function createHandoffController(ctx: HandoffDependencies) {
       ctx.persist();
       return { ok: false, error: `Could not return ${info.name} to Thread Mode: ${message}` };
     } finally {
-      w.handoffLock = false;
+      if ((w.lifecycleGen ?? 0) === startGen) w.handoffLock = false;
     }
   }
 

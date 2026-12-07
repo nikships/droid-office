@@ -237,6 +237,8 @@ export class DaemonSessionRuntime {
   private hasWorked = false;
   private disposed = false;
   private reattaching = false;
+  private sessionGen = 0;
+  private readonly resolvedPromptIds = new Set<string>();
   private beforeStopBlocked = false;
   private contextRefreshInFlight = false;
   private contextRefreshPending = false;
@@ -400,6 +402,7 @@ export class DaemonSessionRuntime {
   /** Detaches listeners and timers without closing the remote daemon session (e.g. Office restart `keep = true`). */
   detach(): void {
     this.disposed = true;
+    this.sessionGen++;
     if (this.screenTimer) {
       clearTimeout(this.screenTimer);
       this.screenTimer = undefined;
@@ -496,6 +499,7 @@ export class DaemonSessionRuntime {
     } else {
       throw new Error('Prompt reply kind did not match payload kind.');
     }
+    this.resolvedPromptIds.add(promptRequestId);
     this.liveRevs.prompt++;
     this.clearPrompt();
     if (this.worker.info.status === 'needs_input') {
@@ -787,8 +791,10 @@ export class DaemonSessionRuntime {
       this.applyBackgroundProcessesList(initial.backgroundProcesses.processes ?? []);
     }
 
+    const sawLiveIdle = Boolean(since && this.liveRevs.working !== since.working && this.working === 'idle');
+    const canHydrateSnapshotPrompt = unchanged('prompt') && !sawLiveIdle && (unchanged('working') || this.working === 'waiting_for_tool_confirmation');
     let hydratedPrompt = false;
-    if (unchanged('prompt')) {
+    if (canHydrateSnapshotPrompt) {
       this.clearPrompt();
       const askReq = Array.isArray(initial.pendingAskUserRequests) ? initial.pendingAskUserRequests[0] : undefined;
       const permReq = Array.isArray(initial.pendingPermissions) ? initial.pendingPermissions[0] : undefined;
@@ -796,22 +802,27 @@ export class DaemonSessionRuntime {
       const askObj = record(askReq);
       const permObj = record(permReq);
       const pickObj = record(pickReq);
-      if (str(askObj.requestId)) {
+      const askId = str(askObj.requestId);
+      const permId = str(permObj.requestId);
+      const pickId = str(pickObj.requestId);
+      if (askId && !this.resolvedPromptIds.has(askId)) {
         this.hasWorked = true;
         if (unchanged('stream')) this.stream = undefined;
-        this.handleAskUser(str(askObj.requestId)!, askObj);
+        this.handleAskUser(askId, askObj);
         hydratedPrompt = true;
-      } else if (str(permObj.requestId)) {
+      } else if (permId && !this.resolvedPromptIds.has(permId)) {
         this.hasWorked = true;
         if (unchanged('stream')) this.stream = undefined;
-        this.handleRequestPermission(str(permObj.requestId)!, permObj);
+        this.handleRequestPermission(permId, permObj);
         hydratedPrompt = true;
-      } else if (str(pickObj.requestId)) {
+      } else if (pickId && !this.resolvedPromptIds.has(pickId)) {
         this.hasWorked = true;
         if (unchanged('stream')) this.stream = undefined;
-        this.handlePickOptions(str(pickObj.requestId)!, pickObj);
+        this.handlePickOptions(pickId, pickObj);
         hydratedPrompt = true;
       }
+    } else if (sawLiveIdle && unchanged('prompt')) {
+      this.clearPrompt();
     }
 
     if (unchanged('working') && !hydratedPrompt) {
@@ -919,6 +930,8 @@ export class DaemonSessionRuntime {
       await this.daemon.closeSession(newSessionId).catch(() => {});
       return;
     }
+    this.sessionGen++;
+    this.resolvedPromptIds.clear();
     this.daemon.registerSession(newSessionId, this.listener);
     this.daemon.unregisterSession(prevSessionId, this.listener);
     this._sessionId = newSessionId;
@@ -1296,6 +1309,7 @@ export class DaemonSessionRuntime {
       case 'ask_user_resolved': {
         this.liveRevs.prompt++;
         const reqId = str(n.requestId);
+        if (reqId) this.resolvedPromptIds.add(reqId);
         const callId = str(n.toolCallId);
         if (this.prompt && (!reqId || this.prompt.requestId === reqId) && (!callId || this.prompt.toolCallId === callId)) {
           this.clearPrompt();
@@ -1571,34 +1585,43 @@ export class DaemonSessionRuntime {
   private handleReconnected(): void {
     if (this.disposed || this.reattaching) return;
     this.reattaching = true;
-    const beforeLoad = { ...this.liveRevs };
-    void this.daemon
-      .loadSession({
-        sessionId: this._sessionId,
-        cwd: this.cb.cwd(this.worker.info),
-        mcp: this.cb.mcpConfig(this.worker),
-        denyTask: this.cb.denyTask() ?? true,
-      })
-      .then(
-        (loaded) => {
-          this.reattaching = false;
-          if (this.disposed) return;
-          this.applyInitialState(loaded, { reconcileSince: beforeLoad });
-          if (this.worker.info.activity === 'Reconnecting to daemon…') this.worker.info.activity = undefined;
-          this.cb.emitUpdate(this.worker);
-          this.bumpLive();
-          this.scheduleScreenEmit(true);
-          this.refreshMcpSummary();
-          this.refreshContextUsage();
-        },
-        (err: unknown) => {
-          this.reattaching = false;
-          if (this.disposed) return;
-          const message = err instanceof Error ? err.message : String(err);
-          this.worker.info.activity = truncate(`Reconnect failed: ${message}`, 80);
-          this.cb.emitUpdate(this.worker);
-        },
-      );
+    const targetSessionId = this._sessionId;
+    const startGen = this.sessionGen;
+    void this.withSessionGate(async () => {
+      if (this.disposed || this.sessionGen !== startGen || this._sessionId !== targetSessionId) {
+        this.reattaching = false;
+        return;
+      }
+      const beforeLoad = { ...this.liveRevs };
+      try {
+        const loaded = await this.daemon.loadSession({
+          sessionId: targetSessionId,
+          cwd: this.cb.cwd(this.worker.info),
+          mcp: this.cb.mcpConfig(this.worker),
+          denyTask: this.cb.denyTask() ?? true,
+        });
+        this.reattaching = false;
+        if (this.disposed || this.sessionGen !== startGen || this._sessionId !== targetSessionId) {
+          if (targetSessionId !== this._sessionId) {
+            void this.daemon.closeSession(targetSessionId).catch(() => {});
+          }
+          return;
+        }
+        this.applyInitialState(loaded, { reconcileSince: beforeLoad });
+        if (this.worker.info.activity === 'Reconnecting to daemon…') this.worker.info.activity = undefined;
+        this.cb.emitUpdate(this.worker);
+        this.bumpLive();
+        this.scheduleScreenEmit(true);
+        this.refreshMcpSummary();
+        this.refreshContextUsage();
+      } catch (err: unknown) {
+        this.reattaching = false;
+        if (this.disposed || this.sessionGen !== startGen || this._sessionId !== targetSessionId) return;
+        const message = err instanceof Error ? err.message : String(err);
+        this.worker.info.activity = truncate(`Reconnect failed: ${message}`, 80);
+        this.cb.emitUpdate(this.worker);
+      }
+    });
   }
 
   private handleSessionClosed(reason: string): void {

@@ -969,5 +969,106 @@ test('DaemonSessionRuntime reconciles reconnect snapshot fields independently wh
   assert.equal(rt.currentWorking, 'idle', 'resets stale thinking -> idle despite unrelated settings_updated');
   assert.equal(rt.hasPendingPrompt(), false);
   assert.equal(worker.info.status, 'done');
+
+  // Case C (Round 3 S9): Live working_state -> idle arrives during loadSession, followed by older snapshot carrying pendingAskUserRequests -> must stay idle with NO resurrected AskUser!
+  listener.onNotification!({ type: 'droid_working_state_changed', newState: 'thinking' });
+  assert.equal(rt.currentWorking, 'thinking');
+  started = new Promise<void>((r) => (loadStarted = r));
+  loadResult = {
+    settings: {},
+    session: {},
+    workingState: 'waiting_for_tool_confirmation',
+    pendingAskUserRequests: [{ requestId: 'stale-ask-99', questions: [{ question: 'Stale?', options: ['A', 'B'] }] }],
+  };
+  listener.onReconnected!();
+  await started;
+  listener.onNotification!({ type: 'droid_working_state_changed', newState: 'idle' });
+  assert.equal(rt.currentWorking, 'idle');
+  releaseLoad();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(rt.currentWorking, 'idle', 'newer live idle must NOT be overwritten by stale snapshot prompt');
+  assert.equal(rt.hasPendingPrompt(), false, 'stale snapshot AskUser must NOT resurrect after live idle');
+  assert.notEqual(worker.info.status, 'needs_input');
+  rt.detach();
+});
+
+test('DaemonSessionRuntime gates handleReconnected and discards old-session load after rewind switch (S6)', async () => {
+  const listeners = new Map<string, DaemonSessionListener>();
+  const loadCalls: string[] = [];
+  let releaseRewind!: () => void;
+  const rewindGate = new Promise<void>((r) => (releaseRewind = r));
+  let rewindStarted!: () => void;
+  const rewindEntered = new Promise<void>((r) => (rewindStarted = r));
+
+  const daemon = {
+    registerSession(sid: string, listener: DaemonSessionListener) {
+      listeners.set(sid, listener);
+    },
+    unregisterSession(sid: string, listener: DaemonSessionListener) {
+      if (listeners.get(sid) === listener) listeners.delete(sid);
+    },
+    async executeRewind() {
+      rewindStarted();
+      await rewindGate;
+      return { newSessionId: 'sid-fork-clean', restoredCount: 0, deletedCount: 0 };
+    },
+    async loadSession(opts: { sessionId: string }) {
+      loadCalls.push(opts.sessionId);
+      if (opts.sessionId === 'sid-old') {
+        return {
+          sessionId: 'sid-old',
+          settings: {},
+          session: {},
+          workingState: 'waiting_for_tool_confirmation',
+          pendingAskUserRequests: [{ requestId: 'old-ask-1', questions: [{ question: 'Old question?', options: ['Yes'] }] }],
+        };
+      }
+      return { sessionId: opts.sessionId, settings: {}, session: {}, workingState: 'idle', pendingAskUserRequests: [] };
+    },
+    async closeSession() {},
+    async listMcpServers() {
+      return { servers: [] };
+    },
+    async getContextBreakdown() {
+      return { modelId: 'claude-opus-4-6', totalTokens: 0, contextWindow: 200_000, freeTokens: 200_000, categories: [] };
+    },
+  } as unknown as LocalDaemon;
+
+  const worker = makeWorker('w-s6-reconn');
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-old',
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+  worker.daemonSession = rt;
+
+  const oldListener = listeners.get('sid-old')!;
+  const rewindPromise = rt.executeRewind({ messageId: 'm1', filesToRestore: [], filesToDelete: [], forkTitle: 'Fork' });
+  await rewindEntered;
+
+  // Trigger reconnect for the old session while rewind is in progress
+  oldListener.onReconnected!();
+
+  releaseRewind();
+  await rewindPromise;
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(rt.sessionId, 'sid-fork-clean');
+  assert.equal(rt.hasPendingPrompt(), false, 'old-session reconnect MUST NOT install stale AskUser onto forked session');
+  assert.deepEqual(loadCalls, ['sid-fork-clean'], 'gated reconnect discards stale sid-old load after rewind switched sessions');
   rt.detach();
 });

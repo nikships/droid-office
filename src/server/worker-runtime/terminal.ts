@@ -173,6 +173,7 @@ export function createTerminal(ctx: TerminalDependencies) {
     const { info } = w;
     // It kept working through the restart: nothing to carry on.
     w.interrupted = false;
+    w.ptyExitUnconfirmed = false;
     // Its droid hadn't taken its first message yet: SessionStart (or the screen fallback) still types it in.
     w.launchPrompt = saved.launchPrompt;
     w.outbox = saved.outbox ?? [];
@@ -253,15 +254,24 @@ export function createTerminal(ctx: TerminalDependencies) {
     proc.onExit(({ exitCode, error, lost }) => {
       if (w.pty !== proc || ctx.workers.get(info.id) !== w) return;
       w.pty = undefined;
+      if (lost) {
+        // Host socket closed: the detached host may still be running this PTY until exit/adoption is confirmed.
+        w.ptyExitUnconfirmed = true;
+      } else {
+        w.ptyExitUnconfirmed = false;
+      }
       if (w.handoffLock) return;
       if (error) {
         startFailed(w, error);
         return;
       }
-      // The terminal host died and took the process with it: nothing the worker did.
+      // The terminal host socket dropped: keep the ownership fence up until exit or adoption is confirmed.
       if (lost && !ctx.closing()) {
         if (midTurn(w)) w.interrupted = true;
-        ctx.resume(info.id);
+        info.status = 'exited';
+        info.activity = 'Terminal host disconnected; waiting for confirmed exit';
+        ctx.emitUpdate(w);
+        ctx.persist();
         return;
       }
       info.exitCode = exitCode;

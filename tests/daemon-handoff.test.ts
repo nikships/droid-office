@@ -390,8 +390,120 @@ test('createHandoffController treats onExit({ lost: true }) as unconfirmed exit 
   assert.equal(killed, false, 'does not attempt kill on disconnected host');
   assert.equal(attachedDaemon, false, 'must NOT load daemon when host disconnect leaves PTY state unknown');
   assert.equal(respawnedPty, false, 'must NOT spawn a rollback PTY on lost host');
+  assert.equal(w.ptyExitUnconfirmed, true, 'sets durable ptyExitUnconfirmed fence');
   assert.equal(w.info.runtime, 'pty');
   assert.equal(w.handoffLock, false);
+
+  // Even after terminal.ts clears w.pty, a second Switch to Native MUST still be refused until confirmed exit/adoption!
+  w.pty = undefined;
+  const second = await ctrl.handOff(w, 'daemon');
+  assert.equal(second.ok, false);
+  if (!second.ok) assert.equal(second.code, 'pty_exit_unconfirmed');
+  assert.equal(attachedDaemon, false, 'second Switch to Native must NOT load daemon while ptyExitUnconfirmed is true');
+});
+
+test('spawnPtyResume lost-host callback leaves durable ptyExitUnconfirmed fence blocking subsequent Switch to Native (S4)', async () => {
+  const fakeDaemon = { handoffEnv: () => undefined } as unknown as LocalDaemon;
+  let attachCalls = 0;
+  const exitCbs: ((e: { exitCode: number; lost?: boolean }) => void)[] = [];
+
+  const fakeProc: Pty = {
+    id: 'remote-lost',
+    pid: 0,
+    write() {},
+    resize() {},
+    kill() {},
+    onData() {},
+    onExit(cb) {
+      exitCbs.push(cb);
+    },
+    waitForSpawn: async () => {
+      // Simulate real PtyHost socket close: terminal.ts's onExit clears w.pty, and waitForSpawn rejects ambiguously
+      for (const cb of exitCbs) cb({ exitCode: -1, lost: true });
+      throw new PtySpawnAmbiguousError('PTY host disconnected during spawn', false);
+    },
+  };
+
+  const workers = new Map<string, Worker>();
+  const w = makeWorker('daemon');
+  workers.set(w.info.id, w);
+
+  const launcher = createSessionLaunch({
+    agentArgs: [],
+    agentCmd: 'droid',
+    agentPath: () => '/usr/local/bin/droid',
+    attachDaemonSession: () => {
+      throw new Error('unused');
+    },
+    beforeLaunch() {},
+    checkLost: () => false,
+    closing: () => false,
+    cwd: () => '/tmp/project',
+    denyTask: () => true,
+    emitScreen() {},
+    emitThreadLive() {},
+    emitUpdate() {},
+    follow(worker, proc, term) {
+      worker.pty = proc;
+      worker.term = term;
+      // Mirrors terminal.ts follow(): clears w.pty and marks ptyExitUnconfirmed on lost exit
+      proc.onExit(({ lost }) => {
+        if (worker.pty !== proc) return;
+        worker.pty = undefined;
+        if (lost) worker.ptyExitUnconfirmed = true;
+      });
+    },
+    hook: { url: 'http://127.0.0.1:4779', token: '' },
+    host: { spawn: () => fakeProc } as unknown as PtyHost,
+    localDaemon: () => fakeDaemon,
+    mcpConfig: () => undefined,
+    newTerm: () => ({ write() {}, dispose() {} }) as unknown as ServerTerminal,
+    officeMcpOn: () => true,
+    persist() {},
+    scrollback: { load: () => undefined } as unknown as ScrollbackStore,
+    sessionProvisioner: () => undefined,
+    setStatus() {},
+    settings: {
+      droidSettings: () => '/tmp/settings.json',
+      systemPromptFile: () => undefined,
+      systemPromptText: () => '',
+      sshDroidSettings: () => ({}),
+    } as never,
+    setupScript: undefined,
+    shellIntegration: () => false,
+    sshApiKey: () => undefined,
+    startFailed() {},
+    toast() {},
+    trees: {} as Worktrees,
+    workers,
+    ptyKillWaitMs: 20,
+  });
+
+  w.daemonSession = makeFakeDaemonSession().ds;
+  const ctrl = createHandoffController({
+    localDaemon: () => fakeDaemon,
+    emitUpdate() {},
+    emitThreadLive() {},
+    persist() {},
+    attachDaemonSession: async () => {
+      attachCalls++;
+    },
+    spawnPtyResume: (worker, sid, extraEnv) => launcher.spawnPtyResume(worker, sid, extraEnv),
+    saveScrollback() {},
+    sleep: async () => {},
+  });
+
+  const first = await ctrl.handOff(w, 'pty');
+  assert.equal(first.ok, false);
+  assert.equal(attachCalls, 0, 'must NOT roll back to daemon on lost-host spawn');
+  assert.equal(w.pty, undefined, 'terminal.ts cleared w.pty on lost exit');
+  assert.equal(w.ptyExitUnconfirmed, true, 'durable fence persists after w.pty was cleared');
+
+  // Subsequent Switch to Native MUST still be blocked
+  const second = await ctrl.handOff(w, 'daemon');
+  assert.equal(second.ok, false);
+  if (!second.ok) assert.equal(second.code, 'pty_exit_unconfirmed');
+  assert.equal(attachCalls, 0, 'must NOT load daemon on subsequent Switch to Native while ptyExitUnconfirmed');
 });
 
 test('spawnPtyResume + createHandoffController prevents dual ownership on spawn-ack timeout unless kill confirms exit (S4)', async () => {

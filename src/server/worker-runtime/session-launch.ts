@@ -97,6 +97,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
 
   function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, launchOpts?: { daemonPrompt?: string; imageBlocks?: DaemonImageBlock[] }) {
     const { info } = w;
+    if (w.ptyExitUnconfirmed) return;
     // Its folder was deleted meanwhile: it waits, marked lost, for someone to rebuild it or send it home.
     if (ctx.checkLost(w)) {
       clockWork(info, 'exited');
@@ -218,7 +219,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
    */
   function startDaemon(w: Worker, daemon: LocalDaemon, opts: { cwd: string; systemPrompt?: string; first?: string; imageBlocks?: DaemonImageBlock[]; resumeSessionId?: string; plan?: string }) {
     const { info } = w;
-    if (w.provisioning || w.daemonSession) return;
+    if (w.provisioning || w.daemonSession || w.ptyExitUnconfirmed) return;
     const attempt = (w.provisionAttempt ?? 0) + 1;
     w.provisionAttempt = attempt;
     w.provisioning = true;
@@ -373,6 +374,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     } catch (err) {
       // Confirmed failure (synchronous spawn throw or non-lost exit): safe to dispose and roll back.
       if (!proc || exited) {
+        w.ptyExitUnconfirmed = false;
         disposeMirror();
         throw err;
       }
@@ -388,9 +390,11 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
       }
       const message = err instanceof Error ? err.message : String(err);
       if (exited) {
+        w.ptyExitUnconfirmed = false;
         disposeMirror();
         throw err instanceof PtySpawnAmbiguousError ? new PtySpawnAmbiguousError(message, true) : err;
       }
+      w.ptyExitUnconfirmed = true;
       throw new PtySpawnAmbiguousError(message, false);
     }
   }
