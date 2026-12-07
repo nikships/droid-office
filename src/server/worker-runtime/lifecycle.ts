@@ -139,18 +139,25 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
     if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
+    if (w.handoffLock || w.info.runtime === 'handing_off_to_pty' || w.info.runtime === 'handing_off_to_daemon') {
+      return `${w.info.name} is switching runtimes. Try again in a moment.`;
+    }
+    if (w.settingUp) return `${w.info.name} is already setting up its worktree.`;
     if (w.pty || w.daemonSession || w.sshPreparing || w.provisioning) return 'Worker is already running';
     const modelError = w.info.kind === 'agent' ? ctx.modelGate(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (ctx.checkLost(w, true)) return lostMessage(w.info);
+    // Preserve saved first prompt/images when retrying or resuming a worker whose initial worktree setup hadn't completed yet.
+    const savedLaunch = !prompt && !images?.length && !w.info.sessionId && w.setupPlan ? w.launchPrompt : undefined;
+    w.setupFailed = undefined;
     clockWork(w.info, 'starting');
     w.info.status = 'starting';
     w.info.exitCode = undefined;
-    const imageBlocks = images?.length ? ctx.drops.daemonImages(images) : undefined;
-    const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt;
+    const imageBlocks = images?.length ? ctx.drops.daemonImages(images) : savedLaunch?.imageBlocks;
+    const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : (prompt ?? (savedLaunch?.text || undefined));
     // A subagent with no session to carry on starts over, so it needs telling what it's for again.
     const first = w.info.sessionId ? text : ctx.briefed(w, text);
-    const daemonText = prompt?.replace(/\r\n?/g, '\n').trim() || undefined;
+    const daemonText = (prompt ?? savedLaunch?.text)?.replace(/\r\n?/g, '\n').trim() || undefined;
     const daemonFirst = w.info.sessionId ? daemonText : ctx.briefed(w, daemonText);
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) {
@@ -169,15 +176,18 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const w = ctx.workers.get(id);
     const proc = w?.pty;
     const daemonSession = w?.daemonSession;
-    if (!w || (!proc && !daemonSession && !w.provisioning)) return false;
+    if (!w || (!proc && !daemonSession && !w.provisioning && !w.settingUp)) return false;
     w.pty = undefined;
     w.daemonSession = undefined;
     w.setupRunner?.cancel();
-    if (w.provisioning) {
+    const wasSettingUp = w.settingUp;
+    w.settingUp = false;
+    if (w.provisioning || wasSettingUp) {
       w.provisioning = false;
       w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
     }
-    w.launchPrompt = undefined;
+    // Keep launchPrompt if worktree setup was interrupted before completing so retry/resume retains it.
+    if (!w.setupPlan) w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     w.inFlight.clear();
     w.activeTool.clear();
@@ -237,7 +247,17 @@ export function createLifecycle(ctx: LifecycleDependencies) {
 
   /** Starts every worker that isn't running: nobody should be found asleep at their desk. */
   function wakeAll() {
-    for (const w of ctx.workers.values()) if (!w.pty && !w.daemonSession && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+    for (const w of ctx.workers.values()) {
+      // Never auto-launch or bypass worktree setup for a worker whose setup failed before a restart.
+      if (w.setupFailed) {
+        if (w.info.status === 'offline') {
+          w.info.status = 'exited';
+          ctx.emitUpdate(w);
+        }
+        continue;
+      }
+      if (!w.pty && !w.daemonSession && !w.sshPreparing && !w.provisioning && !w.settingUp && !w.handoffLock && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+    }
   }
 
   /** Normal hits only open terminals in the client. A fully charged shot dismisses immediately. */

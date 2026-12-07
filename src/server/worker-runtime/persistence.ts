@@ -41,7 +41,7 @@ export class WorkerStateStore {
     if (state.closing && !state.onShutdown) return;
     const saved = [...workers]
       .filter((w) => !w.info.remote)
-      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, pendingFork, outbox }) => ({
+      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, pendingFork, outbox, setupPlan, setupFailed }) => ({
         id: info.id,
         kind: info.kind,
         model: info.model,
@@ -61,6 +61,13 @@ export class WorkerStateStore {
         ...(info.runtime === 'daemon' || info.runtime === 'pty' ? { runtime: info.runtime } : info.runtime === 'handing_off_to_pty' || info.runtime === 'handing_off_to_daemon' ? { runtime: 'daemon' as const } : {}),
         forkedFrom: info.forkedFrom,
         pendingFork,
+        ...(!info.sessionId && setupPlan
+          ? {
+              setupPlan,
+              ...(setupFailed ? { setupFailed: true } : {}),
+              ...(launchPrompt ? { pendingLaunchPrompt: launchPrompt } : {}),
+            }
+          : {}),
         activity: info.activity,
         task: info.task,
         taskSince: info.taskSince,
@@ -95,6 +102,9 @@ export class WorkerStateStore {
         midTurn?: unknown;
         worktreeOwnership?: Record<string, WorktreeOwnership>;
         pendingFork?: Worker['pendingFork'];
+        setupPlan?: unknown;
+        setupFailed?: unknown;
+        pendingLaunchPrompt?: { text?: unknown; at?: unknown; imageBlocks?: unknown };
         /** An office from before subscriptions kept who last typed here; only the time carries over. */
         lastInput?: unknown;
       })[];
@@ -139,6 +149,17 @@ export class WorkerStateStore {
         const w = newWorker(info, typeof s.hookToken === 'string' && s.hookToken ? s.hookToken : undefined);
         w.worktreeOwnership = s.worktreeOwnership;
         if (!info.sessionId && typeof s.pendingFork?.sessionId === 'string') w.pendingFork = { sessionId: s.pendingFork.sessionId, prompt: typeof s.pendingFork.prompt === 'string' ? s.pendingFork.prompt : undefined };
+        if (!info.sessionId && typeof s.setupPlan === 'string' && s.setupPlan && existsSync(s.setupPlan)) {
+          w.setupPlan = s.setupPlan;
+          if (s.setupFailed === true) w.setupFailed = true;
+          const lp = s.pendingLaunchPrompt;
+          if (lp && typeof lp.text === 'string' && typeof lp.at === 'number') {
+            const blocks = validImageBlocks(lp.imageBlocks);
+            if (lp.text || blocks?.length) {
+              w.launchPrompt = { text: lp.text, at: lp.at, ...(blocks?.length ? { imageBlocks: blocks } : {}) };
+            }
+          }
+        }
         w.screenDirty = false;
         if (typeof s.pty?.id === 'string') {
           const status: WorkerStatus = RUNNING.has(s.pty.status) ? s.pty.status : 'idle';
@@ -175,6 +196,35 @@ export class WorkerStateStore {
       // corrupt state file: start fresh
     }
   }
+}
+
+const IMAGE_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const);
+
+function validImageBlocks(raw: unknown): NonNullable<Worker['launchPrompt']>['imageBlocks'] {
+  if (!Array.isArray(raw)) return undefined;
+  const blocks: NonNullable<NonNullable<Worker['launchPrompt']>['imageBlocks']> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const b = item as { type?: unknown; source?: { type?: unknown; data?: unknown; mediaType?: unknown } };
+    if (
+      b.type === 'image' &&
+      b.source?.type === 'base64' &&
+      typeof b.source.data === 'string' &&
+      b.source.data &&
+      typeof b.source.mediaType === 'string' &&
+      IMAGE_MEDIA_TYPES.has(b.source.mediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp')
+    ) {
+      blocks.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          data: b.source.data,
+          mediaType: b.source.mediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp',
+        },
+      });
+    }
+  }
+  return blocks.length ? blocks : undefined;
 }
 
 function validSsh(value: WorkerInfo['ssh']): WorkerInfo['ssh'] {

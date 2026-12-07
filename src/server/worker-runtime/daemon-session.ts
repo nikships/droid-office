@@ -32,7 +32,7 @@ import type { ScreenFrame } from '../screen-frame.js';
 
 import { permissionAsk, truncate } from './activity.js';
 import { clockWork } from './clock-and-banners.js';
-import type { Worker } from './state.js';
+import { withWorkerSessionGate, type Worker } from './state.js';
 
 const SCREEN_THROTTLE_MS = 100;
 const MAX_RECENT_MESSAGES = 24;
@@ -222,13 +222,21 @@ export class DaemonSessionRuntime {
   private _sessionId: string;
 
   private rev = 0;
-  private notificationSeq = 0;
+  private liveRevs = {
+    settings: 0,
+    messages: 0,
+    working: 0,
+    stream: 0,
+    tools: 0,
+    queue: 0,
+    bg: 0,
+    prompt: 0,
+  };
   private working: ThreadLiveWorking = 'idle';
   private phaseSince: number;
   private hasWorked = false;
   private disposed = false;
   private reattaching = false;
-  private switchingTo?: { sessionId: string; promise: Promise<void> };
   private beforeStopBlocked = false;
   private contextRefreshInFlight = false;
   private contextRefreshPending = false;
@@ -488,13 +496,20 @@ export class DaemonSessionRuntime {
     } else {
       throw new Error('Prompt reply kind did not match payload kind.');
     }
+    this.liveRevs.prompt++;
     this.clearPrompt();
     if (this.worker.info.status === 'needs_input') {
+      this.liveRevs.working++;
       clockWork(this.worker.info, 'working');
       this.cb.setStatus(this.worker, 'working');
     }
     this.bumpLive();
     this.scheduleScreenEmit(true);
+  }
+
+  /** Serializes session-mutating operations (rewind validation+execution, compaction, session switching) per worker. */
+  withSessionGate<T>(fn: () => Promise<T>): Promise<T> {
+    return withWorkerSessionGate(this.worker, fn);
   }
 
   async getContextBreakdown(): Promise<DaemonContextBreakdown> {
@@ -506,11 +521,19 @@ export class DaemonSessionRuntime {
 
   async compact(customInstructions?: string): Promise<{ newSessionId?: string; removedCount?: number }> {
     if (this.disposed) throw new Error('Daemon session is closed');
-    const res = await this.daemon.compactSession(this._sessionId, customInstructions);
-    if (res.newSessionId && res.newSessionId !== this._sessionId) {
-      await this.switchToSession(res.newSessionId);
-    }
-    return res;
+    if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+    const expectedSessionId = this._sessionId;
+    return withWorkerSessionGate(this.worker, async () => {
+      if (this.disposed) throw new Error('Daemon session is closed');
+      if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+      if (this.worker.daemonSession && this.worker.daemonSession !== this) throw new Error('Daemon session was replaced');
+      if (this._sessionId !== expectedSessionId) throw new Error('The active conversation changed before compaction could run.');
+      const res = await this.daemon.compactSession(expectedSessionId, customInstructions);
+      if (res.newSessionId && res.newSessionId !== this._sessionId) {
+        await this.switchToSessionUnlocked(res.newSessionId);
+      }
+      return res;
+    });
   }
 
   async getRewindInfo(messageId: string): Promise<DaemonRewindInfo> {
@@ -518,7 +541,7 @@ export class DaemonSessionRuntime {
     return this.daemon.getRewindInfo(this._sessionId, messageId);
   }
 
-  async executeRewind(opts: { messageId: string; filesToRestore: DaemonRewindFileSnapshot[]; filesToDelete: { filePath: string }[]; forkTitle: string }): Promise<{
+  async executeRewind(opts: { messageId: string; filesToRestore: DaemonRewindFileSnapshot[]; filesToDelete: { filePath: string }[]; forkTitle: string; expectedSessionId?: string }): Promise<{
     newSessionId?: string;
     restoredCount?: number;
     deletedCount?: number;
@@ -526,11 +549,24 @@ export class DaemonSessionRuntime {
     failedDeleteCount?: number;
   }> {
     if (this.disposed) throw new Error('Daemon session is closed');
-    const res = await this.daemon.executeRewind(this._sessionId, opts);
-    if (res.newSessionId && res.newSessionId !== this._sessionId) {
-      await this.switchToSession(res.newSessionId);
-    }
-    return res;
+    if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+    const expectedSessionId = opts.expectedSessionId ?? this._sessionId;
+    return withWorkerSessionGate(this.worker, async () => {
+      if (this.disposed) throw new Error('Daemon session is closed');
+      if (this.worker.handoffLock) throw new Error('Runtime switch in progress');
+      if (this.worker.daemonSession && this.worker.daemonSession !== this) throw new Error('Daemon session was replaced');
+      if (this._sessionId !== expectedSessionId) throw new Error('The active conversation changed before rewind could run.');
+      const res = await this.daemon.executeRewind(expectedSessionId, {
+        messageId: opts.messageId,
+        filesToRestore: opts.filesToRestore,
+        filesToDelete: opts.filesToDelete,
+        forkTitle: opts.forkTitle,
+      });
+      if (res.newSessionId && res.newSessionId !== this._sessionId) {
+        await this.switchToSessionUnlocked(res.newSessionId);
+      }
+      return res;
+    });
   }
 
   async listMcpServers(): Promise<{ servers: DaemonMcpServerInfo[]; summary: DaemonMcpSummary }> {
@@ -728,70 +764,81 @@ export class DaemonSessionRuntime {
 
   // ── Inbound Notification & RPC Handling ────────────────────────────────────────────────────────
 
-  private applyInitialState(initial: ProvisionedSession, opts?: { preserveLive?: boolean }): void {
-    this.applySettingsObject(initial.settings);
+  private applyInitialState(initial: ProvisionedSession, opts?: { reconcileSince?: DaemonSessionRuntime['liveRevs'] }): void {
+    const since = opts?.reconcileSince;
+    const unchanged = (key: keyof DaemonSessionRuntime['liveRevs']) => !since || this.liveRevs[key] === since[key];
+
+    if (unchanged('settings')) {
+      this.applySettingsObject(initial.settings);
+    }
     const sess = record(initial.session);
     const title = str(sess.title);
     if (title && !this.worker.info.title) this.worker.info.title = title;
     const rawMessages = Array.isArray(initial.messages) ? initial.messages : Array.isArray(sess.messages) ? sess.messages : undefined;
-    if (rawMessages) {
+    if (rawMessages && unchanged('messages')) {
       const converted = rawMessages.map(toFactoryMessage).filter((m): m is FactoryMessage => Boolean(m));
       this.recentMessages = converted.slice(-MAX_RECENT_MESSAGES);
     }
-    if (opts?.preserveLive) return;
 
-    const rawWorking = initial.workingState ?? sess.workingState;
-    const workingState = rawWorking !== undefined ? normalizeWorking(rawWorking) : 'idle';
-    this.working = workingState;
-    if (workingState === 'idle') {
-      this.stream = undefined;
-      this.liveTools.clear();
-      this.worker.activeTool.delete(this._sessionId);
-      this.worker.currentTool = undefined;
-    } else {
-      this.hasWorked = true;
-      this.phaseSince = this.now();
-    }
-
-    if (initial.queuedMessagesSnapshot !== undefined) {
+    if (unchanged('queue') && initial.queuedMessagesSnapshot !== undefined) {
       this.applyQueuedMessagesList(initial.queuedMessagesSnapshot);
     }
-    if (initial.backgroundProcesses !== undefined) {
+    if (unchanged('bg') && initial.backgroundProcesses !== undefined) {
       this.applyBackgroundProcessesList(initial.backgroundProcesses.processes ?? []);
     }
 
-    this.clearPrompt();
-    const askReq = Array.isArray(initial.pendingAskUserRequests) ? initial.pendingAskUserRequests[0] : undefined;
-    const permReq = Array.isArray(initial.pendingPermissions) ? initial.pendingPermissions[0] : undefined;
-    const pickReq = Array.isArray(initial.pendingPickOptionsRequests) ? initial.pendingPickOptionsRequests[0] : undefined;
-    const askObj = record(askReq);
-    const permObj = record(permReq);
-    const pickObj = record(pickReq);
-    if (str(askObj.requestId)) {
-      this.handleAskUser(str(askObj.requestId)!, askObj);
-      return;
-    }
-    if (str(permObj.requestId)) {
-      this.handleRequestPermission(str(permObj.requestId)!, permObj);
-      return;
-    }
-    if (str(pickObj.requestId)) {
-      this.handlePickOptions(str(pickObj.requestId)!, pickObj);
-      return;
+    let hydratedPrompt = false;
+    if (unchanged('prompt')) {
+      this.clearPrompt();
+      const askReq = Array.isArray(initial.pendingAskUserRequests) ? initial.pendingAskUserRequests[0] : undefined;
+      const permReq = Array.isArray(initial.pendingPermissions) ? initial.pendingPermissions[0] : undefined;
+      const pickReq = Array.isArray(initial.pendingPickOptionsRequests) ? initial.pendingPickOptionsRequests[0] : undefined;
+      const askObj = record(askReq);
+      const permObj = record(permReq);
+      const pickObj = record(pickReq);
+      if (str(askObj.requestId)) {
+        this.hasWorked = true;
+        if (unchanged('stream')) this.stream = undefined;
+        this.handleAskUser(str(askObj.requestId)!, askObj);
+        hydratedPrompt = true;
+      } else if (str(permObj.requestId)) {
+        this.hasWorked = true;
+        if (unchanged('stream')) this.stream = undefined;
+        this.handleRequestPermission(str(permObj.requestId)!, permObj);
+        hydratedPrompt = true;
+      } else if (str(pickObj.requestId)) {
+        this.hasWorked = true;
+        if (unchanged('stream')) this.stream = undefined;
+        this.handlePickOptions(str(pickObj.requestId)!, pickObj);
+        hydratedPrompt = true;
+      }
     }
 
-    if (workingState === 'idle') {
-      if (this.worker.info.status === 'working' || this.worker.info.status === 'needs_input') {
-        const target: WorkerStatus = this.hasWorked ? 'done' : 'idle';
-        clockWork(this.worker.info, target);
-        this.cb.setStatus(this.worker, target);
+    if (unchanged('working') && !hydratedPrompt) {
+      const rawWorking = initial.workingState ?? sess.workingState;
+      const workingState = rawWorking !== undefined ? normalizeWorking(rawWorking) : 'idle';
+      this.working = workingState;
+      if (workingState === 'idle') {
+        if (unchanged('stream')) this.stream = undefined;
+        if (unchanged('tools')) {
+          this.liveTools.clear();
+          this.worker.activeTool.delete(this._sessionId);
+          this.worker.currentTool = undefined;
+        }
+        if (!this.prompt && (this.worker.info.status === 'working' || this.worker.info.status === 'needs_input')) {
+          const target: WorkerStatus = this.hasWorked ? 'done' : 'idle';
+          clockWork(this.worker.info, target);
+          this.cb.setStatus(this.worker, target);
+        }
+      } else {
+        this.hasWorked = true;
+        this.phaseSince = this.now();
+        if (!this.prompt) {
+          const target: WorkerStatus = workingState === 'waiting_for_tool_confirmation' ? 'needs_input' : 'working';
+          clockWork(this.worker.info, target);
+          this.cb.setStatus(this.worker, target);
+        }
       }
-    } else if (workingState === 'waiting_for_tool_confirmation') {
-      clockWork(this.worker.info, 'needs_input');
-      this.cb.setStatus(this.worker, 'needs_input');
-    } else {
-      clockWork(this.worker.info, 'working');
-      this.cb.setStatus(this.worker, 'working');
     }
   }
 
@@ -854,54 +901,53 @@ export class DaemonSessionRuntime {
   }
 
   private switchToSession(newSessionId: string): Promise<void> {
-    if (!newSessionId || newSessionId === this._sessionId) return Promise.resolve();
-    if (this.switchingTo?.sessionId === newSessionId) return this.switchingTo.promise;
-    const run = (async () => {
-      const prevSessionId = this._sessionId;
-      const loaded = await this.daemon.loadSession({
-        sessionId: newSessionId,
-        cwd: this.cb.cwd(this.worker.info),
-        mcp: this.cb.mcpConfig(this.worker),
-        denyTask: this.cb.denyTask() ?? true,
-      });
-      if (this.disposed) {
-        void this.daemon.closeSession(newSessionId).catch(() => {});
-        return;
-      }
-      this.daemon.registerSession(newSessionId, this.listener);
-      this.daemon.unregisterSession(prevSessionId, this.listener);
-      this._sessionId = newSessionId;
-      this.worker.info.sessionId = newSessionId;
-      this.worker.activeTool.delete(prevSessionId);
-      this.stream = undefined;
-      this.liveTools.clear();
-      this.queue = { steering: [], queued: [] };
-      this.worker.queued = 0;
-      this.clearPrompt();
-      this.applyInitialState(loaded);
-      void this.daemon.closeSession(prevSessionId).catch(() => {});
-      this.cb.emitUpdate(this.worker);
-      this.cb.persist();
-      this.bumpLive();
-      this.scheduleScreenEmit(true);
-      this.refreshMcpSummary();
-      this.refreshContextUsage();
-    })().finally(() => {
-      if (this.switchingTo?.promise === run) this.switchingTo = undefined;
+    if (!newSessionId) return Promise.resolve();
+    return withWorkerSessionGate(this.worker, () => this.switchToSessionUnlocked(newSessionId));
+  }
+
+  private async switchToSessionUnlocked(newSessionId: string): Promise<void> {
+    const prevSessionId = this._sessionId;
+    if (!newSessionId || newSessionId === prevSessionId || this.disposed || this.worker.handoffLock) return;
+    if (this.worker.daemonSession && this.worker.daemonSession !== this) return;
+    const loaded = await this.daemon.loadSession({
+      sessionId: newSessionId,
+      cwd: this.cb.cwd(this.worker.info),
+      mcp: this.cb.mcpConfig(this.worker),
+      denyTask: this.cb.denyTask() ?? true,
     });
-    this.switchingTo = { sessionId: newSessionId, promise: run };
-    return run;
+    if (this.disposed || this.worker.handoffLock || (this.worker.daemonSession && this.worker.daemonSession !== this)) {
+      await this.daemon.closeSession(newSessionId).catch(() => {});
+      return;
+    }
+    this.daemon.registerSession(newSessionId, this.listener);
+    this.daemon.unregisterSession(prevSessionId, this.listener);
+    this._sessionId = newSessionId;
+    this.worker.info.sessionId = newSessionId;
+    this.worker.activeTool.delete(prevSessionId);
+    this.stream = undefined;
+    this.liveTools.clear();
+    this.queue = { steering: [], queued: [] };
+    this.worker.queued = 0;
+    this.clearPrompt();
+    this.applyInitialState(loaded);
+    await this.daemon.closeSession(prevSessionId).catch(() => {});
+    this.cb.emitUpdate(this.worker);
+    this.cb.persist();
+    this.bumpLive();
+    this.scheduleScreenEmit(true);
+    this.refreshMcpSummary();
+    this.refreshContextUsage();
   }
 
   private handleNotification(n: Record<string, unknown>): void {
     if (this.disposed) return;
     const type = str(n.type);
     if (!type) return;
-    this.notificationSeq++;
     this.worker.hookAt = this.now();
 
     switch (type) {
       case 'droid_working_state_changed': {
+        this.liveRevs.working++;
         const next = normalizeWorking(n.newState ?? n.workingState ?? n.state);
         const prev = this.working;
         this.working = next;
@@ -937,6 +983,7 @@ export class DaemonSessionRuntime {
       case 'assistant_text_delta': {
         const delta = typeof n.textDelta === 'string' ? n.textDelta : typeof n.delta === 'string' ? n.delta : '';
         if (!delta) break;
+        this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream?.kind === 'text' && (!messageId || !this.stream.messageId || this.stream.messageId === messageId)) {
           this.stream.text += delta;
@@ -950,6 +997,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'assistant_text_complete': {
+        this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream?.kind === 'text' && (!messageId || this.stream.messageId === messageId)) {
           const finalText = typeof n.text === 'string' ? n.text : undefined;
@@ -961,6 +1009,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'assistant_message_retracted': {
+        this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream && (!messageId || this.stream.messageId === messageId)) {
           this.stream = undefined;
@@ -973,6 +1022,7 @@ export class DaemonSessionRuntime {
       case 'thinking_text_delta': {
         const delta = typeof n.textDelta === 'string' ? n.textDelta : typeof n.delta === 'string' ? n.delta : '';
         if (!delta) break;
+        this.liveRevs.stream++;
         const messageId = str(n.messageId);
         if (this.stream?.kind === 'thinking' && (!messageId || !this.stream.messageId || this.stream.messageId === messageId)) {
           this.stream.text += delta;
@@ -986,6 +1036,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'thinking_text_complete': {
+        this.liveRevs.stream++;
         if (this.stream?.kind === 'thinking') {
           this.stream = undefined;
           this.bumpLive();
@@ -995,6 +1046,8 @@ export class DaemonSessionRuntime {
       }
 
       case 'create_message': {
+        this.liveRevs.messages++;
+        this.liveRevs.stream++;
         const rawMsg = record(n.message);
         const msgId = str(rawMsg.id);
         if (this.stream && (!msgId || !this.stream.messageId || this.stream.messageId === msgId)) {
@@ -1019,6 +1072,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'tool_call': {
+        this.liveRevs.tools++;
         const toolUse = record(n.toolUse);
         const toolCallId = str(toolUse.id) ?? str(n.toolUseId) ?? str(n.toolCallId) ?? str(n.id) ?? `${this.now()}`;
         const name = str(toolUse.name) ?? str(n.toolName) ?? str(n.name) ?? 'Tool';
@@ -1039,6 +1093,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'tool_progress_update': {
+        this.liveRevs.tools++;
         const toolCallId = str(n.toolUseId) ?? str(n.toolCallId) ?? str(n.id);
         const tool = (toolCallId ? this.liveTools.get(toolCallId) : undefined) ?? [...this.liveTools.values()].at(-1);
         if (!tool) break;
@@ -1055,6 +1110,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'tool_result': {
+        this.liveRevs.tools++;
         const toolCallId = str(n.toolUseId) ?? str(n.toolCallId) ?? str(n.id);
         const finished = toolCallId ? this.liveTools.get(toolCallId) : undefined;
         if (toolCallId) this.liveTools.delete(toolCallId);
@@ -1113,6 +1169,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'queued_messages_changed': {
+        this.liveRevs.queue++;
         const rawList = Array.isArray(n.queuedMessages) ? n.queuedMessages : Array.isArray(n.messages) ? n.messages : [];
         this.applyQueuedMessagesList(rawList);
         this.bumpLive();
@@ -1120,6 +1177,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'queued_messages_discarded': {
+        this.liveRevs.queue++;
         this.queue = { steering: [], queued: [] };
         this.worker.queued = 0;
         this.bumpLive();
@@ -1127,6 +1185,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'queued_message_handed_back': {
+        this.liveRevs.queue++;
         const reqId = str(n.requestId);
         if (reqId) {
           this.queue = {
@@ -1140,6 +1199,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'settings_updated': {
+        this.liveRevs.settings++;
         const prevModel = this.settings.model;
         const nextSettings = record(n.settings ?? n);
         this.applySettingsObject(nextSettings);
@@ -1225,6 +1285,7 @@ export class DaemonSessionRuntime {
       }
 
       case 'background_processes_changed': {
+        this.liveRevs.bg++;
         const list = Array.isArray(n.processes) ? n.processes : Array.isArray(n.backgroundProcesses) ? n.backgroundProcesses : [];
         this.applyBackgroundProcessesList(list);
         this.bumpLive();
@@ -1233,6 +1294,7 @@ export class DaemonSessionRuntime {
 
       case 'permission_resolved':
       case 'ask_user_resolved': {
+        this.liveRevs.prompt++;
         const reqId = str(n.requestId);
         const callId = str(n.toolCallId);
         if (this.prompt && (!reqId || this.prompt.requestId === reqId) && (!callId || this.prompt.toolCallId === callId)) {
@@ -1244,6 +1306,9 @@ export class DaemonSessionRuntime {
       }
 
       case 'agent_turn_completed': {
+        this.liveRevs.working++;
+        this.liveRevs.stream++;
+        this.liveRevs.tools++;
         this.stream = undefined;
         this.liveTools.clear();
         this.worker.activeTool.delete(this._sessionId);
@@ -1303,7 +1368,8 @@ export class DaemonSessionRuntime {
 
   private handleAskUser(requestId: string, params: Record<string, unknown>): void {
     if (this.disposed) return;
-    this.notificationSeq++;
+    this.liveRevs.prompt++;
+    this.liveRevs.working++;
     const rawQuestions = Array.isArray(params.questions) ? params.questions : [];
     const questions: AskUserPromptQuestion[] = rawQuestions.map((q, idx) => {
       const obj = record(q);
@@ -1364,7 +1430,8 @@ export class DaemonSessionRuntime {
 
   private handleRequestPermission(requestId: string, params: Record<string, unknown>): void {
     if (this.disposed) return;
-    this.notificationSeq++;
+    this.liveRevs.prompt++;
+    this.liveRevs.working++;
     const toolUses = Array.isArray(params.toolUses) ? params.toolUses : [];
     const first = record(toolUses[0]);
     const toolUse = record(first.toolUse);
@@ -1429,7 +1496,8 @@ export class DaemonSessionRuntime {
 
   private handlePickOptions(requestId: string, params: Record<string, unknown>): void {
     if (this.disposed) return;
-    this.notificationSeq++;
+    this.liveRevs.prompt++;
+    this.liveRevs.working++;
     const rawRows = Array.isArray(params.rows) ? params.rows : [];
     const rows: PickOptionsPromptRow[] = rawRows
       .map((r) => {
@@ -1503,7 +1571,7 @@ export class DaemonSessionRuntime {
   private handleReconnected(): void {
     if (this.disposed || this.reattaching) return;
     this.reattaching = true;
-    const seqBeforeLoad = this.notificationSeq;
+    const beforeLoad = { ...this.liveRevs };
     void this.daemon
       .loadSession({
         sessionId: this._sessionId,
@@ -1515,7 +1583,7 @@ export class DaemonSessionRuntime {
         (loaded) => {
           this.reattaching = false;
           if (this.disposed) return;
-          this.applyInitialState(loaded, { preserveLive: this.notificationSeq !== seqBeforeLoad });
+          this.applyInitialState(loaded, { reconcileSince: beforeLoad });
           if (this.worker.info.activity === 'Reconnecting to daemon…') this.worker.info.activity = undefined;
           this.cb.emitUpdate(this.worker);
           this.bumpLive();

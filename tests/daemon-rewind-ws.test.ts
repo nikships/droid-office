@@ -7,6 +7,10 @@ import type { ClientMsg, ServerMsg } from '../src/shared/protocol.js';
 import type { DaemonRewindFileSnapshot, DaemonRewindInfo } from '../src/shared/daemon.js';
 import { WorkerThreadReader } from '../src/server/worker-thread.js';
 import { createThreadActions } from '../src/server/server-runtime/ws-thread-actions.js';
+import { createMissionHandler } from '../src/server/server-runtime/ws-mission.js';
+import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
+import type { Orchestrator } from '../src/server/orchestrator.js';
+import type { Answers } from '../src/server/answers.js';
 import type { WorkerManager } from '../src/server/workers.js';
 import type { ThreadWatchHub } from '../src/server/thread-watch.js';
 import type { DroidCatalogue } from '../src/server/droid-models.js';
@@ -70,19 +74,27 @@ test('ws-thread-actions resolves projected entryId and validates rewind file tar
     evictedFiles: [],
   };
 
+  let activeSessionId = sessionId;
+  let onGetRewindInfo: (() => Promise<void> | void) | undefined;
+  const fakeDs = {
+    get sessionId() {
+      return activeSessionId;
+    },
+    withSessionGate: <T>(fn: () => Promise<T>) => fn(),
+    async getRewindInfo(messageId: string) {
+      rewindInfoCalls.push(messageId);
+      await onGetRewindInfo?.();
+      return authoritativeInfo;
+    },
+    async executeRewind(opts: { messageId: string; filesToRestore: DaemonRewindFileSnapshot[]; filesToDelete: { filePath: string }[]; forkTitle: string; expectedSessionId?: string }) {
+      executeCalls.push(opts);
+      return { newSessionId: 'sid-forked', restoredCount: opts.filesToRestore.length, deletedCount: opts.filesToDelete.length };
+    },
+  };
   const fakeWorkers = {
     handingOff: () => handingOff,
-    threadSession: () => ({ sessionId, cwd, transcript: file }),
-    daemonSession: () => ({
-      async getRewindInfo(messageId: string) {
-        rewindInfoCalls.push(messageId);
-        return authoritativeInfo;
-      },
-      async executeRewind(opts: { messageId: string; filesToRestore: DaemonRewindFileSnapshot[]; filesToDelete: { filePath: string }[]; forkTitle: string }) {
-        executeCalls.push(opts);
-        return { newSessionId: 'sid-forked', restoredCount: opts.filesToRestore.length, deletedCount: opts.filesToDelete.length };
-      },
-    }),
+    threadSession: () => ({ sessionId: activeSessionId, cwd, transcript: file }),
+    daemonSession: () => fakeDs,
   } as unknown as WorkerManager;
 
   const makeActions = createThreadActions({
@@ -165,9 +177,114 @@ test('ws-thread-actions resolves projected entryId and validates rewind file tar
   assert.deepEqual(executeCalls[0].filesToRestore, [{ filePath: 'src/a.ts', contentHash: 'sha256-real-server-hash', size: 42 }]);
   assert.deepEqual(executeCalls[0].filesToDelete, [{ filePath: 'src/new.ts' }]);
 
-  // 4. S1: daemon actions are refused while worker is handing off runtimes
+  // 4. S7: if active sessionId switches between getRewindInfo and executeRewind, reject without submitting stale files
+  onGetRewindInfo = () => {
+    activeSessionId = 'sid-switched-concurrently';
+  };
+  const staleRes = await dispatch({
+    t: 'worker.daemon.rewind',
+    workerId: 'w-1',
+    messageId: 'msg-user-1:0',
+    filesToRestore: [{ filePath: 'src/a.ts', contentHash: 'sha256-real-server-hash', size: 42 }],
+    filesToDelete: [],
+    forkTitle: 'Stale rewind',
+  });
+  assert.match(staleRes.error ?? '', /active conversation changed/i);
+  assert.equal(executeCalls.length, 1, 'must NOT submit files validated on old session to newer session');
+  onGetRewindInfo = undefined;
+  activeSessionId = sessionId;
+
+  // 5. S1: daemon actions are refused while worker is handing off runtimes
   handingOff = true;
   const blockedRes = await dispatch({ t: 'worker.daemon.rewind_info', workerId: 'w-1', messageId: 'msg-user-1:0' });
   assert.match(blockedRes.error ?? '', /switching runtimes/);
   assert.equal(sent.at(-1)?.t, 'worker.daemon.rewind_info');
+});
+
+test('ws-mission awaits daemon promptAsync on Orchestrator worker.prompt and orchestrator.prompt, preserving images on failure (S12)', async () => {
+  const unstaged: string[][] = [];
+  let promptResult: string | undefined = 'daemon addUserMessage rejected';
+  let syncPromptCalled = 0;
+
+  const fakeOrchestrator = {
+    blocked: () => undefined,
+    prompt() {
+      syncPromptCalled++;
+      return undefined;
+    },
+    async promptAsync() {
+      await new Promise((r) => setTimeout(r, 5));
+      return promptResult;
+    },
+    workers: {
+      daemonSession: (id: string) => (id === ORCHESTRATOR_ID ? ({ sessionId: 'orch-sid' } as never) : undefined),
+      unstage: (ids: readonly string[]) => {
+        if (ids.length) unstaged.push([...ids]);
+      },
+    },
+  } as unknown as Orchestrator;
+
+  const handleMission = createMissionHandler({
+    transport: { sendTo() {} },
+    floorOf: () => undefined,
+    orchestrator: fakeOrchestrator,
+    warn() {},
+    answers: {} as Answers,
+    workerThreads: {} as WorkerThreadReader,
+    threadWatches: {} as ThreadWatchHub,
+    toastAll() {},
+    threadActions: (() => ({})) as unknown as ReturnType<typeof createThreadActions>,
+  });
+
+  const send = async (msg: ClientMsg, workerTarget: boolean) => {
+    let deferred = false;
+    let doneCalled = false;
+    let doneErr: string | undefined;
+    let doneId: string | undefined;
+    let resolveWait!: () => void;
+    const wait = new Promise<void>((r) => (resolveWait = r));
+    handleMission(
+      {
+        c: { id: 'c-1', attached: new Set(), stale: new Set() } as unknown as Client,
+        who: 'owner',
+        defer() {
+          deferred = true;
+        },
+        done(err, wid) {
+          doneCalled = true;
+          doneErr = err;
+          doneId = wid;
+          resolveWait();
+        },
+        unanswered() {},
+        stop() {},
+        refuse() {},
+      },
+      msg,
+      workerTarget,
+    );
+    if (!doneCalled) await wait;
+    return { deferred, doneErr, doneId };
+  };
+
+  // Both orchestrator.prompt and worker.prompt on daemon Orchestrator must defer, surface error, and keep images staged
+  const r1 = await send({ t: 'orchestrator.prompt', prompt: 'Hello', images: ['aabbccddeeff0011'] }, false);
+  assert.equal(r1.deferred, true);
+  assert.equal(r1.doneErr, 'daemon addUserMessage rejected');
+  assert.equal(r1.doneId, ORCHESTRATOR_ID);
+  assert.equal(unstaged.length, 0, 'must NOT unstage images on failed orchestrator.prompt');
+
+  const r2 = await send({ t: 'worker.prompt', workerId: ORCHESTRATOR_ID, prompt: 'Hello again', images: ['1122334455667788'] }, true);
+  assert.equal(r2.deferred, true);
+  assert.equal(r2.doneErr, 'daemon addUserMessage rejected');
+  assert.equal(r2.doneId, ORCHESTRATOR_ID);
+  assert.equal(unstaged.length, 0, 'must NOT unstage images on failed worker.prompt');
+  assert.equal(syncPromptCalled, 0);
+
+  // On success, unstage images and report undefined error
+  promptResult = undefined;
+  const r3 = await send({ t: 'orchestrator.prompt', prompt: 'Retry', images: ['aabbccddeeff0011'] }, false);
+  assert.equal(r3.deferred, true);
+  assert.equal(r3.doneErr, undefined);
+  assert.deepEqual(unstaged, [['aabbccddeeff0011']]);
 });

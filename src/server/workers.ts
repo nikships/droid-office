@@ -763,6 +763,17 @@ export class WorkerManager {
         setup,
       };
     }
+    if (w.setupFailed && w.setupPlan) {
+      return {
+        rev: 1,
+        at: Date.now(),
+        runtime: w.info.runtime,
+        status: 'idle',
+        working: 'idle',
+        tools: [],
+        setup: { running: false, lines: [], error: w.info.activity || 'Worktree setup failed' },
+      };
+    }
     return undefined;
   }
 
@@ -777,8 +788,11 @@ export class WorkerManager {
   async daemonRetrySetup(id: string): Promise<{ ok: boolean; error?: string }> {
     const w = this.workers.get(id);
     if (!w) return { ok: false, error: 'No such worker' };
-    if (w.handoffLock) return { ok: false, error: `${w.info.name} is switching runtimes. Try again in a moment.` };
+    if (w.handoffLock || w.info.runtime === 'handing_off_to_pty' || w.info.runtime === 'handing_off_to_daemon') {
+      return { ok: false, error: `${w.info.name} is switching runtimes. Try again in a moment.` };
+    }
     if (w.settingUp || w.provisioning) return { ok: false, error: `${w.info.name} is already setting up its worktree.` };
+    if (w.pty || w.sshPreparing) return { ok: false, error: `${w.info.name} is already running.` };
     const plan = w.setupPlan;
     const onState = (state: ReturnType<WorktreeSetupRunner['state']>) => {
       if (this.workers.get(id) !== w || this.closing) return;
@@ -799,11 +813,14 @@ export class WorkerManager {
     const result = await runner.run();
     w.settingUp = false;
     w.setupDoneAt = Date.now();
+    if (this.workers.get(id) !== w || this.closing) return { ok: false, error: 'Worker was removed during worktree setup' };
     if (result.ok) {
       w.setupPlan = undefined;
+      w.setupFailed = undefined;
       w.setupRunner = undefined;
       if (w.daemonSession) {
         w.daemonSession.setSetupState(undefined);
+        this.persist();
         this.events.threadLive?.(id);
         return { ok: true };
       }
@@ -812,14 +829,17 @@ export class WorkerManager {
       w.info.status = 'starting';
       w.info.activity = undefined;
       this.emitUpdate(w);
+      this.persist();
       this.sessionLaunch.launch(w, saved?.text || undefined, w.info.sessionId, saved?.imageBlocks?.length ? { daemonPrompt: saved.text || undefined, imageBlocks: saved.imageBlocks } : undefined);
       this.events.threadLive?.(id);
       return { ok: true };
     }
+    w.setupFailed = true;
     const err = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}${f.command} (exit ${f.code})`).join(', ') || 'Worktree setup failed';
     w.info.activity = truncate(`Worktree setup failed: ${err}`, 80);
     this.emitUpdate(w);
     this.events.threadLive?.(id);
+    this.persist();
     return { ok: false, error: err };
   }
 

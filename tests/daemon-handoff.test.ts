@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import type { LocalDaemon } from '../src/server/local-daemon.js';
+import { PtySpawnAmbiguousError, type PtyHost } from '../src/server/ptys.js';
+import { createSessionLaunch } from '../src/server/worker-runtime/session-launch.js';
+import { withWorkerSessionGate } from '../src/server/worker-runtime/state.js';
+import type { Worktrees } from '../src/server/worktrees.js';
+import type { ScrollbackStore } from '../src/server/history.js';
 import type { DaemonSessionRuntime } from '../src/server/worker-runtime/daemon-session.js';
 import { createHandoffController } from '../src/server/worker-runtime/handoff.js';
 import type { Worker } from '../src/server/worker-runtime/state.js';
@@ -339,4 +344,209 @@ test('createHandoffController aborts pty -> daemon without clearing w.pty or att
   assert.equal(respawnedPty, false, 'never spawns a second PTY beside a live one');
   assert.equal(w.info.runtime, 'pty');
   assert.equal(w.handoffLock, false);
+});
+
+test('createHandoffController treats onExit({ lost: true }) as unconfirmed exit and aborts pty -> daemon without loading daemon (S3)', async () => {
+  const fakeDaemon = { handoffEnv: () => undefined } as unknown as LocalDaemon;
+  let attachedDaemon = false;
+  let respawnedPty = false;
+  let exitCb: ((e: { exitCode: number; lost?: boolean }) => void) | undefined;
+  let killed = false;
+
+  const ctrl = createHandoffController({
+    localDaemon: () => fakeDaemon,
+    emitUpdate() {},
+    emitThreadLive() {},
+    persist() {},
+    attachDaemonSession: async () => {
+      attachedDaemon = true;
+    },
+    spawnPtyResume: async () => {
+      respawnedPty = true;
+    },
+    saveScrollback() {},
+    sleep: async () => {},
+  });
+
+  const w = makeWorker('pty');
+  w.pty = {
+    pid: 777,
+    write(data: string) {
+      if (data.includes('/exit')) exitCb?.({ exitCode: -1, lost: true });
+    },
+    resize() {},
+    kill() {
+      killed = true;
+    },
+    onData() {},
+    onExit(cb) {
+      exitCb = cb;
+    },
+  };
+
+  const res = await ctrl.handOff(w, 'daemon');
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.match(res.error, /host disconnected|could not be confirmed/i);
+  assert.equal(killed, false, 'does not attempt kill on disconnected host');
+  assert.equal(attachedDaemon, false, 'must NOT load daemon when host disconnect leaves PTY state unknown');
+  assert.equal(respawnedPty, false, 'must NOT spawn a rollback PTY on lost host');
+  assert.equal(w.info.runtime, 'pty');
+  assert.equal(w.handoffLock, false);
+});
+
+test('spawnPtyResume + createHandoffController prevents dual ownership on spawn-ack timeout unless kill confirms exit (S4)', async () => {
+  const fakeDaemon = { handoffEnv: () => undefined } as unknown as LocalDaemon;
+
+  const runScenario = async (confirmExitOnKill: boolean) => {
+    let reattachedDaemon = 0;
+    let killed = 0;
+    let termDisposed = 0;
+    let exitCb: ((e: { exitCode: number; lost?: boolean }) => void) | undefined;
+
+    const fakeProc: Pty = {
+      id: 'remote-1',
+      pid: 0,
+      write() {},
+      resize() {},
+      kill() {
+        killed++;
+        if (confirmExitOnKill) exitCb?.({ exitCode: 143 });
+      },
+      onData() {},
+      onExit(cb) {
+        exitCb = cb;
+      },
+      waitForSpawn: async () => {
+        throw new PtySpawnAmbiguousError('Timed out waiting for PTY host to spawn terminal', false);
+      },
+    };
+
+    const workers = new Map<string, Worker>();
+    const w = makeWorker('daemon');
+    workers.set(w.info.id, w);
+
+    const launcher = createSessionLaunch({
+      agentArgs: [],
+      agentCmd: 'droid',
+      agentPath: () => '/usr/local/bin/droid',
+      attachDaemonSession: () => {
+        throw new Error('unused');
+      },
+      beforeLaunch() {},
+      checkLost: () => false,
+      closing: () => false,
+      cwd: () => '/tmp/project',
+      denyTask: () => true,
+      emitScreen() {},
+      emitThreadLive() {},
+      emitUpdate() {},
+      follow(worker, proc, term) {
+        worker.pty = proc;
+        worker.term = term;
+      },
+      hook: { url: 'http://127.0.0.1:4779', token: '' },
+      host: { spawn: () => fakeProc } as unknown as PtyHost,
+      localDaemon: () => fakeDaemon,
+      mcpConfig: () => undefined,
+      newTerm: () =>
+        ({
+          write() {},
+          dispose() {
+            termDisposed++;
+          },
+        }) as unknown as ServerTerminal,
+      officeMcpOn: () => true,
+      persist() {},
+      scrollback: { load: () => undefined } as unknown as ScrollbackStore,
+      sessionProvisioner: () => undefined,
+      setStatus() {},
+      settings: {
+        droidSettings: () => '/tmp/settings.json',
+        systemPromptFile: () => undefined,
+        systemPromptText: () => '',
+        sshDroidSettings: () => ({}),
+      } as never,
+      setupScript: undefined,
+      shellIntegration: () => false,
+      sshApiKey: () => undefined,
+      startFailed() {},
+      toast() {},
+      trees: {} as Worktrees,
+      workers,
+      ptyKillWaitMs: 30,
+    });
+
+    const ds = makeFakeDaemonSession();
+    w.daemonSession = ds.ds;
+
+    const ctrl = createHandoffController({
+      localDaemon: () => fakeDaemon,
+      emitUpdate() {},
+      emitThreadLive() {},
+      persist() {},
+      attachDaemonSession: async (worker) => {
+        reattachedDaemon++;
+        worker.daemonSession = makeFakeDaemonSession().ds;
+      },
+      spawnPtyResume: (worker, sid, extraEnv) => launcher.spawnPtyResume(worker, sid, extraEnv),
+      saveScrollback() {},
+      sleep: async () => {},
+    });
+
+    const res = await ctrl.handOff(w, 'pty');
+    return { res, w, fakeProc, reattachedDaemon, killed, termDisposed };
+  };
+
+  // Case 1: Timeout where kill does NOT confirm exit -> keep pending PTY, do NOT roll back to daemon (no dual ownership)
+  const unconfirmed = await runScenario(false);
+  assert.equal(unconfirmed.res.ok, false);
+  assert.equal(unconfirmed.killed, 1, 'attempts to kill pending PTY on timeout');
+  assert.equal(unconfirmed.reattachedDaemon, 0, 'MUST NOT roll back onto daemon while pending PTY exit is unconfirmed');
+  assert.equal(unconfirmed.w.daemonSession, undefined);
+  assert.equal(unconfirmed.w.pty, unconfirmed.fakeProc, 'keeps pending PTY handle instead of dropping it');
+  assert.equal(unconfirmed.w.info.runtime, 'pty');
+  assert.equal(unconfirmed.w.handoffLock, false);
+
+  // Case 2: Timeout where kill DOES confirm exit -> dispose mirror and safely roll back to daemon
+  const confirmed = await runScenario(true);
+  assert.equal(confirmed.res.ok, false);
+  assert.equal(confirmed.killed, 1);
+  assert.equal(confirmed.termDisposed, 1);
+  assert.equal(confirmed.w.pty, undefined);
+  assert.equal(confirmed.reattachedDaemon, 1, 'safe to roll back to daemon once pending PTY exit is confirmed');
+  assert.equal(confirmed.w.info.runtime, 'daemon');
+  assert.equal(confirmed.w.handoffLock, false);
+});
+
+test('createHandoffController refuses handoff while a serialized session op holds the worker gate (S6)', async () => {
+  const fakeDaemon = { handoffEnv: () => undefined } as unknown as LocalDaemon;
+  const ctrl = createHandoffController({
+    localDaemon: () => fakeDaemon,
+    emitUpdate() {},
+    emitThreadLive() {},
+    persist() {},
+    attachDaemonSession: async () => {},
+    spawnPtyResume: async () => {},
+    saveScrollback() {},
+    sleep: async () => {},
+  });
+
+  const w = makeWorker('daemon');
+  w.daemonSession = makeFakeDaemonSession().ds;
+
+  let releaseGate!: () => void;
+  let gateEntered!: () => void;
+  const entered = new Promise<void>((r) => (gateEntered = r));
+  const hold = withWorkerSessionGate(w, async () => {
+    gateEntered();
+    await new Promise<void>((r) => (releaseGate = r));
+  });
+
+  await entered;
+  const blocked = await ctrl.handOff(w, 'pty');
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.code, 'busy');
+
+  releaseGate();
+  await hold;
 });

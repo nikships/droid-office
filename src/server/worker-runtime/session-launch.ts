@@ -5,7 +5,7 @@ import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { SYNTHETIC_SCREEN_COLS, SYNTHETIC_SCREEN_ROWS, syntheticScreen } from '../../shared/synthetic-screen.js';
 import { prepareSshLaunch } from './remote-ssh.js';
 import type { Worktrees } from '../worktrees.js';
-import { type PtyHost, SCROLLBACK, type Pty } from '../ptys.js';
+import { type PtyHost, PtySpawnAmbiguousError, SCROLLBACK, type Pty } from '../ptys.js';
 import { type ScrollbackStore, terminalTail } from '../history.js';
 import type { ServerTerminal } from '../screen.js';
 import type { ScreenFrame } from '../screen-frame.js';
@@ -53,6 +53,7 @@ interface SessionLaunchDependencies {
   readonly toast: (text: string, level: 'info' | 'warn' | 'error', workerId?: string) => void;
   readonly trees: Worktrees;
   readonly workers: Map<string, Worker>;
+  readonly ptyKillWaitMs?: number;
 }
 
 export function createSessionLaunch(ctx: SessionLaunchDependencies) {
@@ -249,11 +250,13 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         w.setupDoneAt = Date.now();
         if (result.ok) {
           w.setupPlan = undefined;
+          w.setupFailed = undefined;
           w.setupRunner = undefined;
         } else {
           // Stop launch on failed worktree setup; keep setupPlan, setupRunner, and launchPrompt intact for Retry Setup.
           const what = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}\`${f.command}\` (exit ${f.code})`).join(', ') || 'Worktree setup failed';
           w.provisioning = false;
+          w.setupFailed = true;
           clockWork(info, 'exited');
           info.status = 'exited';
           info.activity = truncate(`Worktree setup failed: ${what}`, 80);
@@ -345,17 +348,50 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     const args = ['resume', sessionId, '--settings', settingsPath, '--auto', 'high', ...enforcedAgentArgs(ctx.agentArgs)];
     const env = buildWorkerEnv(w, cwd, extraEnv);
     let proc: Pty | undefined;
-    try {
-      proc = spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell: false, command, commandPath, args }, true);
-      if (proc?.waitForSpawn) await proc.waitForSpawn();
-    } catch (err) {
+    let exited = false;
+    let hostLost = false;
+    let resolveExit: (() => void) | undefined;
+    const exitPromise = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+    const disposeMirror = () => {
       if (proc && w.pty === proc) w.pty = undefined;
       if (w.term === term) {
         term.dispose();
         w.term = undefined;
         w.snapshot = undefined;
       }
-      throw err;
+    };
+    try {
+      proc = spawnLocalPty(w, term, { cwd, env, prelude, shell, isShell: false, command, commandPath, args }, true);
+      proc?.onExit((e) => {
+        if (e.lost) hostLost = true;
+        else exited = true;
+        resolveExit?.();
+      });
+      if (proc?.waitForSpawn) await proc.waitForSpawn();
+    } catch (err) {
+      // Confirmed failure (synchronous spawn throw or non-lost exit): safe to dispose and roll back.
+      if (!proc || exited) {
+        disposeMirror();
+        throw err;
+      }
+      // Ambiguous failure (ack timeout or lost host socket): try to kill and confirm exit before allowing rollback.
+      const killWaitMs = ctx.ptyKillWaitMs ?? 1_500;
+      if (!hostLost) {
+        try {
+          proc.kill();
+        } catch {
+          // ignore kill error
+        }
+        await Promise.race([exitPromise, new Promise<void>((resolve) => setTimeout(resolve, killWaitMs))]);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      if (exited) {
+        disposeMirror();
+        throw err instanceof PtySpawnAmbiguousError ? new PtySpawnAmbiguousError(message, true) : err;
+      }
+      throw new PtySpawnAmbiguousError(message, false);
     }
   }
 

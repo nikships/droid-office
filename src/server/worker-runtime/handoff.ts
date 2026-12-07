@@ -1,4 +1,5 @@
 import type { LocalDaemon } from '../local-daemon.js';
+import { PtySpawnAmbiguousError } from '../ptys.js';
 import type { Worker } from './state.js';
 
 const INTERRUPT_WAIT_MS = 4_000;
@@ -42,6 +43,9 @@ export function createHandoffController(ctx: HandoffDependencies) {
     }
     if (w.handoffLock || info.runtime === 'handing_off_to_pty' || info.runtime === 'handing_off_to_daemon') {
       return { ok: false, error: `${info.name} is already switching runtimes.`, code: 'busy' };
+    }
+    if (w.sessionOpActive || w.sessionOpTail) {
+      return { ok: false, error: `${info.name} is rewinding or switching conversations. Try again in a moment.`, code: 'busy' };
     }
     if (!info.sessionId) {
       return { ok: false, error: `${info.name} has no Droid session yet. Wait for it to finish starting.` };
@@ -100,14 +104,18 @@ export function createHandoffController(ctx: HandoffDependencies) {
       return { ok: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Roll back onto daemon only if the previous daemon session was actually closed.
-      if (daemonClosed) {
+      const ambiguousUnconfirmed = err instanceof PtySpawnAmbiguousError && !err.ptyConfirmedExited;
+      // Roll back onto daemon only if the previous daemon session closed AND no unconfirmed PTY may be running.
+      if (daemonClosed && !ambiguousUnconfirmed) {
         try {
           await ctx.attachDaemonSession(w, sessionId);
           info.runtime = prevRuntime === 'pty' ? 'daemon' : prevRuntime;
         } catch {
           info.runtime = prevRuntime;
         }
+      } else if (ambiguousUnconfirmed) {
+        // Keep runtime off daemon so we never create dual ownership alongside an unconfirmed PTY.
+        info.runtime = 'pty';
       } else {
         info.runtime = prevRuntime;
       }
@@ -156,8 +164,14 @@ export function createHandoffController(ctx: HandoffDependencies) {
         if (w.unsaved) ctx.saveScrollback(w);
         // Ask the interactive Droid TUI to exit cleanly so it flushes the session file.
         let exited = false;
+        let hostLost = false;
         const exitPromise = new Promise<void>((resolve) => {
-          proc.onExit(() => {
+          proc.onExit((e) => {
+            if (e.lost) {
+              hostLost = true;
+              resolve();
+              return;
+            }
             exited = true;
             resolve();
           });
@@ -168,13 +182,16 @@ export function createHandoffController(ctx: HandoffDependencies) {
           // ignore write error on closing PTY
         }
         await Promise.race([exitPromise, sleep(PTY_EXIT_WAIT_MS)]);
-        if (!exited) {
+        if (!exited && !hostLost) {
           try {
             proc.kill();
           } catch {
             // already exited
           }
           await Promise.race([exitPromise, sleep(PTY_KILL_WAIT_MS)]);
+        }
+        if (hostLost) {
+          throw new Error('Raw Terminal host disconnected; process exit could not be confirmed');
         }
         if (!exited) {
           throw new Error('Raw Terminal process did not exit in time');

@@ -44,6 +44,20 @@ export interface PtyExit {
   lost?: boolean;
 }
 
+/**
+ * Thrown when a hosted PTY spawn fails ambiguously (ack timeout or lost host socket) and the
+ * underlying process could not be confirmed dead, so callers must not assume rollback safety.
+ */
+export class PtySpawnAmbiguousError extends Error {
+  readonly ambiguous = true;
+  readonly ptyConfirmedExited: boolean;
+  constructor(message: string, ptyConfirmedExited = false) {
+    super(message);
+    this.name = 'PtySpawnAmbiguousError';
+    this.ptyConfirmedExited = ptyConfirmedExited;
+  }
+}
+
 /** A worker's terminal process, wherever it runs. */
 export interface Pty {
   /** Its session in the host, which outlives the office. None: it dies with the office. */
@@ -170,7 +184,8 @@ class RemotePty implements Pty {
   waitForSpawn(timeoutMs = 5_000): Promise<void> {
     if (this.spawned) return Promise.resolve();
     if (this.exited) {
-      return Promise.reject(new Error(this.exited.error ?? (this.exited.lost ? 'PTY host disconnected during spawn' : `PTY exited during startup (code ${this.exited.exitCode})`)));
+      if (this.exited.lost) return Promise.reject(new PtySpawnAmbiguousError('PTY host disconnected during spawn', false));
+      return Promise.reject(new Error(this.exited.error ?? `PTY exited during startup (code ${this.exited.exitCode})`));
     }
     return new Promise<void>((resolve, reject) => {
       const waiter = {
@@ -179,7 +194,7 @@ class RemotePty implements Pty {
         timer: setTimeout(() => {
           const idx = this.spawnWaiters.indexOf(waiter);
           if (idx >= 0) this.spawnWaiters.splice(idx, 1);
-          reject(new Error('Timed out waiting for PTY host to spawn terminal'));
+          reject(new PtySpawnAmbiguousError('Timed out waiting for PTY host to spawn terminal', false));
         }, timeoutMs),
       };
       waiter.timer.unref();
@@ -199,7 +214,7 @@ class RemotePty implements Pty {
   emitExit(e: PtyExit) {
     this.exited = e;
     if (!this.spawned && this.spawnWaiters.length) {
-      const err = new Error(e.error ?? (e.lost ? 'PTY host disconnected during spawn' : `PTY exited during startup (code ${e.exitCode})`));
+      const err = e.lost ? new PtySpawnAmbiguousError('PTY host disconnected during spawn', false) : new Error(e.error ?? `PTY exited during startup (code ${e.exitCode})`);
       for (const w of this.spawnWaiters.splice(0)) {
         clearTimeout(w.timer);
         w.reject(err);

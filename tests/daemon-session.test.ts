@@ -800,3 +800,174 @@ test('DaemonSessionRuntime handles strict close, fork load on rewind/compact, ne
     rt.detach();
   }
 });
+
+test('DaemonSessionRuntime serializes distinct concurrent rewinds under one gate leaving a single active fork and listener (S6)', async () => {
+  const listeners = new Map<string, DaemonSessionListener>();
+  const closedSessions: string[] = [];
+  const loadedSessions: string[] = [];
+  let releaseLoadForkA!: () => void;
+  const loadForkAGate = new Promise<void>((r) => (releaseLoadForkA = r));
+  let loadForkAStarted!: () => void;
+  const forkAStarted = new Promise<void>((r) => (loadForkAStarted = r));
+
+  const daemon = {
+    registerSession(sid: string, listener: DaemonSessionListener) {
+      listeners.set(sid, listener);
+    },
+    unregisterSession(sid: string, listener: DaemonSessionListener) {
+      if (listeners.get(sid) === listener) listeners.delete(sid);
+    },
+    async executeRewind(_sid: string, opts: { forkTitle: string }) {
+      return { newSessionId: opts.forkTitle === 'Fork A' ? 'sid-fork-A' : 'sid-fork-B', restoredCount: 1, deletedCount: 0 };
+    },
+    async loadSession(opts: { sessionId: string }) {
+      loadedSessions.push(opts.sessionId);
+      if (opts.sessionId === 'sid-fork-A') {
+        loadForkAStarted();
+        await loadForkAGate;
+      }
+      return { sessionId: opts.sessionId, settings: {}, session: {}, workingState: 'idle' };
+    },
+    async closeSession(sid: string) {
+      closedSessions.push(sid);
+    },
+    async listMcpServers() {
+      return { servers: [] };
+    },
+    async getContextBreakdown() {
+      return { modelId: 'claude-opus-4-6', totalTokens: 100, contextWindow: 200_000, freeTokens: 199_900, categories: [] };
+    },
+  } as unknown as LocalDaemon;
+
+  const worker = makeWorker('w-s6-race');
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-base',
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+  worker.daemonSession = rt;
+
+  const rewindA = rt.executeRewind({ messageId: 'm1', filesToRestore: [], filesToDelete: [], forkTitle: 'Fork A' });
+  await forkAStarted;
+  // Launch a second concurrent rewind to a different fork while Fork A is still loading
+  const rewindB = rt.executeRewind({ messageId: 'm2', filesToRestore: [], filesToDelete: [], forkTitle: 'Fork B' });
+
+  releaseLoadForkA();
+  const resA = await rewindA;
+  assert.equal(resA.newSessionId, 'sid-fork-A');
+  await assert.rejects(rewindB, /active conversation changed/i);
+
+  assert.equal(rt.sessionId, 'sid-fork-A');
+  assert.deepEqual(loadedSessions, ['sid-fork-A'], 'second rewind must not load a second fork');
+  assert.deepEqual([...listeners.keys()], ['sid-fork-A'], 'exactly one active session listener remains');
+  assert.deepEqual(closedSessions, ['sid-base'], 'previous session was closed cleanly');
+  rt.detach();
+});
+
+test('DaemonSessionRuntime reconciles reconnect snapshot fields independently when settings_updated arrives mid-load (S9)', async () => {
+  const listeners = new Map<string, DaemonSessionListener>();
+  let releaseLoad!: () => void;
+  let loadStarted!: () => void;
+  let loadResult: Record<string, unknown> = {};
+
+  const daemon = {
+    registerSession(sid: string, listener: DaemonSessionListener) {
+      listeners.set(sid, listener);
+    },
+    unregisterSession(sid: string, listener: DaemonSessionListener) {
+      if (listeners.get(sid) === listener) listeners.delete(sid);
+    },
+    async loadSession(opts: { sessionId: string }) {
+      loadStarted();
+      await new Promise<void>((r) => (releaseLoad = r));
+      return { sessionId: opts.sessionId, ...loadResult };
+    },
+    async listMcpServers() {
+      return { servers: [] };
+    },
+    async getContextBreakdown() {
+      return { modelId: 'claude-opus-4-6', totalTokens: 100, contextWindow: 200_000, freeTokens: 199_900, categories: [] };
+    },
+  } as unknown as LocalDaemon;
+
+  const worker = makeWorker('w-s9-fields');
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon,
+    sessionId: 'sid-s9-fields',
+    initial: { sessionId: 'sid-s9-fields', settings: { modelId: 'old-model' }, session: {}, workingState: 'thinking' },
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+  worker.daemonSession = rt;
+  assert.equal(rt.currentWorking, 'thinking');
+  assert.equal(worker.info.status, 'working');
+
+  const listener = listeners.get('sid-s9-fields')!;
+
+  // Case A: settings_updated arrives while loadSession is in flight; snapshot carries pending AskUser
+  let started = new Promise<void>((r) => (loadStarted = r));
+  loadResult = {
+    settings: { modelId: 'stale-snapshot-model' },
+    session: {},
+    workingState: 'idle',
+    pendingAskUserRequests: [{ requestId: 'ask-reconn-1', questions: [{ question: 'Proceed?', options: ['Yes', 'No'] }] }],
+  };
+  listener.onReconnected!();
+  await started;
+  listener.onNotification!({ type: 'settings_updated', settings: { modelId: 'live-updated-model' } });
+  releaseLoad();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(rt.threadLive().settings?.model, 'live-updated-model', 'preserves live settings_updated model');
+  assert.equal(rt.hasPendingPrompt(), true, 'still hydrates pending AskUser despite unrelated settings_updated');
+  assert.equal(rt.threadLive().prompt?.kind, 'ask_user');
+  assert.equal(rt.currentWorking, 'waiting_for_tool_confirmation');
+  assert.equal(worker.info.status, 'needs_input');
+
+  // Case B: settings_updated arrives while loadSession returns idle + no pending prompt -> clears stale working/prompt
+  listener.onNotification!({ type: 'droid_working_state_changed', newState: 'thinking' });
+  assert.equal(rt.currentWorking, 'thinking');
+  started = new Promise<void>((r) => (loadStarted = r));
+  loadResult = {
+    settings: { modelId: 'stale-snapshot-model-2' },
+    session: {},
+    workingState: 'idle',
+    pendingAskUserRequests: [],
+  };
+  listener.onReconnected!();
+  await started;
+  listener.onNotification!({ type: 'settings_updated', settings: { modelId: 'live-updated-model-2' } });
+  releaseLoad();
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(rt.threadLive().settings?.model, 'live-updated-model-2');
+  assert.equal(rt.currentWorking, 'idle', 'resets stale thinking -> idle despite unrelated settings_updated');
+  assert.equal(rt.hasPendingPrompt(), false);
+  assert.equal(worker.info.status, 'done');
+  rt.detach();
+});

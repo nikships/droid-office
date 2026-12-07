@@ -1171,3 +1171,209 @@ test('LocalDaemon loadSession hydrates top-level state, dispatches session_proce
     (ds) => !!ds,
   );
 });
+
+test('WorkerManager fences resume during handoffLock and settingUp, and persists failed worktree setup across restart (S1, S11)', async (t) => {
+  const f = fakeAgentFixture(t);
+  const git = (args: string[]) => execFileSync('git', args, { cwd: f.root, encoding: 'utf8', stdio: 'pipe' });
+  git(['init', '-b', 'main']);
+  git(['config', 'user.email', 'test@example.com']);
+  git(['config', 'user.name', 'Test User']);
+  // Setup command fails until allow-setup.ok exists, and sleeps briefly when slow-setup.ok exists
+  writeFileSync(path.join(f.root, '.droid-office.json'), JSON.stringify({ worktree: { setup: 'if [ -f "$DROID_OFFICE_WORKTREE_PATH/slow-setup.ok" ]; then sleep 0.25; fi; test -f "$DROID_OFFICE_WORKTREE_PATH/allow-setup.ok" || exit 7' } }));
+  git(['add', '.droid-office.json']);
+  git(['commit', '-m', 'init']);
+
+  const rpcCalls: { method: string; args: unknown }[] = [];
+  let loadSessionHold: Promise<void> | undefined;
+  let releaseLoadSession: (() => void) | undefined;
+  let loadSessionEntered: (() => void) | undefined;
+
+  const dataDir = path.join(f.dataDir, 'daemon-s1-s11');
+  const emptyHome = path.join(f.dataDir, 'home-s1-s11');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(emptyHome, { recursive: true });
+  const alivePids = new Set<number>();
+  let pidSeq = 47000;
+  const daemon = new LocalDaemon({
+    dataDir,
+    home: emptyHome,
+    env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin' }),
+    agentCmd: '/usr/local/bin/droid',
+    apiKey: () => 'fk-test',
+    resolveDroidPath: (cmd) => cmd,
+    pickPort: async () => 49667,
+    isPidAlive: (pid) => alivePids.has(pid),
+    killPid: (pid) => alivePids.delete(pid),
+    spawnDaemon: () => {
+      const pid = ++pidSeq;
+      alivePids.add(pid);
+      return fakeSpawnedProcess(pid);
+    },
+    createClient: () => {
+      let connected = false;
+      const client: LocalDaemonSdkClient = {
+        async connect() {
+          connected = true;
+        },
+        disconnect() {
+          connected = false;
+        },
+        destroy() {
+          connected = false;
+        },
+        isConnected: () => connected,
+        async authenticate() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['authenticate']>>;
+        },
+        async checkFolderTrust(p) {
+          return { isTrusted: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['checkFolderTrust']>>;
+        },
+        async trustFolder(p) {
+          return { success: true, trustRootPath: p.path } as Awaited<ReturnType<LocalDaemonSdkClient['trustFolder']>>;
+        },
+        async initializeSession(params) {
+          rpcCalls.push({ method: 'initializeSession', args: params });
+          return {
+            sessionId: 'sess-s11-persisted',
+            settings: { modelId: params.modelId, interactionMode: 'auto' },
+            session: { id: 'sess-s11-persisted', cwd: params.cwd },
+          } as unknown as Awaited<ReturnType<LocalDaemonSdkClient['initializeSession']>>;
+        },
+        async loadSession(params) {
+          rpcCalls.push({ method: 'loadSession', args: params });
+          loadSessionEntered?.();
+          if (loadSessionHold) await loadSessionHold;
+          return {
+            settings: { modelId: 'claude-haiku-5-5' },
+            session: { id: params.sessionId, cwd: params.cwd },
+            workingState: 'idle',
+          } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['loadSession']>>>;
+        },
+        async listOpenedSessions() {
+          return { sessions: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listOpenedSessions']>>>;
+        },
+        async addUserMessage(params) {
+          rpcCalls.push({ method: 'addUserMessage', args: params });
+          return {} as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['addUserMessage']>>>;
+        },
+        async listMcpServers() {
+          return { servers: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['listMcpServers']>>>;
+        },
+        async getContextBreakdown() {
+          return { modelId: 'claude-haiku-5-5', totalTokens: 0, contextWindow: 200_000, freeTokens: 200_000, categories: [] } as unknown as Awaited<ReturnType<NonNullable<LocalDaemonSdkClient['getContextBreakdown']>>>;
+        },
+        async closeSession() {
+          return { success: true } as Awaited<ReturnType<LocalDaemonSdkClient['closeSession']>>;
+        },
+        onTransportMessage: () => () => {},
+        onConnectionClose: () => () => {},
+        onConnectionError: () => () => {},
+      };
+      return client;
+    },
+  });
+  t.after(() => daemon.stop());
+
+  // Part 1 (S11): Spawn daemon worker whose worktree setup fails -> persist -> restart office -> wakeAll MUST NOT bypass setup
+  const wmData = path.join(dataDir, 'wm-state');
+  mkdirSync(wmData, { recursive: true });
+  const workers1 = new WorkerManager(f.root, wmData, '/usr/local/bin/droid', [], { url: 'http://127.0.0.1:4792', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  workers1.localDaemon = daemon;
+
+  const tinyPng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const imgId = workers1.stageImage('persisted.png', tinyPng)!;
+  const w = workers1.spawn('desk-1', 'owner', 'Persisted first prompt', true, 'agent', 'claude-haiku-5-5', 'medium', [], undefined, [imgId]);
+  assert.notEqual(typeof w, 'string');
+  if (typeof w === 'string') return;
+  workers1.unstage([imgId]);
+
+  await waitFor(
+    () => workers1.get(w.id)?.status,
+    (s) => s === 'exited',
+  );
+  assert.equal(rpcCalls.filter((c) => c.method === 'initializeSession').length, 0);
+
+  // While daemonRetrySetup is actively running (settingUp === true), resume() MUST be refused
+  const wtDir = path.join(f.root, w.worktree!.path);
+  writeFileSync(path.join(wtDir, 'slow-setup.ok'), '1');
+  const retryFailPromise = workers1.daemonRetrySetup(w.id);
+  await waitFor(
+    () => workers1.get(w.id)?.activity,
+    (a) => a === 'Retrying worktree setup…',
+  );
+  const resumeDuringSetup = workers1.resume(w.id);
+  assert.match(resumeDuringSetup ?? '', /already setting up/i);
+  const retryFailRes = await retryFailPromise;
+  assert.equal(retryFailRes.ok, false);
+  rmSync(path.join(wtDir, 'slow-setup.ok'), { force: true });
+
+  // Shut down workers1 and start a brand-new WorkerManager (simulating office restart)
+  workers1.shutdown(true);
+
+  const workers2 = new WorkerManager(f.root, wmData, '/usr/local/bin/droid', [], { url: 'http://127.0.0.1:4792', token: '' }, { update() {}, remove() {}, data() {}, screen() {}, toast() {} });
+  t.after(() => workers2.shutdown());
+  workers2.localDaemon = daemon;
+  await workers2.start();
+
+  // wakeAll() must NOT bypass failed worktree setup
+  assert.equal(rpcCalls.filter((c) => c.method === 'initializeSession').length, 0, 'wakeAll must not launch daemon while setupFailed is persisted');
+  assert.equal(workers2.get(w.id)?.status, 'exited');
+  assert.ok(workers2.daemonThreadLive(w.id)?.setup?.error, 'Retry Setup state remains visible after restart');
+
+  // Now fix setup condition and call daemonRetrySetup on restarted WorkerManager -> launches daemon with persisted prompt + image!
+  writeFileSync(path.join(wtDir, 'allow-setup.ok'), 'ok');
+  const retryOk = await workers2.daemonRetrySetup(w.id);
+  assert.equal(retryOk.ok, true);
+  await waitFor(
+    () => rpcCalls.filter((c) => c.method === 'addUserMessage').length,
+    (n) => n >= 1,
+  );
+  const delivered = rpcCalls.find((c) => c.method === 'addUserMessage')?.args as { text: string; content?: { type: string }[] };
+  assert.equal(delivered.text, 'Persisted first prompt');
+  assert.equal(
+    delivered.content?.some((b) => b.type === 'image'),
+    true,
+    'persisted launch image blocks survive restart',
+  );
+
+  // Part 2 (S1): While pty -> daemon handoff has exited PTY and is awaiting loadSession, resume() MUST be refused and not start a second load
+  const internalMap = (workers2 as unknown as { workers: Map<string, { pty?: unknown; daemonSession?: unknown; info: { runtime?: string; sessionId?: string; status: string } }> }).workers;
+  const internalW = internalMap.get(w.id)!;
+  internalW.daemonSession = undefined;
+  internalW.info.runtime = 'pty';
+  internalW.info.status = 'idle';
+  let exitCb: ((e: { exitCode: number }) => void) | undefined;
+  internalW.pty = {
+    pid: 999,
+    write(data: string) {
+      if (data.includes('/exit')) exitCb?.({ exitCode: 0 });
+    },
+    resize() {},
+    kill() {
+      exitCb?.({ exitCode: 0 });
+    },
+    onData() {},
+    onExit(cb: (e: { exitCode: number }) => void) {
+      exitCb = cb;
+    },
+  };
+
+  const loadEnteredPromise = new Promise<void>((r) => (loadSessionEntered = r));
+  loadSessionHold = new Promise<void>((r) => (releaseLoadSession = r));
+  const loadCountBefore = rpcCalls.filter((c) => c.method === 'loadSession').length;
+
+  const handoffPromise = workers2.handOff(w.id, 'daemon');
+  await loadEnteredPromise;
+  // At this exact moment: PTY has exited (w.pty === undefined), daemonSession not attached yet, handoffLock === true
+  assert.equal(internalW.pty, undefined);
+  assert.equal(internalW.daemonSession, undefined);
+
+  const resumeDuringHandoff = workers2.resume(w.id);
+  assert.match(resumeDuringHandoff ?? '', /switching runtimes/i);
+  assert.equal(rpcCalls.filter((c) => c.method === 'loadSession').length, loadCountBefore + 1, 'resume must NOT start a second loadSession during handoff');
+
+  releaseLoadSession!();
+  loadSessionHold = undefined;
+  const hoRes = await handoffPromise;
+  assert.equal(hoRes.ok, true);
+});
