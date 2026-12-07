@@ -179,9 +179,10 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const w = ctx.workers.get(id);
     const proc = w?.pty;
     const daemonSession = w?.daemonSession;
-    if (!w || (!proc && !daemonSession && !w.provisioning && !w.settingUp && !w.handoffLock)) return false;
+    if (!w || (!proc && !daemonSession && !w.provisioning && !w.settingUp && !w.handoffLock && !w.ptyExitUnconfirmed)) return false;
     w.lifecycleGen = (w.lifecycleGen ?? 0) + 1;
     w.provisionAttempt = (w.provisionAttempt ?? 0) + 1;
+    w.ptyExitUnconfirmed = false;
     if (w.handoffLock) {
       w.handoffLock = false;
       if (w.info.runtime === 'handing_off_to_pty') w.info.runtime = 'daemon';
