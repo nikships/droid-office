@@ -171,7 +171,6 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
         | { t: 'worker.daemon.skills_list' }
         | { t: 'worker.daemon.skill_toggle' }
         | { t: 'worker.daemon.commands_list' }
-        | { t: 'worker.daemon.rename' }
         | { t: 'worker.daemon.kill_bg' }
         | { t: 'worker.daemon.retry_setup' }
       >,
@@ -491,13 +490,6 @@ export function createThreadActions({ sendTo, workerThreads, threadWatches, droi
               sendTo(c, { t: 'worker.daemon.commands_list', workerId: wid, ...req, commands: [], error });
               refuse(error);
             }
-            return;
-          }
-          case 'worker.daemon.rename': {
-            const title = str(m.title, 200);
-            if (!title) return stop('Provide a session title.');
-            await ds.rename(title);
-            done(undefined, wid);
             return;
           }
           case 'worker.daemon.kill_bg': {

@@ -164,7 +164,6 @@ export function createMissionHandler({ transport: { sendTo }, floorOf, orchestra
         case 'worker.daemon.skills_list':
         case 'worker.daemon.skill_toggle':
         case 'worker.daemon.commands_list':
-        case 'worker.daemon.rename':
         case 'worker.daemon.kill_bg':
         case 'worker.daemon.retry_setup':
           return handleWorkerDaemon(orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, workers: orch } : undefined, msg);

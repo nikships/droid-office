@@ -182,7 +182,14 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const send = h('button.btn.sm.accent.wt-send', { type: 'submit' }, sendLabel, icon('arrowUp', 15));
   const stop = h('button.btn.sm.wt-stop', { type: 'button', 'aria-label': 'Stop turn', title: 'Cancel  Esc', onclick: () => stopTurn() }, h('span.wt-stop-symbol', { 'aria-hidden': true }), h('span.wt-stop-label', {}, 'Stop'));
   const hint = h('span.wt-send-hint');
-  const box = h('div.wt-compose-box', {}, images.element, pasteChips, input, h('div.wt-compose-bar', {}, attach, ...deps.daemonControls.composerChips, hint, h('div.wt-send-buttons', {}, stop, queue, send)));
+  const box = h(
+    'div.wt-compose-box',
+    {},
+    images.element,
+    pasteChips,
+    input,
+    h('div.wt-compose-bar', {}, attach, ...deps.daemonControls.composerChips, deps.daemonControls.composerPills, hint, h('div.wt-send-buttons', {}, stop, queue, send)),
+  );
   box.addEventListener('click', (event) => {
     if (!input.disabled && event.target instanceof Element && !event.target.closest('button, .pimgs, textarea')) input.focus();
   });
@@ -402,7 +409,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       return 'Type your message...';
     };
     input.placeholder = placeholder();
-    if (ctx.cloud || busy) hint.replaceChildren();
+    if (ctx.cloud || busy || isDaemonRuntime(worker)) hint.replaceChildren();
     else if (worker.kind === 'agent') hint.replaceChildren(shortcut('@', 'files'), shortcut('/', 'commands'));
     else hint.replaceChildren(shortcut('/', 'commands'));
   };

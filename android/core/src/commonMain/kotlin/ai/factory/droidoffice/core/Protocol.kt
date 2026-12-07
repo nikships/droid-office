@@ -1020,13 +1020,6 @@ object ClientMsg {
         requestId?.let { put("requestId", it) }
     }
 
-    /** Rename the daemon session. */
-    fun workerDaemonRename(workerId: String, title: String, requestId: String? = null) = obj("worker.daemon.rename") {
-        put("workerId", workerId)
-        put("title", title)
-        requestId?.let { put("requestId", it) }
-    }
-
     /** Terminate a background shell process running under the daemon session. */
     fun workerDaemonKillBg(workerId: String, processId: String, requestId: String? = null) = obj("worker.daemon.kill_bg") {
         put("workerId", workerId)

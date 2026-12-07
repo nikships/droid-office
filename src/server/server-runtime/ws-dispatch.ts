@@ -171,7 +171,6 @@ export function createMessageRouter({ guestGate, workerInfo, sendTo, warn, worke
       case 'worker.daemon.skills_list':
       case 'worker.daemon.skill_toggle':
       case 'worker.daemon.commands_list':
-      case 'worker.daemon.rename':
       case 'worker.daemon.kill_bg':
       case 'worker.daemon.retry_setup':
       case 'term.input':

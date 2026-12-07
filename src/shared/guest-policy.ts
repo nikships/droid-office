@@ -178,7 +178,6 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'worker.daemon.skills_list': NEVER,
   'worker.daemon.skill_toggle': NEVER,
   'worker.daemon.commands_list': read(WORKER),
-  'worker.daemon.rename': write(WORKER, 'worker'),
   'worker.daemon.kill_bg': write(WORKER, 'worker'),
   'worker.daemon.retry_setup': write(WORKER, 'worker'),
   // Guests have no terminal: a terminal's size is the owner's alone.

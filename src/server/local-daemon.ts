@@ -183,7 +183,6 @@ export type LocalDaemonSdkClient = Pick<
       | 'listSkills'
       | 'setSkillDisabled'
       | 'listCommands'
-      | 'renameSession'
       | 'killBackgroundProcess'
       | 'sendAskUserResponse'
       | 'sendPermissionResponse'
@@ -1402,13 +1401,6 @@ export class LocalDaemon implements SessionProvisioner {
         };
       })
       .filter((x): x is DaemonSlashCommandInfo => Boolean(x));
-  }
-
-  /** Renames a daemon session. */
-  async renameSession(sessionId: string, title: string): Promise<void> {
-    const client = await this.readyClient();
-    if (!client.renameSession) throw new Error('LocalDaemon client does not support renameSession');
-    await client.renameSession({ sessionId, title });
   }
 
   /** Terminates a background shell process tracked by this daemon session. */

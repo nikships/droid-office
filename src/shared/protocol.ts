@@ -1022,8 +1022,6 @@ type ClientMessage =
   | { t: 'worker.daemon.skill_toggle'; workerId: string; skillName: string; disabled: boolean }
   /** List executable slash commands for composer autocomplete (`listCommands`). */
   | { t: 'worker.daemon.commands_list'; workerId: string }
-  /** Rename the daemon session (`renameSession`). */
-  | { t: 'worker.daemon.rename'; workerId: string; title: string }
   /** Terminate a background shell process running under the daemon session (`killBackgroundProcess`). */
   | { t: 'worker.daemon.kill_bg'; workerId: string; processId: string }
   /** Retry a failed worktree setup command on a daemon-first worker. */

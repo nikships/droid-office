@@ -18,21 +18,22 @@ export interface DaemonControlsDeps {
 }
 
 export interface DaemonControlsController {
-  /** Top utility bar for daemon workers (rename, context meter, MCP pill, BG processes, handoff banner). */
+  /** Top handoff status banner (hidden except while switching between Native Thread and Raw TTY). */
   topBar: HTMLElement;
   /** Instant composer toolbar controls (Spec/Auto pill, Model picker, Effort picker) + legacy fallback slot. */
   composerChips: HTMLElement[];
+  /** Inline composer status pills for daemon workers (BG processes, context meter, MCP status). */
+  composerPills: HTMLElement;
   paint(): void;
   dispose(): void;
 }
 
 /**
  * Native Daemon controls for Thread View:
- * - Top utility strip: session rename, context meter pill -> Breakdown/Compact modal,
- *   MCP status pill -> MCP & Skills drawer, Background Processes pill -> Kill popover,
- *   and Handoff transition spinner banner.
- * - Composer toolbar: instant Auto/Spec mode toggle, Model picker, and Effort picker
- *   (`worker.daemon.settings` on daemon workers, legacy `worker.setting` on PTY workers).
+ * - Top banner: Handoff transition spinner banner (shown only while switching runtimes).
+ * - Composer toolbar: instant Auto/Spec mode toggle, Model picker, Effort picker
+ *   (`worker.daemon.settings` on daemon workers, legacy `worker.setting` on PTY workers),
+ *   plus inline status pills for background processes, context breakdown/compaction, and MCP/skills.
  */
 export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsController {
   const { net, ctx } = deps;
@@ -41,11 +42,7 @@ export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsCon
   let catalogueLoaded = false;
   let settingsPending = false;
 
-  // ---- Top Utility Strip -----------------------------------------------------------------------
-  const titleText = h('span.wt-daemon-title-text');
-  const renameBtn = h('button.btn.icon.sm.ghost.wt-daemon-rename', { type: 'button', title: 'Rename session', 'aria-label': 'Rename session', onclick: () => openRenameModal() }, icon('pencil', 12));
-  const titleGroup = h('div.wt-daemon-title', {}, titleText, renameBtn);
-
+  // ---- Composer Daemon Status Pills & Handoff Banner -------------------------------------------
   const ctxFill = h('span.wt-ctx-mini-fill');
   const ctxText = h('span.wt-ctx-pill-text');
   const ctxPill = h(
@@ -96,8 +93,8 @@ export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsCon
 
   const handoffText = h('span.wt-handoff-banner-text');
   const handoffBanner = h('div.wt-handoff-banner', { role: 'status', hidden: true }, h('span.spinner', { 'aria-hidden': 'true' }), handoffText);
-  const pillsRow = h('div.wt-daemon-pills', {}, titleGroup, h('div.wt-daemon-pills-end', {}, bgPill, ctxPill, mcpPill));
-  const topBar = h('div.wt-daemon-bar', { hidden: true }, handoffBanner, pillsRow);
+  const topBar = h('div.wt-daemon-bar', { hidden: true }, handoffBanner);
+  const composerPills = h('div.wt-compose-daemon-pills', { hidden: true }, bgPill, ctxPill, mcpPill);
 
   // ---- Composer Controls: Spec/Auto Pill, Model Picker, Effort Picker --------------------------
   const specModeDot = h('span.wt-mode-dot', { 'aria-hidden': 'true' });
@@ -275,53 +272,6 @@ export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsCon
     paint();
   };
 
-  const openRenameModal = () => {
-    const w = ctx.worker();
-    if (!isDaemonRuntime(w) || ctx.readOnly) return;
-    const initial = w.task?.name ?? w.title ?? '';
-    const input = h('input.input', { type: 'text', value: initial, maxlength: 120, placeholder: 'Session title…', 'aria-label': 'Session title' });
-    const errNote = h('p.note.bad.hidden', { role: 'alert' });
-    const cancelBtn = h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel');
-    const saveBtn = h('button.btn.accent', { type: 'submit' }, 'Save Title');
-    let saving = false;
-
-    const form = h(
-      'form.modal.sm.wt-rename-modal',
-      { role: 'dialog', 'aria-label': 'Rename session' },
-      h('header', {}, h('div.titles', {}, h('h2', {}, 'Rename Session'), h('p.sub', {}, w.name))),
-      h('div.body.stack.tight', {}, h('div.field', {}, h('label', {}, 'Title'), input), errNote),
-      h('footer', {}, h('span.grow'), cancelBtn, saveBtn),
-    );
-    const modal = openModal(form, { size: 'sm', doing: 'renaming session', escCloses: () => !saving });
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (saving) return;
-      const title = input.value.trim();
-      if (!title) {
-        errNote.textContent = 'Enter a session title.';
-        errNote.classList.remove('hidden');
-        return;
-      }
-      saving = true;
-      saveBtn.disabled = true;
-      errNote.classList.add('hidden');
-      const res = await net.request({ t: 'worker.daemon.rename', workerId: w.id, title });
-      saving = false;
-      saveBtn.disabled = false;
-      if (res.ok) {
-        modal.close();
-        toast('Session renamed.', 'info');
-      } else {
-        errNote.textContent = res.error ?? 'Could not rename session.';
-        errNote.classList.remove('hidden');
-      }
-    });
-    requestAnimationFrame(() => {
-      input.focus();
-      input.select();
-    });
-  };
-
   const openBgProcessesModal = () => {
     const w = ctx.worker();
     const listWrap = h('div.wt-bg-list.stack.tight');
@@ -405,20 +355,14 @@ export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsCon
     const agent = worker.kind === 'agent';
     const connected = ctx.connected();
 
-    // 1. Top Daemon Utility Bar
-    topBar.hidden = !daemon && !handingOff;
+    // 1. Handoff Banner & Inline Composer Status Pills
+    topBar.hidden = !handingOff;
     handoffBanner.hidden = !handingOff;
-    pillsRow.hidden = !daemon;
+    composerPills.hidden = !daemon;
     if (handingOff) {
       handoffText.textContent = handoffLabel(worker.runtime);
     }
     if (daemon) {
-      const displayTitle = worker.task?.name ?? worker.title ?? 'Native session';
-      titleText.textContent = displayTitle;
-      titleText.title = displayTitle;
-      renameBtn.hidden = ctx.readOnly;
-      renameBtn.disabled = !connected;
-
       // Context Meter pill
       const usage = live?.context;
       ctxPill.hidden = !usage;
@@ -506,6 +450,7 @@ export function mountDaemonControls(deps: DaemonControlsDeps): DaemonControlsCon
   return {
     topBar,
     composerChips: [specModeBtn, legacyModeChip, modelWrap, effortBtn, legacyModelSlot],
+    composerPills,
     paint,
     dispose: () => {
       disposed = true;

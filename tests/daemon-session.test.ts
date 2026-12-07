@@ -98,9 +98,6 @@ function makeFakeDaemon() {
       calls.push({ method: 'loadSession', args: [opts] });
       return { sessionId: 'sid-1', settings: {}, session: {} };
     },
-    async renameSession(sessionId: string, title: string) {
-      calls.push({ method: 'renameSession', args: [sessionId, title] });
-    },
     async killBackgroundProcess(sessionId: string, processId: string) {
       calls.push({ method: 'killBackgroundProcess', args: [sessionId, processId] });
     },

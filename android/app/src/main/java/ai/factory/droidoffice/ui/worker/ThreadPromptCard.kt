@@ -119,7 +119,7 @@ private fun PromptHeaderChip(label: String, luminous: LuminousComposerPalette?, 
         ) {
             Text(
                 label.uppercase(),
-                style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent),
+                style = LocalOfficeType.current.eyebrow.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent),
             )
         }
     }
@@ -154,7 +154,7 @@ private fun PromptPrimaryButton(
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (enabled) ink else ThreadPalette.TextTertiary,
             ),
@@ -188,7 +188,7 @@ private fun PromptSecondaryButton(
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 color = if (enabled) color else ThreadPalette.TextTertiary,
             ),
         )
@@ -251,7 +251,7 @@ private fun AskUserPromptBody(
                 Text(
                     if (answeredCount == total) "Ready to submit" else "$answeredCount/$total answered",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = if (answeredCount == total) accent else ThreadPalette.TextSecondary,
                     ),
                 )
@@ -259,7 +259,7 @@ private fun AskUserPromptBody(
         }
 
         prompt.context?.takeIf { it.isNotBlank() }?.let { ctx ->
-            Text(ctx, style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.TextSecondary))
+            Text(ctx, style = MaterialTheme.typography.bodyMedium.copy(color = ThreadPalette.TextSecondary))
         }
 
         if (total > 1) {
@@ -326,7 +326,7 @@ private fun AskUserPromptBody(
                                 Text(
                                     "${idx + 1}",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isCurrent) accent else ThreadPalette.TextSecondary,
                                     ),
@@ -338,7 +338,7 @@ private fun AskUserPromptBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isCurrent || isDone) ThreadPalette.Text else ThreadPalette.TextSecondary,
                             ),
@@ -513,16 +513,16 @@ private fun AskQuestionBlock(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         question.topic?.takeIf { it.isNotBlank() }?.let { topic ->
-            Text(topic.uppercase(), style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp, color = accent))
+            Text(topic.uppercase(), style = LocalOfficeType.current.eyebrow.copy(fontSize = 11.sp, color = accent))
         }
         Text(
             question.question,
-            style = MaterialTheme.typography.titleSmall.copy(color = ThreadPalette.Text),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp, color = ThreadPalette.Text),
         )
         if (question.multiSelect) {
             Text(
                 "Select all that apply",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, color = ThreadPalette.TextTertiary),
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, color = ThreadPalette.TextTertiary),
             )
         }
         question.options.forEachIndexed { oIdx, option ->
@@ -571,9 +571,9 @@ private fun AskQuestionBlock(
                     )
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(option, style = MaterialTheme.typography.bodyMedium.copy(color = ThreadPalette.Text, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal))
+                    Text(option, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp, color = ThreadPalette.Text, fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal))
                     if (desc != null) {
-                        Text(desc, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = ThreadPalette.TextSecondary))
+                        Text(desc, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp, lineHeight = 19.sp, color = ThreadPalette.TextSecondary))
                     }
                 }
             }
@@ -583,8 +583,8 @@ private fun AskQuestionBlock(
             onValueChange = onCustomChange,
             enabled = enabled,
             singleLine = true,
-            placeholder = { Text("Or type a custom answer…", style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.TextTertiary)) },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ThreadPalette.Text),
+            placeholder = { Text("Or type a custom answer…", style = MaterialTheme.typography.bodyMedium.copy(color = ThreadPalette.TextTertiary)) },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, color = ThreadPalette.Text),
             colors = promptFieldColors(luminous),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().tagged(Tags.Worker.PROMPT_CUSTOM),

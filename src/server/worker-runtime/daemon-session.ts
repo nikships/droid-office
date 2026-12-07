@@ -666,16 +666,6 @@ export class DaemonSessionRuntime {
     return this.daemon.listCommands(this._sessionId);
   }
 
-  async rename(title: string): Promise<void> {
-    if (this.disposed) throw new Error('Daemon session is closed');
-    const clean = title.trim();
-    if (!clean) throw new Error('Session title cannot be empty.');
-    await this.daemon.renameSession(this._sessionId, clean);
-    this.worker.info.title = clean;
-    this.cb.emitUpdate(this.worker);
-    this.cb.persist();
-  }
-
   async killBackgroundProcess(processId: string): Promise<void> {
     if (this.disposed) throw new Error('Daemon session is closed');
     await this.daemon.killBackgroundProcess(this._sessionId, processId);
