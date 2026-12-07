@@ -22,6 +22,7 @@ const EXPLORE_COUNTS: Record<ActionKind, [string, string]> = {
   web: ['Read a web page', 'Read %d web pages'],
   webSearch: ['Searched the web', 'Searched the web %d times'],
   delegate: ['Ran a subagent', 'Ran %d subagents'],
+  office: ['Used an office tool', 'Used %d office tools'],
   skill: ['Used a skill', 'Used %d skills'],
   ask: ['Asked you a question', 'Asked you %d questions'],
   memory: ['Checked memory', 'Used memory %d times'],

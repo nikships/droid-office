@@ -6,7 +6,10 @@ import { liveFrom, type LiveView } from '../thread-live-view';
 import { refreshMessageTimes } from '../thread-message-actions';
 import { refreshLiveOutput } from '../thread-tool-activity';
 import type { ComposerController } from './composer';
+import type { DaemonControlsController } from './controls';
 import type { OverlaysController } from './overlays';
+import type { PromptCardController } from './prompt-card';
+import type { SetupCardController } from './setup-card';
 import type { TranscriptController } from './transcript';
 import { RECONCILE_INTERVAL_MS, STARTUP_RETRY_MS, type PendingRead, type ThreadContext } from './types';
 
@@ -18,6 +21,9 @@ export interface SyncDeps {
   transcript: () => TranscriptController;
   composer: () => ComposerController;
   overlays: () => OverlaysController;
+  daemonControls: () => DaemonControlsController;
+  promptCard: () => PromptCardController;
+  setupCard: () => SetupCardController;
   setReceived: (next: boolean) => void;
   setPending: (next: PendingRead | undefined) => void;
   setLiveView: (next: LiveView | undefined) => void;
@@ -131,25 +137,30 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
     if (nextLive) {
       const stick = transcript.isSticking();
+      const hadPrompt = deps.promptCard().isShowing();
       deps.setLiveView(nextLive);
       ctx.liveTools.clear();
       for (const tool of nextLive.tools) if (tool.id) ctx.liveTools.set(tool.id, tool);
       refreshLiveOutput(deps.rootElement(), (id) => ctx.liveTools.get(id));
       transcript.paintLive();
-      composer.paintSettings();
+      deps.daemonControls().paint();
+      deps.promptCard().paint();
+      deps.setupCard().paint();
+      composer.paintQueue();
       overlays.paintSide();
+      if (hadPrompt !== deps.promptCard().isShowing()) deps.updateControls();
       if (stick) transcript.followSmooth();
       return;
     }
-    if (msg.t === 'worker.rewound' && msg.workerId === worker.id) {
+    if ((msg.t === 'worker.rewound' || msg.t === 'worker.daemon.rewound') && msg.workerId === worker.id) {
       if (msg.ok) {
         ctx.history.clear(worker.sessionId);
         transcript.clearRendered();
         deps.setReceived(false);
         deps.setLiveView(undefined);
         ctx.liveTools.clear();
-        if (msg.text) composer.setDraft(msg.text);
-        if (msg.note) ctx.setTold(msg.note);
+        if (msg.t === 'worker.rewound' && msg.text) composer.setDraft(msg.text);
+        if (msg.t === 'worker.rewound' && msg.note) ctx.setTold(msg.note);
         read(undefined, 0);
       } else {
         ctx.setTold(msg.error ?? 'Failed to rewind conversation');

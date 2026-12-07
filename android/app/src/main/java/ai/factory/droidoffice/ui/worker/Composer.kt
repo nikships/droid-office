@@ -93,6 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.factory.droidoffice.core.ClientMsg
+import ai.factory.droidoffice.core.DaemonSlashCommandInfo
+import ai.factory.droidoffice.core.DroidCommand
 import ai.factory.droidoffice.core.ORCHESTRATOR_ID
 import ai.factory.droidoffice.core.SlashCommands
 import ai.factory.droidoffice.core.Tags
@@ -150,6 +152,9 @@ fun Composer(
     prompts: List<String> = emptyList(),
     queuePanel: ThreadQueue.Panel = ThreadQueue.Panel.EMPTY,
     onQueueAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)? = null,
+    onClearQueue: (() -> Unit)? = null,
+    canDemoteQueue: Boolean = false,
+    daemonCommands: List<DaemonSlashCommandInfo> = emptyList(),
 ) {
     val graph = LocalGraph.current
     val snackbar = LocalSnackbar.current
@@ -182,12 +187,21 @@ fun Composer(
         edit(TextFieldValue(value.text.replaceRange(paste.start, paste.end, held.token), TextRange(paste.start + held.token.length)))
     }
     // The built-in commands at once; the worker's skills and custom commands once its droid lists them.
-    var slashList by remember(w.id) { mutableStateOf(SlashCommands.ALL) }
+    var httpSlashList by remember(w.id) { mutableStateOf<List<DroidCommand>>(emptyList()) }
     LaunchedEffect(w.id, w.isShell, connected, visible) {
         if (!w.isShell && connected && visible) while (isActive) {
-            graph.connection.slashCommands(w.id)?.let { slashList = SlashCommands.all(it) }
+            graph.connection.slashCommands(w.id)?.let { httpSlashList = it }
             delay(60_000)
         }
+    }
+    val slashList = remember(httpSlashList, daemonCommands) {
+        val merged = buildList {
+            for (cmd in daemonCommands) {
+                add(DroidCommand(cmd.name.trimStart('/'), cmd.description, "command", cmd.argumentHint))
+            }
+            addAll(httpSlashList)
+        }
+        SlashCommands.all(merged)
     }
     // While Droid is on a turn, Send steers it (Enter) and Queue holds the message for after the turn
     // (Ctrl+Enter), as Droid's own input box offers both.
@@ -502,15 +516,20 @@ fun Composer(
                     panel = queuePanel,
                     connected = connected,
                     onClear = {
-                        val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear"))
-                        if (cleared) {
-                            queueState?.clear()
-                            onQueued()
+                        if (onClearQueue != null) {
+                            onClearQueue()
                         } else {
-                            scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
+                            val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear"))
+                            if (cleared) {
+                                queueState?.clear()
+                                onQueued()
+                            } else {
+                                scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") }
+                            }
                         }
                     },
                     onAction = onQueueAction,
+                    canDemote = canDemoteQueue,
                 )
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
             }

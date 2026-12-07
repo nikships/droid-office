@@ -1,8 +1,81 @@
 import { extractThreadChanges, threadShortPath, toolLeaf as leaf, type ThreadFileChange, type ThreadFileText } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
 import { baseName, clip, plural, sentence, str, threadToolName, threadToolPath } from './format.js';
-import { argumentsOf, bookkeeping, isMemoryTool, mcpParts, threadArguments } from './tool-entry.js';
-import type { ActionKind, ActivityState, ThreadAction, ThreadCardKind, ThreadCommandMeta, ThreadDelegationMeta, ThreadModelAction, ThreadToolIcon } from './types.js';
+import { argumentsOf, bookkeeping, isMemoryTool, isOfficeMcpTool, mcpParts, mcpServerLabel, officeMcpGroup, threadArguments } from './tool-entry.js';
+import type { ActionKind, ActivityState, ThreadAction, ThreadCardKind, ThreadCommandMeta, ThreadDelegationMeta, ThreadMcpMeta, ThreadMcpOfficeMeta, ThreadModelAction, ThreadToolIcon } from './types.js';
+
+const OFFICE_CARD_TOOLS = new Set(['team_merge', 'team_pr', 'team_review', 'team_message', 'team_dismiss', 'whiteboard_card', 'whiteboard_apply', 'visit_message', 'visit_reply', 'question_answer']);
+
+function primaryMcpArg(args: Record<string, unknown>): string | undefined {
+  const keys = ['title', 'worker', 'name', 'query', 'url', 'issue', 'card', 'cardId', 'text', 'description', 'summary', 'message', 'notes', 'file_path', 'path', 'id', 'action'];
+  for (const key of keys) {
+    const val = str(args[key]);
+    if (val) return clip(val.split('\n')[0]?.trim() ?? val, 90);
+  }
+  const task = args.task;
+  if (task && typeof task === 'object' && !Array.isArray(task)) {
+    const t = str((task as Record<string, unknown>).title);
+    if (t) return clip(t, 90);
+  }
+  return undefined;
+}
+
+function extractMcpMeta(entry: ThreadEntry): ThreadMcpMeta | undefined {
+  const parts = mcpParts(entry.name);
+  if (!parts) return undefined;
+  const args = argumentsOf(entry);
+  const serverLabel = mcpServerLabel(parts.server);
+  const toolLabel = threadToolName(parts.tool);
+  const primaryArg = primaryMcpArg(args);
+
+  if (!isOfficeMcpTool(entry.name)) {
+    return {
+      server: parts.server,
+      serverLabel,
+      tool: parts.tool,
+      toolLabel,
+      ...(primaryArg ? { primaryArg } : {}),
+    };
+  }
+
+  const group = officeMcpGroup(parts.tool);
+  const output = entry.output ?? '';
+  const taskObj = args.task && typeof args.task === 'object' && !Array.isArray(args.task) ? (args.task as Record<string, unknown>) : {};
+  const hired = /Hired ([^\n(]+?)\s+\(([a-z0-9-]+)\)/.exec(output);
+  const prMatch = /https?:\/\/[^\s)"']+\/pull\/\d+/.exec(output);
+  const workerName = str(args.worker) || str(args.name) || hired?.[1]?.trim() || undefined;
+  const workerId = hired?.[2]?.trim() || undefined;
+  const role = str(args.subagent_type) || undefined;
+  const model = str(args.model) || undefined;
+  const branch = str(taskObj.branch) || str(args.branch) || /Worktree: \S+ on (\S+?)[.\s]/.exec(output)?.[1]?.trim() || undefined;
+  const cardId = str(args.card) || str(args.cardId) || str(args.id) || undefined;
+  const cardTitle = str(args.title) || undefined;
+  const urgent = args.urgent === true ? true : undefined;
+  const summary = str(args.title) || str(taskObj.title) || str(args.notes) || str(args.text) || str(args.message) || primaryArg || undefined;
+
+  const office: ThreadMcpOfficeMeta = {
+    group,
+    ...(workerName ? { workerName } : {}),
+    ...(workerId ? { workerId } : {}),
+    ...(role ? { role } : {}),
+    ...(model ? { model } : {}),
+    ...(branch ? { branch } : {}),
+    ...(prMatch ? { prUrl: prMatch[0] } : {}),
+    ...(cardId ? { cardId } : {}),
+    ...(cardTitle ? { cardTitle } : {}),
+    ...(urgent ? { urgent } : {}),
+    ...(summary ? { summary: clip(summary.split('\n')[0]?.trim() ?? summary, 110) } : {}),
+  };
+
+  return {
+    server: parts.server,
+    serverLabel,
+    tool: parts.tool,
+    toolLabel,
+    office,
+    ...(primaryArg ? { primaryArg } : {}),
+  };
+}
 
 function extractDelegationMeta(entry: ThreadEntry): ThreadDelegationMeta {
   const args = argumentsOf(entry);
@@ -122,9 +195,22 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
       const [kind, done, error] = verbs[str(args.action)] ?? ['loopCreate', 'Scheduled a loop', "Couldn't schedule the loop"];
       return action(kind, failed ? error : done);
     }
-    default:
+    default: {
       if (bookkeeping.has(name)) return action('plan', failed ? "Couldn't update the plan" : 'Updated the plan');
       if (isMemoryTool(entry.name)) return action('memory', /save|update/.test(name) ? 'Saved to memory' : 'Checked memory');
+      const mcp = mcpParts(entry.name);
+      if (mcp && isOfficeMcpTool(entry.name)) {
+        const toolLower = mcp.tool.toLowerCase();
+        const isCard = OFFICE_CARD_TOOLS.has(toolLower);
+        const target = str(args.worker ?? args.name ?? args.title ?? args.card ?? args.cardId);
+        const label = threadToolName(mcp.tool);
+        const title = target ? `${label}: ${clip(target, 60)}` : label;
+        return action(isCard ? 'office' : 'other', title, primaryMcpArg(args) || detail);
+      }
+      if (mcp) {
+        const label = `${mcpServerLabel(mcp.server)}: ${threadToolName(mcp.tool)}`;
+        return action('other', label, primaryMcpArg(args) || detail);
+      }
       return action(
         'other',
         `Used ${(entry.name || 'a tool')
@@ -135,6 +221,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
           .trim()}`,
         str(args.description ?? args.query) || detail,
       );
+    }
   }
 }
 
@@ -144,6 +231,7 @@ export function cardKindFor(category: ActionKind): ThreadCardKind | undefined {
   if (category === 'edit' || category === 'create') return 'change';
   if (category === 'command') return 'command';
   if (category === 'delegate') return 'delegate';
+  if (category === 'office') return 'office';
   return undefined;
 }
 
@@ -165,6 +253,7 @@ export function modelAction(action: ThreadAction, fileText?: ThreadFileText): Th
     command = { command: cmd, ...(summary ? { summary } : {}) };
   }
   const delegation = card === 'delegate' ? extractDelegationMeta(action.entry) : undefined;
+  const mcp = extractMcpMeta(action.entry);
   const face = toolFace(action, changes);
 
   return {
@@ -182,6 +271,7 @@ export function modelAction(action: ThreadAction, fileText?: ThreadFileText): Th
     ...(changes?.length ? { changes } : {}),
     ...(command ? { command } : {}),
     ...(delegation ? { delegation } : {}),
+    ...(mcp ? { mcp } : {}),
     ...(face.icon ? { icon: face.icon } : {}),
     verb: face.verb ?? '',
     ...(face.subject ? { subject: face.subject } : {}),
@@ -280,7 +370,17 @@ function toolFace(action: ThreadAction, changes: readonly ThreadFileChange[] | u
       return { icon: 'terminal', verb: action.title };
     default: {
       const mcp = mcpParts(entry.name);
-      if (mcp) return { icon: isMemoryTool(entry.name) ? 'memory' : 'tool', verb: threadToolName(mcp.tool), subject: str(args.description ?? args.query ?? args.title ?? args.text), failedLabel: 'Tool call failed' };
+      if (mcp) {
+        if (isMemoryTool(entry.name)) {
+          return { icon: 'memory', verb: threadToolName(mcp.tool), subject: primaryMcpArg(args) ?? '', failedLabel: 'Tool call failed' };
+        }
+        if (isOfficeMcpTool(entry.name)) {
+          const group = officeMcpGroup(mcp.tool);
+          const icon: ThreadToolIcon = group === 'whiteboard' ? 'whiteboard' : group === 'visit' ? 'visit' : 'office';
+          return { icon, verb: threadToolName(mcp.tool), subject: primaryMcpArg(args) ?? '', failedLabel: 'Office tool failed' };
+        }
+        return { icon: 'mcp', verb: threadToolName(mcp.tool), subject: primaryMcpArg(args) ?? '', failedLabel: 'Tool call failed' };
+      }
       if (bookkeeping.has(name)) return { ...fallback, icon: 'plan' };
       return fallback;
     }

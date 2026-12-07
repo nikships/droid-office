@@ -43,7 +43,7 @@ import type { WhiteboardRenderers } from './whiteboard-render.js';
 import { boardReaders } from './whiteboard-agent.js';
 import { waitingStatus } from './office-status.js';
 import type { BuildingAgents } from './building-agent.js';
-import type { SessionProvisioner } from './local-daemon.js';
+import type { LocalDaemon, SessionProvisioner } from './local-daemon.js';
 
 type ToastLevel = 'info' | 'warn' | 'error';
 
@@ -70,6 +70,10 @@ export interface FloorContext {
   droidSettingsFile?: string;
   /** Scratch `droid daemon` provisioner for 0-turn local Droid session init before TUI `droid resume`. */
   sessionProvisioner?: SessionProvisioner;
+  /** Multiplexed native `droid daemon` runtime for daemon-first workers and live handoff. */
+  localDaemon?: LocalDaemon;
+  /** Resolves a model id to its display name for daemon ThreadLive settings. */
+  modelName?(id: string): string | undefined;
   hook: HookEnv;
   /** The office's worker limit, across every floor. */
   capacity: Capacity;
@@ -93,6 +97,8 @@ export interface FloorContext {
   offFloorScreen?(floor: Floor, workerId: string): void;
   /** A local worker repainted: its watched Thread's live output may have moved without a hook. */
   screenChanged?(workerId: string): void;
+  /** A daemon-backed worker updated its authoritative ThreadLive state. */
+  threadLiveChanged?(workerId: string): void;
   /** How many owner connections are on this floor right now. */
   connections(floor: Floor): number;
   /** Whether a connection is the owner looking (a share link's guest is not); default yes. */
@@ -329,6 +335,9 @@ export class Floor {
           // Its other repositories are other floors' projects: their boards may have changed too.
           for (const r of this.workers.get(workerId)?.repos ?? []) this.ctx.floor(r.floor)?.afterTool(refresh);
         },
+        threadLive: (workerId) => ctx.threadLiveChanged?.(workerId),
+        daemonMcpList: (workerId, servers, summary) => ctx.emit(this, { t: 'worker.daemon.mcp_list', workerId, servers, summary }),
+        daemonMcpAuth: (workerId, event) => ctx.emit(this, { t: 'worker.daemon.mcp_auth', workerId, ...event }),
       },
       ctx.capacity,
       this.board,
@@ -388,6 +397,8 @@ export class Floor {
     this.workers.sshApiKey = () => ctx.sshApiKey?.();
     this.workers.droidSettingsFile = ctx.droidSettingsFile;
     this.workers.sessionProvisioner = ctx.sessionProvisioner;
+    this.workers.localDaemon = ctx.localDaemon;
+    this.workers.modelName = ctx.modelName;
     this.workers.beforeLaunch = () => ctx.beforeLaunch?.();
     this.workers.beforeStop = (info) => this.team.beforeStop(info);
     this.workers.nextTurn = (info) => this.team.nextTurn(info.id);

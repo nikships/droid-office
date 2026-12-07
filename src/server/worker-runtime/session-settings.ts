@@ -21,7 +21,20 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
   async function setting(id: string, want: DroidSetting): Promise<string | undefined> {
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
+    if (w.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
     if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return `${w.info.name} has no local Droid session to change`;
+    if (w.daemonSession) {
+      try {
+        if (want.setting === 'effort') {
+          await w.daemonSession.updateSettings({ reasoningEffort: want.value as AgentEffort });
+          return undefined;
+        }
+        await w.daemonSession.updateSettings({ ...(want.effort ? { reasoningEffort: want.effort as AgentEffort } : {}) });
+        return undefined;
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err);
+      }
+    }
     if (!w.pty || !w.term) return `${w.info.name} is not running`;
     if (w.rewind) return `${w.info.name} is rewinding its conversation`;
     if (w.info.status === 'starting') return `${w.info.name} is still starting up: try again in a few seconds`;
@@ -43,9 +56,18 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
   async function switchModel(id: string, model: { id: string; name: string }, effort?: AgentEffort): Promise<{ applied: 'now' | 'next_launch' } | { error: string }> {
     const w = ctx.workers.get(id);
     if (!w) return { error: 'No such worker' };
+    if (w.handoffLock) return { error: `${w.info.name} is switching runtimes. Try again in a moment.` };
     if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return { error: `${w.info.name} has no local Droid session to change` };
     const invalid = validateWorkerModel('agent', model.id) ?? validateWorkerEffort('agent', effort) ?? ctx.modelGate(model.id);
     if (invalid) return { error: invalid };
+    if (w.daemonSession) {
+      try {
+        await w.daemonSession.updateSettings({ modelId: model.id, ...(effort !== undefined ? { reasoningEffort: effort } : {}) });
+        return { applied: 'now' };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    }
     if (isAsleep(w.info.status) || !w.pty) {
       const error = ctx.choose(id, model.id, effort);
       return error ? { error } : { applied: 'next_launch' };
@@ -65,6 +87,7 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
   /** Closes Droid's side chat (/btw) with Esc, only while the terminal shows it: Esc elsewhere would stop the turn. */
   function closeSideChat(id: string): string | undefined {
     const w = ctx.workers.get(id);
+    if (w?.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
     if (!w?.pty || !w.term) return 'Worker is not running';
     // Their key presses would land in the side chat instead of the dialog they drive.
     if (w.rewind || settingDrives.has(id)) return `${w.info.name} is busy in its terminal. Try again in a moment.`;
@@ -79,6 +102,7 @@ export function createSessionSettings(ctx: SessionSettingsDependencies) {
 /** Drives Droid's rewind picker while holding this worker's one-rewind-at-a-time guard. */
 export async function rewindSession(w: Worker | undefined, entryId: string, sessionId: string, target: RewindDriveTarget, restore: RewindRestore, changing: () => boolean, update: (info: WorkerInfo) => void): Promise<RewindDriveResult> {
   if (!w) return { ok: false, error: 'No such worker' };
+  if (w.handoffLock) return { ok: false, error: `${w.info.name} is switching runtimes. Try again in a moment.` };
   if (w.info.kind !== 'agent' || w.info.cloud || w.info.remote) return { ok: false, error: `${w.info.name} has no local conversation to rewind` };
   if (w.rewind) return { ok: false, error: `${w.info.name} is already rewinding its conversation` };
   if (w.info.status === 'working' || w.info.status === 'starting' || w.info.status === 'needs_input') return { ok: false, error: `${w.info.name} is busy. Wait for its turn and any question to finish before rewinding.` };

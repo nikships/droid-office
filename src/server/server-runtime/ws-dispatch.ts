@@ -61,11 +61,11 @@ export function createMessageRouter({ guestGate, workerInfo, sendTo, warn, worke
       auditHeld = true;
       return (error) => settleGuest?.(error);
     };
-    const done = (error?: string, workerId?: string, note?: string) => {
+    const done = (error?: string, workerId?: string, note?: string, code?: string) => {
       if (!auditHeld) settleGuest?.(error);
       if (!requestId || finished) return;
       finished = true;
-      sendTo(c, { t: 'action.result', requestId, ok: !error, ...(error ? { error } : {}), ...(workerId ? { workerId } : {}), ...(note ? { note } : {}) });
+      sendTo(c, { t: 'action.result', requestId, ok: !error, ...(error ? { error } : {}), ...(code ? { code } : {}), ...(workerId ? { workerId } : {}), ...(note ? { note } : {}) });
     };
     const refuse = (error: string | undefined) => {
       warn(c, error);
@@ -118,7 +118,7 @@ export function createMessageRouter({ guestGate, workerInfo, sendTo, warn, worke
       if (!f) refuse('Take the elevator to a floor first');
       return f;
     };
-    const action: WsAction = { c, who, here, done, refuse, stop, defer, unanswered, auditOutcome };
+    const action: WsAction = { c, who, ...(requestId ? { requestId } : {}), here, done, refuse, stop, defer, unanswered, auditOutcome };
     // The Orchestrator is in Mission Control on every floor: its terminal, thread and turn are reachable from any.
     if (asked === ORCHESTRATOR_ID && /^(worker|term|thread|changes)\./.test(msg.t)) {
       return handlers.mission(action, msg, true);
@@ -154,6 +154,26 @@ export function createMessageRouter({ guestGate, workerInfo, sendTo, warn, worke
       case 'worker.setting':
       case 'worker.side':
       case 'worker.interrupt':
+      case 'worker.handoff':
+      case 'worker.daemon.settings':
+      case 'worker.daemon.prompt_reply':
+      case 'worker.daemon.queue':
+      case 'worker.daemon.context':
+      case 'worker.daemon.compact':
+      case 'worker.daemon.rewind_info':
+      case 'worker.daemon.rewind':
+      case 'worker.daemon.mcp_list':
+      case 'worker.daemon.mcp_toggle':
+      case 'worker.daemon.mcp_tools':
+      case 'worker.daemon.mcp_tool_toggle':
+      case 'worker.daemon.mcp_auth':
+      case 'worker.daemon.mcp_manage':
+      case 'worker.daemon.skills_list':
+      case 'worker.daemon.skill_toggle':
+      case 'worker.daemon.commands_list':
+      case 'worker.daemon.rename':
+      case 'worker.daemon.kill_bg':
+      case 'worker.daemon.retry_setup':
       case 'term.input':
       case 'term.resize':
         return handlers.workers(action, msg);

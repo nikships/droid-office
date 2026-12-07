@@ -5,11 +5,13 @@
 // (src/server/thread-live.ts) and pushed as `thread.live`. Pure ES2022: the server and both clients
 // read the same shapes, and the screen readers here are checked against real Droid screens.
 
+import type { DaemonBackgroundProcess, DaemonContextUsage, DaemonMcpSummary, DaemonQueueState, DaemonSetupState, ThreadInteractivePrompt, WorkerRuntime } from './daemon.js';
+
 /** Factory's droidStatusIndicator states. */
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 
-/** Droid's daemon `DroidWorkingState`, as near as the terminal shows it. */
-export type ThreadLiveWorking = 'idle' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation';
+/** Droid's daemon `DroidWorkingState`, as near as the terminal or daemon shows it. */
+export type ThreadLiveWorking = 'idle' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'authenticating';
 
 export interface ThreadLiveTool {
   /** The canonical entry (`tool:<tool_use_id>`), when the call is in the conversation file. */
@@ -38,6 +40,8 @@ export interface ThreadLiveStream {
   kind: 'thinking' | 'text';
   text: string;
   since: number;
+  /** Canonical message id when known (daemon streaming). */
+  messageId?: string;
 }
 
 /** Droid's side chat (/btw), while it is open in the terminal. */
@@ -49,6 +53,8 @@ export interface ThreadLiveSide {
 export interface ThreadLive {
   rev: number;
   at: number;
+  /** Present on local agent workers: 'daemon' (default), 'pty', or transitional handoff states. */
+  runtime?: WorkerRuntime;
   status: ThreadLiveStatus;
   working: ThreadLiveWorking;
   label?: string;
@@ -59,6 +65,18 @@ export interface ThreadLive {
   tools: ThreadLiveTool[];
   waiting?: { kind: 'permission' | 'question' | 'spec' | 'other'; toolId?: string };
   settings?: ThreadSessionSettings;
+  /** Token usage and context window budget pushed from the daemon. */
+  context?: DaemonContextUsage;
+  /** Native daemon steering and queued messages (each carries its daemon `requestId`). */
+  queue?: DaemonQueueState;
+  /** Structured interactive RPC prompt currently awaiting a reply (`daemon.ask_user`, `ExitSpecMode`, `daemon.pick_options`, `daemon.request_permission`). */
+  prompt?: ThreadInteractivePrompt;
+  /** Compact MCP server health counts for the Thread header pill. */
+  mcpSummary?: DaemonMcpSummary;
+  /** Worktree setup progress while running or after a failure (daemon-first workers). */
+  setup?: DaemonSetupState;
+  /** Long-running background shell processes tracked by the daemon session. */
+  backgroundProcesses?: DaemonBackgroundProcess[];
   /** A rewind the office is driving in the terminal (worker.rewind), until it ends. */
   rewind?: { entryId: string; since: number };
   side?: ThreadLiveSide;
@@ -69,7 +87,7 @@ export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadL
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
   if (working === 'streaming_assistant_message') return 'responding';
   if (working === 'compacting_conversation') return 'compacting';
-  if (working === 'thinking' || working === 'executing_tool') return 'pondering';
+  if (working === 'thinking' || working === 'executing_tool' || working === 'authenticating') return 'pondering';
   return 'idle';
 }
 

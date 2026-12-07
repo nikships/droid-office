@@ -243,3 +243,145 @@ internal fun Modifier.luminousComposerShell(
             )
         }
 }
+
+/**
+ * Shared Luminous Design Language surface styling for Native Thread View cards, dialogs, pills,
+ * and sheets across all 8 artwork themes. When Original/OG (`Palette.artwork == null`) is active,
+ * falls back cleanly to standard [ThreadPalette] / [Palette] hairline surfaces with zero glow.
+ */
+internal fun Modifier.luminousSurfaceCard(
+    palette: LuminousComposerPalette?,
+    cornerRadius: Dp = 14.dp,
+    emphasized: Boolean = false,
+    accentOverride: Color? = null,
+    ogFill: Color = ai.factory.droidoffice.ui.theme.ThreadPalette.Surface,
+    ogBorder: Color = ai.factory.droidoffice.ui.theme.ThreadPalette.BorderStrong,
+): Modifier {
+    if (palette == null) {
+        return this.drawBehind {
+            val r = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+            drawRoundRect(color = ogFill, cornerRadius = r)
+            val stroke = 1.dp.toPx()
+            val half = stroke * 0.5f
+            drawRoundRect(
+                color = accentOverride?.copy(alpha = 0.45f) ?: ogBorder,
+                topLeft = Offset(half, half),
+                size = Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius((cornerRadius.toPx() - half).coerceAtLeast(0f)),
+                style = Stroke(width = stroke),
+            )
+        }
+    }
+    return this.drawBehind {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@drawBehind
+        val radiusPx = cornerRadius.toPx()
+        val cr = CornerRadius(radiusPx, radiusPx)
+        val primary = accentOverride ?: palette.core
+        val secondary = accentOverride ?: palette.accent2
+
+        // Soft feathered volumetric outer glow (kept tight so cards sit cleanly in lists & sheets)
+        val bloomBrush = Brush.linearGradient(
+            colors = if (accentOverride != null) {
+                listOf(accentOverride.copy(alpha = 0.45f), palette.hi.copy(alpha = 0.35f), accentOverride.copy(alpha = 0.3f))
+            } else {
+                palette.bloomStops
+            },
+            start = Offset.Zero,
+            end = Offset(w, h * 0.6f),
+        )
+        val glowStrength = if (emphasized) 0.48f else 0.24f
+        val rings = floatArrayOf(3f, 7f)
+        val weights = floatArrayOf(0.28f, 0.12f)
+        for (i in rings.indices) {
+            val strokePx = rings[i].dp.toPx()
+            val pad = strokePx * 0.3f
+            drawRoundRect(
+                brush = bloomBrush,
+                topLeft = Offset(-pad, -pad),
+                size = Size(w + pad * 2f, h + pad * 2f),
+                cornerRadius = CornerRadius(radiusPx + pad, radiusPx + pad),
+                style = Stroke(width = strokePx),
+                alpha = (glowStrength * weights[i]).coerceIn(0f, 1f),
+            )
+        }
+
+        // Layered translucent deep surface
+        drawRoundRect(
+            color = palette.surface.copy(alpha = if (emphasized) 0.94f else 0.88f),
+            cornerRadius = cr,
+        )
+
+        // Hue-shifted dual radial inner washes (light-driven depth)
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(primary.copy(alpha = if (emphasized) 0.12f else 0.075f), Color.Transparent),
+                center = Offset(w * 0.14f, 0f),
+                radius = maxOf(w * 0.65f, h * 1.1f),
+            ),
+            cornerRadius = cr,
+        )
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(secondary.copy(alpha = if (emphasized) 0.10f else 0.06f), Color.Transparent),
+                center = Offset(w * 0.86f, h),
+                radius = maxOf(w * 0.55f, h * 1.0f),
+            ),
+            cornerRadius = cr,
+        )
+
+        // Subtle top specular inset highlight
+        val inset = 1.dp.toPx()
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0f to palette.incandescent.copy(alpha = if (emphasized) 0.16f else 0.10f),
+                0.35f to Color.Transparent,
+                startY = 0f,
+                endY = h,
+            ),
+            topLeft = Offset(inset, inset),
+            size = Size((w - inset * 2f).coerceAtLeast(0f), (h - inset * 2f).coerceAtLeast(0f)),
+            cornerRadius = CornerRadius((radiusPx - inset).coerceAtLeast(0f)),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        // Crisp spectral perimeter rim
+        val rimBrush = Brush.linearGradient(
+            colors = if (accentOverride != null) {
+                listOf(accentOverride.copy(alpha = 0.72f), palette.hi.copy(alpha = 0.72f), accentOverride.copy(alpha = 0.5f))
+            } else {
+                palette.rimStops
+            },
+            start = Offset.Zero,
+            end = Offset(w, h * 0.45f),
+        )
+        val strokePx = if (emphasized) 1.35.dp.toPx() else 1.dp.toPx()
+        val half = strokePx * 0.5f
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = Offset(half, half),
+            size = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f)),
+            cornerRadius = CornerRadius((radiusPx - half).coerceAtLeast(0f)),
+            style = Stroke(width = strokePx),
+            alpha = if (emphasized) 0.86f else 0.46f,
+        )
+    }
+}
+
+/** ModalBottomSheet / AlertDialog container color honoring each theme's luminous surface, or clean OG surface. */
+internal fun luminousSheetContainer(palette: LuminousComposerPalette?): Color =
+    palette?.surface?.copy(alpha = 0.97f) ?: ai.factory.droidoffice.ui.theme.Palette.Surface
+
+/** Luminous primary action fill brush across all 8 themes; solid Accent on Original/OG. */
+internal fun luminousPrimaryBrush(palette: LuminousComposerPalette?): Brush =
+    if (palette != null) {
+        Brush.linearGradient(listOf(palette.core, palette.mid, palette.hi))
+    } else {
+        Brush.linearGradient(listOf(ai.factory.droidoffice.ui.theme.Palette.Accent, ai.factory.droidoffice.ui.theme.Palette.Accent))
+    }
+
+/** Readable ink over [luminousPrimaryBrush]. */
+internal fun luminousPrimaryInk(palette: LuminousComposerPalette?): Color =
+    if (palette != null) luminousContrastInk(palette.surface, palette.core)
+    else luminousContrastInk(ai.factory.droidoffice.ui.theme.Palette.Bg, ai.factory.droidoffice.ui.theme.Palette.Accent)

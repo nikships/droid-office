@@ -2,6 +2,7 @@ import { PROMPT_MAX } from '../../../shared/prompts';
 import { canQueueSlash, nativeCopy, nativeLimits, slashOf, slashRefusal } from '../../../shared/slash-commands';
 import { isAsleep, isBusy } from '../../../shared/status';
 import { threadPrompts } from '../../../shared/thread-turns';
+import { isDaemonRuntime, isHandingOff } from '../../daemon-rpc';
 import type { Net } from '../../net';
 import { recallPrompt } from '../../prompt-recall';
 import { store } from '../../state';
@@ -11,13 +12,17 @@ import { icon } from '../icons';
 import { promptImages } from '../images';
 import { insertQuote } from '../thread-compose';
 import { attachQuoteReply } from '../thread-md-quote';
-import { mountThreadSettings } from '../thread-settings';
+import type { DaemonControlsController } from './controls';
 import { mountQueuePanel } from './queue-panel';
 import type { ThreadContext } from './types';
 
 export interface ComposerDeps {
   net: Net;
   ctx: ThreadContext;
+  daemonControls: DaemonControlsController;
+  isPromptShowing: () => boolean;
+  openMcp: (tab?: 'mcp' | 'skills') => void;
+  openContext: () => void;
   sidePanel: HTMLElement;
   isSideOpen: () => boolean;
   closeSide: () => Promise<void>;
@@ -133,11 +138,42 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     file.value = '';
   });
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
-  const settingsUi = mountThreadSettings();
   const paintSettings = () => {
+    deps.daemonControls.paint();
+  };
+
+  let daemonCmdsWorker = '';
+  let daemonCmdsAt = 0;
+  let daemonCmdsInFlight = false;
+  const loadSlashCommands = () => {
     const worker = ctx.worker();
-    const agent = worker.kind === 'agent';
-    settingsUi.paint(ctx.liveView()?.settings, agent ? (worker.activeModel ?? worker.model) : undefined, agent ? (worker.activeEffort ?? worker.effort) : undefined);
+    if (!isDaemonRuntime(worker)) {
+      assist.setDaemonCommands(undefined);
+      assist.loadSlash();
+      return;
+    }
+    if (!ctx.connected() || ctx.disposed()) return;
+    if (daemonCmdsWorker === worker.id && Date.now() - daemonCmdsAt < 60_000) return;
+    if (daemonCmdsInFlight) return;
+    daemonCmdsInFlight = true;
+    const requestedFor = worker.id;
+    void net
+      .requestDaemon({ t: 'worker.daemon.commands_list', workerId: requestedFor }, 'worker.daemon.commands_list')
+      .then((res) => {
+        daemonCmdsInFlight = false;
+        if (ctx.disposed() || ctx.worker().id !== requestedFor) return;
+        if ('commands' in res && Array.isArray(res.commands)) {
+          daemonCmdsWorker = requestedFor;
+          daemonCmdsAt = Date.now();
+          assist.setDaemonCommands(res.commands);
+        } else {
+          assist.setDaemonCommands(undefined);
+          assist.loadSlash();
+        }
+      })
+      .catch(() => {
+        daemonCmdsInFlight = false;
+      });
   };
 
   // While a turn runs, Send steers it (Droid reads the message now) and Queue holds it for after the turn.
@@ -146,7 +182,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const send = h('button.btn.sm.accent.wt-send', { type: 'submit' }, sendLabel, icon('arrowUp', 15));
   const stop = h('button.btn.sm.wt-stop', { type: 'button', 'aria-label': 'Stop turn', title: 'Cancel  Esc', onclick: () => stopTurn() }, h('span.wt-stop-symbol', { 'aria-hidden': true }), h('span.wt-stop-label', {}, 'Stop'));
   const hint = h('span.wt-send-hint');
-  const box = h('div.wt-compose-box', {}, images.element, pasteChips, input, h('div.wt-compose-bar', {}, attach, ...settingsUi.chips, hint, h('div.wt-send-buttons', {}, stop, queue, send)));
+  const box = h('div.wt-compose-box', {}, images.element, pasteChips, input, h('div.wt-compose-bar', {}, attach, ...deps.daemonControls.composerChips, hint, h('div.wt-send-buttons', {}, stop, queue, send)));
   box.addEventListener('click', (event) => {
     if (!input.disabled && event.target instanceof Element && !event.target.closest('button, .pimgs, textarea')) input.focus();
   });
@@ -179,7 +215,29 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       deps.updateControls();
       return;
     }
-    const dialog = !ctx.cloud && ctx.opts.noTerminal && !queueSend ? slashOf(text)?.command : undefined;
+    const daemon = isDaemonRuntime(worker);
+    if (live && daemon) {
+      const cmdName = text.trim().toLowerCase();
+      if (cmdName === '/mcp' || cmdName === '/connectors') {
+        deps.openMcp('mcp');
+        clearDraft();
+        deps.updateControls();
+        return;
+      }
+      if (cmdName === '/skills') {
+        deps.openMcp('skills');
+        clearDraft();
+        deps.updateControls();
+        return;
+      }
+      if (cmdName === '/context') {
+        deps.openContext();
+        clearDraft();
+        deps.updateControls();
+        return;
+      }
+    }
+    const dialog = !ctx.cloud && !daemon && ctx.opts.noTerminal && !queueSend ? slashOf(text)?.command : undefined;
     const refused = ctx.cloud
       ? undefined
       : dialog?.kind === 'tty'
@@ -228,14 +286,14 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     }
     ctx.setError(result ?? '');
     deps.updateControls();
-    // Droid answers most of its slash commands with a dialog, which only its terminal shows.
-    if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
+    // Droid answers most of its slash commands with a dialog, which only its terminal shows (PTY mode only).
+    if (!result && !ctx.cloud && !isDaemonRuntime(current) && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
     else restoreFocus();
   };
 
   const stopTurn = () => {
     if (stop.disabled) return;
-    if (ctx.cloud || ctx.opts.interrupt) {
+    if (ctx.cloud || ctx.opts.interrupt || isDaemonRuntime(ctx.worker())) {
       stopping = true;
       deps.updateControls();
       void ctx.opts.send({ t: 'worker.interrupt', workerId: ctx.worker().id }).then((why) => {
@@ -288,8 +346,10 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const worker = ctx.worker();
     const broken = worker.cloud?.error;
     const blocked = ctx.opts.blocked?.();
-    const allowed = !ctx.readOnly && ctx.active() && ctx.connected() && !ctx.disposed() && (ctx.opts.promptWakes || !isAsleep(worker.status)) && !worker.lost && !broken && !blocked;
-    const waiting = worker.status === 'needs_input';
+    const handingOff = isHandingOff(worker);
+    const promptShowing = deps.isPromptShowing();
+    const allowed = !ctx.readOnly && ctx.active() && ctx.connected() && !ctx.disposed() && (ctx.opts.promptWakes || !isAsleep(worker.status)) && !worker.lost && !broken && !blocked && !handingOff;
+    const waiting = worker.status === 'needs_input' || promptShowing;
     form.hidden = ctx.readOnly || waiting || !!blocked;
     input.disabled = !allowed || waiting;
     input.readOnly = sending;
@@ -333,6 +393,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     send.setAttribute('aria-label', busy || sending ? label : 'Send message');
     send.title = busy ? (ctx.cloud ? `Sent to ${worker.name} once this turn is over` : `Steer ${worker.name} at its next step  ⏎`) : 'Send ⏎';
     const placeholder = () => {
+      if (handingOff) return 'Switching runtime…';
       if (broken) return `${worker.name} can’t take messages`;
       if (waiting) return 'Respond to the questionnaire above...';
       if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
@@ -354,8 +415,13 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     paintQueue: queuePanel.paint,
     paintSettings,
     paintSlash: () => assist.paintSlash(),
-    syncScope: () => assist.syncScope(),
-    loadSlash: () => assist.loadSlash(),
+    syncScope: () => {
+      daemonCmdsWorker = '';
+      daemonCmdsAt = 0;
+      assist.syncScope();
+      loadSlashCommands();
+    },
+    loadSlash: () => loadSlashCommands(),
     setDraft: (text, focus = false) => {
       input.value = text;
       edited();

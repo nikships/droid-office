@@ -1,6 +1,8 @@
 import { thinkingSeconds } from '../../../shared/thread-status';
 import { h } from '../dom';
+import { threadFileImageUrl } from '../file-preview';
 import { setDisclosureOpen } from '../thread-diff-view';
+import { threadMarkdown } from '../thread-markdown';
 import { chevron } from './row-renderer';
 import type { ThreadContext } from './types';
 
@@ -39,8 +41,17 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
           return `pending:${identity}:${occurrence}`;
         })
       : [];
-    const structureKey = JSON.stringify([showStream ? stream?.since : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden, folded]);
-    const textKey = showStream && stream ? stream.text : '';
+    const structureKey = JSON.stringify([showStream ? [stream?.kind, stream?.since, stream?.messageId] : undefined, shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]), thinkingHidden, folded]);
+    const textKey = showStream && stream ? `${stream.kind}:${stream.text}` : '';
+    const renderLiveMarkdown = (textVal: string, msgId: string) => {
+      const author = ctx.worker();
+      return threadMarkdown(textVal, {
+        key: `live:${msgId}`,
+        streaming: true,
+        onOpenPath: ctx.onOpenPathFor(author),
+        ...(ctx.canOpenFiles(author) ? { imageUrl: (path: string) => threadFileImageUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }) } : {}),
+      });
+    };
     if (streamNode.dataset.liveStructure !== structureKey) {
       streamNode.dataset.liveStructure = structureKey;
       const existing = shared ? new Map([...streamNode.children].map((node) => [(node as HTMLElement).dataset.liveKey, node as HTMLElement])) : undefined;
@@ -53,15 +64,19 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
         children.push(node);
       };
       if (showStream && stream) {
-        const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
-        keepLive(`thinking:${stream.since}:${thinkingHidden}:${folded}`, () =>
-          h(
-            'details.wt-thinking.wt-live-thinking',
-            { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
-            h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
-            thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
-          ),
-        );
+        if (stream.kind === 'text') {
+          keepLive(`text:${stream.messageId ?? stream.since}`, () => h('div.wt-live-text', {}, renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since))));
+        } else {
+          const time = h('span.wt-live-time.wt-thought-duration', { 'data-since': stream.since }, `for ${thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - stream.since)}`);
+          keepLive(`thinking:${stream.since}:${thinkingHidden}:${folded}`, () =>
+            h(
+              'details.wt-thinking.wt-live-thinking',
+              { open: !thinkingHidden && !folded && !ctx.opts.sharedView, class: thinkingHidden ? 'is-textless' : '' },
+              h('summary', {}, h('span.wt-thought-label.wt-shimmer', {}, 'Thinking'), time, chevron()),
+              thinkingHidden ? null : h('div.wt-thinking-text', {}, stream.text),
+            ),
+          );
+        }
       }
       for (const [i, tool] of pendingTools.entries()) {
         const line = [h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-live-tool-name', {}, tool.name), h('span.wt-live-time', { 'data-since': tool.startedAt }, thinkingSeconds(Date.now() - (liveView?.skew ?? 0) - tool.startedAt))];
@@ -97,8 +112,13 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     }
     if (streamNode.dataset.liveText !== textKey && showStream && stream) {
       streamNode.dataset.liveText = textKey;
-      const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
-      if (body) body.textContent = stream.text;
+      if (stream.kind === 'text') {
+        const textWrap = streamNode.querySelector<HTMLElement>('.wt-live-text');
+        if (textWrap) textWrap.replaceChildren(renderLiveMarkdown(stream.text, stream.messageId ?? String(stream.since)));
+      } else {
+        const body = streamNode.querySelector<HTMLElement>('.wt-thinking-text');
+        if (body) body.textContent = stream.text;
+      }
     }
     if (shared) {
       streamNode.querySelectorAll('.wt-pending-tool').forEach((node, i) => {
