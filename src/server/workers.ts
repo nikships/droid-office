@@ -753,8 +753,10 @@ export class WorkerManager {
     if (w.daemonSession) return w.daemonSession.threadLive();
     if (w.setupRunner) {
       const setup = w.setupRunner.state();
+      const rev = Math.max(w.liveRev + 1, setup.lines.length + (setup.running ? 1 : 2));
+      w.liveRev = rev;
       return {
-        rev: setup.lines.length + (setup.running ? 1 : 2),
+        rev,
         at: Date.now(),
         runtime: w.info.runtime,
         status: setup.running ? 'pondering' : 'idle',
@@ -765,8 +767,10 @@ export class WorkerManager {
       };
     }
     if (w.setupFailed && w.setupPlan) {
+      const rev = Math.max(w.liveRev + 1, 1);
+      w.liveRev = rev;
       return {
-        rev: 1,
+        rev,
         at: Date.now(),
         runtime: w.info.runtime,
         status: 'idle',
@@ -776,6 +780,17 @@ export class WorkerManager {
       };
     }
     return undefined;
+  }
+
+  /** Highest monotonic `thread.live.rev` observed for `id` across runtime switches. */
+  liveRev(id: string): number {
+    return this.workers.get(id)?.liveRev ?? 0;
+  }
+
+  /** Records the latest `thread.live.rev` produced by either `DaemonSessionRuntime` or `ThreadLiveTracker`. */
+  noteLiveRev(id: string, rev: number): void {
+    const w = this.workers.get(id);
+    if (w && rev > w.liveRev) w.liveRev = rev;
   }
 
   /** Live bidirectional handoff between `daemon` and interactive `pty`. */
@@ -1103,6 +1118,8 @@ export class WorkerManager {
       worker: w,
       sessionId,
       initial,
+      initialRev: w.liveRev,
+      onRev: (rev) => this.noteLiveRev(w.info.id, rev),
       callbacks: {
         emitUpdate: (worker) => this.emitUpdate(worker),
         setStatus: (worker, status) => this.turns.setStatus(worker, status),

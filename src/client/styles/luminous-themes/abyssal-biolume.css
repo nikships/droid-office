@@ -1,5 +1,6 @@
 /* Abyssal (abyssal-biolume): deep-trench bioluminescent teal shifting through electric cyan and ice sky into violet. */
-.themed[data-theme="abyssal-biolume"] .wt-compose-shell {
+.themed[data-theme="abyssal-biolume"] .wt-compose-shell,
+.themed[data-theme="abyssal-biolume"] .wt-prompt-card-shell {
   --th-lumen-rim-gradient: linear-gradient(
     105deg,
     rgba(14, 143, 152, 0.58) 0%,

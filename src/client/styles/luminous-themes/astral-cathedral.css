@@ -1,5 +1,6 @@
 /* Astral Cathedral (astral-cathedral): amethyst chapel vaults and floating monoliths tipped with sacred altar gold, refracting through rose-champagne into radiant lavender-lilac. */
-.themed[data-theme="astral-cathedral"] .wt-compose-shell {
+.themed[data-theme="astral-cathedral"] .wt-compose-shell,
+.themed[data-theme="astral-cathedral"] .wt-prompt-card-shell {
   --th-lumen-rim-gradient: linear-gradient(
     108deg,
     rgba(133, 97, 162, 0.54) 0%,
@@ -26,13 +27,15 @@
     radial-gradient(58% 108% at 86% 100%, rgba(204, 159, 255, 0.085), transparent 60%);
 }
 
-.themed[data-theme="astral-cathedral"] .wt-compose-box {
+.themed[data-theme="astral-cathedral"] .wt-compose-box,
+.themed[data-theme="astral-cathedral"] .wt-prompt-card {
   box-shadow:
     inset 0 1px 0 rgba(255, 245, 225, 0.13),
     0 14px 36px rgba(4, 2, 10, 0.56);
 }
 
-.themed[data-theme="astral-cathedral"] .wt-compose-bar .wt-send.accent {
+.themed[data-theme="astral-cathedral"] .wt-compose-bar .wt-send.accent,
+.themed[data-theme="astral-cathedral"] .wt-prompt-submit.accent:not(:disabled) {
   background: linear-gradient(128deg, #f0cb91 0%, #f7b6a2 52%, #ffc0dc 100%);
   box-shadow:
     0 0 22px rgba(240, 203, 145, 0.42),

@@ -102,12 +102,15 @@ export class ThreadLiveTracker {
   }
 
   /** `entries` are the conversation's newest canonical rows; `file` its conversation file. */
-  async compute(workerId: string, inputs: ThreadLiveInputs, entries: readonly ThreadEntry[], file?: string): Promise<ThreadLiveResult> {
+  async compute(workerId: string, inputs: ThreadLiveInputs, entries: readonly ThreadEntry[], file?: string, minRev?: number): Promise<ThreadLiveResult> {
     const now = this.now();
     let state = this.workers.get(workerId);
     if (!state || state.sessionId !== inputs.sessionId) {
-      state = { sessionId: inputs.sessionId, rev: state?.rev ?? 0, working: 'idle', phaseSince: now };
+      state = { sessionId: inputs.sessionId, rev: Math.max(state?.rev ?? 0, minRev ?? 0), working: 'idle', phaseSince: now };
       this.workers.set(workerId, state);
+    } else if (minRev !== undefined && minRev > state.rev) {
+      state.rev = minRev;
+      state.digest = undefined;
     }
     const screen = inputs.screen ? readLiveScreen(inputs.screen) : undefined;
     const busy = !inputs.rewind && (inputs.status === 'working' || inputs.status === 'starting' || inputs.status === 'needs_input');

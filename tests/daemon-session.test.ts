@@ -1072,3 +1072,60 @@ test('DaemonSessionRuntime gates handleReconnected and discards old-session load
   assert.deepEqual(loadCalls, ['sid-fork-clean'], 'gated reconnect discards stale sid-old load after rewind switched sessions');
   rt.detach();
 });
+
+test('DaemonSessionRuntime seeds rev past initialRev and updates onRev across handoffs', () => {
+  const seenRevs: number[] = [];
+  const listenerMap = new Map<string, DaemonSessionListener>();
+  const fakeDaemon = {
+    registerSession(sid: string, listener: DaemonSessionListener) {
+      listenerMap.set(sid, listener);
+    },
+    unregisterSession(sid: string) {
+      listenerMap.delete(sid);
+    },
+    async closeSession() {},
+    async loadSession() {
+      throw new Error('unused');
+    },
+    async listMcpServers() {
+      return { servers: [] };
+    },
+    async getContextBreakdown() {
+      return { modelId: 'claude-haiku-5-5', totalTokens: 0, contextWindow: 200_000, freeTokens: 200_000, categories: [] };
+    },
+  } as unknown as LocalDaemon;
+
+  const worker = makeWorker('w-rev');
+  const rt = new DaemonSessionRuntime({
+    worker,
+    daemon: fakeDaemon,
+    sessionId: 'sid-rev',
+    initialRev: 41,
+    onRev: (r) => seenRevs.push(r),
+    callbacks: {
+      emitUpdate() {},
+      setStatus(w, s) {
+        w.info.status = s;
+      },
+      emitScreen() {},
+      emitThreadLive() {},
+      persist() {},
+      async syncBranch() {},
+      mcpConfig: () => undefined,
+      denyTask: () => true,
+      cwd: () => '/tmp/project',
+    },
+  });
+
+  const initial = rt.threadLive();
+  assert.equal(initial.rev, 42, 'reattached runtime starts strictly above prior worker liveRev');
+  listenerMap.get('sid-rev')!.onAskUser?.('req-ask-1', {
+    toolCallId: 'call-ask-1',
+    questions: [{ question: 'Pick one?', options: ['A', 'B'] }],
+  });
+  const afterAsk = rt.threadLive();
+  assert.equal(afterAsk.rev, 43);
+  assert.equal(afterAsk.prompt?.kind, 'ask_user');
+  assert.deepEqual(seenRevs, [42, 43]);
+  rt.detach();
+});

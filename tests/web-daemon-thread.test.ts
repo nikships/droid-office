@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import {
   contextBreakdownSegments,
@@ -19,7 +19,12 @@ import {
   mcpSummaryTone,
   safeExternalUrl,
 } from '../src/client/daemon-rpc.js';
-import { liveFrom } from '../src/client/ui/thread-live-view.js';
+import { liveFrom, type LiveView } from '../src/client/ui/thread-live-view.js';
+import { mountPromptCard } from '../src/client/ui/worker-thread/prompt-card.js';
+import type { ThreadContext } from '../src/client/ui/worker-thread/types.js';
+import type { Net } from '../src/client/net.js';
+import type { WorkerInfo } from '../src/shared/protocol.js';
+import type { ThreadInteractivePrompt } from '../src/shared/daemon.js';
 
 test('runtime & local agent predicates distinguish daemon, pty, handoff, cloud, ssh, shell, remote', () => {
   assert.equal(isDaemonRuntime({ runtime: 'daemon' }), true);
@@ -188,4 +193,297 @@ test('liveFrom parses full daemon thread.live frames including text stream, cont
   // PTY text stream without messageId is ignored, while thinking stream is accepted
   const ptyText = liveFrom({ t: 'thread.live', workerId: 'w1', sessionId: 's1', live: { rev: 5, at: 1_200, runtime: 'pty', status: 'working', stream: { kind: 'text', text: 'scraped', since: 1_100 } } }, 'w1', 's1', parsed);
   assert.equal(ptyText?.stream, undefined);
+});
+
+test('liveFrom accepts rev restarts after runtime handoffs or forceRev while dropping stale same-runtime frames', () => {
+  const daemonRev20 = liveFrom(
+    {
+      t: 'thread.live',
+      workerId: 'w1',
+      sessionId: 's1',
+      live: { rev: 20, at: 1000, runtime: 'daemon', status: 'idle', working: 'idle' },
+    },
+    'w1',
+    's1',
+    undefined,
+  );
+  assert.equal(daemonRev20?.rev, 20);
+
+  // Stale same-runtime frame is still dropped
+  assert.equal(liveFrom({ t: 'thread.live', workerId: 'w1', sessionId: 's1', live: { rev: 19, at: 1001, runtime: 'daemon', status: 'idle' } }, 'w1', 's1', daemonRev20), undefined);
+
+  // Transition daemon -> pty with lower rev is accepted immediately
+  const ptyRev1 = liveFrom({ t: 'thread.live', workerId: 'w1', sessionId: 's1', live: { rev: 1, at: 1002, runtime: 'pty', status: 'idle' } }, 'w1', 's1', daemonRev20);
+  assert.equal(ptyRev1?.runtime, 'pty');
+  assert.equal(ptyRev1?.rev, 1);
+
+  // Returning to daemon with forceRev accepts lower rev after reconnect/handoff
+  const daemonAsk = liveFrom(
+    {
+      t: 'thread.live',
+      workerId: 'w1',
+      sessionId: 's1',
+      live: {
+        rev: 1,
+        at: 1003,
+        runtime: 'daemon',
+        status: 'waiting',
+        working: 'waiting_for_tool_confirmation',
+        prompt: {
+          kind: 'ask_user',
+          requestId: 'req-handoff-1',
+          questions: [{ index: 0, question: 'Still works after handoff?', options: ['Yes', 'No'] }],
+        },
+      },
+    },
+    'w1',
+    's1',
+    daemonRev20,
+    1003,
+    { forceRev: true },
+  );
+  assert.equal(daemonAsk?.prompt?.kind, 'ask_user');
+  assert.equal(daemonAsk?.prompt?.requestId, 'req-handoff-1');
+});
+
+class PromptFakeEl {
+  tagName: string;
+  className = '';
+  hidden = false;
+  disabled = false;
+  value = '';
+  innerHTML = '';
+  scrollTop = 0;
+  title = '';
+  attrs = new Map<string, string>();
+  props = new Map<string, string>();
+  listeners = new Map<string, Array<(ev: unknown) => void>>();
+  children: (PromptFakeEl | string)[] = [];
+  style: Record<string, unknown>;
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+    this.style = {
+      width: '',
+      setProperty: (k: string, v: string) => this.props.set(k, v),
+      getPropertyValue: (k: string) => this.props.get(k) ?? '',
+    };
+  }
+
+  get classList() {
+    const read = () => this.className.split(/\s+/).filter(Boolean);
+    return {
+      contains: (tok: string) => read().includes(tok),
+      add: (...toks: string[]) => {
+        const set = new Set(read());
+        for (const tok of toks) if (tok) set.add(tok);
+        this.className = [...set].join(' ');
+      },
+      remove: (...toks: string[]) => {
+        const drop = new Set(toks);
+        this.className = read()
+          .filter((tok) => !drop.has(tok))
+          .join(' ');
+      },
+      toggle: (tok: string, force?: boolean) => {
+        const set = new Set(read());
+        const on = force === undefined ? !set.has(tok) : force;
+        if (on) set.add(tok);
+        else set.delete(tok);
+        this.className = [...set].join(' ');
+        return on;
+      },
+    };
+  }
+
+  setAttribute(k: string, v: string) {
+    if (k === 'class') this.className = v;
+    else if (k === 'hidden') this.hidden = v === '' || v === 'true';
+    else if (k === 'disabled') this.disabled = v === '' || v === 'true';
+    else if (k === 'value') this.value = v;
+    else if (k === 'title') this.title = v;
+    this.attrs.set(k, v);
+  }
+
+  getAttribute(k: string): string | null {
+    if (k === 'class') return this.className || null;
+    if (k === 'value') return this.value;
+    return this.attrs.get(k) ?? null;
+  }
+
+  addEventListener(type: string, fn: (ev: unknown) => void) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  click() {
+    if (this.disabled || this.hidden) return;
+    for (const fn of this.listeners.get('click') ?? []) fn({ type: 'click', target: this });
+  }
+
+  inputText(val: string) {
+    this.value = val;
+    for (const fn of this.listeners.get('input') ?? []) fn({ type: 'input', target: this });
+  }
+
+  append(...nodes: (PromptFakeEl | string)[]) {
+    this.children.push(...nodes);
+  }
+
+  replaceChildren(...nodes: (PromptFakeEl | string)[]) {
+    this.children = [...nodes];
+  }
+
+  get textContent(): string {
+    return this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join('');
+  }
+
+  set textContent(v: string) {
+    this.children = v ? [v] : [];
+  }
+
+  findAll(pred: (el: PromptFakeEl) => boolean): PromptFakeEl[] {
+    const out: PromptFakeEl[] = [];
+    if (pred(this)) out.push(this);
+    for (const c of this.children) if (c instanceof PromptFakeEl) out.push(...c.findAll(pred));
+    return out;
+  }
+
+  querySelector(selector: string): PromptFakeEl | null {
+    const cls = selector.startsWith('.') ? selector.slice(1) : '';
+    return this.findAll((el) => (cls ? el.classList.contains(cls) : el.tagName.toLowerCase() === selector.toLowerCase()))[0] ?? null;
+  }
+
+  byClass(cls: string): PromptFakeEl[] {
+    return this.findAll((el) => el.classList.contains(cls));
+  }
+}
+
+function installPromptFakeDom(t: TestContext): void {
+  const prevNode = Object.getOwnPropertyDescriptor(globalThis, 'Node');
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'Node', { configurable: true, value: PromptFakeEl });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement: (tag: string) => new PromptFakeEl(tag),
+      createElementNS: (_ns: string, tag: string) => new PromptFakeEl(tag),
+    },
+  });
+  t.after(() => {
+    if (prevNode) Object.defineProperty(globalThis, 'Node', prevNode);
+    else Reflect.deleteProperty(globalThis, 'Node');
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+}
+
+test('mountPromptCard renders multi-question AskUser sequentially, navigates steps, submits answers, and hides outside daemon runtime', async (t) => {
+  installPromptFakeDom(t);
+
+  const requests: unknown[] = [];
+  const fakeNet = {
+    async request(msg: unknown) {
+      requests.push(msg);
+      return { ok: true };
+    },
+  } as unknown as Net;
+
+  let worker: WorkerInfo = {
+    id: 'w-1',
+    name: 'Pixel',
+    kind: 'agent',
+    runtime: 'daemon',
+    deskId: 'desk-1',
+    color: '#ff803b',
+    status: 'needs_input',
+    cols: 120,
+    rows: 40,
+  };
+
+  const askPrompt: ThreadInteractivePrompt = {
+    kind: 'ask_user',
+    requestId: 'req-seq-1',
+    questions: [
+      { index: 0, topic: 'Core', question: 'What does an owner do?', options: ['Hire workers', 'Play ping pong'], multiSelect: false },
+      { index: 1, topic: 'Features', question: 'Pick features', options: ['Threads', 'Whiteboard'], multiSelect: true },
+    ],
+  };
+
+  let live: LiveView | undefined = {
+    rev: 1,
+    at: 1000,
+    skew: 0,
+    runtime: 'daemon',
+    status: 'waiting',
+    working: 'waiting_for_tool_confirmation',
+    tools: [],
+    prompt: askPrompt,
+  };
+
+  const ctx = {
+    readOnly: false,
+    worker: () => worker,
+    connected: () => true,
+    active: () => true,
+    liveView: () => live,
+  } as unknown as ThreadContext;
+
+  const ctrl = mountPromptCard({ net: fakeNet, ctx });
+  ctrl.paint();
+  assert.equal(ctrl.isShowing(), true);
+
+  const root = ctrl.element as unknown as PromptFakeEl;
+  // Only Question 1 is visible initially (sequential, not stacked list)
+  assert.equal(root.byClass('wt-q-stage').length, 1);
+  assert.equal(root.byClass('wt-prompt-q-text')[0]?.textContent, 'What does an owner do?');
+  assert.equal(root.byClass('wt-q-step').length, 2);
+  assert.equal(root.byClass('wt-prompt-count')[0]?.textContent, '1 of 2');
+  assert.equal(root.byClass('wt-prompt-answered-pill')[0]?.textContent, '0/2 answered');
+
+  // Answer Q1
+  root.byClass('wt-prompt-option')[0].click();
+  assert.equal(root.byClass('wt-prompt-answered-pill')[0]?.textContent, '1/2 answered');
+  assert.equal(root.byClass('wt-q-step')[0].classList.contains('is-answered'), true);
+
+  // Navigate to Q2 with Next
+  root.byClass('wt-prompt-next')[0].click();
+  assert.equal(root.byClass('wt-prompt-q-text')[0]?.textContent, 'Pick features');
+  assert.equal(root.byClass('wt-prompt-count')[0]?.textContent, '2 of 2');
+
+  // Multi-select + custom note on Q2
+  root.byClass('wt-prompt-option')[0].click();
+  root.byClass('wt-prompt-option')[1].click();
+  (root.byClass('wt-prompt-other')[0] as PromptFakeEl).inputText('Shortcuts');
+  assert.equal(root.byClass('wt-prompt-answered-pill')[0]?.textContent, 'Ready to submit');
+
+  // Submit all answers
+  root.byClass('wt-prompt-submit')[0].click();
+  await Promise.resolve();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0], {
+    t: 'worker.daemon.prompt_reply',
+    workerId: 'w-1',
+    promptRequestId: 'req-seq-1',
+    kind: 'ask_user',
+    payload: {
+      kind: 'ask_user',
+      answers: [
+        { index: 0, question: 'What does an owner do?', answer: 'Hire workers' },
+        { index: 1, question: 'Pick features', answer: 'Threads, Whiteboard, Shortcuts' },
+      ],
+    },
+  });
+
+  // Switching to PTY hides any stale prompt card immediately
+  worker = { ...worker, runtime: 'pty' };
+  ctrl.paint();
+  assert.equal(ctrl.isShowing(), false);
+
+  // Returning to daemon with a live prompt brings it right back
+  worker = { ...worker, runtime: 'daemon' };
+  live = { ...live, rev: 2 };
+  ctrl.paint();
+  assert.equal(ctrl.isShowing(), true);
 });

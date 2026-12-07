@@ -450,39 +450,70 @@
   display: none;
 }
 
+.wt-prompt-card-shell {
+  position: relative;
+  width: 100%;
+  max-width: var(--wt-measure, 760px);
+  margin: 0 auto;
+  border-radius: 22px;
+  isolation: isolate;
+}
+
 .wt-prompt-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg);
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: inherit;
   border: 1px solid var(--border-strong);
   background: var(--surface-raised);
-  max-height: min(56vh, 480px);
-  overflow-y: auto;
+  max-height: min(62dvh, 520px);
+  overflow: hidden;
+  outline: none;
 }
 
 .wt-prompt-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.wt-prompt-head-left,
+.wt-prompt-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 
 .wt-prompt-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
   background: var(--accent-muted);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 10.5px;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.wt-prompt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex-shrink: 0;
 }
 
 .wt-prompt-count,
@@ -497,84 +528,236 @@
   max-width: 100%;
 }
 
+.wt-prompt-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.wt-prompt-answered-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wt-prompt-answered-pill.is-complete {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--text);
+}
+
 .wt-prompt-context {
   margin: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: var(--surface);
   font-size: var(--text-small);
   color: var(--text-secondary);
   line-height: 1.5;
+  flex-shrink: 0;
 }
 
-.wt-prompt-questions {
+/* Sequential Multi-Question Stepper */
+.wt-q-stepper {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px;
+  flex-shrink: 0;
 }
 
-.wt-prompt-question {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-radius: var(--radius);
+.wt-q-stepper::-webkit-scrollbar {
+  display: none;
+}
+
+.wt-q-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 210px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, box-shadow 200ms ease;
+}
+
+.wt-q-step:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.wt-q-step.is-active {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+  color: var(--text);
+}
+
+.wt-q-step.is-answered:not(.is-active) {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+  color: var(--text);
+}
+
+.wt-q-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.wt-q-step.is-answered .wt-q-step-num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+
+.wt-q-step.is-active .wt-q-step-num {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wt-q-step.is-active.is-answered .wt-q-step-num {
+  color: var(--text-inverse);
+}
+
+.wt-q-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wt-q-progress {
+  height: 2px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 80%, transparent);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.wt-q-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wt-q-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+.wt-q-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wt-q-stage[data-dir="next"] {
+  animation: wt-q-enter-next 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wt-q-stage[data-dir="prev"] {
+  animation: wt-q-enter-prev 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes wt-q-enter-next {
+  from { opacity: 0.25; transform: translateX(10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes wt-q-enter-prev {
+  from { opacity: 0.25; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .wt-prompt-q-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.wt-prompt-step {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
+  flex-wrap: wrap;
 }
 
 .wt-prompt-chip {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--surface-raised);
+  background: var(--surface);
   font-family: var(--font-mono);
   font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-secondary);
 }
 
 .wt-prompt-q-text {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: 15px;
   font-weight: 500;
   color: var(--text);
   line-height: 1.45;
+  letter-spacing: -0.005em;
 }
 
 .wt-prompt-options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .wt-prompt-option {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: 11px;
   width: 100%;
-  padding: 9px 11px;
-  border-radius: var(--radius);
+  padding: 10px 12px;
+  border-radius: 13px;
   border: 1px solid var(--border);
-  background: var(--surface-raised);
+  background: var(--surface);
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 180ms ease;
+  transition:
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .wt-prompt-option:hover:not(:disabled) {
   border-color: var(--border-strong);
   background: var(--surface-hover);
+}
+
+.wt-prompt-option:active:not(:disabled) {
+  transform: scale(0.994);
 }
 
 .wt-prompt-option.is-selected {
@@ -583,8 +766,8 @@
 }
 
 .wt-prompt-opt-indicator {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   margin-top: 2px;
   border-radius: 50%;
   border: 1.5px solid var(--border-strong);
@@ -592,11 +775,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
 }
 
 .wt-prompt-option[data-multi="true"] .wt-prompt-opt-indicator {
-  border-radius: 4px;
+  border-radius: 5px;
 }
 
 .wt-prompt-option.is-selected .wt-prompt-opt-indicator {
@@ -617,16 +800,78 @@
   font-size: var(--text-small);
   font-weight: 500;
   color: var(--text);
+  line-height: 1.38;
 }
 
 .wt-prompt-opt-text small {
   font-size: 12px;
   color: var(--text-secondary);
-  line-height: 1.4;
+  line-height: 1.42;
 }
 
-.wt-prompt-other {
-  margin-top: 2px;
+.wt-prompt-opt-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  margin-top: 1px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+}
+
+.wt-prompt-option.is-selected .wt-prompt-opt-key {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--text);
+}
+
+.wt-prompt-other-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px 2px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 180ms ease;
+}
+
+.wt-prompt-other-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.wt-prompt-other-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.wt-prompt-other-wrap:focus-within .wt-prompt-other-icon,
+.wt-prompt-other-wrap.is-filled .wt-prompt-other-icon {
+  color: var(--accent);
+}
+
+.wt-prompt-other-wrap .wt-prompt-other {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 7px 0;
+  box-shadow: none;
+}
+
+.wt-prompt-other-wrap .wt-prompt-other:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 /* Spec Approval Card */
@@ -679,32 +924,9 @@
 .wt-pick-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 210px;
+  gap: 6px;
+  max-height: 220px;
   overflow-y: auto;
-}
-
-.wt-pick-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.wt-pick-row:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-hover);
-}
-
-.wt-pick-row.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-muted);
 }
 
 .wt-pick-empty {
@@ -754,8 +976,38 @@
   justify-content: flex-end;
   gap: var(--space-2);
   flex-wrap: wrap;
-  padding-top: var(--space-1);
+  padding-top: 10px;
   border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.wt-prompt-actions.is-ask-actions {
+  justify-content: space-between;
+}
+
+.wt-prompt-actions-left,
+.wt-prompt-actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.wt-prompt-actions .btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .wt-prompt-card-host {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+  .wt-prompt-card {
+    padding: 13px 14px;
+    max-height: min(68dvh, 520px);
+  }
+  .wt-prompt-opt-key {
+    display: none;
+  }
 }
 
 /* ---- Context Breakdown & Compaction Modal ---------------------------------- */
@@ -1612,58 +1864,269 @@
   box-shadow: 0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 28%, transparent);
 }
 
-/* Luminous Inline Prompt Card (soft atmospheric rim + breathing glow) */
+/* Luminous Inline Prompt Capsule (volumetric halo + crisp spectral rim + calm cadence) */
+.themed .wt-prompt-card-shell {
+  --th-lumen-rim-gradient: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--th-lumen-core) 64%, transparent) 0%,
+    var(--th-lumen-core) 24%,
+    var(--th-lumen-mid) 44%,
+    var(--th-lumen-hi) 64%,
+    var(--th-lumen-mix) 80%,
+    var(--th-lumen-accent2) 94%,
+    color-mix(in srgb, var(--th-lumen-core) 42%, transparent) 100%
+  );
+  --th-lumen-bloom-gradient: linear-gradient(
+    102deg,
+    color-mix(in srgb, var(--th-lumen-core) 54%, transparent) 0%,
+    var(--th-lumen-core) 24%,
+    var(--th-lumen-hi) 50%,
+    var(--th-lumen-mix) 72%,
+    var(--th-lumen-accent2) 88%,
+    color-mix(in srgb, var(--th-lumen-core) 36%, transparent) 100%
+  );
+}
+
+.themed .wt-prompt-card-shell::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -2;
+  border-radius: inherit;
+  background: var(--th-lumen-bloom-gradient);
+  background-size: 220% 220%;
+  filter: blur(18px);
+  opacity: 0.28;
+  pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation:
+    wt-lumen-hover-breath 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite,
+    wt-lumen-aurora-drift 12s ease-in-out infinite;
+}
+
+.themed .wt-prompt-card-shell::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: var(--th-lumen-rim-gradient);
+  background-size: 220% 220%;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.72;
+  pointer-events: none;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: wt-lumen-aurora-drift 12s ease-in-out infinite;
+}
+
+.themed .wt-prompt-card-shell[data-lumen-state="submitting"]::before,
+.themed .wt-prompt-card-shell:focus-within::before {
+  opacity: 0.44;
+  filter: blur(16px);
+}
+
+.themed .wt-prompt-card-shell[data-lumen-state="submitting"]::after,
+.themed .wt-prompt-card-shell:focus-within::after {
+  opacity: 0.92;
+}
+
 .themed .wt-prompt-card {
-  isolation: isolate;
+  border: 0;
   background:
-    radial-gradient(75% 110% at 10% 0%, color-mix(in srgb, var(--th-lumen-core) 9%, transparent), transparent 60%),
-    radial-gradient(65% 100% at 92% 100%, color-mix(in srgb, var(--th-lumen-accent2) 8%, transparent), transparent 60%),
-    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 88%, transparent);
-  backdrop-filter: blur(18px) saturate(1.18);
-  -webkit-backdrop-filter: blur(18px) saturate(1.18);
-  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 42%, var(--border));
+    var(--th-lumen-inner-wash,
+      radial-gradient(68% 110% at 10% 0%, color-mix(in srgb, var(--th-lumen-core) 8%, transparent), transparent 58%),
+      radial-gradient(58% 100% at 90% 100%, color-mix(in srgb, var(--th-lumen-accent2) 7%, transparent), transparent 58%)
+    ),
+    color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 91%, transparent);
+  backdrop-filter: blur(22px) saturate(1.22);
+  -webkit-backdrop-filter: blur(22px) saturate(1.22);
   box-shadow:
-    0 16px 40px rgba(0, 0, 0, 0.44),
-    0 0 28px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 20%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #ffffff) 11%, transparent),
+    0 18px 46px rgba(0, 0, 0, 0.56);
 }
 
 .themed .wt-prompt-badge {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--th-lumen-core) 18%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, transparent)
+  );
+  color: var(--th-lumen-incandescent, var(--text));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 12%, transparent);
+}
+
+.themed .wt-prompt-dot {
+  background: var(--th-lumen-hi, var(--th-lumen-core));
+  box-shadow: 0 0 10px var(--th-lumen-core);
+}
+
+.themed .wt-prompt-answered-pill {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 22%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 72%, transparent);
+}
+
+.themed .wt-prompt-answered-pill.is-complete {
   border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 50%, transparent);
   background: linear-gradient(
-    118deg,
-    color-mix(in srgb, var(--th-lumen-core) 22%, transparent),
-    color-mix(in srgb, var(--th-lumen-accent2) 20%, transparent)
+    120deg,
+    color-mix(in srgb, var(--th-lumen-core) 18%, transparent),
+    color-mix(in srgb, var(--th-lumen-accent2) 16%, transparent)
   );
+  color: var(--th-lumen-incandescent, var(--text));
 }
 
-.themed .wt-prompt-question {
+.themed .wt-prompt-context {
+  border-left-color: color-mix(in srgb, var(--th-lumen-core) 70%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 66%, transparent);
+}
+
+.themed .wt-q-step {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 20%, transparent);
   background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 74%, transparent);
-  border-color: color-mix(in srgb, var(--th-lumen-core) 16%, var(--border));
 }
 
-.themed .wt-prompt-option,
-.themed .wt-pick-row {
-  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 78%, transparent);
-  border-color: color-mix(in srgb, var(--th-lumen-core) 18%, var(--border));
+.themed .wt-q-step:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 45%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 86%, transparent);
 }
 
-.themed .wt-prompt-option.is-selected,
-.themed .wt-pick-row.is-selected {
+.themed .wt-q-step.is-active {
   border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 68%, transparent);
   background: linear-gradient(
-    118deg,
-    color-mix(in srgb, var(--th-lumen-core) 20%, var(--th-lumen-surface, var(--surface-raised))),
-    color-mix(in srgb, var(--th-lumen-accent2) 16%, var(--th-lumen-surface, var(--surface-raised)))
+    120deg,
+    color-mix(in srgb, var(--th-lumen-core) 20%, var(--th-lumen-surface, var(--surface))),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, var(--th-lumen-surface, var(--surface)))
   );
   box-shadow:
-    0 0 16px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 22%, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 15%, transparent);
+    0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 14%, transparent);
+  color: var(--th-lumen-incandescent, var(--text));
+}
+
+.themed .wt-q-step.is-answered:not(.is-active) {
+  border-color: color-mix(in srgb, var(--th-lumen-core) 42%, transparent);
+}
+
+.themed .wt-q-step-num {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 28%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 88%, transparent);
+}
+
+.themed .wt-q-step.is-active .wt-q-step-num {
+  border-color: var(--th-lumen-hi, var(--th-lumen-core));
+  color: var(--th-lumen-hi, var(--th-lumen-core));
+}
+
+.themed .wt-q-step.is-answered .wt-q-step-num {
+  border-color: var(--th-lumen-hi, var(--th-lumen-core));
+  background: linear-gradient(135deg, var(--th-lumen-core), var(--th-lumen-hi, var(--th-lumen-mid)));
+  color: var(--th-lumen-send-ink, var(--text-inverse));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--th-lumen-core) 42%, transparent);
+}
+
+.themed .wt-q-progress {
+  background: color-mix(in srgb, var(--th-lumen-incandescent, #fff) 9%, transparent);
+}
+
+.themed .wt-q-progress-fill {
+  background: linear-gradient(90deg, var(--th-lumen-core), var(--th-lumen-hi, var(--th-lumen-mid)), var(--th-lumen-accent2));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--th-lumen-core) 50%, transparent);
+}
+
+.themed .wt-prompt-chip {
+  border-color: color-mix(in srgb, var(--th-lumen-accent2) 38%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-accent2) 12%, var(--th-lumen-surface, var(--surface)));
+  color: var(--th-lumen-incandescent, var(--text));
+}
+
+.themed .wt-prompt-q-text {
+  color: var(--th-lumen-incandescent, var(--text));
+}
+
+.themed .wt-prompt-option {
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface-raised)) 74%, transparent);
+  border-color: color-mix(in srgb, var(--th-lumen-core) 20%, rgba(255, 255, 255, 0.08));
+}
+
+.themed .wt-prompt-option:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 48%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-core) 10%, var(--th-lumen-surface, var(--surface-raised)));
+}
+
+.themed .wt-prompt-option.is-selected {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 72%, transparent);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--th-lumen-core) 22%, var(--th-lumen-surface, var(--surface-raised))),
+    color-mix(in srgb, var(--th-lumen-accent2) 18%, var(--th-lumen-surface, var(--surface-raised)))
+  );
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 24%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 16%, transparent);
 }
 
 .themed .wt-prompt-option.is-selected .wt-prompt-opt-indicator {
   border-color: var(--th-lumen-hi, var(--th-lumen-core));
   background: linear-gradient(135deg, var(--th-lumen-core), var(--th-lumen-hi, var(--th-lumen-mid)));
+  color: var(--th-lumen-send-ink, var(--text-inverse));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--th-lumen-core) 45%, transparent);
+}
+
+.themed .wt-prompt-option.is-selected .wt-prompt-opt-text strong {
+  color: var(--th-lumen-incandescent, var(--text));
+}
+
+.themed .wt-prompt-opt-key {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 22%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 76%, transparent);
+}
+
+.themed .wt-prompt-option.is-selected .wt-prompt-opt-key {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 62%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-core) 18%, transparent);
+  color: var(--th-lumen-incandescent, var(--text));
+}
+
+.themed .wt-prompt-other-wrap {
+  border-color: color-mix(in srgb, var(--th-lumen-core) 20%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--th-lumen-surface, var(--surface)) 70%, transparent);
+}
+
+.themed .wt-prompt-other-wrap:focus-within,
+.themed .wt-prompt-other-wrap.is-filled {
+  border-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 56%, transparent);
+  background: color-mix(in srgb, var(--th-lumen-core) 9%, var(--th-lumen-surface, var(--surface)));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 16%, transparent);
+}
+
+.themed .wt-prompt-other-wrap:focus-within .wt-prompt-other-icon,
+.themed .wt-prompt-other-wrap.is-filled .wt-prompt-other-icon {
+  color: var(--th-lumen-hi, var(--th-lumen-core));
+}
+
+.themed .wt-prompt-actions {
+  border-top-color: color-mix(in srgb, var(--th-lumen-hi, var(--th-lumen-core)) 16%, transparent);
+}
+
+.themed .wt-prompt-next.is-ready:not(:disabled),
+.themed .wt-prompt-submit.accent:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(128deg, var(--th-lumen-core) 0%, var(--th-lumen-mid, var(--th-lumen-core)) 54%, var(--th-lumen-hi, var(--th-lumen-accent2)) 100%);
+  color: var(--th-lumen-send-ink, var(--th-accent-ink));
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 36%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 45%, transparent);
+}
+
+.themed .wt-prompt-next.is-ready:hover:not(:disabled),
+.themed .wt-prompt-submit.accent:hover:not(:disabled) {
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--th-lumen-core-glow, var(--th-lumen-core)) 52%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--th-lumen-incandescent, #fff) 55%, transparent);
 }
 
 /* Luminous Worktree Setup Card */
@@ -1745,7 +2208,7 @@
    ============================================================================ */
 
 /* 1. Abyssal Biolume — deep-trench teal -> electric cyan -> ice sky -> violet */
-.themed[data-theme="abyssal-biolume"] .wt-prompt-card,
+.themed[data-theme="abyssal-biolume"] .wt-prompt-card-shell,
 .themed[data-theme="abyssal-biolume"] .wt-daemon-bar {
   --th-lumen-core: #2ee6d6;
   --th-lumen-hi: #79c8ff;
@@ -1753,7 +2216,7 @@
 }
 
 /* 2. Astral Cathedral — sacred altar gold -> rose-champagne -> lavender-lilac */
-.themed[data-theme="astral-cathedral"] .wt-prompt-card,
+.themed[data-theme="astral-cathedral"] .wt-prompt-card-shell,
 .themed[data-theme="astral-cathedral"] .wt-daemon-bar {
   --th-lumen-core: #f0cb91;
   --th-lumen-hi: #ffc0dc;
@@ -1761,10 +2224,13 @@
 }
 
 /* 3. Carbon's Copy — molten copper-orange -> plasma-orchid -> cobalt weave */
-.themed[data-theme="carbons-copy"] .wt-prompt-card {
+.themed[data-theme="carbons-copy"] .wt-prompt-card-shell {
   --th-lumen-core: #ff6a1f;
   --th-lumen-hi: #e678ff;
   --th-lumen-accent2: #7484ff;
+}
+
+.themed[data-theme="carbons-copy"] .wt-prompt-card {
   background-image:
     radial-gradient(70% 100% at 10% 100%, rgba(255, 106, 31, 0.08), transparent 58%),
     radial-gradient(60% 95% at 90% 0%, rgba(116, 132, 255, 0.08), transparent 58%),
@@ -1772,7 +2238,7 @@
 }
 
 /* 4. Kyoto Firefly — shoji lantern gold -> firefly chartreuse -> jade-mint */
-.themed[data-theme="kyoto-firefly"] .wt-prompt-card,
+.themed[data-theme="kyoto-firefly"] .wt-prompt-card-shell,
 .themed[data-theme="kyoto-firefly"] .wt-daemon-bar {
   --th-lumen-core: #f3c45a;
   --th-lumen-hi: #b8fb7a;
@@ -1780,7 +2246,7 @@
 }
 
 /* 5. Neo Tokyo — neon magenta -> ultraviolet-periwinkle -> river cyan */
-.themed[data-theme="neo-tokyo"] .wt-prompt-card,
+.themed[data-theme="neo-tokyo"] .wt-prompt-card-shell,
 .themed[data-theme="neo-tokyo"] .wt-daemon-bar {
   --th-lumen-core: #ff599d;
   --th-lumen-hi: #9290ff;
@@ -1788,7 +2254,7 @@
 }
 
 /* 6. Nightly Orbit — planetary violet -> periwinkle sky -> solar-horizon rose-peach */
-.themed[data-theme="nightly-orbit"] .wt-prompt-card,
+.themed[data-theme="nightly-orbit"] .wt-prompt-card-shell,
 .themed[data-theme="nightly-orbit"] .wt-daemon-bar {
   --th-lumen-core: #a97bff;
   --th-lumen-hi: #ff88b8;
@@ -1796,7 +2262,7 @@
 }
 
 /* 7. Orbital Foundry — ring-forge plasma orange -> amber gold -> blued steel */
-.themed[data-theme="orbital-foundry"] .wt-prompt-card,
+.themed[data-theme="orbital-foundry"] .wt-prompt-card-shell,
 .themed[data-theme="orbital-foundry"] .wt-daemon-bar {
   --th-lumen-core: #ff803b;
   --th-lumen-hi: #ffe088;
@@ -1804,19 +2270,32 @@
 }
 
 /* 8. Sakura Mist — cherry blossom pink -> warm peach-pearl -> twilight petal lavender */
-.themed[data-theme="sakura-mist"] .wt-prompt-card,
+.themed[data-theme="sakura-mist"] .wt-prompt-card-shell,
 .themed[data-theme="sakura-mist"] .wt-daemon-bar {
   --th-lumen-core: #f49ab8;
   --th-lumen-hi: #ffe3cf;
   --th-lumen-accent2: #b996f8;
 }
 
+.themed[data-motion="still"] .wt-prompt-card-shell::before,
+.themed[data-motion="still"] .wt-prompt-card-shell::after,
+.themed[data-motion="still"] .wt-q-stage {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .themed .wt-prompt-card-shell::before,
+  .themed .wt-prompt-card-shell::after,
+  .wt-q-stage {
+    animation: none !important;
+  }
   .wt-ctx-mini-fill,
   .wt-ctx-seg,
   .wt-daemon-pill,
   .wt-mode-toggle,
-  .wt-prompt-option {
+  .wt-prompt-option,
+  .wt-q-step,
+  .wt-q-progress-fill {
     transition: none;
   }
 }
