@@ -129,6 +129,8 @@ Thread image galleries expose `worker.thread.image_viewer.previous`, `.next` and
 
 The Thread composer is one row (attach, draft, Queue, Stop and Send) and shows no model, reasoning effort or mode; change those with Tab and `/model` in Raw TTY. Autonomy is managed by the office, not shown or editable in the Thread. An office that does not announce `threadActions` gets no rewind or queue actions.
 
+Artwork themes give the composer a sharp colored rim with a blurred glow outside it. Original has no glow.
+
 For a local worker, status and tools stay live while it writes. Once its reply is saved, Thread shows the first formatted block immediately, then reveals the rest in up to three 400 ms steps. Lists, code blocks and tables appear whole. History and reduced-motion views show the entire reply immediately. Raw TTY text never stands in for a reply.
 
 An unfinished Mermaid fence shows its source once the reply finishes, rather than waiting for more text. Code-block **Show more** stays open as text arrives and when switching to Raw TTY and back. A waiting worker always shows the waiting status, even before its next live update; an offline `@` menu never claims it is searching.

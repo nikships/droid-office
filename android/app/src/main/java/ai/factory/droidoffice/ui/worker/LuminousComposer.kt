@@ -9,13 +9,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -23,7 +26,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 /** Conversation cadence states for the Luminous ThreadView composer (mirrors web data-lumen-state). */
@@ -139,40 +144,25 @@ internal fun Modifier.luminousComposerShell(
     }
 
     val surfaceAlpha = if (onArtwork) 0.90f else 0.94f
+    val shellSize = remember { mutableStateOf(IntSize.Zero) }
 
     return this
+        .onSizeChanged { shellSize.value = it }
+        .dropShadow(RoundedCornerShape(cornerRadius)) {
+            val (w, h) = shellSize.value
+            if (w == 0 || h == 0) return@dropShadow
+            radius = 14.dp.toPx()
+            val span = w * 2.2f
+            val shift = -drift.value * (span - w)
+            brush = Brush.linearGradient(palette.bloomStops, Offset(shift, 0f), Offset(shift + span, h * 0.35f))
+            alpha = bloomMin.value + (bloomMax.value - bloomMin.value) * breath.value
+        }
         .drawBehind {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@drawBehind
             val radiusPx = cornerRadius.toPx()
             val cr = CornerRadius(radiusPx, radiusPx)
-
-            // Smooth horizontal sweep along a 2.2x gradient span (matches CSS background-size: 220%)
-            val span = w * 2.2f
-            val shift = -drift.value * (span - w)
-            val bloomBrush = Brush.linearGradient(
-                colors = palette.bloomStops,
-                start = Offset(shift, 0f),
-                end = Offset(shift + span, h * 0.35f),
-            )
-
-            // Feathered multi-ring volumetric outer bloom (pure Compose, works identically on Android + iOS)
-            val bloomStrength = bloomMin.value + (bloomMax.value - bloomMin.value) * breath.value
-            val ringDp = floatArrayOf(4f, 9f, 15f, 22f)
-            val ringWeight = floatArrayOf(0.30f, 0.18f, 0.10f, 0.045f)
-            for (i in ringDp.indices) {
-                val strokePx = ringDp[i].dp.toPx()
-                val pad = strokePx * 0.35f
-                drawRoundRect(
-                    brush = bloomBrush,
-                    topLeft = Offset(-pad, -pad),
-                    size = Size(w + pad * 2f, h + pad * 2f),
-                    cornerRadius = CornerRadius(radiusPx + pad, radiusPx + pad),
-                    style = Stroke(width = strokePx),
-                    alpha = (bloomStrength * ringWeight[i]).coerceIn(0f, 1f),
-                )
-            }
 
             // Near-void high-contrast inner draft well
             drawRoundRect(
