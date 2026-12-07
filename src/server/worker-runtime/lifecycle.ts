@@ -156,12 +156,9 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     clockWork(w.info, 'starting');
     w.info.status = 'starting';
     w.info.exitCode = undefined;
-    const imageBlocks = images?.length ? ctx.drops.daemonImages(images) : savedLaunch?.imageBlocks;
     const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : (prompt ?? (savedLaunch?.text || undefined));
     // A subagent with no session to carry on starts over, so it needs telling what it's for again.
     const first = w.info.sessionId ? text : ctx.briefed(w, text);
-    const daemonText = (prompt ?? savedLaunch?.text)?.replace(/\r\n?/g, '\n').trim() || undefined;
-    const daemonFirst = w.info.sessionId ? daemonText : ctx.briefed(w, daemonText);
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) {
       w.info.activity = truncate(shown, 80);
@@ -170,7 +167,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     // Cut off mid-turn by a restart: it gets on with it, as whoever was watching would have told it to.
     const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
     w.interrupted = false;
-    ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId, imageBlocks?.length ? { daemonPrompt: carryOn ? CARRY_ON_PROMPT : daemonFirst, imageBlocks } : undefined);
+    ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId);
     return undefined;
   }
 

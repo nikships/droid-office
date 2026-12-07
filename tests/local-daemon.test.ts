@@ -1130,9 +1130,8 @@ test('LocalDaemon loadSession hydrates top-level state, dispatches session_proce
     (n) => n >= 1,
   );
   const firstPrompt = rpcCalls.find((c) => c.method === 'addUserMessage')?.args as { text: string; content?: { type: string; source?: { mediaType?: string } }[] };
-  assert.equal(firstPrompt.text, 'Check this shot');
-  assert.equal(firstPrompt.content?.[1]?.type, 'image');
-  assert.equal(firstPrompt.content?.[1]?.source?.mediaType, 'image/png');
+  assert.match(firstPrompt.text, /^Check this shot\n\nImage 1: .*shot\.png$/);
+  assert.equal(firstPrompt.content, undefined);
 
   // S15: terminal write() refuses keystrokes (including Escape) on daemon workers
   assert.equal(workers.write(w.id, '\x1b'), false);
@@ -1143,16 +1142,13 @@ test('LocalDaemon loadSession hydrates top-level state, dispatches session_proce
   assert.match(err ?? '', /daemon rejected prompt/);
   failAddUserMessage = false;
 
-  // S13: normal promptAsync with staged image sends base64 image block
+  // S13: normal promptAsync with staged image passes adopted file path (never inline base64)
   const imgId2 = workers.stageImage('shot2.png', tinyPng)!;
   const okErr = await workers.promptAsync(w.id, 'Second shot', [imgId2]);
   assert.equal(okErr, undefined);
   const lastMsg = rpcCalls.filter((c) => c.method === 'addUserMessage').at(-1)?.args as { text: string; content?: { type: string }[] };
-  assert.equal(lastMsg.text, 'Second shot');
-  assert.equal(
-    lastMsg.content?.some((b) => b.type === 'image'),
-    true,
-  );
+  assert.match(lastMsg.text, /^Second shot\n\nImage 1: .*shot2\.png$/);
+  assert.equal(lastMsg.content, undefined);
 
   // S10 end-to-end: session_process_exited clears worker.daemonSession so resume() succeeds
   const sid = workers.get(w.id)!.sessionId!;
@@ -1329,12 +1325,8 @@ test('WorkerManager fences resume during handoffLock and settingUp, and persists
     (n) => n >= 1,
   );
   const delivered = rpcCalls.find((c) => c.method === 'addUserMessage')?.args as { text: string; content?: { type: string }[] };
-  assert.equal(delivered.text, 'Persisted first prompt');
-  assert.equal(
-    delivered.content?.some((b) => b.type === 'image'),
-    true,
-    'persisted launch image blocks survive restart',
-  );
+  assert.match(delivered.text, /^Persisted first prompt\n\nImage 1: .*persisted\.png$/);
+  assert.equal(delivered.content, undefined, 'persisted launch image is passed by file path, not inline base64');
 
   // Part 2 (S1): While pty -> daemon handoff has exited PTY and is awaiting loadSession, resume() MUST be refused and not start a second load
   const internalMap = (workers2 as unknown as { workers: Map<string, { pty?: unknown; daemonSession?: unknown; info: { runtime?: string; sessionId?: string; status: string } }> }).workers;

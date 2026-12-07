@@ -850,7 +850,7 @@ export class WorkerManager {
       w.info.activity = undefined;
       this.emitUpdate(w);
       this.persist();
-      this.sessionLaunch.launch(w, saved?.text || undefined, w.info.sessionId, saved?.imageBlocks?.length ? { daemonPrompt: saved.text || undefined, imageBlocks: saved.imageBlocks } : undefined);
+      this.sessionLaunch.launch(w, saved?.text || undefined, w.info.sessionId);
       this.events.threadLive?.(id);
       return { ok: true };
     }

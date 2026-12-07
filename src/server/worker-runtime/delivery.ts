@@ -18,7 +18,7 @@ interface DeliveryContext {
   update(worker: Worker): void;
   notePrompt(worker: Worker, text: string): void;
   resume(id: string, text: string): string | undefined;
-  drops: Pick<DropStore, 'adopt' | 'daemonImages'>;
+  drops: Pick<DropStore, 'adopt'>;
 }
 
 /** How long the owner's typing holds back office notices typed in once a worker comes to rest. */
@@ -56,19 +56,17 @@ export class WorkerDelivery {
     if (w.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
     if (!w.pty && !w.daemonSession) return 'Worker is not running';
     const typed = text.replace(/\r\n?/g, '\n').trim();
+    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+    if (!clean) return 'Empty prompt';
     if (w.daemonSession) {
-      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
-      if (!typed && !imageBlocks?.length) return 'Empty prompt';
       const shown = withoutReminders(typed) || 'See the attached images';
       w.info.activity = truncate(shown, 80);
       this.context.notePrompt(w, shown);
       w.info.lastInputAt = Date.now();
       this.context.update(w);
-      void w.daemonSession.sendPrompt(typed, { queue, images: imageBlocks }).catch(() => {});
+      void w.daemonSession.sendPrompt(clean, { queue }).catch(() => {});
       return undefined;
     }
-    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-    if (!clean) return 'Empty prompt';
     // Droid's side chat (/btw) takes the keys while it is open: a follow-up /btw is asked in it, and
     // anything else waits for Esc to close it so it reaches the main input box.
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w.term)) : undefined;
@@ -100,10 +98,10 @@ export class WorkerDelivery {
     if (w.handoffLock) return `${w.info.name} is switching runtimes. Try again in a moment.`;
     if (!w.daemonSession) return this.prompt(id, text, images, queue);
     const typed = text.replace(/\r\n?/g, '\n').trim();
-    const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
-    if (!typed && !imageBlocks?.length) return 'Empty prompt';
+    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+    if (!clean) return 'Empty prompt';
     try {
-      await w.daemonSession.sendPrompt(typed, { queue, images: imageBlocks });
+      await w.daemonSession.sendPrompt(clean, { queue });
     } catch (err) {
       return err instanceof Error ? err.message : String(err);
     }
@@ -191,8 +189,7 @@ export class WorkerDelivery {
     }
     if (w.daemonSession) {
       const typed = text.replace(/\r\n?/g, '\n').trim();
-      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
-      if (!typed && !imageBlocks?.length) return { error: 'Empty prompt' };
+      if (!typed && !images?.length) return { error: 'Empty prompt' };
       let interrupted = false;
       if (w.daemonSession.isBusy() || w.info.status === 'working') {
         try {
@@ -593,9 +590,9 @@ export class WorkerDelivery {
     const typed = text.replace(/\r\n?/g, '\n').trim();
     if (!w || w.handoffLock || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working') return false;
     if (w.daemonSession) {
-      const imageBlocks = images?.length ? this.context.drops.daemonImages(images) : undefined;
-      if (!typed && !imageBlocks?.length) return false;
-      void w.daemonSession.sendPrompt(typed, { queue: false, images: imageBlocks }).catch(() => {});
+      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
+      if (!clean) return false;
+      void w.daemonSession.sendPrompt(clean, { queue: false }).catch(() => {});
       return true;
     }
     if (!w.pty || w.bootBlocked || w.hookVersion < HOOK_VERSION) return false;
