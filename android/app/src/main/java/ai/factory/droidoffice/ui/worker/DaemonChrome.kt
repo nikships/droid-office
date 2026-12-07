@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -160,8 +161,8 @@ internal fun DaemonControlBar(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DaemonPill(
@@ -202,6 +203,7 @@ internal fun DaemonControlBar(
                 enabled = connected && !worker.isHandingOff,
                 active = specMode,
                 luminous = luminous,
+                toggleableValue = specMode,
                 onClick = onToggleSpecMode,
             ) {
                 Box(
@@ -360,6 +362,7 @@ private fun DaemonPill(
     active: Boolean,
     luminous: ai.factory.droidoffice.ui.theme.artwork.LuminousComposerPalette?,
     accentOverride: Color? = null,
+    toggleableValue: Boolean? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -375,17 +378,22 @@ private fun DaemonPill(
         luminous != null -> luminous.hi.copy(alpha = 0.20f)
         else -> ThreadPalette.BorderStrong
     }
+    val interaction = if (toggleableValue != null) {
+        Modifier.toggleable(value = toggleableValue, enabled = enabled, role = Role.Switch) { onClick() }
+    } else {
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Row(
         Modifier
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(interaction)
             .tagged(tag)
             .heightIn(min = 28.dp)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         content()
     }

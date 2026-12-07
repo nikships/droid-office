@@ -391,10 +391,16 @@ private fun McpServerCard(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(ThreadPalette.SurfaceHover)
+                            .background(if (luminous != null) luminous.hi.copy(alpha = 0.12f) else ThreadPalette.SurfaceHover)
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     ) {
-                        Text(server.serverType.uppercase(), style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, color = ThreadPalette.TextTertiary))
+                        Text(
+                            server.serverType.uppercase(),
+                            style = LocalOfficeType.current.eyebrow.copy(
+                                fontSize = 9.sp,
+                                color = if (luminous != null) ThreadPalette.TextSecondary else ThreadPalette.TextTertiary,
+                            ),
+                        )
                     }
                 }
                 val meta = buildList {
@@ -648,7 +654,13 @@ private fun AddMcpServerForm(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (sel) accent.copy(alpha = 0.18f) else ThreadPalette.SurfaceHover)
+                        .background(
+                            when {
+                                sel -> accent.copy(alpha = 0.18f)
+                                luminous != null -> luminous.surface.copy(alpha = 0.55f)
+                                else -> ThreadPalette.SurfaceHover
+                            },
+                        )
                         .border(1.dp, if (sel) accent else ThreadPalette.Border, RoundedCornerShape(8.dp))
                         .selectable(sel, role = Role.RadioButton) { serverType = kind }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -683,7 +695,7 @@ private fun AddMcpServerForm(
         }
         val canSave = connected && name.trim().isNotEmpty() && (if (serverType == "stdio") command.trim().isNotEmpty() else url.trim().isNotEmpty())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            SmallActionChip("Cancel", ThreadPalette.TextSecondary, true, "worker.mcp.add_cancel", onCancel)
+            SmallActionChip("Cancel", ThreadPalette.TextSecondary, true, Tags.Worker.MCP_ADD_CANCEL, onCancel)
             SmallActionChip("Save server", accent, canSave, Tags.Worker.MCP_ADD_SUBMIT) {
                 val config = if (serverType == "stdio") {
                     val args = argsText.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -748,10 +760,16 @@ private fun SkillsTab(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(ThreadPalette.SurfaceHover)
+                                .background(if (luminous != null) luminous.hi.copy(alpha = 0.12f) else ThreadPalette.SurfaceHover)
                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                         ) {
-                            Text(location.uppercase(), style = LocalOfficeType.current.eyebrow.copy(fontSize = 8.5.sp, color = ThreadPalette.TextTertiary))
+                            Text(
+                                location.uppercase(),
+                                style = LocalOfficeType.current.eyebrow.copy(
+                                    fontSize = 8.5.sp,
+                                    color = if (luminous != null) ThreadPalette.TextSecondary else ThreadPalette.TextTertiary,
+                                ),
+                            )
                         }
                     }
                     skill.description?.takeIf { it.isNotBlank() }?.let { desc ->

@@ -189,7 +189,10 @@ internal fun ThreadContextSheet(
                 if (breakdown.mcpServers.isNotEmpty()) {
                     TokenBreakdownTable(
                         title = "MCP servers (${breakdown.mcpServers.size})",
-                        rows = breakdown.mcpServers.map { Triple(it.name, "${it.toolCount} tools", ToolCards.formatTokenCount(it.tokens)) },
+                        rows = breakdown.mcpServers.map {
+                            val label = if (ToolCards.isOfficeMcpServer(it.name)) "Droid Office" else it.name
+                            Triple(label, "${it.toolCount} tools", ToolCards.formatTokenCount(it.tokens))
+                        },
                         luminous = luminous,
                     )
                 }
@@ -353,18 +356,18 @@ private fun TokenBreakdownTable(
 
 private fun categoryColor(colorKey: String?, index: Int, luminous: LuminousComposerPalette?): Color = when (colorKey?.lowercase()) {
     "system", "system_prompt", "systemprompt" -> luminous?.core ?: Palette.Accent
-    "tools", "system_tools", "systemtools" -> luminous?.mid ?: Palette.Info
+    "tools", "system_tools", "systemtools" -> Palette.Info
     "mcp", "mcp_tools", "mcptools" -> luminous?.accent2 ?: Color(0xFFB689EF)
     "user_info", "userinfo" -> Color(0xFFF59E0B)
-    "agents_md", "agentsmd" -> Color(0xFF2DD4BF)
+    "agents_md", "agentsmd" -> if (luminous != null) Color(0xFFA3E635) else Color(0xFF2DD4BF)
     "custom_agents", "customagents" -> Color(0xFFFB7185)
-    "messages", "conversation" -> luminous?.hi ?: Palette.Success
+    "messages", "conversation" -> Palette.Success
     "skills" -> Palette.Warning
     "free" -> Color.Transparent
     else -> listOf(
         luminous?.core ?: Palette.Accent,
-        luminous?.mid ?: Palette.Info,
-        luminous?.hi ?: Palette.Success,
+        Palette.Info,
+        Palette.Success,
         luminous?.accent2 ?: Color(0xFFB689EF),
         Palette.Warning,
     )[index % 5]
