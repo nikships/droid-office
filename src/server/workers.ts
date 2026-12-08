@@ -86,16 +86,12 @@ export class WorkerManager {
   denyTask?: () => boolean;
   /** Scratch `droid daemon` provisioner for 0-turn session init before interactive `droid resume` handoff. */
   sessionProvisioner?: SessionProvisioner;
-  /** Whether `info` may hire subagents on this floor (see Team.cannotHire). */
-  canHire?: (info: WorkerInfo) => boolean;
   /** Whether Office MCP is enabled for SSH profile staging. */
   officeMcpOn?: () => boolean;
   /** The connected Factory key, staged one-shot for an SSH worker's remote Droid process. */
   sshApiKey?: () => string | undefined;
   /** Path to the owner's local Droid settings.json, merged into staged SSH launch settings. */
   droidSettingsFile?: string;
-  /** Whether `id` currently manages subagents or watched workers on this floor (see Team.isManaging; standalone fallback checks active subagents). */
-  isLeading?: (id: string) => boolean;
   /**
    * What the office adds as context before Droid processes a submitted prompt (UserPromptSubmit),
    * such as the Orchestrator's current floor reminder. Only asked when the hook can carry replies.
@@ -193,14 +189,11 @@ export class WorkerManager {
       heldDesk: (id) => !!this.holds?.desk(id),
     });
     const settings = new WorkerLaunchSettings(dataDir, {
-      canHire: (info) => this.canHire?.(info) ?? true,
-      isLeading: (id) => this.isLeading?.(id) ?? this.list().some((w) => w.lead === id),
+      floorBranch: plain ? undefined : () => this.trees.selectedBranch(),
       allowTools: () => this.allowTools,
       systemPrompt: () => this.systemPrompt,
       visitsOn: () => this.visitsOn?.() ?? false,
       userSettingsFile: () => this.droidSettingsFile,
-      plain,
-      trees: this.trees,
       prompts,
     });
     // The task queue's command, from before the queue was taken out.
