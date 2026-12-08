@@ -1,6 +1,6 @@
 import type { WorkerInfo } from '../../../shared/protocol';
 import { isBusy } from '../../../shared/status';
-import type { ThreadBlock, ThreadRow, ThreadTurnEdit } from '../../../shared/thread-presentation';
+import type { ThreadBlock, ThreadRow } from '../../../shared/thread-presentation';
 import { thoughtLabel } from '../../../shared/thread-status';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import { withToken } from '../../token';
@@ -82,46 +82,6 @@ export function createRowRenderer(deps: RowRendererDeps) {
     return node;
   };
 
-  /** Opens the folds and rows holding a file's changes, and brings the first into view. */
-  const revealEdit = (from: HTMLElement, edit: ThreadTurnEdit) => {
-    const list = from.closest('.wt-list');
-    let first: HTMLElement | undefined;
-    for (const change of edit.changes) {
-      const row = [...(list?.children ?? [])].find((el): el is HTMLElement => el instanceof HTMLElement && el.dataset.entry === change.rowId);
-      const fold = row?.querySelector<HTMLDetailsElement>(':scope > details.wt-turn-fold');
-      if (fold && !fold.open) {
-        setDisclosureOpen(fold, true);
-        if (fold.dataset.disclosure) deps.userToggles.set(fold.dataset.disclosure, true);
-      }
-      const id = `change:${change.actionId}:${edit.path}`;
-      // The change in its place in the steps, not its pinned copy under a shut fold.
-      const target = [...(row?.querySelectorAll<HTMLElement>('.wt-tr[data-disclosure]') ?? [])].find((el) => el.dataset.disclosure === id && !el.closest('.wt-turn-pinned'));
-      // A change grouped under a step or summary opens what holds it first, outermost first.
-      const holders: HTMLElement[] = [];
-      for (let el = target?.parentElement?.closest<HTMLElement>('.wt-sg, .wt-tr'); el && row?.contains(el); el = el.parentElement?.closest<HTMLElement>('.wt-sg, .wt-tr')) holders.unshift(el);
-      for (const holder of holders) if (!holder.classList.contains('is-open')) holder.querySelector<HTMLButtonElement>(':scope > .wt-sg-trigger, :scope > .wt-tr-head > .wt-tr-trigger')?.click();
-      if (target && !target.classList.contains('is-open')) target.querySelector<HTMLButtonElement>(':scope > .wt-tr-head > .wt-tr-trigger')?.click();
-      first ??= target;
-    }
-    first?.scrollIntoView({ block: 'center' });
-    first?.querySelector<HTMLButtonElement>('.wt-tr-trigger')?.focus({ preventScroll: true });
-  };
-
-  /** "Files edited (N)": each file the turn changed, opening its changes in place. */
-  const editsList = (edits: readonly ThreadTurnEdit[] | undefined, author: WorkerInfo) => {
-    if (!edits?.length) return null;
-    const floorDir = ctx.resolveFloorDir();
-    const title = (path: string) => (floorDir && path.startsWith(`${floorDir}/`) ? path.slice(floorDir.length + 1) : path);
-    const label = `Files edited (${edits.length})`;
-    const nav: HTMLElement = h(
-      'nav.wt-edits',
-      { 'aria-label': label, 'data-owner': author.id },
-      h('span.wt-edits-label', {}, label),
-      h('ul.wt-edits-list', {}, ...edits.map((edit) => h('li', {}, h('button.wt-edit-link', { type: 'button', title: title(edit.path), onclick: () => revealEdit(nav, edit) }, edit.name)))),
-    );
-    return nav;
-  };
-
   // While the worker waits on the owner, its run isn't working: the question card says what it's on.
   return (row: ThreadRow, loaded: ReadonlyMap<string, ThreadEntry>, asking: boolean, renderOpts: ThreadRenderOptions = {}) => {
     const worker = ctx.worker();
@@ -160,7 +120,6 @@ export function createRowRenderer(deps: RowRendererDeps) {
         node.hidden = true;
         return node;
       }
-      const edits = editsList(row.edits, author);
       // Finished work folds; running work and a stretch the worker is asking in show their steps. A row with no
       // turn line (a lone thought after the answer) is no work to fold.
       if (work === 'fold' && row.turn && !asking && !row.live) {
@@ -171,7 +130,6 @@ export function createRowRenderer(deps: RowRendererDeps) {
         const head = turnHead(row, turnClock(ctx));
         node.prepend(h('div.wt-turn-head', {}, head.label));
       }
-      if (edits) node.append(edits);
       return node;
     }
 
@@ -211,8 +169,6 @@ export function createRowRenderer(deps: RowRendererDeps) {
         node.append(setDisclosureOpen(reply, toggles.get(key) ?? false));
       } else {
         node.append(body);
-        const edits = editsList(row.edits, author);
-        if (edits) node.append(edits);
         if (actions) node.append(actions);
       }
       return node;

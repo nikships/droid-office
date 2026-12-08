@@ -4695,19 +4695,7 @@
           "from": 9,
           "to": 9,
           "role": "assistant",
-          "startsTurn": true,
-          "edits": [
-            {
-              "path": "/repo/src/helper.ts",
-              "name": "helper.ts",
-              "changes": [
-                {
-                  "actionId": "tool:e1",
-                  "rowId": "activity:th1:0"
-                }
-              ]
-            }
-          ]
+          "startsTurn": true
         }
       ]
     }

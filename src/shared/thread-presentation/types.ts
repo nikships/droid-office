@@ -131,14 +131,6 @@ export interface ThreadTurnFold {
   /** Actions that stay reachable while the fold is shut: failures, handoffs, PRs and deliverables. */
   pinned: string[];
 }
-/** A file the turn changed, for "Files edited (N)" beside its answer. */
-export interface ThreadTurnEdit {
-  path: string;
-  /** Its base name, with parent folders only as far as needed to tell it from the turn's other files. */
-  name: string;
-  /** The successful changes to it, in order, and the Activity rows holding them. */
-  changes: { actionId: string; rowId: string }[];
-}
 /**
  * How an Activity's blocks read as Factory rows, in order. Exploration tools and the thoughts between
  * them fold into one summary row; every other call is its own row, except repeating commands and long
@@ -187,8 +179,6 @@ export type ThreadRow =
       to: number;
       role: 'user' | 'assistant';
       startsTurn: boolean;
-      /** On a settled turn's answer: the distinct files the turn changed successfully. */
-      edits?: ThreadTurnEdit[];
     }
   | { kind: 'notice'; id: string; from: number; to: number; role: ThreadEntry['role']; text: string; tone: 'quiet' | 'danger' | 'attachment' }
   | {
@@ -208,8 +198,6 @@ export type ThreadRow =
       /** While live: how many other foreground calls are running beside it. */
       runningMore?: number;
       turn?: ThreadTurnFold;
-      /** On a settled turn's last stretch when the turn has no answer after it: the files it changed. */
-      edits?: ThreadTurnEdit[];
       failed: ThreadFailure[];
       blocks: ThreadBlock[];
       /** No longer produced: segments say how blocks group. Kept for older offices' snapshots. */

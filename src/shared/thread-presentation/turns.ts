@@ -1,9 +1,8 @@
 import { threadDeliverable } from '../thread-diff.js';
 import { turnDuration } from '../thread-status.js';
 import type { ThreadEntry } from '../worker-thread.js';
-import { distinctNames } from './format.js';
 import { IMAGE_PLACEHOLDER } from './tool-entry.js';
-import type { ThreadRow, ThreadTurnEdit, ThreadTurnFold } from './types.js';
+import type { ThreadRow, ThreadTurnFold } from './types.js';
 
 function threadStop(reason: string): string {
   const copy: Record<string, string> = {
@@ -95,33 +94,11 @@ function pinnedActions(row: ActivityRow): string[] {
   return out;
 }
 
-/** The distinct files a turn's successful changes touched, each leading to every change to it in order. */
-function turnEdits(rows: readonly ThreadRow[]): ThreadTurnEdit[] {
-  const byPath = new Map<string, ThreadTurnEdit['changes']>();
-  for (const row of rows) {
-    if (row.kind !== 'activity') continue;
-    for (const block of row.blocks) {
-      if (block.kind !== 'tools' || block.card !== 'change') continue;
-      for (const action of block.actions) {
-        if (action.state !== 'complete') continue;
-        for (const change of action.changes ?? []) {
-          const changes = byPath.get(change.path) ?? [];
-          if (!changes.some((c) => c.actionId === action.id)) changes.push({ actionId: action.id, rowId: row.id });
-          byPath.set(change.path, changes);
-        }
-      }
-    }
-  }
-  const paths = [...byPath.keys()];
-  const names = distinctNames(paths);
-  return paths.map((path, i) => ({ path, name: names[i], changes: byPath.get(path) ?? [] }));
-}
-
 /**
  * Groups the rows into turns, from a prompt to the outcome that ends it, and marks each Activity row
- * with its part in the turn (`turn`) and a settled turn's answer with the files it changed (`edits`).
- * A prompt that arrives while the turn it interrupts is still open, and that has no outcome of its
- * own, is a steer: the turn goes on. A turn whose outcome doesn't name its prompt has no duration.
+ * with its part in the turn (`turn`). A prompt that arrives while the turn it interrupts is still open,
+ * and that has no outcome of its own, is a steer: the turn goes on. A turn whose outcome doesn't name
+ * its prompt has no duration.
  */
 export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[], busy: boolean): void {
   const outcomes = new Set(entries.flatMap((entry) => outcomeOf(entry)?.turnId ?? []));
@@ -173,13 +150,6 @@ export function annotateTurns(rows: ThreadRow[], entries: readonly ThreadEntry[]
     if (outcome === 'cancelled' && t.rows.some((row) => row.kind === 'activity' && row.turn?.first)) {
       for (const row of t.rows) if (row.kind === 'notice' && row.text === 'Turn cancelled') said.add(row);
     }
-    if (current || !t.whole) continue;
-    const edits = turnEdits(t.rows);
-    if (!edits.length) continue;
-    const lastEdit = Math.max(...edits.flatMap((edit) => edit.changes.map((change) => t.rows.findIndex((row) => row.id === change.rowId))));
-    let holder = t.rows[lastEdit];
-    for (const row of t.rows.slice(lastEdit + 1)) if (row.kind === 'message' && row.role === 'assistant') holder = row;
-    if (holder && (holder.kind === 'message' || holder.kind === 'activity')) holder.edits = edits;
   }
   if (said.size) rows.splice(0, rows.length, ...rows.filter((row) => !said.has(row)));
 }

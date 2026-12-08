@@ -150,7 +150,6 @@ const snapshot = () =>
     const rows = [...root.querySelectorAll('.wt-list > .wt-entry:not(.wt-stream)')]
       .filter((e) => !e.hidden)
       .map((e) => {
-        const edits = e.querySelector(':scope > .wt-edits');
         if (e.dataset.entry?.startsWith('activity:')) {
           // The turn line: a settled stretch's fold ("Worked for 23s"), or the running turn's "Working for 12s" over its steps.
           const fold = e.querySelector(':scope > details.wt-turn-fold');
@@ -163,10 +162,9 @@ const snapshot = () =>
                 ? { label: flat(head), live: !!head.querySelector('.wt-turn-clock') || flat(head) === 'Working', open: true }
                 : null,
             lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary')].filter(shown).map(flat),
-            ...(edits ? { edits: flat(edits) } : {}),
           };
         }
-        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e), ...(edits ? { edits: flat(edits) } : {}) };
+        return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e) };
       });
     const stream = root.querySelector('.wt-stream:not([hidden])');
     const ask = document.querySelector(pane)?.querySelector('.dash-question-card');
@@ -361,22 +359,6 @@ try {
       await scroll.evaluate((el, top) => el.scrollTo({ top }), end);
       await sleep(200);
     }
-  }
-  // "Files edited (N)": its first link should open the fold holding that change and the change itself.
-  const edit = page.locator(`${paneSelector} .worker-thread .wt-edit-link`).first();
-  if (await edit.count()) {
-    await edit.click();
-    await sleep(500);
-    proof.editOpened = await page.evaluate((pane) => {
-      const root = document.querySelector(`${pane} .worker-thread`);
-      return {
-        folds: [...(root?.querySelectorAll('details.wt-turn-fold') ?? [])].map((d) => d.open),
-        changes: [...(root?.querySelectorAll('.wt-tr.is-open[data-disclosure^="change:"]') ?? [])].filter((el) => !el.closest('.wt-turn-pinned')).length,
-        focused: document.activeElement?.classList.contains('wt-tr-trigger') ?? false,
-      };
-    }, paneSelector);
-    log(`opened the first edited file: ${JSON.stringify(proof.editOpened)}`);
-    await shot('done-edit-opened');
   }
   // --actions: a deliverable's Preview, then Send to Whiteboard, as the owner would click them.
   if (o.actions) {

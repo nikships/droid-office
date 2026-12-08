@@ -32,9 +32,8 @@ const outcome = (record: string, reason: string, ms?: number): ThreadEntry => ({
 });
 type Activity = Extract<ThreadRow, { kind: 'activity' }>;
 const activities = (rows: ThreadRow[]) => rows.filter((row): row is Activity => row.kind === 'activity');
-const answer = (rows: ThreadRow[]) => rows.filter((row) => row.kind === 'message' && row.role === 'assistant').at(-1) as Extract<ThreadRow, { kind: 'message' }> | undefined;
 
-test('a settled turn folds under its wall time, and its answer lists the files it changed', () => {
+test('a settled turn folds under its wall time and pins failed actions', () => {
   const rows = presentThread(
     [
       prompt('8af3'),
@@ -50,16 +49,6 @@ test('a settled turn folds under its wall time, and its answer lists the files i
   );
   const [work] = activities(rows);
   assert.deepEqual(work.turn, { id: '8af3:0', first: true, current: false, outcome: 'completed', durationMs: 23_400, label: 'Worked for 23s', pinned: ['tool:e4'] });
-  const done = answer(rows);
-  assert.deepEqual(
-    done?.edits?.map((edit) => [edit.name, edit.changes.map((change) => change.actionId)]),
-    [
-      ['a/index.ts', ['tool:e1', 'tool:e3']],
-      ['b/index.ts', ['tool:e2']],
-    ],
-    'two edits to one file count once and lead to both; the failed edit is not a change',
-  );
-  assert.ok(done?.edits?.every((edit) => edit.changes.every((change) => change.rowId === work.id)));
 });
 
 test('a turn shows its total once, on its first stretch, and commentary or a steer never pulls work across', () => {
@@ -86,10 +75,6 @@ test('a turn shows its total once, on its first stretch, and commentary or a ste
     ],
   );
   assert.ok(rows.findIndex((row) => row.kind === 'message' && row.role === 'user' && row.id === 'steer:0') > rows.indexOf(stretches[1]), 'the steer stays between the stretches it split');
-  assert.deepEqual(
-    answer(rows)?.edits?.map((edit) => edit.name),
-    ['a.ts', 'a.test.ts'],
-  );
 });
 
 test('stopped and failed turns say so, and a turn whose outcome names another prompt has no time', () => {
@@ -105,12 +90,11 @@ test('stopped and failed turns say so, and a turn whose outcome names another pr
   assert.equal(activities(untimed)[0].turn?.label, 'Work details');
 });
 
-test('a window that starts mid-turn names no first stretch and lists no files', () => {
+test('a window that starts mid-turn names no first stretch', () => {
   const rows = presentThread([tool('e1', 'Edit', { file_path: '/repo/a.ts', old_str: 'a', new_str: 'b' }, at(1_000)), reply('m:0', 2_000), outcome('p0', 'completed', 2_000)], false);
   const [work] = activities(rows);
   assert.equal(work.turn?.id, 'partial:tool:e1');
   assert.equal(work.turn?.first, false);
-  assert.equal(answer(rows)?.edits, undefined);
 });
 
 test('a live turn is current, and parallel reads of files sharing a name stay distinguishable', () => {

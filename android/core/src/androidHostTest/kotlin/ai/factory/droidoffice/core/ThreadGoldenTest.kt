@@ -91,14 +91,12 @@ class ThreadGoldenTest {
     }
 
     @Test
-    fun everyActivityKnowsItsTurnAndASettledTurnNamesItsFiles() {
+    fun everyActivityKnowsItsTurn() {
         val rows = fixture.getValue("cases").jsonArray.flatMap { c -> c.jsonObject.getValue("expected").jsonArray.mapNotNull(ThreadPresentation::row) }
         val activities = rows.filterIsInstance<ThreadRow.Activity>()
         assertTrue(activities.isNotEmpty() && activities.all { it.turn != null })
         assertTrue(activities.any { it.turn?.outcome == TurnOutcome.Cancelled && it.turn?.label == "Stopped" })
         assertTrue(activities.any { it.turn?.pinned?.isNotEmpty() == true })
-        val edited = rows.filterIsInstance<ThreadRow.Message>().flatMap { it.edits }
-        assertTrue(edited.isNotEmpty() && edited.all { e -> e.changes.isNotEmpty() && e.changes.all { c -> activities.any { it.id == c.rowId } } })
     }
 
     @Test
@@ -142,7 +140,6 @@ class ThreadGoldenTest {
                     put("to", r.to)
                     put("role", r.role.wire)
                     put("startsTurn", r.startsTurn)
-                    if (r.edits.isNotEmpty()) put("edits", encodeEdits(r.edits))
                 }
                 is ThreadRow.Notice -> {
                     put("kind", "notice")
@@ -202,25 +199,11 @@ class ThreadGoldenTest {
                             put("pinned", strings(t.pinned))
                         })
                     }
-                    if (r.edits.isNotEmpty()) put("edits", encodeEdits(r.edits))
                 }
             }
         }
 
         private fun strings(list: List<String>) = buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }
-
-        private fun encodeEdits(edits: List<ThreadTurnEdit>) = buildJsonArray {
-            for (e in edits) add(buildJsonObject {
-                put("path", e.path)
-                put("name", e.name)
-                put("changes", buildJsonArray {
-                    for (c in e.changes) add(buildJsonObject {
-                        put("actionId", c.actionId)
-                        put("rowId", c.rowId)
-                    })
-                })
-            })
-        }
 
         private fun encode(s: ThreadSegment): JsonObject = buildJsonObject {
             when (s) {

@@ -14,7 +14,7 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 | Whiteboard: cards, live iframe bridge, marks and comments, Chromium renders | [docs/whiteboard.md](docs/whiteboard.md) |
 | Web, Mac and Android terminals: renderer, lifecycle and measured compatibility | [docs/terminal-engines.md](docs/terminal-engines.md) |
 | Companion appearance: artwork themes, immersive treatments and migration checklist | [docs/companion-themes.md](docs/companion-themes.md) |
-| Companion Thread turns: prompt bubble, turn clock and fold, one live phase, Files edited (web and Compose) | [docs/companion-thread.md](docs/companion-thread.md) |
+| Companion Thread turns: prompt bubble, turn clock and fold, one live phase (web and Compose) | [docs/companion-thread.md](docs/companion-thread.md) |
 | Setup & Subscriptions: Droid install and sign-in, welcome, DroidProxy, quota, pace and model eligibility, Artificial Analysis benchmarks | [docs/subscriptions.md](docs/subscriptions.md) |
 | Office MCP: worker tools for teams, subagents, visits, questions and Whiteboards | [docs/office-mcp.md](docs/office-mcp.md) |
 | Mission Control: Orchestrator, external Tailscale bots, remote MCP | [docs/mission-control.md](docs/mission-control.md) |

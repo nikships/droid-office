@@ -38,7 +38,7 @@ summary:hover > .wt-chevron { color: var(--text-secondary); }
 .wt-entry.thought .wt-thought-label { color: var(--text); font-weight: 500; }
 .wt-entry.thought .wt-thinking-text { padding: var(--space-2) 0 var(--space-3); }
 
-/* ---- The turn line over a turn's work, its fold and "Files edited" (worker-thread/turn-fold.ts) ---- */
+/* ---- The turn line over a turn's work and its fold (worker-thread/turn-fold.ts) ---- */
 .wt-turn-fold > summary, .wt-turn-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding-bottom: var(--space-1); border-bottom: 1px solid var(--border); list-style: none; color: var(--text-tertiary); font: 400 calc(13px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); font-variant-numeric: tabular-nums; }
 .wt-turn-head { margin-bottom: var(--space-1); }
 .wt-turn-fold > summary { cursor: pointer; transition: color var(--duration) var(--ease); }
@@ -53,12 +53,7 @@ summary:hover > .wt-chevron { color: var(--text-secondary); }
 .wt-turn-fold[open] ~ .wt-turn-pinned { display: none; }
 .wt-turn-pinned { display: flex; flex-direction: column; }
 .wt-tr.is-working > .wt-tr-head .wt-tr-icon { color: var(--accent); }
-.wt-edits { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); color: var(--text-tertiary); font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-sans); }
-.wt-edits-list { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.wt-edit-link { appearance: none; max-width: 100%; padding: 0; border: 0; background: none; color: var(--wt-link); font: 400 calc(12px * var(--wt-text-scale, 1))/calc(18px * var(--wt-text-scale, 1)) var(--font-mono); letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.wt-edit-link:hover { text-decoration: underline; }
-.wt-edit-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
-@media (pointer: coarse) { .wt-turn-fold > summary, .wt-edit-link { min-height: 44px; } }
+@media (pointer: coarse) { .wt-turn-fold > summary { min-height: 44px; } }
 
 /* ---- Factory tool rows and summary groups (thread-tool-row.ts, thread-tool-activity.ts) ---- */
 .worker-thread { --wt-tool-details: #998f89; --wt-tool-detail-bg: #151311; --wt-tool-content-bg: #0c0b0a; --wt-tool-content-border: #2e2926; --wt-tool-ease: cubic-bezier(0.22, 1, 0.36, 1); }

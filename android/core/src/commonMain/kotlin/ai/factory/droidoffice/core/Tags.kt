@@ -607,7 +607,7 @@ object Tags {
         fun threadCardGroup(id: String) = "worker.thread.cards/$id"
         fun threadCardGroupToggle(id: String) = "worker.thread.cards.toggle/$id"
 
-        // A turn's line over its work, its fold and the files it edited.
+        // A turn's line over its work and its fold.
         /** A stretch of work under its turn's line, by its Activity's first entry id. */
         fun threadTurn(id: String) = "worker.thread.turn/$id"
         /** Opens or closes a finished stretch folded under its turn line (`checked` is open). */
@@ -616,10 +616,6 @@ object Tags {
         fun threadTurnLabel(id: String) = "worker.thread.turn.label/$id"
         /** Failures, handoffs, PRs and files to preview that stay showing under a shut fold. */
         fun threadTurnPinned(id: String) = "worker.thread.turn.pinned/$id"
-        /** "Files edited (N)" beside a finished turn's answer, by the id of the message or stretch it sits on. */
-        fun threadEdits(id: String) = "worker.thread.edits/$id"
-        /** One file in [threadEdits], from 1: opens the fold and each change to the file in place. */
-        fun threadEdit(id: String, n: Int) = "worker.thread.edit/$id/$n"
 
         // The Factory transcript shell: status line, search, message actions, composer toolbar and queue panel.
         /** The status line under a live turn; its description is the phrase it shows. */

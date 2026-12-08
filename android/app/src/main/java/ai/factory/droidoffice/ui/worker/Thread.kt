@@ -99,7 +99,6 @@ import ai.factory.droidoffice.core.ThreadSearch
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadState
 import ai.factory.droidoffice.core.ThreadSupport
-import ai.factory.droidoffice.core.ThreadTurnEdit
 import ai.factory.droidoffice.core.ThreadTurnLine
 import ai.factory.droidoffice.core.ThreadTurns
 import ai.factory.droidoffice.core.ThreadView
@@ -567,23 +566,6 @@ internal fun Thread(
         if (!isOpen) inspect()
     }
 
-    /** Opens the folds and rows holding each change to [edit]'s file, and scrolls to the first. */
-    fun revealEdit(edit: ThreadTurnEdit) {
-        open.putAll(ThreadTurnLine.reveal(edit, rows))
-        inspect()
-        val at = rows.indexOfFirst { it.id == edit.changes.firstOrNull()?.rowId }
-        if (at < 0) return
-        val before = 1
-        scope.launch {
-            autoScrolling = true
-            try {
-                list.animateScrollToItem(at + before)
-            } finally {
-                autoScrolling = false
-            }
-        }
-    }
-
     // The office's live view of this turn, only while it speaks for the newest entry this phone holds.
     val liveNow = live?.takeIf {
         connected && !state.newerTrimmed && it.status != ThreadLive.Status.Idle && (it.after == null || it.after == state.entries.lastOrNull()?.id)
@@ -639,7 +621,7 @@ internal fun Thread(
                                     val entry = loaded[r.id]
                                     val actions = open["msg.actions:" + r.id] == true
                                     Message(
-                                        w, r, entry?.text.orEmpty(), entry?.images.orEmpty(), all, isStreaming, floorDir,
+                                        w, r, entry?.text.orEmpty(), entry?.images.orEmpty(), all, isStreaming,
                                         revealBeat = if (reveal && arriving == r.id) revealBeat else null,
                                         at = entry?.at,
                                         actions = actions,
@@ -648,7 +630,6 @@ internal fun Thread(
                                         onMore = { flip(MORE + r.id, all) },
                                         onQuote = onQuote,
                                         onRewind = onRewind?.let { { rewindTarget = r } },
-                                        onRevealEdit = ::revealEdit,
                                     )
                                 }
                                 is ThreadRow.Notice -> Notice(w, r, loaded[r.id])
@@ -670,7 +651,6 @@ internal fun Thread(
                                     groupToolSteps = store.settings.groupToolSteps,
                                     onToggleActivity = ::toggleActivity,
                                     turnSince = turnSince,
-                                    onRevealEdit = ::revealEdit,
                                 )
                             }
                         }
@@ -983,7 +963,6 @@ private fun Message(
     images: List<ThreadImage>,
     all: Boolean,
     streaming: Boolean,
-    floorDir: String?,
     revealBeat: Int?,
     at: Long?,
     actions: Boolean,
@@ -992,7 +971,6 @@ private fun Message(
     onMore: () -> Unit,
     onQuote: (String) -> Unit,
     onRewind: (() -> Unit)?,
-    onRevealEdit: (ThreadTurnEdit) -> Unit,
 ) {
     val tag = Modifier.fillMaxWidth().tagged(Tags.Worker.threadEntry(m.id))
     if (m.role == ThreadRole.User) {
@@ -1033,7 +1011,6 @@ private fun Message(
         Column(tag.then(if (offerActions) Modifier.clickable(onClick = onActions) else Modifier)) {
             val files = LocalFilePreview.current
             ThreadSelection { MarkdownText(text, streaming = streaming, onOpenPath = files?.let { it::open }, rich = true, revealBeat = revealBeat) }
-            if (m.edits.isNotEmpty()) TurnEdits(m.id, m.edits, floorDir, onRevealEdit)
             AnimatedVisibility(actions && offerActions) {
                 ThreadMessageActions(m.id, text, at, user = false, onQuote = onQuote, onRewind = null, modifier = Modifier.tagged(Tags.Worker.threadMessageActions(m.id)))
             }

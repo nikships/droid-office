@@ -15,7 +15,6 @@ import ai.factory.droidoffice.core.ThreadFileChange
 import ai.factory.droidoffice.core.ThreadModelAction
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadSegment
-import ai.factory.droidoffice.core.ThreadTurnEdit
 import ai.factory.droidoffice.core.ThreadTurnFold
 import ai.factory.droidoffice.core.ThreadTurnLine
 import ai.factory.droidoffice.core.ThreadView
@@ -51,7 +50,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -183,13 +181,11 @@ internal fun Activity(
     livePhaseSince: Long? = null,
     groupToolSteps: Boolean = true,
     turnSince: Long? = null,
-    onRevealEdit: (ThreadTurnEdit) -> Unit = {},
 ) {
     val first = a.id.removePrefix("activity:")
     val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onToggleActivity, onFlip, live, livePhaseSince, groupToolSteps, turnSince)
     Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
         if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
-        if (a.edits.isNotEmpty()) TurnEdits(first, a.edits, floorDir, onRevealEdit)
     }
 }
 
@@ -329,31 +325,6 @@ internal fun TurnClock(since: Long, style: TextStyle, modifier: Modifier = Modif
         }
     }
     Text(ThreadTurnLine.duration(now - since), style = style, maxLines = 1, modifier = modifier.clearAndSetSemantics { })
-}
-
-/** "Files edited (N)": each file a finished turn changed, opening its fold and its changes in place. */
-@Composable
-internal fun TurnEdits(holderId: String, edits: List<ThreadTurnEdit>, floorDir: String?, onOpen: (ThreadTurnEdit) -> Unit, modifier: Modifier = Modifier) {
-    val style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 18.sp, color = ToolDetail)
-    val link = LocalOfficeType.current.monoBody.copy(fontSize = 12.sp, lineHeight = 18.sp, color = ThreadPalette.Link)
-    FlowRow(
-        modifier.fillMaxWidth().padding(top = 4.dp).tagged(Tags.Worker.threadEdits(holderId)),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            Text("Files edited (${edits.size})", style = style, maxLines = 1)
-        }
-        edits.forEachIndexed { i, edit ->
-            val shown = ThreadView.workspacePath(edit.path, floorDir) ?: edit.path
-            Box(
-                Modifier.clip(Rounded4).clickable(role = Role.Button, onClickLabel = "Show the changes to $shown") { onOpen(edit) }
-                    .tagged(Tags.Worker.threadEdit(holderId, i + 1)).heightIn(min = 48.dp).padding(horizontal = 2.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(edit.name, style = link, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
 }
 
 @Composable

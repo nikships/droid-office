@@ -64,9 +64,8 @@ class ThreadTurnLineTest {
         assertEquals("1h 5m", ThreadTurnLine.duration(3_900_000))
     }
 
-    private fun change(path: String) = ThreadFileChange(path, path.substringAfterLast('/'), FileChangeKind.Modified, 1, 0, generated = false)
-    private fun action(id: String, vararg changes: ThreadFileChange, state: ActivityState = ActivityState.Complete) =
-        ThreadModelAction(id = id, title = id, category = "edit", state = state, status = "", result = "Result", card = ThreadCardKind.Change, changes = changes.toList())
+    private fun action(id: String, state: ActivityState = ActivityState.Complete) =
+        ThreadModelAction(id = id, title = id, category = "edit", state = state, status = "", result = "Result", card = ThreadCardKind.Change)
 
     private fun activity(id: String, turn: ThreadTurnFold?, live: Boolean = false, vararg actions: ThreadModelAction, stepSegments: List<ThreadSegment> = emptyList()) = ThreadRow.Activity(
         id = id, from = 0, to = 0, sourceIds = listOf(id), label = "Edited", state = ActivityState.Complete, live = live,
@@ -100,20 +99,6 @@ class ThreadTurnLineTest {
         val row = activity("activity:a", settled, false, action("tool:w"), action("tool:x", state = ActivityState.Failed))
         assertEquals(listOf("tool:x"), ThreadTurnLine.pinned(row).map { it.second.id })
         assertTrue(ThreadTurnLine.pinned(activity("activity:b", settled.copy(pinned = emptyList()), false, action("tool:x"))).isEmpty())
-    }
-
-    @Test
-    fun aFileEditedTwiceOpensBothChangesInPlace() {
-        val step = ThreadSegment.Step("step:1", listOf("tool:e2"), "Edit the helper", 1, 0, live = false, open = false)
-        val rows = listOf(
-            activity("activity:a", settled, false, action("tool:e1", change("/repo/src/a.ts"))),
-            activity("activity:b", settled.copy(first = false), false, action("tool:e2", change("/repo/src/b.ts"), change("/repo/src/a.ts")), stepSegments = listOf(step)),
-        )
-        val edit = ThreadTurnEdit("/repo/src/a.ts", "a.ts", listOf(ThreadTurnEdit.Change("tool:e1", "activity:a"), ThreadTurnEdit.Change("tool:e2", "activity:b")))
-        assertEquals(
-            mapOf("turn:activity:a" to true, "tool:e1" to true, "turn:activity:b" to true, "step:1" to true, "tool:e2:1" to true),
-            ThreadTurnLine.reveal(edit, rows),
-        )
     }
 
     @Test

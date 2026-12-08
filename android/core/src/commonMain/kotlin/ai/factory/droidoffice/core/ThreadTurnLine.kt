@@ -47,24 +47,6 @@ object ThreadTurnLine {
         return a.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { b -> b.actions.filter { it.id in ids }.map { b to it } }
     }
 
-    /**
-     * The open choices that show every change to [edit]'s file in place: the fold over each stretch
-     * holding one, the Script step around it, and the change's own row (keyed as the File Change card
-     * keys it: the action id, or `actionId:index` for a call that changed several files).
-     */
-    fun reveal(edit: ThreadTurnEdit, rows: List<ThreadRow>): Map<String, Boolean> {
-        val out = LinkedHashMap<String, Boolean>()
-        for (change in edit.changes) {
-            val row = rows.firstOrNull { it.id == change.rowId } as? ThreadRow.Activity ?: continue
-            out[key(row)] = true
-            for (seg in row.stepSegments + row.segments) if (seg is ThreadSegment.Step && change.actionId in seg.actionIds) out[seg.id] = true
-            val action = row.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { it.actions }.firstOrNull { it.id == change.actionId } ?: continue
-            val changes = action.changes.orEmpty()
-            changes.forEachIndexed { i, c -> if (c.path == edit.path) out[if (changes.size == 1) action.id else "${action.id}:$i"] = true }
-        }
-        return out
-    }
-
     /** Whether the running turn's first stretch is on screen, carrying the clock. */
     fun headed(rows: List<ThreadRow>): Boolean = rows.any { it is ThreadRow.Activity && it.turn?.let { t -> ticks(t) } == true }
 

@@ -235,17 +235,6 @@ data class ThreadTurnFold(
     val pinned: List<String> = emptyList(),
 )
 
-/** A file the turn changed, for "Files edited (N)" beside its answer. */
-data class ThreadTurnEdit(
-    val path: String,
-    /** Its base name, with parent folders only as far as needed to tell it from the turn's other files. */
-    val name: String,
-    /** The successful changes to it, in order, and the Activity rows holding them. */
-    val changes: List<Change>,
-) {
-    data class Change(val actionId: String, val rowId: String)
-}
-
 data class PlanStep(val done: Boolean, val active: Boolean, val text: String)
 
 data class ActivePlan(
@@ -289,8 +278,6 @@ sealed interface ThreadRow {
         override val to: Long,
         val role: ThreadRole,
         val startsTurn: Boolean,
-        /** On a settled turn's answer: the distinct files the turn changed successfully. */
-        val edits: List<ThreadTurnEdit> = emptyList(),
     ) : ThreadRow {
         override val sourceIds get() = listOf(id)
     }
@@ -323,8 +310,6 @@ sealed interface ThreadRow {
         val stepSegments: List<ThreadSegment> = emptyList(),
         /** Its part in its turn; null from an office that doesn't group turns. */
         val turn: ThreadTurnFold? = null,
-        /** On a settled turn's last stretch when the turn has no answer after it: the files it changed. */
-        val edits: List<ThreadTurnEdit> = emptyList(),
     ) : ThreadRow
 }
 
@@ -355,7 +340,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     to,
                     ThreadRole.of(o.str("role")) ?: return null,
                     o.bool("startsTurn") ?: false,
-                    edits(o),
                 )
                 "notice" -> ThreadRow.Notice(id, from, to, ThreadRole.of(o.str("role")) ?: return null, o.str("text").orEmpty(), NoticeTone.of(o.str("tone")) ?: return null)
                 "activity" -> ThreadRow.Activity(
@@ -376,7 +360,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                     segments = (o["segments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                     stepSegments = (o["stepSegments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                     turn = (o["turn"] as? JsonObject)?.let(::turnFold),
-                    edits = edits(o),
                 )
                 else -> null
             }
@@ -548,16 +531,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             label = o.str("label").orEmpty(),
             pinned = o.strings("pinned"),
         )
-
-        private fun edits(o: JsonObject): List<ThreadTurnEdit> = (o["edits"] as? JsonArray)?.mapNotNull { e ->
-            val edit = e as? JsonObject ?: return@mapNotNull null
-            val path = edit.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val changes = (edit["changes"] as? JsonArray)?.mapNotNull { c ->
-                val change = c as? JsonObject ?: return@mapNotNull null
-                ThreadTurnEdit.Change(change.str("actionId") ?: return@mapNotNull null, change.str("rowId") ?: return@mapNotNull null)
-            }.orEmpty()
-            ThreadTurnEdit(path, edit.str("name") ?: path.substringAfterLast('/'), changes)
-        }.orEmpty()
 
         internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null

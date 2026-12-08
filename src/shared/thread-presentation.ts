@@ -33,7 +33,6 @@ export {
   type ThreadSegment,
   type ThreadToolGroup,
   type ThreadToolIcon,
-  type ThreadTurnEdit,
   type ThreadTurnFold,
 } from './thread-presentation/types.js';
 
