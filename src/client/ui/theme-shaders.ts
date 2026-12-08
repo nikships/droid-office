@@ -10,7 +10,6 @@ import { FIREFLIES } from './theme-shaders/fireflies';
 import { FOUNDRY } from './theme-shaders/foundry';
 import { NEBULA } from './theme-shaders/nebula';
 import { PETALS } from './theme-shaders/petals';
-import { RAIN } from './theme-shaders/rain';
 import { STARFIELD } from './theme-shaders/starfield';
 
 export { THEME_VERTEX_SHADER };
@@ -23,5 +22,4 @@ export const THEME_FRAGMENT_SHADERS: Record<ThemeShader, string> = {
   foundry: FOUNDRY,
   caustics: CAUSTICS,
   petals: PETALS,
-  rain: RAIN,
 };

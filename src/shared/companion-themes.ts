@@ -16,7 +16,7 @@ import type { ThemeLuminous } from './luminous-themes/types.js';
 export type { ThemeLuminous };
 
 /** The WebGL overlays a backdrop can run (theme-stage.ts in the client draws them). */
-export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'petals', 'rain'] as const;
+export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'petals'] as const;
 export type ThemeShader = (typeof THEME_SHADERS)[number];
 
 /** The layer of moving light over the artwork, mixed in with `blend`. */
@@ -190,7 +190,6 @@ export const COMPANION_THEMES = [
       gradient: 'radial-gradient(60% 70% at 85% 30%, rgba(255, 63, 142, .25), transparent 65%), radial-gradient(50% 60% at 15% 70%, rgba(47, 224, 255, .2), transparent 65%), linear-gradient(180deg, #07071a, #05050a)',
       image: '/themes/neo-tokyo.jpg',
       position: '60% 50%',
-      stage: overlay('rain', ['#9feaff', '#ff8cc0', '#ffffff'], { opacity: 0.55, speed: 1 }),
       veil: VIGNETTE,
     },
     terminal: { foreground: '#f4f1ff', cursor: '#ff3f8e', background: '#05050c', selection: '#4a1a33' },

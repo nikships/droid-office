@@ -56,7 +56,7 @@ fun ArtworkBackdrop(theme: Artwork) = ArtworkLayer {
             ContentScale.Crop,
         )
         // Do not create a clock when motion is reduced, held Still or hidden by Solid glass; show the same frame on pause and cold start.
-        val moving = artworkMotionEnabled() && look.motion == BackdropMotion.Live && chrome < 1f
+        val moving = theme.stage != null && artworkMotionEnabled() && look.motion == BackdropMotion.Live && chrome < 1f
         val time = if (moving) rememberInfiniteTransition(label = "artwork").animateFloat(
             0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), label = "seconds",
         ) else null
@@ -71,6 +71,6 @@ fun ArtworkBackdrop(theme: Artwork) = ArtworkLayer {
                 // The thinnest (chrome) glass under text; individual panes add the remaining tint.
                 drawRect(theme.tint, alpha = chrome)
             }
-        }) { theme.stage(this, (time?.value ?: 0f) * theme.speed) }
+        }) { theme.stage?.invoke(this, (time?.value ?: 0f) * theme.speed) }
     }
 }

@@ -10,7 +10,7 @@ preferences, even in the same browser.
 
 ## Signature themes
 
-The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its full-size JPEG and crop, gradient fallback, veil, animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The stage also owns its colors, blend, speed and opacity.
+The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its full-size JPEG and crop, gradient fallback, veil, optional animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The stage also owns its colors, blend, speed and opacity.
 
 [![The same empty workspace card in each of the eight integrated themes, with Frosted glass and reduced motion.](assets/companion-themes/signature-cards.webp)](assets/companion-themes/signature-cards.webp)
 
@@ -34,7 +34,7 @@ Floor chat uses the same glass tint and blur as the floor sidebar, including whe
 The stage maps the window back into the bundled painting's crop. A 512 × 286 lighting texture lets glass bend the city's neon and metal pick up the color of the forge without keeping another full-size wallpaper on the GPU. Scene-specific actors disappear on a custom wallpaper or no wallpaper; ambient weather and particles remain. OG has no stage.
 
 - **Orbital Foundry:** sparks drift across the painting and the corona flickers behind the ring’s dark framework.
-- **Neo Tokyo:** rain falls beyond the mullions and sill, tinted by the city neon and leaving the desk dry.
+- **Neo Tokyo:** the wallpaper stays still. Neon reflections and canal ripples animate on the sidebar nameplate.
 - **Nightly Orbit:** a rotating, cratered moon sets behind the planet. Two auroral curtains fold at different depths above the horizon.
 - **Kyoto Firefly:** koi flex and turn beneath the pond surface; wakes disturb the lantern reflections while fireflies hover above the water.
 - **Abyssal:** two jellyfish pulse at different depths. The bells refract the light behind them, tentacles trail each stroke, and caustics move across rock ledges.
