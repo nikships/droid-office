@@ -29,9 +29,10 @@ your final report.
 
 Repository rules about *how* to test still apply in full (exact commands,
 isolated clones instead of touching live production ports, signed builds, and
-fixtures). This grant covers only verification for this task; it never
-authorizes destructive or external actions listed under "Asking the user", and
-it never bypasses an OS or Droid permission prompt at the desk.
+fixtures), as does the repository's bar for keeping permanent tests. This grant
+covers only verification for this task; it never authorizes destructive or
+external actions listed under "Asking the user", and it never bypasses an OS or
+Droid permission prompt at the desk.
 
 ## Steps
 
@@ -57,7 +58,8 @@ it never bypasses an OS or Droid permission prompt at the desk.
    `team_report(question: true)` if Sol review is required before shipping).
 4. **File the PR** with [file-pr](../file-pr/SKILL.md) (`--body-file`, passing
    `--repo <owner>/<repo>` on forks). Rebase onto the latest base
-   branch first and include a concise proof summary in the PR description.
+   branch first and include a Verification section with the proof in the PR
+   description.
 5. **Babysit the PR** with [babysit-pr](../babysit-pr/SKILL.md). Launch
    `pr-wait` via `Execute` with `fireAndForget: true` (Droid Office subagents:
    call `team_report` with `progress: true` before ending your turn while
@@ -84,8 +86,12 @@ Proof is evidence you observed yourself in this session, never an assumption:
 - Reproduce the original failure when applicable, apply the fix, and confirm the
   exact reproduction passes.
 - Run the repository's full CI gate locally (install, lint, typecheck, tests).
-- Add a focused regression test that fails without the fix whenever the touched
-  area has a test harness and lacks coverage for the bug.
+- A temporary test that fails before the fix and passes after is valid proof.
+  Keep a new permanent test if the user or repository requires it. Otherwise,
+  apply the repository's testing bar; if there is no bar, keep it only for a
+  realistic user-facing regression that types, lint, and existing tests miss.
+  Delete your temporary test after verification if it does not qualify, and
+  record its result in the PR's Verification section.
 - Exercise UI and runtime behavior against the running app rather than relying
   on mocked unit tests alone. Upload visual proof (`github-image-upload` /
   `gh image`) to the PR when helpful, and in Droid Office share reviewable

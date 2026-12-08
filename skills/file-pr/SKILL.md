@@ -50,6 +50,10 @@ GOOD
 
 > My "new worktree" default was ignored when starting new threads on existing worktrees. Super unintuitive. Now your preferences always apply.
 
+Include a brief Verification section with the proof (reproduction output,
+temporary test results, a scenario run, or before/after captures). When no new
+permanent test is kept, write `Tests kept: none` and show the proof instead.
+
 End the description with the verified public model name and harness:
 
 - In Droid Office (`DROID_OFFICE_WORKER_ID` is set):

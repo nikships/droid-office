@@ -17,7 +17,8 @@ correct while pushing back against scope creep.
   loss, or concurrency/state changes while an evidence-backed `blocker` or
   `should` remains open, or when the user asks.
 - **Early exit**: stop as soon as a round returns `APPROVE` or only nits.
-  Declined nits and comment, doc, or formatting-only edits need no new round.
+  Declined nits, comment/doc/formatting-only edits, and deleting or trimming
+  low-value tests alone need no new round.
 - **Single reviewer**: run one Sol reviewer at a time, and instruct it never to
   spawn subagents.
 - **Ledger**: track stable finding IDs (`S1`, `S2`, ...), severity, outcome, and
@@ -49,8 +50,9 @@ Use one consistent diff command across every round
 (`git -C "<abs-checkout>" diff <base> [-- <paths>]` plus
 `git -C "<abs-checkout>" status --short` for untracked files in scope). Write a
 1-2 sentence statement of intent and out-of-scope boundaries, and run covering
-checks first so you never hand Sol broken code. Note pre-existing or missing
-checks in the brief.
+checks first so you never hand Sol broken code. Include proof, user and
+repository test requirements, the repository's testing bar or fallback, and
+any pre-existing or missing checks in the brief.
 
 ## 2. Start Sol
 
@@ -113,12 +115,20 @@ timeout, crash, or empty reply as approval.
 
 ```text
 Review only. Do not edit, commit, push, comment on PRs, or spawn subagents.
-Repo: <abs-checkout> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <results>
+Repo: <abs-checkout> Base: <sha> Intent: <intent> Out of scope: <scope>
+Checks: <results> Proof: <evidence>
+Testing bar: <repo bar or fallback> Required tests: <user/repo requirements>
 See: git -C "<abs-checkout>" diff <base> [-- <paths>]; git -C "<abs-checkout>" status --short (read untracked files in scope using absolute paths under <abs-checkout>).
 Read surrounding code. Find real bugs, broken callers, and mismatches with intent.
 Skip style unless it hides a bug. Hold to the smallest change. Flag extra code,
-tests, or guards the intent does not need. Other paths, rare edge cases, minor
-perf, extra compatibility: nits.
+guards, and low-value or redundant tests the intent does not need; suggest
+deleting, trimming, or folding them. Ask for a permanent test when required by
+the user or repo, or when it clears the repo's testing bar. When neither
+requires a test and the repo has no bar, ask only for a realistic user-facing
+regression that existing checks miss. For an optional test, name the regression
+and why existing checks miss it. Do not ask for one solely for rare cases, UI
+polish, or nits. Other paths, rare edge cases, minor perf, extra compatibility:
+nits unless the user or repo requires them.
 blocker = intended case wrong. should = real bug callers will hit, in intent. nit = rest.
 In Droid Office, finish with team_report containing this exact format:
 VERDICT: APPROVE or CHANGES
@@ -127,12 +137,18 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (keep stable ID
 
 ## 3. Answer findings
 
-Verify every claim and severity against the source yourself; reclassify other
-paths, rare cases, and minor costs as `nit` regardless of the label Sol chose:
+Verify every claim and severity against the source yourself. Unless the user or
+repository requires them, reclassify other paths, rare cases, minor costs, and
+test requests below the repository's testing bar (or the fallback below) as
+`nit` regardless of the label Sol chose:
 
 - **Agree**: make the smallest fix, preferring deletion or narrowing over new
-  locks, caches, helpers, or options. Add one focused test that fails without
-  the fix when the repository has tests for that surface.
+  locks, caches, helpers, or options. Prove the fix with a reproduction,
+  temporary test, or runtime check. Keep a permanent test if the user or
+  repository requires it. Otherwise, apply the repository's testing bar; if
+  there is no bar, keep it only for a realistic user-facing regression that
+  types, lint, and existing tests miss. Delete your temporary test after
+  verification if it does not qualify.
 - **Disagree**: state why with concrete evidence (`file:line`, test, command
   output).
 - **Out of scope or nit**: decline in one line and record as a follow-up.

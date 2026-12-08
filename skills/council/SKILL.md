@@ -27,11 +27,15 @@ shrinking the roster.
 ## Running the delegates
 
 Give every delegate the user's goal, exact absolute repository/worktree path,
-base SHA, intent, check results, and read-only review instructions (forbidding
-file edits, commits, PR comments, and nested subagents). Always instruct
-delegates to run `git -C "<abs-repo>" diff <base>` and
+base SHA, intent, check results, any verification proof, and read-only review
+instructions (forbidding file edits, commits, PR comments, and nested
+subagents). Always instruct delegates to run `git -C "<abs-repo>" diff <base>` and
 `git -C "<abs-repo>" status --short` against that exact path. For code reviews,
-ask each delegate for a score out of 10.
+include test requirements and the testing bar, and ask each delegate for a
+score out of 10. Tell delegates to flag low-value or redundant tests and not to
+deduct points solely for missing permanent tests on narrow fixes, UI polish, or
+rare edges when direct proof exists and neither the user nor repository
+requires them.
 
 ### In Droid Office (`droid-office` MCP available)
 
@@ -98,7 +102,9 @@ and next steps. Fight scope creep: fix real bugs and design flaws within the
 goal, push back on speculative bloat with evidence, re-run checks, and start a
 fresh round (via `team_message(workers: [...])`, `Task(resume: ...)`, or
 `droid exec -s <session_id>`) whenever you make behavior changes. Count each
-full review pass as one round and loop until all blocking delegates agree.
+full review pass as one round and loop until all blocking delegates agree. Do
+not add tests or extract helpers solely for optional nits or to chase a higher
+score.
 
 In Droid Office, record `team_review` and `team_dismiss` on all three council
 subagents as soon as the council concludes.

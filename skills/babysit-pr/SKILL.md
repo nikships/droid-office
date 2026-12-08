@@ -89,9 +89,14 @@ open. Verify every bot claim against the code before editing:
   in Droid Office when helpful) when UI or runtime behavior changes.
 
 Guard PR size across rounds. Review loops bloat diffs one "cheap" guard at a
-time: decline extra edge-case scaffolding, speculative abstractions, and minor
-micro-optimizations with a one-line reason, list them as follow-ups, and prefer
-fixes that delete or narrow code.
+time. Keep a new permanent test if the user or repository requires it.
+Otherwise, apply the repository's testing bar; if there is no bar, keep it only
+for a realistic user-facing regression that types, lint, and existing tests
+miss. A temporary test can prove a fix; delete your temporary test after
+verification if it does not qualify. Decline unneeded tests, extra edge-case
+scaffolding, speculative abstractions, and minor micro-optimizations with a
+one-line reason (cite the testing bar or fallback for test requests), list them
+as follow-ups, and prefer fixes that delete or narrow code.
 
 ## Base freshness and merging
 
