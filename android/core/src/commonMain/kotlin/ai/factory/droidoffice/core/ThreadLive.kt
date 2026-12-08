@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * What a worker's turn is doing right now, beyond what its session file says yet (`ThreadLive` in
@@ -18,8 +17,6 @@ data class ThreadLive(
     val rev: Long,
     /** The office's clock when it was worked out: timers offset by how far this phone's clock is from it. */
     val at: Long,
-    /** Present on local agent workers: `daemon`, `pty`, or transitional handoff states. */
-    val runtime: String? = null,
     val status: Status,
     val working: String,
     val label: String? = null,
@@ -31,18 +28,6 @@ data class ThreadLive(
     val tools: List<Tool> = emptyList(),
     val waiting: Waiting? = null,
     val settings: ThreadSessionSettings? = null,
-    /** Token usage and context window budget pushed from the daemon. */
-    val context: DaemonContextUsage? = null,
-    /** Native daemon steering and queued messages (each carries its daemon `requestId`). */
-    val queue: DaemonQueueState? = null,
-    /** Structured interactive RPC prompt currently awaiting a reply. */
-    val prompt: ThreadInteractivePrompt? = null,
-    /** Compact MCP server health counts for the Thread header pill. */
-    val mcpSummary: DaemonMcpSummary? = null,
-    /** Worktree setup progress while running or after a failure (daemon-first workers). */
-    val setup: DaemonSetupState? = null,
-    /** Long-running background shell processes tracked by the daemon session. */
-    val backgroundProcesses: List<DaemonBackgroundProcess> = emptyList(),
     /** The office-driven rewind in progress, if any. */
     val rewind: Rewind? = null,
     /** Droid's side chat (/btw) as the terminal shows it, while it is open. */
@@ -61,14 +46,8 @@ data class ThreadLive(
         }
     }
 
-    /** The assistant message being written, streamed from the daemon or read off the terminal. */
-    data class Stream(
-        val kind: String,
-        val text: String,
-        val since: Long,
-        /** Canonical message id when known (daemon streaming). */
-        val messageId: String? = null,
-    )
+    /** The assistant message being written, as plain text read off the terminal. */
+    data class Stream(val kind: String, val text: String, val since: Long)
 
     data class Tool(
         val id: String?,
@@ -103,20 +82,17 @@ data class ThreadLive(
 
     /**
      * The turn's primary live phase, by evidence, as `threadLivePhase` in src/shared/thread-live.ts: a
-     * request blocking on the owner wins, then a real operation (setup, sign-in, compaction, retry), then
+     * request blocking on the owner wins, then a real operation (compaction, retry), then
      * arriving reply text, then the running foreground call, then explicit reasoning, then plain work.
      * Null when the turn is idle.
      */
     fun phase(running: Running? = null): Phase? {
         val blocked = waiting?.kind ?: when {
-            prompt != null -> "other"
             working == "waiting_for_tool_confirmation" -> "permission"
             else -> null
         }
         if (blocked != null) return Phase(PhaseKind.Blocked, BLOCKED[blocked] ?: "Needs your input", line = false)
         if (working == "idle") return null
-        if (setup?.running == true) return Phase(PhaseKind.Operation, "Setting up worktree", line = false)
-        if (working == "authenticating") return Phase(PhaseKind.Operation, "Authenticating", line = true)
         if (working == "compacting_conversation") return Phase(PhaseKind.Operation, "Compacting conversation", line = true)
         label?.takeIf { RETRY.containsMatchIn(it) }?.let { return Phase(PhaseKind.Operation, it, line = true) }
         if (stream?.kind == "text" && stream.text.isNotBlank()) return Phase(PhaseKind.Reply, "Writing reply", line = false)
@@ -131,12 +107,12 @@ data class ThreadLive(
     }
 
     companion object {
-        /** Mirrors `liveStatus` in src/shared/thread-live.ts, handling `authenticating` cleanly. */
+        /** Mirrors `liveStatus` in src/shared/thread-live.ts. */
         fun liveStatus(working: String, waiting: Boolean = false): Status = when {
             waiting || working == "waiting_for_tool_confirmation" -> Status.Waiting
             working == "streaming_assistant_message" -> Status.Responding
             working == "compacting_conversation" -> Status.Compacting
-            working == "working" || working == "thinking" || working == "executing_tool" || working == "authenticating" -> Status.Pondering
+            working == "working" || working == "thinking" || working == "executing_tool" -> Status.Pondering
             else -> Status.Idle
         }
 
@@ -155,27 +131,19 @@ data class ThreadLive(
             val o = e as? JsonObject ?: return null
             val rev = o.long("rev") ?: return null
             val at = o.long("at") ?: return null
-            val working = o.str("working") ?: "idle"
-            val waiting = (o["waiting"] as? JsonObject)?.let { Waiting(it.str("kind") ?: "other", it.str("toolId")) }
             val status = Status.of(o.str("status")) ?: return null
             return ThreadLive(
                 rev = rev,
                 at = at,
-                runtime = o.str("runtime"),
                 status = status,
-                working = working,
+                working = o.str("working") ?: "idle",
                 label = o.str("label"),
                 turnStartedAt = o.long("turnStartedAt"),
                 phaseSince = o.long("phaseSince"),
                 after = o.str("after"),
                 stream = (o["stream"] as? JsonObject)?.let { s ->
                     val text = s.str("text") ?: return@let null
-                    Stream(
-                        kind = s.str("kind") ?: "text",
-                        text = text.take(STREAM_CHARS),
-                        since = s.long("since") ?: at,
-                        messageId = s.str("messageId"),
-                    )
+                    Stream(s.str("kind") ?: "text", text.take(STREAM_CHARS), s.long("since") ?: at)
                 },
                 tools = (o["tools"] as? JsonArray)?.mapNotNull { t ->
                     val obj = t as? JsonObject ?: return@mapNotNull null
@@ -190,16 +158,8 @@ data class ThreadLive(
                         more = obj.long("more")?.toInt(),
                     )
                 }?.take(64).orEmpty(),
-                waiting = waiting,
+                waiting = (o["waiting"] as? JsonObject)?.let { Waiting(it.str("kind") ?: "other", it.str("toolId")) },
                 settings = ThreadSessionSettings.of(o["settings"]),
-                context = (o["context"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonContextUsage>(it) }.getOrNull() },
-                queue = (o["queue"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonQueueState>(it) }.getOrNull() },
-                prompt = ThreadInteractivePrompt.of(o["prompt"]),
-                mcpSummary = (o["mcpSummary"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonMcpSummary>(it) }.getOrNull() },
-                setup = (o["setup"] as? JsonObject)?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonSetupState>(it) }.getOrNull() },
-                backgroundProcesses = (o["backgroundProcesses"] as? JsonArray)?.mapNotNull { p ->
-                    runCatching { OfficeJson.decodeFromJsonElement<DaemonBackgroundProcess>(p) }.getOrNull()
-                }?.take(64).orEmpty(),
                 rewind = (o["rewind"] as? JsonObject)?.let { r -> r.str("entryId")?.let { Rewind(it, r.long("since") ?: at) } },
                 side = (o["side"] as? JsonObject)?.str("text")?.take(STREAM_CHARS),
             )
@@ -241,12 +201,6 @@ class ThreadLiveState {
         private set
     var live: ThreadLive? = null
         private set
-    private var revResetPending = false
-
-    /** Allows the next incoming frame for the same session to reset the monotonic `rev` watermark (handoff / reconnect). */
-    fun allowRevReset() {
-        revResetPending = true
-    }
 
     /** True when [next] replaced what was held. */
     fun receive(sessionId: String?, next: ThreadLive): Boolean = receive(sessionId, next, sessionId)
@@ -255,16 +209,13 @@ class ThreadLiveState {
     fun receive(sessionId: String?, next: ThreadLive, expectedSession: String?): Boolean {
         if (sessionId != expectedSession) return false
         val held = live
-        val runtimeChanged = held?.runtime != null && next.runtime != null && held.runtime != next.runtime
-        if (held != null && sessionId == session && !revResetPending && !runtimeChanged && next.rev <= held.rev) return false
-        revResetPending = false
+        if (held != null && sessionId == session && next.rev <= held.rev) return false
         session = sessionId
         live = next
         return true
     }
 
     fun clear() {
-        revResetPending = false
         session = null
         live = null
     }

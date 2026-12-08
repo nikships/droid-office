@@ -156,17 +156,3 @@ test('an ExitSpecMode wait attaches to its tool row, and rewind is explicit', as
   assert.deepEqual(rewinding.live.tools, []);
   assert.equal(rewinding.live.waiting, undefined);
 });
-
-test('ThreadLiveTracker advances monotonically past minRev after daemon handoff without runaway bumping', async () => {
-  const tracker = new ThreadLiveTracker(() => 5000);
-  const first = await tracker.compute('w', base(), [entry('e1')]);
-  assert.equal(first.changed, true);
-
-  const handedOff = await tracker.compute('w', base(), [entry('e1')], undefined, first.live.rev + 10);
-  assert.equal(handedOff.changed, true);
-  assert.equal(handedOff.live.rev, first.live.rev + 11);
-
-  const steady = await tracker.compute('w', base(), [entry('e1')], undefined, handedOff.live.rev);
-  assert.equal(steady.changed, false);
-  assert.equal(steady.live.rev, handedOff.live.rev);
-});

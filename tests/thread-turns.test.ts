@@ -154,7 +154,6 @@ test('a blocking request, setup and retries own the live state over tools, text 
   assert.deepEqual(threadLivePhase({ working: 'executing_tool', tools, waiting: { kind: 'permission' } }, busy), { kind: 'blocked', label: 'Needs approval', more: 0, line: false });
   assert.equal(threadLivePhase({ working: 'waiting_for_tool_confirmation', tools, waiting: { kind: 'question' } })?.label, 'Waiting for your answer');
   assert.equal(threadLivePhase({ working: 'thinking', tools, waiting: { kind: 'spec' }, stream: { kind: 'text', text: 'Plan' } })?.label, 'Awaiting review');
-  assert.deepEqual(threadLivePhase({ working: 'working', tools: [], setup: { running: true } }), { kind: 'operation', label: 'Setting up worktree', more: 0, line: false });
   assert.equal(threadLivePhase({ working: 'compacting_conversation', tools: [] }, busy)?.label, 'Compacting conversation');
   assert.equal(threadLivePhase({ working: 'thinking', label: 'Retrying in 4s…', tools: [] })?.label, 'Retrying in 4s…');
   // A subagent's call doesn't keep the turn working; a call not yet in the file does, beside the newest one.

@@ -12,7 +12,7 @@ import type { DroidSetting } from './worker-settings.js';
 import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from './worktrees.js';
 import type { DeskDef } from '../shared/layout.js';
 import type { PromptSource } from './prompts.js';
-import { isAsleep, isBusy } from '../shared/status.js';
+import { isBusy } from '../shared/status.js';
 import type { WorkerRuntimeSnapshot } from './worker-status.js';
 import { githubPulls } from './github.js';
 import type { PullHost, PullRef } from './forge.js';
@@ -34,15 +34,8 @@ import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
 import { childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent } from './worker-runtime/process.js';
-import type { LocalDaemon, OfficeMcpConnectionConfig, ProvisionedSession, SessionProvisioner } from './local-daemon.js';
-import type { ThreadLive } from '../shared/thread-live.js';
-import { SYNTHETIC_SCREEN_COLS, SYNTHETIC_SCREEN_ROWS, syntheticScreen } from '../shared/synthetic-screen.js';
-import { DaemonSessionRuntime } from './worker-runtime/daemon-session.js';
-import { WorktreeSetupRunner } from './worker-runtime/worktree-setup-runner.js';
-import { createHandoffController, type HandoffResult } from './worker-runtime/handoff.js';
+import type { SessionProvisioner } from './local-daemon.js';
 import { WorkerStateStore } from './worker-runtime/persistence.js';
-import { clockWork } from './worker-runtime/clock-and-banners.js';
-import { truncate } from './worker-runtime/activity.js';
 
 import { createPullRequests } from './worker-runtime/pr-workflow.js';
 import { createWorkspace } from './worker-runtime/workspace.js';
@@ -93,10 +86,6 @@ export class WorkerManager {
   denyTask?: () => boolean;
   /** Scratch `droid daemon` provisioner for 0-turn session init before interactive `droid resume` handoff. */
   sessionProvisioner?: SessionProvisioner;
-  /** Multiplexed native `droid daemon` runtime for daemon-first local agents and live handoff. */
-  localDaemon?: LocalDaemon;
-  /** Resolves a model id to its display name (used by daemon ThreadLive settings). */
-  modelName?: (id: string) => string | undefined;
   /** Whether `info` may hire subagents on this floor (see Team.cannotHire). */
   canHire?: (info: WorkerInfo) => boolean;
   /** Whether Office MCP is enabled for SSH profile staging. */
@@ -165,12 +154,9 @@ export class WorkerManager {
   private forking: ReturnType<typeof createWorkerFork>;
   private lifecycle: ReturnType<typeof createLifecycle>;
   private terminal: ReturnType<typeof createTerminal>;
-  private launchSettings: WorkerLaunchSettings;
   private sessionLaunch: ReturnType<typeof createSessionLaunch>;
   private turns: ReturnType<typeof createWorkerTurns>;
   private sessionSettings: ReturnType<typeof createSessionSettings>;
-  private handoff: ReturnType<typeof createHandoffController>;
-  private readonly hookEnv: HookEnv;
 
   constructor(
     private dir: string,
@@ -192,7 +178,6 @@ export class WorkerManager {
     /** Workers here have no desk: the Orchestrator's own session (see orchestrator.ts). */
     deskless = false,
   ) {
-    this.hookEnv = hook;
     const droidSessions = new DroidSessionReader();
     this.trees = new Worktrees(dir, plain);
     if (!plain) this.trees.ensureBranchFile();
@@ -218,7 +203,6 @@ export class WorkerManager {
       trees: this.trees,
       prompts,
     });
-    this.launchSettings = settings;
     // The task queue's command, from before the queue was taken out.
     rmSync(path.join(dataDir, 'bin', 'office-queue'), { force: true });
     rmSync(path.join(dataDir, 'bin', 'office-queue.cmd'), { force: true });
@@ -343,8 +327,6 @@ export class WorkerManager {
     });
     this.lifecycle = createLifecycle({
       ...workerState,
-      localDaemon: () => this.localDaemon,
-      reattachDaemon: (w, sessionId) => this.reattachDaemon(w, sessionId),
       adopt: (...args) => this.terminal.adopt(...args),
       asleep: (info) => this.asleep?.(info),
       briefed: (...args) => this.seating.briefed(...args),
@@ -391,41 +373,24 @@ export class WorkerManager {
       agentArgs,
       agentCmd,
       agentPath: () => this.agentPath,
-      attachDaemonSession: (w, sessionId, initial) => this.attachDaemonSession(w, sessionId, initial),
       beforeLaunch: () => this.beforeLaunch?.(),
       checkLost: (...args) => this.workspace.checkLost(...args),
       closing: () => this.closing,
       cwd: (...args) => this.cwd(...args),
       denyTask: () => this.denyTask?.(),
-      emitScreen: (id, frame) => this.events.screen(id, frame),
-      emitThreadLive: (id) => this.events.threadLive?.(id),
       follow: (...args) => this.terminal.follow(...args),
       hook,
       host: this.host,
-      localDaemon: () => this.localDaemon,
-      mcpConfig: (w) => this.mcpConfigFor(w),
       newTerm: (...args) => this.terminal.newTerm(...args),
       officeMcpOn: () => this.officeMcpOn?.(),
       scrollback: this.scrollback,
       sessionProvisioner: () => this.sessionProvisioner,
-      setStatus: (...args) => this.turns.setStatus(...args),
       settings,
       setupScript: this.setupScript,
       shellIntegration: () => this.shellIntegration(),
       sshApiKey: () => this.sshApiKey?.(),
       startFailed: (...args) => this.terminal.startFailed(...args),
-      toast: (text, level, workerId) => this.events.toast(text, level, workerId),
       trees: this.trees,
-    });
-    this.handoff = createHandoffController({
-      localDaemon: () => this.localDaemon,
-      emitUpdate: (w) => this.emitUpdate(w),
-      emitThreadLive: (id) => this.events.threadLive?.(id),
-      persist: () => this.persist(),
-      attachDaemonSession: (w, sessionId) => this.reattachDaemon(w, sessionId),
-      spawnPtyResume: (w, sessionId, extraEnv) => this.sessionLaunch.spawnPtyResume(w, sessionId, extraEnv),
-      saveScrollback: (w) => this.terminal.saveScrollback(w),
-      isAlive: (w) => this.workers.get(w.info.id) === w && !this.closing,
     });
     this.turns = createWorkerTurns({
       ...workerState,
@@ -639,10 +604,9 @@ export class WorkerManager {
 
   /** The end of a worker's terminal as plain text, its scrollback included: what a lead reads of its subagent. */
   tail(id: string, lines: number): string | undefined {
-    const w = this.workers.get(id);
-    if (w?.info.remote) return `${w.info.name} is an external worker. No local terminal is available.\nStatus: ${w.info.status}\n${w.info.activity ?? ''}`;
-    if (w?.daemonSession) return w.daemonSession.plainTail(lines);
-    const term = w?.term;
+    const info = this.workers.get(id)?.info;
+    if (info?.remote) return `${info.name} is an external worker. No local terminal is available.\nStatus: ${info.status}\n${info.activity ?? ''}`;
+    const term = this.workers.get(id)?.term;
     return term ? plainTail(term, lines) : undefined;
   }
 
@@ -725,144 +689,15 @@ export class WorkerManager {
     return this.drops.stagedPicture(id);
   }
 
-  /** Whether its process or daemon session is running. */
+  /** Whether its process is running. */
   running(id: string): boolean {
-    const w = this.workers.get(id);
-    return !!(w?.pty || w?.daemonSession);
+    return !!this.workers.get(id)?.pty;
   }
 
-  /** The worker whose terminal, daemon session, or active daemon provisioning holds this hook token: how a worker proves it's asking for itself. */
+  /** The worker whose terminal (or active daemon provisioning) holds this hook token: how a worker proves it's asking for itself. */
   authenticate(id: string, token: string): WorkerInfo | undefined {
     const w = this.workers.get(id);
-    return (w?.pty || w?.daemonSession || w?.provisioning) && token && safeEq(token, w.hookToken) ? w.info : undefined;
-  }
-
-  /** Active native daemon session runtime for a worker, if running on `droid daemon`. */
-  daemonSession(id: string): DaemonSessionRuntime | undefined {
-    return this.workers.get(id)?.daemonSession;
-  }
-
-  /** Whether a live `daemon <-> pty` handoff is currently in progress for `id`. */
-  handingOff(id: string): boolean {
-    const w = this.workers.get(id);
-    return Boolean(w?.handoffLock || w?.info.runtime === 'handing_off_to_pty' || w?.info.runtime === 'handing_off_to_daemon');
-  }
-
-  /** Authoritative `ThreadLive` state from a daemon-backed worker (or its in-flight worktree setup). */
-  daemonThreadLive(id: string): ThreadLive | undefined {
-    const w = this.workers.get(id);
-    if (!w) return undefined;
-    if (w.daemonSession) return w.daemonSession.threadLive();
-    if (w.setupRunner) {
-      const setup = w.setupRunner.state();
-      const rev = Math.max(w.liveRev + 1, setup.lines.length + (setup.running ? 1 : 2));
-      w.liveRev = rev;
-      return {
-        rev,
-        at: Date.now(),
-        runtime: w.info.runtime,
-        status: setup.running ? 'pondering' : 'idle',
-        working: setup.running ? 'executing_tool' : 'idle',
-        ...(setup.running ? { label: 'Setting up worktree…' } : {}),
-        tools: [],
-        setup,
-      };
-    }
-    if (w.setupFailed && w.setupPlan) {
-      const rev = Math.max(w.liveRev + 1, 1);
-      w.liveRev = rev;
-      return {
-        rev,
-        at: Date.now(),
-        runtime: w.info.runtime,
-        status: 'idle',
-        working: 'idle',
-        tools: [],
-        setup: { running: false, lines: [], error: w.info.activity || 'Worktree setup failed' },
-      };
-    }
-    return undefined;
-  }
-
-  /** Highest monotonic `thread.live.rev` observed for `id` across runtime switches. */
-  liveRev(id: string): number {
-    return this.workers.get(id)?.liveRev ?? 0;
-  }
-
-  /** Records the latest `thread.live.rev` produced by either `DaemonSessionRuntime` or `ThreadLiveTracker`. */
-  noteLiveRev(id: string, rev: number): void {
-    const w = this.workers.get(id);
-    if (w && rev > w.liveRev) w.liveRev = rev;
-  }
-
-  /** Live bidirectional handoff between `daemon` and interactive `pty`. */
-  handOff(id: string, to: 'pty' | 'daemon', opts?: { interrupt?: boolean }): Promise<HandoffResult> {
-    const w = this.workers.get(id);
-    if (!w) return Promise.resolve({ ok: false, error: 'No such worker' });
-    return this.handoff.handOff(w, to, opts);
-  }
-
-  /** Retries a failed worktree setup plan on a daemon-first worker. */
-  async daemonRetrySetup(id: string): Promise<{ ok: boolean; error?: string }> {
-    const w = this.workers.get(id);
-    if (!w) return { ok: false, error: 'No such worker' };
-    if (w.handoffLock || w.info.runtime === 'handing_off_to_pty' || w.info.runtime === 'handing_off_to_daemon') {
-      return { ok: false, error: `${w.info.name} is switching runtimes. Try again in a moment.` };
-    }
-    if (w.settingUp || w.provisioning) return { ok: false, error: `${w.info.name} is already setting up its worktree.` };
-    if (w.pty || w.sshPreparing) return { ok: false, error: `${w.info.name} is already running.` };
-    const plan = w.setupPlan;
-    const attempt = (w.provisionAttempt ?? 0) + 1;
-    w.provisionAttempt = attempt;
-    const onState = (state: ReturnType<WorktreeSetupRunner['state']>) => {
-      if (w.provisionAttempt !== attempt || this.workers.get(id) !== w || this.closing) return;
-      if (w.daemonSession) {
-        w.daemonSession.setSetupState(state);
-      } else {
-        const frame = syntheticScreen([], { cols: SYNTHETIC_SCREEN_COLS, rows: SYNTHETIC_SCREEN_ROWS, setup: state });
-        if (frame) this.events.screen(id, { ...frame, full: true });
-        this.events.threadLive?.(id);
-      }
-    };
-    const runner = plan ? new WorktreeSetupRunner(plan, onState) : w.setupRunner;
-    if (!runner) return { ok: false, error: 'No worktree setup plan to retry' };
-    w.setupRunner = runner;
-    w.settingUp = true;
-    w.info.activity = 'Retrying worktree setup…';
-    this.emitUpdate(w);
-    const result = await runner.run();
-    if (w.provisionAttempt !== attempt || this.workers.get(id) !== w || this.closing) {
-      return { ok: false, error: 'Worktree setup retry was cancelled' };
-    }
-    w.settingUp = false;
-    w.setupDoneAt = Date.now();
-    if (result.ok) {
-      w.setupPlan = undefined;
-      w.setupFailed = undefined;
-      w.setupRunner = undefined;
-      if (w.daemonSession) {
-        w.daemonSession.setSetupState(undefined);
-        this.persist();
-        this.events.threadLive?.(id);
-        return { ok: true };
-      }
-      const saved = w.launchPrompt;
-      clockWork(w.info, 'starting');
-      w.info.status = 'starting';
-      w.info.activity = undefined;
-      this.emitUpdate(w);
-      this.persist();
-      this.sessionLaunch.launch(w, saved?.text || undefined, w.info.sessionId);
-      this.events.threadLive?.(id);
-      return { ok: true };
-    }
-    w.setupFailed = true;
-    const err = result.failed.map((f) => `${f.label ? `${f.label}: ` : ''}${f.command} (exit ${f.code})`).join(', ') || 'Worktree setup failed';
-    w.info.activity = truncate(`Worktree setup failed: ${err}`, 80);
-    this.emitUpdate(w);
-    this.events.threadLive?.(id);
-    this.persist();
-    return { ok: false, error: err };
+    return (w?.pty || w?.provisioning) && token && safeEq(token, w.hookToken) ? w.info : undefined;
   }
 
   wakeAll() {
@@ -961,16 +796,6 @@ export class WorkerManager {
       return this.building.agents.tell(id, text, this.building.floor);
     }
     return this.delivery.prompt(id, text, images, queue);
-  }
-
-  /** Async prompt delivery that awaits native daemon acknowledgment before returning. */
-  async promptAsync(id: string, text: string, images?: readonly string[], queue = false): Promise<string | undefined> {
-    if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (this.building && this.buildingIdentity(id)) {
-      if (images?.length) return 'Building agents take text, not pictures, from a floor';
-      return this.building.agents.tell(id, text, this.building.floor);
-    }
-    return this.delivery.promptAsync(id, text, images, queue);
   }
 
   /** Active blocking tool call on `id` (watch command or tool running >= BLOCKING_TOOL_MS), if any. */
@@ -1097,76 +922,6 @@ export class WorkerManager {
     this.persist(true);
     if (keep) this.host.detach();
     else this.host.stop();
-  }
-
-  private mcpConfigFor(w: Worker): OfficeMcpConnectionConfig | undefined {
-    if (this.officeMcpOn?.() === false || !this.hookEnv.url) return undefined;
-    return {
-      hookUrl: this.hookEnv.url,
-      workerId: w.info.id,
-      workerHookToken: w.hookToken,
-    };
-  }
-
-  private attachDaemonSession(w: Worker, sessionId: string, initial?: ProvisionedSession): DaemonSessionRuntime {
-    const daemon = this.localDaemon;
-    if (!daemon) throw new Error('LocalDaemon is not available');
-    if (w.daemonSession) {
-      w.daemonSession.detach();
-      w.daemonSession = undefined;
-    }
-    const runtime = new DaemonSessionRuntime({
-      daemon,
-      worker: w,
-      sessionId,
-      initial,
-      initialRev: w.liveRev,
-      onRev: (rev) => this.noteLiveRev(w.info.id, rev),
-      callbacks: {
-        emitUpdate: (worker) => this.emitUpdate(worker),
-        setStatus: (worker, status) => this.turns.setStatus(worker, status),
-        emitScreen: (id, frame) => this.events.screen(id, frame),
-        emitThreadLive: (id) => this.events.threadLive?.(id),
-        persist: () => this.persist(),
-        syncBranch: (worker) => this.workspace.syncBranch(worker),
-        onTool: (id, refresh) => this.events.tool?.(id, refresh),
-        onMcpList: (id, servers, summary) => this.events.daemonMcpList?.(id, servers, summary),
-        onMcpAuth: (id, event) => this.events.daemonMcpAuth?.(id, event),
-        beforeStop: (info) => this.beforeStop?.(info),
-        modelName: (id) => this.modelName?.(id),
-        toast: (msg, level, id) => this.events.toast(msg, level, id),
-        mcpConfig: (worker) => this.mcpConfigFor(worker),
-        denyTask: () => this.denyTask?.() ?? true,
-        cwd: (info) => this.cwd(info),
-        systemPrompt: (info) => this.launchSettings.systemPromptText(info),
-      },
-    });
-    w.daemonSession = runtime;
-    return runtime;
-  }
-
-  private async reattachDaemon(w: Worker, sessionId: string): Promise<void> {
-    const daemon = this.localDaemon;
-    if (!daemon) return;
-    const loaded = await daemon.loadSession({
-      sessionId,
-      cwd: this.cwd(w.info),
-      mcp: this.mcpConfigFor(w),
-      denyTask: this.denyTask?.() ?? true,
-    });
-    if (this.workers.get(w.info.id) !== w || this.closing) return;
-    w.info.runtime = 'daemon';
-    w.info.sessionId = loaded.sessionId;
-    const runtime = this.attachDaemonSession(w, loaded.sessionId, loaded);
-    runtime.refreshMcpSummary();
-    runtime.refreshContextUsage();
-    if (isAsleep(w.info.status) || w.info.status === 'starting') {
-      clockWork(w.info, 'idle');
-      this.turns.setStatus(w, 'idle');
-    } else {
-      this.emitUpdate(w);
-    }
-    this.persist();
   }
 
   /** Where a worker works: its worktree, a workspace for a worker across repositories, or the project itself. */

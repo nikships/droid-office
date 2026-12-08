@@ -53,17 +53,13 @@ export function createThreadWatches({ transport: { sendTo }, workerThreads, orch
     readCloud: (workerId) => cloud.thread(workerId),
     live: async (workerId, entries, session) => {
       const manager = workerId === ORCHESTRATOR_ID ? orchestrator.workers : workerFloor(workerId)?.workers;
-      const daemonLive = manager?.daemonThreadLive(workerId);
-      if (daemonLive) return daemonLive;
       const inputs = manager?.threadLive(workerId);
       if (!inputs) return undefined;
       inputs.modelName = (id) => droidModels.peek()?.models.find((m) => m.id === id)?.displayName;
       inputs.modelId = (name) => droidModels.peek()?.models.find((m) => m.displayName === name)?.id;
       const source = session ?? manager?.threadSession(workerId);
       const file = source?.transcript ?? (source ? (await workerThreads.sessionPaths(source))?.file : undefined);
-      const result = await threadLive.compute(workerId, inputs, entries, file, manager?.liveRev(workerId));
-      manager?.noteLiveRev(workerId, result.live.rev);
-      return result.live;
+      return (await threadLive.compute(workerId, inputs, entries, file)).live;
     },
     send: (clientId, msg) => {
       const target = clients.get(clientId);

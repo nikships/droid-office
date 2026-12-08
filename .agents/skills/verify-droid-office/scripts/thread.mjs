@@ -294,38 +294,6 @@ try {
       proof.stopped = s.t;
       log(`pressed Stop at t=${s.t}s`);
     }
-    // --answer, Native Thread: the daemon's AskUser card in the Thread, one question per step, then Submit.
-    const option = page.locator(`${paneSelector} .wt-prompt-option:enabled`).first();
-    if (o.answer && /needs/.test(s.status) && (await option.count()) && (await option.isVisible())) {
-      const n = String((proof.asks ??= []).length + 1).padStart(2, '0');
-      await shot(`ask-${n}-card`);
-      for (let step = 0; step < 8; step++) {
-        const group = page.locator(`${paneSelector} .wt-prompt-options`).first();
-        const question = (await group.getAttribute('aria-label').catch(() => '')) ?? '';
-        const first = group.locator('.wt-prompt-option:enabled').first();
-        const picked = (
-          await first
-            .locator('strong')
-            .innerText()
-            .catch(() => '')
-        ).trim();
-        await first.click();
-        await sleep(400);
-        await shot(`ask-${n}-step-${step + 1}`);
-        proof.asks.push({ t: s.t, question, answer: picked });
-        log(`answered "${question}" with "${picked}"`);
-        const submit = page.locator(`${paneSelector} .wt-prompt-submit:not([hidden]):enabled`).first();
-        if (await submit.count()) {
-          await submit.click();
-          log('submitted the answers');
-          break;
-        }
-        await page.locator(`${paneSelector} .wt-prompt-next:not([hidden])`).first().click();
-        await sleep(400);
-      }
-      await sleep(1500);
-      await shot(`ask-${n}-sent`);
-    }
     // --answer, terminal workers: the pane's question card and its Answer questions window.
     const card = page.locator(`${paneSelector} .dash-question-card button.btn.accent:enabled`).first();
     if (o.answer && /needs/.test(s.status) && (await card.count()) && /Answer questions|Review answers/.test(await card.innerText())) {

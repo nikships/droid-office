@@ -10,13 +10,8 @@ import type { LiveTool, LiveView } from './thread-live-view';
 import type { WorkspacePathRef } from './thread-markdown';
 import { onThreadViewPrefs, sharedThreadView, THREAD_VIEW_DEFAULTS, threadViewPrefs, threadViewRowKey, threadViewVars, type ThreadViewPrefs } from './thread-view-prefs';
 import { mountThreadComposer } from './worker-thread/composer';
-import { openContextPopover } from './worker-thread/context-popover';
-import { mountDaemonControls } from './worker-thread/controls';
-import { openMcpDrawer } from './worker-thread/mcp-drawer';
 import { mountThreadOverlays } from './worker-thread/overlays';
-import { mountPromptCard } from './worker-thread/prompt-card';
 import { createRowRenderer } from './worker-thread/row-renderer';
-import { mountSetupCard } from './worker-thread/setup-card';
 import { createThreadSync } from './worker-thread/sync';
 import { mountTodoBar } from './worker-thread/todo-bar';
 import { mountTranscript } from './worker-thread/transcript';
@@ -102,9 +97,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
 
   let element: HTMLElement;
   const todoBar = mountTodoBar({ worker: () => worker, entries: () => history.entries });
-  const daemonControls = mountDaemonControls({ net, ctx });
-  const promptCard = mountPromptCard({ net, ctx });
-  const setupCard = mountSetupCard({ net, ctx });
 
   const sync = createThreadSync({
     net,
@@ -114,9 +106,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     transcript: () => transcript,
     composer: () => composer,
     overlays: () => overlays,
-    daemonControls: () => daemonControls,
-    promptCard: () => promptCard,
-    setupCard: () => setupCard,
     setReceived: (next) => {
       received = next;
     },
@@ -130,17 +119,8 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   });
 
   const overlays = mountThreadOverlays({
-    net,
     ctx,
     onRetry: () => sync.read(undefined, 0),
-    onRewound: () => {
-      history.clear(worker.sessionId);
-      transcript.clearRendered();
-      received = false;
-      liveView = undefined;
-      liveTools.clear();
-      sync.read(undefined, 0);
-    },
     updateControls: () => updateControls(),
   });
   let renderRowRef: ReturnType<typeof createRowRenderer>;
@@ -164,10 +144,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const composer = mountThreadComposer({
     net,
     ctx,
-    daemonControls,
-    isPromptShowing: () => promptCard.isShowing(),
-    openMcp: (tab = 'mcp') => openMcpDrawer({ net, workerId: worker.id, workerName: worker.name, initialTab: tab, readOnly }),
-    openContext: () => openContextPopover({ net, workerId: worker.id, workerName: worker.name, usage: liveView?.context, readOnly }),
     sidePanel: overlays.sidePanel,
     isSideOpen: () => overlays.isSideOpen(),
     closeSide: () => overlays.closeSide(),
@@ -182,8 +158,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   element = h(
     'section.worker-thread',
     { 'aria-label': `${worker.name} thread` },
-    daemonControls.topBar,
-    setupCard.element,
     transcript.search.element,
     transcript.scroll,
     transcript.latestAnchor,
@@ -191,7 +165,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     overlays.limitsBar,
     overlays.blockedNote,
     todoBar.element,
-    promptCard.element,
     composer.form,
   );
   const applyViewPrefs = () => {
@@ -207,15 +180,13 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   composer.attachQuote(element);
 
   const updateControls = () => {
-    daemonControls.paint();
-    promptCard.paint();
-    setupCard.paint();
     overlays.updateControls();
     composer.updateControls();
     transcript.updateControls();
     element.classList.toggle('has-feedback', !!overlays.noticeText());
     todoBar.paint();
     composer.paintQueue();
+    composer.paintSettings();
   };
 
   const off = net.onMessage(sync.receive);
@@ -242,13 +213,10 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       const reconnected = online && !connected;
       const workerChanged = next.id !== worker.id;
       const sessionChanged = next.sessionId !== worker.sessionId || workerChanged;
-      const runtimeChanged = next.runtime !== worker.runtime;
       if (sessionChanged) {
         sync.onSessionChanged(worker, next);
         transcript.resetSession();
         transcript.paintEntries(false);
-      } else if (runtimeChanged) {
-        sync.onRuntimeChanged();
       }
       worker = next;
       if (workerChanged) composer.syncScope();
@@ -286,8 +254,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       sync.syncTimer();
       sync.syncAttach();
       sync.syncWatch();
-      daemonControls.dispose();
-      promptCard.dispose();
       composer.dispose();
       transcript.dispose();
       overlays.dispose();

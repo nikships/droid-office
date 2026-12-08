@@ -6,60 +6,7 @@ package ai.factory.droidoffice.core
  * row, which diff lines stay in view and which fold into hidden-line rows, and which plan steps show.
  */
 object ToolCards {
-    enum class Glyph { Read, Search, Glob, List, Globe, Link, Terminal, Edit, Create, Delete, Patch, Help, Plan, Bot, Wrench, Spec, Image, Office, Whiteboard, Visit, Mcp, File }
-
-    /** Whether an MCP server name belongs to Droid Office (`droid-office`, `droid-office-session`, etc.). */
-    fun isOfficeMcpServer(name: String): Boolean = isOfficeMcpServerName(name)
-
-    /** Human-cased tool/server name (`team_hire` -> `Team Hire`, `firecrawl-api` -> `Firecrawl Api`). */
-    fun humanizeToolName(raw: String): String = raw
-        .trim()
-        .replace(Regex("""([a-z0-9])([A-Z])"""), "$1 $2")
-        .split(Regex("""[_.\-/:\s]+"""))
-        .filter { it.isNotBlank() }
-        .joinToString(" ") { part -> part.replaceFirstChar { it.uppercaseChar() } }
-        .ifEmpty { raw.trim() }
-
-    /** Human-facing label for an MCP server name; normalizes `droid-office-session` to `Droid Office`. */
-    fun mcpServerLabel(server: String): String =
-        if (isOfficeMcpServer(server)) "Droid Office" else humanizeToolName(server)
-
-    /** Compact token formatting (`850`, `12.4k`, `126k`, `1.2M`). */
-    fun formatTokenCount(tokens: Long): String {
-        val t = tokens.coerceAtLeast(0L)
-        return when {
-            t >= 1_000_000L -> {
-                val tenths = (t / 100_000L)
-                if (tenths % 10L == 0L) "${tenths / 10L}M" else "${tenths / 10L}.${tenths % 10L}M"
-            }
-            t >= 10_000L -> "${(t + 500L) / 1_000L}k"
-            t >= 1_000L -> {
-                val tenths = (t / 100L)
-                if (tenths % 10L == 0L) "${tenths / 10L}k" else "${tenths / 10L}.${tenths % 10L}k"
-            }
-            else -> t.toString()
-        }
-    }
-
-    /** Context window usage percentage (0..100). */
-    fun contextPercent(used: Long, budget: Long): Int =
-        if (budget <= 0L) 0 else ((used.coerceAtLeast(0L) * 100L) / budget).toInt().coerceIn(0, 100)
-
-    /** Compact byte size label for rewind file snapshots. */
-    fun formatByteSize(bytes: Long): String {
-        val b = bytes.coerceAtLeast(0L)
-        return when {
-            b >= 1_048_576L -> {
-                val tenths = (b * 10L) / 1_048_576L
-                "${tenths / 10L}.${tenths % 10L} MB"
-            }
-            b >= 1_024L -> {
-                val tenths = (b * 10L) / 1_024L
-                if (tenths % 10L == 0L) "${tenths / 10L} KB" else "${tenths / 10L}.${tenths % 10L} KB"
-            }
-            else -> "$b B"
-        }
-    }
+    enum class Glyph { Read, Search, Glob, List, Globe, Link, Terminal, Edit, Create, Delete, Patch, Help, Plan, Bot, Wrench, Spec, Image, File }
 
     /** The row's icon by the office's action category, for an office that doesn't name one (the app's tool icon map). */
     fun glyph(category: String): Glyph = when (category) {
@@ -72,7 +19,6 @@ object ToolCards {
         "web" -> Glyph.Link
         "webSearch" -> Glyph.Globe
         "delegate" -> Glyph.Bot
-        "office" -> Glyph.Office
         "skill" -> Glyph.Wrench
         "ask" -> Glyph.Help
         "plan", "taskStop", "loopCreate", "loopList", "loopPause", "loopResume", "loopCancel" -> Glyph.Plan
@@ -98,10 +44,6 @@ object ToolCards {
         "skill" -> Glyph.Wrench
         "spec" -> Glyph.Spec
         "image" -> Glyph.Image
-        "office" -> Glyph.Office
-        "whiteboard" -> Glyph.Whiteboard
-        "visit" -> Glyph.Visit
-        "mcp" -> Glyph.Mcp
         "memory", "tool" -> Glyph.File
         else -> glyph(action.category)
     }

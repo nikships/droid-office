@@ -78,8 +78,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import ai.factory.droidoffice.core.Asks
 import ai.factory.droidoffice.core.ClientMsg
-import ai.factory.droidoffice.core.DaemonRewindCreatedFile
-import ai.factory.droidoffice.core.DaemonRewindFileSnapshot
 import ai.factory.droidoffice.core.DroidQueue
 import ai.factory.droidoffice.core.MissionControl
 import ai.factory.droidoffice.core.NoticeTone
@@ -108,7 +106,6 @@ import ai.factory.droidoffice.core.ThreadView
 import ai.factory.droidoffice.core.ToolCards
 import ai.factory.droidoffice.core.WorkerInfo
 import ai.factory.droidoffice.core.WorkerStatus
-import ai.factory.droidoffice.session.DaemonWorkerState
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.LocalSnackbar
 import ai.factory.droidoffice.ui.asks.AskCard
@@ -205,10 +202,6 @@ internal fun Thread(
     feeds: MutableMap<String, ThreadFeed> = remember { mutableMapOf() },
     /** The loaded entries, whenever they change: the composer's prompt history and /copy read them. */
     onEntries: (List<ThreadEntry>) -> Unit = {},
-    daemonState: DaemonWorkerState? = null,
-    onDaemonRewindInfo: ((messageId: String) -> Unit)? = null,
-    onDaemonRewind: ((messageId: String, restore: List<DaemonRewindFileSnapshot>, delete: List<DaemonRewindCreatedFile>, forkTitle: String) -> Unit)? = null,
-    onRetrySetup: (() -> Unit)? = null,
 ) {
     val graph = LocalGraph.current
     val connection = graph.connection
@@ -285,7 +278,7 @@ internal fun Thread(
 
     val menu = remember(w.isShell, w.cloud?.menu, screen) { Asks.menu(w, screen) }
     val asking = w.state == WorkerStatus.NeedsInput
-    val showAsk = (asking || menu?.pointer != null) && live?.prompt == null
+    val showAsk = asking || menu?.pointer != null
     // Nothing from a presentation this app can't read is shown: the head says why instead.
     val rows = if (state.support == ThreadSupport.Supported) state.rows else emptyList()
     val loaded = remember(state.entries) { state.entries.associateBy { it.id } }
@@ -580,7 +573,7 @@ internal fun Thread(
         inspect()
         val at = rows.indexOfFirst { it.id == edit.changes.firstOrNull()?.rowId }
         if (at < 0) return
-        val before = if (live?.setup != null) 2 else 1
+        val before = 1
         scope.launch {
             autoScrolling = true
             try {
@@ -598,7 +591,7 @@ internal fun Thread(
     // How far this phone's clock is ahead of the office's, as of the newest live update.
     val liveSkew = remember(live?.rev, live?.at) { live?.let { workerNowMillis() - it.at } ?: 0L }
     // The turn clock stops while the worker waits on the owner or the phone is disconnected.
-    val blocked = asking || liveNow?.waiting != null || liveNow?.prompt != null || liveNow?.working == "waiting_for_tool_confirmation"
+    val blocked = asking || liveNow?.waiting != null || liveNow?.working == "waiting_for_tool_confirmation"
     val turnSince = liveNow?.turnStartedAt?.takeIf { !blocked }?.let { it + liveSkew }
     val phase = remember(liveNow, rows) { liveNow?.phase(ThreadTurnLine.running(rows)) }
     val showPhase = phase != null && ThreadTurnLine.showsLive(phase, rows)
@@ -632,16 +625,6 @@ internal fun Thread(
                 contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 16.dp),
             ) {
                 item(key = HEAD) { Head(w, state, connected, rawTty, onEarlier = ::earlier, onRetry = ::retry, onTty = onTty) }
-                live?.setup?.let { setup ->
-                    item(key = "thread.setup") {
-                        WorktreeSetupCard(
-                            setup = setup,
-                            connected = connected,
-                            onRetry = { onRetrySetup?.invoke() },
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
                 itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r::class }) { i, r ->
                     Box(
                         Modifier.padding(top = gap(if (i > 0) rows[i - 1] else null, r))
@@ -752,44 +735,20 @@ internal fun Thread(
             }
         }
         rewindTarget?.let { target ->
-            if (w.isDaemon && onDaemonRewind != null) {
-                LaunchedEffect(target.id) {
-                    onDaemonRewindInfo?.invoke(target.id)
-                }
-                DaemonThreadRewindSheet(
-                    messageId = target.id,
-                    text = loaded[target.id]?.text.orEmpty(),
-                    info = daemonState?.rewindInfoByMessage?.get(target.id),
-                    loadingInfo = daemonState?.rewindInfoLoadingMessageId == target.id,
-                    infoError = daemonState?.rewindInfoError,
-                    busy = rewinding,
-                    error = rewindError,
-                    connected = connected,
-                    onRewind = { restore, delete, forkTitle ->
-                        rewindSent = true
-                        onDaemonRewind(target.id, restore, delete, forkTitle)
-                    },
-                    onDismiss = {
-                        rewindTarget = null
-                        onRewindCancel()
-                    },
-                )
-            } else {
-                ThreadRewindDialog(
-                    text = loaded[target.id]?.text.orEmpty(),
-                    busy = rewinding,
-                    error = rewindError,
-                    files = remember(rows, target.id) { ThreadTurns.rewindFiles(rows, target.id) },
-                    onChoose = { restore, files ->
-                        rewindSent = true
-                        onRewind?.invoke(target.id, restore, files)
-                    },
-                    onCancel = {
-                        rewindTarget = null
-                        onRewindCancel()
-                    },
-                )
-            }
+            ThreadRewindDialog(
+                text = loaded[target.id]?.text.orEmpty(),
+                busy = rewinding,
+                error = rewindError,
+                files = remember(rows, target.id) { ThreadTurns.rewindFiles(rows, target.id) },
+                onChoose = { restore, files ->
+                    rewindSent = true
+                    onRewind?.invoke(target.id, restore, files)
+                },
+                onCancel = {
+                    rewindTarget = null
+                    onRewindCancel()
+                },
+            )
         }
     }
 }

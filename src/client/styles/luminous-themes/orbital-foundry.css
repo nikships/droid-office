@@ -1,6 +1,5 @@
 /* Orbital Foundry (orbital-foundry): heat-blued steel temper sheen meeting incandescent ring-forge plasma. */
-.themed[data-theme="orbital-foundry"] .wt-compose-shell,
-.themed[data-theme="orbital-foundry"] .wt-prompt-card-shell {
+.themed[data-theme="orbital-foundry"] .wt-compose-shell {
   --th-lumen-rim-gradient: linear-gradient(
     102deg,
     rgba(196, 114, 58, 0.52) 0%,
@@ -28,8 +27,7 @@
     radial-gradient(48% 90% at 54% 100%, rgba(201, 120, 255, 0.032), transparent 60%);
 }
 
-.themed[data-theme="orbital-foundry"] .wt-compose-box,
-.themed[data-theme="orbital-foundry"] .wt-prompt-card {
+.themed[data-theme="orbital-foundry"] .wt-compose-box {
   box-shadow:
     inset 0 1px 0 rgba(255, 241, 214, 0.11),
     inset 0 -1px 0 rgba(91, 158, 240, 0.08),

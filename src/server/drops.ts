@@ -147,20 +147,6 @@ export class DropStore {
     return ext ? { body: shared.body, ext } : undefined;
   }
 
-  /** Resolves staged or shared image ids to base64 image blocks for native daemon `addUserMessage`. */
-  daemonImages(ids: readonly string[] | undefined): { type: 'image'; source: { type: 'base64'; data: string; mediaType: ThreadImage['type'] } }[] {
-    if (!ids?.length) return [];
-    const blocks: { type: 'image'; source: { type: 'base64'; data: string; mediaType: ThreadImage['type'] } }[] = [];
-    for (const id of ids) {
-      const pic = this.stagedPicture(id);
-      if (!pic) continue;
-      const mediaType = pictureType(pic.body);
-      if (!mediaType) continue;
-      blocks.push({ type: 'image', source: { type: 'base64', data: pic.body.toString('base64'), mediaType } });
-    }
-    return blocks;
-  }
-
   /** A picture kept for a worker's prompt, by its name in the worker's drops (as `save` named it); undefined for anything else. */
   picture(workerId: string, name: string): { body: Buffer; type: ThreadImage['type'] } | undefined {
     const dir = this.folder(workerId);

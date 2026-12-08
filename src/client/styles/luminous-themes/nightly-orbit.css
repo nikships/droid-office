@@ -1,6 +1,5 @@
 /* Nightly Orbit (nightly-orbit): planetary violet dawn breaking through periwinkle sky into rose-peach solar-horizon limb glow. */
-.themed[data-theme="nightly-orbit"] .wt-compose-shell,
-.themed[data-theme="nightly-orbit"] .wt-prompt-card-shell {
+.themed[data-theme="nightly-orbit"] .wt-compose-shell {
   --th-lumen-rim-gradient: linear-gradient(
     102deg,
     rgba(92, 62, 184, 0.54) 0%,
@@ -27,8 +26,7 @@
     radial-gradient(40% 70% at 72% 100%, rgba(255, 136, 184, 0.04), transparent 60%);
 }
 
-.themed[data-theme="nightly-orbit"] .wt-compose-box,
-.themed[data-theme="nightly-orbit"] .wt-prompt-card {
+.themed[data-theme="nightly-orbit"] .wt-compose-box {
   box-shadow:
     inset 0 1px 0 rgba(255, 233, 220, 0.11),
     0 14px 36px rgba(3, 2, 14, 0.56);
@@ -44,8 +42,7 @@
   );
 }
 
-.themed[data-theme="nightly-orbit"] .wt-compose-bar .wt-send.accent,
-.themed[data-theme="nightly-orbit"] .wt-prompt-submit.accent:not(:disabled) {
+.themed[data-theme="nightly-orbit"] .wt-compose-bar .wt-send.accent {
   box-shadow:
     0 0 22px rgba(169, 123, 255, 0.44),
     inset 0 1px 0 rgba(255, 233, 220, 0.52);

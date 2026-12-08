@@ -13,7 +13,6 @@ import { validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import type { DropStore } from '../drops.js';
 import type { Capacity } from '../machine.js';
 import { pickUniqueWorkerName } from '../floor-watch.js';
-import type { DaemonImageBlock } from './daemon-session.js';
 import { newWorker, type Worker } from './state.js';
 import { truncate } from './activity.js';
 
@@ -35,7 +34,7 @@ interface SeatingDependencies {
   readonly freshenCheckout: (name: string) => void;
   readonly get: (id: string) => WorkerInfo | undefined;
   readonly holds: () => WorkerHolds | undefined;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opts?: { daemonPrompt?: string; imageBlocks?: DaemonImageBlock[] }) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
   readonly leadStart: (lead: WorkerInfo, from: string | undefined) => string | { commit: string; branch?: string | undefined };
   readonly list: () => WorkerInfo[];
   readonly localDeskOccupied: (deskId: string) => boolean;

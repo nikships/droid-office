@@ -13,7 +13,7 @@ export type { ThreadDiffLine, ThreadDiffSpan, ThreadFileChange, ThreadFileText }
 export { activityLiveLabel, activityState } from './thread-presentation/activity.js';
 export { threadList, threadToolName, threadToolPath } from './thread-presentation/format.js';
 export { detailedThreadAction, threadAction } from './thread-presentation/tool-actions.js';
-export { IMAGE_PLACEHOLDER, isOfficeMcpTool, mcpParts, mcpServerLabel, officeMcpGroup, threadArguments, threadArgumentsText, threadOutputText } from './thread-presentation/tool-entry.js';
+export { IMAGE_PLACEHOLDER, threadArguments, threadArgumentsText, threadOutputText } from './thread-presentation/tool-entry.js';
 export {
   type ActionKind,
   type ActivePlan,
@@ -25,8 +25,6 @@ export {
   type ThreadCardKind,
   type ThreadCommandMeta,
   type ThreadDelegationMeta,
-  type ThreadMcpMeta,
-  type ThreadMcpOfficeMeta,
   type ThreadFailure,
   type ThreadModelAction,
   THREAD_MODEL_VERSION,

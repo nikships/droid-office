@@ -294,20 +294,6 @@ export class ThreadWatchHub {
     }
   }
 
-  /** Pushes daemon-driven `thread.live` immediately without re-reading the JSONL file from disk. */
-  notifyLive(workerId: string, resetRev = false): void {
-    if (this.stopped || !this.opts.live) return;
-    for (const entry of this.byWorker.values()) {
-      if (entry.workerId !== workerId || entry.child || entry.closed || !entry.clients.size) continue;
-      if (resetRev) {
-        for (const sub of entry.subs.values()) sub.liveRev = undefined;
-      }
-      const target = this.opts.resolveWorker(workerId);
-      if (target?.kind !== 'local') continue;
-      void this.pushLive(entry, { entries: [], hasMore: false, ...(target.local?.sessionId ? { sessionId: target.local.sessionId } : {}) }, target.local);
-    }
-  }
-
   unwatchClient(clientId: string, keepOrchestrator = false): void {
     if (!keepOrchestrator) this.clientSeeds.delete(clientId);
     const set = this.byClient.get(clientId);
@@ -513,7 +499,6 @@ export class ThreadWatchHub {
       if (target.kind === 'local') {
         if (!target.local) {
           this.closeWatchers(entry);
-          await this.pushLive(entry, { entries: [], hasMore: false }, undefined);
           return;
         }
         entry.targetFileName = `${target.local.sessionId}.jsonl`;

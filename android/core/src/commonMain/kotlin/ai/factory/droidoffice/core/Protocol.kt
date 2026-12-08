@@ -149,8 +149,6 @@ data class WorkerInfo(
     val id: String,
     val kind: String = "agent",
     val remote: Boolean = false,
-    /** Execution runtime for local agent workers (`daemon`, `pty`, `handing_off_to_pty`, `handing_off_to_daemon`). */
-    val runtime: String? = null,
     val model: String? = null,
     val effort: String? = null,
     val activeModel: String? = null,
@@ -199,12 +197,6 @@ data class WorkerInfo(
     val isSsh: Boolean get() = ssh != null
     /** Hired by another worker with the Office MCP's `team_hire`. `lead` is dropped when its lead leaves; the team badge isn't. */
     val isSubagent: Boolean get() = lead != null || team?.role == "member"
-    /** Local agent currently hosted by the native `droid daemon` runtime. */
-    val isDaemon: Boolean get() = runtime == WorkerRuntime.DAEMON
-    /** Local agent currently hosted by a live PTY terminal. */
-    val isPty: Boolean get() = runtime == WorkerRuntime.PTY
-    /** Local agent transitioning between native daemon and PTY runtimes. */
-    val isHandingOff: Boolean get() = WorkerRuntime.isHandingOff(runtime)
 }
 
 @Serializable
@@ -280,14 +272,7 @@ data class FloorRoster(
 
 sealed interface ServerMsg {
     data class Welcome(val connection: String, val arrival: Arrival, val floors: List<FloorInfo>, val version: String, val view: FloorView, val availability: Map<String, ModelAvailability> = emptyMap(), val subscriptions: SubscriptionState? = null, val hiddenModels: Set<String> = emptySet(), val hideNativeModels: Boolean = false, val workerAnswerMultiSelect: Boolean = false, val threadActions: Boolean = false, val factory: FactoryState? = null, val missionControl: MissionControlState? = null, val building: List<FloorRoster>? = null, val labelsOn: Boolean = false) : ServerMsg
-    data class ActionResult(
-        val requestId: String,
-        val ok: Boolean,
-        val error: String?,
-        val code: String? = null,
-        val workerId: String? = null,
-        val note: String? = null,
-    ) : ServerMsg
+    data class ActionResult(val requestId: String, val ok: Boolean, val error: String?) : ServerMsg
     data class WorkerLabels(val on: Boolean) : ServerMsg
     data class HiddenModels(val ids: Set<String>, val hideNative: Boolean = false) : ServerMsg
     /** Raw Factory state, including token-limit windows; OfficeJson tolerates newer unknown fields. */
@@ -369,85 +354,6 @@ sealed interface ServerMsg {
     data class ThreadLiveUpdate(val workerId: String, val sessionId: String?, val live: ThreadLive) : ServerMsg
     /** The result of ClientMsg.rewind; text is the rewound prompt for the composer. */
     data class WorkerRewound(val workerId: String, val entryId: String, val ok: Boolean, val sessionId: String?, val text: String?, val error: String?, val note: String? = null) : ServerMsg
-    /** Full daemon context breakdown returned for `worker.daemon.context`. */
-    data class DaemonContext(
-        val workerId: String,
-        val requestId: String? = null,
-        val breakdown: DaemonContextBreakdown? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** Result of `worker.daemon.compact`. */
-    data class DaemonCompacted(
-        val workerId: String,
-        val requestId: String? = null,
-        val ok: Boolean,
-        val newSessionId: String? = null,
-        val removedCount: Int? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** Result of `worker.daemon.rewind_info`. */
-    data class DaemonRewindInfoResult(
-        val workerId: String,
-        val requestId: String? = null,
-        val messageId: String,
-        val info: DaemonRewindInfo? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** Result of `worker.daemon.rewind`. */
-    data class DaemonRewound(
-        val workerId: String,
-        val requestId: String? = null,
-        val messageId: String,
-        val ok: Boolean,
-        val newSessionId: String? = null,
-        val restoredCount: Int? = null,
-        val deletedCount: Int? = null,
-        val failedRestoreCount: Int? = null,
-        val failedDeleteCount: Int? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** MCP servers list & summary returned for `worker.daemon.mcp_list` or pushed live. */
-    data class DaemonMcpList(
-        val workerId: String,
-        val requestId: String? = null,
-        val servers: List<DaemonMcpServerInfo> = emptyList(),
-        val summary: DaemonMcpSummary = DaemonMcpSummary(),
-        val error: String? = null,
-    ) : ServerMsg
-    /** MCP tools list returned for `worker.daemon.mcp_tools`. */
-    data class DaemonMcpTools(
-        val workerId: String,
-        val requestId: String? = null,
-        val serverName: String? = null,
-        val tools: List<DaemonMcpToolInfo> = emptyList(),
-        val error: String? = null,
-    ) : ServerMsg
-    /** MCP OAuth state returned for `worker.daemon.mcp_auth` or pushed live. */
-    data class DaemonMcpAuth(
-        val workerId: String,
-        val requestId: String? = null,
-        val serverName: String,
-        val authUrl: String? = null,
-        val message: String? = null,
-        val state: String? = null,
-        val outcome: String? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** Skills list returned for `worker.daemon.skills_list`. */
-    data class DaemonSkillsList(
-        val workerId: String,
-        val requestId: String? = null,
-        val skills: List<DaemonSkillInfo> = emptyList(),
-        val projectAvailable: Boolean? = null,
-        val error: String? = null,
-    ) : ServerMsg
-    /** Slash commands list returned for `worker.daemon.commands_list`. */
-    data class DaemonCommandsList(
-        val workerId: String,
-        val requestId: String? = null,
-        val commands: List<DaemonSlashCommandInfo> = emptyList(),
-        val error: String? = null,
-    ) : ServerMsg
     data class Ignored(val t: String) : ServerMsg
 }
 
@@ -534,84 +440,7 @@ object Protocol {
         "thread.delta" -> ThreadDeltaCodec.decodePageDelta(o) ?: ServerMsg.Ignored(t)
         "thread.live" -> ThreadLive.of(o["live"])?.let { live -> ServerMsg.ThreadLiveUpdate(o.str("workerId").orEmpty(), o.str("sessionId"), live) } ?: ServerMsg.Ignored(t)
         "worker.rewound" -> ServerMsg.WorkerRewound(o.str("workerId").orEmpty(), o.str("entryId").orEmpty(), o.bool("ok") == true, o.str("sessionId"), o.str("text"), o.str("error"), o.str("note"))
-        "worker.daemon.context" -> ServerMsg.DaemonContext(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            breakdown = o.obj("breakdown")?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonContextBreakdown>(it) }.getOrNull() },
-            error = o.str("error"),
-        )
-        "worker.daemon.compacted" -> ServerMsg.DaemonCompacted(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            ok = o.bool("ok") == true,
-            newSessionId = o.str("newSessionId"),
-            removedCount = o.int("removedCount"),
-            error = o.str("error"),
-        )
-        "worker.daemon.rewind_info" -> ServerMsg.DaemonRewindInfoResult(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            messageId = o.str("messageId").orEmpty(),
-            info = o.obj("info")?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonRewindInfo>(it) }.getOrNull() },
-            error = o.str("error"),
-        )
-        "worker.daemon.rewound" -> ServerMsg.DaemonRewound(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            messageId = o.str("messageId").orEmpty(),
-            ok = o.bool("ok") == true,
-            newSessionId = o.str("newSessionId"),
-            restoredCount = o.int("restoredCount"),
-            deletedCount = o.int("deletedCount"),
-            failedRestoreCount = o.int("failedRestoreCount"),
-            failedDeleteCount = o.int("failedDeleteCount"),
-            error = o.str("error"),
-        )
-        "worker.daemon.mcp_list" -> ServerMsg.DaemonMcpList(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            servers = (o["servers"] as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<DaemonMcpServerInfo>(it) }.getOrNull() }.orEmpty(),
-            summary = o.obj("summary")?.let { runCatching { OfficeJson.decodeFromJsonElement<DaemonMcpSummary>(it) }.getOrNull() } ?: DaemonMcpSummary(),
-            error = o.str("error"),
-        )
-        "worker.daemon.mcp_tools" -> ServerMsg.DaemonMcpTools(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            serverName = o.str("serverName"),
-            tools = (o["tools"] as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<DaemonMcpToolInfo>(it) }.getOrNull() }.orEmpty(),
-            error = o.str("error"),
-        )
-        "worker.daemon.mcp_auth" -> ServerMsg.DaemonMcpAuth(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            serverName = o.str("serverName").orEmpty(),
-            authUrl = o.str("authUrl"),
-            message = o.str("message"),
-            state = o.str("state"),
-            outcome = o.str("outcome"),
-            error = o.str("error"),
-        )
-        "worker.daemon.skills_list" -> ServerMsg.DaemonSkillsList(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            skills = (o["skills"] as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<DaemonSkillInfo>(it) }.getOrNull() }.orEmpty(),
-            projectAvailable = o.bool("projectAvailable"),
-            error = o.str("error"),
-        )
-        "worker.daemon.commands_list" -> ServerMsg.DaemonCommandsList(
-            workerId = o.str("workerId").orEmpty(),
-            requestId = o.str("requestId"),
-            commands = (o["commands"] as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<DaemonSlashCommandInfo>(it) }.getOrNull() }.orEmpty(),
-            error = o.str("error"),
-        )
-        "action.result" -> ServerMsg.ActionResult(
-            requestId = o.str("requestId").orEmpty(),
-            ok = o.bool("ok") == true,
-            error = o.str("error"),
-            code = o.str("code"),
-            workerId = o.str("workerId"),
-            note = o.str("note"),
-        )
+        "action.result" -> ServerMsg.ActionResult(o.str("requestId").orEmpty(), o.bool("ok") == true, o.str("error"))
         else -> ServerMsg.Ignored(t)
     }
 
@@ -823,220 +652,7 @@ object ClientMsg {
         put("close", true)
     }
 
-    /** Legacy PTY setting change (`effort` or `model`) driven through Droid's TUI. */
-    fun workerSetting(workerId: String, setting: String, value: String, effort: String? = null, requestId: String? = null) = obj("worker.setting") {
-        require(setting == "effort" || setting == "model")
-        put("workerId", workerId)
-        put("setting", setting)
-        put("value", value)
-        effort?.let { put("effort", it) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Live bidirectional runtime handoff between native `droid daemon` and interactive PTY. */
-    fun workerHandoff(workerId: String, to: String, interrupt: Boolean = false, requestId: String? = null) = obj("worker.handoff") {
-        require(to == WorkerRuntime.PTY || to == WorkerRuntime.DAEMON)
-        put("workerId", workerId)
-        put("to", to)
-        if (interrupt) put("interrupt", true)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Instant daemon session settings update (model, reasoning effort, Auto/Spec interaction mode). */
-    fun workerDaemonSettings(
-        workerId: String,
-        modelId: String? = null,
-        reasoningEffort: String? = null,
-        interactionMode: String? = null,
-        requestId: String? = null,
-    ) = obj("worker.daemon.settings") {
-        put("workerId", workerId)
-        modelId?.let { put("modelId", it) }
-        reasoningEffort?.let { put("reasoningEffort", it) }
-        interactionMode?.let { put("interactionMode", it) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Structured reply to a pending daemon interactive prompt (`ask_user`, `permission`, `pick_options`). */
-    fun workerDaemonPromptReply(
-        workerId: String,
-        promptRequestId: String,
-        kind: String,
-        payload: DaemonPromptReplyPayload,
-        requestId: String? = null,
-    ) = obj("worker.daemon.prompt_reply") {
-        require(kind == "ask_user" || kind == "permission" || kind == "pick_options")
-        put("workerId", workerId)
-        put("promptRequestId", promptRequestId)
-        put("kind", kind)
-        put("payload", payload.toJsonObject())
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Resolve a queued/steering daemon message (`steer`, `queue`, or `delete`). */
-    fun workerDaemonQueue(
-        workerId: String,
-        queueRequestId: String,
-        action: String,
-        requestId: String? = null,
-    ) = obj("worker.daemon.queue") {
-        require(action == "steer" || action == "queue" || action == "delete")
-        put("workerId", workerId)
-        put("queueRequestId", queueRequestId)
-        put("action", action)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Fetch full token breakdown by category, MCP servers, skills, and droids. */
-    fun workerDaemonContext(workerId: String, requestId: String? = null) = obj("worker.daemon.context") {
-        put("workerId", workerId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Compact the daemon session, optionally with custom summary instructions. */
-    fun workerDaemonCompact(workerId: String, customInstructions: String? = null, requestId: String? = null) = obj("worker.daemon.compact") {
-        put("workerId", workerId)
-        customInstructions?.trim()?.takeIf { it.isNotEmpty() }?.let { put("customInstructions", it) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Inspect restorable/created/evicted files for a structured daemon rewind. */
-    fun workerDaemonRewindInfo(workerId: String, messageId: String, requestId: String? = null) = obj("worker.daemon.rewind_info") {
-        put("workerId", workerId)
-        put("messageId", messageId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Execute a structured daemon rewind with selected files and fork title. */
-    fun workerDaemonRewind(
-        workerId: String,
-        messageId: String,
-        filesToRestore: List<DaemonRewindFileSnapshot>,
-        filesToDelete: List<DaemonRewindCreatedFile>,
-        forkTitle: String,
-        requestId: String? = null,
-    ) = obj("worker.daemon.rewind") {
-        put("workerId", workerId)
-        put("messageId", messageId)
-        put("filesToRestore", JsonArray(filesToRestore.map { f ->
-            buildJsonObject {
-                put("filePath", f.filePath)
-                put("contentHash", f.contentHash)
-                put("size", f.size)
-            }
-        }))
-        put("filesToDelete", JsonArray(filesToDelete.map { f ->
-            buildJsonObject { put("filePath", f.filePath) }
-        }))
-        put("forkTitle", forkTitle)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** List MCP servers attached to this daemon session. */
-    fun workerDaemonMcpList(workerId: String, requestId: String? = null) = obj("worker.daemon.mcp_list") {
-        put("workerId", workerId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Enable or disable an MCP server on this daemon session. */
-    fun workerDaemonMcpToggle(workerId: String, serverName: String, enabled: Boolean, requestId: String? = null) = obj("worker.daemon.mcp_toggle") {
-        put("workerId", workerId)
-        put("serverName", serverName)
-        put("enabled", enabled)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** List tools exposed by MCP server(s). */
-    fun workerDaemonMcpTools(workerId: String, serverName: String? = null, requestId: String? = null) = obj("worker.daemon.mcp_tools") {
-        put("workerId", workerId)
-        serverName?.let { put("serverName", it) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Enable or disable a specific MCP tool. */
-    fun workerDaemonMcpToolToggle(
-        workerId: String,
-        serverName: String,
-        toolName: String,
-        enabled: Boolean,
-        requestId: String? = null,
-    ) = obj("worker.daemon.mcp_tool_toggle") {
-        put("workerId", workerId)
-        put("serverName", serverName)
-        put("toolName", toolName)
-        put("enabled", enabled)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Manage OAuth authentication for an MCP server (`start`, `submit_code`, `cancel`, `clear`). */
-    fun workerDaemonMcpAuth(
-        workerId: String,
-        serverName: String,
-        action: String,
-        code: String? = null,
-        requestId: String? = null,
-    ) = obj("worker.daemon.mcp_auth") {
-        require(action == "start" || action == "submit_code" || action == "cancel" || action == "clear")
-        put("workerId", workerId)
-        put("serverName", serverName)
-        put("action", action)
-        code?.let { put("code", it) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Add or remove an MCP server on this daemon session (`add` or `remove`). */
-    fun workerDaemonMcpManage(
-        workerId: String,
-        action: String,
-        serverName: String,
-        config: DaemonMcpServerAddConfig? = null,
-        requestId: String? = null,
-    ) = obj("worker.daemon.mcp_manage") {
-        require(action == "add" || action == "remove")
-        put("workerId", workerId)
-        put("action", action)
-        put("serverName", serverName)
-        config?.let { put("config", it.toJsonObject()) }
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** List skills visible to this daemon session. */
-    fun workerDaemonSkillsList(workerId: String, requestId: String? = null) = obj("worker.daemon.skills_list") {
-        put("workerId", workerId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Enable or disable a skill for this daemon session. */
-    fun workerDaemonSkillToggle(workerId: String, skillName: String, disabled: Boolean, requestId: String? = null) = obj("worker.daemon.skill_toggle") {
-        put("workerId", workerId)
-        put("skillName", skillName)
-        put("disabled", disabled)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** List executable slash commands for composer autocomplete. */
-    fun workerDaemonCommandsList(workerId: String, requestId: String? = null) = obj("worker.daemon.commands_list") {
-        put("workerId", workerId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Terminate a background shell process running under the daemon session. */
-    fun workerDaemonKillBg(workerId: String, processId: String, requestId: String? = null) = obj("worker.daemon.kill_bg") {
-        put("workerId", workerId)
-        put("processId", processId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    /** Retry a failed worktree setup command on a daemon-first worker. */
-    fun workerDaemonRetrySetup(workerId: String, requestId: String? = null) = obj("worker.daemon.retry_setup") {
-        put("workerId", workerId)
-        requestId?.let { put("requestId", it) }
-    }
-
-    fun attach(workerId: String, stream: Boolean = true) = obj("worker.attach") {
-        put("workerId", workerId)
-        if (!stream) put("stream", false)
-    }
+    fun attach(workerId: String) = obj("worker.attach") { put("workerId", workerId) }
     fun detach(workerId: String) = obj("worker.detach") { put("workerId", workerId) }
     fun resume(workerId: String) = obj("worker.resume") { put("workerId", workerId) }
     fun pr(workerId: String) = obj("worker.pr") { put("workerId", workerId) }

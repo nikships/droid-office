@@ -5,17 +5,16 @@
 // (src/server/thread-live.ts) and pushed as `thread.live`. Pure ES2022: the server and both clients
 // read the same shapes, and the screen readers here are checked against real Droid screens.
 
-import type { DaemonBackgroundProcess, DaemonContextUsage, DaemonMcpSummary, DaemonQueueState, DaemonSetupState, ThreadInteractivePrompt, WorkerRuntime } from './daemon.js';
 import { threadToolName } from './thread-presentation/format.js';
 
 /** Factory's droidStatusIndicator states. */
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 
 /**
- * Droid's daemon `DroidWorkingState`, as near as the terminal or daemon shows it. `working` is the
+ * Droid's `DroidWorkingState`, as near as the terminal shows it. `working` is the
  * office's own: the worker is in a turn and nothing says more (a terminal with no telling spinner).
  */
-export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'authenticating';
+export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation';
 
 export interface ThreadLiveTool {
   /** The canonical entry (`tool:<tool_use_id>`), when the call is in the conversation file. */
@@ -44,8 +43,6 @@ export interface ThreadLiveStream {
   kind: 'thinking' | 'text';
   text: string;
   since: number;
-  /** Canonical message id when known (daemon streaming). */
-  messageId?: string;
 }
 
 /** Droid's side chat (/btw), while it is open in the terminal. */
@@ -57,8 +54,6 @@ export interface ThreadLiveSide {
 export interface ThreadLive {
   rev: number;
   at: number;
-  /** Present on local agent workers: 'daemon' (default), 'pty', or transitional handoff states. */
-  runtime?: WorkerRuntime;
   status: ThreadLiveStatus;
   working: ThreadLiveWorking;
   label?: string;
@@ -69,18 +64,6 @@ export interface ThreadLive {
   tools: ThreadLiveTool[];
   waiting?: { kind: 'permission' | 'question' | 'spec' | 'other'; toolId?: string };
   settings?: ThreadSessionSettings;
-  /** Token usage and context window budget pushed from the daemon. */
-  context?: DaemonContextUsage;
-  /** Native daemon steering and queued messages (each carries its daemon `requestId`). */
-  queue?: DaemonQueueState;
-  /** Structured interactive RPC prompt currently awaiting a reply (`daemon.ask_user`, `ExitSpecMode`, `daemon.pick_options`, `daemon.request_permission`). */
-  prompt?: ThreadInteractivePrompt;
-  /** Compact MCP server health counts for the Thread header pill. */
-  mcpSummary?: DaemonMcpSummary;
-  /** Worktree setup progress while running or after a failure (daemon-first workers). */
-  setup?: DaemonSetupState;
-  /** Long-running background shell processes tracked by the daemon session. */
-  backgroundProcesses?: DaemonBackgroundProcess[];
   /** A rewind the office is driving in the terminal (worker.rewind), until it ends. */
   rewind?: { entryId: string; since: number };
   side?: ThreadLiveSide;
@@ -91,7 +74,7 @@ export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadL
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
   if (working === 'streaming_assistant_message') return 'responding';
   if (working === 'compacting_conversation') return 'compacting';
-  if (working === 'working' || working === 'thinking' || working === 'executing_tool' || working === 'authenticating') return 'pondering';
+  if (working === 'working' || working === 'thinking' || working === 'executing_tool') return 'pondering';
   return 'idle';
 }
 
@@ -110,8 +93,6 @@ export function workingLabel(working: ThreadLiveWorking, toolName?: string): str
       return 'Waiting for input';
     case 'compacting_conversation':
       return 'Compacting conversation…';
-    case 'authenticating':
-      return 'Authenticating…';
     case 'idle':
       return undefined;
   }
@@ -176,8 +157,6 @@ export interface ThreadLivePhaseInput {
   working: string;
   label?: string;
   waiting?: { kind: string };
-  prompt?: unknown;
-  setup?: { running?: boolean };
   stream?: { kind: string; text: string };
   tools: readonly { id?: string; name: string; session?: string }[];
 }
@@ -190,7 +169,7 @@ export interface ThreadLivePhase {
   label: string;
   /** Other foreground calls running beside the one named ("+2 running"). */
   more: number;
-  /** False when another row already owns it: the decision card, the setup card, the growing reply or the live thought. */
+  /** False when another row already owns it: the decision card, the growing reply or the live thought. */
   line: boolean;
 }
 
@@ -198,17 +177,15 @@ const BLOCKED: Record<string, string> = { permission: 'Needs approval', question
 
 /**
  * The turn's primary live phase, by evidence: a request blocking on the owner wins, then a real
- * operation (setup, sign-in, compaction, retry), then arriving reply text, then the running foreground
+ * operation (compaction, retry), then arriving reply text, then the running foreground
  * call (`running`: the live Activity row's `running` and `runningMore`), then explicit reasoning, then
  * plain work. Undefined when the turn is idle.
  */
 export function threadLivePhase(live: ThreadLivePhaseInput, running?: { label: string; more: number }): ThreadLivePhase | undefined {
-  const blocked = live.waiting?.kind ?? (live.prompt ? 'other' : live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
+  const blocked = live.waiting?.kind ?? (live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
   if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input', more: 0, line: false };
   if (live.working === 'idle') return undefined;
   const operation = (label: string, line = true): ThreadLivePhase => ({ kind: 'operation', label, more: 0, line });
-  if (live.setup?.running) return operation('Setting up worktree', false);
-  if (live.working === 'authenticating') return operation('Authenticating');
   if (live.working === 'compacting_conversation') return operation('Compacting conversation');
   if (live.label && /retry|error|fail/i.test(live.label)) return operation(live.label);
   if (live.stream?.kind === 'text' && live.stream.text.trim()) return { kind: 'reply', label: 'Writing reply', more: 0, line: false };

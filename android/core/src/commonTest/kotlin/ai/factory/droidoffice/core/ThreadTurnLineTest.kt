@@ -14,8 +14,7 @@ class ThreadTurnLineTest {
         stream: ThreadLive.Stream? = null,
         tools: List<ThreadLive.Tool> = emptyList(),
         waiting: ThreadLive.Waiting? = null,
-        setup: DaemonSetupState? = null,
-    ) = ThreadLive(rev = 1, at = 0, status = ThreadLive.Status.Pondering, working = working, label = label, stream = stream, tools = tools, waiting = waiting, setup = setup)
+    ) = ThreadLive(rev = 1, at = 0, status = ThreadLive.Status.Pondering, working = working, label = label, stream = stream, tools = tools, waiting = waiting)
 
     private fun tool(name: String, id: String? = null, session: String? = null) = ThreadLive.Tool(id, name, 0, "running", session)
     private fun text(kind: String, text: String) = ThreadLive.Stream(kind, text, 0)
@@ -49,9 +48,7 @@ class ThreadTurnLineTest {
         assertEquals("Waiting for your answer", live("waiting_for_tool_confirmation", tools = tools, waiting = ThreadLive.Waiting("question")).phase()?.label)
         assertEquals("Awaiting review", live("thinking", tools = tools, waiting = ThreadLive.Waiting("spec"), stream = text("text", "Plan")).phase()?.label)
         assertEquals("Needs approval", live("waiting_for_tool_confirmation").phase()?.label)
-        assertEquals(ThreadLive.Phase(ThreadLive.PhaseKind.Operation, "Setting up worktree", 0, line = false), live(setup = DaemonSetupState(running = true)).phase())
         assertEquals("Compacting conversation", live("compacting_conversation").phase(busy)?.label)
-        assertEquals("Authenticating", live("authenticating").phase(busy)?.label)
         assertEquals("Retrying in 4s…", live("thinking", label = "Retrying in 4s…").phase()?.label)
         // A subagent's call doesn't keep the turn working; a call not yet in the file does, beside the newest one.
         assertEquals("Working", live("executing_tool", tools = listOf(tool("Read", session = "child"))).phase()?.label)
@@ -126,7 +123,6 @@ class ThreadTurnLineTest {
         assertFalse(ThreadTurnLine.showsLive(working, headed))
         assertTrue(ThreadTurnLine.showsLive(working, emptyList()))
         assertFalse(ThreadTurnLine.showsLive(live(waiting = ThreadLive.Waiting("question")).phase()!!, emptyList()))
-        assertFalse(ThreadTurnLine.showsLive(live(setup = DaemonSetupState(running = true)).phase()!!, emptyList()))
         // The phone draws no streaming reply or live thought: the line speaks for them.
         assertTrue(ThreadTurnLine.showsLive(live("streaming_assistant_message", stream = text("text", "Hi")).phase()!!, headed))
         assertTrue(ThreadTurnLine.showsLive(live("executing_tool").phase(ThreadLive.Running("Reading a.ts"))!!, headed))

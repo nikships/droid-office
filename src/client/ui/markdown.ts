@@ -9,25 +9,19 @@ import { h } from './dom';
 const md = new Marked({ gfm: true, breaks: true });
 const mdFile = new Marked({ gfm: true });
 
-let purifyInstance: ReturnType<typeof DOMPurify> | undefined;
-function getPurify() {
-  if (!purifyInstance) {
-    purifyInstance = DOMPurify(window);
-    purifyInstance.addHook('afterSanitizeAttributes', (node) => {
-      if (node.tagName === 'A') {
-        node.setAttribute('target', '_blank');
-        node.setAttribute('rel', 'noopener noreferrer');
-      } else if (node.tagName === 'IMG') {
-        node.setAttribute('loading', 'lazy');
-        node.setAttribute('referrerpolicy', 'no-referrer');
-      } else if (node.tagName === 'INPUT') {
-        // Task list boxes: show them ticked or not, but they don't do anything here.
-        node.setAttribute('disabled', '');
-      }
-    });
+const purify = DOMPurify(window);
+purify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+  } else if (node.tagName === 'IMG') {
+    node.setAttribute('loading', 'lazy');
+    node.setAttribute('referrerpolicy', 'no-referrer');
+  } else if (node.tagName === 'INPUT') {
+    // Task list boxes: show them ticked or not, but they don't do anything here.
+    node.setAttribute('disabled', '');
   }
-  return purifyInstance;
-}
+});
 
 const ALERTS: Record<string, string> = { NOTE: 'ℹ️ Note', TIP: '💡 Tip', IMPORTANT: '❗ Important', WARNING: '⚠️ Warning', CAUTION: '🛑 Caution' };
 
@@ -103,7 +97,7 @@ function absolutize(root: HTMLElement, itemUrl: string, repoUrl: string) {
 
 /** Marked's HTML, sanitized, as nodes to put on the page. */
 function sanitized(html: string): DocumentFragment {
-  return getPurify().sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea'], FORBID_ATTR: ['style'] }) ?? document.createDocumentFragment();
+  return purify.sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea'], FORBID_ATTR: ['style'] }) ?? document.createDocumentFragment();
 }
 
 /** Renders markdown into a `.md` block. `itemUrl` (the issue or PR on GitHub or GitLab) anchors its links. */

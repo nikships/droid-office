@@ -1,6 +1,5 @@
 /* Neo Tokyo (neo-tokyo): rain on Shibaura glass — hot neon magenta shifting through electric orchid and lavender, birthing ultraviolet-periwinkle where it meets electric river cyan. */
-.themed[data-theme="neo-tokyo"] .wt-compose-shell,
-.themed[data-theme="neo-tokyo"] .wt-prompt-card-shell {
+.themed[data-theme="neo-tokyo"] .wt-compose-shell {
   --th-lumen-rim-gradient: linear-gradient(
     102deg,
     rgba(214, 38, 118, 0.56) 0%,
@@ -26,8 +25,7 @@
     radial-gradient(58% 105% at 90% 100%, rgba(47, 224, 255, 0.075), transparent 58%);
 }
 
-.themed[data-theme="neo-tokyo"] .wt-compose-box,
-.themed[data-theme="neo-tokyo"] .wt-prompt-card {
+.themed[data-theme="neo-tokyo"] .wt-compose-box {
   box-shadow:
     inset 0 1px 0 rgba(244, 232, 255, 0.12),
     inset 0 -1px 0 rgba(47, 224, 255, 0.08),

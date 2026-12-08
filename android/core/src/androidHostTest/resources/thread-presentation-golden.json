@@ -2762,13 +2762,6 @@
                   },
                   "result": "Result",
                   "open": false,
-                  "mcp": {
-                    "server": "memory",
-                    "serverLabel": "Memory",
-                    "tool": "recall",
-                    "toolLabel": "Recall",
-                    "primaryArg": "droid office thread"
-                  },
                   "icon": "memory",
                   "verb": "Recall",
                   "subject": "droid office thread",
@@ -2791,7 +2784,7 @@
                 },
                 {
                   "id": "tool:toolu_11",
-                  "title": "Gemini Aio: Generate Image",
+                  "title": "Used gemini-aio generate image",
                   "category": "other",
                   "state": "complete",
                   "status": "",
@@ -2800,13 +2793,7 @@
                   },
                   "result": "Result",
                   "open": false,
-                  "mcp": {
-                    "server": "gemini-aio",
-                    "serverLabel": "Gemini Aio",
-                    "tool": "generate_image",
-                    "toolLabel": "Generate Image"
-                  },
-                  "icon": "mcp",
+                  "icon": "tool",
                   "verb": "Generate Image",
                   "failedLabel": "Tool call failed"
                 }

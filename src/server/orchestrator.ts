@@ -8,12 +8,10 @@ import { DEFAULT_ORCHESTRATOR_SETTINGS, ORCHESTRATOR_COLOR, ORCHESTRATOR_ID, ORC
 import { AGENT_EFFORTS, type AgentChoice, type WorkerInfo } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import type { ScreenFrame } from './screen-frame.js';
-import type { DaemonMcpServerInfo, DaemonMcpSummary } from '../shared/daemon.js';
 import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
 import { floorHint } from '../shared/prompts.js';
-import { isClearSlash } from '../shared/slash-commands.js';
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 
@@ -54,9 +52,6 @@ export interface OrchestratorOptions {
   data(workerId: string, data: string, connectionIds: string[]): void;
   resize?(workerId: string, cols: number, rows: number, connectionIds: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;
-  threadLive?(workerId: string): void;
-  daemonMcpList?(workerId: string, servers: DaemonMcpServerInfo[], summary: DaemonMcpSummary): void;
-  daemonMcpAuth?(workerId: string, event: { serverName: string; authUrl?: string; message?: string; state?: string; outcome?: 'started' | 'success' | 'cancelled' | 'failed'; error?: string }): void;
   toast(text: string, level: 'info' | 'warn' | 'error'): void;
 }
 
@@ -108,9 +103,6 @@ export class Orchestrator {
         data: (id, data, ids) => opts.data(id, data, ids),
         resize: (id, cols, rows, ids) => opts.resize?.(id, cols, rows, ids),
         screen: (id, frame) => opts.screen(id, frame),
-        threadLive: (id) => opts.threadLive?.(id),
-        daemonMcpList: (id, servers, summary) => opts.daemonMcpList?.(id, servers, summary),
-        daemonMcpAuth: (id, event) => opts.daemonMcpAuth?.(id, event),
         toast: (text, level) => opts.toast(text, level),
       },
       undefined,
@@ -212,54 +204,10 @@ export class Orchestrator {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
-    if (!images?.length && isClearSlash(text)) {
-      if (!this.info) return undefined;
-      if (!this.running()) {
-        this.reset();
-        return undefined;
-      }
-      const error = this.workers.prompt(ORCHESTRATOR_ID, text, images, queue);
-      if (!error) {
-        this.hint = undefined;
-        this.pendingHint = undefined;
-      }
-      return error;
-    }
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
     const error = this.send(inline ? `${text}\n\n${hint}` : text, images, queue);
-    if (!error && give) {
-      if (inline) {
-        this.hint = hint;
-        this.pendingHint = undefined;
-      } else this.pendingHint = hint;
-    }
-    return error;
-  }
-
-  /** Async variant of `prompt` that awaits daemon acknowledgment when the Orchestrator runs on LocalDaemon. */
-  async promptAsync(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }): Promise<string | undefined> {
-    if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
-    const blocked = this.blocked();
-    if (blocked) return blocked.why;
-    if (!images?.length && isClearSlash(text)) {
-      if (!this.info) return undefined;
-      if (!this.running()) {
-        this.reset();
-        return undefined;
-      }
-      const error = await this.workers.promptAsync(ORCHESTRATOR_ID, text, images, queue);
-      if (!error) {
-        this.hint = undefined;
-        this.pendingHint = undefined;
-      }
-      return error;
-    }
-    const hint = floor ? floorHint(floor) : undefined;
-    const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
-    const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
-    const error = await this.sendAsync(inline ? `${text}\n\n${hint}` : text, images, queue);
     if (!error && give) {
       if (inline) {
         this.hint = hint;
@@ -279,17 +227,6 @@ export class Orchestrator {
     // Not running: carry its conversation on, with this as its next message.
     if (!this.running()) return this.workers.resume(ORCHESTRATOR_ID, text, images);
     return this.workers.prompt(ORCHESTRATOR_ID, text, images, queue);
-  }
-
-  private async sendAsync(text: string, images: readonly string[] | undefined, queue: boolean): Promise<string | undefined> {
-    const info = this.info;
-    if (!info) {
-      const { model, effort } = this.choice();
-      const started = this.workers.spawnDeskless(ORCHESTRATOR_ID, ORCHESTRATOR_NAME, ORCHESTRATOR_COLOR, 'owner', text, model, effort, images);
-      return typeof started === 'string' ? started : undefined;
-    }
-    if (!this.running()) return this.workers.resume(ORCHESTRATOR_ID, text, images);
-    return this.workers.promptAsync(ORCHESTRATOR_ID, text, images, queue);
   }
 
   private running(): boolean {

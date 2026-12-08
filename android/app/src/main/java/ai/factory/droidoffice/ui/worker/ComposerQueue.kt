@@ -49,7 +49,6 @@ internal fun ComposerQueue(
     connected: Boolean,
     onClear: () -> Unit,
     onAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)?,
-    canDemote: Boolean = false,
 ) {
     val hasSteering = panel.steeringTotal > 0
     val hasQueued = panel.queuedTotal > 0
@@ -64,7 +63,6 @@ internal fun ComposerQueue(
                 onAction = onAction,
                 onClear = if (!hasBoth) onClear else null,
                 offset = 0,
-                canDemote = canDemote,
             )
         }
         if (hasBoth) {
@@ -79,7 +77,6 @@ internal fun ComposerQueue(
                 onAction = onAction,
                 onClear = if (!hasBoth) onClear else null,
                 offset = panel.steering.size,
-                canDemote = canDemote,
             )
         }
         if (hasBoth) {
@@ -125,7 +122,6 @@ private fun QueueGroup(
     onAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)?,
     onClear: (() -> Unit)?,
     offset: Int,
-    canDemote: Boolean = false,
 ) {
     val isSteering = group == DroidQueue.Group.Steering
     val luminous = Palette.artwork?.luminous
@@ -214,8 +210,6 @@ private fun QueueGroup(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.group == DroidQueue.Group.Queued) {
                         QueueAction(OfficeIcons.ArrowUp, "Steer now", Tags.Worker.composerQueuedSendNow(n), connected, accentTint = accentColor) { onAction("promote", item) }
-                    } else if (canDemote) {
-                        QueueAction(OfficeIcons.ArrowDown, "Move to queue", Tags.Worker.composerQueuedDemote(n), connected) { onAction("demote", item) }
                     }
                     if (!item.preview && !item.hasImage) {
                         QueueAction(OfficeIcons.SquarePen, "Edit message", Tags.Worker.composerQueuedEdit(n), connected) { onAction("edit", item) }

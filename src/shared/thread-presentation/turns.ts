@@ -88,10 +88,8 @@ function pinnedActions(row: ActivityRow): string[] {
     for (const action of block.actions) {
       const failed = action.state === 'failed' && !action.causedBy;
       const handoff = action.card === 'delegate' && !!(action.delegation?.workerId || action.delegation?.workerName);
-      const office = action.mcp?.office;
-      const officeResult = !!office && !!(office.prUrl || office.workerId || office.workerName || office.urgent);
       const deliverable = action.state === 'complete' && (action.changes ?? []).some((change) => change.kind === 'added' && threadDeliverable(change.path));
-      if (failed || handoff || officeResult || deliverable) out.push(action.id);
+      if (failed || handoff || deliverable) out.push(action.id);
     }
   }
   return out;

@@ -8,9 +8,8 @@ export type MessageHandler = (c: Client, msg: ClientMsg) => void;
 export interface WsAction {
   c: Client;
   who: string;
-  requestId?: string;
   here(): Floor | undefined;
-  done(error?: string, workerId?: string, note?: string, code?: string): void;
+  done(error?: string, workerId?: string, note?: string): void;
   refuse(error: string | undefined): void;
   stop(error: string): void;
   defer(): void;

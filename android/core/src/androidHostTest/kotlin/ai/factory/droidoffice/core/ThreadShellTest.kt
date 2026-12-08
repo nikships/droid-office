@@ -59,12 +59,6 @@ class ThreadLiveTest {
         assertFalse(state.receive("s1", a.copy(rev = 5, status = ThreadLive.Status.Idle)))
         assertFalse(state.receive("s1", a.copy(rev = 4)))
         assertTrue(state.receive("s1", a.copy(rev = 6)))
-        // A runtime transition or explicit reset accepts rev restarting from 1 on the same session.
-        assertFalse(state.receive("s1", a.copy(rev = 1, runtime = "daemon")))
-        assertTrue(state.receive("s1", a.copy(rev = 7, runtime = "pty")))
-        assertTrue(state.receive("s1", a.copy(rev = 1, runtime = "daemon")))
-        state.allowRevReset()
-        assertTrue(state.receive("s1", a.copy(rev = 1, runtime = "daemon")))
         // A new session starts its revs over.
         assertTrue(state.receive("s2", a.copy(rev = 1)))
         assertEquals("s2", state.session)

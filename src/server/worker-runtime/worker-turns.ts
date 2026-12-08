@@ -34,7 +34,7 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
   /** Keystrokes from an attached browser. */
   function write(id: string, data: string) {
     const w = ctx.workers.get(id);
-    if (!w || w.handoffLock || w.daemonSession || !w.pty) return false;
+    if (!w?.pty) return false;
     w.pty.write(data);
     if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
     if (isClearQueueInput(data)) {

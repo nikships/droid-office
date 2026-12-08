@@ -336,30 +336,6 @@ class ThreadGoldenTest {
                     del.branch?.let { put("branch", it) }
                 })
             }
-            a.mcp?.let { mcp ->
-                put("mcp", buildJsonObject {
-                    put("server", mcp.server)
-                    put("serverLabel", mcp.serverLabel)
-                    put("tool", mcp.tool)
-                    put("toolLabel", mcp.toolLabel)
-                    mcp.office?.let { office ->
-                        put("office", buildJsonObject {
-                            put("group", office.group)
-                            office.workerName?.let { put("workerName", it) }
-                            office.workerId?.let { put("workerId", it) }
-                            office.role?.let { put("role", it) }
-                            office.model?.let { put("model", it) }
-                            office.branch?.let { put("branch", it) }
-                            office.prUrl?.let { put("prUrl", it) }
-                            office.cardId?.let { put("cardId", it) }
-                            office.cardTitle?.let { put("cardTitle", it) }
-                            office.urgent?.let { put("urgent", it) }
-                            office.summary?.let { put("summary", it) }
-                        })
-                    }
-                    mcp.primaryArg?.let { put("primaryArg", it) }
-                })
-            }
             a.icon?.let { put("icon", it) }
             a.verb?.let { put("verb", it) }
             a.subject?.let { put("subject", it) }

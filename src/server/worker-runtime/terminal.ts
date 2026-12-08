@@ -173,7 +173,6 @@ export function createTerminal(ctx: TerminalDependencies) {
     const { info } = w;
     // It kept working through the restart: nothing to carry on.
     w.interrupted = false;
-    w.ptyExitUnconfirmed = false;
     // Its droid hadn't taken its first message yet: SessionStart (or the screen fallback) still types it in.
     w.launchPrompt = saved.launchPrompt;
     w.outbox = saved.outbox ?? [];
@@ -254,12 +253,6 @@ export function createTerminal(ctx: TerminalDependencies) {
     proc.onExit(({ exitCode, error, lost }) => {
       if (w.pty !== proc || ctx.workers.get(info.id) !== w) return;
       w.pty = undefined;
-      if (w.handoffLock) {
-        if (lost) w.ptyExitUnconfirmed = true;
-        else w.ptyExitUnconfirmed = false;
-        return;
-      }
-      w.ptyExitUnconfirmed = false;
       if (error) {
         startFailed(w, error);
         return;
@@ -353,20 +346,15 @@ export function createTerminal(ctx: TerminalDependencies) {
     const w = ctx.workers.get(id);
     if (!w) return undefined;
     const rows = w.term ? screenRows(w.term) : undefined;
-    const daemonQueue = w.daemonSession?.queueSnapshot();
     const droidQueue = rows ? readDroidQueue(rows) : undefined;
-    const queuedMessages = daemonQueue
-      ? [...daemonQueue.steering, ...daemonQueue.queued].map((item) => item.text)
-      : droidQueue?.length
-        ? droidQueue.map((item) => `${item.text}${item.cut ? '…' : ''}${item.more > 0 ? ` (+${item.more} line${item.more === 1 ? '' : 's'})` : ''}`)
-        : undefined;
+    const queuedMessages = droidQueue?.length ? droidQueue.map((item) => `${item.text}${item.cut ? '…' : ''}${item.more > 0 ? ` (+${item.more} line${item.more === 1 ? '' : 's'})` : ''}`) : undefined;
     return {
       ...(w.todoSteps?.length ? { todoSteps: w.todoSteps.map((s) => ({ ...s })) } : {}),
       ...(w.currentTool ? { currentTool: { ...w.currentTool } } : {}),
       ...(w.completedTool ? { lastTool: { ...w.completedTool } } : {}),
       ...(w.hookAt > 0 ? { lastHookAt: w.hookAt } : {}),
       ...(w.outputAt > 0 ? { lastOutputAt: w.outputAt } : {}),
-      ...(queuedMessages?.length ? { queuedMessages } : {}),
+      ...(queuedMessages ? { queuedMessages } : {}),
       ...(w.outbox.length > 0 ? { queuedNotices: w.outbox.length } : {}),
       ...(rows ? { screenRows: rows.slice(-20) } : {}),
     };
@@ -388,21 +376,14 @@ export function createTerminal(ctx: TerminalDependencies) {
 
   /** Full screen for one running worker, e.g. when a cross-floor worker needs input. */
   function fullScreen(id: string): ScreenFrame | undefined {
-    const w = ctx.workers.get(id);
-    if (!w) return undefined;
-    if (w.daemonSession) return w.daemonSession.latestScreen();
-    return (w.term && snapshotScreen(w.term, [])) || undefined;
+    const term = ctx.workers.get(id)?.term;
+    return (term && snapshotScreen(term, [])) || undefined;
   }
 
   /** Full screens for every running worker — sent to people as they walk in. */
   function fullScreens() {
     const out: { workerId: string; frame: ScreenFrame }[] = [];
     for (const w of ctx.workers.values()) {
-      if (w.daemonSession) {
-        const frame = w.daemonSession.latestScreen();
-        if (frame) out.push({ workerId: w.info.id, frame });
-        continue;
-      }
       if (!w.term) continue;
       const frame = snapshotScreen(w.term, []);
       if (frame) out.push({ workerId: w.info.id, frame });

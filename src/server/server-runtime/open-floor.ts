@@ -89,8 +89,6 @@ export function createFloorOpener({
     sshApiKey: () => factory.office.key(),
     droidSettingsFile,
     sessionProvisioner: localDaemon,
-    localDaemon,
-    modelName: (id) => droidModels.peek()?.models.find((m) => m.id === id)?.displayName,
     hook: { url: `http://127.0.0.1:${hookPort}`, token: '' },
     capacity: machine,
     jira,
@@ -133,7 +131,6 @@ export function createFloorOpener({
     },
     offFloorScreen: broadcastOffFloorScreen,
     screenChanged: (workerId) => threadWatches?.screenChanged(workerId),
-    threadLiveChanged: (workerId) => threadWatches?.notifyLive(workerId),
     connections: (floor) => {
       let n = 0;
       // The owner looking keeps a floor's boards fresh; a share link's guest does not.

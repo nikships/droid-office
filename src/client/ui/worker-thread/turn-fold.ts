@@ -18,7 +18,7 @@ export interface TurnClock {
 export function turnClock(ctx: ThreadContext): TurnClock {
   const live = ctx.liveView();
   const current = !!live && ctx.connected() && !ctx.history.historical && live.status !== 'idle' && (live.after === undefined || live.after === ctx.history.entries.at(-1)?.id);
-  const blocked = ctx.worker().status === 'needs_input' || !!live?.waiting || !!live?.prompt || live?.working === 'waiting_for_tool_confirmation';
+  const blocked = ctx.worker().status === 'needs_input' || !!live?.waiting || live?.working === 'waiting_for_tool_confirmation';
   return { ...(current && !blocked && live.turnStartedAt !== undefined ? { since: live.turnStartedAt } : {}), skew: live?.skew ?? 0 };
 }
 

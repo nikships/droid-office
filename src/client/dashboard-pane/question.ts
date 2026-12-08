@@ -4,7 +4,6 @@ import { lines } from './screen';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../../shared/asks';
 import { pendingQuestions, questionPresentation, replySummary } from '../../shared/ask-question';
 import { draftKey } from '../browser-session';
-import { isDaemonRuntime, isHandingOff } from '../daemon-rpc';
 import { store } from '../state';
 import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
@@ -37,13 +36,6 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     const mode = currentMode();
     const w = id ? host.worker(id) : undefined;
     if (!w || mode === 'empty' || !mode) return;
-    // Native daemon workers render all interactive prompts inline via PromptCard.
-    if (isDaemonRuntime(w) || isHandingOff(w)) {
-      if (questionWorkspace) questionWorkspace.close();
-      question.hidden = true;
-      question.replaceChildren();
-      return;
-    }
     const settling = questionReplying || answerSettleTimer !== undefined;
     if (w.status !== 'needs_input' && question.hidden && !shownMenu && !questionWorkspace && !settling) return;
     const screen = lines(w.id);

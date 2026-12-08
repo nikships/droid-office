@@ -6,10 +6,7 @@ import { liveFrom, type LiveView } from '../thread-live-view';
 import { refreshMessageTimes } from '../thread-message-actions';
 import { refreshLiveOutput } from '../thread-tool-activity';
 import type { ComposerController } from './composer';
-import type { DaemonControlsController } from './controls';
 import type { OverlaysController } from './overlays';
-import type { PromptCardController } from './prompt-card';
-import type { SetupCardController } from './setup-card';
 import type { TranscriptController } from './transcript';
 import { RECONCILE_INTERVAL_MS, STARTUP_RETRY_MS, type PendingRead, type ThreadContext } from './types';
 
@@ -21,9 +18,6 @@ export interface SyncDeps {
   transcript: () => TranscriptController;
   composer: () => ComposerController;
   overlays: () => OverlaysController;
-  daemonControls: () => DaemonControlsController;
-  promptCard: () => PromptCardController;
-  setupCard: () => SetupCardController;
   setReceived: (next: boolean) => void;
   setPending: (next: PendingRead | undefined) => void;
   setLiveView: (next: LiveView | undefined) => void;
@@ -38,7 +32,6 @@ export interface SyncController {
   syncTimer: () => void;
   onVisibility: () => void;
   onSessionChanged: (prev: WorkerInfo, next: WorkerInfo) => void;
-  onRuntimeChanged: () => void;
   onDisconnected: () => void;
   onBackToLatest: () => void;
   hasPushed: () => boolean;
@@ -54,7 +47,6 @@ export function createThreadSync(deps: SyncDeps): SyncController {
   // Start the grace clock on the first read, not during potentially long worktree setup.
   let startupReadUntil = threadStarting(ctx.worker()) ? Infinity : 0;
   let lastReadAt = 0;
-  let resetLiveRev = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastTimeRefreshAt = 0;
 
@@ -130,41 +122,34 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     if (msg.t === 'welcome' || msg.t === 'floors') {
       floorDirs.clear();
       for (const f of msg.floors) floorDirs.set(f.id, f.dir);
-      if (msg.t === 'welcome') resetLiveRev = true;
     }
     const worker = ctx.worker();
     const transcript = deps.transcript();
     const composer = deps.composer();
     const overlays = deps.overlays();
 
-    const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView(), Date.now(), resetLiveRev ? { forceRev: true } : undefined);
+    const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
     if (nextLive) {
-      resetLiveRev = false;
       const stick = transcript.isSticking();
-      const hadPrompt = deps.promptCard().isShowing();
       deps.setLiveView(nextLive);
       ctx.liveTools.clear();
       for (const tool of nextLive.tools) if (tool.id) ctx.liveTools.set(tool.id, tool);
       refreshLiveOutput(deps.rootElement(), (id) => ctx.liveTools.get(id));
       transcript.paintLive();
-      deps.daemonControls().paint();
-      deps.promptCard().paint();
-      deps.setupCard().paint();
-      composer.paintQueue();
+      composer.paintSettings();
       overlays.paintSide();
-      if (hadPrompt !== deps.promptCard().isShowing()) deps.updateControls();
       if (stick) transcript.followSmooth();
       return;
     }
-    if ((msg.t === 'worker.rewound' || msg.t === 'worker.daemon.rewound') && msg.workerId === worker.id) {
+    if (msg.t === 'worker.rewound' && msg.workerId === worker.id) {
       if (msg.ok) {
         ctx.history.clear(worker.sessionId);
         transcript.clearRendered();
         deps.setReceived(false);
         deps.setLiveView(undefined);
         ctx.liveTools.clear();
-        if (msg.t === 'worker.rewound' && msg.text) composer.setDraft(msg.text);
-        if (msg.t === 'worker.rewound' && msg.note) ctx.setTold(msg.note);
+        if (msg.text) composer.setDraft(msg.text);
+        if (msg.note) ctx.setTold(msg.note);
         read(undefined, 0);
       } else {
         ctx.setTold(msg.error ?? 'Failed to rewind conversation');
@@ -298,8 +283,7 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     syncTimer,
     onVisibility,
     onSessionChanged: (prev, next) => {
-      const sameWorkerNewSession = prev.id === next.id && Boolean(next.sessionId) && next.sessionId !== prev.sessionId;
-      startupReadUntil = threadStarting(prev) || threadStarting(next) || sameWorkerNewSession ? Infinity : 0;
+      startupReadUntil = threadStarting(prev) || threadStarting(next) ? Infinity : 0;
       ctx.history.clear(next.sessionId);
       deps.setReceived(false);
       hasPushed = false;
@@ -308,16 +292,11 @@ export function createThreadSync(deps: SyncDeps): SyncController {
       ctx.setError('');
       deps.setLiveView(undefined);
       ctx.liveTools.clear();
-      resetLiveRev = false;
-    },
-    onRuntimeChanged: () => {
-      resetLiveRev = true;
     },
     onDisconnected: () => {
       watchedWorkerId = '';
       attachedWorkerId = '';
       hasPushed = false;
-      resetLiveRev = true;
       deps.setPending(undefined);
       ctx.setError('');
     },

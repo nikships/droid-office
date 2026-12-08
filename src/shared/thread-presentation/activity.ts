@@ -1,7 +1,7 @@
 import { toolLeaf as leaf } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
-import { plural, sentence, str, threadList } from './format.js';
-import { argumentsOf, mcpParts, mcpServerLabel } from './tool-entry.js';
+import { plural, sentence, str, threadList, threadToolName } from './format.js';
+import { argumentsOf, mcpParts } from './tool-entry.js';
 import type { ActionKind, ActivityState, ThreadAction, ThreadBlock, ThreadModelAction, ThreadSegment } from './types.js';
 
 const counts: Record<ActionKind, [string, string]> = {
@@ -14,7 +14,6 @@ const counts: Record<ActionKind, [string, string]> = {
   web: ['Read a web page', 'Read %d web pages'],
   webSearch: ['Searched the web', 'Searched the web %d times'],
   delegate: ['Ran a subagent', 'Ran %d subagents'],
-  office: ['Used an office tool', 'Used %d office tools'],
   skill: ['Used a skill', 'Used %d skills'],
   ask: ['Asked you a question', 'Asked you %d questions'],
   memory: ['Checked memory', 'Used memory %d times'],
@@ -46,7 +45,6 @@ const doing: Record<ActionKind, [string, string]> = {
   web: ['Reading a web page', 'Reading %d web pages'],
   webSearch: ['Searching the web', 'Searching the web %d times'],
   delegate: ['Running a subagent', 'Running %d subagents'],
-  office: ['Using an office tool', 'Using %d office tools'],
   skill: ['Using a skill', 'Using %d skills'],
   ask: ['Asking you a question', 'Asking you %d questions'],
   memory: ['Checking memory', 'Using memory %d times'],
@@ -126,7 +124,7 @@ function exploreLabel(actions: readonly ThreadAction[], thoughts: number, live: 
   const apps = actions.filter((a) => mcpParts(a.entry.name));
   const thought = live ? 'thinking' : `thought ${plural(thoughts, 'time')}`;
   if (apps.length) {
-    const providers = [...new Set(apps.map((a) => mcpServerLabel(mcpParts(a.entry.name)?.server ?? '')))];
+    const providers = [...new Set(apps.map((a) => threadToolName(mcpParts(a.entry.name)?.server ?? '')))];
     const extras = [searches.length ? plural(searches.length, 'search', 'searches') : '', skills ? `${live ? 'loading' : 'loaded'} ${plural(skills, 'skill')}` : '', thoughts ? thought : ''].filter(Boolean);
     const lead = providers.length > 2 ? plural(providers.length, 'app') : threadList(providers);
     return { action: `${live ? 'Performing' : 'Performed'} ${plural(apps.length, 'action')} in`, details: threadList([lead, ...extras]), providers };

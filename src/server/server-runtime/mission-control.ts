@@ -86,9 +86,6 @@ export function createMissionControl({
       threadWatches()?.screenChanged(workerId);
       broadcast({ t: 'screen', workerId, ...frame }, undefined, true);
     },
-    threadLive: (workerId) => threadWatches()?.notifyLive(workerId),
-    daemonMcpList: (workerId, servers, summary) => broadcast({ t: 'worker.daemon.mcp_list', workerId, servers, summary }),
-    daemonMcpAuth: (workerId, event) => broadcast({ t: 'worker.daemon.mcp_auth', workerId, ...event }),
     toast: (text, level) => toastAll(text, level),
   });
   orchestrator.workers.beforeLaunch = syncDroidSettings;

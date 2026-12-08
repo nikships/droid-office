@@ -5,8 +5,6 @@ import ai.factory.droidoffice.core.OfficeEndpoint
 import ai.factory.droidoffice.core.HostUpdateAction
 import ai.factory.droidoffice.core.HostUpdateState
 import ai.factory.droidoffice.core.ClientMsg
-import ai.factory.droidoffice.core.DaemonRewindCreatedFile
-import ai.factory.droidoffice.core.DaemonRewindFileSnapshot
 import ai.factory.droidoffice.core.DroidCommand
 import ai.factory.droidoffice.core.FloorInfo
 import ai.factory.droidoffice.core.FloorView
@@ -289,19 +287,6 @@ class OfficeConnection(
     private val _workerRewounds = MutableSharedFlow<ServerMsg.WorkerRewound>(extraBufferCapacity = 8)
     val workerRewounds: SharedFlow<ServerMsg.WorkerRewound> = _workerRewounds.asSharedFlow()
 
-    private val _daemon = MutableStateFlow<Map<String, DaemonWorkerState>>(emptyMap())
-    /** Per-worker daemon RPC state (context breakdown, MCP servers/tools/auth, skills, slash commands, rewind info). */
-    val daemon: StateFlow<Map<String, DaemonWorkerState>> = _daemon.asStateFlow()
-
-    private val _daemonCompacted = MutableSharedFlow<ServerMsg.DaemonCompacted>(extraBufferCapacity = 8)
-    val daemonCompacted: SharedFlow<ServerMsg.DaemonCompacted> = _daemonCompacted.asSharedFlow()
-
-    private val _daemonRewound = MutableSharedFlow<ServerMsg.DaemonRewound>(extraBufferCapacity = 8)
-    val daemonRewound: SharedFlow<ServerMsg.DaemonRewound> = _daemonRewound.asSharedFlow()
-
-    private val _daemonMcpAuth = MutableSharedFlow<ServerMsg.DaemonMcpAuth>(extraBufferCapacity = 16)
-    val daemonMcpAuth: SharedFlow<ServerMsg.DaemonMcpAuth> = _daemonMcpAuth.asSharedFlow()
-
     private val boardWatchers = HashSet<String>()
     private var whiteboard = newWhiteboard()
 
@@ -309,8 +294,6 @@ class OfficeConnection(
     private val nonce = MutableStateFlow(0)
     private val holds = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val attached get() = holds.value.keys
-    /** Whether each attached worker wants a live PTY stream (false for daemon/Thread-only attaches). */
-    private val attachStreams = HashMap<String, Boolean>()
     /** Each attached terminal's stream, on the main thread like [handle]. */
     private val feeds = HashMap<String, TermFeed>()
     @Volatile private var socket: OfficeSocket? = null
@@ -360,66 +343,6 @@ class OfficeConnection(
     /** A successful socket write is not an answer receipt. Never queue or replay an answer. */
     suspend fun answerConfirmed(requestId: String, json: String): ServerMsg.ActionResult? = actionConfirmed(requestId, json)
 
-    private fun updateDaemon(workerId: String, transform: (DaemonWorkerState) -> DaemonWorkerState) {
-        if (workerId.isBlank()) return
-        _daemon.update { map -> map + (workerId to transform(map[workerId] ?: DaemonWorkerState())) }
-    }
-
-    /** Bidirectional runtime handoff (`pty` <-> `daemon`), awaiting the server's `action.result`. */
-    suspend fun handoffWorker(workerId: String, to: String, interrupt: Boolean = false): ServerMsg.ActionResult? {
-        val reqId = "handoff-${Uuid.random()}"
-        return actionConfirmed(reqId, ClientMsg.workerHandoff(workerId, to, interrupt = interrupt, requestId = reqId))
-    }
-
-    fun requestDaemonContext(workerId: String): Boolean {
-        updateDaemon(workerId) { it.copy(contextLoading = true, contextError = null) }
-        val sent = send(ClientMsg.workerDaemonContext(workerId))
-        if (!sent) updateDaemon(workerId) { it.copy(contextLoading = false, contextError = "Not connected to the office.") }
-        return sent
-    }
-
-    fun requestDaemonCompact(workerId: String, customInstructions: String? = null): Boolean {
-        updateDaemon(workerId) { it.copy(compacting = true) }
-        val sent = send(ClientMsg.workerDaemonCompact(workerId, customInstructions))
-        if (!sent) updateDaemon(workerId) { it.copy(compacting = false) }
-        return sent
-    }
-
-    fun requestDaemonRewindInfo(workerId: String, messageId: String): Boolean {
-        updateDaemon(workerId) { it.copy(rewindInfoLoadingMessageId = messageId, rewindInfoError = null) }
-        val sent = send(ClientMsg.workerDaemonRewindInfo(workerId, messageId))
-        if (!sent) updateDaemon(workerId) { it.copy(rewindInfoLoadingMessageId = null, rewindInfoError = "Couldn't reach the office.") }
-        return sent
-    }
-
-    fun requestDaemonRewind(
-        workerId: String,
-        messageId: String,
-        filesToRestore: List<DaemonRewindFileSnapshot>,
-        filesToDelete: List<DaemonRewindCreatedFile>,
-        forkTitle: String,
-    ): Boolean = send(ClientMsg.workerDaemonRewind(workerId, messageId, filesToRestore, filesToDelete, forkTitle))
-
-    fun requestDaemonMcpList(workerId: String): Boolean {
-        updateDaemon(workerId) { it.copy(mcpLoading = true, mcpError = null) }
-        val sent = send(ClientMsg.workerDaemonMcpList(workerId))
-        if (!sent) updateDaemon(workerId) { it.copy(mcpLoading = false, mcpError = "Not connected to the office.") }
-        return sent
-    }
-
-    fun requestDaemonMcpTools(workerId: String, serverName: String? = null): Boolean =
-        send(ClientMsg.workerDaemonMcpTools(workerId, serverName))
-
-    fun requestDaemonSkillsList(workerId: String): Boolean {
-        updateDaemon(workerId) { it.copy(skillsLoading = true, skillsError = null) }
-        val sent = send(ClientMsg.workerDaemonSkillsList(workerId))
-        if (!sent) updateDaemon(workerId) { it.copy(skillsLoading = false, skillsError = "Not connected to the office.") }
-        return sent
-    }
-
-    fun requestDaemonCommandsList(workerId: String): Boolean =
-        send(ClientMsg.workerDaemonCommandsList(workerId))
-
     /** Await the office's receipt, without queuing or replaying an unconfirmed action. */
     suspend fun actionConfirmed(requestId: String, json: String): ServerMsg.ActionResult? {
         val receipt = CompletableDeferred<ServerMsg.ActionResult?>()
@@ -449,11 +372,10 @@ class OfficeConnection(
      * from an attached window. Counted, so the terminal screen and an answer from the Asks tab or a
      * notification can each hold it; it detaches when the last one lets go.
      */
-    fun attach(workerId: String, stream: Boolean = true) {
+    fun attach(workerId: String) {
         holds.update { it + (workerId to (it.getOrElse(workerId) { 0 } + 1)) }
-        attachStreams[workerId] = (attachStreams[workerId] == true) || stream
-        if (stream) feeds.getOrPut(workerId) { TermFeed() }
-        send(ClientMsg.attach(workerId, stream = attachStreams[workerId] ?: stream))
+        feeds.getOrPut(workerId) { TermFeed() }
+        send(ClientMsg.attach(workerId))
     }
 
     fun detach(workerId: String) {
@@ -462,7 +384,6 @@ class OfficeConnection(
             if (n <= 0) it - workerId else it + (workerId to n)
         }
         if ((previous[workerId] ?: 1) > 1) return
-        attachStreams.remove(workerId)
         feeds.remove(workerId)
         send(ClientMsg.detach(workerId))
     }
@@ -472,7 +393,7 @@ class OfficeConnection(
 
     /** Asks the office for a fresh snapshot of an attached terminal (attaching again sends one). */
     fun resnapshot(workerId: String) {
-        if (workerId in attached) send(ClientMsg.attach(workerId, stream = attachStreams[workerId] ?: true))
+        if (workerId in attached) send(ClientMsg.attach(workerId))
     }
 
     /** Asks the office to move this phone to [floorId]; false when the message couldn't be sent. */
@@ -691,7 +612,6 @@ class OfficeConnection(
             _link.value = Link()
             _data.value = OfficeData()
             _screens.value = emptyMap()
-            _daemon.value = emptyMap()
             return
         }
         if (_data.value.officeId != office.id) {
@@ -702,9 +622,7 @@ class OfficeConnection(
             _availability.value = emptyMap()
             _data.value = OfficeData(officeId = office.id)
             _screens.value = emptyMap()
-            _daemon.value = emptyMap()
             holds.value = emptyMap()
-            attachStreams.clear()
             feeds.clear()
             models = null
             slash.value = emptyMap()
@@ -798,7 +716,7 @@ class OfficeConnection(
                         if (msg is ServerMsg.Welcome) {
                             welcomed = true
                             _link.value = Link(Phase.Connected, office.id, base = base, kind = kind)
-                            for (id in attached) ws.send(ClientMsg.attach(id, stream = attachStreams[id] ?: true))
+                            for (id in attached) ws.send(ClientMsg.attach(id))
                         }
                         handle(office.id, msg)
                     }
@@ -911,7 +829,6 @@ class OfficeConnection(
                     )
                 }
                 _screens.update { it - msg.workerId }
-                _daemon.update { it - msg.workerId }
                 holds.update { it - msg.workerId }
                 feeds.remove(msg.workerId)
             }
@@ -953,7 +870,6 @@ class OfficeConnection(
                     d.copy(workers = d.workers - msg.workerId, buildingWorkers = nextBuilding)
                 }
                 _screens.update { it - msg.workerId }
-                _daemon.update { it - msg.workerId }
                 holds.update { it - msg.workerId }
                 feeds.remove(msg.workerId)
             }
@@ -972,66 +888,6 @@ class OfficeConnection(
             is ServerMsg.ThreadMsg -> _threads.tryEmit(msg)
             is ServerMsg.ThreadLiveUpdate -> _threadLives.tryEmit(msg)
             is ServerMsg.WorkerRewound -> _workerRewounds.tryEmit(msg)
-            is ServerMsg.DaemonContext -> updateDaemon(msg.workerId) {
-                it.copy(
-                    contextBreakdown = msg.breakdown ?: it.contextBreakdown,
-                    contextLoading = false,
-                    contextError = msg.error,
-                )
-            }
-            is ServerMsg.DaemonCompacted -> {
-                updateDaemon(msg.workerId) { it.copy(compacting = false) }
-                _daemonCompacted.tryEmit(msg)
-            }
-            is ServerMsg.DaemonRewindInfoResult -> updateDaemon(msg.workerId) {
-                val info = msg.info
-                val nextMap = if (info != null) it.rewindInfoByMessage + (msg.messageId to info) else it.rewindInfoByMessage
-                it.copy(
-                    rewindInfoByMessage = nextMap,
-                    rewindInfoLoadingMessageId = if (it.rewindInfoLoadingMessageId == msg.messageId) null else it.rewindInfoLoadingMessageId,
-                    rewindInfoError = msg.error,
-                )
-            }
-            is ServerMsg.DaemonRewound -> _daemonRewound.tryEmit(msg)
-            is ServerMsg.DaemonMcpList -> updateDaemon(msg.workerId) {
-                it.copy(
-                    mcpServers = msg.servers,
-                    mcpSummary = msg.summary,
-                    mcpLoading = false,
-                    mcpError = msg.error,
-                )
-            }
-            is ServerMsg.DaemonMcpTools -> updateDaemon(msg.workerId) {
-                val srv = msg.serverName?.takeIf { s -> s.isNotBlank() }
-                val grouped = if (srv != null) {
-                    it.mcpToolsByServer + (srv to msg.tools)
-                } else {
-                    it.mcpToolsByServer + msg.tools.groupBy { t -> t.serverName }
-                }
-                it.copy(mcpToolsByServer = grouped)
-            }
-            is ServerMsg.DaemonMcpAuth -> {
-                updateDaemon(msg.workerId) {
-                    val nextAuth = if (msg.outcome == "success" || msg.outcome == "cancelled") {
-                        it.mcpAuthByServer - msg.serverName
-                    } else {
-                        it.mcpAuthByServer + (msg.serverName to msg)
-                    }
-                    it.copy(mcpAuthByServer = nextAuth)
-                }
-                _daemonMcpAuth.tryEmit(msg)
-            }
-            is ServerMsg.DaemonSkillsList -> updateDaemon(msg.workerId) {
-                it.copy(
-                    skills = msg.skills,
-                    skillsProjectAvailable = msg.projectAvailable,
-                    skillsLoading = false,
-                    skillsError = msg.error,
-                )
-            }
-            is ServerMsg.DaemonCommandsList -> updateDaemon(msg.workerId) {
-                it.copy(commands = msg.commands)
-            }
             is ServerMsg.ActionResult -> actionRequests.getAndUpdate { it - msg.requestId }[msg.requestId]?.complete(msg)
             is ServerMsg.Pong, is ServerMsg.Ignored -> Unit
         }

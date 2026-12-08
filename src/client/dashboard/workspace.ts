@@ -23,7 +23,6 @@ import {
   type LayoutMode,
   type Workspace,
 } from '../dashboard-workspace';
-import { isDaemonRuntime, isHandingOff } from '../daemon-rpc';
 import { missionWorker } from '../mission';
 import { store } from '../state';
 import { toast } from '../ui/dom';
@@ -67,10 +66,8 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     panes.length = 0;
   }
   function viewOf(id: string) {
-    const w = store.workers.get(id);
-    // Native daemon workers always view as Thread until explicitly handed off to Raw TTY.
-    if (isDaemonRuntime(w) || isHandingOff(w)) return 'thread';
     // A sleeping Droid has no live terminal to open on: its Thread is what there is to read. It isn't kept as a choice, so waking it opens Raw TTY.
+    const w = store.workers.get(id);
     if (!(id in ws.views) && w?.kind === 'agent' && isAsleep(w.status)) return 'thread';
     return workerView(ws, id);
   }

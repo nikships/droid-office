@@ -172,58 +172,6 @@ export class Net {
     });
   }
 
-  /**
-   * Sends a `worker.daemon.*` request with `requestId` correlation and resolves with the matching
-   * typed response frame (or an error object if the server answers with a failed `action.result`,
-   * disconnects, or times out).
-   */
-  requestDaemon<
-    T extends
-      | 'worker.daemon.context'
-      | 'worker.daemon.compacted'
-      | 'worker.daemon.rewind_info'
-      | 'worker.daemon.rewound'
-      | 'worker.daemon.mcp_list'
-      | 'worker.daemon.mcp_tools'
-      | 'worker.daemon.mcp_auth'
-      | 'worker.daemon.skills_list'
-      | 'worker.daemon.commands_list',
-  >(msg: ClientMsg, responseType: T, timeoutMs = 30_000): Promise<Extract<ServerMsg, { t: T }> | { t: T; error: string; code?: string }> {
-    const requestId = `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const targetWorkerId = 'workerId' in msg ? msg.workerId : undefined;
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (value: Extract<ServerMsg, { t: T }> | { t: T; error: string; code?: string }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        offMsg();
-        offStatus();
-        resolve(value);
-      };
-      const offMsg = this.onMessage((incoming) => {
-        if (incoming.t === responseType) {
-          const meta = incoming as { requestId?: string; workerId?: string };
-          if (meta.requestId === requestId || (!meta.requestId && targetWorkerId && meta.workerId === targetWorkerId)) {
-            finish(incoming as Extract<ServerMsg, { t: T }>);
-          }
-          return;
-        }
-        if (incoming.t === 'action.result' && incoming.requestId === requestId && !incoming.ok) {
-          finish({ t: responseType, error: incoming.error ?? 'Request failed.', ...(incoming.code ? { code: incoming.code } : {}) });
-        }
-      });
-      const offStatus = this.onStatus((up) => {
-        if (!up) finish({ t: responseType, error: 'Disconnected before the office responded.' });
-      });
-      const timer = setTimeout(() => finish({ t: responseType, error: 'Request timed out.' }), timeoutMs);
-      const floor = this.options.floor ? this.options.floor() : (store.floor ?? null);
-      if (!this.send({ ...msg, requestId, requestFloor: floor ?? undefined })) {
-        finish({ t: responseType, error: 'Disconnected. Nothing was sent.' });
-      }
-    });
-  }
-
   expectRestart() {
     this.restartExpected = true;
   }
