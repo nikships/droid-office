@@ -211,7 +211,11 @@ export function createSocketConnection({
       clients.delete(id);
       floorOf(client)?.chat.leave(client);
       unregisterGuest?.();
-      for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.targetSize(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
+      // This socket can close after the same phone has already reconnected. Restoring then latches
+      // the new socket out of phone view, because its own record does not know the desktop size.
+      const survivor = client.device ? [...clients.values()].find((other) => other.device === client.device && other.phoneSizes && other.ws.readyState === WebSocket.OPEN) : undefined;
+      if (survivor?.phoneSizes && client.phoneSizes) client.phoneSizes.handOff(survivor.phoneSizes);
+      else for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.targetSize(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
       orchestrator.workers.detachAll(id);
       automation.disconnect(id);
       for (const f of floors.values()) {
