@@ -19,10 +19,17 @@ export declare class InputHandler {
     private readonly touchPrimary;
     private composing;
     private compositionWidth;
+    private placedRow;
     private recentCompositionCommit;
     private suppressNextTouchDeleteInput;
+    private pendingNativePaste;
+    private touchValue;
+    private pendingPlaceholderDelete;
+    private pendingTouchEnter;
     private mouseButtons;
     private lastMouseMotion;
+    private wheelTravelX;
+    private wheelTravelY;
     private focused;
     private accessibility;
     private suppressedKeyUps;
@@ -53,6 +60,13 @@ export declare class InputHandler {
     } | undefined);
     focus(): void;
     syncInputPosition(): void;
+    /**
+     * The textarea stays where it was placed while nothing is typed, but the
+     * buffer can shrink under it (a clear with `ESC[3J`, a TUI redrawing a
+     * shorter transcript, a reflow). Left below the new last row, it holds the
+     * scroll area open past the rows. Reads no layout.
+     */
+    private placedPastEnd;
     destroy(): void;
     private handleKeyDown;
     private handleKeyUp;
@@ -67,9 +81,29 @@ export declare class InputHandler {
     private positionTextarea;
     private sizeComposition;
     private resetInputValue;
-    private sendTouchDelete;
+    /** Forget what the touch input target typed, after input the terminal sent. */
+    resetTouchInput(): void;
+    private deferPlaceholderDelete;
+    private flushPlaceholderDelete;
+    private dropPlaceholderDelete;
+    private flushTouchEnter;
+    /**
+     * Send what a soft keyboard changed in the input target since the last
+     * event. Keyboards compose ordinary words and rewrite them before a space or
+     * Enter, so the whole value cannot be sent again; only the edited tail can.
+     */
+    private syncTouchInput;
+    /** End a composition the browser replaced with a paste. */
+    private finishInterruptedComposition;
+    private sendTouchDeletes;
     private handleInput;
     private handleMouse;
+    /**
+     * Converts wheel travel into whole steps, keeping the sub-step remainder so
+     * a gesture split into more events reports the same distance as fewer.
+     */
+    private takeWheelSteps;
+    private resetWheelTravel;
     private stopMouseCapture;
     private keyToSequence;
 }

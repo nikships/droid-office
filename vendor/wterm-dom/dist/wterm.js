@@ -137,6 +137,8 @@ export class WTerm {
         this._themeQueries = new ThemeQueryScanner();
         this._textCapture = new TextCapture();
         this._searchReveal = false;
+        /** Alternate-screen state of the buffer the published search results came from. */
+        this._searchAltScreen = false;
         this._unregisterWebMCP = null;
         this._outputListeners = new Set();
         this._title = null;
@@ -156,7 +158,7 @@ export class WTerm {
             const synchronized = this.bridge.synchronizedOutput?.() ?? false;
             const generation = this.bridge.synchronizedOutputGeneration?.() ?? 0;
             this._updateSynchronizedOutput(synchronized, generation);
-            this._invalidateSearch();
+            this._invalidateSearch(true);
             if (this._synchronizedOutputState !== "held") {
                 this._setupRendererIfNeeded();
                 this._scheduleRender();
@@ -425,6 +427,7 @@ export class WTerm {
                 this._syncCssThemeColors();
             this.cols = this.bridge.getCols();
             this.rows = this.bridge.getRows();
+            this._searchAltScreen = this.bridge.usingAltScreen?.() ?? false;
             if (this._debugEnabled) {
                 this.debug = new DebugAdapter();
                 this.debug.setBridge(this.bridge);
@@ -558,7 +561,15 @@ export class WTerm {
         return this._pinnedToBottom;
     }
     _scrollToBottom() {
-        this._setScrollTop(this.element.scrollHeight);
+        // Input handlers call this once per report, and one wheel event can carry
+        // several steps. Assigning scrollTop while the viewport already shows the
+        // bottom forces a synchronous layout without moving anything.
+        const el = this.element;
+        if (el.scrollHeight - el.clientHeight <= el.scrollTop) {
+            this._pinnedToBottom = true;
+            return;
+        }
+        this._setScrollTop(el.scrollHeight);
     }
     _setScrollTop(value, frame) {
         if (!frame) {
@@ -573,13 +584,18 @@ export class WTerm {
         const maxScrollTop = frame.maxScrollTop;
         const target = Math.max(0, Math.min(value, maxScrollTop));
         this._pinnedToBottom = maxScrollTop - target < 5;
+        // Skip redundant scrollTop writes on idle frames and keep Firefox's
+        // fractional native-bottom scrollTop within one pixel so text does not
+        // jitter; explicit restores still land exactly.
+        if (!frame.restoreScroll &&
+            Math.abs(frame.viewportScrollTop - target) <=
+                PROGRAMMATIC_SCROLL_TOLERANCE)
+            return;
         this.element.scrollTop = target;
         // GPU frames defer DOM scrollback, so the browser can clamp a tail follow to
         // the older, shorter extent. Its scroll event reports where it landed; matching
         // the target instead would read our own scroll as the user leaving the tail.
-        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
-            this._programmaticScrollTop = this.element.scrollTop;
-        }
+        this._programmaticScrollTop = this.element.scrollTop;
     }
     /** Change how many lines of history the core keeps, dropping the oldest. */
     setScrollbackLines(lines) {
@@ -688,7 +704,7 @@ export class WTerm {
         const synchronized = this.bridge.synchronizedOutput?.() ?? false;
         const generation = this.bridge.synchronizedOutputGeneration?.() ?? 0;
         this._updateSynchronizedOutput(synchronized, generation);
-        this._invalidateSearch();
+        this._invalidateSearch(true);
         if (this._synchronizedOutputState !== "held") {
             this._setupRendererIfNeeded();
             this._scheduleRender();
@@ -973,6 +989,7 @@ export class WTerm {
             sendText: (text) => {
                 if (!this.input)
                     return;
+                this.input.resetTouchInput();
                 if (/[\r\n]/.test(text) && this.bridge?.bracketedPaste())
                     this.input.sendPaste(text);
                 else
@@ -982,6 +999,7 @@ export class WTerm {
                 const sequence = this.input?.encodeKey(key) ?? null;
                 if (sequence === null)
                     return false;
+                this.input?.resetTouchInput();
                 this._deliverInput(sequence);
                 return true;
             },
@@ -1028,7 +1046,7 @@ export class WTerm {
         if (this._destroyed)
             return null;
         return (this._historySelection.getText() ??
-            this.renderer?.getSelectionText() ??
+            this.renderer?.getSelectionText(this.bridge ?? undefined) ??
             null);
     }
     /** Select retained history and the active screen without mounting extra rows. */
@@ -1090,11 +1108,30 @@ export class WTerm {
         markSelectionChanged(this.element.ownerDocument);
         selection.removeAllRanges();
     }
-    _invalidateSearch() {
+    _invalidateSearch(retain = false) {
+        const altScreen = this.bridge?.usingAltScreen?.() ?? false;
+        const screenChanged = altScreen !== this._searchAltScreen;
+        this._searchAltScreen = altScreen;
         if (!this.getSearchState().query)
             return;
         this._searchReveal = false;
-        this._search.invalidate();
+        // Match coordinates belong to the screen that produced them, so a screen
+        // switch drops the old ones instead of drawing them over unrelated rows.
+        if (screenChanged) {
+            this._search.invalidate();
+            this._paintSearch();
+            return;
+        }
+        // A held synchronized frame has not reached the display yet; publishing
+        // matches for it now would highlight text the user cannot see.
+        if (this._synchronizedOutputState === "held") {
+            this._search.pause();
+            return;
+        }
+        if (retain)
+            this._search.refresh(this.bridge ?? undefined);
+        else
+            this._search.invalidate();
         this._paintSearch();
     }
     _paintSearch() {

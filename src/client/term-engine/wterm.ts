@@ -66,10 +66,6 @@ export class WTermAdapter {
   private paintPending = false;
   private pendingRestore?: { appliedTop?: number };
   private readerRevision = 0;
-  /** Advances on explicit viewport navigation and scrolls that supersede a pending restore. */
-  get navigationRevision() {
-    return this.readerRevision;
-  }
   private keyHandler?: (e: KeyboardEvent) => boolean;
 
   constructor(
@@ -559,12 +555,6 @@ export class WTermAdapter {
           { capture: true, signal },
         );
 
-      // A focus report is not typing: wterm 0.6.0's normal input callback also scrolls to the tail.
-      const reportFocus = (event: FocusEvent) => {
-        if (core.focusEvents() && !this.options.disableStdin) this.data.fire(event.type === 'focus' ? '\x1b[I' : '\x1b[O');
-      };
-      this.textarea?.addEventListener('focus', reportFocus, { signal });
-      this.textarea?.addEventListener('blur', reportFocus, { signal });
       root.addEventListener(
         'scroll',
         (e) => {

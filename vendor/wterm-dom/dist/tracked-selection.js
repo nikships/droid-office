@@ -9,6 +9,21 @@ export class TrackedSelection {
         this.terminal = terminal;
         this.current = null;
         this.painted = true;
+        /** Retained-buffer counts of the frame the mounted rows were painted from. */
+        this.frame = null;
+    }
+    /**
+     * The core can fill rows between two mounted endpoints only while it still
+     * describes the painted frame; its history rows are numbered from the newest
+     * one, so any write since that frame would read the wrong rows.
+     */
+    history(core) {
+        const frame = this.frame;
+        if (!frame ||
+            core.getScrollbackCount() !== frame.scrollback ||
+            (core.getScrollbackDiscardedCount?.() ?? 0) !== frame.discarded)
+            return undefined;
+        return core;
     }
     matches() {
         if (!selectionMayExist(this.terminal.ownerDocument))
@@ -43,7 +58,7 @@ export class TrackedSelection {
         // coordinates into the newer core state.
         if (!this.painted || !core.trackPosition)
             return;
-        const value = readSelection(this.terminal, rows);
+        const value = readSelection(this.terminal, rows, this.history(core));
         if (!value ||
             !value.text.length ||
             value.last.row.row - value.first.row.row >= MAX_TRACKED_SELECTION_ROWS ||
@@ -86,8 +101,13 @@ export class TrackedSelection {
         }
         return { start, end };
     }
-    afterRender(rows, positions) {
+    afterRender(core, rows, positions) {
         this.painted = true;
+        // The rows were just painted from this core, so its history is the frame.
+        this.frame = {
+            scrollback: core.getScrollbackCount(),
+            discarded: core.getScrollbackDiscardedCount?.() ?? 0,
+        };
         const current = this.current;
         if (!current || !positions)
             return;
@@ -116,7 +136,10 @@ export class TrackedSelection {
         current.native = this.snapshot(selection);
         // Pins track locations, not immutable text. Erases/overwrites must not
         // quietly change what a pending Copy would send to another application.
-        if (readSelection(this.terminal, mounted)?.text !== current.text)
+        // Read the same history fill as Copy, so an unmounted gap does not read as
+        // a text change on its own.
+        if (readSelection(this.terminal, mounted, this.history(core))?.text !==
+            current.text)
             this.clear();
     }
     snapshot(selection) {

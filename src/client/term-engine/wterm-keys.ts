@@ -138,7 +138,6 @@ export function deskKeyExceptions(adapter: WTermAdapter) {
         key = ch;
       }
       if (ch === 'c' && down) clearSelection(); // Command+C, not Control+C, copies on Mac.
-      if (ch === 'v') key = 'V'; // wterm #267 reserves lowercase Ctrl+v for browser paste even on Mac.
     }
     if (isMac && e.altKey && !e.metaKey && !e.ctrlKey && !e.getModifierState('AltGraph') && (e.key === 'Dead' || [...e.key].length === 1)) {
       if (adapter.options.macOptionIsMeta === false) {

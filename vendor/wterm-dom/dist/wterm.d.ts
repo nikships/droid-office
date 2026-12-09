@@ -96,6 +96,8 @@ export declare class WTerm {
     private _textCapture;
     private _outputAnnouncements;
     private _searchReveal;
+    /** Alternate-screen state of the buffer the published search results came from. */
+    private _searchAltScreen;
     private _onClickFocus;
     private _onScroll;
     private _onModifierChange;

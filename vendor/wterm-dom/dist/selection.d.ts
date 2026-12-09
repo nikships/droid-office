@@ -1,4 +1,4 @@
-import type { TerminalRowMetadata } from "@wterm/core";
+import type { TerminalCore, TerminalRowMetadata } from "@wterm/core";
 /** Text offsets are UTF-16 offsets in a rendered row, not terminal columns. */
 export interface RenderedRowText {
     text: string;
@@ -19,11 +19,13 @@ export interface SelectedRow {
 /**
  * Extract only a selection wholly owned by this terminal. Work against the
  * painted snapshot: core state can already be ahead of the visible frame.
- * Unknown/missing rows, multiple ranges, and selections outside the terminal
- * stay with the browser rather than silently exporting incomplete history.
+ * When a core still matches that snapshot, it fills retained rows between two
+ * mounted endpoints without mounting more history. Unknown/missing rows,
+ * multiple ranges, and selections outside the terminal stay with the browser
+ * rather than silently exporting incomplete history.
  */
-export declare function getSelectionText(terminal: HTMLElement, rows: Iterable<SelectedRow>): string | null;
-export declare function readSelection(terminal: HTMLElement, rows: Iterable<SelectedRow>): {
+export declare function getSelectionText(terminal: HTMLElement, rows: Iterable<SelectedRow>, core?: TerminalCore): string | null;
+export declare function readSelection(terminal: HTMLElement, rows: Iterable<SelectedRow>, core?: TerminalCore): {
     text: string;
     first: {
         row: SelectedRow;

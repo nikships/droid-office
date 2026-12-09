@@ -1,6 +1,7 @@
 // Deterministically builds or verifies the vendored @wterm/dom package under
-// vendor/wterm-dom/ from the installed @wterm/dom@0.6.1 base plus the proven
-// #310 directional scrollback overscan patch (Apache-2.0 licensed).
+// vendor/wterm-dom/ from an upstream @wterm/dom build (see UPSTREAM_COMMIT) plus
+// the proven #310 directional scrollback overscan and GPU tail patches
+// (Apache-2.0 licensed).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -9,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const UPSTREAM_DIR = path.join(root, 'node_modules/@wterm/dom');
 export const VENDOR_DIR = path.join(root, 'vendor/wterm-dom');
+/** Upstream main after v0.6.1. Its package.json still reports 0.6.1. */
+export const UPSTREAM_COMMIT = '22ec25e74e2a3985864801df238f4033de572113';
+const UPSTREAM_VERSION = '0.6.1';
 
 function replaceExact(source, label, find, replacement) {
   const first = source.indexOf(find);
@@ -370,18 +374,14 @@ export function patchWtermJs(source) {
   out = replaceExact(
     out,
     'wterm.js _setScrollTop records the landed offset',
-    `        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
-            this._programmaticScrollTop = target;
-        }
+    `        this._programmaticScrollTop = target;
         this.element.scrollTop = target;
     }`,
     `        this.element.scrollTop = target;
         // GPU frames defer DOM scrollback, so the browser can clamp a tail follow to
         // the older, shorter extent. Its scroll event reports where it landed; matching
         // the target instead would read our own scroll as the user leaving the tail.
-        if (target !== frame.viewportScrollTop || frame.restoreScroll) {
-            this._programmaticScrollTop = this.element.scrollTop;
-        }
+        this._programmaticScrollTop = this.element.scrollTop;
     }`,
   );
 
@@ -447,9 +447,20 @@ export function patchWtermJs(source) {
 
 const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
-- **Upstream package**: \`@wterm/dom@0.6.1\` (\`https://github.com/vercel-labs/wterm\`, directory \`packages/@wterm/dom\`)
+- **Upstream source**: \`https://github.com/vercel-labs/wterm\` commit \`${UPSTREAM_COMMIT}\` (\`main\` on 2026-12-05, after \`v0.6.1\`), directory \`packages/@wterm/dom\`. Its \`package.json\` still reports \`0.6.1\` and it runs on the published \`@wterm/core@0.6.1\`, whose only later change is its source maps.
+- **Unreleased upstream fixes included**: #325 (macOS Ctrl+V reaches the program, the input textarea follows a shrinking buffer, touch keyboards stop doubling words), #326 (\`--term-block-bg\`, quadrant and box-drawing seams), #327 (copying across unmounted history), #328 (Find keeps its matches across writes, Firefox scroll jitter) and #329 (no redundant \`scrollTop\` writes, focus reports keep the scroll position, SGR wheel reports follow scrolled distance).
 - **License**: Apache-2.0 (see \`LICENSE\` in this directory, preserved unmodified from upstream)
-- **Generator**: \`node tools/vendor-wterm-dom.mjs\` (verify with \`node tools/vendor-wterm-dom.mjs --check\`)
+- **Generator**: \`node tools/vendor-wterm-dom.mjs --upstream=<built @wterm/dom>\` (verify with \`node tools/vendor-wterm-dom.mjs --check\`)
+
+## Rebuilding from upstream source
+
+The upstream build is reproducible: \`v0.6.1\` built this way matches the published npm \`dist/\` byte for byte.
+
+\`\`\`sh
+git clone https://github.com/vercel-labs/wterm /tmp/wterm && git -C /tmp/wterm checkout ${UPSTREAM_COMMIT}
+(cd /tmp/wterm && pnpm install --frozen-lockfile --filter "@wterm/dom..." && pnpm --filter "@wterm/dom..." run build)
+node tools/vendor-wterm-dom.mjs --upstream=/tmp/wterm/packages/@wterm/dom
+\`\`\`
 
 ## Applied patches
 
@@ -465,9 +476,9 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
    - A direct \`_doRender\` (the GPU text sync, which shares the runway's 150 ms idle delay, a resize or a prompt jump) drops the runway-only tag of the scheduled render it replaces, so the render that mounts the streamed rows still follows the tail.
    - Each GPU frame stretches the bottom scrollback spacer to the parsed history, so the scroll extent and the tail follow land where DOM text would put them. A frame whose history shrank below the mounted rows paints as DOM text instead.
 
-## Dropped candidates
+## Fixed upstream
 
-- **Issue #305 (\`_setScrollTop\` forced layout on ALT frames)**: Verified NO-GO. Guarding \`_setScrollTop\` removes the forced-layout stack but Blink runs the same lifecycle layout before paint with no measurable end-to-end CPU/layout/task win across both the tight rAF repro and a 3-pane + 400-row HUD workload.
+- **Issue #305 (\`_setScrollTop\` forced layout on ALT frames)**: upstream #329 skips a frame's \`scrollTop\` write when it would move less than one pixel, except for explicit restores.
 
 ## Packaging for fresh \`npm ci\`
 
@@ -480,6 +491,8 @@ To wire this vendored package into the root build (web, Electron, and Android \`
 
 function buildPackageJson(upstreamPkgText) {
   const pkg = JSON.parse(upstreamPkgText);
+  // A source checkout depends on its workspace core; the vendored build runs on the published one.
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies ?? {}).map(([name, range]) => [name, String(range).startsWith('workspace:') ? UPSTREAM_VERSION : range]));
   return `${JSON.stringify(
     {
       name: pkg.name,
@@ -490,7 +503,7 @@ function buildPackageJson(upstreamPkgText) {
       types: pkg.types,
       exports: pkg.exports,
       files: pkg.files,
-      dependencies: pkg.dependencies,
+      dependencies,
       license: pkg.license,
       homepage: pkg.homepage,
       repository: pkg.repository,
@@ -521,13 +534,16 @@ function sha256(buf) {
 export function generateExpectedFiles(upstreamDir = UPSTREAM_DIR) {
   const pkgText = readFileSync(path.join(upstreamDir, 'package.json'), 'utf8');
   const pkg = JSON.parse(pkgText);
-  if (pkg.name !== '@wterm/dom' || pkg.version !== '0.6.1') {
-    throw new Error(`vendor-wterm-dom: expected @wterm/dom@0.6.1 in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
+  if (pkg.name !== '@wterm/dom' || pkg.version !== UPSTREAM_VERSION) {
+    throw new Error(`vendor-wterm-dom: expected @wterm/dom@${UPSTREAM_VERSION} in ${upstreamDir}, found ${pkg.name}@${pkg.version}`);
   }
+  // npm tarballs carry the license; a source checkout keeps it at the repository root.
+  const license = [path.join(upstreamDir, 'LICENSE'), path.join(upstreamDir, '../../../LICENSE')].find((file) => existsSync(file));
+  if (!license) throw new Error(`vendor-wterm-dom: no LICENSE in or above ${upstreamDir}`);
 
   const files = new Map();
   files.set('.gitignore', Buffer.from('# Override root .gitignore `dist` so the vendored package is tracked in git.\n!dist/\n!dist/**\n', 'utf8'));
-  files.set('LICENSE', readFileSync(path.join(upstreamDir, 'LICENSE')));
+  files.set('LICENSE', readFileSync(license));
   files.set('PATCHES.md', Buffer.from(PATCHES_MD, 'utf8'));
   files.set('package.json', Buffer.from(buildPackageJson(pkgText), 'utf8'));
   files.set('src/terminal.css', readFileSync(path.join(upstreamDir, 'src/terminal.css')));
@@ -594,6 +610,8 @@ export function checkVendorPackage(targetDir = VENDOR_DIR, upstreamDir = UPSTREA
   const wtermJs = readFileSync(path.join(targetDir, 'dist/wterm.js'), 'utf8');
   if (!rendererJs.includes('viewport?.overscanBefore')) diffs.push('dist/renderer.js missing overscanBefore patch');
   if (!wtermJs.includes('_scrollOverscan(')) diffs.push('dist/wterm.js missing _scrollOverscan patch');
+  if (!rendererJs.includes('_stretchGpuScrollback(')) diffs.push('dist/renderer.js missing GPU tail patch');
+  if (!rendererJs.includes('--term-block-bg')) diffs.push(`dist/renderer.js predates upstream ${UPSTREAM_COMMIT.slice(0, 8)}`);
   if (!readFileSync(path.join(targetDir, 'LICENSE'), 'utf8').includes('Apache License')) diffs.push('LICENSE missing Apache License text');
   return { ok: diffs.length === 0, diffs, mode: 'self-check' };
 }
