@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.factory.droidoffice.core.ClientMsg
@@ -150,6 +151,8 @@ fun Composer(
     prompts: List<String> = emptyList(),
     queuePanel: ThreadQueue.Panel = ThreadQueue.Panel.EMPTY,
     onQueueAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)? = null,
+    /** Height left for this composer above the keyboard, after the header and quick keys. Null keeps the fixed line caps. */
+    maxHeight: Dp? = null,
 ) {
     val graph = LocalGraph.current
     val snackbar = LocalSnackbar.current
@@ -218,8 +221,10 @@ fun Composer(
     }
     val images = remember(w.id) { mutableStateListOf<Attachment>() }
     val uploading = images.any { it.id == null }
-    // With the keyboard up the conversation keeps most of the room: the field shows three lines and scrolls the rest.
+    // With the keyboard up the field stays short and scrolls. A short landscape screen shortens it further so the send row stays on screen.
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val budget = maxHeight?.let { ComposerBudget.fit(it.value, LocalDensity.current.fontScale, ime, w.isShell) }
+    val messageLines = budget?.lines ?: if (w.isShell) 1 else if (ime) ComposerBudget.IME_LINES else ComposerBudget.REST_LINES
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(visible, focusRequest) {
@@ -448,7 +453,7 @@ fun Composer(
                     textStyle = if (w.isShell) LocalOfficeType.current.monoBody.copy(fontSize = 15.sp, color = primaryInk) else MaterialTheme.typography.bodyLarge.copy(color = primaryInk),
                     cursorBrush = SolidColor(Palette.Accent),
                     singleLine = w.isShell,
-                    maxLines = if (w.isShell) 1 else if (ime) 3 else 6,
+                    maxLines = messageLines,
                     keyboardOptions = if (w.isShell) {
                         KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Send)
                     } else {
@@ -496,7 +501,8 @@ fun Composer(
         } else {
             Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(1.dp, cardBorder, cardShape)
         }
-        Column(capsuleModifier) {
+        val room = maxHeight?.takeIf { it >= ComposerBudget.SEND_ROW_DP.dp }
+        Column(capsuleModifier.then(room?.let { Modifier.heightIn(max = it) } ?: Modifier)) {
             if (thread && !queuePanel.isEmpty) {
                 ComposerQueue(
                     panel = queuePanel,
@@ -551,11 +557,17 @@ fun Composer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    inputField(Modifier.weight(1f).heightIn(min = controlSize))
+                    inputField(Modifier.weight(1f).heightIn(min = controlSize).then(budget?.let { Modifier.heightIn(max = it.fieldMaxDp.dp) } ?: Modifier))
                     sendButton()
                 }
             } else {
-                inputField(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).heightIn(min = 28.dp))
+                inputField(
+                    Modifier.fillMaxWidth()
+                        .then(if (budget != null) Modifier.weight(1f, fill = false) else Modifier)
+                        .then(budget?.let { Modifier.heightIn(max = it.fieldMaxDp.dp) } ?: Modifier)
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+                        .heightIn(min = 28.dp),
+                )
                 Row(
                     Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
