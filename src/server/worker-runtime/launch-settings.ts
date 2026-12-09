@@ -321,6 +321,8 @@ interface LaunchSettingsContext {
   canHire?: (info: WorkerInfo) => boolean;
   isLeading?: (id: string) => boolean;
   allowTools(): { matcher: string; reason: string } | undefined;
+  /** Whether Droid's built-in Task tool is refused (⚙️ Settings → Subagents & visits). */
+  denyTask(): boolean;
   systemPrompt(): ((info: WorkerInfo) => string | undefined) | undefined;
   visitsOn(): boolean;
   userSettingsFile?: () => string | undefined;
@@ -369,12 +371,19 @@ export class WorkerLaunchSettings {
     );
   }
 
-  /** The hooks a worker's droid starts with: every event to the office, plus any auto-allowed tools. */
-  private hookEntries(hookCommand = this.hookCommand): Record<string, unknown[]> {
+  /**
+   * The hooks a worker's droid starts with: every event to the office, any auto-allowed tools, and
+   * Task refused unless Settings allow it. Provisioning also leaves Task out of a new session
+   * (`disabledToolIds`), but a session Droid makes itself (`/clear`, `/new`, a fork) doesn't
+   * inherit that, while it keeps these `--settings` hooks.
+   */
+  private hookEntries(hookCommand = this.hookCommand, taskRefusal?: string): Record<string, unknown[]> {
     const hooks: Record<string, unknown[]> = {};
     for (const event of HOOK_EVENTS) hooks[event] = [{ hooks: [{ type: 'command', command: hookCommand(event) }] }];
     const allowTools = this.context.allowTools();
     if (allowTools) hooks.PreToolUse.unshift({ matcher: allowTools.matcher, hooks: [{ type: 'command', command: `printf '%s' ${shq(toolDecision('allow', allowTools.reason))}` }] });
+    const refusal = taskRefusal ?? (this.context.denyTask() ? TASK_DENY : undefined);
+    if (refusal) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `printf '%s' ${shq(refusal)}` }] });
     return hooks;
   }
 
@@ -413,7 +422,7 @@ export class WorkerLaunchSettings {
   sshDroidSettings(info: WorkerInfo): string {
     const node = `node ${shq(`${SSH_REMOTE_DIR}/hook.cjs`)}`;
     const userSettings = readSshUserSettings(this.context.userSettingsFile?.());
-    const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event));
+    const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event), SSH_TASK_DENY);
     const merged = buildSshDroidSettings(userSettings, officeHooks, { model: info.model, effort: info.effort });
     return JSON.stringify(merged, null, 2);
   }
@@ -477,9 +486,18 @@ export class WorkerLaunchSettings {
 }
 
 /**
- * What a PreToolUse hook prints to decide a tool call, and why: `allow` lets it run without
- * Droid's permission prompt (https://docs.factory.ai/reference/hooks-reference#pretooluse-control).
+ * What a PreToolUse hook prints to decide a tool call, and why: `deny` blocks it, `allow` lets it run
+ * without Droid's permission prompt (https://docs.factory.ai/reference/hooks-reference#pretooluse-control).
  */
 function toolDecision(permissionDecision: 'allow' | 'deny', permissionDecisionReason: string): string {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason } });
 }
+
+/** What Droid's built-in Task tool is refused with (see hookEntries). */
+const TASK_DENY = toolDecision(
+  'deny',
+  "Droid Office refuses Droid's built-in Task tool. If you may hire, delegate with team_hire (Office MCP): the subagent gets its own desk, terminal and worktree the owner can watch. Otherwise do the work yourself.",
+);
+
+/** SSH workers do focused work themselves; neither Office MCP nor Droid's built-in Task can hire. */
+const SSH_TASK_DENY = toolDecision('deny', 'Subagents are not available to SSH workers. Do the focused task yourself in the remote checkout.');

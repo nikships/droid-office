@@ -454,7 +454,9 @@ export function subagentsRows(net: Net) {
     card('Where subagents work', { desc: desc('Own worktrees let subagents change files side by side, each on its own branch. A lead can still choose when hiring.'), control: subTree.row }),
     card('Waking the lead', { desc: desc('When a subagent reports back, a resting lead is nudged to read it. A busy lead hears it as its turn ends, and carries on with it.'), control: subWake.row }),
     card('Droid’s Task tool', {
-      desc: desc('Omitted, Droid’s built-in Task tool is left out of new local sessions so workers delegate with team_hire instead, giving every helper a desk and a terminal you can watch. Applies to newly hired sessions.'),
+      desc: desc(
+        'Omitted, Droid’s built-in Task tool is left out of new local sessions and refused if a worker still calls it (after /clear, say), so workers delegate with team_hire instead, giving every helper a desk and a terminal you can watch. Applies when a worker next starts or resumes.',
+      ),
       control: subTask.row,
     }),
     card('Subagent worker', { desc: subAgentNote, below: [subAgent.element, h('div.row', {}, subAgentSave, subAgentBack)] }),

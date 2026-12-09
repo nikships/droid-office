@@ -351,8 +351,8 @@ test('the Orchestrator approves only Office MCP tools; its shell, edits and othe
   const denies = entries.filter((entry) => entry.hooks[0]?.command.includes('"permissionDecision":"deny"'));
   assert.deepEqual(
     denies.map((entry) => entry.matcher),
-    [],
-    'no PreToolUse deny hooks are emitted; Task is excluded via daemon disabledToolIds',
+    ['Task'],
+    'Task is denied by a hook, which a session made by /clear keeps (it drops disabledToolIds)',
   );
 
   const floor = manager(f, []);
