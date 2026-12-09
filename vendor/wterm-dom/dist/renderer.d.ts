@@ -81,8 +81,9 @@ export declare class Renderer {
     });
     setup(cols: number, rows: number): void;
     /**
-     * Sizes the live-row color canvas to the grid. Cell edges sit on whole CSS
-     * pixels, matching where the browser paints DOM cell backgrounds.
+     * Sizes the live-row color canvas to the grid and rounds column edges to
+     * whole CSS pixels. A row holding a block the canvas cannot paint is drawn
+     * in DOM cells instead, where the browser snaps every edge itself.
      */
     private syncCellCanvas;
     /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
@@ -91,6 +92,10 @@ export declare class Renderer {
     private ensureCellImage;
     /** Expands one row's cell colors into its canvas band and uploads it. */
     private paintCellBand;
+    /**
+     * Writes one row as parts. A block the canvas cannot paint sends the whole
+     * row to the DOM, so the browser snaps every edge in it the same way.
+     */
     private _buildRowContent;
     private updateRowParts;
     private _updateScrollbackRow;
@@ -106,7 +111,7 @@ export declare class Renderer {
         element: HTMLDivElement;
     }>;
     /** Plain text for the native selection, or null when this terminal does not own it. */
-    getSelectionText(): string | null;
+    getSelectionText(core?: TerminalCore): string | null;
     private selectionRows;
     beforeMutation(core: TerminalCore): void;
     /** Resolve a mounted row hit using cell geometry, including wide glyphs. */

@@ -15,9 +15,10 @@
 .office-wterm.pinning-tail { scroll-snap-type: y proximity; }
 .office-wterm.pinning-tail::after { content: ''; display: block; height: 0; scroll-snap-align: end; scroll-margin-bottom: calc(var(--office-fit-bottom) + var(--office-tail-allowance)); }
 .office-wterm > textarea { min-height: 0; }
-/* The invisible input retains its last focused cursor position. After a history
-   clear it must not extend the scrollport past the grid. The visible IME preedit
-   and touch input still use wterm's cursor positioning. */
+/* The invisible input retains its last focused cursor position. Wterm moves it
+   once the buffer has fewer rows, but a smaller row height can still leave it
+   past the grid and extend the scrollport. The visible IME preedit and touch
+   input still use wterm's cursor positioning. */
 .office-wterm > textarea[style*="opacity: 0;"] { position: fixed !important; top: 0 !important; }
 /* Keep the measured scrollport and keyboard focus while the first PTY snapshot paints. */
 .office-wterm.replaying { opacity: 0; }

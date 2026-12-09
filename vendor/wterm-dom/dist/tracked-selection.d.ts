@@ -5,7 +5,15 @@ export declare class TrackedSelection {
     private terminal;
     private current;
     private painted;
+    /** Retained-buffer counts of the frame the mounted rows were painted from. */
+    private frame;
     constructor(terminal: HTMLElement);
+    /**
+     * The core can fill rows between two mounted endpoints only while it still
+     * describes the painted frame; its history rows are numbered from the newest
+     * one, so any write since that frame would read the wrong rows.
+     */
+    private history;
     private matches;
     capture(core: TerminalCore, rows: Iterable<SelectedRow>): void;
     beforeMutation(core: TerminalCore, rows: Iterable<SelectedRow>): void;
@@ -13,7 +21,7 @@ export declare class TrackedSelection {
         start: TerminalPosition;
         end: TerminalPosition;
     } | null;
-    afterRender(rows: Iterable<SelectedRow>, positions: {
+    afterRender(core: TerminalCore, rows: Iterable<SelectedRow>, positions: {
         start: TerminalPosition;
         end: TerminalPosition;
     } | null): void;

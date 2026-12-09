@@ -58,6 +58,12 @@ export function attachWtermScroll(adapter: WTermAdapter) {
           return;
         }
         if (e.shiftKey && max > 0) return; // wterm's explicit history override
+        // wterm converts SGR wheel travel into whole steps itself. The other
+        // encodings send one report per event, so sub-row motion accumulates here.
+        if (core.mouseEncoding() === 'sgr') {
+          reportTravel = 0;
+          return;
+        }
         const first = el.querySelector('.term-row:not(.term-scrollback-row)')?.getBoundingClientRect();
         const row = height();
         const width = parseFloat(el.style.getPropertyValue('--term-cell-width')) * adapter.cols;

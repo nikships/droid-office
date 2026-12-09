@@ -31,8 +31,6 @@ export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onD
   const core = new OfficeGhosttyCore(await compileWasm(), { scrollbackLines: adapter.options.scrollback });
   try {
     const mirror = wtermAppearance(core);
-    // The adapter forwards actual focus transitions without wterm treating them as follow-to-tail input.
-    mirror.focusEvents = () => false;
     // The renderer clears dirty rows when it consumes them. Until then the
     // DOM scroll position is relative to the previous history origin.
     mirror.clearDirty = () => {
