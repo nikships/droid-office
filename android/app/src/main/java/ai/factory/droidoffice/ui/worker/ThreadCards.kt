@@ -15,6 +15,7 @@ import ai.factory.droidoffice.core.ThreadFileChange
 import ai.factory.droidoffice.core.ThreadModelAction
 import ai.factory.droidoffice.core.ThreadRow
 import ai.factory.droidoffice.core.ThreadSegment
+import ai.factory.droidoffice.core.ThreadList
 import ai.factory.droidoffice.core.ThreadTurnFold
 import ai.factory.droidoffice.core.ThreadTurnLine
 import ai.factory.droidoffice.core.ThreadView
@@ -181,21 +182,42 @@ internal fun Activity(
     livePhaseSince: Long? = null,
     groupToolSteps: Boolean = true,
     turnSince: Long? = null,
+    /** One row of a live stretch. Null draws the whole stretch, which is how a settled stretch stays one list item. */
+    piece: ThreadList.Item? = null,
 ) {
     val first = a.id.removePrefix("activity:")
     val cards = Cards(open, loaded, asking, allWorkers, deskWorker, onOpenWorker, floorDir, onToggleActivity, onFlip, live, livePhaseSince, groupToolSteps, turnSince)
-    Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadGroup(first))) {
-        if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
+    val lead = piece == null || piece.key == a.id
+    Column(Modifier.fillMaxWidth().then(if (lead) Modifier.tagged(Tags.Worker.threadGroup(first)) else Modifier)) {
+        when (piece) {
+            is ThreadList.TurnHead -> {
+                val turn = a.turn
+                if (turn != null && ThreadTurnLine.heads(a, asking)) {
+                    Column(Modifier.fillMaxWidth().tagged(Tags.Worker.threadTurn(first))) {
+                        TurnLine(turn, first, cards.turnSince, isOpen = null, onToggle = null)
+                    }
+                }
+            }
+            is ThreadList.Segment -> if (a.segments.isNotEmpty() || a.stepSegments.isNotEmpty()) Segments(a, cards, piece.segmentId, headerOnly = piece.headerOnly) else Legacy(a, cards, onToggleExploration)
+            is ThreadList.Child -> if (a.segments.isNotEmpty() || a.stepSegments.isNotEmpty()) Segments(a, cards, piece.segmentId, childId = piece.childId) else Unit
+            else -> if (a.segments.isNotEmpty()) Segments(a, cards) else Legacy(a, cards, onToggleExploration)
+        }
     }
 }
 
 @Composable
-private fun Segments(a: ThreadRow.Activity, c: Cards) {
+private fun Segments(a: ThreadRow.Activity, c: Cards, onlySegment: String? = null, headerOnly: Boolean = false, childId: String? = null) {
     val blocks = remember(a) { a.blocks.associateBy { it.id } }
     val actions = remember(a) {
         a.blocks.filterIsInstance<ThreadBlock.Tools>().flatMap { b -> b.actions.map { it.id to (b to it) } }.toMap()
     }
     val segments = if (c.groupToolSteps && a.stepSegments.isNotEmpty()) a.stepSegments else a.segments
+    if (onlySegment != null) {
+        val one = segments.filter { it.id == onlySegment }
+        if (childId != null) SegmentChild(one.firstOrNull(), childId, blocks, actions, c)
+        else SegmentList(one, blocks, actions, c, headerOnly = headerOnly)
+        return
+    }
     val turn = a.turn
     if (turn != null) {
         TurnStretch(a, turn, segments, blocks, actions, c)
@@ -328,11 +350,35 @@ internal fun TurnClock(since: Long, style: TextStyle, modifier: Modifier = Modif
 }
 
 @Composable
+private fun SegmentChild(
+    seg: ThreadSegment?,
+    childId: String,
+    blocks: Map<String, ThreadBlock>,
+    actions: Map<String, Pair<ThreadBlock.Tools, ThreadModelAction>>,
+    c: Cards,
+) {
+    when (seg) {
+        is ThreadSegment.Explore -> {
+            for (blockId in seg.blockIds) {
+                when (val block = blocks[blockId]) {
+                    is ThreadBlock.Thought -> if (block.id == childId) ThoughtRow(block, c)
+                    is ThreadBlock.Tools -> block.actions.find { it.id == childId }?.let { ActionRow(it, c, dense = true) }
+                    null -> Unit
+                }
+            }
+        }
+        is ThreadSegment.Repeat, is ThreadSegment.Tasks, is ThreadSegment.Step -> actions[childId]?.let { (block, action) -> Tool(block, action, c, nested = true) }
+        else -> Unit
+    }
+}
+
+@Composable
 private fun SegmentList(
     segments: List<ThreadSegment>,
     blocks: Map<String, ThreadBlock>,
     actions: Map<String, Pair<ThreadBlock.Tools, ThreadModelAction>>,
     c: Cards,
+    headerOnly: Boolean = false,
 ) {
     for (seg in segments) key(seg.id) {
         when (seg) {
@@ -345,6 +391,7 @@ private fun SegmentList(
                     toggleTag = Tags.Worker.threadGroupToggle(seg.id), summaryTag = Tags.Worker.threadGroupSummary(seg.id),
                     capped = !anyOpen, follows = seg.live,
                 ) {
+                    if (headerOnly) return@SummaryGroup
                     for (id in seg.blockIds) {
                         when (val b = blocks[id]) {
                             is ThreadBlock.Thought -> ThoughtRow(b, c)
@@ -366,6 +413,7 @@ private fun SegmentList(
                     toggleTag = Tags.Worker.threadCardGroupToggle(seg.id), tag = Tags.Worker.threadCardGroup(seg.id),
                     capped = false, follows = seg.live,
                 ) {
+                    if (headerOnly) return@SummaryGroup
                     for (id in seg.actionIds) actions[id]?.let { (b, act) -> Tool(b, act, c, nested = true) }
                 }
             }
@@ -381,6 +429,7 @@ private fun SegmentList(
                         Text("${seg.settled}/${seg.actionIds.size}", style = endStyle())
                     },
                 ) {
+                    if (headerOnly) return@SummaryGroup
                     for (id in seg.actionIds) actions[id]?.let { (b, act) -> Tool(b, act, c, nested = true) }
                 }
             }
@@ -395,6 +444,7 @@ private fun SegmentList(
                         { Text("${seg.failed} failed", style = endStyle().copy(color = ThreadPalette.Danger)) }
                     } else null,
                 ) {
+                    if (headerOnly) return@SummaryGroup
                     val rail = ThreadPalette.Border
                     Column(
                         Modifier.fillMaxWidth().padding(start = 6.dp).drawBehind {
