@@ -9,6 +9,8 @@ const same = (a: TermDims, b: TermDims) => a.cols === b.cols && a.rows === b.row
  * The terminal sizes one phone connection set, and what each terminal was before its first one. A
  * phone restores the size itself when it leaves a terminal; this covers a phone that drops off
  * without doing that (out of range, the app killed), so the desktop isn't left at the phone's size.
+ * A reconnect keeps the record on the socket that is still open, so the old socket's late close
+ * does not put the desktop grid back while the phone is already on a new one.
  */
 export class PhoneSizes {
   private sized = new Map<string, { before: TermDims; set: TermDims }>();
@@ -18,6 +20,24 @@ export class PhoneSizes {
     const first = this.sized.get(workerId)?.before ?? before;
     if (same(first, after)) this.sized.delete(workerId);
     else this.sized.set(workerId, { before: first, set: after });
+  }
+
+  /**
+   * The phone is still connected on [next]. Keep the earliest grid to restore, and the size the
+   * surviving connection last set, so this socket's close does not undo the phone view.
+   */
+  handOff(next: PhoneSizes) {
+    for (const [workerId, rec] of this.sized) {
+      const kept = next.sized.get(workerId);
+      if (!kept) {
+        next.sized.set(workerId, { before: rec.before, set: rec.set });
+        continue;
+      }
+      // A resize chain is `before → set`, and the next connection's `before` is this one's `set`.
+      const before = same(rec.before, kept.set) ? kept.before : same(kept.before, rec.set) ? rec.before : kept.before;
+      next.sized.set(workerId, { before, set: kept.set });
+    }
+    this.sized.clear();
   }
 
   /**

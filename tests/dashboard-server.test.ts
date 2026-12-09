@@ -84,6 +84,71 @@ function socket(t: TestContext, base: string, query: string, origin = base) {
   return { ws, messages, wait, send };
 }
 
+test('a stale phone socket does not restore the desktop grid after the phone reconnects', async (t) => {
+  const { base } = await office(t);
+  const owner = socket(t, base, 'client=dashboard');
+  await owner.wait('welcome');
+  owner.send({ t: 'worker.spawn', deskId: 'auto', kind: 'shell', requestId: 'phone-size' });
+  const { workerId } = await owner.wait('action.result', (m) => m.requestId === 'phone-size');
+  assert.ok(workerId);
+  const born = await owner.wait('worker.update', (m) => m.worker.id === workerId && m.worker.cols > 0);
+  const desktop = { cols: born.worker.cols, rows: born.worker.rows };
+  const pair = (await (await fetch(`${base}/api/mobile/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"device":"Pixel"}' })).json()) as { token: string };
+
+  const attach = async (query: string) => {
+    const phone = socket(t, base, query);
+    await phone.wait('welcome');
+    phone.send({ t: 'worker.attach', workerId });
+    await phone.wait('term.snapshot', (m) => m.workerId === workerId);
+    return phone;
+  };
+  const phoneA = await attach(`d=${pair.token}`);
+  phoneA.send({ t: 'term.resize', workerId, cols: 40, rows: 12 });
+  await owner.wait('worker.update', (m) => m.worker.id === workerId && m.worker.cols === 40 && m.worker.rows === 12);
+  const phoneB = await attach(`d=${pair.token}`);
+
+  // The PTY reports the new grid after the socket close event, so a restore is a later worker.update.
+  const waitSize = (from: number, cols: number, rows: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const hit = owner.messages.slice(from).some((m) => m.t === 'worker.update' && m.worker.id === workerId && m.worker.cols === cols && m.worker.rows === rows);
+      if (!hit) return;
+      clearTimeout(timer);
+      owner.ws.off('message', check);
+      finish(true);
+    };
+    let finish: (restored: boolean) => void = () => {};
+    const promise = new Promise<boolean>((resolve) => {
+      finish = resolve;
+      timer = setTimeout(() => {
+        owner.ws.off('message', check);
+        resolve(false);
+      }, 8000);
+      owner.ws.on('message', check);
+      check();
+    });
+    return {
+      promise,
+      cancel() {
+        clearTimeout(timer);
+        owner.ws.off('message', check);
+      },
+    };
+  };
+
+  const atStaleClose = owner.messages.length;
+  phoneA.ws.close();
+  const stale = waitSize(atStaleClose, desktop.cols, desktop.rows);
+  await once(phoneA.ws, 'close');
+  const restoredEarly = await Promise.race([stale.promise, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500))]);
+  stale.cancel();
+  assert.equal(restoredEarly, false, 'the old socket restored the desktop grid while the phone was still connected');
+
+  const atLastClose = owner.messages.length;
+  phoneB.ws.close();
+  assert.equal(await waitSize(atLastClose, desktop.cols, desktop.rows).promise, true, 'the last phone socket still restores the desktop grid');
+});
+
 test('a passive dashboard gets the exact terminal checkpoint and ordered output across another window’s resize', async (t) => {
   const { base } = await office(t);
   const owner = socket(t, base, 'client=dashboard');
