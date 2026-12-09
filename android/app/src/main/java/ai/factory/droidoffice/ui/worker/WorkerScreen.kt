@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -307,10 +308,14 @@ fun WorkerScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         Modifier.fillMaxSize().tagged(Tags.Screen.WORKER).background(if (themedPhoneWorker) Palette.Pane else Palette.Screen).windowInsetsPadding(paneInsets(embedded))
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
     ) {
+        var abovePx by remember { mutableIntStateOf(0) }
+        var belowPx by remember { mutableIntStateOf(0) }
+        val screenHeight = maxHeight
+        Column(Modifier.fillMaxSize()) {
         if (worker == null) {
             Gone(officeSynced && !awaitingFloorSwitch, embedded, onBack)
             return@Column
@@ -440,6 +445,7 @@ fun WorkerScreen(
             else -> null
         }
         val inHeader = compactWorkerWindow && viewSwitch != null
+        Column(Modifier.onSizeChanged { abovePx = it.height }) {
         Header(worker, embedded, link.phase == Phase.Connected, onBack, onSendHome = { if (mission) orchestratorMenu = true else sendingHome = true }, mission = mission, blocked = blocked != null, views = if (inHeader) viewSwitch else null)
         if (threadable && !cloud) Column(Modifier.fillMaxWidth().background(if (themedPhoneWorker) Color.Transparent else Palette.Bg)) {
             Actions(worker, lead = if (inHeader) null else viewSwitch, resumable = !mission, square = true)
@@ -453,6 +459,7 @@ fun WorkerScreen(
         if (tty && terminalNav.finding) TerminalFindBar(terminalNav)
         Offline(link.phase, thread = !tty, composing = composing && !(!tty && worker.state == WorkerStatus.NeedsInput))
         if (tty) NeedsYou(worker, screen, live && link.phase == Phase.Connected)
+        }
         var pane by remember(workerId, tty) { mutableStateOf(IntSize.Zero) }
         var measuredFit by remember(workerId, tty, terminalNav.finding) { mutableStateOf<PageMsg.Fit?>(null) }
         val phoneSize = measuredFit?.forPane(pane.width, pane.height, LocalDensity.current.density)
@@ -560,7 +567,12 @@ fun WorkerScreen(
             val density = LocalDensity.current
             DisposableEffect(lift) { onDispose { lift.value = null } }
             // Snackbars rise above the quick keys and the composer instead of covering them.
+            val snackbar = LocalSnackbar.current
+            val connected = link.phase == Phase.Connected
+            val waiting = !tty && worker.state == WorkerStatus.NeedsInput
+            val side = currentThreadLive?.side
             Column(Modifier.background(if (themedPhoneWorker) Color.Transparent else if (tty) Palette.Bg else ThreadPalette.Bg).onSizeChanged { lift.value = with(density) { it.height.toDp() } + 8.dp }) {
+                Column(Modifier.onSizeChanged { belowPx = it.height }) {
                 if (!worker.isCloud && tty) {
                     QuickKeyRow(
                         workerId, worker.isShell, phone, directInput, link.phase == Phase.Connected, kittyFlags,
@@ -572,16 +584,14 @@ fun WorkerScreen(
                     )
                 }
                 // A prompt from the thread would be typed into the question its terminal is showing.
-                val waiting = !tty && worker.state == WorkerStatus.NeedsInput
                 if (waiting) ThreadWaiting(worker, onTty = if (cloud) null else { { ttyChoice = true } })
-                val snackbar = LocalSnackbar.current
-                val connected = link.phase == Phase.Connected
                 if (cloud && cloudError != null) CloudError(worker, cloudError)
                 if (blocked != null && !waiting) OrchestratorBlocked(blocked)
-                val side = currentThreadLive?.side
                 if (!tty && side != null) ThreadSideChat(side, onClose = if (connected && data.threadActions) {
                     { if (!connection.send(ClientMsg.closeSide(workerId))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The side chat is still open.") } }
                 } else null)
+                }
+                val room = with(density) { (screenHeight.roundToPx() - abovePx - belowPx).coerceAtLeast(0).toDp() }
                 Composer(
                     worker, draft, visible = blocked == null && !waiting && (!directInput || !tty || worker.isCloud), focusRequest = composerFocus, thread = !tty, onArtwork = themedPhoneWorker,
                     quote = quote, onQuoted = { quote = null },
@@ -650,6 +660,7 @@ fun WorkerScreen(
                     // Slash commands go to Droid's input box like a message, except one that would end
                     // the CLI, and while a turn runs one Droid would not run mid-turn. Skills, custom
                     // commands, and unmatched leading slashes can still be queued behind a running turn.
+                    maxHeight = room,
                     intercept = if (tty) null else { prompt, queue ->
                         val slash = SlashCommands.of(prompt)
                         when {
@@ -705,6 +716,7 @@ fun WorkerScreen(
                     if (!worker.isCloud) ttyChoice = true
                 },
             )
+        }
         }
     }
 }
