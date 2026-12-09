@@ -108,25 +108,9 @@ class ThreadTurnLineTest {
         assertFalse(ThreadTurnLine.showsLive(working, headed))
         assertTrue(ThreadTurnLine.showsLive(working, emptyList()))
         assertFalse(ThreadTurnLine.showsLive(live(waiting = ThreadLive.Waiting("question")).phase()!!, emptyList()))
-        // A streaming reply still has no body here, so the line speaks for it.
+        // The phone draws no streaming reply or live thought: the line speaks for them.
         assertTrue(ThreadTurnLine.showsLive(live("streaming_assistant_message", stream = text("text", "Hi")).phase()!!, headed))
         assertTrue(ThreadTurnLine.showsLive(live("executing_tool").phase(ThreadLive.Running("Reading a.ts"))!!, headed))
-        // A thought with text is its own block; the status line does not repeat "Thinking".
-        assertFalse(ThreadTurnLine.showsLive(live("thinking", stream = text("thinking", "Which file?")).phase()!!, emptyList()))
-        assertTrue(ThreadTurnLine.showsLive(live("thinking").phase()!!, emptyList()))
-    }
-
-    @Test
-    fun liveThinkingTextShowsUntilTheSavedThoughtLands() {
-        val prompt = ThreadEntry("u", 1, ThreadRole.User, ThreadKind.Text, text = "go")
-        val live = live("thinking", stream = ThreadLive.Stream("thinking", "Which file?", 50))
-        val shown = ThreadTurnLine.liveThought(live, listOf(prompt))
-        assertEquals("Which file?", shown?.text)
-        assertEquals(50L, shown?.since)
-        val saved = ThreadEntry("th", 2, ThreadRole.Assistant, ThreadKind.Thinking, text = "Which file?")
-        assertNull(ThreadTurnLine.liveThought(live, listOf(prompt, saved)))
-        assertNull(ThreadTurnLine.liveThought(live.copy(status = ThreadLive.Status.Idle), listOf(prompt)))
-        assertNull(ThreadTurnLine.liveThought(live.copy(stream = ThreadLive.Stream("text", "A reply", 50)), listOf(prompt)))
     }
 
     @Test

@@ -62,13 +62,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.factory.droidoffice.core.Tags
-import ai.factory.droidoffice.ui.theme.artwork.artworkMotionEnabled
 import ai.factory.droidoffice.ui.components.Spinner
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.OfficeIcons
@@ -181,11 +179,9 @@ internal fun ThinkingBlock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
-            if (live && artworkMotionEnabled()) {
-                ShimmerLabel("Thinking", style, ThreadPalette.ToolLabel, ThreadPalette.Text, ThreadMotion.THINKING_SHIMMER_MS, span = 4f)
-                Text(" for $duration", style = style.copy(color = ThreadPalette.TextTertiary))
-            } else if (live) {
-                Text("Thinking", style = style.copy(color = ThreadPalette.ToolLabel))
+            if (live) {
+                val sweep = rememberSweep(ThreadMotion.THINKING_SHIMMER_MS)
+                Text("Thinking", style = style.copy(color = ThreadPalette.ToolLabel), modifier = Modifier.shimmer(sweep, ThreadPalette.Text, ThreadPalette.ToolLabel, span = 4f))
                 Text(" for $duration", style = style.copy(color = ThreadPalette.TextTertiary))
             } else {
                 Text(
@@ -214,27 +210,6 @@ internal fun ThinkingBlock(
 
 private val RETRY_PATTERN = Regex("retry|error|fail", RegexOption.IGNORE_CASE)
 
-@Composable
-private fun ShimmerLabel(text: String, style: TextStyle, base: Color, highlight: Color, periodMs: Int, span: Float, modifier: Modifier = Modifier) {
-    val sweep = rememberSweep(periodMs)
-    Text(text, style = style.copy(color = base), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier.shimmer(sweep, highlight, base, span))
-}
-
-@Composable
-private fun SpinningMark(color: Color) {
-    val spin = rememberSweep(3_200)
-    Text(
-        "✳",
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 16.sp, color = color),
-        modifier = Modifier.padding(end = 8.dp).graphicsLayer { rotationZ = spin.value * 360f },
-    )
-}
-
-@Composable
-private fun StaticMark(color: Color) {
-    Text("✳", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 16.sp, color = color), modifier = Modifier.padding(end = 8.dp))
-}
-
 /**
  * The turn's one live phase at the bottom of the transcript ("Reading package.json", "Thinking",
  * "Compacting conversation", "Retrying…"), with "+2 running" when calls run beside it. Before the
@@ -252,22 +227,28 @@ internal fun LiveStatusRow(
     since: Long? = null,
 ) {
     val isRetry = operation && RETRY_PATTERN.containsMatchIn(label)
-    val animate = artworkMotionEnabled()
+    val sweep = rememberSweep(ThreadMotion.THINKING_SHIMMER_MS)
+    val spin = rememberSweep(3_200)
     val glyphColor = if (isRetry) Color(0xFFE5A93C) else MaterialTheme.colorScheme.primary
     val baseColor = if (isRetry) Color(0xFFE5A93C).copy(alpha = 0.6f) else ThreadPalette.ToolLabel
     val highlightColor = if (isRetry) Color(0xFFE5A93C) else ThreadPalette.Text
     val style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, color = baseColor, fontFeatureSettings = "tnum")
-    val words = if (working && since != null) "Working for " else label
     Row(
         modifier = modifier.fillMaxWidth().semantics { contentDescription = label }.tagged(Tags.Worker.THREAD_STATUS).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (animate) SpinningMark(glyphColor) else StaticMark(glyphColor)
-        if (animate) {
-            ShimmerLabel(words, style, baseColor, highlightColor, ThreadMotion.THINKING_SHIMMER_MS, span = 4f, modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
-        } else {
-            Text(words, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
-        }
+        Text(
+            "✳",
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 16.sp, color = glyphColor),
+            modifier = Modifier.padding(end = 8.dp).graphicsLayer { rotationZ = spin.value * 360f },
+        )
+        Text(
+            if (working && since != null) "Working for " else label,
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite }.shimmer(sweep, highlightColor, baseColor, span = 4f),
+        )
         if (since != null) {
             if (!working) Spacer(Modifier.width(6.dp))
             TurnClock(since, style.copy(color = ThreadPalette.TextTertiary))

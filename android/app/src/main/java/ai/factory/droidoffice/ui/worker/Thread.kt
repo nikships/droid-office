@@ -665,21 +665,6 @@ internal fun Thread(
                         QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp))
                     }
                 }
-                val thought = ThreadTurnLine.liveThought(liveNow, state.entries)
-                if (thought != null) item(key = "live:thought:${thought.since}") {
-                    val key = "live-thought:${thought.since}"
-                    val isOpen = open[key] == true
-                    Box(Modifier.padding(top = 8.dp)) {
-                        ThinkingBlock(
-                            id = key,
-                            text = thought.text,
-                            live = true,
-                            open = isOpen,
-                            onToggle = { flip(key, isOpen) },
-                            startedAtMs = thought.since + liveSkew,
-                        )
-                    }
-                }
                 if (phase != null && showPhase) item(key = "live:status") {
                     LiveStatusRow(
                         phase.label,

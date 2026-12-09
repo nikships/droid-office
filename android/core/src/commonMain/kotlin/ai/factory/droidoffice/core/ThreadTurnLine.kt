@@ -59,48 +59,13 @@ object ThreadTurnLine {
 
     /**
      * Whether the live line under the transcript shows [phase]. A blocking card and the setup card own
-     * their states, and plain work is the turn line's once that is on screen. A thought with text is
-     * drawn itself (`liveThought`), so the line does not also say "Thinking". A streaming reply still
-     * has no body on the phone, so the line speaks for it.
+     * their states, and plain work is the turn line's once that is on screen. The phone draws neither
+     * the streaming reply nor the live thought, so unlike the web the line speaks for them.
      */
     fun showsLive(phase: ThreadLive.Phase, rows: List<ThreadRow>): Boolean = when (phase.kind) {
         ThreadLive.PhaseKind.Blocked -> false
-        ThreadLive.PhaseKind.Reply -> true
-        ThreadLive.PhaseKind.Thinking -> phase.line
+        ThreadLive.PhaseKind.Reply, ThreadLive.PhaseKind.Thinking -> true
         ThreadLive.PhaseKind.Working -> !headed(rows)
         else -> phase.line
     }
-
-    /**
-     * The thought being written, when this turn should draw it. Null once the conversation holds the
-     * same text, so the live block and the saved thought are never both on screen.
-     */
-    fun liveThought(live: ThreadLive?, entries: List<ThreadEntry>): LiveThought? {
-        if (live == null || live.status == ThreadLive.Status.Idle) return null
-        val stream = live.stream ?: return null
-        if (stream.kind != "thinking" || stream.text.isBlank()) return null
-        if (thoughtLanded(stream.text, entries)) return null
-        return LiveThought(stream.since, stream.text)
-    }
-
-    /** Letters and digits, like `textSignature` in src/shared/thread-live.ts, without Unicode normalization. */
-    fun thoughtLanded(text: String, entries: List<ThreadEntry>): Boolean {
-        val mine = signature(text).take(80)
-        if (mine.isEmpty()) return false
-        for (i in entries.lastIndex downTo 0) {
-            val entry = entries[i]
-            if (entry.role == ThreadRole.User && entry.kind == ThreadKind.Text) break
-            if (entry.kind != ThreadKind.Thinking) continue
-            val theirs = signature(entry.text.orEmpty())
-            if (theirs.startsWith(mine) || mine.startsWith(theirs.take(80))) return true
-        }
-        return false
-    }
-
-    private fun signature(text: String) = buildString {
-        for (ch in text) if (ch.isLetterOrDigit()) append(ch.lowercaseChar())
-    }
 }
-
-/** A live thought drawn under the transcript until its session entry arrives. */
-data class LiveThought(val since: Long, val text: String)
