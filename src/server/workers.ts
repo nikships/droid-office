@@ -82,7 +82,10 @@ export class WorkerManager {
   pullList?: () => GhPull[];
   /** Subscriptions: why an agent on this model can't start now (out of quota, say); undefined when it can (docs/subscriptions.md). */
   modelGate?: (model: string | undefined) => string | undefined;
-  /** ⚙️ Settings → Subagents & visits: Droid's built-in Task tool is omitted via `disabledToolIds` on provisioned sessions. Unset: omitted. */
+  /**
+   * ⚙️ Settings → Subagents & visits: Droid's built-in Task tool is omitted via `disabledToolIds` on provisioned sessions
+   * and refused by a PreToolUse hook in every session a launch's droid starts. Unset: refused.
+   */
   denyTask?: () => boolean;
   /** Scratch `droid daemon` provisioner for 0-turn session init before interactive `droid resume` handoff. */
   sessionProvisioner?: SessionProvisioner;
@@ -196,6 +199,7 @@ export class WorkerManager {
       canHire: (info) => this.canHire?.(info) ?? true,
       isLeading: (id) => this.isLeading?.(id) ?? this.list().some((w) => w.lead === id),
       allowTools: () => this.allowTools,
+      denyTask: () => this.denyTask?.() ?? true,
       systemPrompt: () => this.systemPrompt,
       visitsOn: () => this.visitsOn?.() ?? false,
       userSettingsFile: () => this.droidSettingsFile,

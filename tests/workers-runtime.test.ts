@@ -321,23 +321,23 @@ test('launch settings read current policies each launch, enforce high autonomy, 
   const root = mkdtempSync(path.join(tmpdir(), 'worker-settings-runtime-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   let allowed: { matcher: string; reason: string } | undefined;
+  let deny = true;
   let system: string | undefined = 'system brief';
   const settings = new WorkerLaunchSettings(root, {
     allowTools: () => allowed,
+    denyTask: () => deny,
     systemPrompt: () => () => system,
     visitsOn: () => false,
     plain: true,
     trees: new Worktrees(root, true),
   });
   const worker = info();
+  type Entry = { matcher?: string; hooks: { command: string }[] };
+  const taskHook = (s: { hooks: { PreToolUse: Entry[] } }) => s.hooks.PreToolUse.find((entry) => entry.matcher === 'Task');
   const initial = JSON.parse(readFileSync(settings.droidSettings(worker), 'utf8'));
-  assert.equal(
-    initial.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Task'),
-    false,
-    'Task denial is handled by daemon disabledToolIds, not a PreToolUse hook',
-  );
   assert.deepEqual(initial.sessionDefaultSettings, { interactionMode: 'auto', autonomyLevel: 'high' });
   assert.equal(initial.subagentAutonomyLevel, 'high');
+  deny = false;
   allowed = { matcher: 'Read', reason: 'read only' };
   worker.model = 'custom:test-model';
   worker.effort = 'high';
@@ -345,19 +345,16 @@ test('launch settings read current policies each launch, enforce high autonomy, 
   assert.deepEqual(overlay.sessionDefaultSettings, { interactionMode: 'auto', autonomyLevel: 'high', model: 'custom:test-model', reasoningEffort: 'high' });
   assert.equal(overlay.subagentAutonomyLevel, 'high');
   assert.equal(overlay.hooks.PreToolUse[0].matcher, 'Read');
-  assert.equal(
-    overlay.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Task'),
-    false,
-  );
+  assert.equal(taskHook(overlay), undefined);
+  deny = true;
+  assert.ok(taskHook(JSON.parse(readFileSync(settings.droidSettings(worker), 'utf8'))), 'a pinned-model overlay carries the Task hook too');
   assert.match(overlay.hooks.SessionStart[0].hooks[0].command, new RegExp(`v=${HOOK_VERSION}`));
   worker.ssh = { computerId: 'computer-1', computerName: 'orb' };
   const ssh = JSON.parse(settings.sshDroidSettings(worker));
   assert.deepEqual(ssh.sessionDefaultSettings, overlay.sessionDefaultSettings);
   assert.ok(ssh.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Read'));
-  assert.equal(
-    ssh.hooks.PreToolUse.some((entry: { matcher?: string }) => entry.matcher === 'Task'),
-    false,
-  );
+  deny = false;
+  assert.match(taskHook(JSON.parse(settings.sshDroidSettings(worker)))?.hooks[0].command ?? '', /"permissionDecision":"deny".*not available to SSH workers/, 'SSH workers can never hire');
   assert.ok(ssh.hooks.SessionStart[0].hooks[0].command.includes(`${SSH_REMOTE_DIR}/hook.cjs`));
   assert.ok(!ssh.hooks.SessionStart[0].hooks[0].command.includes(root));
   const prompt = settings.systemPromptFile(worker)!;
@@ -435,6 +432,7 @@ test('SSH launch settings carry portable user preferences underneath enforced of
 
   const settings = new WorkerLaunchSettings(root, {
     allowTools: () => undefined,
+    denyTask: () => true,
     systemPrompt: () => undefined,
     visitsOn: () => false,
     userSettingsFile: () => userSettingsPath,

@@ -978,7 +978,7 @@ test('a log read ignores a trailing partial line', (t) => {
   assert.deepEqual(f.read(), [done, torn]);
 });
 
-test('the hook command subscribes every event, says its version, and routes denyTask to session provisioning instead of a PreToolUse hook', async (t) => {
+test('the hook command subscribes every event, says its version, and refuses Task both at provisioning and with a PreToolUse hook', async (t) => {
   const f = carryOnFixture(t);
   const workers = manager(f, []);
   t.after(() => workers.shutdown());
@@ -1013,11 +1013,13 @@ test('the hook command subscribes every event, says its version, and routes deny
     const office = first.settings.hooks[event]?.find((e) => !e.matcher);
     assert.match(office?.hooks[0].command ?? '', new RegExp(`event=${event}&v=${HOOK_VERSION}`), event);
   }
-  assert.equal(
-    first.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task'),
-    undefined,
-    'no PreToolUse Task deny hook',
-  );
+  // disabledToolIds covers only the provisioned session; a /clear, /new or fork makes one without it but keeps these hooks.
+  const refusal = first.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task');
+  assert.ok(refusal, 'a PreToolUse Task deny hook');
+  const decision = JSON.parse((await runHook(refusal.hooks[0].command, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Task' }), {})).stdout);
+  assert.equal(decision.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(decision.hookSpecificOutput.permissionDecisionReason, /team_hire/);
   assert.deepEqual(first.args.slice(0, 3), ['resume', 'prov-1', '--settings']);
   assert.equal(provisioned[0].denyTask, true, 'denyTask defaults to true during provisioning');
   deny = false;

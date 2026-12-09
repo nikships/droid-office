@@ -781,7 +781,7 @@ export interface SubagentSettings {
    * visit tools are hidden and refused.
    */
   visits: boolean;
-  /** Droid's built-in Task tool is omitted via `disabledToolIds` when provisioning new local sessions, so workers delegate through `team_hire`. */
+  /** Droid's built-in Task tool is omitted via `disabledToolIds` when provisioning new local sessions and refused by a PreToolUse hook (which also covers `/clear`, `/new` and forks), so workers delegate through `team_hire`. */
   denyTask: boolean;
 }
 
