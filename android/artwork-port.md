@@ -10,7 +10,7 @@ The native app is the Kotlin/Compose Material 3 `android/:app` module (min SDK 2
    ```bash
    id=nightly-orbit
    name=${id//-/_}
-   src="src/client/public/themes/$id.jpg"
+   src="src/client/theme-sources/$id.jpg"
    res=android/app/src/main/res/drawable-nodpi
    cwebp -quiet -mt -resize 2048 0 -q 85 "$src" -o "$res/art_$name.webp"
    cwebp -quiet -resize 480 0 -q 82 "$src" -o "$res/preview_$name.webp"
@@ -40,7 +40,7 @@ At repository root, the normal gates are `npm ci`, `npm run lint`, `npm run type
 
 Use one newly composed **9:20** wallpaper per theme, not a crop or extension of the desktop JPG. Portrait phones (smallest width below 600 dp) use this resource; tablets, landscape windows and themes without a portrait keep their existing image and crop. The preview, scrims, overlay and reduced-motion still frame are unchanged.
 
-1. Use the `gpt-image` skill's **edit** helper with `src/client/public/themes/<id>.jpg` as reference image 1. Set `model: gpt-image-2.6-sunburst`, `size: 1152x2560` (9:20), `output_format: png`. Substitute the theme's actual motifs and palette in this prompt:
+1. Use the `gpt-image` skill's **edit** helper with `src/client/theme-sources/<id>.jpg` as reference image 1. Set `model: gpt-image-2.6-sunburst`, `size: 1152x2560` (9:20), `output_format: png`. Substitute the theme's actual motifs and palette in this prompt:
 
    > Reference 1 is the visual identity, not the layout. Paint a new full-bleed 9:20 portrait phone wallpaper. Preserve [motifs, palette, lighting and mood]. Compose interest from top to bottom, with recognizable detail at mid-height. Keep the middle and lower-middle calm and low contrast for lists, not empty black. Keep essential forms inside the central 80% of height and 90% of width for 9:16 to 9:21 cover crops. No text, glyphs, logos, watermarks, people, UI, frames or distracting highlights. Do not stretch, crop or extend the landscape reference.
 
