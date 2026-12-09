@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +89,7 @@ import ai.factory.droidoffice.core.ThreadActions
 import ai.factory.droidoffice.core.ThreadEntry
 import ai.factory.droidoffice.core.ThreadFeed
 import ai.factory.droidoffice.core.ThreadImage
+import ai.factory.droidoffice.core.ThreadList
 import ai.factory.droidoffice.core.ThreadLive
 import ai.factory.droidoffice.core.ThreadPhase
 import ai.factory.droidoffice.core.ThreadQueue
@@ -305,6 +305,10 @@ internal fun Thread(
     // density or theme change recreating the screen, or Raw TTY and back, for this office, floor and worker only.
     // What this device opened or closed, by the model's ids (ThreadView.Open); the rest opens as the model says.
     val open = rememberSaveable(kept, saver = OpenSaver) { mutableStateMapOf() }
+    val groupSteps = store.settings.groupToolSteps
+    val pending = live?.tools.orEmpty().mapNotNull { tool -> tool.id?.takeIf { tool.phase == "waiting_permission" } }.toSet()
+    // A live stretch is one row per step. Settled stretches stay one row, keyed by the activity id.
+    val slots = ThreadList.items(rows, asking, groupSteps, open, pending)
     var openSession by rememberSaveable(kept) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.sessionId) {
         val session = state.sessionId ?: return@LaunchedEffect
@@ -339,7 +343,7 @@ internal fun Thread(
     LaunchedEffect(search, searchActive, matches.getOrNull(searchActive)?.rowId) {
         if (!search) return@LaunchedEffect
         val row = matches.getOrNull(searchActive)?.rowId ?: return@LaunchedEffect
-        val at = rows.indexOfFirst { it.id == row }
+        val at = ThreadList.indexOfRow(slots, rows.indexOfFirst { it.id == row })
         if (at >= 0) {
             follow = false
             autoScrolling = true
@@ -376,20 +380,22 @@ internal fun Thread(
     }
     // Where the owner is reading, by row key rather than index: after a recreation the rows load
     // again from nothing, and an index would point at whatever happens to be there first.
-    LaunchedEffect(list, rows) {
-        snapshotFlow { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }.collect { (index, offset) ->
+    LaunchedEffect(list, slots) {
+        snapshotFlow {
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != HEAD }
+            (first?.key as? String) to (first?.offset ?: 0)
+        }.collect { (key, offset) ->
             if (place.pending || rows.isEmpty()) return@collect
-            place.key = if (index == 0) null else rows.getOrNull(index - 1)?.id
+            place.key = key
             place.offset = offset
             place.session = state.sessionId
         }
     }
-    LaunchedEffect(rows) {
+    LaunchedEffect(slots) {
         if (!place.pending || rows.isEmpty()) return@LaunchedEffect
-        val key = place.key
-        val at = rows.indexOfFirst { it.id == key }
+        val at = ThreadList.indexOfKey(slots, place.key)
         place.pending = false
-        if (follow || key == null || at < 0 || (place.session != null && place.session != state.sessionId)) return@LaunchedEffect
+        if (follow || place.key == null || at < 0 || (place.session != null && place.session != state.sessionId)) return@LaunchedEffect
         autoScrolling = true
         try {
             list.scrollToItem(at + 1, place.offset)
@@ -478,7 +484,7 @@ internal fun Thread(
     LaunchedEffect(state.entries.firstOrNull()?.id, state.loadingEarlier) {
         val (id, offset) = anchor ?: return@LaunchedEffect
         if (state.loadingEarlier) return@LaunchedEffect
-        val at = ThreadView.rowOf(rows, id)
+        val at = ThreadList.indexOfRow(slots, ThreadView.rowOf(rows, id))
         if (at >= 0) {
             list.scrollToItem(at + 1)
             list.scrollBy(-offset.toFloat())
@@ -493,8 +499,9 @@ internal fun Thread(
         if (!keepFollowing) {
             val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != HEAD }
             // Hold on to the row's newest entry: an earlier page can only add to a row from its start.
-            val row = rows.firstOrNull { it.id == first?.key } ?: rows.firstOrNull()
-            anchor = row?.let { r -> (r.sourceIds.lastOrNull() ?: r.id) to (first?.takeIf { it.key == r.id }?.offset ?: 0) }
+            val slot = ThreadList.indexOfKey(slots, first?.key as? String).takeIf { it >= 0 }?.let { slots[it] }
+            val row = slot?.let { rows.getOrNull(it.row) } ?: rows.firstOrNull()
+            anchor = row?.let { r -> (r.sourceIds.lastOrNull() ?: r.id) to (first?.offset ?: 0) }
             follow = false
         }
         if (!connection.send(ClientMsg.threadRead(w.id, req, before))) feed.unsent(req)
@@ -607,17 +614,21 @@ internal fun Thread(
                 contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 16.dp),
             ) {
                 item(key = HEAD) { Head(w, state, connected, rawTty, onEarlier = ::earlier, onRetry = ::retry, onTty = onTty) }
-                itemsIndexed(rows, key = { _, r -> r.id }, contentType = { _, r -> r::class }) { i, r ->
+                items(slots.size, key = { slots[it].key }, contentType = { slots[it]::class }) { index ->
+                    val slot = slots[index]
+                    val r = rows[slot.row]
+                    val prev = slots.getOrNull(index - 1)
+                    val top = if (prev?.row == slot.row) 0.dp else gap(prev?.let { rows[it.row] }, r)
                     Box(
-                        Modifier.padding(top = gap(if (i > 0) rows[i - 1] else null, r))
+                        Modifier.padding(top = top)
                             .animateItem(fadeInSpec = if (r is ThreadRow.Message && (w.cloud == null || r.role == ThreadRole.User)) null else tween(150), fadeOutSpec = tween(100))
-                            .then(if (search && matches.getOrNull(searchActive)?.rowId == r.id) Modifier.border(1.dp, ThreadPalette.Accent, RoundedCornerShape(4.dp)) else Modifier),
+                            .then(if (search && matches.getOrNull(searchActive)?.rowId == r.id && slot.key == r.id) Modifier.border(1.dp, ThreadPalette.Accent, RoundedCornerShape(4.dp)) else Modifier),
                     ) {
                         ProvidePictures(pictures) {
                             when (r) {
                                 is ThreadRow.Message -> {
                                     val all = open[MORE + r.id] == true
-                                    val isStreaming = w.cloud != null && w.state.busy && i == rows.lastIndex && r.role == ThreadRole.Assistant
+                                    val isStreaming = w.cloud != null && w.state.busy && slot.row == rows.lastIndex && r.role == ThreadRole.Assistant
                                     val entry = loaded[r.id]
                                     val actions = open["msg.actions:" + r.id] == true
                                     Message(
@@ -625,7 +636,7 @@ internal fun Thread(
                                         revealBeat = if (reveal && arriving == r.id) revealBeat else null,
                                         at = entry?.at,
                                         actions = actions,
-                                        offerActions = r.role == ThreadRole.User || ThreadActions.endsReply(rows, i),
+                                        offerActions = r.role == ThreadRole.User || ThreadActions.endsReply(rows, slot.row),
                                         onActions = { flip("msg.actions:" + r.id, actions) },
                                         onMore = { flip(MORE + r.id, all) },
                                         onQuote = onQuote,
@@ -648,9 +659,10 @@ internal fun Thread(
                                         { id: String -> ToolCards.live(snapshot.tools, id) }
                                     },
                                     livePhaseSince = live?.phaseSince,
-                                    groupToolSteps = store.settings.groupToolSteps,
+                                    groupToolSteps = groupSteps,
                                     onToggleActivity = ::toggleActivity,
                                     turnSince = turnSince,
+                                    piece = slot.takeUnless { it is ThreadList.Whole },
                                 )
                             }
                         }
