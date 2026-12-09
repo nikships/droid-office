@@ -10,7 +10,7 @@ preferences, even in the same browser.
 
 ## Signature themes
 
-The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its full-size JPEG and crop, gradient fallback, veil, optional animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The stage also owns its colors, blend, speed and opacity.
+The eight `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its crop, gradient fallback, veil, optional animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The companion serves a 2048px lossy WebP backdrop and a 480px preview; the 5504 × 3072 JPEG master in `src/client/theme-sources/` is only the source for new artwork. The stage also owns its colors, blend, speed and opacity.
 
 [![The same empty workspace card in each of the eight integrated themes, with Frosted glass and reduced motion.](assets/companion-themes/signature-cards.webp)](assets/companion-themes/signature-cards.webp)
 

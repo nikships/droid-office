@@ -34,7 +34,7 @@ export interface ThemeStageSpec {
 export interface ThemeBackdrop {
   /** CSS background layers under everything else; always present so the page never flashes empty. */
   gradient: string;
-  /** Full-resolution artwork (5504 × 3072) served from the client's public folder as generated, never re-encoded. */
+  /** Artwork served from the client's public folder: a 2048px lossy WebP. The JPEG master stays in theme-sources and is not shipped. */
   image?: string;
   /** Where the artwork anchors when the window's shape crops it. */
   position?: string;
@@ -125,7 +125,7 @@ export const COMPANION_THEMES = [
     glass: 0.74,
     backdrop: {
       gradient: 'radial-gradient(70% 90% at 0% 100%, rgba(255, 106, 31, .28), transparent 60%), radial-gradient(60% 80% at 100% 0%, rgba(116, 132, 255, .22), transparent 60%), linear-gradient(160deg, #0b0b10, #050506)',
-      image: '/themes/carbons-copy.jpg',
+      image: '/themes/carbons-copy.webp',
       position: '30% 50%',
       stage: overlay('embers', ['#ff7a2b', '#ffb067', '#7484ff'], { opacity: 0.7, speed: 0.8 }),
       veil: VIGNETTE,
@@ -157,7 +157,7 @@ export const COMPANION_THEMES = [
     glass: 0.72,
     backdrop: {
       gradient: 'radial-gradient(90% 60% at 50% 110%, rgba(169, 123, 255, .45), transparent 65%), radial-gradient(40% 40% at 85% 15%, rgba(255, 122, 69, .14), transparent 70%), linear-gradient(180deg, #05031a, #0b0628)',
-      image: '/themes/nightly-orbit.jpg',
+      image: '/themes/nightly-orbit.webp',
       position: '50% 80%',
       stage: overlay('starfield', ['#ffffff', '#cbb8ff', '#ffb08a'], { opacity: 0.9, speed: 0.6 }),
       veil: VIGNETTE,
@@ -188,7 +188,7 @@ export const COMPANION_THEMES = [
     glass: 0.72,
     backdrop: {
       gradient: 'radial-gradient(60% 70% at 85% 30%, rgba(255, 63, 142, .25), transparent 65%), radial-gradient(50% 60% at 15% 70%, rgba(47, 224, 255, .2), transparent 65%), linear-gradient(180deg, #07071a, #05050a)',
-      image: '/themes/neo-tokyo.jpg',
+      image: '/themes/neo-tokyo.webp',
       position: '60% 50%',
       veil: VIGNETTE,
     },
@@ -218,7 +218,7 @@ export const COMPANION_THEMES = [
     glass: 0.72,
     backdrop: {
       gradient: 'radial-gradient(70% 70% at 30% 60%, rgba(79, 209, 161, .2), transparent 65%), radial-gradient(40% 40% at 80% 70%, rgba(243, 196, 90, .14), transparent 70%), linear-gradient(180deg, #06140f, #020806)',
-      image: '/themes/kyoto-firefly.jpg',
+      image: '/themes/kyoto-firefly.webp',
       position: '50% 50%',
       stage: overlay('fireflies', ['#ffd76a', '#c9ff7a', '#ffaa3b'], { opacity: 1, speed: 0.7, blend: 'plus-lighter' }),
       veil: VIGNETTE,
@@ -251,7 +251,7 @@ export const COMPANION_THEMES = [
     glass: 0.74,
     backdrop: {
       gradient: 'radial-gradient(50% 60% at 55% 45%, rgba(255, 90, 54, .35), transparent 70%), radial-gradient(80% 60% at 50% 100%, rgba(255, 179, 71, .12), transparent 70%), linear-gradient(180deg, #120606, #050202)',
-      image: '/themes/orbital-foundry.jpg',
+      image: '/themes/orbital-foundry.webp',
       position: '50% 45%',
       stage: overlay('foundry', ['#ff5a36', '#ffb347', '#ffe2a8'], { opacity: 0.95, speed: 1.1 }),
       veil: VIGNETTE,
@@ -280,7 +280,7 @@ export const COMPANION_THEMES = [
     glass: 0.72,
     backdrop: {
       gradient: 'radial-gradient(60% 60% at 30% 40%, rgba(46, 230, 214, .22), transparent 65%), radial-gradient(60% 60% at 80% 70%, rgba(122, 107, 255, .22), transparent 65%), linear-gradient(180deg, #03182a, #01060c)',
-      image: '/themes/abyssal-biolume.jpg',
+      image: '/themes/abyssal-biolume.webp',
       position: '50% 40%',
       stage: overlay('caustics', ['#2ee6d6', '#7a6bff', '#bafcff'], { opacity: 0.55, speed: 0.7 }),
       veil: VIGNETTE,
@@ -311,7 +311,7 @@ export const COMPANION_THEMES = [
     glass: 0.74,
     backdrop: {
       gradient: 'radial-gradient(60% 80% at 50% 30%, rgba(195, 155, 255, .35), transparent 70%), radial-gradient(30% 40% at 50% 60%, rgba(243, 196, 107, .14), transparent 70%), linear-gradient(180deg, #1a1230, #07050d)',
-      image: '/themes/astral-cathedral.jpg',
+      image: '/themes/astral-cathedral.webp',
       position: '50% 40%',
       stage: overlay('nebula', ['#c39bff', '#f3c46b', '#ffffff'], { opacity: 0.5, speed: 0.5, blend: 'screen' }),
       veil: VIGNETTE,
@@ -342,7 +342,7 @@ export const COMPANION_THEMES = [
     glass: 0.84,
     backdrop: {
       gradient: 'radial-gradient(90% 42% at 68% 50%, #ca9cb47d, transparent 75%), linear-gradient(163deg, #48415b, #84536b 51%, #453549 80%, #2c2031)',
-      image: '/themes/sakura-mist.jpg',
+      image: '/themes/sakura-mist.webp',
       position: '50% 50%',
       stage: overlay('petals', ['#f8bbcf', '#ffe4d8', '#da8fac'], { opacity: 0.87, speed: 0.56, blend: 'normal' }),
       veil: 'linear-gradient(175deg, #59314d59, #ad668322 39%, transparent 53%, #452c4b66), radial-gradient(105% 86% at 62% 38%, transparent 44%, #31192a78)',
@@ -366,9 +366,10 @@ export const COMPANION_THEME_IDS: readonly CompanionThemeId[] = COMPANION_THEMES
 export const OG_THEME_ID: CompanionThemeId = 'og';
 export const DEFAULT_THEME_ID: CompanionThemeId = 'og';
 
-/** The gallery's copy of a theme's artwork, sized for a card at any pixel ratio (lossless, from the full-resolution file). */
+/** The gallery's copy of a theme's artwork: a 480px lossy WebP of the 2048px backdrop. */
 export function themePreview(theme: Pick<CompanionTheme, 'backdrop'>): string | undefined {
-  return theme.backdrop.image?.replace(/^\/themes\/([^/]+)\.jpg$/, '/themes/previews/$1.webp');
+  const name = theme.backdrop.image && /^\/themes\/([^/]+)\.webp$/.exec(theme.backdrop.image)?.[1];
+  return name ? `/themes/previews/${name}.webp` : undefined;
 }
 
 export function companionTheme(id: string | undefined): CompanionTheme {
