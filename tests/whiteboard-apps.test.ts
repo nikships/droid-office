@@ -8,7 +8,7 @@ import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import { findCard, type Author, type BuildState, type Op } from '../src/shared/whiteboard.js';
 import { WhiteboardStore, type WhiteboardOptions } from '../src/server/whiteboard.js';
 import { APP_MARKER, AppError, JobLimit, appSignature, buildEnv, cleanLog, findToolchain, installedTreeMatches, needsInstall, satisfiesRange, type AppBuildOptions, type ToolchainResult } from '../src/server/whiteboard-apps.js';
-import { writeAppTemplate } from '../src/server/whiteboard-app-template.js';
+import { TEMPLATE_LOCK, writeAppTemplate } from '../src/server/whiteboard-app-template.js';
 import { stubTemplate } from './helpers/app-stub.js';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -86,7 +86,7 @@ test('the toolchain check refuses a missing node or npm, a node outside Vite’s
   const { root } = dirs(t);
   const tpl = path.join(root, 'tpl');
   mkdirSync(tpl);
-  writeFileSync(path.join(tpl, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/vite': { engines: { node: '^20.19.0 || >=22.12.0' } } } }));
+  writeFileSync(path.join(tpl, TEMPLATE_LOCK), JSON.stringify({ packages: { 'node_modules/vite': { engines: { node: '^20.19.0 || >=22.12.0' } } } }));
   const fake = (name: string, body: string) => {
     const f = path.join(root, name);
     writeFileSync(f, `#!/bin/sh\n${body}\n`);
@@ -167,6 +167,7 @@ test('a real init: the template is copied, installed with npm and built with Vit
   const { root, checkout, cards } = dirs(t);
   const tpl = path.join(root, 'template');
   writeAppTemplate(REPO, tpl);
+  assert.ok(existsSync(path.join(tpl, TEMPLATE_LOCK)) && !existsSync(path.join(tpl, 'package-lock.json')), 'the packaged app keeps the template lockfile');
   const found = await findToolchain(tpl);
   if (!found.ok) {
     t.skip(found.reason);
@@ -185,6 +186,7 @@ test('a real init: the template is copied, installed with npm and built with Vit
   assert.ok(out.files.includes(path.join(out.dir, 'src', 'App.tsx')));
   assert.match(readFileSync(path.join(out.dir, 'index.html'), 'utf8'), /<title>Little planner<\/title>/);
   assert.ok(existsSync(path.join(out.dir, 'src', 'fonts', 'Geist-Variable.woff2')));
+  assert.ok(existsSync(path.join(out.dir, 'package-lock.json')) && !existsSync(path.join(out.dir, TEMPLATE_LOCK)), 'the card folder gets a normal lockfile');
   assert.equal(state(store), 'installing');
   assert.match(page(store), /Installing/);
   assert.deepEqual(card(store).link, { ...card(store).link, path: out.dir, dir: true, status: 'ok', author: PIXEL });

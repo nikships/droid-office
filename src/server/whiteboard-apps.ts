@@ -17,6 +17,7 @@ import { ORCHESTRATOR_ID } from '../shared/mission-control.js';
 import { escapeHtml, slugify } from '../shared/whiteboard/artifact-shared.js';
 import { findCard, MAX_BUILD_LOG, type Author, type Board, type BuildState, type CardLink, type Op } from '../shared/whiteboard.js';
 import { sourceAppDir } from './hot-reload.js';
+import { TEMPLATE_LOCK } from './whiteboard-app-template.js';
 import { LoadError, loadPackage, pageFromText } from './whiteboard-assets.js';
 import type { ApplyOutcome } from './whiteboard/storage.js';
 import { resolveCommand } from './worker-runtime/process.js';
@@ -98,7 +99,7 @@ export function satisfiesRange(version: string, range: string): boolean {
 /** The pinned Vite's own `engines.node`, read from the template's lockfile. */
 export function viteNodeRange(templateDir: string): string | undefined {
   try {
-    const lock = JSON.parse(readFileSync(path.join(templateDir, 'package-lock.json'), 'utf8')) as { packages?: Record<string, { engines?: { node?: unknown } }> };
+    const lock = JSON.parse(readFileSync(path.join(templateDir, TEMPLATE_LOCK), 'utf8')) as { packages?: Record<string, { engines?: { node?: unknown } }> };
     const range = lock.packages?.['node_modules/vite']?.engines?.node;
     return typeof range === 'string' ? range : undefined;
   } catch {
@@ -532,6 +533,7 @@ export class AppBuilds {
     const staging = path.join(o.folder, `.init-${randomBytes(6).toString('hex')}`);
     try {
       cpSync(template, staging, { recursive: true, filter: (src) => !/[\\/](node_modules|dist|\.office-build)$/.test(src) && !src.endsWith(APP_MARKER) });
+      renameSync(path.join(staging, TEMPLATE_LOCK), path.join(staging, 'package-lock.json'));
       const index = path.join(staging, 'index.html');
       writeFileSync(index, readFileSync(index, 'utf8').replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(o.title)}</title>`));
       renameSync(staging, dir);

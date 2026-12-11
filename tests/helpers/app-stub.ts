@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { TEMPLATE_LOCK } from '../../src/server/whiteboard-app-template.js';
 import type { ToolchainResult } from '../../src/server/whiteboard-apps.js';
 
 /** A stub npm for app-card job rules: `ci` runs the folder's install.sh, `run build -- …` its build.sh. */
@@ -17,7 +18,7 @@ export function stubTemplate(root: string) {
   const dir = path.join(root, 'stub-template');
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'stub', private: true, scripts: { build: 'vite build' } }));
-  writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ name: 'stub', lockfileVersion: 3, packages: { '': {} } }));
+  writeFileSync(path.join(dir, TEMPLATE_LOCK), JSON.stringify({ name: 'stub', lockfileVersion: 3, packages: { '': {} } }));
   writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>App</title><p>v1</p>');
   writeFileSync(path.join(dir, 'install.sh'), 'mkdir -p node_modules\necho installed\n');
   writeFileSync(path.join(dir, 'build.sh'), 'mkdir -p "$2"\ncp index.html "$2/index.html"\n/usr/bin/env > .seen-env\necho built\n');

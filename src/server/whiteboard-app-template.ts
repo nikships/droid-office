@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FACTORY_ARTIFACT_CSS } from '../shared/whiteboard/artifact-css.js';
@@ -7,6 +7,12 @@ import { sourceAppDir } from './hot-reload.js';
 /** Names the shipped template never carries: install and build output. */
 const SKIP = new Set(['node_modules', 'dist', '.office-build', '.office-installed']);
 const FONTS = ['Geist-Variable.woff2', 'GeistMono-Variable.woff2', 'OFL-LICENSE.txt'];
+/**
+ * The shipped template's lockfile name. electron-builder drops every file named `package-lock.json`
+ * from the Mac app with no way to keep one, so the template ships it under this name and `init`
+ * renames it back in the card's folder.
+ */
+export const TEMPLATE_LOCK = 'template-lock.json';
 
 /** The app template's generated stylesheet: the bundled fonts, then the Factory kit. */
 export function appTemplateCss(): string {
@@ -47,6 +53,7 @@ function copyTree(from: string, to: string): void {
 export function writeAppTemplate(appDir: string, outDir: string): void {
   rmSync(outDir, { recursive: true, force: true });
   copyTree(path.join(appDir, 'templates', 'whiteboard-app'), outDir);
+  renameSync(path.join(outDir, 'package-lock.json'), path.join(outDir, TEMPLATE_LOCK));
   writeFileSync(path.join(outDir, 'src', 'factory.css'), appTemplateCss());
   const fonts = path.join(outDir, 'src', 'fonts');
   mkdirSync(fonts, { recursive: true });
