@@ -8,9 +8,9 @@ description: Designing or styling any Droid Office Whiteboard card (HTML, Markdo
 ## Choosing the Right Whiteboard Artifact Type
 
 Write the card's content to a file in your card folder (`office_whoami` prints it as `Card folder`; git ignores it), then create the card with `whiteboard_card` `source: { path }`. The card follows the file live: to change it, edit the file (a few lines is a small diff) and the card, its marks and the owner's open views update in place. Pass `present: true` on `create` or `init` (or `action: "present"` later) when the owner should look now; it opens the card beside them in the web companion. Don't present routine edits. Prefer the generated kinds before hand-writing boilerplate HTML:
-- **Markdown (`source: { path: "<card folder>/plan.md" }`):** Rendered automatically in Factory dark industrial typography at 1280px, with numbered `01` eyebrows on `##` headings, a sticky section index rail, stable `data-wb-id` anchors on every section and table row, copyable code blocks, `COPY MD`, GitHub `[!NOTE]`/`[!WARNING]` callouts, interactive task-list checkboxes (`- [ ]` saved to `state.fields` with a live completion badge), click-to-zoom embedded images, and relative local images collected automatically. Settings live in the file: frontmatter `theme: light` for the light mood, and a ```wb-actions``` JSON block (`[{ "action": "approve", "label": "Approve", "ping": "Approved", "primary": true }]`) for buttons.
-- **Video (`source: { path: "demo.mp4", poster?: "poster.jpg", caption?: "..." }`):** Dedicated 1280px Factory cinema player with play/pause, hover-preview scrub timeline, frame-step (`-1F` / `+1F`, `,` / `.`), speed (`0.5×–2×`), loop, mute, `PIN @TIME` timecode helper, direct download, built-in full-screen player mode (`FULL` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams. A `demo.poster.jpg` next to the video is picked up by itself.
-- **Image (`source: { path: "proof.png", caption?: "...", theme?: "light" }`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with pixel dimensions, `GRID BG` and `LIGHT BG` backdrop toggles for transparent assets, direct download, and full-screen inspection, anchored at `data-wb-id="image"`.
+- **Markdown (`source: { path: "<card folder>/plan.md" }`):** Rendered automatically in Factory dark industrial typography at 1280px, with numbered `01` eyebrows on `##` headings, a sticky section index rail, stable `data-wb-id` anchors on every section and table row, copyable code blocks, `COPY MD`, GitHub `[!NOTE]`/`[!WARNING]` callouts, interactive task-list checkboxes (`- [ ]` saved to `state.fields` with a live completion badge), click-to-zoom embedded images, and relative local images collected automatically. Settings live in the file: frontmatter `theme: light` for the light mood, and a ```wb-actions``` JSON block (`[{ "action": "approve", "label": "Approve", "ping": "Approved", "primary": true }]`) for buttons. Dark Markdown is text-only with a transparent canvas so companion themes show through; add `background: solid` in frontmatter to opt into an opaque `#020202` page.
+- **Video (`source: { path: "demo.mp4", poster?: "poster.jpg", caption?: "..." }`):** Dedicated 1280px Factory cinema player with a transparent stage (keeping `<video>` opaque), play/pause, hover-preview scrub timeline, frame-step (`-1F` / `+1F`, `,` / `.`), speed (`0.5×–2×`), loop, mute, `PIN @TIME` timecode helper, direct download, built-in full-screen player mode (`FULL` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams. A `demo.poster.jpg` next to the video is picked up by itself.
+- **Image (`source: { path: "proof.png", caption?: "...", theme?: "light" }`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with a transparent default stage (`NONE` alongside `DARK`, `LIGHT`, and `GRID` backdrop toggles), pixel dimensions, direct download, and full-screen inspection, anchored at `data-wb-id="image"`.
 - **Kinds by path:** `.md`/`.markdown`, `.html`/`.htm`, images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.gif`/`.svg`), videos (`.mp4`/`.m4v`/`.webm`/`.mov`/`.ogv`), or a folder package (`entry?: "index.html"`). Other extensions are refused. Use `action: "checkout"` to get an editable file for a card that has none (unlinked, a broken link, or another worker's).
 - **App card (`whiteboard_card { action: "init", template: "app", title }`):** Use for an interactive tool a document can't hold: a planner, a board you drag things around in, a dashboard or a configurator. The office copies a Vite, React and TypeScript app into your card folder and rebuilds the card after every save; see [Starting from a template](#starting-from-a-template-init). Pick it over a hand-written HTML page whenever the owner asks for something they will use rather than read.
 - **Custom HTML (`source: { path: "page.html" }`, or a folder `{ path: "site", entry?: "index.html" }`):** Use for bespoke static layouts: charts, side-by-side diffs, decision pages or short forms. Start from the Base Stylesheet and 1280px Starter Page below. Pass `show: true` on `create` or `update` to put the card on the 3D office wall in the same call.
@@ -18,7 +18,7 @@ Write the card's content to a file in your card folder (`office_whoami` prints i
 ## Factory Design Language (Whiteboard Standard)
 
 Factory has two moods:
-- **Dark product mood (default for apps, dashboards, proofs, tools, video, diagrams):** `#020202` base, `#0A0A0A` panel, `#101010` raised, `#EEEEEE` primary ink, `#8C8C8C` secondary ink, light-filled primary CTAs (`#EEEEEE` fill, `#020202` ink).
+- **Dark product mood (default for apps, dashboards, proofs, tools, video, diagrams):** transparent page canvas with `color-scheme: dark` (the host supplies pane glass + wallpaper in themed companion views and `#020202` in OG, wallpaper off, the 3D office and renders), `#0A0A0A` panel, `#101010` raised, `#EEEEEE` primary ink, `#8C8C8C` secondary ink, light-filled primary CTAs (`#EEEEEE` fill, `#020202` ink). Keep this default transparent canvas unless the design specifically needs a solid page (custom HTML can paint its own page background; Markdown takes frontmatter `background: solid`).
 - **Light document mood (opt-in for print-style specs or marketing copy):** `#F5F5F5` page, `#FFFFFF` raised, `#EBEBEB` sunken, `#020202` ink, black-filled primary CTAs.
 
 Core rules, in priority order:
@@ -197,10 +197,15 @@ html, body {
   margin: 0;
   padding: 0;
   width: 1280px;
-  background: var(--bg);
+  background: transparent;
+  color-scheme: dark;
   color: var(--text);
   font: 400 15px/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+[data-theme="light"], [data-theme="light"] body {
+  background: var(--bg);
+  color-scheme: light;
 }
 a { color: var(--accent-bright); text-decoration: none; border-bottom: 1px solid rgba(238, 96, 24, 0.35); transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 a:hover { color: var(--accent); border-bottom-color: var(--accent); }
@@ -374,10 +379,15 @@ html, body {
   margin: 0;
   padding: 0;
   width: 1280px;
-  background: var(--bg);
+  background: transparent;
+  color-scheme: dark;
   color: var(--text);
   font: 400 15px/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+[data-theme="light"], [data-theme="light"] body {
+  background: var(--bg);
+  color-scheme: light;
 }
 a { color: var(--accent-bright); text-decoration: none; border-bottom: 1px solid rgba(238, 96, 24, 0.35); transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 a:hover { color: var(--accent); border-bottom-color: var(--accent); }

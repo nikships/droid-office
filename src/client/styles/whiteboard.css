@@ -80,7 +80,7 @@
 .wb-surface:is(:fullscreen, .fs) { width: 100%; height: 100%; background-color: #1a1a1a; }
 .wb-surface.canvas:is(:fullscreen, .fs) { background-color: #141414; }
 /* During a content reload, the gutter follows the visible document until its replacement is shown. */
-.wb-surface:has(.wb-frame:not(.incoming)[data-markdown-theme="dark"]) { background-color: #000; }
+.wb-surface:has(.wb-frame:not(.incoming)[data-markdown-theme="dark"]) { background-color: #020202; }
 .wb-surface:has(.wb-frame:not(.incoming)[data-markdown-theme="light"]) { background-color: #fff; }
 .wb-surface:is(:fullscreen, .fs) .wb-fs-exit { display: inline-flex; }
 .wb-surface:is(:fullscreen, .fs) .wb-navigation-hint { display: none; }
@@ -91,8 +91,17 @@
 .wb-surface.panning, .wb-surface.panning * { cursor: grabbing !important; }
 .wb-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .wb-page { position: relative; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
-.wb-frame { position: absolute; left: 0; top: 0; display: block; border: 0; background: #fff; }
+.wb-page:has(.wb-frame:not(.incoming)[data-color-scheme="dark"]) { background: #020202; }
+.wb-frame { position: absolute; left: 0; top: 0; display: block; border: 0; background: #fff; color-scheme: light; }
+.wb-frame[data-color-scheme="dark"] { background: #020202; color-scheme: dark; }
 .wb-frame.incoming { visibility: hidden; }
+.companion-artwork .wb-surface.html,
+.companion-artwork .wb-surface.html:is(:fullscreen, .fs),
+.companion-artwork .wb-surface.html:has(.wb-frame:not(.incoming)[data-markdown-theme="dark"]) { background-color: transparent; }
+.companion-artwork .wb-surface.html:has(.wb-frame:not(.incoming)[data-markdown-theme="light"]) { background-color: #fff; }
+.companion-artwork .wb-surface.html .wb-placeholder { background: transparent; }
+.companion-artwork .wb-page:has(.wb-frame:not(.incoming)[data-color-scheme="dark"]) { background: transparent; box-shadow: none; }
+.companion-artwork .wb-frame[data-color-scheme="dark"] { background: transparent; }
 .wb-catcher { position: absolute; inset: 0; z-index: 1; display: none; cursor: crosshair; }
 .wb-surface:is(.markup, .picking, .dropping) .wb-catcher { display: block; }
 .wb-surface.pan-tool, .wb-surface.pan-tool .wb-catcher { cursor: grab; }
