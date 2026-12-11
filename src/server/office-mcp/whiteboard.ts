@@ -11,9 +11,10 @@ import { readBoard, workerAuthor } from '../whiteboard-agent.js';
 import { cardDeepLink, enrichWhiteboardRead, floorDeepLink, mcpDeepLinkBase } from './deep-links.js';
 import { floorArg } from './team-events.js';
 import { formatRead, printable } from './whiteboard-format.js';
+import type { PresentResult } from '../server-runtime/whiteboard-present.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Prefer dedicated sources in whiteboard_card (markdown, markdownFile, video, image, or link) before hand-writing HTML; load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Pass show: true on create/update/link to display on the 3D wall, and after creating a card, name its title and id in your terminal. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
+export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Prefer dedicated sources in whiteboard_card (markdown, markdownFile, video, image, or link) before hand-writing HTML; load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Pass show: true on create/update/link to display on the 3D wall, and after creating a card, name its title and id in your terminal. Pass present: true on create (or action: "present" later) when the owner should look now. Don't present routine updates; editing the file updates the card the owner sees. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
 window.whiteboard API: state.get(path?), state.set([path,]val), state.merge([path,]obj), state.del(path), on('state'|'ready'|'mode'|'seek',fn), action(name,data?), card {id,title,author}, rendering (skip side effects when true). Plain inputs save to state.fields; data-wb-action buttons record state.actions[name]. Decision buttons that notify you need data-wb-ping="message" (e.g. <button data-wb-action="accept" data-wb-ping="Approved">Approve</button>): pressing types into the last HTML editor's terminal, sets state.pinged[name], and disables the button (data-wb-ping-state="ready"|"sent"|"unavailable") until re-armed via whiteboard_state del pinged.<name>.
 Disk paths resolve against your working folder. Linked cards follow their local file (.html, .md, image, video) or folder until unlinked. Board state lives in .droid-office/whiteboard/board.json with read-only blob paths; mutate only via whiteboard_* tools.`;
 
@@ -175,6 +176,30 @@ function anchorProblem(value: z.infer<typeof anchor>): string | undefined {
   return undefined;
 }
 
+export function formatPresentLine(result: PresentResult | { status: 'pending' }, floorName: string): string {
+  switch (result.status) {
+    case 'sent':
+      return "Present: sent — sent to the owner's open companion (not confirmation they looked).";
+    case 'off':
+      return result.reason === 'companion' ? 'Present: off — the web companion is turned off in Settings → Phone & web.' : 'Present: off — presenting is turned off in Settings → Subagents & visits (Workers can open cards beside you).';
+    case 'no_companion':
+      return `Present: no_companion — no owner web companion is open on floor "${floorName}".`;
+    case 'suppressed':
+      return result.scope === 'card' ? 'Present: suppressed — cooldown applied (this card was presented within the last 30 s).' : `Present: suppressed — cooldown applied (a card on "${floorName}" was presented within the last 10 s).`;
+    case 'pending':
+      return 'Present: pending — will present after the first good build completes.';
+  }
+}
+
+function appendPresentResult(result: ReturnType<typeof officeResult>, present: PresentResult | { status: 'pending' }, floorName: string) {
+  const line = formatPresentLine(present, floorName);
+  const first = result.content[0];
+  if (first?.type === 'text') first.text = `${first.text}\n${line}`;
+  else result.content.push({ type: 'text', text: line });
+  result.structuredContent = { ...(result.structuredContent as Record<string, unknown>), present: present.status };
+  return result;
+}
+
 function anchorOf(value?: z.infer<typeof anchor>): Anchor {
   const fallback = value?.at ?? { x: 40, y: 40 };
   if (value?.on !== undefined || value?.selector !== undefined) {
@@ -271,14 +296,15 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_card',
       description:
-        'Create, update, link/unlink, remove, or show a Markdown, video, image, HTML, or canvas card. Create needs source (title inferred from # Heading or filename for markdown/video/image when omitted); update needs title and/or non-canvas source and preserves marks/state. Unlink linked content before replacing it. Pass show: true on create/update/link to select on the 3D wall; action: "show" with grid: true selects the grid.',
+        'Create, update, link/unlink, remove, show, or present a Markdown, video, image, HTML, or canvas card. Create needs source (title inferred from # Heading or filename for markdown/video/image when omitted); update needs title and/or non-canvas source and preserves marks/state. Unlink linked content before replacing it. Pass show: true on create/update/link to select on the 3D wall; action: "show" with grid: true selects the grid. Pass present: true on create (or action: "present" later) to open the card beside the owner in the web companion.',
       inputSchema: z.object({
         floor: floorArg,
-        action: z.enum(['create', 'update', 'link', 'unlink', 'remove', 'show']),
+        action: z.enum(['create', 'update', 'link', 'unlink', 'remove', 'show', 'present']),
         card: z.string().optional().describe('Card id (optional on create).'),
         title: z.string().optional(),
         source: source.optional().describe('Object with one of html, markdown, markdownFile, file, dir, video, image, link, or canvas (create only), plus optional entry, poster, caption, theme, or actions.'),
         show: z.boolean().optional().describe('With create/update/link: select this card on the 3D wall in the same batch.'),
+        present: z.boolean().optional().describe('With create (or init): open this card beside the owner in the web companion.'),
         grid: z.boolean().optional().describe('Show only: true selects the card grid (omit card).'),
       }),
       annotations: { openWorldHint: false },
@@ -289,12 +315,26 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (typeof floor === 'string') return officeError(floor);
       const linkBase = mcpDeepLinkBase(deps);
       const apply = (ops: Record<string, unknown>[], extra: Record<string, unknown> = {}, base = linkBase) => applyOnFloor(floor, caller, ops, extra, base);
+      if (args.present !== undefined && args.action !== 'create' && (args.action as string) !== 'init') {
+        return officeError('present is only valid on create or init. Use action: "present" to present an existing card.');
+      }
+      const presentCard = (cardId: string): PresentResult => {
+        if (deps.present) return deps.present({ id: floor.id, name: floor.name }, cardId, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color });
+        return caller.settings.presentCards === false ? { status: 'off', reason: 'setting' } : { status: 'no_companion' };
+      };
       const card = args.card ?? (args.action === 'create' ? newId('c') : undefined);
       if (args.action === 'show') {
         if (args.grid && card) return officeError('Choose a card or grid:true, not both.');
         return apply([{ op: 'show', selection: card ? { kind: 'card', id: card } : { kind: 'grid' } }], card ? { card, shown: true } : { deepLink: floorDeepLink(floor.id, linkBase) });
       }
       if (!card) return officeError('Give the card id. whiteboard_read lists cards.');
+      if (args.action === 'present') {
+        if (!findCard(floor.whiteboard.board, card)) return officeError(`Card ${card} does not exist on this floor.`);
+        const rev = floor.whiteboard.board.rev;
+        const deepLink = cardDeepLink(card, floor.id, linkBase);
+        const res = officeResult(`Done at revision ${rev}. Card: ${card}.`, { ok: true, rev, card, ...(deepLink ? { deepLink } : {}) });
+        return appendPresentResult(res, presentCard(card), floor.name);
+      }
       const picked = args.source ? sourceOf(args.source) : undefined;
       if (typeof picked === 'string') return officeError(picked);
       if (caller.worker.ssh && picked && !['html', 'markdown', 'canvas'].includes(picked.kind)) {
@@ -313,6 +353,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           const details = created.cards[0];
           const warnings = [...(details?.content?.missing ?? []).map((missing) => `Not collected: ${missing.ref} (${missing.reason})`), ...(details?.link?.status === 'broken' ? [`The link is broken: ${details.link.reason}`] : [])];
           if (warnings.length) result.content.push({ type: 'text', text: printable(warnings.join('\n')) });
+          if (args.present) appendPresentResult(result, presentCard(card), floor.name);
         }
         return attachCardImages(result, floor, card, caller);
       }

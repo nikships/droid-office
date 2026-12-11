@@ -46,6 +46,7 @@ import { createFloorHttp } from './server-runtime/floor-http.js';
 import { createGuestHttp } from './server-runtime/guest-http.js';
 import { createGuestGate } from './server-runtime/guest-gate.js';
 import { createWhiteboardRuntime } from './server-runtime/whiteboard.js';
+import { createWhiteboardPresenter, floorHasCard } from './server-runtime/whiteboard-present.js';
 import type { Client, ToastLevel } from './server-runtime/client.js';
 import { createStaticFiles } from './server-runtime/static-files.js';
 import { createAutomation } from './server-runtime/automation.js';
@@ -179,14 +180,32 @@ export async function startServer(cfg: Config) {
 
   const { hookServer, hookPort, setOfficeMcp } = await startAgentEvents({ dataDir: cfg.dataDir, workersOf: (id) => workersOf(id), notifyWorker: (id) => threadWatches?.notifyWorker(id) });
   const hookUrl = `http://127.0.0.1:${hookPort}`;
-  const preferences = createOfficePreferences({ cfg, transport, droidCommands, floors, hookUrl, missionChanged: () => missionChanged() });
+  let clearPendingPresent: (() => void) | undefined;
+  const preferences = createOfficePreferences({
+    cfg,
+    transport,
+    droidCommands,
+    floors,
+    hookUrl,
+    missionChanged: () => missionChanged(),
+    onPresentCardsOff: () => clearPendingPresent?.(),
+  });
   const { sky, prompts, syncDroidSettings, subagents, droidSettingsFile } = preferences;
+  const whiteboardPresent = createWhiteboardPresenter({
+    subagents,
+    companion,
+    clients,
+    sendTo,
+    hasCard: (floorId, card) => floorHasCard(floors, floorId, card),
+  });
+  clearPendingPresent = () => whiteboardPresent.clearPending();
   const mission = createMissionControl({
     cfg,
     hookUrl,
     prompts,
     floors,
     subagents,
+    whiteboardPresent,
     modelGate,
     answers,
     transport,
@@ -286,6 +305,7 @@ export async function startServer(cfg: Config) {
     transport,
     preferences,
     mission,
+    onWhiteboardCardRemoved: (floorId, card) => whiteboardPresent.dropPending(floorId, card),
   });
 
   // Started in a project: it's a floor too (the one it has always been).
@@ -431,6 +451,7 @@ export async function startServer(cfg: Config) {
     floorViews,
     whiteboard,
     floorState,
+    onFloorRemoved: (floorId) => whiteboardPresent.dropFloor(floorId),
   });
   const routing = createWorkerRouting({ warn, floors, workersOf, workerFloor });
   const threadActions = createThreadActions({ sendTo, workerThreads, threadWatches: watches, droidModels });

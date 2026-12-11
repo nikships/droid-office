@@ -37,6 +37,27 @@ export interface FrameBridgeHost {
   panBy(dx: number, dy: number): void;
 }
 
+/** Gates write, saveTyped and action on presented mounts until a write or action arrives while the iframe is focused with active user activation. */
+export class PresentEngagementGate {
+  engaged: boolean;
+
+  constructor(presented = false) {
+    this.engaged = !presented;
+  }
+
+  canSaveTyped(): boolean {
+    return this.engaged;
+  }
+
+  /** Returns 'allow' when already engaged, 'engaged' on the first qualifying message, or 'drop'. */
+  check(iframe: unknown, activeElement: unknown, userActivationActive: boolean): 'allow' | 'engaged' | 'drop' {
+    if (this.engaged) return 'allow';
+    if (activeElement !== iframe || !userActivationActive) return 'drop';
+    this.engaged = true;
+    return 'engaged';
+  }
+}
+
 /** Owns the sandboxed card iframe, double-buffered reload swap, and postMessage bridge. */
 export class FrameController {
   slot: Slot | null = null;
@@ -48,9 +69,19 @@ export class FrameController {
   private reloadWait: { poll: number } | null = null;
   private framePan: Point | null = null;
   private offMessage: (() => void) | null = null;
+  private gate: PresentEngagementGate;
 
   constructor(private ctx: FrameBridgeHost) {
     this.frameState = ctx.getCard().state;
+    this.gate = new PresentEngagementGate(ctx.surfaceHost.presented);
+  }
+
+  private tryEngage(slot: Slot): boolean {
+    const active = typeof navigator !== 'undefined' && navigator.userActivation?.isActive === true;
+    const status = this.gate.check(slot.iframe, document.activeElement, active);
+    if (status === 'drop') return false;
+    if (status === 'engaged') this.ctx.surfaceHost.onInteract?.('engage');
+    return true;
   }
 
   wire() {
@@ -184,6 +215,7 @@ export class FrameController {
 
   /** Writes what the frame says was typed in its focused field and not saved yet (the SDK saves after a second idle, or on blur). */
   saveTyped(f: FocusedField | null | undefined) {
+    if (!this.gate.canSaveTyped()) return;
     if (f?.key === undefined || f.value === undefined) return;
     const fields = this.frameState.fields;
     const saved = fields && typeof fields === 'object' && !Array.isArray(fields) ? fields[f.key] : undefined;
@@ -270,6 +302,7 @@ export class FrameController {
         break;
       case 'wheel': {
         if (slot !== this.slot) break;
+        this.ctx.surfaceHost.onInteract?.('wheel');
         const art = this.ctx.getArt();
         const lay = artifactLayout(this.ctx.getViewport(), art.zoom, art.panX);
         const zoom = this.ctx.getZoom();
@@ -292,6 +325,7 @@ export class FrameController {
       case 'pan':
         if (slot !== this.slot) break;
         if (msg.phase === 'start') {
+          this.ctx.surfaceHost.onInteract?.('pan');
           this.ctx.flushNavigation();
           this.framePan = msg.point;
           this.ctx.getEl().classList.add('panning');
@@ -318,12 +352,12 @@ export class FrameController {
         break;
       }
       case 'write':
-        if (slot !== this.slot) break;
+        if (slot !== this.slot || !this.tryEngage(slot)) break;
         this.frameState = this.stateWith(writeOp(card.id, msg.write));
         this.ctx.surfaceHost.apply([writeOp(card.id, msg.write)], 'Saving the form');
         break;
       case 'action': {
-        if (slot !== this.slot) break;
+        if (slot !== this.slot || !this.tryEngage(slot)) break;
         const op = actionOp(card.id, msg.name, msg.data, msg.ping);
         const fresh = msg.ping && !pinged(this.frameState, msg.name) ? msg.ping : undefined;
         this.frameState = this.stateWith(op);

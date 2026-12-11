@@ -46,6 +46,10 @@ export interface SurfaceHost {
   navigate?(dir: -1 | 1): void;
   /** Opens at Fit without reading or writing the window's remembered view or `card.view`; pinch and ⌘-scroll still zoom locally. */
   ephemeralView?: boolean;
+  /** Opened by a worker present: gates write, saveTyped and action until the owner engages the iframe. */
+  presented?: boolean;
+  /** Called when the owner engages, wheels, or pans the iframe. */
+  onInteract?(kind: 'engage' | 'wheel' | 'pan'): void;
 }
 
 export interface Slot {

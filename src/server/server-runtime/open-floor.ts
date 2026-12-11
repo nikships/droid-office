@@ -51,6 +51,7 @@ interface FloorOpenerDependencies {
   droidModels: DroidCatalogue;
   remoteWorkers: RemoteWorkers;
   remoteOffice: RemoteOffice;
+  onWhiteboardCardRemoved?: (floorId: string, card: string) => void;
 }
 
 export function createFloorOpener({
@@ -79,6 +80,7 @@ export function createFloorOpener({
   droidModels,
   remoteWorkers,
   remoteOffice,
+  onWhiteboardCardRemoved,
 }: FloorOpenerDependencies) {
   const floorContext: FloorContext = {
     chatProfile: () => chatProfile.get(),
@@ -141,6 +143,7 @@ export function createFloorOpener({
     leaveOnMerge: () => leaveOnMerge.on,
     freshMain: () => freshMain.on,
     shellIntegration: () => shellIntegration.on,
+    onWhiteboardCardRemoved,
     subagents: () => subagents.settings,
     droidModels: droidModels.get,
     modelGate,

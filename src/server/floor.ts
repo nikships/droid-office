@@ -132,6 +132,8 @@ export interface FloorContext {
   pullsChanged(floor: Floor): void;
   /** Whether a worker on another floor works in this floor's project too. */
   lent(floor: Floor): boolean;
+  /** Drops any pending present when a card is removed from this floor's Whiteboard. */
+  onWhiteboardCardRemoved?(floorId: string, card: string): void;
   /** What renders Whiteboard cards to images, shared by every floor (each gets its own view); none is the office without one. */
   renderer?: WhiteboardRenderers;
   /** Office-wide image store so Tailnet-uploaded image ids work on any floor's local or cloud workers. */
@@ -556,7 +558,10 @@ export class Floor {
         },
         resolveMarks: (card, key, marks) => this.whiteboard?.resolveMarks(card, key, marks),
       }),
-      onPatch: (patch, { origin, caps }) => ctx.emit(this, { t: 'whiteboard', floor: this.id, update: { kind: 'patch', patch }, ...(origin ? { origin } : {}), ...(Object.keys(caps).length ? { caps } : {}) }),
+      onPatch: (patch, { origin, caps }) => {
+        ctx.emit(this, { t: 'whiteboard', floor: this.id, update: { kind: 'patch', patch }, ...(origin ? { origin } : {}), ...(Object.keys(caps).length ? { caps } : {}) });
+        for (const op of patch.ops) if (op.op === 'card.rm') ctx.onWhiteboardCardRemoved?.(this.id, op.card);
+      },
     });
     this.shell = new OfficeShell(
       def.dir,

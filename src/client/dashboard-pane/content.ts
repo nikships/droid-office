@@ -47,6 +47,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let opening = false;
   let wb: InlineWhiteboardHandle | undefined;
   let wbOpening = false;
+  let pendingPresentCard: string | null = null;
   let thread: WorkerThread | undefined;
   let emptyKey = '';
   let info: { name: HTMLElement; meta: HTMLElement; activity: HTMLElement; who: HTMLElement; preview?: HTMLElement; team?: HTMLElement; key?: string } | undefined;
@@ -68,6 +69,16 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     },
     icon('back', 12),
   );
+  const wbOpenBtn = h(
+    'button.dash-wb-btn.dash-wb-open',
+    {
+      type: 'button',
+      'aria-label': 'Open in Whiteboard',
+      title: 'Open in Whiteboard',
+      onclick: () => host.openWhiteboardWindow?.(wb?.cardId() ?? undefined),
+    },
+    icon('external', 12),
+  );
   const wbCloseBtn = h('button.dash-wb-btn.dash-wb-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', hidden: pinned, onclick: () => host.close(slot()) }, icon('x', 12));
   function teardown(keepThread = false) {
     closeQuestion();
@@ -81,6 +92,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     wb?.close();
     wb = undefined;
     wbOpening = false;
+    pendingPresentCard = null;
     wbBackBtn.hidden = true;
     pendingFind = false;
     setFindOpen(false);
@@ -111,11 +123,13 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
       head.remove();
       wbBackBtn.hidden = true;
       wbCloseBtn.hidden = pinned;
-      body.append(wbBackBtn, wbCloseBtn);
+      wbOpenBtn.classList.toggle('solo', pinned);
+      body.append(wbBackBtn, wbOpenBtn, wbCloseBtn);
       stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
       return;
     }
     wbBackBtn.remove();
+    wbOpenBtn.remove();
     wbCloseBtn.remove();
     if (!head.isConnected) el.prepend(head);
     if (next === 'empty' || !w) {
@@ -222,16 +236,25 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     const ui = await host.whiteboard();
     wbOpening = false;
     if (disposed() || mode !== 'whiteboard' || workerId() !== WHITEBOARD_PANE_ID || wb || !stage.isConnected || host.floor() !== intended) return;
+    const hasPending = pendingPresentCard !== null;
     wb = ui.openWhiteboard(host.net, {
       mount: stage,
       floor: intended,
       queueOffline: false,
       readOnly: !works,
-      focus: takeFocus,
+      focus: takeFocus && !hasPending,
       onCardChange: (cardId: string | null) => {
         wbBackBtn.hidden = !cardId;
       },
+      onLeavePresented: (cardId: string) => {
+        host.onBoardLeavePresented?.(cardId);
+      },
     });
+    if (wb && pendingPresentCard) {
+      const target = pendingPresentCard;
+      pendingPresentCard = null;
+      if (!host.onBoardLazyPresent || host.onBoardLazyPresent(target)) wb.present(target);
+    }
   }
 
   /** The Orchestrator's empty conversation: what it's for, and (for a page that can prompt it) prompts that fill the composer. */
@@ -463,6 +486,23 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     },
     showBoardGrid() {
       return !disposed() && !!wb?.showGrid();
+    },
+    boardCard: () => (disposed() ? null : (wb?.cardId() ?? pendingPresentCard)),
+    boardPresented: () => !disposed() && (wb?.isPresented() ?? pendingPresentCard !== null),
+    presentBoardCard(cardId: string): boolean {
+      if (disposed()) return false;
+      if (wb && wb.floor === host.floor()) {
+        pendingPresentCard = null;
+        wb.present(cardId);
+        return false;
+      }
+      pendingPresentCard = cardId;
+      return true;
+    },
+    restoreBoardCard(cardId: string | null) {
+      if (disposed()) return;
+      pendingPresentCard = null;
+      wb?.showCard(cardId);
     },
   };
 }
