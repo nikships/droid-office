@@ -8,16 +8,16 @@ description: Designing or styling any Droid Office Whiteboard card (HTML, Markdo
 ## Choosing the Right Whiteboard Artifact Type
 
 Prefer dedicated artifact sources in `whiteboard_card` before hand-writing boilerplate HTML:
-- **Markdown (`source: { markdown: "# ..." }` or `source: { markdownFile: "plan.md" }`):** Rendered automatically in Factory dark (or `theme: "light"`) industrial typography at 1280px, with numbered `01` eyebrows on `##` headings, a sticky section index rail, stable `data-wb-id` anchors on every section and table row, copyable code blocks, `COPY MD`, GitHub `[!NOTE]`/`[!WARNING]` callouts, interactive task-list checkboxes (`- [ ]` saved to `state.fields` with a live completion badge), click-to-zoom embedded images, relative local images collected automatically, and optional `actions` buttons (`[{ action, label, ping, primary }]`) or a ```wb-actions``` JSON block.
-- **Video (`source: { video: "demo.mp4", poster?: "poster.jpg", caption?: "..." }`):** Dedicated 1280px Factory cinema player with play/pause, hover-preview scrub timeline, frame-step (`-1F` / `+1F`, `,` / `.`), speed (`0.5×–2×`), loop, mute, `PIN @TIME` timecode helper, direct download, built-in full-screen player mode (`FULL` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams.
-- **Image (`source: { image: "proof.png", caption?: "..." }`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with pixel dimensions, `GRID BG` and `LIGHT BG` backdrop toggles for transparent assets, direct download, and full-screen inspection, anchored at `data-wb-id="image"`.
+- **Markdown (`source: { markdown: "# ..." }` or `source: { markdownFile: "plan.md" }`):** Rendered automatically in Factory dark (or `theme: "light"`) industrial typography at 1280px, with numbered `01` eyebrows on `##` headings, a sticky section index rail, stable `data-wb-id` anchors on every section and table row, copyable code blocks, `COPY MD`, GitHub `[!NOTE]`/`[!WARNING]` callouts, interactive task-list checkboxes (`- [ ]` saved to `state.fields` with a live completion badge), click-to-zoom embedded images, relative local images collected automatically, and optional `actions` buttons (`[{ action, label, ping, primary }]`) or a ```wb-actions``` JSON block. Dark Markdown is text-only with a transparent canvas so companion themes show through; add `background: solid` in frontmatter to opt into an opaque `#020202` page.
+- **Video (`source: { video: "demo.mp4", poster?: "poster.jpg", caption?: "..." }`):** Dedicated 1280px Factory cinema player with a transparent stage (keeping `<video>` opaque), play/pause, hover-preview scrub timeline, frame-step (`-1F` / `+1F`, `,` / `.`), speed (`0.5×–2×`), loop, mute, `PIN @TIME` timecode helper, direct download, built-in full-screen player mode (`FULL` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams.
+- **Image (`source: { image: "proof.png", caption?: "..." }`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with a transparent default stage (`NONE` alongside `DARK`, `LIGHT`, and `GRID` backdrop toggles), pixel dimensions, direct download, and full-screen inspection, anchored at `data-wb-id="image"`.
 - **Live links (`source: { link: "path" }`):** Works with `.html`, `.md`, images (`.png`/`.jpg`/`.webp`/`.gif`/`.svg`), videos (`.mp4`/`.webm`/`.mov`), or a folder package (`entry?: "index.html"`). Editing the file on disk updates the card live.
 - **Custom HTML (`source: { html }`, `{ file }`, or `{ dir }`):** Use when building bespoke interactive tools, charts, side-by-side diffs, configurators, or multi-step forms. Start from the Base Stylesheet and 1280px Starter Page below. Pass `show: true` on `create` or `update` to put the card on the 3D office wall in the same call.
 
 ## Factory Design Language (Whiteboard Standard)
 
 Factory has two moods:
-- **Dark product mood (default for apps, dashboards, proofs, tools, video, diagrams):** `#020202` base, `#0A0A0A` panel, `#101010` raised, `#EEEEEE` primary ink, `#8C8C8C` secondary ink, light-filled primary CTAs (`#EEEEEE` fill, `#020202` ink).
+- **Dark product mood (default for apps, dashboards, proofs, tools, video, diagrams):** transparent page canvas with `color-scheme: dark` (the host supplies pane glass + wallpaper in themed companion views and `#020202` in OG, wallpaper off, the 3D office and renders), `#0A0A0A` panel, `#101010` raised, `#EEEEEE` primary ink, `#8C8C8C` secondary ink, light-filled primary CTAs (`#EEEEEE` fill, `#020202` ink). Keep this default transparent canvas unless the design specifically needs a solid page (custom HTML can paint its own page background; Markdown takes frontmatter `background: solid`).
 - **Light document mood (opt-in for print-style specs or marketing copy):** `#F5F5F5` page, `#FFFFFF` raised, `#EBEBEB` sunken, `#020202` ink, black-filled primary CTAs.
 
 Core rules, in priority order:
@@ -196,10 +196,15 @@ html, body {
   margin: 0;
   padding: 0;
   width: 1280px;
-  background: var(--bg);
+  background: transparent;
+  color-scheme: dark;
   color: var(--text);
   font: 400 15px/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+[data-theme="light"], [data-theme="light"] body {
+  background: var(--bg);
+  color-scheme: light;
 }
 a { color: var(--accent-bright); text-decoration: none; border-bottom: 1px solid rgba(238, 96, 24, 0.35); transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 a:hover { color: var(--accent); border-bottom-color: var(--accent); }
@@ -373,10 +378,15 @@ html, body {
   margin: 0;
   padding: 0;
   width: 1280px;
-  background: var(--bg);
+  background: transparent;
+  color-scheme: dark;
   color: var(--text);
   font: 400 15px/1.6 var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+[data-theme="light"], [data-theme="light"] body {
+  background: var(--bg);
+  color-scheme: light;
 }
 a { color: var(--accent-bright); text-decoration: none; border-bottom: 1px solid rgba(238, 96, 24, 0.35); transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease); }
 a:hover { color: var(--accent); border-bottom-color: var(--accent); }
