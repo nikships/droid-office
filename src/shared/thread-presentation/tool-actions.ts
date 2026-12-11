@@ -128,8 +128,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
       return action(
         'other',
         `Used ${(entry.name || 'a tool')
-          .replace(/___/g, ' ')
-          .replace(/_/g, ' ')
+          .replace(/_+/g, ' ')
           .replace(/([a-z])([A-Z])/g, '$1 $2')
           .toLowerCase()
           .trim()}`,

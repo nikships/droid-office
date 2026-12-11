@@ -7,7 +7,7 @@ export const bookkeeping = new Set(['todowrite', 'todoread', 'toolsearch', 'skil
 
 export const isMemoryTool = (rawName = '') => {
   const lower = rawName.toLowerCase();
-  return lower.includes('memory___') || lower.startsWith('mcp__memory__');
+  return lower === 'memory' || lower.startsWith('memory__') || lower.startsWith('mcp__memory__');
 };
 
 export function argumentsOf(entry: ThreadEntry): Record<string, unknown> {
@@ -66,8 +66,12 @@ export function threadOutputText(entry: ThreadEntry): string | undefined {
 }
 
 export const mcpParts = (rawName = '') => {
-  const at = rawName.indexOf('___');
-  if (at > 0) return { server: rawName.slice(0, at), tool: rawName.slice(at + 3) };
+  const at = rawName.indexOf('__');
+  if (at > 0 && !rawName.startsWith('mcp__')) {
+    let toolAt = at;
+    while (rawName[toolAt] === '_') toolAt += 1;
+    return { server: rawName.slice(0, at), tool: rawName.slice(toolAt) };
+  }
   const mcp = /^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/.exec(rawName);
   return mcp ? { server: mcp[1], tool: mcp[2] } : undefined;
 };

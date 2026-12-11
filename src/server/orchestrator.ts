@@ -20,11 +20,12 @@ const ORCHESTRATOR_FILE = 'orchestrator.json';
 /** Its folder in the office's own `.droid-office/`: where its session runs, never a checkout. */
 const ORCHESTRATOR_DIR = 'orchestrator';
 /**
- * The building agents' Office MCP tools, by the two names Droid gives a tool of the `droid-office` server
- * (`droid-office___team_hire`, `mcp__droid-office__team_hire`). The Orchestrator calls these without Droid's
- * permission prompt: nobody sits at its terminal to approve a hire. Every other tool keeps its prompt.
+ * The building agents' Office MCP tools under the name Droid tests hook matchers against
+ * (`droid-office__team_hire`, as `droid exec --list-tools` prints it; a regex never sees the
+ * `mcp__` alias). The Orchestrator calls these without Droid's permission prompt: nobody sits at
+ * its terminal to approve a hire. Every other tool keeps its prompt.
  */
-const ORCHESTRATOR_ALLOWED_TOOLS = `^(droid-office___|mcp__droid-office__)(${[...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS].join('|')})$`;
+const ORCHESTRATOR_ALLOWED_TOOLS = `^droid-office__(${[...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS].join('|')})$`;
 const ALLOWED = 'The Orchestrator works through the Office MCP: its own tools there need no approval.';
 
 /** One open floor, as the Orchestrator's team spans them. */

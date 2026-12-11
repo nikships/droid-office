@@ -328,10 +328,8 @@ object ThreadView {
 
     private fun toolLeaf(raw: String?): String {
         val name = raw.orEmpty()
-        val afterTriple = name.substringAfterLast("___", name)
-        val afterMcp = if (afterTriple.startsWith("mcp__")) {
-            afterTriple.split("__").drop(2).joinToString("__").ifEmpty { afterTriple }
-        } else afterTriple
+        val mcp = Regex("^mcp__[^_]+(?:_[^_]+)*?__(.+)$").find(name)
+        val afterMcp = mcp?.groupValues?.get(1) ?: name.split(Regex("__+")).lastOrNull() ?: name
         return afterMcp.split('.', ':', '/').lastOrNull().orEmpty().lowercase()
     }
 

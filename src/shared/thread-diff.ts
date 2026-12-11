@@ -50,10 +50,10 @@ export function threadShortPath(path: string): string {
   return parts.length > 3 ? `…/${parts.slice(-3).join('/')}` : short;
 }
 
-/** Normalizes MCP and provider-prefixed tool names (`droid-office___team_hire`, `mcp__x__y`, `functions.Execute`) to their lowercase leaf. */
+/** Normalizes MCP and provider-prefixed tool names (`droid-office__team_hire`, `mcp__x__y`, `functions.Execute`) to their lowercase leaf. */
 export function toolLeaf(name = ''): string {
-  const afterTriple = name.split('___').at(-1) ?? name;
-  const afterMcp = afterTriple.startsWith('mcp__') ? afterTriple.split('__').slice(2).join('__') || afterTriple : afterTriple;
+  const mcp = /^mcp__[^_]+(?:_[^_]+)*?__(.+)$/.exec(name);
+  const afterMcp = mcp ? mcp[1] : (name.split(/__+/).at(-1) ?? name);
   return (afterMcp.split(/[.:/]/).at(-1) ?? '').toLowerCase();
 }
 

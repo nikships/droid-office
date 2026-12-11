@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { anchorSnippetLine, editedFilePaths, extractThreadChanges, looksGeneratedPath, MAX_WIRE_DIFF_LINES, threadDeliverable } from '../src/shared/thread-diff.js';
+import { anchorSnippetLine, editedFilePaths, extractThreadChanges, looksGeneratedPath, MAX_WIRE_DIFF_LINES, threadDeliverable, toolLeaf } from '../src/shared/thread-diff.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 
 const toolEntry = (name: string, input: unknown, extra: Partial<ThreadEntry> = {}): ThreadEntry => ({
@@ -12,6 +12,20 @@ const toolEntry = (name: string, input: unknown, extra: Partial<ThreadEntry> = {
   input: typeof input === 'string' ? input : JSON.stringify(input),
   output: 'Done',
   ...extra,
+});
+
+test('toolLeaf takes the tool part of the names Droid prints today', () => {
+  for (const [name, leaf] of [
+    ['droid-office__team_hire', 'team_hire'],
+    ['memory__recall', 'recall'],
+    ['linear__create_issue', 'create_issue'],
+    ['mcp__droid-office__team_hire', 'team_hire'],
+    ['mcp__memory__save_memory', 'save_memory'],
+    ['Execute', 'execute'],
+    ['functions.Execute', 'execute'],
+  ] as const) {
+    assert.equal(toolLeaf(name), leaf, name);
+  }
 });
 
 test('looksGeneratedPath flags lockfiles, minified bundles, snapshots and dist outputs only', () => {

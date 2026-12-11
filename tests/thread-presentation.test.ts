@@ -19,6 +19,19 @@ const actionsOf = (row: ThreadRow | undefined) => (row?.kind === 'activity' ? ro
 /** The cancellations an activity's status line counts, which both clients show. */
 const cancelledOf = (row: ThreadRow | undefined) => Number((row?.kind === 'activity' && /(\d+) cancelled/.exec(row.status ?? '')?.[1]) || 0);
 const text = (id: string, role: 'user' | 'assistant' = 'assistant'): ThreadEntry => ({ id, seq: 0, role, kind: 'text', text: 'The release is published.' });
+
+test('current MCP names present as the server tool they are', () => {
+  for (const name of ['droid-office__team_hire', 'droid-office___team_hire']) {
+    const rows = presentThread([tool('t1', name, { task: 'Ship it' })], false);
+    const action = actionsOf(rows[0])[0];
+    assert.equal(action?.title, 'Ran a subagent', name);
+    assert.equal(action?.category, 'delegate', name);
+  }
+  for (const name of ['memory__recall', 'memory___recall']) {
+    const rows = presentThread([tool('t1', name, { query: 'hooks' })], false);
+    assert.equal(actionsOf(rows[0])[0]?.category, 'memory', name);
+  }
+});
 const capturedEntries = (name: string): ThreadEntry[] =>
   JSON.parse(readFileSync(new URL('../android/core/src/androidHostTest/resources/thread-presentation-golden.json', import.meta.url), 'utf8')).cases.find((example: { name: string }) => example.name === name).entries;
 const capturedCrash = () => capturedEntries('unit_real_crash_wrapper_flushed_by_a_later_stop');

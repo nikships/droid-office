@@ -327,8 +327,7 @@ test('the Orchestrator approves only Office MCP tools; its shell, edits and othe
   assert.equal(said.hookSpecificOutput.hookEventName, 'PreToolUse');
   const approved = new RegExp(allow.matcher);
   for (const tool of [...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS]) {
-    assert.match(`droid-office___${tool}`, approved, 'the name Droid sends today');
-    assert.match(`mcp__droid-office__${tool}`, approved, 'and the one its hooks reference documents');
+    assert.match(`droid-office__${tool}`, approved, 'the name Droid prints and tests matchers against');
   }
   for (const gated of [
     'Execute',
@@ -338,13 +337,14 @@ test('the Orchestrator approves only Office MCP tools; its shell, edits and othe
     'ApplyPatch',
     'Task',
     'mcp__github__create_issue',
-    'droidproxy___run',
+    'droidproxy__run',
     // The office's own tools a building agent has no use of, and names that only start or end like one of its own.
-    'droid-office___visit_message',
-    'droid-office___team_hire_anything',
-    'droid-office___other___team_hire',
+    'droid-office__visit_message',
+    'droid-office__team_hire_anything',
+    'droid-office__other__team_hire',
     'mcp__droid-office__other__team_hire',
-    'x-droid-office___team_hire',
+    'x-droid-office__team_hire',
+    'droid-office___team_hire',
   ]) {
     assert.doesNotMatch(gated, approved, `${gated} keeps its own permission prompt`);
   }
