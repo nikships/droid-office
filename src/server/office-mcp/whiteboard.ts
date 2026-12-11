@@ -12,6 +12,7 @@ import { readBoard, workerAuthor } from '../whiteboard-agent.js';
 import { cardFolder, ensureCardFolder } from '../whiteboard/card-files.js';
 import { checkFileSource, inlineRefusal, sourceFields, type CheckedSource } from '../whiteboard/file-source.js';
 import { cardDeepLink, enrichWhiteboardRead, floorDeepLink, mcpDeepLinkBase } from './deep-links.js';
+import { initCard } from './whiteboard-init.js';
 import { floorArg } from './team-events.js';
 import { formatRead, printable } from './whiteboard-format.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
@@ -315,16 +316,19 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_card',
       description:
-        'Create, retitle, remove, show or check out a card. Create from a file you wrote (source: {path}, normally in your card folder: Markdown, HTML, an image, a video, or a folder with entry) or a blank canvas (source: {canvas: true}); the card follows the file live, so edit the file to change it. The title comes from the Markdown H1 or the file name when omitted. Update changes the title only. Checkout gives you an editable file for a card that has none (unlinked, a broken link, or another worker’s; pass takeover: true for an active worker’s). Pass show: true on create/update to select it on the 3D wall; action: "show" with grid: true selects the grid.',
+        'Create, retitle, remove, show, check out or init a card. Create from a file you wrote (source: {path}, normally in your card folder: Markdown, HTML, an image, a video, or a folder with entry) or a blank canvas (source: {canvas: true}); the card follows the file live, so edit the file to change it. The title comes from the Markdown H1 or the file name when omitted. Update changes the title only. Checkout gives you an editable file for a card that has none (unlinked, a broken link, or another worker’s; pass takeover: true for an active worker’s). Init starts a card from a template in your card folder: template "app" (a React app the office builds after every save; for interactive tools a document can’t hold) or "markdown". Pass show: true on create/update to select it on the 3D wall; action: "show" with grid: true selects the grid.',
       inputSchema: z.object({
         floor: floorArg,
-        action: z.enum(['create', 'update', 'remove', 'show', 'checkout']),
+        action: z.enum(['create', 'update', 'remove', 'show', 'checkout', 'init']),
         card: z.string().optional().describe('Card id (optional on create).'),
         title: z.string().optional(),
         source: source.optional().describe('Create only: {path, entry?, caption?, poster?, theme?} for a file or folder, or {canvas: true}.'),
         show: z.boolean().optional().describe('With create/update: select this card on the 3D wall in the same batch.'),
         grid: z.boolean().optional().describe('Show only: true selects the card grid (omit card).'),
         takeover: z.boolean().optional().describe('Checkout only: take over a card another active worker’s file still drives.'),
+        template: z.enum(['app', 'markdown']).optional().describe('Init only: "app" copies a Vite, React and TypeScript app into your card folder and rebuilds the card after every save; "markdown" writes a Markdown file and links it.'),
+        name: z.string().optional().describe('Init only: the folder or file name (default: a slug of the title).'),
+        present: z.boolean().optional().describe('Init only: open the app beside the owner after its first good build.'),
       }),
       annotations: { openWorldHint: false },
     },
@@ -334,9 +338,12 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (typeof floor === 'string') return officeError(floor);
       const linkBase = mcpDeepLinkBase(deps);
       const apply = (ops: Record<string, unknown>[], extra: Record<string, unknown> = {}, base = linkBase) => applyOnFloor(floor, caller, ops, extra, base);
-      const card = args.card ?? (args.action === 'create' ? newId('c') : undefined);
+      const card = args.card ?? (args.action === 'create' || args.action === 'init' ? newId('c') : undefined);
       const cwd = caller.cwd ?? floor.dir;
       const ssh = !!caller.worker.ssh;
+      if (args.action === 'init' && card) {
+        return initCard({ ...args, card }, { floor, caller, cwd, apply, deepLink: (id) => cardDeepLink(id, floor.id, linkBase), queuePresent: deps.queuePresent });
+      }
       if (args.action === 'show') {
         if (args.grid && card) return officeError('Choose a card or grid:true, not both.');
         return apply([{ op: 'show', selection: card ? { kind: 'card', id: card } : { kind: 'grid' } }], card ? { card, shown: true } : { deepLink: floorDeepLink(floor.id, linkBase) });

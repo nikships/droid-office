@@ -85,6 +85,8 @@ export interface OfficeMcpDeps {
   wakeFilter?: WakeGate;
   /** Optional override for the per-call server hold cap in team_wait (ms); defaults to WAIT_HOLD_MAX_SEC * 1000. */
   waitHoldMaxMs?: number;
+  /** Presents a card beside the owner after its first good build (an app card from whiteboard_card init). */
+  queuePresent?(floor: { id: string; name: string }, card: string, caller: { id: string; name: string; color: string }): void;
 }
 
 export interface OfficeMcpCaller {

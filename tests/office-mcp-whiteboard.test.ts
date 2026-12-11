@@ -9,11 +9,13 @@ import path from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import Ajv from 'ajv';
 import { Answers } from '../src/server/answers.js';
-import { closedUnionAt, createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpFloor } from '../src/server/office-mcp/index.js';
+import { closedUnionAt, createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpDeps, type OfficeMcpFloor } from '../src/server/office-mcp/index.js';
 import { Team, type TeamWorkers } from '../src/server/team.js';
 import { Visits } from '../src/server/visits.js';
 import { WhiteboardStore, type CardRenders, type PinnedCard, type RenderImage, type RenderOutcome, type WhiteboardRenderer } from '../src/server/whiteboard.js';
 import type { RemoteOffice } from '../src/server/remote-office.js';
+import type { AppBuildOptions } from '../src/server/whiteboard-apps.js';
+import { stubTemplate } from './helpers/app-stub.js';
 import { SUBAGENT_DEFAULTS, type WorkerInfo } from '../src/shared/protocol.js';
 import { OWNER, OWNER_AUTHOR, findCard, readPoint, type Op } from '../src/shared/whiteboard.js';
 import { buttonAuthor } from '../src/shared/whiteboard-ping.js';
@@ -53,7 +55,7 @@ class Renderer implements WhiteboardRenderer {
   stop() {}
 }
 
-async function rig(t: { after(fn: () => void | Promise<void>): void }, building = false) {
+async function rig(t: { after(fn: () => void | Promise<void>): void }, building = false, opts: { apps?: AppBuildOptions; queuePresent?: OfficeMcpDeps['queuePresent'] } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'office-mcp-whiteboard-'));
   const cwd = path.join(dir, '.droid-office', 'worktrees', 'sub');
   mkdirSync(cwd, { recursive: true });
@@ -90,7 +92,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, building 
   const team = new Team(workers, { dataDir: dir, dir, git: true, settings: () => settings, toast() {} });
   const visits = new Visits({ ...workers, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, emit() {} });
   const renderer = new Renderer();
-  const store = new WhiteboardStore(dir, { renderer, readers: () => [OWNER, ...people.map((person) => person.id)] });
+  const store = new WhiteboardStore(dir, { renderer, readers: () => [OWNER, ...people.map((person) => person.id)], ...(opts.apps ? { apps: opts.apps } : {}) });
   store.start();
   const floor: OfficeMcpFloor = { id: 'floor', name: 'Main', dir, workers, team, visits, whiteboard: store };
   const otherDir = path.join(dir, 'other');
@@ -109,6 +111,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, building 
     floor: (id) => (workers.get(id) ? floor : undefined),
     remote,
     orchestrator: building ? { cwd, authenticate: (id, token) => (id === 'orchestrator' && token === 'token-orchestrator' ? orchestrator : undefined) } : undefined,
+    queuePresent: opts.queuePresent,
   });
   let disconnected: (() => void) | undefined;
   const http = createServer((req, res) => {
@@ -166,7 +169,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, building 
     assert.equal(result.kind, 'ack', JSON.stringify(result));
   };
   const url = new URL(`http://127.0.0.1:${(http.address() as AddressInfo).port}${OFFICE_MCP_PATH}`);
-  return { dir, cwd, url, disconnect, client, connect, call, ok, card, owner, store, otherStore, floors, renderer };
+  return { dir, cwd, url, disconnect, client, connect, call, ok, card, owner, store, otherStore, floors, renderer, people };
 }
 
 const textOf = (result: { content: unknown }) =>
@@ -654,4 +657,78 @@ test('invalid atomic batches and uncertain commit failures report what to do wit
   assert.match(textOf(uncertain), /Read the current state before retrying/);
   assert.doesNotMatch(textOf(uncertain), /Nothing was changed|private failure/);
   assert.equal(findCard(r.store.board, card)!.title, 'Committed');
+});
+
+test('init app: copies the template into the card folder, returns at once with the folder and files, builds, and a present waits for the first build', async (t) => {
+  const presents: [{ id: string; name: string }, string, { id: string }][] = [];
+  const root = mkdtempSync(path.join(tmpdir(), 'office-mcp-init-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stub = stubTemplate(root);
+  const r = await rig(t, false, { apps: { templateDir: () => stub.dir, toolchain: stub.toolchain, debounceMs: 20 }, queuePresent: (floor, card, caller) => void presents.push([floor, card, caller]) });
+  const out = await r.ok('whiteboard_card', { action: 'init', template: 'app', title: 'Little planner', present: true });
+  const card = out.card as string;
+  const dir = path.join(r.cwd, '.droid-office', 'cards', 'sub', 'little-planner');
+  assert.equal(out.dir, dir);
+  assert.equal(out.build, 'installing');
+  assert.equal(out.present, 'pending');
+  assert.ok((out.files as string[]).includes(path.join(dir, 'src', 'App.tsx')));
+  assert.ok(existsSync(path.join(dir, 'package.json')));
+  assert.deepEqual(
+    presents.map(([floor, id, caller]) => [floor.id, id, caller.id]),
+    [['floor', card, 'sub']],
+  );
+  const app = () => findCard(r.store.board, card)!.link!.app!;
+  for (let i = 0; app().build?.state !== 'ok'; i++) {
+    assert.ok(i < 500, 'the first build');
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  assert.equal(findCard(r.store.board, card)!.content?.format, 'app');
+  const again = await r.ok('whiteboard_card', { action: 'init', template: 'app', title: 'Little planner' });
+  assert.equal(again.dir, `${dir}-2`, 'never overwrites');
+  assert.equal(again.present, undefined);
+  await r.store.apps.idle();
+});
+
+test('init refuses SSH workers and app cards while builds are off or npm is missing, but a Markdown init still works; a folder with package.json made by create stays a plain card', async (t) => {
+  let on = false;
+  const r = await rig(t, false, { apps: { enabled: () => on, toolchain: async () => ({ ok: false, reason: "The office can't find `npm`. Install Node.js." }) } });
+  const off = await r.call('whiteboard_card', { action: 'init', template: 'app', title: 'Nope' });
+  assert.equal(off.isError, true);
+  assert.match(textOf(off), /App cards are off/);
+  on = true;
+  const noNpm = await r.call('whiteboard_card', { action: 'init', template: 'app', title: 'Nope' });
+  assert.equal(noNpm.isError, true);
+  assert.match(textOf(noNpm), /can't find `npm`/);
+  on = false;
+  const md = await r.ok('whiteboard_card', { action: 'init', template: 'markdown', title: 'Field notes' });
+  const file = path.join(r.cwd, '.droid-office', 'cards', 'sub', 'field-notes.md');
+  assert.equal(md.path, file);
+  assert.match(readFileSync(file, 'utf8'), /^---\ntheme: dark\n---\n\n# Field notes\n/);
+  const mdCard = findCard(r.store.board, md.card as string)!;
+  assert.equal(mdCard.link?.path, file);
+  assert.equal(mdCard.content?.format, 'markdown');
+  assert.equal(mdCard.title, 'Field notes');
+  const missing = await r.call('whiteboard_card', { action: 'init', title: 'No template' });
+  assert.match(textOf(missing), /template: "app"/);
+
+  const site = path.join(r.cwd, '.droid-office', 'cards', 'sub', 'site');
+  mkdirSync(site, { recursive: true });
+  writeFileSync(path.join(site, 'package.json'), JSON.stringify({ scripts: { build: 'echo built > built.txt' } }));
+  writeFileSync(path.join(site, 'index.html'), '<p>Site</p>');
+  on = true;
+  const plain = await r.ok('whiteboard_card', { action: 'create', source: { path: site } });
+  const linked = findCard(r.store.board, plain.card as string)!;
+  assert.equal(linked.link?.dir, true);
+  assert.equal(linked.link?.app, undefined, 'create never makes an app card');
+  await new Promise((done) => setTimeout(done, 400));
+  await r.store.apps.idle();
+  assert.ok(!existsSync(path.join(site, 'built.txt')), 'its build never runs');
+
+  r.people.push({ ...r.people[1], id: 'remote', name: 'Remote', ssh: { computerId: 'computer-1', computerName: 'orb', cwd: '/remote/checkout' } });
+  const remote = await r.connect('remote');
+  for (const template of ['app', 'markdown']) {
+    const out = await remote.callTool({ name: 'whiteboard_card', arguments: { action: 'init', template, title: 'Remote' } });
+    assert.equal(out.isError, true);
+    assert.match(textOf(out), /SSH workers can’t start template cards/);
+  }
 });
