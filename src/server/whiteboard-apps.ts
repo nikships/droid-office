@@ -4,7 +4,8 @@
 //
 // In the app folder:
 //   .office-installed     sha256 of package-lock.json when the office's last `npm ci` closed with 0
-//   .office-build/<n>/    job <n>'s build output, loaded and deleted when it's published
+//   .office-build/<id>/   one build's output, under a name no other run uses; the folder is
+//                         emptied before each build and the output deleted once it's read
 //
 // A build runs the folder's own `npm run build` with the office's environment, as the owner's user:
 // the same access the worker has in its own terminal.
@@ -31,6 +32,8 @@ export const APP_OUT_DIR = '.office-build';
 export const APP_MARKER = '.office-installed';
 /** What `init` names as the files to edit. */
 export const APP_FILES = ['src/App.tsx', 'src/app.css', 'src/whiteboard.ts', 'index.html', 'AGENTS.md'];
+/** How long a finished job's leader waits for children still holding its output before they're killed. */
+export const APP_STRAY_GRACE_MS = 2000;
 const TOOLCHAIN_TTL_MS = 30_000;
 const OUTPUT_KEEP = 64 * 1024;
 
@@ -177,15 +180,18 @@ export async function findToolchain(templateDir: string, resolve: (cmd: string) 
  */
 export function appSignature(dir: string): string {
   const h = createHash('sha256');
+  // Folders are walked once each by identity, so a symlink loop ends without a depth limit.
+  const walked = new Set<string>();
   const stat = (f: string) => {
     try {
       const s = statSync(f, { bigint: true });
-      return `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}:${s.isDirectory() ? 'd' : 'f'}`;
+      return { text: `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}:${s.isDirectory() ? 'd' : 'f'}`, dir: s.isDirectory() ? `${s.dev}:${s.ino}` : undefined };
     } catch {
-      return '-';
+      return { text: '-', dir: undefined };
     }
   };
-  let count = 0;
+  const root = stat(dir).dir;
+  if (root) walked.add(root);
   const walk = (d: string, depth: number) => {
     let names: string[];
     try {
@@ -199,8 +205,11 @@ export function appSignature(dir: string): string {
       if ((n.startsWith('.') && !env) || n === 'node_modules' || (depth === 0 && n === 'dist')) continue;
       const f = path.join(d, n);
       const s = stat(f);
-      h.update(`${f}:${s}|`);
-      if (s.endsWith(':d') && depth < 12 && ++count < 5000) walk(f, depth + 1);
+      h.update(`${f}:${s.text}|`);
+      if (s.dir && !walked.has(s.dir)) {
+        walked.add(s.dir);
+        walk(f, depth + 1);
+      }
     }
   };
   walk(dir, 0);
@@ -215,9 +224,58 @@ function sha256File(file: string): string | undefined {
   }
 }
 
-/** Whether npm's record of the installed tree (`node_modules/.package-lock.json`) matches `package-lock.json`. */
+interface LockEntry {
+  version?: string;
+  integrity?: string;
+  link?: boolean;
+  optional?: boolean;
+  devOptional?: boolean;
+  os?: unknown;
+  cpu?: unknown;
+  libc?: unknown;
+}
+
+/** npm's `os`/`cpu`/`libc` rule: a value passes unless it's excluded with `!value` or missing from a list of allowed values. */
+function allows(list: unknown, value: string | undefined): boolean {
+  if (!Array.isArray(list)) return true;
+  const values = list.filter((v): v is string => typeof v === 'string');
+  if (value !== undefined && values.includes(`!${value}`)) return false;
+  const only = values.filter((v) => !v.startsWith('!'));
+  return !only.length || (value !== undefined && only.includes(value));
+}
+
+let libcFamily: string | undefined | null = null;
+function libc(): string | undefined {
+  if (libcFamily === null) {
+    const header = process.platform === 'linux' ? (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header : undefined;
+    libcFamily = process.platform !== 'linux' ? undefined : header?.glibcVersionRuntime ? 'glibc' : 'musl';
+  }
+  return libcFamily;
+}
+
+/** Whether npm installs a package with these `os`, `cpu` and `libc` fields on this machine (libc only means Linux). */
+function forThisMachine(p: LockEntry): boolean {
+  if (!allows(p.os, process.platform) || !allows(p.cpu, process.arch)) return false;
+  if (p.libc === undefined) return true;
+  return process.platform === 'linux' && allows(p.libc, libc());
+}
+
+function installedVersion(dir: string, key: string): string | undefined {
+  try {
+    const v = (JSON.parse(readFileSync(path.join(dir, key, 'package.json'), 'utf8')) as { version?: unknown }).version;
+    return typeof v === 'string' ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the installed tree is the one `package-lock.json` locks: npm's record of it
+ * (`node_modules/.package-lock.json`) and each installed package's own version agree with the lock.
+ * Optional packages for other platforms (esbuild's and Rollup's binaries) aren't expected.
+ */
 export function installedTreeMatches(dir: string): boolean {
-  type Lock = { packages?: Record<string, { version?: string; integrity?: string; resolved?: string }> };
+  type Lock = { packages?: Record<string, LockEntry> };
   let lock: Lock;
   let tree: Lock;
   try {
@@ -226,13 +284,16 @@ export function installedTreeMatches(dir: string): boolean {
   } catch {
     return false;
   }
-  const want = Object.entries(lock.packages ?? {}).filter(([k]) => k !== '');
   const have = tree.packages ?? {};
-  if (want.length !== Object.keys(have).length) return false;
-  return want.every(([k, p]) => {
+  const want = new Set<string>();
+  for (const [k, p] of Object.entries(lock.packages ?? {})) {
+    if (k === '' || ((p.optional || p.devOptional) && !forThisMachine(p))) continue;
+    want.add(k);
     const t = have[k];
-    return !!t && t.version === p.version && (!t.integrity || !p.integrity || t.integrity === p.integrity);
-  });
+    if (!t || t.version !== p.version || (t.integrity && p.integrity && t.integrity !== p.integrity)) return false;
+    if (!p.link && k.includes('node_modules/') && installedVersion(dir, k) !== p.version) return false;
+  }
+  return Object.keys(have).every((k) => want.has(k));
 }
 
 /**
@@ -285,8 +346,12 @@ interface RunResult {
   error?: string;
 }
 
-/** Runs one command in its own process group (killed as a group), with no shell. */
-function runGroup(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, onChild: (child: ChildProcess) => void): Promise<RunResult> {
+/**
+ * Runs one command in its own process group, with no shell. `onKill` gets what kills the group until
+ * the job closes. Once the leader exits, children still holding its output get APP_STRAY_GRACE_MS
+ * before the group is killed; the result is still the leader's.
+ */
+function runGroup(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, onKill: (kill: () => void) => void): Promise<RunResult> {
   return new Promise((resolve) => {
     let output = '';
     let timedOut = false;
@@ -301,25 +366,36 @@ function runGroup(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessE
       resolve({ code: null, signal: null, timedOut, output, error: (e as Error).message });
       return;
     }
-    onChild(child);
+    let closed = false;
+    const kill = () => {
+      if (!closed) killGroup(child);
+    };
+    onKill(kill);
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child);
+      kill();
     }, timeoutMs);
     timer.unref?.();
+    let grace: NodeJS.Timeout | undefined;
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     let spawnError: string | undefined;
     child.on('error', (e) => (spawnError = e.message));
+    child.on('exit', () => {
+      grace = setTimeout(kill, APP_STRAY_GRACE_MS);
+      grace.unref?.();
+    });
     child.on('close', (code, signal) => {
+      closed = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       resolve({ code, signal, timedOut, output, ...(spawnError ? { error: spawnError } : {}) });
     });
   });
 }
 
+/** Kills a job's process group, which outlives its leader while any child is left. */
 export function killGroup(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null) return;
   try {
     if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
     else child.kill('SIGKILL');
@@ -388,7 +464,8 @@ export interface AppBuildOptions {
 interface Job {
   gen: number;
   cancelled: boolean;
-  child?: ChildProcess;
+  /** Kills the running install's or build's process group. */
+  kill?: () => void;
 }
 
 interface Slot {
@@ -436,7 +513,10 @@ export function freePath(folder: string, name: string, ext = ''): string {
   }
 }
 
-/** The Markdown `init` template: an H1, frontmatter and a commented `wb-actions` example. */
+/**
+ * The Markdown `init` template: frontmatter, an H1, a hidden comment (a link reference definition,
+ * which renders nothing) and a `wb-actions` fence with one button.
+ */
 export function markdownTemplate(title: string): string {
   const fence = '```';
   return `---
@@ -447,16 +527,11 @@ theme: dark
 
 Write here. Every save updates the card.
 
-<!--
-Buttons that tell you when the owner presses them:
+[//]: # "Hidden note: the wb-actions fence below is a button that pings you when the owner presses it. Change its label and ping, add more objects to the list, or remove the fence."
 
 ${fence}wb-actions
-- action: approve
-  label: Approve
-  ping: Approved
-  primary: true
+[{ "action": "approve", "label": "Approve", "ping": "Approved", "primary": true }]
 ${fence}
--->
 `;
 }
 
@@ -594,7 +669,7 @@ export class AppBuilds {
     clearTimeout(s.timer);
     s.timer = setTimeout(() => {
       s.timer = undefined;
-      this.track(this.settle(cardId, s));
+      this.track(this.settle(cardId, s).catch((e: unknown) => this.crashed(cardId, s, e)));
     }, delay);
     s.timer.unref?.();
   }
@@ -602,6 +677,19 @@ export class AppBuilds {
   private track(p: Promise<void>) {
     this.pending.add(p);
     void p.finally(() => this.pending.delete(p));
+  }
+
+  /** A job threw (file I/O or a board commit): the card shows it failed if it still can, and nothing is rethrown. */
+  private crashed(cardId: string, s: Slot, e: unknown): void {
+    const why = `The office couldn't finish this job: ${e instanceof Error ? e.message : String(e)}`;
+    console.error(`droid-office: app card ${cardId}: ${why}`);
+    if (this.stopped || this.slots.get(cardId) !== s) return;
+    try {
+      const link = this.appLink(cardId);
+      if (link && link.path === s.path && authorKey(link.author) === s.author) this.fail(cardId, s, link, !link.app?.builtSig, why);
+    } catch (e2) {
+      console.error(`droid-office: app card ${cardId} couldn't be marked failed: ${e2 instanceof Error ? e2.message : String(e2)}`);
+    }
   }
 
   private async settle(cardId: string, s: Slot): Promise<void> {
@@ -677,26 +765,28 @@ export class AppBuilds {
       if (link.app?.build?.state !== 'installing') this.setBuild(cardId, link, 'installing', undefined, { status: 'ok', reason: undefined });
       rmSync(path.join(dir, APP_MARKER), { force: true });
       const lock = sha256File(path.join(dir, 'package-lock.json'));
-      const r = await runGroup(npm, ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], dir, env, this.opts.installTimeoutMs ?? APP_INSTALL_TIMEOUT_MS, (c) => (job.child = c));
-      job.child = undefined;
+      const r = await runGroup(npm, ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], dir, env, this.opts.installTimeoutMs ?? APP_INSTALL_TIMEOUT_MS, (kill) => (job.kill = kill));
+      job.kill = undefined;
       link = this.live(cardId, s, job);
       if (!link) return;
-      if (r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm ci', r, this.opts.installTimeoutMs ?? APP_INSTALL_TIMEOUT_MS), r.output);
+      if (r.timedOut || r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm ci', r, this.opts.installTimeoutMs ?? APP_INSTALL_TIMEOUT_MS), r.output);
       if (lock) writeFileSync(path.join(dir, APP_MARKER), lock);
     }
     link = this.live(cardId, s, job);
     if (!link) return;
     this.setBuild(cardId, link, 'building', undefined, { status: 'ok', reason: undefined });
-    const rel = path.join(APP_OUT_DIR, String(job.gen));
+    // A name no earlier run used, in a folder cleared of what interrupted runs left, so only this build's output can be published.
+    const rel = path.join(APP_OUT_DIR, `${job.gen}-${randomBytes(6).toString('hex')}`);
     const out = path.join(dir, rel);
+    rmSync(path.join(dir, APP_OUT_DIR), { recursive: true, force: true });
     try {
-      const r = await runGroup(npm, ['run', 'build', '--', '--outDir', rel, '--emptyOutDir'], dir, env, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS, (c) => (job.child = c));
-      job.child = undefined;
+      const r = await runGroup(npm, ['run', 'build', '--', '--outDir', rel, '--emptyOutDir'], dir, env, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS, (kill) => (job.kill = kill));
+      job.kill = undefined;
       // Publishing happens here, in the close handler's continuation, before this slot's next job.
       link = this.live(cardId, s, job);
       if (!link) return;
       if (!this.enabled) return;
-      if (r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm run build', r, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS), r.output);
+      if (r.timedOut || r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm run build', r, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS), r.output);
       if (!hasFiles(out)) return this.fail(cardId, s, link, first, `The build exited 0 but wrote nothing to ${rel}: the \`build\` script must end in \`vite build\` (the office appends --outDir).`, r.output);
       let loaded: ReturnType<typeof loadPackage>;
       try {
@@ -744,16 +834,18 @@ export class AppBuilds {
     clearTimeout(s.timer);
     if (s.job) {
       s.job.cancelled = true;
-      if (s.job.child) killGroup(s.job.child);
+      s.job.kill?.();
     }
     this.slots.delete(cardId);
   }
 
-  /** After a commit: cards that are gone, or no longer the same app link, lose their jobs. */
+  /** After a commit: cards that are gone, or no longer the same app link, lose their jobs; a card relinked to another app link (a takeover) builds afresh for it. */
   sync(): void {
     for (const [id, s] of this.slots) {
       const link = this.appLink(id);
-      if (!link || link.path !== s.path || authorKey(link.author) !== s.author) this.cancel(id);
+      if (link && link.path === s.path && authorKey(link.author) === s.author) continue;
+      this.cancel(id);
+      if (link) this.changed(id, true);
     }
   }
 
