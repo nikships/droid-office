@@ -10,11 +10,14 @@ type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey
   code?: string;
 };
 
-export const WORKSPACE_KEY_HINTS: [string, string][] = [
+/** macOS hands ⌘` to the app's menu, never to the page, so only the Mac app adds it, as a Window menu accelerator. */
+export const autoLayoutKey = (nativeCompanion: boolean) => (nativeCompanion ? '⌘ 9 / ⌘ `' : '⌘ 9');
+
+export const workspaceKeyHints = (nativeCompanion: boolean): [string, string][] => [
   ['⌘ K', 'floors'],
   ['⇧ ⌘ 1–0', 'jump to floor'],
   ['⌘ 1–8', 'layout'],
-  ['⌘ 9', 'auto layout'],
+  [autoLayoutKey(nativeCompanion), 'auto layout'],
   ['⌘ ↵', 'maximize / restore'],
   ['⌘ ← →', 'panes'],
   ['⌘ ↑ ↓', 'workers'],
@@ -23,6 +26,13 @@ export const WORKSPACE_KEY_HINTS: [string, string][] = [
   ['⌘ \\', 'sidebar'],
   ['⌘ ,', 'settings'],
   ['⌘ O', 'Orchestrator'],
+  ...(nativeCompanion
+    ? ([
+        ['⌘ − +', 'step floor'],
+        ['⌘ W', 'close pane'],
+        ['⇧ ⌘ W', 'send home'],
+      ] as [string, string][])
+    : []),
 ];
 
 function shiftedFloorIndex(e: ShortcutEvent): number | undefined {

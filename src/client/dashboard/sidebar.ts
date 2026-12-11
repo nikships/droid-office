@@ -2,7 +2,7 @@ import type { WorkerInfo } from '../../shared/protocol';
 import { ROOF } from '../../shared/rooftop';
 import { createMissionRoster } from '../dashboard-mission';
 import { createWorkerRoster } from '../dashboard-roster';
-import { sideStep, WORKSPACE_KEY_HINTS } from '../dashboard-shortcuts';
+import { sideStep, workspaceKeyHints } from '../dashboard-shortcuts';
 import { createWorkerMenu } from '../dashboard-worker-menu';
 import { boardPaneAllowed, paneOf } from '../dashboard-workspace';
 import { store } from '../state';
@@ -107,7 +107,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
       'details.dash-keys-fold',
       { open: read(KEYS_KEY) === 'open' },
       h('summary', {}, 'Keyboard shortcuts', h('span.wt-chevron', { 'aria-hidden': 'true' }, icon('chevron', 12))),
-      h('div.dash-keys', { 'aria-hidden': 'true' }, ...keyHints(nativeCompanion ? [...WORKSPACE_KEY_HINTS, ['⌘ − +', 'step floor'], ['⌘ W', 'close pane'], ['⇧ ⌘ W', 'send home']] : WORKSPACE_KEY_HINTS)),
+      h('div.dash-keys', { 'aria-hidden': 'true' }, ...keyHints(workspaceKeyHints(nativeCompanion))),
     ) as HTMLDetailsElement;
     fold.addEventListener('toggle', () => remember(KEYS_KEY, fold.open ? 'open' : ''));
     return fold;

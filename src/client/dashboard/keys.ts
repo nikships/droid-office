@@ -33,7 +33,17 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
   const { sendHome, openBoard, showSettings } = dialogs;
   const { showQuiet } = floorNav;
   const { showLayouts } = layoutMenu;
+  function selectAuto() {
+    const { ws } = workspace;
+    autoLayout(ws, ordered());
+    changed();
+    panes[ws.focused]?.focusContent();
+  }
   if (nativeCompanion) {
+    window.addEventListener('droid-office:auto-layout', () => {
+      if (!live() || connection.abilities.worker || showingWorkers() || floorNav.quietOpen || modalOpen() || workerMenu.isOpen()) return;
+      selectAuto();
+    });
     window.addEventListener('droid-office:close-pane', () => {
       const { ws } = workspace;
       if (floorNav.quietOpen) return showQuiet(false, true);
@@ -84,9 +94,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
               panes[ws.focused]?.focusContent();
               break;
             case 'auto':
-              autoLayout(ws, ordered());
-              changed();
-              panes[ws.focused]?.focusContent();
+              selectAuto();
               break;
             case 'maximize':
               toggleMaxPane(ws.focused);

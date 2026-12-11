@@ -31,6 +31,7 @@ test('9 without Command alone stays with the terminal', () => {
 
 test('⌘9 selects Auto beside the manual ⌘1–8 layouts, and passes through while the directory is open', () => {
   assert.deepEqual(workspaceCommand(press('8')), { action: 'layout', mode: 'eight' });
+  assert.deepEqual(workspaceCommand(press('9'), true), { action: 'auto' });
   const ran: WorkspaceCommand[] = [];
   const inWorkspace = press('9');
   assert.equal(
