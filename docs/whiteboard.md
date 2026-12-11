@@ -250,6 +250,26 @@ When a document isn't enough, a worker starts an app card with one call: `whiteb
 - **Freshness:** a `whiteboard_read` with `png: true` is pinned to the read's own snapshot revision and returns MCP image content. A cached image for exactly that snapshot is used. Otherwise the renderer renders that in-memory snapshot, with a timeout, so the image always matches the metadata and state in the same read, even while the card keeps changing. Changes after the snapshot stay unread. If no renderer is available or the render fails, the read says so explicitly, with the reason and the revision and age of the last image it has. It never returns a stale image as current, and it doesn't move the read point.
 - One pipeline makes the wall texture, the grid thumbnails and every PNG an agent reads.
 
+## Presenting
+
+Workers can open a card beside the owner in the web companion without changing the 3D wall selection or stealing keyboard focus.
+
+- **Tool surface:** `whiteboard_card` accepts `present: true` on `create` (and `init`, returning `pending` until the first good build completes) and `action: "present"` for an existing card. Passing `present` with any other action is refused. Presenting never implies `show: true`, and routine file edits update the card in place without re-presenting.
+- **Delivery and status order:** `createWhiteboardPresenter` (`src/server/server-runtime/whiteboard-present.ts`) sends transient `{ t: 'whiteboard.present', floor, card, by }` messages only to open owner web companion sockets on the card's floor (never guests, never 3D office sockets, never persisted or replayed). Status order is `off` (`SubagentSettings.presentCards` or web companion switch) → `suppressed` (30 s per card, 10 s per floor across all callers, in memory) → `no_companion` (naming the floor) → `sent`.
+- **Setting:** `SubagentSettings.presentCards` (default `true`) is exposed in Settings → Subagents & visits under Office MCP as **Workers can open cards beside you**. Turning it off clears any pending presents.
+- **Companion placement:** `presentSlot(ws, slotId, ctx)` (`src/client/dashboard-workspace.ts`) decides placement without mutating `focused`, `maximized` or `auto`:
+  1. Board pane already shows this card → `noop`.
+  2. Blocked (All workers view, a modal, or full screen) → `notice`.
+  3. Another pane is maximized → `notice`.
+  4. Board pane is visible and busy (focused or maximized on another card) → `notice`.
+  5. Board pane is visible on the grid or unfocused → `switch` (with a **Back** notice that restores the previous view).
+  6. A visible pane is empty and unfocused → `place`.
+  7. Fewer than 8 panes and the last of the 8 slots is free → `grow` (hidden parked slots shift right).
+  8. Anything else → `notice`.
+- **Auto layout:** `autoLayout(ws, workers, keep)` reserves a visible Board pane across syncs, reloads and explicit Auto selections unless workers need all 8 panes.
+- **No side effects and engagement gate:** `present(cardId)` opens the card with no `show` op, no focus and no read mark on both the open and live-update paths; the card is marked read on engagement or on a `wheel`/`pan` from the bridge. Presented mounts drop `write`, `saveTyped` and `action` until the first `write` or `action` arrives while `document.activeElement` is that iframe and `navigator.userActivation.isActive` is true (that first message is applied).
+- **Notices, Board button and turned-away cards:** One dashboard action notice shows at a time for 12 s of visible time without taking focus, offering **Open** (opens the Whiteboard window on the card) and **Back** (undoes a switch). The Board pane also offers **Open in Whiteboard**. Cards turned away (via **Back**, dismiss, leaving a presented card, or closing/replacing its pane) are kept in a 20-card per-page LRU list that gets notices only until the owner opens the card themselves. Hidden tabs hold the latest present and decide on `visibilitychange`, rechecking blockers after lazy mount. Guests, watch-only pages, other floors and pages with the setting off ignore presents.
+
 ## Lifetimes
 
 - **Authors** are stored as a snapshot (worker id, name and color) when they act, so a card or comment from a dismissed worker still shows who made it.

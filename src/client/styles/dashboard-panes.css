@@ -82,7 +82,15 @@
 .dash-wb-btn:hover, .dash-wb-btn:focus-visible { opacity: 1; background: rgba(22, 22, 22, .92); border-color: rgba(255, 255, 255, .3); color: #fff; }
 .dash-wb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dash-wb-back { left: var(--space-2); }
+.dash-wb-open { right: calc(var(--space-2) + 28px); }
+.dash-wb-open.solo { right: var(--space-2); }
 .dash-wb-close { right: var(--space-2); }
+.dash-present-notice { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 55; display: flex; align-items: center; gap: var(--space-2); max-width: min(460px, calc(100vw - var(--space-6))); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-window); color: var(--text); font: 400 var(--text-small)/1.35 var(--font-sans); }
+.dash-present-notice[hidden] { display: none; }
+.dash-present-notice-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-present-notice-text b { font-weight: 500; }
+.dash-present-notice-actions { display: inline-flex; align-items: center; gap: var(--space-1); flex-shrink: 0; }
+.dash-present-notice-close { width: 24px; height: 24px; padding: 0; }
 .dash-pane[data-mode=terminal] .dash-pane-body { background: #000; }
 .dash-pane:is([data-mode=thread], [data-mode=empty]) .dash-pane-head { border-bottom-color: transparent; }
 .dash-pane-drop { position: absolute; z-index: 10; inset: calc(44px + var(--space-2)) var(--space-2) var(--space-2); display: grid; place-items: center; border: 1px dashed var(--accent); border-radius: var(--radius-lg); background: rgba(10, 10, 10, .82); opacity: 0; transform: scale(.985); pointer-events: none; transition: opacity .14s var(--ease), transform .14s var(--ease); }

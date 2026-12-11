@@ -56,6 +56,7 @@ export function cleanSettings(raw: unknown, base: SubagentSettings = SUBAGENT_DE
     visits: bool('visits'),
     denyTask: bool('denyTask'),
     appCardBuilds: bool('appCardBuilds'),
+    presentCards: bool('presentCards'),
     maxPerLead: max,
     ...(agent ? { agent } : {}),
     ...(models?.length ? { models: models.map((m) => ({ ...m })) } : {}),

@@ -175,6 +175,7 @@ export const SETTINGS_CARDS = [
   { pane: 'models', title: 'Models shown in pickers', keywords: 'models hide hidden pickers visibility list' },
   { pane: 'subagents', title: 'Office MCP', keywords: 'droid office mcp tools subagents whiteboard cards visits on off' },
   { pane: 'subagents', title: 'Build app cards automatically', keywords: 'app cards build npm vite react whiteboard install automatic on off' },
+  { pane: 'subagents', title: 'Workers can open cards beside you', keywords: 'present whiteboard card companion split pane beside auto open' },
   { pane: 'subagents', title: 'Subagents', keywords: 'subagents hire team lead on off team_hire' },
   { pane: 'subagents', title: 'Team size', keywords: 'team size most subagents per lead max' },
   { pane: 'subagents', title: 'Where subagents work', keywords: 'subagents worktree checkout lead branch' },

@@ -15,9 +15,10 @@ import { cardDeepLink, enrichWhiteboardRead, floorDeepLink, mcpDeepLinkBase } fr
 import { initCard } from './whiteboard-init.js';
 import { floorArg } from './team-events.js';
 import { formatRead, printable } from './whiteboard-format.js';
+import type { PresentResult } from '../server-runtime/whiteboard-present.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Write a card's content to a file in your card folder (office_whoami prints it; git ignores it) and create the card with whiteboard_card source: {path}: Markdown (.md), HTML, an image, a video, or a folder with entry. The card follows its file: to change it, edit the file with your normal tools (a few lines is a small edit) and the card, its marks and the owner's open views update in place, with no Whiteboard call. Markdown sets its theme in frontmatter (theme: light) and buttons in \`\`\`wb-actions fences. Prefer Markdown before hand-writing HTML. For an interactive tool a document can't hold (a planner, a board, drag and drop, a configurator), start an app card with whiteboard_card action: "init", template: "app" instead of writing an HTML page: the office puts a React app in your card folder and rebuilds the card after every save. Load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Use action "checkout" for an editable file of a card that has none. Pass show: true on create/update to display on the 3D wall, and after creating a card, name its title and id in your terminal. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
+export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Write a card's content to a file in your card folder (office_whoami prints it; git ignores it) and create the card with whiteboard_card source: {path}: Markdown (.md), HTML, an image, a video, or a folder with entry. The card follows its file: to change it, edit the file with your normal tools (a few lines is a small edit) and the card, its marks and the owner's open views update in place, with no Whiteboard call. Markdown sets its theme in frontmatter (theme: light) and buttons in \`\`\`wb-actions fences. Prefer Markdown before hand-writing HTML. For an interactive tool a document can't hold (a planner, a board, drag and drop, a configurator), start an app card with whiteboard_card action: "init", template: "app" instead of writing an HTML page: the office puts a React app in your card folder and rebuilds the card after every save. Load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Use action "checkout" for an editable file of a card that has none. Pass show: true on create/update to display on the 3D wall, and after creating a card, name its title and id in your terminal. Pass present: true on create or init (or use action: "present" later) when the owner should look now. Don't present routine updates; editing the file updates the card the owner sees. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
 window.whiteboard API: state.get(path?), state.set([path,]val), state.merge([path,]obj), state.del(path), on('state'|'ready'|'mode'|'seek',fn), action(name,data?), card {id,title,author}, rendering (skip side effects when true). Plain inputs save to state.fields; data-wb-action buttons record state.actions[name]. Decision buttons that notify you need data-wb-ping="message" (e.g. <button data-wb-action="accept" data-wb-ping="Approved">Approve</button>): pressing types into the terminal of the worker whose file the card follows, sets state.pinged[name], and disables the button (data-wb-ping-state="ready"|"sent"|"unavailable") until re-armed via whiteboard_state del pinged.<name>.
 Disk paths resolve against your working folder. You may also link another file you can read, such as a tracked docs/design.md. Board state lives in .droid-office/whiteboard/ (board.json, read-only blobs); change it only via whiteboard_* tools. SSH workers send inline html or markdown instead, since the office can't read their files.`;
 
@@ -220,6 +221,30 @@ function anchorProblem(value: z.infer<typeof anchor>): string | undefined {
   return undefined;
 }
 
+export function formatPresentLine(result: PresentResult | { status: 'pending' }, floorName: string): string {
+  switch (result.status) {
+    case 'sent':
+      return "Present: sent — sent to the owner's open companion (not confirmation they looked).";
+    case 'off':
+      return result.reason === 'companion' ? 'Present: off — the web companion is turned off in Settings → Phone & web.' : 'Present: off — presenting is turned off in Settings → Subagents & visits (Workers can open cards beside you).';
+    case 'no_companion':
+      return `Present: no_companion — no owner web companion is open on floor "${floorName}".`;
+    case 'suppressed':
+      return result.scope === 'card' ? 'Present: suppressed — cooldown applied (this card was presented within the last 30 s).' : `Present: suppressed — cooldown applied (a card on "${floorName}" was presented within the last 10 s).`;
+    case 'pending':
+      return 'Present: pending — will present after the first good build completes.';
+  }
+}
+
+function appendPresentResult(result: ReturnType<typeof officeResult>, present: PresentResult | { status: 'pending' }, floorName: string) {
+  const line = formatPresentLine(present, floorName);
+  const first = result.content[0];
+  if (first?.type === 'text') first.text = `${first.text}\n${line}`;
+  else result.content.push({ type: 'text', text: line });
+  result.structuredContent = { ...(result.structuredContent as Record<string, unknown>), present: present.status };
+  return result;
+}
+
 function anchorOf(value?: z.infer<typeof anchor>): Anchor {
   const fallback = value?.at ?? { x: 40, y: 40 };
   if (value?.on !== undefined || value?.selector !== undefined) {
@@ -316,10 +341,10 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_card',
       description:
-        'Create, retitle, remove, show, check out or init a card. Create from a file you wrote (source: {path}, normally in your card folder: Markdown, HTML, an image, a video, or a folder with entry) or a blank canvas (source: {canvas: true}); the card follows the file live, so edit the file to change it. The title comes from the Markdown H1 or the file name when omitted. Update changes the title only. Checkout gives you an editable file for a card that has none (unlinked, a broken link, or another worker’s; pass takeover: true for an active worker’s). Init starts a card from a template in your card folder: template "app" (a React app the office builds after every save; for interactive tools a document can’t hold) or "markdown". Pass show: true on create/update to select it on the 3D wall; action: "show" with grid: true selects the grid.',
+        'Create, retitle, remove, show, check out or init a card. Create from a file you wrote (source: {path}, normally in your card folder: Markdown, HTML, an image, a video, or a folder with entry) or a blank canvas (source: {canvas: true}); the card follows the file live, so edit the file to change it. The title comes from the Markdown H1 or the file name when omitted. Update changes the title only. Checkout gives you an editable file for a card that has none (unlinked, a broken link, or another worker’s; pass takeover: true for an active worker’s). Init starts a card from a template in your card folder: template "app" (a React app the office builds after every save; for interactive tools a document can’t hold) or "markdown". Present opens an existing card beside the owner in the web companion; pass present: true on create or init to do it at once (init waits for the first good build). Pass show: true on create/update to select it on the 3D wall; action: "show" with grid: true selects the grid.',
       inputSchema: z.object({
         floor: floorArg,
-        action: z.enum(['create', 'update', 'remove', 'show', 'checkout', 'init']),
+        action: z.enum(['create', 'update', 'remove', 'show', 'checkout', 'init', 'present']),
         card: z.string().optional().describe('Card id (optional on create).'),
         title: z.string().optional(),
         source: source.optional().describe('Create only: {path, entry?, caption?, poster?, theme?} for a file or folder, or {canvas: true}.'),
@@ -328,7 +353,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         takeover: z.boolean().optional().describe('Checkout only: take over a card another active worker’s file still drives.'),
         template: z.enum(['app', 'markdown']).optional().describe('Init only: "app" copies a Vite, React and TypeScript app into your card folder and rebuilds the card after every save; "markdown" writes a Markdown file and links it.'),
         name: z.string().optional().describe('Init only: the folder or file name (default: a slug of the title).'),
-        present: z.boolean().optional().describe('Init only: open the app beside the owner after its first good build.'),
+        present: z.boolean().optional().describe('With create or init: open the card beside the owner in the web companion (init: after its first good build).'),
       }),
       annotations: { openWorldHint: false },
     },
@@ -338,6 +363,13 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (typeof floor === 'string') return officeError(floor);
       const linkBase = mcpDeepLinkBase(deps);
       const apply = (ops: Record<string, unknown>[], extra: Record<string, unknown> = {}, base = linkBase) => applyOnFloor(floor, caller, ops, extra, base);
+      if (args.present !== undefined && args.action !== 'create' && args.action !== 'init') {
+        return officeError('present is only valid on create or init. Use action: "present" to present an existing card.');
+      }
+      const presentCard = (cardId: string): PresentResult => {
+        if (deps.present) return deps.present({ id: floor.id, name: floor.name }, cardId, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color });
+        return caller.settings.presentCards === false ? { status: 'off', reason: 'setting' } : { status: 'no_companion' };
+      };
       const card = args.card ?? (args.action === 'create' || args.action === 'init' ? newId('c') : undefined);
       const cwd = caller.cwd ?? floor.dir;
       const ssh = !!caller.worker.ssh;
@@ -350,6 +382,14 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       }
       if (!card) return officeError('Give the card id. whiteboard_read lists cards.');
       if (args.action === 'remove') return apply([{ op: 'card.rm', card }], { card });
+      if (args.action === 'present') {
+        if (!findCard(floor.whiteboard.board, card)) return officeError(`Card ${card} does not exist on this floor.`);
+        const rev = floor.whiteboard.board.rev;
+        const deepLink = cardDeepLink(card, floor.id, linkBase);
+        const res = officeResult(`Done at revision ${rev}. Card: ${card}.`, { ok: true, rev, card, ...(deepLink ? { deepLink } : {}) });
+        return appendPresentResult(res, presentCard(card), floor.name);
+      }
+      const presented = (result: ReturnType<typeof officeResult>) => (args.present && !result.isError ? appendPresentResult(result, presentCard(card), floor.name) : result);
       const showOp = args.show ? [{ op: 'show', selection: { kind: 'card', id: card } }] : [];
       const shown = args.show ? { shown: true } : {};
       if (args.action === 'checkout') {
@@ -377,7 +417,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         if (args.action === 'create') {
           const title = args.title !== undefined ? args.title.trim() : picked?.kind === 'markdown' ? (extractMarkdownTitle(String(picked.load.markdown)) ?? '') : '';
           if (!title || !picked) return officeError('Create needs a nonempty title and a source: html, markdown or canvas.');
-          return attachCardImages(apply([{ op: 'card.create', card, title, kind: picked.kind === 'canvas' ? 'canvas' : 'html', ...(content ? { content } : {}) }, ...showOp], { card, ...shown }), floor, card, caller);
+          return attachCardImages(presented(apply([{ op: 'card.create', card, title, kind: picked.kind === 'canvas' ? 'canvas' : 'html', ...(content ? { content } : {}) }, ...showOp], { card, ...shown })), floor, card, caller);
         }
         if (picked?.kind === 'canvas') return officeError('Update takes html or markdown; canvas is only for create.');
         const ops: Record<string, unknown>[] = [];
@@ -402,7 +442,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         if (Object.values(fields).some((v) => v !== undefined)) return officeError('A canvas takes no path or render options.');
         const title = args.title?.trim();
         if (!title) return officeError('A canvas needs a nonempty title.');
-        return apply([{ op: 'card.create', card, title, kind: 'canvas' }, ...showOp], { card, ...shown });
+        return presented(apply([{ op: 'card.create', card, title, kind: 'canvas' }, ...showOp], { card, ...shown }));
       }
       const checked = checkFileSource(fields, cwd);
       if (typeof checked === 'string') return officeError(printable(checked));
@@ -419,7 +459,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         ];
         result.content.push({ type: 'text', text: printable(lines.join('\n')) });
       }
-      return attachCardImages(result, floor, card, caller);
+      return attachCardImages(presented(result), floor, card, caller);
     },
   );
   server.tool(
