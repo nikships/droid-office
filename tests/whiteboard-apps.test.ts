@@ -1,13 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { WebSocket } from 'ws';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
+import { SUBAGENT_DEFAULTS, type ServerMsg } from '../src/shared/protocol.js';
+import { renderMarkdownArtifact } from '../src/shared/whiteboard/markdown-artifact.js';
 import { findCard, type Author, type BuildState, type Op } from '../src/shared/whiteboard.js';
 import { WhiteboardStore, type WhiteboardOptions } from '../src/server/whiteboard.js';
-import { APP_MARKER, AppError, JobLimit, appSignature, buildEnv, cleanLog, findToolchain, installedTreeMatches, needsInstall, satisfiesRange, type AppBuildOptions, type ToolchainResult } from '../src/server/whiteboard-apps.js';
+import {
+  APP_MARKER,
+  AppError,
+  JobLimit,
+  appSignature,
+  buildEnv,
+  cleanLog,
+  findToolchain,
+  initMarkdown,
+  installedTreeMatches,
+  needsInstall,
+  satisfiesRange,
+  type AppBuildOptions,
+  type ToolchainResult,
+} from '../src/server/whiteboard-apps.js';
+import type { Client } from '../src/server/server-runtime/client.js';
+import { createWhiteboardPresenter } from '../src/server/server-runtime/whiteboard-present.js';
 import { TEMPLATE_LOCK, writeAppTemplate } from '../src/server/whiteboard-app-template.js';
 import { stubTemplate } from './helpers/app-stub.js';
 
@@ -122,6 +141,8 @@ test('install rules: no node_modules or no marker always installs; a stale marke
   writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify(lock));
   const tree = { name: 'a', lockfileVersion: 3, packages: { 'node_modules/x': { version: '1.0.0', integrity: 'sha512-a' } } };
   writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(tree));
+  mkdirSync(path.join(dir, 'node_modules', 'x'));
+  writeFileSync(path.join(dir, 'node_modules', 'x', 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0' }));
   assert.equal(installedTreeMatches(dir), true);
   // No marker: the office's last install never finished, so even a matching hidden lockfile isn't trusted.
   assert.equal(needsInstall(dir), true);
@@ -238,6 +259,9 @@ test('a real init: the template is copied, installed with npm and built with Vit
   assert.equal(state(store), 'failed');
   assert.equal(notices.length, 1, 'once per failing streak');
   assert.equal(card(store).link?.app?.builtSig !== appSignature(out.dir), true);
+  // A stale marker over npm's real tree (which leaves out other platforms' optional packages) is renewed, not reinstalled.
+  writeFileSync(path.join(out.dir, APP_MARKER), 'stale');
+  assert.equal(needsInstall(out.dir), false);
   store.stop();
 
   // A restart with unchanged sources builds nothing.
@@ -270,7 +294,10 @@ test('a stub build: runs with the office env minus ELECTRON_RUN_AS_NODE, install
   t.after(() => store.stop());
   const out = await store.apps.init({ card: 'c1', title: 'Env', folder: d.cards, author: PIXEL });
   await waitFor(() => state(store) === 'ok', 10_000, 'the stub build');
-  assert.deepEqual(args(out.dir), ['ci --include=dev --prefer-offline --no-audit --no-fund', 'run build -- --outDir .office-build/1 --emptyOutDir']);
+  const [ci, build, ...rest] = args(out.dir);
+  assert.equal(ci, 'ci --include=dev --prefer-offline --no-audit --no-fund');
+  assert.match(build, /^run build -- --outDir \.office-build\/[0-9a-f-]+ --emptyOutDir$/);
+  assert.deepEqual(rest, []);
   const seen = readFileSync(path.join(out.dir, '.seen-env'), 'utf8');
   assert.match(seen, /^OFFICE_SECRET_SETTING=kept$/m);
   assert.doesNotMatch(seen, /^ELECTRON_RUN_AS_NODE=/m);
@@ -382,6 +409,38 @@ test('removing a card during a build kills it and publishes nothing; a relinked 
     'the build to be killed',
   );
   assert.ok(existsSync(s.app), 'removing a card leaves its folder');
+
+  // Relinked to a plain folder during a build: the job is killed and never publishes there.
+  const two = await s.store.apps.init({ card: 'c2', title: 'Two', folder: s.cards, author: PIXEL });
+  await waitFor(() => state(s.store, 'c2') === 'ok', 10_000);
+  writeFileSync(path.join(two.dir, 'build.sh'), 'echo $$ > .leader\nsleep 1\nmkdir -p "$2"\necho "<p>old job</p>" > "$2/index.html"\n');
+  writeFileSync(path.join(two.dir, 'index.html'), '<p>v2</p>');
+  await waitFor(() => existsSync(path.join(two.dir, '.leader')), 10_000);
+  const leader = Number(readFileSync(path.join(two.dir, '.leader'), 'utf8'));
+  const plain = path.join(s.cards, 'plain');
+  mkdirSync(plain);
+  writeFileSync(path.join(plain, 'index.html'), '<p>plain</p>');
+  const relink = { op: 'card.linkTo', card: 'c2', path: plain, dir: true } as unknown as Op;
+  assert.equal(s.store.apply({ epoch: s.store.issueEpoch(), seq: 1, ops: [relink] }, PIXEL, 'agent').kind, 'ack');
+  await waitFor(() => !alive(leader), 800, 'the relinked build to be killed');
+  await waitFor(() => /plain/.test(page(s.store, 'c2')), 10_000, 'the plain link to load');
+  await sleep(1200);
+  await s.store.apps.idle();
+  assert.doesNotMatch(page(s.store, 'c2'), /old job/);
+  assert.notEqual(card(s.store, 'c2').content?.format, 'app');
+
+  // Taken over by another worker during a build: the old job is killed, and the new owner's build publishes.
+  const three = await s.store.apps.init({ card: 'c3', title: 'Three', folder: s.cards, author: PIXEL });
+  await waitFor(() => state(s.store, 'c3') === 'ok', 10_000);
+  writeFileSync(path.join(three.dir, 'build.sh'), 'echo $$ >> .leaders\nsleep 1\nmkdir -p "$2"\ncp index.html "$2/index.html"\n');
+  writeFileSync(path.join(three.dir, 'index.html'), '<p>v2</p>');
+  await waitFor(() => existsSync(path.join(three.dir, '.leaders')), 10_000);
+  const first = Number(readFileSync(path.join(three.dir, '.leaders'), 'utf8').trim().split('\n')[0]);
+  const other: Author = { kind: 'worker', id: 'w2', name: 'Nibble', color: '#44cc88' };
+  assert.equal(s.store.applyOffice([{ op: 'card.link', card: 'c3', link: { ...card(s.store, 'c3').link!, author: other } }], other).kind, 'ack');
+  await waitFor(() => !alive(first), 800, 'the old owner’s build to be killed');
+  await waitFor(() => /v2/.test(page(s.store, 'c3')) && state(s.store, 'c3') === 'ok', 10_000, 'the new owner’s build');
+  assert.deepEqual(card(s.store, 'c3').stamps.content?.author, other);
 });
 
 test('a restart retries an interrupted install, and an interrupted reinstall leaves no marker', async (t) => {
@@ -400,6 +459,30 @@ test('a restart retries an interrupted install, and an interrupted reinstall lea
   again.start();
   await waitFor(() => state(again) === 'ok', 10_000, 'the retried install and build');
   assert.equal(args(out.dir).filter((a) => a.startsWith('ci')).length, 2);
+  assert.ok(existsSync(path.join(out.dir, APP_MARKER)));
+  again.stop();
+
+  // An interrupted reinstall with the old marker present: the marker goes first, so even a
+  // leftover npm record that matches the new lockfile can't skip the next install.
+  const lock = { name: 'stub', lockfileVersion: 3, packages: { '': {}, 'node_modules/z': { version: '1.0.0' } } };
+  writeFileSync(path.join(out.dir, 'package-lock.json'), JSON.stringify(lock));
+  writeFileSync(
+    path.join(out.dir, 'install.sh'),
+    `mkdir -p node_modules/z\necho '{"name":"z","version":"1.0.0"}' > node_modules/z/package.json\necho '${JSON.stringify({ name: 'stub', lockfileVersion: 3, packages: { 'node_modules/z': { version: '1.0.0' } } })}' > node_modules/.package-lock.json\nsleep 30\n`,
+  );
+  const third = open(d.checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain, installTimeoutMs: 400 });
+  t.after(() => third.stop());
+  third.start();
+  await waitFor(() => state(third) === 'failed', 10_000, 'the interrupted reinstall');
+  assert.ok(!existsSync(path.join(out.dir, APP_MARKER)), 'the old marker is gone');
+  assert.equal(installedTreeMatches(out.dir), true, 'npm’s leftover record matches the new lockfile');
+  third.stop();
+  writeFileSync(path.join(out.dir, 'install.sh'), 'echo ok\n');
+  const fourth = open(d.checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain });
+  t.after(() => fourth.stop());
+  fourth.start();
+  await waitFor(() => state(fourth) === 'ok', 10_000, 'the reinstall after restart');
+  assert.equal(args(out.dir).filter((a) => a.startsWith('ci')).length, 4);
   assert.ok(existsSync(path.join(out.dir, APP_MARKER)));
 });
 
@@ -446,4 +529,224 @@ test('a pruned app folder breaks the link and keeps the last build; checkout exp
   await waitFor(() => /edited export/.test(page(s.store)), 10_000, 'the plain link to follow its file');
   await s.store.apps.idle();
   assert.ok(!existsSync(path.join(out.path, '.npm-args')), 'nothing builds the export');
+});
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const logOf = (store: WhiteboardStore, id = 'c1') => card(store, id).link?.app?.build?.log ?? '';
+
+test('a timed-out job is killed as a group even after its leader exits, and a timed-out install or build never marks or publishes', async (t) => {
+  // A build whose leader exits at once while a child keeps its output open.
+  const s = await initStub(t, { buildTimeoutMs: 500 });
+  await waitFor(() => state(s.store) === 'ok', 10_000);
+  const good = page(s.store);
+  writeFileSync(path.join(s.app, 'build.sh'), 'mkdir -p "$2"\necho "<p>late</p>" > "$2/index.html"\nsleep 4 &\necho $! > .sleeper\n');
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v2</p>');
+  const started = Date.now();
+  await waitFor(() => state(s.store) === 'failed', 10_000, 'the build timeout');
+  assert.ok(Date.now() - started < 3000, `failed at the timeout, not when the child let go (${Date.now() - started} ms)`);
+  assert.match(logOf(s.store), /npm run build took longer than/);
+  assert.equal(page(s.store), good, 'a timed-out build publishes nothing');
+  const pid = Number(readFileSync(path.join(s.app, '.sleeper'), 'utf8'));
+  await waitFor(() => !alive(pid), 3000, 'the child to die with its group');
+
+  // The same for an install: no marker, and no build after it.
+  const d = dirs(t);
+  const stub = stubTemplate(d.root);
+  writeFileSync(path.join(stub.dir, 'install.sh'), 'mkdir -p node_modules\nsleep 4 &\necho $! > .sleeper\n');
+  const store = open(d.checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain, installTimeoutMs: 500 });
+  t.after(() => store.stop());
+  const out = await store.apps.init({ card: 'c1', title: 'Slow install', folder: d.cards, author: PIXEL });
+  await waitFor(() => state(store) === 'failed', 10_000, 'the install timeout');
+  assert.match(logOf(store), /npm ci took longer than/);
+  assert.ok(!existsSync(path.join(out.dir, APP_MARKER)), 'a timed-out install leaves no marker');
+  assert.equal(builds(out.dir), 0, 'nothing builds after a timed-out install');
+  const installPid = Number(readFileSync(path.join(out.dir, '.sleeper'), 'utf8'));
+  await waitFor(() => !alive(installPid), 3000, 'the install child to die with its group');
+});
+
+test('a child left holding a finished job’s output is killed soon after its leader exits, so it never holds the job slot', async (t) => {
+  const s = await initStub(t);
+  await waitFor(() => state(s.store) === 'ok', 10_000);
+  writeFileSync(path.join(s.app, 'build.sh'), 'mkdir -p "$2"\ncp index.html "$2/index.html"\nsleep 30 &\necho $! > .sleeper\n');
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v2</p>');
+  await waitFor(() => /v2/.test(page(s.store)) && state(s.store) === 'ok', 10_000, 'the build to publish');
+  const pid = Number(readFileSync(path.join(s.app, '.sleeper'), 'utf8'));
+  assert.equal(alive(pid), false, 'the stray child was killed');
+  writeFileSync(path.join(s.app, 'build.sh'), 'mkdir -p "$2"\ncp index.html "$2/index.html"\n');
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v3</p>');
+  await waitFor(() => /v3/.test(page(s.store)), 10_000, 'the next build to get the slot');
+});
+
+test('a restarted office never publishes an earlier run’s leftover output', async (t) => {
+  const d = dirs(t);
+  const stub = stubTemplate(d.root);
+  const store = open(d.checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain });
+  const out = await store.apps.init({ card: 'c1', title: 'Stale', folder: d.cards, author: PIXEL });
+  await waitFor(() => state(store) === 'ok', 10_000);
+  store.stop();
+  // What an interrupted run left behind, under the names a fresh process would count from.
+  for (const n of ['1', '2']) {
+    mkdirSync(path.join(out.dir, '.office-build', n), { recursive: true });
+    writeFileSync(path.join(out.dir, '.office-build', n, 'index.html'), '<p>stale</p>');
+  }
+  writeFileSync(path.join(out.dir, 'build.sh'), 'echo wrote nothing\n');
+  writeFileSync(path.join(out.dir, 'index.html'), '<p>v2</p>');
+  const again = open(d.checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain });
+  t.after(() => again.stop());
+  again.start();
+  await waitFor(() => state(again) === 'failed', 10_000, 'the empty build to fail');
+  assert.match(logOf(again), /wrote nothing/);
+  assert.match(page(again), /v1/);
+  assert.doesNotMatch(page(again), /stale/);
+  assert.deepEqual(existsSync(path.join(out.dir, '.office-build')) ? readdirSync(path.join(out.dir, '.office-build')) : [], [], 'leftovers are cleared');
+});
+
+test('a job that throws (marker I/O or a board commit) moves the card to failed and leaves no unhandled rejection', async (t) => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => void unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+  const errors: string[] = [];
+  const realError = console.error;
+  console.error = (...a: unknown[]) => void errors.push(a.map(String).join(' '));
+  t.after(() => (console.error = realError));
+  const s = await initStub(t);
+  await waitFor(() => state(s.store) === 'ok', 10_000);
+  const good = page(s.store);
+
+  // The marker can't be removed before a reinstall.
+  rmSync(path.join(s.app, 'node_modules'), { recursive: true });
+  rmSync(path.join(s.app, APP_MARKER));
+  mkdirSync(path.join(s.app, APP_MARKER));
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v2</p>');
+  await waitFor(() => state(s.store) === 'failed', 10_000, 'the marker failure');
+  assert.match(logOf(s.store), /EISDIR|directory/i);
+  assert.equal(page(s.store), good);
+  rmSync(path.join(s.app, APP_MARKER), { recursive: true });
+
+  // The board refuses to commit the build.
+  const real = s.store.applyOffice.bind(s.store);
+  s.store.applyOffice = (ops, actor, blobs) => {
+    if (ops.some((o) => o.op === 'card.content')) throw new Error('disk full');
+    return real(ops, actor, blobs);
+  };
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v3</p>');
+  await waitFor(() => state(s.store) === 'failed' && /disk full/.test(logOf(s.store)), 10_000, 'the commit failure');
+  assert.equal(page(s.store), good);
+
+  // Nothing commits at all: the failure is logged, never thrown.
+  s.store.applyOffice = () => {
+    throw new Error('store gone');
+  };
+  writeFileSync(path.join(s.app, 'index.html'), '<p>v4</p>');
+  await waitFor(() => errors.some((e) => /store gone/.test(e)), 10_000, 'the logged failure');
+  await s.store.apps.idle();
+  await sleep(50);
+  assert.deepEqual(unhandled, []);
+});
+
+test('the source signature sees edits at any depth and survives a symlink loop', (t) => {
+  const { root } = dirs(t);
+  const dir = path.join(root, 'app');
+  const deep = path.join(dir, 'src', ...Array.from({ length: 14 }, (_, i) => `d${i}`));
+  mkdirSync(deep, { recursive: true });
+  writeFileSync(path.join(deep, 'x.ts'), 'a');
+  symlinkSync('..', path.join(dir, 'src', 'loop'));
+  const sig = appSignature(dir);
+  writeFileSync(path.join(deep, 'x.ts'), 'bb');
+  assert.notEqual(appSignature(dir), sig, 'a 15-level-deep source counts');
+});
+
+test('install rules: optional packages for other platforms may be absent, and installed packages must be the locked ones', (t) => {
+  const { root } = dirs(t);
+  const dir = path.join(root, 'app');
+  const foreign = process.platform === 'win32' ? 'linux' : 'win32';
+  const lock = {
+    name: 'a',
+    lockfileVersion: 3,
+    packages: {
+      '': { name: 'a' },
+      'node_modules/x': { version: '1.0.0', integrity: 'sha512-x' },
+      'node_modules/@esbuild/foreign': { version: '0.1.0', optional: true, os: [foreign], cpu: ['x64'] },
+      'node_modules/@esbuild/arch': { version: '0.1.0', optional: true, cpu: [`!${process.arch}`] },
+      'node_modules/opt': { version: '2.0.0', optional: true },
+    },
+  };
+  const installed = { 'node_modules/x': '1.0.0', 'node_modules/opt': '2.0.0' };
+  mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
+  writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify(lock));
+  const tree = (pkgs: Record<string, string>) => {
+    for (const [k, version] of Object.entries(pkgs)) {
+      mkdirSync(path.join(dir, k), { recursive: true });
+      writeFileSync(path.join(dir, k, 'package.json'), JSON.stringify({ name: k.slice('node_modules/'.length), version }));
+    }
+    writeFileSync(path.join(dir, 'node_modules', '.package-lock.json'), JSON.stringify({ name: 'a', lockfileVersion: 3, packages: Object.fromEntries(Object.entries(pkgs).map(([k, version]) => [k, { version }])) }));
+  };
+  tree(installed);
+  assert.equal(installedTreeMatches(dir), true, 'other platforms’ optional packages are not installed here');
+  writeFileSync(path.join(dir, APP_MARKER), 'stale');
+  assert.equal(needsInstall(dir), false);
+
+  // An optional package this platform should have is missing: install.
+  rmSync(path.join(dir, 'node_modules', 'opt'), { recursive: true });
+  tree({ 'node_modules/x': '1.0.0' });
+  assert.equal(installedTreeMatches(dir), false);
+  tree(installed);
+
+  // npm's record says 1.0.0, but the installed package is another version: install.
+  writeFileSync(path.join(dir, 'node_modules', 'x', 'package.json'), JSON.stringify({ name: 'x', version: '1.0.1' }));
+  assert.equal(installedTreeMatches(dir), false);
+});
+
+test('the Markdown starter renders its button and hides its comment', (t) => {
+  const { cards } = dirs(t);
+  const file = initMarkdown(cards, 'Plan');
+  const md = readFileSync(file, 'utf8');
+  // The page keeps its Markdown source in a script for Edit Markdown; what renders is the rest.
+  const html = renderMarkdownArtifact(md, { title: 'Plan' }).replace(/<script\b[\s\S]*?<\/script>/g, '');
+  assert.match(html, /data-wb-action="approve"/);
+  assert.match(html, /data-wb-ping="Approved"/);
+  assert.doesNotMatch(html, /Hidden note|presses it|\[\/\/\]|action: approve/, 'the comment stays hidden');
+  assert.match(html, /Write here/);
+});
+
+test('init with a pending present: the first good build sends it through the presenter, a failing first build drops it', async (t) => {
+  const sent: ServerMsg[] = [];
+  let store: WhiteboardStore | undefined;
+  const owner = { id: 'owner', dashboard: true, floor: 'f1', ws: { readyState: WebSocket.OPEN } } as unknown as Client;
+  const presenter = createWhiteboardPresenter({
+    subagents: { settings: { ...SUBAGENT_DEFAULTS } },
+    companion: { on: true },
+    clients: new Map([['owner', owner]]),
+    sendTo: (_c, msg) => void sent.push(msg),
+    hasCard: (_f, id) => !!(store && findCard(store.board, id)),
+  });
+  const notices: string[] = [];
+  const s = stubStore(t, {
+    onFirstBuild: (id, ok) => (ok ? Boolean(presenter.flushPending('f1', id)) : presenter.dropPending('f1', id)),
+    notice: (_a, text) => void notices.push(text),
+  });
+  store = s.store;
+  const floor = { id: 'f1', name: 'Main' };
+  const by = { id: 'w1', name: 'Pixel', color: '#ff8800' };
+  await s.store.apps.init({ card: 'c1', title: 'Good', folder: s.cards, author: PIXEL });
+  presenter.queuePending(floor, 'c1', by);
+  assert.equal(sent.length, 0, 'nothing presents on the placeholder');
+  await waitFor(() => state(s.store) === 'ok', 10_000);
+  assert.deepEqual(sent, [{ t: 'whiteboard.present', floor: 'f1', card: 'c1', by }]);
+
+  writeFileSync(path.join(s.dir, 'build.sh'), 'exit 1\n');
+  await s.store.apps.init({ card: 'c2', title: 'Bad', folder: s.cards, author: PIXEL });
+  presenter.queuePending(floor, 'c2', by);
+  await waitFor(() => state(s.store, 'c2') === 'failed', 10_000);
+  assert.equal(sent.length, 1, 'a failed first build presents nothing');
+  assert.equal(presenter.dropPending('f1', 'c2'), false, 'and the pending present is gone');
+  assert.match(notices[0], /wasn't opened beside the owner/);
 });

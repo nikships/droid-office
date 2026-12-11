@@ -26,6 +26,8 @@ export interface InitContext {
   cwd: string;
   apply: (ops: Record<string, unknown>[], extra?: Record<string, unknown>) => ReturnType<typeof officeResult>;
   deepLink: (card: string) => string | undefined;
+  /** Presents a created card at once when the call asked for it (`present: true`), adding its status line. */
+  presented?: (result: ReturnType<typeof officeResult>) => ReturnType<typeof officeResult>;
   /** Holds a present until the app's first good build; absent when presenting isn't wired. */
   queuePresent?: (floor: { id: string; name: string }, card: string, caller: { id: string; name: string; color: string }) => void;
 }
@@ -57,8 +59,9 @@ export async function initCard(args: InitArgs, ctx: InitContext): Promise<Return
     if (typeof checked === 'string') return officeError(printable(checked));
     const show = args.show ? [{ op: 'show', selection: { kind: 'card', id: args.card } }] : [];
     const result = ctx.apply([{ op: 'card.create', card: args.card, title, kind: 'html', content: { load: sourceFields(checked) } }, ...show], { card: args.card, path: file, ...(args.show ? { shown: true } : {}) });
-    if (!result.isError) result.content.push({ type: 'text', text: printable(`File: ${file}. Edit it to update the card; the owner's views update in place.`) });
-    return result;
+    if (result.isError) return result;
+    result.content.push({ type: 'text', text: printable(`File: ${file}. Edit it to update the card; the owner's views update in place.`) });
+    return ctx.presented ? ctx.presented(result) : result;
   }
   let made: { dir: string; files: string[] };
   try {
