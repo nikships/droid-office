@@ -415,3 +415,25 @@ test('a failing first build drops the pending present; init names a free folder'
   assert.deepEqual(first, [['c1', false]]);
   assert.match(notices[0], /wasn't opened beside the owner/);
 });
+
+test('a pruned app folder breaks the link and keeps the last build; checkout exports that build as a plain folder card', async (t) => {
+  const s = await initStub(t);
+  await waitFor(() => state(s.store) === 'ok', 10_000);
+  rmSync(s.app, { recursive: true, force: true });
+  await waitFor(() => card(s.store).link?.status === 'broken', 10_000, 'the broken link');
+  assert.match(page(s.store), /v1/, 'the last build stays');
+  const out = s.store.checkout('c1', { folder: s.cards, actor: PIXEL });
+  assert.ok(out.ok, JSON.stringify(out));
+  if (!out.ok) return;
+  assert.equal(out.path, path.join(s.cards, 'c1'));
+  assert.match(out.notes.join('\n'), /source wasn't kept/);
+  assert.match(readFileSync(path.join(out.path, 'index.html'), 'utf8'), /v1/);
+  const link = card(s.store).link!;
+  assert.equal(link.dir, true);
+  assert.equal(link.status, 'ok');
+  assert.equal(link.app, undefined, 'the export is a plain folder card');
+  writeFileSync(path.join(out.path, 'index.html'), '<p>edited export</p>');
+  await waitFor(() => /edited export/.test(page(s.store)), 10_000, 'the plain link to follow its file');
+  await s.store.apps.idle();
+  assert.ok(!existsSync(path.join(out.path, '.npm-args')), 'nothing builds the export');
+});
