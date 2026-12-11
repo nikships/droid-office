@@ -5,7 +5,7 @@ import { guestTokenOn, withToken } from '../../token';
 import { copy } from '../clipboard';
 import { h, timeAgo, toast } from '../dom';
 import { colorDot } from '../kit';
-import { confirmDelete, openAddCard, openEditLinkedMarkdown, openEditMarkdown, openPing } from '../whiteboard-dialogs';
+import { confirmDelete, openAddCard, openBuildLog, openEditLinkedMarkdown, openEditMarkdown, openPing } from '../whiteboard-dialogs';
 import { authorColor, authorName, cardFormatBadge, changedCount, copyForAgent, newId, selectedOnBoard } from '../whiteboard-view';
 import type { createBoardGrid } from './grid';
 import type { ApplyBoardOps } from './types';
@@ -121,6 +121,10 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
     const link = c.link ? (c.link.status === 'ok' ? h('span.pill.done', { title: `Follows ${c.link.path}` }, 'Linked') : h('span.pill.needs_input', { title: c.link.reason ?? 'The linked file is gone' }, 'Link broken')) : null;
     const parts: HTMLElement[] = [h('span.wb-sub-badge', {}, cardFormatBadge(fmt)), h('span.wb-who', {}, colorDot(authorColor(c.author)), `by ${authorName(c.author)}`), h('span', {}, `updated ${timeAgo(c.updatedAt)}`)];
     if (link) parts.push(link);
+    const build = c.link?.app?.build;
+    if (build?.state === 'failed') parts.push(h('button.pill.needs_input.wb-build-pill', { type: 'button', title: 'See the build log', onclick: () => openBuildLog(c) }, 'Build failed'));
+    else if (build?.state === 'installing' || build?.state === 'building') parts.push(h('span.pill.working', { title: `Since ${timeAgo(build.at)}` }, build.state === 'installing' ? 'Installing…' : 'Building…'));
+    else if (build?.state === 'off') parts.push(h('span.pill', { title: 'Settings → Subagents & visits → Build app cards automatically is off' }, 'Builds off'));
     if (c.link?.status === 'broken' && c.link.reason) parts.push(h('span.wb-link-why', { title: c.link.reason }, c.link.reason));
     sub.replaceChildren(...parts);
 

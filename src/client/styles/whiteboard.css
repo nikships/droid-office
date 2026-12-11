@@ -16,6 +16,8 @@
 .modal.wb .titles .sub { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .wb-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .wb-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.wb-build-pill { cursor: pointer; }
+.wb-build-log { margin: 0; max-height: 50vh; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font: 400 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 .wb-link-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .wb-bars { display: flex; flex-direction: column; gap: var(--space-1); flex: none; }
 .wb-bars:not(:empty) { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); }

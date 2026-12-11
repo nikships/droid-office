@@ -209,7 +209,15 @@ export function cardFormatBadge(format: CardFormat): string {
       return 'CANVAS';
     case 'html':
       return 'HTML';
+    case 'app':
+      return 'APP';
   }
+}
+
+/** The chip a card counts under: an app card is a built HTML page, with no chip of its own. */
+function chipFormat(card: Card): Exclude<CardFormat, 'app'> {
+  const fmt = cardFormat(card);
+  return fmt === 'app' ? 'html' : fmt;
 }
 
 function cardMatchesFilter(board: Board, card: Card, filter: GridFilter): boolean {
@@ -221,7 +229,7 @@ function cardMatchesFilter(board: Board, card: Card, filter: GridFilter): boolea
     case 'open_comments':
       return card.threads.some((t) => !t.resolved);
     default:
-      return cardFormat(card) === filter;
+      return chipFormat(card) === filter;
   }
 }
 
@@ -246,7 +254,7 @@ export function filterCounts(board: Board): Record<GridFilter, number> {
   for (const card of board.cards) {
     if (cardChanged(board, OWNER, card.id)) counts.changed++;
     if (card.threads.some((t) => !t.resolved)) counts.open_comments++;
-    counts[cardFormat(card)]++;
+    counts[chipFormat(card)]++;
   }
   return counts;
 }

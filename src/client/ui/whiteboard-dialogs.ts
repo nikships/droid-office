@@ -87,6 +87,26 @@ export function openPing(net: Net, author?: string) {
   setTimeout(() => el.focus({ preventScroll: true }), 30);
 }
 
+// ---- App builds ----
+
+/** An app card's last failed install or build: the office's reason and the tail of npm's output. */
+export function openBuildLog(card: Card) {
+  const build = card.link?.app?.build;
+  const el = h(
+    'div.modal',
+    { 'aria-label': 'Build log' },
+    windowHeader('Build failed', card.title),
+    h(
+      'div.body.stack.tight',
+      {},
+      h('p.wb-dialog-lead', {}, 'The card keeps showing its last good build. The worker that made it was told, and the office rebuilds after its next save.'),
+      h('pre.wb-build-log', {}, build?.log ?? 'No log was kept.'),
+    ),
+    h('footer', {}, h('span.grow'), h('button.btn', { type: 'button', onclick: () => modal.close() }, 'Close')),
+  );
+  const modal = openModal(el, { size: 'lg' });
+}
+
 // ---- Delete ----
 
 /** Confirms deleting one card or several; `titles` are the cards' titles. */

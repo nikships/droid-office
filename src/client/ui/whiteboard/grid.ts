@@ -65,6 +65,8 @@ export function createBoardGrid({ floor, inline, viewOnly, el, main, board, go, 
         return '🖼';
       case 'html':
         return '📄';
+      case 'app':
+        return '🧩';
     }
   }
 
