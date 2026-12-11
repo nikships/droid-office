@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import { findCard, type Author, type BuildState, type Op } from '../src/shared/whiteboard.js';
 import { WhiteboardStore, type WhiteboardOptions } from '../src/server/whiteboard.js';
 import { APP_MARKER, AppError, JobLimit, appSignature, buildEnv, cleanLog, findToolchain, installedTreeMatches, needsInstall, satisfiesRange, type AppBuildOptions, type ToolchainResult } from '../src/server/whiteboard-apps.js';
@@ -414,6 +415,13 @@ test('a failing first build drops the pending present; init names a free folder'
   await waitFor(() => state(store) === 'failed', 10_000);
   assert.deepEqual(first, [['c1', false]]);
   assert.match(notices[0], /wasn't opened beside the owner/);
+
+  // The Orchestrator's failing app card shows its status on the board and interrupts nobody.
+  const orchestrator: Author = { kind: 'worker', id: ORCHESTRATOR_ID, name: 'Orchestrator', color: '#888888' };
+  await store.apps.init({ card: 'c2', title: 'Orchestrator app', folder: d.cards, author: orchestrator });
+  await waitFor(() => state(store, 'c2') === 'failed', 10_000);
+  assert.match(card(store, 'c2').link?.app?.build?.log ?? '', /exited with code 1/);
+  assert.equal(notices.length, 1);
 });
 
 test('a pruned app folder breaks the link and keeps the last build; checkout exports that build as a plain folder card', async (t) => {

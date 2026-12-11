@@ -13,6 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { ORCHESTRATOR_ID } from '../shared/mission-control.js';
 import { escapeHtml, slugify } from '../shared/whiteboard/artifact-shared.js';
 import { findCard, MAX_BUILD_LOG, type Author, type Board, type BuildState, type CardLink, type Op } from '../shared/whiteboard.js';
 import { sourceAppDir } from './hot-reload.js';
@@ -725,7 +726,8 @@ export class AppBuilds {
     s.failing = true;
     this.setBuild(cardId, link, 'failed', log, { status: 'ok', reason: undefined });
     const dropped = first ? this.opts.onFirstBuild?.(cardId, false) === true : false;
-    if (streak || !this.opts.notice) return;
+    // The Orchestrator reads its cards' build status in whiteboard_read instead of being interrupted.
+    if (streak || !this.opts.notice || (link.author.kind === 'worker' && link.author.id === ORCHESTRATOR_ID)) return;
     const card = findCard(this.host.getBoard(), cardId);
     const errLine = firstErrorLine(cleanLog(output)) || firstErrorLine(why);
     this.opts.notice(
