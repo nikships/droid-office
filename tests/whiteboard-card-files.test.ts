@@ -1,14 +1,15 @@
+import './helpers/neutral-shell.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { MAX_HTML_BYTES, OWNER_AUTHOR, canEditLinkedMarkdown, findCard, type Author, type Op } from '../src/shared/whiteboard.js';
+import { MAX_CARD_BYTES, MAX_FLOOR_BYTES, MAX_HTML_BYTES, OWNER_AUTHOR, canEditLinkedMarkdown, findCard, type Author, type Op } from '../src/shared/whiteboard.js';
 import { buttonTarget } from '../src/shared/whiteboard-ping.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
@@ -16,6 +17,9 @@ import { cardFolder, ensureCardFolder, floorCardBases, isCardFilePath } from '..
 import { createWhiteboardRuntime } from '../src/server/server-runtime/whiteboard.js';
 import { ThreadWorkspace, isPrivateMachinePath } from '../src/server/thread-workspace.js';
 import { clearWorkspace } from '../src/server/worker-runtime/workspace.js';
+import { DropStore } from '../src/server/drops.js';
+import { OfficeImageStore } from '../src/server/office-images.js';
+import { carryOnFixture, hireInState, launchesOf, manager, setupLaunchTimeout, waitFor as waitUntil } from './helpers/workers-fixture.js';
 
 const PIXEL: Author = { kind: 'worker', id: 'w1', name: 'Pixel', color: '#ff8800' };
 const NIBBLE: Author = { kind: 'worker', id: 'w2', name: 'Nibble', color: '#00cc88' };
@@ -419,4 +423,225 @@ test('render options survive a file edit, a restart, and a link that breaks and 
   await waitFor(() => card().link?.status === 'ok');
   assert.deepEqual(card().link?.render, render);
   assert.match(again.serve(again.cardCap('img'), '')!.body.toString(), /Hero/);
+});
+
+/** Runs `fn` while the first `readFileSync` of `file` returns its bytes and then calls `after` (a save mid-read). */
+function afterFirstRead(file: string, after: () => void, fn: () => void) {
+  const real = fs.readFileSync;
+  let done = false;
+  fs.readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const out = (real as (...a: unknown[]) => unknown)(f, ...rest);
+    if (!done && f === file) {
+      done = true;
+      after();
+    }
+    return out;
+  }) as typeof fs.readFileSync;
+  syncBuiltinESMExports();
+  try {
+    fn();
+  } finally {
+    fs.readFileSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.ok(done, 'the file was read');
+}
+
+/** Until it happens, the first `statSync` of `file` that finds nothing calls `after` before saying so (a file that appears right after a load looked). */
+async function afterFirstMiss(file: string, after: () => void, fn: () => void) {
+  const real = fs.statSync;
+  let done = false;
+  fs.statSync = ((f: fs.PathLike, ...rest: unknown[]) => {
+    try {
+      return (real as (...a: unknown[]) => unknown)(f, ...rest);
+    } catch (e) {
+      if (!done && f === file) {
+        done = true;
+        after();
+      }
+      throw e;
+    }
+  }) as typeof fs.statSync;
+  syncBuiltinESMExports();
+  try {
+    fn();
+    await waitFor(() => done);
+  } finally {
+    fs.statSync = real;
+    syncBuiltinESMExports();
+  }
+}
+
+test('a link settles only on what it read: a save during the first read and a picture that appears just after a read are both picked up', async (t) => {
+  const r = rig(t);
+  const md = path.join(r.folder, 'plan.md');
+  writeFileSync(md, '# Plan\n\nv1\n');
+  afterFirstRead(
+    md,
+    () => writeFileSync(md, '# Plan\n\nv2, saved while the card was reading\n'),
+    () => r.link('md', md),
+  );
+  assert.match(r.page('md'), /v1/);
+  await waitFor(() => r.page('md').includes('v2, saved while'));
+
+  const pic = path.join(r.folder, 'pic.png');
+  await afterFirstMiss(
+    pic,
+    () => writeFileSync(pic, PNG),
+    () => writeFileSync(md, '# Plan\n\n![p](pic.png)\n'),
+  );
+  await waitFor(() => Object.keys(r.card('md').content!.files).includes('pic.png'));
+  assert.equal(r.card('md').content!.missing, undefined);
+});
+
+test('a folder card follows files at any depth, and a reference that was a folder is picked up once it is a file', async (t) => {
+  const r = rig(t);
+  const pkg = path.join(r.folder, 'pkg');
+  const deepRel = 'a/b/c/d/e/f/g/h/i/j/deep.js';
+  mkdirSync(path.join(pkg, path.dirname(deepRel)), { recursive: true });
+  writeFileSync(path.join(pkg, 'index.html'), '<!doctype html><script type="module" src="a/b/c/d/e/f/g/h/i/j/deep.js"></script>');
+  writeFileSync(path.join(pkg, deepRel), 'export const v = 1;');
+  r.link('pkg', pkg);
+  const first = r.card('pkg').content!.files[deepRel].hash;
+  await settle();
+  writeFileSync(path.join(pkg, deepRel), 'export const v = 2; // edited ten folders down');
+  await waitFor(() => r.card('pkg').content!.files[deepRel].hash !== first);
+
+  const page = path.join(r.folder, 'page.html');
+  mkdirSync(path.join(r.folder, 'pic.png'));
+  writeFileSync(page, '<!doctype html><img src="pic.png">');
+  r.link('page', page);
+  assert.ok(r.card('page').content!.missing?.some((m) => m.ref === 'pic.png'));
+  await settle();
+  rmSync(path.join(r.folder, 'pic.png'), { recursive: true });
+  writeFileSync(path.join(r.folder, 'pic.png'), PNG);
+  await waitFor(() => Object.keys(r.card('page').content!.files).includes('pic.png'));
+});
+
+test("the owner's Markdown edit is refused for a file that only looks like it's in a card folder", (t) => {
+  const r = rig(t);
+  const elsewhere = path.join(r.work, 'elsewhere');
+  mkdirSync(elsewhere);
+  writeFileSync(path.join(elsewhere, 'plan.md'), '# Theirs');
+  // A folder in the card folder that is really somewhere else.
+  symlinkSync(elsewhere, path.join(r.folder, 'sub'));
+  const viaSub = path.join(r.folder, 'sub', 'plan.md');
+  r.link('sub', viaSub);
+  const write = (card: string, file: string, bases: string[]) => r.store.writeLinkedMarkdown({ card, baseLink: { path: file, author: PIXEL }, baseHash: sha(file), markdown: '# Mine' }, bases);
+  assert.equal(write('sub', viaSub, floorCardBases(r.checkout)).status, 403);
+  assert.equal(readFileSync(path.join(elsewhere, 'plan.md'), 'utf8'), '# Theirs');
+
+  // A working folder whose card root is redirected out of it.
+  const other = path.join(r.root, 'other');
+  mkdirSync(path.join(other, '.droid-office'), { recursive: true });
+  mkdirSync(path.join(r.work, 'cards', 'w1'), { recursive: true });
+  writeFileSync(path.join(r.work, 'cards', 'w1', 'plan.md'), '# Redirected');
+  symlinkSync(path.join(r.work, 'cards'), path.join(other, '.droid-office', 'cards'));
+  const viaRoot = path.join(other, '.droid-office', 'cards', 'w1', 'plan.md');
+  r.link('root', viaRoot);
+  assert.equal(write('root', viaRoot, floorCardBases(r.checkout, [other])).status, 403);
+  assert.equal(readFileSync(path.join(r.work, 'cards', 'w1', 'plan.md'), 'utf8'), '# Redirected');
+  assert.equal(isCardFilePath(viaSub, [r.checkout]), false);
+  assert.equal(isCardFilePath(viaRoot, [other]), false);
+
+  // A base named through a symlink still counts: what matters is where the file really is.
+  const md = path.join(r.folder, 'plan.md');
+  writeFileSync(md, '# Plan');
+  r.link('md', md);
+  const alias = path.join(r.root, 'alias');
+  symlinkSync(r.checkout, alias);
+  assert.equal(write('md', md, [alias]).status, 200);
+  assert.equal(readFileSync(md, 'utf8'), '# Mine');
+});
+
+test('previews and report images count card files only in a working folder the office makes', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'droid-office-card-roots-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const inState = path.join(root, '.droid-office', 'whiteboard', '.droid-office', 'cards', 'w1', 'shot.png');
+  assert.equal(isPrivateMachinePath(inState), true);
+  assert.equal(isPrivateMachinePath(path.join(root, '.droid-office', 'worktrees', 'tree', '.droid-office', 'cards', 'w1', 'plan.md')), false);
+  assert.equal(isPrivateMachinePath(path.join(root, '.droid-office', 'orchestrator', '.droid-office', 'cards', 'orchestrator', 'plan.md')), false);
+  assert.equal(isPrivateMachinePath(path.join(root, '.droid-office', 'worktrees', 'tree', '.droid-office', 'scrollback', '.droid-office', 'cards', 'w1', 'x.md')), true);
+
+  const images = new OfficeImageStore(path.join(root, 'office-data'));
+  const drops = new DropStore(path.join(root, '.droid-office'));
+  const whiteboard = new WhiteboardStore(root);
+  t.after(() => whiteboard.stop());
+  mkdirSync(path.dirname(inState), { recursive: true });
+  writeFileSync(inState, PNG);
+  const own = path.join(ensureCardFolder(root, 'w1'), 'shot.png');
+  writeFileSync(own, PNG);
+  const ingest = (file: string) => images.ingestWorkerReportImages({ explicit: [file], cwd: root, floorDir: root, workerId: 'w1', drops, whiteboard });
+  assert.equal(ingest(own).ok, true);
+  const refused = ingest(inState);
+  assert.ok(!refused.ok && /internal \.droid-office state files/.test(refused.error));
+});
+
+test("the owner's Markdown edit the board can't hold is refused before the file is touched", (t) => {
+  const r = rig(t);
+  const md = path.join(r.folder, 'plan.md');
+  writeFileSync(md, '# Plan');
+  r.link('md', md);
+  // Fill the floor's storage to a few bytes short of its limit with sparse files the board holds.
+  const blobs = path.join(r.checkout, '.droid-office', 'whiteboard', 'blobs');
+  const used = () => {
+    const seen = new Map<string, number>();
+    for (const c of r.store.board.cards) for (const f of Object.values(c.content?.files ?? {})) seen.set(f.hash, f.size);
+    return [...seen.values()].reduce((a, b) => a + b, 0);
+  };
+  const page = Buffer.from('<!doctype html><p>filler</p>');
+  const pageHash = createHash('sha256').update(page).digest('hex');
+  writeFileSync(path.join(blobs, pageHash), page);
+  for (let i = 0; used() + page.length < MAX_FLOOR_BYTES - 64; i++) {
+    const size = Math.min(MAX_CARD_BYTES - 1024, MAX_FLOOR_BYTES - 64 - used() - page.length);
+    const hash = createHash('sha256').update(`filler ${i}`).digest('hex');
+    writeFileSync(path.join(blobs, hash), '');
+    truncateSync(path.join(blobs, hash), size);
+    const files = { 'index.html': { hash: pageHash, size: page.length, mime: 'text/html; charset=utf-8' }, 'fill.bin': { hash, size, mime: 'application/octet-stream' } };
+    assert.equal(r.apply(OWNER_AUTHOR, { op: 'card.create', card: `fill-${i}`, kind: 'html', title: `Fill ${i}`, content: { entry: 'index.html', files } }).kind, 'ack');
+  }
+  const out = r.store.writeLinkedMarkdown({ card: 'md', baseLink: { path: md, author: PIXEL }, baseHash: sha(md), markdown: '# Plan\n\nA longer plan than the board has room for.\n' }, floorCardBases(r.checkout));
+  assert.equal(out.status, 409, JSON.stringify(out));
+  assert.match(out.error!, /limit per floor/);
+  assert.equal(readFileSync(md, 'utf8'), '# Plan');
+  assert.deepEqual(readdirSync(r.folder), ['plan.md']);
+});
+
+test("a worker hired into a worktree gets its card folder before it starts, and an adopting restart makes a lost one again, both out of git's sight", async (t) => {
+  const f = carryOnFixture(t);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim();
+  git(f.root, 'init', '-q', '-b', 'main');
+  writeFileSync(path.join(f.root, '.gitignore'), 'data/\nbin/\nhome/\nconfig/\nxdg-*/\n*.jsonl\n');
+  git(f.root, 'add', '.gitignore');
+  git(f.root, 'commit', '-qm', 'init');
+  const cardsIn = (status: string) => status.split('\n').filter((l) => l.includes('/cards/') || l.endsWith('cards/'));
+
+  const before = manager(f, []);
+  await before.start();
+  const hired = before.spawn('desk-1', 'test', 'write a plan', true);
+  if (typeof hired === 'string') throw new Error(hired);
+  const tree = path.join(f.root, hired.worktree!.path);
+  const launch = (
+    await waitUntil(
+      () => launchesOf(f),
+      (x) => x.length > 0,
+      setupLaunchTimeout,
+    )
+  )[0];
+  assert.ok(existsSync(cardFolder(tree, hired.id)), 'the card folder is there when the agent starts');
+  writeFileSync(path.join(cardFolder(tree, hired.id), 'plan.md'), '# Plan');
+  assert.equal(git(tree, 'status', '--porcelain', '--untracked-files=all'), '');
+  assert.deepEqual(cardsIn(git(f.root, 'status', '--porcelain', '--untracked-files=all')), []);
+
+  const local = await hireInState(f, before, 'desk-2', 'floor-worker', 'working');
+  rmSync(path.join(f.root, '.droid-office', 'cards'), { recursive: true, force: true });
+  before.shutdown(true);
+  const after = manager(f, []);
+  t.after(() => after.shutdown());
+  await after.start();
+  assert.equal(launchesOf(f).length, 2, 'both terminals are adopted, not relaunched');
+  assert.ok(existsSync(cardFolder(f.root, local.id)), 'the adopted worker has its card folder again');
+  writeFileSync(path.join(cardFolder(f.root, local.id), 'plan.md'), '# Plan');
+  assert.deepEqual(cardsIn(git(f.root, 'status', '--porcelain', '--untracked-files=all')), []);
+  assert.equal(launch.env.workerId, hired.id);
 });

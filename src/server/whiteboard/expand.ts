@@ -4,7 +4,7 @@ import type { DesignTheme } from '../../shared/whiteboard-design.js';
 import type { ArtifactAction } from '../../shared/whiteboard-markdown.js';
 import { findCard, type Author, type Board, type CardContent, type CardLink, type LinkRender, type Op } from '../../shared/whiteboard.js';
 import { LoadError, loadImageCard, loadLinkedFile, loadMarkdownFile, loadMarkdownText, loadPackage, loadPage, loadPicture, loadVideoCard, pageFromText, type Loaded } from '../whiteboard-assets.js';
-import { signatureFor, watchedFiles, type InitialLinkState } from './links.js';
+import { settledSignature, signatureFor, watchedFiles, type InitialLinkState } from './links.js';
 import type { ApplyOutcome } from './storage.js';
 
 /** A source for a card's content in an agent's batch (`content: { load }`), read by the office from this machine. */
@@ -114,11 +114,12 @@ function loadLinkedTarget(target: unknown, entry: unknown, actor: Author, take: 
   const abs = path.resolve(target);
   const isDir = dir || (existsSync(abs) && statSync(abs).isDirectory());
   const fallbackTitle = title?.trim() || path.basename(abs, path.extname(abs)) || 'Linked artifact';
+  const link: CardLink = { path: abs, status: 'ok', author: actor, ...(isDir ? { dir: true } : {}), ...(render && !isDir ? { render } : {}) };
+  const before = signatureFor(link, [abs]);
   // A folder's page is the content's entry from then on, which the watcher reads it by.
   const loaded = isDir ? loadPackage(abs, typeof entry === 'string' ? entry : undefined) : loadLinkedFile(abs, fallbackTitle, render);
-  const link: CardLink = { path: abs, status: 'ok', author: actor, ...(isDir ? { dir: true } : {}), ...(render && !isDir ? { render } : {}) };
   const files = watchedFiles(loaded);
-  return { content: take(loaded), link, files, sig: signatureFor(link, files) };
+  return { content: take(loaded), link, files, sig: settledSignature(link, [abs], before, files) };
 }
 
 function loadSpec(spec: unknown, title: string): Loaded {

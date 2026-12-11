@@ -168,10 +168,10 @@ The **Office MCP** switch in Settings controls access to all Office tools.
 - **Stored HTML is the content.** A card's HTML and its assets live in the store. A read returns them, whatever happened to a linked file.
 - **Assets:** `whiteboard_card` file and link sources collect local files referenced by relative path in markup and CSS (images, stylesheets, scripts, fonts, and `url()` inside CSS), within the file's folder and size limits. They become card assets with their relative paths kept. Remote URLs stay as they are. A reference that can't be collected is listed in the tool result and in a read.
 - **Packages:** for anything loaded at run time (ES module imports, `fetch('./data.json')`), a `dir` source takes the whole folder, with `index.html` or the supplied `entry` as its page, within the limits. The owner's folder upload works the same way. There is no JavaScript dependency crawler.
-- **Links:** the office watches the linked file and its collected assets, debounced, and treats an atomic replace (write a temp file, then rename) as a change. A change updates the card's content.
+- **Links:** the office watches the linked file and its collected assets (a folder link: every file the package reads, at any depth), debounced, and treats an atomic replace (write a temp file, then rename) as a change. A change updates the card's content. A read settles on how its files looked just before it read them, so a save during or right after a read is read again; a read that finds files it hadn't looked at yet is followed by one more.
   - If the file disappears or can't be read, the card keeps its last good content and its link shows **broken**, with the reason. The link recovers by itself if the file comes back.
   - An agent never replaces a linked card's content: it edits the file, relinks with `card.linkTo`, or checks the card out, so one source never silently undoes the other.
-  - Saving one file reads only the cards that follow it: an unchanged card costs a `stat`. A missing asset, an explicit poster and a video's `<stem>.poster.*` are watched until they appear. A title change re-reads a generated card (Markdown, image, video), whose header shows it. Image and video options (`caption`, `poster`, `theme`) live on the link and survive every reload.
+  - Saving one file reads only the cards that follow it: an unchanged card costs a `stat`. A referenced asset the card couldn't take (missing, a folder, over a limit), an explicit poster and a video's `<stem>.poster.*` are watched until they can be read. A title change re-reads a generated card (Markdown, image, video), whose header shows it. Image and video options (`caption`, `poster`, `theme`) live on the link and survive every reload.
   - Deleting a worker's worktree breaks its links, and nothing more.
 - **Owner HTML:** pasted HTML has no assets. An uploaded file or folder collects its assets as above.
 
@@ -186,7 +186,7 @@ The **Office MCP** switch in Settings controls access to all Office tools.
 ### Card files
 
 - Each local worker writes its card files in `<working folder>/.droid-office/cards/<worker id>/` (the Orchestrator's is under its scratch folder). The office makes it, with `.droid-office/cards/.gitignore` (`*`), when it launches or adopts the worker, so git never lists it, even on a plain floor inside a parent repo. `office_whoami` prints it as `Card folder`; SSH workers and external bots get none.
-- A path is a card file only at `.droid-office/cards/<id>/…` directly under a known working folder (the floor checkout, a worktree, a multi-repo workspace, the Orchestrator's folder). Thread previews and image attachments (a worker's own folder only) accept card files and still refuse the rest of `.droid-office`.
+- A path is a card file only at `.droid-office/cards/<id>/…` directly under a known working folder (the floor checkout, a worktree, a multi-repo workspace, the Orchestrator's folder), judged by where the file really is: a symlinked folder inside a card folder, or a `cards` folder that links elsewhere, doesn't count. Thread previews and image attachments (a worker's own folder only) accept card files only in a working folder the office makes (a checkout, `.droid-office/worktrees/<name>`, `.droid-office/orchestrator`), never one nested in other office state such as `.droid-office/whiteboard/.droid-office/cards/…`, and still refuse the rest of `.droid-office`.
 - Markdown settings live in the file: frontmatter `theme:` and ```wb-actions``` fences. Removing a card leaves its file; clearing a multi-repo workspace removes its `cards/` tree.
 
 ### Checkout
@@ -195,7 +195,7 @@ The **Office MCP** switch in Settings controls access to all Office tools.
 
 ### Editing an agent's Markdown
 
-In the owner's own window, **Edit Markdown** on a card that follows a Markdown file in a card folder writes the file (`POST /api/whiteboard/linked-markdown`, never a guest route). The server takes the path from the card's link, refuses a moved link, a file that isn't regular, and text the card can't take, and answers `409` when the file changed since the dialog opened (the draft is kept, with a reload). The save is committed as the owner's, so the worker sees it as changed, and its buttons still tell the worker.
+In the owner's own window, **Edit Markdown** on a card that follows a Markdown file in a card folder writes the file (`POST /api/whiteboard/linked-markdown`, never a guest route). The server takes the path from the card's link, refuses a moved link, a file that isn't regular, and text the card can't take, and answers `409` when the file or the link changed since the dialog opened (the draft is kept, with a reload that takes the card's current file, author and hash together). The office reads and writes the file where it really is, and refuses a save the floor's Whiteboard storage can't hold before touching the file. The save is committed as the owner's, so the worker sees it as changed, and its buttons still tell the worker.
 
 ## App cards
 

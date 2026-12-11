@@ -65,7 +65,7 @@ import {
 } from '../shared/whiteboard.js';
 import { AppBuilds, type AppBuildOptions } from './whiteboard-apps.js';
 import { LoadError, fileRef, loadMarkdownFile, loadPackage } from './whiteboard-assets.js';
-import { isCardFilePath } from './whiteboard/card-files.js';
+import { cardRootOf } from './whiteboard/card-files.js';
 import { exportName, exportPlan, isInside } from './whiteboard/checkout.js';
 import { ExpandError, expandAgentOps, invalidOutcome, type LoadSpec } from './whiteboard/expand.js';
 import { CARD_HEADERS, CARD_ROUTE, CARD_SANDBOX, byteRange, cardResponse, encodePath, injectSdk, type CardRequest, type CardResponse } from './whiteboard/http.js';
@@ -517,10 +517,11 @@ export class WhiteboardStore {
     if (link.path !== req.baseLink.path || !jsonEqual(link.author, req.baseLink.author)) return { status: 409, error: 'The card was linked to another file since you opened it.', stale: true };
     if (link.status !== 'ok') return { status: 409, error: `The card's link is broken: ${link.reason ?? 'its file is gone'}.` };
     if (link.dir || card.content?.format !== 'markdown') return { status: 400, error: 'Only a card that follows a Markdown file can be edited here.' };
-    if (!isCardFilePath(link.path, bases)) return { status: 403, error: "This card follows a file outside a card folder; edit it in the worker's checkout." };
+    const file = cardRootOf(link.path, bases)?.real;
+    if (!file) return { status: 403, error: "This card follows a file outside a card folder; edit it in the worker's checkout." };
     let st: ReturnType<typeof lstatSync>;
     try {
-      st = lstatSync(link.path);
+      st = lstatSync(file);
     } catch {
       return { status: 409, error: 'The file is gone.' };
     }
@@ -528,9 +529,9 @@ export class WhiteboardStore {
     const bytes = Buffer.from(req.markdown, 'utf8');
     if (!req.markdown.trim()) return { status: 400, error: 'The Markdown is empty.' };
     if (bytes.length > MAX_HTML_BYTES) return { status: 413, error: `The Markdown is over the ${MAX_HTML_BYTES / 1024 / 1024} MB a card takes.` };
-    const onDisk = () => createHash('sha256').update(readFileSync(link.path)).digest('hex');
+    const onDisk = () => createHash('sha256').update(readFileSync(file)).digest('hex');
     if (onDisk() !== req.baseHash) return { status: 409, error: 'The file changed since you opened it.', stale: true };
-    const staged = path.join(path.dirname(link.path), `.${path.basename(link.path)}.${randomBytes(4).toString('hex')}.tmp`);
+    const staged = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.tmp`);
     let ops: Op[];
     let blobs: Map<string, Buffer>;
     try {
@@ -547,7 +548,7 @@ export class WhiteboardStore {
         })();
       if (bad) throw new CheckoutRefusal(`The card can't take this text: ${bad.reason}`);
       if (onDisk() !== req.baseHash) throw new CheckoutRefusal('The file changed since you opened it.');
-      renameSync(staged, link.path);
+      renameSync(staged, file);
     } catch (e) {
       rmSync(staged, { force: true });
       if (e instanceof CheckoutRefusal) return { status: 409, error: e.message, ...(e.message.startsWith('The file changed') ? { stale: true } : {}) };

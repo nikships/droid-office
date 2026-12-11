@@ -49,27 +49,33 @@ export function isCardRelPath(rel: string): boolean {
   return parts.length >= 4 && parts[0] === OFFICE && parts[1] === CARDS && !parts[2].startsWith('.') && parts.slice(2).every((p) => p !== '..');
 }
 
-/** The card root a path is in, relative to one of `bases`: `{ base, worker }`, or undefined. */
-export function cardRootOf(file: string, bases: readonly string[]): { base: string; worker: string } | undefined {
-  const variants = (p: string) => {
-    const abs = path.resolve(p);
-    let real: string | undefined;
+/** Where `p` really is: symlinks in its existing part resolved, and the part that isn't there yet kept as written. */
+function canonicalPath(p: string): string {
+  const missing: string[] = [];
+  let at = path.resolve(p);
+  for (;;) {
     try {
-      real = realpathSync(abs);
+      return path.join(realpathSync(at), ...missing);
     } catch {
-      // not there yet: compare as written
+      const up = path.dirname(at);
+      if (up === at) return path.resolve(p);
+      missing.unshift(path.basename(at));
+      at = up;
     }
-    return real && real !== abs ? [abs, real] : [abs];
-  };
-  const targets = variants(file);
+  }
+}
+
+/**
+ * The card root a path is really in, under one of `bases`: `{ base, worker, real }` (`real` the path
+ * with every symlink resolved, the one to read and write), or undefined. A symlinked folder in a card
+ * folder, or a card root that is a link elsewhere, doesn't count: only where the file really is does.
+ */
+export function cardRootOf(file: string, bases: readonly string[]): { base: string; worker: string; real: string } | undefined {
+  const real = canonicalPath(file);
   for (const base of bases) {
-    for (const b of variants(base)) {
-      for (const t of targets) {
-        const rel = path.relative(b, t);
-        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
-        if (isCardRelPath(rel)) return { base, worker: rel.split(path.sep)[2] };
-      }
-    }
+    const rel = path.relative(canonicalPath(base), real);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    if (isCardRelPath(rel)) return { base, worker: rel.split(path.sep)[2], real };
   }
   return undefined;
 }
@@ -80,6 +86,39 @@ export function cardRootOf(file: string, bases: readonly string[]): { base: stri
  */
 export function isCardFilePath(file: string, bases: readonly string[]): boolean {
   return cardRootOf(file, bases) !== undefined;
+}
+
+/**
+ * Where an absolute path's segments are with respect to the office's `.droid-office/` folders:
+ * `work` outside any (a checkout, or the files of a worktree or workspace), `state` in the state folder
+ * of a working folder the office makes (a checkout's, or one in `.droid-office/worktrees/<name>` or
+ * `.droid-office/orchestrator`) with the subfolder it's in, or `unknown` for a state folder nested
+ * anywhere else (`.droid-office/whiteboard/.droid-office/cards/…`), which is never a working folder.
+ */
+export type OfficePlace = { in: 'work' } | { in: 'state'; sub: string | undefined; rest: string[] } | { in: 'unknown' };
+
+export function officePlace(parts: readonly string[]): OfficePlace {
+  let at = parts.indexOf(OFFICE);
+  while (at >= 0) {
+    const sub = parts[at + 1];
+    const next = parts.indexOf(OFFICE, at + 1);
+    if (sub === 'worktrees' && parts[at + 2] && (next < 0 || next === at + 3)) {
+      if (next < 0) return { in: 'work' };
+      at = next;
+    } else if (sub === 'orchestrator' && next === at + 2) {
+      at = next;
+    } else {
+      return next < 0 ? { in: 'state', sub, rest: parts.slice(at + 2) } : { in: 'unknown' };
+    }
+  }
+  return { in: 'work' };
+}
+
+/** The card folder name a place is a file in (`.droid-office/cards/<id>/…` of a working folder), or undefined. */
+export function cardFolderAt(place: OfficePlace): string | undefined {
+  if (place.in !== 'state' || place.sub !== CARDS || place.rest.length < 2) return undefined;
+  const id = place.rest[0];
+  return id && !id.startsWith('.') && place.rest.every((p) => p !== '..') ? id : undefined;
 }
 
 /**

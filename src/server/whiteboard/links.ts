@@ -1,4 +1,4 @@
-import { readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { lstatSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { findCard, jsonEqual, type Author, type Board, type CardLink, type Op } from '../../shared/whiteboard.js';
 import { appSignature } from '../whiteboard-apps.js';
@@ -47,19 +47,6 @@ export function watchedFiles(loaded: Pick<Loaded, 'files' | 'watch'>): string[] 
   return [...new Set([...loaded.files, ...(loaded.watch ?? [])])];
 }
 
-/** Whether any of these files changed at or after `since` (ms): written while a load was reading them. */
-function touchedSince(files: readonly string[], since: number): boolean {
-  for (const f of files) {
-    try {
-      const s = statSync(f);
-      if (s.mtimeMs >= since || s.ctimeMs >= since) return true;
-    } catch {
-      // gone: the signature says so
-    }
-  }
-  return false;
-}
-
 /** What the linked files look like now, cheaply: sizes, times and inodes (a folder link walks the folder). */
 export function signatureFor(link: CardLink, files: string[]): string {
   if (link.app) return appSignature(link.path);
@@ -73,7 +60,8 @@ export function signatureFor(link: CardLink, files: string[]): string {
     }
   };
   if (link.dir) {
-    const walk = (d: string, depth: number) => {
+    // Every entry loadPackage reads, at any depth; like it, a symlinked folder is an entry, not walked.
+    const walk = (d: string) => {
       let names: string[];
       try {
         names = readdirSync(d).sort();
@@ -85,18 +73,29 @@ export function signatureFor(link: CardLink, files: string[]): string {
         if (n.startsWith('.') || n === 'node_modules') continue;
         const f = path.join(d, n);
         parts.push(`${f}:${stat(f)}`);
-        if (depth < 8 && parts.length < 2000) {
-          try {
-            if (statSync(f).isDirectory()) walk(f, depth + 1);
-          } catch {
-            // gone meanwhile
-          }
+        try {
+          if (lstatSync(f).isDirectory()) walk(f);
+        } catch {
+          // gone meanwhile
         }
       }
     };
-    walk(link.path, 0);
-  } else for (const f of files) parts.push(`${f}:${stat(f)}`);
+    walk(link.path);
+  } else for (const f of [...files].sort()) parts.push(`${f}:${stat(f)}`);
   return parts.join('|');
+}
+
+/**
+ * The signature a read settles on: what the files looked like just before it (`before`, taken over
+ * `known`), when the read used exactly those files. A change during or after the read then differs from
+ * it, so another read follows. A read that found files it hadn't looked at first settles on nothing
+ * (`''`), and the next read, which looks at them first, can settle.
+ */
+export function settledSignature(link: CardLink, known: readonly string[], before: string, read: readonly string[]): string {
+  if (link.dir) return before;
+  const want = new Set(known);
+  const got = new Set(read);
+  return want.size === got.size && [...got].every((f) => want.has(f)) ? before : '';
 }
 
 /** Keeps linked cards in sync with their files on disk via fs watchers and periodic stat polling. */
@@ -222,7 +221,8 @@ export class LinkWatcher {
   /**
    * Reads a link's files again: its card takes what changed, or shows the link broken (and recovers by
    * itself). Files that look as they did at the last settled read cost a stat, not a load, unless
-   * `force`. A read settles only when nothing it read changed while it read; otherwise another follows.
+   * `force`. A read settles on how its files looked before it read them (settledSignature), so a save
+   * during or just after the read is read again.
    */
   private checkLink(w: LinkWatch, force = false): void {
     const card = findCard(this.host.getBoard(), w.card);
@@ -242,7 +242,6 @@ export class LinkWatcher {
     const known = w.files.length ? w.files : this.linkFiles(w);
     const before = signatureFor(link, known);
     if (!force && w.sig && before === w.sig) return;
-    const started = Date.now();
     let loaded: Loaded | undefined;
     let why: string | undefined;
     try {
@@ -252,8 +251,7 @@ export class LinkWatcher {
     }
     // A failed read keeps watching the link, what it read last, and an explicit poster, so it recovers when any comes back.
     const files = loaded ? watchedFiles(loaded) : [...new Set([link.path, ...known, ...(link.render?.poster ? [link.render.poster] : [])])];
-    const moved = signatureFor(link, known) !== before || (!!loaded && touchedSince(loaded.files, started - 1));
-    const readSig = moved ? '' : signatureFor(link, files);
+    const readSig = settledSignature(link, known, before, files);
     if (loaded) {
       const ops: Op[] = [];
       if (!card.content || !jsonEqual(card.content, loaded.content)) ops.push({ op: 'card.content', card: card.id, content: loaded.content, viaLink: true });

@@ -76,8 +76,8 @@ export interface Loaded {
   /** Every file read (absolute), for a link's watcher. */
   files: string[];
   /**
-   * Files the content would read if they existed (absolute, inside its folder): missing references and
-   * a video's poster candidates, so a link's watcher notices when one appears.
+   * Files the content would read if it could (absolute, inside its folder): references that are missing,
+   * not a file or over a limit, and a video's poster candidates, so a link's watcher notices a change.
    */
   watch?: string[];
 }
@@ -183,7 +183,8 @@ class Collector {
   readonly blobs = new Map<string, Buffer>();
   readonly read: string[] = [];
   readonly missing = new Map<string, string>();
-  readonly absent = new Set<string>();
+  /** Referenced files that weren't read (missing, a folder, too big): a link watches them for when they can be. */
+  readonly unread = new Set<string>();
   private total = 0;
   private readonly realRoot: string;
 
@@ -191,15 +192,20 @@ class Collector {
     this.realRoot = realpathSync(root);
   }
 
-  /** Adds a file by its path inside the root; why not, if it can't be. */
+  /** Adds a file by its path inside the root; why not, if it can't be (and then watches it, in case that changes). */
   add(rel: string, abs: string, limit: number, what: string): string | undefined {
     if (Object.hasOwn(this.files, rel)) return undefined;
     if (!isContentPath(rel)) return 'its path is not a plain relative path inside the folder';
+    const why = this.take(rel, abs, limit, what);
+    if (why && this.unread.size < 500) this.unread.add(abs);
+    return why;
+  }
+
+  private take(rel: string, abs: string, limit: number, what: string): string | undefined {
     let st: ReturnType<typeof statSync>;
     try {
       st = statSync(abs);
     } catch {
-      if (this.absent.size < 500) this.absent.add(abs);
       return 'not found';
     }
     if (!st.isFile()) return 'not a file';
@@ -259,7 +265,7 @@ class Collector {
   done(entry: string, format?: CardContent['format']): Loaded {
     const content: CardContent = { entry, files: this.files, ...(format ? { format } : {}) };
     if (this.missing.size) content.missing = [...this.missing].map(([ref, reason]) => ({ ref, reason }));
-    return { content, blobs: this.blobs, root: this.root, files: this.read, ...(this.absent.size ? { watch: [...this.absent] } : {}) };
+    return { content, blobs: this.blobs, root: this.root, files: this.read, ...(this.unread.size ? { watch: [...this.unread] } : {}) };
   }
 }
 
