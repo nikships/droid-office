@@ -1,5 +1,5 @@
 import type { WhiteboardRenderInfo } from '../../../shared/protocol';
-import type { BridgeMode, FocusedField } from '../../../shared/whiteboard-bridge';
+import type { BridgeMode, FocusedField, FrameColorScheme } from '../../../shared/whiteboard-bridge';
 import type { ActionPing, Anchor, Card, CardView, FileRef, Op, Picture, Point, Sticky, Thread } from '../../../shared/whiteboard';
 import type { ButtonTarget } from '../../../shared/whiteboard-ping';
 import { withToken } from '../../token';
@@ -66,6 +66,10 @@ export interface Slot {
   sendFocus?: FocusedField;
   /** The `buttons` message it was last sent, as JSON. */
   buttons?: string;
+  /** Document color-scheme reported by the SDK; undefined until reported or timed out. */
+  scheme?: FrameColorScheme;
+  /** True once a swap's scroll-restore wait has finished and only `scheme` is pending. */
+  swapReady?: boolean;
 }
 
 export interface Located {

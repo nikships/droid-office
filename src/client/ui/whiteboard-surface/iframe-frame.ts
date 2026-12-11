@@ -1,4 +1,4 @@
-import { CARD_FRAME, actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
+import { CARD_FRAME, actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameColorScheme, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
 import { CANONICAL_WIDTH, OWNER_AUTHOR, applyOps, cardFormat, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
 import { h } from '../dom';
 import { artifactLayout, type ArtifactView, type Size } from '../whiteboard-view';
@@ -119,19 +119,36 @@ export class FrameController {
       src: url,
     });
     const slot: Slot = { iframe, nonce, contentRev: card.stamps.content?.rev ?? 0, ready: false, loadedAt: performance.now(), typedAt: 0 };
+    // Keep the frame hidden until its colorScheme report arrives (first load and swaps alike).
+    iframe.classList.add('incoming');
     if (!this.slot) {
       this.slot = slot;
       this.ctx.showPlaceholder('Loading…');
       slot.restore = { x: 0, y: this.ctx.getArt().scrollY };
+      iframe.addEventListener('load', () => setTimeout(() => this.slot === slot && !slot.ready && slot.scheme === undefined && this.revealInitial(slot), 200), { once: true });
+      setTimeout(() => this.slot === slot && slot.iframe.classList.contains('incoming') && this.revealInitial(slot), 5000);
     } else {
       this.incoming = slot;
-      iframe.classList.add('incoming');
       slot.restore = { x: this.slot.layout?.scrollX ?? 0, y: this.slot.layout?.scrollY ?? this.ctx.getArt().scrollY };
+      iframe.addEventListener('load', () => setTimeout(() => this.incoming === slot && !slot.ready && slot.scheme === undefined && this.swapIn(slot), 200), { once: true });
       // A page that never says it's ready still comes in.
       setTimeout(() => this.incoming === slot && this.swapIn(slot), 5000);
     }
     this.frameSize(slot);
     this.ctx.getPage().insertBefore(iframe, this.ctx.getCatcher());
+  }
+
+  private applyColorScheme(slot: Slot, scheme: FrameColorScheme) {
+    slot.scheme = scheme;
+    slot.iframe.dataset.colorScheme = scheme;
+    slot.iframe.style.colorScheme = scheme === 'dark' ? 'dark' : 'light';
+  }
+
+  private revealInitial(slot: Slot) {
+    if (this.ctx.isDisposed() || this.slot !== slot) return;
+    if (slot.scheme === undefined) this.applyColorScheme(slot, 'normal');
+    slot.iframe.classList.remove('incoming');
+    this.ctx.hidePlaceholder();
   }
 
   /** A content change: reload now, or once the owner stops typing in the frame. */
@@ -172,6 +189,7 @@ export class FrameController {
     const hadFocus = !!old && document.activeElement === old.iframe;
     this.incoming = null;
     this.slot = slot;
+    if (slot.scheme === undefined) this.applyColorScheme(slot, 'normal');
     slot.iframe.classList.remove('incoming');
     old?.iframe.remove();
     if (hadFocus) {
@@ -257,6 +275,11 @@ export class FrameController {
           slot.sendFocus = undefined;
         }
         break;
+      case 'colorScheme':
+        this.applyColorScheme(slot, msg.scheme);
+        if (slot === this.slot && slot.layout) this.revealInitial(slot);
+        else if (slot === this.incoming && slot.swapReady) this.swapIn(slot);
+        break;
       case 'markdownTheme':
         if (slot.iframe.hasAttribute('data-markdown-theme')) slot.iframe.dataset.markdownTheme = msg.theme;
         break;
@@ -307,13 +330,17 @@ export class FrameController {
         if (first && slot.restore && (slot.restore.y > 0 || slot.restore.x > 0)) this.post(slot, { type: 'scrollTo', x: slot.restore.x, y: slot.restore.y });
         if (slot === this.incoming) {
           if (first) {
-            // The old content stays up until the new one has its scroll back.
+            // The old content stays up until the new one has its scroll and color-scheme back.
             this.frameState = card.state;
-            setTimeout(() => this.swapIn(slot), 120);
+            setTimeout(() => {
+              if (this.incoming !== slot) return;
+              slot.swapReady = true;
+              if (slot.scheme !== undefined) this.swapIn(slot);
+            }, 120);
           }
           break;
         }
-        if (first) this.ctx.hidePlaceholder();
+        if (first && slot.scheme !== undefined) this.revealInitial(slot);
         this.ctx.onLayout(slot, slot.layout, first);
         break;
       }
