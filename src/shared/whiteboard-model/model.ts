@@ -153,6 +153,14 @@ export interface CardLink {
   status: 'ok' | 'broken';
   reason?: string;
   author: Author;
+  /** How an image or video card renders its file, kept for every reload; `poster` is an absolute path. */
+  render?: LinkRender;
+}
+
+export interface LinkRender {
+  caption?: string;
+  poster?: string;
+  theme?: 'dark' | 'light';
 }
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

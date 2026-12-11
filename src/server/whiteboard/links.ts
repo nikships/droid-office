@@ -23,6 +23,8 @@ interface LinkWatch {
   watchers: Map<string, PathWatch>;
   timer?: NodeJS.Timeout;
   verifyTimer?: NodeJS.Timeout;
+  /** The next check reads the files even when they look unchanged (a title the page bakes in changed). */
+  force?: boolean;
 }
 
 export interface InitialLinkState {
@@ -35,6 +37,24 @@ export interface LinkWatcherHost {
   applyOffice(ops: Op[], actor?: Author, blobs?: Map<string, Buffer>): ApplyOutcome;
   linkPollMs?: number;
   linkDebounceMs?: number;
+}
+
+/** What a load read and what it would read if it appeared: the files a link's signature and watchers cover. */
+export function watchedFiles(loaded: Pick<Loaded, 'files' | 'watch'>): string[] {
+  return [...new Set([...loaded.files, ...(loaded.watch ?? [])])];
+}
+
+/** Whether any of these files changed at or after `since` (ms): written while a load was reading them. */
+function touchedSince(files: readonly string[], since: number): boolean {
+  for (const f of files) {
+    try {
+      const s = statSync(f);
+      if (s.mtimeMs >= since || s.ctimeMs >= since) return true;
+    } catch {
+      // gone: the signature says so
+    }
+  }
+  return false;
 }
 
 /** What the linked files look like now, cheaply: sizes, times and inodes (a folder link walks the folder). */
@@ -109,7 +129,7 @@ export class LinkWatcher {
       if (!w) {
         w = { card: id, link: card.link!, files: [], sig: '', watchers: new Map() };
         this.links.set(id, w);
-        if (check) this.checkLink(w);
+        if (check) this.checkLink(w, true);
         else {
           const fresh = initial?.get(id);
           w.files = fresh?.files ?? this.linkFiles(w);
@@ -118,10 +138,18 @@ export class LinkWatcher {
           if (this.signature(w) !== w.sig) this.schedule(w);
         }
       } else if (check) {
-        this.checkLink(w);
+        this.checkLink(w, true);
       }
     }
     this.syncPoll();
+  }
+
+  /** Reads a card's link again soon even if its files look unchanged: its title, which generated pages show, changed. */
+  recheck(cardId: string): void {
+    const w = this.links.get(cardId);
+    if (!w || this.stopped) return;
+    w.force = true;
+    this.schedule(w);
   }
 
   stop(): void {
@@ -156,7 +184,8 @@ export class LinkWatcher {
     const assets = Object.keys(card?.content?.files ?? {})
       .filter((rel) => !generated || (rel !== 'index.html' && rel !== 'document.md' && !/^(?:image|video|poster)\.[a-z0-9]+$/i.test(rel)))
       .map((rel) => path.join(root, ...rel.split('/')));
-    return [w.link.path, ...assets.filter((f) => f !== w.link.path)];
+    const poster = w.link.render?.poster;
+    return [...new Set([w.link.path, ...assets, ...(poster ? [poster] : [])])];
   }
 
   private signature(w: LinkWatch): string {
@@ -178,24 +207,39 @@ export class LinkWatcher {
     w.timer.unref?.();
   }
 
-  /** Reads a link's files again: its card takes what changed, or shows the link broken (and recovers by itself). */
-  private checkLink(w: LinkWatch): void {
+  /**
+   * Reads a link's files again: its card takes what changed, or shows the link broken (and recovers by
+   * itself). Files that look as they did at the last settled read cost a stat, not a load, unless
+   * `force`. A read settles only when nothing it read changed while it read; otherwise another follows.
+   */
+  private checkLink(w: LinkWatch, force = false): void {
     const card = findCard(this.host.getBoard(), w.card);
     if (!card?.link) return;
     const link = card.link;
+    force = force || !!w.force;
+    w.force = false;
+    const known = w.files.length ? w.files : this.linkFiles(w);
+    const before = signatureFor(link, known);
+    if (!force && w.sig && before === w.sig) return;
+    const started = Date.now();
     let loaded: Loaded | undefined;
     let why: string | undefined;
     try {
-      loaded = link.dir ? loadPackage(link.path, card.content?.entry ?? 'index.html') : loadLinkedFile(link.path, card.title);
+      loaded = link.dir ? loadPackage(link.path, card.content?.entry ?? 'index.html') : loadLinkedFile(link.path, card.title, link.render);
     } catch (e) {
       why = e instanceof LoadError ? e.message : `${link.path} can't be read: ${(e as Error).message}`;
     }
-    const files = loaded ? loaded.files : this.linkFiles(w);
-    const readSig = signatureFor(link, files);
+    // A failed read keeps watching the link, what it read last, and an explicit poster, so it recovers when any comes back.
+    const files = loaded ? watchedFiles(loaded) : [...new Set([link.path, ...known, ...(link.render?.poster ? [link.render.poster] : [])])];
+    const moved = signatureFor(link, known) !== before || (!!loaded && touchedSince(loaded.files, started - 1));
+    const readSig = moved ? '' : signatureFor(link, files);
     if (loaded) {
       const ops: Op[] = [];
       if (!card.content || !jsonEqual(card.content, loaded.content)) ops.push({ op: 'card.content', card: card.id, content: loaded.content, viaLink: true });
-      if (link.status !== 'ok') ops.push({ op: 'card.link', card: card.id, link: { path: link.path, status: 'ok', author: link.author, ...(link.dir ? { dir: true } : {}) } });
+      if (link.status !== 'ok') {
+        const { reason: _reason, ...healthy } = link;
+        ops.push({ op: 'card.link', card: card.id, link: { ...healthy, status: 'ok' } });
+      }
       if (ops.length) {
         const r = this.host.applyOffice(ops, link.author, loaded.blobs);
         if (r.kind === 'rejected' && r.reason === 'invalid') why = `the file changed, but the card can't take it: ${r.error.reason}`;
@@ -208,7 +252,7 @@ export class LinkWatcher {
     w.files = files;
     w.sig = readSig;
     this.rewatch(w);
-    if (this.signature(w) !== w.sig) this.schedule(w);
+    if (!w.sig || this.signature(w) !== w.sig) this.schedule(w);
   }
 
   /**

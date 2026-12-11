@@ -1,4 +1,18 @@
-import { ARTIFACT_FORMATS, type ArtifactFormat, type Card, type CardContent, type CardLink, type FileRef, MAX_ASSET_BYTES, MAX_CARD_BYTES, MAX_FILES_PER_CARD, MAX_FLOOR_BYTES, MAX_HTML_BYTES, PICTURE_MIMES } from './model.js';
+import {
+  ARTIFACT_FORMATS,
+  type ArtifactFormat,
+  type Card,
+  type CardContent,
+  type CardLink,
+  type FileRef,
+  type LinkRender,
+  MAX_ASSET_BYTES,
+  MAX_CARD_BYTES,
+  MAX_FILES_PER_CARD,
+  MAX_FLOOR_BYTES,
+  MAX_HTML_BYTES,
+  PICTURE_MIMES,
+} from './model.js';
 import { bytes, copyAuthor, fail, isAuthor, isObject, text } from './validation.js';
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -67,7 +81,23 @@ export function linkOf(v: unknown): CardLink {
   const link: CardLink = { path: text(v.path, 'link.path', 4096), status: v.status, author: copyAuthor(v.author) };
   if (v.dir) link.dir = true;
   if (v.reason !== undefined) link.reason = text(v.reason, 'link.reason', 500);
+  if (v.render !== undefined) {
+    const render = renderOf(v.render);
+    if (Object.keys(render).length) link.render = render;
+  }
   return link;
+}
+
+function renderOf(v: unknown): LinkRender {
+  if (!isObject(v)) fail('link.render must be an object { caption?, poster?, theme? }');
+  const render: LinkRender = {};
+  if (v.caption !== undefined) render.caption = text(v.caption, 'link.render.caption', 2000);
+  if (v.poster !== undefined) render.poster = text(v.poster, 'link.render.poster', 4096);
+  if (v.theme !== undefined) {
+    if (v.theme !== 'dark' && v.theme !== 'light') fail('link.render.theme must be "dark" or "light"');
+    render.theme = v.theme;
+  }
+  return render;
 }
 
 /** Distinct files by hash, and their total size. */
