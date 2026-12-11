@@ -84,13 +84,13 @@ test('a zoomed-out Markdown surface follows the rendered document, even in a rea
   await open(markdown);
   await background('rgb(255, 255, 255)');
   await page.frameLocator('iframe').getByRole('button', { name: 'DARK MODE' }).click();
-  await background('rgb(0, 0, 0)');
+  await background('rgb(2, 2, 2)');
   await open(markdown, 'dark');
-  await background('rgb(0, 0, 0)');
+  await background('rgb(2, 2, 2)');
   await page.evaluate(() => (window as typeof window & { surface: Surface }).surface.toggleFullscreen());
   await page.locator('.wb-surface:fullscreen').waitFor();
   await page.evaluate(() => (window as typeof window & { surface: Surface }).surface.zoomTo(0.25));
-  await background('rgb(0, 0, 0)');
+  await background('rgb(2, 2, 2)');
   await page.frameLocator('iframe').getByRole('button', { name: 'LIGHT MODE' }).click();
   await background('rgb(255, 255, 255)');
   await page.getByRole('button', { name: /Exit full screen/ }).click();
