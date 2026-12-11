@@ -683,6 +683,14 @@ test('init app: copies the template into the card folder, returns at once with t
     await new Promise((done) => setTimeout(done, 20));
   }
   assert.equal(findCard(r.store.board, card)!.content?.format, 'app');
+  writeFileSync(path.join(dir, 'build.sh'), 'echo "error TS1005: oops" >&2\nexit 2\n');
+  for (let i = 0; app().build?.state !== 'failed'; i++) {
+    assert.ok(i < 500, 'the failing build');
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  const read = textOf(await r.call('whiteboard_read', { cards: [card], peek: true }));
+  assert.match(read, /App build: failed .*keeps its last good build/);
+  assert.match(read, /\| .*error TS1005: oops/);
   const again = await r.ok('whiteboard_card', { action: 'init', template: 'app', title: 'Little planner' });
   assert.equal(again.dir, `${dir}-2`, 'never overwrites');
   assert.equal(again.present, undefined);
