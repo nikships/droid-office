@@ -1,11 +1,11 @@
-import { cardsNewestFirst, cardFormat, findCard, type Board, type Card } from '../../../shared/whiteboard';
+import { canEditLinkedMarkdown, cardsNewestFirst, cardFormat, findCard, type Board, type Card } from '../../../shared/whiteboard';
 import type { Net } from '../../net';
 import { store } from '../../state';
-import { withToken } from '../../token';
+import { guestTokenOn, withToken } from '../../token';
 import { copy } from '../clipboard';
 import { h, timeAgo, toast } from '../dom';
 import { colorDot } from '../kit';
-import { confirmDelete, openAddCard, openEditMarkdown, openPing } from '../whiteboard-dialogs';
+import { confirmDelete, openAddCard, openEditLinkedMarkdown, openEditMarkdown, openPing } from '../whiteboard-dialogs';
 import { authorColor, authorName, cardFormatBadge, changedCount, copyForAgent, newId, selectedOnBoard } from '../whiteboard-view';
 import type { createBoardGrid } from './grid';
 import type { ApplyBoardOps } from './types';
@@ -124,13 +124,14 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
     if (c.link?.status === 'broken' && c.link.reason) parts.push(h('span.wb-link-why', { title: c.link.reason }, c.link.reason));
     sub.replaceChildren(...parts);
 
+    // A linked card's file belongs to its worker: only the owner's own window edits it, never a share link's guest.
     const editMdBtn =
-      fmt === 'markdown' && !c.link
+      fmt === 'markdown' && (!c.link || (canEditLinkedMarkdown(c) && !guestTokenOn()))
         ? h(
             'button.btn.sm',
             {
               type: 'button',
-              title: 'Edit this Markdown card in place',
+              title: c.link ? `Edit ${c.link.path}, the file this card follows` : 'Edit this Markdown card in place',
               onclick: () => void editMarkdownCard(c),
             },
             'Edit Markdown',
@@ -262,18 +263,29 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
     });
   }
 
-  async function editMarkdownCard(c: Card) {
+  async function readMarkdown(c: Card): Promise<{ markdown: string; hash: string } | undefined> {
     const mdRef = c.content?.files['document.md'];
-    let currentMd = `# ${c.title}\n`;
-    if (mdRef) {
-      try {
-        const res = await fetch(withToken(`/api/whiteboard/file?${new URLSearchParams({ floor, card: c.id, hash: mdRef.hash })}`));
-        if (res.ok) currentMd = await res.text();
-      } catch {
-        // fall back to default heading if offline
-      }
+    if (!mdRef) return undefined;
+    try {
+      const res = await fetch(withToken(`/api/whiteboard/file?${new URLSearchParams({ floor, card: c.id, hash: mdRef.hash })}`));
+      return res.ok ? { markdown: await res.text(), hash: mdRef.hash } : undefined;
+    } catch {
+      return undefined;
     }
-    openEditMarkdown(floor, c, currentMd, (ops) => apply(ops, 'Updating Markdown'));
+  }
+
+  async function editMarkdownCard(c: Card) {
+    const read = await readMarkdown(c);
+    if (c.link) {
+      // document.md holds the file's exact bytes, so its hash is the file's as the card last read it.
+      if (!read) return toast("The card's Markdown couldn't be read. Try again once the office is back.", 'warn');
+      const latest = () => {
+        const now = board() && findCard(board()!, c.id);
+        return now ? readMarkdown(now) : Promise.resolve(undefined);
+      };
+      return openEditLinkedMarkdown(floor, c, read.markdown, read.hash, latest);
+    }
+    openEditMarkdown(floor, c, read?.markdown ?? `# ${c.title}\n`, (ops) => apply(ops, 'Updating Markdown'));
   }
   function shown(by: string, id: string) {
     if (cardId() === id) return;

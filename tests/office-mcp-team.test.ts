@@ -774,7 +774,7 @@ test('Office MCP authenticates SSH workers without exposing local hiring or file
 
   const card = await r.call(client, 'whiteboard_card', { action: 'create', title: 'Remote report', source: { markdown: '# Remote report\nVerified over SSH.' } });
   assert.equal(card.isError, undefined);
-  const file = await r.call(client, 'whiteboard_card', { action: 'create', title: 'Remote file', source: { markdownFile: 'report.md' } });
+  const file = await r.call(client, 'whiteboard_card', { action: 'create', title: 'Remote file', source: { path: 'report.md' } });
   assert.equal(file.isError, true);
   assert.match(file.output, /cannot read remote files/);
   const apply = await r.call(client, 'whiteboard_apply', { ops: [{ op: 'card.linkTo', card: 'card-1', path: '/remote/checkout/report.html' }] });

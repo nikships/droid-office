@@ -8,11 +8,12 @@ import { extractMarkdownTitle, renderImageArtifact, renderMarkdownArtifact, rend
 import { MAX_ASSET_BYTES, MAX_CARD_BYTES, MAX_FILES_PER_CARD, MAX_HTML_BYTES, MAX_TITLE_LENGTH, type Card, type CardContent, type FileRef, type Op } from '../../shared/whiteboard';
 import type { Net } from '../net';
 import { store, words } from '../state';
-import { STATUS_LABEL, h, openModal } from './dom';
+import { withToken } from '../token';
+import { STATUS_LABEL, h, openModal, toast } from './dom';
 import { colorDot, emptyState, field, windowHeader } from './kit';
 import { uploadBlob } from './whiteboard-surface';
 import { droppedCardKind, folderFiles, mimeFor, pingRows, pingedText } from './whiteboard-picker';
-import { deleteConfirmText, newId } from './whiteboard-view';
+import { authorName, deleteConfirmText, newId } from './whiteboard-view';
 
 const MB = 1024 * 1024;
 
@@ -549,6 +550,76 @@ export function openEditMarkdown(floor: string, card: Card, initialMarkdown: str
     windowHeader(`Edit “${card.title}”`, 'Comments, stickies, and state stay attached to matching sections'),
     h('div.body.stack', {}, field('Markdown', mdArea, 'Press ⌘/Ctrl+Enter to save.'), field('Surface mood', themeSelect), error),
     h('footer', {}, h('span.grow', {}, 'Relative images attached to this card are preserved'), h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel'), saveBtn),
+  );
+  const modal = openModal(el, { size: 'lg' });
+  setTimeout(() => mdArea.focus(), 30);
+}
+
+/**
+ * Edit a card that follows a Markdown file in a worker's card folder: the office writes the file and
+ * stamps the change as the owner's. `baseHash` is the sha256 of the file the dialog opened with; a save
+ * after the file changed is refused (409), keeping the draft and offering the file as it is now.
+ */
+export function openEditLinkedMarkdown(floor: string, card: Card, initialMarkdown: string, baseHash: string, reload: () => Promise<{ markdown: string; hash: string } | undefined>) {
+  const link = card.link!;
+  const base = { path: link.path, author: link.author };
+  let hash = baseHash;
+  const mdArea = h('textarea.wb-paste.wb-md-edit', { spellcheck: 'false', 'aria-label': 'Markdown source' });
+  mdArea.value = initialMarkdown;
+  const error = h('p.note.bad.hidden');
+  const reloadBtn = h('button.btn.sm.hidden', { type: 'button' }, 'Load the file as it is now');
+  const saveBtn = h('button.btn.accent', { type: 'button' }, 'Save Markdown');
+  const say = (text: string, stale = false) => {
+    error.textContent = text;
+    error.classList.toggle('hidden', !text);
+    reloadBtn.classList.toggle('hidden', !stale);
+  };
+  reloadBtn.addEventListener('click', async () => {
+    const now = await reload();
+    if (!now) return say('The file could not be read again. Close this window and try once the card updates.');
+    mdArea.value = now.markdown;
+    hash = now.hash;
+    say('');
+  });
+  const commit = async () => {
+    say('');
+    const markdown = mdArea.value;
+    if (!markdown.trim()) return say('Markdown cannot be empty.');
+    if (new Blob([markdown]).size > MAX_HTML_BYTES) return say(`The document exceeds the ${MAX_HTML_BYTES / MB} MB limit.`);
+    saveBtn.disabled = true;
+    try {
+      const r = await fetch(withToken(`/api/whiteboard/linked-markdown?${new URLSearchParams({ floor })}`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ card: card.id, baseLink: base, baseHash: hash, markdown }),
+      });
+      const j = (await r.json().catch(() => null)) as { error?: string; stale?: boolean; saved?: boolean } | null;
+      if (r.ok || j?.saved) {
+        modal.close();
+        if (!r.ok) toast(j?.error ?? 'The file was saved; the card picks it up by itself.', 'warn');
+        return;
+      }
+      if (r.status === 409 && j?.stale) return say(`${j.error ?? 'The file changed since you opened it.'} Your text is still here.`, true);
+      say(j?.error ?? `The save failed (HTTP ${r.status}).`);
+    } catch (err) {
+      say(`The save failed: ${(err as Error).message}`);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
+  mdArea.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void commit();
+    }
+  });
+  saveBtn.addEventListener('click', () => void commit());
+  const el = h(
+    'div.modal.wb-add',
+    { 'aria-label': 'Edit Markdown' },
+    windowHeader(`Edit “${card.title}”`, `Saves to ${link.path}, the file the card follows`),
+    h('div.body.stack', {}, field('Markdown', mdArea, 'Press ⌘/Ctrl+Enter to save. The theme and buttons live in the file (frontmatter theme:, ```wb-actions fences).'), error, reloadBtn),
+    h('footer', {}, h('span.grow', { title: link.path }, `${authorName(link.author)} sees this as your change`), h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel'), saveBtn),
   );
   const modal = openModal(el, { size: 'lg' });
   setTimeout(() => mdArea.focus(), 30);

@@ -829,7 +829,7 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
 
   const cardCreated = await sub1Client.callTool({
     name: 'whiteboard_card',
-    arguments: { action: 'create', title: 'Landing Preview', source: { image: 'board-card.webp', caption: 'Hero layout' } },
+    arguments: { action: 'create', title: 'Landing Preview', source: { path: 'board-card.webp', caption: 'Hero layout' } },
   });
   assert.equal(cardCreated.isError, undefined);
   const createdStruct = cardCreated.structuredContent as { card: string; images?: OfficeImageRef[] };

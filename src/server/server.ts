@@ -325,7 +325,7 @@ export async function startServer(cfg: Config) {
   const automation = createAutomation(clients, sendTo);
   const automationRequest = automation.request;
 
-  const whiteboard = createWhiteboardRuntime({ floors, prompts, sendTo, warn, sees: (c, workerId) => guestGate.sees(c, workerId) });
+  const whiteboard = createWhiteboardRuntime({ floors, cardBases: () => (orchestrator ? [orchestrator.cwd] : []), prompts, sendTo, warn, sees: (c, workerId) => guestGate.sees(c, workerId) });
   const { serveCard, whiteboardRequest } = whiteboard;
 
   const floorRequest = createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, whiteboardRequest });

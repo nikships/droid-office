@@ -10,6 +10,7 @@ import { dropName, type DropStore, pictureExt, pictureType } from './drops.js';
 import { sendResponse } from './office-mcp/node-http.js';
 import { DROP_IMAGE_ID, imageSize } from './thread-images.js';
 import type { WhiteboardStore } from './whiteboard.js';
+import { cardFolderName } from './whiteboard/card-files.js';
 import type { CardOut } from './whiteboard-agent.js';
 
 export const OFFICE_IMAGES_PATH = '/office/images';
@@ -114,7 +115,8 @@ function forbiddenWorkerFileReason(realFile: string, workerId: string): string |
     const allowedWorktree = sub === 'worktrees' && Boolean(sub2);
     const allowedDrop = sub === 'drops' && sub2 === workerId;
     const allowedBlob = sub === 'whiteboard' && sub2 === 'blobs';
-    if (!allowedWorktree && !allowedDrop && !allowedBlob) {
+    const allowedCard = sub === 'cards' && sub2 === cardFolderName(workerId) && parts.length > officeIdx + 3;
+    if (!allowedWorktree && !allowedDrop && !allowedBlob && !allowedCard) {
       return 'Refusing to read internal .droid-office state files.';
     }
   }

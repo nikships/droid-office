@@ -9,7 +9,7 @@ const OFFICE = '.droid-office';
 const CARDS = 'cards';
 
 /** A worker id as one folder name: ids are plain already, but a path must never come from one. */
-function folderName(workerId: string): string {
+export function cardFolderName(workerId: string): string {
   const safe = workerId.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '');
   return safe || 'worker';
 }
@@ -21,7 +21,7 @@ export function cardsRoot(cwd: string): string {
 
 /** A worker's card folder in its working folder. */
 export function cardFolder(cwd: string, workerId: string): string {
-  return path.join(cardsRoot(cwd), folderName(workerId));
+  return path.join(cardsRoot(cwd), cardFolderName(workerId));
 }
 
 /**
