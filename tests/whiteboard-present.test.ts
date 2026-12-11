@@ -249,6 +249,14 @@ test('Office MCP whiteboard_card supports present on create, action: "present", 
   assert.match(createdText, /Present: sent/);
   assert.equal((created.structuredContent as Record<string, unknown>).present, 'sent');
 
+  // A Markdown init with present: true presents at once, like create; an app init waits for its build.
+  const notes = await client.callTool({ name: 'whiteboard_card', arguments: { action: 'init', template: 'markdown', card: 'c-notes', title: 'Notes', present: true } });
+  assert.equal(notes.isError, undefined);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], { floor: { id: 'f1', name: 'droid-office' }, card: 'c-notes', callerId: 'sub' });
+  assert.match((notes.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n'), /Present: sent/);
+  assert.equal((notes.structuredContent as Record<string, unknown>).present, 'sent');
+
   // 2. present on update / show / remove / checkout / present is rejected with an error pointing to action: "present".
   for (const action of ['update', 'show', 'remove', 'checkout', 'present'] as const) {
     const bad = await client.callTool({

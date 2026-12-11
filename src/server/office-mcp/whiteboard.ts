@@ -373,9 +373,6 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const card = args.card ?? (args.action === 'create' || args.action === 'init' ? newId('c') : undefined);
       const cwd = caller.cwd ?? floor.dir;
       const ssh = !!caller.worker.ssh;
-      if (args.action === 'init' && card) {
-        return initCard({ ...args, card }, { floor, caller, cwd, apply, deepLink: (id) => cardDeepLink(id, floor.id, linkBase), queuePresent: deps.queuePresent });
-      }
       if (args.action === 'show') {
         if (args.grid && card) return officeError('Choose a card or grid:true, not both.');
         return apply([{ op: 'show', selection: card ? { kind: 'card', id: card } : { kind: 'grid' } }], card ? { card, shown: true } : { deepLink: floorDeepLink(floor.id, linkBase) });
@@ -390,6 +387,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         return appendPresentResult(res, presentCard(card), floor.name);
       }
       const presented = (result: ReturnType<typeof officeResult>) => (args.present && !result.isError ? appendPresentResult(result, presentCard(card), floor.name) : result);
+      if (args.action === 'init') {
+        return initCard({ ...args, card }, { floor, caller, cwd, apply, deepLink: (id) => cardDeepLink(id, floor.id, linkBase), presented, queuePresent: deps.queuePresent });
+      }
       const showOp = args.show ? [{ op: 'show', selection: { kind: 'card', id: card } }] : [];
       const shown = args.show ? { shown: true } : {};
       if (args.action === 'checkout') {
