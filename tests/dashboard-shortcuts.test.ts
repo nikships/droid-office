@@ -22,13 +22,6 @@ function press(key: string, mods: Partial<Pick<KeyboardEvent, 'metaKey' | 'ctrlK
   return e;
 }
 
-test('⌘9 returns the workspace to Auto, beside the manual ⌘1–8 layouts', () => {
-  assert.deepEqual(workspaceCommand(press('9')), { action: 'auto' });
-  assert.deepEqual(workspaceCommand(press('1')), { action: 'layout', mode: 'single' });
-  assert.equal(workspaceCommand(press('8'))?.action, 'layout');
-  assert.equal(workspaceCommand(press('9'), true)?.action, 'auto');
-});
-
 test('9 without Command alone stays with the terminal', () => {
   assert.equal(workspaceCommand(press('9', {})), undefined);
   assert.equal(workspaceCommand(press('9', { metaKey: true, altKey: true })), undefined);
@@ -36,7 +29,8 @@ test('9 without Command alone stays with the terminal', () => {
   assert.deepEqual(workspaceCommand(press('9', { metaKey: true, shiftKey: true })), { action: 'floorIndex', index: 8 });
 });
 
-test('⌘9 runs in the workspace and passes through while the directory is open', () => {
+test('⌘9 selects Auto beside the manual ⌘1–8 layouts, and passes through while the directory is open', () => {
+  assert.deepEqual(workspaceCommand(press('8')), { action: 'layout', mode: 'eight' });
   const ran: WorkspaceCommand[] = [];
   const inWorkspace = press('9');
   assert.equal(
