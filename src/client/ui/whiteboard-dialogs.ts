@@ -5,7 +5,7 @@
 import type { ServerMsg } from '../../shared/protocol';
 import { FACTORY_HTML_STARTER, type DesignTheme } from '../../shared/whiteboard-design';
 import { extractMarkdownTitle, renderImageArtifact, renderMarkdownArtifact, renderVideoArtifact } from '../../shared/whiteboard-markdown';
-import { MAX_ASSET_BYTES, MAX_CARD_BYTES, MAX_FILES_PER_CARD, MAX_HTML_BYTES, MAX_TITLE_LENGTH, type Card, type CardContent, type FileRef, type Op } from '../../shared/whiteboard';
+import { MAX_ASSET_BYTES, MAX_CARD_BYTES, MAX_FILES_PER_CARD, MAX_HTML_BYTES, MAX_TITLE_LENGTH, type Card, type CardContent, type CardLink, type FileRef, type Op } from '../../shared/whiteboard';
 import type { Net } from '../net';
 import { store, words } from '../state';
 import { withToken } from '../token';
@@ -580,10 +580,18 @@ export function openEditMarkdown(floor: string, card: Card, initialMarkdown: str
  * stamps the change as the owner's. `baseHash` is the sha256 of the file the dialog opened with; a save
  * after the file changed is refused (409), keeping the draft and offering the file as it is now.
  */
-export function openEditLinkedMarkdown(floor: string, card: Card, initialMarkdown: string, baseHash: string, reload: () => Promise<{ markdown: string; hash: string } | undefined>) {
-  const link = card.link!;
-  const base = { path: link.path, author: link.author };
+export function openEditLinkedMarkdown(floor: string, card: Card, initialMarkdown: string, baseHash: string, reload: () => Promise<{ markdown: string; hash: string; link: CardLink } | undefined>) {
+  // The file, its author and its hash move together: a save names the link it was drafted against.
+  let base = { path: card.link!.path, author: card.link!.author };
   let hash = baseHash;
+  const savesTo = h('span', {});
+  const seenBy = h('span.grow', {});
+  const showBase = () => {
+    savesTo.textContent = `Saves to ${base.path}, the file the card follows`;
+    seenBy.textContent = `${authorName(base.author)} sees this as your change`;
+    seenBy.title = base.path;
+  };
+  showBase();
   const mdArea = h('textarea.wb-paste.wb-md-edit', { spellcheck: 'false', 'aria-label': 'Markdown source' });
   mdArea.value = initialMarkdown;
   const error = h('p.note.bad.hidden');
@@ -599,6 +607,8 @@ export function openEditLinkedMarkdown(floor: string, card: Card, initialMarkdow
     if (!now) return say('The file could not be read again. Close this window and try once the card updates.');
     mdArea.value = now.markdown;
     hash = now.hash;
+    base = { path: now.link.path, author: now.link.author };
+    showBase();
     say('');
   });
   const commit = async () => {
@@ -637,9 +647,9 @@ export function openEditLinkedMarkdown(floor: string, card: Card, initialMarkdow
   const el = h(
     'div.modal.wb-add',
     { 'aria-label': 'Edit Markdown' },
-    windowHeader(`Edit “${card.title}”`, `Saves to ${link.path}, the file the card follows`),
+    windowHeader(`Edit “${card.title}”`, savesTo),
     h('div.body.stack', {}, field('Markdown', mdArea, 'Press ⌘/Ctrl+Enter to save. The theme and buttons live in the file (frontmatter theme:, ```wb-actions fences).'), error, reloadBtn),
-    h('footer', {}, h('span.grow', { title: link.path }, `${authorName(link.author)} sees this as your change`), h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel'), saveBtn),
+    h('footer', {}, seenBy, h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel'), saveBtn),
   );
   const modal = openModal(el, { size: 'lg' });
   setTimeout(() => mdArea.focus(), 30);

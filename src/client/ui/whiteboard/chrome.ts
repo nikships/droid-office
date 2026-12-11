@@ -283,9 +283,12 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
     if (c.link) {
       // document.md holds the file's exact bytes, so its hash is the file's as the card last read it.
       if (!read) return toast("The card's Markdown couldn't be read. Try again once the office is back.", 'warn');
-      const latest = () => {
+      // The card as it is now: after a relink, its new file, author and hash, read together.
+      const latest = async () => {
         const now = board() && findCard(board()!, c.id);
-        return now ? readMarkdown(now) : Promise.resolve(undefined);
+        if (!now?.link) return undefined;
+        const read = await readMarkdown(now);
+        return read && { ...read, link: now.link };
       };
       return openEditLinkedMarkdown(floor, c, read.markdown, read.hash, latest);
     }
