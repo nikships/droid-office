@@ -197,6 +197,7 @@ test('both lead and subagent discover all six Whiteboard tools and their complet
     'source: {path}',
     'edit the file',
     'wb-actions',
+    'template: "app"',
     'checkout',
     'name its title and id',
     'Read feedback',

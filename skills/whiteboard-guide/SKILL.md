@@ -12,7 +12,8 @@ Write the card's content to a file in your card folder (`office_whoami` prints i
 - **Video (`source: { path: "demo.mp4", poster?: "poster.jpg", caption?: "..." }`):** Dedicated 1280px Factory cinema player with play/pause, hover-preview scrub timeline, frame-step (`-1F` / `+1F`, `,` / `.`), speed (`0.5×–2×`), loop, mute, `PIN @TIME` timecode helper, direct download, built-in full-screen player mode (`FULL` button or double-click), clickable timestamp seek from comments, and safe headless PNG rendering without decoding huge video streams. A `demo.poster.jpg` next to the video is picked up by itself.
 - **Image (`source: { path: "proof.png", caption?: "...", theme?: "light" }`):** Supports PNG, JPEG, WebP, GIF, and SVG on a clean Factory frame with pixel dimensions, `GRID BG` and `LIGHT BG` backdrop toggles for transparent assets, direct download, and full-screen inspection, anchored at `data-wb-id="image"`.
 - **Kinds by path:** `.md`/`.markdown`, `.html`/`.htm`, images (`.png`/`.jpg`/`.jpeg`/`.webp`/`.gif`/`.svg`), videos (`.mp4`/`.m4v`/`.webm`/`.mov`/`.ogv`), or a folder package (`entry?: "index.html"`). Other extensions are refused. Use `action: "checkout"` to get an editable file for a card that has none (unlinked, a broken link, or another worker's).
-- **Custom HTML (`source: { path: "page.html" }`, or a folder `{ path: "site", entry?: "index.html" }`):** Use when building bespoke interactive tools, charts, side-by-side diffs, configurators, or multi-step forms. Start from the Base Stylesheet and 1280px Starter Page below. Pass `show: true` on `create` or `update` to put the card on the 3D office wall in the same call.
+- **App card (`whiteboard_card { action: "init", template: "app", title }`):** Use for an interactive tool a document can't hold: a planner, a board you drag things around in, a dashboard or a configurator. The office copies a Vite, React and TypeScript app into your card folder and rebuilds the card after every save; see [Starting from a template](#starting-from-a-template-init). Pick it over a hand-written HTML page whenever the owner asks for something they will use rather than read.
+- **Custom HTML (`source: { path: "page.html" }`, or a folder `{ path: "site", entry?: "index.html" }`):** Use for bespoke static layouts: charts, side-by-side diffs, decision pages or short forms. Start from the Base Stylesheet and 1280px Starter Page below. Pass `show: true` on `create` or `update` to put the card on the 3D office wall in the same call.
 
 ## Factory Design Language (Whiteboard Standard)
 
@@ -551,6 +552,7 @@ h2 { margin: 6px 0 10px; font-size: 17px; font-weight: 500; }
   - Add packages with `npm install <pkg>` in the folder; the office notices and builds without reinstalling.
   - A broken build keeps the last good one and shows **Build failed**; you're told once. Read the log with `whiteboard_read { cards: [id] }`, fix, and save.
   - Refused for SSH workers, when the owner turned off **Build app cards automatically**, or when `node`/`npm` are missing. Use Markdown or HTML then.
+
 ## Atomic Batch Operations (`whiteboard_apply`)
 
 Use the focused tools (`whiteboard_card`, `whiteboard_state`, `whiteboard_marks`) for ordinary work. When you need an all-or-nothing batch, pass an ordered `ops` array to `whiteboard_apply`; any invalid op rejects the whole batch and names the failed operation. New ids are yours to choose (1–64 letters, digits, `_`, or `-`).
