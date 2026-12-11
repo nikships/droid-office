@@ -1,6 +1,7 @@
 import { readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { findCard, jsonEqual, type Author, type Board, type CardLink, type Op } from '../../shared/whiteboard.js';
+import { appSignature } from '../whiteboard-apps.js';
 import { LoadError, loadLinkedFile, loadPackage, type Loaded } from '../whiteboard-assets.js';
 import type { ApplyOutcome } from './storage.js';
 
@@ -37,6 +38,8 @@ export interface LinkWatcherHost {
   applyOffice(ops: Op[], actor?: Author, blobs?: Map<string, Buffer>): ApplyOutcome;
   linkPollMs?: number;
   linkDebounceMs?: number;
+  /** An app link's folder may have changed (`force`: look even if the signature didn't move): the app builder decides whether to build. */
+  appChanged?(card: string, force: boolean): void;
 }
 
 /** What a load read and what it would read if it appeared: the files a link's signature and watchers cover. */
@@ -59,6 +62,7 @@ function touchedSince(files: readonly string[], since: number): boolean {
 
 /** What the linked files look like now, cheaply: sizes, times and inodes (a folder link walks the folder). */
 export function signatureFor(link: CardLink, files: string[]): string {
+  if (link.app) return appSignature(link.path);
   const parts: string[] = [];
   const stat = (f: string) => {
     try {
@@ -194,11 +198,19 @@ export class LinkWatcher {
 
   private pollLinks(): void {
     for (const w of this.links.values()) {
-      if (this.signature(w) !== w.sig) this.schedule(w);
+      const sig = this.signature(w);
+      if (sig === w.sig) continue;
+      if (w.link.app) w.sig = sig;
+      this.schedule(w);
     }
   }
 
   private schedule(w: LinkWatch): void {
+    // App folders are built, not loaded; the builder settles its own changes.
+    if (w.link.app) {
+      this.host.appChanged?.(w.card, false);
+      return;
+    }
     clearTimeout(w.timer);
     w.timer = setTimeout(() => {
       w.timer = undefined;
@@ -216,6 +228,15 @@ export class LinkWatcher {
     const card = findCard(this.host.getBoard(), w.card);
     if (!card?.link) return;
     const link = card.link;
+    if (link.app) {
+      w.force = false;
+      w.link = link;
+      w.files = [link.path];
+      w.sig = signatureFor(link, w.files);
+      this.rewatch(w);
+      this.host.appChanged?.(card.id, true);
+      return;
+    }
     force = force || !!w.force;
     w.force = false;
     const known = w.files.length ? w.files : this.linkFiles(w);

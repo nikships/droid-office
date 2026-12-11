@@ -60,6 +60,7 @@ export function createOfficePreferences({ transport: { broadcast }, cfg, droidCo
     syncOfficeMcp(state.officeMcp);
     broadcast({ t: 'subagents', state });
     missionChanged();
+    for (const floor of floors.values()) floor.whiteboard.apps.settingsChanged();
   });
   syncOfficeMcp(subagents.settings.officeMcp);
   // Another office that held the shared profile entry may stop: take it over then, and re-verify Droid's trust/autonomy defaults.

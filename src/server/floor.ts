@@ -557,6 +557,13 @@ export class Floor {
         resolveMarks: (card, key, marks) => this.whiteboard?.resolveMarks(card, key, marks),
       }),
       onPatch: (patch, { origin, caps }) => ctx.emit(this, { t: 'whiteboard', floor: this.id, update: { kind: 'patch', patch }, ...(origin ? { origin } : {}), ...(Object.keys(caps).length ? { caps } : {}) }),
+      apps: {
+        enabled: () => ctx.subagents().appCardBuilds,
+        // Only the floor's own workers hear about a failing app build; the Orchestrator reads its status on the board.
+        notice: (author, text) => {
+          if (author.kind === 'worker' && this.workers.get(author.id)) this.workers.tell(author.id, text);
+        },
+      },
     });
     this.shell = new OfficeShell(
       def.dir,

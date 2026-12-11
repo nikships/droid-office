@@ -1,6 +1,9 @@
 import {
   ARTIFACT_FORMATS,
+  type AppLink,
   type ArtifactFormat,
+  BUILD_STATES,
+  type BuildState,
   type Card,
   type CardContent,
   type CardLink,
@@ -9,6 +12,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_CARD_BYTES,
   MAX_FILES_PER_CARD,
+  MAX_BUILD_LOG,
   MAX_FLOOR_BYTES,
   MAX_HTML_BYTES,
   PICTURE_MIMES,
@@ -85,7 +89,23 @@ export function linkOf(v: unknown): CardLink {
     const render = renderOf(v.render);
     if (Object.keys(render).length) link.render = render;
   }
+  if (v.app !== undefined) link.app = appOf(v.app);
   return link;
+}
+
+function appOf(v: unknown): AppLink {
+  if (!isObject(v)) fail('link.app must be an object { builtSig?, build? }');
+  const app: AppLink = {};
+  if (v.builtSig !== undefined) app.builtSig = text(v.builtSig, 'link.app.builtSig', 200);
+  if (v.build !== undefined) {
+    const b = v.build;
+    if (!isObject(b)) fail('link.app.build must be { state, at, log? }');
+    if (typeof b.state !== 'string' || !(BUILD_STATES as readonly string[]).includes(b.state)) fail(`link.app.build.state must be ${BUILD_STATES.join(', ')}`);
+    if (typeof b.at !== 'number' || !Number.isFinite(b.at)) fail('link.app.build.at must be a time in ms');
+    app.build = { state: b.state as BuildState, at: b.at };
+    if (b.log !== undefined) app.build.log = text(b.log, 'link.app.build.log', MAX_BUILD_LOG);
+  }
+  return app;
 }
 
 function renderOf(v: unknown): LinkRender {

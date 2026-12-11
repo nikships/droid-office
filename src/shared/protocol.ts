@@ -783,6 +783,8 @@ export interface SubagentSettings {
   visits: boolean;
   /** Droid's built-in Task tool is omitted via `disabledToolIds` when provisioning new local sessions and refused by a PreToolUse hook (which also covers `/clear`, `/new` and forks), so workers delegate through `team_hire`. */
   denyTask: boolean;
+  /** App cards (`whiteboard_card { action: "init", template: "app" }`) install and build after every save. Off: `init` for apps is refused and app cards show `off`. */
+  appCardBuilds: boolean;
 }
 
 /** A model a lead may give its subagents, and what the office's owner says it's for. */
@@ -792,7 +794,7 @@ export interface SubagentModel {
   note?: string;
 }
 
-export const SUBAGENT_DEFAULTS: SubagentSettings = { officeMcp: true, on: true, worktree: true, maxPerLead: 4, wakeLead: true, visits: true, denyTask: true };
+export const SUBAGENT_DEFAULTS: SubagentSettings = { officeMcp: true, on: true, worktree: true, maxPerLead: 4, wakeLead: true, visits: true, denyTask: true, appCardBuilds: true };
 export const SUBAGENT_MAX_PER_LEAD = 8;
 export const SUBAGENT_MODELS_MAX = 100;
 export const SUBAGENT_MODEL_NOTE_MAX = 200;

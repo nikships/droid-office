@@ -63,6 +63,7 @@ import {
   type OpEnvelope,
   type ReaderId,
 } from '../shared/whiteboard.js';
+import { AppBuilds, type AppBuildOptions } from './whiteboard-apps.js';
 import { LoadError, fileRef, loadMarkdownFile, loadPackage } from './whiteboard-assets.js';
 import { isCardFilePath } from './whiteboard/card-files.js';
 import { exportName, exportPlan, isInside } from './whiteboard/checkout.js';
@@ -148,6 +149,8 @@ export interface WhiteboardOptions {
   epochMax?: number;
   linkPollMs?: number;
   linkDebounceMs?: number;
+  /** App cards' installs and builds (whiteboard-apps.ts). */
+  apps?: AppBuildOptions;
   /** Tests: called at each commit point, where throwing simulates the office dying there. */
   crash?: (point: CrashPoint) => void;
 }
@@ -164,6 +167,8 @@ export class WhiteboardStore {
   private readonly snapshots = new Map<string, PinnedCard>();
   private caps = new Map<string, string>();
   private readonly linkWatcher: LinkWatcher;
+  /** The floor's app cards, built after every settled save. */
+  readonly apps: AppBuilds;
   private stopped = false;
   readonly renderer: WhiteboardRenderer;
   private readonly now: () => number;
@@ -186,11 +191,13 @@ export class WhiteboardStore {
     this.indexCaps();
     cleanupTempFiles(this.file, this.blobDir);
     collectUnusedBlobs(this.blobDir, this.current, this.leases, this.now());
+    this.apps = new AppBuilds({ getBoard: () => this.current, applyOffice: (ops, actor, blobs) => this.applyOffice(ops, actor, blobs) }, { now: this.now, ...opts.apps });
     this.linkWatcher = new LinkWatcher({
       getBoard: () => this.current,
       applyOffice: (ops, actor, blobs) => this.applyOffice(ops, actor, blobs),
       linkPollMs: opts.linkPollMs,
       linkDebounceMs: opts.linkDebounceMs,
+      appChanged: (card, force) => this.apps.changed(card, force),
     });
   }
 
@@ -215,6 +222,7 @@ export class WhiteboardStore {
   stop() {
     this.stopped = true;
     this.linkWatcher.stop();
+    this.apps.stop();
     this.renderer.stop();
   }
 
@@ -405,6 +413,7 @@ export class WhiteboardStore {
       const format = card?.content?.format;
       if (card?.link && (format === 'markdown' || format === 'image' || format === 'video') && findCard(before, o.card)?.title !== card.title) this.linkWatcher.recheck(card.id);
     }
+    if (ops.some((o) => o.op === 'card.link' || o.op === 'card.rm')) this.apps.sync();
     for (const card of this.current.cards) {
       const was = findCard(before, card.id);
       if (was && was.revs.content === card.revs.content && was.revs.state === card.revs.state && was.revs.marks === card.revs.marks) continue;
