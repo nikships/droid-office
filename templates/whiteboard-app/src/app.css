@@ -1,0 +1,15 @@
+.app {
+  padding: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.app-head h1 {
+  margin: 8px 0 0;
+  font: 600 32px/1.2 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+.app-row {
+  display: flex;
+  gap: 10px;
+}
