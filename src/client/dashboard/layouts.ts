@@ -45,7 +45,7 @@ export function createLayoutMenu({ workspace, ordered, changed, changeLayout, cl
   const layoutName = h('span.dash-layout-name');
   const layoutTrigger = h(
     'button.btn.sm.ghost.dash-layout-trigger.dash-top-btn',
-    { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'dash-layout-pop', title: 'Pane layout (⌘ 1–8)', onclick: () => showLayouts(!!layoutPop.hidden) },
+    { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'dash-layout-pop', title: 'Pane layout (⌘ 1–9)', onclick: () => showLayouts(!!layoutPop.hidden) },
     layoutNow,
     layoutName,
     h('span.dash-layout-caret', { 'aria-hidden': 'true' }, icon('chevron', 11)),
@@ -89,7 +89,7 @@ export function createLayoutMenu({ workspace, ordered, changed, changeLayout, cl
     const count = SLOT_COUNT[ws.layout];
     const shown = visibleSlots(ws);
     const open = shown.filter(Boolean).length;
-    layoutTrigger.title = `Pane layout (⌘ 1–8) · ${open} of ${count} open${focusName && count > 1 ? ` · focused on ${focusName}` : ''}`;
+    layoutTrigger.title = `Pane layout (⌘ 1–9) · ${open} of ${count} open${focusName && count > 1 ? ` · focused on ${focusName}` : ''}`;
     layoutButtons.forEach((b, i) => {
       b.setAttribute('aria-checked', String(!ws.auto && LAYOUT_ORDER[i] === ws.layout));
     });
@@ -101,7 +101,7 @@ export function createLayoutMenu({ workspace, ordered, changed, changeLayout, cl
       layoutNow.dataset.mode = ws.layout;
       layoutNow.replaceChildren(layoutGlyph(ws.layout));
     }
-    autoButton.title = `Auto: ${LAYOUT_LABEL[ws.layout].toLowerCase()}. Subagents expand the layout only below five main workers.`;
+    autoButton.title = `Auto (⌘ 9): ${LAYOUT_LABEL[ws.layout].toLowerCase()}. Subagents expand the layout only below five main workers.`;
   }
   return {
     el: layoutMenu,

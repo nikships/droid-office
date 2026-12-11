@@ -2,7 +2,7 @@ import { LAYOUT_ORDER, type LayoutMode } from './dashboard-workspace';
 
 export type WorkspaceCommand =
   | { action: 'layout'; mode: LayoutMode }
-  | { action: 'maximize' | 'hire' | 'board' | 'sidebar' | 'settings' | 'orchestrator' | 'floors' }
+  | { action: 'auto' | 'maximize' | 'hire' | 'board' | 'sidebar' | 'settings' | 'orchestrator' | 'floors' }
   | { action: 'pane' | 'worker' | 'floor'; direction: -1 | 1 }
   | { action: 'floorIndex'; index: number };
 
@@ -14,6 +14,7 @@ export const WORKSPACE_KEY_HINTS: [string, string][] = [
   ['⌘ K', 'floors'],
   ['⇧ ⌘ 1–0', 'jump to floor'],
   ['⌘ 1–8', 'layout'],
+  ['⌘ 9', 'auto layout'],
   ['⌘ ↵', 'maximize / restore'],
   ['⌘ ← →', 'panes'],
   ['⌘ ↑ ↓', 'workers'],
@@ -52,6 +53,7 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
   }
   const mode = LAYOUT_ORDER[Number(e.key) - 1];
   if (/^[1-8]$/.test(e.key) && mode) return { action: 'layout', mode };
+  if (e.key === '9') return { action: 'auto' };
   switch (e.key.toLowerCase()) {
     case 'k':
       return { action: 'floors' };
@@ -80,7 +82,7 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
 export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' = 'workspace'): boolean {
   const command = workspaceCommand(e, nativeCompanion);
   if (!command) return false;
-  if (scope === 'directory' && ['layout', 'maximize', 'pane', 'worker', 'sidebar'].includes(command.action)) return false;
+  if (scope === 'directory' && ['layout', 'auto', 'maximize', 'pane', 'worker', 'sidebar'].includes(command.action)) return false;
   e.preventDefault();
   e.stopImmediatePropagation();
   if (!e.repeat) run(command);

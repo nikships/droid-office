@@ -1,5 +1,5 @@
 import { adjacentFloor, workspaceShortcut } from '../dashboard-shortcuts';
-import { focusedWorker, SLOT_COUNT } from '../dashboard-workspace';
+import { autoLayout, focusedWorker, SLOT_COUNT } from '../dashboard-workspace';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control';
 import { store } from '../state';
 import { closeTopModal, modalOpen } from '../ui/dom';
@@ -61,7 +61,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
         e,
         (command) => {
           // A single-worker link's one pane stays as it is.
-          if (connection.abilities.worker && (command.action === 'layout' || command.action === 'pane' || command.action === 'worker')) return;
+          if (connection.abilities.worker && (command.action === 'layout' || command.action === 'auto' || command.action === 'pane' || command.action === 'worker')) return;
           switch (command.action) {
             case 'floors':
               showQuiet(!floorNav.quietOpen, floorNav.quietOpen);
@@ -81,6 +81,11 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
             }
             case 'layout':
               changeLayout(command.mode);
+              panes[ws.focused]?.focusContent();
+              break;
+            case 'auto':
+              autoLayout(ws, ordered());
+              changed();
               panes[ws.focused]?.focusContent();
               break;
             case 'maximize':
