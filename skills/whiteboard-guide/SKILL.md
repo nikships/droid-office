@@ -541,6 +541,16 @@ h2 { margin: 6px 0 10px; font-size: 17px; font-weight: 500; }
 </html>
 ```
 
+## Starting from a template (`init`)
+
+- `whiteboard_card { action: "init", template: "markdown", title }` writes `<card folder>/<slug>.md` with an H1, `theme:` frontmatter and a commented `wb-actions` example, and links it. Edit the file; the card follows.
+- `whiteboard_card { action: "init", template: "app", title, present?: true }` starts an **app card** for interactive tools a document can't hold (planners, boards, configurators). The result names the app folder and the files to edit (`src/App.tsx`, `src/app.css`, `src/whiteboard.ts`, `index.html`, `AGENTS.md`). Read the folder's `AGENTS.md` first.
+  - It's Vite, React and TypeScript with the Factory tokens (`src/factory.css`), Geist and Geist Mono bundled, and a transparent dark page. Keep the page transparent and the layout 1280px wide.
+  - Save files and the office rebuilds the card by itself (`npm run build`, never `dist/`). Don't run a dev server or a watcher.
+  - Keep state with the hooks in `src/whiteboard.ts`: `useCardState()`, `setState`, `mergeState`, `action(name, data)`, `card` and `rendering`. State survives rebuilds.
+  - Add packages with `npm install <pkg>` in the folder; the office notices and builds without reinstalling.
+  - A broken build keeps the last good one and shows **Build failed**; you're told once. Read the log with `whiteboard_read { cards: [id] }`, fix, and save.
+  - Refused for SSH workers, when the owner turned off **Build app cards automatically**, or when `node`/`npm` are missing. Use Markdown or HTML then.
 ## Atomic Batch Operations (`whiteboard_apply`)
 
 Use the focused tools (`whiteboard_card`, `whiteboard_state`, `whiteboard_marks`) for ordinary work. When you need an all-or-nothing batch, pass an ordered `ops` array to `whiteboard_apply`; any invalid op rejects the whole batch and names the failed operation. New ids are yours to choose (1–64 letters, digits, `_`, or `-`).
