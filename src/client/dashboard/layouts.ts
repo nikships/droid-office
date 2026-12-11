@@ -1,6 +1,7 @@
 import { autoLayout, LAYOUT_LABEL, LAYOUT_ORDER, SLOT_COUNT, visibleSlots, type LayoutMode, type Workspace } from '../dashboard-workspace';
 import { onTermFontSize, setTermFontSize, stepTermFont, termFontSize, TERM_FONT_MAX, TERM_FONT_MIN } from '../ui/term-font';
 import { layoutGlyph } from '../ui/svg/layout-glyph';
+import { autoLayoutKey } from '../dashboard-shortcuts';
 import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
 import type { WorkerInfo } from '../../shared/protocol';
@@ -11,9 +12,10 @@ interface LayoutMenuOptions {
   changed(): void;
   changeLayout(mode: LayoutMode): void;
   closeFloorSwitcher(): void;
+  nativeCompanion: boolean;
 }
 
-export function createLayoutMenu({ workspace, ordered, changed, changeLayout, closeFloorSwitcher }: LayoutMenuOptions) {
+export function createLayoutMenu({ workspace, ordered, changed, changeLayout, closeFloorSwitcher, nativeCompanion }: LayoutMenuOptions) {
   const autoButton = h(
     'button.dash-layout.dash-layout-auto',
     {
@@ -101,7 +103,7 @@ export function createLayoutMenu({ workspace, ordered, changed, changeLayout, cl
       layoutNow.dataset.mode = ws.layout;
       layoutNow.replaceChildren(layoutGlyph(ws.layout));
     }
-    autoButton.title = `Auto (⌘ 9): ${LAYOUT_LABEL[ws.layout].toLowerCase()}. Subagents expand the layout only below five main workers.`;
+    autoButton.title = `Auto (${autoLayoutKey(nativeCompanion)}): ${LAYOUT_LABEL[ws.layout].toLowerCase()}. Subagents expand the layout only below five main workers.`;
   }
   return {
     el: layoutMenu,

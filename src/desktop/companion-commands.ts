@@ -1,6 +1,6 @@
 import type { Input, MenuItemConstructorOptions } from 'electron';
 
-export type CompanionCommand = 'close-pane' | 'send-home';
+export type CompanionCommand = 'close-pane' | 'send-home' | 'auto-layout';
 
 interface CommandTarget {
   isDestroyed(): boolean;
@@ -48,6 +48,14 @@ export function companionWindowMenu({ isCompanionFocused, run, closeCompanion, c
       accelerator: 'Shift+Cmd+W',
       click: () => {
         if (isCompanionFocused()) run('send-home');
+      },
+    },
+    {
+      label: 'Auto Layout',
+      // The page never sees ⌘`: macOS offers it only to the menu, as its window-cycling key.
+      accelerator: 'Cmd+`',
+      click: () => {
+        if (isCompanionFocused()) run('auto-layout');
       },
     },
     { label: 'Close Window', click: closeCompanion },

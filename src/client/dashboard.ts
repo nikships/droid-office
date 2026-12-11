@@ -59,7 +59,7 @@ const floorNav = createFloorNavigation({
   openHere,
 });
 const { showQuiet, lowerDeck, gitPill, pulse } = floorNav;
-const layoutMenu = createLayoutMenu({ workspace: () => workspace.ws, ordered, changed: workspace.changed, changeLayout: workspace.changeLayout, closeFloorSwitcher: () => showQuiet(false) });
+const layoutMenu = createLayoutMenu({ workspace: () => workspace.ws, ordered, changed: workspace.changed, changeLayout: workspace.changeLayout, closeFloorSwitcher: () => showQuiet(false), nativeCompanion });
 const { showLayouts } = layoutMenu;
 const { colHandle, rowHandle, workspaceEl, mainEl } = createWorkspaceFrame(() => workspace.ws, workspace.changed, workspace.saveWorkspace, paintWorkspace);
 const access = createDashboardAccess(connection, paint, floorClosed, workerAbsent, () => workspace.pinnedLast?.name);
