@@ -39,6 +39,7 @@ import ai.factory.droidoffice.core.WorkerInfo
 import ai.factory.droidoffice.core.WorktreeState
 import ai.factory.droidoffice.core.risky
 import ai.factory.droidoffice.ui.LocalGraph
+import ai.factory.droidoffice.ui.LocalSnackbar
 import ai.factory.droidoffice.session.Phase
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.factory.droidoffice.ui.components.Spinner
@@ -49,6 +50,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
@@ -73,6 +75,7 @@ private fun plural(n: Int, noun: String) = "$n $noun${if (n == 1) "" else "s"}"
 @Composable
 fun SendHomeDialog(w: WorkerInfo, onDismiss: () -> Unit, onSent: () -> Unit, suggestDelete: Boolean = false) {
     val graph = LocalGraph.current
+    val snackbar = LocalSnackbar.current
     val data by graph.connection.data.collectAsStateWithLifecycle()
     val link by graph.connection.link.collectAsStateWithLifecycle()
     val floor = remember(w.id) { data.workerFloorId(w.id) ?: data.floorId }
@@ -178,13 +181,23 @@ fun SendHomeDialog(w: WorkerInfo, onDismiss: () -> Unit, onSent: () -> Unit, sug
                 choice = cleanup
                 pending = true
                 error = null
-                scope.launch {
+                // The card disappears before Git cleanup finishes. Only clients on that floor get the office's warning toast.
+                val crossFloor = latest.floorId != floor
+                val receiptScope = if (crossFloor) graph.scope else scope
+                receiptScope.launch {
                     val id = Uuid.random().toString()
                     val result = WorkerActions.confirm(onFinished = { pending = false }) {
                         graph.connection.actionConfirmed(id, ClientMsg.kill(w.id, if (wt != null) cleanup else null, deleteSession = w.isCloud && deleteSession, requestId = id, floor = floor))
                     }
-                    if (result?.ok == true) onSent()
-                    else error = result?.error ?: "Dismissal could not be confirmed. Check the floor before trying again. Nothing will be resent automatically."
+                    if (result?.ok == true) {
+                        if (scope.isActive) onSent()
+                    } else {
+                        val warning = result?.error ?: "Dismissal could not be confirmed. Check the floor before trying again. Nothing will be resent automatically."
+                        val current = graph.connection.data.value
+                        if (crossFloor && current.officeId == office && (!scope.isActive || current.deskWorker(w.id) == null)) {
+                            snackbar.showSnackbar(warning, withDismissAction = true)
+                        } else error = warning
+                    }
                 }
             }, modifier = Modifier.tagged(Tags.SendHome.CONFIRM)) { Text(if (pending) "Sending home…" else labels.getValue(if (wt != null) cleanup else "keep"), color = if (pending || refusal != null) Palette.TextSecondary else Palette.Danger) }
         },
