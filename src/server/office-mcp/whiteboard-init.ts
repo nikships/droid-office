@@ -27,7 +27,7 @@ export interface InitContext {
   apply: (ops: Record<string, unknown>[], extra?: Record<string, unknown>) => ReturnType<typeof officeResult>;
   deepLink: (card: string) => string | undefined;
   /** Presents a created card at once when the call asked for it (`present: true`), adding its status line. */
-  presented?: (result: ReturnType<typeof officeResult>) => ReturnType<typeof officeResult>;
+  presented?: (result: ReturnType<typeof officeResult>) => Promise<ReturnType<typeof officeResult>>;
   /** Holds a present until the app's first good build; absent when presenting isn't wired. */
   queuePresent?: (floor: { id: string; name: string }, card: string, caller: { id: string; name: string; color: string }) => void;
 }

@@ -202,7 +202,6 @@ const paneHost: PaneHost = {
     void openBoard(card);
   },
   onBoardLeavePresented: (card) => presenter.markTurnedAway(card),
-  onBoardLazyPresent: (card) => presenter.confirmLazyPresent(card),
   ...workspace.paneControls,
   openBeside: (id) => openBesideHere(id),
   sendHome: (w) => sendHome(w),

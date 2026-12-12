@@ -226,7 +226,7 @@ function anchorProblem(value: z.infer<typeof anchor>): string | undefined {
 export function formatPresentLine(result: PresentResult | { status: 'pending' }, floorName: string): string {
   switch (result.status) {
     case 'sent':
-      return "Present: sent — sent to the owner's open companion (not confirmation they looked).";
+      return `Present: sent — placement: ${result.placement}. This does not confirm app readiness or that the owner looked.`;
     case 'off':
       return result.reason === 'companion' ? 'Present: off — the web companion is turned off in Settings → Phone & web.' : 'Present: off — presenting is turned off in Settings → Subagents & visits (Workers can open cards beside you).';
     case 'no_companion':
@@ -243,7 +243,7 @@ function appendPresentResult(result: ReturnType<typeof officeResult>, present: P
   const first = result.content[0];
   if (first?.type === 'text') first.text = `${first.text}\n${line}`;
   else result.content.push({ type: 'text', text: line });
-  result.structuredContent = { ...(result.structuredContent as Record<string, unknown>), present: present.status };
+  result.structuredContent = { ...(result.structuredContent as Record<string, unknown>), present: present.status, ...(present.status === 'sent' ? { placement: present.placement } : {}) };
   return result;
 }
 
@@ -357,7 +357,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         takeover: z.boolean().optional().describe('Checkout only: take over a card another active worker’s file still drives.'),
         template: z.enum(['app', 'markdown']).optional().describe('Init only: "app" copies a Vite, React and TypeScript app into your card folder and rebuilds the card after every save; "markdown" writes a Markdown file and links it.'),
         name: z.string().optional().describe('Init only: the folder or file name (default: a slug of the title).'),
-        present: z.boolean().optional().describe('With create or init: open the card beside the owner in the web companion (init: after its first good build).'),
+        present: z.boolean().optional().describe('Create/init: request web companion placement, not a readiness check. App init queues until the first good build.'),
       }),
       annotations: { openWorldHint: false },
     },
@@ -370,7 +370,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (args.present !== undefined && args.action !== 'create' && args.action !== 'init') {
         return officeError('present is only valid on create or init. Use action: "present" to present an existing card.');
       }
-      const presentCard = (cardId: string): PresentResult => {
+      const presentCard = async (cardId: string): Promise<PresentResult> => {
         if (deps.present) return deps.present({ id: floor.id, name: floor.name }, cardId, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color });
         return caller.settings.presentCards === false ? { status: 'off', reason: 'setting' } : { status: 'no_companion' };
       };
@@ -401,9 +401,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         const rev = floor.whiteboard.board.rev;
         const deepLink = cardDeepLink(card, floor.id, linkBase);
         const res = officeResult(`Done at revision ${rev}. Card: ${card}.`, { ok: true, rev, card, ...(deepLink ? { deepLink } : {}) });
-        return appendPresentResult(res, presentCard(card), floor.name);
+        return appendPresentResult(res, await presentCard(card), floor.name);
       }
-      const presented = (result: ReturnType<typeof officeResult>) => (args.present && !result.isError ? appendPresentResult(result, presentCard(card), floor.name) : result);
+      const presented = async (result: ReturnType<typeof officeResult>) => (args.present && !result.isError ? appendPresentResult(result, await presentCard(card), floor.name) : result);
       if (args.action === 'init') {
         return initCard({ ...args, card }, { floor, caller, cwd, apply, deepLink: (id) => cardDeepLink(id, floor.id, linkBase), presented, queuePresent: deps.queuePresent });
       }
@@ -434,7 +434,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         if (args.action === 'create') {
           const title = args.title !== undefined ? args.title.trim() : picked?.kind === 'markdown' ? (extractMarkdownTitle(String(picked.load.markdown)) ?? '') : '';
           if (!title || !picked) return officeError('Create needs a nonempty title and a source: html, markdown or canvas.');
-          return attachCardImages(presented(apply([{ op: 'card.create', card, title, kind: picked.kind === 'canvas' ? 'canvas' : 'html', ...(content ? { content } : {}) }, ...showOp], { card, ...shown })), floor, card, caller);
+          return attachCardImages(await presented(apply([{ op: 'card.create', card, title, kind: picked.kind === 'canvas' ? 'canvas' : 'html', ...(content ? { content } : {}) }, ...showOp], { card, ...shown })), floor, card, caller);
         }
         if (picked?.kind === 'canvas') return officeError('Update takes html or markdown; canvas is only for create.');
         const ops: Record<string, unknown>[] = [];
@@ -476,7 +476,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         ];
         result.content.push({ type: 'text', text: printable(lines.join('\n')) });
       }
-      return attachCardImages(presented(result), floor, card, caller);
+      return attachCardImages(await presented(result), floor, card, caller);
     },
   );
   server.tool(

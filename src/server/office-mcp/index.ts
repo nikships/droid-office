@@ -35,7 +35,7 @@ import type { RemoteOffice } from '../remote-office.js';
 import type { RemoteKeyId } from '../remote-workers.js';
 import type { OfficeImageStore } from '../office-images.js';
 import type { WakeGate } from '../wake-filter.js';
-import type { PresentCaller, PresentResult } from '../server-runtime/whiteboard-present.js';
+import type { WhiteboardPresenter } from '../server-runtime/whiteboard-present.js';
 
 export const OFFICE_MCP_PATH = '/office/mcp';
 export const OFFICE_MCP_WORKER_HEADER = 'x-droid-office-worker-id';
@@ -88,9 +88,9 @@ export interface OfficeMcpDeps {
   /** Optional override for the per-call server hold cap in team_wait (ms); defaults to WAIT_HOLD_MAX_SEC * 1000. */
   waitHoldMaxMs?: number;
   /** Present a Whiteboard card beside the owner in the web companion. */
-  present?: (floor: { id: string; name: string }, card: string, caller: PresentCaller) => PresentResult;
+  present?: WhiteboardPresenter['present'];
   /** Queue a pending present for an app card's first good build. */
-  queuePresent?: (floor: { id: string; name: string }, card: string, caller: PresentCaller) => void;
+  queuePresent?: WhiteboardPresenter['queuePending'];
 }
 
 export interface OfficeMcpCaller {
