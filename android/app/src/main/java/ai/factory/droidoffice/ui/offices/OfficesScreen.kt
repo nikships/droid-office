@@ -336,7 +336,7 @@ private fun OfficeActionButtons(o: PairedOffice, onRename: () -> Unit, onForget:
 private fun OfficeActions(o: PairedOffice, onRename: () -> Unit, onForget: () -> Unit) {
     var open by remember(o.id) { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { open = true }, modifier = Modifier.tagged(Tags.Offices.actions(o.id))) {
             Icon(Icons.Default.MoreVert, "Actions for ${o.displayName}", tint = Palette.TextSecondary)
         }
         DropdownMenu(
