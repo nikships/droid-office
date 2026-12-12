@@ -18,7 +18,9 @@ import { formatRead, printable } from './whiteboard-format.js';
 import type { PresentResult } from '../server-runtime/whiteboard-present.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 
-export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Write a card's content to a file in your card folder (office_whoami prints it; git ignores it) and create the card with whiteboard_card source: {path}: Markdown (.md), HTML, an image, a video, or a folder with entry. The card follows its file: to change it, edit the file with your normal tools (a few lines is a small edit) and the card, its marks and the owner's open views update in place, with no Whiteboard call. Markdown sets its theme in frontmatter (theme: light) and buttons in \`\`\`wb-actions fences. Prefer Markdown before hand-writing HTML. For an interactive tool a document can't hold (a planner, a board, drag and drop, a configurator), start an app card with whiteboard_card action: "init", template: "app" instead of writing an HTML page: the office puts a React app in your card folder and rebuilds the card after every save. Load the whiteboard-guide skill first when building custom HTML or using Factory brand marks. Use action "checkout" for an editable file of a card that has none. Pass show: true on create/update to display on the 3D wall, and after creating a card, name its title and id in your terminal. Pass present: true on create or init (or use action: "present" later) when the owner should look now. Don't present routine updates; editing the file updates the card the owner sees. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads) before editing a card (CHANGED marks updates since your last read). Use stable data-wb-id anchors and a 1280px-wide layout. Never put secrets in cards (opaque-origin sandbox has network access; persist data in card JSON state).
+export const instructions = `The Whiteboard holds reviewable screenshots, recordings, mockups, diagrams, plans, decisions, and forms (keep short answers in your terminal). Write Markdown, HTML, an image, a video, or a folder with entry in your card folder (office_whoami prints it; git ignores it). Use whiteboard_card source: {path}, then edit the file for live updates, or checkout for a card without an editable file. Prefer Markdown (theme: light frontmatter, buttons in wb-actions fences). Load whiteboard-guide for apps, custom HTML or Factory marks. Use stable data-wb-id anchors. Never put secrets in cards (the sandbox has network access).
+For interactive tools use whiteboard_card action: "init", template: "app". Every save rebuilds. Test the successful build with action: "preview", card: id in a browser at 1280, 640 and 360 px; the 1280 px PNG isn't an interaction test. Read feedback with whiteboard_read (onlyChanged: true for unread only, peek: true without advancing reads).
+After creating a card, name its title and id in your terminal. Use show: true on create/update for the 3D wall. Pass present: true on create or init (or action: "present" later) to request a pane without taking focus. Sent means dispatched, not opened. Don't present routine updates.
 window.whiteboard API: state.get(path?), state.set([path,]val), state.merge([path,]obj), state.del(path), on('state'|'ready'|'mode'|'seek',fn), action(name,data?), card {id,title,author}, rendering (skip side effects when true). Plain inputs save to state.fields; data-wb-action buttons record state.actions[name]. Decision buttons that notify you need data-wb-ping="message" (e.g. <button data-wb-action="accept" data-wb-ping="Approved">Approve</button>): pressing types into the terminal of the worker whose file the card follows, sets state.pinged[name], and disables the button (data-wb-ping-state="ready"|"sent"|"unavailable") until re-armed via whiteboard_state del pinged.<name>.
 Disk paths resolve against your working folder. You may also link another file you can read, such as a tracked docs/design.md. Board state lives in .droid-office/whiteboard/ (board.json, read-only blobs); change it only via whiteboard_* tools. SSH workers send inline html or markdown instead, since the office can't read their files.`;
 
@@ -271,7 +273,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_read',
       description:
-        'Read board/cards (Markdown/HTML, state, marks, CHANGED pieces, and downloadable image ids/URLs). Building agents pass floor when more than one floor is open; floor workers omit floor. Returned cards advance read points unless peek: true; failed reads do not. Use onlyChanged: true for unread updates only. With png: true, current-snapshot tiles advance reads, cards without images stay unread; older images carry their actual revision and age.',
+        'Read cards, feedback, build logs and your preview errors. Includes Markdown/HTML, state, marks, CHANGED pieces and downloadable image ids/URLs. Returned cards advance read points unless peek: true; failed reads do not. Use onlyChanged: true for unread updates. With png: true, cards without images stay unread.',
       inputSchema: z.object({
         floor: floorArg,
         cards: z.array(z.string()).optional().describe('Card ids; omit for whole board.'),
@@ -279,7 +281,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         feedbackOnly: z.boolean().optional().describe('Only unread messages, changed marks and state fields, plus change summaries. Omit page source, assets and old discussion.'),
         peek: z.boolean().optional().describe('Inspect without advancing your read points.'),
         json: z.boolean().optional().describe('Format text output as JSON.'),
-        png: z.boolean().optional().describe('Include rendered PNG tiles with marks.'),
+        png: z.boolean().optional().describe('Include PNG tiles with marks. App snapshots are static at 1280 px; use whiteboard_card action "preview" to test interactions.'),
       }),
       annotations: { destructiveHint: false, openWorldHint: false },
     },
@@ -294,6 +296,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const cardImages = new Map<string, OfficeImageRef[]>();
       const store = imageStoreFor(floor.dir);
       for (const card of out.cards) {
+        if (args.cards && card.link?.app) card.preview = server.previews.report(floor.whiteboard, caller.worker.id, card.id);
         const collected = store.collectCardImages(floor.whiteboard, card, card.png?.ok ? { pngTiles: card.png.tiles, pngRev: card.png.rev } : undefined);
         const refs = store.withUrls(collected, caller.remoteOrigin);
         if (refs?.length) cardImages.set(card.id, refs);
@@ -342,10 +345,10 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_card',
       description:
-        'Create, retitle, remove, show, check out or init a card. Create from a file you wrote (source: {path}, normally in your card folder: Markdown, HTML, an image, a video, or a folder with entry) or a blank canvas (source: {canvas: true}); the card follows the file live, so edit the file to change it. The title comes from the Markdown H1 or the file name when omitted. Update changes the title only. Checkout gives you an editable file for a card that has none (unlinked, a broken link, or another worker’s; pass takeover: true for an active worker’s). Init starts a card from a template in your card folder: template "app" (a React app the office builds after every save; for interactive tools a document can’t hold) or "markdown". Present opens an existing card beside the owner in the web companion; pass present: true on create or init to do it at once (init waits for the first good build). Pass show: true on create/update to select it on the 3D wall; action: "show" with grid: true selects the grid.',
+        'Create or edit a live file card. Init scaffolds an app or Markdown. Preview gives a private browser URL for testing a built app. Show selects the 3D wall; present requests a companion pane without focus (sent does not confirm opening). Update changes the title only. Checkout gives you an editable copy.',
       inputSchema: z.object({
         floor: floorArg,
-        action: z.enum(['create', 'update', 'remove', 'show', 'checkout', 'init', 'present']),
+        action: z.enum(['create', 'update', 'remove', 'show', 'checkout', 'init', 'preview', 'present']).describe('Preview: pass card after a successful app build. Present: request the existing card beside the owner.'),
         card: z.string().optional().describe('Card id (optional on create).'),
         title: z.string().optional(),
         source: source.optional().describe('Create only: {path, entry?, caption?, poster?, theme?} for a file or folder, or {canvas: true}.'),
@@ -379,6 +382,19 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         return apply([{ op: 'show', selection: card ? { kind: 'card', id: card } : { kind: 'grid' } }], card ? { card, shown: true } : { deepLink: floorDeepLink(floor.id, linkBase) });
       }
       if (!card) return officeError('Give the card id. whiteboard_read lists cards.');
+      if (args.action === 'preview') {
+        if (ssh || caller.worker.remote || deps.remoteTransport || !deps.hookUrl) return officeError('App previews require a local worker or the local Orchestrator.');
+        const worker = caller.worker.id;
+        const preview = server.previews.open(floor.whiteboard, worker, card, deps.hookUrl, () => {
+          if (!deps.settings().officeMcp || !floor.active(worker)) return false;
+          return caller.building ? !!deps.remote?.floors().some((f) => f.whiteboard === floor.whiteboard) : deps.floor(worker)?.whiteboard === floor.whiteboard;
+        });
+        if (typeof preview === 'string') return officeError(preview);
+        return officeResult(
+          `Private preview for ${card}, build r${preview.contentRev}: ${preview.previewUrl}\nOpen locally within 10 minutes. Test at 1280, 640 and 360 px. Reload resets state. No live writes or pings; the app can still use the network. Read errors with whiteboard_read({cards:["${card}"],peek:true}). After editing, request a new preview.`,
+          { ok: true, card, ...preview },
+        );
+      }
       if (args.action === 'remove') return apply([{ op: 'card.rm', card }], { card });
       if (args.action === 'present') {
         if (!findCard(floor.whiteboard.board, card)) return officeError(`Card ${card} does not exist on this floor.`);

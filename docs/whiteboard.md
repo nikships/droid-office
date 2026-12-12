@@ -160,7 +160,7 @@ The Office MCP instructions cover:
 - When to use the board: anything visual, a plan to review, a choice to make, or a form for the owner to fill in.
 - Read before you change anything, and `changed` marks the owner's new input.
 - The JavaScript API, and `data-wb-ping` on any button that asks the worker to act, with re-arming through `pinged.<name>`.
-- Good artifact habits: a `data-wb-id` on elements people will comment on, a layout that works at 1280 pixels wide, and no secrets in artifacts, since they have network access.
+- Good artifact habits: a `data-wb-id` on elements people will comment on, a layout that works at 1280 pixels and reflows in narrower app and Markdown panes, and no secrets in artifacts, since they have network access.
 
 The **Office MCP** switch in Settings controls access to all Office tools.
 
@@ -215,6 +215,15 @@ When a document isn't enough, a worker starts an app card with one call: `whiteb
 - **Failures** keep the last good build. A job that throws (the marker or output can't be written, or the board can't commit) fails the card the same way, and the error is logged. The grid shows **Build failed**. Click that status above the app in the Board pane or in the window header for the log (its last 4 KB, terminal escapes stripped). `whiteboard_read` shows it too. A floor worker is told once per failing streak, with the first error line; the Orchestrator isn't told. With the setting off, cards keep their last build and show **Builds off**; turning it back on builds what changed.
 - **Lifetimes:** a deleted app folder breaks the link and keeps the last build. `checkout` exports the stored build as a plain folder card and says the source wasn't kept. Removing a card cancels its job and leaves its folder.
 - **Pilot** on the owner's Mac (Node 26.8, npm 12.2): a cold `init` (empty npm cache) installs in 2.7 s and builds in 0.6 s, a warm one installs in 0.4 to 1.3 s, a rebuild takes 0.2 s, and a card's `node_modules` is 73 MB. That is under the 30 s and 150 MB bars, so there is no shared `node_modules`.
+
+### Interactive app previews
+
+Before presenting, run `npm run check` in the app folder and request `whiteboard_card { action: "preview", card }`. Open `previewUrl` in a local browser. Exercise the main flow, including keyboard focus after a click, at **Fit**, **1280**, **640** and **360**. The footer reports horizontal overflow. A PNG tests the canonical render, not this interaction path.
+
+- Local floor workers and the Orchestrator can preview an app with a successful build matching the saved source. A pending save, broken link or failed build does not silently preview old code. Each URL pins one snapshot. A new build marks the preview stale rather than changing a test in progress. Request a new preview after editing.
+- The loopback hook listener serves the preview, never the companion, guest or remote MCP listener. The host and the frame files have separate random keys, not the live card capability. A preview expires after 10 minutes or when replaced by the same worker for that card. The office retains at most 16 previews, evicting the oldest first. They live in memory only.
+- The preview frames the app with `CARD_FRAME` and the normal SDK in Use mode (`rendering: false`). Only the frame's window with the load nonce receives the card identity and a copy of its state. The SDK updates its local copy; reload resets it. No writes, actions, pings, wall selection, presentation or read marks reach the board. The app's own network calls still run.
+- The preview reports up to 12 console errors, uncaught exceptions, unhandled rejections and resource errors (480 characters each). `whiteboard_read { cards: [id], peek: true }` includes the requesting worker's `preview` report with `contentRev`, `stale`, `connected` and `errors`. A connected SDK doesn't prove the app works. Nothing records the owner's browser console.
 
 ## Isolation
 

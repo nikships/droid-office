@@ -21,6 +21,7 @@ import type { Team, TeamViews } from '../team.js';
 import type { Answers } from '../answers.js';
 import type { Visits } from '../visits.js';
 import type { WhiteboardStore } from '../whiteboard.js';
+import { AppPreviews } from '../whiteboard/preview.js';
 import type { WorkerManager } from '../workers.js';
 import { workspaceOf } from '../worktrees.js';
 import { sendResponse, webRequest } from './node-http.js';
@@ -240,6 +241,7 @@ function isManagingFloorTeam(caller: OfficeMcpCaller | undefined): boolean {
  * Direct calls also enforce access, including runtime restrictions on listed remote tools.
  */
 export class OfficeMcpServer {
+  readonly previews = new AppPreviews();
   private readonly tools = new Map<string, RegisteredTool>();
   private readonly mcp: McpHttpHandler;
 
