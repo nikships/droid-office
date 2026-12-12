@@ -1,8 +1,10 @@
 /* ---------- The Whiteboard window (ui/whiteboard*.ts): the grid of cards, a card large in its sandbox with its marks, the side panel ---------- */
 .modal.wb { outline: none; }
 .modal.wb.inline { width: 100%; height: 100%; max-height: none; flex: 1; min-height: 0; border: 0; border-radius: 0; box-shadow: none; animation: none; }
-.modal.wb.inline .wb-grid-wrap { padding: var(--space-4); }
+.modal.wb.inline .wb-grid-wrap { margin-top: var(--space-8); padding: var(--space-2) var(--space-3) var(--space-3); }
 .modal.wb.inline .wb-grid { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: var(--space-3); }
+.wb-app-status { flex: none; display: flex; align-items: center; height: 44px; padding-left: 44px; }
+.wb-app-status .wb-build-pill { min-height: 28px; }
 /* The pane is a viewer: the artifact alone, without the navigation hint or marks over it (a canvas's stickies and pictures are its content). */
 .modal.wb.inline :where(.wb-navigation-hint, .wb-surface.html .wb-marks) { display: none; }
 .modal.wb > header .wb-back { flex: none; }
@@ -17,6 +19,7 @@
 .wb-who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .wb-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .wb-build-pill { cursor: pointer; }
+.wb-build-pill:is(:hover, :focus-visible) { border-color: currentColor; }
 .wb-build-log { margin: 0; max-height: 50vh; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-xs); background: var(--surface); color: var(--text); font: 400 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 .wb-link-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .wb-bars { display: flex; flex-direction: column; gap: var(--space-1); flex: none; }

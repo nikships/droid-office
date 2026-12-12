@@ -6,7 +6,7 @@ import { copy } from '../clipboard';
 import { h, timeAgo, toast } from '../dom';
 import { colorDot } from '../kit';
 import { confirmDelete, openAddCard, openBuildLog, openEditLinkedMarkdown, openEditMarkdown, openPing } from '../whiteboard-dialogs';
-import { authorColor, authorName, cardFormatBadge, changedCount, copyForAgent, newId, selectedOnBoard } from '../whiteboard-view';
+import { authorColor, authorName, buildLabel, cardFormatBadge, changedCount, copyForAgent, newId, selectedOnBoard } from '../whiteboard-view';
 import type { createBoardGrid } from './grid';
 import type { ApplyBoardOps } from './types';
 
@@ -31,15 +31,38 @@ interface ChromeOptions {
   apply: ApplyBoardOps;
 }
 
+function buildBadge(card: Card) {
+  const build = card.link?.app?.build;
+  if (!build || build.state === 'ok') return null;
+  const label = buildLabel(card);
+  if (build.state === 'failed') return h('button.pill.needs_input.wb-build-pill', { type: 'button', title: 'See the build log', 'aria-haspopup': 'dialog', onclick: () => openBuildLog(card) }, label);
+  if (build.state === 'off') return h('span.pill', { title: 'Settings → Subagents & visits → Build app cards automatically is off' }, label);
+  return h('span.pill.working', { title: `Since ${timeAgo(build.at)}` }, label);
+}
+
 export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, el, bars, titleEl, sub, actions, back, navSlot, board, cardId, go, getGrid, alive, apply }: ChromeOptions) {
   const sync = store.whiteboard;
+  const appStatus = h('div.wb-app-status', { role: 'status' });
+  let shownBuild = '';
   let notice: { by: string; card: string; timer: number } | null = null;
   let dismissedError: unknown = null;
   function paintHeader() {
     const b = board();
     const card = cardId();
-    const { selecting, selected, paintSelection, startSelecting, stopSelecting, deleteSelected, currentNeighbors } = getGrid();
     const c = b && card ? findCard(b, card) : undefined;
+    if (inline) {
+      // Apps own every pixel of the frame. Keep the pane controls and live build status outside it.
+      if (!c || cardFormat(c) !== 'app') return appStatus.remove();
+      const build = c.link?.app?.build;
+      const key = `${c.id}:${build?.at}:${build?.state}:${c.title}`;
+      // Don't reannounce the status or drop focus from the log button on every state write.
+      if (appStatus.parentElement && key === shownBuild) return;
+      shownBuild = key;
+      appStatus.replaceChildren(buildBadge(c) ?? h('span.wb-sub-badge', {}, 'APP'));
+      if (!appStatus.parentElement) el.prepend(appStatus);
+      return;
+    }
+    const { selecting, selected, paintSelection, startSelecting, stopSelecting, deleteSelected, currentNeighbors } = getGrid();
     back.classList.toggle('hidden', !c);
     if (!c) {
       navSlot.classList.add('hidden');
@@ -101,19 +124,15 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
       };
       t.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') {
-          t.blur();
-          if (inline) el.focus({ preventScroll: true });
-        }
+        if (e.key === 'Enter') t.blur();
         if (e.key === 'Escape') {
           t.value = c.title;
           t.blur();
-          if (inline) el.focus({ preventScroll: true });
         }
       });
       t.addEventListener('blur', () => {
         commit();
-        if (!inline && document.activeElement === document.body) el.focus({ preventScroll: true });
+        if (document.activeElement === document.body) el.focus({ preventScroll: true });
       });
       titleEl.replaceChildren(t);
     }
@@ -121,10 +140,8 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
     const link = c.link ? (c.link.status === 'ok' ? h('span.pill.done', { title: `Follows ${c.link.path}` }, 'Linked') : h('span.pill.needs_input', { title: c.link.reason ?? 'The linked file is gone' }, 'Link broken')) : null;
     const parts: HTMLElement[] = [h('span.wb-sub-badge', {}, cardFormatBadge(fmt)), h('span.wb-who', {}, colorDot(authorColor(c.author)), `by ${authorName(c.author)}`), h('span', {}, `updated ${timeAgo(c.updatedAt)}`)];
     if (link) parts.push(link);
-    const build = c.link?.app?.build;
-    if (build?.state === 'failed') parts.push(h('button.pill.needs_input.wb-build-pill', { type: 'button', title: 'See the build log', onclick: () => openBuildLog(c) }, 'Build failed'));
-    else if (build?.state === 'installing' || build?.state === 'building') parts.push(h('span.pill.working', { title: `Since ${timeAgo(build.at)}` }, build.state === 'installing' ? 'Installing…' : 'Building…'));
-    else if (build?.state === 'off') parts.push(h('span.pill', { title: 'Settings → Subagents & visits → Build app cards automatically is off' }, 'Builds off'));
+    const build = buildBadge(c);
+    if (build) parts.push(build);
     if (c.link?.status === 'broken' && c.link.reason) parts.push(h('span.wb-link-why', { title: c.link.reason }, c.link.reason));
     sub.replaceChildren(...parts);
 

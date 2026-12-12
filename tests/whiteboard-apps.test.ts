@@ -209,6 +209,7 @@ test('a real init: the template is copied, installed with npm and built with Vit
   assert.ok(existsSync(path.join(out.dir, 'src', 'fonts', 'Geist-Variable.woff2')));
   assert.ok(existsSync(path.join(out.dir, 'package-lock.json')) && !existsSync(path.join(out.dir, TEMPLATE_LOCK)), 'the card folder gets a normal lockfile');
   assert.equal(state(store), 'installing');
+  assert.equal(card(store).content?.format, 'app');
   assert.match(page(store), /Installing/);
   assert.deepEqual(card(store).link, { ...card(store).link, path: out.dir, dir: true, status: 'ok', author: PIXEL });
 
@@ -498,6 +499,7 @@ test('a failing first build drops the pending present; init names a free folder'
   const out = await store.apps.init({ card: 'c1', title: 'Planner', folder: d.cards, author: PIXEL });
   assert.equal(out.dir, path.join(d.cards, 'planner-2'), 'never overwrites');
   await waitFor(() => state(store) === 'failed', 10_000);
+  assert.doesNotMatch(page(store), /Installing/);
   assert.deepEqual(first, [['c1', false]]);
   assert.match(notices[0], /wasn't opened beside the owner/);
 

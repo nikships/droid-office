@@ -31,6 +31,8 @@ export function appTemplateCss(): string {
   font-display: block;
 }
 ${FACTORY_ARTIFACT_CSS}
+/* App cards run at the actual pane width in the companion. */
+html, body, .wb-shell { width: 100%; }
 `;
 }
 

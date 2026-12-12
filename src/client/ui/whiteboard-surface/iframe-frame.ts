@@ -1,5 +1,5 @@
 import { CARD_FRAME, actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameColorScheme, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
-import { CANONICAL_WIDTH, OWNER_AUTHOR, applyOps, cardFormat, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
+import { OWNER_AUTHOR, applyOps, cardFormat, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
 import { h } from '../dom';
 import { artifactLayout, type ArtifactView, type Size } from '../whiteboard-view';
 import { TYPING_IDLE_MS, makeNonce, type Mode, type Slot, type SurfaceHost } from './storage';
@@ -254,11 +254,11 @@ export class FrameController {
     const { iframe } = slot;
     const art = this.ctx.getArt();
     const viewport = this.ctx.getViewport();
-    const { frameH: height, panX: x } = artifactLayout(viewport, art.zoom, art.panX);
-    iframe.style.width = `${CANONICAL_WIDTH}px`;
+    const { frameH: height, panX: x } = artifactLayout(viewport, art);
+    iframe.style.width = `${art.width}px`;
     iframe.style.height = `${height}px`;
     if (!slot.ready || !iframe.hasAttribute('data-markdown-theme')) return;
-    const width = Math.min(CANONICAL_WIDTH, viewport.w / art.zoom);
+    const width = Math.min(art.width, viewport.w / art.zoom);
     const last = slot.indexViewport;
     if (width <= 0 || (last && last.x === x && last.width === width && last.height === height && last.zoom === art.zoom)) return;
     slot.indexViewport = { x, width, height, zoom: art.zoom };
@@ -298,7 +298,7 @@ export class FrameController {
         slot.ready = true;
         slot.indexViewport = undefined;
         this.frameSize(slot);
-        this.post(slot, { type: 'init', card: { id: card.id, title: card.title, author: card.author }, state: card.state, rendering: false, mode: this.ctx.getMode(), width: CANONICAL_WIDTH });
+        this.post(slot, { type: 'init', card: { id: card.id, title: card.title, author: card.author }, state: card.state, rendering: false, mode: this.ctx.getMode(), width: this.ctx.getArt().width });
         if (slot === this.slot) this.frameState = card.state;
         slot.buttons = undefined;
         this.refreshButtons();
@@ -327,7 +327,7 @@ export class FrameController {
         if (slot !== this.slot) break;
         this.ctx.surfaceHost.onInteract?.('wheel');
         const art = this.ctx.getArt();
-        const lay = artifactLayout(this.ctx.getViewport(), art.zoom, art.panX);
+        const lay = artifactLayout(this.ctx.getViewport(), art);
         const zoom = this.ctx.getZoom();
         this.ctx.queueNavigation({ x: lay.left + msg.point.x * zoom, y: msg.point.y * zoom }, msg.dx, msg.dy, msg.deltaMode, msg.shift, msg.zoom);
         break;
@@ -414,12 +414,12 @@ export class FrameController {
     const s = this.slot;
     if (!s) return;
     const art = this.ctx.getArt();
-    const maxY = Math.max(0, (s.layout?.height ?? 0) - artifactLayout(this.ctx.getViewport(), art.zoom, art.panX).frameH);
+    const maxY = Math.max(0, (s.layout?.height ?? 0) - artifactLayout(this.ctx.getViewport(), art).frameH);
     const ny = Math.max(0, Math.min(maxY, y));
     this.ctx.setArtScrollY(ny);
     if (s.ready) {
       s.scrollSeq = (s.scrollSeq ?? 0) + 1;
-      this.post(s, { type: 'scrollTo', x: 0, y: ny, seq: s.scrollSeq });
+      this.post(s, { type: 'scrollTo', x: s.layout?.scrollX ?? 0, y: ny, seq: s.scrollSeq });
     }
     this.ctx.positionMarks();
     this.ctx.scheduleView();

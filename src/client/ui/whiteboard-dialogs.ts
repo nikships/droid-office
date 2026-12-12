@@ -99,7 +99,7 @@ export function openBuildLog(card: Card) {
     h(
       'div.body.stack.tight',
       {},
-      h('p.wb-dialog-lead', {}, 'The card keeps showing its last good build. The worker that made it was told, and the office rebuilds after its next save.'),
+      h('p.wb-dialog-lead', {}, card.link?.app?.builtSig ? 'You can still use the last working version. The office will try again on the next save.' : 'This app hasn’t built successfully yet. The office will try again on the next save.'),
       h('pre.wb-build-log', {}, build?.log ?? 'No log was kept.'),
     ),
     h('footer', {}, h('span.grow'), h('button.btn', { type: 'button', onclick: () => modal.close() }, 'Close')),

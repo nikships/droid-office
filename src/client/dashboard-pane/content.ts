@@ -67,7 +67,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
         wb?.focus();
       },
     },
-    icon('back', 12),
+    icon('back', 14),
   );
   const wbOpenBtn = h(
     'button.dash-wb-btn.dash-wb-open',
@@ -77,9 +77,11 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
       title: 'Open in Whiteboard',
       onclick: () => host.openWhiteboardWindow?.(wb?.cardId() ?? undefined),
     },
-    icon('external', 12),
+    icon('external', 14),
+    h('span', {}, 'Open', h('span', {}, ' in Whiteboard')),
   );
-  const wbCloseBtn = h('button.dash-wb-btn.dash-wb-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', hidden: pinned, onclick: () => host.close(slot()) }, icon('x', 12));
+  const wbCloseBtn = h('button.dash-wb-btn.dash-wb-close', { type: 'button', 'aria-label': 'Close pane', title: 'Close pane', hidden: pinned, onclick: () => host.close(slot()) }, icon('x', 14));
+  const wbControls = h('div.dash-wb-controls', { role: 'group', 'aria-label': 'Board pane' }, wbBackBtn, wbOpenBtn, wbCloseBtn);
   function teardown(keepThread = false) {
     closeQuestion();
     if (keepThread) thread?.activate(false);
@@ -118,19 +120,15 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     teardown(!!w && next !== 'empty');
     mode = next;
     el.dataset.mode = next;
-    // The Board pane has no header bar: the grid or the card fills the pane behind compact overlay Back/Close buttons.
+    // Keep the card edge to edge behind compact pane controls.
     if (next === 'whiteboard') {
       head.remove();
       wbBackBtn.hidden = true;
-      wbCloseBtn.hidden = pinned;
-      wbOpenBtn.classList.toggle('solo', pinned);
-      body.append(wbBackBtn, wbOpenBtn, wbCloseBtn);
+      body.append(wbControls);
       stage.replaceChildren(h('div.dash-stage-wait', {}, h('div.spinner'), h('span', {}, 'Opening the Whiteboard…')));
       return;
     }
-    wbBackBtn.remove();
-    wbOpenBtn.remove();
-    wbCloseBtn.remove();
+    wbControls.remove();
     if (!head.isConnected) el.prepend(head);
     if (next === 'empty' || !w) {
       stage.replaceChildren();

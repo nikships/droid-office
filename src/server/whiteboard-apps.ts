@@ -178,14 +178,17 @@ export async function findToolchain(templateDir: string, resolve: (cmd: string) 
  * An app folder's source signature: every file except hidden names, node_modules and the root's
  * dist, plus the root's .env and .env.* (which Vite reads). A hash, so a link can hold it.
  */
-export function appSignature(dir: string): string {
+export function appSignature(dir: string, mode: 'build' | 'poll' = 'build'): string {
   const h = createHash('sha256');
   // Folders are walked once each by identity, so a symlink loop ends without a depth limit.
   const walked = new Set<string>();
   const stat = (f: string) => {
     try {
       const s = statSync(f, { bigint: true });
-      return { text: `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}:${s.isDirectory() ? 'd' : 'f'}`, dir: s.isDirectory() ? `${s.dev}:${s.ino}` : undefined };
+      // Two quick saves can share a size and both timestamps. Check small files on a settled save,
+      // without reading large assets or making the idle two-second poll read every app's contents.
+      const digest = mode === 'build' && s.isFile() && s.size <= 1024n * 1024n ? sha256File(f) : undefined;
+      return { text: `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}:${s.isDirectory() ? 'd' : 'f'}${digest ?? ''}`, dir: s.isDirectory() ? `${s.dev}:${s.ino}` : undefined };
     } catch {
       return { text: '-', dir: undefined };
     }
@@ -543,10 +546,15 @@ export function initMarkdown(folder: string, title: string, name?: string): stri
   return file;
 }
 
-const PLACEHOLDER = (title: string) => `<!doctype html>
+function appPlaceholder(title: string, state: BuildState) {
+  const message = state === 'installing' ? 'Installing…' : state === 'building' ? 'Building…' : state === 'off' ? 'Builds off' : 'Waiting for the first successful build';
+  const page = pageFromText(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>${escapeHtml(title)}</title>
-<style>:root{color-scheme:dark}html,body{margin:0;width:1280px;background:transparent;color:#8c8c8c;font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase}main{padding:40px}</style>
-</head><body><main data-wb-id="installing">Installing…</main></body></html>`;
+<style>:root{color-scheme:dark}body{margin:0;color:#aaa;font:500 14px/1.5 system-ui,sans-serif}main{padding:clamp(16px,5vw,40px);overflow-wrap:anywhere}h1{font-size:22px;color:#fff;margin:0 0 8px}</style>
+</head><body><main data-wb-id="installing"><h1>${escapeHtml(title)}</h1>${message}</main></body></html>`);
+  page.content.format = 'app';
+  return page;
+}
 
 /**
  * A floor's app cards: one job slot per card (an install or a build), at most MAX_APP_JOBS jobs
@@ -616,7 +624,7 @@ export class AppBuilds {
       rmSync(staging, { recursive: true, force: true });
       throw new AppError(`Couldn't copy the app template into ${dir}: ${(e as Error).message}`);
     }
-    const page = pageFromText(PLACEHOLDER(o.title));
+    const page = appPlaceholder(o.title, 'installing');
     const link: CardLink = { path: dir, dir: true, status: 'ok', author: o.author, app: { build: { state: 'installing', at: this.now() } } };
     const out = this.host.applyOffice(
       [
@@ -727,7 +735,11 @@ export class AppBuilds {
 
   private setBuild(cardId: string, link: CardLink, state: BuildState, log?: string, extra: Partial<CardLink> = {}): void {
     const app = { ...link.app, build: { state, at: this.now(), ...(log ? { log } : {}) } };
-    this.host.applyOffice([{ op: 'card.link', card: cardId, link: { ...link, ...extra, app } }], link.author);
+    const ops: Op[] = [{ op: 'card.link', card: cardId, link: { ...link, ...extra, app } }];
+    // Before the first working version there is only a placeholder. Don't leave it saying “Installing…” on failure.
+    const page = app.builtSig ? undefined : appPlaceholder(findCard(this.host.getBoard(), cardId)!.title, state);
+    if (page) ops.unshift({ op: 'card.content', card: cardId, content: page.content, viaLink: true });
+    this.host.applyOffice(ops, link.author, page?.blobs);
   }
 
   private async work(cardId: string, s: Slot, job: Job): Promise<void> {

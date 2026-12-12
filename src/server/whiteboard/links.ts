@@ -49,7 +49,7 @@ export function watchedFiles(loaded: Pick<Loaded, 'files' | 'watch'>): string[] 
 
 /** What the linked files look like now, cheaply: sizes, times and inodes (a folder link walks the folder). */
 export function signatureFor(link: CardLink, files: string[]): string {
-  if (link.app) return appSignature(link.path);
+  if (link.app) return appSignature(link.path, 'poll');
   const parts: string[] = [];
   const stat = (f: string) => {
     try {

@@ -13,7 +13,7 @@ import { LEGACY_MEDIA_SCRIPT } from './whiteboard-sdk/legacy-media.js';
 import { NAVIGATION_SCRIPT } from './whiteboard-sdk/navigation.js';
 
 /** Changes whenever the script does, so cached card pages are fetched again. */
-export const SDK_VERSION = '13';
+export const SDK_VERSION = '14';
 
 // The raw fragments run in the same closure, in their original listener registration order.
 export const SDK_SCRIPT = `(function () {
@@ -350,13 +350,16 @@ ${ANCHORS_SCRIPT}
 
   var queued = false;
   var scrollSeq = 0;
+  function reportLayout() {
+    var size = pageSize();
+    post({ type: 'layout', width: size.w, height: size.h, scrollX: window.scrollX, scrollY: window.scrollY, seq: scrollSeq });
+  }
   function layout() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(function () {
       queued = false;
-      var size = pageSize();
-      post({ type: 'layout', width: size.w, height: size.h, scrollX: window.scrollX, scrollY: window.scrollY, seq: scrollSeq });
+      reportLayout();
     });
   }
   window.addEventListener('scroll', layout, { passive: true });
@@ -422,7 +425,8 @@ ${LEGACY_MEDIA_SCRIPT}
         watchMarkdownTheme();
       }
       reportColorScheme();
-      layout();
+      // The host waits for layout before revealing the frame. Chromium can suspend animation frames until then.
+      reportLayout();
       reportFocus();
     } else if (d.type === 'state') {
       if (!isObj(d.state)) return;
