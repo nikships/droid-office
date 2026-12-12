@@ -79,8 +79,9 @@ export async function initCard(args: InitArgs, ctx: InitContext): Promise<Return
   const lines = [
     `Card: ${args.card}. App folder: ${made.dir}`,
     `Edit: ${made.files.join(', ')}`,
-    'Build: installing. The card shows "Installing…" until the first build, then every save rebuilds it in place. Read AGENTS.md in the folder first.',
-    ...(present ? ['Present: pending. It opens beside the owner after the first good build.'] : []),
+    'Build: installing. Read AGENTS.md first. Saves rebuild the card. Run npm run check in the app folder and confirm App build: ok with whiteboard_read.',
+    `Playtest the private previewUrl from whiteboard_card { action: "preview", card: "${args.card}" } at 1280, 640 and 360 px. Click inside for keyboard focus.`,
+    ...(present ? ['Present: pending. The office will request presentation after the first good build. This does not confirm the card opened.'] : []),
   ];
   return officeResult(printable(lines.join('\n')), {
     ok: true,
