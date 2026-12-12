@@ -113,7 +113,7 @@ export class AppPreviews {
       if (!path.length) {
         if (url.searchParams.has('status')) return send(res, 200, current);
         const nonce = key();
-        const page = previewPage(pin, `${PREVIEW_PATH}${p.assets}/${encodePath(entry)}`, nonce, current.stale);
+        const page = previewPage(pin, `${PREVIEW_PATH}${p.assets}/${encodePath(entry)}`, nonce, current.stale, p.expiresAt);
         res.writeHead(200, {
           'content-type': 'text/html; charset=utf-8',
           'cache-control': 'no-store',

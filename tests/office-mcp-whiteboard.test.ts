@@ -826,12 +826,8 @@ test('app previews pin one successful build per worker, reject stale sources and
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const host = await res.text();
   assert.ok(!host.includes(r.store.cardCap(card)) && !host.includes('token-sub'));
-  const frame = new URL(JSON.parse(host.match(/id="config">(.+?)<\/script>/)![1]).src, url);
-  assert.ok(!frame.href.includes(url.pathname));
   assert.equal((await fetch(`${url}/index.html`)).status, 404);
   assert.equal((await fetch(url, { method: 'POST', body: '{}' })).status, 403);
-  assert.equal((await fetch(frame, { method: 'POST' })).status, 405);
-  assert.equal((await fetch(new URL('missing.js', frame))).status, 404);
   assert.equal((await r.read()).preview?.connected, false);
   assert.equal(r.store.board.rev, before);
 
@@ -847,11 +843,9 @@ test('app previews pin one successful build per worker, reject stale sources and
   r.store.apps.changed(card, true, 0);
   await r.store.apps.idle();
   assert.equal((await r.read()).preview?.stale, true);
-  assert.match(await (await fetch(frame)).text(), /<p>v1<\/p>/);
   const next = await r.preview();
   assert.notEqual(next.contentRev, opened.contentRev);
   assert.equal((await fetch(url)).status, 404);
-  assert.equal((await fetch(frame)).status, 404);
   await r.ok('whiteboard_card', { action: 'remove', card });
   assert.equal((await fetch(String(next.previewUrl))).status, 404);
 });
@@ -870,12 +864,17 @@ test('preview runs the sandboxed SDK at pane widths and reports only its workerâ
   const ctx = await newIsolatedContext(await launchBrowser());
   const page = await ctx.newPage();
   page.setDefaultTimeout(5000);
-  await page.goto(String((await r.preview()).previewUrl));
+  const url = new URL(String((await r.preview()).previewUrl));
+  await page.goto(url.href);
   await page.getByText('Bridge connected').waitFor();
   const frame = page.frameLocator('iframe');
   const input = frame.getByRole('textbox');
   assert.equal(await input.inputValue(), '</script>owner');
   assert.equal(await input.evaluate(() => window.origin), 'null');
+  const asset = new URL(await input.evaluate(() => location.href));
+  assert.ok(!asset.href.includes(url.pathname));
+  assert.equal((await fetch(asset, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(new URL('missing.js', asset))).status, 404);
   assert.equal(await frame.getByText('Tell').isDisabled(), true);
   await input.fill('private');
   for (const width of [1280, 640, 360]) {
@@ -904,4 +903,18 @@ test('preview runs the sandboxed SDK at pane widths and reports only its workerâ
   await page.getByText('Bridge connected').waitFor();
   assert.equal(await input.inputValue(), '</script>owner');
   assert.equal(r.store.board.rev, before);
+
+  writeFileSync(path.join(r.dir, 'index.html'), '<p>replacement</p>');
+  r.store.apps.changed(r.card, true, 0);
+  await r.store.apps.idle();
+  await page.clock.install();
+  await page.reload();
+  await page.getByText(/Stale build/).waitFor();
+  await input.waitFor();
+  await ctx.setOffline(true);
+  await page.clock.fastForward(601_000);
+  assert.equal(await page.locator('iframe').count(), 0);
+  await page.getByText(/Expired/).waitFor();
+  await r.preview();
+  assert.equal((await fetch(asset)).status, 404);
 });

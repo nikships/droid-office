@@ -43,10 +43,11 @@ test('companion acknowledges actual Board placement without changing keyboard fo
           let blocked = false;
           const lazy = Promise.withResolvers();
           const workspace = createWorkspace(connection, () => {
-            const pane = createPane({ net, live: connection.live, mission: () => store.missionControl, floor: () => floor, whiteboard: () => lazy.promise }, 1);
+            if (workspace.panes[1]) return;
+            const pane = createPane({ ...workspace.paneControls, net, live: connection.live, mission: () => store.missionControl, floor: () => floor, whiteboard: () => lazy.promise }, 1);
             workspace.panes[1] = pane;
             document.body.append(pane.el);
-            pane.update({ whiteboard: true, takeFocus: workspace.takeFocus });
+            pane.update({ whiteboard: true, covered: false, maximized: false, focused: false, takeFocus: workspace.takeFocus });
           });
           const presenter = createDashboardPresenter({ connection, workspace, showingWorkers: () => blocked });
           document.body.append(presenter.noticeEl);
@@ -104,4 +105,11 @@ test('companion acknowledges actual Board placement without changing keyboard fo
   assert.deepEqual(await slow.evaluate((run) => run.receipts), deferred);
   assert.equal(await page.locator('.dash-pane').last().locator('.wb-grid').count(), 1);
   assert.equal(await page.locator('.dash-present-notice').last().isVisible(), true);
+  await slow.evaluate((run) => run.load(false));
+  const tile = page.locator('.dash-pane').last().locator('button.wb-tile');
+  await tile.focus();
+  assert.equal(await tile.evaluate((el) => el === document.activeElement), true);
+  await slow.evaluate((run) => run.present('grid'));
+  assert.deepEqual(await slow.evaluate((run) => run.receipts.at(-1)), { t: 'whiteboard.receipt', receipt: 'grid', placement: 'notice' });
+  assert.equal(await tile.evaluate((el) => el === document.activeElement), true);
 });

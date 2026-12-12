@@ -30,9 +30,9 @@ export const PREVIEW_DIAGNOSTICS = `(() => {
   };
 })();`;
 
-export function previewPage(pin: PinnedCard, src: string, nonce: string, stale: boolean) {
+export function previewPage(pin: PinnedCard, src: string, nonce: string, stale: boolean, expiresAt: number) {
   const { id, title, author, state } = pin.card;
-  const config = JSON.stringify({ card: { id, title, author }, state, src, stale }).replaceAll('<', '\\u003c');
+  const config = JSON.stringify({ card: { id, title, author }, state, src, stale, expiresAt }).replaceAll('<', '\\u003c');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -77,19 +77,23 @@ function status() {
   statusEl.textContent = expired ? 'Expired · Request a new preview' : cfg.stale ? 'Stale build · Request a new preview' : connected ? 'Bridge connected' : 'Connecting';
   statusEl.classList.toggle('accent', expired || cfg.stale);
 }
+function expire() {
+  expired = true;
+  clearInterval(poll);
+  clearTimeout(deadline);
+  frame.remove();
+  status();
+}
 async function sync(report) {
   if (expired) return;
   try {
     const res = report
       ? await fetch(location.pathname, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(report)})
       : await fetch('?status');
-    if (res.status === 404) {
-      expired = true;
-      clearInterval(poll);
-      frame.remove();
-    } else if (res.ok) cfg.stale = (await res.json()).stale;
+    if (res.status === 404) return expire();
+    if (res.ok) cfg.stale = (await res.json()).stale;
     status();
-  } catch { statusEl.textContent = 'Office unreachable'; }
+  } catch { if (!expired) statusEl.textContent = 'Office unreachable'; }
 }
 function error(text) {
   if (errors.children.length >= ${MAX_ERRORS} || typeof text !== 'string') return;
@@ -122,8 +126,12 @@ window.addEventListener('message', event => {
     scrollXInFrame = d.scrollX;
     scrollYInFrame = d.scrollY;
   }
-  if (d.type === 'wheel' && !d.zoom && Number.isFinite(d.dy)) {
-    scrollYInFrame = Math.max(0, scrollYInFrame + d.dy * (d.deltaMode === 1 ? 16 : d.deltaMode === 2 ? frame.clientHeight : 1));
+  if (d.type === 'wheel' && !d.zoom && Number.isFinite(d.dx) && Number.isFinite(d.dy)) {
+    const shift = d.shift && !d.dx;
+    const unit = d.deltaMode === 1 ? 16 : d.deltaMode === 2 ? frame.clientHeight : 1;
+    frame.parentElement.scrollLeft += (shift ? d.dy : d.dx) * unit;
+    if (shift || !d.dy) return;
+    scrollYInFrame = Math.max(0, scrollYInFrame + d.dy * unit);
     post({type:'scrollTo', x:scrollXInFrame, y:scrollYInFrame});
   }
 });
@@ -133,6 +141,7 @@ for (const button of buttons) button.onclick = () => {
   frame.style.width = button.textContent === 'Fit' ? '' : button.textContent + 'px';
 };
 const poll = setInterval(() => sync(), 10000);
+const deadline = setTimeout(expire, Math.max(0, cfg.expiresAt - Date.now()));
 setTimeout(() => { if (!connected && !expired) error('Whiteboard bridge did not connect within 10 seconds.'); }, 10000);
 status();
 frame.src = cfg.src + '#wb=' + nonce;

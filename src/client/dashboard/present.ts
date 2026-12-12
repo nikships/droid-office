@@ -113,7 +113,7 @@ export function createDashboardPresenter({ connection, workspace, showingWorkers
       }
       const at = paneOf(workspace.ws, WHITEBOARD_PANE_ID);
       if (at < 0 || panes[at] !== pane) return reply('unknown');
-      if (isBlocked() || (ws.maximized !== null && ws.maximized !== at) || turnedAway.has(msg.card)) {
+      if (pane.el.contains(document.activeElement) || isBlocked() || (ws.maximized !== null && ws.maximized !== at) || turnedAway.has(msg.card)) {
         showNotice(msg, latest);
         return reply('notice');
       }

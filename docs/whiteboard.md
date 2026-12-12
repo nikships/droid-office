@@ -280,8 +280,8 @@ Workers can open a card beside the owner in the web companion without changing t
   1. Board pane already shows this card → `noop`.
   2. Blocked (All workers view, a modal, or full screen) → `notice`.
   3. Another pane is maximized → `notice`.
-  4. Board pane is visible and busy (focused or maximized on another card) → `notice`.
-  5. Board pane is visible on the grid or unfocused → `switch` (with a **Back** notice that restores the previous view).
+  4. Board pane contains keyboard focus (including a grid tile), or is focused or maximized on another card → `notice`.
+  5. Otherwise, a visible Board pane → `switch` (with a **Back** notice that restores the previous view).
   6. A visible pane is empty and unfocused → `place`.
   7. Fewer than 8 panes and the last of the 8 slots is free → `grow` (hidden parked slots shift right).
   8. Anything else → `notice`.
