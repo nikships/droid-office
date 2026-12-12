@@ -155,6 +155,11 @@ test('ranged card answers match the whole-file answers byte for byte', async (t)
   const again = await store.readCard(cap, 'clip.mp4', { ifNoneMatch: store.serve(cap, 'clip.mp4')!.headers.etag });
   assert.equal(again?.status, 304);
   assert.equal(again?.body.length, 0);
+
+  const pending = store.readCard(cap, 'clip.mp4', { range: 'bytes=10-19' });
+  assert.equal(store.apply({ epoch, seq: 2, ops: [{ op: 'card.rm', card: 'c1' }] }, PIXEL, 'agent').kind, 'ack');
+  assert.equal(await store.readCard(cap, 'clip.mp4'), undefined);
+  assert.deepEqual((await pending)?.body, bytes.subarray(10, 20), 'removing a card must not invalidate a read already in progress');
 });
 
 test('readBlobRange returns the span and does not read the file on the event loop', async (t) => {

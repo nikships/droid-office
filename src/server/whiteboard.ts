@@ -295,14 +295,21 @@ export class WhiteboardStore {
   }
 
   private answer(content: Card['content'], rel: string, opts: CardRequest): Promise<CardResponse> {
+    let leaseId: number | undefined;
     return respondCard(
       content,
       rel,
       (h) => this.readBlob(h),
       opts,
       (h, start, length) => readBlobRange(this.blobDir, h, start, length),
-      (h) => statBlob(this.blobDir, h),
-    );
+      (h) => {
+        // A linked save can collect the old blob between the size check and the range read.
+        leaseId = this.lease([h]).id;
+        return statBlob(this.blobDir, h);
+      },
+    ).finally(() => {
+      if (leaseId !== undefined) this.leases.delete(leaseId);
+    });
   }
 
   /** A file a card holds (content or picture), by hash, for the window. */
