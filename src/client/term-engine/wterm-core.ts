@@ -1,28 +1,24 @@
 import { WTerm } from '@wterm/dom';
 import { OfficeGhosttyCore } from '../../shared/office-ghostty/index';
-import { wtermAppearance } from './wterm-appearance';
 import type { WTermAdapter, WTermFeature } from './wterm';
+import { wtermAppearance } from './wterm-appearance';
 
-/** Mobile packages the same binary under its offline WebView's asset origin. */
 declare const __OFFICE_GHOSTTY_WASM_URL__: string;
 const wasmPath = typeof __OFFICE_GHOSTTY_WASM_URL__ === 'string' ? __OFFICE_GHOSTTY_WASM_URL__ : '/terminal/ghostty-vt.wasm';
 let wasmModule: Promise<WebAssembly.Module> | undefined;
 
 function compileWasm() {
   return (wasmModule ??= fetch(wasmPath)
-    .then((response) => {
-      if (!response.ok) throw new Error(`Ghostty WASM request failed (${response.status})`);
-      return typeof WebAssembly.compileStreaming === 'function' && response.headers.get('content-type')?.startsWith('application/wasm')
-        ? WebAssembly.compileStreaming(response)
-        : response.arrayBuffer().then((bytes) => WebAssembly.compile(bytes));
+    .then((res) => {
+      if (!res.ok) throw new Error(`Ghostty WASM request failed (${res.status})`);
+      return typeof WebAssembly.compileStreaming === 'function' && res.headers.get('content-type')?.startsWith('application/wasm') ? WebAssembly.compileStreaming(res) : res.arrayBuffer().then((bytes) => WebAssembly.compile(bytes));
     })
-    .catch((error: unknown) => {
-      wasmModule = undefined; // Explicit Retry can retry failed fetches or compilation.
-      throw error;
+    .catch((err: unknown) => {
+      wasmModule = undefined;
+      throw err;
     }));
 }
 
-/** Warm the compiled binary, not a terminal instance. */
 export async function warmWterm() {
   await compileWasm();
 }
@@ -31,18 +27,12 @@ export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onD
   const core = new OfficeGhosttyCore(await compileWasm(), { scrollbackLines: adapter.options.scrollback });
   try {
     const mirror = wtermAppearance(core);
-    // The renderer clears dirty rows when it consumes them. Until then the
-    // DOM scroll position is relative to the previous history origin.
     mirror.clearDirty = () => {
       onPaint(core.getScrollbackDiscardedCount());
       core.clearDirty();
     };
-    // Suppress replies, not the VT input: one OSC can query and change the palette.
-    // Drain even when wterm asks outside its synchronous write or theme call.
     mirror.getResponse = () => {
-      while (core.getResponse() !== null) {
-        /* The PTY host already answered. */
-      }
+      while (core.getResponse() !== null) {}
       return null;
     };
     const native = new WTerm(element, {
@@ -54,9 +44,7 @@ export async function loadWterm(adapter: WTermAdapter, element: HTMLElement, onD
       renderer: adapter.options.renderer,
       onData,
       onBinary: (bytes) => {
-        // Our PTY transport encodes strings as UTF-8. A high-bit byte would be
-        // expanded to two bytes and the trailing byte interpreted as fresh input.
-        if (bytes.every((byte) => byte < 0x80)) onData(String.fromCharCode(...bytes));
+        if (bytes.every((b) => b < 0x80)) onData(String.fromCharCode(...bytes));
       },
     });
     return {
