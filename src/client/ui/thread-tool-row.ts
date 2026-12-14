@@ -1,5 +1,5 @@
 import { h } from './dom';
-import { type ToolGlyph, toolGlyph } from './thread-tool-icons';
+import { type ThreadToolGlyph as ToolGlyph, toolGlyph } from './svg/dom';
 
 // Factory's two transcript disclosures: the summary group (`KH`, "Explored 4 files") and the tool row
 // (`toolContainer`, "Read .../a/b.ts"). Both open with a height reveal and close the same way, keep

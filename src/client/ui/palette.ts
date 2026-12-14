@@ -1,7 +1,7 @@
 import { rankItems, type PaletteItem, type PaletteMatch } from '../../shared/palette';
 import { h, openModal, type Child, type Modal } from './dom';
 import { emptyState } from './kit';
-import { searchGlassIcon } from './svg/search-glass-icon';
+import { searchGlassIcon } from './svg/dom';
 
 // The command palette (Ctrl+K, ⌘K on a Mac): a few letters find a worker, an issue, a pull request,
 // a board or an action, and Enter opens it the way clicking it in the office does.

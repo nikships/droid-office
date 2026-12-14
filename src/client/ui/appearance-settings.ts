@@ -5,8 +5,7 @@
 import { COMPANION_THEMES, DEFAULT_THEME_ID, OG_THEME_ID, companionTheme, companionThemeVars, themePreview, type CompanionTheme, type GlassLevel } from '../../shared/companion-themes';
 import { appearancePrefs, backdropPicture, customWallpaperSrc, isDefaultAppearancePrefs, onAppearancePrefs, onCustomWallpaperSrc, resetAppearancePrefs, setAppearancePrefs, type AppearancePrefs } from './companion-theme';
 import { h } from './dom';
-import { checkGlyph } from './svg/check-glyph';
-import { pictureGlyph } from './svg/picture-glyph';
+import { checkGlyph, pictureGlyph } from './svg/dom';
 import { clearWallpaper, loadWallpaper, onWallpaper, saveWallpaperFile, saveWallpaperUrl, wallpaperUrlError, type CustomWallpaper } from './wallpaper-store';
 
 export interface AppearanceSectionParts {

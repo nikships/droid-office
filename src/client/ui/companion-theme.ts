@@ -21,7 +21,7 @@ import {
 } from '../../shared/companion-themes';
 import { setTermThemeColors } from '../term-theme';
 import { savedPrefs, type PrefOptions } from './saved-prefs';
-import { renderSideCardFx } from './side-card';
+import { renderSideCardFx } from './svg/side-cards';
 import { createThemeStage, stageCssBlend, type ThemeStage } from './theme-stage';
 import { loadWallpaper, onWallpaper, useSharedWallpaper } from './wallpaper-store';
 
