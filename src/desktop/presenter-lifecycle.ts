@@ -1,26 +1,17 @@
-/**
- * Every timer the presenter window runs, by name, so that one `stop()` ends them all. A timer that outlives the page it
- * touches fires into a destroyed `webContents` ("Object has been destroyed") and raises an uncaught exception in the main
- * process, which is what quitting the app did to the 3 ms frame-rate timer. Once stopped, nothing can be started again.
- */
 export class PresenterTimers {
   private readonly active = new Map<string, NodeJS.Timeout>();
   private stopped = false;
-
-  get isStopped(): boolean {
+  get isStopped() {
     return this.stopped;
   }
-
-  has(name: string): boolean {
+  get count() {
+    return this.active.size;
+  }
+  has(name: string) {
     return this.active.has(name);
   }
 
-  get count(): number {
-    return this.active.size;
-  }
-
-  /** Runs `fn` once after `ms`, replacing a timer of the same name. Does nothing once stopped. */
-  after(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}): void {
+  after(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}) {
     this.clear(name);
     if (this.stopped) return;
     const timer = setTimeout(() => {
@@ -31,8 +22,7 @@ export class PresenterTimers {
     this.active.set(name, timer);
   }
 
-  /** Runs `fn` every `ms`, replacing a timer of the same name. Does nothing once stopped. Returns what ends this timer. */
-  every(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}): () => void {
+  every(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}) {
     this.clear(name);
     if (this.stopped) return () => {};
     const timer = setInterval(() => {
@@ -45,7 +35,7 @@ export class PresenterTimers {
     };
   }
 
-  clear(name: string): void {
+  clear(name: string) {
     const timer = this.active.get(name);
     if (!timer) return;
     clearTimeout(timer);
@@ -53,7 +43,7 @@ export class PresenterTimers {
     this.active.delete(name);
   }
 
-  stop(): void {
+  stop() {
     this.stopped = true;
     for (const name of [...this.active.keys()]) this.clear(name);
   }

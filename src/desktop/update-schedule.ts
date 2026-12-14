@@ -1,15 +1,12 @@
 const INITIAL_DELAY_MS = 10_000;
 const CHECK_EVERY_MS = 30 * 60_000;
-
 type PowerEvent = 'suspend' | 'resume' | 'lock-screen' | 'unlock-screen';
-
 interface UpdatePowerMonitor {
-  on(event: PowerEvent, listener: () => void): unknown;
-  off(event: PowerEvent, listener: () => void): unknown;
-  getSystemIdleState(threshold: number): string;
+  on(e: PowerEvent, l: () => void): unknown;
+  off(e: PowerEvent, l: () => void): unknown;
+  getSystemIdleState(t: number): string;
 }
 
-/** One due check, not a backlog of intervals, while the Mac is awake and unlocked. */
 export class UpdateSchedule {
   private timer?: NodeJS.Timeout;
   private running = false;
@@ -35,7 +32,7 @@ export class UpdateSchedule {
     this.suspended = false;
     this.locked = this.power.getSystemIdleState(1) === 'locked';
     this.dueAt ??= Date.now() + INITIAL_DELAY_MS;
-    for (const event of Object.keys(this.listeners) as PowerEvent[]) this.power.on(event, this.listeners[event]);
+    for (const e of Object.keys(this.listeners) as PowerEvent[]) this.power.on(e, this.listeners[e]);
     this.arm();
   }
 
@@ -43,10 +40,9 @@ export class UpdateSchedule {
     this.running = false;
     clearTimeout(this.timer);
     this.timer = undefined;
-    for (const event of Object.keys(this.listeners) as PowerEvent[]) this.power.off(event, this.listeners[event]);
+    for (const e of Object.keys(this.listeners) as PowerEvent[]) this.power.off(e, this.listeners[e]);
   }
 
-  /** Observe actual checks, including remote checks and retries that bypass Updates.check(). */
   async track<T>(operation: () => Promise<T>): Promise<T> {
     ++this.pending;
     clearTimeout(this.timer);
@@ -64,7 +60,6 @@ export class UpdateSchedule {
     const wasBlocked = this.suspended || this.locked;
     this.suspended = suspended;
     this.locked = locked;
-    // Give wake/unlock a moment to settle, then do at most one overdue check.
     if (wasBlocked && !suspended && !locked && this.dueAt !== undefined && this.dueAt <= Date.now()) this.dueAt = Date.now() + INITIAL_DELAY_MS;
     this.arm();
   }
@@ -76,12 +71,7 @@ export class UpdateSchedule {
     this.timer = setTimeout(
       () => {
         this.timer = undefined;
-        // Also catch a screen already locked before the event was delivered.
-        if (this.power.getSystemIdleState(1) === 'locked') {
-          this.powerChanged(this.suspended, true);
-          return;
-        }
-        // Track even a controller-skipped automatic check so it cannot become a tight retry loop.
+        if (this.power.getSystemIdleState(1) === 'locked') return this.powerChanged(this.suspended, true);
         void this.track(this.automatic).catch(() => {});
       },
       Math.max(0, this.dueAt - Date.now()),

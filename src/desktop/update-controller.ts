@@ -5,7 +5,6 @@ export interface UpdateBackend {
   enabled: boolean;
   currentVersion: string;
   check: () => Promise<string | undefined>;
-  /** Resolves only after the native updater has verified the signature. */
   download: (version: string, preparing: () => void) => { promise: Promise<void>; cancel: () => void };
   beforeInstall: () => Promise<void>;
   quitAndInstall: () => void;
@@ -13,14 +12,12 @@ export interface UpdateBackend {
   close: () => void;
 }
 
-/** One updater shared by the native window and authenticated companion clients. */
 export class UpdateController {
   private phase?: UpdatePhase;
   private local = false;
   private generation = 0;
   private download?: { cancel: () => void };
   private dismissed = new Set<string>();
-
   constructor(private readonly backend: UpdateBackend) {}
 
   get state(): HostUpdateState {
@@ -62,23 +59,16 @@ export class UpdateController {
       if (manual) this.show({ kind: 'unpackaged' });
       return;
     }
-    const generation = ++this.generation;
+    const gen = ++this.generation;
     this.show({ kind: 'checking' });
     try {
       const version = await this.backend.check();
-      if (generation !== this.generation) return;
-      if (!version) {
-        this.show({ kind: 'latest' });
-        return;
-      }
-      if (!manual && this.dismissed.has(version)) {
-        this.show({ kind: 'available', version });
-        return;
-      }
-      if (!manual) this.local = true;
+      if (gen !== this.generation) return;
+      if (!version) return this.show({ kind: 'latest' });
+      if (!manual && !this.dismissed.has(version)) this.local = true;
       this.show({ kind: 'available', version });
     } catch (err) {
-      if (generation === this.generation) this.show({ kind: 'error', during: 'check', message: briefError(String((err as Error)?.message ?? err)) });
+      if (gen === this.generation) this.show({ kind: 'error', during: 'check', message: briefError(String((err as Error)?.message ?? err)) });
     }
   }
 
@@ -87,21 +77,18 @@ export class UpdateController {
   }
 
   act(action: UpdateAction) {
-    const phase = this.phase;
-    if (!phase) return;
-    if (action === 'install' && phase.kind === 'available') void this.install(phase.version);
-    else if (action === 'later' && phase.kind === 'available') {
-      this.dismissed.add(phase.version);
+    const p = this.phase;
+    if (!p) return;
+    if (action === 'install' && p.kind === 'available') void this.install(p.version);
+    else if (action === 'later' && p.kind === 'available') {
+      this.dismissed.add(p.version);
       this.backend.close();
-    } else if (action === 'retry' && phase.kind === 'error') {
-      if (phase.during === 'download') void this.install(phase.version);
-      else void this.check(true);
-    } else if (action === 'cancel' || action === 'close') this.backend.close();
+    } else if (action === 'retry' && p.kind === 'error') void (p.during === 'download' ? this.install(p.version) : this.check(true));
+    else if (action === 'cancel' || action === 'close') this.backend.close();
   }
 
   closed() {
     this.local = false;
-    // Native signature verification/restart cannot be cancelled once the download is handed off.
     if (this.phase?.kind === 'preparing' || this.phase?.kind === 'restarting') return;
     ++this.generation;
     this.download?.cancel();
@@ -110,21 +97,20 @@ export class UpdateController {
   }
 
   private async install(version: string) {
-    const generation = ++this.generation;
+    const gen = ++this.generation;
     this.show({ kind: 'downloading', version, transferred: 0, total: 0 });
     try {
-      const download = this.backend.download(version, () => {
-        if (generation === this.generation) this.show({ kind: 'preparing', version });
-      });
-      this.download = download;
+      const download = (this.download = this.backend.download(version, () => {
+        if (gen === this.generation) this.show({ kind: 'preparing', version });
+      }));
       await download.promise;
-      if (generation !== this.generation) return;
+      if (gen !== this.generation) return;
       this.download = undefined;
       this.show({ kind: 'restarting', version });
       await this.backend.beforeInstall().catch(() => {});
       this.backend.quitAndInstall();
     } catch (err) {
-      if (generation !== this.generation) return;
+      if (gen !== this.generation) return;
       this.download = undefined;
       this.show({ kind: 'error', during: 'download', version, message: briefError(String((err as Error)?.message ?? err)) });
     }

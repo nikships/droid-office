@@ -11,7 +11,10 @@ export interface CompanionBounds {
   maximized?: boolean;
   fullScreen?: boolean;
 }
-
+export interface ResolvedCompanionBounds extends CompanionBounds {
+  maximized: boolean;
+  fullScreen: boolean;
+}
 interface Rect {
   x: number;
   y: number;
@@ -19,49 +22,30 @@ interface Rect {
   height: number;
 }
 
-export interface ResolvedCompanionBounds extends CompanionBounds {
-  maximized: boolean;
-  fullScreen: boolean;
-}
-
-function integer(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value);
-}
+const integer = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const overlap = (a: number, as: number, b: number, bs: number) => Math.max(0, Math.min(a + as, b + bs) - Math.max(a, b));
 
 export function parseCompanionBounds(raw: unknown): CompanionBounds | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const { x, y, width, height, maximized, fullScreen } = raw as Record<string, unknown>;
   if (!integer(width) || !integer(height)) return undefined;
-  const hasPosition = integer(x) && integer(y);
-  if (!hasPosition && (x !== undefined || y !== undefined)) return undefined;
-  if (maximized !== undefined && typeof maximized !== 'boolean') return undefined;
-  if (fullScreen !== undefined && typeof fullScreen !== 'boolean') return undefined;
-  return {
-    width: Math.max(COMPANION_MIN_WIDTH, width),
-    height: Math.max(COMPANION_MIN_HEIGHT, height),
-    ...(hasPosition ? { x, y } : {}),
-    ...(maximized === undefined ? {} : { maximized }),
-    ...(fullScreen === undefined ? {} : { fullScreen }),
-  };
+  const hasPos = integer(x) && integer(y);
+  if ((!hasPos && (x !== undefined || y !== undefined)) || (maximized !== undefined && typeof maximized !== 'boolean') || (fullScreen !== undefined && typeof fullScreen !== 'boolean')) return undefined;
+  return { width: Math.max(COMPANION_MIN_WIDTH, width), height: Math.max(COMPANION_MIN_HEIGHT, height), ...(hasPos ? { x, y } : {}), ...(maximized === undefined ? {} : { maximized }), ...(fullScreen === undefined ? {} : { fullScreen }) };
 }
 
-function overlap(origin: number, size: number, workOrigin: number, workSize: number): number {
-  return Math.max(0, Math.min(origin + size, workOrigin + workSize) - Math.max(origin, workOrigin));
-}
-
-/** Keep the window on the display with the most overlap, or center it on the first (primary) display. */
 export function resolveCompanionBounds(saved: CompanionBounds | undefined, workAreas: readonly Rect[]): ResolvedCompanionBounds {
   const { x, y, maximized = false, fullScreen = false } = saved ?? {};
   let width = Math.max(saved?.width ?? COMPANION_DEFAULT_WIDTH, COMPANION_MIN_WIDTH);
   let height = Math.max(saved?.height ?? COMPANION_DEFAULT_HEIGHT, COMPANION_MIN_HEIGHT);
   let matched: Rect | undefined;
   if (x !== undefined && y !== undefined) {
-    let largestOverlap = 0;
-    for (const area of workAreas) {
-      const size = overlap(x, width, area.x, area.width) * overlap(y, height, area.y, area.height);
-      if (size > largestOverlap) {
-        matched = area;
-        largestOverlap = size;
+    let best = 0;
+    for (const a of workAreas) {
+      const size = overlap(x, width, a.x, a.width) * overlap(y, height, a.y, a.height);
+      if (size > best) {
+        matched = a;
+        best = size;
       }
     }
   }
