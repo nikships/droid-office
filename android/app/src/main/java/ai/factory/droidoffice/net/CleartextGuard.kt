@@ -2,8 +2,7 @@ package ai.factory.droidoffice.net
 
 import ai.factory.droidoffice.core.Routes
 import java.io.IOException
-import okhttp3.Interceptor
-import okhttp3.Response
+import okhttp3.*
 
 /**
  * The other half of network_security_config.xml: cleartext is allowed there for any host because
@@ -15,12 +14,7 @@ import okhttp3.Response
 class CleartextGuard : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!request.url.isHttps) {
-            val address = chain.connection()?.route()?.socketAddress?.address
-            if (address == null || !Routes.isPrivate(address.address)) {
-                throw IOException("Refusing plain HTTP to ${address?.hostAddress ?: request.url.host}: offices on the internet need HTTPS")
-            }
-        }
+        if (!request.url.isHttps) { val address = chain.connection()?.route()?.socketAddress?.address; if (address == null || !Routes.isPrivate(address.address)) { throw IOException("Refusing plain HTTP to ${address?.hostAddress ?: request.url.host}: offices on the internet need HTTPS") } }
         return chain.proceed(request)
     }
 }
