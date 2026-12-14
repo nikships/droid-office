@@ -10,7 +10,7 @@ import { h } from '../dom';
 import { icon } from '../icons';
 import { promptImages } from '../images';
 import { insertQuote } from '../thread-compose';
-import { attachQuoteReply } from '../thread-md-quote';
+import { attachQuoteReply } from '../thread-markdown';
 import { mountThreadSettings } from '../thread-settings';
 import { mountQueuePanel } from './queue-panel';
 import type { ThreadContext } from './types';

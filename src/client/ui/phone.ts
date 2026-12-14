@@ -1,4 +1,4 @@
-import { qrCode } from './svg/qr-code';
+import { qrCode } from './svg/dom';
 import type { PairedDevice, PairingAddress, PairingState } from '../../shared/devices';
 import { withToken } from '../token';
 import { h, openModal, timeAgo } from './dom';

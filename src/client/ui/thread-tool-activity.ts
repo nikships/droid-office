@@ -7,7 +7,7 @@ import { h } from './dom';
 import { icon } from './icons';
 import { firstDiffTargetLine, pairIntralineSpans, renderDiffLineCode, renderToolCodeSection, resolveDelegatedWorkerId, toWorkspaceRelPath, type ThreadCardRenderContext } from './thread-diff-view';
 import { summaryGroup, toolRow, type ToolRowState } from './thread-tool-row';
-import { toolGlyph, type ToolGlyph } from './thread-tool-icons';
+import { type ThreadToolGlyph as ToolGlyph, toolGlyph } from './svg/dom';
 
 // An Activity row drawn the way Factory's transcript draws a turn's tools: flat rows, exploration folded
 // into summary groups, Execute with its terminal output, file changes as compact diffs.

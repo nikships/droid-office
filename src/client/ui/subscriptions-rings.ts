@@ -4,7 +4,7 @@ import { providerLogo } from './model-logo';
 import { subscriptionsOrder } from './subscriptions-order';
 import { percentLeft, usageTone } from './welcome-steps';
 import { factoryLimitsActive, factoryWindows, type FactoryLimitsState } from '../../shared/factory-limits';
-import { FACTORY_TIERS, factoryLimitsSummary, factoryReset } from './factory-limits-view';
+import { FACTORY_TIERS, factoryLimitsSummary, factoryReset } from './factory-limits';
 
 /** At most this many windows are drawn as nested arcs in one ring; the tooltip lists every one. */
 const RING_LAYERS = 3;

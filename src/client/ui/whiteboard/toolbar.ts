@@ -1,5 +1,5 @@
 import { h } from '../dom';
-import { fsIcon } from '../svg/fullscreen-icon';
+import { fsIcon } from '../svg/dom';
 import type { Surface } from '../whiteboard-surface';
 import { zoomLabel } from '../whiteboard-view';
 

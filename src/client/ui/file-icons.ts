@@ -275,4 +275,4 @@ export function folderIcon(name: string): FileIcon {
   return { shape: 'folder', color: FOLDER_COLOR[last] ?? FOLDER_DEFAULT };
 }
 
-export { glyph, iconSvg, type ToolGlyph } from './svg/file-icons';
+export { glyph, iconSvg, type ToolGlyph } from './svg/dom';

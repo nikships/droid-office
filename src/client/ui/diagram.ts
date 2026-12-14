@@ -1,6 +1,6 @@
 import { claimEscape, h } from './dom';
 import { SVG_NS, svgEl } from './svg/dom';
-import { renderMdCodeBlock } from './thread-md-code';
+import { renderMdCodeBlock } from './thread-markdown';
 import { mdIcon } from './thread-md-icons';
 import { openDiagramLightbox } from './thread-md-lightbox';
 

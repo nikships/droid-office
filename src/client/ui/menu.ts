@@ -1,7 +1,7 @@
 import { store, type HudPanel, type Settings, type Topic } from '../state';
 import { waitingOnSomeone } from '../notify';
 import { $, h, openModal, type Modal } from './dom';
-import { PIN_SVG } from './svg/pin-icon';
+import { PIN_SVG } from './svg/dom';
 
 /** One thing the ☰ menu does. Any of them can be pinned to the top bar. */
 export interface HudAction {

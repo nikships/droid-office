@@ -7,7 +7,7 @@ import { withoutGlyph } from '../world/glyph';
 import { loadSettings, store } from '../state';
 import { withToken } from '../token';
 import { h } from './dom';
-import { effortDial } from './effort-dial';
+import { effortDial } from './svg/dom';
 import { EFFORT_LABEL } from './effort-label';
 import { effortPicker } from './effort-picker';
 import { modelLogo } from './model-logo';
