@@ -1,7 +1,5 @@
 package ai.factory.droidoffice.ui.home
-
 import platform.Foundation.NSUserDefaults
-
 internal fun rememberFloorOrderHint() = FloorOrderHint
 internal object FloorOrderHint {
     private val prefs = NSUserDefaults.standardUserDefaults

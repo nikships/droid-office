@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.core
-
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import kotlinx.serialization.*
-
 @Serializable data class AppRelease(val version: String, val versionCode: Int, val apk: UpdateApk? = null)
 @Serializable data class UpdateApk(val url: String, val size: Long, val sha256: String)
 data class ApkIdentity(val packageName: String, val versionCode: Long, val version: String?, val minSdk: Int, val signers: Set<String>)

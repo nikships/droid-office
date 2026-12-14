@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.asks
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.*
 import ai.factory.droidoffice.ui.LocalGraph
@@ -24,7 +23,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.builtins.*
-
 private const val SERIES_END_MS = 1_500L
 private val menuSaver = Saver<Menu, String>(save = { OfficeJson.encodeToString(Menu.serializer(), it) }, restore = { OfficeJson.decodeFromString(Menu.serializer(), it) })
 private val answersSerializer = MapSerializer(Int.serializer(), String.serializer())
@@ -168,8 +166,7 @@ private fun OfficeData.askIdentity(workerId: String, sessionId: String?): String
                     )
                 }
                 shown.review?.let { summary -> item { ReviewSummary(summary) } }
-                items(if (shown.review != null) emptyList() else display.choices, key = { it.number }) { choice ->
-                    val checked = (shown.multiSelect || !typed) && choice.number in selected
+                items(if (shown.review != null) emptyList() else display.choices, key = { it.number }) { choice -> val checked = (shown.multiSelect || !typed) && choice.number in selected
                     val change = {
                         if (!shown.multiSelect) typed = false
                         selected = ArrayList(QuestionAnswers.toggle(shown, selected, choice.number))
@@ -262,8 +259,7 @@ private fun OfficeData.askIdentity(workerId: String, sessionId: String?): String
     val current = steps.indexOfFirst { it.state == Asks.StepState.Current }
     LaunchedEffect(current) { if (current >= 0) state.animateScrollToItem(current) }
     LazyRow(Modifier.fillMaxWidth().tagged(Tags.Answer.STEPS), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(steps) { index, step ->
-            val now = step.state == Asks.StepState.Current
+        itemsIndexed(steps) { index, step -> val now = step.state == Asks.StepState.Current
             val done = step.state == Asks.StepState.Done
             Row(
                 Modifier.widthIn(max = 180.dp).border(1.dp, if (now) ThreadPalette.Accent else ThreadPalette.BorderStrong, RoundedCornerShape(4.dp)).tagged(Tags.Answer.step(index + 1)).semantics(mergeDescendants = true) {

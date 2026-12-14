@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.*
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -9,7 +8,6 @@ import kotlinx.coroutines.sync.*
 import platform.CoreCrypto.CC_SHA256
 import platform.CoreCrypto.CC_SHA256_DIGEST_LENGTH
 import platform.Foundation.*
-
 private val files = NSFileManager.defaultManager
 fun OfficeStore(scope: CoroutineScope): OfficeStore {
     val support = checkNotNull(files.URLForDirectory(NSApplicationSupportDirectory, NSUserDomainMask, null, true, null))

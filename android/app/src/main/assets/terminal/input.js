@@ -5,14 +5,12 @@ const [COLS, ROWS] = [
 export const MAX_STEPS = 32;
 export const [UTF8, SGR, URXVT] = [1005, 1006, 1015];
 const clamp = (n, [lo, hi]) => Math.min(hi, Math.max(lo, n));
-
 export const fitGrid = (w, h, cw, ch) => (w > 0 && h > 0 && cw > 0 && ch > 0 ? { cols: clamp(Math.floor(w / cw), COLS), rows: clamp(Math.floor(h / ch), ROWS) } : null);
 export function fitScale(view, vw, vh, gw, gh, maxScale) {
   if (!(vw > 0 && vh > 0 && gw > 0 && gh > 0)) return 1;
   const s = Math.min(vw / gw, vh / gh);
   return view === 'phone' ? Math.min(1, s) : Math.min(maxScale, s);
 }
-
 export function fitFont(ideal, fits) {
   if (fits(ideal)) return;
   let [lo, hi] = [10, Math.floor(ideal * 10)];
@@ -23,7 +21,6 @@ export function fitFont(ideal, fits) {
   }
   fits(lo / 10);
 }
-
 export function swipeInput(rows, state, col, row) {
   const n = Math.min(MAX_STEPS, Math.abs(Math.trunc(rows)));
   if (!n) return '';
@@ -38,7 +35,6 @@ export function swipeInput(rows, state, col, row) {
         : `\x1b[M${String.fromCharCode(32 + btn, 32 + Math.min(x, state.encoding === UTF8 ? 2015 : 223), 32 + Math.min(y, state.encoding === UTF8 ? 2015 : 223))}`;
   return one.repeat(n);
 }
-
 export class RowAccumulator {
   constructor() {
     this.px = 0;
@@ -47,8 +43,7 @@ export class RowAccumulator {
     if (!(rowPx > 0)) return 0;
     this.px += px;
     const rows = Math.trunc(this.px / rowPx);
-    this.px -= rows * rowPx;
-    return rows;
+    return (this.px -= rows * rowPx), rows;
   }
   reset() {
     this.px = 0;

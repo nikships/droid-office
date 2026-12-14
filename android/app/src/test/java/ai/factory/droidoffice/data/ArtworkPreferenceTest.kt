@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.*
 import androidx.datastore.preferences.core.*
 import java.io.File
@@ -8,7 +7,6 @@ import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
-
 class ArtworkPreferenceTest {
     @get:Rule val folder = TemporaryFolder()
     @Test fun updatesSurviveReopenAndResetDoesNotDisturbOtherSettings() = runBlocking {

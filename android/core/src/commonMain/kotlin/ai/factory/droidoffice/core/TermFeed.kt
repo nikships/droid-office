@@ -1,21 +1,16 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.JsonObject
-
 sealed interface TermEvent {
     data class Snapshot(val data: String, val cols: Int, val rows: Int, val format: String? = null, val graphics: String? = null, val continuation: JsonObject? = null) : TermEvent
     data class Data(val data: String, val replayed: Boolean = false) : TermEvent
     data class Resize(val size: TermSize) : TermEvent
 }
-
 class TermFeed(private val maxPendingChars: Int = MAX_PENDING_CHARS) {
     private var snapshot: TermEvent.Snapshot? = null
     private val pending = ArrayList<TermEvent>()
     private var pendingChars = 0
     private var listener: ((TermEvent) -> Unit)? = null
-
     private fun clear(next: TermEvent.Snapshot? = null) { snapshot = next; pending.clear(); pendingChars = 0 }
-
     fun push(e: TermEvent) {
         listener?.let { return it(e) }
         if (e is TermEvent.Snapshot) { clear(e); return }
@@ -24,14 +19,11 @@ class TermFeed(private val maxPendingChars: Int = MAX_PENDING_CHARS) {
         if (pendingChars + chars > maxPendingChars) { clear(); return }
         pending += e; pendingChars += chars
     }
-
     fun listen(l: (TermEvent) -> Unit): Boolean {
         val s = snapshot
         if (s != null) { l(s); pending.forEach { l(if (it is TermEvent.Data) it.copy(replayed = true) else it) } }
         clear(); listener = l; return s != null
     }
-
     fun unlisten(l: (TermEvent) -> Unit) { if (listener === l) listener = null }
-
     companion object { const val MAX_PENDING_CHARS = 1 shl 20 }
 }

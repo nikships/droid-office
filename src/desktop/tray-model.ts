@@ -1,49 +1,17 @@
 import type { WindowMode } from './settings.js';
-
-export interface StatusWaiting {
-  id: string;
-  name: string;
-  status: 'needs_input' | 'done';
-  floor: string;
-  floorName: string;
-  task?: string;
-  since: number;
-}
-export interface OfficeStatus {
-  workers: number;
-  working: number;
-  needsInput: number;
-  done: number;
-  phones: number;
-  browsers: number;
-  floors: number;
-  waiting: StatusWaiting[];
-}
+export type StatusWaiting = { id: string; name: string; status: 'needs_input' | 'done'; floor: string; floorName: string; task?: string; since: number };
+export type OfficeStatus = { workers: number; working: number; needsInput: number; done: number; phones: number; browsers: number; floors: number; waiting: StatusWaiting[] };
 export type TrayOfficeState = 'starting' | 'running' | 'stopped';
-export interface TrayView {
-  state: TrayOfficeState;
-  status?: OfficeStatus;
-  ownWindows: number;
-  mode: WindowMode;
-  external: boolean;
-  notify: boolean;
-  version: string;
-}
+export type TrayView = { state: TrayOfficeState; status?: OfficeStatus; ownWindows: number; mode: WindowMode; external: boolean; notify: boolean; version: string };
 export type TrayAction = 'open' | 'switch' | 'restart' | 'updates' | 'notify' | 'quit' | 'quitStoppingWorkers';
-export interface WorkerLink {
-  worker: string;
-  floor: string;
-  view?: 'thread';
-}
+export type WorkerLink = { worker: string; floor: string; view?: 'thread' };
 export type TrayItem = { type: 'separator' } | { label: string; enabled: boolean; sublabel?: string; action?: TrayAction; checked?: boolean };
-
 const MODE_NAME: Record<WindowMode, string> = { office: '3D Office', companion: 'Office Companion' };
 const NAME_MAX = 60;
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const plain = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\s+/g, ' ').trim(), max) : '');
 const natural = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 export const switchLabel = (mode: WindowMode) => `Switch to ${MODE_NAME[mode === 'office' ? 'companion' : 'office']}`;
 export const listCut = (status: OfficeStatus) => status.needsInput + status.done > status.waiting.length;
 export const trayTooltip = (v: TrayView) => ['Droid Office', ...statusLines(v)].join('\n');
@@ -57,7 +25,6 @@ export const waitingNotice = (w: StatusWaiting, floors: number) => ({
   body: [w.task, !w.floor ? 'Mission Control' : floors > 1 ? `${w.floorName} floor` : undefined].filter(Boolean).join('\n'),
 });
 export const workerHash = (link: WorkerLink) => `#${new URLSearchParams({ worker: link.worker, ...(link.floor ? { floor: link.floor } : {}), ...(link.view ? { view: link.view } : {}) }).toString()}`;
-
 function parseWaiting(raw: unknown): StatusWaiting | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
@@ -66,7 +33,6 @@ function parseWaiting(raw: unknown): StatusWaiting | undefined {
   const task = plain(r.task, NAME_MAX);
   return { id, name: plain(r.name, NAME_MAX) || 'A worker', status: r.status, floor: plain(r.floor, 200), floorName: plain(r.floorName, NAME_MAX), ...(task ? { task } : {}), since: r.since };
 }
-
 export function parseStatus(raw: unknown): OfficeStatus | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
@@ -83,7 +49,6 @@ export function parseStatus(raw: unknown): OfficeStatus | undefined {
     waiting,
   };
 }
-
 export function statusLines(v: TrayView): string[] {
   if (v.state === 'starting') return ['The office is starting…'];
   if (v.state === 'stopped') return ['The office is stopped'];
@@ -100,7 +65,6 @@ export function statusLines(v: TrayView): string[] {
   if (v.external) lines.push('Started outside the app');
   return lines;
 }
-
 export function trayMenu(v: TrayView): TrayItem[] {
   const running = v.state === 'running';
   return [
@@ -118,7 +82,6 @@ export function trayMenu(v: TrayView): TrayItem[] {
     { label: 'Quit and Stop Workers…', enabled: running && !v.external, action: 'quitStoppingWorkers' },
   ];
 }
-
 export class WaitingWatch {
   private seen: Map<string, number> | undefined;
   next(status: OfficeStatus | undefined): StatusWaiting[] {

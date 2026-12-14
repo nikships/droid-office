@@ -22,7 +22,6 @@ import { HttpError, SliceFeature, badRequest, enc, list, notFound, rt, str, type
 import { alreadyGone, whileNew, type NewSessionOptions } from './new-session.js';
 import type { FactoryRegistry } from './registry.js';
 import type { SessionsFeature } from './sessions.js';
-
 export type CloudFloor = { id: string; name: string; cloud: CloudWorkers; unstage(ids: readonly string[]): void; repo?: string; branch?(): string | undefined };
 export type CloudOptions = { key?: () => string | undefined; streamClient?: CloudStreamOptions['client']; modelName?(id: string): string | undefined; floors(): Iterable<CloudFloor>; agentArgs: readonly string[] } & {
   computers(): FactoryComputersState | undefined;
@@ -41,7 +40,6 @@ export type CloudOptions = { key?: () => string | undefined; streamClient?: Clou
 export type CloudMessageContext = { who: string; client: string; warn(text: string): void; done?(error?: string, workerId?: string): void; takeIssue?(issue: number): void };
 type Session = { status?: unknown; messageCount?: unknown; updatedAt?: unknown; title?: unknown; sessionSettings?: { model?: unknown; reasoningEffort?: unknown } };
 type WorkerMsg = Extract<ClientMsg, { workerId: string }>;
-
 const MEDIA: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const THREAD_EVENTS = new Set(['assistant_text_delta', 'thinking_text_delta', 'tool_call', 'tool_result', 'create_message', 'assistant_message_retracted', 'droid_working_state_changed', 'agent_turn_completed']);
 const NOT_CONNECTED = "The office isn't connected to Factory: connect it in ⚙️ Settings → Connections";
@@ -50,7 +48,6 @@ const clip = (s: string, n: number) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 };
 const imageIds = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && /^[0-9a-f]{16}$/.test(x)).slice(0, 10) : []);
-
 function reportModel(opts: CloudOptions, floor: CloudFloor, info: WorkerInfo, value: unknown) {
   if (typeof value !== 'string' || !value.trim()) return;
   const model = value.trim().slice(0, 256);
@@ -64,14 +61,12 @@ function reportModel(opts: CloudOptions, floor: CloudFloor, info: WorkerInfo, va
     opts.toast(floor.id, `☁ Factory runs ${updated.name} on ${nm(model)}, not ${nm(updated.model!)}`, 'warn');
   }
 }
-
 export function cloudRefusal(w: WorkerInfo, t: ClientMsg['t']): string {
   const where = w.cloud ? fc.cloudBadge(w.cloud) : 'a Factory computer';
   if (t === 'worker.shoot') return `${w.name} works on ${where}: there's nobody really at this desk to shoot`;
   if (t === 'worker.pr' || t.startsWith('changes.')) return `${w.name} works on ${where}, not in a checkout on this machine: ask it to commit and open the pull request itself`;
   return `${w.name} works on ${where}: that only works for a worker on this machine`;
 }
-
 function cloudContextVars(floor: Pick<CloudFloor, 'name' | 'repo'>, name: string, c: fc.CloudWorker, branch: string | undefined, clone: boolean): PromptVars {
   const repo = floor.repo;
   const forge = forgeOf(repo);
@@ -86,7 +81,6 @@ function cloudContextVars(floor: Pick<CloudFloor, 'name' | 'repo'>, name: string
   const base = branch ? `Base new work and ${w.pull}s on \`${branch}\`, the floor branch, unless the task names another.` : '';
   return { ...forgeVars(forge), name, floor: floor.name, computer: c.computerName, repo: repo ?? '', url, branch: branch ?? '', folder: c.cwd ?? '', repository, where, base };
 }
-
 export class CloudFeature extends SliceFeature<'cloud'> {
   readonly interval = 60_000;
   readonly fastInterval = 4000;
@@ -113,12 +107,9 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     }),
     rt('POST', '/:id/interrupt', async ({ api, params }) => (await this.interrupt(api, params.id), { ok: true })),
   ];
-
   constructor(host: FeatureHost, opts: CloudOptions) {
     super('cloud', host, fc.emptyCloud);
-    this.opts = opts;
-    this.now = opts.now ?? Date.now;
-    this.threads = new CloudThreadReader(() => host.api(), { now: this.now, streaming: (id) => this.stream?.healthy(id) ?? false });
+    void ((this.opts = opts), (this.now = opts.now ?? Date.now), (this.threads = new CloudThreadReader(() => host.api(), { now: this.now, streaming: (id) => this.stream?.healthy(id) ?? false })));
     if (!opts.key) return;
     const sources = () => [...this.opts.floors()].flatMap((f) => f.cloud.list().flatMap((w) => (w.sessionId && w.cloud && !w.cloud.error ? [{ sessionId: w.sessionId, computerId: w.cloud.computerId }] : [])));
     this.stream = new CloudStream({
@@ -127,20 +118,11 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       now: this.now,
       client: opts.streamClient,
       sources,
-      reset: () => {
-        this.threads.clear();
-        this.st.screens.clear();
-        this.st.revs.clear();
-        this.st.acc.clear();
-        this.st.wait.clear();
-        [...this.st.asks.keys()].forEach((id) => this.clearAsk(id));
-      },
+      reset: () => void void (this.threads.clear(), this.st.screens.clear(), this.st.revs.clear(), this.st.acc.clear(), this.st.wait.clear(), [...this.st.asks.keys()].forEach((id) => this.clearAsk(id))),
       snapshot: (id, snap, sup) => {
         const s = record(snap.session);
         const msgs = Array.isArray(s.messages) ? s.messages : [];
-        this.threads.streamSnapshot(id, msgs, snap.hasOlderMessages === true);
-        this.acceptFrom(id, msgs);
-        this.streamMeta(id, sup.settings ? {} : record(snap.settings), sup.title ? undefined : s.title);
+        void (this.threads.streamSnapshot(id, msgs, snap.hasOlderMessages === true), this.acceptFrom(id, msgs), this.streamMeta(id, sup.settings ? {} : record(snap.settings), sup.title ? undefined : s.title));
         if (!sup.state) this.streamState(id, snap.workingState);
         this.streamPaint(id);
         const f = this.session(id);
@@ -153,11 +135,9 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     });
     this.stream.start();
   }
-
   connectionChanged = () => void this.stream?.sync();
   override reset() {
-    this.stream?.reset();
-    this.threads.clear();
+    void (this.stream?.reset(), this.threads.clear());
     super.reset();
   }
   stop() {
@@ -178,7 +158,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   };
   private live = (sid: string, turn: fc.CloudTurn | undefined) => !!this.stream?.healthy(sid) && (turn?.sentAt === undefined || (!!turn.seenBusy && !(this.waitAcc(sid, turn) && this.now() - turn.sentAt >= 30_000)));
   private fill = (id: PromptId, vars: PromptVars) => (this.opts.prompt ? this.opts.prompt(id, vars) : fillPrompt(PROMPTS[id].text, vars)).trim();
-
   find(id: string): { floor: CloudFloor; info: WorkerInfo } | undefined {
     for (const floor of this.opts.floors()) {
       const info = floor.cloud.get(id);
@@ -201,8 +180,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   async interrupt(api: FactoryApi, id: string): Promise<void> {
     const found = this.find(id);
     if (!found?.info.sessionId) throw notFound('No such cloud worker');
-    await this.whileNew(found.info, () => api.post(`/sessions/${enc(found.info.sessionId!)}/interrupt`, {}));
-    this.recheck(found.info.id);
+    void (await this.whileNew(found.info, () => api.post(`/sessions/${enc(found.info.sessionId!)}/interrupt`, {})), this.recheck(found.info.id));
   }
   thread(id: string, before?: number): Promise<ThreadPage> | undefined {
     const found = this.find(id);
@@ -212,7 +190,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (!info.sessionId) return Promise.resolve({ entries: [], hasMore: false, error: `${info.name} has no Factory session` });
     return this.threads.read({ sessionId: info.sessionId, createdAt: info.createdAt, busy: info.status === 'working' || info.status === 'starting' }, before);
   }
-
   private streamState(id: string, state: unknown): void {
     const found = this.session(id);
     if (!found) return;
@@ -220,10 +197,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (typeof state === 'string' && state !== 'waiting_for_tool_confirmation') this.clearAsk(id);
     if (state === 'idle') {
       const turn = floor.cloud.turn(info.id);
-      if ((info.status === 'needs_input' || (turn?.seenBusy && info.status === 'working')) && !this.waitAcc(id, turn)) {
-        floor.cloud.update(info.id, (_, w) => (w.turn = {}));
-        floor.cloud.setStatus(info.id, 'done');
-      }
+      if ((info.status === 'needs_input' || (turn?.seenBusy && info.status === 'working')) && !this.waitAcc(id, turn)) void (floor.cloud.update(info.id, (_, w) => (w.turn = {})), floor.cloud.setStatus(info.id, 'done'));
     } else if (typeof state === 'string') {
       floor.cloud.update(info.id, (i, w) => {
         w.turn = { ...w.turn, seenBusy: true };
@@ -232,11 +206,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       floor.cloud.setStatus(info.id, state === 'waiting_for_tool_confirmation' ? 'needs_input' : 'working');
     }
   }
-
   private streamEvent(id: string, n: Record<string, unknown>): void {
-    this.st.revs.set(id, (this.st.revs.get(id) ?? 0) + 1);
-    this.threads.streamEvent(id, n);
-    this.streamPaint(id);
+    void (this.st.revs.set(id, (this.st.revs.get(id) ?? 0) + 1), this.threads.streamEvent(id, n), this.streamPaint(id));
     const found = this.session(id);
     if (!found) return;
     const { floor, info } = found;
@@ -269,7 +240,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     }
     if (typeof n.type === 'string' && THREAD_EVENTS.has(n.type)) this.opts.onThreadChange?.(info.id);
   }
-
   private streamAsk(id: string, ask: CloudAsk | undefined): void {
     if (!ask) return void this.clearAsk(id);
     const held = this.st.asks.get(id);
@@ -289,15 +259,13 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     } else this.st.asks.set(id, { ask, answers: [] });
     this.paintAsk(id);
   }
-
   private paintAsk(id: string) {
     const found = this.session(id);
     const entry = this.st.asks.get(id);
     if (!found || !entry) return;
     const next = entry.ask.questions[entry.answers.length];
     found.floor.cloud.update(found.info.id, (i, w) => {
-      w.turn = { ...w.turn, seenBusy: true };
-      i.ask = { kind: 'question', questions: askedQuestions(entry.ask) };
+      void ((w.turn = { ...w.turn, seenBusy: true }), (i.ask = { kind: 'question', questions: askedQuestions(entry.ask) }));
       if (i.cloud) i.cloud = { ...i.cloud, menu: next ? askMenu(next) : undefined };
     });
     found.floor.cloud.setStatus(found.info.id, 'needs_input');
@@ -314,7 +282,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (f.info.status === 'needs_input' && !this.st.wait.has(id)) f.floor.cloud.setStatus(f.info.id, 'working');
     this.opts.onThreadChange?.(f.info.id);
   }
-
   async answer(id: string, shown: Menu, reply: AskReply): Promise<string | undefined> {
     const found = this.find(id);
     const sid = found?.info.sessionId;
@@ -341,7 +308,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       entry.sending = false;
     }
   }
-
   private acceptFrom(id: string, msgs: readonly unknown[]) {
     const f = this.session(id);
     const sentAt = f?.floor.cloud.turn(f.info.id)?.sentAt;
@@ -376,7 +342,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       this.st.screens.clear();
     }, 250)).unref?.();
   }
-
   private computer(id: string): fc.CloudComputer | undefined {
     const c = this.opts.computers() && anyComputer(this.opts.computers()!, id);
     return c && { id: c.id, name: c.name, providerType: c.providerType, status: c.status, remoteUser: c.remoteUser };
@@ -392,9 +357,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       while (c.status !== 'active') {
         if (c.status === 'error') throw new HttpError(502, `${c.name} didn't start from ${envName} on Factory`);
         if (this.now() >= until) throw new HttpError(504, `${c.name} didn't start from ${envName} within ${Math.round(maxMs / 60_000)} minutes`);
-        await new Promise((r) => setTimeout(r, everyMs));
-        c = computerOf(await api.get(`/computers/${enc(made.id)}`, { includeProvisioningSteps: true })) ?? c;
-        this.opts.computerMade?.(c);
+        void (await new Promise((r) => setTimeout(r, everyMs)), (c = computerOf(await api.get(`/computers/${enc(made.id)}`, { includeProvisioningSteps: true })) ?? c), this.opts.computerMade?.(c));
       }
     } catch (err) {
       await this.deleteInstance(api, made.id);
@@ -408,10 +371,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     } catch (e) {
       if (!(e instanceof FactoryError && e.status === 404)) return false;
     }
-    this.opts.computerDeleted?.(id);
-    return true;
+    return this.opts.computerDeleted?.(id), true;
   }
-
   private validateHire(body: Record<string, unknown>, ssh: boolean) {
     const floor = [...this.opts.floors()].find((f) => f.id === str(body.floor, 64));
     if (!floor) throw badRequest('That floor is no longer in the building');
@@ -435,7 +396,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (typeof typedWhere === 'string') throw badRequest(typedWhere);
     return { floor, images, env, computer, model, typedCwd, typedWhere };
   }
-
   private async resolveHost(api: FactoryApi, h: ReturnType<CloudFeature['validateHire']>) {
     if (!h.env) return { host: h.computer!, where: h.typedWhere, instance: undefined as FactoryComputer | undefined, catchUp: false };
     const inst = await this.startInstance(api, h.env.id, h.env.name);
@@ -448,7 +408,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const dir = typed.cwd ? undefined : repoFolder(inst.repos, h.floor.repo);
     return { host, where: dir ? { cwd: dir } : typed, instance: inst, catchUp: !!dir };
   }
-
   async prepareSsh(api: FactoryApi, body: Record<string, unknown>): Promise<fc.SshWorker> {
     const h = this.validateHire(body, true);
     const { host, where } = await this.resolveHost(api, h);
@@ -456,7 +415,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     return { computerId: host.id, computerName: host.name, provider: host.providerType, ...where, ...(host.remoteUser ? { remoteUser: host.remoteUser } : {}), ...envPart };
   }
   releaseSsh = async (api: FactoryApi, target: fc.SshWorker): Promise<boolean> => !target.instance || this.deleteInstance(api, target.computerId);
-
   async hire(api: FactoryApi, body: Record<string, unknown>, by: string): Promise<WorkerInfo> {
     const h = this.validateHire(body, false);
     const deskId = str(body.deskId, 32);
@@ -486,12 +444,10 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const model = h.model ?? (typeof made.sessionSettings?.model === 'string' ? made.sessionSettings.model : undefined);
     const info = h.floor.cloud.add({ deskId, by, sessionId: made.sessionId as string, prompt: prompt || (h.images.length ? 'See the attached images' : undefined), model, effort, cloud: place });
     if (info.prompt) h.floor.cloud.update(info.id, (i) => (i.task = fallbackTask(info.prompt!)));
-    this.opts.toast(h.floor.id, `${by} hired ${info.name} on ${fc.cloudBadge(place)}${info.prompt ? ' with a task' : ''}`);
-    reportModel(this.opts, h.floor, info, made.sessionSettings?.model);
+    void (this.opts.toast(h.floor.id, `${by} hired ${info.name} on ${fc.cloudBadge(place)}${info.prompt ? ' with a task' : ''}`), reportModel(this.opts, h.floor, info, made.sessionSettings?.model));
     if (prompt || h.images.length) void this.send(info.id, prompt, h.images).then((w) => w && this.opts.toast(h.floor.id, `☁ ${info.name} didn't get its first prompt: ${w instanceof Error ? w.message : w}`, 'warn'));
     return h.floor.cloud.get(info.id) ?? info;
   }
-
   async send(id: string, text: string, images: readonly string[]): Promise<string | Error | undefined> {
     const found = this.find(id);
     if (!found) return 'That worker has gone home';
@@ -516,9 +472,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const count = floor.cloud.seen(id)?.count ?? 0;
     floor.cloud.update(id, (i, w) => {
       if (i.cloud) void (delete i.cloud.intro, delete i.cloud.catchUp);
-      w.turn = { sentAt: this.now(), countAtSend: count };
-      i.activity = clip(message, 80);
-      i.lastInputAt = this.now();
+      void ((w.turn = { sentAt: this.now(), countAtSend: count }), (i.activity = clip(message, 80)), (i.lastInputAt = this.now()));
       if (!i.task) i.task = fallbackTask(message);
       if (!i.prompt) i.prompt = message;
     });
@@ -532,20 +486,15 @@ export class CloudFeature extends SliceFeature<'cloud'> {
         if (catchUp && i.cloud) i.cloud.catchUp = true;
         i.activity = clip(`Couldn't send: ${(err as Error).message}`, 80);
       });
-      floor.cloud.setStatus(id, before === 'starting' ? 'idle' : before);
-      return err as Error;
+      return floor.cloud.setStatus(id, before === 'starting' ? 'idle' : before), err as Error;
     }
-    this.recheck(id);
-    return undefined;
+    return this.recheck(id), undefined;
   }
-
   async sendHome(id: string, deleteSession: boolean): Promise<{ note?: string; error?: string }> {
     const found = this.find(id);
     if (!found) return {};
     const { floor, info } = found;
-    floor.cloud.remove(id);
-    void this.stream?.sync();
-    this.st.due.delete(id);
+    void (floor.cloud.remove(id), void this.stream?.sync(), this.st.due.delete(id));
     const sid = info.sessionId;
     if (sid) void (this.threads.forget(sid), this.st.asks.delete(sid), this.st.wait.delete(sid), this.st.revs.delete(sid), this.st.acc.delete(sid), this.st.screens.delete(sid));
     const inst = info.cloud?.instance === true;
@@ -578,20 +527,16 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       if (sErr) return { error: `☁ ${info.name}'s computer ${name} was deleted, but its session wasn't: ${sErr}` };
       return { note: deleteSession ? `🗑️ ${info.name}'s computer ${name} and its session were deleted` : `🗑️ ${info.name}'s computer ${name} was deleted; its session stays archived in Factory` };
     }
-    if (sErr) return { error: `☁ ${info.name}'s session: ${sErr}` };
-    return { note: deleteSession ? `🗑️ ${info.name}'s Factory session was deleted` : `☁ ${info.name}'s session was stopped; it stays in Factory's sessions` };
+    return sErr ? { error: `☁ ${info.name}'s session: ${sErr}` } : { note: deleteSession ? `🗑️ ${info.name}'s Factory session was deleted` : `☁ ${info.name}'s session was stopped; it stays in Factory's sessions` };
   }
-
   private broken(floor: CloudFloor, id: string, why: string, now: number) {
-    floor.cloud.update(id, (i) => {
+    void (floor.cloud.update(id, (i) => {
       if (i.cloud) i.cloud = { ...i.cloud, error: why };
       i.activity = `☁ ${why[0].toUpperCase()}${why.slice(1)}`;
-    });
-    floor.cloud.polled(id, undefined, {}, now);
-    floor.cloud.setStatus(id, 'exited');
-    this.opts.onThreadChange?.(id);
+    }),
+    floor.cloud.polled(id, undefined, {}, now));
+    void (floor.cloud.setStatus(id, 'exited'), this.opts.onThreadChange?.(id));
   }
-
   private async pollOne(api: FactoryApi, floor: CloudFloor, info: WorkerInfo, now: number): Promise<void> {
     const id = info.id;
     const rev = this.st.revs.get(info.sessionId!);
@@ -617,12 +562,11 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const watching = mapped.status === 'working' && turn.sentAt !== undefined && s?.status === 'idle';
     const awaiting = mapped.status === undefined && turn.replyBy !== undefined && now < turn.replyBy;
     let messages: unknown[] | undefined;
-    if (count > 0 && (moved || watching || awaiting || (mapped.status === 'done' && info.status !== 'done'))) {
+    if (count > 0 && (moved || watching || awaiting || (mapped.status === 'done' && info.status !== 'done')))
       try {
         const r = await api.get<{ messages?: unknown[] }>(`/sessions/${sid}/messages`, { limit: 20 });
         messages = Array.isArray(r?.messages) ? r.messages : undefined;
       } catch {}
-    }
     if (this.live(info.sessionId!, floor.cloud.turn(id)) || this.st.revs.get(info.sessionId!) !== rev) {
       if (messages) void (this.threads.absorb(info.sessionId!, messages), this.opts.onThreadChange?.(id));
       return floor.cloud.polled(id, { count, updatedAt }, floor.cloud.turn(id) ?? {}, now);
@@ -660,19 +604,17 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (next && !(this.st.asks.has(info.sessionId!) || this.st.wait.has(info.sessionId!))) floor.cloud.setStatus(id, next);
     if (messages || next) this.opts.onThreadChange?.(id);
   }
-
   async poll(api: FactoryApi): Promise<void> {
     void this.stream?.sync();
     const now = this.now();
     const jobs: Promise<void>[] = [];
-    for (const floor of this.opts.floors()) {
+    for (const floor of this.opts.floors())
       for (const info of floor.cloud.list()) {
         if (!info.sessionId) continue;
         const busy = info.status === 'working' || info.status === 'starting' || this.awaitingReply(floor, info.id, now);
         const wait = busy && !this.live(info.sessionId, floor.cloud.turn(info.id)) ? 0 : 60_000 - this.fastInterval;
         if (this.st.due.delete(info.id) || now - floor.cloud.polledAt(info.id) >= wait) jobs.push(this.pollOne(api, floor, info, now));
       }
-    }
     if (!jobs.length) return void (!this.slice.fetchedAt && this.set({ fetchedAt: now, error: undefined }));
     const results = await Promise.allSettled(jobs);
     const failed = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as Error] : []));
@@ -682,7 +624,6 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     this.set({ fetchedAt: now, error: failed.length ? failed[0].message : undefined });
   }
 }
-
 export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, 'computers' | 'environments' | 'computerMade' | 'computerDeleted'>) {
   const feature = registry.register(
     (host) =>
@@ -718,8 +659,7 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
         (why) => {
           if (why) {
             const error = why instanceof Error ? why.message : why;
-            ctx.warn(error);
-            return ctx.done?.(error, info.id);
+            return ctx.warn(error), ctx.done?.(error, info.id);
           }
           ctx.done?.(undefined, info.id);
           if (issue) void (opts.toast(floor.id, `${ctx.who} handed issue #${issue} to ${info.name}`), ctx.takeIssue?.(issue));
@@ -734,8 +674,7 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
           () => ctx.done?.(undefined, info.id),
           (e) => {
             const why = `☁ Couldn't interrupt ${info.name}: ${errStr(e, 'Factory did not answer')}`;
-            ctx.warn(why);
-            ctx.done?.(why, info.id);
+            void (ctx.warn(why), ctx.done?.(why, info.id));
           },
         );
     } else if (msg.t === 'worker.answer') {
@@ -760,8 +699,7 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
     else if (msg.t === 'term.input' || msg.t === 'term.resize' || msg.t === 'changes.unwatch') ctx.done?.(`${info.name} has no local terminal.`, info.id);
     else {
       const error = cloudRefusal(info, msg.t);
-      ctx.warn(error);
-      ctx.done?.(error, info.id);
+      void (ctx.warn(error), ctx.done?.(error, info.id));
     }
     return true;
   };

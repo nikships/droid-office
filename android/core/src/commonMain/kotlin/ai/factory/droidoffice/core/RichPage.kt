@@ -1,24 +1,18 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
-
 object RichPage {
     enum class Kind(val wire: String) { Mermaid("mermaid"), Math("math") }
     enum class MermaidMode { Pending, Drawing, Source }
-
     fun mermaidMode(block: Markdown.Block.Code, streaming: Boolean, showSource: Boolean, failed: Boolean): MermaidMode = when {
         streaming && (block.open || block.text.isBlank()) -> MermaidMode.Pending
         block.open || showSource || failed -> MermaidMode.Source
         else -> MermaidMode.Drawing
     }
-
     sealed interface Msg {
         data object Ready : Msg
         data class Drawn(val id: Int, val ok: Boolean, val height: Int, val svg: String?, val error: String?) : Msg
     }
-
     private val json = Json { ignoreUnknownKeys = true }
-
     fun decode(raw: String): Msg? {
         val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
         return when ((obj["type"] as? JsonPrimitive)?.content) {
@@ -34,7 +28,5 @@ object RichPage {
             else -> null
         }
     }
-
-    fun draw(id: Int, kind: Kind, source: String, svg: String?, zoom: Boolean): String =
-        "globalThis.richDraw($id, ${JsonPrimitive(kind.wire)}, ${JsonPrimitive(source)}, ${JsonPrimitive(svg)}, $zoom);"
+    fun draw(id: Int, kind: Kind, source: String, svg: String?, zoom: Boolean): String = "globalThis.richDraw($id, ${JsonPrimitive(kind.wire)}, ${JsonPrimitive(source)}, ${JsonPrimitive(svg)}, $zoom);"
 }

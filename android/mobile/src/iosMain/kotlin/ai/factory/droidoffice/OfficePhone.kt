@@ -1,5 +1,4 @@
 package ai.factory.droidoffice
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.OfficeStore
 import ai.factory.droidoffice.net.*
@@ -13,7 +12,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import platform.Foundation.NSBundle
 import platform.UIKit.*
-
 class AppVisibility {
     val foreground = MutableStateFlow(false)
     val viewing = MutableStateFlow<String?>(null)

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.update
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.graph
 import android.app.PendingIntent
@@ -9,7 +8,6 @@ import androidx.core.content.IntentCompat
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
-
 class PackageSessionInstaller(private val context: Context) : UpdateInstaller {
     private val packageInstaller: PackageInstaller get() = context.packageManager.packageInstaller
     override suspend fun install(file: File, onSessionCreated: (Int) -> Unit): Int = withContext(Dispatchers.IO) {

@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.OfficeAuth
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-
 enum class AuthMode {
     Device,
     Lan,
@@ -76,8 +74,7 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
         val sealed = vault.seal(office, token)
         val retired = mutableListOf<String>()
         try {
-            store.edit { p ->
-                val existing = current(p)
+            store.edit { p -> val existing = current(p)
                 val replaced = existing.filter { it.id == office.id || it.sameOfficeAs(office) }
                 for (old in replaced) p.remove(tokenKey(old.id))?.let(retired::add)
                 val saved = office.keepingLocalLabel(replaced)
@@ -89,15 +86,13 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
         retired.forEach { runCatching { vault.discard(it) } }
     }
     suspend fun update(officeId: String, change: (PairedOffice) -> PairedOffice) {
-        store.edit { p ->
-            val list = current(p)
+        store.edit { p -> val list = current(p)
             if (list.none { it.id == officeId }) return@edit
             p[OFFICES] = OfficeJson.encodeToString(listSerializer, list.map { if (it.id == officeId) change(it) else it })
         }
     }
     suspend fun remove(officeId: String) = withContext(Dispatchers.IO + NonCancellable) {
-        store.edit { p ->
-            val rest = current(p).filterNot { it.id == officeId }
+        store.edit { p -> val rest = current(p).filterNot { it.id == officeId }
             p[OFFICES] = OfficeJson.encodeToString(listSerializer, rest)
             p.remove(tokenKey(officeId))?.let(vault::discard)
             if (p[ACTIVE] == officeId) { val next = rest.maxByOrNull { it.lastSeenAt }?.id; if (next != null) p[ACTIVE] = next else p.remove(ACTIVE) }
@@ -106,8 +101,7 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
     }
     suspend fun setActive(officeId: String) { store.edit { it[ACTIVE] = officeId } }
     suspend fun settings(change: (AppSettings) -> AppSettings) {
-        store.edit { p ->
-            val s = change(read(p).settings)
+        store.edit { p -> val s = change(read(p).settings)
             p[STAY] = s.stayConnected.toString()
             p[NOTIFY_INPUT] = s.notifyNeedsInput.toString()
             p[NOTIFY_DONE] = s.notifyDone.toString()

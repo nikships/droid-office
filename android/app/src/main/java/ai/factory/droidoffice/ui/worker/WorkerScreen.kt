@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.nameOf
 import ai.factory.droidoffice.session.Phase
@@ -35,7 +34,6 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
 import kotlinx.coroutines.*
-
 internal fun workerNowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 internal fun initialWorkerTtyChoice(isShell: Boolean, isSsh: Boolean, draft: String?, initialView: WorkerLinkView?): Boolean? = when {
     isShell || isSsh -> true
@@ -224,8 +222,7 @@ internal val themedPhoneWorker: Boolean
         }
         if (!tty) {
             val openSubagent: ((String) -> Unit)? = onOpenWorker?.let { open -> { targetId ->
-                    val teamMember = MissionControl.team(orchestrator).firstOrNull { it.id == targetId } ?: data.deskWorker(targetId)?.let { target ->
-                            val targetFloor = data.workerFloorId(target.id)
+                    val teamMember = MissionControl.team(orchestrator).firstOrNull { it.id == targetId } ?: data.deskWorker(targetId)?.let { target -> val targetFloor = data.workerFloorId(target.id)
                             if (targetFloor != null && targetFloor != data.floorId) { MissionTeamMember(id = target.id, name = target.name, floor = targetFloor, floorName = data.floorOfWorker(target.id)?.name.orEmpty(), status = target.status) } else null
                         }
                     if (teamMember != null && followTeamMember != null) followTeamMember(teamMember)
@@ -293,8 +290,7 @@ internal val themedPhoneWorker: Boolean
                     prompts = remember(threadEntries) { ThreadTurns.prompts(threadEntries) },
                     queueState = queueState, onQueued = { queueRevision++ },
                     queuePanel = queuePanel,
-                    onQueueAction = if (connected && !cloud && !worker.isShell && data.threadActions) { action, item ->
-                        val kind = if (action == "edit") "delete" else action
+                    onQueueAction = if (connected && !cloud && !worker.isShell && data.threadActions) { action, item -> val kind = if (action == "edit") "delete" else action
                         val reqId = "q-${workerNowMillis()}-${item.index}"
                         val payload = ClientMsg.queueAction(workerId, kind, index = item.index + 1, group = item.group.name.lowercase(), text = item.text.takeIf { !item.preview && it.isNotEmpty() }, requestId = reqId)
                         scope.launch {
@@ -315,8 +311,7 @@ internal val themedPhoneWorker: Boolean
                     connected = connected,
                     blocked = cloud && cloudError != null,
                     onStop = if (!tty && worker.state.busy) { { if (!connection.send(if (cloud || mission) ClientMsg.interrupt(workerId) else ClientMsg.termInput(workerId, Keys.ESC))) { scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing was sent.") } } } } else null,
-                    intercept = if (tty) null else { prompt, queue ->
-                        val slash = SlashCommands.of(prompt)
+                    intercept = if (tty) null else { prompt, queue -> val slash = SlashCommands.of(prompt)
                         when {
                             !queue && SlashCommands.nativeLimits(prompt, ai.factory.droidoffice.core.FactoryLimits.connected(factory)) -> { factoryLimits = true; true }
                             !queue && !cloud && SlashCommands.nativeCopy(prompt) -> { copying = true; true }

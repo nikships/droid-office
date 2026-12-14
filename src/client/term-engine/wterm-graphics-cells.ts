@@ -3,9 +3,7 @@ import { decodeTerminalPlaceholder, type DecodedPlaceholder, type KittyGraphicsC
 import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import type { VtScanner } from '../../shared/vt-scanner';
 import type { KittyRowAnchor } from '../term-kitty-overlay';
-
 const graphicsHandleLimit = 60;
-
 export function placeholderCells(core: GhosttyCore, line: number) {
   const history = core.getScrollbackCount(),
     offset = history - line - 1;
@@ -19,7 +17,6 @@ export function placeholderCells(core: GhosttyCore, line: number) {
   }
   return { mutated: false, map };
 }
-
 export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
   const anchors = new Map<KittyRowAnchor, TrackedTerminalPosition | null>();
   let saved: { cols: number; rows: number; history: number; positions: Map<KittyRowAnchor, TerminalPosition> } | undefined;
@@ -39,13 +36,10 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
         return !anchors.has(anchor);
       },
       dispose() {
-        saved?.positions.delete(anchor);
-        anchors.get(anchor)?.dispose();
-        anchors.delete(anchor);
+        void (saved?.positions.delete(anchor), anchors.get(anchor)?.dispose(), anchors.delete(anchor));
       },
     };
-    anchors.set(anchor, handle);
-    return anchor;
+    return anchors.set(anchor, handle), anchor;
   };
   const dropLive = (start = 0) => {
     if (saved) return false;
@@ -71,10 +65,7 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
         return false;
       }),
     ),
-    parser.registerCsiHandler({ final: 'r' }, ([top, bottom]) => {
-      region = (top || 1) !== 1 || (bottom || core.getRows()) !== core.getRows();
-      return region && dropLive();
-    }),
+    parser.registerCsiHandler({ final: 'r' }, ([top, bottom]) => ((region = (top || 1) !== 1 || (bottom || core.getRows()) !== core.getRows()), region && dropLive())),
     parser.registerCsiHandler({ prefix: '?', final: 'r' }, (params) => {
       if (params.some((p) => p === 3 || p === 47 || p === 1047 || p === 1049)) discardSaved();
       return false;
@@ -84,23 +75,15 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
         if (params.includes(3)) discardSaved();
         const switches = params.some((p) => p === 47 || p === 1047 || p === 1049);
         if (switches && final === 'h' && !core.usingAltScreen() && anchors.size && !saved && !params.includes(3)) {
-          saved = { cols: core.getCols(), rows: core.getRows(), history: core.getScrollbackCount(), positions: new Map() };
-          returning = false;
+          void ((saved = { cols: core.getCols(), rows: core.getRows(), history: core.getScrollbackCount(), positions: new Map() }), (returning = false));
           for (const [a, handle] of anchors) {
             const pos = handle?.resolve();
             if (!pos) a.dispose();
-            else {
-              saved.positions.set(a, pos);
-              handle?.dispose();
-              anchors.set(a, null);
-            }
+            else void (saved.positions.set(a, pos), handle?.dispose(), anchors.set(a, null));
           }
         }
         if (switches && final === 'l' && core.usingAltScreen()) returning = true;
-        if (params.includes(69) && horizontalMargins !== (final === 'h')) {
-          horizontalMargins = final === 'h';
-          dropLive();
-        }
+        if (params.includes(69) && horizontalMargins !== (final === 'h')) void ((horizontalMargins = final === 'h'), dropLive());
         return false;
       }),
     ),
@@ -108,12 +91,9 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
   return {
     resized: discardSaved,
     restore(checkpoint: KittyGraphicsCheckpoint) {
-      region = !!checkpoint.region;
-      horizontalMargins = !!checkpoint.horizontalMargins;
-      if (core.usingAltScreen() && checkpoint.normalHistory !== undefined && checkpoint.placements.length) {
-        saved = { cols: core.getCols(), rows: core.getRows(), history: checkpoint.normalHistory, positions: new Map() };
-        returning = false;
-      }
+      void ((region = !!checkpoint.region), (horizontalMargins = !!checkpoint.horizontalMargins));
+      if (core.usingAltScreen() && checkpoint.normalHistory !== undefined && checkpoint.placements.length)
+        void ((saved = { cols: core.getCols(), rows: core.getRows(), history: checkpoint.normalHistory, positions: new Map() }), (returning = false));
     },
     restoreAnchor(row: number) {
       if (anchors.size >= graphicsHandleLimit || !Number.isInteger(row) || row < 0) return;
@@ -121,8 +101,7 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
       if (saved) {
         if (row >= saved.history + saved.rows) return;
         const anchor = makeAnchor(null);
-        saved.positions.set(anchor, position);
-        return anchor;
+        return saved.positions.set(anchor, position), anchor;
       }
       if (core.usingAltScreen()) return;
       const pin = core.trackPosition(position);
@@ -154,8 +133,7 @@ export function graphicsAnchors(core: GhosttyCore, parser: VtScanner) {
       return handle ? makeAnchor(handle) : undefined;
     },
     reset() {
-      region = horizontalMargins = false;
-      saved = undefined;
+      void ((region = horizontalMargins = false), (saved = undefined));
       for (const a of anchors.keys()) a.dispose();
     },
     dispose() {

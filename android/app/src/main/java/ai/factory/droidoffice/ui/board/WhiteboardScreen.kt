@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.LocalGraph
@@ -24,7 +23,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.*
 import kotlinx.coroutines.delay
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun WhiteboardScreen(onOpenCard: (floor: String, card: String) -> Unit) {
     val graph = LocalGraph.current
@@ -80,8 +78,7 @@ fun WhiteboardScreen(onOpenCard: (floor: String, card: String) -> Unit) {
                     trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search", tint = Palette.TextSecondary) } }) else null,
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WhiteboardView.FILTERS.forEach { spec ->
-                        val count = counts[spec.id] ?: 0
+                    WhiteboardView.FILTERS.forEach { spec -> val count = counts[spec.id] ?: 0
                         if (spec.id != "all" && spec.id != filter && count == 0) return@forEach
                         Chip("${spec.label} · $count", selected = filter == spec.id, onClick = { filter = spec.id }, modifier = Modifier.tagged(Tags.Board.filter(spec.id)))
                     }

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.WbFetched
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -8,7 +7,6 @@ import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okio.BufferedSink
-
 fun OfficeApi(base: OkHttpClient = OkHttpClient()): OfficeApi = OfficeApi(AndroidTransport(base))
 private class AndroidTransport(base: OkHttpClient) : OfficeTransport {
     private val client = base.newBuilder().addNetworkInterceptor(CleartextGuard()).followRedirects(false).followSslRedirects(false).connectTimeout(4, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build()

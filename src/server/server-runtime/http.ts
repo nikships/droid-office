@@ -30,8 +30,7 @@ import type { Client } from './client.js';
 import { isFloorHttpPath, type createFloorHttp } from './floor-http.js';
 import type { createGuestHttp } from './guest-http.js';
 import { readBody, readJsonObj, sameOrigin, send, sendSandboxed, statusRequest, str } from './http-utils.js';
-
-interface HttpContext {
+type HttpContext = {
   access(req: http.IncomingMessage, url: URL): { ok: boolean; device?: PairedDevice; header?: boolean; unpaired?: boolean; rebound?: boolean };
   ownPage(req: http.IncomingMessage): boolean;
   officeCard(): { name: string; version: string };
@@ -68,10 +67,8 @@ interface HttpContext {
   floorRequest: ReturnType<typeof createFloorHttp>;
   guestOwnerRequest: ReturnType<typeof createGuestHttp>['ownerRequest'];
   chatProfile: ChatProfile;
-}
-
+};
 const PUBLIC_NO_CACHE = new Set(['/favicon.svg', '/factory-glyph.svg', '/manifest.webmanifest', '/dashboard.webmanifest']);
-
 export function createHttpHandler(ctx: HttpContext) {
   const {
     cfg,
@@ -108,21 +105,18 @@ export function createHttpHandler(ctx: HttpContext) {
     publicFile,
     serveIndex,
   } = ctx;
-
   const servePublic = (res: http.ServerResponse, req: http.IncomingMessage, p: string, cache: boolean | 'revalidate') => {
     const file = publicFile(p);
     if (file) serveFile(res, file, cache, req);
     else res.writeHead(404).end();
   };
-
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (isGuestRequest(req)) return send(res, 404, { error: 'Not found' });
     try {
       let url: URL;
       let p: string;
       try {
-        url = new URL(req.url ?? '/', 'http://x');
-        p = decodeURIComponent(url.pathname);
+        void ((url = new URL(req.url ?? '/', 'http://x')), (p = decodeURIComponent(url.pathname)));
       } catch {
         return send(res, 400, { error: 'Bad request' });
       }
@@ -151,8 +145,7 @@ export function createHttpHandler(ctx: HttpContext) {
         if (browser && !sameOrigin(req, cfg)) return send(res, 403, { error: 'Pair this browser from the office’s own address.' });
         const paired = devices.pair(body && typeof body === 'object' ? body.device : undefined, browser ? 'browser' : undefined);
         if (!paired) return send(res, 409, { error: 'Too many devices are paired with this office. Forget one in ⚙️ Settings → Phone & web first.' });
-        console.log(`  📱 ${paired.device.name} paired with the office`);
-        toastAll(`📱 ${paired.device.name} paired with the office`);
+        void (console.log(`  📱 ${paired.device.name} paired with the office`), toastAll(`📱 ${paired.device.name} paired with the office`));
         return send(res, 200, { deviceId: paired.device.id, token: paired.token, office: officeCard(), ...(browser ? { device: paired.device } : {}) });
       }
       const gate = access(req, url);
@@ -162,7 +155,6 @@ export function createHttpHandler(ctx: HttpContext) {
       if (req.headers.origin && !sameOrigin(req, cfg)) return send(res, 403, { error: 'Forbidden' });
       if (gate.device) devices.seen(gate.device.id);
       const ownRequest = () => sameOrigin(req, cfg) || (!!gate.device && !!gate.header);
-
       if (p === '/api/health') return send(res, 200, { ok: true });
       if (p === '/api/host/update') {
         if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, { error: 'Use GET or POST' });
@@ -184,18 +176,15 @@ export function createHttpHandler(ctx: HttpContext) {
       }
       if (p === '/api/automation') return automationRequest(req, res, ownRequest());
       if (p === '/api/mobile/hello' && req.method === 'GET') return send(res, 200, { ok: true, office: officeCard(), ...(gate.device ? { deviceId: gate.device.id } : {}) });
-      if (p === '/api/mobile/app-release' && req.method === 'GET') {
+      if (p === '/api/mobile/app-release' && req.method === 'GET')
         try {
           return send(res, 200, await androidRelease());
         } catch (err) {
           return send(res, 502, { error: `The office couldn't read the newest release from GitHub: ${(err as Error).message}` });
         }
-      }
       if (p === '/api/mobile/pair' && req.method === 'DELETE') {
         if (!gate.device) return send(res, 400, { error: 'Send the device token to unpair (Authorization: Bearer <token>)' });
-        if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
-        forgetDevice(gate.device.id);
-        return send(res, 200, { ok: true });
+        return !ownRequest() ? send(res, 403, { error: 'Forbidden' }) : (forgetDevice(gate.device.id), send(res, 200, { ok: true }));
       }
       if (p === '/api/mobile/pairing' || p === '/api/mobile/companion' || p === '/api/mobile/https' || p.startsWith('/api/mobile/devices/')) {
         if (gate.device || !ownPage(req)) return send(res, 403, { error: 'Pair devices from the office itself, on its own machine' });
@@ -209,15 +198,12 @@ export function createHttpHandler(ctx: HttpContext) {
           } else setCompanion(body.on);
           return send(res, 200, await pairingState());
         }
-        if (p.startsWith('/api/mobile/devices/') && req.method === 'DELETE') {
-          return forgetDevice(p.slice('/api/mobile/devices/'.length)) ? send(res, 200, await pairingState()) : send(res, 404, { error: 'No such phone' });
-        }
+        if (p.startsWith('/api/mobile/devices/') && req.method === 'DELETE') return forgetDevice(p.slice('/api/mobile/devices/'.length)) ? send(res, 200, await pairingState()) : send(res, 404, { error: 'No such phone' });
         return send(res, 405, { error: 'Method not allowed' });
       }
       if (p === '/api/guest-links' || p.startsWith('/api/guest-links/')) {
         const manage = !gate.device && ownPage(req) ? 'full' : 'limited';
-        if (manage === 'limited' && req.method !== 'GET' && !ownRequest()) return send(res, 403, { error: 'Forbidden' });
-        return await guestOwnerRequest(req, res, p, url, manage);
+        return manage === 'limited' && req.method !== 'GET' && !ownRequest() ? send(res, 403, { error: 'Forbidden' }) : await guestOwnerRequest(req, res, p, url, manage);
       }
       if (p === CHAT_PROFILE_PATH) {
         if (req.method === 'GET') return send(res, 200, ctx.chatProfile.get());
@@ -300,10 +286,7 @@ export function createHttpHandler(ctx: HttpContext) {
         const result = trackpadHaptics.perform(body.pattern);
         return result.ok ? send(res, 200, result) : send(res, result.supported ? 400 : 200, { ...result, ...(result.supported ? { error: 'Unknown pattern' } : {}) });
       }
-      if (p === '/api/hot-reload/client.js' && req.method === 'GET') {
-        res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-        return res.end(reloadScript);
-      }
+      if (p === '/api/hot-reload/client.js' && req.method === 'GET') return res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }), res.end(reloadScript);
       if (p === '/api/hot-reload') {
         if (req.method === 'GET') return send(res, 200, hotReload.state());
         if (req.method !== 'POST') return send(res, 405, { error: 'GET or POST' }, { allow: 'GET, POST' });
@@ -314,19 +297,17 @@ export function createHttpHandler(ctx: HttpContext) {
         const error = typeof body.enabled === 'boolean' ? await hotReload.setEnabled(body.enabled) : hotReload.rebuild();
         return error ? send(res, 400, { error }) : send(res, 200, hotReload.state());
       }
-      if (p === '/api/agents/droid/models' && req.method === 'GET') {
+      if (p === '/api/agents/droid/models' && req.method === 'GET')
         try {
           const { models, defaultModel, defaultReasoningEffort } = await availableDroidModels();
           return send(res, 200, { models, defaultModel, defaultReasoningEffort });
         } catch {
           return send(res, 502, { error: 'Could not load Droid models' });
         }
-      }
       if (p === '/api/agents/droid/commands' && req.method === 'GET') {
         const workerId = str(url.searchParams.get('worker'), 32);
         const folder = url.searchParams.has('worker') ? (workerId === ORCHESTRATOR_ID ? orchestrator.cwd : workerId ? workersOf(workerId)?.agentFolder(workerId) : undefined) : floors.get(str(url.searchParams.get('floor'), 64))?.dir;
-        if (!folder) return send(res, 404, { error: url.searchParams.has('worker') ? 'No such worker' : 'No such floor' });
-        return send(res, 200, { commands: await droidCommands.get(folder) });
+        return !folder ? send(res, 404, { error: url.searchParams.has('worker') ? 'No such worker' : 'No such floor' }) : send(res, 200, { commands: await droidCommands.get(folder) });
       }
       if (p === '/api/jukebox/soundcloud' && req.method === 'GET') {
         const r = await resolveSoundCloudStation(url.searchParams.get('url') ?? '');

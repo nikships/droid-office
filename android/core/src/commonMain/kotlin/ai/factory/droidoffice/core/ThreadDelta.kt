@@ -1,13 +1,10 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
-
 object ThreadDeltaCodec {
     sealed interface RowDelta {
         data class Row(val row: ThreadRow) : RowDelta
         data class Keep(val prevIndex: Int, val count: Int = 1) : RowDelta
     }
-
     internal fun decodePageDelta(o: JsonObject): ServerMsg.ThreadDelta? {
         val workerId = o.str("workerId")?.takeIf { it.isNotEmpty() } ?: return null
         val request = o.str("request")?.takeIf { it.isNotEmpty() } ?: return null
@@ -29,7 +26,6 @@ object ThreadDeltaCodec {
             presentation = if (mode == "replace") ThreadPresentation.of(o["presentation"]) else null,
         )
     }
-
     fun applyPageDelta(prev: ServerMsg.ThreadSnapshot, delta: ServerMsg.ThreadDelta): ServerMsg.ThreadSnapshot? {
         if (prev.rev == null || prev.rev != delta.baseRev) return null
         val byId = LinkedHashMap<String, ThreadEntry>()
@@ -63,13 +59,11 @@ object ThreadDeltaCodec {
             push = delta.push, child = delta.child, rev = delta.rev, unchanged = false,
         )
     }
-
     private fun decodeRowDelta(o: JsonObject): RowDelta? = when (o.str("op")) {
         "row" -> RowDelta.Row(ThreadPresentation.row(o["row"] ?: return null) ?: return null)
         "keep" -> RowDelta.Keep(o.int("prevIndex") ?: return null, o.int("count") ?: 1)
         else -> null
     }
-
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.long(k: String) = (this[k] as? JsonPrimitive)?.longOrNull

@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.data.toBytes
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.*
@@ -27,7 +26,6 @@ import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIViewController
 import platform.UniformTypeIdentifiers.UTType
 import platform.darwin.NSObject
-
 internal suspend fun decode(bytes: ByteArray, full: Boolean): ImageBitmap? = withContext(Dispatchers.Default) {
     runCatching {
         Image.makeFromEncoded(bytes).use { image -> if (!full) return@use image.toComposeImageBitmap()

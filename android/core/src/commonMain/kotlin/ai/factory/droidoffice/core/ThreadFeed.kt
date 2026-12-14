@@ -1,18 +1,14 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
-
 enum class ThreadRole(val wire: String) {
     User("user"), Assistant("assistant"), System("system");
     companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } }
 }
-
 enum class ThreadKind(val wire: String) {
     Text("text"), Tool("tool"), Thinking("thinking"), Notice("notice"), Todo("todo");
     companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } }
 }
-
 data class ThreadImage(val id: String, val type: String, val width: Int? = null, val height: Int? = null) {
     companion object {
         private val TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
@@ -26,7 +22,6 @@ data class ThreadImage(val id: String, val type: String, val width: Int? = null,
         }
     }
 }
-
 data class ThreadEntry(
     val id: String, val seq: Long, val role: ThreadRole, val kind: ThreadKind, val text: String? = null,
     val name: String? = null, val input: String? = null, val output: String? = null, val error: Boolean = false,
@@ -55,9 +50,7 @@ data class ThreadEntry(
         private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
     }
 }
-
 enum class ThreadPhase { Loading, Ready, Error, Unavailable }
-
 data class ThreadState(
     val phase: ThreadPhase = ThreadPhase.Loading, val sessionId: String? = null,
     val entries: List<ThreadEntry> = emptyList(), val rows: List<ThreadRow> = emptyList(),
@@ -65,26 +58,19 @@ data class ThreadState(
     val error: String? = null, val loadingEarlier: Boolean = false,
     val earlierError: String? = null, val newerTrimmed: Boolean = false,
 )
-
 class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random().toString().take(8)) {
     var state = ThreadState()
         private set
     var needsFullRefresh = false
         private set
     val booting: Boolean get() = state.phase == ThreadPhase.Loading && (starting || heldNotReady != null)
-
     private data class Pending(val request: String, val at: Long, val before: Long? = null)
     private var count = 0; private var latest: Pending? = null; private var earlier: Pending? = null
     private var askedSince: Long? = null; private var answered = false; private var lastPage: ServerMsg.ThreadSnapshot? = null
     private var starting = false; private var startupUntil = 0L; private var heldNotReady: String? = null; private var loaded = false
-
     private fun nextId() = "$prefix-${++count}"
-
-    fun latestHave(sessionId: String? = state.sessionId): String? =
-        if (needsFullRefresh || state.newerTrimmed || state.error != null || (sessionId != null && state.sessionId != sessionId)) null else lastPage?.rev
-
+    fun latestHave(sessionId: String? = state.sessionId): String? = if (needsFullRefresh || state.newerTrimmed || state.error != null || (sessionId != null && state.sessionId != sessionId)) null else lastPage?.rev
     fun latestContains(id: String, seq: Long): Boolean = (lastPage?.entries ?: state.entries).any { it.id == id && it.seq == seq }
-
     fun latest(now: Long, sessionId: String? = state.sessionId): String? {
         if (sessionId != null && sessionId != state.sessionId) {
             latest = null; askedSince = null; lastPage = null; needsFullRefresh = false
@@ -98,14 +84,12 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         armStartup(now)
         return id
     }
-
     fun startup(isStarting: Boolean, now: Long): Boolean {
         if (isStarting && startupUntil == 0L) startupUntil = Long.MAX_VALUE
         starting = isStarting
         if (!isStarting && startupUntil == Long.MAX_VALUE) startupUntil = now + STARTUP_GRACE_MS
         return releaseStartup(now)
     }
-
     fun earlier(now: Long): Pair<String, Long>? {
         val first = state.entries.firstOrNull() ?: return null
         if (!state.hasMore || earlier != null || state.phase != ThreadPhase.Ready) return null
@@ -114,40 +98,32 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         state = state.copy(loadingEarlier = true, earlierError = null)
         return id to first.seq
     }
-
     fun unsent(id: String) {
         if (latest?.request == id) latest = null
         if (earlier?.request == id) { earlier = null; state = state.copy(loadingEarlier = false, earlierError = "Couldn't reach the office.") }
     }
-
     fun tick(now: Long): Boolean {
         val before = state
         releaseStartup(now)
         val since = askedSince
-        if (!answered && since != null && now - since >= UNAVAILABLE_MS && state.phase == ThreadPhase.Loading) {
-            state = state.copy(phase = ThreadPhase.Unavailable); latest = null
-        }
+        if (!answered && since != null && now - since >= UNAVAILABLE_MS && state.phase == ThreadPhase.Loading) { state = state.copy(phase = ThreadPhase.Unavailable); latest = null }
         earlier?.let {
             if (now - it.at >= RESEND_MS) { earlier = null; state = state.copy(loadingEarlier = false, earlierError = "The office didn't send the earlier messages.") }
         }
         return state != before
     }
-
     fun disconnected() {
         latest = null; askedSince = null
         if (earlier != null) { earlier = null; state = state.copy(loadingEarlier = false) }
     }
-
     fun backToLatest() {
         latest = null; earlier = null; lastPage = null; needsFullRefresh = false
         state = state.copy(phase = ThreadPhase.Loading, entries = emptyList(), rows = emptyList(), hasMore = false, error = null, loadingEarlier = false, earlierError = null, newerTrimmed = false)
     }
-
     fun retry() {
         latest = null; askedSince = null
         state = state.copy(phase = if (state.entries.isEmpty()) ThreadPhase.Loading else ThreadPhase.Ready, error = null, earlierError = null)
     }
-
     fun receive(msg: ServerMsg.ThreadMsg, now: Long = 0): Boolean {
         if (msg.workerId != workerId) return false
         val isLatest = msg.before == null && latest?.request == msg.request
@@ -185,7 +161,6 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         }
         return applySnapshot(snap)
     }
-
     private fun armStartup(now: Long) { if (startupUntil == Long.MAX_VALUE) startupUntil = now + STARTUP_GRACE_MS }
     private fun holdNotReady(error: String, now: Long): Boolean = !loaded && error == SESSION_NOT_READY && (starting || (startupUntil != 0L && now < startupUntil))
     private fun releaseStartup(now: Long): Boolean {
@@ -205,7 +180,6 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         state = state.copy(phase = if (state.entries.isEmpty()) ThreadPhase.Error else ThreadPhase.Ready, error = error)
         return true
     }
-
     private fun applySnapshot(msg: ServerMsg.ThreadSnapshot): Boolean {
         needsFullRefresh = false; loaded = true; heldNotReady = null
         val page = msg.entries.sortedBy { it.seq }.distinctBy { it.id }
@@ -244,7 +218,6 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         )
         return true
     }
-
     private fun older(msg: ServerMsg.ThreadSnapshot, before: Long): ThreadState {
         val loaded = state.entries.mapTo(HashSet()) { it.id }
         val page = msg.entries.filter { it.seq < before && it.id !in loaded }.sortedBy { it.seq }.distinctBy { it.id }
@@ -258,9 +231,7 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
             hasMore = msg.hasMore, loadingEarlier = false, earlierError = null, newerTrimmed = state.newerTrimmed || kept.size < all.size,
         )
     }
-
     private fun incoming(msg: ServerMsg.ThreadSnapshot, support: ThreadSupport) = if (support == ThreadSupport.Supported) msg.presentation?.rows.orEmpty() else emptyList()
-
     private fun rowsBefore(held: List<ThreadRow>, cut: Long, entries: List<ThreadEntry>): List<ThreadRow> {
         val seq = entries.associate { it.id to it.seq }
         fun isHeld(id: String) = (seq[id] ?: Long.MAX_VALUE) <= cut - 1
@@ -273,8 +244,7 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
             if (row.to < cut) { rows += row; continue }
             if (row !is ThreadRow.Activity || row.from >= cut) continue
             val sourceIds = row.sourceIds.filter(::isHeld)
-            val blocks = row.blocks.mapNotNull { block ->
-                when (block) {
+            val blocks = row.blocks.mapNotNull { block -> when (block) {
                     is ThreadBlock.Thought -> block.takeIf { isHeld(block.id) }
                     is ThreadBlock.Tools -> block.actions.filter { isHeld(it.id) }.takeIf { it.isNotEmpty() }?.let { actions ->
                         if (actions.size == block.actions.size) block else block.copy(label = "Earlier tools", state = stateOf(actions), live = false, card = block.card, actions = actions)
@@ -287,13 +257,11 @@ class ThreadFeed(val workerId: String, private val prefix: String = Uuid.random(
         }
         return rows
     }
-
     private fun within(rows: List<ThreadRow>, entries: List<ThreadEntry>): List<ThreadRow> {
         val from = entries.firstOrNull()?.seq ?: return emptyList()
         val to = entries.last().seq
         return rows.filter { it.to >= from && it.from <= to }
     }
-
     companion object {
         const val MAX_ENTRIES = 2_000
         const val RESEND_MS = 5_000L

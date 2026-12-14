@@ -1,9 +1,7 @@
 import { mergeMessages, messageOf, RESULT_MAX, TEXT_MAX, type FactoryBlock, type FactoryMessage } from '../../shared/factory-sessions.js';
-
 const LIMIT = 1500;
 export type Limit = (older: boolean) => number;
 export const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
-
 const complete = (a: FactoryMessage, b: FactoryMessage): FactoryMessage => {
   const blocks = a.blocks.map((block, i) => {
     const inc = b.blocks[i];
@@ -11,7 +9,6 @@ const complete = (a: FactoryMessage, b: FactoryMessage): FactoryMessage => {
   });
   return { ...b, seq: b.seq ?? a.seq, blocks: [...blocks, ...b.blocks.slice(blocks.length)] };
 };
-
 export class CloudStreamMessages {
   private messages: FactoryMessage[] = [];
   private pending = new Map<string, Map<number, FactoryBlock>>();
@@ -20,30 +17,23 @@ export class CloudStreamMessages {
   private droppedOldest = false;
   private now: () => number;
   private limit: Limit;
-
   constructor(messages: readonly FactoryMessage[] = [], now = Date.now, limit: Limit = () => LIMIT) {
-    this.now = now;
-    this.limit = limit;
-    this.merge(messages);
+    void ((this.now = now), (this.limit = limit), this.merge(messages));
   }
-
   values = (): FactoryMessage[] => this.messages;
   takeTrimmed = (): boolean => {
     const d = this.droppedOldest;
-    this.droppedOldest = false;
-    return d;
+    return (this.droppedOldest = false), d;
   };
   merge = (page: readonly FactoryMessage[], older = false): FactoryMessage[] => (page.forEach((m) => !this.retracted.has(m.id) && this.upsert(m, false, older)), this.messages);
   snapshot = (raw: readonly unknown[]): FactoryMessage[] => this.merge(raw.map(messageOf).filter((m): m is FactoryMessage => !!m));
-
   event(value: unknown): FactoryMessage[] {
     const n = record(value);
     if (n.type === 'create_message') {
       const raw = record(n.message);
       if (typeof raw.id === 'string') {
         const msg = messageOf(raw);
-        this.finished.add(raw.id);
-        this.pending.delete(raw.id);
+        void (this.finished.add(raw.id), this.pending.delete(raw.id));
         if (msg) void (this.retracted.delete(raw.id), this.upsert(msg, true));
         else void (this.retracted.add(raw.id), (this.messages = this.messages.filter((m) => m.id !== raw.id)));
       }
@@ -70,7 +60,6 @@ export class CloudStreamMessages {
     for (const s of [this.finished, this.retracted]) while (s.size > LIMIT * 2) s.delete(s.values().next().value!);
     return this.messages;
   }
-
   private delta(n: Record<string, unknown>) {
     const { messageId, blockIndex, textDelta } = n;
     if (typeof messageId !== 'string' || typeof blockIndex !== 'number' || !Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= 128 || typeof textDelta !== 'string' || this.finished.has(messageId)) return;
@@ -82,7 +71,6 @@ export class CloudStreamMessages {
     pending.set(blockIndex, { type, text: `${old && 'text' in old ? old.text : ''}${textDelta}`.slice(0, type === 'text' ? TEXT_MAX : RESULT_MAX) });
     this.upsert({ id: messageId, role: 'assistant', createdAt: prior?.createdAt ?? this.now(), seq: prior?.seq, blocks: [...pending].sort(([a], [b]) => a - b).map(([, block]) => block) }, false);
   }
-
   private upsert(message: FactoryMessage, canonical: boolean, older = false) {
     const prior = this.messages.find((m) => m.id === message.id);
     let inherited = prior?.seq;

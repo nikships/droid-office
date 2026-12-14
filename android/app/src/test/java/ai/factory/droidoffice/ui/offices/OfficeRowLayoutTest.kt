@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.ui.offices
-
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class OfficeRowLayoutTest {
     @Test fun overflowStartsBelow520dp() {
         assertTrue(OfficeRowLayout.overflow(360f))

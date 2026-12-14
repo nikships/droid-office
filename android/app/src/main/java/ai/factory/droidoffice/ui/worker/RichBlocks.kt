@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalSnackbar
 import ai.factory.droidoffice.ui.components.*
@@ -26,7 +25,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.*
-
 private data class Drawing(val svg: String?, val height: Int)
 private object Drawings {
     private val cache = LruCache<String, Drawing>(64)

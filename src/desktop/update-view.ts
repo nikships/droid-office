@@ -8,22 +8,10 @@ export type UpdatePhase =
   | { kind: 'error'; during: 'check'; message: string }
   | { kind: 'error'; during: 'download'; version: string; message: string }
   | { kind: 'unpackaged' };
-
 export type UpdateAction = 'install' | 'later' | 'cancel' | 'retry' | 'close';
 export const UPDATE_ACTIONS: readonly UpdateAction[] = ['install', 'later', 'cancel', 'retry', 'close'];
-export interface UpdateButton {
-  action: UpdateAction;
-  label: string;
-  primary?: boolean;
-}
-export interface UpdateView {
-  title: string;
-  detail?: string;
-  progress?: number | 'indeterminate';
-  buttons: UpdateButton[];
-  escape?: UpdateAction;
-}
-
+export type UpdateButton = { action: UpdateAction; label: string; primary?: boolean };
+export type UpdateView = { title: string; detail?: string; progress?: number | 'indeterminate'; buttons: UpdateButton[]; escape?: UpdateAction };
 export function briefError(message: string, max = 240): string {
   const first =
     message
@@ -32,10 +20,8 @@ export function briefError(message: string, max = 240): string {
       ?.trim() ?? 'Unknown error';
   return first.length > max ? `${first.slice(0, max - 1)}…` : first;
 }
-
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 export const updateBusy = (phase: UpdatePhase) => phase.kind === 'checking' || phase.kind === 'downloading' || phase.kind === 'preparing' || phase.kind === 'restarting';
-
 export function updateView(phase: UpdatePhase, current: string): UpdateView {
   switch (phase.kind) {
     case 'checking':

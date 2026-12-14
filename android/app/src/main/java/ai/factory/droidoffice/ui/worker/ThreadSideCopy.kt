@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalSnackbar
 import ai.factory.droidoffice.ui.components.tagged
@@ -17,7 +16,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
-
 @Composable internal fun ThreadSideChat(text: String, onClose: (() -> Unit)?) {
     val shape = RoundedCornerShape(4.dp)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {

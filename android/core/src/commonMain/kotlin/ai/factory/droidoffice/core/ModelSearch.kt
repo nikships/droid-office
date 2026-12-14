@@ -1,13 +1,7 @@
 package ai.factory.droidoffice.core
-
 object ModelSearch {
-    fun visible(models: List<Model>, hidden: Set<String>, hideNative: Boolean = false): List<Model> =
-        models.filterNot { (hideNative && !it.custom) || it.id in hidden }
-
-    data class Model(
-        val id: String, val name: String, val custom: Boolean = false, val legacy: Boolean = false,
-        val provider: String? = null, val cost: Double? = null, val tags: List<String> = emptyList(),
-    ) {
+    fun visible(models: List<Model>, hidden: Set<String>, hideNative: Boolean = false): List<Model> = models.filterNot { (hideNative && !it.custom) || it.id in hidden }
+    data class Model(val id: String, val name: String, val custom: Boolean = false, val legacy: Boolean = false, val provider: String? = null, val cost: Double? = null, val tags: List<String> = emptyList()) {
         val gateway: String? get() = if (custom) gateway(id) else null
         val group: String get() = gateway ?: if (legacy) "Legacy" else providerLabel(provider)
         val scope: String get() = if (custom) "Yours" else group
@@ -17,10 +11,8 @@ object ModelSearch {
             return clean.replace(Regex("^${Regex.escape(prefix)}[\\w.-]*:\\s*", RegexOption.IGNORE_CASE), "")
         }
     }
-
     data class Section(val key: String, val label: String, val models: List<Model>, val flat: Boolean = false)
     data class Scope(val name: String, val count: Int)
-
     private val deprecatedRe = Regex("""\s*\[Deprecated]\s*$""", RegexOption.IGNORE_CASE)
     private val droidProxyRe = Regex("""^DroidProxy:\s*""", RegexOption.IGNORE_CASE)
     private val gatewayRe = Regex("""^custom:([^:]+):""")
@@ -28,23 +20,18 @@ object ModelSearch {
     private val notLetterOrDigit = Regex("""[^\p{L}\p{N}]+""")
     private val whitespace = Regex("""\s+""")
     private val badCustomIdRe = Regex("""[\s\p{Cc}\p{Cf}]""")
-
     fun gateway(id: String): String {
         val seg = gatewayRe.find(id)?.groupValues?.get(1) ?: return "Your models"
         return when { seg.startsWith("droidproxy", true) -> "DroidProxy"; seg.equals("openrouter", true) -> "OpenRouter"; else -> seg.replace(trailingNumRe, "").replaceFirstChar { it.titlecase() } }
     }
-
     fun providerLabel(key: String?): String = when (key?.lowercase()) {
         "anthropic" -> "Anthropic"; "openai" -> "OpenAI"; "google" -> "Google"; "xai" -> "xAI"
         null, "", "factory" -> "Other"; else -> key.replaceFirstChar { it.titlecase() }
     }
-
     fun scopes(models: List<Model>): List<Scope> = models.groupingBy { it.scope }.eachCount()
         .map { Scope(it.key, it.value) }.sortedBy { when (it.name) { "Yours" -> -1; "Other" -> 1; "Legacy", "Not listed" -> 2; else -> 0 } }
-
     fun squash(text: String) = text.lowercase().replace(notLetterOrDigit, "")
     private fun words(query: String) = query.lowercase().split(whitespace).filter { it.isNotEmpty() }
-
     fun score(model: Model, query: String): Int {
         val want = words(query).ifEmpty { return 1 }
         val name = model.title.lowercase()
@@ -62,7 +49,6 @@ object ModelSearch {
         }
         return total + if (name == query.trim().lowercase()) 20 else 0
     }
-
     fun sections(models: List<Model>, query: String, scope: String, recents: List<String>): List<Section> {
         val pool = if (scope.isEmpty()) models else models.filter { it.scope == scope }
         if (query.isNotBlank()) {
@@ -74,7 +60,6 @@ object ModelSearch {
         val yours = grouped.filter { it.models.first().custom }.sortedByDescending { it.models.size }
         return (if (recent.isEmpty()) emptyList() else listOf(Section("recent", "Recent", recent))) + yours + grouped.filterNot { it.models.first().custom }
     }
-
     fun highlights(text: String, query: String): List<Pair<Int, Int>> {
         val lower = text.lowercase()
         val out = mutableListOf<Pair<Int, Int>>()
@@ -84,7 +69,6 @@ object ModelSearch {
         }
         return out
     }
-
     fun recent(recents: List<String>, id: String) = (listOf(id) + recents.filter { it != id }).take(4)
     fun customId(text: String) = text.isNotEmpty() && text.length <= 256 && !badCustomIdRe.containsMatchIn(text)
     fun multiplier(cost: Double): String = "×" + formatDecimals(cost, 3).trimEnd('0').trimEnd('.')

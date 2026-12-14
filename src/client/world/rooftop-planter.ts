@@ -11,9 +11,7 @@ export function buildRoofPlanters(colliders: Collider[]): THREE.Group {
   const { width, depth, basinHeight } = ROOF_PLANTER;
   for (const [index, p] of ROOF_PLANTERS.entries()) {
     const mount = new THREE.Group();
-    mount.name = `rooftop-planter-${index}`;
-    mount.position.set(p.x, 0, p.z);
-    mount.rotation.y = p.rotY;
+    void ((mount.name = `rooftop-planter-${index}`), mount.position.set(p.x, 0, p.z), (mount.rotation.y = p.rotY));
     mount.add(box(width, basinHeight, depth, toon('#8c9087'), 0, basinHeight / 2, 0), box(width - 0.16, 0.025, depth - 0.16, toon('#28261d'), 0, basinHeight, 0));
     for (const x of [-0.8, -0.4, 0, 0.4, 0.8]) mount.add(mesh(new THREE.ConeGeometry(0.18, 0.65, 5), toon('#738659'), x, basinHeight + 0.32, 0));
     group.add(mount);
@@ -44,9 +42,6 @@ export function installRoofPlanters(source: THREE.Object3D, root: THREE.Object3D
     if (['PlanterSage', 'PlanterEvergreen', 'PlanterSeedheads'].includes(s.name)) m.userData.outlineParameters = { visible: false };
     cache.set(s, m);
   }
-  for (const mount of mounts) {
-    mount.clear();
-    mount.add(restyle(source.clone(true), (s) => cache.get(s)!, cache));
-  }
+  for (const mount of mounts) void (mount.clear(), mount.add(restyle(source.clone(true), (s) => cache.get(s)!, cache)));
   return true;
 }

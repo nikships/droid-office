@@ -1,6 +1,5 @@
 import { h } from './dom';
 import { MODEL_BRANDS, type ModelBrand, type ModelIdentity, modelBrand, providerBrand } from './model-brand';
-
 function logo(brand: ModelBrand | undefined): HTMLElement {
   if (!brand) return h('span.ai-logo.fallback', { 'aria-hidden': 'true' }, '◇');
   const mark: { file: string; mono?: boolean; tile?: boolean } = MODEL_BRANDS[brand];

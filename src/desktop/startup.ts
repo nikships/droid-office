@@ -6,12 +6,10 @@ import path from 'node:path';
 import { app, dialog } from 'electron';
 import { checkRequirements, type Machine } from './requirements.js';
 import { formatStartupFailure, nativeModuleFailure, type StartupFailure } from './startup-failure.js';
-
 const require = createRequire(import.meta.url);
 export const PRESENTER_MODULE = path.join('native', 'presenter', 'build', 'Release', 'presenter.node');
 export const requirePresenter = (appPath: string) => require(path.join(appPath, PRESENTER_MODULE)) as Record<string, unknown>;
 export const isStartupCheck = (argv: readonly string[] = process.argv) => argv.includes('--startup-check');
-
 const readMachine = (): Machine => ({ platform: process.platform, arch: process.arch, release: os.release() });
 const chipBrand = () => {
   try {
@@ -20,21 +18,17 @@ const chipBrand = () => {
     return undefined;
   }
 };
-
 export class StartupAborted extends Error {
   constructor(readonly failure: StartupFailure) {
     super(`startup failed: ${failure.kind}`);
   }
 }
-
 export function logStartupFailure(failure: StartupFailure): void {
   try {
     const logs = app.getPath('logs');
-    mkdirSync(logs, { recursive: true });
-    appendFileSync(path.join(logs, 'startup.log'), `${new Date().toISOString()} [${failure.kind}] ${formatStartupFailure(failure)}\n\n`);
+    void (mkdirSync(logs, { recursive: true }), appendFileSync(path.join(logs, 'startup.log'), `${new Date().toISOString()} [${failure.kind}] ${formatStartupFailure(failure)}\n\n`));
   } catch {}
 }
-
 export function failStartup(failure: StartupFailure): never {
   const text = formatStartupFailure(failure);
   logStartupFailure(failure);
@@ -43,12 +37,10 @@ export function failStartup(failure: StartupFailure): never {
   app.exit(1);
   throw new StartupAborted(failure);
 }
-
 export function enforceRequirements(machine: Machine = readMachine()): void {
   const failure = checkRequirements(machine);
   if (failure) failStartup(failure);
 }
-
 export function loadNative<T>(load: () => T): T {
   try {
     return load();
@@ -56,7 +48,6 @@ export function loadNative<T>(load: () => T): T {
     return failStartup(nativeModuleFailure(err));
   }
 }
-
 export function runStartupCheck(): void {
   const machine = readMachine();
   const presenter = loadNative(() => {
@@ -64,6 +55,5 @@ export function runStartupCheck(): void {
     if (typeof exports.probe !== 'function') throw new Error('the presenter module has no probe()');
     return { exports: Object.keys(exports).sort(), probe: (exports.probe as () => unknown)() };
   });
-  process.stdout.write(`startup-check ok: ${JSON.stringify({ chip: chipBrand() ?? null, arch: machine.arch, darwin: machine.release, electron: process.versions.electron, presenter })}\n`);
-  app.exit(0);
+  void (process.stdout.write(`startup-check ok: ${JSON.stringify({ chip: chipBrand() ?? null, arch: machine.arch, darwin: machine.release, electron: process.versions.electron, presenter })}\n`), app.exit(0));
 }

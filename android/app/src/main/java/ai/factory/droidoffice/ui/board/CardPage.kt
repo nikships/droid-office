@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import android.content.*
@@ -12,7 +11,6 @@ import android.webkit.*
 import androidx.compose.runtime.*
 import androidx.webkit.*
 import java.io.ByteArrayInputStream
-
 interface CardFiles {
     fun card(cap: String, path: String): WbFetched?
     fun picture(hash: String): WbFetched?

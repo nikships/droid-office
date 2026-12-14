@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.OfficeConnection
 import ai.factory.droidoffice.ui.theme.Palette
@@ -41,7 +40,6 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
-
 internal const val BOARD_SCHEME = "office-board"
 private const val PAGE = "$BOARD_SCHEME://${WbPage.HOST}/assets/whiteboard/index.html"
 private const val BRIDGE = "OfficeBridge"

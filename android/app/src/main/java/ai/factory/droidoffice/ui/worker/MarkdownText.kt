@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -28,7 +27,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import kotlinx.coroutines.*
-
 private const val COPY_FEEDBACK_MS = 2_000L
 @Composable internal fun MarkdownText(source: String, modifier: Modifier = Modifier, compact: Boolean = false, surface: Color = ThreadPalette.Bg, breaks: Boolean = false, streaming: Boolean = false, onOpenPath: ((WorkspacePaths.Ref) -> Unit)? = null, rich: Boolean = false, revealBeat: Int? = null) {
     val paths = onOpenPath != null
@@ -243,8 +241,7 @@ private const val COPY_FEEDBACK_MS = 2_000L
                 node.label?.let { Text(it.uppercase(), style = LocalOfficeType.current.eyebrow.copy(color = ThreadPalette.TextSecondary)) }
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     node.value?.let { Text(it, style = LocalOfficeType.current.monoBody.copy(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = ThreadPalette.Text)) }
-                    node.trend?.let { t ->
-                        val (arrow, c) = when (t) {
+                    node.trend?.let { t -> val (arrow, c) = when (t) {
                             JsonWidget.Trend.Up -> "↑" to ThreadPalette.Success
                             JsonWidget.Trend.Down -> "↓" to ThreadPalette.Danger
                             JsonWidget.Trend.Flat -> "→" to ThreadPalette.TextSecondary
@@ -285,8 +282,7 @@ private const val COPY_FEEDBACK_MS = 2_000L
                 val w = size.width
                 val h = size.height
                 val span = node.max - node.min
-                val pts = node.points.mapIndexed { idx, v ->
-                    val x = if (node.points.size == 1) w / 2f else pad + (idx.toFloat() / (node.points.size - 1)) * (w - pad * 2f)
+                val pts = node.points.mapIndexed { idx, v -> val x = if (node.points.size == 1) w / 2f else pad + (idx.toFloat() / (node.points.size - 1)) * (w - pad * 2f)
                     val y = if (span == 0.0) h / 2f else (h - pad - ((v - node.min) / span).toFloat() * (h - pad * 2f))
                     Offset(x, y)
                 }
@@ -308,15 +304,13 @@ private const val COPY_FEEDBACK_MS = 2_000L
             val headColor = node.headerColor?.let(::resolveToneColor) ?: ThreadPalette.TextSecondary
             CodeScroll(ThreadPalette.SurfaceRaised) { scroll -> Column(scroll) {
                     Row(Modifier.background(ThreadPalette.SurfaceHigh)) {
-                        node.columns.forEach { col ->
-                            val wMod = Modifier.width((col.widthDp ?: 116).coerceIn(56, 260).dp).padding(horizontal = 8.dp, vertical = 6.dp)
+                        node.columns.forEach { col -> val wMod = Modifier.width((col.widthDp ?: 116).coerceIn(56, 260).dp).padding(horizontal = 8.dp, vertical = 6.dp)
                             Text(col.header.uppercase(), style = LocalOfficeType.current.eyebrow.copy(color = headColor), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = wMod)
                         }
                     }
                     node.rows.forEach { row -> Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
                         Row {
-                            node.columns.forEachIndexed { idx, col ->
-                                val wMod = Modifier.width((col.widthDp ?: 116).coerceIn(56, 260).dp).padding(horizontal = 8.dp, vertical = 6.dp)
+                            node.columns.forEachIndexed { idx, col -> val wMod = Modifier.width((col.widthDp ?: 116).coerceIn(56, 260).dp).padding(horizontal = 8.dp, vertical = 6.dp)
                                 Text(row.getOrElse(idx) { "" }, style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.Text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = wMod)
                             }
                         }
@@ -349,8 +343,7 @@ private const val COPY_FEEDBACK_MS = 2_000L
         }
         is JsonWidget.Node.Timeline -> {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                node.items.forEach { item ->
-                    val dot = when (item.status) {
+                node.items.forEach { item -> val dot = when (item.status) {
                         JsonWidget.TimelineStatus.Done -> ThreadPalette.Success
                         JsonWidget.TimelineStatus.Active -> ThreadPalette.Accent
                         JsonWidget.TimelineStatus.Error -> ThreadPalette.Danger

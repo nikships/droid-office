@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.*
@@ -35,7 +34,6 @@ import androidx.lifecycle.compose.*
 import kotlin.time.Clock
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonObject
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun BoardCardScreen(floorId: String, cardId: String, onBack: () -> Unit, onNavigateCard: ((String) -> Unit)? = null) {
     val graph = LocalGraph.current
@@ -315,8 +313,7 @@ fun BoardCardScreen(floorId: String, cardId: String, onBack: () -> Unit, onNavig
         val fresh = card.threads.filter { !it.resolved && board.threadChangedSince(it, since) }
         Canvas(
             Modifier.fillMaxSize().tagged(Tags.Board.IMAGE).semantics { contentDescription = "${card.title.ifBlank { "The card" }}, as the office renders it. Long-press to comment." }.pointerInput(card.id, bmpW, bmpH, viewW, viewH) {
-                    detectTransformGestures { centroid, pan, gestureZoom, _ ->
-                        val next = (zoom * gestureZoom).coerceIn(1f, MAX_ZOOM)
+                    detectTransformGestures { centroid, pan, gestureZoom, _ -> val next = (zoom * gestureZoom).coerceIn(1f, MAX_ZOOM)
                         val k = next / zoom
                         offset = clamp((offset - centroid) * k + centroid + pan, fit * next)
                         zoom = next

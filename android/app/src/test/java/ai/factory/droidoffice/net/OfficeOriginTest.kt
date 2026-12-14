@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.Probe
 import ai.factory.droidoffice.data.*
 import com.sun.net.httpserver.HttpServer
@@ -8,7 +7,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
-
 class OfficeOriginTest {
     @Test fun appleEnrollmentSelectsOneHttpsOriginOrSimulatorLoopbackOnly() {
         val https = "https://my-office.example:8443"

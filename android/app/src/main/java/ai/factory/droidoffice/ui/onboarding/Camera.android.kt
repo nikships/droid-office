@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.onboarding
-
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,7 +19,6 @@ import com.google.mlkit.vision.barcode.*
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
-
 @Composable internal fun rememberCameraAccess(): CameraAccess {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }

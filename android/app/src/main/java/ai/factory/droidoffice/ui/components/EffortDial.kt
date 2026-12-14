@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -11,7 +10,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import kotlin.math.*
-
 @Composable fun EffortDialMark(effort: Effort, modifier: Modifier = Modifier, height: Dp = 11.dp) {
     val color = Color(EffortDial.colors.getValue(effort))
     val sweep = 180f * EffortDial.fraction(effort)

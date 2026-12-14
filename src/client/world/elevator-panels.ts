@@ -4,9 +4,6 @@ export function installElevatorPanels(source: THREE.Object3D, elevator: THREE.Ob
   const pairs = ['Left', 'Right'].map((s) => ({ mount: elevator.getObjectByName(`elevator-panel-${s.toLowerCase()}`), part: source.getObjectByName(`ElevatorPanel${s}`) }));
   if (pairs.some((p) => !p.mount || !p.part)) return false;
   const cache = new Map<THREE.Material, THREE.Material>();
-  for (const { mount, part } of pairs) {
-    mount!.clear();
-    mount!.add(restyle(part!.clone(true), (m) => toon(m.color, m.name === 'LiftSeal' ? {} : { finish: 'metal' }), cache));
-  }
+  for (const { mount, part } of pairs) void (mount!.clear(), mount!.add(restyle(part!.clone(true), (m) => toon(m.color, m.name === 'LiftSeal' ? {} : { finish: 'metal' }), cache)));
   return true;
 }

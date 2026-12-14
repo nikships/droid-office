@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui
-
 import ai.factory.droidoffice.AppGraph
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.notify.Banner
@@ -34,7 +33,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.*
-
 sealed interface Incoming {
     data class Link(val raw: String) : Incoming
     data class Deep(val link: DeepLink) : Incoming
@@ -159,9 +157,7 @@ class Nav(private val stack: NavBackStack<NavKey>) {
     LaunchedEffect(Unit) { graph.alerts.banners.collect { banner = it; launch { delay(6_000); if (banner == it) banner = null } } }
     val systemHaptics = LocalHapticFeedback.current
     val haptics = remember(snapshot.settings.haptics, systemHaptics) {
-        if (snapshot.settings.haptics) systemHaptics else object : HapticFeedback {
-            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
-        }
+        if (snapshot.settings.haptics) systemHaptics else object : HapticFeedback { override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit }
     }
     CompositionLocalProvider(LocalGraph provides graph, LocalSnackbar provides snackbar, LocalSnackbarLift provides snackbarLift, LocalHapticFeedback provides haptics, LocalOpenUpdates provides { showUpdate = true }) {
         Box(Modifier.fillMaxSize().background(Palette.Bg)) {

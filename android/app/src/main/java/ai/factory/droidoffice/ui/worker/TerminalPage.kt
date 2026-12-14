@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import android.content.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
-
 internal const val TERMINAL_UNAVAILABLE = "Could not open the terminal. Check for an Android System WebView update."
 @Composable internal fun rememberTerminalPage(onMessage: (TerminalPage, PageMsg) -> Unit, onGone: (TerminalPage) -> Unit): TerminalPage { val context = LocalContext.current; return remember(context) { AndroidTerminalPage(context, onMessage, onGone) } }
 private class AndroidTerminalPage(context: Context, onMessage: (TerminalPage, PageMsg) -> Unit, onGone: (TerminalPage) -> Unit) : TerminalPage(onMessage, onGone) {

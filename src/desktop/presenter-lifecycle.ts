@@ -10,7 +10,6 @@ export class PresenterTimers {
   has(name: string) {
     return this.active.has(name);
   }
-
   after(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}) {
     this.clear(name);
     if (this.stopped) return;
@@ -21,7 +20,6 @@ export class PresenterTimers {
     if (options.unref) timer.unref();
     this.active.set(name, timer);
   }
-
   every(name: string, ms: number, fn: () => void, options: { unref?: boolean } = {}) {
     this.clear(name);
     if (this.stopped) return () => {};
@@ -29,20 +27,18 @@ export class PresenterTimers {
       if (!this.stopped) fn();
     }, ms);
     if (options.unref) timer.unref();
-    this.active.set(name, timer);
-    return () => {
-      if (this.active.get(name) === timer) this.clear(name);
-    };
+    return (
+      this.active.set(name, timer),
+      () => {
+        if (this.active.get(name) === timer) this.clear(name);
+      }
+    );
   }
-
   clear(name: string) {
     const timer = this.active.get(name);
     if (!timer) return;
-    clearTimeout(timer);
-    clearInterval(timer);
-    this.active.delete(name);
+    void (clearTimeout(timer), clearInterval(timer), this.active.delete(name));
   }
-
   stop() {
     this.stopped = true;
     for (const name of [...this.active.keys()]) this.clear(name);

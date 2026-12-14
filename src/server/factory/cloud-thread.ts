@@ -5,7 +5,6 @@ import type { ThreadEntry } from '../../shared/worker-thread.js';
 import type { ThreadPage } from '../worker-thread.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { CloudStreamMessages } from './cloud-stream-messages.js';
-
 const PAGE_SIZE = 500;
 const RESPONSE_BYTES = 900_000;
 const FIRST_PAGE = 100;
@@ -14,7 +13,6 @@ const SESSIONS = 8;
 const MESSAGES_MAX = 1500;
 const HISTORY_MAX = 3000;
 const WALK_PAGES = 35;
-
 export type CloudThreadSource = { sessionId: string; createdAt: number; busy: boolean };
 export type CloudThreadOptions = { streaming?: (sessionId: string) => boolean; now?: () => number; busyEveryMs?: number; idleEveryMs?: number; waitMs?: number };
 type Held = {
@@ -29,11 +27,9 @@ type Held = {
   cap: number;
 };
 type Answer = { messages?: unknown[]; pagination?: { hasMore?: boolean; nextCursor?: string | null } };
-
 const unavailable = (error: string): ThreadPage => ({ entries: [], hasMore: false, error });
 const empty = (sessionId: string): ThreadPage => ({ sessionId, entries: [], hasMore: false, presentation: { version: THREAD_MODEL_VERSION, rows: [] } });
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
-
 export class CloudThreadReader {
   private sessions = new Map<string, Held>();
   private api: () => FactoryApi | undefined;
@@ -42,16 +38,9 @@ export class CloudThreadReader {
   private busyEveryMs: number;
   private idleEveryMs: number;
   private waitMs: number;
-
   constructor(api: () => FactoryApi | undefined, opts: CloudThreadOptions = {}) {
-    this.api = api;
-    this.opts = opts;
-    this.now = opts.now ?? Date.now;
-    this.busyEveryMs = opts.busyEveryMs ?? 2500;
-    this.idleEveryMs = opts.idleEveryMs ?? 15_000;
-    this.waitMs = opts.waitMs ?? 2500;
+    void ((this.api = api), (this.opts = opts), (this.now = opts.now ?? Date.now), (this.busyEveryMs = opts.busyEveryMs ?? 2500), (this.idleEveryMs = opts.idleEveryMs ?? 15_000), (this.waitMs = opts.waitMs ?? 2500));
   }
-
   async read(source: CloudThreadSource, before?: number): Promise<ThreadPage> {
     const { sessionId } = source;
     const api = this.api();
@@ -73,7 +62,6 @@ export class CloudThreadReader {
     }
     return { sessionId, ...this.page(held, source.busy, before) };
   }
-
   absorb(sessionId: string, raw: readonly unknown[]): void {
     const held = this.sessions.get(sessionId);
     if (!held?.messages.length) return;
@@ -81,23 +69,14 @@ export class CloudThreadReader {
     const known = new Set(held.messages.map((m) => m.id));
     if (page.some((m) => known.has(m.id))) void (this.merge(held, page), (held.readAt = this.now()));
   }
-
   streamSnapshot(sessionId: string, raw: readonly unknown[], hasOlderMessages = false): void {
     const held = this.hold(sessionId);
-    held.messages = this.live(held).snapshot(raw);
-    this.trimmed(held);
-    held.readAt = this.now();
-    held.history = hasOlderMessages && !held.older;
-    held.view = undefined;
+    void ((held.messages = this.live(held).snapshot(raw)), this.trimmed(held), (held.readAt = this.now()), (held.history = hasOlderMessages && !held.older), (held.view = undefined));
   }
-
   streamEvent(sessionId: string, notification: unknown): void {
     const held = this.hold(sessionId);
-    held.messages = this.live(held).event(notification);
-    this.trimmed(held);
-    held.view = undefined;
+    void ((held.messages = this.live(held).event(notification)), this.trimmed(held), (held.view = undefined));
   }
-
   private live = (held: Held) => (held.live ??= new CloudStreamMessages(held.messages, this.now, (older) => (older ? HISTORY_MAX : held.cap)));
   private trimmed = (held: Held) => {
     if (held.live?.takeTrimmed()) void ((held.older = undefined), (held.trimmed = true));
@@ -105,7 +84,6 @@ export class CloudThreadReader {
   messages = (sessionId: string): readonly FactoryMessage[] => this.sessions.get(sessionId)?.messages ?? [];
   clear = () => this.sessions.clear();
   forget = (sessionId: string) => void this.sessions.delete(sessionId);
-
   private hold(sessionId: string): Held {
     let held = this.sessions.get(sessionId);
     if (held) this.sessions.delete(sessionId);
@@ -117,15 +95,12 @@ export class CloudThreadReader {
         this.sessions.delete(idle[0]);
       }
     }
-    this.sessions.set(sessionId, held);
-    return held;
+    return this.sessions.set(sessionId, held), held;
   }
-
   private async get(api: FactoryApi, sessionId: string, limit: number, cursor?: string) {
     const r = await api.get<Answer>(`/sessions/${encodeURIComponent(sessionId)}/messages`, { limit, ...(cursor ? { cursor } : {}) });
     return { messages: (Array.isArray(r?.messages) ? r.messages : []).map(messageOf).filter((m): m is FactoryMessage => !!m), next: r?.pagination?.hasMore && r.pagination.nextCursor ? r.pagination.nextCursor : undefined };
   }
-
   private refresh(api: FactoryApi, sessionId: string, held: Held): Promise<void> {
     held.refresh ??= (async () => {
       const first = !held.messages.length || held.history;
@@ -134,29 +109,24 @@ export class CloudThreadReader {
       if (!first && page.next && !page.messages.some((m) => known.has(m.id))) {
         const full = await this.get(api, sessionId, FIRST_PAGE);
         if (!held.live) void ((held.messages = []), (held.cap = MESSAGES_MAX));
-        held.older = full.next;
-        this.merge(held, full.messages);
+        void ((held.older = full.next), this.merge(held, full.messages));
       } else {
         if (first) held.older = page.next;
         this.merge(held, page.messages);
       }
-      held.readAt = this.now();
-      held.history = false;
+      void ((held.readAt = this.now()), (held.history = false));
     })().finally(() => (held.refresh = undefined));
     return held.refresh;
   }
-
   private async backfill(api: FactoryApi, sessionId: string, held: Held, before: number): Promise<void> {
     if (!held.messages.length || held.history) await this.refresh(api, sessionId, held);
     if (held.trimmed && !held.older && this.view(held, false).entries.filter((e) => e.seq < before).length < PAGE_SIZE) await this.findOlder(api, sessionId, held);
     for (let tries = 0; tries < 3 && held.older; tries++) {
       if (this.view(held, false).entries.filter((e) => e.seq < before).length >= PAGE_SIZE) return;
       const page = await this.get(api, sessionId, FIRST_PAGE, held.older);
-      held.older = page.next;
-      this.merge(held, page.messages, true);
+      void ((held.older = page.next), this.merge(held, page.messages, true));
     }
   }
-
   private async findOlder(api: FactoryApi, sessionId: string, held: Held): Promise<void> {
     const oldest = held.messages[0]?.id;
     let cursor: string | undefined;
@@ -168,7 +138,6 @@ export class CloudThreadReader {
     }
     held.trimmed = false;
   }
-
   private merge(held: Held, page: readonly FactoryMessage[], older = false): void {
     if (held.live) void ((held.messages = held.live.merge(page, older)), this.trimmed(held));
     else {
@@ -185,7 +154,6 @@ export class CloudThreadReader {
     }
     held.view = undefined;
   }
-
   private view(held: Held, busy: boolean): NonNullable<Held['view']> {
     if (held.view?.busy !== busy) {
       const entries = cloudEntries(held.messages);
@@ -193,7 +161,6 @@ export class CloudThreadReader {
     }
     return held.view;
   }
-
   private page(held: Held, busy: boolean, before = Infinity): Omit<ThreadPage, 'sessionId'> {
     const view = this.view(held, before === Infinity && busy);
     const candidates = view.entries.filter((e) => e.seq < before);

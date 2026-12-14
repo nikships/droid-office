@@ -5,7 +5,6 @@ import { GUEST_CLOSE_DISABLED, GUEST_CLOSE_ENDED, type GuestAuditAction, type Gu
 import { GUEST_REFUSED, guestAdmit, guestSeesWorker, repoFloors, type GuestAdmitted, type GuestWorld } from '../../shared/guest-policy.js';
 import type { ClientMsg, WorkerInfo } from '../../shared/protocol.js';
 import type { Client, SendTo } from './client.js';
-
 export function guestWorld(floors: Map<string, Floor>): GuestWorld {
   const find = (workerId: string) => {
     for (const f of floors.values()) {
@@ -31,20 +30,10 @@ export function guestWorld(floors: Map<string, Floor>): GuestWorld {
     },
   };
 }
-
 export const guestName = (grant: Pick<GuestGrant, 'label'>): string => `${grant.label} (guest)`;
-
-interface GuestGateContext {
-  floors: Map<string, Floor>;
-  guestLinks: Pick<GuestLinks, 'check'>;
-  guestAudit: Pick<GuestAudit, 'record' | 'tty'>;
-  sendTo: SendTo;
-  workerInfo(workerId: string): WorkerInfo | undefined;
-}
-
+type GuestGateContext = { floors: Map<string, Floor>; guestLinks: Pick<GuestLinks, 'check'>; guestAudit: Pick<GuestAudit, 'record' | 'tty'>; sendTo: SendTo; workerInfo(workerId: string): WorkerInfo | undefined };
 const clip = (s: unknown, n = 160): string => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 const DENY = /^\s*(no\b|deny|reject|cancel|don['’]?t|skip|abort)/i;
-
 export function guestAuditDetail(msg: ClientMsg, worker: Pick<WorkerInfo, 'ask'> | undefined): { action?: GuestAuditAction; detail?: string } {
   switch (msg.t) {
     case 'worker.prompt':
@@ -114,7 +103,6 @@ export function guestAuditDetail(msg: ClientMsg, worker: Pick<WorkerInfo, 'ask'>
       return {};
   }
 }
-
 export function createGuestGate({ floors, guestLinks, guestAudit, sendTo, workerInfo }: GuestGateContext) {
   const world = guestWorld(floors);
   const targetOf = (admitted: GuestAdmitted): GuestAuditTarget => {
@@ -131,15 +119,11 @@ export function createGuestGate({ floors, guestLinks, guestAudit, sendTo, worker
     sees(c: Client, workerId: string): boolean {
       if (!c.guest) return true;
       const floorId = world.floorOf(workerId);
-      if (!floorId) return c.guest.session.scope === 'office';
-      return world.isOpen(floorId) && guestSeesWorker(c.guest, workerId, floorId, world.reposOf(workerId), world.kindOf(workerId));
+      return !floorId ? c.guest.session.scope === 'office' : world.isOpen(floorId) && guestSeesWorker(c.guest, workerId, floorId, world.reposOf(workerId), world.kindOf(workerId));
     },
     admit(c: Client & { guest: GuestGrant }, msg: ClientMsg): GuestAdmitted | undefined {
       const ended = guestLinks.check(c.guest.linkId);
-      if (ended) {
-        c.ws.close(ended === 'disabled' ? GUEST_CLOSE_DISABLED : GUEST_CLOSE_ENDED, ended);
-        return undefined;
-      }
+      if (ended) return c.ws.close(ended === 'disabled' ? GUEST_CLOSE_DISABLED : GUEST_CLOSE_ENDED, ended), undefined;
       const admitted = guestAdmit(c.guest, msg, c.floor, world);
       if (!admitted) {
         const requestId = typeof msg?.requestId === 'string' ? msg.requestId.slice(0, 64) : '';

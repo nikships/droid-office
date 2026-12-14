@@ -1,11 +1,9 @@
 package ai.factory.droidoffice.update
-
 import android.content.pm.PackageInstaller
 import ai.factory.droidoffice.core.InstallOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class PackageSessionInstallerTest {
     @Test fun mapsPendingUserActionWithAndWithoutIntent() { val action = "confirm-intent"; assertEquals(InstallOutcome.PendingUserAction(action), mapInstallStatus(PackageInstaller.STATUS_PENDING_USER_ACTION, action)); assertTrue(mapInstallStatus(PackageInstaller.STATUS_PENDING_USER_ACTION, null) is InstallOutcome.Failed) }
     @Test fun mapsSuccessAbortedAndFailures() {

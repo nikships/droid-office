@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme
-
 import ai.factory.droidoffice.R
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
@@ -9,7 +8,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
-
 typealias DrawableId = Int
 internal const val reducedMotionNote = "Held still because Android animations are off."
 @Composable internal fun officePainter(@DrawableRes id: DrawableId) = painterResource(id)

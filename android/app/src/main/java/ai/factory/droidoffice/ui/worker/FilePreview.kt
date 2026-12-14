@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 @Stable class FilePreview internal constructor(private val show: (WorkspacePaths.Ref) -> Unit) {
     fun openFilePreview(path: String, line: Int? = null, endLine: Int? = null) {
         val clean = path.trim().replace('\\', '/').removePrefix("./")
@@ -51,8 +49,7 @@ private fun FilePreviewSheet(w: WorkerInfo, floor: String?, ref: WorkspacePaths.
     LaunchedEffect(ref) {
         state = FileState.Loading
         state = connection.threadFile(floor, w.id, ref.path).fold(
-            onSuccess = { (code, body) ->
-                val json = runCatching { OfficeJson.parseToJsonElement(body) }.getOrNull()
+            onSuccess = { (code, body) -> val json = runCatching { OfficeJson.parseToJsonElement(body) }.getOrNull()
                 val parsed = WorkspacePaths.preview(json, ref.path)
                 when {
                     code == 404 && json == null -> FileState.Failed("Update Droid Office on your computer to preview files here.")
@@ -121,8 +118,7 @@ private fun FilePreviewSheet(w: WorkerInfo, floor: String?, ref: WorkspacePaths.
             modifier = Modifier.fillMaxWidth().background(Palette.Info.copy(alpha = 0.08f)).padding(horizontal = 16.dp, vertical = 8.dp).tagged(Tags.Worker.THREAD_FILE_STATUS),
         )
         LazyColumn(Modifier.weight(1f).fillMaxWidth().tagged(Tags.Worker.THREAD_FILE_LINES), state = list) {
-            itemsIndexed(p.lines, key = { i, _ -> i }) { i, line ->
-                val n = i + 1
+            itemsIndexed(p.lines, key = { i, _ -> i }) { i, line -> val n = i + 1
                 val marked = when {
                     start == null -> false
                     start > p.lines.size -> n == p.lines.size

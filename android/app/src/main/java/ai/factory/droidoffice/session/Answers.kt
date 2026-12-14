@@ -1,8 +1,6 @@
 package ai.factory.droidoffice.session
-
 import ai.factory.droidoffice.core.*
 import kotlin.uuid.Uuid
-
 enum class Answered { Sent, Changed, Unreachable, NeedsThread, Unconfirmed, Refused }
 class Answers(private val connection: OfficeConnection) {
     fun current(workerId: String): Menu? { val w = connection.data.value.worker(workerId)?.takeIf { it.state == WorkerStatus.NeedsInput && !it.isShell } ?: return null; return Asks.menu(w, connection.screens.value[workerId]) }

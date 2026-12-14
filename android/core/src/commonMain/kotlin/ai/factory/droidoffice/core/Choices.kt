@@ -1,11 +1,8 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
-
 @Serializable data class Choice(val number: Int, val label: String, val description: String? = null, val selected: Boolean? = null)
 @Serializable data class Menu(val question: String?, val choices: List<Choice>, val pointer: Int?, val freeText: Boolean = false, val multiSelect: Boolean = false, val review: List<String>? = null)
-
 object Choices {
     private val OPTION = Regex("""^([>❯›▸▶→●◉]\s*)?([1-9])[.)]\s+(\S.*)$""")
     private val CHECKBOX = Regex("""^\[([ xX✓✔])]\s*(.*)$""")
@@ -22,11 +19,9 @@ object Choices {
     private const val MAX_TRAILING = 6
     private const val MAX_GAP = 2
     private const val QUESTION_REACH = 48
-
     private fun questionBoundary(line: String) = line.isBlank() || OPTION.matches(line) || QUESTION_BOUNDARY.containsMatchIn(line) || line.none(Char::isLetter)
     private fun indent(raw: String) = raw.trimStart(*EDGE).let { it.length - it.trimStart(' ', '\u00A0').length }
     fun read(screen: ScreenState): Menu? = read(screen.lines.map { row -> row.joinToString("") { it.text } })
-
     fun read(lines: List<String>): Menu? {
         val clean = lines.map { it.trim(*BORDERS) }
         val lastContent = clean.indexOfLast { it.isNotBlank() }.takeIf { it >= 0 } ?: return null
@@ -53,8 +48,7 @@ object Choices {
         }
         if (expect != 0 || found.size < 2) return null
         found.reverse()
-        val choices = found.mapIndexed { k, (row, m) ->
-            val end = if (k + 1 < found.size) found[k + 1].first else lines.size
+        val choices = found.mapIndexed { k, (row, m) -> val end = if (k + 1 < found.size) found[k + 1].first else lines.size
             val optIndent = indent(lines[row]) + m.groupValues[1].length
             val desc = (row + 1 until end).asSequence().takeWhile { clean[it].isNotBlank() && !FREE_TEXT.containsMatchIn(clean[it]) && indent(lines[it]) > optIndent }.map { clean[it] }.joinToString(" ")
             val label = m.groupValues[3].trim()
@@ -73,7 +67,6 @@ object Choices {
         val freeText = clean.drop(last + 1).any { FREE_TEXT.containsMatchIn(it) || TEXT_ROW.containsMatchIn(it) || (multiSelect && ACTION_ROW.matches(it)) }
         return Menu(question, choices, pointer, freeText, multiSelect)
     }
-
     fun keys(menu: Menu, choice: Choice): String {
         require(!menu.multiSelect) { "A checkbox menu requires the complete desired selection" }
         val at = menu.pointer ?: return choice.number.toString()
@@ -81,20 +74,16 @@ object Choices {
         val delta = target - at
         return (if (delta < 0) Keys.UP else Keys.DOWN).repeat(abs(delta)) + Keys.ENTER
     }
-
     fun takesText(menu: Menu): Boolean = menu.freeText || menu.choices.any { OTHER.containsMatchIn(it.label) }
-
     fun textKeys(menu: Menu, text: String): String? {
         if (menu.multiSelect) return null
         val line = text.replace(Regex("""[\r\n]+"""), " ").trim().ifEmpty { return null }
         menu.choices.firstOrNull { OTHER.containsMatchIn(it.label) }?.let { return keys(menu, it) + line + Keys.ENTER }
         return if (menu.freeText) Keys.DOWN.repeat(menu.choices.size - (menu.pointer ?: 0)) + line + Keys.ENTER else null
     }
-
     fun toTextRow(menu: Menu): String? = if (menu.freeText && !menu.multiSelect) Keys.DOWN.repeat(menu.choices.size - (menu.pointer ?: 0)) else null
     fun onTextRow(lines: List<String>): Boolean = lines.filter { it.isNotBlank() }.takeLast(MAX_TRAILING).any { TEXT_ROW.containsMatchIn(it) }
     fun onTextRow(screen: ScreenState): Boolean = onTextRow(screen.lines.map { row -> row.joinToString("") { it.text } })
-    fun same(a: Menu?, b: Menu?): Boolean =
-        a != null && b != null && a.question == b.question && a.multiSelect == b.multiSelect && a.freeText == b.freeText && a.review == b.review &&
+    fun same(a: Menu?, b: Menu?): Boolean = a != null && b != null && a.question == b.question && a.multiSelect == b.multiSelect && a.freeText == b.freeText && a.review == b.review &&
             a.choices.map { Triple(it.number, it.label, it.description) } == b.choices.map { Triple(it.number, it.label, it.description) }
 }

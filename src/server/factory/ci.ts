@@ -20,13 +20,11 @@ import {
 } from '../../shared/factory-ci.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { HttpError, SliceFeature, badRequest, str, type FactoryRoute, type FeatureHost } from './feature.js';
-
 export const REPOSITORIES_TTL_MS = 10 * 60_000;
 export const AFTER_EDIT_MS = 3 * 60_000;
 const SCAN_TTL_MS = 30 * 60_000;
 const EDIT_TIMEOUT_MS = 60_000;
 type ScanAnswer = Awaited<ReturnType<FactoryApi['ciScan']>> & { cacheTtlMs?: number };
-
 export class CiFeature extends SliceFeature<'ci'> {
   readonly interval = 5 * 60_000;
   readonly fastInterval = 60_000;
@@ -34,7 +32,6 @@ export class CiFeature extends SliceFeature<'ci'> {
   private scanDue = 0;
   private editedAt = 0;
   private repositories?: { at: number; items: CiRepository[]; owner: string };
-
   readonly routes: readonly FactoryRoute[] = [
     {
       method: 'GET',
@@ -49,18 +46,13 @@ export class CiFeature extends SliceFeature<'ci'> {
           .map(ciRepositoryOf)
           .filter((x): x is CiRepository => !!x)
           .sort((a, b) => a.fullName.localeCompare(b.fullName));
-        this.repositories = { at: now, items, owner };
-        return { repositories: items, fetchedAt: now };
+        return (this.repositories = { at: now, items, owner }), { repositories: items, fetchedAt: now };
       },
     },
     {
       method: 'POST',
       path: '/rescan',
-      handle: async ({ api }) => {
-        this.applyScan(await api.get<ScanAnswer>('/automations/ci/scan', { forceRefresh: true }));
-        this.set({ fetchedAt: this.now() });
-        return { workflows: this.slice.workflows.length, scannedAt: this.slice.scannedAt };
-      },
+      handle: async ({ api }) => (this.applyScan(await api.get<ScanAnswer>('/automations/ci/scan', { forceRefresh: true })), this.set({ fetchedAt: this.now() }), { workflows: this.slice.workflows.length, scannedAt: this.slice.scannedAt }),
     },
     {
       method: 'POST',
@@ -78,26 +70,22 @@ export class CiFeature extends SliceFeature<'ci'> {
         } catch (err) {
           throw new HttpError(422, (err as Error).message);
         }
-        this.editedAt = this.now();
-        this.host.pollSoon();
+        void ((this.editedAt = this.now()), this.host.pollSoon());
         const verb = req.action === 'create' ? 'add' : req.action === 'edit' ? 'change' : 'remove';
         if (result.prUrl) this.host.toast(`🤖 ${by} opened a PR to ${verb} ${path.split('/').pop()} in ${req.repo}`);
         return result;
       },
     },
   ];
-
   constructor(host: FeatureHost, now: () => number = Date.now) {
     super('ci', host, emptyCi);
     this.now = now;
   }
   busy = (): boolean => this.editedAt > 0 && this.now() - this.editedAt < AFTER_EDIT_MS;
   reset() {
-    this.scanDue = this.editedAt = 0;
-    this.repositories = undefined;
+    void ((this.scanDue = this.editedAt = 0), (this.repositories = undefined));
     super.reset();
   }
-
   async poll(api: FactoryApi): Promise<void> {
     const now = this.now();
     const scanning = now >= this.scanDue;
@@ -128,7 +116,6 @@ export class CiFeature extends SliceFeature<'ci'> {
         .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
     this.set(patch);
   }
-
   private applyScan(scan: ScanAnswer, patch?: Partial<FactoryCiState>) {
     const workflows = (Array.isArray(scan?.workflows) ? scan.workflows : []).map(workflowOf).filter((w): w is FactoryCiWorkflow => !!w);
     const ttl = typeof scan?.cacheTtlMs === 'number' && scan.cacheTtlMs > 0 ? scan.cacheTtlMs : SCAN_TTL_MS;
@@ -139,7 +126,6 @@ export class CiFeature extends SliceFeature<'ci'> {
     if (!patch) this.set(into);
   }
 }
-
 export function editRequestOf(body: unknown): CiEditRequest {
   const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const req: CiEditRequest = { action: str(b.action, 10) as CiEditRequest['action'], repo: str(b.repo, 200) };

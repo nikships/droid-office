@@ -1,10 +1,5 @@
 import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
-
-export interface Point {
-  x: number;
-  y: number;
-}
-
+export type Point = { x: number; y: number };
 export function retainedRows(core: GhosttyCore) {
   const history = core.getScrollbackCount(),
     cols = core.getCols(),
@@ -36,11 +31,5 @@ export function retainedRows(core: GhosttyCore) {
     for (let y = start; y <= end; y++) text += rowText(y, y === end, links ? cells : undefined);
     return { text, cells, start, end };
   };
-  return {
-    cols,
-    length,
-    cell,
-    logical,
-    getLine: (row: number) => (row < 0 || row >= length ? undefined : { isWrapped: !!meta(row)?.continuesPrevious, translateToString: (trim = false) => rowText(row, trim, undefined, true) }),
-  };
+  return { cols, length, cell, logical, getLine: (row: number) => (row < 0 || row >= length ? undefined : { isWrapped: !!meta(row)?.continuesPrevious, translateToString: (trim = false) => rowText(row, trim, undefined, true) }) };
 }

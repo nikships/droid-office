@@ -1,38 +1,25 @@
 @import url('https://fonts.googleapis.com/css2?family=Geist+Mono:ital,wght@0,100..900;1,100..900&family=Geist:ital,wght@0,100..900;1,100..900&display=swap');
 @import 'tailwindcss';
-
 @theme {
-  --color-bg-void: var(--bg-void);
-  --color-bg-panel: var(--bg-panel);
-  --color-bg-raised: var(--bg-raised);
-  --color-line-faint: var(--line-faint);
-  --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
-  --color-text: var(--text);
-  --color-text-dim: var(--text-dim);
-  --color-text-faint: var(--text-faint);
-  --color-accent: var(--accent);
-  --color-accent-bright: var(--accent-bright);
-  --font-heading: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-  --font-body: Geist, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+--color-bg-void: var(--bg-void);
+--color-bg-panel: var(--bg-panel);
+--color-bg-raised: var(--bg-raised);
+--color-line-faint: var(--line-faint);
+--color-line: var(--line);
+--color-line-strong: var(--line-strong);
+--color-text: var(--text);
+--color-text-dim: var(--text-dim);
+--color-text-faint: var(--text-faint);
+--color-accent: var(--accent);
+--color-accent-bright: var(--accent-bright);
+--font-heading: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+--font-body: Geist, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
 }
-
 @layer base {
-  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--color-gray-200, currentcolor); }
-  button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
-  body { font-family: var(--font-body, inherit); }
-  h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading, var(--font-body, inherit)); }
+*, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--color-gray-200, currentcolor); }
+button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
+body { font-family: var(--font-body, inherit); }
+h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading, var(--font-body, inherit)); }
 }
-
-:root, :root[data-brand='factory'] {
-  --bg-void: #020202; --bg-panel: #0a0a0a; --bg-raised: #101010;
-  --line-faint: rgba(255, 255, 255, 0.05); --line: rgba(255, 255, 255, 0.09); --line-strong: rgba(255, 255, 255, 0.18);
-  --text: #eeeeee; --text-dim: #8c8c8c; --text-faint: rgba(255, 255, 255, 0.32);
-  --accent: #ee6018; --accent-bright: #ef6f2e; --amber: #f5a623; --green: #34d399; --red: #ef4444;
-  --r-full: 999px;
-  --font: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
-  --font-body: Geist, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
-  --font-heading: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-}
-
+:root, :root[data-brand='factory'] { --bg-void: #020202; --bg-panel: #0a0a0a; --bg-raised: #101010; --line-faint: rgba(255, 255, 255, 0.05); --line: rgba(255, 255, 255, 0.09); --line-strong: rgba(255, 255, 255, 0.18); --text: #eeeeee; --text-dim: #8c8c8c; --text-faint: rgba(255, 255, 255, 0.32); --accent: #ee6018; --accent-bright: #ef6f2e; --amber: #f5a623; --green: #34d399; --red: #ef4444; --r-full: 999px; --font: 'Geist', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; --font-body: Geist, -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; --font-heading: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace; }
 @import './styles/reset.css';

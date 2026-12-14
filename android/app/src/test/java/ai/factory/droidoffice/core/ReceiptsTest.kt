@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.core
-
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class ReceiptsTest {
     private fun dir(): File = Files.createTempDirectory("receipts").toFile().also { it.deleteOnExit() }
     private fun queue(vararg texts: String) = ThreadQueue().apply { texts.forEach { sent(it, hasImage = false, after = 4) } }

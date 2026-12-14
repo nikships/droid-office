@@ -1,7 +1,6 @@
 import type { HostUpdateCommand, HostUpdateState } from '../shared/host-update.js';
 import { briefError, type UpdateAction, type UpdatePhase, updateBusy, updateView } from './update-view.js';
-
-export interface UpdateBackend {
+export type UpdateBackend = {
   enabled: boolean;
   currentVersion: string;
   check: () => Promise<string | undefined>;
@@ -10,8 +9,7 @@ export interface UpdateBackend {
   quitAndInstall: () => void;
   render: (phase: UpdatePhase, open: boolean) => void;
   close: () => void;
-}
-
+};
 export class UpdateController {
   private phase?: UpdatePhase;
   private local = false;
@@ -19,7 +17,6 @@ export class UpdateController {
   private download?: { cancel: () => void };
   private dismissed = new Set<string>();
   constructor(private readonly backend: UpdateBackend) {}
-
   get state(): HostUpdateState {
     const phase = this.phase ?? (this.backend.enabled ? undefined : { kind: 'unpackaged' as const });
     const view = phase ? updateView(phase, this.backend.currentVersion) : { title: 'Host desktop app', detail: 'Check for updates to the Mac app that runs this office.' };
@@ -35,7 +32,6 @@ export class UpdateController {
       canInstall: phase?.kind === 'available' || (phase?.kind === 'error' && phase.during === 'download'),
     };
   }
-
   remote(command: HostUpdateCommand): HostUpdateState {
     if (command.action === 'check') void this.check(true, true);
     else if (command.action === 'install') {
@@ -44,13 +40,9 @@ export class UpdateController {
     }
     return this.state;
   }
-
   async check(manual: boolean, remote = false) {
     if (this.phase && updateBusy(this.phase)) {
-      if (manual && !remote) {
-        this.local = true;
-        this.show(this.phase);
-      }
+      if (manual && !remote) void ((this.local = true), this.show(this.phase));
       return;
     }
     if (!manual && this.local) return;
@@ -71,31 +63,23 @@ export class UpdateController {
       if (gen === this.generation) this.show({ kind: 'error', during: 'check', message: briefError(String((err as Error)?.message ?? err)) });
     }
   }
-
   progress(transferred: number, total: number) {
     if (this.phase?.kind === 'downloading') this.show({ ...this.phase, transferred, total });
   }
-
   act(action: UpdateAction) {
     const p = this.phase;
     if (!p) return;
     if (action === 'install' && p.kind === 'available') void this.install(p.version);
-    else if (action === 'later' && p.kind === 'available') {
-      this.dismissed.add(p.version);
-      this.backend.close();
-    } else if (action === 'retry' && p.kind === 'error') void (p.during === 'download' ? this.install(p.version) : this.check(true));
+    else if (action === 'later' && p.kind === 'available') void (this.dismissed.add(p.version), this.backend.close());
+    else if (action === 'retry' && p.kind === 'error') void (p.during === 'download' ? this.install(p.version) : this.check(true));
     else if (action === 'cancel' || action === 'close') this.backend.close();
   }
-
   closed() {
     this.local = false;
     if (this.phase?.kind === 'preparing' || this.phase?.kind === 'restarting') return;
-    ++this.generation;
-    this.download?.cancel();
-    this.download = undefined;
+    void (++this.generation, this.download?.cancel(), (this.download = undefined));
     if (this.phase?.kind !== 'available' && this.phase?.kind !== 'latest' && this.phase?.kind !== 'error') this.phase = undefined;
   }
-
   private async install(version: string) {
     const gen = ++this.generation;
     this.show({ kind: 'downloading', version, transferred: 0, total: 0 });
@@ -105,19 +89,13 @@ export class UpdateController {
       }));
       await download.promise;
       if (gen !== this.generation) return;
-      this.download = undefined;
-      this.show({ kind: 'restarting', version });
-      await this.backend.beforeInstall().catch(() => {});
-      this.backend.quitAndInstall();
+      void ((this.download = undefined), this.show({ kind: 'restarting', version }), await this.backend.beforeInstall().catch(() => {}), this.backend.quitAndInstall());
     } catch (err) {
       if (gen !== this.generation) return;
-      this.download = undefined;
-      this.show({ kind: 'error', during: 'download', version, message: briefError(String((err as Error)?.message ?? err)) });
+      void ((this.download = undefined), this.show({ kind: 'error', during: 'download', version, message: briefError(String((err as Error)?.message ?? err)) }));
     }
   }
-
   private show(phase: UpdatePhase) {
-    this.phase = phase;
-    this.backend.render(phase, this.local);
+    void ((this.phase = phase), this.backend.render(phase, this.local));
   }
 }

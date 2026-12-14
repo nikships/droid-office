@@ -1,13 +1,11 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.WbFetched
 import ai.factory.droidoffice.data.*
 import kotlin.coroutines.*
 import kotlinx.coroutines.*
 import platform.Foundation.*
 import platform.darwin.NSObject
-
 fun OfficeApi(): OfficeApi = OfficeApi(AppleTransport())
 private val simulator = NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleSupportedPlatforms") == listOf("iPhoneSimulator")
 private class SessionDelegate(private val listener: OfficeSocketListener?) : NSObject(), NSURLSessionWebSocketDelegateProtocol {
@@ -44,8 +42,7 @@ private class AppleTransport : OfficeTransport {
     }
     override suspend fun execute(request: OfficeRequest): WbFetched {
         val req = if (request.body == null) buildRequest(request) else withContext(Dispatchers.Default) { buildRequest(request) }
-        return suspendCancellableCoroutine { cont ->
-            val task = http.dataTaskWithRequest(req) { data, response, error ->
+        return suspendCancellableCoroutine { cont -> val task = http.dataTaskWithRequest(req) { data, response, error ->
                 val res = response as? NSHTTPURLResponse
                 if (error != null || res == null) cont.resumeWithException(IllegalStateException("Couldn't reach the office"))
                 else { val headers = res.allHeaderFields.entries.associate { it.key.toString().lowercase() to it.value.toString() }; cont.resume(WbFetched(res.statusCode.toInt(), headers["content-type"], headers, data?.toBytes() ?: byteArrayOf())) }

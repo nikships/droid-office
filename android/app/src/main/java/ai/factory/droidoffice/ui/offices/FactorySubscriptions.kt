@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.offices
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-
 @Composable internal fun FactorySubscriptions(now: Long) {
     val connection = LocalGraph.current.connection
     val factory by connection.factory.collectAsStateWithLifecycle()
@@ -45,8 +43,7 @@ import kotlinx.coroutines.launch
             )
         } else {
             if (l.hasActiveSubscription == false) Text("Factory subscription is inactive", color = Palette.Warning, modifier = Modifier.tagged(Tags.Subscriptions.FACTORY_STATUS))
-            listOfNotNull(l.limits.standard?.let { "standard" to it }, l.limits.core?.let { "core" to it }).forEach { (tier, windows) ->
-                val account = FactoryLimits.account(tier, windows, l.fetchedAt)
+            listOfNotNull(l.limits.standard?.let { "standard" to it }, l.limits.core?.let { "core" to it }).forEach { (tier, windows) -> val account = FactoryLimits.account(tier, windows, l.fetchedAt)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                     QuotaRing(SubscriptionProvider(key = Subscriptions.FACTORY_KEY, name = "Factory"), account, pickedTier == tier) { pickedTier = if (pickedTier == tier) null else tier }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {

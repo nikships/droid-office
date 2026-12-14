@@ -1,9 +1,7 @@
 package ai.factory.droidoffice.ui.home
-
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-
 @Composable internal fun rememberFloorOrderHint(): FloorOrderHint { val context = LocalContext.current; return remember(context) { FloorOrderHint(context) } }
 internal class FloorOrderHint(context: Context) {
     private val prefs = context.getSharedPreferences("hints", Context.MODE_PRIVATE)

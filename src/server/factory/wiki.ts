@@ -22,15 +22,12 @@ import { redact } from '../jira.js';
 import { FACTORY_API, FactoryError, type FactoryApi } from './api.js';
 import { FactoryDownload, HttpError, SliceFeature, badRequest, notFound, str, type FactoryRoute, type FeatureHost } from './feature.js';
 import { WikiRunner, type WikiFloorDef, type WikiRunnerOptions } from './wiki-run.js';
-
 const PAGE_CACHE = 400;
 const HISTORY_FLOORS = 12;
 const LINES_MS = 1000;
 const AFTER_UPLOAD_MS = 20_000;
 const enc = encodeURIComponent;
-
 export type WikiOptions = { floors?: () => WikiFloorDef[]; key?: () => string | undefined; runner?: Omit<WikiRunnerOptions, 'onChange' | 'onEnd'>; fetchImpl?: typeof fetch; base?: string; now?: () => number };
-
 class Lru<V> {
   private map = new Map<string, V>();
   constructor(private max: number) {}
@@ -40,8 +37,7 @@ class Lru<V> {
     return v;
   }
   set(k: string, v: V) {
-    this.map.delete(k);
-    this.map.set(k, v);
+    void (this.map.delete(k), this.map.set(k, v));
     while (this.map.size > this.max) this.map.delete(this.map.keys().next().value as string);
   }
   dropWhere = (fn: (k: string) => boolean) => {
@@ -49,7 +45,6 @@ class Lru<V> {
   };
   clear = () => this.map.clear();
 }
-
 const runsOf = (raw: unknown): FactoryWikiRun[] => {
   const list = raw && typeof raw === 'object' ? (raw as { wikiRuns?: unknown }).wikiRuns : undefined;
   return (Array.isArray(list) ? list : [])
@@ -57,7 +52,6 @@ const runsOf = (raw: unknown): FactoryWikiRun[] => {
     .filter((w): w is FactoryWikiRun => !!w)
     .sort((a, b) => b.createdAt - a.createdAt);
 };
-
 export class WikiFeature extends SliceFeature<'wiki'> {
   readonly interval = 5 * 60_000;
   readonly fastInterval = 60_000;
@@ -69,7 +63,6 @@ export class WikiFeature extends SliceFeature<'wiki'> {
   private histories = new Map<string, { repoUrl: string; runs: FactoryWikiRun[]; fetchedAt: number; noAccess?: string }>();
   private linesTimer?: ReturnType<typeof setTimeout>;
   private afterUpload?: ReturnType<typeof setTimeout>;
-
   readonly routes: readonly FactoryRoute[] = [
     {
       method: 'GET',
@@ -85,9 +78,7 @@ export class WikiFeature extends SliceFeature<'wiki'> {
       path: '/floor',
       handle: async ({ api, query }) => {
         const floor = this.floor(query.get('floor') ?? '');
-        await this.readHistory(api, floor, true);
-        this.host.changed();
-        return this.floorState(floor);
+        return await this.readHistory(api, floor, true), this.host.changed(), this.floorState(floor);
       },
     },
     { method: 'GET', path: '/runs/:id', handle: ({ api, params }) => this.run(api, params.id) },
@@ -100,8 +91,7 @@ export class WikiFeature extends SliceFeature<'wiki'> {
         if (cached) return cached;
         const page = wikiPageOf(await api.get(`/wiki/${enc(params.id)}/pages/${enc(params.page)}`));
         if (!page) throw notFound('Factory sent no page');
-        this.pages.set(key, page);
-        return page;
+        return this.pages.set(key, page), page;
       },
     },
     {
@@ -122,24 +112,14 @@ export class WikiFeature extends SliceFeature<'wiki'> {
         const body = await json<{ privacyLevel?: unknown }>();
         const level = WIKI_PRIVACY.find((p) => p === body.privacyLevel);
         if (!level) throw badRequest(`privacyLevel is one of ${WIKI_PRIVACY.join(', ')}`);
-        await api.post(`/wiki/${enc(params.id)}/privacy`, { privacyLevel: level });
-        this.trees.dropWhere((k) => k === params.id);
-        this.patchRun(params.id, { privacyLevel: level });
-        this.host.toast(`📚 ${by} made the AutoWiki ${level === 'private' ? 'private' : 'visible to the organization'}`);
-        this.host.pollSoon();
-        return { privacyLevel: level };
+        void (await api.post(`/wiki/${enc(params.id)}/privacy`, { privacyLevel: level }), this.trees.dropWhere((k) => k === params.id), this.patchRun(params.id, { privacyLevel: level }));
+        return this.host.toast(`📚 ${by} made the AutoWiki ${level === 'private' ? 'private' : 'visible to the organization'}`), this.host.pollSoon(), { privacyLevel: level };
       },
     },
     {
       method: 'DELETE',
       path: '/runs/:id',
-      handle: async ({ api, params, by }) => {
-        await api.delete(`/wiki/${enc(params.id)}`);
-        this.forgetRun(params.id);
-        this.host.toast(`📚 ${by} deleted an AutoWiki run`);
-        this.host.pollSoon();
-        return { deleted: true };
-      },
+      handle: async ({ api, params, by }) => (await api.delete(`/wiki/${enc(params.id)}`), this.forgetRun(params.id), this.host.toast(`📚 ${by} deleted an AutoWiki run`), this.host.pollSoon(), { deleted: true }),
     },
     {
       method: 'POST',
@@ -158,8 +138,7 @@ export class WikiFeature extends SliceFeature<'wiki'> {
         const model = models.length ? models.find((m) => m.id === id) : { id, name: id };
         if (!model) throw badRequest(`The office’s Droid has no model ${id}`);
         const job = this.runner.start(floor, by, key, model);
-        this.host.toast(`📚 ${by} started writing ${floor.name}’s AutoWiki with ${model.name}`);
-        return { job };
+        return this.host.toast(`📚 ${by} started writing ${floor.name}’s AutoWiki with ${model.name}`), { job };
       },
     },
     {
@@ -180,12 +159,10 @@ export class WikiFeature extends SliceFeature<'wiki'> {
       },
     },
   ];
-
   constructor(host: FeatureHost, opts: WikiOptions = {}) {
     super('wiki', host, emptyWiki);
-    this.opts = opts;
-    this.now = opts.now ?? Date.now;
-    if (opts.runner) {
+    void ((this.opts = opts), (this.now = opts.now ?? Date.now));
+    if (opts.runner)
       this.runner = new WikiRunner({
         ...opts.runner,
         onChange: (_f, what) => this.jobChanged(what),
@@ -196,29 +173,23 @@ export class WikiFeature extends SliceFeature<'wiki'> {
           (this.afterUpload = setTimeout(() => this.host.pollSoon(), AFTER_UPLOAD_MS)).unref?.();
         },
       });
-    }
   }
-
   private floors(): WikiFloorDef[] {
     const list = this.opts.floors?.() ?? [];
     for (const f of list) this.runner?.adopt(f);
     return list;
   }
-
   private floor(id: string): WikiFloorDef {
     const f = id ? this.floors().find((x) => x.id === id) : undefined;
     if (!f) throw notFound('No such floor');
     return f;
   }
-
   busy = (): boolean => !!this.runner?.busy();
-
   state = (): FactoryWikiState => {
     const floors: Record<string, FactoryWikiFloor> = {};
     for (const f of this.floors()) floors[f.id] = this.floorState(f);
     return { ...this.slice, floors };
   };
-
   private floorState(f: WikiFloorDef): FactoryWikiFloor {
     const where = wikiRepoOf(f.repo);
     const job = this.runner?.job(f.id);
@@ -241,7 +212,6 @@ export class WikiFeature extends SliceFeature<'wiki'> {
       ...(history?.noAccess ? { noAccess: history.noAccess } : {}),
     };
   }
-
   private async readHistory(api: FactoryApi, f: WikiFloorDef, force: boolean) {
     const where = wikiRepoOf(f.repo);
     if ('why' in where) return;
@@ -256,7 +226,6 @@ export class WikiFeature extends SliceFeature<'wiki'> {
       this.histories.set(f.id, { repoUrl, runs: [], fetchedAt: this.now(), noAccess: err.detail || err.message });
     }
   }
-
   async poll(api: FactoryApi): Promise<void> {
     const runs = runsOf(await api.wikiRuns());
     this.slice = { ...this.slice, runs };
@@ -273,23 +242,17 @@ export class WikiFeature extends SliceFeature<'wiki'> {
     );
     this.set({ runs, fetchedAt: this.now(), error: failed.length ? `Couldn’t read the history of ${failed.join('; ')}` : undefined });
   }
-
   reset() {
-    this.histories.clear();
-    this.pages.clear();
-    this.trees.clear();
+    void (this.histories.clear(), this.pages.clear(), this.trees.clear());
     super.reset();
   }
-
   private async run(api: FactoryApi, id: string): Promise<FactoryWikiRunDetail> {
     const cached = this.trees.get(id);
     if (cached) return cached;
     const run = wikiRunDetailOf(await api.get(`/wiki/${enc(id)}`));
     if (!run) throw notFound('Factory sent no run');
-    this.trees.set(id, run);
-    return run;
+    return this.trees.set(id, run), run;
   }
-
   private async export(id: string): Promise<FactoryDownload> {
     const key = this.opts.key?.();
     if (!key) throw new HttpError(409, 'The office’s Factory key isn’t usable now.');
@@ -327,20 +290,15 @@ export class WikiFeature extends SliceFeature<'wiki'> {
       Number.isFinite(size) && size > 0 ? size : undefined,
     );
   }
-
   private patchRun(id: string, patch: Partial<FactoryWikiRun>) {
     const fix = (list: FactoryWikiRun[]) => list.map((r) => (r.id === id ? { ...r, ...patch } : r));
     for (const [k, h] of this.histories) this.histories.set(k, { ...h, runs: fix(h.runs) });
     this.set({ runs: fix(this.slice.runs) });
   }
-
   private forgetRun(id: string) {
     for (const [k, h] of this.histories) this.histories.set(k, { ...h, runs: h.runs.filter((r) => r.id !== id) });
-    this.pages.dropWhere((k) => k.startsWith(`${id}/`));
-    this.trees.dropWhere((k) => k === id);
-    this.set({ runs: this.slice.runs.filter((r) => r.id !== id) });
+    void (this.pages.dropWhere((k) => k.startsWith(`${id}/`)), this.trees.dropWhere((k) => k === id), this.set({ runs: this.slice.runs.filter((r) => r.id !== id) }));
   }
-
   private jobChanged(what: 'state' | 'lines') {
     if (what === 'state') {
       if (this.linesTimer) void (clearTimeout(this.linesTimer), (this.linesTimer = undefined));
@@ -348,7 +306,6 @@ export class WikiFeature extends SliceFeature<'wiki'> {
     }
     if (!this.linesTimer) (this.linesTimer = setTimeout(() => ((this.linesTimer = undefined), this.host.changed()), LINES_MS)).unref?.();
   }
-
   stop() {
     this.runner?.stopAll();
     if (this.linesTimer) clearTimeout(this.linesTimer);

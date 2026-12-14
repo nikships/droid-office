@@ -1,14 +1,10 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.session.OfficeConnection
 import androidx.collection.LruCache
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
-
 object BoardThumbs {
-    private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
-    }
+    private val cache = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     fun key(floor: String, card: String, at: Long) = "$floor/$card@$at"
     fun get(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, image: ImageBitmap) { cache.put(key, image) }

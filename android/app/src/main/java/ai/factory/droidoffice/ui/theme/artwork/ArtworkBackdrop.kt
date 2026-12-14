@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.theme.*
 import androidx.compose.animation.core.*
@@ -15,7 +14,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import kotlin.math.floor
-
 internal fun edgeWidth(width: Float, height: Float) = floor(minOf(width / 8f, height * .26f))
 internal fun bloom(color: Color) = Brush.radialGradient(0f to color, .27f to color.copy(alpha = .52f), .6f to color.copy(alpha = .13f), 1f to color.copy(alpha = 0f), center = Offset.Zero, radius = 1f)
 internal fun DrawScope.glow(brush: Brush, at: Offset, radius: Float, alpha: Float, height: Float = radius) = withTransform({ translate(at.x, at.y); scale(radius, height, Offset.Zero) }) { drawCircle(brush, 1f, Offset.Zero, alpha, blendMode = BlendMode.Screen) }

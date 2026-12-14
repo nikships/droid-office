@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -16,7 +15,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
 private val GlassCardWidth = 96.dp
 private val GlassCardGap = 8.dp
 internal fun glassNote(level: GlassLevel) = when (level) {

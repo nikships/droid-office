@@ -1,10 +1,7 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
 import kotlin.math.abs
-
 enum class TermView(val wire: String) { Desktop("desktop"), Phone("phone") }
-
 sealed interface PageMsg {
     data object Ready : PageMsg
     data object Unavailable : PageMsg
@@ -15,25 +12,20 @@ sealed interface PageMsg {
     data object Drawn : PageMsg
     data class Input(val data: String) : PageMsg
     data class Fit(val size: TermSize, val width: Int, val height: Int) : PageMsg {
-        fun forPane(widthPx: Int, heightPx: Int, density: Float): TermSize? =
-            size.takeIf { abs(widthPx / density - width) < 1 && abs(heightPx / density - height) < 1 }
+        fun forPane(widthPx: Int, heightPx: Int, density: Float): TermSize? = size.takeIf { abs(widthPx / density - width) < 1 && abs(heightPx / density - height) < 1 }
     }
     data class Bottom(val at: Boolean) : PageMsg
     data class Kitty(val flags: Int) : PageMsg
     data class Image(val width: Int, val height: Int, val data: String) : PageMsg
 }
-
 data class PictureTransform(val zoom: Float = 1f, val panX: Float = 0f, val panY: Float = 0f)
-
 object PictureZoom {
     const val MIN = 1f; const val MAX = 5f; const val DOUBLE_TAP = 2.5f
-
     fun fittedSize(imgW: Int, imgH: Int, viewW: Float, viewH: Float): Pair<Float, Float> {
         if (imgW <= 0 || imgH <= 0 || viewW <= 0f || viewH <= 0f) return viewW.coerceAtLeast(0f) to viewH.coerceAtLeast(0f)
         val s = minOf(viewW / imgW.toFloat(), viewH / imgH.toFloat())
         return (imgW * s) to (imgH * s)
     }
-
     fun clamp(zoom: Float, panX: Float, panY: Float, imgW: Int, imgH: Int, viewW: Float, viewH: Float): PictureTransform {
         val z = zoom.coerceIn(MIN, MAX)
         if (z <= 1.01f) return PictureTransform()
@@ -42,22 +34,18 @@ object PictureZoom {
         val maxY = ((fitH * z - viewH) * 0.5f).coerceAtLeast(0f)
         return PictureTransform(z, panX.coerceIn(-maxX, maxX), panY.coerceIn(-maxY, maxY))
     }
-
     fun step(cur: PictureTransform, gestureZoom: Float, gesturePanX: Float, gesturePanY: Float, centroidX: Float, centroidY: Float, imgW: Int, imgH: Int, viewW: Float, viewH: Float): PictureTransform {
         if (viewW <= 0f || viewH <= 0f) return PictureTransform()
         val nextZ = (cur.zoom * gestureZoom).coerceIn(MIN, MAX)
         val relX = centroidX - viewW * 0.5f; val relY = centroidY - viewH * 0.5f; val k = nextZ / cur.zoom
         return clamp(nextZ, (cur.panX - relX) * k + relX + gesturePanX, (cur.panY - relY) * k + relY + gesturePanY, imgW, imgH, viewW, viewH)
     }
-
     fun doubleTap(cur: PictureTransform, tapX: Float, tapY: Float, imgW: Int, imgH: Int, viewW: Float, viewH: Float): PictureTransform =
         if (cur.zoom > 1.05f) PictureTransform() else step(cur, DOUBLE_TAP / cur.zoom, 0f, 0f, tapX, tapY, imgW, imgH, viewW, viewH)
 }
-
 object TermPage {
     const val MAX_IMAGE_B64 = 16 * 1024 * 1024
     fun acceptsInput(live: Boolean, drawn: Boolean, unavailable: Boolean) = live && drawn && !unavailable
-
     fun decode(json: String): PageMsg? {
         val o = runCatching { OfficeJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
         fun str(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
@@ -91,7 +79,6 @@ object TermPage {
             else -> null
         }
     }
-
     fun config(fontScale: Float, view: TermView) = call("config") { put("fontScale", fontScale); put("view", view.wire) }
     fun view(view: TermView) = call("view") { put("view", view.wire) }
     fun search(query: String, request: Int) = call("search") { put("query", query.take(1024)); put("request", request) }

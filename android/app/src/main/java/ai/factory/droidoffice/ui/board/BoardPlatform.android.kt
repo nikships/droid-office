@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.OfficeConnection
 import ai.factory.droidoffice.ui.components.tagged
@@ -23,7 +22,6 @@ import androidx.core.view.*
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
-
 @Composable internal fun rememberCardPage(connection: OfficeConnection, floor: String, card: String, capability: String?, onMessage: (WbPageMsg) -> Unit): CardPage? {
     val context = LocalContext.current
     if (!remember { CardPage.supported() }) return null

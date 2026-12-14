@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 object DroidQueue {
     data class Row(val text: String, val cut: Boolean, val more: Int)
     enum class Group { Steering, Queued }
@@ -9,10 +8,8 @@ object DroidQueue {
         val steering get() = items.filter { it.group == Group.Steering }
         val total get() = items.size + moreSteering + moreQueued
     }
-
     const val CLEAR = "\u0018"
     const val CLEAR_INPUT = "\u0015"
-
     private val BOX_BOTTOM = Regex("""^\s*╰─+╯\s*$""")
     private val BOX_TOP = Regex("""^\s*╭─+╮\s*$""")
     private val INPUT_ROW = Regex("""^\s*│\s?[>!]""")
@@ -27,20 +24,16 @@ object DroidQueue {
     private val MORE_QUEUED = Regex("""^\+(\d+) more queued items?$""")
     private val WS = Regex("""\s+""")
     private const val REACH = 48
-
     private fun lines(screen: ScreenState) = screen.lines.map { row -> row.joinToString("") { it.text } }
     fun read(screen: ScreenState): List<Row>? = read(lines(screen))
     fun readPending(screen: ScreenState): PendingSnapshot? = readPending(lines(screen))
-
     private fun inputBox(rows: List<String>): IntRange? {
         val bottom = rows.indexOfLast { BOX_BOTTOM.matches(it) }
         if (bottom < 0) return null
         val top = (bottom - 1 downTo maxOf(0, bottom - 40)).firstOrNull { BOX_TOP.matches(rows[it]) } ?: return null
         return if ((top + 1 until bottom).any { INPUT_ROW.containsMatchIn(rows[it]) }) top..bottom else null
     }
-
     private fun isHint(row: String) = HINT.containsMatchIn(row) || REVIEW_HINT.containsMatchIn(row)
-
     private fun row(raw: String): Row? {
         var text = raw.trim().ifEmpty { return null }; var more = 0
         MORE.matchEntire(text)?.let { text = it.groupValues[1]; more = it.groupValues[2].toIntOrNull() ?: 0 }
@@ -48,7 +41,6 @@ object DroidQueue {
         if (cut) text = text.dropLast(1).trimEnd()
         return Row(text, cut, more)
     }
-
     fun read(rows: List<String>): List<Row>? {
         val box = inputBox(rows) ?: return null; val top = box.first; val bottom = box.last
         val heading = (top - 1 downTo maxOf(0, top - REACH)).firstOrNull { HEADING.matches(rows[it]) } ?: return emptyList()
@@ -59,7 +51,6 @@ object DroidQueue {
         while (hint > heading + 1 && (isHint(rows[hint - 1]) || HINT_WRAP.matches(rows[hint - 1]))) hint--
         return (heading + 1 until hint).mapNotNull { i -> rows[i].trim().takeUnless { MORE_QUEUED.matches(it) }?.let(::row) }
     }
-
     fun readPending(rows: List<String>): PendingSnapshot? {
         val box = inputBox(rows) ?: return null; val top = box.first; val bottom = box.last
         val none = PendingSnapshot(emptyList(), 0, 0, false)
@@ -90,9 +81,7 @@ object DroidQueue {
         }
         return PendingSnapshot(items, moreSteering, moreQueued, !HINT.containsMatchIn(rows[hintEnd]))
     }
-
     private fun words(s: String) = s.replace(WS, " ").trim()
-
     fun showsAs(row: Row, text: String): Boolean {
         val first = words(text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty())
         val shown = words(row.text)

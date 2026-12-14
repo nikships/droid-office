@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.update
-
 import ai.factory.droidoffice.BuildConfig
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.*
@@ -11,7 +10,6 @@ import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import okhttp3.*
-
 class GitHubUpdates(private val context: Context, private val releaseJson: suspend () -> Result<String>) : UpdateSource {
     private val downloads = OkHttpClient.Builder().addNetworkInterceptor(CleartextGuard()).addNetworkInterceptor { chain -> if (!chain.request().url.isHttps) throw IOException("Updates need a secure connection."); chain.proceed(chain.request()) }.followSslRedirects(false).connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(5, TimeUnit.MINUTES).build()
     private val directory = File(context.cacheDir, "updates")

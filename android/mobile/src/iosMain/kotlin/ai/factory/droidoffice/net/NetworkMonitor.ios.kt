@@ -1,10 +1,8 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.net
-
 import kotlinx.coroutines.flow.*
 import platform.Network.*
 import platform.darwin.dispatch_get_main_queue
-
 class NetworkMonitor : OfficeNetwork {
     private val monitor = checkNotNull(nw_path_monitor_create())
     private val current = MutableStateFlow(NetState(false, null, wifi = false, vpn = false))

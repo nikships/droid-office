@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.onboarding
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.displayName
 import ai.factory.droidoffice.session.*
@@ -23,7 +22,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 private sealed interface PairUi {
     data class Running(val step: PairStep, val detail: String?) : PairUi
     data class Paired(val outcome: PairOutcome.Paired) : PairUi
@@ -122,8 +120,7 @@ private sealed interface PairUi {
 @Composable private fun Steps(step: PairStep, detail: String?) {
     val steps = listOf(PairStep.Reaching to "Finding the office", PairStep.Pairing to "Getting this phone a key", PairStep.Saving to "Saving it on this phone")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        steps.forEach { (s, label) ->
-            val state = when {
+        steps.forEach { (s, label) -> val state = when {
                 s.ordinal < step.ordinal -> 2
                 s == step -> 1
                 else -> 0

@@ -1,14 +1,11 @@
 import { sameMenu, type Menu } from '../../shared/asks.js';
 import type { AskedQuestion } from '../../shared/protocol.js';
 import { record } from './cloud-stream-messages.js';
-
 export const ANSWER_MAX = 20_000;
 export type CloudAskQuestion = { index: number; topic?: string; question: string; options: string[]; descriptions?: (string | undefined)[]; multiSelect: boolean };
 export type CloudAsk = { requestId: string; toolCallId: string; questions: CloudAskQuestion[] };
 export type AskReply = { choice?: number; choices?: number[]; text?: string };
-
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-
 export function cloudAsk(requestId: unknown, params: unknown): CloudAsk | undefined {
   const p = record(params);
   if (p.blocking === false || typeof requestId !== 'string' || !requestId || !Array.isArray(p.questions)) return undefined;
@@ -31,7 +28,6 @@ export function cloudAsk(requestId: unknown, params: unknown): CloudAsk | undefi
   }
   return questions.length ? { requestId, toolCallId: typeof p.toolCallId === 'string' ? p.toolCallId : '', questions } : undefined;
 }
-
 export const askedQuestions = (ask: CloudAsk): AskedQuestion[] => ask.questions.map((q) => ({ question: q.question, ...(q.topic ? { topic: q.topic } : {}), options: q.options, multiSelect: q.multiSelect }));
 export const askMenu = (q: CloudAskQuestion): Menu => ({
   question: q.question,
@@ -39,7 +35,6 @@ export const askMenu = (q: CloudAskQuestion): Menu => ({
   freeText: true,
   ...(q.multiSelect ? { multiSelect: true } : {}),
 });
-
 export function askAnswer(current: Menu | undefined, shown: Menu, reply: AskReply): { answer: string } | { error: string } {
   if (!current || !sameMenu(shown, current)) return { error: 'The question changed or was already answered. Your answer was not sent.' };
   const typed = reply.text?.trim().slice(0, ANSWER_MAX);

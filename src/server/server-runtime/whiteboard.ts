@@ -10,22 +10,19 @@ import { renderInfo, renderStatus } from '../whiteboard.js';
 import { deliverPress, freshPresses, type ButtonPress } from '../whiteboard-buttons.js';
 import type { Client, SendTo } from './client.js';
 import { readBytes, readUpload, send, sendSandboxed, serveCardFrom, str } from './http-utils.js';
-
 function pingPreview(card: Card, since: number) {
   let latest: { thread: string; resolved: boolean; message: Message } | undefined;
-  for (const thread of card.threads) {
+  for (const thread of card.threads)
     for (const message of thread.messages) {
       if (message.author.kind !== 'owner' || message.stamp.author.kind !== 'owner' || message.stamp.rev <= since) continue;
       if (!latest || message.stamp.rev >= latest.message.stamp.rev) latest = { thread: thread.id, resolved: thread.resolved, message };
     }
-  }
   const line = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
   const title = `Title: ${line(card.title)}`;
   if (!latest) return title;
   const body = Array.from(line(latest.message.text));
   return `${title}\nLatest unread comment (${latest.thread}/${latest.message.id}${latest.resolved ? ', resolved' : ''}): ${body.slice(0, 400).join('')}${body.length > 400 ? '…' : ''}`;
 }
-
 export function createWhiteboardRuntime({
   floors,
   cardBases,
@@ -42,7 +39,6 @@ export function createWhiteboardRuntime({
   sees(c: Client, workerId: string): boolean;
 }) {
   const serveCard = (req: http.IncomingMessage, res: http.ServerResponse, rest: string) => serveCardFrom(req, res, floors, rest);
-
   const whiteboardRequest = async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, floor: Floor | undefined, own: boolean) => {
     if (!floor) return send(res, 404, { error: 'No such floor' });
     const store = floor.whiteboard;
@@ -96,16 +92,14 @@ export function createWhiteboardRuntime({
       }
       const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
       const base = (b.baseLink && typeof b.baseLink === 'object' ? b.baseLink : {}) as Record<string, unknown>;
-      if (typeof b.card !== 'string' || typeof b.markdown !== 'string' || typeof b.baseHash !== 'string' || typeof base.path !== 'string' || !base.author || typeof base.author !== 'object') {
+      if (typeof b.card !== 'string' || typeof b.markdown !== 'string' || typeof b.baseHash !== 'string' || typeof base.path !== 'string' || !base.author || typeof base.author !== 'object')
         return send(res, 400, { error: 'Send JSON { card, baseLink: { path, author }, baseHash, markdown }' });
-      }
       if (floors.get(floor.id) !== floor) return send(res, 404, { error: 'The floor closed' });
       const out = store.writeLinkedMarkdown({ card: b.card, baseLink: { path: base.path, author: base.author as Author }, baseHash: b.baseHash, markdown: b.markdown }, floorCardBases(floor.dir, cardBases?.() ?? []));
       return send(res, out.status, out);
     }
     return send(res, 404, { error: 'Not found' });
   };
-
   const sendBoard = (c: Client, floor: Floor) => {
     const store = floor.whiteboard;
     let epoch = c.boards.get(floor.id);
@@ -116,18 +110,15 @@ export function createWhiteboardRuntime({
       if (info) sendTo(c, { t: 'whiteboard.rendered', floor: floor.id, card: card.id, info });
     }
   };
-
   const pressButtons = (c: Client, floor: Floor, presses: ButtonPress[]) => {
     for (const press of presses) {
       const card = findCard(floor.whiteboard.board, press.card);
       if (!card || !pinged(card.state, press.name)) continue;
       const out = deliverPress(floor.whiteboard.board, press, floor.everyone(), floor.workers, floor.def.name, prompts, (id) => sees(c, id));
       if (out.ok) continue;
-      floor.whiteboard.applyOffice([{ op: 'state.del', card: press.card, path: [PINGED_KEY, press.name] }]);
-      warn(c, `“${press.ping.label || press.name}” didn't reach a worker: ${out.error}`);
+      void (floor.whiteboard.applyOffice([{ op: 'state.del', card: press.card, path: [PINGED_KEY, press.name] }]), warn(c, `“${press.ping.label || press.name}” didn't reach a worker: ${out.error}`));
     }
   };
-
   const applyBoard = (c: Client, floorId: string, raw: unknown, settle: (error?: string) => void = () => {}) => {
     const floor = floors.get(floorId);
     if (!floor) return warn(c, 'That floor is no longer in the building');
@@ -138,17 +129,14 @@ export function createWhiteboardRuntime({
     try {
       out = floor.whiteboard.apply(env, OWNER_AUTHOR, 'window');
     } catch (err) {
-      console.error(`droid-office: the ${floor.def.name} Whiteboard couldn't be saved: ${(err as Error).message}`);
-      return warn(c, `The Whiteboard couldn't be saved: ${(err as Error).message}`);
+      return console.error(`droid-office: the ${floor.def.name} Whiteboard couldn't be saved: ${(err as Error).message}`), warn(c, `The Whiteboard couldn't be saved: ${(err as Error).message}`);
     }
     const head = { epoch: env.epoch, seq: env.seq };
     if (out.kind === 'ack') {
-      settle(out.duplicate ? 'Already applied' : undefined);
-      sendTo(c, { t: 'whiteboard', floor: floor.id, update: { kind: 'ack', ...head, rev: out.rev } });
+      void (settle(out.duplicate ? 'Already applied' : undefined), sendTo(c, { t: 'whiteboard', floor: floor.id, update: { kind: 'ack', ...head, rev: out.rev } }));
       if (!out.duplicate) pressButtons(c, floor, presses);
     } else sendTo(c, { t: 'whiteboard', floor: floor.id, update: out.reason === 'expired' ? { kind: 'rejected', ...head, reason: 'expired' } : { kind: 'rejected', ...head, reason: 'invalid', error: out.error } });
   };
-
   const pingWorker = (c: Client, msg: Extract<ClientMsg, { t: 'whiteboard.ping' }>, settle: (error?: string) => void = () => {}) => {
     const id = str(msg.worker, 32);
     const reply = (ok: boolean, rest: { how?: 'type' | 'resume' | 'queue'; error?: string }) => (settle(ok ? undefined : (rest.error ?? 'Not pinged')), sendTo(c, { t: 'whiteboard.pinged', worker: id, ok, ...rest }));
@@ -173,6 +161,5 @@ export function createWhiteboardRuntime({
     const err = can.how === 'resume' ? floor.workers.resume(id, text) : can.how === 'queue' && floor.workers.notice(id, text) ? undefined : floor.workers.prompt(id, text, [], can.how === 'queue');
     return err ? reply(false, { error: `${info.name}: ${err}` }) : reply(true, { how: can.how });
   };
-
   return { serveCard, whiteboardRequest, sendBoard, applyBoard, pingWorker };
 }

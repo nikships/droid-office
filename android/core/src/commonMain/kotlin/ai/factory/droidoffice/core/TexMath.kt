@@ -1,22 +1,17 @@
 package ai.factory.droidoffice.core
-
 object TexMath {
     data class Segment(val placeholder: String, val tex: String, val raw: String, val display: Boolean)
     data class Extracted(val text: String, val segments: List<Segment>)
     enum class Shift { None, Super, Sub }
     data class Run(val text: String, val shift: Shift = Shift.None, val italic: Boolean = false, val bold: Boolean = false)
-
     private val plainNumber = Regex("""^[+-]?\d+(?:[.,]\d+)*(?:[kKmMbB%])?$""")
     private val urlStart = Regex("""(?:https?://|mailto:)[^\s<>()]+""", RegexOption.IGNORE_CASE)
     private val htmlTagStart = Regex("""<(?:[A-Za-z][A-Za-z0-9:-]*(?:\s[^>\n]*)?|/[A-Za-z][A-Za-z0-9:-]*\s*|!--[\s\S]*?--)>""")
     private val simpleArg = Regex("""^\\?[A-Za-z]+$|^\d+(\.\d+)?$""")
     private const val MAX_INLINE = 400
-
     private fun Char.asciiAlnum() = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
     private fun lookingAt(p: Regex, s: String, at: Int) = p.matchAt(s, at)?.range?.let { it.last + 1 } ?: -1
-
     private data class Fence(val ch: Char, val len: Int)
-
     private fun quotesAndIndent(src: String, from: Int, end: Int): Int {
         var i = from
         while (i < end) {
@@ -26,7 +21,6 @@ object TexMath {
         }
         return i
     }
-
     private fun fenceOpen(src: String, lineStart: Int, lineEnd: Int): Fence? {
         var i = quotesAndIndent(src, lineStart, lineEnd)
         val ch = src.getOrNull(i)?.takeIf { i < lineEnd && (it == '`' || it == '~') } ?: return null
@@ -34,7 +28,6 @@ object TexMath {
         val len = i - start
         return if (len >= 3 && (ch != '`' || !src.substring(i, lineEnd).contains('`'))) Fence(ch, len) else null
     }
-
     private fun fenceClose(src: String, lineStart: Int, lineEnd: Int, f: Fence): Boolean {
         var i = quotesAndIndent(src, lineStart, lineEnd)
         val start = i; while (i < lineEnd && src[i] == f.ch) i++
@@ -42,7 +35,6 @@ object TexMath {
         while (i < lineEnd && src[i] in " \t\r") i++
         return i == lineEnd
     }
-
     private fun doubleDollar(src: String, from: Int): Int {
         var i = from
         while (i < src.length - 1) {
@@ -52,7 +44,6 @@ object TexMath {
         }
         return -1
     }
-
     private fun inlineClose(src: String, from: Int, lineEnd: Int): Int {
         var i = from
         while (i < lineEnd) {
@@ -61,7 +52,6 @@ object TexMath {
         }
         return -1
     }
-
     fun extract(src: String): Extracted {
         if ('$' !in src) return Extracted(src, emptyList())
         var prefix = "WTMATHSEG"; var salt = 0
@@ -140,13 +130,11 @@ object TexMath {
         }
         return Extracted(out.toString(), segments)
     }
-
     fun restore(text: String, segments: List<Segment>): String {
         var s = text
         for (seg in segments) if (seg.placeholder in s) s = s.replace(seg.placeholder, seg.raw)
         return s
     }
-
     private val symbols = mapOf(
         "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ", "epsilon" to "ϵ", "varepsilon" to "ε", "zeta" to "ζ",
         "eta" to "η", "theta" to "θ", "vartheta" to "ϑ", "iota" to "ι", "kappa" to "κ", "lambda" to "λ", "mu" to "μ", "nu" to "ν",
@@ -173,7 +161,6 @@ object TexMath {
     )
     private val functions = "sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh log ln lg exp lim limsup liminf max min sup inf det gcd deg dim ker hom arg Pr mod".split(' ').toSet()
     private val sizing = "left right big Big bigg Bigg bigl bigr Bigl Bigr displaystyle textstyle limits nolimits".split(' ').toSet()
-
     private class Reader(val s: String) {
         var i = 0
         fun done() = i >= s.length
@@ -205,15 +192,12 @@ object TexMath {
             return s.substring(i + 1, close).also { i = close + 1 }
         }
     }
-
     fun inline(tex: String): List<Run>? {
         if (tex.length > MAX_INLINE || tex.isBlank()) return null
         val out = ArrayList<Run>()
         return if (layout(tex, Shift.None, false, false, out, 0)) merge(out) else null
     }
-
     private fun simple(src: String) = src.trim().let { it.length == 1 || simpleArg.matches(it) }
-
     private fun layout(src: String, shift: Shift, bold: Boolean, upright: Boolean, out: MutableList<Run>, depth: Int): Boolean {
         if (depth > 8) return false
         val r = Reader(src)
@@ -263,7 +247,6 @@ object TexMath {
         }
         return true
     }
-
     private fun doubleStruck(c: Char): String? = when (c) {
         'C' -> "ℂ"; 'H' -> "ℍ"; 'N' -> "ℕ"; 'P' -> "ℙ"; 'Q' -> "ℚ"; 'R' -> "ℝ"; 'Z' -> "ℤ"; ' ' -> ""
         in 'A'..'Z' -> CodePoints.toString(0x1D538 + (c - 'A'))
@@ -271,7 +254,6 @@ object TexMath {
         in '0'..'9' -> CodePoints.toString(0x1D7D8 + (c - '0'))
         else -> null
     }
-
     private fun merge(runs: List<Run>): List<Run> {
         val out = ArrayList<Run>(runs.size)
         for (r in runs) {

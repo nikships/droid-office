@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.ui.LocalSnackbar
 import android.content.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,14 +8,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.*
-
 @Composable internal fun rememberThreadDownload(name: String, type: String, load: suspend () -> ByteArray?): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
     var pending by remember { mutableStateOf<(suspend () -> ByteArray?)?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri ->
-        val selected = pending
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { uri -> val selected = pending
         pending = null
         if (uri != null && selected != null) scope.launch {
             val saved = try { withContext(Dispatchers.IO) { val bytes = selected() ?: error("Picture unavailable"); requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(bytes) } }; true } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }

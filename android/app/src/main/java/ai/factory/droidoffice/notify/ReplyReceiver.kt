@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.notify
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.graph
 import ai.factory.droidoffice.session.*
@@ -7,7 +6,6 @@ import android.content.*
 import androidx.core.app.RemoteInput
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-
 class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_TEXT)?.toString()?.trim().orEmpty()

@@ -1,9 +1,7 @@
 import { FACTORY_ARTIFACT_CSS } from './whiteboard/artifact-css.js';
-
 export { FACTORY_ROTOR_INLINE_SVG } from './svg/factory-rotor.js';
 export { FACTORY_ARTIFACT_CSS };
 export type DesignTheme = 'dark' | 'light';
-
 export const FACTORY_HTML_STARTER = `<!doctype html>
 <html lang="en">
 <head>

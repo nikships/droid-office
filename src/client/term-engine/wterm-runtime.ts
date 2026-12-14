@@ -15,7 +15,6 @@ import { attachWtermGraphics } from './wterm-graphics';
 import { type Point, retainedRows } from './wterm-links-lines';
 import { createWtermSearch, hasNativeSearchControls, searchStarting } from './wterm-search-controls';
 import { registerTerminalReader } from './wterm-search-read';
-
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const punct: Record<number, string> = { 186: ';:', 187: '=+', 188: ',<', 189: '-_', 190: '.>', 191: '/?', 192: '`~', 219: '[{', 220: '\\|', 221: ']}', 222: `'"` };
 const optionBase = (e: KeyboardEvent) =>
@@ -30,7 +29,6 @@ const optionBase = (e: KeyboardEvent) =>
             ? e.code[3]
             : e.code[3].toLowerCase()
           : punct[e.keyCode]?.[Number(e.shiftKey)];
-
 function deskKeyExceptions(adapter: WTermAdapter) {
   let tabArmed = false;
   let heldEsc: string | undefined;
@@ -46,8 +44,7 @@ function deskKeyExceptions(adapter: WTermAdapter) {
     const input = adapter.onData(() => {
       if (press?.currentTarget === ta && press.cancelBubble && adapter.core?.kittyKeyboardFlags()) delivered.add(press.code || press.key);
     });
-    signal.addEventListener('abort', () => input.dispose(), { once: true });
-    ta.addEventListener('compositionstart', () => void (composing = true), { signal });
+    void (signal.addEventListener('abort', () => input.dispose(), { once: true }), ta.addEventListener('compositionstart', () => void (composing = true), { signal }));
     ta.addEventListener('compositionend', () => void (composing = false), { signal });
     for (const ph of ['compositionstart', 'input', 'paste', 'pointerdown']) native.element.addEventListener(ph, disarm, { capture: true, signal });
     ta.addEventListener('blur', () => void (disarm(), (heldEsc = undefined), (composing = false), delivered.clear(), pressed.clear()), { signal });
@@ -117,12 +114,9 @@ function deskKeyExceptions(adapter: WTermAdapter) {
     if (!key || key === e.key) return false;
     const normalized = new KeyboardEvent(e.type, e);
     Object.defineProperties(normalized, { key: { value: key }, code: { value: key === 'Unidentified' && e.key === 'Escape' ? 'Escape' : e.code || e.key }, getModifierState: { value: e.getModifierState.bind(e) } });
-    forwarded.add(normalized);
-    adapter.textarea?.dispatchEvent(normalized);
-    return true;
+    return forwarded.add(normalized), adapter.textarea?.dispatchEvent(normalized), true;
   };
 }
-
 function attachWtermScroll(adapter: WTermAdapter) {
   let handleKey = (_e: KeyboardEvent) => false;
   adapter.onOpen(({ element: el }, signal) => {
@@ -144,9 +138,7 @@ function attachWtermScroll(adapter: WTermAdapter) {
       if (speed === 1 || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.ctrlKey || e.shiftKey || e.metaKey) return void (remainder = 0);
       e.preventDefault();
       const target = el.scrollTop + pixels(e) * speed + (lastTop === el.scrollTop ? remainder : 0);
-      el.scrollTop = target;
-      lastTop = el.scrollTop;
-      remainder = target > 0 && target < el.scrollHeight - el.clientHeight ? target - lastTop : 0;
+      void ((el.scrollTop = target), (lastTop = el.scrollTop), (remainder = target > 0 && target < el.scrollHeight - el.clientHeight ? target - lastTop : 0));
     };
     el.addEventListener(
       'wheel',
@@ -154,19 +146,14 @@ function attachWtermScroll(adapter: WTermAdapter) {
         const tracking = core.mouseTracking();
         if (!tracking) return void (reportTravel = 0);
         const max = el.scrollHeight - el.clientHeight;
-        if (adapter.options.disableStdin || (!core.usingAltScreen() && !e.shiftKey && !adapter.isAtTail(max))) {
-          reportTravel = 0;
-          e.stopImmediatePropagation();
-          return core.usingAltScreen() ? e.preventDefault() : historyWheel(e);
-        }
+        if (adapter.options.disableStdin || (!core.usingAltScreen() && !e.shiftKey && !adapter.isAtTail(max))) return (reportTravel = 0), e.stopImmediatePropagation(), core.usingAltScreen() ? e.preventDefault() : historyWheel(e);
         if ((e.shiftKey && max > 0) || core.mouseEncoding() === 'sgr') return void (core.mouseEncoding() === 'sgr' && (reportTravel = 0));
         const first = el.querySelector('.term-row:not(.term-scrollback-row)')?.getBoundingClientRect();
         const [row, width] = [height(), parseFloat(el.style.getPropertyValue('--term-cell-width')) * adapter.cols];
         if (!first || e.clientX < first.left || e.clientX >= first.left + width || e.clientY < first.top || e.clientY >= first.top + row * adapter.rows) return;
         const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
         if (horizontal !== horizontalReport) reportTravel = 0;
-        [horizontalReport, reportAlt, reportTracking] = [horizontal, core.usingAltScreen(), tracking];
-        reportTravel += pixels(e, horizontal ? e.deltaX : e.deltaY);
+        void (([horizontalReport, reportAlt, reportTracking] = [horizontal, core.usingAltScreen(), tracking]), (reportTravel += pixels(e, horizontal ? e.deltaX : e.deltaY)));
         if (Math.abs(reportTravel) >= row) return void (reportTravel %= row);
         void (e.preventDefault(), e.stopImmediatePropagation());
       },
@@ -195,15 +182,13 @@ function attachWtermScroll(adapter: WTermAdapter) {
   });
   return { handleKey: (e: KeyboardEvent) => handleKey(e) };
 }
-
 function attachWtermPrompts(adapter: WTermAdapter) {
   adapter.onOpen((native, signal) => {
     const [root, host] = [native.element, native.element.parentElement!];
     const keyTarget = adapter.textarea?.disabled ? host : adapter.textarea;
     const label = h('span', { role: 'status' });
     const jump = (dir: -1 | 1) => {
-      root.dispatchEvent(new Event(searchStarting));
-      adapter.cancelReaderRestore(false);
+      void (root.dispatchEvent(new Event(searchStarting)), adapter.cancelReaderRestore(false));
       const moved = native.scrollToPrompt(dir);
       if (moved) adapter.cancelReaderRestore();
       return moved;
@@ -213,8 +198,7 @@ function attachWtermPrompts(adapter: WTermAdapter) {
       const el = h('button', { type: 'button', 'aria-label': name, title: `${name} (Ctrl+Shift+${dir === -1 ? '[' : ']'})` }, dir === -1 ? '↑' : '↓');
       if (keyTarget === host) el.tabIndex = -1;
       el.addEventListener('mousedown', (e) => e.preventDefault(), { signal });
-      el.addEventListener('click', (e) => void (e.detail > 0 && keyTarget !== document.activeElement && keyTarget?.focus({ preventScroll: true }), jump(dir)), { signal });
-      return el;
+      return el.addEventListener('click', (e) => void (e.detail > 0 && keyTarget !== document.activeElement && keyTarget?.focus({ preventScroll: true }), jump(dir)), { signal }), el;
     };
     const chip = h('div.wterm-prompt-chip', { hidden: true }, label, arrow(-1), arrow(1));
     const overlay = h('div.wterm-shell-tools', {}, chip);
@@ -222,7 +206,7 @@ function attachWtermPrompts(adapter: WTermAdapter) {
     for (const t of ['mousedown', 'mouseup', 'mousemove', 'click', 'wheel']) overlay.addEventListener(t, (e) => e.stopPropagation(), { signal });
     const held = new Set<string>();
     host.addEventListener('focusout', () => held.clear(), { signal });
-    for (const type of ['keydown', 'keypress', 'keyup'] as const) {
+    for (const type of ['keydown', 'keypress', 'keyup'] as const)
       host.addEventListener(
         type,
         (e) => {
@@ -241,7 +225,6 @@ function attachWtermPrompts(adapter: WTermAdapter) {
         },
         { capture: true, signal },
       );
-    }
     let [marked, checkMarks] = [false, false];
     const updateVis = () => {
       const alt = !!adapter.core?.usingAltScreen();
@@ -261,14 +244,12 @@ function attachWtermPrompts(adapter: WTermAdapter) {
     signal.addEventListener('abort', () => void (parsed.dispose(), resetting.dispose(), (native.onShellIntegration = null), overlay.remove()), { once: true });
   });
 }
-
 type Target = { kind: 'osc8' | 'web' | 'path'; text: string; label: string; range: { start: Point; end: Point } };
 type XY = Pick<MouseEvent, 'clientX' | 'clientY'>;
 const missingLine = 'That line has scrolled out of the terminal since';
 const webRe = /(?:https?|HTTPS?):\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
 const modified = (e: MouseEvent | KeyboardEvent) => e.ctrlKey || e.metaKey;
 const sameTarget = (a: Target, b: Target | undefined) => a.kind === b?.kind && a.label === b.label && a.text === b.text;
-
 function targetAt(core: GhosttyCore, at: Point): Target | undefined {
   const [rows, y] = [retainedRows(core), at.y - 1];
   let x = at.x - 1;
@@ -301,15 +282,12 @@ function targetAt(core: GhosttyCore, at: Point): Target | undefined {
   }
   for (const m of parseTerminalPathRefs(line.text)) if (index >= m.start && index < m.end) return make('path', m.raw, m.start, m.end);
 }
-
 function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
   let find: (hit: TerminalFind) => string | undefined = () => missingLine;
   adapter.onOpen((native, signal) => {
     const [root, grid, core] = [native.element, native.element.querySelector<HTMLElement>('.term-grid')!, adapter.core!];
     let clearFind: (() => void) | undefined;
-    root.addEventListener(searchStarting, () => clearFind?.(), { signal });
-    adapter.onReset(() => clearFind?.());
-    signal.addEventListener('abort', () => clearFind?.(), { once: true });
+    void (root.addEventListener(searchStarting, () => clearFind?.(), { signal }), adapter.onReset(() => clearFind?.()), signal.addEventListener('abort', () => clearFind?.(), { once: true }));
     find = ({ needle, fromEnd }) => {
       const rows = retainedRows(core);
       const row = findLine(rows, needle, fromEnd);
@@ -317,8 +295,7 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
       clearFind?.();
       const marker = core.trackPosition({ row, col: 0 });
       if (!marker) return missingLine;
-      adapter.cancelReaderRestore();
-      root.dispatchEvent(new Event(searchStarting));
+      void (adapter.cancelReaderRestore(), root.dispatchEvent(new Event(searchStarting)));
       const text = rows.logical(row)!.text;
       let [prevSize, scrolled] = ['', false];
       const paint = () => {
@@ -329,9 +306,7 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
         const size = `${adapter.cols}:${adapter.rows}:${hPx}`;
         if (prevSize !== size || !scrolled) {
           const top = Math.max(0, line.start - Math.floor(adapter.rows / 3)) * hPx;
-          root.scrollTop = top;
-          scrolled = root.scrollTop >= Math.min(top, core.getScrollbackCount() * hPx) - 1;
-          prevSize = size;
+          void ((root.scrollTop = top), (scrolled = root.scrollTop >= Math.min(top, core.getScrollbackCount() * hPx) - 1), (prevSize = size));
         }
         grid.querySelectorAll<HTMLElement>(':scope > .term-row').forEach((el) => {
           const y = Math.round(el.offsetTop / hPx);
@@ -350,8 +325,7 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
         sub.dispose(),
         marker.dispose(),
         grid.querySelectorAll('.wterm-find-line').forEach((el) => el.classList.remove('wterm-find-line')));
-      paint();
-      return undefined;
+      return paint(), undefined;
     };
     if (!paths) return;
     const opts = { signal, capture: true };
@@ -412,9 +386,7 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
       opts,
     );
     const leave = () => void ((press = pointer = undefined), clearHover());
-    root.addEventListener('mouseleave', leave, { signal });
-    root.addEventListener('dragstart', leave, opts);
-    window.addEventListener('blur', leave, { signal });
+    void (root.addEventListener('mouseleave', leave, { signal }), root.addEventListener('dragstart', leave, opts), window.addEventListener('blur', leave, { signal }));
     for (const ev of ['keydown', 'keyup'] as const)
       window.addEventListener(
         ev,
@@ -423,8 +395,7 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
         },
         opts,
       );
-    root.addEventListener('scroll', leave, { signal });
-    adapter.onReset(leave);
+    void (root.addEventListener('scroll', leave, { signal }), adapter.onReset(leave));
     adapter.onWriteParsed(() => {
       if (press && !sameTarget(press.target, targetAt(core, point(press.at)))) press = undefined;
       if (pointer && modifier) hover();
@@ -470,7 +441,6 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
   });
   return { find: (hit: TerminalFind) => find(hit) };
 }
-
 function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options?: WtermSearchOptions) {
   let [toggleCurrent, pendingOpen] = [undefined as (() => void) | undefined, false];
   adapter.onOpen((native, signal) => {
@@ -483,8 +453,7 @@ function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options
     const [root, keyboardHost] = [native.element, adapter.textarea?.disabled ? native.element.parentElement : null];
     const button = (label: string, text: string, click: () => void) => {
       const el = h('button', { type: 'button', title: label, 'aria-label': label }, text);
-      el.addEventListener('click', click, { signal });
-      return el;
+      return el.addEventListener('click', click, { signal }), el;
     };
     const field = h('input', { type: 'text', placeholder: 'Find in terminal', 'aria-label': 'Find in terminal', maxlength: 1024, autocomplete: 'off', spellcheck: 'false' });
     const status = h('span', { role: 'status', 'aria-live': 'polite' });
@@ -512,38 +481,31 @@ function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options
       onClose() {
         const focused = restoreFocus || panel.contains(document.activeElement);
         void ((restoreFocus = false), (bar.hidden = true), launcher && (launcher.hidden = false));
-        if (focused) {
+        if (focused)
           if (keyboardHost) keyboardHost.focus({ preventScroll: true });
           else adapter.focus();
-        }
         options?.onOpenChange?.(false);
       },
     });
     function render(s: SearchState) {
       if (bar.hidden) return;
-      status.textContent = !s.query ? '' : s.count ? `${s.activeIndex + 1} of ${s.count}${s.limited ? '+' : ''}` : s.searching ? 'Searching…' : 'No matches';
-      prev.disabled = next.disabled = !s.count;
+      void ((status.textContent = !s.query ? '' : s.count ? `${s.activeIndex + 1} of ${s.count}${s.limited ? '+' : ''}` : s.searching ? 'Searching…' : 'No matches'), (prev.disabled = next.disabled = !s.count));
     }
     function open() {
       if (bar.hidden) void (controller.open(), launcher && (launcher.hidden = true), (bar.hidden = false), options?.onOpenChange?.(true), search(), render(controller.getState()));
       void (field.focus({ preventScroll: true }), field.select());
     }
     toggleCurrent = () => {
-      if (!signal.aborted) {
+      if (!signal.aborted)
         if (bar.hidden) open();
         else void ((restoreFocus = true), controller.close());
-      }
     };
     if (pendingOpen) void ((pendingOpen = false), open());
     field.addEventListener('input', search, { signal });
     const swallowed = new Set<string>();
     const ownsFocus = (t: Element) => root.contains(t) || t === keyboardHost || (t === root.closest('.modal') && root.checkVisibility());
     const releaseEscape = keyboardHost
-      ? claimEscape(panel, () => {
-          if (swallowed.has('Escape')) return true;
-          if (bar.hidden || !document.activeElement || !ownsFocus(document.activeElement)) return false;
-          return swallowed.add('Escape'), controller.close(), true;
-        })
+      ? claimEscape(panel, () => (swallowed.has('Escape') ? true : bar.hidden || !document.activeElement || !ownsFocus(document.activeElement) ? false : (swallowed.add('Escape'), controller.close(), true)))
       : undefined;
     const keyboard = (e: KeyboardEvent) => {
       if (e.type === 'keydown' && !e.repeat && !(keyboardHost && e.code === 'Escape' && e.defaultPrevented)) swallowed.delete(e.code);
@@ -580,14 +542,11 @@ function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options
     },
   };
 }
-
-export function webFeatures(hooks: WebTerminalFeatures, images?: KittyTerminalOptions, paths?: TerminalPaths, search?: WtermSearchOptions): WTermFeature[] {
-  return [
-    attachWtermPrompts,
-    (a) => void (hooks.toggleSearch = attachWtermSearch(a, paths, search).toggle),
-    (a) => void (hooks.keyException = deskKeyExceptions(a)),
-    (a) => void (hooks.handleKey = attachWtermScroll(a).handleKey),
-    (a) => void (hooks.find = attachWtermLinks(a, paths).find),
-    (a) => attachWtermGraphics(a, images),
-  ];
-}
+export const webFeatures = (hooks: WebTerminalFeatures, images?: KittyTerminalOptions, paths?: TerminalPaths, search?: WtermSearchOptions): WTermFeature[] => [
+  attachWtermPrompts,
+  (a) => void (hooks.toggleSearch = attachWtermSearch(a, paths, search).toggle),
+  (a) => void (hooks.keyException = deskKeyExceptions(a)),
+  (a) => void (hooks.handleKey = attachWtermScroll(a).handleKey),
+  (a) => void (hooks.find = attachWtermLinks(a, paths).find),
+  (a) => attachWtermGraphics(a, images),
+];

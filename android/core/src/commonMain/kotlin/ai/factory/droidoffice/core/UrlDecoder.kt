@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 internal object UrlDecoder {
     fun decodeOrNull(s: String, plusIsSpace: Boolean = true): String? {
         val out = StringBuilder(s.length); var i = 0

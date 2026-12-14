@@ -1,11 +1,9 @@
 package ai.factory.droidoffice.net
-
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.*
-
 class NetworkMonitor(context: Context) : OfficeNetwork {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val _state = MutableStateFlow(read(cm.activeNetwork))

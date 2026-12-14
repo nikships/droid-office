@@ -1,77 +1,19 @@
 import type { MouseInputEvent, MouseWheelInputEvent } from 'electron';
-
 export const MOD = { shift: 1, ctrl: 2, alt: 4, meta: 8, caps: 16 } as const;
 export const BUTTON = { left: 1, right: 2, middle: 4 } as const;
 export const WHEEL_LINE_PX = 40;
-
-export interface NativeMouse {
-  type: 'mouse';
-  kind: 'down' | 'up' | 'move' | 'enter' | 'leave';
-  button: number;
-  buttons: number;
-  x: number;
-  y: number;
-  clickCount: number;
-  mods: number;
-}
-export interface NativeDelta {
-  type: 'delta';
-  dx: number;
-  dy: number;
-  raw: boolean;
-  buttons: number;
-  mods: number;
-}
-export interface NativeScroll {
-  type: 'scroll';
-  x: number;
-  y: number;
-  dx: number;
-  dy: number;
-  precise: boolean;
-  mods: number;
-}
-export interface NativeKey {
-  type: 'key';
-  kind: 'down' | 'up';
-  keyCode: number;
-  chars: string;
-  base: string;
-  mods: number;
-  repeat: boolean;
-  handled: boolean;
-  commands: string[];
-}
-export interface NativeFlags {
-  type: 'flags';
-  keyCode: number;
-  mods: number;
-}
-export interface NativeCompose {
-  type: 'compose';
-  text: string;
-  selStart: number;
-  selEnd: number;
-}
-export interface NativeCommit {
-  type: 'commit';
-  text: string;
-}
-export interface NativeComposeEnd {
-  type: 'composeEnd';
-}
-export interface NativeFocus {
-  type: 'focus';
-  focused: boolean;
-}
+export type NativeMouse = { type: 'mouse'; kind: 'down' | 'up' | 'move' | 'enter' | 'leave'; button: number; buttons: number; x: number; y: number; clickCount: number; mods: number };
+export type NativeDelta = { type: 'delta'; dx: number; dy: number; raw: boolean; buttons: number; mods: number };
+export type NativeScroll = { type: 'scroll'; x: number; y: number; dx: number; dy: number; precise: boolean; mods: number };
+export type NativeKey = { type: 'key'; kind: 'down' | 'up'; keyCode: number; chars: string; base: string; mods: number; repeat: boolean; handled: boolean; commands: string[] };
+export type NativeFlags = { type: 'flags'; keyCode: number; mods: number };
+export type NativeCompose = { type: 'compose'; text: string; selStart: number; selEnd: number };
+export type NativeCommit = { type: 'commit'; text: string };
+export type NativeComposeEnd = { type: 'composeEnd' };
+export type NativeFocus = { type: 'focus'; focused: boolean };
 export type NativeEvent = NativeMouse | NativeDelta | NativeScroll | NativeKey | NativeFlags | NativeCompose | NativeCommit | NativeComposeEnd | NativeFocus;
-export interface Pointer {
-  x: number;
-  y: number;
-  gx: number;
-  gy: number;
-}
-export interface CdpKey {
+export type Pointer = { x: number; y: number; gx: number; gy: number };
+export type CdpKey = {
   type: 'keyDown' | 'rawKeyDown' | 'keyUp';
   modifiers: number;
   key: string;
@@ -84,8 +26,7 @@ export interface CdpKey {
   text?: string;
   unmodifiedText?: string;
   commands?: string[];
-}
-
+};
 export function electronModifiers(mods: number, buttons = 0): NonNullable<MouseInputEvent['modifiers']> {
   const out: NonNullable<MouseInputEvent['modifiers']> = [];
   if (mods & MOD.shift) out.push('shift');
@@ -98,27 +39,22 @@ export function electronModifiers(mods: number, buttons = 0): NonNullable<MouseI
   if (buttons & BUTTON.middle) out.push('middlebuttondown');
   return out;
 }
-
 export const cdpModifiers = (mods: number) => (mods & MOD.alt ? 1 : 0) | (mods & MOD.ctrl ? 2 : 0) | (mods & MOD.meta ? 4 : 0) | (mods & MOD.shift ? 8 : 0);
 export const mouseButton = (n: number): 'left' | 'right' | 'middle' => (['left', 'right', 'middle'] as const)[n] ?? 'left';
 export const pointerAt = (x: number, y: number): Pointer => ({ x, y, gx: x, gy: y });
 export const captured = (p: Pointer, dx: number, dy: number): Pointer => ({ x: p.x, y: p.y, gx: p.gx + dx, gy: p.gy + dy });
-
-export function mouseEvent(p: Pointer, type: MouseInputEvent['type'], opts: { button?: number; buttons?: number; mods?: number; clickCount?: number; movementX?: number; movementY?: number } = {}): MouseInputEvent {
-  return {
-    type,
-    x: p.x,
-    y: p.y,
-    globalX: p.gx,
-    globalY: p.gy,
-    modifiers: electronModifiers(opts.mods ?? 0, opts.buttons ?? 0),
-    ...(opts.button !== undefined ? { button: mouseButton(opts.button) } : {}),
-    ...(opts.clickCount !== undefined ? { clickCount: opts.clickCount } : {}),
-    ...(opts.movementX !== undefined ? { movementX: opts.movementX } : {}),
-    ...(opts.movementY !== undefined ? { movementY: opts.movementY } : {}),
-  };
-}
-
+export const mouseEvent = (p: Pointer, type: MouseInputEvent['type'], opts: { button?: number; buttons?: number; mods?: number; clickCount?: number; movementX?: number; movementY?: number } = {}): MouseInputEvent => ({
+  type,
+  x: p.x,
+  y: p.y,
+  globalX: p.gx,
+  globalY: p.gy,
+  modifiers: electronModifiers(opts.mods ?? 0, opts.buttons ?? 0),
+  ...(opts.button !== undefined ? { button: mouseButton(opts.button) } : {}),
+  ...(opts.clickCount !== undefined ? { clickCount: opts.clickCount } : {}),
+  ...(opts.movementX !== undefined ? { movementX: opts.movementX } : {}),
+  ...(opts.movementY !== undefined ? { movementY: opts.movementY } : {}),
+});
 export function wheelEvent(e: NativeScroll, p: { x: number; y: number }): MouseWheelInputEvent {
   const scale = e.precise ? 1 : WHEEL_LINE_PX;
   return {

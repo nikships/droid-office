@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-
 @Composable internal fun ThreadMessageActions(id: String, text: String, at: Long?, user: Boolean, onQuote: ((String) -> Unit)?, onRewind: (() -> Unit)?, modifier: Modifier = Modifier) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.BuildConfig
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
@@ -21,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
-
 val LocalOpenUpdates = staticCompositionLocalOf<() -> Unit> { error("no update dialog") }
 @Composable internal fun UpdateNotice(graph: ai.factory.droidoffice.AppGraph, snackbar: SnackbarHostState, open: () -> Unit) {
     var announced by rememberSaveable { mutableStateOf<String?>(null) }

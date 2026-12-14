@@ -1,20 +1,15 @@
 package ai.factory.droidoffice.core
-
 enum class RosterKind { Desk, Orchestrator, Bot }
-
 data class BuildingWorkerRow(
     val worker: WorkerInfo, val kind: RosterKind = RosterKind.Desk, val floorId: String? = null,
     val floor: FloorInfo? = null, val pulls: List<GhPull> = emptyList(), val depth: Int = 0,
     val subagents: Int = 0, val leadName: String? = null, val crossFloorLead: Boolean = false,
     val blocked: String? = null, val teamCount: Int = 0, val botLastUsedAt: Long? = null, val grokBot: Boolean = false,
 )
-
 data class RosterSummary(val total: Int = 0, val waiting: Int = 0, val working: Int = 0, val done: Int = 0, val unackedDone: Int = 0, val ready: Int = 0, val asleep: Int = 0)
 data class BuildingRosterView(val totalSummary: RosterSummary, val asks: List<PendingAsk>, val rows: List<BuildingWorkerRow>)
-
 object BuildingRoster {
     const val MISSION_FLOOR = "__mission__"
-
     fun repoLabel(floor: FloorInfo?): String? {
         if (floor == null) return null
         if (floor.home) return "Home"
@@ -22,25 +17,16 @@ object BuildingRoster {
         if (floor.plain) return "Folder"
         return floor.dir.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').trim().takeIf { it.isNotEmpty() && !it.equals(floor.name.trim(), true) }
     }
-
     fun repoBesideFloor(floor: FloorInfo?): String? {
         val repo = repoLabel(floor) ?: return null
         val name = floor?.name?.trim().orEmpty()
         return repo.takeUnless { name.isNotEmpty() && (it.equals(name, true) || it.substringAfterLast('/').equals(name, true)) }
     }
-
-    fun extraRepoLabels(worker: WorkerInfo): List<String> =
-        worker.repos.mapNotNull { r -> r.repo?.trim()?.takeIf { it.isNotEmpty() } ?: r.name.trim().takeIf { it.isNotEmpty() } }.distinct()
-
+    fun extraRepoLabels(worker: WorkerInfo): List<String> = worker.repos.mapNotNull { r -> r.repo?.trim()?.takeIf { it.isNotEmpty() } ?: r.name.trim().takeIf { it.isNotEmpty() } }.distinct()
     fun whereLabel(worker: WorkerInfo, floor: FloorInfo?): String? {
         if (worker.id == ORCHESTRATOR_ID || worker.remote) return "Mission Control"
-        return listOfNotNull(
-            floor?.name?.trim()?.takeIf { it.isNotEmpty() } ?: floor?.id?.takeIf { it.isNotBlank() },
-            repoBesideFloor(floor),
-            worker.worktree?.branch?.trim()?.takeIf { it.isNotEmpty() },
-        ).joinToString(" · ").ifBlank { null }
+        return listOfNotNull(floor?.name?.trim()?.takeIf { it.isNotEmpty() } ?: floor?.id?.takeIf { it.isNotBlank() }, repoBesideFloor(floor), worker.worktree?.branch?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" · ").ifBlank { null }
     }
-
     fun build(floors: List<FloorInfo>, workersByFloor: Map<String, Collection<WorkerInfo>>, pullsByFloor: Map<String, List<GhPull>>, mission: MissionControlState?, screens: Map<String, ScreenState>): BuildingRosterView {
         val floorMap = floors.associateBy { it.id }
         val floorRank = floors.mapIndexed { i, f -> f.id to i }.toMap()
@@ -64,8 +50,7 @@ object BuildingRoster {
             }
         }
         val byId = candidates.associateBy { it.worker.id }
-        val enriched = candidates.map { row ->
-            val leadRow = row.worker.lead?.let(byId::get)
+        val enriched = candidates.map { row -> val leadRow = row.worker.lead?.let(byId::get)
             val resolved = leadRow?.worker?.name?.ifBlank { null } ?: row.worker.team?.takeIf { it.role != "lead" }?.leadName?.ifBlank { null }
             row.copy(leadName = resolved, crossFloorLead = leadRow != null && leadRow.floorId != row.floorId)
         }
@@ -74,7 +59,6 @@ object BuildingRoster {
         val asks = Asks.queue(enriched.filter { it.kind != RosterKind.Bot && !it.worker.remote && it.worker.state == WorkerStatus.NeedsInput }.map { it.worker }, screens)
         return BuildingRosterView(summarize(listed), asks, arrangeRows(listed, floorRank))
     }
-
     private fun summarize(rows: List<BuildingWorkerRow>): RosterSummary {
         var waiting = 0; var working = 0; var done = 0; var unackedDone = 0; var ready = 0; var asleep = 0
         for (r in rows) {
@@ -90,11 +74,9 @@ object BuildingRoster {
         }
         return RosterSummary(rows.size, waiting, working, done, unackedDone, ready, asleep)
     }
-
     private fun rowPriority(row: BuildingWorkerRow): Int = if (row.kind == RosterKind.Bot) when (row.worker.state) {
         WorkerStatus.Working, WorkerStatus.Starting -> 3; WorkerStatus.Done, WorkerStatus.Idle -> 5; else -> 7
     } else Workers.priority(row.worker)
-
     private fun arrangeRows(rows: List<BuildingWorkerRow>, floorRank: Map<String, Int>): List<BuildingWorkerRow> {
         if (rows.isEmpty()) return emptyList()
         val byId = rows.associateBy { it.worker.id }

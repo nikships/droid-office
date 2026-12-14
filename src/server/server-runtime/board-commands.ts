@@ -4,16 +4,14 @@ import { forgeWords } from '../../shared/floors.js';
 import type { Floor } from '../floor.js';
 import type { Client, SendTo, ToastLevel } from './client.js';
 import { num, str } from './http-utils.js';
-
 type BoardCommand = Extract<ClientMsg, { t: `gh.${string}` | `pipelines.${string}` }>;
-
 const posInt = (v: unknown) => {
   const n = num(v);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 };
-
-export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c: Client): Floor | undefined; sendTo: SendTo; toastFloor(floor: Floor | undefined, text: string, level?: ToastLevel): void }) {
-  return (c: Client, msg: BoardCommand, here: () => Floor | undefined, settle: (error?: string) => void = () => {}) => {
+export const createBoardCommands =
+  ({ floorOf, sendTo, toastFloor }: { floorOf(c: Client): Floor | undefined; sendTo: SendTo; toastFloor(floor: Floor | undefined, text: string, level?: ToastLevel): void }) =>
+  (c: Client, msg: BoardCommand, here: () => Floor | undefined, settle: (error?: string) => void = () => {}) => {
     const who = c.peer.name;
     const itemLabel = (floor: Floor, kind: 'issue' | 'pull', n: number) => {
       const w = forgeWords(floor.board.forge);
@@ -29,8 +27,7 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         const method = (['squash', 'merge', 'rebase'] as const).find((m) => m === msg.method);
         if (!floor || !n || !method) break;
         void floor.board.merge(n, method, msg.deleteBranch === true, msg.auto === true).then((error) => {
-          sendTo(c, { t: 'gh.merged', number: n, error });
-          settle(error);
+          void (sendTo(c, { t: 'gh.merged', number: n, error }), settle(error));
           if (error) return;
           toastFloor(floor, msg.auto ? `${who} set ${itemLabel(floor, 'pull', n)} to merge once its checks pass` : `🎉 ${who} merged ${itemLabel(floor, 'pull', n)}`);
           if (!msg.auto) floor.merged(n, who);
@@ -46,8 +43,7 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         const invalid = !body.trim() ? 'The comment is empty' : body.length > GH_COMMENT_MAX ? `${forgeWords(floor.board.forge).site} takes comments of up to ${GH_COMMENT_MAX} characters` : '';
         if (invalid) return sendTo(c, { t: 'gh.commented', kind, number: n, error: invalid });
         void floor.board.comment(kind, n, body).then((r) => {
-          sendTo(c, { t: 'gh.commented', kind, number: n, ...r });
-          settle(r.comment ? undefined : (r.error ?? 'Not commented'));
+          void (sendTo(c, { t: 'gh.commented', kind, number: n, ...r }), settle(r.comment ? undefined : (r.error ?? 'Not commented')));
           if (r.comment) toastFloor(floor, `💬 ${who} commented on ${itemLabel(floor, kind, n)}`);
         });
         break;
@@ -59,8 +55,7 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         if (!floor || !n || !kind) break;
         const reason = msg.reason === 'not planned' ? 'not planned' : 'completed';
         void floor.board.close(kind, n, { comment: str(msg.comment, 20000).trim() || undefined, reason, deleteBranch: msg.deleteBranch === true }).then((error) => {
-          sendTo(c, { t: 'gh.closed', kind, number: n, error });
-          settle(error);
+          void (sendTo(c, { t: 'gh.closed', kind, number: n, error }), settle(error));
           if (error) return;
           toastFloor(floor, kind === 'pull' ? `${who} closed ${itemLabel(floor, 'pull', n)} without merging` : `${who} closed issue #${n}${reason === 'not planned' ? ' as not planned' : ''}`);
         });
@@ -76,8 +71,7 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         const remove = names(msg.remove).filter((l) => !add.includes(l));
         if (!add.length && !remove.length) return sendTo(c, { t: 'gh.labeled', kind, number: n, error: 'No labels to change' });
         void floor.board.setLabels(kind, n, add, remove).then((r) => {
-          sendTo(c, { t: 'gh.labeled', kind, number: n, ...r });
-          settle(r.labels ? undefined : (r.error ?? 'No labels changed'));
+          void (sendTo(c, { t: 'gh.labeled', kind, number: n, ...r }), settle(r.labels ? undefined : (r.error ?? 'No labels changed')));
           if (r.labels) toastFloor(floor, `${who} labeled ${itemLabel(floor, kind, n)}: ${[...add.map((l) => `+${l}`), ...remove.map((l) => `−${l}`)].join(' ')}`);
         });
         break;
@@ -104,8 +98,7 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         const action = msg.t === 'pipelines.rerun' ? 'rerun' : 'cancel';
         const failed = msg.t === 'pipelines.rerun' && 'failed' in msg && msg.failed === true;
         void (action === 'rerun' ? floor.pipelines.rerun(id, failed) : floor.pipelines.cancel(id)).then((error) => {
-          sendTo(c, { t: 'pipelines.done', action, id, error });
-          settle(error);
+          void (sendTo(c, { t: 'pipelines.done', action, id, error }), settle(error));
           if (error || !run) return;
           const what = `${run.workflow} #${run.number}`;
           toastFloor(floor, action === 'cancel' ? `⏹️ ${who} cancelled ${what} on ${run.branch}` : `🔁 ${who} re-ran ${failed ? `the failed jobs of ${what}` : what} on ${run.branch}`);
@@ -118,12 +111,9 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
         const workflow = str(msg.workflow, 200);
         const ref = str(msg.ref, 255);
         const inputs: Record<string, string> = {};
-        if (msg.inputs && typeof msg.inputs === 'object' && !Array.isArray(msg.inputs)) {
-          for (const [k, v] of Object.entries(msg.inputs).slice(0, 50)) if (typeof v === 'string' && /^[\w.-]{1,100}$/.test(k)) inputs[k] = v.slice(0, 2000);
-        }
+        if (msg.inputs && typeof msg.inputs === 'object' && !Array.isArray(msg.inputs)) for (const [k, v] of Object.entries(msg.inputs).slice(0, 50)) if (typeof v === 'string' && /^[\w.-]{1,100}$/.test(k)) inputs[k] = v.slice(0, 2000);
         void floor.pipelines.run(workflow, ref, inputs).then((error) => {
-          sendTo(c, { t: 'pipelines.done', action: 'run', error });
-          settle(error);
+          void (sendTo(c, { t: 'pipelines.done', action: 'run', error }), settle(error));
           if (error) return;
           const name = floor.pipelines.state.workflows.find((w) => w.id === workflow)?.name ?? workflow;
           toastFloor(floor, `🚀 ${who} started ${name} on ${ref.trim() || floor.pipelines.state.defaultBranch}`);
@@ -132,4 +122,3 @@ export function createBoardCommands({ floorOf, sendTo, toastFloor }: { floorOf(c
       }
     }
   };
-}

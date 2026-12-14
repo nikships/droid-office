@@ -1,13 +1,6 @@
 import * as THREE from 'three';
 import { ANISOTROPY } from './texture-quality';
-interface FacadeBay {
-  style: number;
-  columns: number;
-  rows: number;
-  lightsAcross: number;
-  lightsDown: number;
-  tint?: string;
-}
+type FacadeBay = { style: number; columns: number; rows: number; lightsAcross: number; lightsDown: number; tint?: string };
 const installed = new WeakSet<THREE.Material>();
 export function installCityFacades(source: THREE.Object3D, ...roots: THREE.Object3D[]): number {
   const kit = new Map<string, THREE.MeshStandardMaterial>();
@@ -29,30 +22,18 @@ export function installCityFacades(source: THREE.Object3D, ...roots: THREE.Objec
     const canvas = lights?.image as HTMLCanvasElement | undefined;
     const ctx = canvas?.getContext?.('2d');
     if (!donor || !(lights instanceof THREE.CanvasTexture) || !ctx) continue;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'multiply';
+    void (ctx.save(), ctx.setTransform(1, 0, 0, 1, 0, 0), (ctx.globalCompositeOperation = 'multiply'));
     const [w, h] = [canvas!.width / bay.lightsAcross, canvas!.height / bay.lightsDown];
     for (let y = 0; y < bay.lightsDown; y++) for (let x = 0; x < bay.lightsAcross; x++) ctx.drawImage(donor.emissiveMap!.image as CanvasImageSource, x * w, y * h, w, h);
-    ctx.restore();
-    lights.needsUpdate = true;
+    void (ctx.restore(), (lights.needsUpdate = true));
     const repeat = (tex: THREE.Texture) => {
       const c = tex.clone();
-      c.wrapS = c.wrapT = THREE.RepeatWrapping;
-      c.repeat.set(bay.columns, -bay.rows);
-      c.offset.set(0, 1);
-      c.anisotropy = ANISOTROPY;
-      c.needsUpdate = true;
-      return c;
+      return (c.wrapS = c.wrapT = THREE.RepeatWrapping), c.repeat.set(bay.columns, -bay.rows), c.offset.set(0, 1), (c.anisotropy = ANISOTROPY), (c.needsUpdate = true), c;
     };
     for (const tex of [t.map, t.normalMap]) if (tex) obsolete.add(tex);
-    t.map = repeat(donor.map!);
-    t.normalMap = repeat(donor.normalMap!);
-    t.normalScale.copy(donor.normalScale);
+    void ((t.map = repeat(donor.map!)), (t.normalMap = repeat(donor.normalMap!)), t.normalScale.copy(donor.normalScale));
     if (bay.tint) t.color.set(bay.tint).lerp(new THREE.Color('#ffffff'), 0.75);
-    t.needsUpdate = true;
-    installed.add(t);
-    count++;
+    void ((t.needsUpdate = true), installed.add(t), count++);
   }
   for (const tex of obsolete) tex.dispose();
   return count;

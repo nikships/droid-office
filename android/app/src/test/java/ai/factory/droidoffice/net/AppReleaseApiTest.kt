@@ -1,11 +1,9 @@
 package ai.factory.droidoffice.net
-
 import com.sun.net.httpserver.*
 import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
-
 class AppReleaseApiTest {
     private fun auth(base: String) = OfficeAuth.Device("test-device", listOf(base))
     private val release = """{"assets":[{"browser_download_url":"https://github.com/nikships/droid-office/releases/download/v0.1.1161/Droid-Office-0.1.1160.apk","digest":"sha256:6834751605ac972c339e22437bf7e8a248df4cffb0cf4dca81fca96f8b4157ef","name":"Droid-Office-0.1.1160.apk","size":25262837,"state":"uploaded"}],"draft":false,"prerelease":false,"tag_name":"v0.1.1161"}"""

@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.OfficeJson
 import ai.factory.droidoffice.net.OfficeAuth
 import kotlin.uuid.Uuid
@@ -8,7 +7,6 @@ import kotlinx.cinterop.*
 import platform.CoreFoundation.*
 import platform.Foundation.*
 import platform.Security.*
-
 internal class TokenVault : OfficeVault {
     private val service = "${checkNotNull(NSBundle.mainBundle.bundleIdentifier)}.office-keys"
     private fun <T> item(handle: String, block: (CFMutableDictionaryRef) -> T): T {
@@ -26,8 +24,7 @@ internal class TokenVault : OfficeVault {
         val origin = office.bases.single()
         val key = OfficeKey(office.id, office.auth, listOf(origin), token)
         val handle = Uuid.random().toString()
-        item(handle) { query ->
-            val bytes = CFBridgingRetain(OfficeJson.encodeToString(key).encodeToByteArray().toData())
+        item(handle) { query -> val bytes = CFBridgingRetain(OfficeJson.encodeToString(key).encodeToByteArray().toData())
             try { CFDictionarySetValue(query, kSecAttrAccessible, kSecAttrAccessibleWhenUnlockedThisDeviceOnly); CFDictionarySetValue(query, kSecValueData, bytes); check(SecItemAdd(query, null) == errSecSuccess) { "Couldn't save the office key" } } finally { CFRelease(bytes) }
         }
         return handle

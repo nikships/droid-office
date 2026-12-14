@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.core.Tags
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.*
@@ -19,7 +18,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-
 @Composable fun ArtworkPickerButton() {
     val store = LocalGraph.current.store; val active = Palette.artwork; val scope = rememberCoroutineScope()
     var open by rememberSaveable { mutableStateOf(false) }

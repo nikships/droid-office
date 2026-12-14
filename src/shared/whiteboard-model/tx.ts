@@ -1,5 +1,4 @@
 import * as M from '../whiteboard.js';
-
 export type Op =
   | { op: 'card.create'; card: string; kind: M.CardKind; title: string; content?: M.CardContent }
   | { op: 'card.title'; card: string; title: string }
@@ -33,7 +32,6 @@ export type Op =
   | { op: 'read'; cards: string[]; rev: number }
   | { op: 'prune'; readers?: M.ReaderId[] }
   | { op: 'reader.forget'; reader: M.ReaderId };
-
 export type OpName = Op['op'];
 const OP_NAMES: readonly OpName[] = [
   'card.create',
@@ -70,9 +68,6 @@ const OP_NAMES: readonly OpName[] = [
   'reader.forget',
 ];
 export const isServerOnly = (op: Op): boolean => op.op === 'card.link' || op.op === 'prune' || op.op === 'reader.forget' || (op.op === 'card.content' && !!op.viaLink);
-
-// -- Validation --
-
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*(?:\s*;.*)?$/i;
@@ -94,13 +89,9 @@ function text(v: unknown, what: string, max: number, opts: { empty?: boolean } =
 const pieceId = (v: unknown, what: string) => (isPieceId(v) ? v : fail(`${what} must be an id of 1-64 letters, digits, "_" or "-"`));
 const bytes = (n: number) => (n >= M.MB ? `${Math.round((n / M.MB) * 10) / 10} MB` : n >= M.KB ? `${Math.round((n / M.KB) * 10) / 10} KB` : `${n} bytes`);
 const stickyColor = (v: unknown): M.StickyColor => (typeof v === 'string' && Object.hasOwn(M.STICKY_COLORS, v) ? (v as M.StickyColor) : fail(`color must be one of ${Object.keys(M.STICKY_COLORS).join(', ')}`));
-
-// -- Geometry --
-
 const coord = (v: unknown, what: string) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= M.MAX_COORD ? v : fail(`${what} must be a number within ±${M.MAX_COORD}`));
 const size = (v: unknown, what: string) => (typeof v === 'number' && Number.isFinite(v) && v >= M.MIN_MARK_SIZE && v <= M.MAX_MARK_SIZE ? v : fail(`${what} must be between ${M.MIN_MARK_SIZE} and ${M.MAX_MARK_SIZE}`));
 const point = (v: unknown, what: string): M.Point => (isObject(v) ? { x: coord(v.x, `${what}.x`), y: coord(v.y, `${what}.y`) } : fail(`${what} must be a point { x, y }`));
-
 function anchorOf(v: unknown, kind: M.CardKind): M.Anchor {
   if (!isObject(v)) fail('anchor must be an object');
   if (v.kind === 'point') return { kind: 'point', point: point(v.point, 'anchor.point') };
@@ -113,32 +104,25 @@ function anchorOf(v: unknown, kind: M.CardKind): M.Anchor {
   if (!a.wbId && !a.selector) fail('An element anchor needs a wbId or a selector');
   return a;
 }
-
 function boxOf(v: unknown, base: M.Box): M.Box {
   if (!isObject(v)) fail('box must be an object { x, y, w, h }');
   if (v.x === undefined && v.y === undefined && v.w === undefined && v.h === undefined) fail('box must set at least one of x, y, w and h');
   return { x: v.x === undefined ? base.x : coord(v.x, 'box.x'), y: v.y === undefined ? base.y : coord(v.y, 'box.y'), w: v.w === undefined ? base.w : size(v.w, 'box.w'), h: v.h === undefined ? base.h : size(v.h, 'box.h') };
 }
-
 function viewOf(v: unknown): M.CardView {
   if (!isObject(v)) fail('view must be a region { x, y, w, h } or null');
   const side = (n: unknown, what: string) => (typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= M.MAX_COORD ? n : fail(`${what} must be a positive number`));
   return { x: coord(v.x, 'view.x'), y: coord(v.y, 'view.y'), w: side(v.w, 'view.w'), h: side(v.h, 'view.h') };
 }
-
 function selectionOf(sel: unknown, cards: readonly M.Card[]): M.Selection {
   if (isObject(sel) && sel.kind === 'grid') return { kind: 'grid' };
   if (isObject(sel) && sel.kind === 'card') return cards.some((c) => c.id === sel.id) ? { kind: 'card', id: sel.id } : fail(`There is no card "${String(sel.id)}" to show`);
   fail('selection must be { kind: "grid" } or { kind: "card", id }');
 }
-
-// -- Card content & files --
-
 export function isContentPath(p: string): boolean {
   if (!p.length || p.length > 512 || p === '__proto__' || p.startsWith('/') || p.includes('\\') || /[\u0000-\u001f]/.test(p) || /^[A-Za-z]:/.test(p)) return false;
   return p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
 }
-
 function fileOf(v: unknown, what: string): M.FileRef {
   if (!isObject(v)) fail(`${what} must be a file { hash, size, mime }`);
   if (typeof v.hash !== 'string' || !HASH.test(v.hash)) fail(`${what}.hash must be a lowercase sha256 hex digest`);
@@ -146,14 +130,12 @@ function fileOf(v: unknown, what: string): M.FileRef {
   if (typeof v.mime !== 'string' || v.mime.length > 200 || !MIME.test(v.mime)) fail(`${what}.mime must be a media type like text/html`);
   return { hash: v.hash, size: v.size, mime: v.mime };
 }
-
 function pictureFile(v: unknown): M.FileRef {
   const f = fileOf(v, 'file');
   if (!(M.PICTURE_MIMES as readonly string[]).includes(f.mime)) fail(`A picture must be ${M.PICTURE_MIMES.join(', ')} (got ${f.mime})`);
   if (f.size > M.MAX_ASSET_BYTES) fail(`The picture is ${bytes(f.size)}; the limit per file is ${bytes(M.MAX_ASSET_BYTES)}`);
   return f;
 }
-
 function contentOf(v: unknown): M.CardContent {
   if (!isObject(v)) fail('content must be an object { entry, files }');
   if (!isObject(v.files)) fail('content.files must map relative paths to files');
@@ -183,7 +165,6 @@ function contentOf(v: unknown): M.CardContent {
   }
   return content;
 }
-
 function linkOf(v: unknown): M.CardLink {
   if (!isObject(v)) fail('link must be an object { path, status, author }');
   if (v.status !== 'ok' && v.status !== 'broken') fail('link.status must be "ok" or "broken"');
@@ -217,7 +198,6 @@ function linkOf(v: unknown): M.CardLink {
   }
   return link;
 }
-
 const cardFiles = (card: M.Card): M.FileRef[] => [...Object.values(card.content?.files ?? {}), ...card.pictures.map((p) => p.file)];
 function distinctBytes(files: Iterable<M.FileRef>, seen = new Map<string, number>()): number {
   for (const f of files) if (!seen.has(f.hash)) seen.set(f.hash, f.size);
@@ -233,26 +213,20 @@ function checkCardBytes(card: M.Card, cards: readonly M.Card[]): void {
   const floor = distinctBytes([], seen);
   if (floor > M.MAX_FLOOR_BYTES) fail(`The board would hold ${bytes(floor)}; the limit per floor is ${bytes(M.MAX_FLOOR_BYTES)}`);
 }
-
-// -- Read points & tombstones --
-
 export function readPoint(board: M.Board, reader: M.ReaderId, card: string): number {
   const mine = Object.hasOwn(board.reads, reader) ? board.reads[reader] : undefined;
   return mine && Object.hasOwn(mine, card) ? mine[card] : 0;
 }
-
 export function advanced(board: M.Board, reads: M.Board['reads'], reader: M.ReaderId, cardIds: readonly string[], rev: number): M.Board['reads'] {
   const known = (id: string) => board.cards.some((c) => c.id === id) || board.tombstones.some((t) => t.kind === 'card' && t.id === id);
   const mine = { ...(Object.hasOwn(reads, reader) ? reads[reader] : {}) };
   let moved = false;
   for (const id of cardIds) {
     if (!known(id) || (Object.hasOwn(mine, id) && mine[id] >= rev)) continue;
-    mine[id] = rev;
-    moved = true;
+    void ((mine[id] = rev), (moved = true));
   }
   return moved ? { ...reads, [reader]: mine } : reads;
 }
-
 export function pruneTombstones(board: M.Board, now: number, readers?: readonly M.ReaderId[]): M.Board {
   const who = readers ?? [M.OWNER, ...Object.keys(board.reads).filter((r) => r !== M.OWNER)];
   const tombstones = board.tombstones.filter((t) => now - t.at < M.TOMBSTONE_TTL_MS && who.some((r) => r !== M.readerOf(t.author) && readPoint(board, r, t.card) < t.rev));
@@ -260,9 +234,6 @@ export function pruneTombstones(board: M.Board, now: number, readers?: readonly 
   const reads = Object.fromEntries(Object.entries(board.reads).map(([reader, points]) => [reader, Object.fromEntries(Object.entries(points).filter(([id]) => live.has(id)))]));
   return { ...board, tombstones, reads };
 }
-
-// -- State helpers --
-
 export const statePathKey = (path: readonly string[]): string => JSON.stringify(path);
 export const parseStatePathKey = (key: string): string[] => JSON.parse(key);
 export const parseStatePath = (s: string): string[] => (s === '' ? [] : s.split('.'));
@@ -275,7 +246,6 @@ export function stateAt(state: M.StateObject, path: readonly string[]): M.Json |
   return cur;
 }
 export const pinged = (state: M.StateObject, name: string): boolean => stateAt(state, [M.PINGED_KEY, name]) !== undefined;
-
 function stateLeaves(state: M.StateObject): Map<string, M.Json> {
   const out = new Map<string, M.Json>();
   const walkObj = (obj: M.StateObject, prefix: string[]) => {
@@ -286,16 +256,13 @@ function stateLeaves(state: M.StateObject): Map<string, M.Json> {
       else out.set(statePathKey(p), v);
     }
   };
-  walkObj(state, []);
-  return out;
+  return walkObj(state, []), out;
 }
-
 function stateKey(k: unknown, what: string): void {
   if (typeof k !== 'string' || k === '') fail(`${what} must be a non-empty string`);
   if (k.length > M.MAX_STATE_KEY_LENGTH) fail(`The state key "${k.slice(0, 40)}…" is ${k.length} characters; the limit is ${M.MAX_STATE_KEY_LENGTH}`);
   if (k === '__proto__') fail('"__proto__" can\'t be a state key');
 }
-
 function statePath(v: unknown, root: boolean): string[] {
   if (!Array.isArray(v)) fail('path must be a list of keys ([] for the whole state)');
   if (!root && v.length === 0) fail('path must name at least one key');
@@ -303,7 +270,6 @@ function statePath(v: unknown, root: boolean): string[] {
   for (const k of v) stateKey(k, 'Each key of path');
   return v.slice();
 }
-
 function jsonOf(v: unknown, what: string, depth = 0): M.Json {
   if (depth > M.MAX_STATE_DEPTH) fail(`${what} nests deeper than ${M.MAX_STATE_DEPTH} levels`);
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
@@ -313,15 +279,11 @@ function jsonOf(v: unknown, what: string, depth = 0): M.Json {
     const proto = Object.getPrototypeOf(v);
     if (proto !== Object.prototype && proto !== null) fail(`${what} must be plain JSON`);
     const out: M.StateObject = {};
-    for (const k of Object.keys(v)) {
-      stateKey(k, `A key in ${what}`);
-      out[k] = jsonOf(v[k], what, depth + 1);
-    }
+    for (const k of Object.keys(v)) void (stateKey(k, `A key in ${what}`), (out[k] = jsonOf(v[k], what, depth + 1)));
     return out;
   }
   fail(`${what} must be JSON`);
 }
-
 export function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => jsonEqual(x, b[i]));
@@ -331,21 +293,17 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   }
   return false;
 }
-
 export function utf8Length(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c < 0x80) n += 1;
     else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-      n += 4;
-      i++;
-    } else n += 3;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) void ((n += 4), i++);
+    else n += 3;
   }
   return n;
 }
-
 function walk(state: M.StateObject, path: readonly string[]): M.StateObject {
   let cur = state;
   for (const k of path) {
@@ -354,7 +312,6 @@ function walk(state: M.StateObject, path: readonly string[]): M.StateObject {
   }
   return cur;
 }
-
 export function pickState(state: M.StateObject, paths: string[][]): M.StateObject {
   const out: M.StateObject = {};
   for (const p of paths) {
@@ -363,7 +320,6 @@ export function pickState(state: M.StateObject, paths: string[][]): M.StateObjec
   }
   return out;
 }
-
 function mergeInto(target: M.StateObject, src: M.StateObject) {
   for (const k of Object.keys(src)) {
     const v = src[k];
@@ -373,7 +329,6 @@ function mergeInto(target: M.StateObject, src: M.StateObject) {
     } else target[k] = v;
   }
 }
-
 function stateWrite(op: Extract<OpName, `state.${string}`>, o: Record<string, unknown>, now: number): (state: M.StateObject) => M.StateObject {
   if (op === 'state.set') {
     const path = statePath(o.path, true);
@@ -393,8 +348,7 @@ function stateWrite(op: Extract<OpName, `state.${string}`>, o: Record<string, un
         if (!isObject(parent[k])) parent[k] = {};
         target = parent[k] as M.StateObject;
       }
-      mergeInto(target, value as M.StateObject);
-      return st;
+      return mergeInto(target, value as M.StateObject), st;
     };
   }
   if (op === 'state.del') {
@@ -420,9 +374,6 @@ function stateWrite(op: Extract<OpName, `state.${string}`>, o: Record<string, un
     return st;
   };
 }
-
-// -- Transaction reducer --
-
 export class Tx {
   private readonly cards: M.Card[];
   private readonly copied = new Set<string>();
@@ -430,44 +381,27 @@ export class Tx {
   private reads: M.Board['reads'];
   private selection: M.Selection;
   private readonly actor: M.Author;
-
   constructor(
     private readonly base: M.Board,
     actor: M.Author,
     private readonly rev: number,
     private readonly now: number,
   ) {
-    this.actor = copyAuthor(actor);
-    this.cards = base.cards.slice();
-    this.tombstones = base.tombstones.slice();
-    this.reads = base.reads;
-    this.selection = base.selection;
+    void ((this.actor = copyAuthor(actor)), (this.cards = base.cards.slice()), (this.tombstones = base.tombstones.slice()), (this.reads = base.reads), (this.selection = base.selection));
   }
-
   finish = (): M.Board => ({ v: 1, rev: this.rev, cards: this.cards, selection: this.selection, reads: this.reads, tombstones: this.tombstones });
   private stamp = (): M.Stamp => ({ rev: this.rev, author: this.actor });
-  private touch = (card: M.Card, part: keyof M.Card['revs']) => {
-    card.updatedAt = this.now;
-    card.revs[part] = this.rev;
-  };
-  private unbury = (card: string, kind: M.PieceKind, id: string) => {
-    this.tombstones = this.tombstones.filter((t) => !(t.card === card && t.kind === kind && t.id === id));
-  };
+  private touch = (card: M.Card, part: keyof M.Card['revs']) => void ((card.updatedAt = this.now), (card.revs[part] = this.rev));
+  private unbury = (card: string, kind: M.PieceKind, id: string) => void (this.tombstones = this.tombstones.filter((t) => !(t.card === card && t.kind === kind && t.id === id)));
   private bury(card: string, kind: M.PieceKind, id: string, parent?: string) {
-    this.unbury(card, kind, id);
-    this.tombstones.push({ kind, id, card, rev: this.rev, author: this.actor, at: this.now, ...(parent ? { parent } : {}) });
+    void (this.unbury(card, kind, id), this.tombstones.push({ kind, id, card, rev: this.rev, author: this.actor, at: this.now, ...(parent ? { parent } : {}) }));
   }
-
   private card(id: unknown): M.Card {
     const i = this.cards.findIndex((c) => c.id === id);
     if (i < 0) fail(typeof id === 'string' ? `There is no card "${id}" on the board` : 'card must be a card id');
-    if (!this.copied.has(this.cards[i].id)) {
-      this.cards[i] = JSON.parse(JSON.stringify(this.cards[i]));
-      this.copied.add(this.cards[i].id);
-    }
+    if (!this.copied.has(this.cards[i].id)) void ((this.cards[i] = JSON.parse(JSON.stringify(this.cards[i]))), this.copied.add(this.cards[i].id));
     return this.cards[i];
   }
-
   private freshMarkId(card: M.Card, v: unknown, what: string): string {
     const id = pieceId(v, what);
     const taken =
@@ -478,20 +412,14 @@ export class Tx {
     if (taken) fail(`The id "${id}" is already used on card "${card.id}"`);
     return id;
   }
-
   private findMark<T extends { id: string }>(card: M.Card, list: T[], id: unknown, label: string): T {
     const found = list.find((x) => x.id === id);
     if (!found) fail(`There is no ${label} "${String(id)}" on card "${card.id}"`);
     return found;
   }
-
   private setPiece<T extends object, K extends keyof T & string>(target: T, stamps: Partial<Record<K, M.Stamp>>, field: K, value: T[K]): boolean {
-    if (jsonEqual(target[field], value)) return false;
-    target[field] = value;
-    stamps[field] = this.stamp();
-    return true;
+    return jsonEqual(target[field], value) ? false : ((target[field] = value), (stamps[field] = this.stamp()), true);
   }
-
   apply(raw: Op) {
     if (!isObject(raw)) fail('An operation must be an object');
     const o = raw as Record<string, any>;
@@ -518,12 +446,9 @@ export class Tx {
         };
         if (o.kind === 'html') {
           if (o.content === undefined) fail('An html card needs its content');
-          card.content = contentOf(o.content);
-          card.stamps.content = this.stamp();
+          void ((card.content = contentOf(o.content)), (card.stamps.content = this.stamp()));
         } else if (o.content !== undefined) fail("A canvas card has no content; it's a blank surface for marks");
-        this.cards.push(card);
-        this.copied.add(id);
-        checkCardBytes(card, this.cards);
+        void (this.cards.push(card), this.copied.add(id), checkCardBytes(card, this.cards));
         return;
       }
       case 'card.title': {
@@ -541,9 +466,7 @@ export class Tx {
       }
       case 'card.rm': {
         const card = this.card(o.card);
-        this.cards.splice(this.cards.indexOf(card), 1);
-        this.tombstones = this.tombstones.filter((t) => t.card !== card.id);
-        this.bury(card.id, 'card', card.id);
+        void (this.cards.splice(this.cards.indexOf(card), 1), (this.tombstones = this.tombstones.filter((t) => t.card !== card.id)), this.bury(card.id, 'card', card.id));
         if (this.selection.kind === 'card' && this.selection.id === card.id) this.selection = { kind: 'grid' };
         return;
       }
@@ -583,8 +506,7 @@ export class Tx {
         const card = this.card(o.card);
         const t = this.findMark(card, card.threads, o.thread, 'comment thread');
         if (t.messages.length >= M.MAX_MESSAGES_PER_THREAD) fail(`Thread "${t.id}" already has ${M.MAX_MESSAGES_PER_THREAD} messages, its limit`);
-        t.messages.push(this.message(card, o.message, o.text));
-        this.touch(card, 'marks');
+        void (t.messages.push(this.message(card, o.message, o.text)), this.touch(card, 'marks'));
         return;
       }
       case 'comment.edit': {
@@ -593,11 +515,7 @@ export class Tx {
         const m = t.messages.find((x) => x.id === o.message);
         if (!m) fail(`There is no message "${String(o.message)}" in thread "${t.id}"`);
         const body = text(o.text, 'text', M.MAX_COMMENT_LENGTH);
-        if (m.text !== body) {
-          m.text = body;
-          m.stamp = this.stamp();
-          this.touch(card, 'marks');
-        }
+        if (m.text !== body) void ((m.text = body), (m.stamp = this.stamp()), this.touch(card, 'marks'));
         return;
       }
       case 'comment.resolve':
@@ -618,16 +536,13 @@ export class Tx {
         if (o.message !== undefined) {
           const i = t.messages.findIndex((m) => m.id === o.message);
           if (i < 0) fail(`There is no message "${String(o.message)}" in thread "${t.id}"`);
-          t.messages.splice(i, 1);
-          this.touch(card, 'marks');
+          void (t.messages.splice(i, 1), this.touch(card, 'marks'));
           if (t.messages.length > 0) {
             this.bury(card.id, 'message', String(o.message), t.id);
             return;
           }
         }
-        card.threads.splice(card.threads.indexOf(t), 1);
-        this.tombstones = this.tombstones.filter((x) => !(x.card === card.id && x.kind === 'message' && x.parent === t.id));
-        this.bury(card.id, 'thread', t.id);
+        void (card.threads.splice(card.threads.indexOf(t), 1), (this.tombstones = this.tombstones.filter((x) => !(x.card === card.id && x.kind === 'message' && x.parent === t.id))), this.bury(card.id, 'thread', t.id));
         this.touch(card, 'marks');
         return;
       }
@@ -677,9 +592,7 @@ export class Tx {
         const kind = op === 'sticky.rm' ? 'sticky' : 'picture';
         const list: { id: string }[] = kind === 'sticky' ? card.stickies : card.pictures;
         const mark = this.findMark(card, list, o.id, kind);
-        list.splice(list.indexOf(mark), 1);
-        this.bury(card.id, kind, mark.id);
-        this.touch(card, 'marks');
+        void (list.splice(list.indexOf(mark), 1), this.bury(card.id, kind, mark.id), this.touch(card, 'marks'));
         return;
       }
       case 'picture.add': {
@@ -690,9 +603,7 @@ export class Tx {
         const anchor = anchorOf(o.anchor, card.kind);
         if (!isObject(o.box) || o.box.w === undefined || o.box.h === undefined) fail('A picture needs its size: box { w, h }');
         const s = this.stamp();
-        card.pictures.push({ id, file, anchor, box: boxOf(o.box, { x: 0, y: 0, w: 0, h: 0 }), stamps: { file: s, box: s, anchor: s } });
-        this.touch(card, 'marks');
-        checkCardBytes(card, this.cards);
+        void (card.pictures.push({ id, file, anchor, box: boxOf(o.box, { x: 0, y: 0, w: 0, h: 0 }), stamps: { file: s, box: s, anchor: s } }), this.touch(card, 'marks'), checkCardBytes(card, this.cards));
         return;
       }
       case 'picture.file': {
@@ -728,33 +639,23 @@ export class Tx {
       case 'prune': {
         if (o.readers !== undefined && !(Array.isArray(o.readers) && o.readers.every((r: unknown) => typeof r === 'string'))) fail('readers must be a list of reader ids');
         const pruned = pruneTombstones({ ...this.finish() }, this.now, o.readers);
-        this.tombstones = pruned.tombstones;
-        this.reads = pruned.reads;
+        void ((this.tombstones = pruned.tombstones), (this.reads = pruned.reads));
         return;
       }
       case 'reader.forget':
         if (typeof o.reader !== 'string') fail('reader must be a reader id');
-        if (Object.hasOwn(this.reads, o.reader)) {
-          this.reads = { ...this.reads };
-          delete this.reads[o.reader];
-        }
+        if (Object.hasOwn(this.reads, o.reader)) void ((this.reads = { ...this.reads }), delete this.reads[o.reader]);
         return;
       default:
         fail(`Unknown operation "${String(o.op)}"; it must be one of ${OP_NAMES.join(', ')}`);
     }
   }
-
   private message = (card: M.Card, id: unknown, body: unknown): M.Message => ({ id: this.freshMarkId(card, id, 'message'), author: this.actor, text: text(body, 'text', M.MAX_COMMENT_LENGTH), at: this.now, stamp: this.stamp() });
-
   private reattach(card: M.Card, mark: M.Thread | M.Sticky | M.Picture, anchor: unknown) {
     const changed = this.setPiece(mark as M.Sticky, mark.stamps, 'anchor', anchorOf(anchor, card.kind));
-    if (mark.detached) {
-      delete mark.detached;
-      card.revs.marks = this.rev;
-    }
+    if (mark.detached) void (delete mark.detached, (card.revs.marks = this.rev));
     if (changed) this.touch(card, 'marks');
   }
-
   private writeState(card: M.Card, write: (state: M.StateObject) => M.StateObject) {
     const before = stateLeaves(card.state);
     card.state = write(card.state);
@@ -764,18 +665,12 @@ export class Tx {
     const old = card.stamps.state;
     const stamps: Record<string, M.Stamp> = {};
     let changed = false;
-    for (const [key, value] of after) {
+    for (const [key, value] of after)
       if (before.has(key) && Object.hasOwn(old, key) && jsonEqual(before.get(key), value)) stamps[key] = old[key];
-      else {
-        stamps[key] = this.stamp();
-        this.unbury(card.id, 'state', key);
-        changed = true;
-      }
-    }
+      else void ((stamps[key] = this.stamp()), this.unbury(card.id, 'state', key), (changed = true));
     for (const key of before.keys()) {
       if (after.has(key)) continue;
-      this.bury(card.id, 'state', key);
-      changed = true;
+      void (this.bury(card.id, 'state', key), (changed = true));
     }
     card.stamps.state = stamps;
     if (changed) this.touch(card, 'state');

@@ -4,15 +4,9 @@ import { metalOnly, restyle, toon } from './toon';
 export function buildLoungeBeanbag(id: string, color: THREE.ColorRepresentation): THREE.Group {
   const seat = SEATING_BY_ID.get(id)!;
   const bag = new THREE.Group();
-  bag.name = id;
-  bag.position.set(seat.x, seat.y, seat.z);
-  bag.rotation.y = seat.rotY;
-  bag.userData.fabricColor = color;
+  void ((bag.name = id), bag.position.set(seat.x, seat.y, seat.z), (bag.rotation.y = seat.rotY), (bag.userData.fabricColor = color));
   const fallback = new THREE.Mesh(new THREE.SphereGeometry(0.6, 14, 10), toon(color));
-  fallback.position.y = 0.35;
-  fallback.scale.y = 0.6;
-  bag.add(fallback);
-  return bag;
+  return (fallback.position.y = 0.35), (fallback.scale.y = 0.6), bag.add(fallback), bag;
 }
 export function installLoungeBeanbags(source: THREE.Object3D, office: THREE.Object3D): number {
   const part = source.getObjectByName('LoungeBeanbag');
@@ -33,9 +27,7 @@ export function installLoungeBeanbags(source: THREE.Object3D, office: THREE.Obje
       },
       new Map(),
     );
-    bag.clear();
-    bag.add(model);
-    installed++;
+    void (bag.clear(), bag.add(model), installed++);
   }
   return installed;
 }

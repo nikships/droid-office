@@ -1,10 +1,7 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-
 val OfficeJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true; explicitNulls = false; encodeDefaults = false }
-
 enum class WorkerStatus(val wire: String) {
     Starting("starting"), Idle("idle"), Working("working"), NeedsInput("needs_input"),
     Done("done"), Exited("exited"), Offline("offline"), Unknown("");
@@ -12,12 +9,10 @@ enum class WorkerStatus(val wire: String) {
     val busy get() = this == Starting || this == Working || this == NeedsInput
     companion object { fun of(wire: String?): WorkerStatus = entries.firstOrNull { it.wire == wire && it != Unknown } ?: Unknown }
 }
-
 enum class Effort(val wire: String, val label: String) {
     Low("low", "Low"), Medium("medium", "Medium"), High("high", "High"), XHigh("xhigh", "X-High"), Max("max", "Max");
     companion object { fun of(wire: String?): Effort? = entries.firstOrNull { it.wire == wire } }
 }
-
 @Serializable data class WorkerTask(val name: String = "", val summary: String = "", val generated: Boolean = false)
 @Serializable data class TodoProgress(val done: Int = 0, val total: Int = 0, val current: String? = null)
 @Serializable data class WorktreeRef(val path: String = "", val branch: String = "", val base: String = "", val from: String? = null, val made: String? = null)
@@ -34,7 +29,6 @@ enum class Effort(val wire: String, val label: String) {
     val isPermission: Boolean get() = kind == "permission" && !tool.isNullOrBlank()
 }
 @Serializable data class TeamBadge(val id: String = "", val role: String = "", val leadName: String = "")
-
 @Serializable data class WorkerInfo(
     val id: String, val kind: String = "agent", val remote: Boolean = false, val model: String? = null,
     val effort: String? = null, val activeModel: String? = null, val activeEffort: String? = null,
@@ -54,7 +48,6 @@ enum class Effort(val wire: String, val label: String) {
     val isSsh: Boolean get() = ssh != null
     val isSubagent: Boolean get() = lead != null || team?.role == "member"
 }
-
 @Serializable data class FloorInfo(
     val id: String, val name: String = "", val repo: String? = null, val dir: String = "", val branch: String? = null,
     val palette: Int = 0, val local: Boolean = false, val home: Boolean = false, val plain: Boolean = false,
@@ -69,7 +62,6 @@ enum class Effort(val wire: String, val label: String) {
 data class Run(val text: String, val fg: Int = -1, val bg: Int = -1, val flags: Int = 0)
 data class FloorView(val floor: String?, val project: ProjectInfo?, val workers: List<WorkerInfo>, val pulls: GhPulls)
 @Serializable data class FloorRoster(val floor: String = "", val workers: List<WorkerInfo> = emptyList(), val pulls: List<GhPull> = emptyList())
-
 sealed interface ServerMsg {
     data class Welcome(val connection: String, val arrival: Arrival, val floors: List<FloorInfo>, val version: String, val view: FloorView, val availability: Map<String, ModelAvailability> = emptyMap(), val subscriptions: SubscriptionState? = null, val hiddenModels: Set<String> = emptySet(), val hideNativeModels: Boolean = false, val workerAnswerMultiSelect: Boolean = false, val threadActions: Boolean = false, val factory: FactoryState? = null, val missionControl: MissionControlState? = null, val building: List<FloorRoster>? = null, val labelsOn: Boolean = false) : ServerMsg
     data class ActionResult(val requestId: String, val ok: Boolean, val error: String?) : ServerMsg
@@ -95,9 +87,7 @@ sealed interface ServerMsg {
     data class Pong(val at: Long, val now: Long) : ServerMsg
     data class Whiteboard(val t: String, val obj: JsonObject) : ServerMsg
     data class Pinged(val result: WbPinged) : ServerMsg
-    sealed interface ThreadMsg : ServerMsg {
-        val workerId: String; val request: String; val before: Long?; val push: Boolean; val child: String?
-    }
+    sealed interface ThreadMsg : ServerMsg { val workerId: String; val request: String; val before: Long?; val push: Boolean; val child: String? }
     data class ThreadSnapshot(
         override val workerId: String, override val request: String, override val before: Long?,
         val sessionId: String?, val entries: List<ThreadEntry>, val hasMore: Boolean, val error: String?,
@@ -117,14 +107,12 @@ sealed interface ServerMsg {
     data class WorkerRewound(val workerId: String, val entryId: String, val ok: Boolean, val sessionId: String?, val text: String?, val error: String?, val note: String? = null) : ServerMsg
     data class Ignored(val t: String) : ServerMsg
 }
-
 object Protocol {
     fun decode(text: String): ServerMsg? {
         val obj = runCatching { OfficeJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
         val t = obj.str("t") ?: return null
         return runCatching { decode(t, obj) }.getOrElse { ServerMsg.Ignored(t) }
     }
-
     private fun decode(t: String, o: JsonObject): ServerMsg = when (t) {
         "welcome" -> ServerMsg.Welcome(
             connection = o.str("connection").orEmpty(), arrival = o.obj("arrival")?.let { OfficeJson.decodeFromJsonElement<Arrival>(it) } ?: Arrival(),
@@ -168,24 +156,20 @@ object Protocol {
         "action.result" -> ServerMsg.ActionResult(o.str("requestId").orEmpty(), o.bool("ok") == true, o.str("error"))
         else -> ServerMsg.Ignored(t)
     }
-
     private inline fun <reified T> decodeList(e: JsonElement?): List<T> = (e as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<T>(it) }.getOrNull() }.orEmpty()
     private inline fun <reified T> decodeObj(e: JsonObject?): T? = e?.let { runCatching { OfficeJson.decodeFromJsonElement<T>(it) }.getOrNull() }
     private fun strings(e: JsonElement?): Set<String> = (e as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { v -> v.isString }?.contentOrNull }?.toSet().orEmpty()
-    private fun building(e: JsonElement?): List<FloorRoster>? = (e as? JsonArray)?.mapNotNull { entry ->
-        val o = entry as? JsonObject ?: return@mapNotNull null
+    private fun building(e: JsonElement?): List<FloorRoster>? = (e as? JsonArray)?.mapNotNull { entry -> val o = entry as? JsonObject ?: return@mapNotNull null
         val floor = o.str("floor")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         FloorRoster(floor, decodeList(o["workers"]), decodeList(o["pulls"]))
     }
     private fun floorView(o: JsonObject) = FloorView(o.str("floor"), decodeObj(o.obj("project")), decodeList(o["workers"]), decodeObj(o.obj("pulls")) ?: GhPulls())
-
     private fun screen(o: JsonObject): ServerMsg.Screen {
         val lines = HashMap<Int, List<Run>>()
         o.obj("lines")?.forEach { (k, v) -> k.toIntOrNull()?.let { lines[it] = (v as? JsonArray)?.mapNotNull(::run).orEmpty() } }
         val cursor = (o["cursor"] as? JsonArray)?.let { (it.getOrNull(0)?.int() ?: 0) to (it.getOrNull(1)?.int() ?: 0) } ?: (0 to 0)
         return ServerMsg.Screen(o.str("workerId").orEmpty(), o.int("cols") ?: 80, o.int("rows") ?: 24, lines, o.bool("full") ?: false, cursor)
     }
-
     private fun threadSnapshot(o: JsonObject): ServerMsg.ThreadSnapshot? {
         val workerId = o.str("workerId")?.takeIf { it.isNotEmpty() } ?: return null
         val request = o.str("request")?.takeIf { it.isNotEmpty() } ?: return null
@@ -199,13 +183,11 @@ object Protocol {
             rev = o.str("rev")?.takeIf { it.isNotEmpty() }, unchanged = o.bool("unchanged") == true,
         )
     }
-
     fun run(e: JsonElement): Run? {
         val a = e as? JsonArray ?: return null
         val text = (a.getOrNull(0) as? JsonPrimitive)?.contentOrNull ?: return null
         return Run(text, a.getOrNull(1)?.int() ?: -1, a.getOrNull(2)?.int() ?: -1, a.getOrNull(3)?.int() ?: 0)
     }
-
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
     private fun JsonObject.obj(k: String) = this[k] as? JsonObject
     private fun JsonObject.int(k: String) = this[k]?.int()
@@ -213,7 +195,6 @@ object Protocol {
     private fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
     private fun JsonElement.int(): Int? = (this as? JsonPrimitive)?.let { it.intOrNull ?: it.contentOrNull?.toDoubleOrNull()?.toInt() }
 }
-
 object ClientMsg {
     fun workerAnswer(workerId: String, menu: Menu, requestId: String, floor: String?, choice: Int? = null, choices: List<Int>? = null, text: String? = null): String {
         require(QuestionAnswers.valid(menu, choice, choices, text))
@@ -224,7 +205,6 @@ object ClientMsg {
             choice?.let { put("choice", it) }; choices?.let { put("choices", JsonArray(it.map(::JsonPrimitive))) }; text?.let { put("text", it) }
         }
     }
-
     fun spawn(deskId: String, prompt: String?, worktree: Boolean, kind: String, model: String?, effort: String?, cloud: CloudHire? = null, repos: List<String> = emptyList(), ssh: Boolean = false): String = obj("worker.spawn") {
         val inCloud = cloud != null && kind == "agent"
         require(!ssh || inCloud) { "SSH spawn requires kind == \"agent\" and a Factory target" }
@@ -238,7 +218,6 @@ object ClientMsg {
             cloud.computerId?.let { put("computerId", it) }; cloud.environmentId?.let { put("environmentId", it) }; cloud.cwd?.let { put("cwd", it) }
         })
     }
-
     fun interrupt(workerId: String) = if (workerId == ORCHESTRATOR_ID) orchestratorInterrupt() else obj("worker.interrupt") { put("workerId", workerId) }
     fun prompt(workerId: String, prompt: String, images: List<String> = emptyList(), queue: Boolean = false): String =
         if (workerId == ORCHESTRATOR_ID) orchestratorPrompt(prompt, images, queue) else obj("worker.prompt") {
@@ -292,7 +271,6 @@ object ClientMsg {
     fun ping(at: Long) = obj("ping") { put("at", at) }
     private inline fun obj(t: String, crossinline body: JsonObjectBuilder.() -> Unit): String = buildJsonObject { put("t", t); body() }.toString()
 }
-
 object Keys {
     const val ENTER = "\r"; const val ESC = "\u001b"; const val TAB = "\t"; const val SHIFT_TAB = "\u001b[Z"
     const val CTRL_C = "\u0003"; const val CTRL_D = "\u0004"; const val CTRL_X = "\u0018"; const val BACKSPACE = "\u007f"

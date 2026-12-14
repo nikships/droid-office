@@ -7,20 +7,16 @@ export const STALL_FAIL_MS = 3500;
 export type CrashAction = 'ignore' | 'reload' | 'dialog';
 export type GpuAction = 'reload' | 'fail';
 export type StallAction = 'wait' | 'kick' | 'reload' | 'fail';
-
 export class CrashPolicy {
   private crashes: number[] = [];
   onGone(reason: string, now: number, quitting: boolean): CrashAction {
     if (reason === 'clean-exit' || (reason === 'killed' && quitting)) return 'ignore';
-    this.crashes = this.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
-    this.crashes.push(now);
-    return this.crashes.length >= 2 ? 'dialog' : 'reload';
+    return (this.crashes = this.crashes.filter((at) => now - at < CRASH_WINDOW_MS)), this.crashes.push(now), this.crashes.length >= 2 ? 'dialog' : 'reload';
   }
   reset() {
     this.crashes = [];
   }
 }
-
 export class GpuRecovery {
   private silent = 0;
   painted() {
@@ -30,13 +26,10 @@ export class GpuRecovery {
     return ++this.silent === 1 ? 'reload' : 'fail';
   }
 }
-
 export class FirstFrameGate {
   private drawnOnce = false;
   drawn() {
-    if (this.drawnOnce) return false;
-    this.drawnOnce = true;
-    return true;
+    return this.drawnOnce ? false : ((this.drawnOnce = true), true);
   }
   isDrawn() {
     return this.drawnOnce;
@@ -45,7 +38,6 @@ export class FirstFrameGate {
     return !this.drawnOnce && count >= IMPORT_FAILURE_LIMIT;
   }
 }
-
 export function trustedFrame(frameUrl: string | undefined, origin: string | undefined): boolean {
   if (!frameUrl || !origin) return false;
   try {
@@ -54,18 +46,15 @@ export function trustedFrame(frameUrl: string | undefined, origin: string | unde
     return false;
   }
 }
-
 export class PaintStall {
   private armedAt: number | undefined;
   private kicks = 0;
   private reloaded = false;
   arm(now: number) {
-    this.armedAt = now;
-    this.kicks = 0;
+    void ((this.armedAt = now), (this.kicks = 0));
   }
   painted() {
-    this.armedAt = undefined;
-    this.reloaded = false;
+    void ((this.armedAt = undefined), (this.reloaded = false));
   }
   get armed() {
     return this.armedAt !== undefined;
@@ -74,17 +63,8 @@ export class PaintStall {
     if (this.armedAt === undefined) return 'wait';
     const silent = now - this.armedAt;
     if (this.reloaded) return silent >= STALL_FAIL_MS ? 'fail' : 'wait';
-    if (silent >= STALL_RELOAD_MS) {
-      this.reloaded = true;
-      this.armedAt = now;
-      this.kicks = 0;
-      return 'reload';
-    }
+    if (silent >= STALL_RELOAD_MS) return (this.reloaded = true), (this.armedAt = now), (this.kicks = 0), 'reload';
     const next = STALL_KICK_MS[this.kicks];
-    if (next !== undefined && silent >= next) {
-      this.kicks++;
-      return 'kick';
-    }
-    return 'wait';
+    return next !== undefined && silent >= next ? (this.kicks++, 'kick') : 'wait';
   }
 }

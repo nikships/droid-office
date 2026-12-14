@@ -19,7 +19,6 @@ import {
 import { redact } from '../jira.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { SliceFeature, badRequest, notFound, str, type FactoryRequest, type FactoryRoute, type FeatureHost } from './feature.js';
-
 const METRICS_EVERY_MS = 3 * 60_000;
 const WAKING_METRICS_MS = 60_000;
 const WAKE_MAX_MS = 12 * 60_000;
@@ -36,7 +35,6 @@ const namesOf = (raw: unknown): string[] =>
     .map((s) => (s && typeof s === 'object' ? (s as { key?: unknown }).key : undefined))
     .filter((k): k is string => typeof k === 'string' && !!k)
     .sort();
-
 function repoUrl(v: unknown): string {
   const s = str(v, 2048);
   if (/^[\w.-]+\/[\w.-]+$/.test(s)) return `https://github.com/${s}`;
@@ -49,21 +47,18 @@ function repoUrl(v: unknown): string {
   if (u.protocol !== 'https:') throw badRequest('Repository URLs start with https://');
   return u.toString().replace(/\/$/, '');
 }
-
 function reposOf(v: unknown): string[] | undefined {
   if (v === undefined) return undefined;
   if (!Array.isArray(v)) throw badRequest('repos is a list of repository URLs');
   if (v.length > MAX_REPOS) throw badRequest(`At most ${MAX_REPOS} repositories`);
   return [...new Set(v.map(repoUrl))];
 }
-
 function nameOf(v: unknown): string {
   const name = str(v, 200);
   if (!name) throw badRequest('Give the computer a name');
   if (name.length > NAME_MAX) throw badRequest(`A computer’s name is at most ${NAME_MAX} characters`);
   return name;
 }
-
 export class ComputersFeature extends SliceFeature<'computers'> {
   readonly interval = 60_000;
   readonly fastInterval = 15_000;
@@ -72,7 +67,6 @@ export class ComputersFeature extends SliceFeature<'computers'> {
   private providersAt = 0;
   private secretsAt = 0;
   private repos?: { at: number; list: FactoryRepoChoice[] };
-
   readonly routes: readonly FactoryRoute[] = [
     { method: 'POST', path: '', handle: (req) => this.create(req) },
     { method: 'POST', path: '/bulk', handle: (req) => this.bulk(req) },
@@ -86,8 +80,7 @@ export class ComputersFeature extends SliceFeature<'computers'> {
           .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as { fullName?: unknown }).fullName === 'string')
           .map((x) => ({ fullName: String(x.fullName), url: typeof x.url === 'string' ? x.url : `https://github.com/${x.fullName}`, ...(typeof x.isPrivate === 'boolean' ? { isPrivate: x.isPrivate } : {}) }))
           .sort((a, b) => a.fullName.localeCompare(b.fullName));
-        this.repos = { at: this.now(), list };
-        return { repositories: list };
+        return (this.repos = { at: this.now(), list }), { repositories: list };
       },
     },
     { method: 'GET', path: '/secrets', handle: async ({ api }) => ({ secrets: await this.readSecrets(api) }) },
@@ -98,8 +91,7 @@ export class ComputersFeature extends SliceFeature<'computers'> {
       handle: async ({ api, params }) => {
         const c = computerOf(await api.get(`/computers/${enc(params.id)}`, { includeProvisioningSteps: true }));
         if (!c) throw notFound('No such computer');
-        this.replace(c);
-        return { computer: c };
+        return this.replace(c), { computer: c };
       },
     },
     {
@@ -119,12 +111,8 @@ export class ComputersFeature extends SliceFeature<'computers'> {
       handle: async ({ api, params, json, by }) => {
         const mode = (await json<{ mode?: unknown }>()).mode === 'reboot' ? 'reboot' : 'resume';
         const restarted = (await api.post<{ wasRestarted?: boolean }>(`/computers/${enc(params.id)}/restart`, { mode }))?.wasRestarted === true;
-        if (restarted) {
-          this.set({ waking: { ...this.slice.waking, [params.id]: this.now() } });
-          this.host.toast(`🖥️ ${by} ${mode === 'reboot' ? 'rebooted' : 'woke'} the Droid Computer ${this.known(params.id)?.name ?? params.id}`);
-        }
-        this.host.pollSoon();
-        return { wasRestarted: restarted };
+        if (restarted) void (this.set({ waking: { ...this.slice.waking, [params.id]: this.now() } }), this.host.toast(`🖥️ ${by} ${mode === 'reboot' ? 'rebooted' : 'woke'} the Droid Computer ${this.known(params.id)?.name ?? params.id}`));
+        return this.host.pollSoon(), { wasRestarted: restarted };
       },
     },
     {
@@ -141,26 +129,20 @@ export class ComputersFeature extends SliceFeature<'computers'> {
       handle: async ({ api, params }) => {
         const c = computerOf(await api.post(`/computers/${enc(params.id)}/install-deps`));
         if (c) this.replace(c);
-        this.host.pollSoon();
-        return { computer: c ?? null };
+        return this.host.pollSoon(), { computer: c ?? null };
       },
     },
     { method: 'POST', path: '/:id/activity', handle: async ({ api, params }) => ({ lastActiveAt: Number((await api.post<{ lastActiveAt?: number }>(`/computers/${enc(params.id)}/activity`))?.lastActiveAt ?? this.now()) }) },
   ];
-
   constructor(host: FeatureHost, now: () => number = Date.now, hostNames: string[] = [os.hostname()]) {
     super('computers', host, emptyComputers);
-    this.now = now;
-    this.hostNames = hostNames;
+    void ((this.now = now), (this.hostNames = hostNames));
   }
-
   busy = (): boolean => [...this.slice.items, ...this.slice.instances].some((c) => c.status === 'provisioning') || Object.keys(this.slice.waking).length > 0;
   reset() {
-    this.providersAt = this.secretsAt = 0;
-    this.repos = undefined;
+    void ((this.providersAt = this.secretsAt = 0), (this.repos = undefined));
     super.reset();
   }
-
   async poll(api: FactoryApi): Promise<void> {
     const now = this.now();
     const [list, providers, secrets] = await Promise.all([
@@ -186,7 +168,6 @@ export class ComputersFeature extends SliceFeature<'computers'> {
     }
     this.set(patch);
   }
-
   private async readMetrics(api: FactoryApi, items: FactoryComputer[]): Promise<Record<string, FactoryComputerMetrics>> {
     const out: Record<string, FactoryComputerMetrics> = {};
     const now = this.now();
@@ -206,7 +187,6 @@ export class ComputersFeature extends SliceFeature<'computers'> {
     );
     return out;
   }
-
   private stillWaking(items: FactoryComputer[], metrics: Record<string, FactoryComputerMetrics>): Record<string, number> {
     const now = this.now();
     const out: Record<string, number> = {};
@@ -217,15 +197,11 @@ export class ComputersFeature extends SliceFeature<'computers'> {
     }
     return out;
   }
-
   private secretNames = async (api: FactoryApi): Promise<string[]> => namesOf((await api.get<{ secrets?: unknown[] }>('/organization/computer-secrets'))?.secrets);
   private async readSecrets(api: FactoryApi): Promise<string[]> {
     const names = await this.secretNames(api);
-    this.secretsAt = this.now();
-    this.set({ secrets: names, secretsError: undefined });
-    return names;
+    return (this.secretsAt = this.now()), this.set({ secrets: names, secretsError: undefined }), names;
   }
-
   private async patchSecrets({ api, json, by }: FactoryRequest) {
     const body = await json<{ upsert?: unknown; delete?: unknown }>();
     const upsert = Array.isArray(body.upsert) ? body.upsert : [];
@@ -238,8 +214,7 @@ export class ComputersFeature extends SliceFeature<'computers'> {
       const key = str(e.key, 200);
       if (!SECRET_NAME.test(key) || key.length > 128) throw badRequest(`“${key.slice(0, 40)}” isn’t a secret name: capital letters, digits and _, not starting with a digit`);
       if (typeof e.value !== 'string' || !e.value || e.value.length > SECRET_VALUE_MAX) throw badRequest(`${key} needs a value of 1 to ${SECRET_VALUE_MAX} characters`);
-      values.push(e.value);
-      return { key, value: e.value };
+      return values.push(e.value), { key, value: e.value };
     });
     const deletes = remove.map((k) => {
       const key = str(k, 200);
@@ -254,12 +229,10 @@ export class ComputersFeature extends SliceFeature<'computers'> {
       throw err;
     }
     const names = namesOf(r?.secrets);
-    this.secretsAt = this.now();
-    this.set({ secrets: names, secretsError: undefined });
+    void ((this.secretsAt = this.now()), this.set({ secrets: names, secretsError: undefined }));
     console.log(`  ${by} ${[sets.length ? `set ${plural(sets.length, 'computer secret')}` : '', deletes.length ? `removed ${plural(deletes.length, 'computer secret')}` : ''].filter(Boolean).join(' and ')} in Factory`);
     return { secrets: names };
   }
-
   private async create({ api, json, by }: FactoryRequest) {
     const body = await json<Record<string, unknown>>();
     const name = nameOf(body.name);
@@ -277,12 +250,8 @@ export class ComputersFeature extends SliceFeature<'computers'> {
         };
     const c = computerOf(await api.post('/computers', payload));
     if (c) this.replace(c);
-    this.host.toast(`🖥️ ${by} made the Droid Computer ${name}`);
-    console.log(`  ${by} made the Droid Computer ${name}${environmentId ? ' from an Environment' : ''}`);
-    this.host.pollSoon();
-    return { computer: c ?? null };
+    return this.host.toast(`🖥️ ${by} made the Droid Computer ${name}`), console.log(`  ${by} made the Droid Computer ${name}${environmentId ? ' from an Environment' : ''}`), this.host.pollSoon(), { computer: c ?? null };
   }
-
   private async bulk({ api, json, by }: FactoryRequest) {
     const body = await json<Record<string, unknown>>();
     const quantity = Number(body.quantity);
@@ -301,14 +270,9 @@ export class ComputersFeature extends SliceFeature<'computers'> {
     const made = (Array.isArray(r?.computers) ? r.computers : []).map(computerOf).filter((c): c is FactoryComputer => !!c);
     for (const c of made) this.replace(c);
     const error = typeof r?.error?.message === 'string' ? r.error.message.slice(0, 400) : undefined;
-    if (made.length) {
-      this.host.toast(`🖥️ ${by} made ${plural(made.length, 'Droid Computer')} (${namePrefix}-…)`);
-      console.log(`  ${by} made ${plural(made.length, 'Droid Computer')} named ${namePrefix}-…`);
-    }
-    this.host.pollSoon();
-    return { computers: made, requested: quantity, ...(error ? { error } : {}) };
+    if (made.length) void (this.host.toast(`🖥️ ${by} made ${plural(made.length, 'Droid Computer')} (${namePrefix}-…)`), console.log(`  ${by} made ${plural(made.length, 'Droid Computer')} named ${namePrefix}-…`));
+    return this.host.pollSoon(), { computers: made, requested: quantity, ...(error ? { error } : {}) };
   }
-
   private async update({ api, params, json }: FactoryRequest) {
     const body = await json<Record<string, unknown>>();
     const patch: { name?: string; remoteUser?: string } = {};
@@ -321,32 +285,23 @@ export class ComputersFeature extends SliceFeature<'computers'> {
     if (!Object.keys(patch).length) throw badRequest('Nothing to change');
     const c = computerOf(await api.patch(`/computers/${enc(params.id)}`, patch));
     if (c) this.replace(c);
-    this.host.pollSoon();
-    return { computer: c ?? null };
+    return this.host.pollSoon(), { computer: c ?? null };
   }
-
   private async remove({ api, params, json, query, by }: FactoryRequest) {
     const confirm = str((await json<{ confirm?: unknown }>()).confirm ?? query.get('confirm'), 200);
     const c = this.known(params.id) ?? computerOf(await api.get(`/computers/${enc(params.id)}`));
     if (!c) throw notFound('No such computer');
     if (confirm !== c.name) throw badRequest(`Type the computer’s name, ${c.name}, to delete it`);
-    await api.delete(`/computers/${enc(params.id)}`);
-    this.forget(c.id);
-    this.host.toast(`🗑️ ${by} deleted the Droid Computer ${c.name}`);
-    console.log(`  ${by} deleted the Droid Computer ${c.name}`);
-    this.host.pollSoon();
-    return { deleted: c.id };
+    void (await api.delete(`/computers/${enc(params.id)}`), this.forget(c.id), this.host.toast(`🗑️ ${by} deleted the Droid Computer ${c.name}`), console.log(`  ${by} deleted the Droid Computer ${c.name}`));
+    return this.host.pollSoon(), { deleted: c.id };
   }
-
   private known = (id: string) => this.slice.items.find((c) => c.id === id) ?? this.slice.instances.find((c) => c.id === id);
   track = (c: FactoryComputer) => this.replace(c);
-
   forget(id: string) {
     const { [id]: _g, ...metrics } = this.slice.metrics;
     const { [id]: _w, ...waking } = this.slice.waking;
     this.set({ items: this.slice.items.filter((x) => x.id !== id), instances: this.slice.instances.filter((x) => x.id !== id), metrics, waking, here: this.slice.here === id ? undefined : this.slice.here });
   }
-
   private replace(c: FactoryComputer) {
     const key = c.unlisted ? 'instances' : 'items';
     const list = this.slice[key];

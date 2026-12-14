@@ -1,5 +1,4 @@
 package ai.factory.droidoffice
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.*
 import ai.factory.droidoffice.ui.theme.*
@@ -10,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import kotlinx.coroutines.flow.MutableStateFlow
-
 class MainActivity : ComponentActivity() {
     private val incoming = MutableStateFlow<Incoming?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {

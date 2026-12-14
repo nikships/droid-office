@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.*
@@ -15,7 +14,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-
 @Composable internal fun ComposerQueue(panel: ThreadQueue.Panel, connected: Boolean, onClear: () -> Unit, onAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)?) {
     val hasSteering = panel.steeringTotal > 0
     val hasQueued = panel.queuedTotal > 0
@@ -54,8 +52,7 @@ import androidx.compose.ui.unit.*
         if (onClear != null) ClearAllButton(connected, onClear)
     }
     var expandedKeys by remember { mutableStateOf(emptySet<String>()) }
-    items.forEachIndexed { i, item ->
-        val n = offset + i + 1
+    items.forEachIndexed { i, item -> val n = offset + i + 1
         val expandable = !item.preview && (item.text.contains('\n') || item.text.length > 96)
         val expanded = expandable && item.key in expandedKeys
         Row(

@@ -10,9 +10,7 @@ import { FactoryOffice } from './office.js';
 import { FactoryRegistry } from './registry.js';
 import { SessionsFeature, type OfficeSessionRef } from './sessions.js';
 import { WikiFeature, type WikiOptions } from './wiki.js';
-
 export { sendDownload } from './feature.js';
-
 export type FactoryMsg = Extract<ClientMsg, { t: `factory.${string}` }>;
 export type MountOptions = {
   dataDir: string;
@@ -25,32 +23,23 @@ export type MountOptions = {
   hostedWorkers?: () => boolean;
   wiki?: Pick<WikiOptions, 'floors' | 'runner'>;
 };
-
 export function mountFactory(opts: MountOptions) {
   const office = new FactoryOffice(opts.dataDir, { fetchImpl: opts.fetchImpl, base: opts.base });
   const registry = new FactoryRegistry({ link: office, broadcast: opts.broadcast, toast: opts.toast });
-  registry.register((h) => new ComputersFeature(h));
-  registry.register((h) => new EnvironmentsFeature(h));
-  registry.register((h) => new SessionsFeature(h, { dataDir: opts.dataDir, officeSessions: opts.officeSessions }));
-  registry.register((h) => new CiFeature(h));
+  void (registry.register((h) => new ComputersFeature(h)), registry.register((h) => new EnvironmentsFeature(h)));
+  void (registry.register((h) => new SessionsFeature(h, { dataDir: opts.dataDir, officeSessions: opts.officeSessions })), registry.register((h) => new CiFeature(h)));
   registry.register((h) => new LimitsFeature(h, { hostedWorkers: opts.hostedWorkers }));
   const wiki = registry.register((h) => new WikiFeature(h, { ...opts.wiki, key: () => office.key(), fetchImpl: opts.fetchImpl, base: opts.base })) as WikiFeature;
   const cloud = opts.cloud && mountCloud(registry, { ...opts.cloud, key: () => office.key() });
-  office.onChange = () => (registry.connectionChanged(), cloud?.feature.connectionChanged());
-  registry.start();
-  void office.check();
+  void ((office.onChange = () => (registry.connectionChanged(), cloud?.feature.connectionChanged())), registry.start(), void office.check());
   let rechecking: Promise<void> | undefined;
   let recheckedAt: number | undefined;
-
   const recheckLimits = (): Promise<void> => {
     if (!office.client()) return Promise.resolve();
     if (rechecking) return rechecking;
     const now = Date.now();
-    if (recheckedAt !== undefined && now - recheckedAt < LIMITS_RECHECK_MS) return Promise.resolve();
-    recheckedAt = now;
-    return (rechecking = registry.recheck('limits').finally(() => (rechecking = undefined)));
+    return recheckedAt !== undefined && now - recheckedAt < LIMITS_RECHECK_MS ? Promise.resolve() : ((recheckedAt = now), (rechecking = registry.recheck('limits').finally(() => (rechecking = undefined))));
   };
-
   const message = (client: string, who: string, msg: FactoryMsg, reply: (msg: ServerMsg) => void) => {
     if (msg.t === 'factory.connect') {
       const was = office.connection().fingerprint;
@@ -59,18 +48,13 @@ export function mountFactory(opts: MountOptions) {
         if (error) return;
         const conn = office.connection();
         if (was && was !== conn.fingerprint) registry.keyReplaced();
-        console.log(`  ${who} connected the office to Factory (${conn.account?.email ?? conn.fingerprint})`);
-        opts.toast(`🏭 ${who} connected the office to Factory`);
+        void (console.log(`  ${who} connected the office to Factory (${conn.account?.email ?? conn.fingerprint})`), opts.toast(`🏭 ${who} connected the office to Factory`));
       });
-    } else if (msg.t === 'factory.disconnect' && office.connection().connected) {
-      office.disconnect();
-      console.log(`  ${who} disconnected the office from Factory`);
-      opts.toast(`${who} disconnected the office from Factory`);
-    } else if (msg.t === 'factory.refresh') {
+    } else if (msg.t === 'factory.disconnect' && office.connection().connected) void (office.disconnect(), console.log(`  ${who} disconnected the office from Factory`), opts.toast(`${who} disconnected the office from Factory`));
+    else if (msg.t === 'factory.refresh') {
       if (msg.feature === undefined) void (void office.check(), registry.refresh());
       else if (isFactoryFeature(msg.feature)) registry.refresh(msg.feature);
     } else if (msg.t === 'factory.watch' && isFactoryFeature(msg.feature)) registry.watch(client, msg.feature, msg.on === true);
   };
-
   return { office, registry, cloud, state: () => registry.state(), recheckLimits, message, drop: (c: string) => registry.drop(c), stop: () => (wiki.stop(), cloud?.feature.stop(), registry.stop()) };
 }

@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-
 @Serializable data class OfficeMeta(val name: String = "", val version: String = "")
 @Serializable class PairResponse(val deviceId: String = "", val token: String = "", val office: OfficeMeta = OfficeMeta())
 @Serializable data class HelloResponse(val ok: Boolean = false, val office: OfficeMeta = OfficeMeta(), val deviceId: String? = null)

@@ -1,8 +1,6 @@
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.*
 import kotlinx.coroutines.flow.StateFlow
-
 sealed class OfficeAuth(internal val token: String, origins: Collection<String>) {
     val origins: Set<String> = origins.toSet()
     class Device(token: String, origins: Collection<String>, internal val deviceId: String? = null) : OfficeAuth(token, origins)

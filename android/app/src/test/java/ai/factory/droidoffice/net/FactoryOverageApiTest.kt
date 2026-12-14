@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.net
-
 import com.sun.net.httpserver.*
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
@@ -7,7 +6,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class FactoryOverageApiTest {
     @Test fun sendsExactContractWithPairedDeviceOrLegacyLanAuth() = runBlocking {
         for (device in listOf(true, false)) {
@@ -27,8 +25,7 @@ class FactoryOverageApiTest {
             val body = """{"error":"Only a Factory organization owner or manager can change overage preferences."}""".toByteArray()
             exchange.sendResponseHeaders(403, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
-        }) { base ->
-            val api = OfficeApi()
+        }) { base -> val api = OfficeApi()
             val auth = OfficeAuth.Device("test-device", listOf(base))
             assertEquals("Only a Factory organization owner or manager can change overage preferences.", api.factoryOverage(base, auth, "droidCore").exceptionOrNull()?.message)
             assertTrue(api.factoryOverage(base, auth, "invalid").isFailure)

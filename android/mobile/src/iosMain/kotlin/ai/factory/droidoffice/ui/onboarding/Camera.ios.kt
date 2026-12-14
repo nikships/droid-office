@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 package ai.factory.droidoffice.ui.onboarding
-
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,7 +11,6 @@ import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSURL
 import platform.UIKit.*
 import platform.darwin.*
-
 @Composable internal fun rememberCameraAccess(): CameraAccess {
     fun status() = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
     var permission by remember { mutableStateOf(status()) }

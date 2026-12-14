@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.Tags
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -20,7 +19,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlin.random.Random
 import kotlinx.coroutines.delay
-
 internal object ThreadMotion {
     val Ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     const val OPEN_MS = 280

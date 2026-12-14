@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 object ThreadTurns {
     data class Turn(val prompt: String, val replies: List<String>)
     enum class Copy(val label: String) {
@@ -7,7 +6,6 @@ object ThreadTurns {
         Transcript("Full conversation transcript"), Turns("Select range"),
     }
     data class RewindFile(val path: String, val shortPath: String, val delete: Boolean)
-
     fun turns(entries: List<ThreadEntry>): List<Turn> {
         val out = mutableListOf<Pair<String, MutableList<String>>>()
         for (e in entries) {
@@ -20,13 +18,10 @@ object ThreadTurns {
         }
         return out.map { Turn(it.first, it.second) }
     }
-
     fun prompts(entries: List<ThreadEntry>, max: Int = 50): List<String> = entries.asReversed().asSequence()
         .filter { it.role == ThreadRole.User && it.kind == ThreadKind.Text }
         .mapNotNull { it.text?.trim()?.takeIf(String::isNotEmpty) }.distinct().take(max).toList()
-
     private fun turnText(t: Turn) = (listOfNotNull(t.prompt.takeIf { it.isNotEmpty() }?.let { "User: $it" }) + t.replies.map { "Droid: $it" }).joinToString("\n\n")
-
     fun copyText(entries: List<ThreadEntry>, choice: Copy, sessionId: String? = null, count: Int = 1): String? {
         if (choice == Copy.Session) return sessionId?.takeIf { it.isNotEmpty() }
         val ts = turns(entries)
@@ -37,7 +32,6 @@ object ThreadTurns {
             Copy.Transcript, Copy.Session -> ts.takeIf { it.isNotEmpty() }?.joinToString("\n\n", transform = ::turnText)
         }
     }
-
     fun rewindFiles(rows: List<ThreadRow>, rowId: String): List<RewindFile> {
         val at = rows.indexOfFirst { it.id == rowId }; if (at < 0) return emptyList()
         val files = LinkedHashMap<String, RewindFile>()

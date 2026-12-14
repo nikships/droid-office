@@ -1,9 +1,7 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
 import kotlin.math.floor
 import kotlin.random.Random
-
 sealed interface WbPageMsg {
     data object Ready : WbPageMsg
     data class Ops(val id: Long, val ops: List<JsonObject>, val what: String, val action: String? = null, val ping: String? = null) : WbPageMsg
@@ -12,7 +10,6 @@ sealed interface WbPageMsg {
     data class Thread(val id: String) : WbPageMsg
     data class Shortcut(val key: String) : WbPageMsg
 }
-
 sealed interface WbRoute {
     data object Asset : WbRoute
     data class Card(val cap: String, val path: String) : WbRoute
@@ -20,21 +17,17 @@ sealed interface WbRoute {
     data object Refused : WbRoute
     data object Network : WbRoute
 }
-
 data class WbByteRange(val start: Long, val end: Long) {
     val length: Long get() = end - start + 1
     fun contentRange(size: Long) = "bytes $start-$end/$size"
 }
-
 sealed interface WbRangeAnswer {
     data object Whole : WbRangeAnswer
     data class Part(val range: WbByteRange) : WbRangeAnswer
     data object Unsatisfiable : WbRangeAnswer
 }
-
 class WbFetched(val code: Int, val type: String?, val headers: Map<String, String>, val body: ByteArray)
 class WbAnswer(val code: Int, val reason: String, val mime: String, val charset: String?, val headers: Map<String, String>, val body: ByteArray, val offset: Int, val length: Int)
-
 object WbPage {
     const val HOST = "appassets.androidplatform.net"
     const val ORIGIN = "https://$HOST"
@@ -49,9 +42,7 @@ object WbPage {
         "state.set", "state.merge", "state.del", "state.action", "sticky.add", "sticky.move", "sticky.reattach",
         "sticky.rm", "sticky.edit", "picture.add", "picture.move", "picture.reattach", "picture.rm", "comment.reattach", "marks.resolve",
     )
-
     fun newSecret(random: Random = Random.Default): String = (1..32).map { SECRET_ALPHABET[random.nextInt(SECRET_ALPHABET.size)] }.joinToString("")
-
     fun route(scheme: String?, host: String?, path: String?, secret: String): WbRoute {
         if (!scheme.equals("https", true) || !host.equals(HOST, true)) return WbRoute.Network
         val p = path ?: return WbRoute.Refused
@@ -68,7 +59,6 @@ object WbPage {
         }
         return WbRoute.Refused
     }
-
     fun range(header: String?, size: Long): WbRangeAnswer {
         val h = header?.trim()?.takeIf { it.startsWith("bytes=", true) } ?: return WbRangeAnswer.Whole
         val spec = h.substring(6).trim()
@@ -83,7 +73,6 @@ object WbPage {
         val end = if (last.isEmpty()) size - 1 else last.toLongOrNull()?.takeIf { it >= start } ?: return WbRangeAnswer.Whole
         return if (start >= size) WbRangeAnswer.Unsatisfiable else WbRangeAnswer.Part(WbByteRange(start, minOf(end, size - 1)))
     }
-
     fun answer(fetched: WbFetched?, range: String?): WbAnswer {
         if (fetched == null) return empty(502, "Bad Gateway")
         val type = fetched.type?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
@@ -98,18 +87,14 @@ object WbPage {
         return when (val r = range(range, size)) {
             WbRangeAnswer.Whole -> WbAnswer(200, "OK", mime, charset, whole, fetched.body, 0, fetched.body.size)
             WbRangeAnswer.Unsatisfiable -> WbAnswer(416, reason(416), mime, charset, whole + ("content-range" to "bytes */$size"), ByteArray(0), 0, 0)
-            // WebView skips to the range start itself, so the body must run from offset 0 through range.end.
             is WbRangeAnswer.Part -> WbAnswer(206, reason(206), mime, charset, whole + ("content-range" to r.range.contentRange(size)), fetched.body, 0, (r.range.end + 1).toInt())
         }
     }
-
     fun empty(code: Int, reason: String) = WbAnswer(code, reason, "text/plain", "utf-8", mapOf("x-content-type-options" to "nosniff"), ByteArray(0), 0, 0)
-
     private fun reason(code: Int) = when (code) {
         200 -> "OK"; 206 -> "Partial Content"; 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"
         416 -> "Range Not Satisfiable"; in 300..399 -> "Bad Gateway"; in 500..599 -> "Server Error"; else -> "Error"
     }
-
     fun decode(json: String, cardId: String): WbPageMsg? {
         val o = runCatching { OfficeJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
         return when (o.text("t")) {
@@ -131,7 +116,6 @@ object WbPage {
             else -> null
         }
     }
-
     fun open(card: JsonObject, rev: Long, cap: String?, secret: String, mode: String, live: Boolean, changed: Set<String>, widthDp: Float) = call("open") {
         put("card", card); put("rev", rev); put("cap", cap?.let(::JsonPrimitive) ?: JsonNull); put("secret", secret)
         put("mode", mode); put("live", live); putJsonArray("changed") { changed.sorted().forEach { add(JsonPrimitive(it)) } }; put("widthDp", widthDp)
@@ -156,7 +140,6 @@ object WbPage {
             is ButtonTarget.No -> { put("to", JsonNull); put("reason", target.reason) }
         }
     }
-
     private inline fun call(t: String, crossinline body: JsonObjectBuilder.() -> Unit) = "window.board&&board.receive(" + buildJsonObject { put("t", t); body() } + ")"
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     private fun JsonObject.number(k: String) = (this[k] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull?.toDoubleOrNull()?.takeIf(Double::isFinite)

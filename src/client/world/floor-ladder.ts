@@ -16,25 +16,19 @@ export function installFloorLadder(source: THREE.Object3D, office: THREE.Object3
     const model = new THREE.Group();
     for (const side of [-1, 1]) {
       const post = rail.clone(true);
-      post.position.set(railX, s.y0, LADDER.z + (side * LADDER.width) / 2);
-      post.scale.y = s.y1 - s.y0;
-      model.add(post);
+      void (post.position.set(railX, s.y0, LADDER.z + (side * LADDER.width) / 2), (post.scale.y = s.y1 - s.y0), model.add(post));
     }
     for (let y = Math.ceil((s.y0 + 0.15) / 0.3) * 0.3; y < s.y1 - 0.05; y += 0.3) {
       const step = rung.clone(true);
-      step.position.set(railX, y, LADDER.z);
-      step.scale.z = LADDER.width;
-      model.add(step);
+      void (step.position.set(railX, y, LADDER.z), (step.scale.z = LADDER.width), model.add(step));
     }
     if (s.name === 'main')
       for (let y = 0.9; y < WALL_HEIGHT - 0.4; y += 1.5)
         for (const side of [-1, 1]) {
           const a = bracket.clone(true);
-          a.position.set(railX, y, LADDER.z + (side * LADDER.width) / 2);
-          model.add(a);
+          void (a.position.set(railX, y, LADDER.z + (side * LADDER.width) / 2), model.add(a));
         }
-    s.mount!.clear();
-    s.mount!.add(mergeByMaterial(model));
+    void (s.mount!.clear(), s.mount!.add(mergeByMaterial(model)));
   }
   return true;
 }

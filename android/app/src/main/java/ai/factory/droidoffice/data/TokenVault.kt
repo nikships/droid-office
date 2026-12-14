@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.OfficeJson
 import ai.factory.droidoffice.net.OfficeAuth
 import android.security.keystore.*
@@ -7,22 +6,16 @@ import android.util.Base64
 import java.security.KeyStore
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
-
-/**
- * Encrypts office tokens with an AES-256-GCM key that lives in the Android Keystore (hardware
- * backed where the phone has it) and can't be exported. What lands on disk is IV + ciphertext.
- */
 class TokenVault(private val alias: String = "droid-office-tokens") : OfficeVault {
     private val keyStore: KeyStore by lazy { KeyStore.getInstance(KEYSTORE).apply { load(null) } }
     override fun seal(office: PairedOffice, token: String): String = encrypt(OfficeJson.encodeToString(OfficeKey(office.id, office.auth, office.bases, token)))
     override fun open(office: PairedOffice, sealed: String): OfficeAuth? {
         val value = decrypt(sealed) ?: return null
-        // Installed APKs before origin binding sealed just the token; keep their saved offices.
         val key = if (value.startsWith('{')) runCatching { OfficeJson.decodeFromString<OfficeKey>(value) }.getOrNull()
             else OfficeKey(office.id, office.auth, office.bases, value)
         return key?.auth(office)
     }
-    override fun discard(sealed: String) = Unit // Removing ciphertext from DataStore already forgets it.
+    override fun discard(sealed: String) = Unit
     private fun key(): SecretKey {
         (keyStore.getKey(alias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
@@ -35,7 +28,6 @@ class TokenVault(private val alias: String = "droid-office-tokens") : OfficeVaul
         val sealed = cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(sealed, Base64.NO_WRAP)
     }
-    /** Null when it can't be read back: the key was wiped (a restore onto another phone, say). */
     fun decrypt(sealed: String): String? = try {
         val bytes = Base64.decode(sealed, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(TRANSFORM)

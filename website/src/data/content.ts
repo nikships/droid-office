@@ -1,11 +1,9 @@
 export type VideoClip = { title: string; duration: string; src: string; poster: string };
-
 export const GITHUB_URL = 'https://github.com/nikships/droid-office';
 export const RELEASES_URL = 'https://github.com/nikships/droid-office/releases/latest';
 export const UPSTREAM_URL = 'https://github.com/AgentSystemLabs/agent-office';
 export const DROID_CLI_URL = 'https://docs.factory.ai/cli/getting-started/quickstart';
 const RAW = 'https://raw.githubusercontent.com/nikships/droid-office/main';
-
 export const images = {
   hero: `${RAW}/docs/hero.jpg`,
   desk: `${RAW}/docs/desk.jpg`,
@@ -14,7 +12,6 @@ export const images = {
   phoneHire: `${RAW}/android/docs/hire.jpg`,
   phoneNotification: `${RAW}/android/docs/notification.jpg`,
 };
-
 export const navLinks = [
   ['#tour', 'Tour'],
   ['#agents', 'Agents'],
@@ -23,16 +20,13 @@ export const navLinks = [
   ['#pocket', 'Android'],
   ['#install', 'Install'],
 ] as const;
-
 export const demoReel: VideoClip = { title: 'Droid Office in 90 seconds', duration: '1:34', src: '/videos/reel.mp4', poster: '/videos/reel.jpg' };
 export const playVideo: VideoClip = { title: 'A lap around the office', duration: '0:44', src: '/videos/play.mp4', poster: '/videos/play.jpg' };
-
 export const pillars = [
   { id: 'fun', title: 'Genuinely fun', body: 'Walk the floor, hire workers, pull cards off the wall and hand them over. When a PR lands, ring the merge gong. Running a team of agents starts to feel like a game.' },
   { id: 'spatial', title: 'Built for visual thinkers', body: 'Work has a place. Billing is on floor 2 and the auth refactor is at desk 4. You remember where things are the way you remember a room, not a list of tabs.' },
   { id: 'glance', title: 'Everything in one room', body: 'Workers, boards, pipelines and the Whiteboard all live in the same space. Look around and you know what the whole team is doing.' },
 ] as const;
-
 export const funThings = [
   ['Rooftop', 'over the city, string lights included'],
   ['Jukebox', 'put something on while they work'],
@@ -42,7 +36,6 @@ export const funThings = [
   ['Bean bags', 'for when all 16 desks are taken'],
   ['Droid wand', 'send a finished worker home'],
 ] as const;
-
 export const tourChapters = [
   {
     id: 'hire',
@@ -87,7 +80,6 @@ export const tourChapters = [
     video: { title: 'Marking up a worker’s Whiteboard page', duration: '0:30', src: '/videos/tour-06.mp4', poster: '/videos/tour-06.jpg' },
   },
 ] as const;
-
 export const runsOn = [
   {
     id: 'local',
@@ -114,7 +106,6 @@ export const runsOn = [
     does: ['Add bot in Settings → Phone & web', 'Hires, visits, uses the Whiteboard', 'Reports its own status'],
   },
 ] as const;
-
 export const hookSignals = [
   ['Status', 'working, needs input or done'],
   ['Questions', 'the whole question, on web and Android'],
@@ -122,9 +113,7 @@ export const hookSignals = [
   ['Notices', 'office news between tool calls'],
   ['Refreshes', 'Changes, branch, boards and CI'],
 ] as const;
-
 export const todoDemo = { worker: 'Pixel', desk: 'desk 07', title: 'Refresh the marketing site', done: 3, total: 5, now: 'Screenshot the changed sections' };
-
 export const officeTools = [
   ['team_hire', 'hire a subagent to a desk'],
   ['team', 'check on, message or dismiss them'],
@@ -134,7 +123,6 @@ export const officeTools = [
   ['whiteboard_read', 'read the board and your marks'],
   ['office_inbox', 'a tailnet bot’s messages'],
 ] as const;
-
 export const whyPoints = [
   { id: 'droid', title: 'Droid is the star', body: 'Every worker is a Droid session on any model you’ve configured, custom models included, at the reasoning effort you choose. Each desk remembers its pick across restarts.' },
   { id: 'gitlab', title: 'GitLab is first class', body: 'A floor can be a GitLab project on gitlab.com or your own host. Merge requests fill the PR board and workers open them with glab.' },
@@ -147,29 +135,24 @@ export const whyPoints = [
   },
   { id: 'plans', title: 'Runs on the plan you have', body: 'The welcome installs Droid and signs it in to Factory. It can also connect the Claude or ChatGPT plan you already pay for, through DroidProxy.' },
 ] as const;
-
 export const stats = [
   ['16', 'desks per floor'],
   ['12', 'bean bags for overflow'],
   ['8', 'subagents per team lead'],
   ['3,000', 'lines of scrollback per worker'],
 ] as const;
-
 export const macSteps = [
   'Download Droid-Office-<version>-arm64.dmg from the latest release.',
   'Open it and drag Droid Office into Applications.',
   'Launch it. The welcome installs and signs in Droid if you need it, then the office opens full screen and keeps itself up to date.',
 ];
-
 export const requirements = [
   ['macOS 14+', 'Any Apple M-series chip (M1 or later)'],
   ['git', 'on your PATH'],
   ['droid', 'installed by the welcome if missing'],
   ['gh / glab', 'for the GitHub or GitLab boards'],
 ] as const;
-
 export const devCommands = 'git clone https://github.com/nikships/droid-office.git\ncd droid-office\nnpm ci\nnpm run dev';
-
 export const pocketSteps = [
   ['Install the APK', 'Grab Droid-Office-<version>.apk from the latest release.'],
   ['Scan to pair', 'In the office, open Settings → Phone & web and scan the code.'],

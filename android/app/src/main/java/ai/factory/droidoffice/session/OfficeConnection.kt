@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.session
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.*
 import ai.factory.droidoffice.net.*
@@ -10,7 +9,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.JsonObject
-
 private fun nowMs() = Clock.System.now().toEpochMilliseconds()
 enum class Phase { Idle, Connecting, Connected, Reconnecting, Offline, Unauthorized }
 data class Link(val phase: Phase = Phase.Idle, val officeId: String? = null, val base: String? = null, val kind: RouteKind? = null, val attempt: Int = 0, val retryAt: Long? = null, val detail: String? = null)
@@ -338,8 +336,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
                 if (msg.floor != activeFloor && w.state != WorkerStatus.NeedsInput && w.id !in attached) { _screens.update { it - w.id } }
             }
             is ServerMsg.BuildingRemove -> {
-                _data.update { d ->
-                    val nextFloorMap = d.buildingWorkers[msg.floor]?.minus(msg.workerId)
+                _data.update { d -> val nextFloorMap = d.buildingWorkers[msg.floor]?.minus(msg.workerId)
                     val nextBuilding = if (nextFloorMap == null) d.buildingWorkers else d.buildingWorkers + (msg.floor to nextFloorMap)
                     d.copy(buildingWorkers = nextBuilding, workers = if (msg.floor == d.floorId) d.workers - msg.workerId else d.workers)
                 }
@@ -397,8 +394,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
         }
         val mission = currentData.mission
         val floorWorkers = view.workers.filter { w -> MissionControl.isDeskWorker(w, mission) }.associateBy(WorkerInfo::id)
-        _data.update { d ->
-            val viewFloor = view.floor
+        _data.update { d -> val viewFloor = view.floor
             val nextBuildingWorkers = if (d.hasBuildingRoster && viewFloor != null) d.buildingWorkers + (viewFloor to floorWorkers) else d.buildingWorkers
             val nextBuildingPulls = if (d.hasBuildingRoster && viewFloor != null) d.buildingPulls + (viewFloor to view.pulls.items) else d.buildingPulls
             d.copy(officeId = officeId, floors = floors ?: d.floors, floorId = view.floor, project = view.project, workers = floorWorkers, pulls = view.pulls.items, buildingWorkers = nextBuildingWorkers, buildingPulls = nextBuildingPulls, version = version ?: d.version, synced = true)

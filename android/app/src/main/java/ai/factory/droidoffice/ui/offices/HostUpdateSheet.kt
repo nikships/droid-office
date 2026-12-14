@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.offices
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.*
@@ -13,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun HostUpdateSheet(officeId: String, onDismiss: () -> Unit) {
     val connection = LocalGraph.current.connection

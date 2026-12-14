@@ -9,10 +9,8 @@ import { type Modal, STATUS_LABEL, h, openModal } from './dom';
 import { colorDot, groupRow, toggle } from './kit';
 import { modelBadge } from './models';
 import { mountWorkerThread } from './worker-thread';
-
 export type CloudChoice = { computerId: string; computerName: string; environmentId?: string; cwd: string; mode: 'session' | 'ssh' };
 export type RunsOn = { rows: HTMLElement[]; choice(): CloudChoice | undefined; onChange(fn: (cloud: boolean, ssh: boolean) => void): void };
-
 const CWD_KEY = 'droid-office.cloud-cwd';
 function savedCwds(): Record<string, string> {
   try {
@@ -27,7 +25,6 @@ function saveCwd(computerId: string, cwd: string) {
     localStorage.setItem(CWD_KEY, JSON.stringify({ ...savedCwds(), [computerId]: cwd }));
   } catch {}
 }
-
 export function runsOnPicker(): RunsOn | null {
   const f = store.factory;
   const ok = f.connection.connected && !f.connection.rejected;
@@ -65,8 +62,7 @@ export function runsOnPicker(): RunsOn | null {
   const paint = (restoreFolder = true) => {
     const [c, e] = [picked(), pickedEnv()];
     const isCloud = !!c || !!e;
-    cloudRow.classList.toggle('hidden', !isCloud);
-    modeRow.classList.toggle('hidden', !isCloud);
+    void (cloudRow.classList.toggle('hidden', !isCloud), modeRow.classList.toggle('hidden', !isCloud));
     const ssh = isCloud && mode.value === 'ssh';
     if (e) {
       const clone = e.repositories.find((r) => !!repo && repoName(r.url) === repoName(repo)) ?? (e.repositories.length === 1 ? e.repositories[0] : undefined);
@@ -90,9 +86,7 @@ export function runsOnPicker(): RunsOn | null {
     }
     for (const fn of listeners) fn(isCloud, ssh);
   };
-  select.addEventListener('change', () => paint(true));
-  mode.addEventListener('change', () => paint(false));
-  paint(true);
+  void (select.addEventListener('change', () => paint(true)), mode.addEventListener('change', () => paint(false)), paint(true));
   return {
     rows: [runsRow, modeRow, cloudRow],
     choice: () => {
@@ -108,7 +102,6 @@ export function runsOnPicker(): RunsOn | null {
     },
   };
 }
-
 export function cloudSpawn(deskId: string, text: string, o: { model?: string; effort?: AgentEffort; images: string[]; cloud: CloudChoice }): Extract<ClientMsg, { t: 'worker.spawn' }> {
   saveCwd(o.cloud.environmentId ? `env:${o.cloud.environmentId}` : o.cloud.computerId, o.cloud.cwd);
   const remote = cloudHire(o.cloud);
@@ -116,16 +109,11 @@ export function cloudSpawn(deskId: string, text: string, o: { model?: string; ef
     ? { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, ssh: remote }
     : { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, images: o.images.length ? o.images : undefined, cloud: remote };
 }
-
 export async function hireCloud(net: Net, deskId: string, text: string, o: { model?: string; effort?: AgentEffort; images: string[]; cloud: CloudChoice }): Promise<string | undefined> {
   const result = await net.request(cloudSpawn(deskId, text, o), CLOUD_HIRE_CONFIRM_MS);
   return result.ok ? undefined : (result.error ?? 'The office refused the hire.');
 }
-
-export function cloudLine(w: WorkerInfo): string {
-  return w.cloud ? [cloudBadge(w.cloud), modelBadge(w.activeModel ?? w.model, w.activeEffort ?? w.effort), w.cloud.cwd ?? '~'].filter(Boolean).join(' · ') : '';
-}
-
+export const cloudLine = (w: WorkerInfo): string => (w.cloud ? [cloudBadge(w.cloud), modelBadge(w.activeModel ?? w.model, w.activeEffort ?? w.effort), w.cloud.cwd ?? '~'].filter(Boolean).join(' · ') : '');
 export function sendCloudHome(net: Net, w: WorkerInfo) {
   const del = toggle({ label: 'Also delete its Factory session', description: 'Its transcript and settings go with it', id: 'cloud-delete' });
   const yes = h('button.btn.danger', { type: 'button' }, 'Send home');
@@ -138,17 +126,11 @@ export function sendCloudHome(net: Net, w: WorkerInfo) {
   const modal = openModal(
     h('div.modal.sm.confirm', { role: 'alertdialog', 'aria-label': `Send ${w.name} home?` }, h('header', {}, h('h2', {}, `Send ${w.name} home?`)), h('div.body.stack', {}, h('p.confirm-text', {}, msg), del), h('footer', {}, no, yes)),
   );
-  no.addEventListener('click', () => modal.close());
-  yes.addEventListener('click', () => {
-    modal.close();
-    net.send({ t: 'worker.kill', workerId: w.id, deleteSession: del.input.checked || undefined });
-  });
+  void (no.addEventListener('click', () => modal.close()), yes.addEventListener('click', () => void (modal.close(), net.send({ t: 'worker.kill', workerId: w.id, deleteSession: del.input.checked || undefined }))));
   setTimeout(() => yes.focus(), 30);
 }
-
 let current: { workerId: string; modal: Modal } | null = null;
 const drafts = new Map<string, string>();
-
 export function openCloudWindow(net: Net, workerId: string) {
   if (current?.workerId === workerId) return;
   current?.modal.close();
@@ -180,31 +162,19 @@ export function openCloudWindow(net: Net, workerId: string) {
   const refresh = () => {
     const w = store.workers.get(workerId);
     if (!w?.cloud) return modal.close();
-    title.textContent = title.title = [`☁ ${w.name}`, w.title].filter(Boolean).join(' · ');
-    pill.className = `pill ${w.status}`;
-    pill.textContent = STATUS_LABEL[w.status] ?? w.status;
+    void ((title.textContent = title.title = [`☁ ${w.name}`, w.title].filter(Boolean).join(' · ')), (pill.className = `pill ${w.status}`), (pill.textContent = STATUS_LABEL[w.status] ?? w.status));
     meta.textContent = meta.title = [cloudLine(w), `autonomy ${w.cloud.autonomy}`, creditsNote(store.factory.sessions, w.sessionId)].filter(Boolean).join(' · ');
-    error.textContent = w.cloud.error ? `☁ ${w.name} can't work: ${w.cloud.error}. Check again, or send it home and hire another.` : '';
-    error.classList.toggle('hidden', !w.cloud.error);
-    thread.update(w, net.up);
+    void ((error.textContent = w.cloud.error ? `☁ ${w.name} can't work: ${w.cloud.error}. Check again, or send it home and hire another.` : ''), error.classList.toggle('hidden', !w.cloud.error), thread.update(w, net.up));
   };
   const [unsub, unsubCredits, unstatus, unwatch] = [store.on('workers', refresh), store.on('factory', refresh), net.onStatus(refresh), watchFactory('cloud')];
   const modal = openModal(el, {
     backdropCloses: true,
     doing: `☁ in ${info.name}'s window`,
     onClose: () => {
-      unsub();
-      unsubCredits();
-      unstatus();
-      unwatch();
-      thread.dispose();
+      void (unsub(), unsubCredits(), unstatus(), unwatch(), thread.dispose());
       if (current?.modal === modal) current = null;
     },
   });
-  closeBtn.addEventListener('click', () => modal.close());
-  thread.dropZone(modal.backdrop, el);
-  current = { workerId, modal };
-  refresh();
-  thread.activate(true);
+  void (closeBtn.addEventListener('click', () => modal.close()), thread.dropZone(modal.backdrop, el), (current = { workerId, modal }), refresh(), thread.activate(true));
   setTimeout(() => thread.element.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)')?.focus(), 30);
 }

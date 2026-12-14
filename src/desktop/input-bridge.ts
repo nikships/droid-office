@@ -1,16 +1,8 @@
 export const BINDING_NAME = '__droidOfficeHost';
 export const MAX_PAYLOAD = 512;
-
 export type HostMessage = { t: 'lock'; id: number; raw: boolean; activation: boolean } | { t: 'exit' } | { t: 'escUp'; prevented: boolean } | { t: 'editable'; on: boolean; x: number; y: number; w: number; h: number };
-
-export interface ExecutionContext {
-  id: number;
-  origin: string;
-  auxData?: { frameId?: string; isDefault?: boolean };
-}
-
+export type ExecutionContext = { id: number; origin: string; auxData?: { frameId?: string; isDefault?: boolean } };
 const num = (v: unknown, limit = 1e5) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit ? v : null);
-
 export function parseHostMessage(payload: unknown): HostMessage | null {
   if (typeof payload !== 'string' || payload.length > MAX_PAYLOAD) return null;
   let m: unknown;
@@ -33,6 +25,5 @@ export function parseHostMessage(payload: unknown): HostMessage | null {
   }
   return null;
 }
-
 export const trustedContext = (ctx: ExecutionContext | undefined, mainFrameId: string | undefined, officeOrigin: string | undefined) =>
   Boolean(ctx && mainFrameId && officeOrigin && ctx.auxData?.isDefault === true && ctx.auxData.frameId === mainFrameId && ctx.origin === officeOrigin);

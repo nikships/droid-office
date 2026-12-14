@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.core
-
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-
 enum class UpdatePhase { Idle, Checking, Downloading, Ready, Installing }
 data class UpdateState(val phase: UpdatePhase = UpdatePhase.Idle, val release: AppRelease? = null, val checked: Boolean = false, val bytes: Long = 0, val file: File? = null, val sessionId: Int? = null, val pendingAction: PendingInstallAction? = null, val error: String? = null) { val busy get() = phase == UpdatePhase.Checking || phase == UpdatePhase.Downloading || phase == UpdatePhase.Installing }
 class UpdateController(private val scope: CoroutineScope, private val source: UpdateSource, private val installer: UpdateInstaller, private val now: () -> Long = System::currentTimeMillis, private val cancelGraceMs: Long = 750L) {

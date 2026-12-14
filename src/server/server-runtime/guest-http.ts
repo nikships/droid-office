@@ -29,15 +29,12 @@ import { GUEST_CHAT_ROUTES, guestSeesChat, guestSeesWorker, repoFloors } from '.
 import { guestWorld } from './guest-gate.js';
 import type { createFloorHttp } from './floor-http.js';
 import { readJsonObj, send, serveCardFrom, str } from './http-utils.js';
-
 const REFUSAL_STATUS: Record<GuestUnavailableReason, number> = { unavailable: 401, expired: 410, revoked: 410, disabled: 403 };
-
 export function refuseGuest(res: http.ServerResponse, reason: GuestUnavailableReason, retryAfterMs?: number) {
   const body: GuestRefusal = { ok: false, reason, error: GUEST_UNAVAILABLE_TEXT[reason] };
   return send(res, retryAfterMs ? 429 : REFUSAL_STATUS[reason], body, retryAfterMs ? { 'retry-after': String(Math.ceil(retryAfterMs / 1000)) } : {});
 }
-
-interface GuestHttpContext {
+type GuestHttpContext = {
   serveFile(res: http.ServerResponse, file: string, cache: boolean | 'revalidate', req?: http.IncomingMessage): void;
   publicFile(p: string): string | undefined;
   guestLinks: GuestLinks;
@@ -49,8 +46,7 @@ interface GuestHttpContext {
   availableDroidModels: ReturnType<typeof createDroidModelCatalogue>['get'];
   droidCommands: ReturnType<typeof createDroidCommandCatalogue>;
   floorRequest: ReturnType<typeof createFloorHttp>;
-}
-
+};
 const GUEST_FLOOR_ROUTES: Record<string, { methods: readonly string[]; write?: readonly string[]; worker: 'required' | 'optional' | 'none'; audit?: boolean }> = {
   '/api/thread/image': { methods: ['GET'], worker: 'required' },
   '/api/thread/file': { methods: [], write: ['GET'], worker: 'required' },
@@ -66,13 +62,10 @@ const GUEST_FLOOR_ROUTES: Record<string, { methods: readonly string[]; write?: r
   '/api/gh/pull/diff': { methods: ['GET'], worker: 'none' },
   '/api/gh/labels': { methods: [], write: ['GET'], worker: 'none' },
 };
-
 const publicGuestPath = (p: string) => p.startsWith('/assets/') || p.startsWith('/themes/') || p.startsWith('/icons/') || p.startsWith('/fonts/') || p === '/favicon.svg' || p === '/factory-glyph.svg' || p === '/dashboard.webmanifest';
-
 export function createGuestHttp(ctx: GuestHttpContext) {
   const { guestLinks, guestAudit, floors, orchestrator, workersOf, availableDroidModels, droidCommands, floorRequest, serveFile, publicFile } = ctx;
   const world = guestWorld(floors);
-
   const floorOfWorker = (workerId: string): Floor | undefined => {
     for (const f of floors.values()) if (f.everyone().some((w) => w.id === workerId)) return f;
     return undefined;
@@ -96,16 +89,13 @@ export function createGuestHttp(ctx: GuestHttpContext) {
     grant
       ? grant.session.scope !== 'worker' && floorInScope(grant, floorId)
       : guestLinks.list().some((l) => l.status === 'active' && (GUEST_PRESET_INFO[l.preset].scope === 'office' || (GUEST_PRESET_INFO[l.preset].scope === 'floor' && guestFloorIds(l).includes(floorId))));
-
   const guestRequest = async (req: http.IncomingMessage, res: http.ServerResponse) => {
-    res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('referrer-policy', 'no-referrer');
+    void (res.setHeader('x-content-type-options', 'nosniff'), res.setHeader('referrer-policy', 'no-referrer'));
     try {
       let url: URL;
       let p: string;
       try {
-        url = new URL(req.url ?? '/', 'http://x');
-        p = decodeURIComponent(url.pathname);
+        void ((url = new URL(req.url ?? '/', 'http://x')), (p = decodeURIComponent(url.pathname)));
       } catch {
         return send(res, 400, { error: 'Bad request' });
       }
@@ -160,8 +150,7 @@ export function createGuestHttp(ctx: GuestHttpContext) {
           return folder ? send(res, 200, { commands: await droidCommands.get(folder) }) : send(res, 404, { error: 'No such worker' });
         }
         const floorId = str(url.searchParams.get('floor'), 64);
-        if (!floorInScope(grant, floorId) || grant.session.scope === 'worker') return send(res, 404, { error: 'No such floor' });
-        return send(res, 200, { commands: await droidCommands.get(floors.get(floorId)!.dir) });
+        return !floorInScope(grant, floorId) || grant.session.scope === 'worker' ? send(res, 404, { error: 'No such floor' }) : send(res, 200, { commands: await droidCommands.get(floors.get(floorId)!.dir) });
       }
       const route = floorRoute!;
       if (!route.methods.includes(method) && !(write && route.write?.includes(method))) return send(res, 404, { error: 'Not found' });
@@ -198,7 +187,6 @@ export function createGuestHttp(ctx: GuestHttpContext) {
       if (!res.headersSent) send(res, 500, { error: 'Something went wrong' });
     }
   };
-
   const targets = (): GuestTargetFloor[] =>
     [...floors.values()].map((f) => ({
       id: f.id,
@@ -209,7 +197,6 @@ export function createGuestHttp(ctx: GuestHttpContext) {
         .map((w) => ({ id: w.id, name: w.name })),
     }));
   const state = (manage: GuestManage = 'full'): GuestLinksState => ({ manage, on: guestLinks.on, transport: ctx.guestFunnel().state(), links: guestLinks.list(), guests: guestLinks.liveCount(), max: GUEST_LINKS_MAX, targets: targets() });
-
   const ownerRequest = async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, manage: GuestManage) => {
     const method = req.method ?? 'GET';
     const ownMachineOnly = { error: 'Share links are created, and sharing is turned on, only from the office itself on its own computer.' };
@@ -225,15 +212,11 @@ export function createGuestHttp(ctx: GuestHttpContext) {
         const body = await readJsonObj(req, 4096);
         if (!body) return send(res, 400, { error: 'Send JSON' });
         const updated = guestLinks.updateFloors(id, body.floorIds);
-        if (!updated.ok) return send(res, updated.status, { error: updated.error });
-        console.log(`  🔗  Share link “${updated.link.label}” updated`);
-        return send(res, 200, state(manage));
+        return !updated.ok ? send(res, updated.status, { error: updated.error }) : (console.log(`  🔗  Share link “${updated.link.label}” updated`), send(res, 200, state(manage)));
       }
       if (method !== 'DELETE') return send(res, 405, { error: 'Use PATCH or DELETE' });
       const label = guestLinks.get(id)?.label;
-      if (!guestLinks.revoke(id)) return send(res, 404, { error: 'No such active share link' });
-      console.log(`  🔗  Share link “${label}” revoked`);
-      return send(res, 200, state(manage));
+      return !guestLinks.revoke(id) ? send(res, 404, { error: 'No such active share link' }) : (console.log(`  🔗  Share link “${label}” revoked`), send(res, 200, state(manage)));
     }
     if (p !== '/api/guest-links') return send(res, 404, { error: 'Not found' });
     if (method === 'GET') return send(res, 200, state(manage));
@@ -245,10 +228,7 @@ export function createGuestHttp(ctx: GuestHttpContext) {
       if (body.on && manage !== 'full') return send(res, 403, ownMachineOnly);
       const locked = ctx.guestFunnel().state().locked;
       if (body.on && locked) return send(res, 403, { error: locked });
-      guestLinks.setOn(body.on);
-      await ctx.guestFunnel().set(body.on);
-      console.log(`  🔗  External sharing is ${body.on ? 'on' : 'off'}`);
-      return send(res, 200, state(manage));
+      return guestLinks.setOn(body.on), await ctx.guestFunnel().set(body.on), console.log(`  🔗  External sharing is ${body.on ? 'on' : 'off'}`), send(res, 200, state(manage));
     }
     if (method === 'POST') {
       if (!guestLinks.on) return send(res, 409, { error: 'Turn on external sharing first.' });
@@ -259,11 +239,9 @@ export function createGuestHttp(ctx: GuestHttpContext) {
       }
       const made = guestLinks.create({ label: body.label, preset: body.preset, floorId: body.floorId, floorIds: body.floorIds, workerId: body.workerId, expiry: body.expiry ?? 'never' });
       if (!made.ok) return send(res, made.status, { error: made.error });
-      console.log(`  🔗  Share link “${made.link.label}” created`);
-      return send(res, 200, { link: made.link, url: guestShareUrl(origin, made.token), state: state(manage) } satisfies GuestLinkCreated);
+      return console.log(`  🔗  Share link “${made.link.label}” created`), send(res, 200, { link: made.link, url: guestShareUrl(origin, made.token), state: state(manage) } satisfies GuestLinkCreated);
     }
     return send(res, 405, { error: 'Use GET, PUT or POST' });
   };
-
   return { guestRequest, ownerRequest };
 }

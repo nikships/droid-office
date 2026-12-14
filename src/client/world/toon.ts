@@ -6,23 +6,18 @@ import { FACTORY_GLYPH_PATH, FACTORY_GLYPH_VIEWBOX, fillGlyphText, measureGlyphT
 import { boundStaticRaycast, type RaycastChunk } from './picking';
 import { type SurfaceFinish, withFinish } from './surface';
 import { ANISOTROPY, LABEL_SCALE } from './texture-quality';
-
 let gradient: THREE.DataTexture | null = null;
 function gradientMap(): THREE.DataTexture {
   if (gradient) return gradient;
-  gradient = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
-  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
-  gradient.needsUpdate = true;
-  return gradient;
+  void ((gradient = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat)), (gradient.minFilter = gradient.magFilter = THREE.NearestFilter));
+  return (gradient.needsUpdate = true), gradient;
 }
-
 const RAMPS: Record<string, { levels: number[]; smooth: boolean }> = {
   classic: { levels: [90, 185, 255], smooth: false },
   bands5: { levels: [70, 125, 175, 220, 255], smooth: false },
   soft: { levels: [90, 185, 255], smooth: true },
   smooth: { levels: Array.from({ length: 64 }, (_, i) => Math.round(55 + (200 * i) / 63)), smooth: true },
 };
-
 export function setToonRamp(style: string) {
   const ramp = RAMPS[style] ?? RAMPS.classic;
   const tex = gradientMap();
@@ -30,12 +25,8 @@ export function setToonRamp(style: string) {
   const filter = ramp.smooth ? THREE.LinearFilter : THREE.NearestFilter;
   const img = tex.image as { data: Uint8Array; width: number; height: number };
   if (img.width === ramp.levels.length && tex.magFilter === filter && img.data.every((v, i) => v === data[i])) return;
-  tex.dispose();
-  tex.image = { data, width: ramp.levels.length, height: 1 };
-  tex.minFilter = tex.magFilter = filter;
-  tex.needsUpdate = true;
+  void (tex.dispose(), (tex.image = { data, width: ramp.levels.length, height: 1 }), (tex.minFilter = tex.magFilter = filter), (tex.needsUpdate = true));
 }
-
 const cache = new Map<string, THREE.MeshToonMaterial>();
 export function toon(color: THREE.ColorRepresentation, opts: { emissive?: THREE.ColorRepresentation; transparent?: boolean; opacity?: number; finish?: SurfaceFinish } = {}): THREE.MeshToonMaterial {
   const key = `${new THREE.Color(color).getHexString()}|${opts.emissive ?? ''}|${opts.opacity ?? 1}|${opts.transparent ?? false}|${opts.finish ?? ''}`;
@@ -44,55 +35,43 @@ export function toon(color: THREE.ColorRepresentation, opts: { emissive?: THREE.
   const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap() });
   if (opts.finish) withFinish(m, opts.finish);
   if (opts.emissive !== undefined) m.emissive = new THREE.Color(opts.emissive);
-  if (opts.transparent || (opts.opacity ?? 1) < 1) {
-    m.transparent = true;
-    m.opacity = opts.opacity ?? 1;
-  }
-  cache.set(key, m);
-  return m;
+  if (opts.transparent || (opts.opacity ?? 1) < 1) void ((m.transparent = true), (m.opacity = opts.opacity ?? 1));
+  return cache.set(key, m), m;
 }
-
 export function toonUnique(color: THREE.ColorRepresentation, finish?: SurfaceFinish): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap() });
   return finish ? withFinish(m, finish) : m;
 }
-
 export const beveledBox = (w: number, h: number, d: number, radius = 0.012): THREE.BufferGeometry => new RoundedBoxGeometry(w, h, d, 1, radius);
-
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  return m;
+  return m.position.set(x, y, z), m;
 }
-
 export const box = (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
 export const cyl = (rt: number, rb: number, h: number, seg: number, mat: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat, x, y, z);
 export const metalOnly = (m: THREE.MeshStandardMaterial) => toon(m.color, m.metalness > 0.5 ? { finish: 'metal' } : {});
 export const metalOrPaint = (m: THREE.MeshStandardMaterial, ...plain: string[]) => toon(m.color, plain.includes(m.name) ? {} : { finish: m.metalness > 0.5 ? 'metal' : 'paint' });
-
 export function restyle(root: THREE.Object3D, map: (m: THREE.MeshStandardMaterial) => THREE.Material, mats = new Map<THREE.Material, THREE.Material>()): THREE.Object3D {
   const convert = (m: THREE.MeshStandardMaterial) => {
     let hit = mats.get(m);
     if (!hit) mats.set(m, (hit = map(m)));
     return hit;
   };
-  root.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map(convert) : convert(o.material);
-  });
-  return root;
+  return (
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map(convert) : convert(o.material);
+    }),
+    root
+  );
 }
-
 export function installProp(source: THREE.Object3D, office: THREE.Object3D, mountName: string, partName: string, map: (m: THREE.MeshStandardMaterial) => THREE.Material, pos?: readonly [number, number, number]): boolean {
   const mount = office.getObjectByName(mountName);
   const part = source.getObjectByName(partName);
   if (!mount || !part) return false;
   const model = restyle(part.clone(true), map);
   if (pos) model.position.set(pos[0], pos[1], pos[2]);
-  mount.clear();
-  mount.add(model);
-  return true;
+  return mount.clear(), mount.add(model), true;
 }
-
 export function installPropMounts(source: THREE.Object3D, office: THREE.Object3D, mountName: string, partName: string, map: (m: THREE.MeshStandardMaterial) => THREE.Material): number {
   const part = source.getObjectByName(partName);
   if (!part) return 0;
@@ -102,40 +81,23 @@ export function installPropMounts(source: THREE.Object3D, office: THREE.Object3D
   });
   if (!mounts.length) return 0;
   const model = restyle(part.clone(true), map);
-  for (const m of mounts) {
-    m.clear();
-    m.add(model.clone(true));
-  }
+  for (const m of mounts) void (m.clear(), m.add(model.clone(true)));
   return mounts.length;
 }
-
 export function roundedBox(w: number, h: number, d: number, r = 0.06): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   const x = -w / 2;
   const y = -d / 2;
-  r = Math.min(r, w / 2, d / 2);
-  shape.moveTo(x + r, y);
-  shape.lineTo(x + w - r, y);
-  shape.quadraticCurveTo(x + w, y, x + w, y + r);
-  shape.lineTo(x + w, y + d - r);
-  shape.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
-  shape.lineTo(x + r, y + d);
-  shape.quadraticCurveTo(x, y + d, x, y + d - r);
-  shape.lineTo(x, y + r);
-  shape.quadraticCurveTo(x, y, x + r, y);
+  void ((r = Math.min(r, w / 2, d / 2)), shape.moveTo(x + r, y), shape.lineTo(x + w - r, y), shape.quadraticCurveTo(x + w, y, x + w, y + r), shape.lineTo(x + w, y + d - r));
+  void (shape.quadraticCurveTo(x + w, y + d, x + w - r, y + d), shape.lineTo(x + r, y + d), shape.quadraticCurveTo(x, y + d, x, y + d - r), shape.lineTo(x, y + r), shape.quadraticCurveTo(x, y, x + r, y));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 4 });
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(0, -h / 2, 0);
-  geo.computeVertexNormals();
-  return geo;
+  return geo.rotateX(-Math.PI / 2), geo.translate(0, -h / 2, 0), geo.computeVertexNormals(), geo;
 }
-
 type TextOpts = { color?: string; bg?: string; size?: number; border?: string; index?: string; kicker?: string; keepCase?: boolean };
 const TEXT_SCALE = 0.0055;
 const SIGNAL = '#ee6018';
 const SECONDARY = '#8c8c8c';
 const HAIRLINE = 'rgba(255, 255, 255, .18)';
-
 export const plainLabel = (label: string): string =>
   label
     .replace(/\u2B06\uFE0F?/gu, '\u2191')
@@ -143,7 +105,6 @@ export const plainLabel = (label: string): string =>
     .replace(/\p{Extended_Pictographic}|\u{FE0F}|\u{200D}/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-
 const textLabels = new Set<() => void>();
 export function redrawText(): void {
   for (const redraw of textLabels) redraw();
@@ -152,7 +113,6 @@ export function track(ctx: CanvasRenderingContext2D, px: number) {
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
 }
 const measureTracked = (ctx: CanvasRenderingContext2D, text: string, px: number) => (text ? Math.max(0, ctx.measureText(text).width - ('letterSpacing' in ctx ? px : 0)) : 0);
-
 function textTexture(text: string, opts: TextOpts, sign = false) {
   const size = opts.size ?? 48;
   const canvas = document.createElement('canvas');
@@ -167,80 +127,46 @@ function textTexture(text: string, opts: TextOpts, sign = false) {
   const trackPx = plate ? typePx * (sign ? 0.14 : 0.02) : 0;
   const font = plate ? `${sign ? 500 : 600} ${typePx}px ${MONO}` : `700 ${size}px ${SANS}`;
   const gap = typePx * 0.6;
-  ctx.font = font;
-  track(ctx, trackPx);
+  void ((ctx.font = font), track(ctx, trackPx));
   const indexW = measureTracked(ctx, index, trackPx);
   const kickerW = measureTracked(ctx, kicker, trackPx);
   const wordsW = plate ? measureTracked(ctx, words, trackPx) : ctx.measureText(words).width;
   const lead = (index ? indexW + gap : 0) + (kicker ? kickerW + gap : 0);
   const w = Math.ceil(lead + wordsW) + (plate && sign ? Math.round(size * 1.1) : size);
   const h = Math.ceil(size * 1.6);
-  canvas.width = w * LABEL_SCALE;
-  canvas.height = h * LABEL_SCALE;
+  void ((canvas.width = w * LABEL_SCALE), (canvas.height = h * LABEL_SCALE));
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = ANISOTROPY;
+  void ((tex.colorSpace = THREE.SRGBColorSpace), (tex.anisotropy = ANISOTROPY));
   const draw = () => {
-    ctx.setTransform(LABEL_SCALE, 0, 0, LABEL_SCALE, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.font = font;
-    track(ctx, trackPx);
+    void (ctx.setTransform(LABEL_SCALE, 0, 0, LABEL_SCALE, 0, 0), ctx.clearRect(0, 0, w, h), (ctx.font = font), track(ctx, trackPx));
     if (opts.bg) {
-      ctx.fillStyle = opts.bg;
-      ctx.beginPath();
-      ctx.roundRect(0, 0, w, h, 0);
-      ctx.fill();
+      void ((ctx.fillStyle = opts.bg), ctx.beginPath(), ctx.roundRect(0, 0, w, h, 0), ctx.fill());
       const line = Math.max(1.5, size / 32);
-      ctx.lineWidth = line;
-      ctx.strokeStyle = opts.border ?? HAIRLINE;
-      ctx.beginPath();
-      ctx.roundRect(line / 2, line / 2, w - line, h - line, 0);
-      ctx.stroke();
+      void ((ctx.lineWidth = line), (ctx.strokeStyle = opts.border ?? HAIRLINE), ctx.beginPath(), ctx.roundRect(line / 2, line / 2, w - line, h - line, 0), ctx.stroke());
     }
     ctx.textBaseline = 'middle';
     const y = h / 2 + size * (plate ? 0.03 : 0.05);
     if (index || kicker) {
       ctx.textAlign = 'left';
       let x = (w - lead - wordsW) / 2;
-      if (index) {
-        ctx.fillStyle = SIGNAL;
-        ctx.fillText(index, x, y);
-        x += indexW + gap;
-      }
-      if (kicker) {
-        ctx.fillStyle = SECONDARY;
-        ctx.fillText(kicker, x, y);
-        x += kickerW + gap;
-      }
-      ctx.fillStyle = opts.color ?? '#2b2d42';
-      ctx.fillText(words, x, y);
-    } else {
-      ctx.fillStyle = opts.color ?? '#2b2d42';
-      ctx.textAlign = 'center';
-      ctx.fillText(words, w / 2 + ('letterSpacing' in ctx ? trackPx / 2 : 0), y);
-    }
+      if (index) void ((ctx.fillStyle = SIGNAL), ctx.fillText(index, x, y), (x += indexW + gap));
+      if (kicker) void ((ctx.fillStyle = SECONDARY), ctx.fillText(kicker, x, y), (x += kickerW + gap));
+      void ((ctx.fillStyle = opts.color ?? '#2b2d42'), ctx.fillText(words, x, y));
+    } else void ((ctx.fillStyle = opts.color ?? '#2b2d42'), (ctx.textAlign = 'center'), ctx.fillText(words, w / 2 + ('letterSpacing' in ctx ? trackPx / 2 : 0), y));
     tex.needsUpdate = true;
   };
-  draw();
-  textLabels.add(draw);
-  tex.addEventListener('dispose', () => textLabels.delete(draw));
-  return { tex, w, h };
+  return draw(), textLabels.add(draw), tex.addEventListener('dispose', () => textLabels.delete(draw)), { tex, w, h };
 }
-
 export function textSprite(text: string, opts: TextOpts = {}): THREE.Sprite {
   const { tex, w, h } = textTexture(text, opts);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
-  s.scale.set(w * TEXT_SCALE, h * TEXT_SCALE, 1);
-  s.renderOrder = 10;
-  return s;
+  return s.scale.set(w * TEXT_SCALE, h * TEXT_SCALE, 1), (s.renderOrder = 10), s;
 }
-
 export function textPlane(text: string, opts: TextOpts = {}): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const { tex, w, h } = textTexture(text, opts, true);
   return new THREE.Mesh(new THREE.PlaneGeometry(w * TEXT_SCALE, h * TEXT_SCALE), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05 }));
 }
-
-interface CardOpts {
+type CardOpts = {
   chip?: { text: string; bg: string; color: string };
   title: string;
   body?: string;
@@ -251,10 +177,8 @@ interface CardOpts {
   maxWidth?: number;
   bodyLines?: number;
   progress?: { label: string; fraction: number; color: string };
-}
-
+};
 const INK = '#2b2d42';
-
 export function cardSprite(o: CardOpts): THREE.Sprite {
   const R = LABEL_SCALE;
   const maxW = (o.maxWidth ?? 400) * R;
@@ -283,71 +207,30 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
   const bottom = (o.progress ? progressY + progressLH + barH + 4 * R : bodyY + body.length * bodyLH) + pad * 0.7;
   const h = Math.ceil(bottom + tail + lw);
   const canvas = ctx.canvas;
-  canvas.width = w;
-  canvas.height = h;
+  void ((canvas.width = w), (canvas.height = h));
   const [x0, x1, cx, r] = [lw / 2, w - lw / 2, w / 2, 3 * R];
-  ctx.beginPath();
-  ctx.moveTo(x0 + r, top);
-  ctx.arcTo(x1, top, x1, bottom, r);
-  ctx.arcTo(x1, bottom, x0, bottom, r);
-  ctx.lineTo(cx + tail, bottom);
-  ctx.lineTo(cx, bottom + tail);
-  ctx.lineTo(cx - tail, bottom);
-  ctx.arcTo(x0, bottom, x0, top, r);
-  ctx.arcTo(x0, top, x1, top, r);
-  ctx.closePath();
-  ctx.fillStyle = o.bg;
-  ctx.fill();
-  ctx.lineWidth = lw;
-  ctx.lineJoin = 'miter';
-  ctx.strokeStyle = o.border ?? INK;
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  void (ctx.beginPath(), ctx.moveTo(x0 + r, top), ctx.arcTo(x1, top, x1, bottom, r), ctx.arcTo(x1, bottom, x0, bottom, r), ctx.lineTo(cx + tail, bottom), ctx.lineTo(cx, bottom + tail), ctx.lineTo(cx - tail, bottom));
+  void (ctx.arcTo(x0, bottom, x0, top, r), ctx.arcTo(x0, top, x1, top, r), ctx.closePath(), (ctx.fillStyle = o.bg), ctx.fill(), (ctx.lineWidth = lw), (ctx.lineJoin = 'miter'), (ctx.strokeStyle = o.border ?? INK), ctx.stroke());
+  void ((ctx.textAlign = 'center'), (ctx.textBaseline = 'middle'));
   if (o.chip) {
-    ctx.beginPath();
-    ctx.roundRect(cx - chipW / 2, lw / 2, chipW, chipH, 2 * R);
-    ctx.fillStyle = o.chip.bg;
-    ctx.fill();
-    ctx.lineWidth = 2 * R;
-    ctx.stroke();
-    ctx.font = chipFont;
-    ctx.fillStyle = o.chip.color;
+    void (ctx.beginPath(), ctx.roundRect(cx - chipW / 2, lw / 2, chipW, chipH, 2 * R), (ctx.fillStyle = o.chip.bg), ctx.fill(), (ctx.lineWidth = 2 * R), ctx.stroke(), (ctx.font = chipFont), (ctx.fillStyle = o.chip.color));
     ctx.fillText(o.chip.text, cx, lw / 2 + chipH / 2 + R);
   }
-  ctx.font = titleFont;
-  ctx.fillStyle = o.color ?? INK;
-  title.forEach((l, i) => fillGlyphText(ctx, l, cx, titleY + (i + 0.5) * titleLH, titlePx));
-  ctx.font = bodyFont;
-  ctx.fillStyle = o.muted ?? '#5c5f77';
+  void ((ctx.font = titleFont), (ctx.fillStyle = o.color ?? INK), title.forEach((l, i) => fillGlyphText(ctx, l, cx, titleY + (i + 0.5) * titleLH, titlePx)), (ctx.font = bodyFont), (ctx.fillStyle = o.muted ?? '#5c5f77'));
   body.forEach((l, i) => fillGlyphText(ctx, l, cx, bodyY + (i + 0.5) * bodyLH, bodyPx));
   if (o.progress) {
-    ctx.font = progressFont;
-    progressLine.forEach((l) => fillGlyphText(ctx, l, cx, progressY + progressLH / 2, progressPx));
+    void ((ctx.font = progressFont), progressLine.forEach((l) => fillGlyphText(ctx, l, cx, progressY + progressLH / 2, progressPx)));
     const barY = progressY + progressLH + 2 * R;
     const barW = w - 2 * pad;
-    ctx.beginPath();
-    ctx.roundRect(pad, barY, barW, barH, barH / 2);
-    ctx.fillStyle = '#2f2f2f';
-    ctx.fill();
+    void (ctx.beginPath(), ctx.roundRect(pad, barY, barW, barH, barH / 2), (ctx.fillStyle = '#2f2f2f'), ctx.fill());
     const filled = barW * Math.min(1, Math.max(0, o.progress.fraction));
-    if (filled > 0) {
-      ctx.beginPath();
-      ctx.roundRect(pad, barY, Math.max(filled, barH), barH, barH / 2);
-      ctx.fillStyle = o.progress.color;
-      ctx.fill();
-    }
+    if (filled > 0) void (ctx.beginPath(), ctx.roundRect(pad, barY, Math.max(filled, barH), barH, barH / 2), (ctx.fillStyle = o.progress.color), ctx.fill());
   }
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = ANISOTROPY;
+  void ((tex.colorSpace = THREE.SRGBColorSpace), (tex.anisotropy = ANISOTROPY));
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
-  sprite.scale.set((w / R) * TEXT_SCALE, (h / R) * TEXT_SCALE, 1);
-  sprite.center.set(0.5, 0);
-  sprite.renderOrder = 10;
-  return sprite;
+  return sprite.scale.set((w / R) * TEXT_SCALE, (h / R) * TEXT_SCALE, 1), sprite.center.set(0.5, 0), (sprite.renderOrder = 10), sprite;
 }
-
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number, px: number): string[] {
   const fits = (s: string) => measure(ctx, s, px) <= maxW;
   const lines: string[] = [];
@@ -357,45 +240,28 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number, max
       let n = word.length - 1;
       while (n > 1 && !fits(word.slice(0, n))) n--;
       if (line) lines.push(line);
-      lines.push(word.slice(0, n));
-      line = '';
-      word = word.slice(n);
+      void (lines.push(word.slice(0, n)), (line = ''), (word = word.slice(n)));
     }
     const next = line ? `${line} ${word}` : word;
     if (fits(next)) line = next;
-    else {
-      lines.push(line);
-      line = word;
-    }
+    else void (lines.push(line), (line = word));
   }
   if (line) lines.push(line);
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
   let last = kept[maxLines - 1];
   while (last && !fits(`${last}…`)) last = last.slice(0, -1).trimEnd();
-  kept[maxLines - 1] = `${last.replace(/[\s,.;:—-]+$/, '')}…`;
-  return kept;
+  return (kept[maxLines - 1] = `${last.replace(/[\s,.;:—-]+$/, '')}…`), kept;
 }
-
 let pinwheel: Path2D | null = null;
 export function paintGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
   if (typeof Path2D === 'undefined') return;
   pinwheel ??= new Path2D(FACTORY_GLYPH_PATH);
   const [vx, vy, vw, vh] = FACTORY_GLYPH_VIEWBOX;
   const k = size / Math.max(vw, vh);
-  ctx.save();
-  ctx.translate(cx - (vw * k) / 2, cy - (vh * k) / 2);
-  ctx.scale(k, k);
-  ctx.translate(-vx, -vy);
-  ctx.fill(pinwheel, 'evenodd');
-  ctx.restore();
+  void (ctx.save(), ctx.translate(cx - (vw * k) / 2, cy - (vh * k) / 2), ctx.scale(k, k), ctx.translate(-vx, -vy), ctx.fill(pinwheel, 'evenodd'), ctx.restore());
 }
-
-export function disposeSprite(s: THREE.Sprite) {
-  s.material.map?.dispose();
-  s.material.dispose();
-}
-
+export const disposeSprite = (s: THREE.Sprite) => void void (s.material.map?.dispose(), s.material.dispose());
 function indexSolid(geometry: THREE.BufferGeometry) {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
@@ -410,19 +276,12 @@ function indexSolid(geometry: THREE.BufferGeometry) {
     const o = i * 3;
     const key = `${positions[o]},${positions[o + 1]},${positions[o + 2]},${normals[o]},${normals[o + 1]},${normals[o + 2]}`;
     let index = unique.get(key);
-    if (index === undefined) {
-      unique.set(key, (index = unique.size));
-      points.push(position.getX(i), position.getY(i), position.getZ(i));
-      directions.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-    }
+    if (index === undefined) void (unique.set(key, (index = unique.size)), points.push(position.getX(i), position.getY(i), position.getZ(i)), directions.push(normal.getX(i), normal.getY(i), normal.getZ(i)));
     indices.push(index);
   }
   if (unique.size === position.count) return;
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(directions, 3));
-  geometry.setIndex(indices);
+  void (geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)), geometry.setAttribute('normal', new THREE.Float32BufferAttribute(directions, 3)), geometry.setIndex(indices));
 }
-
 export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
@@ -463,15 +322,11 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
       geo.computeBoundingBox();
       const count = geo.getAttribute('position').count;
       const chunk = { box: geo.boundingBox!, start, count };
-      start += count;
-      return chunk;
+      return (start += count), chunk;
     });
     merged.computeBoundingBox();
     const solid = mesh(merged, mat);
-    solid.updateMatrix();
-    solid.matrixAutoUpdate = false;
-    boundStaticRaycast(solid, chunks);
-    out.add(solid);
+    void (solid.updateMatrix(), (solid.matrixAutoUpdate = false), boundStaticRaycast(solid, chunks), out.add(solid));
     for (const geo of geos) geo.dispose();
   }
   return out;

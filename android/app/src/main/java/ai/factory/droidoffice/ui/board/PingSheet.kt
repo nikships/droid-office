@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.*
 import ai.factory.droidoffice.ui.components.*
@@ -15,7 +14,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun PingSheet(onDismiss: () -> Unit, floorId: String, cardId: String? = null, author: String? = null) {
     val graph = LocalGraph.current
@@ -35,8 +33,7 @@ fun PingSheet(onDismiss: () -> Unit, floorId: String, cardId: String? = null, au
             Spacer(Modifier.height(14.dp))
             if (rows.isEmpty()) { Text("Nobody works on this floor yet.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary, modifier = Modifier.padding(vertical = 18.dp)) }
             LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(rows, key = { it.first.id }) { (w, check) ->
-                    val ok = check is PingCheck.Ok
+                items(rows, key = { it.first.id }) { (w, check) -> val ok = check is PingCheck.Ok
                     val made = author != null && w.id == author
                     Row(
                         Modifier.fillMaxWidth().panel(RoundedCornerShape(12.dp), if (made) Palette.AccentMuted else Palette.SurfaceRaised, if (made) Palette.Accent else Palette.Border).clickable(enabled = ok, onClickLabel = "Ping ${w.name}") { if (connection.pingBoard(w.id, floorId, cardId)) { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } } else { scope.launch { snackbar.showSnackbar("Not connected to the office") } } }.tagged(Tags.Board.pingWorker(w.id)).padding(start = 6.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),

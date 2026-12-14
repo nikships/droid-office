@@ -25,14 +25,12 @@ import type { PingHow } from './whiteboard-ping.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
 import type { ThreadEntry } from './worker-thread.js';
 import type { WorktreeSetupState } from './worktree-setup.js';
-
 export type WorkerStatus = 'starting' | 'idle' | 'working' | 'needs_input' | 'done' | 'exited' | 'offline';
 export type WorkerKind = 'agent' | 'shell' | 'cloud';
 export type WorkerAction = 'read' | 'edit' | 'test' | 'web' | 'failing';
 export type AgentEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const AGENT_EFFORTS: readonly AgentEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const isAgentEffort = (value: unknown): value is AgentEffort => value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh' || value === 'max';
-
 export type AgentChoice = { model?: string; effort?: AgentEffort };
 export type PromptsState = { custom: Partial<Record<PromptId, { text: string; by: string; at: number }>>; agent?: AgentChoice & { by: string; at: number } };
 export type WorkerTask = { name: string; summary: string; generated?: boolean; textHash?: string; updatedAt?: number };
@@ -46,8 +44,7 @@ export type WorkerRepo = { floor: string; name: string; repo?: string; dir: stri
 export type WorktreeCleanup = 'keep' | 'worktree' | 'all';
 export type WorktreeState = { exists: boolean; dirty: number; ahead: number; unpushed: number; error?: string; repos?: { name: string; state: WorktreeState }[] };
 export type CarriedIssue = { issue: number; title: string };
-
-export interface WorkerInfo {
+export type WorkerInfo = {
   id: string;
   kind: WorkerKind;
   remote?: boolean;
@@ -83,18 +80,14 @@ export interface WorkerInfo {
   task?: WorkerTask;
   taskSince?: number;
   lastInputAt?: number;
-  /** Authoritative reporting lead; `team` is display-only and outlives its lead. */
   lead?: string;
   team?: TeamBadge;
   workedMs?: number;
   workingSince?: number;
   cloud?: CloudWorker;
   ssh?: SshWorker;
-}
-
-// Run: without `stride`, draw text together for graphemes/shaping; with `stride`, draw single-code-point graphemes at stride intervals.
+};
 export type Run = [text: string, fg: number, bg: number, flags: number, columns?: number, stride?: number];
-// Color encoding: -1 default, 0..255 palette, >= RGB_FLAG means RGB_FLAG | rgb.
 export const RGB_FLAG = 0x1000000;
 export const FLAG_BOLD = 1;
 export const FLAG_INVERSE = 2;
@@ -106,14 +99,12 @@ export const FLAG_INVISIBLE = 64;
 export const FLAG_OVERLINE = 128;
 export const DECORATIONS = FLAG_UNDERLINE | FLAG_STRIKE | FLAG_OVERLINE;
 export const paintsBlankCell = (bg: number, flags: number) => !!(flags & (FLAG_INVERSE | DECORATIONS) || (flags & FLAG_INVISIBLE && bg !== -1));
-
 export type ScreenImage = { format: 24 | 32 | 100; compression?: 'z'; width: number; height: number; cols?: number; rows?: number; data: string };
 export type ScreenPlacement = { id: number; x: number; y: number; cols: number; rows: number; srcCol: number; srcRow: number; totalCols: number; totalRows: number };
 export const screenHistoryRows = (cols: number, rows: number): number => Math.max(0, Math.min(rows, Math.ceil(cols / 3) - rows));
-
 export type GhLabel = { name: string; color: string; description?: string };
 export type GhIssue = { number: number; title: string; state: string; url: string; author: string; labels: GhLabel[]; assignees: string[]; createdAt: string; updatedAt: string; body: string; comments: number };
-export interface GhPull {
+export type GhPull = {
   number: number;
   title: string;
   state: string;
@@ -132,8 +123,7 @@ export interface GhPull {
   checks: 'pass' | 'fail' | 'pending' | 'none';
   body: string;
   closes: number[];
-}
-
+};
 export type MachineState = {
   cpu: number;
   cores: number;
@@ -153,7 +143,7 @@ export type GhRepoInfo = { nameWithOwner: string; methods: GhMergeMethod[] };
 export type GhComment = { id: string; author: string; body: string; createdAt: string; url?: string; state?: string };
 export type GhReviewComment = { id: number; replyTo?: number; author: string; body: string; createdAt: string; url: string; path: string; line: number | null; side: 'LEFT' | 'RIGHT' };
 export type GhCheck = { name: string; state: 'pass' | 'fail' | 'pending' | 'skip'; url?: string };
-export interface GhPullDetail {
+export type GhPullDetail = {
   number: number;
   body: string;
   state: string;
@@ -171,15 +161,13 @@ export interface GhPullDetail {
   checks: GhCheck[];
   repo: GhRepoInfo;
   viewer: string;
-}
+};
 export type GhIssueDetail = { number: number; state: string; body: string; comments: GhComment[]; viewer: string };
-
 export const AUTO_DESK = 'auto';
 export const GH_COMMENT_MAX = 65536;
 export const GH_LABEL_MAX = 255;
-
 export type ProjectInfo = { name: string; dir: string; branch?: string; remote?: string; forge: Forge; agentCmd: string };
-export interface FloorInfo {
+export type FloorInfo = {
   id: string;
   name: string;
   repo?: string;
@@ -199,11 +187,11 @@ export interface FloorInfo {
   lastVisitedAt?: number;
   lastWorkerAt?: number;
   hires?: number;
-}
+};
 export type ProjectsDirState = { dir: string; custom: boolean; by?: string; at?: number };
 export type RepoChoice = { name: string; dir: string; repo?: string; forge?: Forge; activeAt?: string };
 export type FolderChoice = { name: string; dir: string; git: boolean };
-export interface FloorView {
+export type FloorView = {
   floor: string | null;
   project: ProjectInfo | null;
   workers: WorkerInfo[];
@@ -213,12 +201,10 @@ export interface FloorView {
   decor: Decoration[];
   jira: JiraFloorState;
   jiraBoard: JiraBoardState | null;
-}
+};
 export type FloorRoster = { floor: string; workers: WorkerInfo[]; pulls: GhPull[] };
-
 export type ChangeStatus = 'M' | 'A' | 'D' | 'R' | 'T' | '?';
 export type ChangedFile = { path: string; from?: string; status: ChangeStatus; additions: number; deletions: number; binary: boolean; uncommitted: boolean; sig: string };
-
 const CHANGED_IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml' };
 export function changedImageType(filePath: string): string | undefined {
   const name = filePath.slice(filePath.lastIndexOf('/') + 1);
@@ -227,7 +213,6 @@ export function changedImageType(filePath: string): string | undefined {
   const ext = name.slice(dot + 1).toLowerCase();
   return Object.hasOwn(CHANGED_IMAGE_TYPES, ext) ? CHANGED_IMAGE_TYPES[ext] : undefined;
 }
-
 export type ChangesState = {
   workerId: string;
   repo?: string;
@@ -257,18 +242,15 @@ export type UpgradeState = {
   by?: string;
   error?: string;
 };
-
 export type Weather = 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog';
 export const WEATHERS: readonly Weather[] = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'];
 export type SkyState = { lat: number; lon: number; utcOffset: number; weather: Weather; intensity: number; city?: string; temp?: number };
-
 type ToggleState = { on: boolean; by?: string; at?: number };
 export type LeaveOnMergeState = ToggleState;
 export type FreshMainState = ToggleState;
 export type ShellIntegrationState = ToggleState;
-
 export type SubagentModel = { id: string; note?: string };
-export interface SubagentSettings {
+export type SubagentSettings = {
   officeMcp: boolean;
   on: boolean;
   agent?: AgentChoice;
@@ -280,17 +262,15 @@ export interface SubagentSettings {
   denyTask: boolean;
   appCardBuilds: boolean;
   presentCards: boolean;
-}
+};
 export const SUBAGENT_DEFAULTS: SubagentSettings = { officeMcp: true, on: true, worktree: true, maxPerLead: 4, wakeLead: true, visits: true, denyTask: true, appCardBuilds: true, presentCards: true };
 export const SUBAGENT_MAX_PER_LEAD = 8;
 export const SUBAGENT_MODELS_MAX = 100;
 export const SUBAGENT_MODEL_NOTE_MAX = 200;
 export type SubagentsState = SubagentSettings & { by?: string; at?: number };
-
 export type BundledSkillStatus = 'installed' | 'disabled' | 'overridden' | 'error';
 export type BundledSkillEntry = { name: string; description: string; userInvocable: boolean; enabled: boolean; status: BundledSkillStatus; overriddenBy?: string; error?: string };
 export type BundledSkillsState = { on: boolean; disabled: string[]; reviewModel?: string; skills: BundledSkillEntry[]; by?: string; at?: number };
-
 export type WhiteboardRendererStatus = { available: boolean; reason?: string; installing?: { percent?: number; message: string } };
 export type WhiteboardRenderInfo = { rev?: number; at?: number; current: boolean; error?: string };
 export type TerminalHit = { workerId: string; text: string; row: number; rows: number };
@@ -298,7 +278,6 @@ export type SearchResults = { q: string; terminals: TerminalHit[]; more: boolean
 export type GongWhy = 'hit' | 'merged';
 export const PRESENT_PLACEMENTS = ['opened', 'already_visible', 'notice', 'deferred', 'unknown'] as const;
 export type PresentPlacement = (typeof PRESENT_PLACEMENTS)[number];
-
 export type ClientMsg = ClientMessage & { requestId?: string; requestFloor?: string };
 type ClientMessage =
   | { t: 'profile'; name: string; color: string; look: Look }
@@ -414,9 +393,7 @@ type ClientMessage =
   | { t: 'orchestrator.reset' }
   | { t: 'orchestrator.set'; settings: OrchestratorSettings }
   | { t: 'ping'; at: number };
-
 export type Arrival = { floor: string | null; at?: { x: number; y: number; z: number; rotY: number }; via: 'saved' | 'requested' | 'elevator' | 'roof' | 'lobby'; removed?: boolean };
-
 export type ServerMsg =
   | { t: 'chat.snapshot'; floor: string; you: ChatPerson; messages: ChatMessage[] }
   | { t: 'chat.owner'; floor: string; profile: ChatOwnerProfile }

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.ModelCatalogue
@@ -13,7 +12,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.dp
-
 @Composable fun ModelLogo(id: String? = null, name: String? = null, provider: String? = null, modifier: Modifier = Modifier) = BrandLogo(ModelBrand.of(id, name, provider), modifier)
 @Composable fun WorkerModelLogo(worker: WorkerInfo, catalogue: ModelCatalogue?, modifier: Modifier = Modifier, behind: Color = Palette.Surface) {
     if (worker.isShell) return

@@ -29,7 +29,6 @@ import { type NoneOption, modelPicker } from './model-picker';
 import type { PickerModel } from './model-search';
 import { droidCatalogue, factoryModels, pickerModel } from './models';
 import { confirmDialog } from './prompt';
-
 type Tab = 'workflows' | 'runs' | 'prs';
 const OUTCOME_WORD: Record<CiOutcome, string> = { pass: 'passed', fail: 'failed', running: 'running', skipped: 'skipped', unknown: 'finished' };
 const ALIAS_VENDOR: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', oss: 'Open source' };
@@ -38,7 +37,6 @@ const FACTORY_DEFAULT: NoneOption = { label: 'Factory’s default', detail: 'The
 const EFFORTS = ['', 'low', 'medium', 'high'];
 const EVENT_OF_TRIGGER: Record<string, CiEvent> = { pull_request: 'pull-request', pull_request_target: 'pull-request', issue_comment: 'comment-added', push: 'push', check_run: 'checks-completed' };
 const READING = 'Reading Factory…';
-
 const github = (repo: string, rest = '') => `https://github.com/${repo}${rest}`;
 const link = (href: string | undefined, text: string, cls = '') => (href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls || undefined }, text) : h('span', { class: cls || undefined }, text));
 const fileOf = (path: string) => path.split('/').pop() ?? path;
@@ -48,26 +46,20 @@ const duration = (ms: number) => {
 };
 const ciEditable = (w: Pick<FactoryCiWorkflow, 'path'>, kind: CiKind): 'code-review' | 'custom' | undefined =>
   w.path === CI_REVIEW_PATH && kind === 'review' ? 'code-review' : /^\.github\/workflows\/factory-[a-z0-9-]+\.ya?ml$/.test(w.path) ? 'custom' : undefined;
-
 function aliasModel(alias: string): PickerModel {
   const [vendor, , tier] = alias.split('-');
   const who = ALIAS_VENDOR[vendor] ?? vendor;
   return { id: alias, name: `${who}: Latest ${tier}`, scope: 'Aliases', group: `${who} aliases`, provider: who, detail: `Factory’s alias for the newest ${tier} ${who} model` };
 }
-
 function blocked(): string | undefined {
   const { connection: c, ci } = store.factory;
   if (!c.connected) return 'Connect Factory in ⚙️ Settings → Connections to see the Droid workflows in your repositories.';
   if (c.rejected) return `Factory turned the key down (${c.rejected}). Check it again in ⚙️ Settings → Connections.`;
   const cap = capabilityOf(c, 'ci');
   if (cap?.status === 'denied') return `The key can’t read CI automations: ${cap.reason ?? 'no access'}.`;
-  if (!ci.fetchedAt) return READING;
-  if (ci.github === false) return 'Factory’s GitHub integration isn’t connected. Connect it in Factory’s settings (app.factory.ai → Settings → Integrations), then Rescan.';
-  return undefined;
+  return !ci.fetchedAt ? READING : ci.github === false ? 'Factory’s GitHub integration isn’t connected. Connect it in Factory’s settings (app.factory.ai → Settings → Integrations), then Rescan.' : undefined;
 }
-
 let open: { modal: Modal; add: () => void } | undefined;
-
 export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): Modal {
   if (open) {
     if (opts.add) open.add();
@@ -78,7 +70,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
   let formActions: HTMLElement[] = [];
   let done: CiEditResult | undefined;
   let rescanning = false;
-
   const status = h('p.sub.ci-status');
   const rescan = h('button.btn.sm', { type: 'button', title: 'Look through the repositories again now, past Factory’s 30-minute cache' }, 'Rescan') as HTMLButtonElement;
   const tabButtons: Record<Tab, HTMLButtonElement> = { workflows: h('button.tab', { type: 'button', role: 'tab' }), runs: h('button.tab', { type: 'button', role: 'tab' }), prs: h('button.tab', { type: 'button', role: 'tab' }) };
@@ -93,10 +84,8 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
     body,
     h('footer', {}, note, footActions),
   );
-
   const paintNotice = () => {
-    notice.replaceChildren();
-    notice.classList.toggle('hidden', !done);
+    void (notice.replaceChildren(), notice.classList.toggle('hidden', !done));
     if (!done) return;
     notice.append(
       done.prUrl
@@ -105,29 +94,20 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
       h('button.btn.icon.sm.ghost.ci-dismiss', { type: 'button', 'aria-label': 'Dismiss', onclick: () => ((done = undefined), paintNotice()) }, '✕'),
     );
   };
-
   const paint = () => {
     const ci = store.factory.ci;
     const mine = ciForFloor(ci, opts.floorRepo);
     const groups = groupCi(mine, opts.floorRepo);
     const runs = [...mine.runs].sort((a, b) => runTime(b) - runTime(a));
-    tabButtons.workflows.replaceChildren('Workflows', h('span.n', {}, mine.workflows.length));
-    tabButtons.runs.replaceChildren('Runs', h('span.n', {}, runs.length));
+    void (tabButtons.workflows.replaceChildren('Workflows', h('span.n', {}, mine.workflows.length)), tabButtons.runs.replaceChildren('Runs', h('span.n', {}, runs.length)));
     tabButtons.prs.replaceChildren('Workflow PRs', h('span.n', {}, mine.jobs.length));
-    for (const [t, b] of Object.entries(tabButtons)) {
-      b.classList.toggle('on', !form && t === tab);
-      b.setAttribute('aria-selected', String(!form && t === tab));
-    }
+    for (const [t, b] of Object.entries(tabButtons)) void (b.classList.toggle('on', !form && t === tab), b.setAttribute('aria-selected', String(!form && t === tab)));
     const why = blocked();
-    status.textContent = status.title = ci.error ? ci.error : ci.scannedAt ? `Scanned ${timeAgo(ci.scannedAt)}` : 'Droid in GitHub Actions, from Factory';
-    status.classList.toggle('bad', !!ci.error);
-    rescan.disabled = rescanning || !!why;
-    rescan.textContent = rescanning ? 'Scanning…' : 'Rescan';
-    add.disabled = !!why || ci.github === false || !opts.floorRepo;
+    void ((status.textContent = status.title = ci.error ? ci.error : ci.scannedAt ? `Scanned ${timeAgo(ci.scannedAt)}` : 'Droid in GitHub Actions, from Factory'), status.classList.toggle('bad', !!ci.error));
+    void ((rescan.disabled = rescanning || !!why), (rescan.textContent = rescanning ? 'Scanning…' : 'Rescan'), (add.disabled = !!why || ci.github === false || !opts.floorRepo));
     footActions.replaceChildren(...(form ? formActions : [add]));
     const owners = ci.owners.map((o) => o.login).join(', ');
-    note.textContent = form ? '' : ci.fetchedAt ? `Read ${timeAgo(ci.fetchedAt)}${owners ? ` · GitHub: ${owners}` : ''}` : '';
-    paintNotice();
+    void ((note.textContent = form ? '' : ci.fetchedAt ? `Read ${timeAgo(ci.fetchedAt)}${owners ? ` · GitHub: ${owners}` : ''}` : ''), paintNotice());
     if (form) return;
     if (why === READING) return body.replaceChildren(...[0, 1, 2, 3].map(() => h('div.skeleton.ci-skeleton', { 'aria-label': READING })));
     if (why) return body.replaceChildren(emptyState('🏭', ci.github === false ? 'GitHub isn’t connected' : 'Nothing to show yet', why));
@@ -137,7 +117,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
     else if (tab === 'runs') body.replaceChildren(runs.length ? runsTable(runs) : emptyState('▶', 'No runs yet', `A run shows here once a Droid workflow runs in ${repo}.`));
     else body.replaceChildren(mine.jobs.length ? jobsList(mine.jobs) : emptyState('⇄', 'No workflow pull requests yet', `Adding, changing or removing a workflow in ${repo} opens one.`));
   };
-
   const repoSection = (g: CiRepoGroup) =>
     h(
       'section.section.ci-repo',
@@ -150,7 +129,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
       ),
       g.workflows.length ? h('ul.list.boxed.ci-workflows', {}, ...g.workflows.map((x) => workflowCard(x.workflow, x.kind, x.latest))) : h('p.ci-none', {}, 'No Droid workflows here yet.'),
     );
-
   const workflowCard = (w: FactoryCiWorkflow, kind: CiKind, latest?: FactoryCiRun) => {
     const editable = ciEditable(w, kind);
     const facts: [string, Node | string][] = [
@@ -197,7 +175,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
       h('div.list-end.ci-wf-actions', {}, change, remove),
     );
   };
-
   const runsTable = (runs: FactoryCiRun[]) =>
     h(
       'div.ci-table',
@@ -227,7 +204,6 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
         ),
       ),
     );
-
   const jobsList = (jobs: FactoryCiJob[]) =>
     h(
       'ul.list.boxed.ci-jobs',
@@ -246,58 +222,37 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
         ),
       ),
     );
-
   async function send(req: CiEditRequest, button: HTMLButtonElement, after?: () => void) {
     const problem = ciEditProblem(req);
     if (problem) return toast(problem, 'warn');
     const was = button.textContent;
-    button.disabled = true;
-    button.textContent = 'Opening the PR…';
+    void ((button.disabled = true), (button.textContent = 'Opening the PR…'));
     try {
-      done = await factoryFetch<CiEditResult>('ci', '/edit', { method: 'POST', body: req });
-      after?.();
-      tab = 'workflows';
-      paint();
+      void ((done = await factoryFetch<CiEditResult>('ci', '/edit', { method: 'POST', body: req })), after?.(), (tab = 'workflows'), paint());
     } catch (err) {
       toast(`Factory couldn’t do it: ${(err as Error).message}`, 'error');
     } finally {
-      button.disabled = false;
-      button.textContent = was;
+      void ((button.disabled = false), (button.textContent = was));
     }
   }
-
   function startForm(what: { repo?: string; workflow?: FactoryCiWorkflow; kind?: CiKind } = {}) {
     const w = what.workflow;
     if (!w && !(what.repo ?? opts.floorRepo)) return;
     let template: 'code-review' | 'custom' = (w ? ciEditable(w, what.kind ?? 'custom') : undefined) ?? 'code-review';
-    const close = () => {
-      form = undefined;
-      paint();
-    };
+    const close = () => void ((form = undefined), paint());
     const repo = h('input.input', { type: 'text', readonly: true, 'aria-label': 'Repository', value: w?.repo ?? what.repo ?? opts.floorRepo ?? '' }) as HTMLInputElement;
     const kindRadio = (value: 'code-review' | 'custom', title: string, sub: string) =>
       h(
         'label.choice',
         {},
-        h('input', {
-          type: 'radio',
-          name: 'ci-template',
-          value,
-          checked: template === value,
-          disabled: !!w,
-          onchange: () => {
-            template = value;
-            sync();
-          },
-        }),
+        h('input', { type: 'radio', name: 'ci-template', value, checked: template === value, disabled: !!w, onchange: () => void ((template = value), sync()) }),
         h('span.choice-body', {}, h('b', {}, title), h('small', {}, sub)),
       );
     const name = h('input.input', { type: 'text', 'aria-label': 'Name', placeholder: 'Droid Code Review', value: w?.name ?? '', maxlength: '80' }) as HTMLInputElement;
     const given = new Set<CiEvent>(w ? w.triggers.map((t) => EVENT_OF_TRIGGER[t]).filter((e): e is CiEvent => !!e) : ['pull-request']);
     const events = CI_EVENTS.map((e) => {
       const label = toggle({ label: e.label, description: e.on, checked: given.has(e.id) });
-      label.input.value = e.id;
-      return { id: e.id, box: label.input, label };
+      return (label.input.value = e.id), { id: e.id, box: label.input, label };
     });
     const cron = h('input.input', { type: 'text', 'aria-label': 'Schedule', placeholder: 'none, or a cron like 0 9 * * 1', value: w?.cron ?? '' }) as HTMLInputElement;
     const depth = h('select.select', { 'aria-label': 'Review depth' }, h('option', { value: 'deep' }, 'Deep'), h('option', { value: 'shallow' }, 'Shallow')) as HTMLSelectElement;
@@ -322,12 +277,10 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
     const customOnly = field('What it does each time', prompt);
     const sync = () => {
       for (const e of [depthField, securityToggle]) e.classList.toggle('hidden', template !== 'code-review');
-      customOnly.classList.toggle('hidden', template !== 'custom');
-      name.placeholder = template === 'code-review' ? 'Droid Code Review' : 'Issue triage';
+      void (customOnly.classList.toggle('hidden', template !== 'custom'), (name.placeholder = template === 'code-review' ? 'Droid Code Review' : 'Issue triage'));
       file.textContent = w?.path ?? (template === 'code-review' ? CI_REVIEW_PATH : customWorkflowPath(name.value.trim() || 'Droid job'));
     };
-    name.addEventListener('input', sync);
-    sync();
+    void (name.addEventListener('input', sync), sync());
     form = h(
       'form.ci-form.stack.loose',
       {
@@ -371,44 +324,22 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
       securityToggle,
       h('p.note.info', {}, 'Factory writes ', file, ` in ${w?.repo ?? 'the repository'} and opens a pull request with it. Nothing runs until it merges. Manual runs (workflow_dispatch) are always on.`),
     );
-    formActions = [h('button.btn.ghost', { type: 'button', onclick: close }, 'Cancel'), submit];
-    body.replaceChildren(form);
-    paint();
-    form.querySelector<HTMLElement>('select, input')?.focus();
+    void ((formActions = [h('button.btn.ghost', { type: 'button', onclick: close }, 'Cancel'), submit]), body.replaceChildren(form), paint(), form.querySelector<HTMLElement>('select, input')?.focus());
   }
-
-  for (const [t, b] of Object.entries(tabButtons) as [Tab, HTMLButtonElement][])
-    b.addEventListener('click', () => {
-      tab = t;
-      form = undefined;
-      paint();
-    });
+  for (const [t, b] of Object.entries(tabButtons) as [Tab, HTMLButtonElement][]) b.addEventListener('click', () => void ((tab = t), (form = undefined), paint()));
   rescan.addEventListener('click', async () => {
-    rescanning = true;
-    paint();
+    void ((rescanning = true), paint());
     try {
       await factoryFetch('ci', '/rescan', { method: 'POST' });
     } catch (err) {
       toast(`Couldn’t rescan: ${(err as Error).message}`, 'error');
     } finally {
-      rescanning = false;
-      refreshFactory('ci');
-      paint();
+      void ((rescanning = false), refreshFactory('ci'), paint());
     }
   });
-
   const [offState, stopWatch, timer] = [store.on('factory', paint), watchFactory('ci'), setInterval(paint, 30_000)];
   paint();
-  const modal = openModal(el, {
-    doing: 'looking at the CI automations',
-    escCloses: () => (!form ? true : ((form = undefined), paint(), false)),
-    onClose: () => {
-      offState();
-      stopWatch();
-      clearInterval(timer);
-      open = undefined;
-    },
-  });
+  const modal = openModal(el, { doing: 'looking at the CI automations', escCloses: () => (!form ? true : ((form = undefined), paint(), false)), onClose: () => void (offState(), stopWatch(), clearInterval(timer), (open = undefined)) });
   open = { modal, add: () => startForm() };
   if (opts.add) startForm();
   return modal;

@@ -5,41 +5,31 @@ import { companionNavigation, companionWindowOpenAction } from './links.js';
 import { CrashPolicy } from './presenter-recovery.js';
 import { rendererCrashFailure } from './startup-failure.js';
 import { logStartupFailure, requirePresenter } from './startup.js';
-
 export type CompanionCommand = 'close-pane' | 'send-home' | 'auto-layout';
-export interface OcclusionHandle {
-  isVisible(): boolean;
-  close(): void;
-}
-export interface CompanionWindowOptions {
+export type OcclusionHandle = { isVisible(): boolean; close(): void };
+export type CompanionWindowOptions = {
   officeUrl: () => string | undefined;
   isQuitting?: () => boolean;
   isSwitching?: () => boolean;
   bounds?: CompanionBounds;
   onBoundsChange?: (bounds: CompanionBounds) => void;
   watchOcclusion?: (win: BrowserWindow, onVisible: (visible: boolean) => void) => OcclusionHandle | undefined;
-}
-
+};
 const COMPANION_CHROME = `.dashboard .dash-top{-webkit-app-region:drag}.dashboard .dash-top-upper{padding-left:88px}.dashboard.companion-fullscreen .dash-top-upper{padding-left:var(--space-3)}.dashboard .dash-top :is(button,input,select,a),.dashboard :is(.dash-top-lower,.dash-quiet-pop,.dash-layout-pop),.dashboard .backdrop{-webkit-app-region:no-drag}.dashboard .dash-top .dash-office{max-width:180px}`;
-
 function companionCommand(input: Pick<Input, 'type' | 'key' | 'meta' | 'control' | 'alt' | 'shift'>): CompanionCommand | undefined {
   if (input.type !== 'keyDown' || !input.meta || input.control || input.alt || input.key.toLowerCase() !== 'w') return;
   return input.shift ? 'send-home' : 'close-pane';
 }
-
 export function sendCompanionCommand(target: { isDestroyed(): boolean; getURL(): string; executeJavaScript(s: string): Promise<unknown> } | undefined, officeUrl: string | undefined, command: CompanionCommand): boolean {
   if (!target || target.isDestroyed() || !officeUrl) return false;
   try {
     const url = new URL(target.getURL());
-    if (url.origin !== new URL(officeUrl).origin || url.pathname !== '/dashboard') return false;
-    void target.executeJavaScript(`window.dispatchEvent(new Event('droid-office:${command}'))`).catch(() => {});
-    return true;
+    return url.origin !== new URL(officeUrl).origin || url.pathname !== '/dashboard' ? false : (void target.executeJavaScript(`window.dispatchEvent(new Event('droid-office:${command}'))`).catch(() => {}), true);
   } catch {
     return false;
   }
 }
-
-export function companionWindowMenu({
+export const companionWindowMenu = ({
   isCompanionFocused,
   run,
   closeCompanion,
@@ -49,38 +39,33 @@ export function companionWindowMenu({
   run(c: CompanionCommand): boolean;
   closeCompanion(): void;
   closeSecondary(): void;
-}): MenuItemConstructorOptions[] {
-  return [
-    {
-      label: 'Close Pane',
-      accelerator: 'Cmd+W',
-      click: () => {
-        if (!isCompanionFocused()) return closeSecondary();
-        if (!run('close-pane')) closeCompanion();
-      },
+}): MenuItemConstructorOptions[] => [
+  {
+    label: 'Close Pane',
+    accelerator: 'Cmd+W',
+    click: () => {
+      if (!isCompanionFocused()) return closeSecondary();
+      if (!run('close-pane')) closeCompanion();
     },
-    {
-      label: 'Send Home…',
-      accelerator: 'Shift+Cmd+W',
-      click: () => {
-        if (isCompanionFocused()) run('send-home');
-      },
+  },
+  {
+    label: 'Send Home…',
+    accelerator: 'Shift+Cmd+W',
+    click: () => {
+      if (isCompanionFocused()) run('send-home');
     },
-    {
-      label: 'Auto Layout',
-      accelerator: 'Cmd+`',
-      click: () => {
-        if (isCompanionFocused()) run('auto-layout');
-      },
+  },
+  {
+    label: 'Auto Layout',
+    accelerator: 'Cmd+`',
+    click: () => {
+      if (isCompanionFocused()) run('auto-layout');
     },
-    { label: 'Close Window', click: closeCompanion },
-  ];
-}
-
-function companionVisibilityScript(occluded: boolean): string {
-  return `(()=>{const k=Symbol.for('droid-office.companion-visibility'),w=window;let s=w[k];if(!s){const hd=Object.getOwnPropertyDescriptor(Document.prototype,'hidden'),vd=Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState'),nh=(d)=>Boolean(hd?.get?.call(d)),nv=(d)=>(vd?.get?vd.get.call(d):'visible');s={occluded:false,nativeHidden:()=>nh(document)};Object.defineProperty(document,'hidden',{configurable:true,enumerable:true,get(){return s.occluded||nh(this);}});Object.defineProperty(document,'visibilityState',{configurable:true,enumerable:true,get(){return s.occluded||nh(this)?'hidden':nv(this);}});Object.defineProperty(w,k,{value:s,enumerable:false});}const was=s.occluded||s.nativeHidden();s.occluded=${occluded};if(was!==(s.occluded||s.nativeHidden()))document.dispatchEvent(new Event('visibilitychange'));})()`;
-}
-
+  },
+  { label: 'Close Window', click: closeCompanion },
+];
+const companionVisibilityScript = (occluded: boolean): string =>
+  `(()=>{const k=Symbol.for('droid-office.companion-visibility'),w=window;let s=w[k];if(!s){const hd=Object.getOwnPropertyDescriptor(Document.prototype,'hidden'),vd=Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState'),nh=(d)=>Boolean(hd?.get?.call(d)),nv=(d)=>(vd?.get?vd.get.call(d):'visible');s={occluded:false,nativeHidden:()=>nh(document)};Object.defineProperty(document,'hidden',{configurable:true,enumerable:true,get(){return s.occluded||nh(this);}});Object.defineProperty(document,'visibilityState',{configurable:true,enumerable:true,get(){return s.occluded||nh(this)?'hidden':nv(this);}});Object.defineProperty(w,k,{value:s,enumerable:false});}const was=s.occluded||s.nativeHidden();s.occluded=${occluded};if(was!==(s.occluded||s.nativeHidden()))document.dispatchEvent(new Event('visibilitychange'));})()`;
 function defaultWatchOcclusion(win: BrowserWindow, onVisible: (visible: boolean) => void): OcclusionHandle | undefined {
   if (process.platform !== 'darwin' || typeof win.getNativeWindowHandle !== 'function' || typeof app.getAppPath !== 'function') return undefined;
   try {
@@ -90,7 +75,6 @@ function defaultWatchOcclusion(win: BrowserWindow, onVisible: (visible: boolean)
     return undefined;
   }
 }
-
 export function createCompanionWindow(optionsOrUrl: CompanionWindowOptions | (() => string | undefined)): BrowserWindow {
   const options = typeof optionsOrUrl === 'function' ? { officeUrl: optionsOrUrl } : optionsOrUrl;
   const { officeUrl } = options;
@@ -126,20 +110,17 @@ export function createCompanionWindow(optionsOrUrl: CompanionWindowOptions | (()
     event.preventDefault();
     if (!input.isAutoRepeat && !sendCompanionCommand(contents, officeUrl(), command) && command === 'close-pane') win.close();
   });
-  contents.setWindowOpenHandler(({ url }) => {
-    openLink(url);
-    return { action: 'deny' };
-  });
+  contents.setWindowOpenHandler(({ url }) => (openLink(url), { action: 'deny' }));
   contents.on('will-navigate', (e, url) => {
     const action = navigation(url);
     if (action === 'allow') return;
     e.preventDefault();
     if (action === 'external') openLink(url);
   });
-  contents.on('will-redirect', (e, url) => {
+  void (contents.on('will-redirect', (e, url) => {
     if (navigation(url) !== 'allow') e.preventDefault();
-  });
-  contents.on('will-attach-webview', (e) => e.preventDefault());
+  }),
+  contents.on('will-attach-webview', (e) => e.preventDefault()));
   contents.on('context-menu', (_e, params) => {
     const items = contextMenu(params, contents, openLink, (text) => clipboard.writeText(text), {
       replace: (word) => {
@@ -154,21 +135,14 @@ export function createCompanionWindow(optionsOrUrl: CompanionWindowOptions | (()
   const syncFullScreenChrome = () => {
     if (!gone()) void contents.executeJavaScript(`document.body?.classList.toggle('companion-fullscreen', ${win.isFullScreen()})`).catch(() => {});
   };
-  win.on('enter-full-screen', syncFullScreenChrome);
-  win.on('leave-full-screen', syncFullScreenChrome);
+  void (win.on('enter-full-screen', syncFullScreenChrome), win.on('leave-full-screen', syncFullScreenChrome));
   contents.on('dom-ready', () => {
     if (gone()) return;
-    void contents.insertCSS(COMPANION_CHROME).catch(() => {});
-    syncFullScreenChrome();
-    void contents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    void (void contents.insertCSS(COMPANION_CHROME).catch(() => {}), syncFullScreenChrome(), void contents.setVisualZoomLevelLimits(1, 1).catch(() => {}));
     if (contents.getZoomFactor() !== 1) contents.setZoomFactor(1);
   });
-  trackCompanionBounds(win, { fullScreen, maximized, ...frame }, options);
-  trackCompanionOcclusion(win, options);
-  recoverCompanion(win, options);
-  return win;
+  return trackCompanionBounds(win, { fullScreen, maximized, ...frame }, options), trackCompanionOcclusion(win, options), recoverCompanion(win, options), win;
 }
-
 function trackCompanionOcclusion(win: BrowserWindow, options: CompanionWindowOptions) {
   const contents = win.webContents;
   const gone = () => win.isDestroyed() || contents.isDestroyed();
@@ -192,84 +166,60 @@ function trackCompanionOcclusion(win: BrowserWindow, options: CompanionWindowOpt
     if (!gone()) void contents.executeJavaScript(companionVisibilityScript(flag)).catch(() => {});
   };
   const clearRecheck = () => {
-    if (recheck) {
-      clearInterval(recheck);
-      recheck = undefined;
-    }
+    if (recheck) void (clearInterval(recheck), (recheck = undefined));
   };
   const sync = () => {
     if (disposed) return;
     const next = occluded || minimized || hidden;
     if (occluded && !minimized && !hidden) {
-      if (!recheck) {
-        recheck = setInterval(() => {
+      if (!recheck)
+        void ((recheck = setInterval(() => {
           if (disposed) clearRecheck();
-          else if (readVisible()) {
-            occluded = false;
-            sync();
-          }
-        }, 1000);
-        recheck.unref();
-      }
+          else if (readVisible()) void ((occluded = false), sync());
+        }, 1000)),
+        recheck.unref());
     } else clearRecheck();
     if (next === effective) return;
-    effective = next;
-    apply(next);
+    void ((effective = next), apply(next));
   };
   const ensureWatcher = () => {
     if (watcher || win.isDestroyed()) return;
     try {
       watcher = watch(win, (visible) => {
-        if (shown) {
-          occluded = !visible;
-          sync();
-        }
+        if (shown) void ((occluded = !visible), sync());
       });
     } catch {
       watcher = undefined;
     }
   };
   win.once('ready-to-show', () => {
-    if (!options.isQuitting?.() && !options.isSwitching?.()) {
-      shown = true;
-      ensureWatcher();
-    }
+    if (!options.isQuitting?.() && !options.isSwitching?.()) void ((shown = true), ensureWatcher());
   });
-  win.on('show', () => {
-    shown = true;
-    ensureWatcher();
-    hidden = false;
+  void (win.on('show', () => {
+    void ((shown = true), ensureWatcher(), (hidden = false));
     if (watcher && !win.isDestroyed()) occluded = !readVisible();
     sync();
-  });
-  win.on('hide', () => {
-    hidden = true;
-    sync();
-  });
-  win.on('minimize', () => {
-    minimized = true;
-    sync();
-  });
+  }),
+  win.on('hide', () => void ((hidden = true), sync())));
+  void (win.on('minimize', () => void ((minimized = true), sync())),
   win.on('restore', () => {
     minimized = false;
     if (watcher && !win.isDestroyed()) occluded = !readVisible();
     sync();
-  });
+  }));
   const reapply = () => {
     if (!disposed && effective) apply(true);
   };
-  contents.on('dom-ready', reapply);
-  contents.on('did-finish-load', reapply);
+  void (contents.on('dom-ready', reapply),
+  contents.on('did-finish-load', reapply),
   win.once('closed', () => {
-    disposed = true;
-    clearRecheck();
+    void ((disposed = true), clearRecheck());
     try {
       watcher?.close();
     } catch {}
     watcher = undefined;
-  });
+  }));
 }
-
 function trackCompanionBounds(win: BrowserWindow, restored: ResolvedCompanionBounds, { onBoundsChange, isQuitting, isSwitching }: CompanionWindowOptions) {
   let ready = false;
   let { fullScreen, maximized } = restored;
@@ -281,24 +231,14 @@ function trackCompanionBounds(win: BrowserWindow, restored: ResolvedCompanionBou
     onBoundsChange({ ...win.getNormalBounds(), maximized, fullScreen });
   };
   if (onBoundsChange) {
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(saveBounds, 250);
-    };
-    win.on('move', schedule);
-    win.on('resize', schedule);
-    win.on('maximize', saveBounds);
-    win.on('unmaximize', saveBounds);
-    win.on('enter-full-screen', () => {
-      fullScreen = true;
-      saveBounds();
-    });
-    win.on('leave-full-screen', () => {
+    const schedule = () => void (clearTimeout(timer), (timer = setTimeout(saveBounds, 250)));
+    void (win.on('move', schedule), win.on('resize', schedule), win.on('maximize', saveBounds), win.on('unmaximize', saveBounds), win.on('enter-full-screen', () => void ((fullScreen = true), saveBounds())));
+    void (win.on('leave-full-screen', () => {
       if (!isSwitching?.() && !isQuitting?.()) fullScreen = false;
       saveBounds();
-    });
-    win.on('close', saveBounds);
-    win.once('closed', () => clearTimeout(timer));
+    }),
+    win.on('close', saveBounds),
+    win.once('closed', () => clearTimeout(timer)));
   }
   win.once('ready-to-show', () => {
     if (isQuitting?.() || isSwitching?.()) return;
@@ -309,7 +249,6 @@ function trackCompanionBounds(win: BrowserWindow, restored: ResolvedCompanionBou
     else if (!restored.maximized) win.focus();
   });
 }
-
 function recoverCompanion(win: BrowserWindow, { officeUrl, isQuitting = () => false, isSwitching }: CompanionWindowOptions) {
   const contents = win.webContents;
   const canRecover = () => !win.isDestroyed() && !contents.isDestroyed() && !isQuitting() && !isSwitching?.();
@@ -328,11 +267,7 @@ function recoverCompanion(win: BrowserWindow, { officeUrl, isQuitting = () => fa
   let retries = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let loadFailed = false;
-  const resetRetries = () => {
-    clearTimeout(retryTimer);
-    retryTimer = undefined;
-    retries = 0;
-  };
+  const resetRetries = () => void (clearTimeout(retryTimer), (retryTimer = undefined), (retries = 0));
   const reload = () => {
     resetRetries();
     const cur = contents.getURL();
@@ -344,8 +279,7 @@ function recoverCompanion(win: BrowserWindow, { officeUrl, isQuitting = () => fa
   };
   const dismissPrompt = () => {
     const c = prompt;
-    prompt = undefined;
-    c?.controller.abort();
+    void ((prompt = undefined), c?.controller.abort());
   };
   async function ask(kind: 'crash' | 'hang', box: MessageBoxOptions, handle: (response: number) => void) {
     const current = { kind, controller: new AbortController() };
@@ -363,25 +297,19 @@ function recoverCompanion(win: BrowserWindow, { officeUrl, isQuitting = () => fa
   contents.on('render-process-gone', (_e, { reason }) => {
     const action = crashes.onGone(reason, Date.now(), isQuitting());
     if (action === 'ignore' || !canRecover() || prompt?.kind === 'crash') return;
-    dismissPrompt();
-    resetRetries();
+    void (dismissPrompt(), resetRetries());
     if (action === 'reload') return reload();
     const failure = rendererCrashFailure(`companion reason: ${reason}`);
     logStartupFailure(failure);
     void ask('crash', { type: 'error', message: failure.title, detail: failure.detail, buttons: ['Reload', 'Quit'], defaultId: 0, cancelId: 1 }, (r) => {
-      if (r === 0) {
-        crashes.reset();
-        reload();
-      } else app.quit();
+      if (r === 0) void (crashes.reset(), reload());
+      else app.quit();
     });
   });
   contents.on('unresponsive', () => {
     if (!canRecover() || prompt) return;
     void ask('hang', { type: 'warning', message: 'The companion window is not responding', buttons: ['Wait', 'Reload'], defaultId: 0, cancelId: 0 }, (r) => {
-      if (r === 1) {
-        crashes.reset();
-        contents.forcefullyCrashRenderer();
-      }
+      if (r === 1) void (crashes.reset(), contents.forcefullyCrashRenderer());
     });
   });
   contents.on('responsive', () => {
@@ -406,18 +334,12 @@ function recoverCompanion(win: BrowserWindow, { officeUrl, isQuitting = () => fa
       retryTimer = undefined;
       const url = dashboardUrl();
       if (!canRecover() || !url) return;
-      retries++;
-      void contents.loadURL(url).catch(() => {});
+      void (retries++, void contents.loadURL(url).catch(() => {}));
     }, delay);
   });
-  contents.on('did-navigate', () => {
-    loadFailed = false;
-  });
+  void (contents.on('did-navigate', () => void (loadFailed = false)),
   contents.on('did-finish-load', () => {
     if (!loadFailed) resetRetries();
-  });
-  win.once('closed', () => {
-    resetRetries();
-    dismissPrompt();
-  });
+  }),
+  win.once('closed', () => void (resetRetries(), dismissPrompt())));
 }

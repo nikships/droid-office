@@ -1,7 +1,6 @@
 import { decodeBase64, KITTY_CELL_PX_H, KITTY_CELL_PX_W, KittyGraphicsStore, kittyImageSignature, type DecodedPlaceholder, type KittyImageFormat, type KittyImageRecord, type KittyPlaceRequest } from '../shared/kitty';
 import type { ScreenImage } from '../shared/protocol';
 import { icon } from './ui/icons';
-
 export type KittyRowAnchor = { readonly line: number; readonly isDisposed: boolean; dispose(): void };
 export type KittyShellState = { mouseTrackingMode: string; bufferType: string };
 export type KittyOverlayView = {
@@ -29,22 +28,18 @@ type DecodedEntry = { sig: string; root: ImageBitmap | null; frames: ImageBitmap
 type DirectPlacement = { imageId: number; placementId: number; marker: KittyRowAnchor; col: number; cols: number; rows: number; z: number };
 type CoalescedRect = { imageId: number; placementId: number; x: number; y: number; cols: number; rows: number; srcCol: number; srcRow: number; z: number };
 type ClickMods = Pick<KittyClickInput, 'button' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
-
 const MAX_DIRECT_PLACEMENTS = 128;
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const stop = (e: Event) => (e.preventDefault(), e.stopPropagation());
-
 export const isNormalKittyShell = (s: KittyShellState) => s.bufferType === 'normal' && s.mouseTrackingMode === 'none';
 export const isKittyModClick = (e: ClickMods) => e.button === 0 && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
 export const isKittyPlainPress = (e: ClickMods, shell: KittyShellState) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && isNormalKittyShell(shell);
 export const shouldExpandKittyClick = (i: KittyClickInput) => (isKittyModClick(i) ? i.movedPx < 6 : isKittyPlainPress(i, i.shell) && i.detail === 1 && i.movedPx < 5 && !i.hadSelection && !i.hasSelection);
-
 export function hitTestKittyRect(rects: readonly DrawnKittyRect[], px: number, py: number): DrawnKittyRect | undefined {
   let hit: DrawnKittyRect | undefined;
   for (const r of rects) if (px >= r.dx && px < r.dx + r.dw && py >= r.dy && py < r.dy + r.dh && (!hit || r.z >= hit.z)) hit = r;
   return hit;
 }
-
 export function kittyPlacementBounds(rects: readonly DrawnKittyRect[], imageId: number, placementId: number) {
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const r of rects) {
@@ -56,22 +51,18 @@ export function kittyPlacementBounds(rects: readonly DrawnKittyRect[], imageId: 
   }
   return Number.isFinite(minX) ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : undefined;
 }
-
 async function inflateBytes(compressed: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') throw new Error('DecompressionStream unavailable');
-  for (const format of ['deflate', 'deflate-raw'] as const) {
+  for (const format of ['deflate', 'deflate-raw'] as const)
     try {
       const ds = new DecompressionStream(format);
       const w = ds.writable.getWriter();
       const done = w.write(compressed as unknown as BufferSource).then(() => w.close());
       const buf = await new Response(ds.readable).arrayBuffer();
-      await done;
-      return new Uint8Array(buf);
+      return await done, new Uint8Array(buf);
     } catch {}
-  }
   throw new Error('Failed to inflate Kitty image payload');
 }
-
 async function decodeKittyBitmap(format: KittyImageFormat, compression: 'z' | undefined, width: number, height: number, b64: string): Promise<ImageBitmap | null> {
   if (!b64 || typeof createImageBitmap === 'undefined') return null;
   try {
@@ -88,9 +79,7 @@ async function decodeKittyBitmap(format: KittyImageFormat, compression: 'z' | un
     return null;
   }
 }
-
 export const decodeScreenBitmap = (img: ScreenImage): Promise<ImageBitmap | null> => decodeKittyBitmap(img.format, img.compression, img.width, img.height, img.data);
-
 async function encodeKittyBlob(rec: KittyImageRecord, root: ImageBitmap): Promise<Blob | null> {
   if (rec.format === 100) {
     let bytes = decodeBase64(rec.data);
@@ -100,11 +89,8 @@ async function encodeKittyBlob(rec: KittyImageRecord, root: ImageBitmap): Promis
   if (typeof document === 'undefined') return null;
   const off = Object.assign(document.createElement('canvas'), { width: root.width, height: root.height });
   const g = off.getContext('2d');
-  if (!g) return null;
-  g.drawImage(root, 0, 0);
-  return await new Promise<Blob | null>((resolve) => off.toBlob(resolve, 'image/png'));
+  return !g ? null : (g.drawImage(root, 0, 0), await new Promise<Blob | null>((resolve) => off.toBlob(resolve, 'image/png')));
 }
-
 export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOptions) {
   const graphics = new KittyGraphicsStore();
   const directPlacements: DirectPlacement[] = [];
@@ -121,14 +107,12 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
   let pointerClient: { x: number; y: number } | null = null;
   let [overExpandBtn, modHeld, expanding, disposed] = [false, false, false, false];
   let rafId = 0;
-
   const schedulePaint = () => {
     if (!disposed && canvas && !rafId) rafId = requestAnimationFrame(() => ((rafId = 0), paintOverlay()));
   };
   const closeEntry = (e: DecodedEntry) => {
     if (e.timer !== undefined) clearTimeout(e.timer);
-    e.root?.close?.();
-    e.frames.forEach((f) => f?.close?.());
+    void (e.root?.close?.(), e.frames.forEach((f) => f?.close?.()));
   };
   const clearDecoded = () => (decoded.forEach(closeEntry), decoded.clear());
   const pruneDecoded = () => {
@@ -141,9 +125,7 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     const step = () => {
       entry.timer = undefined;
       if (disposed || decoded.get(img.id) !== entry || 1 + entry.frames.length <= 1 || img.animState === 1) return;
-      entry.frameIdx = (entry.frameIdx + 1) % (1 + entry.frames.length);
-      schedulePaint();
-      entry.timer = setTimeout(step, delayFor(entry.frameIdx));
+      void ((entry.frameIdx = (entry.frameIdx + 1) % (1 + entry.frames.length)), schedulePaint(), (entry.timer = setTimeout(step, delayFor(entry.frameIdx))));
     };
     entry.timer = setTimeout(step, delayFor(entry.frameIdx));
   };
@@ -182,12 +164,10 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     while (directPlacements.length > MAX_DIRECT_PLACEMENTS) directPlacements.shift()?.marker.dispose();
     return req.noCursorMove ? undefined : `${rows > 1 ? '\n'.repeat(rows - 1) : ''}\x1b[${Math.min(view.cols, startCol + cols + 1)}G`;
   };
-
   const updateCursor = () => {
     if (!screenEl) return;
     const clickable = !!opts.onExpandImage && !!hoveredHit && !overExpandBtn && (isNormalKittyShell(view.shellState()) || modHeld);
-    screenEl.classList.toggle('term-kitty-clickable', clickable);
-    pointerEl?.classList.toggle('term-kitty-clickable', clickable);
+    void (screenEl.classList.toggle('term-kitty-clickable', clickable), pointerEl?.classList.toggle('term-kitty-clickable', clickable));
   };
   const hideHover = () => ((hoveredHit = null), expandBtn && (expandBtn.hidden = true), updateCursor());
   const positionExpandButton = (imageId: number, placementId: number) => {
@@ -196,9 +176,7 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     const bounds = geom ? kittyPlacementBounds(drawnRects, imageId, placementId) : undefined;
     if (!geom || !bounds || !graphics.get(imageId) || !decoded.get(imageId)?.root) return hideHover();
     Object.assign(expandBtn.style, { left: `${Math.round(Math.max(2, Math.min(geom.cssW - 28, bounds.x + bounds.width - 32)))}px`, top: `${Math.round(Math.max(2, Math.min(geom.cssH - 28, bounds.y + 6)))}px` });
-    expandBtn.title = isNormalKittyShell(view.shellState()) ? 'Expand image (Click)' : IS_MAC ? 'Expand image (⌘+Click)' : 'Expand image (Ctrl+Click)';
-    expandBtn.hidden = false;
-    updateCursor();
+    void ((expandBtn.title = isNormalKittyShell(view.shellState()) ? 'Expand image (Click)' : IS_MAC ? 'Expand image (⌘+Click)' : 'Expand image (Ctrl+Click)'), (expandBtn.hidden = false), updateCursor());
   };
   const hitAtClient = (clientX: number, clientY: number): DrawnKittyRect | undefined => {
     if (!screenEl || !canvas || !drawnRects.length) return undefined;
@@ -214,8 +192,7 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     if (!opts.onExpandImage) return;
     const hit = hitAtClient(x, y);
     if (!hit) return hideHover();
-    hoveredHit = { imageId: hit.imageId, placementId: hit.placementId };
-    positionExpandButton(hit.imageId, hit.placementId);
+    void ((hoveredHit = { imageId: hit.imageId, placementId: hit.placementId }), positionExpandButton(hit.imageId, hit.placementId));
   };
   const expandImage = async (imageId: number) => {
     if (!opts.onExpandImage || expanding || disposed) return;
@@ -231,32 +208,22 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     }
   };
   const unmountInteraction = () => (cleanupListeners?.(), (cleanupListeners = null), expandBtn?.remove(), (expandBtn = null));
-
   const mountInteraction = (screen: HTMLElement, pointer: HTMLElement) => {
     unmountInteraction();
     if (!opts.onExpandImage) return;
     const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'term-kitty-expand', hidden: true });
-    btn.setAttribute('aria-label', 'Expand image');
-    btn.appendChild(icon('maximize', 13));
-    btn.addEventListener('mouseenter', () => ((overExpandBtn = true), updateCursor()));
-    btn.addEventListener('mouseleave', () => ((overExpandBtn = false), updateCursor()));
-    btn.addEventListener('mousedown', stop);
-    btn.addEventListener('mouseup', stop);
-    btn.addEventListener('click', (e) => (stop(e), hoveredHit && void expandImage(hoveredHit.imageId)));
-    screen.appendChild(btn);
-    expandBtn = btn;
-
+    void (btn.setAttribute('aria-label', 'Expand image'), btn.appendChild(icon('maximize', 13)), btn.addEventListener('mouseenter', () => ((overExpandBtn = true), updateCursor())));
+    void (btn.addEventListener('mouseleave', () => ((overExpandBtn = false), updateCursor())), btn.addEventListener('mousedown', stop), btn.addEventListener('mouseup', stop));
+    void (btn.addEventListener('click', (e) => (stop(e), hoveredHit && void expandImage(hoveredHit.imageId))), screen.appendChild(btn), (expandBtn = btn));
     let pending: { imageId: number; x: number; y: number; mod: boolean; hadSelection: boolean } | null = null;
     let swallowClick = false;
     const target = pointer ?? screen;
     const onScrollbar = (e: Event) => !!(e.target as Element | null)?.closest?.('.scrollbar');
     const onMove = (e: MouseEvent) => {
-      modHeld = e.metaKey || e.ctrlKey;
-      pointerClient = { x: e.clientX, y: e.clientY };
-      if (!btn.contains(e.target as Node)) {
+      void ((modHeld = e.metaKey || e.ctrlKey), (pointerClient = { x: e.clientX, y: e.clientY }));
+      if (!btn.contains(e.target as Node))
         if (onScrollbar(e)) hideHover();
         else syncHoverAt(e.clientX, e.clientY);
-      }
     };
     const onLeave = () => ((pointerClient = null), (overExpandBtn = false), hideHover());
     const onDown = (e: MouseEvent) => {
@@ -288,10 +255,8 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
           hasSelection: view.hasSelection(),
           shell: view.shellState(),
         })
-      ) {
-        swallowClick = true;
-        void expandImage(p.imageId);
-      }
+      )
+        void ((swallowClick = true), void expandImage(p.imageId));
     };
     const onClick = (e: MouseEvent) => {
       if (view.capturePointer && btn.contains(e.target as Node)) return void (stop(e), hoveredHit && void expandImage(hoveredHit.imageId));
@@ -314,10 +279,8 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
       [window, 'keyup', onModKey as EventListener, true],
       [window, 'blur', onBlur, undefined],
     ];
-    bindings.forEach(([el, ev, fn, cap]) => el.addEventListener(ev, fn, cap));
-    cleanupListeners = () => bindings.forEach(([el, ev, fn, cap]) => el.removeEventListener(ev, fn, cap));
+    void (bindings.forEach(([el, ev, fn, cap]) => el.addEventListener(ev, fn, cap)), (cleanupListeners = () => bindings.forEach(([el, ev, fn, cap]) => el.removeEventListener(ev, fn, cap))));
   };
-
   const paintOverlay = () => {
     if (disposed || !canvas || !ctx || !screenEl) return;
     if (!view.hasPlaceholder() && graphics.size === 0 && directPlacements.length === 0 && drawnRects.length === 0) {
@@ -341,10 +304,10 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
         const spans: CoalescedRect[] = [];
         for (let x = 0; x < view.cols; x++) {
           const ph = map.get(x);
-          if (ph) {
+          if (ph)
             if (span && span.imageId === ph.imageId && span.placementId === ph.placementId && span.srcRow === ph.row && span.x + span.cols === x && span.srcCol + span.cols === ph.col) span.cols++;
             else spans.push((span = { imageId: ph.imageId, placementId: ph.placementId, x, y, cols: 1, rows: 1, srcCol: ph.col, srcRow: ph.row, z: 0 }));
-          } else span = null;
+          else span = null;
         }
         for (const s of spans) {
           const key = `${s.imageId}:${s.placementId}:${s.x}:${s.cols}:${s.srcCol}`;
@@ -353,15 +316,13 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
           else void (rects.push(s), nextActive.set(key, s));
         }
       }
-      active.clear();
-      nextActive.forEach((v, k) => active.set(k, v));
+      void (active.clear(), nextActive.forEach((v, k) => active.set(k, v)));
     }
-    if (directPlacements.length && view.shellState().bufferType === 'normal') {
+    if (directPlacements.length && view.shellState().bufferType === 'normal')
       for (let i = directPlacements.length - 1; i >= 0; i--) {
         const p = directPlacements[i];
         if (p.marker.isDisposed || p.marker.line < 0) {
-          p.marker.dispose();
-          directPlacements.splice(i, 1);
+          void (p.marker.dispose(), directPlacements.splice(i, 1));
           continue;
         }
         const yRel = p.marker.line - top;
@@ -369,7 +330,6 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
         const [y0, y1] = [Math.max(-extra, yRel), Math.min(view.rows + extra, yRel + p.rows)];
         rects.push({ imageId: p.imageId, placementId: p.placementId, x: p.col, y: y0, cols: p.cols, rows: y1 - y0, srcCol: 0, srcRow: y0 - yRel, z: p.z });
       }
-    }
     if (mutated) view.refresh();
     pruneDecoded();
     const visible = graphics.size > 0 ? rects : [];
@@ -380,17 +340,9 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     const sizeLayer = (el: HTMLCanvasElement) => {
       if (el.width !== devW || el.height !== devH) void (Object.assign(el, { width: devW, height: devH }), Object.assign(el.style, { width: `${geom.cssW}px`, height: `${cssH}px` }));
     };
-    sizeLayer(canvas);
-    canvas.style.top = `${-pad}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, pad * dpr);
-    ctx.clearRect(0, -pad, geom.cssW, cssH);
+    void (sizeLayer(canvas), (canvas.style.top = `${-pad}px`), ctx.setTransform(dpr, 0, 0, dpr, 0, pad * dpr), ctx.clearRect(0, -pad, geom.cssW, cssH));
     let behind: CanvasRenderingContext2D | null = null;
-    if (underlay && (underlay.width || visible.some((r) => r.z < 0))) {
-      sizeLayer(underlay);
-      behind = underlay.getContext('2d');
-      behind?.setTransform(dpr, 0, 0, dpr, 0, pad * dpr);
-      behind?.clearRect(0, -pad, geom.cssW, cssH);
-    }
+    if (underlay && (underlay.width || visible.some((r) => r.z < 0))) void (sizeLayer(underlay), (behind = underlay.getContext('2d')), behind?.setTransform(dpr, 0, 0, dpr, 0, pad * dpr), behind?.clearRect(0, -pad, geom.cssW, cssH));
     drawnRects = [];
     if (visible.length) {
       const obs = new Map<number, { cols: number; rows: number }>();
@@ -414,10 +366,7 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
         const totalRows = Math.max(o?.rows ?? r.rows, rec.rows ?? Math.ceil(bmp.height / KITTY_CELL_PX_H));
         const [sx, sy, sw, sh] = [(r.srcCol / totalCols) * bmp.width, (r.srcRow / totalRows) * bmp.height, (r.cols / totalCols) * bmp.width, (r.rows / totalRows) * bmp.height];
         const [dx, dy, dw, dh] = [r.x * geom.cellW, r.y * geom.cellH, r.cols * geom.cellW, r.rows * geom.cellH];
-        if (sw > 0 && sh > 0 && dw > 0 && dh > 0) {
-          (r.z < 0 && behind ? behind : ctx).drawImage(bmp, sx, sy, sw, sh, dx, dy, dw, dh);
-          drawnRects.push({ imageId: r.imageId, placementId: r.placementId, dx, dy, dw, dh, z: r.z });
-        }
+        if (sw > 0 && sh > 0 && dw > 0 && dh > 0) void ((r.z < 0 && behind ? behind : ctx).drawImage(bmp, sx, sy, sw, sh, dx, dy, dw, dh), drawnRects.push({ imageId: r.imageId, placementId: r.placementId, dx, dy, dw, dh, z: r.z }));
       }
     }
     if (!opts.onExpandImage || !drawnRects.length) hideHover();
@@ -425,19 +374,12 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
     else if (pointerClient) syncHoverAt(pointerClient.x, pointerClient.y);
     else if (hoveredHit) hideHover();
   };
-
   return {
     graphics,
     mount(screen: HTMLElement, pointer: HTMLElement, backgroundLayer?: HTMLCanvasElement) {
-      unmountInteraction();
-      [screenEl, pointerEl, underlay] = [screen, pointer, backgroundLayer];
-      canvas?.remove();
+      void (unmountInteraction(), ([screenEl, pointerEl, underlay] = [screen, pointer, backgroundLayer]), canvas?.remove());
       const c = Object.assign(document.createElement('canvas'), { className: 'term-kitty-layer' });
-      c.setAttribute('aria-hidden', 'true');
-      screen.appendChild(c);
-      [canvas, ctx] = [c, c.getContext('2d')];
-      mountInteraction(screen, pointer);
-      schedulePaint();
+      void (c.setAttribute('aria-hidden', 'true'), screen.appendChild(c), ([canvas, ctx] = [c, c.getContext('2d')]), mountInteraction(screen, pointer), schedulePaint());
     },
     handleApcBody(body: string): string | undefined {
       const { effect } = graphics.processApc(body);
@@ -452,8 +394,7 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
           clearPlacements();
           if (effect.free) clearDecoded();
         } else if (effect.imageId !== undefined) clearPlacements((p) => p.imageId === effect.imageId && (!effect.placementId || p.placementId === effect.placementId));
-        pruneDecoded();
-        schedulePaint();
+        void (pruneDecoded(), schedulePaint());
       }
       return cursorMove;
     },
@@ -461,16 +402,8 @@ export function createKittyOverlay(view: KittyOverlayView, opts: KittyTerminalOp
       if (disposed) return;
       disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
-      rafId = 0;
-      unmountInteraction();
-      hoveredHit = pointerClient = null;
-      screenEl?.classList.remove('term-kitty-clickable');
-      pointerEl?.classList.remove('term-kitty-clickable');
-      clearPlacements();
-      clearDecoded();
-      drawnRects = [];
-      canvas?.remove();
-      canvas = ctx = screenEl = pointerEl = null;
+      void ((rafId = 0), unmountInteraction(), (hoveredHit = pointerClient = null), screenEl?.classList.remove('term-kitty-clickable'), pointerEl?.classList.remove('term-kitty-clickable'), clearPlacements(), clearDecoded());
+      void ((drawnRects = []), canvas?.remove(), (canvas = ctx = screenEl = pointerEl = null));
     },
     paintNow: () => (rafId && cancelAnimationFrame(rafId), (rafId = 0), paintOverlay()),
     schedulePaint,

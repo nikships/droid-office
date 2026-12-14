@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.theme.*
@@ -25,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlin.math.*
-
 data class StatusLook(val label: String, val color: Color, val loud: Boolean = false)
 fun statusLook(status: WorkerStatus, acked: Boolean = true): StatusLook {
     val word = Workers.statusWord(status, acked)

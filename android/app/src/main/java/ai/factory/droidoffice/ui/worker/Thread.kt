@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.*
 import ai.factory.droidoffice.ui.asks.AskCard
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.*
 import kotlinx.coroutines.*
-
 @Composable internal fun InlineViewToggle(tty: Boolean, onTty: (Boolean) -> Unit) {
     val shape = RoundedCornerShape(4.dp)
     Row(if (themedPhoneWorker) Modifier else Modifier.background(Palette.Surface, shape).border(1.dp, Palette.Border, shape).padding(2.dp)) { InlineSegment("Thread", !tty, Tags.Worker.VIEW_THREAD) { onTty(false) }; InlineSegment("Raw TTY", tty, Tags.Worker.VIEW_TTY) { onTty(true) } }
@@ -98,8 +96,7 @@ private const val USER_LINES = 8
     var arriving by remember(feed, visible, connected, w.sessionId) { mutableStateOf<String?>(null) }
     LaunchedEffect(feed, visible, connected, w.sessionId) {
         var sawLatest = false
-        connection.threads.collect { msg ->
-            val previous = feed.state
+        connection.threads.collect { msg -> val previous = feed.state
             val now = workerNowMillis()
             feed.startup(bootingLocally, now)
             if (!feed.receive(msg, now)) return@collect
@@ -239,8 +236,7 @@ private const val USER_LINES = 8
     }
     LaunchedEffect(list, feed) {
         var before: Int? = null
-        snapshotFlow { list.layoutInfo.viewportSize.height }.collect { after ->
-            val old = before
+        snapshotFlow { list.layoutInfo.viewportSize.height }.collect { after -> val old = before
             before = after
             if (old != null && old != after && !follow && !autoScrolling) list.scrollBy(ThreadScroll.keepBottom(old, after).toFloat())
         }
@@ -480,14 +476,12 @@ private fun gap(prev: ThreadRow?, row: ThreadRow): Dp {
     w.prompt?.takeIf { it.isNotBlank() && state.phase != ThreadPhase.Loading }?.let { p -> Text(p, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp), maxLines = 12, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 28.dp).userBlock().tagged(Tags.Worker.THREAD_PROMPT)) }
 }
 internal fun Modifier.disclosure(open: Boolean, onToggle: () -> Unit) = this.toggleable(open, role = Role.Button) { onToggle() }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-private fun Modifier.clampLines(lines: Int, onClipped: (Boolean) -> Unit) = this.clipToBounds().layout { measurable, constraints ->
-    val p = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+private fun Modifier.clampLines(lines: Int, onClipped: (Boolean) -> Unit) = this.clipToBounds().layout { measurable, constraints -> val p = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
     val limit = (22.sp * lines).roundToPx()
     onClipped(p.height > limit)
     layout(p.width, p.height.coerceAtMost(limit).coerceIn(constraints.minHeight, constraints.maxHeight)) { p.place(0, 0) }
 }
-private fun Modifier.promptWidth() = this.layout { measurable, constraints ->
-    val cap = if (!constraints.hasBoundedWidth) constraints.maxWidth
+private fun Modifier.promptWidth() = this.layout { measurable, constraints -> val cap = if (!constraints.hasBoundedWidth) constraints.maxWidth
     else (constraints.maxWidth * if (constraints.maxWidth.toDp() < NARROW_COLUMN) 0.9f else 0.8f).toInt()
     val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = cap))
     layout(p.width, p.height) { p.place(0, 0) }

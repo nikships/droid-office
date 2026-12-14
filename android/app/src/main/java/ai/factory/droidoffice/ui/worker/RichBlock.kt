@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.RichPage
 import android.content.Context
@@ -13,7 +12,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.*
 import java.io.ByteArrayInputStream
-
 @Composable internal fun rememberRichPage(zoom: Boolean, onMessage: (RichPage.Msg) -> Unit): RichBlockPage { val context = LocalContext.current; return remember(context, zoom) { AndroidRichPage(context, zoom, onMessage) } }
 private class AndroidRichPage(context: Context, zoom: Boolean, onMessage: (RichPage.Msg) -> Unit) : RichBlockPage(onMessage) {
     private val view = WebView(context)

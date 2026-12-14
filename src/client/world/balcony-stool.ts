@@ -21,9 +21,7 @@ export function installBalconyStools(source: THREE.Object3D, office: THREE.Objec
       },
       new Map(),
     );
-    stool.clear();
-    stool.add(model);
-    count++;
+    void (stool.clear(), stool.add(model), count++);
   }
   return count;
 }

@@ -6,20 +6,16 @@
   if (typeof send !== 'function') return;
   delete w.__droidOfficeHost;
   const post = (m: Record<string, unknown>) => send(JSON.stringify(m));
-
-  // Pointer lock + visibility
   let lockElement: Element | null = null;
   let nextId = 1;
   let hidden = false;
   const pending = new Map<number, { element: Element; resolve: () => void; reject: (e: DOMException) => void }>();
   const fire = (type: string) => document.dispatchEvent(new Event(type));
-
   Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, enumerable: true, get: () => lockElement });
   Element.prototype.requestPointerLock = function requestPointerLock(this: Element, options?: { unadjustedMovement?: boolean }): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (!this.isConnected) {
-        reject(new DOMException('The element is not in the document.', 'InvalidStateError'));
-        fire('pointerlockerror');
+        void (reject(new DOMException('The element is not in the document.', 'InvalidStateError')), fire('pointerlockerror'));
         return;
       }
       const id = nextId++;
@@ -48,28 +44,19 @@
         const req = pending.get(id);
         pending.delete(id);
         if (!req) return;
-        req.reject(new DOMException(error === 'NotSupportedError' ? 'Unadjusted movement is not supported.' : 'The pointer lock request was not allowed.', error));
-        fire('pointerlockerror');
+        void (req.reject(new DOMException(error === 'NotSupportedError' ? 'Unadjusted movement is not supported.' : 'The pointer lock request was not allowed.', error)), fire('pointerlockerror'));
       },
       revoked() {
-        if (lockElement) {
-          lockElement = null;
-          fire('pointerlockchange');
-        }
+        if (lockElement) void ((lockElement = null), fire('pointerlockchange'));
       },
       visibility(now: boolean) {
-        if (hidden !== now) {
-          hidden = now;
-          fire('visibilitychange');
-        }
+        if (hidden !== now) void ((hidden = now), fire('visibilitychange'));
       },
     },
   });
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Escape' && lockElement) post({ t: 'escUp', prevented: e.defaultPrevented });
   });
-
-  // Text focus and caret for IME candidate positioning
   const TEXT_INPUTS = new Set(['text', 'search', 'url', 'tel', 'email', 'number', '']);
   const editableTarget = (el: Element | null) =>
     el instanceof HTMLTextAreaElement
@@ -99,21 +86,13 @@
       msg = { t: 'editable', on: true, x: Math.round(rect.left), y: Math.round(rect.top), w: Math.round(rect.width), h: Math.round(rect.height) };
     }
     const key = JSON.stringify(msg);
-    if (key !== reported) {
-      reported = key;
-      post(msg);
-    }
+    if (key !== reported) void ((reported = key), post(msg));
   };
   const queueReport = () => {
-    if (!reportQueued) {
-      reportQueued = true;
-      requestAnimationFrame(report);
-    }
+    if (!reportQueued) void ((reportQueued = true), requestAnimationFrame(report));
   };
   for (const t of ['focusin', 'focusout', 'input', 'compositionupdate', 'scroll', 'resize']) window.addEventListener(t, queueReport, true);
   document.addEventListener('selectionchange', queueReport);
-
-  // Drawn <select> popup
   interface Row {
     option: HTMLOptionElement | null;
     el: HTMLElement;
@@ -124,7 +103,7 @@
   const consumed = new Set<string>();
   const plainSelect = (t: EventTarget | null) => (t instanceof HTMLSelectElement && !t.multiple && t.size <= 1 && !t.disabled ? t : null);
   window.addEventListener('blur', () => consumed.clear());
-  for (const type of ['keydown', 'keyup', 'keypress']) {
+  for (const type of ['keydown', 'keyup', 'keypress'])
     window.addEventListener(
       type,
       (e) => {
@@ -134,8 +113,7 @@
       },
       true,
     );
-  }
-  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu']) {
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'])
     window.addEventListener(
       type,
       (e) => {
@@ -146,15 +124,10 @@
         e.stopImmediatePropagation();
         if (!type.startsWith('pointer')) e.preventDefault();
         const mouse = e as MouseEvent;
-        if (menu && type === 'mouseup' && mouse.button === 0) {
-          pickedClick = true;
-          menu.pick(mouse.clientX, mouse.clientY);
-        }
+        if (menu && type === 'mouseup' && mouse.button === 0) void ((pickedClick = true), menu.pick(mouse.clientX, mouse.clientY));
       },
       true,
     );
-  }
-
   const openMenu = (select: HTMLSelectElement) => {
     menu?.close();
     const style = getComputedStyle(select);
@@ -173,65 +146,44 @@
       el.textContent = label || '\u00a0';
       el.style.cssText = `padding:3px 10px 3px ${indent ? 22 : 10}px;border-radius:5px;white-space:nowrap;cursor:default;${disabled ? 'opacity:.5;' : ''}${option ? '' : 'font-weight:600;'}`;
       if (option) el.setAttribute('role', 'option');
-      list.append(el);
-      rows.push({ option: disabled ? null : option, el });
+      void (list.append(el), rows.push({ option: disabled ? null : option, el }));
     };
-    for (const child of Array.from(select.children)) {
+    for (const child of Array.from(select.children))
       if (child instanceof HTMLOptGroupElement) {
         addRow(null, child.label, true, false);
         for (const o of Array.from(child.children)) if (o instanceof HTMLOptionElement) addRow(o, o.text, o.disabled || child.disabled, true);
       } else if (child instanceof HTMLOptionElement) addRow(child, child.text, child.disabled, false);
-    }
     let active = Math.max(
       0,
       rows.findIndex((r) => r.option && r.option === select.options[select.selectedIndex]),
     );
     const paint = (next: number) => {
-      active = next;
-      rows.forEach((r, i) => {
-        r.el.style.background = i === active && r.option ? '#0a64d9' : 'transparent';
-        r.el.style.color = i === active && r.option ? '#fff' : fg;
-      });
+      void ((active = next), rows.forEach((r, i) => void ((r.el.style.background = i === active && r.option ? '#0a64d9' : 'transparent'), (r.el.style.color = i === active && r.option ? '#fff' : fg))));
       rows[active]?.el.scrollIntoView({ block: 'nearest' });
     };
     const onOutside = (e: Event) => {
       if (!e.composedPath().includes(host)) close();
     };
-    const close = () => {
-      menu = null;
-      menuKey = null;
-      window.removeEventListener('mousedown', onOutside, true);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('wheel', onOutside, true);
-      host.remove();
-    };
+    const close = () => void void ((menu = null), (menuKey = null), window.removeEventListener('mousedown', onOutside, true), window.removeEventListener('blur', close), window.removeEventListener('wheel', onOutside, true), host.remove());
     const choose = (i: number) => {
       const row = rows[i];
       if (!row?.option) return;
       close();
-      if (select.selectedIndex !== row.option.index) {
-        select.selectedIndex = row.option.index;
-        select.dispatchEvent(new Event('input', { bubbles: true }));
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      if (select.selectedIndex !== row.option.index) void ((select.selectedIndex = row.option.index), select.dispatchEvent(new Event('input', { bubbles: true })), select.dispatchEvent(new Event('change', { bubbles: true })));
       select.focus();
     };
     const step = (from: number, dir: number) => {
       for (let i = from + dir; i >= 0 && i < rows.length; i += dir) if (rows[i]?.option) return i;
       return from;
     };
-    rows.forEach((r, i) => r.el.addEventListener('mousemove', () => r.option && active !== i && paint(i)));
-    root.append(list);
-    document.documentElement.append(host);
+    void (rows.forEach((r, i) => r.el.addEventListener('mousemove', () => r.option && active !== i && paint(i))), root.append(list), document.documentElement.append(host));
     const box = select.getBoundingClientRect();
     list.style.minWidth = `${box.width}px`;
     const below = innerHeight - box.bottom - 8;
     const above = box.top - 8;
     const up = below < Math.min(list.scrollHeight + 2, 360) && above > below;
-    list.style.maxHeight = `${Math.max(80, Math.min(360, up ? above : below))}px`;
-    list.style.left = `${Math.max(4, Math.min(box.left, innerWidth - list.offsetWidth - 4))}px`;
-    list.style.top = up ? `${Math.max(4, box.top - list.offsetHeight - 2)}px` : `${box.bottom + 2}px`;
-    paint(active);
+    void ((list.style.maxHeight = `${Math.max(80, Math.min(360, up ? above : below))}px`), (list.style.left = `${Math.max(4, Math.min(box.left, innerWidth - list.offsetWidth - 4))}px`));
+    void ((list.style.top = up ? `${Math.max(4, box.top - list.offsetHeight - 2)}px` : `${box.bottom + 2}px`), paint(active));
     menuKey = (e) => {
       e.stopImmediatePropagation();
       if (e.type !== 'keydown') return;
@@ -242,12 +194,9 @@
       else if (e.key === 'End') paint(step(rows.length, -1));
       else if (e.key === 'Enter' || e.key === ' ') choose(active);
       else return;
-      consumed.add(e.code);
-      e.preventDefault();
+      void (consumed.add(e.code), e.preventDefault());
     };
-    window.addEventListener('mousedown', onOutside, true);
-    window.addEventListener('wheel', onOutside, { capture: true, passive: true });
-    window.addEventListener('blur', close);
+    void (window.addEventListener('mousedown', onOutside, true), window.addEventListener('wheel', onOutside, { capture: true, passive: true }), window.addEventListener('blur', close));
     menu = {
       host,
       close,
@@ -257,16 +206,11 @@
       },
     };
   };
-
   window.addEventListener(
     'mousedown',
     (e) => {
       const s = plainSelect(e.target);
-      if (s && e.button === 0) {
-        e.preventDefault();
-        s.focus();
-        openMenu(s);
-      }
+      if (s && e.button === 0) void (e.preventDefault(), s.focus(), openMenu(s));
     },
     true,
   );
@@ -274,32 +218,22 @@
     'keydown',
     (e) => {
       const s = plainSelect(e.target);
-      if (s && !menu && !e.metaKey && !e.ctrlKey && [' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
-        e.preventDefault();
-        openMenu(s);
-      }
+      if (s && !menu && !e.metaKey && !e.ctrlKey && [' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) void (e.preventDefault(), openMenu(s));
     },
     true,
   );
   HTMLSelectElement.prototype.showPicker = function showPicker(this: HTMLSelectElement) {
     openMenu(this);
   };
-
-  // Drawn title tooltips
   let tipTimer = 0;
   let tip: HTMLElement | null = null;
   let tipAt = { x: 0, y: 0 };
-  const hideTip = () => {
-    clearTimeout(tipTimer);
-    tip?.remove();
-    tip = null;
-  };
+  const hideTip = () => void (clearTimeout(tipTimer), tip?.remove(), (tip = null));
   window.addEventListener(
     'mousemove',
     (e) => {
       if (Math.abs(e.clientX - tipAt.x) < 3 && Math.abs(e.clientY - tipAt.y) < 3 && (tip || tipTimer)) return;
-      tipAt = { x: e.clientX, y: e.clientY };
-      hideTip();
+      void ((tipAt = { x: e.clientX, y: e.clientY }), hideTip());
       if (lockElement || menu || e.buttons) return;
       const text = (e.target instanceof Element ? e.target.closest('[title]') : null)?.getAttribute('title')?.trim();
       if (text)
@@ -308,10 +242,8 @@
           el.textContent = text;
           el.style.cssText =
             'position:fixed;z-index:2147483647;max-width:360px;padding:4px 8px;border-radius:6px;background:#2a2a2e;color:#f2f2f2;font:12px system-ui;box-shadow:0 0 0 1px rgba(128,128,128,.35),0 4px 12px rgba(0,0,0,.35);pointer-events:none;white-space:pre-wrap';
-          document.documentElement.append(el);
-          el.style.left = `${Math.max(4, Math.min(tipAt.x + 12, innerWidth - el.offsetWidth - 4))}px`;
-          el.style.top = `${Math.max(4, Math.min(tipAt.y + 18, innerHeight - el.offsetHeight - 4))}px`;
-          tip = el;
+          void (document.documentElement.append(el), (el.style.left = `${Math.max(4, Math.min(tipAt.x + 12, innerWidth - el.offsetWidth - 4))}px`));
+          void ((el.style.top = `${Math.max(4, Math.min(tipAt.y + 18, innerHeight - el.offsetHeight - 4))}px`), (tip = el));
         }, 700);
     },
     true,

@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 package ai.factory.droidoffice.ui.worker
-
 import kotlinx.cinterop.ObjCSignatureOverride
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.HTTPMethod
@@ -28,7 +27,6 @@ import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.NSObject
-
 private const val SCHEME = "office-asset"
 private const val HOST = "bundle"
 private const val ORIGIN = "$SCHEME://$HOST/"

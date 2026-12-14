@@ -1,6 +1,5 @@
 import { type LayoutMode, rectsFor } from '../../dashboard-workspace';
 import { svgEl } from './dom';
-
 export function layoutGlyph(mode: LayoutMode): SVGSVGElement {
   const rects = rectsFor(mode, 0.5, 0.5);
   const half = rects.length > 4 ? 0.5 : 0.75;

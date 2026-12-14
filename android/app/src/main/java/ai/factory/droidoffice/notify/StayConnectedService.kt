@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.notify
-
 import ai.factory.droidoffice.*
 import ai.factory.droidoffice.core.WorkerStatus
 import ai.factory.droidoffice.data.displayName
@@ -12,7 +11,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-
 class StayConnectedService : LifecycleService() {
     private var started = false
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -23,8 +21,7 @@ class StayConnectedService : LifecycleService() {
             started = true
             graph.connection.hold(HOLD)
             lifecycleScope.launch {
-                combine(graph.connection.link, graph.connection.data, graph.store.snapshot) { link, data, store ->
-                    val office = store.active?.displayName ?: "the office"
+                combine(graph.connection.link, graph.connection.data, graph.store.snapshot) { link, data, store -> val office = store.active?.displayName ?: "the office"
                     when (link.phase) {
                         Phase.Connected -> {
                             val workers = data.askable

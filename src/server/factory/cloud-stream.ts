@@ -3,7 +3,6 @@ import type { AnswerSessionElicitationResponse } from '@factory/droid-sdk/api';
 import { FactoryError, type FactoryApi } from './api.js';
 import { cloudAsk, type CloudAsk } from './cloud-ask.js';
 import { record } from './cloud-stream-messages.js';
-
 export type CloudStreamSource = { computerId: string; sessionId: string };
 type Identity = { publicKey: string; keyId: string };
 export type CloudStreamComputer = { id: string; providerType: string; relayClientUrl: string; computerIdentity?: Identity };
@@ -32,7 +31,6 @@ export type CloudStreamOptions = {
   warn?: (message: string) => void;
   client?: (computer: CloudStreamComputer, key: string, refresh: () => Promise<Identity | null>) => CloudStreamClient;
 };
-
 type Blockers = Map<string, string[]>;
 type Loading = Superseded & { sessionId: string; liveAsk?: CloudAsk; issued: Map<string, string>; interrupted?: boolean; ended: boolean; resolved: Set<string>; endedTools: Set<string>; blockers: Blockers };
 type Connection = {
@@ -49,17 +47,14 @@ type Connection = {
   retryAt: number;
   warned: boolean;
 };
-
 const supersedes = (type: unknown): keyof Superseded => (type === 'settings_updated' ? 'settings' : type === 'session_title_updated' ? 'title' : 'state');
 const toolKey = (sessionId: string, toolId: string) => JSON.stringify([sessionId, toolId]);
-
 function blockerTools(sessionId: string, p: Record<string, unknown>): string[] {
   const worker = typeof p.workerSessionId === 'string' ? p.workerSessionId : sessionId;
   if (!p.workerSessionId && Array.isArray(p.associatedSessionIds) && p.associatedSessionIds.some((id) => id !== sessionId)) return [];
   const ids = typeof p.toolCallId === 'string' ? [p.toolCallId] : (Array.isArray(p.toolUses) ? p.toolUses : []).map((t) => record(record(t).toolUse).id).filter((id): id is string => typeof id === 'string');
   return ids.map((id) => toolKey(worker, id));
 }
-
 const recordIssued = (loading: Loading, req: string, tools: string[]) =>
   tools.forEach((t) => {
     const prev = loading.issued.get(t);
@@ -77,14 +72,12 @@ const daemon = (c: CloudStreamComputer, key: string, refresh: () => Promise<Iden
     requestTimeout: 25_000,
     transportConfig: { maxConnectRetries: 0, initialRetryDelayMs: 0, maxRetryDelayMs: 0, connectionTimeoutMs: 15_000 },
   });
-
 export class CloudStream {
   private connections = new Map<string, Connection>();
   private credential?: string;
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
   private now: () => number;
-
   constructor(private opts: CloudStreamOptions) {
     this.now = opts.now ?? Date.now;
   }
@@ -92,7 +85,6 @@ export class CloudStream {
     if (!this.timer && !this.stopped) void (void this.sync(), (this.timer = setInterval(() => void this.sync(), 1000)).unref?.());
   };
   healthy = (sessionId: string): boolean => !!this.ready(sessionId);
-
   private ready(sessionId: string, requestId?: string): CloudStreamClient | undefined {
     for (const c of this.connections.values()) {
       if (!c.ready || !c.client || !c.sessions.has(sessionId)) continue;
@@ -101,7 +93,6 @@ export class CloudStream {
     }
     return undefined;
   }
-
   async answer(sessionId: string, requestId: string, answers: { index: number; question: string; answer: string }[]): Promise<'sent' | 'stale'> {
     const api = this.opts.api();
     const key = this.credential;
@@ -109,7 +100,7 @@ export class CloudStream {
     const client = this.ready(sessionId, requestId);
     let outcome: 'sent' | 'stale' = 'sent';
     if (client) client.sendAskUserResponse(requestId, { sessionId, answers });
-    else {
+    else
       try {
         const result = await api.post<AnswerSessionElicitationResponse>(`/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(requestId)}`, { answers }, { timeoutMs: 25_000 });
         if (result?.requestId !== requestId) throw new Error('Factory did not confirm the answer to this question.');
@@ -117,11 +108,9 @@ export class CloudStream {
         if (!(err instanceof FactoryError && err.status === 409)) throw err;
         outcome = 'stale';
       }
-    }
     for (const c of this.connections.values()) if (this.current(c, key) && c.loading?.sessionId === sessionId) c.loading.resolved.add(requestId);
     return outcome;
   }
-
   async sync(): Promise<void> {
     if (this.stopped) return;
     const key = this.opts.api() ? this.opts.key() : undefined;
@@ -150,31 +139,21 @@ export class CloudStream {
     }
     await Promise.all(jobs);
   }
-
   reset() {
     const prev = [...this.connections.values()];
-    this.connections.clear();
-    this.credential = undefined;
-    prev.forEach((c) => this.close(c));
-    this.opts.reset();
+    void (this.connections.clear(), (this.credential = undefined), prev.forEach((c) => this.close(c)), this.opts.reset());
   }
-
   stop() {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
-    this.reset();
+    void ((this.timer = undefined), this.reset());
   }
   private current = (c: Connection, key: string, client?: CloudStreamClient) =>
     !this.stopped && this.connections.get(c.id) === c && this.credential === key && this.opts.key() === key && !!this.opts.api() && (!client || c.client === client);
   private close(c: Connection) {
     const client = c.client;
-    c.client = c.loading = undefined;
-    c.ready = false;
-    c.loaded.clear();
-    client?.disconnect();
+    void ((c.client = c.loading = undefined), (c.ready = false), c.loaded.clear(), client?.disconnect());
   }
-
   private async computer(id: string): Promise<CloudStreamComputer> {
     const c = record(await this.opts.api()!.get<unknown>(`/computers/${encodeURIComponent(id)}`));
     const identity = record(c.computerIdentity);
@@ -183,7 +162,6 @@ export class CloudStream {
     if (c.computerIdentity && (typeof identity.publicKey !== 'string' || typeof identity.keyId !== 'string' || identity.algorithm !== 'X25519')) throw new Error('Computer has an invalid relay identity');
     return { id, providerType: c.providerType, relayClientUrl: url.toString(), ...(c.computerIdentity ? { computerIdentity: { publicKey: identity.publicKey as string, keyId: identity.keyId as string } } : {}) };
   }
-
   private handleMessage(c: Connection, raw: unknown) {
     const msg = record(raw);
     const params = record(msg.params);
@@ -194,8 +172,7 @@ export class CloudStream {
       const tools = blockerTools(id, params);
       if (loading?.resolved.has(msg.id) || tools.some((t) => loading?.endedTools.has(t))) return;
       const blockers = c.blockers.get(id) ?? new Map<string, string[]>();
-      blockers.set(msg.id, tools);
-      c.blockers.set(id, blockers);
+      void (blockers.set(msg.id, tools), c.blockers.set(id, blockers));
       if (loading) void (recordIssued(loading, msg.id, tools), loading.blockers.set(msg.id, tools));
       return void this.opts.otherWait?.(id, true);
     }
@@ -206,8 +183,7 @@ export class CloudStream {
         const tool = toolKey(id, ask.toolCallId);
         if (loading.resolved.has(ask.requestId) || loading.endedTools.has(tool)) return;
         if (ask.toolCallId) recordIssued(loading, ask.requestId, [tool]);
-        loading.liveAsk = ask;
-        loading.state = true;
+        void ((loading.liveAsk = ask), (loading.state = true));
       }
       return void this.opts.ask?.(id, ask);
     }
@@ -238,7 +214,6 @@ export class CloudStream {
     }
     this.opts.notification(id, n);
   }
-
   private async connect(c: Connection, key: string): Promise<void> {
     try {
       if (!c.client) {
@@ -247,10 +222,7 @@ export class CloudStream {
         const client = (this.opts.client ?? daemon)(computer, key, async () => (await this.computer(c.id)).computerIdentity ?? null);
         c.client = client;
         const failed = () => this.current(c, key, client) && this.failed(c);
-        client.onConnectionClose(failed);
-        client.onConnectionError(failed);
-        client.onTransportMessage((raw) => this.current(c, key, client) && this.handleMessage(c, raw));
-        await client.connect(computer.relayClientUrl);
+        void (client.onConnectionClose(failed), client.onConnectionError(failed), client.onTransportMessage((raw) => this.current(c, key, client) && this.handleMessage(c, raw)), await client.connect(computer.relayClientUrl));
         if (!this.current(c, key, client)) return;
         await client.authenticate({ apiKey: key, caller: 'sdk', metadata: { sdk: { language: 'typescript', version: SDK_VERSION } } });
         if (!this.current(c, key, client)) return;
@@ -298,21 +270,16 @@ export class CloudStream {
         if (!ask && !otherWait) c.inactive.delete(sessionId);
         const staleWait = settled && !ask && !otherWait && loaded.workingState === 'waiting_for_tool_confirmation';
         this.opts.snapshot(sessionId, loaded, { settings: loading.settings, title: loading.title, state: loading.state || staleWait || (!!ask && loaded.workingState === 'idle') });
-        this.opts.otherWait?.(sessionId, otherWait);
-        c.loaded.add(sessionId);
-        this.opts.ask?.(sessionId, ask);
+        void (this.opts.otherWait?.(sessionId, otherWait), c.loaded.add(sessionId), this.opts.ask?.(sessionId, ask));
       }
-      c.failures = 0;
-      c.warned = false;
+      void ((c.failures = 0), (c.warned = false));
     } catch {
       if (this.current(c, key)) this.failed(c);
     }
   }
-
   private failed(c: Connection): void {
     if (!c.client && c.retryAt > this.now()) return;
-    this.close(c);
-    c.retryAt = this.now() + Math.min(300_000, 30_000 * 2 ** Math.min(c.failures++, 4));
+    void (this.close(c), (c.retryAt = this.now() + Math.min(300_000, 30_000 * 2 ** Math.min(c.failures++, 4))));
     if (!c.warned) void ((c.warned = true), (this.opts.warn ?? console.warn)(`  Cloud stream for ${c.id} unavailable; using Factory polling until it reconnects.`));
   }
 }

@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.ui.theme
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.data.toBytes
 import androidx.compose.runtime.*
@@ -17,7 +16,6 @@ import org.jetbrains.skia.Image
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.dataWithContentsOfFile
-
 typealias DrawableId = String
 internal const val reducedMotionNote = "Held still because Reduce Motion is on."
 private fun bytes(path: String): ByteArray { val data = checkNotNull(NSData.dataWithContentsOfFile("${NSBundle.mainBundle.resourcePath}/$path")) { "Missing bundled resource: $path" }; return data.toBytes() }

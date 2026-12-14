@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-
 export function officeRuntime(execPath: string, platform: NodeJS.Platform = process.platform, exists: (p: string) => boolean = existsSync): string {
   if (platform !== 'darwin') return execPath;
   const macOS = path.dirname(execPath);

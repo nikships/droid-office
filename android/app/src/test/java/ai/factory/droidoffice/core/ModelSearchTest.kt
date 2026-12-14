@@ -1,9 +1,7 @@
 package ai.factory.droidoffice.core
-
 import ai.factory.droidoffice.net.ModelCatalogue
 import org.junit.Assert.*
 import org.junit.Test
-
 class ModelSearchTest {
     @Test fun hiddenModelsAndNativeFactoryHidingNeverAppearInSearchScopesOrRecentsAndCanBeRestored() {
         val hidden = setOf("custom:droidproxy:gpt-6.1-sol", "gpt-6.1-sol")

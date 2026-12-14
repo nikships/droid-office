@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.home
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.LocalGraph
@@ -19,7 +18,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun WorkerActionsSheet(worker: WorkerInfo, onDismiss: () -> Unit) {
     val connection = LocalGraph.current.connection

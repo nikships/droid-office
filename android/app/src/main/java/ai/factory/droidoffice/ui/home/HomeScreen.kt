@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.home
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.*
 import ai.factory.droidoffice.net.nameOf
@@ -37,7 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.max
 import kotlin.time.Clock
 import kotlinx.coroutines.*
-
 @Composable fun rememberNow(periodMs: Long = 1_000): Long { val now by produceState(Clock.System.now().toEpochMilliseconds()) { while (true) { delay(periodMs); value = Clock.System.now().toEpochMilliseconds() } }; return now }
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun HomeScreen(onOpenWorker: (String) -> Unit, selected: String?, onCloseWorker: () -> Unit, onOffices: () -> Unit, onScan: () -> Unit) {
@@ -177,8 +175,7 @@ private object NarrowSlot
     val now = rememberNow(60_000)
     val ranked = remember(data.floors, data.floorId, data.workers, data.buildingWorkers, now) {
         FloorRelevance.rank(
-            data.floors.map { f ->
-                val current = f.id == data.floorId
+            data.floors.map { f -> val current = f.id == data.floorId
                 val desk = if (current) data.workers.values else data.buildingWorkers[f.id]?.values?.takeIf { it.isNotEmpty() || f.workers == 0 }
                 f.id to FloorRelevance.signals(f, desk, current)
             },
@@ -238,8 +235,7 @@ private object NarrowSlot
         }
     }
     Column {
-        SubcomposeLayout(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) { constraints ->
-            val gap = 8.dp.roundToPx()
+        SubcomposeLayout(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) { constraints -> val gap = 8.dp.roundToPx()
             val loose = Constraints()
             val chips = data.floors.mapIndexed { index, f -> f.id to subcompose(f.id) { FloorChip(index, f) }.map { it.measure(loose) } }
             val waiting = data.floors.filter { it.id != data.floorId }.sumOf { it.waiting }
@@ -250,8 +246,7 @@ private object NarrowSlot
             val hidden = fit.hidden.mapNotNull { id -> data.floors.firstOrNull { it.id == id } }
             val more = if (hidden.isEmpty()) emptyList() else subcompose(MoreSlot) { MoreFloors(hidden, numbers, onFloor) }.map { it.measure(loose) }
             val moreWidth = more.maxOfOrNull { it.width + gap } ?: 0
-            val placed = chips.filter { it.first in shown }.map { (id, placeables) ->
-                val full = placeables.maxOfOrNull { it.width } ?: 0
+            val placed = chips.filter { it.first in shown }.map { (id, placeables) -> val full = placeables.maxOfOrNull { it.width } ?: 0
                 val room = constraints.maxWidth - moreWidth
                 if (shown.size == 1 && full > room) { val index = data.floors.indexOfFirst { it.id == id }; id to subcompose(NarrowSlot) { FloorChip(index, data.floors[index]) }.map { it.measure(Constraints(maxWidth = max(0, room))) } } else { id to placeables }
             }

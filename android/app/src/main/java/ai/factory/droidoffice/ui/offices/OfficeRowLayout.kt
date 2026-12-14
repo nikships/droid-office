@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.offices
-
 object OfficeRowLayout {
     const val INLINE_MIN_DP = 520f
     const val SCREEN_PADDING_DP = 16f

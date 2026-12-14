@@ -27,25 +27,21 @@ import {
   UPSTREAM_URL,
   whyPoints,
 } from '../data/content';
-
 const PLAY_ICONS: Record<string, LucideIcon> = { fun: Gamepad2, spatial: Eye, glance: LayoutGrid };
 const RUN_ICONS: Record<string, LucideIcon> = { local: Laptop, cloud: Cloud, tailnet: Network };
 const WHY_ICONS: Record<string, LucideIcon> = { droid: Sparkles, gitlab: GitMerge, jira: SquareKanban, factory: Factory, companion: Columns3, plans: KeyRound };
 const PRIMARY_CLS = 'text-[#020202]! hover:bg-white! hover:text-[#020202]!';
-
 const callouts = [
   { label: 'desk 04 · auth refactor', color: 'var(--accent)', left: '47%', top: '22%' },
   { label: 'desk 09 · reviewing !231', color: 'var(--accent)', left: '63%', top: '41%' },
   { label: 'desk 12 · shipped', color: 'var(--green)', left: '41%', top: '58%' },
 ];
-
 const phones = [
   { src: images.phoneHome, alt: 'The Android app listing the office’s workers by floor', label: 'Workers' },
   { src: images.phoneThread, alt: 'A worker’s Thread on the phone: the prompt, a folded activity line and its Markdown reply, with a composer under it', label: 'Thread' },
   { src: images.phoneHire, alt: 'The full-screen hire form: Droid or Shell, a task, the model, reasoning effort, where it runs and its own worktree', label: 'Hire' },
   { src: images.phoneNotification, alt: 'Phone notifications that a worker is done and another needs you, with a reply box', label: 'Notifications' },
 ];
-
 function TourSection() {
   const [activeId, setActiveId] = useState<string>(tourChapters[0].id);
   const active = tourChapters.find((c) => c.id === activeId) ?? tourChapters[0];
@@ -54,8 +50,7 @@ function TourSection() {
     if (!step) return;
     e.preventDefault();
     const next = tourChapters[(tourChapters.findIndex((c) => c.id === activeId) + step + tourChapters.length) % tourChapters.length];
-    setActiveId(next.id);
-    document.getElementById(`tab-${next.id}`)?.focus();
+    void (setActiveId(next.id), document.getElementById(`tab-${next.id}`)?.focus());
   };
   return (
     <section id="tour" className="scroll-mt-14 border-b border-line" aria-labelledby="tour-title">
@@ -113,13 +108,11 @@ function TourSection() {
     </section>
   );
 }
-
 function InstallSection() {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'error'>('idle');
   const onCopy = async () => {
     try {
-      await navigator.clipboard.writeText(devCommands);
-      setCopy('copied');
+      void (await navigator.clipboard.writeText(devCommands), setCopy('copied'));
     } catch {
       setCopy('error');
     }
@@ -196,7 +189,6 @@ function InstallSection() {
     </section>
   );
 }
-
 export function Landing() {
   return (
     <div className="min-h-full w-full bg-bg-void font-body text-text">
@@ -317,7 +309,6 @@ export function Landing() {
             </div>
           </m.div>
         </section>
-
         <section className="border-b border-line" aria-label="Demo reel">
           <div className="mx-auto max-w-[1240px] px-6 py-20">
             <Reveal>
@@ -329,7 +320,6 @@ export function Landing() {
             </Reveal>
           </div>
         </section>
-
         <section id="play" className="scroll-mt-14 border-b border-line" aria-labelledby="play-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
@@ -379,9 +369,7 @@ export function Landing() {
             </Reveal>
           </div>
         </section>
-
         <TourSection />
-
         <section id="agents" className="scroll-mt-14 border-b border-line" aria-labelledby="agents-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
@@ -409,7 +397,6 @@ export function Landing() {
             </div>
           </div>
         </section>
-
         <section id="workers" className="scroll-mt-14 border-b border-line" aria-labelledby="workers-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
@@ -438,8 +425,8 @@ export function Landing() {
                     <ul className="mt-5 space-y-2 border-t border-line pt-4">
                       {p.does.map((d) => (
                         <li key={d} className="flex items-center gap-2.5 text-[13px] text-text">
-                          <span className="h-px w-3 bg-line-strong" aria-hidden />
-                          {d}
+                          {' '}
+                          <span className="h-px w-3 bg-line-strong" aria-hidden /> {d}{' '}
                         </li>
                       ))}
                     </ul>
@@ -526,7 +513,6 @@ export function Landing() {
             </div>
           </div>
         </section>
-
         <section id="why" className="scroll-mt-14 border-b border-line" aria-labelledby="why-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
@@ -556,7 +542,6 @@ export function Landing() {
             </dl>
           </div>
         </section>
-
         <section id="pocket" className="scroll-mt-14 border-b border-line" aria-labelledby="pocket-title">
           <div className="mx-auto grid max-w-[1240px] gap-14 px-6 py-24 lg:grid-cols-[1fr_1.3fr] lg:items-center">
             <Reveal>
@@ -592,7 +577,6 @@ export function Landing() {
             </div>
           </div>
         </section>
-
         <InstallSection />
       </main>
       <footer>

@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.theme.Palette
 import androidx.compose.runtime.*
@@ -13,7 +12,6 @@ import platform.UIKit.UIPasteboardOptionLocalOnly
 import platform.UIKit.UIView
 import platform.UIKit.UIViewAutoresizingFlexibleHeight
 import platform.UIKit.UIViewAutoresizingFlexibleWidth
-
 internal const val TERMINAL_UNAVAILABLE = "Couldn't open the terminal renderer on this device."
 @Composable internal fun rememberTerminalPage(onMessage: (TerminalPage, PageMsg) -> Unit, onGone: (TerminalPage) -> Unit): TerminalPage = remember { AppleTerminalPage(onMessage, onGone) }
 private class AppleTerminalPage(onMessage: (TerminalPage, PageMsg) -> Unit, onGone: (TerminalPage) -> Unit) : TerminalPage(onMessage, onGone) {

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.ui.LocalGraph
 import android.Manifest
 import android.app.Activity
@@ -14,7 +13,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-
 @Stable class NotifyPermission internal constructor() {
     var granted by mutableStateOf(false); internal set
     var asked by mutableStateOf(false); internal set

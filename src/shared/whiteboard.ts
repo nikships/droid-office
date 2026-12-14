@@ -1,12 +1,9 @@
 import { advanced, isAuthor, isObject, OpFail, parseStatePathKey, Tx } from './whiteboard-model/tx.js';
-
 export { isContentPath, isServerOnly, jsonEqual, parseStatePath, parseStatePathKey, pickState, pinged, pruneTombstones, readPoint, stateAt, statePathKey, utf8Length, type Op, type OpName } from './whiteboard-model/tx.js';
-
 export const CANONICAL_WIDTH = 1280;
 export const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const KB = 1024;
 export const MB = 1024 * KB;
-
 export const MAX_CARDS = 200;
 export const MAX_TITLE_LENGTH = 120;
 export const MAX_HTML_BYTES = 2 * MB;
@@ -30,11 +27,9 @@ export const MAX_OPS_PER_BATCH = 1000;
 export const MAX_COORD = 1_000_000;
 export const MIN_MARK_SIZE = 16;
 export const MAX_MARK_SIZE = 8192;
-
 export const STICKY_COLORS = { yellow: '#ffd866', pink: '#ff9fc6', blue: '#8fd3ff', green: '#a6e3a1', orange: '#ffb070', purple: '#cdb4ff' } as const;
 export type StickyColor = keyof typeof STICKY_COLORS;
 export const STICKY_SIZE = { w: 200, h: 160 } as const;
-
 export const PICTURE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
 export const IMAGE_CARD_MIMES = [...PICTURE_MIMES, 'image/svg+xml'] as const;
 export const VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg'] as const;
@@ -42,14 +37,12 @@ export const ARTIFACT_FORMATS = ['html', 'markdown', 'video', 'image', 'app'] as
 export type ArtifactFormat = (typeof ARTIFACT_FORMATS)[number];
 export const ACTIONS_KEY = 'actions';
 export const PINGED_KEY = 'pinged';
-
 export type ActionPing = { text: string; label?: string };
 export type ReaderId = string;
 export const OWNER: ReaderId = 'owner';
 export type Author = { kind: 'owner' } | { kind: 'worker'; id: string; name: string; color: string };
 export const OWNER_AUTHOR: Author = { kind: 'owner' };
 export const readerOf = (author: Author): ReaderId => (author.kind === 'owner' ? OWNER : author.id);
-
 export type Stamp = { rev: number; author: Author };
 export type Point = { x: number; y: number };
 export type Box = { x: number; y: number; w: number; h: number };
@@ -74,7 +67,6 @@ export type Picture = { id: string; file: FileRef; anchor: Anchor; box: Box; det
 export type CardView = { x: number; y: number; w: number; h: number };
 export type CardKind = 'html' | 'canvas';
 export type CardFormat = CardKind | ArtifactFormat;
-
 export function cardFormat(card: Pick<Card, 'kind' | 'content'>): CardFormat {
   if (card.kind === 'canvas') return 'canvas';
   const c = card.content;
@@ -89,8 +81,7 @@ export function cardFormat(card: Pick<Card, 'kind' | 'content'>): CardFormat {
   }
   return 'html';
 }
-
-export interface Card {
+export type Card = {
   id: string;
   kind: CardKind;
   title: string;
@@ -106,13 +97,11 @@ export interface Card {
   pictures: Picture[];
   stamps: { title: Stamp; content?: Stamp; state: Record<string, Stamp> };
   revs: { content: number; state: number; marks: number };
-}
-
+};
 export type Selection = { kind: 'grid' } | { kind: 'card'; id: string };
 export type PieceKind = 'card' | 'thread' | 'message' | 'sticky' | 'picture' | 'state';
 export type Tombstone = { kind: PieceKind; id: string; card: string; parent?: string; rev: number; author: Author; at: number };
 export type Board = { v: 1; rev: number; cards: Card[]; selection: Selection; reads: Record<ReaderId, Record<string, number>>; tombstones: Tombstone[] };
-
 export const emptyBoard = (): Board => ({ v: 1, rev: 0, cards: [], selection: { kind: 'grid' }, reads: {}, tombstones: [] });
 export const findCard = (board: Board, id: string): Card | undefined => board.cards.find((c) => c.id === id);
 export const cardsNewestFirst = (board: Board): Card[] =>
@@ -120,10 +109,8 @@ export const cardsNewestFirst = (board: Board): Card[] =>
     .slice()
     .reverse()
     .sort((a, b) => b.createdAt - a.createdAt);
-
 export type OpError = { index: number; op?: string; reason: string; message: string };
 export type ApplyResult = { ok: true; board: Board } | { ok: false; error: OpError };
-
 export function applyOps(board: Board, ops: readonly import('./whiteboard-model/tx.js').Op[], actor: Author, rev: number, now: number): ApplyResult {
   const batch = (reason: string): ApplyResult => ({ ok: false, error: { index: -1, reason, message: reason } });
   if (!isAuthor(actor)) return batch('The actor must be the owner or a worker with an id, a name and a color');
@@ -132,7 +119,7 @@ export function applyOps(board: Board, ops: readonly import('./whiteboard-model/
   if (!Array.isArray(ops) || ops.length === 0) return batch('There are no operations to apply');
   if (ops.length > MAX_OPS_PER_BATCH) return batch(`A batch holds at most ${MAX_OPS_PER_BATCH} operations (got ${ops.length})`);
   const tx = new Tx(board, actor, rev, now);
-  for (let i = 0; i < ops.length; i++) {
+  for (let i = 0; i < ops.length; i++)
     try {
       tx.apply(ops[i]);
     } catch (e) {
@@ -140,16 +127,12 @@ export function applyOps(board: Board, ops: readonly import('./whiteboard-model/
       const name = isObject(ops[i]) && typeof ops[i].op === 'string' ? ops[i].op : undefined;
       return { ok: false, error: { index: i, op: name, reason: e.message, message: `Operation ${i}${name ? ` (${name})` : ''} failed: ${e.message}. Nothing was changed.` } };
     }
-  }
   return { ok: true, board: tx.finish() };
 }
-
 export const applyPatch = (board: Board, patch: BoardPatch): ApplyResult => applyOps(board, patch.ops, patch.actor, patch.rev, patch.at);
-
 const CARD_FILE = /(?:^|[\\/])\.droid-office[\\/]cards[\\/][^\\/.][^\\/]*[\\/][^\\/]/;
 export const canEditLinkedMarkdown = (card: Pick<Card, 'link' | 'content'>): boolean =>
   card.content?.format === 'markdown' && card.link?.status === 'ok' && !card.link.dir && /\.(?:md|markdown)$/i.test(card.link.path) && CARD_FILE.test(card.link.path);
-
 export type PieceRef =
   | { kind: 'title' }
   | { kind: 'content' }
@@ -158,7 +141,6 @@ export type PieceRef =
   | { kind: 'message'; thread: string; id: string }
   | { kind: 'sticky'; id: string; field: 'text' | 'color' | 'box' | 'anchor' }
   | { kind: 'picture'; id: string; field: 'file' | 'box' | 'anchor' };
-
 function cardPieces(card: Card): { ref: PieceRef; stamp: Stamp }[] {
   const out: { ref: PieceRef; stamp: Stamp }[] = [{ ref: { kind: 'title' }, stamp: card.stamps.title }];
   if (card.stamps.content) out.push({ ref: { kind: 'content' }, stamp: card.stamps.content });
@@ -171,11 +153,8 @@ function cardPieces(card: Card): { ref: PieceRef; stamp: Stamp }[] {
   for (const p of card.pictures) for (const field of ['file', 'box', 'anchor'] as const) out.push({ ref: { kind: 'picture', id: p.id, field }, stamp: p.stamps[field] });
   return out;
 }
-
 const isChanged = (stamp: Pick<Stamp, 'rev' | 'author'>, reader: ReaderId, since: number) => stamp.rev > since && readerOf(stamp.author) !== reader;
-
 export type CardChanges = { changed: boolean; pieces: PieceRef[]; removed: Tombstone[] };
-
 export function changesFor(board: Board, reader: ReaderId, cardId: string): CardChanges {
   const since = readPoint(board, reader, cardId);
   const card = findCard(board, cardId);
@@ -183,7 +162,6 @@ export function changesFor(board: Board, reader: ReaderId, cardId: string): Card
   const removed = board.tombstones.filter((t) => t.card === cardId && isChanged(t, reader, since));
   return { changed: pieces.length > 0 || removed.length > 0, pieces: pieces.map((p) => p.ref), removed };
 }
-
 export const cardChanged = (board: Board, reader: ReaderId, cardId: string): boolean => changesFor(board, reader, cardId).changed;
 export function boardChanges(board: Board, reader: ReaderId): { cards: string[]; removed: Tombstone[] } {
   const cards = board.cards.filter((c) => cardChanged(board, reader, c.id)).map((c) => c.id);
@@ -191,9 +169,7 @@ export function boardChanges(board: Board, reader: ReaderId): { cards: string[];
   return { cards, removed };
 }
 export const advanceReads = (board: Board, reader: ReaderId, cardIds: readonly string[], rev: number): Board => ({ ...board, reads: advanced(board, board.reads, reader, cardIds, rev) });
-
 import { readPoint } from './whiteboard-model/tx.js';
-
 export type BoardPatch = { rev: number; at: number; actor: Author; ops: import('./whiteboard-model/tx.js').Op[] };
 export type OpEnvelope = { epoch: string; seq: number; ops: import('./whiteboard-model/tx.js').Op[] };
 export type WhiteboardUpdate =
@@ -202,11 +178,9 @@ export type WhiteboardUpdate =
   | { kind: 'ack'; epoch: string; seq: number; rev: number }
   | { kind: 'rejected'; epoch: string; seq: number; reason: 'invalid'; error: OpError }
   | { kind: 'rejected'; epoch: string; seq: number; reason: 'expired' };
-
 export function parseEnvelope(v: unknown): OpEnvelope | string {
   if (!isObject(v)) return 'The envelope must be an object';
   if (typeof v.epoch !== 'string' || !v.epoch || v.epoch.length > 100) return 'The envelope needs its epoch';
   if (!Number.isSafeInteger(v.seq) || (v.seq as number) < 1) return 'The envelope needs a sequence number from 1';
-  if (!Array.isArray(v.ops)) return 'The envelope needs a list of operations';
-  return { epoch: v.epoch, seq: v.seq as number, ops: v.ops };
+  return !Array.isArray(v.ops) ? 'The envelope needs a list of operations' : { epoch: v.epoch, seq: v.seq as number, ops: v.ops };
 }

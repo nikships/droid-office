@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.net
-
 import ai.factory.droidoffice.core.HostUpdateAction
 import com.sun.net.httpserver.*
 import java.net.InetSocketAddress
@@ -9,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class HostUpdateApiTest {
     private fun auth(base: String) = OfficeAuth.Device("test-device", listOf(base))
     @Test fun readsTheCheckoutHostsActualUnsupportedResponse() = runBlocking {
@@ -18,8 +16,7 @@ class HostUpdateApiTest {
             assertEquals("GET", exchange.requestMethod)
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
-        }) { base ->
-            val state = OfficeApi().hostUpdate(base, auth(base)).getOrThrow()
+        }) { base -> val state = OfficeApi().hostUpdate(base, auth(base)).getOrThrow()
             assertFalse(state.supported)
             assertFalse(state.canInstall)
         }

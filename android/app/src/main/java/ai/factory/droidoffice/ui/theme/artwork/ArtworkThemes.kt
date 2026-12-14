@@ -1,18 +1,15 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.R
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import kotlin.math.*
 import kotlin.random.Random
-
 private fun c(v: Long) = Color(v)
 private fun cs(vararg v: Long) = v.map(::Color)
 private fun seeds(seed: Int, n: Int) = Random(seed).let { r -> List(n) { FloatArray(4) { r.nextFloat() } } }
 private fun lcp(s: Long, co: Long, m: Long, h: Long, x: Long, a2: Long, inc: Long, st: Long, sth: Long, rim: List<Color>, bl: List<Color>) =
     LuminousComposerPalette(c(s), c(co), c(m), c(h), c(x), c(a2), c(inc), c(st), c(sth), rim, bl)
-
 val CarbonsCopy = Artwork(
     "carbons-copy", "Carbon’s Copy", "Woven carbon, a forge-orange edge and sparks in the dark.",
     R.drawable.art_carbons_copy, R.drawable.preview_carbons_copy, .30f, .50f,
@@ -23,7 +20,6 @@ val CarbonsCopy = Artwork(
         cs(0x85B83A0C, 0xFFFF6A1F, 0xFFFF9CB2, 0xFFE678FF, 0xFF7484FF, 0x52FF6A1F)),
     portrait = PortraitArt(R.drawable.art_carbons_copy_portrait, .5f, .5f),
 )
-
 internal val NightlyOrbit = Artwork(
     "nightly-orbit", "Nightly Orbit", "A violet dawn breaking over a sleeping planet.",
     R.drawable.art_nightly_orbit, R.drawable.preview_nightly_orbit, .5f, .8f,
@@ -34,7 +30,6 @@ internal val NightlyOrbit = Artwork(
         cs(0x855C3EB8, 0xFFA97BFF, 0xFF8D9EFF, 0xFFA3C4FF, 0xFFFF88B8, 0xFFFF7A45, 0x57FFB48B)),
     portrait = PortraitArt(R.drawable.art_nightly_orbit_portrait, .72f, .77f),
 )
-
 internal val NeoTokyo = Artwork(
     "neo-tokyo", "Neo Tokyo", "Neon from the skyline ripples across the river.",
     R.drawable.art_neo_tokyo, R.drawable.preview_neo_tokyo, .60f, .50f,
@@ -45,7 +40,6 @@ internal val NeoTokyo = Artwork(
         cs(0x85D62676, 0xFFFF599D, 0xFFFA66D2, 0xFF9290FF, 0xFF2FE0FF, 0x5C2FE0FF)),
     portrait = PortraitArt(R.drawable.art_neo_tokyo_portrait, .73f, .34f),
 )
-
 internal val KyotoFirefly = Artwork(
     "kyoto-firefly", "Kyoto Firefly", "A mossy temple garden lit by drifting fireflies.",
     R.drawable.art_kyoto_firefly, R.drawable.preview_kyoto_firefly, .5f, .5f,
@@ -56,7 +50,6 @@ internal val KyotoFirefly = Artwork(
         cs(0x80C47248, 0xFFFF9E84, 0xFFFFA963, 0xFFF3C45A, 0xFFB8FB7A, 0xFF4FD1A1, 0x57268A6C)),
     portrait = PortraitArt(R.drawable.art_kyoto_firefly_portrait, .35f, .28f),
 )
-
 internal val OrbitalFoundry = Artwork(
     "orbital-foundry", "Orbital Foundry", "A ring forge burning against the black of space.",
     R.drawable.art_orbital_foundry, R.drawable.preview_orbital_foundry, .50f, .45f,
@@ -67,7 +60,6 @@ internal val OrbitalFoundry = Artwork(
         cs(0x7AB96630, 0xFFFF803B, 0xFFFFB347, 0xFFFFE088, 0xFFC978FF, 0xFF5B9EF0, 0x57FF803B)),
     portrait = PortraitArt(R.drawable.art_orbital_foundry_portrait, .5f, .27f),
 )
-
 internal val AbyssalBiolume = Artwork(
     "abyssal-biolume", "Abyssal", "Bioluminescent currents deep in the trench.",
     R.drawable.art_abyssal_biolume, R.drawable.preview_abyssal_biolume, .50f, .40f,
@@ -78,10 +70,8 @@ internal val AbyssalBiolume = Artwork(
         cs(0x8C0E8F98, 0xFF2EE6D6, 0xFF79C8FF, 0xFF84A2FF, 0xFF7A6BFF, 0x592EE6D6)),
     portrait = PortraitArt(R.drawable.art_abyssal_biolume_portrait, .55f, .37f),
 )
-
 private val lavender = c(0xFFC39BFF)
 private val gold = c(0xFFF3C46B)
-
 internal val AstralCathedral = Artwork(
     "astral-cathedral", "Astral Cathedral", "Monoliths floating through a lavender haze.",
     R.drawable.art_astral_cathedral, R.drawable.preview_astral_cathedral, .5f, .4f,
@@ -92,7 +82,6 @@ internal val AstralCathedral = Artwork(
         cs(0x858561A2, 0xFFF0CB91, 0xFFF7B6A2, 0xFFFFC0DC, 0xFFE5A6FF, 0xFFCC9FFF, 0x57F0CB91)),
     portrait = PortraitArt(R.drawable.art_astral_cathedral_portrait, .5f, .25f),
 )
-
 internal val SakuraMist = Artwork(
     "sakura-mist", "Sakura Mist", "A pastel dawn with cherry blossoms on the wind.",
     R.drawable.art_sakura_mist, R.drawable.preview_sakura_mist, .5f, .5f,
@@ -104,12 +93,10 @@ internal val SakuraMist = Artwork(
     shade = .06f, veilStart = .6f, veil = c(0xFF28121E).copy(alpha = .35f),
     portrait = PortraitArt(R.drawable.art_sakura_mist_portrait, .25f, .41f),
 )
-
 private fun carbon(): DrawScope.(ArtEdge, Float) -> Unit {
     val copper = c(0xFFFF8138); val steel = c(0xFF848BFF); val orange = bloom(copper); val blue = bloom(steel)
     val sparks = embers(copper, c(0xFFFFCA88), steel)
-    return { edge, t ->
-        val y = edge.height * (if (edge.right) .59f else .31f) + 12f * sin(.36f * t)
+    return { edge, t -> val y = edge.height * (if (edge.right) .59f else .31f) + 12f * sin(.36f * t)
         if (edge.picture) {
             glow(if (edge.right) orange else blue, Offset(18f, y), 80f, .45f, 128f)
             for (i in -42..42) {
@@ -129,11 +116,9 @@ private fun carbon(): DrawScope.(ArtEdge, Float) -> Unit {
         sparks(edge, t)
     }
 }
-
 internal fun embers(hot: Color, light: Color, cool: Color): DrawScope.(ArtEdge, Float) -> Unit {
     val sparks = seeds(16, 32); val halo = bloom(hot)
-    return { edge, t ->
-        for ((x, y, heat, drift) in sparks) {
+    return { edge, t -> for ((x, y, heat, drift) in sparks) {
             val p = t * (.4f + drift) + y * 40f
             val pt = Offset(74f * x + 11f * sin(p), edge.height + 10f - ((y + if (edge.right) .41f else 0f) * edge.height + t * (6f + 17f * heat)) % (edge.height + 20f))
             val col = if (drift > .94f) cool else if (heat > .6f) light else hot
@@ -143,9 +128,7 @@ internal fun embers(hot: Color, light: Color, cool: Color): DrawScope.(ArtEdge, 
         }
     }
 }
-
 private data class Star(val x: Float, val y: Float, val color: Color, val mag: Float, val alpha: Float, val speed: Float, val freq: Float, val phase: Float, val spikes: Boolean)
-
 private fun starfield(): DrawScope.(ArtEdge, Float) -> Unit {
     val rnd = Random(26); val tones = arrayOf(Color.White, c(0xFFCBB8FF), c(0xFFFFB08A))
     val stars = buildList {
@@ -159,8 +142,7 @@ private fun starfield(): DrawScope.(ArtEdge, Float) -> Unit {
     val halo = bloom(c(0xFFAD77FF))
     val globe = Brush.radialGradient(0f to c(0xFF211337), .60f to c(0xFF3E2564), .84f to c(0xFFA378DD), 1f to c(0xFFFFBD91), center = Offset(7f, -8f), radius = 34f)
     val rings = listOf(Stroke(1.4f), Stroke(3.4f), Stroke(.68f))
-    return { edge, t ->
-        val ph = if (edge.right) t else t + 16f
+    return { edge, t -> val ph = if (edge.right) t else t + 16f
         for (s in stars) {
             val pt = Offset((s.x * 112f + ph * s.speed) % 112f - 6f, s.y * edge.height)
             val a = s.alpha * (.75f + .25f * sin(ph * s.freq * .5f + s.phase)) * (.3f + .7f * s.mag)
@@ -175,19 +157,16 @@ private fun starfield(): DrawScope.(ArtEdge, Float) -> Unit {
         glow(halo, Offset(24f, y), 88f, .42f)
         if (edge.picture) withTransform({ translate(41f + 5f * sin(ph * .13f), y); rotate(24f + 5f * sin(ph * .22f), Offset.Zero); if (!edge.right) scale(.49f, .49f, Offset.Zero) }) {
             val inc = .29f + .08f * sin(.26f * ph); val ang = ph * .44f + 2.4f
-            repeat(2) { pass ->
-                if (pass == 1) drawCircle(globe, 24f, Offset.Zero)
+            repeat(2) { pass -> if (pass == 1) drawCircle(globe, 24f, Offset.Zero)
                 rings.forEachIndexed { i, ring -> val r = 33f + i * 5f; drawArc(tones[if (i == 1) 1 else 2], if (pass == 0) 180f else 0f, 180f, false, Offset(-r, -r * inc), Size(2 * r, 2 * r * inc), .72f, ring) }
                 if ((sin(ang) > 0f) == (pass == 1)) { val m = Offset(47f * cos(ang), 47f * inc * sin(ang)); glow(halo, m, 9f, .85f); drawCircle(tones[2], 2.6f, m) }
             }
         }
     }
 }
-
 private fun canal(): DrawScope.(ArtEdge, Float) -> Unit {
     val neon = arrayOf(c(0xFFFF459B), c(0xFF38DEFF), c(0xFFFFA66C)); val halos = neon.map(::bloom); val lights = seeds(51, 14)
-    return { edge, t ->
-        val hor = edge.height * (if (edge.right) .54f else .64f)
+    return { edge, t -> val hor = edge.height * (if (edge.right) .54f else .64f)
         for ((i, seed) in lights.withIndex()) {
             val (x, y, z, ph) = seed; val hue = if (i % 7 == 0) 2 else if ((i % 2 == 0) == edge.right) 0 else 1
             val lamp = Offset(x * 87f, hor - y * y * edge.height * .37f); val r = 1f + z * z * 5f
@@ -196,21 +175,18 @@ private fun canal(): DrawScope.(ArtEdge, Float) -> Unit {
             drawCircle(neon[hue], r, lamp, pulse * .56f, blendMode = BlendMode.Screen)
             if (!edge.picture || i > 3) continue
             val base = Offset(12f + i * 17f, hor); glow(halos[hue], base, 17f, pulse, 63f)
-            repeat(30) { j ->
-                val d = j / 30f; val w = sin(4.5f * j + i + t * 1.5f) + .52f * sin(1.3f * j - t)
+            repeat(30) { j -> val d = j / 30f; val w = sin(4.5f * j + i + t * 1.5f) + .52f * sin(1.3f * j - t)
                 val p = base + Offset(w * (2f + 4f * d), 109f * d * d); val sp = Offset((1f + 9f * d) * (.8f + .37f * w), 0f)
                 drawLine(neon[hue], p - sp, p + sp, .5f + d, StrokeCap.Round, alpha = pulse * (1f - d) * (.68f + .2f * w), blendMode = BlendMode.Screen)
             }
         }
     }
 }
-
 private fun lanterns(): DrawScope.(ArtEdge, Float) -> Unit {
     val flies = seeds(37, 24); val ink = c(0xFF361512); val candle = bloom(c(0xFFFF9C32)); val lime = bloom(c(0xFFC9FF7A))
     val paper = Brush.radialGradient(0f to c(0xFFFFF8C1), .53f to c(0xFFFFB446), 1f to c(0xFFC83D17), center = Offset(2f, 1f), radius = 26f)
     val rib = Stroke(.75f)
-    return { edge, t ->
-        val br = t * .65f + if (edge.right) 0f else 2.1f
+    return { edge, t -> val br = t * .65f + if (edge.right) 0f else 2.1f
         if (edge.picture) withTransform({ translate(39f, edge.height * (if (edge.right) .38f else .66f)); rotate(5f * sin(br), Offset(0f, -88f)); if (!edge.right) scale(.62f, .62f, Offset.Zero) }) {
             drawLine(ink, Offset(0f, -edge.height * 1.2f), Offset.Zero, 1.2f, alpha = .64f)
             glow(candle, Offset.Zero, 76f, .54f + .07f * cos(t * 2f))
@@ -227,19 +203,16 @@ private fun lanterns(): DrawScope.(ArtEdge, Float) -> Unit {
         }
     }
 }
-
 private fun foundry(): DrawScope.(ArtEdge, Float) -> Unit {
     val hot = c(0xFFFF5A36); val sun = c(0xFFFFCE86); val corona = bloom(hot)
     val sparks = embers(hot, sun, c(0xFFFFE2A8)); val plate = Stroke(6f); val rim = Stroke(1.3f)
-    return { edge, t ->
-        if (edge.picture) {
+    return { edge, t -> if (edge.picture) {
             val ct = Offset(-88f, edge.height * (if (edge.right) .48f else .71f))
             for (i in -6..6) { val a = i * .14f; glow(corona, ct + Offset(cos(a), sin(a)) * 129f, 46f, .27f + .09f * sin(23f * a + t)) }
             drawCircle(c(0xFF180712), 125f, ct, .8f); drawCircle(sun, 125f, ct, .86f, style = rim)
             for (course in 0..1) {
                 val r = 137f + 11f * course; val o = ct - Offset(r, r); val sp = Size(r * 2f, r * 2f); val ph = t * (if (course == 0) 5f else -2.5f)
-                repeat(24) { i ->
-                    val a = ph + 15f * i
+                repeat(24) { i -> val a = ph + 15f * i
                     drawArc(c(0xFF250E1B), a, 14f, false, o, sp, .82f, plate)
                     drawArc(if (course == 0) sun else hot, a, 12f, false, o, sp, .46f, rim)
                     drawArc(sun, a, 1.5f, false, o, sp, .86f, rim)
@@ -249,13 +222,11 @@ private fun foundry(): DrawScope.(ArtEdge, Float) -> Unit {
         sparks(edge, t)
     }
 }
-
 private fun caustics(teal: Color, violet: Color, ice: Color): DrawScope.(ArtEdge, Float) -> Unit {
     val motes = seeds(34, 43); val haze = bloom(teal)
     val dome = Brush.radialGradient(0f to violet.copy(alpha = .73f), .61f to teal.copy(alpha = .25f), .93f to teal.copy(alpha = .68f), 1f to ice, center = Offset.Zero, radius = 29f)
     val fine = Stroke(.85f); val broad = Stroke(2.1f); val path by lazy { Path() }
-    return { edge, t ->
-        val ph = if (edge.right) t else t + 4.9f; val beat = 1.48f * ph
+    return { edge, t -> val ph = if (edge.right) t else t + 4.9f; val beat = 1.48f * ph
         val str = .5f + .5f * cos(beat - .56f * (1f - cos(beat))); val w = 1f - .22f * str * str
         val y = edge.height * (if (edge.right) .42f else .67f) + 15f * cos(.17f * ph) - 5f * sin(beat)
         glow(haze, Offset(36f, y), 85f, .28f, 127f)
@@ -278,19 +249,16 @@ private fun caustics(teal: Color, violet: Color, ice: Color): DrawScope.(ArtEdge
         }
     }
 }
-
 private fun nebula(): DrawScope.(ArtEdge, Float) -> Unit {
     val stars = seeds(32, 48); val violetGas = bloom(lavender); val amberGas = bloom(gold); val hairline = Stroke(.72f); val face by lazy { Path() }
-    return { edge, t ->
-        val ph = t + if (edge.right) 0f else 4.8f; val y = edge.height * (if (edge.right) .49f else .67f) + 12f * sin(ph * .7f)
+    return { edge, t -> val ph = t + if (edge.right) 0f else 4.8f; val y = edge.height * (if (edge.right) .49f else .67f) + 12f * sin(ph * .7f)
         glow(violetGas, Offset(38f, y), 79f, .37f, 134f)
         if (edge.picture) withTransform({ translate(39f, y); rotate(8f * cos(ph * .35f), Offset.Zero); if (!edge.right) scale(.54f, .54f, Offset.Zero) }) {
             val spin = ph * .47f + .28f
             drawArc(gold, 180f, 180f, false, Offset(-36f, -11f), Size(72f, 22f), .65f, hairline)
             val bead = Offset(36f * cos(ph), 11f * sin(ph))
             if (bead.y < 0f) glow(amberGas, bead, 7f, 1f)
-            repeat(4) { i ->
-                val a = spin + i * 1.5707964f; val x = 19f * cos(a); val nx = -19f * sin(a)
+            repeat(4) { i -> val a = spin + i * 1.5707964f; val x = 19f * cos(a); val nx = -19f * sin(a)
                 if (nx < x) for (pole in -1..1 step 2) {
                     face.rewind(); face.moveTo(0f, 49f * pole); face.lineTo(x, 5f * sin(a)); face.lineTo(nx, 5f * cos(a)); face.close()
                     drawPath(face, lerp(c(0xFF321C64), if (pole == 1) gold else Color.White, .5f + .5f * cos(a + pole * .82f)), .86f)
@@ -307,7 +275,6 @@ private fun nebula(): DrawScope.(ArtEdge, Float) -> Unit {
         }
     }
 }
-
 private fun petals(): DrawScope.(ArtEdge, Float) -> Unit {
     val s = seeds(42, 22)
     val shape by lazy {
@@ -318,12 +285,10 @@ private fun petals(): DrawScope.(ArtEdge, Float) -> Unit {
     }
     val col = Brush.verticalGradient(0f to c(0xFFFFF3E4), .65f to c(0xFFF99EBE), 1f to c(0xFFA03161), startY = -1f, endY = 1f)
     val pollen = c(0xFFFFCC7C)
-    return { edge, t ->
-        val wind = t * .48f + if (edge.right) 0f else 2f
+    return { edge, t -> val wind = t * .48f + if (edge.right) 0f else 2f
         if (edge.picture) {
             val br = edge.height * (if (edge.right) .72f else .23f)
-            repeat(3) { i ->
-                val r = 17f - i * 3f
+            repeat(3) { i -> val r = 17f - i * 3f
                 withTransform({ translate(17f + 15f * i + 3f * sin(wind), br + 28f * i + 2f * cos(wind + i)); rotate(22f * i + 7f * sin(wind), Offset.Zero) }) {
                     repeat(5) { j -> rotate(j * 72f, Offset.Zero) {
                         withTransform({ translate(0f, -r * .82f); scale(r * 1.23f, r, Offset.Zero) }) { drawPath(shape, col, .88f) }

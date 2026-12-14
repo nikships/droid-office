@@ -1,7 +1,5 @@
 package ai.factory.droidoffice.core
-
 import ai.factory.droidoffice.data.PhoneLock
-
 internal interface ReceiptDirectory {
     fun name(key: String): String
     fun read(name: String): String?

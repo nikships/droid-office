@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.LocalGraph
@@ -21,7 +20,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 private val TermBg = Color(TermPalette.BACKGROUND)
 internal abstract class TerminalPage(private val onMessage: (TerminalPage, PageMsg) -> Unit, private val onGone: (TerminalPage) -> Unit) {
     private var ready = false

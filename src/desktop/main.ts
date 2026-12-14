@@ -22,26 +22,20 @@ import { listCut, type OfficeStatus, parseStatus, shouldNotifyWaiting, switchLab
 import { serveHostUpdates } from './update-ipc.js';
 import { saveUpdateWindows, takeUpdateWindows } from './update-windows.js';
 import { Updates } from './updates.js';
-
 const BACKGROUND = '#050505';
 const PORT_TRIES = 20;
 const TRAY_REFRESH_MS = 5000;
 const NOTICES_AT_ONCE = 3;
-
-// Must run before ready so sandboxed Whiteboard iframes share the offscreen renderer process and accept clicks.
 app.commandLine.appendSwitch('disable-features', DISABLED_CHROMIUM_FEATURES.join(','));
-
 const userDataSwitch = app.commandLine.getSwitchValue('user-data-dir');
 app.setPath('userData', userDataSwitch || path.join(app.getPath('appData'), 'com.nikships.droid-office'));
 if (userDataSwitch) app.setPath('logs', path.join(userDataSwitch, 'logs'));
 const isolated = Boolean(userDataSwitch);
-
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const updateWindowsFile = path.join(app.getPath('userData'), 'update-windows.json');
 const logDir = app.getPath('logs');
 const officeLog = path.join(logDir, 'office.log');
 const gpuLog = path.join(logDir, 'gpu.log');
-
 let settings: DesktopSettings = loadSettings(settingsFile);
 let officeEnv: NodeJS.ProcessEnv = process.env;
 let win: { base: BaseWindow; contents: WebContents } | undefined;
@@ -67,7 +61,6 @@ let trayLocked = false;
 let pendingEnv: Promise<NodeJS.ProcessEnv> | undefined;
 const waitingWatch = new WaitingWatch();
 const notices = new Map<string, Notification>();
-
 const appWindow = () => (win && !win.base.isDestroyed() ? win : undefined);
 const companionMode = () => settings.mode === 'companion';
 const officePage = (hash = '') => new URL(companionMode() ? `/dashboard${hash}` : hash, officeUrl).toString();
@@ -75,15 +68,11 @@ const hideDockIfNoWindows = () => {
   if (!appWindow()) app.dock?.hide();
 };
 const toFront = () => app.focus({ steal: true });
-
 function trayIconImage(running: boolean) {
   const set = running ? TRAY_ICON.running : TRAY_ICON.stopped;
   const img = nativeImage.createEmpty();
-  img.addRepresentation({ scaleFactor: 1, buffer: Buffer.from(set.x1, 'base64') });
-  img.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(set.x2, 'base64') });
-  return img;
+  return img.addRepresentation({ scaleFactor: 1, buffer: Buffer.from(set.x1, 'base64') }), img.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(set.x2, 'base64') }), img;
 }
-
 class OfficeTray {
   private readonly tray = new Tray(trayIconImage(false));
   private shown = '';
@@ -93,10 +82,7 @@ class OfficeTray {
     const title = trayTitle(view);
     const key = JSON.stringify([view.state, title, items]);
     if (key === this.shown) return;
-    this.shown = key;
-    this.tray.setImage(trayIconImage(view.state === 'running'));
-    this.tray.setTitle(title, { fontType: 'monospacedDigit' });
-    this.tray.setToolTip(trayTooltip(view));
+    void ((this.shown = key), this.tray.setImage(trayIconImage(view.state === 'running')), this.tray.setTitle(title, { fontType: 'monospacedDigit' }), this.tray.setToolTip(trayTooltip(view)));
     this.tray.setContextMenu(
       Menu.buildFromTemplate(
         items.map((item): MenuItemConstructorOptions => {
@@ -108,120 +94,82 @@ class OfficeTray {
     );
   }
 }
-
 function leaveFullScreen(w: BaseWindow, timeoutMs = 3000): Promise<void> {
   if (w.isDestroyed() || !w.isFullScreen()) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
-      if (!w.isDestroyed()) {
-        w.removeListener('leave-full-screen', left);
-        w.removeListener('closed', done);
-      }
+      if (!w.isDestroyed()) void (w.removeListener('leave-full-screen', left), w.removeListener('closed', done));
       resolve();
     };
     const timer = setTimeout(done, timeoutMs);
-    // Closing synchronously inside AppKit's exit-full-screen notification frees the window under AppKit.
     const left = () => setImmediate(done);
-    w.once('leave-full-screen', left);
-    w.once('closed', done);
-    w.setFullScreen(false);
+    void (w.once('leave-full-screen', left), w.once('closed', done), w.setFullScreen(false));
   });
 }
-
 function downloadBrowser(runtime: string, cli: string, env: NodeJS.ProcessEnv, log: string) {
   let out: number | undefined;
   try {
     out = openSync(log, 'w', 0o600);
     const child = spawn(runtime, [cli, 'browser', 'install'], { env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', out, out] });
-    child.once('error', () => {});
-    child.unref();
+    void (child.once('error', () => {}), child.unref());
   } catch {
   } finally {
     if (out !== undefined) closeSync(out);
   }
 }
-
-function createTrace(file: string | undefined): (line: string) => void {
-  if (!file) return () => {};
-  return (line) => {
-    try {
-      appendFileSync(file, `${(Date.now() / 1000).toFixed(3)} js ${line}\n`);
-    } catch {}
-  };
-}
-
-const updates = new Updates({
-  log: path.join(logDir, 'updates.log'),
-  beforeInstall: () => {
-    saveUpdateWindows(updateWindowsFile, { open: Boolean(appWindow()) });
-    quitting = true;
-    return stopOffice(true);
-  },
-  parent: () => appWindow()?.base,
-});
-
+const createTrace = (file: string | undefined): ((line: string) => void) =>
+  !file
+    ? () => {}
+    : (line) => {
+        try {
+          appendFileSync(file, `${(Date.now() / 1000).toFixed(3)} js ${line}\n`);
+        } catch {}
+      };
+const updates = new Updates({ log: path.join(logDir, 'updates.log'), beforeInstall: () => (saveUpdateWindows(updateWindowsFile, { open: Boolean(appWindow()) }), (quitting = true), stopOffice(true)), parent: () => appWindow()?.base });
 function page(title: string, detail = ''): string {
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
   const html = `<!doctype html><meta charset="utf-8"><title>Droid Office</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:${BACKGROUND};color:#e8e8e8;font:15px -apple-system,system-ui,sans-serif;-webkit-app-region:drag"><div style="text-align:center;max-width:720px;padding:24px"><div style="font:600 13px ui-monospace,monospace;letter-spacing:.2em;color:#ef6f2e">DROID OFFICE</div><p style="font-size:20px;margin:18px 0 10px">${esc(title)}</p><pre style="white-space:pre-wrap;text-align:left;color:#9a9a9a;font:12px ui-monospace,monospace;-webkit-app-region:no-drag">${esc(detail)}</pre></div></body>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
-
 function show(url: string) {
   if (!appWindow()) {
     if (!windowWanted) return;
     createWindow(false);
   }
-  replacing = true;
+  void ((replacing = true),
   void win!.contents
     .loadURL(url)
     .catch(() => {})
-    .finally(() => {
-      replacing = false;
-    });
+    .finally(() => void (replacing = false)));
 }
-
 function createWindow(loadOffice = true, hash = '') {
-  windowWanted = true;
-  clearNotices();
-  void app.dock?.show();
+  void ((windowWanted = true), clearNotices(), void app.dock?.show());
   const created = companionMode() ? openCompanion() : openPresenter();
-  win = created;
-  created.base.on('focus', () => clearNotices());
+  void ((win = created), created.base.on('focus', () => clearNotices()));
   created.base.on('closed', () => {
     if (win !== created) return;
-    win = undefined;
-    leavingToMenuBar = false;
+    void ((win = undefined), (leavingToMenuBar = false));
     if (quitting) return;
-    windowWanted = false;
-    hideDockIfNoWindows();
-    void refreshTray();
+    void ((windowWanted = false), hideDockIfNoWindows(), void refreshTray());
   });
   if (loadOffice && officeUrl) void created.contents.loadURL(officePage(hash)).catch(() => {});
 }
-
 function openCompanion(): { base: BaseWindow; contents: WebContents } {
   const base = createCompanionWindow({
     officeUrl: () => officeUrl,
     isQuitting: () => quitting,
     isSwitching: () => switching,
     bounds: settings.companionBounds,
-    onBoundsChange: (companionBounds) => {
-      settings = { ...settings, companionBounds };
-      saveSettings(settingsFile, settings);
-    },
+    onBoundsChange: (companionBounds) => void ((settings = { ...settings, companionBounds }), saveSettings(settingsFile, settings)),
   });
   return { base, contents: base.webContents };
 }
-
 function openPresenter(): PresenterWindow {
   const created = new PresenterWindow({
     title: 'Droid Office',
     backgroundColor: BACKGROUND,
-    onFirstFrame: (base: BaseWindow) => {
-      base.show();
-      base.setFullScreen(true);
-    },
+    onFirstFrame: (base: BaseWindow) => void (base.show(), base.setFullScreen(true)),
     officeOrigin: () => (officeUrl ? new URL(officeUrl).origin : undefined),
     isQuitting: () => quitting,
   });
@@ -239,9 +187,7 @@ function openPresenter(): PresenterWindow {
     log: (message) => console.warn(`droid-office: ${message}`),
     trace: createTrace(process.env.DROID_OFFICE_INPUT_TRACE || undefined),
   });
-  created.onNativeEvent = (event) => input.handle(event as unknown as NativeEvent);
-  created.onVisibleChange = (visible) => input.setPageVisible(visible);
-  created.onGone = () => input.stop();
+  void ((created.onNativeEvent = (event) => input.handle(event as unknown as NativeEvent)), (created.onVisibleChange = (visible) => input.setPageVisible(visible)), (created.onGone = () => input.stop()));
   contents.on('context-menu', (_event, params) => {
     const items = contextMenu(
       params,
@@ -265,10 +211,8 @@ function openPresenter(): PresenterWindow {
     if (quitting || replacing || leavingToMenuBar || created.reloading || win !== created) return e.preventDefault();
     if (dialog.showMessageBoxSync(created.base, { type: 'question', message: 'Leave the office?', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1 }) === 0) e.preventDefault();
   });
-  created.base.on('closed', () => input.stop());
-  return created;
+  return created.base.on('closed', () => input.stop()), created;
 }
-
 async function moveToApplications(): Promise<boolean> {
   if (!app.isPackaged || process.platform !== 'darwin' || app.isInApplicationsFolder()) return false;
   const { response } = await dialog.showMessageBox({
@@ -283,11 +227,9 @@ async function moveToApplications(): Promise<boolean> {
   try {
     return app.moveToApplicationsFolder();
   } catch (err) {
-    await dialog.showMessageBox({ type: 'warning', message: "Droid Office couldn't move itself", detail: `${(err as Error).message}\n\nDrag it into Applications from the Finder instead.`, buttons: ['OK'] });
-    return false;
+    return await dialog.showMessageBox({ type: 'warning', message: "Droid Office couldn't move itself", detail: `${(err as Error).message}\n\nDrag it into Applications from the Finder instead.`, buttons: ['OK'] }), false;
   }
 }
-
 async function chooseOfficeDir(firstRun: boolean): Promise<string | undefined> {
   const fallback = defaultOfficeDir();
   if (firstRun) {
@@ -305,7 +247,6 @@ async function chooseOfficeDir(firstRun: boolean): Promise<string | undefined> {
   const picked = await dialog.showOpenDialog({ title: 'Choose the office folder', defaultPath: settings.officeDir ?? fallback, properties: ['openDirectory', 'createDirectory'] });
   return picked.canceled || !picked.filePaths[0] ? (firstRun ? fallback : undefined) : picked.filePaths[0];
 }
-
 async function findPort(): Promise<{ port: number; running: boolean }> {
   const first = settings.port ?? DEFAULT_PORT;
   if (isolated) {
@@ -319,16 +260,12 @@ async function findPort(): Promise<{ port: number; running: boolean }> {
   }
   throw new Error(`ports ${first} to ${first + PORT_TRIES - 1} are all in use.`);
 }
-
 async function openOffice() {
-  opening = true;
-  void refreshTray();
-  show(page('Opening the office…'));
+  void ((opening = true), void refreshTray(), show(page('Opening the office…')));
   try {
     const { port, running } = await findPort();
-    if (running) {
-      officeUrl = `http://localhost:${port}/`;
-    } else {
+    if (running) officeUrl = `http://localhost:${port}/`;
+    else {
       officeEnv = await ensureOfficeEnv();
       const dir = settings.officeDir ?? defaultOfficeDir();
       mkdirSync(logDir, { recursive: true });
@@ -349,34 +286,22 @@ async function openOffice() {
         if (!stopping && !quitting) void officeStopped(code);
       });
     }
-    opening = false;
-    show(officePage());
-    void refreshTray();
+    void ((opening = false), show(officePage()), void refreshTray());
   } catch (err) {
-    windowWanted = true;
-    officeUrl = undefined;
-    opening = false;
-    void refreshTray();
-    show(page("The office didn't open", (err as Error).message));
-    toFront();
+    void ((windowWanted = true), (officeUrl = undefined), (opening = false), void refreshTray(), show(page("The office didn't open", (err as Error).message)), toFront());
     const { response } = await dialog.showMessageBox({ type: 'error', message: "The office didn't open", detail: (err as Error).message, buttons: ['Try Again', 'Show Log', 'Quit'], defaultId: 0 });
     if (response === 0) return openOffice();
     if (response === 1) shell.showItemInFolder(officeLog);
     if (response === 2) app.quit();
   }
 }
-
 async function officeStopped(code: number | null) {
-  officeUrl = undefined;
-  void refreshTray();
-  show(page('The office stopped', `exit ${code ?? 'signal'} — see ${officeLog}`));
-  toFront();
+  void ((officeUrl = undefined), void refreshTray(), show(page('The office stopped', `exit ${code ?? 'signal'} — see ${officeLog}`)), toFront());
   const { response } = await dialog.showMessageBox({ type: 'warning', message: 'The office stopped', buttons: ['Restart', 'Show Log', 'Quit'], defaultId: 0 });
   if (response === 0) await openOffice();
   if (response === 1) shell.showItemInFolder(officeLog);
   if (response === 2) app.quit();
 }
-
 async function stopOffice(keepWorkers: boolean) {
   const running = office;
   if (!running) return;
@@ -388,12 +313,10 @@ async function stopOffice(keepWorkers: boolean) {
     stopping = false;
   }
 }
-
 async function changeOfficeDir() {
   const dir = await chooseOfficeDir(false);
   if (!dir || dir === settings.officeDir) return;
-  settings = { ...settings, officeDir: dir };
-  saveSettings(settingsFile, settings);
+  void ((settings = { ...settings, officeDir: dir }), saveSettings(settingsFile, settings));
   if (!office && officeUrl) {
     await dialog.showMessageBox({
       type: 'info',
@@ -403,30 +326,24 @@ async function changeOfficeDir() {
     });
     return;
   }
-  await stopOffice(false);
-  await openOffice();
+  void (await stopOffice(false), await openOffice());
 }
-
 async function writeGpuReport() {
   try {
     const info = await app.getGPUInfo('complete');
-    mkdirSync(logDir, { recursive: true });
-    writeFileSync(gpuLog, gpuReport(info, app.getGPUFeatureStatus() as unknown as Record<string, string>, new Date()));
+    void (mkdirSync(logDir, { recursive: true }), writeFileSync(gpuLog, gpuReport(info, app.getGPUFeatureStatus() as unknown as Record<string, string>, new Date())));
   } catch (err) {
     console.warn('droid-office: no GPU report', err);
   }
 }
-
 function openWindow() {
   if (switching) return;
-  toFront();
-  clearNotices();
+  void (toFront(), clearNotices());
   const current = appWindow();
   if (current) {
     if (officeUrl && current.contents.isCrashed()) void current.contents.loadURL(officePage()).catch(() => {});
     if (current.base.isMinimized()) current.base.restore();
-    current.base.show();
-    current.base.focus();
+    void (current.base.show(), current.base.focus());
     return;
   }
   if (officeUrl && !opening) return createWindow(true);
@@ -434,12 +351,9 @@ function openWindow() {
   if (opening) show(page('Opening the office…'));
   else void openOffice();
 }
-
 async function switchMode() {
   if (switching) return;
-  settings = { ...settings, mode: companionMode() ? 'office' : 'companion' };
-  saveSettings(settingsFile, settings);
-  Menu.setApplicationMenu(menu());
+  void ((settings = { ...settings, mode: companionMode() ? 'office' : 'companion' }), saveSettings(settingsFile, settings), Menu.setApplicationMenu(menu()));
   const old = appWindow();
   win = undefined;
   if (old) {
@@ -453,27 +367,22 @@ async function switchMode() {
   }
   void refreshTray();
   if (starting) {
-    createWindow(false);
-    show(page('Opening the office…'));
+    void (createWindow(false), show(page('Opening the office…')));
     return;
   }
   openWindow();
 }
-
 function openWorker(link: WorkerLink) {
   if (!officeUrl) return openWindow();
   const hash = workerHash(link);
-  toFront();
-  clearNotices();
+  void (toFront(), clearNotices());
   const current = appWindow();
   if (!current) return createWindow(true, hash);
   if (current.base.isMinimized()) current.base.restore();
-  current.base.show();
-  current.base.focus();
+  void (current.base.show(), current.base.focus());
   if (onOffice(current.contents.getURL())) void current.contents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => {});
   else show(officePage(hash));
 }
-
 function onOffice(url: string): boolean {
   try {
     return Boolean(officeUrl) && new URL(url).origin === new URL(officeUrl!).origin;
@@ -481,23 +390,15 @@ function onOffice(url: string): boolean {
     return false;
   }
 }
-
 function clearNotices() {
   for (const n of notices.values()) n.close();
-  notices.clear();
-  overflowNotice?.close();
-  overflowNotice = undefined;
+  void (notices.clear(), overflowNotice?.close(), (overflowNotice = undefined));
 }
-
 function noticeWaiting(status: OfficeStatus | undefined) {
   const fresh = waitingWatch.next(status);
   if (status && !listCut(status)) {
     const still = new Set(status.waiting.map((w) => w.id));
-    for (const [id, n] of notices)
-      if (!still.has(id)) {
-        n.close();
-        notices.delete(id);
-      }
+    for (const [id, n] of notices) if (!still.has(id)) void (n.close(), notices.delete(id));
   }
   if (!status) return;
   const current = appWindow();
@@ -505,35 +406,28 @@ function noticeWaiting(status: OfficeStatus | undefined) {
   for (const w of fresh.slice(0, NOTICES_AT_ONCE)) {
     notices.get(w.id)?.close();
     const n = new Notification(waitingNotice(w, status.floors));
-    n.on('click', () => {
-      notices.delete(w.id);
-      openWorker({ worker: w.id, floor: w.floor });
-    });
+    void (n.on('click', () => void (notices.delete(w.id), openWorker({ worker: w.id, floor: w.floor }))),
     n.on('close', () => {
       if (notices.get(w.id) === n) notices.delete(w.id);
-    });
-    notices.set(w.id, n);
-    n.show();
+    }),
+    notices.set(w.id, n),
+    n.show());
   }
   const rest = fresh.length - NOTICES_AT_ONCE;
   if (rest > 0) {
     overflowNotice?.close();
     const n = new Notification({ title: `${rest} more worker${rest === 1 ? '' : 's'} waiting on you`, body: '' });
-    n.on('click', () => openWindow());
+    void (n.on('click', () => openWindow()),
     n.on('close', () => {
       if (overflowNotice === n) overflowNotice = undefined;
-    });
-    overflowNotice = n;
-    n.show();
+    }),
+    (overflowNotice = n),
+    n.show());
   }
 }
-
 async function leaveToMenuBar() {
   const current = appWindow();
-  if (!current) {
-    windowWanted = false;
-    return hideDockIfNoWindows();
-  }
+  if (!current) return (windowWanted = false), hideDockIfNoWindows();
   if (!settings.menuBarExplained) {
     const { response } = await dialog.showMessageBox(current.base, {
       type: 'info',
@@ -543,15 +437,12 @@ async function leaveToMenuBar() {
       defaultId: 0,
       cancelId: 0,
     });
-    settings = { ...settings, menuBarExplained: true };
-    saveSettings(settingsFile, settings);
+    void ((settings = { ...settings, menuBarExplained: true }), saveSettings(settingsFile, settings));
     if (response === 1) return app.quit();
   }
   if (current.base.isDestroyed()) return;
-  leavingToMenuBar = true;
-  current.base.close();
+  void ((leavingToMenuBar = true), current.base.close());
 }
-
 async function quitStoppingWorkers() {
   toFront();
   const { response } = await dialog.showMessageBox({
@@ -563,51 +454,35 @@ async function quitStoppingWorkers() {
     cancelId: 1,
   });
   if (response !== 0) return;
-  stopWorkersOnQuit = true;
-  app.quit();
+  void ((stopWorkersOnQuit = true), app.quit());
 }
-
 function trayAction(action: TrayAction) {
   if (action === 'open') openWindow();
   else if (action === 'notify') {
-    settings = { ...settings, notify: settings.notify === false };
-    saveSettings(settingsFile, settings);
+    void ((settings = { ...settings, notify: settings.notify === false }), saveSettings(settingsFile, settings));
     if (settings.notify === false) clearNotices();
     void refreshTray();
-  } else if (action === 'switch') {
-    toFront();
-    void switchMode();
-  } else if (action === 'restart') void restartOffice();
-  else if (action === 'updates') {
-    toFront();
-    void updates.check(true);
-  } else if (action === 'quit') app.quit();
+  } else if (action === 'switch') void (toFront(), void switchMode());
+  else if (action === 'restart') void restartOffice();
+  else if (action === 'updates') void (toFront(), void updates.check(true));
+  else if (action === 'quit') app.quit();
   else void quitStoppingWorkers();
 }
-
 function ensureOfficeEnv(): Promise<NodeJS.ProcessEnv> {
   return (pendingEnv ??= desktopEnv().then((env) => (officeEnv = env)));
 }
-
 function syncTrayTimer() {
   const paused = quitting || traySuspended || trayLocked;
-  if (paused && trayTimer) {
-    clearInterval(trayTimer);
-    trayTimer = undefined;
-  } else if (!paused && tray && !trayTimer) trayTimer = setInterval(() => void refreshTray(), TRAY_REFRESH_MS);
+  if (paused && trayTimer) void (clearInterval(trayTimer), (trayTimer = undefined));
+  else if (!paused && tray && !trayTimer) trayTimer = setInterval(() => void refreshTray(), TRAY_REFRESH_MS);
 }
-
 async function refreshTray() {
   if (!tray) return;
   const request = ++trayRequest;
   const url = opening ? undefined : officeUrl;
   const status = url ? parseStatus(await fetchStatus(url)) : undefined;
   if (request !== trayRequest || url !== (opening ? undefined : officeUrl)) return;
-  if (url !== watchedUrl) {
-    waitingWatch.reset();
-    clearNotices();
-    watchedUrl = url;
-  }
+  if (url !== watchedUrl) void (waitingWatch.reset(), clearNotices(), (watchedUrl = url));
   noticeWaiting(status);
   const view: TrayView = {
     state: opening ? 'starting' : officeUrl ? 'running' : 'stopped',
@@ -620,18 +495,12 @@ async function refreshTray() {
   };
   tray.render(view);
   const badge = trayTitle(view);
-  if (badge !== lastBadge) {
-    lastBadge = badge;
-    app.dock?.setBadge(badge);
-  }
+  if (badge !== lastBadge) void ((lastBadge = badge), app.dock?.setBadge(badge));
 }
-
 async function restartOffice() {
   if (!office) return openOffice();
-  await stopOffice(true);
-  await openOffice();
+  void (await stopOffice(true), await openOffice());
 }
-
 function menu(): Menu {
   const contents = () => win?.contents;
   const base = () => win?.base;
@@ -677,10 +546,7 @@ function menu(): Menu {
                 accelerator: 'CmdOrCtrl+0',
                 click: () => {
                   const c = contents();
-                  if (c && !c.isDestroyed()) {
-                    c.setZoomLevel(0);
-                    c.setZoomFactor(1);
-                  }
+                  if (c && !c.isDestroyed()) void (c.setZoomLevel(0), c.setZoomFactor(1));
                 },
               },
             ]
@@ -715,22 +581,17 @@ function menu(): Menu {
   ];
   return Menu.buildFromTemplate(template);
 }
-
-if (!isStartupCheck() && !app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on('second-instance', () => openWindow());
+if (!isStartupCheck() && !app.requestSingleInstanceLock()) app.quit();
+else {
+  void (app.on('second-instance', () => openWindow()),
   app.on('activate', () => {
     if (!starting) openWindow();
-  });
-  app.on('window-all-closed', () => {});
+  }),
+  app.on('window-all-closed', () => {}));
   app.on('before-quit', (e) => {
-    quitting = true;
-    syncTrayTimer();
-    updates.stop();
+    void ((quitting = true), syncTrayTimer(), updates.stop());
     if (!office) return;
-    e.preventDefault();
-    void stopOffice(!stopWorkersOnQuit).finally(() => app.quit());
+    void (e.preventDefault(), void stopOffice(!stopWorkersOnQuit).finally(() => app.quit()));
   });
   void app
     .whenReady()
@@ -739,49 +600,20 @@ if (!isStartupCheck() && !app.requestSingleInstanceLock()) {
       if (isStartupCheck()) return runStartupCheck();
       const updateWindows = takeUpdateWindows(updateWindowsFile);
       if (updateWindows) windowWanted = updateWindows.open;
-      if (updateWindows?.mode && updateWindows.mode !== settings.mode) {
-        settings = { ...settings, mode: updateWindows.mode };
-        saveSettings(settingsFile, settings);
-      }
+      if (updateWindows?.mode && updateWindows.mode !== settings.mode) void ((settings = { ...settings, mode: updateWindows.mode }), saveSettings(settingsFile, settings));
       Menu.setApplicationMenu(menu());
       if (!isolated && (await moveToApplications())) return;
-      tray = new OfficeTray(trayAction);
-      powerMonitor.on('suspend', () => {
-        traySuspended = true;
-        syncTrayTimer();
-      });
-      powerMonitor.on('resume', () => {
-        traySuspended = false;
-        syncTrayTimer();
-        void refreshTray();
-      });
-      powerMonitor.on('lock-screen', () => {
-        trayLocked = true;
-        syncTrayTimer();
-      });
-      powerMonitor.on('unlock-screen', () => {
-        trayLocked = false;
-        syncTrayTimer();
-        void refreshTray();
-      });
-      void refreshTray();
-      syncTrayTimer();
-      show(page('Opening the office…'));
+      void ((tray = new OfficeTray(trayAction)), powerMonitor.on('suspend', () => void ((traySuspended = true), syncTrayTimer())), powerMonitor.on('resume', () => void ((traySuspended = false), syncTrayTimer(), void refreshTray())));
+      void (powerMonitor.on('lock-screen', () => void ((trayLocked = true), syncTrayTimer())), powerMonitor.on('unlock-screen', () => void ((trayLocked = false), syncTrayTimer(), void refreshTray())), void refreshTray());
+      void (syncTrayTimer(), show(page('Opening the office…')));
       const envReady = ensureOfficeEnv();
-      if (!isolated && !settings.officeDir) {
-        settings = { ...settings, officeDir: await chooseOfficeDir(true) };
-        saveSettings(settingsFile, settings);
-      }
-      await openOffice();
-      starting = false;
-      hideDockIfNoWindows();
-      mkdirSync(logDir, { recursive: true });
-      if (!isolated) {
-        void envReady.then((env) => {
+      if (!isolated && !settings.officeDir) void ((settings = { ...settings, officeDir: await chooseOfficeDir(true) }), saveSettings(settingsFile, settings));
+      void (await openOffice(), (starting = false), hideDockIfNoWindows(), mkdirSync(logDir, { recursive: true }));
+      if (!isolated)
+        void (void envReady.then((env) => {
           if (!quitting) downloadBrowser(officeRuntime(process.execPath), path.join(app.getAppPath(), 'bin', 'droid-office.js'), env, path.join(logDir, 'browser.log'));
-        });
-        updates.start();
-      }
+        }),
+        updates.start());
     })
     .catch((err: unknown) => {
       if (!(err instanceof StartupAborted)) throw err;

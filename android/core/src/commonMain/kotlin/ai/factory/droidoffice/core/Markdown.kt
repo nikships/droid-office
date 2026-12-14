@@ -1,12 +1,9 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.round
-
 object Markdown {
     data class Span(val text: String, val bold: Boolean = false, val italic: Boolean = false, val code: Boolean = false, val strike: Boolean = false, val link: String? = null, val file: WorkspacePaths.Ref? = null, val math: String? = null)
-
     sealed interface Block {
         data class Heading(val level: Int, val spans: List<Span>) : Block
         data class Paragraph(val spans: List<Span>) : Block
@@ -20,12 +17,10 @@ object Markdown {
         data object Rule : Block
         data class Table(val align: List<Align>, val header: List<List<Span>>, val rows: List<List<List<Span>>>, val raw: String = "") : Block
     }
-
     enum class Align { None, Left, Center, Right }
     enum class AlertKind(val label: String) { Note("Note"), Tip("Tip"), Important("Important"), Warning("Warning"), Caution("Caution") }
     enum class TokenKind { Plain, Keyword, Type, String, Comment, Number }
     data class CodeToken(val text: String, val kind: TokenKind)
-
     fun unbroken(spans: List<Span>): List<List<Span>> {
         val pieces = ArrayList<List<Span>>()
         var piece = ArrayList<Span>()
@@ -35,9 +30,7 @@ object Markdown {
             var from = 0
             for (i in s.text.indices) {
                 val next = s.text.getOrNull(i + 1)
-                if (s.text[i].isWhitespace() && next != null && !next.isWhitespace()) {
-                    piece += s.copy(text = s.text.substring(from, i + 1)); end(); from = i + 1
-                }
+                if (s.text[i].isWhitespace() && next != null && !next.isWhitespace()) { piece += s.copy(text = s.text.substring(from, i + 1)); end(); from = i + 1 }
             }
             if (from < s.text.length) {
                 piece += s.copy(text = s.text.substring(from))
@@ -47,7 +40,6 @@ object Markdown {
         end()
         return pieces
     }
-
     private val heading = Regex("""^(#{1,6})\s+(.*?)\s*#*\s*$""")
     private val bullet = Regex("""^(\s*)[-*+]\s+(.*)$""")
     private val ordered = Regex("""^(\s*)(\d{1,9})[.)]\s+(.*)$""")
@@ -67,12 +59,10 @@ object Markdown {
     private const val JSON_RENDER_CLOSE = "</json-render>"
     private const val ESCAPABLE = "\\`*_{}[]()#+-.!|~>$"
     private const val MAX_HIGHLIGHT_CHARS = 40_000
-
     private sealed interface Chunk {
         data class MarkdownText(val text: String) : Chunk
         data class Widget(val rawJson: String, val complete: Boolean) : Chunk
     }
-
     fun localImagePath(src: String): String? {
         var s = src.trim()
         if (s.startsWith('<') && s.endsWith('>')) s = s.substring(1, s.length - 1).trim()
@@ -82,7 +72,6 @@ object Markdown {
         if (percentEscape.containsMatchIn(s)) s = UrlDecoder.decodeOrNull(s, plusIsSpace = false) ?: return null
         return s.takeIf { it.isNotEmpty() && '\u0000' !in it }
     }
-
     fun parse(source: String, breaks: Boolean = false, paths: Boolean = false, math: Boolean = false): List<Block> {
         val normalized = source.replace("\r\n", "\n")
         val out = ArrayList<Block>()
@@ -94,15 +83,13 @@ object Markdown {
         }
         return if (paths) out.map { mapSpans(it, ::linkPaths) } else out
     }
-
     private fun parseMath(source: String, breaks: Boolean): List<Block> {
         val found = TexMath.extract(source)
         if (found.segments.isEmpty()) return parseChunk(source, breaks)
         val segs = found.segments.associateBy { it.placeholder }
         val placeholder = Regex(found.segments.joinToString("|") { Regex.escape(it.placeholder) })
         fun restore(s: String) = TexMath.restore(s, found.segments)
-        fun spans(list: List<Span>): List<Span> = list.flatMap { s ->
-            if (s.code) return@flatMap listOf(s.copy(text = restore(s.text)))
+        fun spans(list: List<Span>): List<Span> = list.flatMap { s -> if (s.code) return@flatMap listOf(s.copy(text = restore(s.text)))
             val out = ArrayList<Span>()
             var at = 0
             for (m in placeholder.findAll(s.text)) {
@@ -114,8 +101,7 @@ object Markdown {
             if (at < s.text.length) out += s.copy(text = s.text.substring(at))
             out
         }
-        return parseChunk(found.text, breaks).map { b ->
-            val display = (b as? Block.Paragraph)?.spans?.singleOrNull()?.takeIf { !it.code && it.link == null }?.let { segs[it.text.trim()] }?.takeIf { it.display }
+        return parseChunk(found.text, breaks).map { b -> val display = (b as? Block.Paragraph)?.spans?.singleOrNull()?.takeIf { !it.code && it.link == null }?.let { segs[it.text.trim()] }?.takeIf { it.display }
             when {
                 display != null -> Block.Math(display.tex, display.raw)
                 b is Block.Code -> b.copy(text = restore(b.text))
@@ -126,7 +112,6 @@ object Markdown {
             }
         }
     }
-
     private fun mapSpans(b: Block, f: (List<Span>) -> List<Span>): Block = when (b) {
         is Block.Heading -> b.copy(spans = f(b.spans))
         is Block.Paragraph -> b.copy(spans = f(b.spans))
@@ -136,14 +121,11 @@ object Markdown {
         is Block.Table -> b.copy(header = b.header.map(f), rows = b.rows.map { it.map(f) })
         else -> b
     }
-
-    fun linkPaths(spans: List<Span>): List<Span> = spans.map { s ->
-        if (!s.code || s.link != null || s.file != null || s.math != null) return@map s
+    fun linkPaths(spans: List<Span>): List<Span> = spans.map { s -> if (!s.code || s.link != null || s.file != null || s.math != null) return@map s
         val raw = s.text.trim()
         val ref = codePath(raw) ?: if (raw.none { it.isWhitespace() }) WorkspacePaths.validate(raw, true) else null
         if (ref != null) s.copy(file = ref) else s
     }
-
     private fun codePath(raw: String): WorkspacePaths.Ref? {
         val text = raw.trim().replace('\\', '/')
         if (text.isEmpty() || text.length > 512 || "  " in text || "://" in text || " /" in text || "/ " in text || text.any { it.isWhitespace() && it != ' ' }) return null
@@ -161,7 +143,6 @@ object Markdown {
         val end = suffix?.groupValues?.get(3)?.toIntOrNull()?.let { maxOf(it, line ?: it) }
         return WorkspacePaths.Ref(path, line, end)
     }
-
     private fun parseChunk(source: String, breaks: Boolean): List<Block> {
         val lines = source.split('\n')
         val out = ArrayList<Block>()
@@ -212,9 +193,7 @@ object Markdown {
         flush()
         return out
     }
-
     private data class FenceSpec(val ch: Char, val len: Int)
-
     private fun skipFencePrefix(src: String, lineStart: Int, lineEnd: Int): Int {
         var i = lineStart
         while (i < lineEnd) {
@@ -225,7 +204,6 @@ object Markdown {
         }
         return i
     }
-
     private fun matchFenceOpen(src: String, lineStart: Int, lineEnd: Int): FenceSpec? {
         var i = skipFencePrefix(src, lineStart, lineEnd)
         val ch = src.getOrNull(i)?.takeIf { i < lineEnd && (it == '`' || it == '~') } ?: return null
@@ -234,7 +212,6 @@ object Markdown {
         val len = i - start
         return if (len >= 3 && (ch != '`' || !src.substring(i, lineEnd).contains('`'))) FenceSpec(ch, len) else null
     }
-
     private fun isFenceClose(src: String, lineStart: Int, lineEnd: Int, active: FenceSpec): Boolean {
         var i = skipFencePrefix(src, lineStart, lineEnd)
         val start = i
@@ -243,7 +220,6 @@ object Markdown {
         while (i < lineEnd && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r')) i++
         return i == lineEnd
     }
-
     private fun splitJsonRenderChunks(src: String): List<Chunk> {
         val chunks = ArrayList<Chunk>()
         val buf = StringBuilder()
@@ -295,7 +271,6 @@ object Markdown {
         flushText()
         return chunks
     }
-
     private fun table(lines: List<String>, at: Int): Pair<Block.Table, Int>? {
         val delimiter = lines[at + 1]
         if ('|' !in delimiter || fence.containsMatchIn(lines[at])) return null
@@ -319,7 +294,6 @@ object Markdown {
         fun row(cells: List<String>) = List(width) { c -> inline(cells.getOrElse(c) { "" }) }
         return Block.Table(List(width) { align.getOrElse(it) { Align.None } }, row(head), body.map(::row), lines.subList(at, i).joinToString("\n")) to i
     }
-
     internal fun cells(line: String): List<String> {
         var s = line.trim()
         if (s.startsWith('|')) s = s.substring(1)
@@ -345,7 +319,6 @@ object Markdown {
         out += cell.toString().trim()
         return out
     }
-
     private fun alert(quoted: List<String>): Block.Alert? {
         val m = alertMarker.matchEntire(quoted.first().trim()) ?: return null
         val kind = AlertKind.valueOf(m.groupValues[1].lowercase().replaceFirstChar { it.uppercase() })
@@ -357,15 +330,12 @@ object Markdown {
         }
         return Block.Alert(kind, m.groupValues[2].trim().ifEmpty { null }, paragraphs)
     }
-
     private fun item(marker: String, indent: String, rest: String): Block.Item {
         val depth = indent.replace("\t", "    ").length / 2
         val t = task.find(rest)
         return if (t != null) Block.Item(marker, depth, inline(t.groupValues[2]), checked = t.groupValues[1] != " ") else Block.Item(marker, depth, inline(rest))
     }
-
     fun inline(s: String): List<Span> = ArrayList<Span>().also { parseInline(s, Span(""), it) }.let(::merge)
-
     private fun parseInline(s: String, style: Span, out: MutableList<Span>) {
         val buf = StringBuilder()
         fun emit() { if (buf.isNotEmpty()) out += style.copy(text = buf.toString()); buf.setLength(0) }
@@ -381,9 +351,7 @@ object Markdown {
             if (c == '!' && s.startsWith("[", i + 1)) {
                 val close = s.indexOf("](", i + 2)
                 val end = if (close > 0) s.indexOf(')', close + 2) else -1
-                if (close > 0 && end > 0 && !s.substring(i + 2, close).contains('[')) {
-                    emit(); out += style.copy(text = s.substring(i + 2, close)); i = end + 1; continue
-                }
+                if (close > 0 && end > 0 && !s.substring(i + 2, close).contains('[')) { emit(); out += style.copy(text = s.substring(i + 2, close)); i = end + 1; continue }
             }
             if (c == '[') {
                 val close = s.indexOf("](", i + 1)
@@ -433,7 +401,6 @@ object Markdown {
         }
         emit()
     }
-
     private fun closing(s: String, pair: String, from: Int): Int {
         if (from >= s.length || s[from].isWhitespace()) return -1
         var j = from
@@ -453,7 +420,6 @@ object Markdown {
             j = k + 1
         }
     }
-
     private fun merge(spans: List<Span>): List<Span> {
         val out = ArrayList<Span>(spans.size)
         for (s in spans) {
@@ -463,7 +429,6 @@ object Markdown {
         }
         return out
     }
-
     private val plainLanguages = "plain plaintext text txt none raw output".split(' ').toSet()
     private val hashCommentLanguages = "py python py3 python3 sh bash zsh shell shellscript console terminal yml yaml toml rb ruby r pl perl dockerfile docker containerfile makefile mk conf ini env dotenv properties graphql gql".split(' ').toSet()
     private val sqlCommentLanguages = setOf("sql", "lua")
@@ -471,7 +436,6 @@ object Markdown {
     private val codeKeywords = (
         "abstract actor as async await break by case catch chan class companion const constructor continue create data def default defer delete do done elif else enum esac except export extends extension false fallthrough fi final finally fn for from fun function go group guard if impl implements import in init inline insert interface internal into is join lambda lateinit let limit local match mod mut namespace new nil none null object open operator order out override package pass private protected protocol pub public raise readonly record ref reified return sealed select self set static struct super suspend switch table then this throw throws trait true try type typealias typeof undefined update use val value values var void when where while with yield None True False SELECT FROM WHERE INSERT UPDATE DELETE JOIN CREATE TABLE INTO VALUES ORDER BY GROUP LIMIT AND OR NOT NULL"
     ).split(' ').toSet()
-
     fun tokenizeCode(code: String, language: String? = null): List<CodeToken> {
         if (code.isEmpty()) return emptyList()
         val lang = language?.trim()?.substringBefore(' ')?.lowercase().orEmpty()
@@ -484,8 +448,7 @@ object Markdown {
         }
         if (lang == "diff" || lang == "patch") {
             val lines = code.split('\n')
-            lines.forEachIndexed { idx, line ->
-                val kind = when {
+            lines.forEachIndexed { idx, line -> val kind = when {
                     line.startsWith("@@") -> TokenKind.Keyword
                     line.startsWith("+") && !line.startsWith("+++") -> TokenKind.String
                     line.startsWith("-") && !line.startsWith("---") -> TokenKind.Number
@@ -570,11 +533,9 @@ object Markdown {
         return out
     }
 }
-
 object JsonWidget {
     const val MAX_DEPTH = 32
     private const val MAX_NODES = 512
-
     enum class Direction { Column, Row, ColumnReverse, RowReverse }
     enum class BorderKind { None, Solid, Dashed, Dotted }
     enum class StatusKind { Success, Error, Warning, Info }
@@ -582,17 +543,14 @@ object JsonWidget {
     enum class Trend { Up, Down, Flat }
     enum class CalloutTone { Info, Success, Warning, Danger }
     enum class TimelineStatus { Done, Active, Error, Pending }
-
     sealed interface ToneColor {
         data object Accent : ToneColor; data object Success : ToneColor; data object Warning : ToneColor
         data object Danger : ToneColor; data object Info : ToneColor; data object Muted : ToneColor
         data object Purple : ToneColor; data class Hex(val argb: Long) : ToneColor
     }
-
     data class Bar(val label: String, val value: Double, val valueLabel: String, val fraction: Float, val color: ToneColor?)
     data class ColumnSpec(val header: String, val key: String, val widthDp: Int?)
     data class TimelineItem(val title: String, val description: String?, val status: TimelineStatus)
-
     sealed interface Node {
         data class Box(val direction: Direction, val paddingDp: Int?, val gapDp: Int?, val border: BorderKind, val children: List<Node>) : Node
         data class Card(val title: String?, val paddingDp: Int?, val children: List<Node>) : Node
@@ -613,9 +571,7 @@ object JsonWidget {
         data class Callout(val tone: CalloutTone, val title: String?, val content: String?, val children: List<Node>) : Node
         data class Timeline(val items: List<TimelineItem>) : Node
     }
-
     private data class RawSpec(val type: String, val props: JsonObject, val children: List<String>)
-
     fun parse(rawJson: String): Node? {
         var body = rawJson.trim()
         if (body.startsWith("<json-render>")) {
@@ -645,7 +601,6 @@ object JsonWidget {
         }
         return build(rootId, 0)
     }
-
     private fun buildNode(type: String, props: JsonObject, children: List<Node>): Node? = when (type) {
         "Box" -> Node.Box(
             direction = when (props.norm("flexDirection")) { "row" -> Direction.Row; "row-reverse" -> Direction.RowReverse; "column-reverse" -> Direction.ColumnReverse; else -> Direction.Column },
@@ -675,19 +630,15 @@ object JsonWidget {
             val value = scalar(props["value"])?.takeIf { it.isNotBlank() }
             if (label == null && value == null) null else Node.Metric(label, value, when (props.norm("trend")) { "up" -> Trend.Up; "down" -> Trend.Down; "flat", "neutral" -> Trend.Flat; else -> null })
         }
-        "ProgressBar" -> props.number("progress")?.let { raw ->
-            val ratio = raw.coerceIn(0.0, 1.0).toFloat()
+        "ProgressBar" -> props.number("progress")?.let { raw -> val ratio = raw.coerceIn(0.0, 1.0).toFloat()
             Node.ProgressBar(ratio, round(ratio * 100f).toInt(), scalar(props["label"])?.trim()?.ifEmpty { null }, widthDp(props["width"]))
         }
-        "BarChart" -> (props["data"] as? JsonArray)?.mapNotNull { el ->
-            val o = el as? JsonObject ?: return@mapNotNull null
+        "BarChart" -> (props["data"] as? JsonArray)?.mapNotNull { el -> val o = el as? JsonObject ?: return@mapNotNull null
             Triple(scalar(o["label"]) ?: return@mapNotNull null, o.number("value") ?: return@mapNotNull null, toneColor(o["color"]))
-        }?.takeIf { it.isNotEmpty() }?.let { rawItems ->
-            val max = rawItems.maxOf { it.second.coerceAtLeast(0.0) }
+        }?.takeIf { it.isNotEmpty() }?.let { rawItems -> val max = rawItems.maxOf { it.second.coerceAtLeast(0.0) }
             val total = rawItems.sumOf { it.second.coerceAtLeast(0.0) }
             val showPct = props.bool("showPercentage") == true
-            Node.BarChart(rawItems.map { (label, v, color) ->
-                val clamped = v.coerceAtLeast(0.0)
+            Node.BarChart(rawItems.map { (label, v, color) -> val clamped = v.coerceAtLeast(0.0)
                 val fraction = if (max > 0.0) (clamped / max).toFloat().coerceIn(0f, 1f) else 0f
                 val sharePct = if (total > 0.0) round((clamped / total) * 100.0).toInt() else 0
                 val valueLabel = if (showPct) (if (abs(total - 100.0) < 0.5 || (rawItems.size == 1 && clamped <= 100.0)) "${round(clamped).toInt()}%" else "${formatNum(v)} ($sharePct%)") else formatNum(v)
@@ -699,14 +650,12 @@ object JsonWidget {
             Node.Sparkline(nums, min, max, "Sparkline from ${formatNum(nums.first())} to ${formatNum(nums.last())} (min ${formatNum(min)}, max ${formatNum(max)})", toneColor(props["color"]))
         }
         "Table" -> {
-            val cols = (props["columns"] as? JsonArray)?.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
+            val cols = (props["columns"] as? JsonArray)?.mapNotNull { el -> val o = el as? JsonObject ?: return@mapNotNull null
                 val key = o.string("key")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 ColumnSpec(scalar(o["header"]) ?: key, key, widthDp(o["width"]))
             }.orEmpty()
             val rawRows = props["rows"] as? JsonArray
-            if (cols.isEmpty() || rawRows == null) null else Node.Table(cols, rawRows.mapNotNull { el ->
-                val o = el as? JsonObject ?: return@mapNotNull null
+            if (cols.isEmpty() || rawRows == null) null else Node.Table(cols, rawRows.mapNotNull { el -> val o = el as? JsonObject ?: return@mapNotNull null
                 cols.map { col -> val v = o[col.key]; scalar(v) ?: if (v == null || v is JsonNull) "" else v.toString() }
             }, toneColor(props["headerColor"]))
         }
@@ -719,8 +668,7 @@ object JsonWidget {
                 "caution", "error", "danger", "bad" -> CalloutTone.Danger; else -> CalloutTone.Info
             }, title, content, children)
         }
-        "Timeline" -> (props["items"] as? JsonArray)?.mapNotNull { el ->
-            val o = el as? JsonObject ?: return@mapNotNull null
+        "Timeline" -> (props["items"] as? JsonArray)?.mapNotNull { el -> val o = el as? JsonObject ?: return@mapNotNull null
             val title = scalar(o["title"])?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             TimelineItem(title, scalar(o["description"])?.takeIf { it.isNotBlank() }, when (o.norm("status")) {
                 "completed", "done", "success" -> TimelineStatus.Done; "in_progress", "active", "working", "current" -> TimelineStatus.Active
@@ -729,12 +677,10 @@ object JsonWidget {
         }?.takeIf { it.isNotEmpty() }?.let(Node::Timeline)
         else -> if (children.isNotEmpty()) Node.Box(Direction.Column, null, null, BorderKind.None, children) else null
     }
-
     private fun JsonObject.string(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
     private fun JsonObject.norm(k: String) = string(k)?.trim()?.lowercase()
     private fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     private fun JsonObject.number(k: String) = (this[k] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf(Double::isFinite)
-
     private fun scalar(el: JsonElement?): String? {
         val p = el as? JsonPrimitive ?: return null
         if (p is JsonNull) return null
@@ -744,12 +690,10 @@ object JsonWidget {
         val asLong = d.toLong()
         return if (d == asLong.toDouble()) asLong.toString() else p.content
     }
-
     private fun formatNum(n: Double): String {
         val asLong = n.toLong()
         return if (n == asLong.toDouble()) asLong.toString() else formatDecimals(n, 2).trimEnd('0').trimEnd('.').ifEmpty { "0" }
     }
-
     private fun spaceDp(el: JsonElement?): Int? {
         val p = (el as? JsonPrimitive)?.takeUnless { it is JsonNull } ?: return null
         if (p.isString) return when (val s = p.content.trim().lowercase()) {
@@ -759,13 +703,11 @@ object JsonWidget {
         val n = p.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
         return if (n == 0.0) 0 else if (n <= 6.0) round(n * 4.0).toInt() else round(n).toInt().coerceAtMost(64)
     }
-
     private fun widthDp(el: JsonElement?): Int? {
         val p = (el as? JsonPrimitive)?.takeUnless { it is JsonNull } ?: return null
         if (p.isString) return p.content.trim().lowercase().removeSuffix("px").toDoubleOrNull()?.takeIf { it > 0.0 }?.let { round(it).toInt() }
         return p.intOrNull?.takeIf { it > 0 } ?: p.doubleOrNull?.takeIf { it.isFinite() && it > 0.0 }?.let { round(it).toInt() }
     }
-
     private fun toneColor(el: JsonElement?): ToneColor? {
         val raw = (el as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return when (raw.lowercase()) {
@@ -775,7 +717,6 @@ object JsonWidget {
             "purple", "violet" -> ToneColor.Purple; else -> parseHexColor(raw)?.let(ToneColor::Hex)
         }
     }
-
     private fun parseHexColor(s: String): Long? {
         if (!s.startsWith('#')) return null
         val hex = s.substring(1)

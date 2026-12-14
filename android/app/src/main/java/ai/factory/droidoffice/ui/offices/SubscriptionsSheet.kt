@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.offices
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
@@ -22,7 +21,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun SubscriptionsSheet(onDismiss: () -> Unit) {
     val state by LocalGraph.current.connection.subscriptions.collectAsStateWithLifecycle()
@@ -86,8 +84,7 @@ fun SubscriptionsSheet(onDismiss: () -> Unit) {
                 val stroke = 4.dp.toPx()
                 val step = 6.dp.toPx()
                 val track = Color.White.copy(alpha = 0.08f)
-                (if (windows.isEmpty()) listOf(null) else windows).forEachIndexed { i, w ->
-                    val inset = i * step + stroke / 2
+                (if (windows.isEmpty()) listOf(null) else windows).forEachIndexed { i, w -> val inset = i * step + stroke / 2
                     val topLeft = Offset(inset, inset)
                     val arc = Size(size.width - inset * 2, size.height - inset * 2)
                     drawArc(if (w != null && w.left == 0) Palette.Danger.copy(alpha = 0.3f) else track, 0f, 360f, false, topLeft, arc, style = Stroke(stroke))

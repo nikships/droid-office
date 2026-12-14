@@ -1,16 +1,6 @@
-interface GpuDevice {
-  active?: boolean;
-  deviceString?: string;
-  driverVersion?: string;
-}
-interface GpuInfo {
-  auxAttributes?: Record<string, unknown>;
-  gpuDevice?: GpuDevice[];
-  machineModelName?: string;
-  machineModelVersion?: string;
-}
+type GpuDevice = { active?: boolean; deviceString?: string; driverVersion?: string };
+type GpuInfo = { auxAttributes?: Record<string, unknown>; gpuDevice?: GpuDevice[]; machineModelName?: string; machineModelVersion?: string };
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
-
 export function glBackend(parts: string | undefined): string | undefined {
   if (!parts) return undefined;
   const angle = /angle=([\w-]+)/.exec(parts)?.[1];
@@ -18,7 +8,6 @@ export function glBackend(parts: string | undefined): string | undefined {
   const gl = /gl=([\w-]+)/.exec(parts)?.[1];
   return gl && gl !== 'none' ? gl : undefined;
 }
-
 export function gpuReport(info: unknown, status: Record<string, string>, at: Date): string {
   const i = (info && typeof info === 'object' ? info : {}) as GpuInfo;
   const aux = i.auxAttributes ?? {};

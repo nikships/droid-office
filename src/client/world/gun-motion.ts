@@ -6,22 +6,15 @@ export const GUN_TRICKS = [
   { id: 'smoke', emoji: '💨', label: 'Blow the smoke off' },
   { id: 'toss', emoji: '🪙', label: 'Flip it' },
 ] as const;
-
 export type GunTrickId = (typeof GUN_TRICKS)[number]['id'];
 type GunMoveId = 'draw' | 'holster' | GunTrickId;
 export type GunCue = 'draw' | 'holster' | 'whoosh' | 'catch' | 'cock' | 'handle' | 'open' | 'ratchet' | 'shut' | 'swap' | 'blow' | 'puff';
 const GUN_CHANNELS = ['out', 'x', 'y', 'z', 'pitch', 'yaw', 'roll', 'spin', 'turn', 'tilt', 'lift', 'crane', 'cylinder', 'finger', 'left', 'palm', 'kick'] as const;
 type GunChannel = (typeof GUN_CHANNELS)[number];
 export type GunPose = Record<GunChannel, number>;
-
 type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'back' | 'snap';
 export type Key = readonly [number, number, Ease?];
-export interface MoveSpec<C extends string, Q extends string> {
-  seconds: number;
-  tracks: Partial<Record<C, readonly Key[]>>;
-  cues: readonly (readonly [number, Q])[];
-}
-
+export type MoveSpec<C extends string, Q extends string> = { seconds: number; tracks: Partial<Record<C, readonly Key[]>>; cues: readonly (readonly [number, Q])[] };
 export function tr(...args: (number | Ease)[]): Key[] {
   const out: Key[] = [];
   for (let i = 0; i < args.length; ) {
@@ -32,13 +25,11 @@ export function tr(...args: (number | Ease)[]): Key[] {
   }
   return out;
 }
-
 export function cu<Q extends string>(...args: (number | Q)[]): [number, Q][] {
   const out: [number, Q][] = [];
   for (let i = 0; i < args.length; i += 2) out.push([args[i] as number, args[i + 1] as Q]);
   return out;
 }
-
 const TAU = Math.PI * 2;
 const PERIOD: Partial<Record<GunChannel, number>> = { spin: TAU, turn: TAU, tilt: TAU, cylinder: Math.PI / 3 };
 const GUN_MOVES: Record<GunMoveId, MoveSpec<GunChannel, GunCue>> = {
@@ -56,13 +47,7 @@ const GUN_MOVES: Record<GunMoveId, MoveSpec<GunChannel, GunCue>> = {
   },
   holster: {
     seconds: 0.55,
-    tracks: {
-      out: tr(0, 1, 0.2, 1, 0.55, 0, 'in'),
-      y: tr(0, 0, 0.1, 0.035, 'out', 0.55, 0),
-      roll: tr(0, 0, 0.22, 0.22, 0.55, 0.35),
-      spin: tr(0.04, 0, 0.44, TAU, 'inOut'),
-      finger: tr(0, 0, 0.06, 1, 'linear'),
-    },
+    tracks: { out: tr(0, 1, 0.2, 1, 0.55, 0, 'in'), y: tr(0, 0, 0.1, 0.035, 'out', 0.55, 0), roll: tr(0, 0, 0.22, 0.22, 0.55, 0.35), spin: tr(0.04, 0, 0.44, TAU, 'inOut'), finger: tr(0, 0, 0.06, 1, 'linear') },
     cues: cu(0.04, 'whoosh', 0.24, 'whoosh', 0.48, 'holster'),
   },
   twirl: {
@@ -144,7 +129,6 @@ const GUN_MOVES: Record<GunMoveId, MoveSpec<GunChannel, GunCue>> = {
     cues: cu(0.22, 'whoosh', 0.56, 'whoosh', 0.88, 'whoosh', 1.2, 'catch', 1.46, 'cock'),
   },
 };
-
 function ease(kind: Ease, p: number): number {
   if (kind === 'linear') return p;
   if (kind === 'in') return p * p;
@@ -154,7 +138,6 @@ function ease(kind: Ease, p: number): number {
   const u = p - 1;
   return 1 + 2.70158 * u * u * u + 1.70158 * u * u;
 }
-
 export function sampleTrack(keys: readonly Key[], t: number): number {
   if (t <= keys[0][0]) return keys[0][1];
   for (let i = 1; i < keys.length; i++) {
@@ -166,14 +149,12 @@ export function sampleTrack(keys: readonly Key[], t: number): number {
   }
   return keys[keys.length - 1][1];
 }
-
 export class MotionBase<C extends string, Q extends string, M extends string> {
   protected wanted = false;
   protected move: { id: M; spec: MoveSpec<C, Q>; t: number; from: Record<C, number> | null; blend: number; cue: number } | null = null;
   protected current: Record<C, number> | null = null;
   protected charging: number | null = null;
   private readonly ready: Readonly<Record<C, number>>;
-
   constructor(
     private readonly channels: readonly C[],
     private readonly moves: Record<string, MoveSpec<C, Q>>,
@@ -182,7 +163,6 @@ export class MotionBase<C extends string, Q extends string, M extends string> {
   ) {
     this.ready = Object.freeze(this.rest(1));
   }
-
   get pose(): Readonly<Record<C, number>> | null {
     return this.current;
   }
@@ -198,18 +178,15 @@ export class MotionBase<C extends string, Q extends string, M extends string> {
   holster() {
     if (!this.wanted) return;
     if (!this.current) return this.stow();
-    this.wanted = false;
-    this.start('holster' as M, this.moves.holster);
+    void ((this.wanted = false), this.start('holster' as M, this.moves.holster));
   }
   stow() {
-    this.wanted = false;
-    this.move = this.current = this.charging = null;
+    void ((this.wanted = false), (this.move = this.current = this.charging = null));
   }
   protected rest(out: number): Record<C, number> {
     const p = {} as Record<C, number>;
     for (const c of this.channels) p[c] = 0;
-    p['out' as C] = out;
-    return p;
+    return (p['out' as C] = out), p;
   }
   protected sample(spec: MoveSpec<C, Q>, t: number, out: Record<C, number> = this.rest(1)): Record<C, number> {
     for (const c of this.channels) out[c] = spec.tracks[c] ? sampleTrack(spec.tracks[c]!, t) : this.ready[c];
@@ -246,10 +223,8 @@ export class MotionBase<C extends string, Q extends string, M extends string> {
     return { cues, pose };
   }
 }
-
 const FIRE_BLEND = 0.07;
 const RECOVER: MoveSpec<GunChannel, GunCue> = { seconds: FIRE_BLEND, tracks: {}, cues: [] };
-
 export class GunMotion extends MotionBase<GunChannel, GunCue, GunMoveId | 'recover'> {
   private kickT = -1;
   private heavy = false;
@@ -261,26 +236,20 @@ export class GunMotion extends MotionBase<GunChannel, GunCue, GunMoveId | 'recov
     return id && id !== 'recover' ? id : null;
   }
   override stow() {
-    super.stow();
-    this.kickT = -1;
+    void (super.stow(), (this.kickT = -1));
   }
   trick(id: GunTrickId): boolean {
-    if (!this.wanted) return false;
-    this.start(id, GUN_MOVES[id], 0.12, { kick: 0 });
-    return true;
+    return !this.wanted ? false : (this.start(id, GUN_MOVES[id], 0.12, { kick: 0 }), true);
   }
   fire(superShot = false) {
     if (!this.wanted) return;
-    this.heavy = superShot;
-    this.charging = null;
-    this.kickT = 0;
+    void ((this.heavy = superShot), (this.charging = null), (this.kickT = 0));
     if (this.move && this.move.id !== 'recover') this.start('recover', RECOVER, FIRE_BLEND, { kick: 0 });
   }
   charge(amount: number) {
     if (!this.wanted) return;
     if (this.charging === null) this.start('recover', RECOVER, FIRE_BLEND, { kick: 0 });
-    this.charging = Math.max(0, Math.min(1, amount));
-    this.kickT = -1;
+    void ((this.charging = Math.max(0, Math.min(1, amount))), (this.kickT = -1));
   }
   cancelCharge() {
     if (this.charging === null) return;
@@ -293,8 +262,7 @@ export class GunMotion extends MotionBase<GunChannel, GunCue, GunMoveId | 'recov
   override holster() {
     if (!this.wanted) return;
     if (!this.current) return this.stow();
-    this.wanted = false;
-    this.start('holster', GUN_MOVES.holster, 0.12, { kick: 0 });
+    void ((this.wanted = false), this.start('holster', GUN_MOVES.holster, 0.12, { kick: 0 }));
   }
   update(dt: number): GunCue[] {
     const { cues, pose } = this.step(dt);
@@ -307,11 +275,7 @@ export class GunMotion extends MotionBase<GunChannel, GunCue, GunMoveId | 'recov
       if (this.heavy) pose.roll += 0.12 * (1 - p) ** 2 - 0.035 * Math.sin(p * Math.PI);
       if ((this.kickT += dt) >= dur) this.kickT = -1;
     }
-    if (this.charging !== null) {
-      pose.pitch += this.charging * 0.14;
-      pose.roll -= this.charging * 0.08;
-      pose.z += this.charging * 0.035;
-    }
+    if (this.charging !== null) void ((pose.pitch += this.charging * 0.14), (pose.roll -= this.charging * 0.08), (pose.z += this.charging * 0.035));
     return cues;
   }
 }

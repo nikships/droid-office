@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.board.WhiteboardScreen
 import ai.factory.droidoffice.ui.components.tagged
@@ -20,7 +19,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 enum class MainTab(val label: String, val icon: ImageVector, val tag: String) {
     Workers("Workers", OfficeIcons.Workers, Tags.Tab.WORKERS),
     Office("Office", OfficeIcons.Building, Tags.Tab.OFFICE),

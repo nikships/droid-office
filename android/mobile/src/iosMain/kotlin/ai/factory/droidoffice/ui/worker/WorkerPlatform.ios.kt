@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
@@ -10,7 +9,6 @@ import platform.Foundation.NSURL
 import platform.UIKit.UIColor
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.WebKit.WKWebView
-
 @OptIn(ExperimentalComposeUiApi::class) @Composable
 internal fun WorkerBackHandler(onBack: () -> Unit) = BackHandler(onBack = onBack)
 @Composable internal fun workerConfigurationChange(): () -> Boolean = { false }

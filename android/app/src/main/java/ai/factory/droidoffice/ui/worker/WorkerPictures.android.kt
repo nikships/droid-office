@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -14,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
-
 @Composable internal fun rememberPicturePicker(limit: Int, selected: (List<PictureLoader>) -> Unit): () -> Unit {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(limit)) { uris -> selected(uris.map { uri -> suspend { withContext(Dispatchers.IO) { runCatching { load(context, uri) }.getOrNull() } } }) }
@@ -22,8 +20,7 @@ import kotlinx.coroutines.*
 }
 internal suspend fun decodeScaled(bytes: ByteArray, side: Int): ImageBitmap? = withContext(Dispatchers.Default) {
     runCatching {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
-            var sample = 1
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ -> var sample = 1
             while (maxOf(info.size.width, info.size.height) / (sample * 2) >= side) sample *= 2
             d.setTargetSampleSize(sample)
         }.asImageBitmap()

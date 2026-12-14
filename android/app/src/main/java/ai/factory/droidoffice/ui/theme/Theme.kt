@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.theme.artwork.Artwork
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,7 +8,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
-
 object Palette {
     var artwork: Artwork? by mutableStateOf(null); internal set
     var look: AppearanceLook by mutableStateOf(AppearanceLook()); internal set

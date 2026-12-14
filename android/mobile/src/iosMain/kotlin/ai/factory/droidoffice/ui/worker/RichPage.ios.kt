@@ -1,11 +1,9 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.RichPage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.*
-
 @Composable internal fun rememberRichPage(zoom: Boolean, onMessage: (RichPage.Msg) -> Unit): RichBlockPage = remember(zoom) { AppleRichPage(zoom, onMessage) }
 private class AppleRichPage(private val zoom: Boolean, onMessage: (RichPage.Msg) -> Unit) : RichBlockPage(onMessage) {
     private val page = OfflinePage(

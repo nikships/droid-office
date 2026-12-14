@@ -5,26 +5,20 @@ import type { AgentEffort } from '../../../shared/protocol';
 import type { ThreadToolIcon } from '../../../shared/thread-presentation';
 import { EFFORT_LABEL } from '../effort-label';
 import type { FileIcon } from '../file-icons';
-
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export type SvgAttrs = Record<string, string | number | undefined>;
 export type StrokeSvgOptions = { size?: number; strokeWidth?: number; className?: string; viewBox?: string };
-
 export function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: SvgAttrs = {}, ...children: Node[]): SVGElementTagNameMap[K] {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined) node.setAttribute(k, String(v));
   if (children.length) node.append(...children);
   return node;
 }
-
 export const svgStop = (offset: string | number, color: string, opacity?: number): SVGStopElement => svgEl('stop', { offset, 'stop-color': color, 'stop-opacity': opacity });
-
 export function strokeSvg(paths: string, { size = 16, strokeWidth = 1.75, className = 'icon', viewBox = '0 0 24 24' }: StrokeSvgOptions = {}): SVGSVGElement {
   const svg = svgEl('svg', { viewBox, width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': strokeWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: className });
-  svg.innerHTML = paths;
-  return svg;
+  return (svg.innerHTML = paths), svg;
 }
-
 export const LUCIDE_SHARED = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   minus: '<path d="M5 12h14"/>',
@@ -39,7 +33,6 @@ export const LUCIDE_SHARED = {
   image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
   fileFolded: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
 } as const;
-
 export const UI_ICON_PATHS = {
   search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
   monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
@@ -95,7 +88,6 @@ export const UI_ICON_PATHS = {
 } as const;
 export type IconName = keyof typeof UI_ICON_PATHS;
 export const icon = (name: IconName, size = 16): SVGSVGElement => strokeSvg(UI_ICON_PATHS[name], { size, strokeWidth: 1.75, className: 'icon' });
-
 export const MD_ICON_PATHS = {
   copy: LUCIDE_SHARED.copyLucide,
   check: LUCIDE_SHARED.check,
@@ -119,7 +111,6 @@ export const MD_ICON_PATHS = {
 } as const;
 export type MdIconName = keyof typeof MD_ICON_PATHS;
 export const mdIcon = (name: MdIconName, size = 16): SVGSVGElement => strokeSvg(MD_ICON_PATHS[name], { size, strokeWidth: 2, className: 'icon' });
-
 export const TOOL_ICON_PATHS = {
   read: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
@@ -149,7 +140,6 @@ export const TOOL_ICON_PATHS = {
 } satisfies Record<ThreadToolIcon | string, string>;
 export type ThreadToolGlyph = keyof typeof TOOL_ICON_PATHS;
 export const toolGlyph = (name: ThreadToolGlyph, size = 14): SVGSVGElement => strokeSvg(TOOL_ICON_PATHS[name], { size, strokeWidth: 1.7, className: 'icon' });
-
 export const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h5.97v7l1 1 1-1v-7H19v-2a3 3 0 0 1-3-3z"/></svg>';
 export const checkGlyph = (): SVGSVGElement =>
   svgEl(
@@ -174,7 +164,6 @@ export const fsIcon = (): SVGSVGElement =>
   );
 export const computerLoadBarSvg = (pct: number): SVGSVGElement =>
   svgEl('svg', { viewBox: '0 0 100 4', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, svgEl('rect', { class: 'cmp-bar-track', width: 100, height: 4 }), svgEl('rect', { class: 'cmp-bar-fill', width: pct, height: 4 }));
-
 export function computerTelemetryChartSvg(name: string, samples: FactoryMetricSample[], value: (s: FactoryMetricSample) => number, hours: number, start: number, end: number): SVGSVGElement {
   const [W, H] = [600, 120];
   const x = (at: number) => ((at - start) / (end - start)) * W;
@@ -193,7 +182,6 @@ export function computerTelemetryChartSvg(name: string, samples: FactoryMetricSa
   }
   return svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over the last ${hours} hours` }, ...paths);
 }
-
 export function effortDial(effort: AgentEffort): SVGSVGElement {
   const g = dialGeometry(effort);
   const label = `${EFFORT_LABEL[effort]} effort`;
@@ -210,7 +198,6 @@ export function effortDial(effort: AgentEffort): SVGSVGElement {
     svgEl('circle', { class: 'effort-dial-hub', ...g.hub }),
   );
 }
-
 export function sparklineSvg(nums: number[], formatNumber: (n: number) => string): SVGSVGElement {
   const [width, height, pad] = [120, 32, 3];
   const min = Math.min(...nums);
@@ -234,20 +221,20 @@ export function sparklineSvg(nums: number[], formatNumber: (n: number) => string
     ...shapes,
   );
 }
-
 export function qrShape(text: string): { size: number; path: string; badge: number } {
   const qr = encode(text, { ecc: 'Q', border: 3 });
   const badge = 9 + ((qr.size - 15) % 2);
   const lo = (qr.size - badge) / 2;
   let path = '';
-  qr.data.forEach((row, y) =>
-    row.forEach((dark, x) => {
-      if (dark && !(x >= lo && x < lo + badge && y >= lo && y < lo + badge)) path += `M${x} ${y}h1v1h-1z`;
-    }),
+  return (
+    qr.data.forEach((row, y) =>
+      row.forEach((dark, x) => {
+        if (dark && !(x >= lo && x < lo + badge && y >= lo && y < lo + badge)) path += `M${x} ${y}h1v1h-1z`;
+      }),
+    ),
+    { size: qr.size, path, badge }
   );
-  return { size: qr.size, path, badge };
 }
-
 export function qrCode(text: string): SVGSVGElement {
   const { size, path, badge } = qrShape(text);
   const at = (size - badge) / 2;
@@ -260,20 +247,17 @@ export function qrCode(text: string): SVGSVGElement {
     svgEl('image', { href: '/favicon.svg', x: at + 1.25, y: at + 1.25, width: badge - 2.5, height: badge - 2.5 }),
   );
 }
-
 function fileLabel(text: string, x: number, y: number, size: number, fill: string): SVGTextElement {
   const t = svgEl('text', { x, y, 'font-size': size, fill, 'text-anchor': 'middle', 'font-weight': 700, 'font-family': 'var(--font-sans)', 'letter-spacing': '-0.02em' });
-  t.textContent = text;
-  return t;
+  return (t.textContent = text), t;
 }
-
 export function iconSvg(icon: FileIcon, open = false): SVGSVGElement {
   const svg = svgEl('svg', { viewBox: '0 0 16 16', width: 16, height: 16, class: 'ft-icon', 'aria-hidden': 'true', focusable: 'false' });
   const { color } = icon;
   if (icon.shape === 'badge') {
     const text = icon.label ?? '';
     svg.append(svgEl('rect', { x: 1, y: 2.5, width: 14, height: 11, rx: 2.2, fill: color }), fileLabel(text, 8, text.length >= 3 ? 10.2 : 10.7, text.length >= 3 ? 5.6 : text.length === 2 ? 7 : 8.2, icon.darkText ? '#141414' : '#ffffff'));
-  } else if (icon.shape === 'page') {
+  } else if (icon.shape === 'page')
     svg.append(
       svgEl('path', { d: 'M3.5 1.5h6l3 3v10h-9z', fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
       svgEl('path', { d: 'M9.5 1.5v3h3', fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
@@ -281,21 +265,21 @@ export function iconSvg(icon: FileIcon, open = false): SVGSVGElement {
         ? fileLabel(icon.label, 8, 12.2, icon.label.length >= 3 ? 4.4 : icon.label.length === 2 ? 5.2 : 6.6, color)
         : svgEl('path', { d: 'M5.5 8h5M5.5 10.2h5M5.5 12.4h3', stroke: color, 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.8 }),
     );
-  } else if (icon.shape === 'cog') {
+  else if (icon.shape === 'cog')
     svg.append(
       svgEl('circle', { cx: 8, cy: 8, r: 5, fill: 'none', stroke: color, 'stroke-width': 2.4, 'stroke-dasharray': '2.2 1.73' }),
       svgEl('circle', { cx: 8, cy: 8, r: 3.6, fill: 'none', stroke: color, 'stroke-width': 1.3 }),
       svgEl('circle', { cx: 8, cy: 8, r: 1.2, fill: color }),
     );
-  } else if (icon.shape === 'lock') {
+  else if (icon.shape === 'lock')
     svg.append(
       svgEl('path', { d: 'M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7', fill: 'none', stroke: color, 'stroke-width': 1.4 }),
       svgEl('rect', { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5, fill: color }),
       svgEl('circle', { cx: 8, cy: 10.5, r: 1.1, fill: '#141414' }),
     );
-  } else if (icon.shape === 'info') {
+  else if (icon.shape === 'info')
     svg.append(svgEl('circle', { cx: 8, cy: 8, r: 6.3, fill: color }), svgEl('circle', { cx: 8, cy: 5, r: 1.05, fill: '#141414' }), svgEl('rect', { x: 7.1, y: 6.9, width: 1.8, height: 5, rx: 0.6, fill: '#141414' }));
-  } else if (icon.shape === 'braces') {
+  else if (icon.shape === 'braces') {
     svg.append(
       svgEl('path', {
         d: 'M5.5 2.5c-1.6 0-2 .7-2 2v1.6c0 1-.5 1.6-1.5 1.9 1 .3 1.5.9 1.5 1.9v1.6c0 1.3.4 2 2 2M10.5 2.5c1.6 0 2 .7 2 2v1.6c0 1 .5 1.6 1.5 1.9-1 .3-1.5.9-1.5 1.9v1.6c0 1.3-.4 2-2 2',
@@ -318,7 +302,6 @@ export function iconSvg(icon: FileIcon, open = false): SVGSVGElement {
   }
   return svg;
 }
-
 export type ToolGlyph = 'chevron' | 'collapse' | 'expand' | 'locate' | 'refresh' | 'search' | 'files';
 export const GLYPH_PATHS: Record<ToolGlyph, string> = {
   chevron: 'M6 4l4 4-4 4',

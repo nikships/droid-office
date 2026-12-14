@@ -6,17 +6,13 @@ import { VtScanner } from '../../shared/vt-scanner';
 import { TERM_THEME } from '../term-theme';
 import type { ClientTerminalOptions } from './types';
 import { retainedRows } from './wterm-links-lines';
-
 const palette = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const;
-
 function event<T>() {
   const s = new Set<(v: T) => void>();
   return { on: (fn: (v: T) => void) => (s.add(fn), { dispose: () => s.delete(fn) }), fire: (v: T) => s.forEach((fn) => fn(v)), clear: () => s.clear() };
 }
-
 export type WTermFeature = (adapter: WTermAdapter) => void;
 type SavedReader = (() => void) & { revision: number };
-
 export class WTermAdapter {
   readonly options: ClientTerminalOptions;
   readonly parser = new VtScanner();
@@ -59,34 +55,23 @@ export class WTermAdapter {
   private fittingFont = false;
   private lastClientHeight = 0;
   private metricsContext?: CanvasRenderingContext2D | null;
-
   constructor(
     options: ClientTerminalOptions,
     private readonly loadFeatures?: () => Promise<readonly WTermFeature[]>,
   ) {
     this.options = new Proxy(
       { ...options },
-      {
-        set: (target, key: keyof ClientTerminalOptions, value: unknown) => {
-          if (Reflect.get(target, key) === value) return true;
-          Reflect.set(target, key, value);
-          this.applyOption(key);
-          this.changed.fire(key);
-          return true;
-        },
-      },
+      { set: (target, key: keyof ClientTerminalOptions, value: unknown) => (Reflect.get(target, key) === value ? true : (Reflect.set(target, key, value), this.applyOption(key), this.changed.fire(key), true)) },
     );
     this.parser.registerEscHandler({ final: 'c' }, () => (this.scheduleViewport(null), (this.redrawReader = undefined), this.native?.clearSelection(), false));
     this.parser.registerCsiHandler({ final: 'J' }, ([mode]) => {
       if (mode === 3) {
-        this.scheduleViewport(null);
-        this.redrawReader = !this.replay && !this.afterSnapshotPaint && this.core?.synchronizedOutput() ? this.saveReader({ redraw: true }) : undefined;
+        void (this.scheduleViewport(null), (this.redrawReader = !this.replay && !this.afterSnapshotPaint && this.core?.synchronizedOutput() ? this.saveReader({ redraw: true }) : undefined));
         if (this.redrawReader && this.root) this.pendingRestore = { appliedTop: this.root.scrollTop };
       }
       return false;
     });
   }
-
   get cols() {
     return this.native?.cols ?? 80;
   }
@@ -106,12 +91,10 @@ export class WTermAdapter {
       mouseTrackingMode: mt === 1003 ? 'any' : mt === 1002 ? 'drag' : mt === 1000 ? 'vt200' : 'none',
     } as const;
   }
-
   isAtTail(range?: number) {
     const el = this.root;
     return !el || (range ?? el.scrollHeight - el.clientHeight) - el.scrollTop < Math.max(1, 1 / window.devicePixelRatio);
   }
-
   private sampleReader(scrolled = false) {
     const el = this.root;
     if (!el?.clientHeight) return;
@@ -121,9 +104,7 @@ export class WTermAdapter {
       this.pendingRestore.appliedTop = el.scrollTop;
       const max = el.scrollHeight - el.clientHeight;
       if (applied !== undefined && applied > max && el.scrollTop < applied && this.isAtTail(max)) return;
-      this.redrawReader = undefined;
-      this.scheduleViewport(null);
-      this.readerRevision++;
+      void ((this.redrawReader = undefined), this.scheduleViewport(null), this.readerRevision++);
     }
     const range = el.scrollHeight - el.clientHeight;
     if (this.reflowCell && el.scrollTop !== this.reflowCell.top) this.reflowCell = undefined;
@@ -134,21 +115,15 @@ export class WTermAdapter {
       this.holdReaderAfterPaint = this.readerRow !== undefined && ((!this.heldAlternate && range - el.scrollTop < 5) || (el.scrollTop > 0 && this.core?.getScrollbackCount() === 0));
     }
   }
-
   cancelReaderRestore(revealed = true) {
-    this.scheduleViewport(null);
-    this.redrawReader = this.reflowCell = this.pendingRestore = undefined;
-    this.root?.classList.remove('pinning-tail');
+    void (this.scheduleViewport(null), (this.redrawReader = this.reflowCell = this.pendingRestore = undefined), this.root?.classList.remove('pinning-tail'));
     if (revealed) this.holdReaderAfterPaint = false;
     this.readerRevision++;
   }
-
   get buffer() {
     const [baseY, discarded] = [this.core?.getScrollbackCount() ?? 0, this.core?.getScrollbackDiscardedCount() ?? 0];
-    this.sampleReader();
-    return { active: { baseY, viewportY: this.readerRow === undefined ? baseY : Math.min(baseY, Math.max(0, Math.floor(this.readerRow - discarded))) } };
+    return this.sampleReader(), { active: { baseY, viewportY: this.readerRow === undefined ? baseY : Math.min(baseY, Math.max(0, Math.floor(this.readerRow - discarded))) } };
   }
-
   saveReader({ explicit = false, pending, redraw = false }: { explicit?: boolean; pending?: SavedReader; redraw?: boolean } = {}): SavedReader | undefined {
     const { baseY, viewportY } = this.buffer.active;
     if (pending?.revision === this.readerRevision) return pending;
@@ -198,8 +173,8 @@ export class WTermAdapter {
       if (redraw) {
         row = this.findRedrawnRow(c, context, startRow);
         if (row === undefined) return;
-      } else {
-        search: for (let d = 0; d < base; d++) {
+      } else
+        search: for (let d = 0; d < base; d++)
           for (const cand of d ? [start - d, start + d] : [start]) {
             if (cand < 0 || cand >= base || rowText(cand, base, label) !== label) continue;
             row ??= cand;
@@ -208,8 +183,6 @@ export class WTermAdapter {
               break search;
             }
           }
-        }
-      }
       const target = row ?? start;
       const top = (target + fraction + inset) * this.rowHeight;
       const apply = () => {
@@ -226,7 +199,6 @@ export class WTermAdapter {
     };
     return Object.assign(restore, { revision: savedRevision });
   }
-
   private findRedrawnRow(core: OfficeGhosttyCore, context: string[], start: number) {
     const compact = (s: string) => s.replace(/\s/g, '');
     const needle = compact(context.join(''));
@@ -235,7 +207,7 @@ export class WTermAdapter {
     const line = (i: number) => cache.get(i) ?? (cache.set(i, compact(rows.getLine(i)!.translateToString(true))), cache.get(i)!);
     const estimate = Math.min(start + skip, rows.length - 1);
     let nearest: number | undefined;
-    for (let d = 0; d < rows.length; d++) {
+    for (let d = 0; d < rows.length; d++)
       for (const i of d ? [estimate - d, estimate + d] : [estimate]) {
         if (i < 0 || i >= rows.length) continue;
         let part = line(i);
@@ -249,10 +221,8 @@ export class WTermAdapter {
           if (part.startsWith(needle, at)) return Math.max(0, i - skip);
         }
       }
-    }
     return nearest;
   }
-
   private scheduleViewport(top: number | 'afterWrite' | null) {
     const previous = this.viewportRequest;
     if (typeof top !== 'number' && !previous) return false;
@@ -261,24 +231,20 @@ export class WTermAdapter {
     if (!t || (t._pendingResizeScrollTop !== null && typeof t._pendingResizeScrollTop !== 'number') || typeof t._shouldScrollToBottom !== 'boolean') return false;
     if (typeof top === 'number') {
       const value = top + Math.max(0, (this.core?.getScrollbackDiscardedCount() ?? this.paintedDiscarded) - this.paintedDiscarded) * this.rowHeight;
-      this.viewportRequest = { value, revision: this.readerRevision };
-      t._pendingResizeScrollTop = value;
+      void ((this.viewportRequest = { value, revision: this.readerRevision }), (t._pendingResizeScrollTop = value));
     } else {
       if (!previous || t._pendingResizeScrollTop !== previous.value) return false;
       if (top === null || previous.revision !== this.readerRevision) return (t._pendingResizeScrollTop = null), false;
       this.viewportRequest = previous;
     }
-    t._shouldScrollToBottom = false;
-    return true;
+    return (t._shouldScrollToBottom = false), true;
   }
-
   private keepTailOnShrink() {
     const el = this.root;
     if (!el || el.clientHeight <= 0) return;
     if (this.lastClientHeight > 0 && el.clientHeight < this.lastClientHeight && this.readerRow === undefined && this.isAtTail(el.scrollHeight - this.lastClientHeight) && !this.isAtTail()) this.followTail();
     this.lastClientHeight = el.clientHeight;
   }
-
   private scaleOf(el: HTMLElement) {
     if (!el.offsetWidth || !el.offsetHeight) return;
     const rect = el.getBoundingClientRect();
@@ -286,7 +252,6 @@ export class WTermAdapter {
     const [sx, sy] = [rect.width / el.offsetWidth, rect.height / el.offsetHeight];
     return sx > 0.01 && sy > 0.01 ? ([sx, sy] as const) : undefined;
   }
-
   private withoutScale<T>(el: HTMLElement, fn: () => T): T {
     const scale = this.scaleOf(el);
     if (!scale) return fn();
@@ -299,7 +264,6 @@ export class WTermAdapter {
       el.style.transform = prev;
     }
   }
-
   setFontForFit(px: number) {
     this.fittingFont = true;
     try {
@@ -308,7 +272,6 @@ export class WTermAdapter {
       this.fittingFont = false;
     }
   }
-
   refreshMetrics() {
     const el = this.root;
     if (!el) return;
@@ -328,16 +291,11 @@ export class WTermAdapter {
     }
     if (!(fontHeight > 0)) {
       const probe = Object.assign(document.createElement('span'), { textContent: 'W' });
-      probe.style.cssText = 'position:absolute;visibility:hidden;line-height:normal';
-      probe.style.font = font;
-      el.append(probe);
-      fontHeight = probe.offsetHeight;
-      probe.remove();
+      void ((probe.style.cssText = 'position:absolute;visibility:hidden;line-height:normal'), (probe.style.font = font), el.append(probe), (fontHeight = probe.offsetHeight), probe.remove());
     }
     const dpr = window.devicePixelRatio;
     if (fontHeight > 0) this.rowHeight = Math.floor(Math.ceil(fontHeight * dpr) * (this.options.lineHeight ?? 1.1)) / dpr;
-    el.style.setProperty('--term-row-height', `${this.rowHeight}px`);
-    this.metricsPending = true;
+    void (el.style.setProperty('--term-row-height', `${this.rowHeight}px`), (this.metricsPending = true));
     if (!this.native || !el.clientWidth) return;
     this.withoutScale(el, () => {
       const { width, paddingLeft, paddingRight } = el.style;
@@ -345,8 +303,7 @@ export class WTermAdapter {
       if (waiting) el.classList.remove('awaiting-grid');
       el.style.width = el.style.paddingLeft = el.style.paddingRight = '0px';
       try {
-        this.native!.fit();
-        this.metricsPending = false;
+        void (this.native!.fit(), (this.metricsPending = false));
       } finally {
         Object.assign(el.style, { width, paddingLeft, paddingRight });
         if (waiting) el.classList.add('awaiting-grid');
@@ -364,7 +321,6 @@ export class WTermAdapter {
     if (this.fittingFont) queueMicrotask(scroll);
     else scroll();
   }
-
   private applyOption(key: keyof ClientTerminalOptions) {
     const t = this.native;
     if (!t || !this.root) return;
@@ -378,22 +334,17 @@ export class WTermAdapter {
         gpu.gpuWanted = !/^#[0-9a-f]{6}(?!ff)[0-9a-f]{2}$/i.test(colors.background);
         if (!gpu.gpuWanted) gpu.yieldToDom?.();
       }
-      this.root.style.setProperty('--office-pane-bg', colors.background);
-      this.root.style.setProperty('--term-selection-bg', colors.selectionBackground);
+      void (this.root.style.setProperty('--office-pane-bg', colors.background), this.root.style.setProperty('--term-selection-bg', colors.selectionBackground));
     }
     if (key === 'cursorBlink') void (this.root.classList.toggle('cursor-blink', this.options.cursorBlink === true), this.root.classList.toggle('cursor-steady', this.options.cursorBlink === false));
     if (key === 'cursorStyle') t.write(`\x1b[${this.options.cursorStyle === 'bar' ? 6 : this.options.cursorStyle === 'underline' ? 4 : 2} q`);
   }
-
   async open(host: HTMLElement) {
     const { signal } = this.lifetime;
     const [{ loadWterm }, features] = await Promise.all([import('./wterm-core'), this.loadFeatures?.() ?? []]);
     if (signal.aborted) return;
     const root = Object.assign(document.createElement('div'), { className: 'office-wterm wterm', inert: true });
-    root.classList.toggle('replaying', !!this.replay);
-    this.root = root;
-    host.append(root);
-    this.refreshMetrics();
+    void (root.classList.toggle('replaying', !!this.replay), (this.root = root), host.append(root), this.refreshMetrics());
     let lastScrollTop: number | undefined;
     let restoredSameTop = false;
     try {
@@ -405,9 +356,7 @@ export class WTermAdapter {
         },
         features,
         (discarded) => {
-          this.scheduleViewport(null);
-          this.paintPending = false;
-          this.paintedDiscarded = discarded;
+          void (this.scheduleViewport(null), (this.paintPending = false), (this.paintedDiscarded = discarded));
           if (this.replay === 'parsed') root.classList.remove('awaiting-grid');
           if (this.redrawReader && this.core?.synchronizedOutput()) this.sampleReader(true);
           if (!this.pendingRestore && this.holdReaderAfterPaint && this.heldAlternate === this.core?.usingAltScreen()) this.pendingRestore = { appliedTop: root.scrollTop };
@@ -428,12 +377,9 @@ export class WTermAdapter {
         },
       );
       if (signal.aborted) return void (native.destroy(), core.dispose());
-      [this.native, this.core] = [native, core];
-      await native.init();
+      void (([this.native, this.core] = [native, core]), await native.init());
       if (signal.aborted) return;
-      this.refreshMetrics();
-      root.classList.toggle('awaiting-grid', !!this.replay);
-      (['theme', 'cursorBlink', 'cursorStyle'] as const).forEach((k) => this.applyOption(k));
+      void (this.refreshMetrics(), root.classList.toggle('awaiting-grid', !!this.replay), (['theme', 'cursorBlink', 'cursorStyle'] as const).forEach((k) => this.applyOption(k)));
       for (const phase of ['keydown', 'keyup', 'keypress'] as const)
         root.addEventListener(
           phase,
@@ -447,10 +393,7 @@ export class WTermAdapter {
         (e) => {
           if (e.target !== root) return;
           if (restoredSameTop && lastScrollTop === root.scrollTop) e.stopImmediatePropagation();
-          restoredSameTop = false;
-          this.keepTailOnShrink();
-          lastScrollTop = root.scrollTop;
-          this.sampleReader(true);
+          void ((restoredSameTop = false), this.keepTailOnShrink(), (lastScrollTop = root.scrollTop), this.sampleReader(true));
         },
         { capture: true, passive: true, signal },
       );
@@ -471,28 +414,17 @@ export class WTermAdapter {
         if (this.proposal && geometry === lastGeometry) return;
         this.proposal = this.proposeDimensions(box.width, cell.width);
         const changed = lastGeometry !== undefined && lastGeometry !== geometry;
-        lastGeometry = geometry;
-        this.fit.fire(changed);
-        this.revealPaintedGrid();
+        void ((lastGeometry = geometry), this.fit.fire(changed), this.revealPaintedGrid());
       });
-      observer.observe(root);
-      observer.observe(probe);
+      void (observer.observe(root), observer.observe(probe));
       const visibility = new IntersectionObserver(([entry]) => ((this.inViewport = entry.isIntersecting), this.syncRendering()));
-      visibility.observe(root);
-      root.ownerDocument.addEventListener('visibilitychange', () => this.syncRendering(), { signal });
-      signal.addEventListener('abort', () => (observer.disconnect(), visibility.disconnect()), { once: true });
-      attachFeatures();
-      root.inert = false;
-      this.opened.fire(native);
+      void (visibility.observe(root), root.ownerDocument.addEventListener('visibilitychange', () => this.syncRendering(), { signal }));
+      void (signal.addEventListener('abort', () => (observer.disconnect(), visibility.disconnect()), { once: true }), attachFeatures(), (root.inert = false), this.opened.fire(native));
     } catch (error) {
-      this.native?.destroy();
-      this.core?.dispose();
-      root.remove();
-      this.root = this.native = this.core = undefined;
+      void (this.native?.destroy(), this.core?.dispose(), root.remove(), (this.root = this.native = this.core = undefined));
       throw error;
     }
   }
-
   proposeDimensions(contentWidth?: number, cellWidth?: number) {
     const el = this.root;
     if (!el?.clientHeight) return;
@@ -502,7 +434,6 @@ export class WTermAdapter {
     if (!(width > 0 && cell > 0)) return;
     return { cols: Math.floor(width / cell), rows: Math.floor((el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.getPropertyValue('--office-fit-bottom') || style.paddingBottom)) / this.rowHeight) };
   }
-
   get observedDimensions() {
     return this.proposal;
   }
@@ -510,21 +441,16 @@ export class WTermAdapter {
     return this.fit.on(fn);
   }
   beginSnapshot() {
-    this.replay = 'waiting';
-    this.root?.classList.add('replaying', 'awaiting-grid');
+    void ((this.replay = 'waiting'), this.root?.classList.add('replaying', 'awaiting-grid'));
   }
   holdSnapshot() {
-    this.scheduleViewport(null);
-    this.redrawReader = this.afterSnapshotPaint = undefined;
-    this.replay = 'parsing';
-    this.syncRendering();
+    void (this.scheduleViewport(null), (this.redrawReader = this.afterSnapshotPaint = undefined), (this.replay = 'parsing'), this.syncRendering());
     return () => ((this.replay = this.root?.classList.contains('replaying') ? 'waiting' : undefined), this.syncRendering());
   }
   endSnapshot(afterPaint?: () => void) {
     this.afterSnapshotPaint = afterPaint;
     if (afterPaint && this.root) this.pendingRestore = { appliedTop: this.root.scrollTop };
-    this.replay = this.root?.classList.contains('replaying') ? 'parsed' : undefined;
-    this.syncRendering();
+    void ((this.replay = this.root?.classList.contains('replaying') ? 'parsed' : undefined), this.syncRendering());
   }
   private revealPaintedGrid() {
     if (!this.proposal || this.replay !== 'painted' || this.fitting || this.revealFrame) return;
@@ -548,18 +474,14 @@ export class WTermAdapter {
   onRestoreGraphics = (fn: (graphics: KittyGraphicsCheckpoint | undefined) => void) => this.restoringGraphics.on(fn);
   onResize = (fn: (size: { cols: number; rows: number }) => void) => this.resized.on(fn);
   onOptionChange = (fn: (key: keyof ClientTerminalOptions) => void) => this.changed.on(fn);
-
   private writeNative(chunk: string) {
-    this.paintPending = true;
-    this.native?.write(chunk);
+    void ((this.paintPending = true), this.native?.write(chunk));
     if (this.viewportRequest) this.scheduleViewport('afterWrite');
     this.nativeParsed.fire(chunk);
   }
-
   write(data: string, done?: () => void) {
     if (this.lifetime.signal.aborted) return;
-    this.before.fire(data);
-    this.displayWrite = true;
+    void (this.before.fire(data), (this.displayWrite = true));
     try {
       this.parser.write(data, (chunk) => this.writeNative(chunk));
     } finally {
@@ -567,54 +489,32 @@ export class WTermAdapter {
     }
     if (this.redrawReader && !this.core?.synchronizedOutput()) {
       const r = this.redrawReader;
-      this.redrawReader = undefined;
-      r();
+      void ((this.redrawReader = undefined), r());
     }
     this.parsed.fire();
     if (done) queueMicrotask(() => !this.lifetime.signal.aborted && done());
   }
-
   private resetDisplayState() {
-    this.scheduleViewport(null);
-    this.redrawReader = this.reflowCell = this.readerRow = undefined;
-    this.resetting.fire();
-    this.native?.clearSelection();
-    this.native?.clearSearch();
+    void (this.scheduleViewport(null), (this.redrawReader = this.reflowCell = this.readerRow = undefined), this.resetting.fire(), this.native?.clearSelection(), this.native?.clearSearch());
   }
-
   reset() {
-    this.resetDisplayState();
-    this.parser.restore();
-    this.native?.write('\x1bc\x1b[3J');
-    this.applyOption('cursorStyle');
-    this.followTail();
+    void (this.resetDisplayState(), this.parser.restore(), this.native?.write('\x1bc\x1b[3J'), this.applyOption('cursorStyle'), this.followTail());
   }
-
   restoreCheckpoint(checkpoint: TerminalCheckpoint) {
     const { core, native } = this;
     if (!core || !native) throw new Error('Terminal renderer is not open');
     const graphics: KittyGraphicsCheckpoint | undefined = checkpoint.graphics ? JSON.parse(checkpoint.graphics) : undefined;
     if (graphics && (!Array.isArray(graphics.placements) || (graphics.store && !Array.isArray(graphics.store.images)))) throw new Error('Invalid terminal graphics checkpoint');
-    core.restore(decodeBase64(checkpoint.data), checkpoint);
-    this.resetDisplayState();
-    this.parser.restore(checkpoint.continuation);
-    this.parser.suppressOscInWrite(52, 0);
+    void (core.restore(decodeBase64(checkpoint.data), checkpoint), this.resetDisplayState(), this.parser.restore(checkpoint.continuation), this.parser.suppressOscInWrite(52, 0));
     const changed = native.cols !== checkpoint.cols || native.rows !== checkpoint.rows;
-    this.paintPending = true;
-    native.resize(checkpoint.cols, checkpoint.rows);
-    this.applyOption('theme');
-    this.followTail();
-    this.restoringGraphics.fire(graphics);
+    void ((this.paintPending = true), native.resize(checkpoint.cols, checkpoint.rows), this.applyOption('theme'), this.followTail(), this.restoringGraphics.fire(graphics));
     if (changed) this.resized.fire({ cols: native.cols, rows: native.rows });
-    native.write('');
-    this.parsed.fire();
+    void (native.write(''), this.parsed.fire());
   }
-
   hasPromptMarks() {
     const c = this.core;
     return !!c && c.findPrompt(c.getScrollbackCount() + c.getRows(), -1) !== null;
   }
-
   resize(cols: number, rows: number) {
     const t = this.native;
     if (!t || (cols === t.cols && rows === t.rows)) return;
@@ -629,32 +529,27 @@ export class WTermAdapter {
       t.resize(cols, rows);
       const mapped = pin?.resolve();
       if (mapped && c && pos !== undefined) {
-        this.reflowCell = { col: mapped.col, top: this.root?.scrollTop ?? 0 };
-        this.readerRow = c.getScrollbackDiscardedCount() + mapped.row + (pos - row);
-        this.scheduleViewport((mapped.row + pos - row) * this.rowHeight);
-        this.pendingRestore = { appliedTop: this.root?.scrollTop };
+        void ((this.reflowCell = { col: mapped.col, top: this.root?.scrollTop ?? 0 }), (this.readerRow = c.getScrollbackDiscardedCount() + mapped.row + (pos - row)));
+        void (this.scheduleViewport((mapped.row + pos - row) * this.rowHeight), (this.pendingRestore = { appliedTop: this.root?.scrollTop }));
       }
     } finally {
       pin?.dispose();
     }
     if (oldCols !== t.cols || oldRows !== t.rows) this.resized.fire({ cols: t.cols, rows: t.rows });
   }
-
   focus() {
     this.native?.focus();
   }
   paste(text: string) {
     if (this.options.disableStdin) return;
     const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    this.textarea?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    void (clipboardData.setData('text/plain', text), this.textarea?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })));
   }
   input(data: string) {
     if (!this.options.disableStdin && !this.lifetime.signal.aborted) void (this.scrollToBottom(), this.data.fire(data));
   }
   setRenderingPaused(paused: boolean) {
-    this.paused = paused;
-    this.syncRendering();
+    void ((this.paused = paused), this.syncRendering());
   }
   pinTailForFit() {
     const el = this.root;
@@ -663,8 +558,7 @@ export class WTermAdapter {
   setFitPending(fitting: boolean) {
     if (!fitting) this.root?.classList.remove('pinning-tail');
     if (this.fitting === fitting) return;
-    this.fitting = fitting;
-    this.syncRendering();
+    void ((this.fitting = fitting), this.syncRendering());
     if (!fitting) this.revealPaintedGrid();
   }
   private get renderingPaused() {
@@ -679,13 +573,10 @@ export class WTermAdapter {
     if (paused) void (this.paintLifetime?.abort(), (this.paintLifetime = undefined));
   }
   scrollToBottom() {
-    this.readerRevision++;
-    this.followTail();
+    void (this.readerRevision++, this.followTail());
   }
   private followTail() {
-    this.scheduleViewport(null);
-    this.redrawReader = this.reflowCell = this.readerRow = undefined;
-    this.holdReaderAfterPaint = false;
+    void (this.scheduleViewport(null), (this.redrawReader = this.reflowCell = this.readerRow = undefined), (this.holdReaderAfterPaint = false));
     const el = this.root;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
@@ -695,13 +586,7 @@ export class WTermAdapter {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
     if (this.revealFrame) cancelAnimationFrame(this.revealFrame);
-    this.paintLifetime?.abort();
-    this.pendingRestore = undefined;
-    this.native?.destroy();
-    this.core?.dispose();
-    this.root?.remove();
-    this.root = this.native = this.core = this.keyHandler = undefined;
-    this.parser.reset();
-    [this.before, this.changed, this.opened, this.parsed, this.nativeParsed, this.resetting, this.restoringGraphics, this.resized, this.fit, this.data].forEach((e) => e.clear());
+    void (this.paintLifetime?.abort(), (this.pendingRestore = undefined), this.native?.destroy(), this.core?.dispose(), this.root?.remove(), (this.root = this.native = this.core = this.keyHandler = undefined));
+    void (this.parser.reset(), [this.before, this.changed, this.opened, this.parsed, this.nativeParsed, this.resetting, this.restoringGraphics, this.resized, this.fit, this.data].forEach((e) => e.clear()));
   }
 }

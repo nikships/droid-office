@@ -1,7 +1,5 @@
 package ai.factory.droidoffice.data
-
 import ai.factory.droidoffice.core.*
-
 internal object ArtworkPreference {
     const val key = "artwork_theme"
     fun write(p: MutableMap<String, String>, id: String?) { if (id == null) p.remove(key) else p[key] = id }

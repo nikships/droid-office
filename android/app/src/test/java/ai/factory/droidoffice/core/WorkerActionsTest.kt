@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 import ai.factory.droidoffice.ui.components.statusLook
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -8,7 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class WorkerActionsTest {
     private val ready = WorkerInfo(id = "source", kind = "agent", status = "idle", sessionId = "session")
     @Test fun confirmationAlwaysFinishesAndPreservesReceipts() = runBlocking { var finished = 0; listOf(ServerMsg.ActionResult("fork", true, null), ServerMsg.ActionResult("dismiss", false, "Refused"), null).forEach { receipt -> assertEquals(receipt, WorkerActions.confirm(onFinished = { finished++ }) { receipt }) }; assertEquals(3, finished) }

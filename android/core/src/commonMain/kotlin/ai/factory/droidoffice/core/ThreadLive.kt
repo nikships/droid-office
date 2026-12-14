@@ -1,7 +1,5 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
-
 data class ThreadLive(
     val rev: Long, val at: Long, val status: Status, val working: String, val label: String? = null,
     val turnStartedAt: Long? = null, val phaseSince: Long? = null, val after: String? = null,
@@ -19,7 +17,6 @@ data class ThreadLive(
     data class Phase(val kind: PhaseKind, val label: String, val more: Int = 0, val line: Boolean)
     enum class PhaseKind { Blocked, Operation, Reply, Tool, Thinking, Working }
     data class Running(val label: String, val more: Int = 0)
-
     fun phase(running: Running? = null): Phase? {
         val blocked = waiting?.kind ?: if (working == "waiting_for_tool_confirmation") "permission" else null
         if (blocked != null) return Phase(PhaseKind.Blocked, BLOCKED[blocked] ?: "Needs your input", line = false)
@@ -34,14 +31,12 @@ data class ThreadLive(
         if (thought || working == "thinking") return Phase(PhaseKind.Thinking, "Thinking", line = !thought)
         return Phase(PhaseKind.Working, "Working", line = true)
     }
-
     companion object {
         private const val STREAM_CHARS = 40_000
         private val BLOCKED = mapOf("permission" to "Needs approval", "question" to "Waiting for your answer", "spec" to "Awaiting review")
         private val RETRY = Regex("retry|error|fail", RegexOption.IGNORE_CASE)
         private val CAMEL = Regex("([a-z0-9])([A-Z])")
         private val NON_WORD = Regex("[^a-zA-Z0-9]+")
-
         fun liveStatus(working: String, waiting: Boolean = false): Status = when {
             waiting || working == "waiting_for_tool_confirmation" -> Status.Waiting
             working == "streaming_assistant_message" -> Status.Responding
@@ -49,10 +44,8 @@ data class ThreadLive(
             working == "working" || working == "thinking" || working == "executing_tool" -> Status.Pondering
             else -> Status.Idle
         }
-
         fun toolName(name: String): String = name.replace(CAMEL, "$1 $2").split(NON_WORD).filter { it.isNotEmpty() }
             .joinToString(" ") { it.replaceFirstChar(Char::uppercaseChar) }.ifEmpty { name }
-
         fun of(e: JsonElement?): ThreadLive? {
             val o = e as? JsonObject ?: return null
             val rev = o.long("rev") ?: return null; val at = o.long("at") ?: return null
@@ -61,8 +54,7 @@ data class ThreadLive(
                 rev = rev, at = at, status = status, working = o.str("working") ?: "idle", label = o.str("label"),
                 turnStartedAt = o.long("turnStartedAt"), phaseSince = o.long("phaseSince"), after = o.str("after"),
                 stream = (o["stream"] as? JsonObject)?.let { s -> s.str("text")?.let { Stream(s.str("kind") ?: "text", it.take(STREAM_CHARS), s.long("since") ?: at) } },
-                tools = (o["tools"] as? JsonArray)?.mapNotNull { t ->
-                    val obj = t as? JsonObject ?: return@mapNotNull null
+                tools = (o["tools"] as? JsonArray)?.mapNotNull { t -> val obj = t as? JsonObject ?: return@mapNotNull null
                     val name = obj.str("name") ?: return@mapNotNull null
                     Tool(obj.str("id"), name, obj.long("startedAt") ?: at, obj.str("phase") ?: "running", obj.str("session"), obj.str("output")?.take(STREAM_CHARS), obj.long("more")?.toInt())
                 }?.take(64).orEmpty(),
@@ -74,7 +66,6 @@ data class ThreadLive(
         }
     }
 }
-
 data class ThreadSessionSettings(val model: String? = null, val modelName: String? = null, val reasoningEffort: String? = null, val interactionMode: String? = null, val autonomyLevel: String? = null, val autonomyMode: String? = null) {
     companion object {
         fun of(e: JsonElement?): ThreadSessionSettings? = (e as? JsonObject)?.let {
@@ -82,7 +73,6 @@ data class ThreadSessionSettings(val model: String? = null, val modelName: Strin
         }
     }
 }
-
 class ThreadLiveState {
     var session: String? = null; private set
     var live: ThreadLive? = null; private set
@@ -95,6 +85,5 @@ class ThreadLiveState {
     }
     fun clear() { session = null; live = null }
 }
-
 private fun JsonObject.long(k: String) = (this[k] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.toDoubleOrNull()?.takeIf(Double::isFinite)?.toLong()
 private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content

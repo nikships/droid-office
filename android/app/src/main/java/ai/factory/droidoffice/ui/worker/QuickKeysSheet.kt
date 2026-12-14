@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.LocalGraph
 import ai.factory.droidoffice.ui.components.*
@@ -18,7 +17,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.launch
-
 private val RowHeight = 48.dp
 private val RowGap = 6.dp
 @OptIn(ExperimentalMaterial3Api::class) @Composable
@@ -48,8 +46,7 @@ fun QuickKeysSheet(saved: List<String>?, onDismiss: () -> Unit) {
             Text("Drag a key by its handle, or move it with the arrows. This phone keeps the order, through updates too.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(14.dp))
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(RowGap)) {
-                order.forEachIndexed { i, id ->
-                    val k = keys.getValue(id)
+                order.forEachIndexed { i, id -> val k = keys.getValue(id)
                     key(id) {
                         val lifted = dragging == id
                         Row(

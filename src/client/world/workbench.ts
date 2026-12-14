@@ -5,9 +5,6 @@ export function installWorkbenches(source: THREE.Object3D, desks: Iterable<THREE
   model.name = 'workbench-model';
   for (const desk of desks) {
     const w = desk.getObjectByName('workbench');
-    if (w) {
-      w.clear();
-      w.add(model.clone(true));
-    }
+    if (w) void (w.clear(), w.add(model.clone(true)));
   }
 }

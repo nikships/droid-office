@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.mission
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.ModelCatalogue
 import ai.factory.droidoffice.session.*
@@ -29,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-
 internal val IdleOrchestrator = WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, color = ORCHESTRATOR_COLOR, status = "idle")
 internal suspend fun follow(connection: OfficeConnection, member: MissionTeamMember, open: (String) -> Unit): Boolean {
     if (MissionControl.onAnotherFloor(member, connection.data.value.floorId)) { if (!connection.goFloor(member.floor)) return false; withTimeoutOrNull(8_000) { connection.data.first { MissionControl.arrived(member, it.floorId, it.workers.keys) } } ?: return false } else if (member.id !in connection.data.value.workers) return false

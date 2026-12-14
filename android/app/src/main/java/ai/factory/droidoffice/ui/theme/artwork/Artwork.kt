@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.ui.theme.DrawableId
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-
 data class TerminalInk(val foreground: String, val cursor: String, val background: String, val selection: String)
 data class PortraitArt(val image: DrawableId, val focalX: Float, val focalY: Float)
 @Immutable data class LuminousComposerPalette(

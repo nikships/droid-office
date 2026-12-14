@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
@@ -8,7 +7,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
-
 class AppUpdateTest {
     private val hash = "a".repeat(64)
     private fun release(code: String = "10", asset: String = apk(code), extra: String = "") =

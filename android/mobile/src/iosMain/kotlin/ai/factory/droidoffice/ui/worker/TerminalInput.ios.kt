@@ -1,11 +1,9 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import platform.CoreGraphics.CGRectMake
 import platform.UIKit.*
 import platform.darwin.NSObject
-
 internal class TerminalInput(private val send: (String) -> Unit) : UITextView(CGRectMake(0.0, 0.0, 1.0, 1.0), null) {
     private val input = DirectInput()
     private val pressed = mutableSetOf<Long>()
@@ -47,8 +45,7 @@ internal class TerminalInput(private val send: (String) -> Unit) : UITextView(CG
     }
     override fun unmarkText() { super.unmarkText(); if (active && input.composing.isNotEmpty()) changed() }
     override fun pressesBegan(presses: Set<*>, withEvent: UIPressesEvent?) {
-        val pass = presses.filterNot { press ->
-            val key = (press as? UIPress)?.key ?: return@filterNot false
+        val pass = presses.filterNot { press -> val key = (press as? UIPress)?.key ?: return@filterNot false
             val type = if (key.keyCode in pressed) KittyEventType.Repeat else KittyEventType.Press
             handle(key, type).also { if (it) pressed.add(key.keyCode) }
         }.toSet()

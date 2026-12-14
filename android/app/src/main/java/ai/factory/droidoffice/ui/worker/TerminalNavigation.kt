@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.*
@@ -8,7 +7,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-
 internal class TerminalNavigation {
     var finding by mutableStateOf(false)
     var query by mutableStateOf("")

@@ -4,7 +4,6 @@ import path from 'node:path';
 import { WIKI_DEFAULT_MODEL, WIKI_JOB_ERROR_LINES, WIKI_JOB_LINES, type DroidModel, type FactoryWikiJob } from '../../shared/factory-wiki.js';
 import { redact } from '../jira.js';
 import { HttpError } from './feature.js';
-
 export type WikiFloorDef = { id: string; dir: string; repo?: string; name: string };
 type Spawn = (command: string, args: readonly string[], options: Parameters<typeof nodeSpawn>[2]) => ChildProcess;
 type Git = (args: string[], cwd: string, timeoutMs?: number) => Promise<string>;
@@ -22,7 +21,6 @@ export type WikiRunnerOptions = {
   graceMs?: number;
   platform?: NodeJS.Platform;
 };
-
 export const WIKI_WORKTREE = 'wiki-run';
 export const WIKI_UPLOAD_RULE = 'Upload targets are already decided: Factory cloud yes, GitHub wiki tab no. Run droid wiki-upload with --upload-to factory, never with github in --upload-to, and do not push to the repository’s GitHub wiki.';
 const MARKER = 'wiki-run.json';
@@ -34,16 +32,13 @@ const GRACE_MS = 10_000;
 const FETCH_TIMEOUT_MS = 120_000;
 const LINE_MAX = 240;
 const NO_WIKI_URL = 'droid-office-no-github-wiki://blocked/';
-
 type Live = { job: FactoryWikiJob; floor: WikiFloorDef; child?: ChildProcess; cancelled?: boolean; abandoned?: boolean; killTimer?: ReturnType<typeof setTimeout>; tail: string[]; partial: string };
-
 const defaultGit: Git = (args, cwd, timeoutMs = 30_000) =>
   new Promise((resolve, reject) =>
     execFile('git', args, { cwd, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (err, stdout, stderr) =>
       err ? reject(new Error((stderr || err.message).trim().split('\n').pop() || err.message)) : resolve(stdout.trim()),
     ),
   );
-
 const defaultKillTree = (platform: NodeJS.Platform) => (pid: number, signal: NodeJS.Signals) => {
   if (platform === 'win32') return void execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => {});
   try {
@@ -54,7 +49,6 @@ const defaultKillTree = (platform: NodeJS.Platform) => (pid: number, signal: Nod
     } catch {}
   }
 };
-
 function defaultIsWikiProcess(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -64,7 +58,6 @@ function defaultIsWikiProcess(pid: number): boolean {
     return false;
   }
 }
-
 const clipLine = (s: string) => {
   const one = s.replace(/\s+/g, ' ').trim();
   return one.length > LINE_MAX ? `${one.slice(0, LINE_MAX - 1)}…` : one;
@@ -75,7 +68,6 @@ const describeTool = (name: string, input: unknown) => {
   const detail = [i.command, i.file_path, i.path, i.pattern, i.url, i.description, i.query].find((v) => typeof v === 'string' && v.trim());
   return detail ? `${name} ${detail}` : name;
 };
-
 export function readWikiEvent(line: string): { lines: string[]; sessionId?: string; runId?: string; error?: boolean } {
   const out: { lines: string[]; sessionId?: string; runId?: string; error?: boolean } = { lines: [] };
   const text = line.trim();
@@ -114,7 +106,6 @@ export function readWikiEvent(line: string): { lines: string[]; sessionId?: stri
   if (!out.runId) delete out.runId;
   return out;
 }
-
 export function parseDroidModels(help: string): DroidModel[] {
   const details = new Map<string, { efforts?: string[]; defaultEffort?: string }>();
   const models: DroidModel[] = [];
@@ -143,7 +134,6 @@ export function parseDroidModels(help: string): DroidModel[] {
   }
   return models.map((m) => ({ ...m, ...details.get(m.name) }));
 }
-
 export function wikiRunSettings(model: Pick<DroidModel, 'id' | 'defaultEffort'>) {
   const s: Record<string, string> = {};
   for (const tier of ['light', 'medium', 'heavy']) {
@@ -152,7 +142,6 @@ export function wikiRunSettings(model: Pick<DroidModel, 'id' | 'defaultEffort'>)
   }
   return { subagentAutonomyLevel: 'high', subagentModelSettings: s };
 }
-
 export function wikiGitBlock(origin: string, env: Record<string, string | undefined> = {}): Record<string, string> {
   const m = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(origin.trim());
   if (!m) return {};
@@ -160,10 +149,8 @@ export function wikiGitBlock(origin: string, env: Record<string, string | undefi
   const wikis = [`https://github.com/${slug}.wiki`, `http://github.com/${slug}.wiki`, `git@github.com:${slug}.wiki`, `ssh://git@github.com/${slug}.wiki`];
   const from = Number.parseInt(env.GIT_CONFIG_COUNT ?? '', 10) || 0;
   const out: Record<string, string> = { GIT_CONFIG_COUNT: String(from + wikis.length) };
-  wikis.forEach((url, i) => ((out[`GIT_CONFIG_KEY_${from + i}`] = `url.${NO_WIKI_URL}.insteadOf`), (out[`GIT_CONFIG_VALUE_${from + i}`] = url)));
-  return out;
+  return wikis.forEach((url, i) => ((out[`GIT_CONFIG_KEY_${from + i}`] = `url.${NO_WIKI_URL}.insteadOf`), (out[`GIT_CONFIG_VALUE_${from + i}`] = url))), out;
 }
-
 export class WikiRunner {
   private live = new Map<string, Live>();
   private adopted = new Set<string>();
@@ -176,11 +163,8 @@ export class WikiRunner {
   private help: (command: string) => Promise<string>;
   private modelList?: { at: number; models: Promise<DroidModel[]> };
   private runModels = new Map<string, Record<string, { model: string; modelName?: string }>>();
-
   constructor(private opts: WikiRunnerOptions) {
-    this.spawn = opts.spawn ?? (nodeSpawn as Spawn);
-    this.git = opts.git ?? defaultGit;
-    this.platform = opts.platform ?? process.platform;
+    void ((this.spawn = opts.spawn ?? (nodeSpawn as Spawn)), (this.git = opts.git ?? defaultGit), (this.platform = opts.platform ?? process.platform));
     this.help =
       opts.help ??
       ((command) =>
@@ -189,23 +173,18 @@ export class WikiRunner {
             err && !stdout ? reject(err) : resolve(stdout),
           ),
         ));
-    this.killTree = opts.killTree ?? defaultKillTree(this.platform);
-    this.isWikiProcess = opts.isWikiProcess ?? defaultIsWikiProcess;
-    this.now = opts.now ?? Date.now;
+    void ((this.killTree = opts.killTree ?? defaultKillTree(this.platform)), (this.isWikiProcess = opts.isWikiProcess ?? defaultIsWikiProcess), (this.now = opts.now ?? Date.now));
   }
-
   job = (floorId: string) => this.live.get(floorId)?.job;
   modelOf = (floor: WikiFloorDef, runId: string) => this.modelsOf(floor)[runId];
   busy = (): boolean => [...this.live.values()].some((l) => l.job.state === 'starting' || l.job.state === 'running');
   private dataDir = (floor: WikiFloorDef) => path.join(floor.dir, '.droid-office');
-
   models(): Promise<DroidModel[]> {
     const command = this.opts.command();
     if (!command) return Promise.resolve([]);
     if (!this.modelList || this.now() - this.modelList.at > MODELS_MS) this.modelList = { at: this.now(), models: this.help(command).then(parseDroidModels, () => []) };
     return this.modelList.models;
   }
-
   private modelsOf(floor: WikiFloorDef): Record<string, { model: string; modelName?: string }> {
     let m = this.runModels.get(floor.id);
     if (!m) {
@@ -219,7 +198,6 @@ export class WikiRunner {
     }
     return m ?? {};
   }
-
   private rememberModel(live: Live) {
     const { runId, model, modelName } = live.job;
     if (!runId || !model) return;
@@ -229,7 +207,6 @@ export class WikiRunner {
       writeFileSync(path.join(this.dataDir(live.floor), RUN_MODELS), JSON.stringify(kept));
     } catch {}
   }
-
   adopt(floor: WikiFloorDef) {
     if (this.adopted.has(floor.id)) return;
     this.adopted.add(floor.id);
@@ -240,9 +217,7 @@ export class WikiRunner {
     } catch {}
     if (!left && !existsSync(path.join(this.dataDir(floor), WIKI_WORKTREE))) return;
     if (left?.pid && this.isWikiProcess(left.pid)) this.killTree(left.pid, 'SIGKILL');
-    void this.removeWorktree(floor);
-    rmSync(marker, { force: true });
-    rmSync(path.join(this.dataDir(floor), SETTINGS), { force: true });
+    void (void this.removeWorktree(floor), rmSync(marker, { force: true }), rmSync(path.join(this.dataDir(floor), SETTINGS), { force: true }));
     if (left && !this.live.has(floor.id)) {
       this.live.set(floor.id, {
         floor,
@@ -262,7 +237,6 @@ export class WikiRunner {
       this.opts.onChange(floor.id, 'state');
     }
   }
-
   start(floor: WikiFloorDef, by: string, key: string, model: DroidModel = { id: WIKI_DEFAULT_MODEL, name: WIKI_DEFAULT_MODEL }): FactoryWikiJob {
     this.adopt(floor);
     const was = this.live.get(floor.id);
@@ -270,26 +244,16 @@ export class WikiRunner {
     const command = this.opts.command();
     if (!command) throw new HttpError(409, 'The office can’t find its Droid command, so it can’t run /wiki. Install the Droid CLI, or say where it is with --agent.');
     const live: Live = { floor, tail: [], partial: '', job: { state: 'starting', by, startedAt: this.now(), lines: ['Fetching the default branch…'], model: model.id, modelName: model.name } };
-    this.live.set(floor.id, live);
-    this.opts.onChange(floor.id, 'state');
-    void this.run(live, command, key, model);
-    return live.job;
+    return this.live.set(floor.id, live), this.opts.onChange(floor.id, 'state'), void this.run(live, command, key, model), live.job;
   }
-
   cancel(floorId: string, by: string): boolean {
     const live = this.live.get(floorId);
     if (!live || (live.job.state !== 'starting' && live.job.state !== 'running')) return false;
-    live.cancelled = true;
-    live.job = { ...live.job, lines: [...live.job.lines, `Stopping (${by})…`].slice(-WIKI_JOB_LINES) };
-    this.opts.onChange(floorId, 'lines');
+    void ((live.cancelled = true), (live.job = { ...live.job, lines: [...live.job.lines, `Stopping (${by})…`].slice(-WIKI_JOB_LINES) }), this.opts.onChange(floorId, 'lines'));
     const pid = live.child?.pid;
-    if (pid) {
-      this.killTree(pid, 'SIGTERM');
-      (live.killTimer = setTimeout(() => this.killTree(pid, 'SIGKILL'), this.opts.graceMs ?? GRACE_MS)).unref?.();
-    }
+    if (pid) void (this.killTree(pid, 'SIGTERM'), (live.killTimer = setTimeout(() => this.killTree(pid, 'SIGKILL'), this.opts.graceMs ?? GRACE_MS)).unref?.());
     return true;
   }
-
   stopAll() {
     for (const live of this.live.values()) {
       if (live.job.state !== 'starting' && live.job.state !== 'running') continue;
@@ -297,7 +261,6 @@ export class WikiRunner {
       if (live.child?.pid) this.killTree(live.child.pid, 'SIGKILL');
     }
   }
-
   private async run(live: Live, command: string, key: string, model: DroidModel) {
     const { floor } = live;
     const worktree = path.join(this.dataDir(floor), WIKI_WORKTREE);
@@ -306,8 +269,7 @@ export class WikiRunner {
       await this.git(['fetch', '--quiet', 'origin'], floor.dir, FETCH_TIMEOUT_MS).catch((err) => this.lines(live, [`Couldn’t fetch origin (${(err as Error).message}); using what’s here.`]));
       ref = await this.defaultRef(floor.dir);
       if (live.cancelled) return this.end(live, 'cancelled');
-      await this.removeWorktree(floor);
-      await this.git(['worktree', 'add', '--detach', '--force', worktree, ref], floor.dir);
+      void (await this.removeWorktree(floor), await this.git(['worktree', 'add', '--detach', '--force', worktree, ref], floor.dir));
       live.job.commit = (await this.git(['rev-parse', '--short', 'HEAD'], worktree).catch(() => '')) || undefined;
     } catch (err) {
       return this.end(live, 'failed', `Couldn’t make a clean checkout of the default branch: ${(err as Error).message}`);
@@ -322,8 +284,7 @@ export class WikiRunner {
     const note = { startedAt: live.job.startedAt, by: live.job.by, model: model.id, modelName: model.name };
     let child: ChildProcess;
     try {
-      writeFileSync(settings, JSON.stringify(wikiRunSettings(model)));
-      writeFileSync(path.join(this.dataDir(floor), MARKER), JSON.stringify(note));
+      void (writeFileSync(settings, JSON.stringify(wikiRunSettings(model))), writeFileSync(path.join(this.dataDir(floor), MARKER), JSON.stringify(note)));
       child = this.spawn(command, shell ? args.map(cmdArg) : args, {
         cwd: worktree,
         env: { ...env, ...wikiGitBlock(origin, env), FACTORY_API_KEY: key },
@@ -351,8 +312,7 @@ export class WikiRunner {
       }
       if (shown.length) this.lines(live, shown);
     };
-    child.stdout?.on('data', read);
-    child.stderr?.on('data', read);
+    void (child.stdout?.on('data', read), child.stderr?.on('data', read));
     let ended = false;
     const finish = (code: number | null, signal: NodeJS.Signals | null, err?: Error) => {
       if (ended) return;
@@ -365,10 +325,8 @@ export class WikiRunner {
       if (code === 0) return this.end(live, 'done');
       this.end(live, 'failed', [`/wiki didn’t finish: ${signal ? `it was stopped (${signal})` : `it exited with ${code}`}.`, ...live.tail.slice(-WIKI_JOB_ERROR_LINES)].join('\n'));
     };
-    child.on('error', (err) => finish(null, null, err));
-    child.on('close', (code, signal) => finish(code, signal));
+    void (child.on('error', (err) => finish(null, null, err)), child.on('close', (code, signal) => finish(code, signal)));
   }
-
   private async defaultRef(dir: string): Promise<string> {
     const head = await this.git(['rev-parse', '--abbrev-ref', 'origin/HEAD'], dir).catch(() => '');
     if (head && head !== 'origin/HEAD') return head;
@@ -382,32 +340,22 @@ export class WikiRunner {
         return ref;
     throw new Error('origin has no default branch the office can find (origin/HEAD, main or master)');
   }
-
   private async removeWorktree(floor: WikiFloorDef) {
     const worktree = path.join(this.dataDir(floor), WIKI_WORKTREE);
-    await this.git(['worktree', 'remove', '--force', worktree], floor.dir).catch(() => undefined);
-    rmSync(worktree, { recursive: true, force: true });
+    void (await this.git(['worktree', 'remove', '--force', worktree], floor.dir).catch(() => undefined), rmSync(worktree, { recursive: true, force: true }));
     await this.git(['worktree', 'prune'], floor.dir).catch(() => undefined);
   }
-
   private lines(live: Live, more: string[]) {
     const add = more.filter((l, i) => l !== (i ? more[i - 1] : live.job.lines.at(-1)));
     if (!add.length) return;
-    live.tail = [...live.tail, ...add].slice(-WIKI_JOB_ERROR_LINES);
-    live.job = { ...live.job, lines: [...live.job.lines, ...add].slice(-WIKI_JOB_LINES) };
-    this.opts.onChange(live.floor.id, 'lines');
+    void ((live.tail = [...live.tail, ...add].slice(-WIKI_JOB_ERROR_LINES)), (live.job = { ...live.job, lines: [...live.job.lines, ...add].slice(-WIKI_JOB_LINES) }), this.opts.onChange(live.floor.id, 'lines'));
   }
-
   private end(live: Live, state: 'done' | 'failed' | 'cancelled', error?: string) {
     if (this.live.get(live.floor.id) !== live || live.abandoned) return;
     const lines = state === 'cancelled' ? [...live.job.lines, 'Stopped.'] : state === 'done' ? [...live.job.lines, 'Done: the wiki is uploaded.'] : live.job.lines;
-    live.job = { ...live.job, state, endedAt: this.now(), lines: lines.slice(-WIKI_JOB_LINES), ...(error ? { error } : {}) };
-    live.child = undefined;
+    void ((live.job = { ...live.job, state, endedAt: this.now(), lines: lines.slice(-WIKI_JOB_LINES), ...(error ? { error } : {}) }), (live.child = undefined));
     if (state === 'done') this.rememberModel(live);
-    rmSync(path.join(this.dataDir(live.floor), MARKER), { force: true });
-    rmSync(path.join(this.dataDir(live.floor), SETTINGS), { force: true });
-    void this.removeWorktree(live.floor);
-    this.opts.onChange(live.floor.id, 'state');
-    this.opts.onEnd?.(live.floor.id, live.job);
+    void (rmSync(path.join(this.dataDir(live.floor), MARKER), { force: true }), rmSync(path.join(this.dataDir(live.floor), SETTINGS), { force: true }), void this.removeWorktree(live.floor));
+    void (this.opts.onChange(live.floor.id, 'state'), this.opts.onEnd?.(live.floor.id, live.job));
   }
 }

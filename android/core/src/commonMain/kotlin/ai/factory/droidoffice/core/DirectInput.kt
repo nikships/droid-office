@@ -1,8 +1,6 @@
 package ai.factory.droidoffice.core
-
 class DirectInput {
     var composing: String = ""; private set
-
     fun compose(text: String): String {
         val next = text.replace("\r\n", "\n").replace('\n', '\r')
         val before = CodePoints.of(composing); val after = CodePoints.of(next)
@@ -10,10 +8,8 @@ class DirectInput {
         composing = next
         return Keys.BACKSPACE.repeat(before.size - common) + next.substring(CodePoints.offset(next, 0, common))
     }
-
     fun commit(text: String): String = compose(text).also { finish() }
     fun finish() { composing = "" }
-
     fun delete(before: Int, after: Int, codePoints: Boolean = false): String {
         if (before < 0 || after < 0) return ""
         val units = if (codePoints) composing.length - CodePoints.offset(composing, composing.length, -minOf(before, CodePoints.count(composing, 0, composing.length)))

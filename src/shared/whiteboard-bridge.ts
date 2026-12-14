@@ -1,18 +1,14 @@
 import type { ActionPing, Anchor, Author, Json, Op, Point, StateObject } from './whiteboard.js';
-
 export const BRIDGE_CHANNEL = 'droid-office-whiteboard';
-// Never allow-same-origin; card routes mirror these flags in CSP.
 export const CARD_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 export const CARD_ALLOW = 'clipboard-write *; fullscreen *';
 export const CARD_FRAME = { sandbox: CARD_SANDBOX, allow: CARD_ALLOW, referrerpolicy: 'no-referrer' } as const;
 export const MAX_FOCUS_VALUE = 100_000;
-
 export type BridgeMode = 'use' | 'markup';
 export type BridgeCard = { id: string; title: string; author: Author };
 export type StateWrite = { op: 'set'; path: string[]; value: Json } | { op: 'merge'; path: string[]; value: StateObject } | { op: 'del'; path: string[] };
 export type FocusedField = { key?: string; index?: number; selector?: string; start?: number; end?: number; direction?: 'forward' | 'backward' | 'none'; value?: string; composing?: boolean };
 export type FrameColorScheme = 'dark' | 'light' | 'normal';
-
 export type HostMsg =
   | { type: 'init'; card: BridgeCard; state: StateObject; rendering: boolean; mode: BridgeMode; width: number }
   | { type: 'state'; state: StateObject; changes?: { path: string[]; author: Author }[] }
@@ -24,7 +20,6 @@ export type HostMsg =
   | { type: 'focus'; field: FocusedField }
   | { type: 'buttons'; to: string | null; reason?: string }
   | { type: 'seekMedia'; seconds: number };
-
 export type FrameMsg =
   | { type: 'ready'; version: number }
   | { type: 'colorScheme'; scheme: FrameColorScheme }
@@ -40,11 +35,9 @@ export type FrameMsg =
   | { type: 'pan'; phase: 'start' | 'move' | 'end'; point: Point }
   | { type: 'focus'; field: FocusedField | null }
   | { type: 'escape' };
-
 export type Wrapped<T> = T & { channel: typeof BRIDGE_CHANNEL; nonce: string };
 export const wrap = <T extends HostMsg | FrameMsg>(msg: T, nonce: string): Wrapped<T> => ({ ...msg, channel: BRIDGE_CHANNEL, nonce });
 export const nonceFromHash = (hash: string): string | undefined => /(?:^#|&)wb=([A-Za-z0-9_-]{16,128})(?:&|$)/.exec(hash)?.[1];
-
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isReq = (v: unknown): v is number => Number.isSafeInteger(v);
@@ -53,7 +46,6 @@ const isPath = (v: unknown): v is string[] => Array.isArray(v) && v.every((k) =>
 const isPoint = (v: unknown): v is Point => isObj(v) && isNum(v.x) && isNum(v.y);
 const isAnchor = (v: unknown): v is Anchor => isObj(v) && isPoint(v.point) && (v.kind === 'point' || (v.kind === 'element' && isPoint(v.offset) && (typeof v.wbId === 'string' || typeof v.selector === 'string')));
 const onBridge = (data: unknown, nonce: string) => isObj(data) && data.channel === BRIDGE_CHANNEL && typeof data.nonce === 'string' && nonce !== '' && data.nonce === nonce;
-
 export function parseHostMsg(data: unknown, nonce: string): HostMsg | undefined {
   if (!onBridge(data, nonce)) return undefined;
   const d = data as Record<string, any>;
@@ -91,7 +83,6 @@ export function parseHostMsg(data: unknown, nonce: string): HostMsg | undefined 
       return undefined;
   }
 }
-
 export function parseFrameMsg(data: unknown, nonce: string): FrameMsg | undefined {
   if (!onBridge(data, nonce)) return undefined;
   const d = data as Record<string, any>;
@@ -146,11 +137,9 @@ export function parseFrameMsg(data: unknown, nonce: string): FrameMsg | undefine
       return undefined;
   }
 }
-
 export const writeOp = (card: string, write: StateWrite): Op =>
   write.op === 'del' ? { op: 'state.del', card, path: write.path } : write.op === 'merge' ? { op: 'state.merge', card, path: write.path, value: write.value } : { op: 'state.set', card, path: write.path, value: write.value };
 export const actionOp = (card: string, name: string, data?: Json, ping?: ActionPing): Op => ({ op: 'state.action', card, name, ...(data === undefined ? {} : { data }), ...(ping === undefined ? {} : { ping }) });
-
 function focusedField(v: unknown): FocusedField | undefined {
   if (!isObj(v)) return undefined;
   const str = (s: unknown, max: number) => typeof s === 'string' && s !== '' && s.length <= max;

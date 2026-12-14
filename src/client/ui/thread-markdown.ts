@@ -10,18 +10,14 @@ import { extractJsonRenderBlocks, renderJsonWidget, scanMarkdownOutsideCode, uni
 import { windowHeader } from './kit';
 import { type MdIconName, mdIcon, wireIconCopy } from './thread-md-icons';
 import { openImageLightbox } from './thread-md-lightbox';
-
 export { codePathRef, parseWorkspacePathRefs, type WorkspacePathMatch, type WorkspacePathRef } from '../../shared/path-links';
 export { type LightboxImage, openImageLightbox } from './thread-md-lightbox';
-
 export const CODE_COLLAPSE_LINES = 10;
 export const QUOTABLE_ATTR = 'data-response-message-id';
-
 const md = new Marked({ gfm: true, breaks: true });
 const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'textarea', 'script', 'iframe', 'object', 'embed'];
 const FORBIDDEN_ATTR = ['style'];
 let purify: ReturnType<typeof DOMPurify> | undefined;
-
 function getPurify() {
   if (!purify) {
     purify = DOMPurify(window);
@@ -29,24 +25,19 @@ function getPurify() {
       if (node.tagName === 'A') {
         if (!(node.getAttribute('href') ?? '').toLowerCase().startsWith('mailto:')) node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer');
-      } else if (node.tagName === 'IMG') {
-        node.setAttribute('loading', 'lazy');
-        node.setAttribute('referrerpolicy', 'no-referrer');
-      } else if (node.tagName === 'INPUT') node.setAttribute('disabled', '');
+      } else if (node.tagName === 'IMG') void (node.setAttribute('loading', 'lazy'), node.setAttribute('referrerpolicy', 'no-referrer'));
+      else if (node.tagName === 'INPUT') node.setAttribute('disabled', '');
     });
   }
   return purify;
 }
-
 const sanitize = (html: string, mathMl = false): DocumentFragment =>
   getPurify().sanitize(html, { RETURN_DOM_FRAGMENT: true, ...(mathMl ? { USE_PROFILES: { html: true, mathMl: true } } : {}), FORBID_TAGS: FORBIDDEN_TAGS, FORBID_ATTR: FORBIDDEN_ATTR }) ?? document.createDocumentFragment();
-
 export const codeBlockLabel = (lang: string | undefined) => {
   const l = (lang ?? '').trim();
   return l && l.toLowerCase() !== 'plaintext' ? l : 'code';
 };
 export const codeBlockCollapses = (code: string) => code.split('\n').length > CODE_COLLAPSE_LINES;
-
 export function renderMdCodeBlock(code: string, lang?: string): HTMLElement {
   const label = codeBlockLabel(lang);
   const copy = h('button.wt-md-code-copy', { type: 'button' });
@@ -58,16 +49,12 @@ export function renderMdCodeBlock(code: string, lang?: string): HTMLElement {
     const toggle = h('button.wt-md-code-more', { type: 'button', 'aria-expanded': 'false' }, 'Show more');
     toggle.onclick = () => {
       const open = body.classList.contains('collapsed');
-      body.classList.toggle('collapsed', !open);
-      body.classList.toggle('expanded', open);
-      toggle.textContent = open ? 'Show less' : 'Show more';
-      toggle.setAttribute('aria-expanded', String(open));
+      void (body.classList.toggle('collapsed', !open), body.classList.toggle('expanded', open), (toggle.textContent = open ? 'Show less' : 'Show more'), toggle.setAttribute('aria-expanded', String(open)));
     };
     block.append(h('div.wt-md-code-foot', { 'data-testid': 'code-block-footer' }, toggle));
   }
   return block;
 }
-
 export function quoteAsMarkdown(text: string): string {
   const lines = text
     .replace(/\r\n?/g, '\n')
@@ -78,13 +65,11 @@ export function quoteAsMarkdown(text: string): string {
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   return lines.length ? `${lines.map((l) => (l ? `> ${l}` : '>')).join('\n')}\n\n` : '';
 }
-
 export function quotePillPosition(rect: { top: number; bottom: number; left: number; width: number }, halfWidth: number, viewport: { width: number; height: number }) {
   const above = rect.top - 34 >= 8;
   const min = 8 + halfWidth;
   return { top: above ? rect.top - 8 : Math.min(rect.bottom + 8, viewport.height - 34), left: Math.min(Math.max(rect.left + rect.width / 2, min), viewport.width - min), above };
 }
-
 function selectedQuote(container: HTMLElement): { text: string; rect: DOMRect } | undefined {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || sel.rangeCount !== 1) return;
@@ -106,20 +91,13 @@ function selectedQuote(container: HTMLElement): { text: string; rect: DOMRect } 
   }
   return parts.length ? { text: parts.join('\n\n'), rect: range.getBoundingClientRect() } : undefined;
 }
-
 export function attachQuoteReply(container: HTMLElement, onQuote: (quote: string, text: string) => void, enabled: () => boolean = () => true): () => void {
   const button = h('button.wt-quote-btn', { type: 'button' }, mdIcon('textQuote', 14), h('span', {}, 'Add to chat'));
   const pill = h('div.wt-quote-pill', { role: 'toolbar', 'aria-label': 'Selection actions' }, button);
   let current: string | undefined;
   let dragging = false;
   let releaseEsc: (() => void) | undefined;
-
-  const hide = () => {
-    current = undefined;
-    pill.remove();
-    releaseEsc?.();
-    releaseEsc = undefined;
-  };
+  const hide = () => void ((current = undefined), pill.remove(), releaseEsc?.(), (releaseEsc = undefined));
   const place = () => {
     if (!enabled()) return hide();
     const hit = selectedQuote(container);
@@ -128,24 +106,19 @@ export function attachQuoteReply(container: HTMLElement, onQuote: (quote: string
     if (!pill.isConnected) document.body.append(pill);
     releaseEsc ??= claimEscape(container, () => (pill.isConnected ? (hide(), true) : false));
     const pos = quotePillPosition(hit.rect, (pill.offsetWidth || 112) / 2, { width: innerWidth, height: innerHeight });
-    Object.assign(pill.style, { top: `${pos.top}px`, left: `${pos.left}px` });
-    pill.classList.toggle('above', pos.above);
+    void (Object.assign(pill.style, { top: `${pos.top}px`, left: `${pos.left}px` }), pill.classList.toggle('above', pos.above));
   };
-  pill.onmousedown = (e) => e.preventDefault();
-  button.onclick = () => {
+  void ((pill.onmousedown = (e) => e.preventDefault()),
+  (button.onclick = () => {
     const text = current;
-    hide();
-    window.getSelection()?.removeAllRanges();
+    void (hide(), window.getSelection()?.removeAllRanges());
     if (text) onQuote(quoteAsMarkdown(text), text);
-  };
+  }));
   const onDown = (e: PointerEvent) => {
     if (!pill.contains(e.target as Node)) dragging = e.button === 0;
   };
   const onUp = () => {
-    if (dragging) {
-      dragging = false;
-      place();
-    }
+    if (dragging) void ((dragging = false), place());
   };
   const onSelection = () => {
     if (dragging || pill.contains(document.activeElement)) return;
@@ -169,34 +142,27 @@ export function attachQuoteReply(container: HTMLElement, onQuote: (quote: string
     ['scroll', onMove, true],
   ];
   for (const [ev, fn, cap] of docEvs) document.addEventListener(ev, fn, cap);
-  window.addEventListener('resize', onMove);
-  return () => {
-    hide();
-    for (const [ev, fn, cap] of docEvs) document.removeEventListener(ev, fn, cap);
-    window.removeEventListener('resize', onMove);
-  };
+  return (
+    window.addEventListener('resize', onMove),
+    () => {
+      hide();
+      for (const [ev, fn, cap] of docEvs) document.removeEventListener(ev, fn, cap);
+      window.removeEventListener('resize', onMove);
+    }
+  );
 }
-
-export interface MathSegment {
-  placeholder: string;
-  tex: string;
-  raw: string;
-  display: boolean;
-}
+export type MathSegment = { placeholder: string; tex: string; raw: string; display: boolean };
 const PLAIN_NUM_RE = /^[+-]?\d+(?:[.,]\d+)*(?:[kKmMbB%])?$/;
 const ALNUM_RE = /[A-Za-z0-9]/;
 const URL_START_RE = /^(?:https?:\/\/|mailto:)[^\s<>()]+/i;
 const HTML_TAG_RE = /^<(?:[A-Za-z][A-Za-z0-9:-]*(?:\s[^>\n]*)?|\/[A-Za-z][A-Za-z0-9:-]*\s*|!--[\s\S]*?--)>/;
-
 function findMathClose(src: string, from: number, end: number, dbl: boolean): number {
-  for (let i = from; i < (dbl ? end - 1 : end); i++) {
+  for (let i = from; i < (dbl ? end - 1 : end); i++)
     if (src[i] === '\\') i++;
     else if (!dbl && src[i] === '`') return -1;
     else if (src[i] === '$' && (!dbl || src[i + 1] === '$')) return i;
-  }
   return -1;
 }
-
 export function extractMathSegments(src: string): { textWithPlaceholders: string; segments: MathSegment[] } {
   if (!src.includes('$')) return { textWithPlaceholders: src, segments: [] };
   const prefix = uniquePrefix(src, 'WTMATHSEG');
@@ -238,15 +204,13 @@ export function extractMathSegments(src: string): { textWithPlaceholders: string
       const inner = closeIdx >= i + 2 ? src.slice(i + 1, closeIdx) : '';
       if (inner && !/\s/.test(src[closeIdx - 1]) && after !== '$' && (!after || !ALNUM_RE.test(after)) && !PLAIN_NUM_RE.test(inner)) {
         const placeholder = `${prefix}${segments.length}END`;
-        segments.push({ placeholder, tex: inner, raw: src.slice(i, closeIdx + 1), display: false });
-        return { next: closeIdx + 1, emit: placeholder };
+        return segments.push({ placeholder, tex: inner, raw: src.slice(i, closeIdx + 1), display: false }), { next: closeIdx + 1, emit: placeholder };
       }
     }
     return null;
   });
   return { textWithPlaceholders, segments };
 }
-
 export function renderMathToMathMl(tex: string, displayMode: boolean): string | null {
   if (!tex.trim()) return null;
   try {
@@ -256,10 +220,8 @@ export function renderMathToMathMl(tex: string, displayMode: boolean): string | 
     return null;
   }
 }
-
 const FILE_HREF = '#wt-file=';
 const ALERTS: Record<string, [string, MdIconName]> = { NOTE: ['Note', 'info'], TIP: ['Tip', 'sparkles'], IMPORTANT: ['Important', 'messageSquare'], WARNING: ['Warning', 'triangleAlert'], CAUTION: ['Caution', 'circleAlert'] };
-
 function wireFileLink(el: HTMLElement, label: string, ref: WorkspacePathRef, onOpenPath: (ref: WorkspacePathRef) => void): void {
   const link = el.closest('a');
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
@@ -269,26 +231,23 @@ function wireFileLink(el: HTMLElement, label: string, ref: WorkspacePathRef, onO
   if (ref.line !== undefined) el.dataset.line = String(ref.line);
   if (ref.endLine !== undefined) el.dataset.endLine = String(ref.endLine);
   const open = (e: Event) => (e.preventDefault(), e.stopPropagation(), onOpenPath({ ...ref }));
-  el.onclick = (e) => {
+  void ((el.onclick = (e) => {
     if (!(link && el !== link && (mac ? e.metaKey : e.ctrlKey))) open(e);
-  };
-  el.onkeydown = (e) => {
+  }),
+  (el.onkeydown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') open(e);
-  };
+  }));
 }
-
 function fileLinkHref(href: string): string | null {
-  if (/^file:\/\//i.test(href)) {
+  if (/^file:\/\//i.test(href))
     try {
       const u = new URL(href);
       return !u.hostname || u.hostname === 'localhost' ? `${FILE_HREF}${encodeURIComponent(decodeURIComponent(u.pathname))}` : null;
     } catch {
       return null;
     }
-  }
   return /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#') || href.startsWith('//') || !codePathRef(href) ? null : `${FILE_HREF}${encodeURIComponent(href)}`;
 }
-
 export function tableToMarkdown(table: HTMLTableElement): string {
   const rows = [...table.rows].map((r) => [...r.cells].map((c) => (c.textContent ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()));
   if (!rows.length) return '';
@@ -296,7 +255,6 @@ export function tableToMarkdown(table: HTMLTableElement): string {
   const line = (cells: string[]) => `| ${Array.from({ length: w }, (_, i) => cells[i] ?? '').join(' | ')} |`;
   return [line(rows[0]), `| ${Array.from({ length: w }, () => '---').join(' | ')} |`, ...rows.slice(1).map(line)].join('\n');
 }
-
 export function fenceClosed(raw: string): boolean {
   const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
   if (!open) return true;
@@ -304,7 +262,6 @@ export function fenceClosed(raw: string): boolean {
   const last = lines.length >= 2 ? lines[lines.length - 1].trim() : '';
   return last.length >= open[1].length && [...last].every((c) => c === open[1][0]);
 }
-
 function hydratePlaceholders<T extends { placeholder: string }>(
   root: HTMLElement,
   items: readonly T[],
@@ -332,10 +289,7 @@ function hydratePlaceholders<T extends { placeholder: string }>(
       let best: T | undefined;
       for (const x of items) {
         const idx = rem.indexOf(x.placeholder);
-        if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
-          bestIdx = idx;
-          best = x;
-        }
+        if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) void ((bestIdx = idx), (best = x));
       }
       if (bestIdx === -1 || !best) {
         frag.append(rem);
@@ -344,13 +298,11 @@ function hydratePlaceholders<T extends { placeholder: string }>(
       if (bestIdx > 0) frag.append(rem.slice(0, bestIdx));
       const node = render(best);
       if (node !== null) frag.append(node);
-      rem = rem.slice(bestIdx + best.placeholder.length);
-      changed = true;
+      void ((rem = rem.slice(bestIdx + best.placeholder.length)), (changed = true));
     }
     if (changed) t.replaceWith(frag);
   }
 }
-
 function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boolean[] }, richBlocks: boolean, streaming: boolean, onOpenPath?: (ref: WorkspacePathRef) => void): void {
   const pres = [...root.querySelectorAll('pre')].filter((p) => !p.closest('.wt-md-code, .jr-root, .wt-mermaid-host'));
   pres.forEach((pre, i) => {
@@ -379,17 +331,13 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
     const first = p.firstChild;
     if (first?.nodeType === Node.TEXT_NODE) {
       const rest = (first.textContent ?? '').replace(/^\s*\[![A-Za-z]+\][ \t]*/, '');
-      if (rest.trim() && (!first.nextSibling || first.nextSibling.nodeName === 'BR')) {
-        title = rest.trim();
-        first.remove();
-      } else first.textContent = rest;
+      if (rest.trim() && (!first.nextSibling || first.nextSibling.nodeName === 'BR')) void ((title = rest.trim()), first.remove());
+      else first.textContent = rest;
     }
     if (p.firstChild?.nodeName === 'BR') p.firstChild.remove();
     if (!p.textContent?.trim() && !p.querySelector('img')) p.remove();
     const [label, icon] = ALERTS[kind];
-    q.classList.add('wt-md-alert', `wt-md-alert-${kind.toLowerCase()}`);
-    q.dataset.markdownAlert = kind.toLowerCase();
-    q.prepend(h('div.wt-md-alert-title', {}, mdIcon(icon, 16), h('span', {}, title || label)));
+    void (q.classList.add('wt-md-alert', `wt-md-alert-${kind.toLowerCase()}`), (q.dataset.markdownAlert = kind.toLowerCase()), q.prepend(h('div.wt-md-alert-title', {}, mdIcon(icon, 16), h('span', {}, title || label))));
   }
   const tables = [...root.querySelectorAll('table')].filter((t) => !t.closest('.jr-root, .wt-md-table'));
   tables.forEach((table, i) => {
@@ -429,8 +377,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       { once: true },
     );
     if (img.closest('a')) continue;
-    img.classList.add('wt-md-img');
-    Object.entries({ tabindex: '0', role: 'button', title: 'Full size preview' }).forEach(([k, v]) => img.setAttribute(k, v));
+    void (img.classList.add('wt-md-img'), Object.entries({ tabindex: '0', role: 'button', title: 'Full size preview' }).forEach(([k, v]) => img.setAttribute(k, v)));
     const open = () => {
       const all = [...root.querySelectorAll<HTMLImageElement>('img.wt-md-img')];
       openImageLightbox(
@@ -438,10 +385,10 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
         Math.max(all.indexOf(img), 0),
       );
     };
-    img.onclick = open;
-    img.onkeydown = (e) => {
+    void ((img.onclick = open),
+    (img.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') return void (e.preventDefault(), open());
-    };
+    }));
   }
   for (const a of [...root.querySelectorAll<HTMLAnchorElement>('a[href]')]) {
     const href = a.getAttribute('href') ?? '';
@@ -453,27 +400,16 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       a.replaceWith(h('span', {}, ...a.childNodes));
       continue;
     }
-    a.removeAttribute('target');
-    a.setAttribute('href', '#');
-    wireFileLink(a, a.textContent?.trim() || ref.path, ref, onOpenPath);
-    a.classList.add('wt-file-anchor');
+    void (a.removeAttribute('target'), a.setAttribute('href', '#'), wireFileLink(a, a.textContent?.trim() || ref.path, ref, onOpenPath), a.classList.add('wt-file-anchor'));
   }
-  if (onOpenPath) {
+  if (onOpenPath)
     for (const code of [...root.querySelectorAll('code')]) {
       if (code.closest('pre, .wt-md-code, .jr-root') || code.childElementCount > 0) continue;
       const ref = codePathRef(code.textContent ?? '');
       if (ref) wireFileLink(code, (code.textContent ?? '').trim(), ref, onOpenPath);
     }
-  }
 }
-
-export interface ThreadMarkdownOptions {
-  onOpenPath?: (ref: WorkspacePathRef) => void;
-  streaming?: boolean;
-  imageUrl?: (path: string) => string;
-  key?: string;
-}
-
+export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => void; streaming?: boolean; imageUrl?: (path: string) => string; key?: string };
 function lex(src: string, imageUrl?: (path: string) => string) {
   const tokens = md.lexer(src);
   const tables: string[] = [];
@@ -490,9 +426,7 @@ function lex(src: string, imageUrl?: (path: string) => string) {
   });
   return { html: md.parser(tokens), tables, fences };
 }
-
 const cellCount = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').length;
-
 export function trimProvisionalTable(src: string): string {
   if (src.endsWith('\n')) return src;
   const lines = src.split('\n');
@@ -500,12 +434,9 @@ export function trimProvisionalTable(src: string): string {
   if (!/^\s*\|/.test(last)) return src;
   let start = lines.length - 1;
   while (start > 0 && /^\s*\|/.test(lines[start - 1])) start--;
-  if (lines.length - 1 - start < 2 || (/\|\s*$/.test(last) && cellCount(last) === cellCount(lines[start]))) return src;
-  return lines.slice(0, -1).join('\n');
+  return lines.length - 1 - start < 2 || (/\|\s*$/.test(last) && cellCount(last) === cellCount(lines[start])) ? src : lines.slice(0, -1).join('\n');
 }
-
 const renderedBlocks = new Map<string, number>();
-
 export function revealReplyBlocks(body: HTMLElement, onReveal: () => void) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const pending = [...body.children].slice(1);
@@ -522,7 +453,6 @@ export function revealReplyBlocks(body: HTMLElement, onReveal: () => void) {
     );
   }
 }
-
 export function threadMarkdown(src: string, opts?: ThreadMarkdownOptions): HTMLElement {
   const root = h('div.md.wt-md', opts?.key ? { [QUOTABLE_ATTR]: opts.key } : {});
   if (!src.trim()) return root;
@@ -531,7 +461,6 @@ export function threadMarkdown(src: string, opts?: ThreadMarkdownOptions): HTMLE
   const { textWithPlaceholders: prepared, segments: mathSegments } = extractMathSegments(noWidgets);
   const lexed = lex(prepared, opts?.imageUrl);
   root.append(sanitize(lexed.html));
-
   hydratePlaceholders(
     root,
     jsonBlocks,
@@ -547,40 +476,32 @@ export function threadMarkdown(src: string, opts?: ThreadMarkdownOptions): HTMLE
       const mml = renderMathToMathMl(seg.tex, seg.display);
       if (!mml) return seg.raw;
       const wrap = h(seg.display ? 'span.wt-math.wt-math-display' : 'span.wt-math.wt-math-inline');
-      wrap.append(sanitize(mml, true));
-      return wrap.querySelector('math') ? wrap : seg.raw;
+      return wrap.append(sanitize(mml, true)), wrap.querySelector('math') ? wrap : seg.raw;
     },
     (node, _, p) => {
       if (!(node instanceof Element) || !node.classList.contains('wt-math-display')) return false;
       const block = h('div.wt-math.wt-math-block');
-      block.append(...node.childNodes);
-      p.replaceWith(block);
-      return true;
+      return block.append(...node.childNodes), p.replaceWith(block), true;
     },
   );
   lexed.tables = lexed.tables.map((t) => mathSegments.reduce((s, seg) => (s.includes(seg.placeholder) ? s.split(seg.placeholder).join(seg.raw) : s), t));
   postProcess(root, lexed, true, streaming, opts?.onOpenPath);
-  if (opts?.key) {
+  if (opts?.key)
     if (!opts.streaming) renderedBlocks.delete(opts.key);
     else {
       const before = renderedBlocks.get(opts.key);
       if (before !== undefined) for (let i = before; i < root.children.length; i++) root.children[i].setAttribute('data-entering', '');
-      renderedBlocks.delete(opts.key);
-      renderedBlocks.set(opts.key, Math.max(before ?? 0, root.children.length));
+      void (renderedBlocks.delete(opts.key), renderedBlocks.set(opts.key, Math.max(before ?? 0, root.children.length)));
       if (renderedBlocks.size > 64) {
         const oldest = renderedBlocks.keys().next().value;
         if (oldest !== undefined) renderedBlocks.delete(oldest);
       }
     }
-  }
   return root;
 }
-
 export function threadUserMarkdown(src: string): HTMLElement {
   const root = h('div.md.wt-md.wt-user-md');
   if (!src.trim()) return root;
   const lexed = lex(src);
-  root.append(sanitize(lexed.html));
-  postProcess(root, lexed, false, false);
-  return root;
+  return root.append(sanitize(lexed.html)), postProcess(root, lexed, false, false), root;
 }

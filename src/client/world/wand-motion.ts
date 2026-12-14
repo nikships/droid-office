@@ -1,5 +1,4 @@
 import { cu, type Key, MotionBase, type MoveSpec, tr } from './gun-motion';
-
 export const WAND_SPELLS = [
   { id: 'lumos', emoji: '💡', label: 'Lumos' },
   { id: 'leviosa', emoji: '🪶', label: 'Swish and flick' },
@@ -7,14 +6,12 @@ export const WAND_SPELLS = [
   { id: 'ship', emoji: '🎉', label: 'Ship it' },
   { id: 'build', emoji: '🔨', label: 'Run the build' },
 ] as const;
-
 export type WandSpellId = (typeof WAND_SPELLS)[number]['id'];
 type WandMoveId = 'draw' | 'holster' | 'cast' | 'super' | WandSpellId;
 export type WandCue = 'draw' | 'holster' | 'whoosh' | 'boot' | 'ready' | 'charge' | 'release' | 'superRelease' | 'lumos' | 'swish' | 'flick' | 'spark' | 'party' | 'confetti' | 'tick' | 'done';
 const WAND_CHANNELS = ['out', 'x', 'y', 'z', 'pitch', 'yaw', 'roll', 'twirl', 'spin', 'glow', 'charge', 'trail'] as const;
 type WandChannel = (typeof WAND_CHANNELS)[number];
 export type WandPose = Record<WandChannel, number>;
-
 const TAU = Math.PI * 2;
 const RELEASE_AT = 0.11;
 const SUPER_RELEASE_AT = 0.08;
@@ -27,7 +24,6 @@ const circle = (from: number, to: number, turns: number, r: number, c: number, f
   const n = Math.round((to - from) / 0.025);
   return Array.from({ length: n + 1 }, (_, i) => [from + ((to - from) * i) / n, c + r * f((i / n) * turns * TAU), 'linear'] as const);
 };
-
 const WAND_MOVES: Record<WandMoveId, MoveSpec<WandChannel, WandCue>> = {
   draw: {
     seconds: 0.72,
@@ -44,11 +40,7 @@ const WAND_MOVES: Record<WandMoveId, MoveSpec<WandChannel, WandCue>> = {
     },
     cues: cu(0, 'draw', 0.1, 'whoosh', 0.2, 'boot', 0.5, 'ready'),
   },
-  holster: {
-    seconds: 0.45,
-    tracks: { out: tr(0, 1, 0.12, 1, 0.45, 0, 'in'), pitch: tr(0, 0, 0.1, 0.12, 0.45, -0.7), roll: tr(0, 0, 0.45, 0.4) },
-    cues: cu(0, 'holster'),
-  },
+  holster: { seconds: 0.45, tracks: { out: tr(0, 1, 0.12, 1, 0.45, 0, 'in'), pitch: tr(0, 0, 0.1, 0.12, 0.45, -0.7), roll: tr(0, 0, 0.45, 0.4) }, cues: cu(0, 'holster') },
   cast: {
     seconds: 0.46,
     tracks: {
@@ -150,24 +142,19 @@ const WAND_MOVES: Record<WandMoveId, MoveSpec<WandChannel, WandCue>> = {
     cues: [[0, 'whoosh'], ...BUILD_TICKS, [1.78, 'done'], [2.05, 'whoosh']],
   },
 };
-
 const CAST_BLEND = 0.05;
 const CAST_RECOVER: MoveSpec<WandChannel, WandCue> = { seconds: CAST_BLEND, tracks: {}, cues: [] };
-
 export class WandMotion extends MotionBase<WandChannel, WandCue, WandMoveId> {
   constructor() {
     super(WAND_CHANNELS, WAND_MOVES, { twirl: TAU }, 0.1);
   }
   spell(id: WandSpellId): boolean {
-    if (!this.wanted) return false;
-    this.start(id, WAND_MOVES[id]);
-    return true;
+    return !this.wanted ? false : (this.start(id, WAND_MOVES[id]), true);
   }
   cast(superShot = false): boolean {
     if (!this.wanted) return false;
     const id = superShot ? 'super' : 'cast';
-    this.start(id, WAND_MOVES[id], CAST_BLEND);
-    return true;
+    return this.start(id, WAND_MOVES[id], CAST_BLEND), true;
   }
   charge(amount: number) {
     if (!this.wanted) return;
@@ -183,14 +170,7 @@ export class WandMotion extends MotionBase<WandChannel, WandCue, WandMoveId> {
     const { cues, pose } = this.step(dt);
     if (pose && this.charging !== null) {
       const p = this.charging;
-      pose.pitch += 0.42 * p;
-      pose.roll -= 0.3 * p;
-      pose.z += 0.045 * p;
-      pose.y += 0.025 * p;
-      pose.x += 0.015 * p;
-      pose.charge = pose.spin = p;
-      pose.glow = 0.8 * p * p;
-      pose.trail = 0.4 * p;
+      void ((pose.pitch += 0.42 * p), (pose.roll -= 0.3 * p), (pose.z += 0.045 * p), (pose.y += 0.025 * p), (pose.x += 0.015 * p), (pose.charge = pose.spin = p), (pose.glow = 0.8 * p * p), (pose.trail = 0.4 * p));
     }
     return cues;
   }

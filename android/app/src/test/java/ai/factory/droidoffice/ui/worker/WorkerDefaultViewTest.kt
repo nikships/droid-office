@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.WorkerLinkView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class WorkerDefaultViewTest {
     @Test fun threadableLocalDroidDefaultsToThreadView() { val choice = initialWorkerTtyChoice(isShell = false, isSsh = false, draft = null, initialView = null); assertNull(choice); assertFalse(resolveWorkerTty(isShell = false, isSsh = false, isCloud = false, ttyChoice = choice)) }
     @Test fun explicitViewChoiceAndFallbackDraftAreRespected() {

@@ -5,10 +5,8 @@ import { store } from '../state';
 import { h, timeAgo } from './dom';
 import { factoryLimitsPanel } from './factory-limits';
 import { disclosure } from './kit';
-
 const MARK: Record<FactoryCapability['status'], string> = { ok: '✓', denied: '✗', checking: '…', error: '!' };
 const STATUS: Record<FactoryCapability['status'], string> = { ok: 'Yes', denied: 'No', checking: 'Checking', error: 'Unknown' };
-
 function capabilityRow(c: FactoryCapability, label: string) {
   const why = c.status === 'checking' ? 'Checking…' : c.status === 'denied' ? (c.reason ?? 'No access') : c.status === 'error' ? `Couldn’t check: ${c.reason ?? 'no answer'}` : c.reason;
   return h(
@@ -18,7 +16,6 @@ function capabilityRow(c: FactoryCapability, label: string) {
     h('span.factory-mark', { 'aria-label': c.status === 'ok' ? 'Yes' : c.status === 'denied' ? 'No' : c.status }, h('span', { 'aria-hidden': 'true' }, MARK[c.status]), STATUS[c.status]),
   );
 }
-
 export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[] }; dispose: () => void } {
   const keyInput = h('input.input', { type: 'password', placeholder: 'fk-…', 'aria-label': 'Factory API key', spellcheck: 'false', autocomplete: 'new-password' }) as HTMLInputElement;
   const connect = h('button.btn.primary', { type: 'button' }, 'Connect') as HTMLButtonElement;
@@ -34,19 +31,7 @@ export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[]
   const [who, facts, rejected, error] = [h('span.factory-who'), h('span.setting-meta'), h('p.note.bad'), h('p.note.bad', { role: 'alert' })];
   const summary = h('small.stack.tight', {}, who, facts);
   const check = h('button.btn.sm', { type: 'button', onclick: () => refreshFactory() }, 'Check again') as HTMLButtonElement;
-  const replace = h(
-    'button.btn.sm',
-    {
-      type: 'button',
-      onclick: () => {
-        replacing = true;
-        failure = '';
-        paint();
-        keyInput.focus();
-      },
-    },
-    'Replace key',
-  );
+  const replace = h('button.btn.sm', { type: 'button', onclick: () => void ((replacing = true), (failure = ''), paint(), keyInput.focus()) }, 'Replace key');
   const remove = h(
     'button.btn.sm.danger',
     {
@@ -62,19 +47,12 @@ export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[]
   const reach = disclosure('What the key reaches', caps);
   const limits = factoryLimitsPanel();
   let [busy, replacing, failure] = [false, false, ''];
-
   const paint = () => {
     const c = store.factory.connection;
     const editing = !c.connected || replacing;
     for (const el of [summary, rejected, actions, reach]) el.classList.toggle('hidden', editing);
-    form.classList.toggle('hidden', !editing);
-    intro.classList.toggle('hidden', !editing);
-    cancel.classList.toggle('hidden', !c.connected);
-    connect.disabled = busy;
-    connect.textContent = busy ? 'Checking…' : c.connected ? 'Use this key' : 'Connect';
-    keyInput.disabled = busy;
-    error.classList.toggle('hidden', !failure);
-    error.textContent = failure;
+    void (form.classList.toggle('hidden', !editing), intro.classList.toggle('hidden', !editing), cancel.classList.toggle('hidden', !c.connected), (connect.disabled = busy));
+    void ((connect.textContent = busy ? 'Checking…' : c.connected ? 'Use this key' : 'Connect'), (keyInput.disabled = busy), error.classList.toggle('hidden', !failure), (error.textContent = failure));
     if (!c.connected) return;
     const a = c.account;
     who.textContent = a ? `${a.name}${a.email && a.email !== a.name ? ` · ${a.email}` : ''}` : 'Connected to Factory';
@@ -84,48 +62,25 @@ export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[]
     rejected.textContent = c.rejected ? `Key rejected: Factory turned it down (${c.rejected}). The office has stopped reading Factory. Check again, or replace the key.` : '';
     const found = FACTORY_GROUPS.map((g) => c.capabilities.find((x) => x.group === g.id) ?? ({ group: g.id, status: 'checking' } as FactoryCapability));
     caps.replaceChildren(...found.map((cap, i) => capabilityRow(cap, FACTORY_GROUPS[i].label)));
-    reach.meta.textContent = found.some((cap) => cap.status === 'checking') ? 'Checking…' : `${found.filter((cap) => cap.status === 'ok').length} of ${found.length}`;
-    check.disabled = !!c.checking;
+    void ((reach.meta.textContent = found.some((cap) => cap.status === 'checking') ? 'Checking…' : `${found.filter((cap) => cap.status === 'ok').length} of ${found.length}`), (check.disabled = !!c.checking));
     check.textContent = c.checking ? 'Checking…' : 'Check again';
   };
-
   const send = () => {
     const key = keyInput.value.trim();
     if (!key) return keyInput.focus();
-    busy = true;
-    failure = '';
-    net.send({ t: 'factory.connect', key });
-    paint();
+    void ((busy = true), (failure = ''), net.send({ t: 'factory.connect', key }), paint());
   };
-  connect.addEventListener('click', send);
+  void (connect.addEventListener('click', send),
   keyInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') send();
-  });
-  cancel.addEventListener('click', () => {
-    replacing = false;
-    failure = '';
-    keyInput.value = '';
-    paint();
-  });
-
+  }));
+  cancel.addEventListener('click', () => void ((replacing = false), (failure = ''), (keyInput.value = ''), paint()));
   const offSetup = onFactorySetup((msg) => {
-    busy = false;
-    failure = msg.error ?? '';
-    if (msg.ok) {
-      replacing = false;
-      keyInput.value = '';
-    }
+    void ((busy = false), (failure = msg.error ?? ''));
+    if (msg.ok) void ((replacing = false), (keyInput.value = ''));
     paint();
   });
   const [offState, timer] = [store.on('factory', paint), setInterval(paint, 30_000)];
   paint();
-  return {
-    key: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, rejected, actions, reach, limits.element] },
-    dispose: () => {
-      offSetup();
-      offState();
-      clearInterval(timer);
-      limits.dispose();
-    },
-  };
+  return { key: { desc: h('span.stack.tight', {}, intro, summary), below: [form, error, rejected, actions, reach, limits.element] }, dispose: () => void (offSetup(), offState(), clearInterval(timer), limits.dispose()) };
 }

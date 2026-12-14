@@ -1,9 +1,7 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.PageMsg
 import org.junit.Assert.assertEquals
 import org.junit.Test
-
 class TerminalNavigationTest {
     @Test fun snapshotCloseBeforeDrawnDoesNotReissueTheSearch() {
         val nav = TerminalNavigation()

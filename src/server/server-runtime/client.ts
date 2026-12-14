@@ -2,9 +2,8 @@ import type { WebSocket } from 'ws';
 import type { ServerMsg } from '../../shared/protocol.js';
 import type { PhoneSizes } from '../phone-sizes.js';
 import type { GuestGrant } from '../guest-links.js';
-
 export type ToastLevel = Extract<ServerMsg, { t: 'toast' }>['level'];
-export interface Client {
+export type Client = {
   id: string;
   ws: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'ping' | 'terminate'>;
   floor: string | null;
@@ -21,5 +20,5 @@ export interface Client {
   guest?: GuestGrant;
   lastWarning?: string;
   owner?: { refused?: string; unconfirmed?: boolean };
-}
+};
 export type SendTo = (c: Client, msg: ServerMsg) => void;

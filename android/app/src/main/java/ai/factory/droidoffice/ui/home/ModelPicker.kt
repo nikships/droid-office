@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.home
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.*
 import ai.factory.droidoffice.ui.LocalGraph
@@ -26,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-
 private fun ModelOption.pick() = ModelSearch.Model(id, displayName.ifBlank { ai.factory.droidoffice.core.Models.displayName(id) }, custom, legacy, provider, if (custom) null else tokenMultiplier, listOfNotNull(promo, "no images".takeIf { noImages }))
 @Composable private fun Cost(cost: Double?) {
     if (cost == null) return
@@ -84,8 +82,7 @@ private fun ModelOption.pick() = ModelSearch.Model(id, displayName.ifBlank { ai.
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).tagged(Tags.Hire.MODEL_SEARCH), placeholder = { Text("Search models, providers…") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Accent, unfocusedBorderColor = Palette.BorderStrong, cursorColor = Palette.Accent))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("All · ${models.size}", scope.isEmpty(), { scope = "" }, Modifier.tagged(Tags.Hire.modelScope("All")))
-                ModelSearch.scopes(models).forEach { group ->
-                    val brand = ModelBrand.provider(group.name)
+                ModelSearch.scopes(models).forEach { group -> val brand = ModelBrand.provider(group.name)
                     Chip("${group.name} · ${group.count}", scope == group.name, { scope = group.name }, Modifier.tagged(Tags.Hire.modelScope(group.name)), leading = brand?.let { { BrandLogo(it, Modifier.size(15.dp), monoTint = if (scope == group.name) Palette.Bg else Palette.TextSecondary) } })
                 }
             }
@@ -93,8 +90,7 @@ private fun ModelOption.pick() = ModelSearch.Model(id, displayName.ifBlank { ai.
                 sections.forEach { section -> item(key = section.key) {
                         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { ModelBrand.provider(section.label)?.let { BrandLogo(it, Modifier.size(16.dp)) }; Eyebrow("${section.label}${if (section.flat) "" else " · ${section.models.size}"}") }
                     }
-                    items(section.models, key = { "${section.key}:${it.id}" }) { model ->
-                        val on = model.id == selected
+                    items(section.models, key = { "${section.key}:${it.id}" }) { model -> val on = model.id == selected
                         val refusal = Availability.reason(availability[model.id], now)
                         val note = Availability.note(availability[model.id], now)
                         Row(

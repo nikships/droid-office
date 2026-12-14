@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.AppGraph
 import ai.factory.droidoffice.core.Tags
 import ai.factory.droidoffice.ui.theme.Palette
@@ -16,7 +15,6 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.*
 import platform.darwin.*
-
 internal class NotifyPermission {
     var granted by mutableStateOf(false)
     var asked by mutableStateOf(NSUserDefaults.standardUserDefaults.boolForKey("notifications_asked"))

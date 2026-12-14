@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.onboarding
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -21,7 +20,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-
 internal class CameraAccess(val granted: Boolean, val denied: Boolean, val ask: () -> Unit, val settings: () -> Unit, val available: Boolean = true)
 @Composable fun ScanScreen(onBack: () -> Unit, onInvite: (PairingInvite) -> Unit) {
     val access = rememberCameraAccess()

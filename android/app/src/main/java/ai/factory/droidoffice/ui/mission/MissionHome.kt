@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.mission
-
 import ai.factory.droidoffice.R
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.nameOf
@@ -27,7 +26,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 @Composable fun MissionControlSection(mission: MissionControlState?, now: Long, selected: String?, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     if (mission == null || !MissionControl.shown(mission)) return
     var expanded by rememberSaveable { mutableStateOf(true) }

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.ThreadPalette
@@ -11,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.*
-
 @Composable internal fun ThreadRewindDialog(text: String, busy: Boolean, error: String?, files: List<ThreadTurns.RewindFile> = emptyList(), onChoose: (restore: String, files: List<String>) -> Unit, onCancel: () -> Unit) {
     val paths = files.map { it.path }
     var picked by remember { mutableStateOf("conversation") }

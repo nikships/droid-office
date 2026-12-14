@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.components
-
 import ai.factory.droidoffice.ui.theme.*
 import ai.factory.droidoffice.ui.theme.artwork.Artwork
 import androidx.compose.animation.*
@@ -24,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
-
 @Immutable data class EffortSliderOption(val wire: String?, val label: String, val tagKey: String = wire ?: "default")
 @Immutable private data class SliderColors(val cardBrush: Brush, val cardBorder: Color, val trackBg: Color, val trackBorder: Color, val fillColors: List<Color>, val glow: Color, val dotInactive: Color, val dotActive: Color, val monoReadout: Boolean = false)
 private fun c(v: Long) = Color(v)
@@ -93,8 +91,7 @@ private fun sliderColors(artwork: Artwork?): SliderColors = when (artwork?.id) {
                     val s = thumbStretch.value
                     scale(s, 2f - s, center) { drawCircle(Color(0x45000000), thumbR + 1.dp.toPx(), center.copy(y = center.y + 1.dp.toPx())); drawCircle(Color.White, thumbR, center) }
                 }
-                options.forEachIndexed { idx, opt ->
-                    val p = if (options.size > 1) idx.toFloat() / (options.size - 1) else 0f
+                options.forEachIndexed { idx, opt -> val p = if (options.size > 1) idx.toFloat() / (options.size - 1) else 0f
                     Box(Modifier.offset { IntOffset((radiusPx + usablePx * p - hitboxPx / 2f).roundToInt(), 0) }.width(26.dp).fillMaxHeight().semantics { contentDescription = opt.label }.selectable(idx == selectedIndex, role = Role.RadioButton) { selectStop(idx, tapped = true) }.tagged(tagFor(opt.tagKey)))
                 }
             }

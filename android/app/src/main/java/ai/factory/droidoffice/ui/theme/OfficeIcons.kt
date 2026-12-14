@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.ui.theme
-
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
-
 object OfficeIcons {
     private fun icon(name: String, vararg strokes: String, fills: List<Pair<String, Float>> = emptyList()): ImageVector {
         val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

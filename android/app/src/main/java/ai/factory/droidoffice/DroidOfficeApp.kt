@@ -1,5 +1,4 @@
 package ai.factory.droidoffice
-
 import ai.factory.droidoffice.core.UpdateController
 import ai.factory.droidoffice.data.OfficeStore
 import ai.factory.droidoffice.net.*
@@ -15,7 +14,6 @@ import android.provider.Settings
 import androidx.lifecycle.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-
 class DroidOfficeApp : Application() {
     lateinit var graph: AppGraph
         private set

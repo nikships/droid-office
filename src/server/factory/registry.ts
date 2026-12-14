@@ -1,7 +1,6 @@
 import { emptyFactoryState, type FactoryConnection, type FactoryFeatureId, type FactoryState } from '../../shared/factory.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { FactoryDownload, HttpError, badRequest, httpErrorOf, keyRejected, matchPath, notConnected, type FactoryFeature, type FactoryRoute, type FeatureHost } from './feature.js';
-
 const TICK_MS = 1000;
 const STAGGER_MS = 1500;
 const BROADCAST_MS = 250;
@@ -9,14 +8,11 @@ export const HEARTBEAT_MS = 60_000;
 export const MAX_BACKOFF_MS = 15 * 60_000;
 const RATE_LIMIT_MS = 60_000;
 const BODY_MAX = 256 * 1024;
-
 export type FactoryLink = { connection(): FactoryConnection; client(): FactoryApi | undefined; rejected(err: FactoryError): void };
 export type RegistryOptions = { link: FactoryLink; broadcast(state: FactoryState): void; toast(text: string, level?: 'info' | 'warn' | 'error'): void; now?: () => number; broadcastMs?: number };
 export type FactoryHttpReply = { status: number; body: unknown; download?: FactoryDownload };
 type Run = { feature: FactoryFeature; running: boolean; lastAt: number; firstAt: number; backoffUntil: number; failures: number; forced: boolean; pending?: Promise<void> };
-
 export const sameness = (state: FactoryState): string => JSON.stringify(state, (key, value) => (key === 'fetchedAt' ? !!value : value));
-
 export class FactoryRegistry {
   private runs = new Map<FactoryFeatureId, Run>();
   private watchers = new Map<FactoryFeatureId, Set<string>>();
@@ -30,56 +26,42 @@ export class FactoryRegistry {
   private sentAt = 0;
   private stale = false;
   private now: () => number;
-
   constructor(private opts: RegistryOptions) {
     this.now = opts.now ?? Date.now;
   }
-
   register<K extends FactoryFeatureId>(make: (host: FeatureHost) => FactoryFeature<K>): FactoryFeature<K> {
     let feature: FactoryFeature<K> | undefined;
     feature = make({ changed: () => this.changed(), pollSoon: () => feature && this.refresh(feature.key), api: () => this.opts.link.client(), toast: (text, level) => this.opts.toast(text, level) });
     if (this.runs.has(feature.key)) throw new Error(`Factory feature ${feature.key} is registered twice`);
-    this.runs.set(feature.key, { feature, running: false, lastAt: 0, firstAt: 0, backoffUntil: 0, failures: 0, forced: false });
-    return feature;
+    return this.runs.set(feature.key, { feature, running: false, lastAt: 0, firstAt: 0, backoffUntil: 0, failures: 0, forced: false }), feature;
   }
-
   feature = <K extends FactoryFeatureId>(key: K): FactoryFeature<K> | undefined => this.runs.get(key)?.feature as FactoryFeature<K> | undefined;
-
   state(): FactoryState {
     const state = emptyFactoryState();
     state.connection = this.opts.link.connection();
     for (const [key, run] of this.runs) (state as unknown as Record<string, unknown>)[key] = run.feature.state();
     return state;
   }
-
   changed() {
     if (!this.flushTimer) (this.flushTimer = setTimeout(() => this.flush(), this.opts.broadcastMs ?? BROADCAST_MS)).unref?.();
   }
-
   flush() {
     if (this.flushTimer) void (clearTimeout(this.flushTimer), (this.flushTimer = undefined));
     const state = this.state();
     const same = sameness(state);
     const now = this.now();
     if (same === this.sent && now - this.sentAt < HEARTBEAT_MS) return void (this.stale = true);
-    this.sent = same;
-    this.sentAt = now;
-    this.stale = false;
-    this.opts.broadcast(state);
+    void ((this.sent = same), (this.sentAt = now), (this.stale = false), this.opts.broadcast(state));
   }
-
   start() {
     if (this.timer) return;
-    this.connectionChanged();
-    (this.timer = setInterval(() => void this.tick(), TICK_MS)).unref?.();
+    void (this.connectionChanged(), (this.timer = setInterval(() => void this.tick(), TICK_MS)).unref?.());
   }
-
   stop() {
     if (this.timer) clearInterval(this.timer);
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.timer = this.flushTimer = undefined;
   }
-
   connectionChanged() {
     const conn = this.opts.link.connection();
     const active = !!this.opts.link.client();
@@ -91,24 +73,18 @@ export class FactoryRegistry {
       let i = 0;
       for (const run of this.runs.values()) Object.assign(run, { lastAt: 0, firstAt: now + i++ * STAGGER_MS, backoffUntil: 0, failures: 0, forced: false });
     }
-    this.wasActive = active;
-    this.wasConnected = conn.connected;
-    this.changed();
+    void ((this.wasActive = active), (this.wasConnected = conn.connected), this.changed());
     if (fresh) void this.tick();
   }
-
   keyReplaced() {
     this.replaced++;
     for (const run of this.runs.values()) run.feature.reset();
-    this.wasActive = false;
-    this.connectionChanged();
+    void ((this.wasActive = false), this.connectionChanged());
   }
-
   refresh(key?: FactoryFeatureId) {
     for (const run of this.runs.values()) if (!key || run.feature.key === key) run.forced = true;
     void this.tick();
   }
-
   async recheck(key: FactoryFeatureId): Promise<void> {
     const run = this.runs.get(key);
     if (!run || this.now() < run.backoffUntil) return;
@@ -116,16 +92,13 @@ export class FactoryRegistry {
     const api = this.opts.link.client();
     if (api) await this.startPoll(run, api);
   }
-
   watch(client: string, key: FactoryFeatureId, on: boolean) {
     let set = this.watchers.get(key);
     if (on) {
       if (!set) this.watchers.set(key, (set = new Set()));
-      set.add(client);
-      void this.tick();
+      void (set.add(client), void this.tick());
     } else set?.delete(client);
   }
-
   drop = (client: string) => {
     for (const set of this.watchers.values()) set.delete(client);
   };
@@ -134,30 +107,25 @@ export class FactoryRegistry {
     const f = this.runs.get(key)?.feature;
     return !f ? 0 : this.watched(key) || f.busy?.() ? f.fastInterval : f.interval;
   };
-
   async tick(): Promise<void> {
     const now = this.now();
     if (this.stale && !this.flushTimer && now - this.sentAt >= HEARTBEAT_MS) this.flush();
     const api = this.opts.link.client();
     if (!api) return;
     const started: Promise<void>[] = [];
-    for (const run of this.runs.values()) {
+    for (const run of this.runs.values())
       if (!run.running && (run.forced || (run.lastAt === 0 ? now >= run.firstAt : now >= Math.max(run.lastAt + this.intervalOf(run.feature.key), run.backoffUntil)))) started.push(this.startPoll(run, api));
-    }
     await Promise.all(started);
   }
-
   private startPoll(run: Run, api: FactoryApi): Promise<void> {
     if (run.pending) return run.pending;
     const pending = this.poll(run, api).finally(() => (run.pending === pending && (run.pending = undefined), run.forced && void this.tick()));
     return (run.pending = pending);
   }
-
   private async poll(run: Run, api: FactoryApi) {
     const gen = this.generation;
     const rep = this.replaced;
-    run.running = true;
-    run.forced = false;
+    void ((run.running = true), (run.forced = false));
     let error: unknown;
     try {
       await run.feature.poll(api);
@@ -180,7 +148,6 @@ export class FactoryRegistry {
         ? Math.min(MAX_BACKOFF_MS, Math.max((e.retryAfter ?? 0) * 1000, RATE_LIMIT_MS * 2 ** (run.failures - 1)))
         : Math.min(Math.max(MAX_BACKOFF_MS, interval), interval * 2 ** (run.failures - 1)));
   }
-
   async http(method: string, rest: string, query: URLSearchParams, body: (limit: number) => Promise<string>, opts: { trusted: boolean; by?: string }): Promise<FactoryHttpReply> {
     const [, key = '', ...tail] = rest.split('/');
     const run = this.runs.get(key as FactoryFeatureId);
@@ -194,8 +161,7 @@ export class FactoryRegistry {
       if (!p) continue;
       pathMatched = true;
       if (r.method === method) {
-        route = r;
-        params = p;
+        void ((route = r), (params = p));
         break;
       }
     }

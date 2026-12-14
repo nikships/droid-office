@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.ToolCards
 import ai.factory.droidoffice.ui.theme.OfficeIcons
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
-
 internal object ToolIcons {
     private fun icon(name: String, vararg strokes: String): ImageVector {
         val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

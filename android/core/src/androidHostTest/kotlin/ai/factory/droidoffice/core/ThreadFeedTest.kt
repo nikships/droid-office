@@ -1,8 +1,6 @@
 package ai.factory.droidoffice.core
-
 import org.junit.Assert.*
 import org.junit.Test
-
 class ThreadFeedTest {
     private fun text(id: String, seq: Long, role: ThreadRole = ThreadRole.Assistant, text: String = id) = ThreadEntry(id, seq, role, ThreadKind.Text, text = text)
     private fun page(feed: ThreadFeed, request: String, entries: List<ThreadEntry>, hasMore: Boolean = false, session: String? = "s1", before: Long? = null, error: String? = null, presentation: ThreadPresentation? = null) =
@@ -23,7 +21,6 @@ class ThreadFeedTest {
         blocks = listOf(ThreadBlock.Tools("tools:${ids.first()}", "Read files", if (failed.isEmpty()) ActivityState.Complete else ActivityState.Failed, live = false,
             actions = ids.map { ThreadModelAction(id = it, title = "Read a file", category = "read", state = if (it in failed) ActivityState.Failed else ActivityState.Complete, status = "", result = "Result") })),
     )
-
     @Test fun theLatestPageLoadsAndOnlyItsOwnAnswerIsTaken() {
         val feed = ThreadFeed("w1", "aaaa"); val req = feed.latest(0)!!
         assertEquals(ThreadPhase.Loading, feed.state.phase)
@@ -33,7 +30,6 @@ class ThreadFeedTest {
         assertEquals(ThreadPhase.Ready, feed.state.phase); assertEquals(listOf("a", "b"), feed.state.entries.map { it.id }); assertTrue(feed.state.hasMore)
         assertFalse(feed.receive(page(feed, req, listOf(text("z", 3)))))
     }
-
     @Test fun oneLatestRequestIsOutAtATimeUntilItIsAnsweredOrGoesStale() {
         val feed = ThreadFeed("w1"); val first = feed.latest(0)!!
         assertNull(feed.latest(1_000))
@@ -42,7 +38,6 @@ class ThreadFeedTest {
         assertTrue(feed.receive(page(feed, again, listOf(text("a", 1)))))
         assertTrue(feed.latest(ThreadFeed.RESEND_MS + 1) != null)
     }
-
     @Test fun aNewerLatestPageMergesByIdAndKeepsOlderPages() {
         val feed = ThreadFeed("w1")
         feed.receive(page(feed, feed.latest(0)!!, listOf(text("c", 3), text("d", 4)), hasMore = true))
@@ -55,7 +50,6 @@ class ThreadFeedTest {
         assertEquals("d2", feed.state.entries.first { it.id == "d" }.text)
         assertFalse("the earliest page decides whether there is more", feed.state.hasMore)
     }
-
     @Test fun aPushedLatestSnapshotAppliesImmediatelyAndClearsInFlightLatestRequest() {
         val feed = ThreadFeed("w1", "aaaa"); val pendingReq = feed.latest(0)!!
         val pushed = ServerMsg.ThreadSnapshot("w1", "push", null, "s1", listOf(text("a", 1), text("b", 2)), false, null, rows(listOf(text("a", 1), text("b", 2))), push = true)
@@ -63,20 +57,17 @@ class ThreadFeedTest {
         assertFalse(feed.receive(page(feed, pendingReq, listOf(text("a", 1)))))
         assertFalse(feed.receive(pushed.copy(workerId = "w2"))); assertFalse(feed.receive(pushed.copy(before = 1L)))
     }
-
     @Test fun aClippedCardBlockPreservesItsCardKind() {
         val feed = ThreadFeed("w1")
         val entries = listOf(ThreadEntry("t1", 1, ThreadRole.Assistant, ThreadKind.Tool, name = "Execute", input = "{\"command\":\"npm test\"}", output = "ok"), ThreadEntry("t2", 2, ThreadRole.Assistant, ThreadKind.Tool, name = "Read", input = "{}", output = "ok"))
         val cmdBlock = ThreadBlock.Tools("tools:t1", "Ran a command", ActivityState.Complete, false, card = ThreadCardKind.Command,
             actions = listOf(ThreadModelAction(id = "t1", title = "Ran a command", category = "command", state = ActivityState.Complete, status = "", result = "Result", card = ThreadCardKind.Command, command = ThreadCommandMeta("npm test"))))
-        val readBlock = ThreadBlock.Tools("tools:t2", "Read a file", ActivityState.Complete, false,
-            actions = listOf(ThreadModelAction(id = "t2", title = "Read a file", category = "read", state = ActivityState.Complete, status = "", result = "Result")))
+        val readBlock = ThreadBlock.Tools("tools:t2", "Read a file", ActivityState.Complete, false, actions = listOf(ThreadModelAction(id = "t2", title = "Read a file", category = "read", state = ActivityState.Complete, status = "", result = "Result")))
         val full = ThreadRow.Activity("activity:t1", 1, 2, listOf("t1", "t2"), "Ran a command · Read a file", ActivityState.Complete, false, blocks = listOf(cmdBlock, readBlock))
         feed.receive(page(feed, feed.latest(0)!!, entries, hasMore = true, presentation = ThreadPresentation(1, listOf(full))))
         feed.receive(page(feed, feed.latest(1)!!, entries.drop(1), hasMore = true, presentation = ThreadPresentation(1, listOf(ThreadRow.Activity("activity:t2", 2, 2, listOf("t2"), "Read a file", ActivityState.Complete, false, blocks = listOf(readBlock))))))
         assertEquals(ThreadCardKind.Command, ((feed.state.rows.first() as ThreadRow.Activity).blocks.single() as ThreadBlock.Tools).card)
     }
-
     @Test fun aNewSessionClearsTheOldThreadAndDropsItsEarlierPage() {
         val feed = ThreadFeed("w1")
         feed.receive(page(feed, feed.latest(0)!!, listOf(text("a", 5), text("b", 6)), hasMore = true, session = "s1"))
@@ -86,7 +77,6 @@ class ThreadFeedTest {
         assertFalse(feed.receive(page(feed, old, listOf(text("z", 1)), session = "s1", before = before)))
         assertEquals(listOf("n"), feed.state.entries.map { it.id })
     }
-
     @Test fun anEarlierPageFromAnotherSessionIsNotMerged() {
         val feed = ThreadFeed("w1")
         feed.receive(page(feed, feed.latest(0)!!, listOf(text("a", 5)), hasMore = true, session = "s1"))
@@ -94,21 +84,18 @@ class ThreadFeedTest {
         assertTrue(feed.receive(page(feed, req, listOf(text("z", 1)), session = "s9", before = before)))
         assertEquals(listOf("a"), feed.state.entries.map { it.id }); assertFalse(feed.state.loadingEarlier)
     }
-
     @Test fun aFullLatestPageAfterAGapReplacesWhatWasLoaded() {
         val feed = ThreadFeed("w1")
         feed.receive(page(feed, feed.latest(0)!!, listOf(text("a", 1), text("b", 2))))
         feed.receive(page(feed, feed.latest(10_000)!!, listOf(text("x", 200), text("y", 201)), hasMore = true))
         assertEquals(listOf("x", "y"), feed.state.entries.map { it.id }); assertTrue(feed.state.hasMore)
     }
-
     @Test fun anOfficeThatNeverAnswersIsUnavailableAndStopsBeingAsked() {
         val feed = ThreadFeed("w1"); feed.latest(0)
         assertFalse(feed.tick(ThreadFeed.UNAVAILABLE_MS - 1)); assertTrue(feed.tick(ThreadFeed.UNAVAILABLE_MS))
         assertEquals(ThreadPhase.Unavailable, feed.state.phase); assertNull(feed.latest(ThreadFeed.UNAVAILABLE_MS + 1))
         feed.retry(); assertEquals(ThreadPhase.Loading, feed.state.phase); assertTrue(feed.latest(ThreadFeed.UNAVAILABLE_MS + 2) != null)
     }
-
     @Test fun aFeedKeptThroughRawTtyComesBackWithWhatItLoadedAndAsksAgainAtOnce() {
         val feed = ThreadFeed("w1")
         feed.receive(shown(feed, feed.latest(0)!!, listOf(text("a", 1), text("b", 2)), hasMore = true))
@@ -120,18 +107,15 @@ class ThreadFeedTest {
         assertFalse(feed.receive(page(feed, earlier, listOf(text("z", 0)), before = before)))
         assertTrue(feed.latest(ThreadFeed.RESEND_MS + 1) != null); assertTrue(feed.earlier(ThreadFeed.RESEND_MS + 2) != null)
     }
-
     @Test fun aDisconnectForgetsWhatWasAskedSoNothingSpinsForever() {
         val feed = ThreadFeed("w1"); val req = feed.latest(0)!!; feed.disconnected()
         assertFalse(feed.tick(ThreadFeed.UNAVAILABLE_MS * 2)); assertFalse(feed.receive(page(feed, req, listOf(text("a", 1))))); assertTrue(feed.latest(1) != null)
     }
-
     @Test fun aStartingDroidKeepsTheMissingSessionFileAsLoading() {
         val feed = ThreadFeed("w1"); feed.startup(true, 0); val req = feed.latest(0)!!
         assertTrue(feed.receive(page(feed, req, emptyList(), error = ThreadFeed.SESSION_NOT_READY), now = 0))
         assertEquals(ThreadPhase.Loading, feed.state.phase); assertNull(feed.state.error); assertTrue(feed.booting)
     }
-
     @Test fun theStartupGraceExpiresIntoTheMissingSessionError() {
         val feed = ThreadFeed("w1"); feed.startup(true, 0); val req = feed.latest(0)!!
         assertTrue(feed.receive(page(feed, req, emptyList(), error = ThreadFeed.SESSION_NOT_READY), now = 0))
@@ -140,7 +124,6 @@ class ThreadFeedTest {
         assertTrue(feed.tick(ThreadFeed.STARTUP_GRACE_MS))
         assertEquals(ThreadPhase.Error, feed.state.phase); assertEquals(ThreadFeed.SESSION_NOT_READY, feed.state.error); assertFalse(feed.booting)
     }
-
     @Test fun aFailureAfterStartupIsShown() {
         val idle = ThreadFeed("w1")
         assertTrue(idle.receive(page(idle, idle.latest(0)!!, emptyList(), error = ThreadFeed.SESSION_NOT_READY), now = 0))
@@ -149,7 +132,6 @@ class ThreadFeedTest {
         assertTrue(feed.receive(page(feed, feed.latest(0)!!, emptyList(), error = "No session yet"), now = 0))
         assertEquals(ThreadPhase.Error, feed.state.phase); assertEquals("No session yet", feed.state.error); assertFalse(feed.booting)
     }
-
     @Test fun anErrorWithNothingLoadedIsShownAndRecoversOnTheNextPage() {
         val feed = ThreadFeed("w1")
         feed.receive(page(feed, feed.latest(0)!!, emptyList(), error = "No session yet"))
@@ -159,7 +141,6 @@ class ThreadFeedTest {
         feed.receive(page(feed, feed.latest(2)!!, emptyList(), error = "Session file moved"))
         assertEquals("an error over loaded messages keeps them", ThreadPhase.Ready, feed.state.phase); assertEquals(listOf("a"), feed.state.entries.map { it.id })
     }
-
     @Test fun anEarlierRequestThatNeverLeftThePhoneOrTimesOutSaysSo() {
         val feed = ThreadFeed("w1"); feed.receive(page(feed, feed.latest(0)!!, listOf(text("a", 5)), hasMore = true))
         val (req, _) = feed.earlier(1)!!; feed.unsent(req)
@@ -167,37 +148,31 @@ class ThreadFeedTest {
         feed.earlier(2)!!; assertTrue(feed.tick(2 + ThreadFeed.RESEND_MS))
         assertFalse(feed.state.loadingEarlier); assertTrue(feed.state.earlierError != null)
     }
-
     @Test fun aRewriteInTheSameSessionDropsWhatItReplacedAndKeepsOlderPages() {
         val feed = loaded(listOf(text("c", 3), text("d", 4), text("e", 5)), listOf(text("a", 1), text("b", 2)))
         feed.receive(page(feed, feed.latest(10)!!, listOf(text("c", 3), text("x", 4)), hasMore = true))
         assertEquals(listOf("a", "b", "c", "x"), feed.state.entries.map { it.id }); assertFalse(feed.state.hasMore)
     }
-
     @Test fun aRewindThatOnlyShortensTheThreadDropsTheNewestEntries() {
         val feed = loaded(listOf(text("c", 3), text("d", 4), text("e", 5)), listOf(text("a", 1), text("b", 2)))
         feed.receive(page(feed, feed.latest(10)!!, listOf(text("c", 3), text("d", 4)), hasMore = true))
         assertEquals(listOf("a", "b", "c", "d"), feed.state.entries.map { it.id })
     }
-
     @Test fun aRewriteReachingPastTheLatestPageReplacesEverything() {
         val feed = loaded(listOf(text("c", 3), text("d", 4)), listOf(text("a", 1), text("b", 2)))
         feed.receive(page(feed, feed.latest(10)!!, listOf(text("y", 3), text("z", 4)), hasMore = true))
         assertEquals(listOf("y", "z"), feed.state.entries.map { it.id }); assertTrue(feed.state.hasMore)
     }
-
     @Test fun aWholeSessionPageIsTheWholeThread() {
         val feed = loaded(listOf(text("c", 3), text("d", 4)), listOf(text("a", 1), text("b", 2)))
         feed.receive(page(feed, feed.latest(10)!!, listOf(text("a", 1), text("q", 2)), hasMore = false))
         assertEquals(listOf("a", "q"), feed.state.entries.map { it.id }); assertFalse(feed.state.hasMore)
     }
-
     @Test fun anEmptyLatestPageClearsTheThread() {
         val feed = loaded(listOf(text("c", 3)), listOf(text("a", 1)))
         assertTrue(feed.receive(page(feed, feed.latest(10)!!, emptyList())))
         assertEquals(ThreadPhase.Ready, feed.state.phase); assertTrue(feed.state.entries.isEmpty()); assertFalse(feed.state.hasMore)
     }
-
     @Test fun loadedHistoryIsCappedAndLoadEarlierStillWorks() {
         val feed = ThreadFeed("w1"); var now = 0L; var newest = 100L
         feed.receive(page(feed, feed.latest(now)!!, run(1, newest), hasMore = false))
@@ -215,16 +190,12 @@ class ThreadFeedTest {
         feed.receive(page(feed, feed.latest(now + 10_001)!!, run(newest - 89, newest + 10), hasMore = true))
         assertEquals(newest + 10, feed.state.entries.last().seq); assertEquals(100, feed.state.entries.size)
     }
-
     @Test fun anEarlierPageThatNoLongerJoinsOnIsDropped() {
         val feed = ThreadFeed("w1"); feed.receive(page(feed, feed.latest(0)!!, run(901, 1_000), hasMore = true))
         var newest = 1_000L; val (req, before) = feed.earlier(1)!!; var now = 1L
-        while (feed.state.entries.first().seq == before && newest <= 10_000) {
-            newest += 50; now += 1_000; feed.receive(page(feed, feed.latest(now)!!, run(newest - 99, newest), hasMore = true))
-        }
+        while (feed.state.entries.first().seq == before && newest <= 10_000) { newest += 50; now += 1_000; feed.receive(page(feed, feed.latest(now)!!, run(newest - 99, newest), hasMore = true)) }
         assertFalse(feed.receive(page(feed, req, run(before - 100, before - 1), hasMore = true, before = before)))
     }
-
     @Test fun anEarlierDiskPageKeepsItsActivityPrefixBeforeTheFirstHeldRow() {
         for (failed in listOf(null, 975L, 1025L)) {
             val feed = ThreadFeed("w1")
@@ -247,7 +218,6 @@ class ThreadFeedTest {
             assertEquals(all.map { it.id }, feed.state.rows.flatMap { (it as ThreadRow.Activity).sourceIds }); assertEquals(all, feed.state.entries)
         }
     }
-
     @Test fun aWindowThatSlidPastAnActivityKeepsThePrefixStillLoaded() {
         val feed = ThreadFeed("w1"); val window = (1L..9L).map { tool("t$it", it) }
         feed.receive(page(feed, feed.latest(0)!!, window, hasMore = true, presentation = ThreadPresentation(1, listOf(activityRow("activity:t1", 1, 9, window.map { it.id })))))
@@ -262,7 +232,6 @@ class ThreadFeedTest {
         assertEquals("Earlier activity", prefix.label); assertEquals(ActivityState.Complete, prefix.state); assertNull(prefix.status); assertNull(prefix.running)
         assertEquals((1..9).map { "t$it" }, feed.state.entries.map { it.id })
     }
-
     @Test fun aClippedToolBlockDropsSuffixWorkWithoutChangingEarlierWholeBlocks() {
         val feed = ThreadFeed("w1")
         val all = (1L..9L).map { when (it) { 2L -> ThreadEntry("t2", 2, ThreadRole.Assistant, ThreadKind.Thinking, text = "Consider the files"); 9L -> tool("t9", 9).copy(output = null); else -> tool("t$it", it) } }
@@ -280,7 +249,6 @@ class ThreadFeedTest {
         assertEquals(run.copy(label = "Earlier tools", state = ActivityState.Complete, live = false, actions = run.actions.take(2)), prefix.blocks[2])
         assertEquals(suffix, feed.state.rows.last())
     }
-
     @Test fun aFailurePastTheCutStaysWithTheRowThatReportsIt() {
         val feed = ThreadFeed("w1")
         val window = (1L..4L).map { tool("t$it", it) } + (5L..9L).map { if (it == 9L) tool("t$it", it).copy(error = true, output = "ENOENT") else tool("t$it", it) }
@@ -296,7 +264,6 @@ class ThreadFeedTest {
         assertEquals("Earlier tools", block.label); assertEquals(ActivityState.Complete, block.state); assertFalse(block.live)
         val rest = feed.state.rows.last() as ThreadRow.Activity; assertEquals(listOf("t9"), rest.failed.map { it.id }); assertEquals(ActivityState.Failed, rest.state)
     }
-
     @Test fun anOfficeWithoutAPresentationSaysToUpdateItAndKeepsTheEntries() {
         val feed = ThreadFeed("w1"); feed.receive(page(feed, feed.latest(0)!!, listOf(text("a", 1))))
         assertEquals(ThreadSupport.OlderOffice, feed.state.support); assertEquals(listOf("a"), feed.state.entries.map { it.id }); assertTrue(feed.state.rows.isEmpty())
@@ -304,7 +271,6 @@ class ThreadFeedTest {
         feed.receive(shown(feed, feed.latest(1)!!, listOf(text("a", 1), text("b", 2))))
         assertEquals(ThreadSupport.Supported, feed.state.support); assertNull(feed.state.support.message); assertEquals(listOf("a", "b"), feed.state.rows.map { it.id })
     }
-
     @Test fun aPresentationVersionThisAppDoesntKnowSaysToUpdateTheApp() {
         val feed = ThreadFeed("w1")
         val future = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"${feed.latest(0)}","sessionId":"s1","hasMore":false,"entries":[{"id":"a","seq":1,"role":"assistant","kind":"text","text":"a"}],"presentation":{"version":${ThreadPresentation.VERSION + 1},"rows":[{"kind":"message","id":"a","from":1,"to":1,"role":"assistant","startsTurn":true}]}}""") as ServerMsg.ThreadSnapshot
@@ -312,7 +278,6 @@ class ThreadFeedTest {
         assertTrue("rows of an unknown version are never guessed at", feed.state.rows.isEmpty()); assertEquals(listOf("a"), feed.state.entries.map { it.id })
         assertEquals("Update the app to read this Thread. Raw TTY still works.", feed.state.support.message)
     }
-
     @Test fun aLatestPageReplacesTheRowsFromItsFirstRowOrEntryOn() {
         val feed = ThreadFeed("w1"); feed.receive(shown(feed, feed.latest(0)!!, listOf(text("c", 3), text("d", 4)), hasMore = true))
         val (req, before) = feed.earlier(1)!!; feed.receive(shown(feed, req, listOf(text("a", 1), text("b", 2), text("c", 3)), before = before))
@@ -321,7 +286,6 @@ class ThreadFeedTest {
         feed.receive(page(feed, feed.latest(10)!!, listOf(text("d", 4), text("e", 5)), hasMore = true, presentation = ThreadPresentation(1, listOf(grown))))
         assertEquals(listOf("a", "b", "activity:c"), feed.state.rows.map { it.id }); assertEquals(listOf("a", "b", "c", "d", "e"), feed.state.entries.map { it.id })
     }
-
     @Test fun whateverClearsTheEntriesClearsTheRows() {
         val feed = ThreadFeed("w1")
         feed.receive(shown(feed, feed.latest(0)!!, listOf(text("a", 5), text("b", 6)), hasMore = true, session = "s1")); assertEquals(listOf("a", "b"), feed.state.rows.map { it.id })
@@ -331,7 +295,6 @@ class ThreadFeedTest {
         feed.receive(shown(feed, feed.latest(4)!!, listOf(text("p", 900)), hasMore = true, session = "s2")); assertEquals("a gap", listOf("p"), feed.state.rows.map { it.id })
         feed.backToLatest(); assertTrue(feed.state.rows.isEmpty())
     }
-
     @Test fun trimmingTheEntriesDropsTheRowsOutsideThem() {
         val feed = ThreadFeed("w1"); var now = 0L; var newest = 100L
         feed.receive(shown(feed, feed.latest(now)!!, run(1, newest)))
@@ -345,7 +308,6 @@ class ThreadFeedTest {
         feed.receive(page(feed, feed.latest(now + 10_000)!!, listOf(inWindow) + run(newest + 1, newest + 2), hasMore = true, presentation = ThreadPresentation(1, listOf(edited, msg("e${newest + 1}", newest + 1)))))
         assertEquals(feed.state.entries.map { it.id }, feed.state.rows.map { it.id }); assertEquals(edited, feed.state.rows.last())
     }
-
     @Test fun appliesThreadDeltasUnchangedRepliesAndRecoversFromBaseMismatch() {
         val feed = ThreadFeed("w1", "delta"); val r1 = feed.latest(0, "s1")!!
         val e1 = ThreadEntry("e1", 1, ThreadRole.User, ThreadKind.Text, "Hello"); val e2 = ThreadEntry("e2", 2, ThreadRole.Assistant, ThreadKind.Text, "Work")

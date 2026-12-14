@@ -17,16 +17,12 @@ import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, str } from './http-utils.js';
-
 const SEARCH_TERMINAL_HITS = 25;
 const FLOOR_EXACT = new Set([CHAT_ATTACHMENT_PATH, '/api/term/drop', '/api/term/paths', '/api/term/path/open', '/api/term/file', '/api/prompt/image', '/api/decor/picture', '/api/changes/file']);
 const FLOOR_GET = new Set(['/api/thread/image', '/api/thread/files', '/api/thread/file', '/api/jira/ticket', '/api/search']);
-
-export function isFloorHttpPath(p: string, method: string | undefined): boolean {
-  return FLOOR_EXACT.has(p) || p.startsWith('/api/factory/') || p.startsWith('/api/docs') || p.startsWith('/api/whiteboard/') || (method === 'GET' && (FLOOR_GET.has(p) || p.startsWith('/api/gh/')));
-}
-
-interface FloorHttpContext {
+export const isFloorHttpPath = (p: string, method: string | undefined): boolean =>
+  FLOOR_EXACT.has(p) || p.startsWith('/api/factory/') || p.startsWith('/api/docs') || p.startsWith('/api/whiteboard/') || (method === 'GET' && (FLOOR_GET.has(p) || p.startsWith('/api/gh/')));
+type FloorHttpContext = {
   floors: Map<string, Floor>;
   orchestrator: Orchestrator;
   workerFloor(id: string): Floor | undefined;
@@ -34,14 +30,12 @@ interface FloorHttpContext {
   factory: ReturnType<typeof mountFactory>;
   whiteboardRequest: ReturnType<typeof createWhiteboardRuntime>['whiteboardRequest'];
   openFile?: typeof openTerminalFile;
-}
-
+};
 export function createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, whiteboardRequest, openFile = openTerminalFile }: FloorHttpContext) {
   const threadWorkspace = new ThreadWorkspace();
   const terminalPaths = new TerminalPaths();
   const resolveThreadCwd = (workerId: string, floor: Floor | undefined) =>
     !workerId ? undefined : workerId === ORCHESTRATOR_ID ? orchestrator.cwd : (floor?.workers.agentFolder(workerId) ?? workerFloor(workerId)?.workers.agentFolder(workerId));
-
   const search = (q: string, floor: Floor | undefined): SearchResults => {
     q = q.slice(0, SEARCH_MAX);
     const needle = searchKey(q);
@@ -49,7 +43,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     const shown = floor?.workers.search(needle, SEARCH_TERMINAL_HITS) ?? { hits: [], more: false };
     return { q, terminals: shown.hits, more: shown.more };
   };
-
   return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, isOwner = false) => {
     const floor = floors.get(url.searchParams.get('floor') ?? '');
     if (p === CHAT_ATTACHMENT_PATH) {
@@ -71,9 +64,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
             return floor.chat.stage(await Promise.all(files.map(async (file) => ({ name: str(file.name, 256), bytes: Buffer.from(await file.arrayBuffer()) }))));
           });
           if (result === undefined) return send(res, 429, { error: 'This floor is uploading other attachments. Try sending again.' });
-          if (result === null) return send(res, 400, { error: 'Choose at least one attachment.' });
-          if (result === false) return send(res, 413, { error: CHAT_LIMITS_TEXT });
-          return send(res, 200, result);
+          return result === null ? send(res, 400, { error: 'Choose at least one attachment.' }) : result === false ? send(res, 413, { error: CHAT_LIMITS_TEXT }) : send(res, 200, result);
         } catch {
           return send(res, 400, { error: 'Could not read the attachments.' });
         }
@@ -114,8 +105,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
           return (err as Error).message === 'too large' ? send(res, 413, { error: 'That request is too large.' }) : send(res, 400, { error: 'Send JSON with paths.' });
         }
         if (!body || !Array.isArray(body.paths) || !body.paths.length || body.paths.length > 64 || body.paths.some((e) => typeof e !== 'string' || e.length > 4096)) return send(res, 400, { error: 'Send 1 to 64 file paths.' });
-        candidates = body.paths;
-        cwdHint = body.cwdHint;
+        void ((candidates = body.paths), (cwdHint = body.cwdHint));
       }
       if (p === '/api/term/path/open' && candidates.length !== 1) return send(res, 400, { error: 'Send exactly one file path to open.' });
       const ownerPage = ownPage() && loopbackHost(req.headers.host);
@@ -125,14 +115,13 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (p === '/api/term/paths') return send(res, 200, { paths, local });
       const target = paths[0];
       if (!target) return send(res, 404, { error: 'File not found in the terminal workspace.' });
-      if (p === '/api/term/path/open') {
+      if (p === '/api/term/path/open')
         try {
           const { revealed } = await openFile(target.path);
           return send(res, 200, revealed ? { ok: true, revealed: true } : { ok: true });
         } catch {
           return send(res, 500, { error: 'The default application could not open that file.' });
         }
-      }
       if (isPrivateMachinePath(target.path)) return send(res, 403, { error: 'Private files cannot be previewed.' });
       const [cwd, filename] = [path.dirname(target.path), path.basename(target.path)];
       if (url.searchParams.get('raw') === 'image') {
@@ -191,10 +180,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
       const stage = url.searchParams.get('worker') === ORCHESTRATOR_ID ? orchestrator.workers : floor?.workers;
       if (!stage) return send(res, 404, { error: 'No such floor' });
-      if (req.method === 'DELETE') {
-        stage.unstage(imageIds([url.searchParams.get('id')]));
-        return send(res, 200, {});
-      }
+      if (req.method === 'DELETE') return stage.unstage(imageIds([url.searchParams.get('id')])), send(res, 200, {});
       const body = await readUpload(req, res, DROP_MAX_BYTES, `That picture is too big to send with a prompt (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
       if (!body) return;
       if (floor && stage === floor.workers && floors.get(floor.id) !== floor) return send(res, 404, { error: 'The floor closed' });
@@ -278,10 +264,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
         if (p === '/api/gh/labels') return send(res, 200, await floor.board.repoLabels());
         if (p === '/api/gh/pull') return send(res, 200, await floor.board.pullDetail(n));
         if (p === '/api/gh/issue') return send(res, 200, await floor.board.issueDetail(n));
-        if (p === '/api/gh/pull/diff') {
-          res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-          return res.end(await floor.board.pullDiff(n));
-        }
+        if (p === '/api/gh/pull/diff') return res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }), res.end(await floor.board.pullDiff(n));
       } catch (err) {
         return send(res, 502, { error: (err as Error).message });
       }

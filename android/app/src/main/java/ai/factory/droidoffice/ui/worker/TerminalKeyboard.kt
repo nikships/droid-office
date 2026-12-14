@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import android.content.Context
 import android.graphics.Rect
@@ -9,7 +8,6 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.inputmethod.*
 import android.webkit.WebView
-
 internal class TerminalKeyboard(context: Context, private val onInput: (String) -> Unit) : WebView(context) {
     private val ime get() = context.getSystemService(InputMethodManager::class.java)
     private var typing = false

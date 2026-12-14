@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.core.Glass
 import android.database.ContentObserver
 import android.graphics.BitmapFactory
@@ -11,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
-
 @Composable internal inline fun ArtworkLayer(content: @Composable () -> Unit) = content()
 private val grays = mutableMapOf<Int, Int>()
 @Composable internal fun artworkGray(@DrawableRes image: Int): Int? {

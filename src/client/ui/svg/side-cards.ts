@@ -1,10 +1,8 @@
 import type { CompanionTheme, CompanionThemeId } from '../../../shared/companion-themes';
 import { svgEl } from './dom';
-
 const svg = (inner: string) => {
   const s = svgEl('svg', { class: 'dash-side-fx-svg', width: '100%', height: '100%', fill: 'none', 'aria-hidden': 'true' });
-  s.innerHTML = inner;
-  return s;
+  return (s.innerHTML = inner), s;
 };
 export const SIDE_CARD_BUILDERS: Readonly<Partial<Record<CompanionThemeId, () => SVGSVGElement>>> = {
   'carbons-copy': () =>
@@ -41,16 +39,13 @@ export const SIDE_CARD_BUILDERS: Readonly<Partial<Record<CompanionThemeId, () =>
     ),
 };
 export const SIDE_CARD_THEME_IDS: readonly CompanionThemeId[] = Object.keys(SIDE_CARD_BUILDERS) as CompanionThemeId[];
-
 export function renderSideCardFx(host: HTMLElement, theme: Pick<CompanionTheme, 'id' | 'backdrop'>): void {
   const existing = host.querySelector<HTMLElement>(':scope > .dash-side-fx');
   const build = theme.backdrop.stage ? SIDE_CARD_BUILDERS[theme.id as CompanionThemeId] : undefined;
   if (!build) return void existing?.remove();
   if (existing?.dataset.card === theme.id) return;
   const fx = Object.assign(document.createElement('div'), { className: 'dash-side-fx' });
-  fx.dataset.card = theme.id;
-  fx.setAttribute('aria-hidden', 'true');
-  fx.append(build(), Object.assign(document.createElement('span'), { className: 'dash-side-fx-edge' }));
+  void ((fx.dataset.card = theme.id), fx.setAttribute('aria-hidden', 'true'), fx.append(build(), Object.assign(document.createElement('span'), { className: 'dash-side-fx-edge' })));
   if (existing) existing.replaceWith(fx);
   else host.prepend(fx);
 }

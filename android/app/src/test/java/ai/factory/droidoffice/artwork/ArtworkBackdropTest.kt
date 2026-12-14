@@ -1,11 +1,9 @@
 package ai.factory.droidoffice.artwork
-
 import ai.factory.droidoffice.ui.theme.artwork.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class ArtworkBackdropTest {
     @Test fun motionStaysOutsideTheMiddleThreeQuartersIncludingFractionalPixels() {
         assertEquals(154f, edgeWidth(1236f, 2676f), 0f)

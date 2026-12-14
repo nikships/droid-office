@@ -1,41 +1,22 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import http from 'node:http';
-
 export type PortState = 'office' | 'other' | 'free';
-export interface OfficeOptions {
-  runtime: string;
-  cli: string;
-  args: string[];
-  port: number;
-  env: NodeJS.ProcessEnv;
-  log: string;
-  timeoutMs?: number;
-  onSpawn?: (child: ChildProcess) => void;
-}
-export interface Office {
-  url: string;
-  child: ChildProcess;
-  exited: Promise<number | null>;
-  stop(keepWorkers: boolean): Promise<void>;
-}
-
-export function probePort(port: number, timeoutMs = 1500): Promise<PortState> {
-  return new Promise((resolve) => {
+export type OfficeOptions = { runtime: string; cli: string; args: string[]; port: number; env: NodeJS.ProcessEnv; log: string; timeoutMs?: number; onSpawn?: (child: ChildProcess) => void };
+export type Office = { url: string; child: ChildProcess; exited: Promise<number | null>; stop(keepWorkers: boolean): Promise<void> };
+export const probePort = (port: number, timeoutMs = 1500): Promise<PortState> =>
+  new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: timeoutMs }, (res) => {
       let body = '';
-      res.setEncoding('utf8');
+      void (res.setEncoding('utf8'),
       res.on('data', (c: string) => {
         body += c;
         if (body.length > 64 * 1024) res.destroy();
-      });
+      }));
       res.on('close', () => resolve(res.statusCode === 200 && body.includes('<title>Droid Office</title>') ? 'office' : 'other'));
     });
-    req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', (err: NodeJS.ErrnoException) => resolve(err.code === 'ECONNREFUSED' ? 'free' : 'other'));
+    void (req.on('timeout', () => req.destroy(new Error('timeout'))), req.on('error', (err: NodeJS.ErrnoException) => resolve(err.code === 'ECONNREFUSED' ? 'free' : 'other')));
   });
-}
-
 export async function fetchStatus(url: string, timeoutMs = 1500): Promise<unknown> {
   try {
     const res = await fetch(new URL('api/status', url), { signal: AbortSignal.timeout(timeoutMs) });
@@ -44,7 +25,6 @@ export async function fetchStatus(url: string, timeoutMs = 1500): Promise<unknow
     return undefined;
   }
 }
-
 export function logTail(file: string, lines = 12): string {
   try {
     return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-lines).join('\n');
@@ -52,7 +32,6 @@ export function logTail(file: string, lines = 12): string {
     return '';
   }
 }
-
 export async function startOffice(o: OfficeOptions): Promise<Office> {
   const out = openSync(o.log, 'w', 0o600);
   let child: ChildProcess;
@@ -62,15 +41,11 @@ export async function startOffice(o: OfficeOptions): Promise<Office> {
     closeSync(out);
   }
   let exitCode: number | null | undefined;
-  const exited = new Promise<number | null>((resolve) => {
-    child.once('exit', (code, signal) => resolve((exitCode = code ?? (signal ? null : 0))));
-    child.once('error', () => resolve((exitCode = null)));
-  });
+  const exited = new Promise<number | null>((resolve) => void (child.once('exit', (code, signal) => resolve((exitCode = code ?? (signal ? null : 0)))), child.once('error', () => resolve((exitCode = null)))));
   try {
     o.onSpawn?.(child);
   } catch (err) {
-    child.kill('SIGKILL');
-    await exited;
+    void (child.kill('SIGKILL'), await exited);
     throw err;
   }
   let wakePoll: (() => void) | undefined;
@@ -90,15 +65,8 @@ export async function startOffice(o: OfficeOptions): Promise<Office> {
       const sleepMs = Math.min(waitMs, Math.max(10, deadline - Date.now()));
       waitMs = Math.min(250, waitMs * 2);
       await new Promise<void>((r) => {
-        const timer = setTimeout(() => {
-          wakePoll = undefined;
-          r();
-        }, sleepMs);
-        wakePoll = () => {
-          clearTimeout(timer);
-          wakePoll = undefined;
-          r();
-        };
+        const timer = setTimeout(() => void ((wakePoll = undefined), r()), sleepMs);
+        wakePoll = () => void (clearTimeout(timer), (wakePoll = undefined), r());
       });
     }
   } finally {
@@ -113,8 +81,7 @@ export async function startOffice(o: OfficeOptions): Promise<Office> {
       if (exitCode !== undefined) return;
       child.kill(keepWorkers ? 'SIGTERM' : 'SIGINT');
       const timer = setTimeout(() => child.kill('SIGKILL'), 8000);
-      await exited;
-      clearTimeout(timer);
+      void (await exited, clearTimeout(timer));
     },
   };
 }

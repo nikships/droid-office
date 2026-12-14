@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.core
-
 object WorkspaceMention {
     data class Query(val start: Int, val end: Int, val query: String)
     enum class Kind { File, Dir }
     data class Item(val path: String, val kind: Kind)
     data class Applied(val value: String, val cursor: Int)
     const val DEFAULT_LIMIT = 12
-
     fun find(value: String, cursor: Int): Query? {
         if (value.isEmpty()) return null
         val pos = cursor.coerceIn(0, value.length)
@@ -16,7 +14,6 @@ object WorkspaceMention {
         val query = value.substring(start + 1, pos)
         return if ('@' in query) null else Query(start, end, query)
     }
-
     private fun score(clean: String, query: String): Int? {
         val lower = clean.lowercase()
         val base = lower.substring(lower.lastIndexOf('/') + 1)
@@ -38,11 +35,9 @@ object WorkspaceMention {
         }
         return if (qi == query.length) penalty else null
     }
-
     private fun depth(path: String) = path.count { it == '/' }
     private fun clean(item: Item) = if (item.kind == Kind.Dir) item.path.dropLast(1) else item.path
     private fun normalize(raw: String) = raw.trim().replace('\\', '/').removePrefix("./")
-
     fun rank(files: List<String>, dirs: List<String>, query: String, limit: Int = DEFAULT_LIMIT): List<Item> {
         val max = limit.coerceAtLeast(1)
         val seenDirs = HashSet<String>(); val seenFiles = HashSet<String>()
@@ -59,20 +54,17 @@ object WorkspaceMention {
         if (candidates.isEmpty()) return emptyList()
         val rawQuery = query.trim().trimStart('@').replace('\\', '/').removePrefix("./")
         if (rawQuery.isEmpty()) {
-            return candidates.sortedWith { a, b ->
-                val ca = clean(a); val cb = clean(b); val da = depth(ca); val db = depth(cb)
+            return candidates.sortedWith { a, b -> val ca = clean(a); val cb = clean(b); val da = depth(ca); val db = depth(cb)
                 when { da != db -> da - db; a.kind != b.kind -> if (a.kind == Kind.Dir) -1 else 1; else -> collate(ca, cb) }
             }.take(max)
         }
         if (rawQuery.endsWith('/')) {
             val prefix = rawQuery.lowercase()
-            return candidates.mapNotNull { item ->
-                val lower = item.path.lowercase()
+            return candidates.mapNotNull { item -> val lower = item.path.lowercase()
                 if (!lower.startsWith(prefix) || lower.length <= prefix.length) return@mapNotNull null
                 val rest = item.path.substring(prefix.length, item.path.length - if (item.kind == Kind.Dir) 1 else 0)
                 if (rest.isEmpty()) null else Triple(item, depth(rest), rest)
-            }.sortedWith { a, b ->
-                when { a.second != b.second -> a.second - b.second; a.first.kind != b.first.kind -> if (a.first.kind == Kind.Dir) -1 else 1; else -> collate(a.third, b.third) }
+            }.sortedWith { a, b -> when { a.second != b.second -> a.second - b.second; a.first.kind != b.first.kind -> if (a.first.kind == Kind.Dir) -1 else 1; else -> collate(a.third, b.third) }
             }.take(max).map { it.first }
         }
         val norm = rawQuery.trimEnd('/').lowercase()
@@ -81,7 +73,6 @@ object WorkspaceMention {
                 when { a.second != b.second -> a.second - b.second; a.third.length != b.third.length -> a.third.length - b.third.length; a.first.kind != b.first.kind -> if (a.first.kind == Kind.File) -1 else 1; else -> collate(a.third, b.third) }
             }.take(max).map { it.first }
     }
-
     fun apply(value: String, start: Int, end: Int, picked: String): Applied {
         val s = start.coerceIn(0, value.length); val e = end.coerceIn(s, value.length)
         val clean = picked.trim().trimStart('@')

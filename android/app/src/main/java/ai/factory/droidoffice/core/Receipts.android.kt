@@ -1,8 +1,6 @@
 package ai.factory.droidoffice.core
-
 import java.io.File
 import java.security.MessageDigest
-
 fun Receipts(dir: File) = Receipts(object : ReceiptDirectory {
     override fun name(key: String) = MessageDigest.getInstance("SHA-256").digest(key.encodeToByteArray()).toHexString().take(32) + ".json"
     override fun read(name: String) = File(dir, name).takeIf { it.exists() }?.readText()

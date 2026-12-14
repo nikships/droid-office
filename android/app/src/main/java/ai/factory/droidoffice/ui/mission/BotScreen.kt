@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.mission
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.home.rememberNow
@@ -15,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
 @Composable fun BotScreen(bot: MissionAgent, embedded: Boolean, onBack: () -> Unit, onOpenWorker: ((String) -> Unit)?) {
     val followTeamMember = rememberFollow(onOpenWorker)
     val now = rememberNow(30_000)

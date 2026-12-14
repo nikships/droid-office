@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.notify
-
 import ai.factory.droidoffice.*
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.*
@@ -13,7 +12,6 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-
 data class Banner(val workerId: String, val name: String, val color: String, val needsInput: Boolean, val detail: String?)
 class Alerts(private val context: Context, scope: CoroutineScope, private val connection: OfficeConnection, private val store: OfficeStore, private val visibility: AppVisibility) {
     private val manager = NotificationManagerCompat.from(context)

@@ -6,18 +6,15 @@ import { store } from '../state';
 import { h, openModal } from './dom';
 import { errMsg, field, windowHeader } from './kit';
 import { percentLeft, usageTone } from './welcome-steps';
-
 export const FACTORY_TIERS = [
   { key: 'standard', label: 'Standard' },
   { key: 'core', label: 'Droid Core' },
 ] as const;
 const OVERAGE_LABELS: Record<FactoryOveragePreference, string> = { droidCore: 'Droid Core fallback', extraUsage: 'Extra Usage' };
-
 export const factoryBalance = (s: FactoryLimitsState): string => `$${(s.extraUsageBalanceCents / 100).toFixed(2)}`;
 export const factoryReset = (w: UsageWindow, now: number): string =>
   w.resetsAt === null ? (w.usedPercent === 0 ? 'Window not started' : 'Reset time not reported') : w.resetsAt <= now ? 'Reset due · awaiting update' : `Resets in ${durationWords(w.resetsAt - now)}`;
 export const factoryLimitsSummary = (s: FactoryLimitsState): string => `Extra Usage ${factoryBalance(s)} · Overage: ${s.overagePreference ? OVERAGE_LABELS[s.overagePreference] : 'Not selected'}`;
-
 export function factoryLimitsNote(factory: FactoryState): string | null {
   const s = factory.limits;
   if (!factory.connection.connected) return 'Connect a Factory API key in Settings → Connections to read limits.';
@@ -25,10 +22,8 @@ export function factoryLimitsNote(factory: FactoryState): string | null {
   if (s.error) return `Couldn’t read Factory limits: ${s.error}`;
   if (s.hasActiveSubscription === false) return 'No active Factory subscription. Factory-hosted models are unavailable.';
   if (s.usesTokenRateLimitsBilling === false || (s.fetchedAt !== null && s.usesTokenRateLimitsBilling !== true)) return 'Token rate-limit windows do not apply to this Factory organization.';
-  if (s.fetchedAt !== null && !s.limits.standard) return 'Factory did not report Standard token rate-limit windows.';
-  return factoryLimitsActive(s) ? null : 'Reading Factory limits…';
+  return s.fetchedAt !== null && !s.limits.standard ? 'Factory did not report Standard token rate-limit windows.' : factoryLimitsActive(s) ? null : 'Reading Factory limits…';
 }
-
 export function factoryLimitsView(factory: FactoryState, now: number): HTMLElement[] {
   const s = factory.limits;
   const note = factoryLimitsNote(factory);
@@ -66,7 +61,6 @@ export function factoryLimitsView(factory: FactoryState, now: number): HTMLEleme
   if (!s.extraUsageAllowed) nodes.push(h('small', {}, 'Extra Usage is not enabled for this organization.'));
   return nodes;
 }
-
 export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } {
   const body = h('div.stack');
   const preference = h('select.select', { 'aria-label': 'Overage preference' }, h('option', { value: '', disabled: true }, 'Not set'), h('option', { value: 'droidCore' }, 'Droid Core'), h('option', { value: 'extraUsage' }, 'Extra Usage'));
@@ -79,17 +73,10 @@ export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } 
     const { connection, limits: s } = store.factory;
     const now = Date.now();
     const next = JSON.stringify([connection, s, Math.floor(now / 30_000)]);
-    if (next !== drawn) {
-      drawn = next;
-      body.replaceChildren(...factoryLimitsView(store.factory, now));
-    }
+    if (next !== drawn) void ((drawn = next), body.replaceChildren(...factoryLimitsView(store.factory, now)));
     const online = connection.connected && !connection.rejected;
     const writable = online && factoryLimitsActive(s) && s.canManageOverage;
-    control.classList.toggle('hidden', !writable);
-    preference.disabled = busy || !writable;
-    preference.value = s.overagePreference ?? '';
-    refresh.disabled = busy || !online;
-    error.textContent = failure;
+    void (control.classList.toggle('hidden', !writable), (preference.disabled = busy || !writable), (preference.value = s.overagePreference ?? ''), (refresh.disabled = busy || !online), (error.textContent = failure));
     error.classList.toggle('hidden', !failure);
   };
   preference.addEventListener('change', () => {
@@ -104,33 +91,20 @@ export function factoryLimitsPanel(): { element: HTMLElement; dispose(): void } 
       )
     )
       return paint();
-    busy = true;
-    failure = '';
-    paint();
+    void ((busy = true), (failure = ''), paint());
     void (async () => {
       try {
-        await factoryFetch('limits', '/overage', { method: 'POST', body: { overagePreference: value } });
-        await refreshFactory('limits');
+        void (await factoryFetch('limits', '/overage', { method: 'POST', body: { overagePreference: value } }), await refreshFactory('limits'));
       } catch (err) {
         failure = errMsg(err, 'Couldn’t change the overage preference.');
       } finally {
-        busy = false;
-        paint();
+        void ((busy = false), paint());
       }
     })();
   });
   const [off, unwatch, timer] = [store.on('factory', paint), watchFactory('limits'), setInterval(paint, 30_000)];
-  paint();
-  return {
-    element,
-    dispose: () => {
-      off();
-      unwatch();
-      clearInterval(timer);
-    },
-  };
+  return paint(), { element, dispose: () => void (off(), unwatch(), clearInterval(timer)) };
 }
-
 export function openFactoryLimits() {
   const panel = factoryLimitsPanel();
   return openModal(h('div.modal.factory-limits-modal', {}, windowHeader('Factory Limits & Overage', 'Standard and Droid Core · 5-hour, weekly and monthly quotas'), h('div.body', {}, panel.element)), { size: 'lg', onClose: panel.dispose });

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.notify
-
 import ai.factory.droidoffice.AppGraph
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.*
@@ -8,7 +7,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import platform.UserNotifications.*
 import platform.darwin.NSObject
-
 data class Banner(val workerId: String, val name: String, val color: String, val needsInput: Boolean, val detail: String?)
 class Alerts internal constructor(private val graph: AppGraph, private val incoming: MutableStateFlow<Incoming?>) : NSObject(), UNUserNotificationCenterDelegateProtocol {
     private val center = UNUserNotificationCenter.currentNotificationCenter()

@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.offices
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.*
 import ai.factory.droidoffice.session.Phase
@@ -29,7 +28,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-
 @Composable fun OfficesScreen(onBack: () -> Unit, onPairNew: () -> Unit, onSwitched: () -> Unit, embedded: Boolean = false) {
     val graph = LocalGraph.current
     val store by graph.store.snapshot.collectAsStateWithLifecycle()

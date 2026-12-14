@@ -6,22 +6,15 @@ import type { Floor } from '../floor.js';
 import type { Subagents } from '../subagents.js';
 import type { WebCompanion } from '../web-companion.js';
 import type { Client, SendTo } from './client.js';
-
 export const PRESENT_CARD_COOLDOWN_MS = 30_000;
 export const PRESENT_FLOOR_COOLDOWN_MS = 10_000;
 export const PRESENT_RECEIPT_MS = 1_500;
-
-export interface PresentCaller {
-  id: string;
-  name: string;
-  color: string;
-}
+export type PresentCaller = { id: string; name: string; color: string };
 type NotSent = { status: 'off'; reason: 'setting' | 'companion' } | { status: 'no_companion' } | { status: 'suppressed'; scope: 'card' | 'floor' };
 export type PresentResult = { status: 'sent'; placement: PresentPlacement } | NotSent;
 type Receipt = Extract<ClientMsg, { t: 'whiteboard.receipt' }>;
 type PendingPresent = { floor: { id: string; name: string }; card: string; caller: PresentCaller };
-
-export interface WhiteboardPresenter {
+export type WhiteboardPresenter = {
   present(floor: { id: string; name: string }, card: string, caller: PresentCaller): Promise<PresentResult>;
   receive(client: Client, msg: Receipt): void;
   queuePending(floor: { id: string; name: string }, card: string, caller: PresentCaller): void;
@@ -29,10 +22,8 @@ export interface WhiteboardPresenter {
   dropPending(floorId: string, card: string): boolean;
   clearPending(): void;
   dropFloor(floorId: string): void;
-}
-
+};
 const cardKey = (floorId: string, card: string) => `${floorId}:${card}`;
-
 export function createWhiteboardPresenter({
   subagents,
   companion,
@@ -53,7 +44,6 @@ export function createWhiteboardPresenter({
   const pending = new Map<string, PendingPresent>();
   const receipts = new Map<string, (client: Client, placement: PresentPlacement) => void>();
   const eligible = (c: Client, floor: string) => c.dashboard && !c.guest && !c.phoneSizes && c.floor === floor && c.ws.readyState === WebSocket.OPEN;
-
   function collect(id: string, floor: string, recipients: Client[]) {
     return new Promise<PresentPlacement>((resolve) => {
       const waiting = new Set(recipients);
@@ -67,7 +57,6 @@ export function createWhiteboardPresenter({
       });
     });
   }
-
   function dispatch({ floor, card, caller }: PendingPresent, withReceipt: boolean): NotSent | { status: 'sent'; placement?: Promise<PresentPlacement> } {
     if (!subagents.settings.presentCards) return { status: 'off', reason: 'setting' };
     if (!companion.on) return { status: 'off', reason: 'companion' };
@@ -80,12 +69,10 @@ export function createWhiteboardPresenter({
     const receipt = withReceipt ? randomUUID() : undefined;
     const placement = receipt && collect(receipt, floor.id, recipients);
     const msg = { t: 'whiteboard.present' as const, floor: floor.id, card, by: { id: caller.id, name: caller.name, color: caller.color }, ...(receipt ? { receipt } : {}) };
-    cardAt.set(key, at);
-    floorAt.set(floor.id, at);
+    void (cardAt.set(key, at), floorAt.set(floor.id, at));
     for (const c of recipients) sendTo(c, msg);
     return placement ? { status: 'sent', placement } : { status: 'sent' };
   }
-
   return {
     async present(floor, card, caller) {
       const result = dispatch({ floor, card, caller }, true);
@@ -96,9 +83,7 @@ export function createWhiteboardPresenter({
     flushPending(floorId, card) {
       const key = cardKey(floorId, card);
       const entry = pending.get(key);
-      if (!entry) return undefined;
-      pending.delete(key);
-      return hasCard && !hasCard(floorId, card) ? undefined : dispatch(entry, false);
+      return !entry ? undefined : (pending.delete(key), hasCard && !hasCard(floorId, card) ? undefined : dispatch(entry, false));
     },
     dropPending: (floorId, card) => pending.delete(cardKey(floorId, card)),
     clearPending: () => pending.clear(),
@@ -109,5 +94,4 @@ export function createWhiteboardPresenter({
     },
   };
 }
-
 export const floorHasCard = (floors: ReadonlyMap<string, Floor>, floorId: string, card: string): boolean => Boolean(floors.get(floorId) && findCard(floors.get(floorId)!.whiteboard.board, card));

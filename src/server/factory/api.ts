@@ -1,13 +1,11 @@
 import type { ListSessionsResponse } from '@factory/droid-sdk/api';
 import { redact } from '../jira.js';
-
 export const FACTORY_API = 'https://api.factory.ai';
 const TIMEOUT_MS = 20_000;
 const SLOW_TIMEOUT_MS = 60_000;
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 export type Query = Record<string, string | number | boolean | undefined>;
 export type RequestOptions = { query?: Query; body?: unknown; timeoutMs?: number; retry?: boolean };
-
 export class FactoryError extends Error {
   readonly status: number;
   readonly title: string;
@@ -16,19 +14,13 @@ export class FactoryError extends Error {
   readonly timedOut: boolean;
   constructor(message: string, status: number, title = '', detail = '', retryAfter?: number, timedOut = false) {
     super(message);
-    this.status = status;
-    this.title = title;
-    this.detail = detail;
-    this.retryAfter = retryAfter;
-    this.timedOut = timedOut;
+    void ((this.status = status), (this.title = title), (this.detail = detail), (this.retryAfter = retryAfter), (this.timedOut = timedOut));
   }
 }
-
 export const fingerprint = (key: string): string => {
   const k = key.trim();
   return `${/^fk-/i.test(k) ? k.slice(0, 3) : ''}…${k.slice(-4)}`;
 };
-
 function factorySays(body: unknown): { title: string; detail: string } {
   if (!body || typeof body !== 'object') return { title: '', detail: '' };
   const b = body as Record<string, unknown>;
@@ -36,7 +28,6 @@ function factorySays(body: unknown): { title: string; detail: string } {
   const first = Array.isArray(b.errors) ? text((b.errors[0] as { message?: unknown })?.message) : '';
   return { title: text(b.title), detail: text(b.detail) || first || text(b.message) || text(b.error) };
 }
-
 const slow = (p: string) => p === '/sessions' || p.startsWith('/sessions/') || p.startsWith('/sessions?');
 const safeJson = (s: string): unknown => {
   try {
@@ -52,20 +43,15 @@ const safeDecode = (s: string): string | null => {
     return null;
   }
 };
-
 export class FactoryApi {
   private key: string;
   private fetchImpl: typeof fetch;
   private base: string;
   constructor(key: string, fetchImpl: typeof fetch = fetch, base = FACTORY_API) {
-    this.key = key;
-    this.fetchImpl = fetchImpl;
-    this.base = base;
+    void ((this.key = key), (this.fetchImpl = fetchImpl), (this.base = base));
   }
-
   private redact = (t: string) => redact(t, [this.key]);
   request = <T>(method: Method, path: string, opts: RequestOptions = {}): Promise<T> => this.requestApi<T>(method, `/api/v0${path}`, opts);
-
   async requestApi<T>(method: Method, path: string, opts: RequestOptions = {}): Promise<T> {
     const bad = () => new Error('Use a Factory /api/ path');
     if (!path.startsWith('/api/') || /[\\?#]/.test(path)) throw bad();
@@ -84,7 +70,6 @@ export class FactoryApi {
       throw err;
     }
   }
-
   private async once<T>(method: Method, path: string, opts: RequestOptions): Promise<T> {
     const url = new URL(path, this.base);
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
@@ -125,7 +110,6 @@ export class FactoryApi {
     }
     throw new FactoryError(said ? `${said} (${s})` : `Factory answered ${s}.`, s, t, d);
   }
-
   get = <T>(path: string, query?: Query, opts: Omit<RequestOptions, 'query' | 'body'> = {}): Promise<T> => this.request<T>('GET', path, { ...opts, query });
   post = <T>(path: string, body?: unknown, opts: Omit<RequestOptions, 'body'> = {}): Promise<T> => this.request<T>('POST', path, { ...opts, body });
   patch = <T>(path: string, body?: unknown, opts: Omit<RequestOptions, 'body'> = {}): Promise<T> => this.request<T>('PATCH', path, { ...opts, body });

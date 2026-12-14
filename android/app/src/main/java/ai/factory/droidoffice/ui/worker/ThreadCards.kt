@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -24,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
-
 private val ToolLabel get() = ThreadPalette.TextSecondary
 private val ToolDetail get() = ThreadPalette.TextTertiary
 private val ToolBorder get() = ThreadPalette.BorderStrong
@@ -416,8 +414,7 @@ private fun tokenColor(kind: Markdown.TokenKind, plain: Color): Color = when (ki
     var overflows by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Box(
-            Modifier.fillMaxWidth().clipToBounds().layout { m, cs ->
-                val p = m.measure(cs.copy(maxHeight = Constraints.Infinity))
+            Modifier.fillMaxWidth().clipToBounds().layout { m, cs -> val p = m.measure(cs.copy(maxHeight = Constraints.Infinity))
                 val limit = max.roundToPx()
                 val over = p.height > limit
                 if (over != overflows) overflows = over

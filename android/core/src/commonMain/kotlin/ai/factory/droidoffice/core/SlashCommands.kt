@@ -1,19 +1,15 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.Serializable
-
 object SlashCommands {
     enum class Kind { Thread, Tty, Blocked }
     enum class Source { Skill, Command }
     data class Command(val name: String, val description: String, val kind: Kind, val aliases: List<String> = emptyList(), val midTurn: Boolean = false, val source: Source? = null, val argumentHint: String? = null)
     data class Query(val start: Int, val end: Int, val query: String, val atStart: Boolean)
     data class Applied(val value: String, val cursor: Int)
-
     private val NAME = Regex("""^/([^\s/]*)(?=\s|$)""")
     private val TOKEN_REST = Regex("""^[a-zA-Z0-9._:-]*$""")
     private val ARGUMENT = Regex("""\s\S""")
     private val COMMAND = Regex("""^/\S+\s*""")
-
     val ALL = listOf(
         Command("compress", "Compress the session in place. Add instructions to shape the summary", Kind.Thread, listOf("compact")),
         Command("clear", "Clear the conversation, keeping the model", Kind.Thread),
@@ -61,26 +57,21 @@ object SlashCommands {
         Command("logout", "Log out of Factory", Kind.Tty),
         Command("quit", "Ends this worker’s Droid. Use Send home instead", Kind.Blocked, listOf("exit")),
     )
-
     fun all(live: List<DroidCommand>): List<Command> {
         val taken = ALL.flatMap { listOf(it.name) + it.aliases }.toMutableSet()
-        return ALL + live.mapNotNull { c ->
-            val src = when (c.source) { "skill" -> Source.Skill; "command" -> Source.Command; else -> return@mapNotNull null }
+        return ALL + live.mapNotNull { c -> val src = when (c.source) { "skill" -> Source.Skill; "command" -> Source.Command; else -> return@mapNotNull null }
             if (c.name.isBlank() || !taken.add(c.name.lowercase())) null else Command(c.name, c.description, Kind.Thread, source = src, argumentHint = c.argumentHint?.takeIf { it.isNotBlank() })
         }
     }
-
     fun of(draft: String, commands: List<Command> = ALL): Pair<String, Command?>? {
         val name = NAME.find(draft.trimStart())?.groupValues?.get(1)?.lowercase() ?: return null
         return name to commands.firstOrNull { it.name.lowercase() == name || name in it.aliases }
     }
-
     fun kind(draft: String): Kind = of(draft)?.second?.kind ?: Kind.Thread
     fun nativeCopy(draft: String): Boolean = of(draft)?.second?.name == "copy" && !ARGUMENT.containsMatchIn(draft.trim())
     fun sideQuestion(draft: String): String? = if (of(draft)?.second?.name == "btw") draft.trim().replace(COMMAND, "") else null
     fun canQueue(draft: String): Boolean = of(draft)?.second == null
     fun nativeLimits(draft: String, connected: Boolean): Boolean = connected && of(draft)?.second?.name == "limits"
-
     fun refusal(draft: String, name: String, busy: Boolean, commands: List<Command> = ALL, queue: Boolean = false): String? {
         val (typed, command) = of(draft, commands) ?: return null
         return when {
@@ -90,7 +81,6 @@ object SlashCommands {
             else -> null
         }
     }
-
     fun find(value: String, cursor: Int = value.length): Query? {
         if (value.isEmpty()) return null
         val pos = cursor.coerceIn(0, value.length)
@@ -100,14 +90,12 @@ object SlashCommands {
         if (!TOKEN_REST.matches(value.substring(start + 1, end))) return null
         return Query(start, end, value.substring(start + 1, pos), (0 until start).all { value[it].isWhitespace() })
     }
-
     fun apply(value: String, start: Int, end: Int, name: String): Applied {
         val s = start.coerceIn(0, value.length); val e = end.coerceIn(s, value.length)
         val clean = name.trim().trimStart('/')
         val inserted = if (e < value.length && value[e] == ' ') "/$clean" else "/$clean "
         return Applied(value.substring(0, s) + inserted + value.substring(e), s + 1 + clean.length + 1)
     }
-
     fun suggestions(draft: String, commands: List<Command> = ALL, cursor: Int = draft.length, inlineOnly: Boolean = false): List<Command> {
         val found = find(draft, cursor) ?: return emptyList()
         val pool = if (!inlineOnly && found.atStart) commands else {
@@ -115,12 +103,10 @@ object SlashCommands {
             commands.filter { it.source == Source.Skill }
         }
         val typed = found.query.lowercase()
-        fun rank(c: Command) = c.name.lowercase().let { n ->
-            when { typed.isNotEmpty() && n == typed -> 0; n.startsWith(typed) -> 1; c.aliases.any { it.lowercase().startsWith(typed) } -> 2; typed in n -> 3; else -> -1 }
+        fun rank(c: Command) = c.name.lowercase().let { n -> when { typed.isNotEmpty() && n == typed -> 0; n.startsWith(typed) -> 1; c.aliases.any { it.lowercase().startsWith(typed) } -> 2; typed in n -> 3; else -> -1 }
         }
         return pool.withIndex().map { Triple(it.value, rank(it.value), it.index) }.filter { it.second >= 0 }.sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
     }
 }
-
 @Serializable data class DroidCommand(val name: String, val description: String = "", val source: String = "", val argumentHint: String? = null)
 @Serializable data class DroidCommands(val commands: List<DroidCommand> = emptyList())

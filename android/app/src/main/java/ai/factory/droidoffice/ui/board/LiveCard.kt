@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.Palette
@@ -17,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 internal fun StickySheet(id: String, sticky: WbSticky?, canMove: Boolean, onDone: (text: String, color: String) -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
     var text by rememberSaveable(id) { mutableStateOf(sticky?.text.orEmpty()) }

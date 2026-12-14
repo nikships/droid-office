@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.theme.artwork
-
 import ai.factory.droidoffice.core.Glass
 import ai.factory.droidoffice.ui.theme.bundledBitmap
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +12,6 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification
-
 @OptIn(ExperimentalComposeUiApi::class) @Composable internal fun ArtworkLayer(content: @Composable () -> Unit) { val draw by rememberUpdatedState(content); UIKitView(factory = { ComposeUIView { draw() }.apply { userInteractionEnabled = false } }, modifier = Modifier.fillMaxSize(), properties = UIKitInteropProperties(interactionMode = null)) }
 private val grays = mutableMapOf<String, Int>()
 @Composable internal fun artworkGray(image: String): Int? {

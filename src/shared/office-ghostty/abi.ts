@@ -1,5 +1,4 @@
 import type { CellData, UnderlineStyle } from '@wterm/core';
-
 export const OFFICE_GHOSTTY_WASM_URL = '/terminal/ghostty-vt.wasm';
 export const OFFICE_GHOSTTY_VERSION = '1.0.2';
 export const DEFAULT_COLOR = 256;
@@ -12,11 +11,8 @@ export const FLAG_REVERSE = 0x20;
 export const FLAG_INVISIBLE = 0x40;
 export const FLAG_STRIKETHROUGH = 0x80;
 export const FLAG_OVERLINE = 0x100;
-
 export type OfficeCellData = CellData & { overline?: boolean; underlineColorIndex?: number };
 export const BLANK_CELL: OfficeCellData = Object.freeze({ char: 32, fg: DEFAULT_COLOR, bg: DEFAULT_COLOR, flags: 0, width: 1 });
-
-// Frozen libghostty-vt 1.0.2 wasm32 C ABI constants
 export const OK = 0;
 export const OUT_OF_SPACE = -3;
 export const SCREEN = { PRIMARY: 0, ALT: 1 } as const;
@@ -30,10 +26,8 @@ export const SEM_PROMPT = { START: 1, INPUT: 2, OUTPUT: 3, END: 4 } as const;
 export const KEY = { PRESS: 1, ESCAPE: 120, MOD_ALT: 4, ENC_KITTY: 6 } as const;
 export const CELL = { CODEPOINT: 0, GRAPHEME: 1, BG_PAL: 2, BG_RGB: 3, WIDE: 1, SPACER_TAIL: 2, SPACER_HEAD: 3 } as const;
 export const DEC = { CURSOR_KEYS: 1, MOUSE_NORMAL: 1000, MOUSE_BUTTON: 1002, MOUSE_ANY: 1003, FOCUS: 1004, MOUSE_UTF8: 1005, MOUSE_SGR: 1006, MOUSE_URXVT: 1015, MOUSE_PIXELS: 1016, PASTE: 2004, SYNC: 2026, SCHEME: 2031 } as const;
-
 const UL_STYLES: readonly (UnderlineStyle | undefined)[] = [undefined, 'single', 'double', 'curly', 'dotted', 'dashed'];
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
-
 export type GhosttyWasmExports = WebAssembly.Exports & {
   memory: WebAssembly.Memory;
   __indirect_function_table: WebAssembly.Table;
@@ -88,10 +82,8 @@ export type GhosttyWasmExports = WebAssembly.Exports & {
   ghostty_key_event_set_key: (ev: number, key: number) => void;
   ghostty_key_event_set_mods: (ev: number, mods: number) => void;
 };
-
 export const packRgb = (r: number, g: number, b: number): number => ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff);
 export const isDarkRgb = (rgb: number): boolean => 0.2126 * ((rgb >>> 16) & 0xff) + 0.7152 * ((rgb >>> 8) & 0xff) + 0.0722 * (rgb & 0xff) < 128;
-
 export function assertAbi(exports: GhosttyWasmExports): void {
   const start = exports.ghostty_type_json();
   const mem = new Uint8Array(exports.memory.buffer);
@@ -100,8 +92,6 @@ export function assertAbi(exports: GhosttyWasmExports): void {
   const { abi } = JSON.parse(utf8.decode(mem.subarray(start, end))) as { abi?: { pointer_size?: number; usize_size?: number; endian?: string } };
   if (abi?.pointer_size !== 4 || abi?.usize_size !== 4 || abi?.endian !== 'little') throw new Error('OfficeGhosttyCore: expected wasm32 little-endian libghostty-vt ABI');
 }
-
-// Minimal WASM forwarding thunk so JS callbacks enter `__indirect_function_table` without WebAssembly.Function.
 export function createCallbackThunk(n: number, ret: boolean, fn: (...args: number[]) => number | undefined): WebAssembly.ExportValue {
   const sec = (id: number, b: number[]) => [id, b.length, ...b];
   const body = [0, ...Array.from({ length: n }, (_, i) => [0x20, i]).flat(), 0x10, 0, 0x0b];
@@ -122,9 +112,7 @@ export function createCallbackThunk(n: number, ret: boolean, fn: (...args: numbe
   ]);
   return new WebAssembly.Instance(new WebAssembly.Module(wasm), { e: { f: fn } }).exports.f;
 }
-
 export type DecodedStyle = { fg: number; fgRgb?: number; bg: number; bgRgb?: number; flags: number; overline: boolean; underlineStyle?: UnderlineStyle; underlineRgb?: number; underlineColorIndex?: number };
-
 function readColor(v: DataView, off: number, pal: Uint32Array, ov: Uint8Array): [number, number | undefined] {
   const tag = v.getUint8(off);
   if (tag === 1) {
@@ -133,7 +121,6 @@ function readColor(v: DataView, off: number, pal: Uint32Array, ov: Uint8Array): 
   }
   return [DEFAULT_COLOR, tag === 2 ? packRgb(v.getUint8(off + 1), v.getUint8(off + 2), v.getUint8(off + 3)) : undefined];
 }
-
 export function decodeStyle(v: DataView, off: number, pal: Uint32Array, ov: Uint8Array): DecodedStyle {
   const [fg, fgRgb] = readColor(v, off, pal, ov);
   const [bg, bgRgb] = readColor(v, off + 4, pal, ov);
@@ -155,9 +142,7 @@ export function decodeStyle(v: DataView, off: number, pal: Uint32Array, ov: Uint
     (overline ? FLAG_OVERLINE : 0);
   return { fg, fgRgb, bg, bgRgb, flags, overline, underlineStyle: UL_STYLES[ulCode], underlineRgb, underlineColorIndex };
 }
-
 export type DecodedRawCell = { contentTag: number; codepoint: number; bgPalette: number; bgRgb: number; styleId: number; wide: number; hasHyperlink: boolean };
-
 export function decodeRawCell(v: DataView, off: number): DecodedRawCell {
   const lo = v.getUint32(off, true);
   const hi = v.getUint32(off + 4, true);
@@ -173,20 +158,14 @@ export function decodeRawCell(v: DataView, off: number): DecodedRawCell {
     hasHyperlink: ((hi >>> 13) & 1) !== 0,
   };
 }
-
 export function buildCellData(raw: DecodedRawCell, style: DecodedStyle | undefined, grapheme: string | undefined, linkUri: string | undefined, pal: Uint32Array, ov: Uint8Array): OfficeCellData {
   const width = raw.wide === CELL.WIDE ? 2 : raw.wide === CELL.SPACER_TAIL ? 0 : 1;
   const spacerHead = raw.wide === CELL.SPACER_HEAD;
   if (raw.contentTag === CELL.CODEPOINT && raw.codepoint === 0 && !style && !linkUri && !spacerHead && width === 1) return BLANK_CELL;
   let bg = style ? style.bg : DEFAULT_COLOR;
   let bgRgb = style?.bgRgb;
-  if (raw.contentTag === CELL.BG_PAL) {
-    bg = raw.bgPalette;
-    bgRgb = ov[bg] ? pal[bg] : undefined;
-  } else if (raw.contentTag === CELL.BG_RGB) {
-    bg = DEFAULT_COLOR;
-    bgRgb = raw.bgRgb;
-  }
+  if (raw.contentTag === CELL.BG_PAL) void ((bg = raw.bgPalette), (bgRgb = ov[bg] ? pal[bg] : undefined));
+  else if (raw.contentTag === CELL.BG_RGB) void ((bg = DEFAULT_COLOR), (bgRgb = raw.bgRgb));
   const cell: OfficeCellData = { char: raw.codepoint || 32, fg: style ? style.fg : DEFAULT_COLOR, bg, flags: style ? style.flags : 0, width };
   if (style?.fgRgb !== undefined) cell.fgRgb = style.fgRgb;
   if (bgRgb !== undefined) cell.bgRgb = bgRgb;
@@ -196,9 +175,6 @@ export function buildCellData(raw: DecodedRawCell, style: DecodedStyle | undefin
   if (style?.underlineColorIndex !== undefined) cell.underlineColorIndex = style.underlineColorIndex;
   if (grapheme !== undefined) cell.chars = grapheme;
   if (spacerHead) cell.spacerHead = true;
-  if (linkUri !== undefined) {
-    cell.linkUri = linkUri;
-    cell.linkKey = `u\0${linkUri}`;
-  }
+  if (linkUri !== undefined) void ((cell.linkUri = linkUri), (cell.linkKey = `u\0${linkUri}`));
   return cell;
 }

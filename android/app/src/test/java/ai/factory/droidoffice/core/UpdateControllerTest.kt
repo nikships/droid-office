@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.*
@@ -11,7 +10,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class UpdateControllerTest {
     private val release = AppRelease("0.1.10", 10, UpdateApk("unused", 100, "a".repeat(64)))
     private val file = File("verified.apk")

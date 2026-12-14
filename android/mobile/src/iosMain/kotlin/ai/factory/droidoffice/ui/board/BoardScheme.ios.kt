@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 package ai.factory.droidoffice.ui.board
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.toBytes
 import ai.factory.droidoffice.session.OfficeConnection
@@ -22,7 +21,6 @@ import platform.WebKit.WKURLSchemeHandlerProtocol
 import platform.WebKit.WKURLSchemeTaskProtocol
 import platform.WebKit.WKWebView
 import platform.darwin.NSObject
-
 internal class BoardScheme(private val connection: OfficeConnection, private val floor: String, private val card: String, private val capability: String?, private val secret: String) : NSObject(), WKURLSchemeHandlerProtocol {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val tasks = mutableMapOf<WKURLSchemeTaskProtocol, Job>()

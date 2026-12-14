@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.Tags
 import ai.factory.droidoffice.ui.components.tagged
 import ai.factory.droidoffice.ui.theme.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-
 @Composable internal fun ThreadSearchBar(query: String, active: Int, count: Int, onQuery: (String) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit, terminal: Boolean = false, status: String? = null) {
     val label = if (terminal) "Find in terminal" else "Search session"
     val focus = remember { FocusRequester() }

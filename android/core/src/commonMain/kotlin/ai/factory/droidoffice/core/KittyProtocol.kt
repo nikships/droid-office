@@ -1,12 +1,9 @@
 package ai.factory.droidoffice.core
-
 enum class KittyKeyKind {
     Enter, NumpadEnter, Tab, Backspace, Delete, Insert, Escape, Up, Down, Left, Right, Home, End,
     PageUp, PageDown, F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, Character,
 }
-
 enum class KittyEventType(val wire: Int) { Press(1), Repeat(2), Release(3) }
-
 object KittyKeys {
     const val DISAMBIGUATE = 1
     const val REPORT_EVENTS = 2
@@ -14,11 +11,9 @@ object KittyKeys {
     const val REPORT_ALL = 8
     const val REPORT_TEXT = 16
     const val ALL_FLAGS = 31
-
     private const val PLACEHOLDER_CP = 0x10EEEE
     private const val CTRL_ENTER = "\u001b[13;5u"
     private const val SHIFT_ENTER = "\u001b[13;2u"
-
     private val KITTY_DIACRITIC_SET: Set<Int> = intArrayOf(
         773, 781, 782, 784, 786, 829, 830, 831, 838, 842, 843, 844, 848, 849, 850, 855, 859, 867, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879,
         1155, 1156, 1157, 1158, 1159, 1426, 1427, 1428, 1429, 1431, 1432, 1433, 1436, 1437, 1438, 1439, 1440, 1441, 1448, 1449, 1451, 1452, 1455, 1476,
@@ -34,9 +29,7 @@ object KittyKeys {
         43696, 43698, 43699, 43703, 43704, 43710, 43711, 43713, 65056, 65057, 65058, 65059, 65060, 65061, 65062, 68111, 68152,
         119173, 119174, 119175, 119176, 119177, 119210, 119211, 119212, 119213, 119362, 119363, 119364,
     ).toSet()
-
     private fun isPlaceholderDiacritic(cp: Int) = cp in KITTY_DIACRITIC_SET || cp in 0x0300..0x036F || cp in 0x1AB0..0x1AFF || cp in 0x1DC0..0x1DFF || cp in 0x20D0..0x20FF || cp in 0xFE20..0xFE2F
-
     private fun formatCsiU(codePoint: Int, shifted: Int?, mod: Int, eventType: Int, textCp: Int?): String {
         val keyPart = if (shifted != null && shifted != codePoint && shifted > 0) "$codePoint:$shifted" else "$codePoint"
         val evSuffix = if (eventType > 1) ":$eventType" else ""
@@ -44,7 +37,6 @@ object KittyKeys {
         if (mod == 1 && evSuffix.isEmpty() && !hasText) return "\u001b[${keyPart}u"
         return if (!hasText) "\u001b[$keyPart;$mod${evSuffix}u" else "\u001b[$keyPart;$mod$evSuffix;${textCp}u"
     }
-
     fun encodeKey(
         kind: KittyKeyKind, flags: Int, shift: Boolean = false, alt: Boolean = false, ctrl: Boolean = false,
         eventType: KittyEventType = KittyEventType.Press, baseCodePoint: Int = 0, shiftedCodePoint: Int = 0, csiEnter: Boolean = false,
@@ -61,7 +53,6 @@ object KittyKeys {
         val wireEvent = when (eventType) { KittyEventType.Release -> 3; KittyEventType.Repeat -> if (reportEvents) 2 else 1; KittyEventType.Press -> 1 }
         val mod = 1 + (if (shift) 1 else 0) + (if (alt) 2 else 0) + (if (ctrl) 4 else 0)
         val evSuffix = if (wireEvent > 1) ":$wireEvent" else ""
-
         val letterFinal = when (kind) {
             KittyKeyKind.Up -> 'A'; KittyKeyKind.Down -> 'B'; KittyKeyKind.Right -> 'C'; KittyKeyKind.Left -> 'D'
             KittyKeyKind.Home -> 'H'; KittyKeyKind.End -> 'F'; KittyKeyKind.F1 -> 'P'; KittyKeyKind.F2 -> 'Q'
@@ -71,14 +62,12 @@ object KittyKeys {
             if (mod == 1 && wireEvent == 1) return "${if (kind in setOf(KittyKeyKind.F1, KittyKeyKind.F2, KittyKeyKind.F3, KittyKeyKind.F4)) "\u001bO" else "\u001b["}$letterFinal"
             return "\u001b[1;$mod$evSuffix$letterFinal"
         }
-
         val tildeNum = when (kind) {
             KittyKeyKind.Insert -> 2; KittyKeyKind.Delete -> 3; KittyKeyKind.PageUp -> 5; KittyKeyKind.PageDown -> 6
             KittyKeyKind.F5 -> 15; KittyKeyKind.F6 -> 17; KittyKeyKind.F7 -> 18; KittyKeyKind.F8 -> 19
             KittyKeyKind.F9 -> 20; KittyKeyKind.F10 -> 21; KittyKeyKind.F11 -> 23; KittyKeyKind.F12 -> 24; else -> null
         }
         if (tildeNum != null) return if (mod == 1 && evSuffix.isEmpty()) "\u001b[${tildeNum}~" else "\u001b[$tildeNum;$mod$evSuffix~"
-
         val funcCode = when (kind) {
             KittyKeyKind.Escape -> 27; KittyKeyKind.Enter -> 13; KittyKeyKind.NumpadEnter -> 57414
             KittyKeyKind.Tab -> 9; KittyKeyKind.Backspace -> 127; else -> null
@@ -87,7 +76,6 @@ object KittyKeys {
             if (!reportAll && mod == 1 && wireEvent == 1) when (funcCode) { 13 -> return Keys.ENTER; 9 -> return Keys.TAB; 127 -> return Keys.BACKSPACE }
             return formatCsiU(funcCode, null, mod, wireEvent, null)
         }
-
         if (kind == KittyKeyKind.Character && baseCodePoint > 0) {
             val lowerCp = lowercaseCodePoint(baseCodePoint)
             val actualCp = if (shiftedCodePoint > 0) shiftedCodePoint else baseCodePoint
@@ -96,7 +84,6 @@ object KittyKeys {
         }
         return null
     }
-
     fun encodeQuickKey(bytes: String, flags: Int): String {
         val f = flags and ALL_FLAGS
         if (f == 0) return bytes
@@ -111,7 +98,6 @@ object KittyKeys {
             else -> bytes
         }
     }
-
     fun encodeCommittedText(text: String, flags: Int): String {
         val f = flags and ALL_FLAGS
         if ((f and REPORT_ALL) == 0 || text.isEmpty()) return text
@@ -131,7 +117,6 @@ object KittyKeys {
         }
         return out.toString()
     }
-
     fun stripPlaceholders(text: String): String {
         if (!text.contains("\uDBFB\uDEEE")) return text
         val out = StringBuilder(text.length); var i = 0

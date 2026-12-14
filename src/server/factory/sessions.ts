@@ -17,10 +17,8 @@ import { FactoryError, type FactoryApi } from './api.js';
 import { CreditLedger } from './credits.js';
 import { HttpError, SliceFeature, badRequest, notFound, str, type FactoryRoute, type FeatureHost } from './feature.js';
 import { NEW_SESSION_MS, alreadyGone, isMissing, whileNew, type NewSessionOptions } from './new-session.js';
-
 export type OfficeSessionRef = { sessionId: string; workerId: string; name: string; floor?: string; color?: string; working?: boolean; createdAt?: number };
 export type SessionsOptions = { dataDir?: string; officeSessions?: () => OfficeSessionRef[]; now?: () => number; retry?: Omit<NewSessionOptions, 'now'> };
-
 const DETAIL_CONCURRENCY = 3;
 const DETAIL_BUDGET = 24;
 const RUNNING_STALE_MS = 15_000;
@@ -35,13 +33,11 @@ const NOT_YET = 'Factory can’t find that session yet: it was only just made. T
 const enc = encodeURIComponent;
 const listOf = (r: { sessions?: unknown[] } | undefined) => (Array.isArray(r?.sessions) ? r.sessions : []).map(sessionOf).filter((s): s is FactorySession => !!s);
 const live = (s: { status: string }) => s.status === 'running' || s.status === 'pending';
-
 function oneOf<T extends string>(v: unknown, allowed: readonly T[], what: string): T | undefined {
   if (v === undefined || v === null || v === '') return undefined;
   if (typeof v === 'string' && (allowed as readonly string[]).includes(v)) return v as T;
   throw badRequest(`${what} is one of ${allowed.join(', ')}`);
 }
-
 function settingsOf(body: Record<string, unknown>): Record<string, string> {
   const model = str(body.model, 200);
   if (model && /[\s\p{Cc}]/u.test(model)) throw badRequest('That isn’t a model id');
@@ -54,7 +50,6 @@ function settingsOf(body: Record<string, unknown>): Record<string, string> {
     }).filter((e): e is [string, string] => !!e[1]),
   );
 }
-
 function messageBody(body: Record<string, unknown>, field = 'text'): { text: string; images?: { type: 'base64'; data: string; mediaType: string }[] } | undefined {
   const text = typeof body[field] === 'string' ? (body[field] as string).slice(0, TEXT_MAX) : '';
   const raw = Array.isArray(body.images) ? body.images : [];
@@ -67,7 +62,6 @@ function messageBody(body: Record<string, unknown>, field = 'text'): { text: str
   });
   return !text.trim() && !images.length ? undefined : { text: text.trim() ? text : '(see the picture)', ...(images.length ? { images } : {}) };
 }
-
 export class SessionsFeature extends SliceFeature<'sessions'> {
   readonly interval = 90_000;
   readonly fastInterval = 20_000;
@@ -83,7 +77,6 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
   private deleted = new Set<string>();
   private madeHere = new Map<string, number>();
   readonly ledger: CreditLedger;
-
   readonly routes: readonly FactoryRoute[] = [
     {
       method: 'GET',
@@ -108,21 +101,16 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         const first = messageBody(body, 'prompt');
         const session = sessionOf(await api.post<unknown>('/sessions', { computerId, ...(cwd ? { cwd } : {}), ...(Object.keys(settings).length ? { sessionSettings: settings } : {}) }));
         if (!session) throw new FactoryError('Factory started a session but didn’t say which.', 502);
-        this.made(session.id);
-        this.remember(session);
-        this.host.toast(`🛰️ ${by} started a Droid session on ${str(body.computerName, 80) || 'a Factory computer'}`);
+        void (this.made(session.id), this.remember(session), this.host.toast(`🛰️ ${by} started a Droid session on ${str(body.computerName, 80) || 'a Factory computer'}`));
         let sent: { messageId?: string; status?: string; error?: string } = {};
-        if (first) {
+        if (first)
           try {
             const r = await this.whileNew(session.id, () => api.post<{ messageId?: string; status?: string }>(`/sessions/${enc(session.id)}/messages`, first));
-            this.markLive(session.id);
-            sent = { messageId: r?.messageId, status: r?.status };
+            void (this.markLive(session.id), (sent = { messageId: r?.messageId, status: r?.status }));
           } catch (err) {
             sent = { error: (err as Error).message };
           }
-        }
-        this.host.pollSoon();
-        return { session: this.merged(session), ...sent };
+        return this.host.pollSoon(), { session: this.merged(session), ...sent };
       },
     },
     {
@@ -131,8 +119,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       handle: async ({ api, params }) => {
         const session = await this.readDetail(api, params.id, true);
         if (!session) throw notFound('No such session');
-        this.publish();
-        this.ledger.save();
+        void (this.publish(), this.ledger.save());
         const merged = this.merged(session);
         return { session: merged, ...(merged.credits !== undefined ? { credits: merged.credits } : {}) };
       },
@@ -145,8 +132,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         if (!Object.keys(settings).length) throw badRequest('Nothing to change');
         const session = sessionOf(await this.whileNew(params.id, () => api.patch(`/sessions/${enc(params.id)}`, { sessionSettings: settings })));
         if (!session) throw notFound('No such session');
-        this.remember(session);
-        return { session: this.merged(session) };
+        return this.remember(session), { session: this.merged(session) };
       },
     },
     {
@@ -160,9 +146,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
           if (!alreadyGone(err, this.madeAt(params.id), asked)) throw isMissing(err) ? new HttpError(409, NOT_YET) : err;
         }
         const title = this.titleOf(params.id);
-        this.forget(params.id);
-        this.host.toast(`🗑️ ${by} deleted the Droid session ${title ? `“${title.slice(0, 60)}”` : params.id.slice(0, 8)}`);
-        return { ok: true };
+        return this.forget(params.id), this.host.toast(`🗑️ ${by} deleted the Droid session ${title ? `“${title.slice(0, 60)}”` : params.id.slice(0, 8)}`), { ok: true };
       },
     },
     {
@@ -188,9 +172,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         const msg = messageBody((await json<Record<string, unknown>>()) ?? {});
         if (!msg) throw badRequest('Say something (text) or attach a picture');
         const r = await this.whileNew(params.id, () => api.post<{ messageId?: string; status?: string; recipientDroidStatus?: string }>(`/sessions/${enc(params.id)}/messages`, msg));
-        this.markLive(params.id);
-        this.host.pollSoon();
-        return { messageId: r?.messageId, status: r?.status, ...(r?.recipientDroidStatus ? { queued: r.recipientDroidStatus === 'running' } : {}) };
+        return this.markLive(params.id), this.host.pollSoon(), { messageId: r?.messageId, status: r?.status, ...(r?.recipientDroidStatus ? { queued: r.recipientDroidStatus === 'running' } : {}) };
       },
     },
     {
@@ -201,9 +183,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
         const d = this.details.get(params.id);
         this.sent.delete(params.id);
         if (d && r?.status) d.session = { ...d.session, status: r.status };
-        this.publish();
-        this.host.pollSoon();
-        return { status: r?.status ?? 'idle' };
+        return this.publish(), this.host.pollSoon(), { status: r?.status ?? 'idle' };
       },
     },
     {
@@ -212,17 +192,13 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       handle: async ({ api, params }) => ({ sessions: this.listPage(await api.get<{ sessions?: unknown[] }>(`/sessions/${enc(params.id)}/children`, { includeArtifacts: true }), this.generation) }),
     },
   ];
-
   constructor(host: FeatureHost, opts: SessionsOptions = {}) {
     super('sessions', host, emptySessions);
-    this.opts = opts;
-    this.now = opts.now ?? Date.now;
+    void ((this.opts = opts), (this.now = opts.now ?? Date.now));
     this.ledger = new CreditLedger(opts.dataDir ? path.join(opts.dataDir, 'factory-credits.json') : undefined, this.now, () => new Set(opts.officeSessions?.().map((o) => o.sessionId)));
     this.slice = { ...this.slice, credits: this.ledger.summary() };
   }
-
   busy = (): boolean => this.slice.items.some((s) => live(s) && !!s.computerId);
-
   async poll(api: FactoryApi): Promise<void> {
     if (!this.slice.fetchedAt) this.publish();
     const r1 = await api.sessions(SESSIONS_LIMIT);
@@ -233,19 +209,16 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     let hasMore = !!r1?.pagination?.hasMore;
     const cursor = r1?.pagination?.nextCursor;
     if (hasMore && cursor) {
-      if (!this.page2 || now - this.page2.at > PAGE2_MS) {
+      if (!this.page2 || now - this.page2.at > PAGE2_MS)
         try {
           const r2 = await api.sessions(SESSIONS_LIMIT, cursor);
-          this.page2 = { at: now, items: listOf(r2), hasMore: !!r2?.pagination?.hasMore };
-          freshPage2 = true;
+          void ((this.page2 = { at: now, items: listOf(r2), hasMore: !!r2?.pagination?.hasMore }), (freshPage2 = true));
         } catch (err) {
           if (err instanceof FactoryError && err.status === 401) throw err;
         }
-      }
       if (this.page2) {
         const ids = new Set(items.map((s) => s.id));
-        items = [...items, ...this.page2.items.filter((s) => !ids.has(s.id))].slice(0, SESSIONS_KEPT);
-        hasMore = this.page2.hasMore;
+        void ((items = [...items, ...this.page2.items.filter((s) => !ids.has(s.id))].slice(0, SESSIONS_KEPT)), (hasMore = this.page2.hasMore));
       }
     } else this.page2 = undefined;
     const observations = new Map<string, FactorySession>();
@@ -255,28 +228,15 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     for (const id of this.refresh) if (!ids.has(id)) this.refresh.delete(id);
     for (const id of this.sent.keys()) if (!ids.has(id) && prev.has(id)) this.sent.delete(id);
     for (const s of items) if (s.updatedAt > (prev.get(s.id) ?? Infinity)) this.refresh.add(s.id);
-    this.listed = items;
-    this.publish({ fetchedAt: now, error: undefined, hasMore });
-    await this.readDetails(api, observations);
+    void ((this.listed = items), this.publish({ fetchedAt: now, error: undefined, hasMore }), await this.readDetails(api, observations));
     for (const s of observations.values()) if (!this.deleted.has(s.id)) this.observeCredits(s);
-    this.publish();
-    this.ledger.save();
+    void (this.publish(), this.ledger.save());
   }
-
   reset() {
-    this.generation++;
-    this.details.clear();
-    this.failedUntil.clear();
-    this.refresh.clear();
-    this.sent.clear();
-    this.deleted.clear();
-    this.madeHere.clear();
-    this.page2 = undefined;
-    this.listed = [];
+    void (this.generation++, this.details.clear(), this.failedUntil.clear(), this.refresh.clear(), this.sent.clear(), this.deleted.clear(), this.madeHere.clear(), (this.page2 = undefined), (this.listed = []));
     this.ledger.reset();
     super.reset();
   }
-
   due(): string[] {
     const now = this.now();
     const office = new Map((this.opts.officeSessions?.() ?? []).map((o) => [o.sessionId, o]));
@@ -303,7 +263,6 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       .slice(0, DETAIL_BUDGET)
       .map((w) => w.id);
   }
-
   private async readDetails(api: FactoryApi, observations: Map<string, FactorySession>) {
     const queue = this.due();
     let rejected: FactoryError | undefined;
@@ -320,26 +279,17 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
     await Promise.all(Array.from({ length: DETAIL_CONCURRENCY }, worker));
     if (rejected) throw rejected;
   }
-
   forget(id: string) {
-    this.deleted.add(id);
-    this.sent.delete(id);
-    this.refresh.delete(id);
-    this.details.delete(id);
-    this.madeHere.delete(id);
-    this.publish();
+    void (this.deleted.add(id), this.sent.delete(id), this.refresh.delete(id), this.details.delete(id), this.madeHere.delete(id), this.publish());
   }
-
   private made(id: string) {
     const now = this.now();
     for (const [k, at] of this.madeHere) if (now - at >= NEW_SESSION_MS) this.madeHere.delete(k);
     this.madeHere.set(id, now);
   }
-
   madeAt = (id: string): number | undefined =>
     (this.madeHere.get(id) ?? this.opts.officeSessions?.().find((o) => o.sessionId === id)?.createdAt ?? this.details.get(id)?.session.createdAt ?? this.listed.find((s) => s.id === id)?.createdAt) || undefined;
   private whileNew = <T>(id: string, call: () => Promise<T>): Promise<T> => whileNew(this.madeAt(id), call, { now: this.now, ...this.opts.retry });
-
   private async readDetail(api: FactoryApi, id: string, strict = false, listed?: FactorySession): Promise<FactorySession | undefined> {
     const sent = this.sent.get(id);
     try {
@@ -348,8 +298,7 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       if (!session) return void this.failedUntil.set(id, this.now() + MISSING_MS);
       this.remember(session, listed);
       if (sent === this.sent.get(id)) this.sent.delete(id);
-      this.refresh.delete(id);
-      return session;
+      return this.refresh.delete(id), session;
     } catch (err) {
       const missing = err instanceof FactoryError && err.status === 404;
       this.failedUntil.set(id, this.now() + (missing ? MISSING_MS : FAILED_MS));
@@ -361,29 +310,21 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       throw err;
     }
   }
-
   private remember(session: FactorySession, listed?: FactorySession) {
-    this.details.set(session.id, { session: { ...this.details.get(session.id)?.session, ...session }, at: this.now() });
-    this.failedUntil.delete(session.id);
-    this.deleted.delete(session.id);
+    void (this.details.set(session.id, { session: { ...this.details.get(session.id)?.session, ...session }, at: this.now() }), this.failedUntil.delete(session.id), this.deleted.delete(session.id));
     this.observeCredits(listed && (listed.credits ?? -1) > (session.credits ?? -1) ? listed : session);
   }
-
   private listPage(raw: { sessions?: unknown[] } | undefined, generation: number): FactorySession[] {
     if (generation !== this.generation) throw new HttpError(409, 'The Factory connection changed. Refresh the session list.');
     const sessions = listOf(raw);
     for (const s of sessions) if (!this.deleted.has(s.id)) this.observeCredits(s);
-    this.publish();
-    this.ledger.save();
-    return sessions.map((s) => this.merged(s));
+    return this.publish(), this.ledger.save(), sessions.map((s) => this.merged(s));
   }
-
   private observeCredits = (s: FactorySession) => {
     if (s.credits !== undefined) this.ledger.observe(s.id, s.credits, s.updatedAt, s.title || undefined, !!s.parentId || !!this.details.get(s.id)?.session.parentId);
   };
   private markLive = (id: string) => (this.sent.set(id, Symbol()), this.failedUntil.delete(id), this.publish());
   private titleOf = (id: string) => (this.details.get(id)?.session.title || this.listed.find((s) => s.id === id)?.title) ?? undefined;
-
   merged(s: FactorySession): FactorySession {
     const d = this.details.get(s.id);
     const last = this.ledger.last(s.id);
@@ -405,7 +346,6 @@ export class SessionsFeature extends SliceFeature<'sessions'> {
       fetchedAt: d.at,
     };
   }
-
   private publish(patch: Partial<ReturnType<SessionsFeature['state']>> = {}) {
     const items = this.listed.filter((s) => !this.deleted.has(s.id)).map((s) => this.merged(s));
     const listed = new Set(items.map((s) => s.id));

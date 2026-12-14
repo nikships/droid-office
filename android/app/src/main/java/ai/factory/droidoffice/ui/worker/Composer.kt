@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.ThreadFiles
 import ai.factory.droidoffice.ui.*
@@ -32,7 +31,6 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-
 private class Attachment(val thumb: ImageBitmap?) { var id by mutableStateOf<String?>(null) }
 internal val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
 internal const val MAX_BYTES = 25 * 1024 * 1024
@@ -121,8 +119,7 @@ private const val MAX_IMAGES = 10
             keyboard?.show()
         }
     }
-    val pickPictures = rememberPicturePicker(MAX_IMAGES) { choices ->
-        val room = MAX_IMAGES - images.size
+    val pickPictures = rememberPicturePicker(MAX_IMAGES) { choices -> val room = MAX_IMAGES - images.size
         if (choices.size > room) scope.launch { snackbar.showSnackbar("A prompt carries $MAX_IMAGES pictures at most") }
         for (load in choices.take(room)) {
             scope.launch {
@@ -204,8 +201,7 @@ private const val MAX_IMAGES = 10
     Column(Modifier.then(if (thread) Modifier.widthIn(max = READING_WIDTH + 24.dp) else Modifier).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = if (compactWorkerWindow) 6.dp else 10.dp)) {
         val mentions = if (mention != null) mentionItems else emptyList()
         AnimatedVisibility(mention != null) {
-            MentionMenu(mentions, searching = connected && files.base == null) { item ->
-                val q = WorkspaceMention.find(value.text, value.selection.end) ?: mention ?: return@MentionMenu
+            MentionMenu(mentions, searching = connected && files.base == null) { item -> val q = WorkspaceMention.find(value.text, value.selection.end) ?: mention ?: return@MentionMenu
                 val next = WorkspaceMention.apply(value.text, q.start, q.end, item.path)
                 edit(TextFieldValue(next.value, selection = TextRange(next.cursor)))
                 focus.requestFocus()
@@ -214,8 +210,7 @@ private const val MAX_IMAGES = 10
         val slashQuery = if (!w.isShell && !w.isCloud && mention == null && value.selection.collapsed) SlashCommands.find(text, value.selection.end) else null
         val suggestions = if (slashQuery != null) SlashCommands.suggestions(text, slashList, value.selection.end) else emptyList()
         AnimatedVisibility(suggestions.isNotEmpty()) {
-            SlashMenu(suggestions, thread, w.state.busy && slashQuery?.atStart == true) { c ->
-                val q = SlashCommands.find(value.text, value.selection.end) ?: slashQuery ?: return@SlashMenu
+            SlashMenu(suggestions, thread, w.state.busy && slashQuery?.atStart == true) { c -> val q = SlashCommands.find(value.text, value.selection.end) ?: slashQuery ?: return@SlashMenu
                 val next = SlashCommands.apply(value.text, q.start, q.end, c.name)
                 edit(TextFieldValue(next.value, selection = TextRange(next.cursor)))
                 focus.requestFocus()
@@ -391,8 +386,7 @@ private const val FILES_TTL_MS = 10_000L
         Text("Files", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, color = Palette.TextTertiary), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         if (items.isEmpty()) { Text(if (searching) "Searching files" else "No files or integrations found", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, color = Palette.TextSecondary), modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)); return@Column }
         LazyColumn(Modifier.heightIn(max = 220.dp), state = listState) {
-            items(items, key = { it.path }) { item ->
-                val dir = item.kind == WorkspaceMention.Kind.Dir
+            items(items, key = { it.path }) { item -> val dir = item.kind == WorkspaceMention.Kind.Dir
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Mention ${item.path}") { onPick(item) }.tagged(Tags.Worker.mention(item.path)).heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (dir) OfficeIcons.Folder else OfficeIcons.File, null, tint = Palette.TextSecondary, modifier = Modifier.size(15.dp))
                     Text(item.path, style = LocalOfficeType.current.monoBody.copy(fontSize = 13.sp, color = Palette.Text), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))

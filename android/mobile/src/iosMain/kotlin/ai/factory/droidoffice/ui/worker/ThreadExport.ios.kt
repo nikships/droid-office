@@ -1,6 +1,5 @@
 @file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.data.toData
 import ai.factory.droidoffice.ui.LocalSnackbar
 import androidx.compose.runtime.*
@@ -22,7 +21,6 @@ import platform.UIKit.modalInPresentation
 import platform.UIKit.popoverPresentationController
 import platform.UniformTypeIdentifiers.UTType
 import platform.darwin.NSObject
-
 @Composable internal fun rememberThreadDownload(name: String, type: String, load: suspend () -> ByteArray?): () -> Unit {
     val host = LocalUIViewController.current
     val scope = rememberCoroutineScope()

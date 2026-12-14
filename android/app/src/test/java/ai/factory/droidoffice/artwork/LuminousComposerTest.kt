@@ -1,11 +1,9 @@
 package ai.factory.droidoffice.artwork
-
 import ai.factory.droidoffice.ui.theme.artwork.Artworks
 import ai.factory.droidoffice.ui.worker.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class LuminousComposerTest {
     @Test fun everyArtworkDefinesHighContrastLuminousComposerPalette() {
         assertEquals(8, Artworks.all.size)

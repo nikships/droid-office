@@ -1,46 +1,27 @@
 import { h } from './dom';
 import { sparklineSvg } from './svg/dom';
-
 export const MAX_JSON_RENDER_DEPTH = 32;
 const MAX_JSON_RENDER_NODES = 512;
 const OPEN_TAG = '<json-render>';
 const CLOSE_TAG = '</json-render>';
 const SAFE_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(\s*[\d.,%\s/]+\))$/;
 const SAFE_WIDTH_RE = /^\d+(?:\.\d+)?(?:px|%|ch|rem|em)$/;
-
-export interface JsonRenderSegment {
-  placeholder: string;
-  rawJson: string;
-  complete: boolean;
-}
-export interface JsonRenderElementSpec {
-  type: string;
-  props: Record<string, unknown>;
-  children: string[];
-}
-export interface JsonRenderTree {
-  root: string;
-  elements: Record<string, JsonRenderElementSpec>;
-}
-
+export type JsonRenderSegment = { placeholder: string; rawJson: string; complete: boolean };
+export type JsonRenderElementSpec = { type: string; props: Record<string, unknown>; children: string[] };
+export type JsonRenderTree = { root: string; elements: Record<string, JsonRenderElementSpec> };
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const scalar = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'boolean' ? String(v) : null);
 const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : Number(n.toFixed(2)).toString());
 const strLower = (v: unknown, fb = '') => (typeof v === 'string' ? v.trim().toLowerCase() : fb);
-
 export function uniquePrefix(src: string, base: string): string {
   let prefix = base;
   for (let salt = 0; src.includes(prefix); ) prefix = `${base}${++salt}X`;
   return prefix;
 }
-
 function skipFenceIndent(src: string, i: number, end: number): number {
   while (i < end) {
     let sp = 0;
-    while (i < end && src[i] === ' ' && sp < 3) {
-      i++;
-      sp++;
-    }
+    while (i < end && src[i] === ' ' && sp < 3) void (i++, sp++);
     if (i < end && src[i] === '>') {
       i++;
       if (i < end && src[i] === ' ') i++;
@@ -50,32 +31,22 @@ function skipFenceIndent(src: string, i: number, end: number): number {
   }
   return i;
 }
-
 function matchFence(src: string, start: number, end: number, active: { ch: '`' | '~'; len: number } | null): { ch: '`' | '~'; len: number } | null | 'close' {
   let i = skipFenceIndent(src, start, end);
   if (i >= end) return null;
   const ch = src[i];
   if (active) {
     let count = 0;
-    while (i < end && src[i] === active.ch) {
-      count++;
-      i++;
-    }
+    while (i < end && src[i] === active.ch) void (count++, i++);
     if (count < active.len) return null;
     while (i < end && (src[i] === ' ' || src[i] === '\t' || src[i] === '\r')) i++;
     return i === end ? 'close' : null;
   }
   if (ch !== '`' && ch !== '~') return null;
   let len = 0;
-  while (i < end && src[i] === ch) {
-    len++;
-    i++;
-  }
-  if (len < 3 || (ch === '`' && src.slice(i, end).includes('`'))) return null;
-  return { ch, len };
+  while (i < end && src[i] === ch) void (len++, i++);
+  return len < 3 || (ch === '`' && src.slice(i, end).includes('`')) ? null : { ch, len };
 }
-
-/** Scans Markdown outside fenced code blocks and inline backtick spans. `onChar` returns `{ next, emit, atLineStart? }` to consume or `null` to copy verbatim. */
 export function scanMarkdownOutsideCode(src: string, onChar: (i: number) => { next: number; emit: string; atLineStart?: boolean } | null): string {
   let out = '';
   let i = 0;
@@ -90,23 +61,18 @@ export function scanMarkdownOutsideCode(src: string, onChar: (i: number) => { ne
       const m = matchFence(src, i, end, fence);
       if (fence) {
         if (m === 'close') fence = null;
-        out += src.slice(i, nextLine);
-        i = nextLine;
+        void ((out += src.slice(i, nextLine)), (i = nextLine));
         continue;
       }
       if (m && m !== 'close') {
-        fence = m;
-        out += src.slice(i, nextLine);
-        i = nextLine;
+        void ((fence = m), (out += src.slice(i, nextLine)), (i = nextLine));
         continue;
       }
       atLineStart = false;
     }
     const ch = src[i];
     if (ch === '\n') {
-      out += '\n';
-      i++;
-      atLineStart = true;
+      void ((out += '\n'), i++, (atLineStart = true));
       continue;
     }
     if (ch === '`') {
@@ -139,12 +105,10 @@ export function scanMarkdownOutsideCode(src: string, onChar: (i: number) => { ne
       i = consumed.next;
       continue;
     }
-    out += ch;
-    i++;
+    void ((out += ch), i++);
   }
   return out;
 }
-
 export function extractJsonRenderBlocks(markdownText: string): { textWithPlaceholders: string; blocks: JsonRenderSegment[] } {
   if (!markdownText.includes(OPEN_TAG)) return { textWithPlaceholders: markdownText, blocks: [] };
   const prefix = uniquePrefix(markdownText, 'WTJSONRENDERBLOCK');
@@ -160,7 +124,6 @@ export function extractJsonRenderBlocks(markdownText: string): { textWithPlaceho
   });
   return { textWithPlaceholders, blocks };
 }
-
 export function parseJsonRenderSpec(rawJson: string): JsonRenderTree | null {
   let body = rawJson.trim();
   if (body.startsWith(OPEN_TAG)) {
@@ -180,17 +143,11 @@ export function parseJsonRenderSpec(rawJson: string): JsonRenderTree | null {
   const elements: Record<string, JsonRenderElementSpec> = {};
   for (const [id, val] of Object.entries(parsed.elements)) {
     if (!isObj(val) || typeof val.type !== 'string' || !val.type.trim()) continue;
-    elements[id] = {
-      type: val.type.trim(),
-      props: isObj(val.props) ? val.props : {},
-      children: Array.isArray(val.children) ? val.children.filter((c): c is string => typeof c === 'string' && c.length > 0) : [],
-    };
+    elements[id] = { type: val.type.trim(), props: isObj(val.props) ? val.props : {}, children: Array.isArray(val.children) ? val.children.filter((c): c is string => typeof c === 'string' && c.length > 0) : [] };
   }
   return elements[root] ? { root, elements } : null;
 }
-
 const mapFrom = <T>(groups: [string[], T][]): Map<string, T> => new Map(groups.flatMap(([keys, v]) => keys.map((k) => [k, v] as const)));
-
 const TONES = mapFrom<{ cls: string; css: string }>([
   [['accent', 'orange', 'brand'], { cls: 'jr-tone-accent', css: 'var(--accent)' }],
   [['success', 'good', 'green', 'ok'], { cls: 'jr-tone-success', css: 'var(--success, #3ccf91)' }],
@@ -237,7 +194,6 @@ const SPACE_CLS = mapFrom([
   [['md', 'medium'], 'md'],
   [['lg', 'large', 'xl'], 'lg'],
 ]);
-
 function applyColor(el: Element, raw: unknown): void {
   if (typeof raw !== 'string' || !raw.trim()) return;
   const trimmed = raw.trim();
@@ -250,40 +206,25 @@ function applyColor(el: Element, raw: unknown): void {
     if ('style' in el) (el as HTMLElement).style.setProperty('--jr-color', trimmed);
   }
 }
-
 function applySpace(el: HTMLElement, raw: unknown, kind: 'pad' | 'gap'): void {
   if (typeof raw === 'string') {
     const low = raw.trim().toLowerCase();
     const cls = SPACE_CLS.get(low);
     if (cls) el.classList.add(`jr-${kind}-${cls}`);
-    else if (SAFE_WIDTH_RE.test(low)) {
-      el.classList.add(`jr-has-${kind}`);
-      el.style.setProperty(`--jr-${kind}`, low);
-    }
-  } else if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+    else if (SAFE_WIDTH_RE.test(low)) void (el.classList.add(`jr-has-${kind}`), el.style.setProperty(`--jr-${kind}`, low));
+  } else if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0)
     if (raw === 0) el.classList.add(`jr-${kind}-0`);
-    else {
-      el.classList.add(`jr-has-${kind}`);
-      el.style.setProperty(`--jr-${kind}`, `${raw <= 6 ? raw * 4 : Math.min(64, Math.round(raw))}px`);
-    }
-  }
+    else void (el.classList.add(`jr-has-${kind}`), el.style.setProperty(`--jr-${kind}`, `${raw <= 6 ? raw * 4 : Math.min(64, Math.round(raw))}px`));
 }
-
 function applyWidth(el: HTMLElement, raw: unknown, cls: string, cssVar: string): void {
   const val = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? `${Math.round(raw)}px` : typeof raw === 'string' && SAFE_WIDTH_RE.test(raw.trim()) ? raw.trim() : '';
-  if (val) {
-    el.classList.add(cls);
-    el.style.setProperty(cssVar, val);
-  }
+  if (val) void (el.classList.add(cls), el.style.setProperty(cssVar, val));
 }
-
 const loadingCard = () => h('div.jr-root.wt-json-loading', { role: 'status', 'aria-live': 'polite' }, h('span.spinner', { 'aria-hidden': 'true' }), h('span.wt-json-loading-label', {}, 'Rendering widget…'));
-
 const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]) => HTMLElement | null> = {
   Box: (p, kids) => {
     const el = h(`div.jr-box.${BOX_DIRS.get(strLower(p.flexDirection, 'column')) ?? 'jr-col'}` as `div.${string}`, {}, ...kids);
-    applySpace(el, p.padding, 'pad');
-    applySpace(el, p.gap, 'gap');
+    void (applySpace(el, p.padding, 'pad'), applySpace(el, p.gap, 'gap'));
     const bs = strLower(p.borderStyle);
     if (bs && bs !== 'none') el.classList.add('jr-border', bs === 'dashed' ? 'jr-border-dashed' : bs === 'dotted' ? 'jr-border-dotted' : 'jr-border-solid');
     return el;
@@ -292,8 +233,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
     const txt = scalar(p.text);
     if (!txt && !kids.length) return null;
     const el = h(p.bold === true ? 'span.jr-text.jr-bold' : 'span.jr-text', {}, txt, ...kids);
-    applyColor(el, p.color);
-    return el;
+    return applyColor(el, p.color), el;
   },
   Heading: (p, kids) => {
     const txt = scalar(p.text);
@@ -321,8 +261,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
       ...items.map((d) => {
         const clamped = Math.max(0, d.value);
         const fill = h('div.jr-bar-fill');
-        fill.style.setProperty('--pct', `${(max > 0 ? (clamped / max) * 100 : 0).toFixed(2)}%`);
-        applyColor(fill, d.color);
+        void (fill.style.setProperty('--pct', `${(max > 0 ? (clamped / max) * 100 : 0).toFixed(2)}%`), applyColor(fill, d.color));
         const val =
           p.showPercentage === true ? (Math.abs(total - 100) < 0.5 || (items.length === 1 && clamped <= 100) ? `${Math.round(clamped)}%` : `${fmtNum(d.value)} (${total > 0 ? Math.round((clamped / total) * 100) : 0}%)`) : fmtNum(d.value);
         return h('div.jr-bar-row', {}, h('span.jr-bar-label', { title: d.label }, d.label), h('div.jr-bar-track', {}, fill), h('span.jr-bar-value', {}, val));
@@ -333,8 +272,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
     const nums = Array.isArray(p.data) ? p.data.filter((v): v is number => typeof v === 'number' && Number.isFinite(v)) : [];
     if (!nums.length) return null;
     const wrap = h('div.jr-sparkline', {}, sparklineSvg(nums, fmtNum));
-    applyColor(wrap, p.color);
-    return wrap;
+    return applyColor(wrap, p.color), wrap;
   },
   Table: (p) => {
     if (!Array.isArray(p.columns) || !Array.isArray(p.rows)) return null;
@@ -348,8 +286,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
         {},
         ...cols.map((c) => {
           const th = h('th.jr-th', { scope: 'col' }, c.header);
-          applyWidth(th, c.width, 'jr-has-col-w', '--col-w');
-          return th;
+          return applyWidth(th, c.width, 'jr-has-col-w', '--col-w'), th;
         }),
       ),
     );
@@ -365,8 +302,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
     const title = typeof p.title === 'string' ? p.title.trim() : '';
     if (!title && !kids.length) return null;
     const card = h('div.jr-card', {}, title ? h('div.jr-card-head', {}, h('span.jr-card-title', {}, title)) : null, h('div.jr-card-body', {}, ...kids));
-    applySpace(card, p.padding, 'pad');
-    return card;
+    return applySpace(card, p.padding, 'pad'), card;
   },
   StatusLine: (p) => {
     const txt = scalar(p.text);
@@ -381,8 +317,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
   },
   Badge: (p) => {
     const label = scalar(p.label) ?? scalar(p.text);
-    if (!label?.trim()) return null;
-    return h(`span.pill.jr-badge.jr-badge-${BADGE_VARIANTS.get(strLower(p.variant, 'default')) ?? 'default'}` as `span.${string}`, {}, label);
+    return !label?.trim() ? null : h(`span.pill.jr-badge.jr-badge-${BADGE_VARIANTS.get(strLower(p.variant, 'default')) ?? 'default'}` as `span.${string}`, {}, label);
   },
   ProgressBar: (p) => {
     if (typeof p.progress !== 'number' || !Number.isFinite(p.progress)) return null;
@@ -394,8 +329,7 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
     const track = h('div.jr-progress-track', { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': rounded, 'aria-label': label?.trim() ? label : 'Progress' }, fill);
     const head = h('div.jr-progress-head', {}, label?.trim() ? h('span.jr-progress-label', {}, label) : null, h('span.jr-progress-pct', {}, `${rounded}%`));
     const wrap = h('div.jr-progress', {}, head, track);
-    applyWidth(wrap, p.width, 'jr-has-width', '--jr-width');
-    return wrap;
+    return applyWidth(wrap, p.width, 'jr-has-width', '--jr-width'), wrap;
   },
   Metric: (p) => {
     const label = scalar(p.label);
@@ -431,7 +365,6 @@ const RENDERERS: Record<string, (p: Record<string, unknown>, kids: HTMLElement[]
     return rows.length ? h('ol.jr-timeline', {}, ...rows) : null;
   },
 };
-
 export function renderJsonWidget(rawJson: string, streaming = false): HTMLElement | null {
   const trimmed = rawJson.trim();
   if (trimmed.startsWith(OPEN_TAG) && !trimmed.endsWith(CLOSE_TAG)) return loadingCard();
@@ -443,8 +376,7 @@ export function renderJsonWidget(rawJson: string, streaming = false): HTMLElemen
     if (depth > MAX_JSON_RENDER_DEPTH || budget <= 0 || visited.has(id)) return null;
     const spec = tree.elements[id];
     if (!spec) return null;
-    visited.add(id);
-    budget--;
+    void (visited.add(id), budget--);
     const kids = spec.children.map((cid) => renderNode(cid, depth + 1)).filter((el): el is HTMLElement => el !== null);
     const fn = Object.hasOwn(RENDERERS, spec.type) ? RENDERERS[spec.type] : undefined;
     return fn ? fn(spec.props, kids) : kids.length ? h('div.jr-box.jr-col', {}, ...kids) : null;

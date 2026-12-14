@@ -8,12 +8,10 @@ import { fmtGb, loadColor } from '../world/machine';
 import { h, openModal, timeAgo, toast } from './dom';
 import { choices, emptyState, errMsg, field, toggle } from './kit';
 import { computerLoadBarSvg, computerTelemetryChartSvg } from './svg/dom';
-
 export type View = { kind: 'list' } | { kind: 'detail'; id: string } | { kind: 'new'; environmentId?: string } | { kind: 'envs' } | { kind: 'env'; id: string } | { kind: 'env-new' } | { kind: 'env-edit'; id: string };
 type Tab = 'computers' | 'environments';
 type Section = { nodes: Node[]; render(): void; dispose?(): void; footer?: Node[] };
 type Go = (v: View) => void;
-
 const tabOf = (v: View): Tab => (v.kind.startsWith('env') ? 'environments' : 'computers');
 const RANGES: [number, string][] = [
   [6, '6 hours'],
@@ -22,7 +20,6 @@ const RANGES: [number, string][] = [
 ];
 const LOAD_TONE: Record<string, string> = { '#ef4444': 'bad', '#f2b84b': 'warn', '#3ccf91': 'ok' };
 const TRIGGER_WORD: Record<string, string> = { create: 'First build', edit: 'Rebuilt after an edit', manual: 'Rebuilt by hand', scheduled: 'Scheduled rebuild', 'base-update': 'Rebuilt for a new base image' };
-
 const pill = (phase: fc.ComputerPhase) => h('span.pill.cmp-phase', { class: phase }, PHASE_WORD[phase]);
 const envPill = (p: fe.EnvironmentPhase) => h('span.pill.env-phase', { class: p }, fe.ENV_PHASE_WORD[p]);
 const providerTag = (c: fc.FactoryComputer) => h('span.cmp-tag', { class: c.managed ? 'managed' : 'byom', title: c.managed ? 'Factory runs it' : 'Your own machine, connected to Factory' }, c.managed ? c.providerType || 'managed' : 'BYOM');
@@ -58,39 +55,28 @@ const stepLi = (state: string, title: string, why: string | undefined, took: str
     h('span.list-main', {}, h('span.list-title', {}, title), why ? h('span.list-meta.why', {}, why) : null),
     h('span.list-end.took', {}, took),
   );
-const onPick = (row: HTMLElement, pick: () => void) => {
-  row.addEventListener('click', pick);
+const onPick = (row: HTMLElement, pick: () => void) =>
+  void (row.addEventListener('click', pick),
   row.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      pick();
-    }
-  });
-};
+    if (e.key === 'Enter' || e.key === ' ') void (e.preventDefault(), pick());
+  }));
 const computersFrom = (envId: string) => [...store.factory.computers.items, ...store.factory.computers.instances].filter((c) => c.environmentId === envId);
 const workerOn = (computerId: string) => [...store.workers.values()].find((w) => w.cloud?.computerId === computerId);
-
 function actionButton(label: string, title: string, run: () => Promise<string | undefined>, out: HTMLElement, cls = ''): HTMLButtonElement {
   const btn = h('button.btn', { type: 'button', title, class: cls }, label) as HTMLButtonElement;
   btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    btn.textContent = `${label}…`;
-    out.className = 'cmp-out';
-    out.textContent = '';
+    void ((btn.disabled = true), (btn.textContent = `${label}…`), (out.className = 'cmp-out'), (out.textContent = ''));
     try {
       const said = await run();
       if (said) Object.assign(out, { className: 'cmp-out note good', textContent: said });
     } catch (err) {
-      out.className = 'cmp-out note bad';
-      out.textContent = errMsg(err);
+      void ((out.className = 'cmp-out note bad'), (out.textContent = errMsg(err)));
     } finally {
-      btn.disabled = false;
-      btn.textContent = label;
+      void ((btn.disabled = false), (btn.textContent = label));
     }
   });
   return btn;
 }
-
 function repoPicker(picked: Set<string>, onChange: () => void = () => {}) {
   const here = floorRepo();
   let repos: fc.FactoryRepoChoice[] | null = null;
@@ -128,10 +114,8 @@ function repoPicker(picked: Set<string>, onChange: () => void = () => {}) {
     (r) => ((repos = r.repositories), paint()),
     (err: Error) => ((reposError = `Couldn’t list repositories: ${err.message}`), paint()),
   );
-  paint();
-  return { nodes: [filter, listEl], paint };
+  return paint(), { nodes: [filter, listEl], paint };
 }
-
 function deleteBox(ariaLabel: string, title: string, getName: () => string | undefined, onDelete: (name: string) => Promise<void>) {
   const confirmIn = h('input.input', { type: 'text', 'aria-label': ariaLabel, spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
   const delOut = h('p.cmp-out');
@@ -140,14 +124,9 @@ function deleteBox(ariaLabel: string, title: string, getName: () => string | und
   confirmIn.addEventListener('input', () => (del.disabled = confirmIn.value.trim() !== getName()));
   return {
     node: h('section.section.cmp-danger', {}, h('div.eyebrow', {}, 'Delete'), note, h('div.cmp-inline-form.two', {}, confirmIn, del), delOut),
-    sync: (name: string, text: string) => {
-      note.textContent = text;
-      confirmIn.placeholder = name;
-      del.disabled = confirmIn.value.trim() !== name;
-    },
+    sync: (name: string, text: string) => void ((note.textContent = text), (confirmIn.placeholder = name), (del.disabled = confirmIn.value.trim() !== name)),
   };
 }
-
 export function openComputers(opts: { settings: () => void; id?: string; tab?: Tab; envId?: string }) {
   let view: View = opts.envId ? { kind: 'env', id: opts.envId } : opts.tab === 'environments' ? { kind: 'envs' } : opts.id ? { kind: 'detail', id: opts.id } : { kind: 'list' };
   const [sub, tabs, rows, pane, body, foot, footActions] = [
@@ -171,7 +150,6 @@ export function openComputers(opts: { settings: () => void; id?: string; tab?: T
   );
   let section: Section | undefined;
   const go: Go = (next) => ((view = next), section?.dispose?.(), (section = undefined), paint());
-
   const paintTabs = () => {
     const tab = tabOf(view);
     const s = store.factory;
@@ -184,11 +162,9 @@ export function openComputers(opts: { settings: () => void; id?: string; tab?: T
       );
     tabs.replaceChildren(tabBtn('computers', 'Computers', s.computers.items.length), tabBtn('environments', 'Environments', s.environments.items.length));
     sub.textContent = tab === 'environments' ? 'What Factory builds computers from: an image, your repositories and their setup' : 'Factory’s cloud computers and the machines you connected yourself';
-    add.textContent = tab === 'environments' ? '+ New Environment' : '+ New computer';
-    add.title = tab === 'environments' ? 'Make a new Factory Environment' : 'Make a new Droid Computer';
+    void ((add.textContent = tab === 'environments' ? '+ New Environment' : '+ New computer'), (add.title = tab === 'environments' ? 'Make a new Factory Environment' : 'Make a new Droid Computer'));
     rows.setAttribute('aria-label', tab === 'environments' ? 'Environments' : 'Computers');
   };
-
   const paintRows = () => {
     if (tabOf(view) === 'environments') return rows.replaceChildren(...envRows(view, go));
     const s = store.factory.computers;
@@ -241,12 +217,10 @@ export function openComputers(opts: { settings: () => void; id?: string; tab?: T
                 ),
                 h('span.list-end', {}, pill(phase)),
               );
-              onPick(li, () => go({ kind: 'detail', id: c.id }));
-              return li;
+              return onPick(li, () => go({ kind: 'detail', id: c.id })), li;
             });
     rows.replaceChildren(overviewRow, h('li.cmp-list-label', { role: 'presentation' }, 'Computers'), ...items);
   };
-
   const make = (v: View): Section =>
     v.kind === 'detail'
       ? detail(v.id, go)
@@ -261,51 +235,28 @@ export function openComputers(opts: { settings: () => void; id?: string; tab?: T
               : v.kind === 'env-edit'
                 ? envForm(go, v.id)
                 : list(go);
-
   const paint = () => {
     const conn = store.factory.connection;
     const tab = tabOf(view);
     const s = tab === 'environments' ? store.factory.environments : store.factory.computers;
     const can = factoryCan(conn, tab);
-    add.classList.toggle('hidden', !can);
-    paintTabs();
+    void (add.classList.toggle('hidden', !can), paintTabs());
     foot.textContent = s.fetchedAt ? `Updated ${timeAgo(s.fetchedAt)}${s.error ? ` · ⚠️ ${s.error}` : ''}${conn.rejected ? ' · ⚠️ Factory rejected the office’s key' : ''}` : '';
     if (!conn.connected || (!can && !conn.rejected)) {
-      section?.dispose?.();
-      section = undefined;
-      footActions.replaceChildren();
+      void (section?.dispose?.(), (section = undefined), footActions.replaceChildren());
       const what = tab === 'environments' ? 'Environments' : 'Droid Computers';
       const why = !conn.connected ? 'Connect the office to Factory to see your Droid Computers and Environments here, make new ones and run workers on them.' : `This Factory key can’t reach ${what}.`;
       return body.replaceChildren(emptyState('🖥️', !conn.connected ? 'Not connected to Factory' : `No access to ${what}`, why, h('button.btn.primary', { type: 'button', onclick: () => opts.settings() }, 'Settings → Connections')));
     }
     if (body.firstElementChild !== split) body.replaceChildren(split);
     paintRows();
-    if (!section) {
-      section = make(view);
-      pane.replaceChildren(...section.nodes);
-      pane.scrollTop = 0;
-      footActions.replaceChildren(...(section.footer ?? []));
-    }
+    if (!section) void ((section = make(view)), pane.replaceChildren(...section.nodes), (pane.scrollTop = 0), footActions.replaceChildren(...(section.footer ?? [])));
     section.render();
   };
-
   const [stopWatching, stopWatchingEnvs, off, tick] = [watchFactory('computers'), watchFactory('environments'), store.on('factory', paint), setInterval(paint, 30_000)];
-  const modal = openModal(el, {
-    doing: '🖥️ at the compute wall',
-    onClose: () => {
-      off();
-      clearInterval(tick);
-      stopWatching();
-      stopWatchingEnvs();
-      section?.dispose?.();
-    },
-  });
-  close.addEventListener('click', () => modal.close());
-  refreshFactory('computers');
-  refreshFactory('environments');
-  paint();
+  const modal = openModal(el, { doing: '🖥️ at the compute wall', onClose: () => void (off(), clearInterval(tick), stopWatching(), stopWatchingEnvs(), section?.dispose?.()) });
+  void (close.addEventListener('click', () => modal.close()), refreshFactory('computers'), refreshFactory('environments'), paint());
 }
-
 function list(go: Go): Section {
   const [stats, fleet] = [h('div.cmp-stats', { role: 'list', 'aria-label': 'Computers by status' }), h('div.cmp-fleet')];
   const secrets = secretsCard();
@@ -365,7 +316,6 @@ function list(go: Go): Section {
   const intro = h('div.section', {}, h('div.eyebrow', {}, 'Fleet'), h('p.cmp-lede', {}, 'Factory’s cloud computers (managed) and the machines you connected yourself (BYOM). Pick one for its metrics, provisioning and actions.'));
   return { nodes: [h('div.stack.loose.cmp-pane-inner', {}, h('div.stack', {}, intro, stats, fleet), secrets.node)], render };
 }
-
 function secretsCard() {
   const [names, out] = [h('ul.list.boxed.cmp-secrets'), h('p.cmp-out')];
   const key = h('input.input', { type: 'text', placeholder: 'NAME', 'aria-label': 'Secret name', spellcheck: 'false', autocomplete: 'off', maxlength: 128 }) as HTMLInputElement;
@@ -377,16 +327,14 @@ function secretsCard() {
       const k = key.value.trim().toUpperCase();
       if (!fc.SECRET_NAME.test(k)) throw new Error('A secret’s name is capital letters, digits and _, not starting with a digit');
       if (!value.value) throw new Error('Give it a value');
-      await factoryFetch('computers', '/secrets', { method: 'PATCH', body: { upsert: [{ key: k, value: value.value }], delete: [] } });
-      key.value = value.value = '';
+      void (await factoryFetch('computers', '/secrets', { method: 'PATCH', body: { upsert: [{ key: k, value: value.value }], delete: [] } }), (key.value = value.value = ''));
       return `${k} is set. Computers get it when they’re refreshed or made.`;
     },
     out,
   );
   key.addEventListener('input', () => {
     const at = key.selectionStart;
-    key.value = key.value.toUpperCase();
-    key.setSelectionRange(at, at);
+    void ((key.value = key.value.toUpperCase()), key.setSelectionRange(at, at));
   });
   const node = h(
     'section.section',
@@ -417,8 +365,7 @@ function secretsCard() {
               `Remove ${name} from the organization`,
               async () => {
                 if (!confirm(`Remove the computer secret ${name}? Computers keep it until they’re refreshed.`)) return undefined;
-                await factoryFetch('computers', '/secrets', { method: 'PATCH', body: { upsert: [], delete: [name] } });
-                return `${name} removed.`;
+                return await factoryFetch('computers', '/secrets', { method: 'PATCH', body: { upsert: [], delete: [name] } }), `${name} removed.`;
               },
               out,
               'danger sm',
@@ -430,12 +377,10 @@ function secretsCard() {
   };
   return { node, render };
 }
-
 function detail(id: string, go: Go): Section {
   const [titleEl, badges, idEl, facts, out] = [h('h3.cmp-title'), h('div.row.cmp-badges'), h('span.cmp-id', { title: 'Its id in Factory' }), h('dl.cmp-facts'), h('p.cmp-out', { role: 'status' })];
   const call = (path: string, init: Parameters<typeof factoryFetch>[2] = { method: 'POST' }) => factoryFetch('computers', `/${encodeURIComponent(id)}${path}`, init);
   const nameOf = () => store.factory.computers.items.find((c) => c.id === id)?.name ?? id;
-
   const wake = actionButton(
     'Wake',
     'Resume it if it’s asleep (it does nothing to one that’s running)',
@@ -473,7 +418,6 @@ function detail(id: string, go: Go): Section {
   const deps = actionButton('Retry install deps', 'Run the install-dependencies step again', async () => (await call('/install-deps'), 'Installing dependencies again. Its steps below show how it goes.'), out, 'sm');
   const actions = h('div.row.wrap.cmp-actions', {}, wake, reboot, keepAwake, refresh, deps);
   const head = h('div.cmp-head', {}, h('div.row.between.cmp-head-row', {}, h('div.cmp-head-title', {}, titleEl, badges), idEl), actions);
-
   const nameIn = h('input.input', { type: 'text', 'aria-label': 'Name', maxlength: fc.NAME_MAX, spellcheck: 'false' }) as HTMLInputElement;
   const userIn = h('input.input', { type: 'text', 'aria-label': 'Remote user', maxlength: fc.NAME_MAX, spellcheck: 'false', placeholder: 'Remote user' }) as HTMLInputElement;
   const editOut = h('p.cmp-out');
@@ -485,41 +429,32 @@ function detail(id: string, go: Go): Section {
       const body: Record<string, string> = {};
       if (nameIn.value.trim() && nameIn.value.trim() !== c?.name) body.name = nameIn.value.trim();
       if (userIn.value.trim() && userIn.value.trim() !== c?.remoteUser) body.remoteUser = userIn.value.trim();
-      if (!Object.keys(body).length) return 'Nothing changed.';
-      await call('', { method: 'PATCH', body });
-      return 'Saved.';
+      return !Object.keys(body).length ? 'Nothing changed.' : (await call('', { method: 'PATCH', body }), 'Saved.');
     },
     editOut,
   );
   const edit = h('section.section', {}, h('div.eyebrow', {}, 'Name and remote user'), h('div.cmp-fields.cmp-edit', {}, field('Name', nameIn), field('Remote user', userIn), saveEdit), editOut);
   let editSeeded = '';
-
-  const danger = deleteBox('Type the computer’s name to delete it', 'Delete this computer for good', nameOf, async (name) => {
-    await call('', { method: 'DELETE', body: { confirm: name } });
-    toast(`Deleted ${name}`);
-    go({ kind: 'list' });
-  });
+  const danger = deleteBox(
+    'Type the computer’s name to delete it',
+    'Delete this computer for good',
+    nameOf,
+    async (name) => void (await call('', { method: 'DELETE', body: { confirm: name } }), toast(`Deleted ${name}`), go({ kind: 'list' })),
+  );
   const steps = h('ol.list.boxed.cmp-steps');
   const stepsCard = h('section.section', {}, h('div.eyebrow', {}, 'Provisioning'), steps);
-
   let [hours, samplesError, loadedFor] = [24, '', ''];
   let samples: fc.FactoryMetricSample[] | null = null;
   const [rangeTabs, charts] = [h('div.seg', { role: 'group', 'aria-label': 'Range' }), h('div.cmp-charts')];
   const metricsCard = h('section.section', {}, h('div.row.between.cmp-section-head', {}, h('div.eyebrow', {}, 'Metrics'), rangeTabs), charts);
   const loadMetrics = async () => {
     const key = `${hours}`;
-    loadedFor = key;
-    samples = null;
-    samplesError = '';
-    paintCharts();
+    void ((loadedFor = key), (samples = null), (samplesError = ''), paintCharts());
     try {
       const r = await factoryFetch<{ samples: fc.FactoryMetricSample[] }>('computers', `/${encodeURIComponent(id)}/metrics`, { query: { hours } });
       if (loadedFor === key) samples = r.samples;
     } catch (err) {
-      if (loadedFor === key) {
-        samplesError = errMsg(err);
-        samples = [];
-      }
+      if (loadedFor === key) void ((samplesError = errMsg(err)), (samples = []));
     }
     if (loadedFor === key) paintCharts();
   };
@@ -548,17 +483,13 @@ function detail(id: string, go: Go): Section {
       chart('Disk', samples, fc.diskPct, `${fmtGb(last.diskUsed)} of ${fmtGb(last.diskTotal)}`),
     );
   };
-
   let fetched = false;
   const render = () => {
     const s = store.factory.computers;
     const c = s.items.find((x) => x.id === id);
     const bodyEls = [facts, actions, edit, danger.node, stepsCard, metricsCard];
     if (!c) {
-      titleEl.textContent = s.fetchedAt ? 'That computer isn’t there any more.' : 'Reading it…';
-      badges.replaceChildren();
-      idEl.textContent = '';
-      bodyEls.forEach((n) => n.classList.add('hidden'));
+      void ((titleEl.textContent = s.fetchedAt ? 'That computer isn’t there any more.' : 'Reading it…'), badges.replaceChildren(), (idEl.textContent = ''), bodyEls.forEach((n) => n.classList.add('hidden')));
       return;
     }
     bodyEls.forEach((n) => n.classList.remove('hidden'));
@@ -566,8 +497,7 @@ function detail(id: string, go: Go): Section {
     const latest = s.metrics[c.id]?.latest;
     const env = c.environmentId ? store.factory.environments.items.find((e) => e.id === c.environmentId) : undefined;
     titleEl.textContent = titleEl.title = c.name;
-    badges.replaceChildren(pill(phase), providerTag(c), env ? h('span.cmp-tag.env', {}, `⧉ ${env.name}`) : '', s.here === c.id ? h('span.cmp-tag.here', {}, 'This machine') : '');
-    idEl.textContent = c.id;
+    void (badges.replaceChildren(pill(phase), providerTag(c), env ? h('span.cmp-tag.env', {}, `⧉ ${env.name}`) : '', s.here === c.id ? h('span.cmp-tag.here', {}, 'This machine') : ''), (idEl.textContent = c.id));
     facts.replaceChildren(
       fact('Status', phase === 'asleep' ? `Asleep${latest ? ` · last seen ${timeAgo(latest.at)}` : ''}` : phase === 'waking' ? 'Waking up' : String(c.status)),
       fact('Provider', c.managed ? `${c.providerType} (managed by Factory)` : 'BYOM (your own machine)'),
@@ -587,11 +517,7 @@ function detail(id: string, go: Go): Section {
     for (const b of [wake, reboot, keepAwake]) b.classList.toggle('hidden', !c.managed);
     deps.classList.toggle('hidden', !c.provisioningSteps?.some((st) => /dep/i.test(st.id) || /dep/i.test(st.name)) && phase !== 'error');
     const seed = `${c.name}|${c.remoteUser ?? ''}`;
-    if (seed !== editSeeded && document.activeElement !== nameIn && document.activeElement !== userIn) {
-      editSeeded = seed;
-      nameIn.value = c.name;
-      userIn.value = c.remoteUser ?? '';
-    }
+    if (seed !== editSeeded && document.activeElement !== nameIn && document.activeElement !== userIn) void ((editSeeded = seed), (nameIn.value = c.name), (userIn.value = c.remoteUser ?? ''));
     danger.sync(c.name, `Deleting ${c.name} ends whatever runs on it and can’t be undone. Type its name to delete it.`);
     const stList = c.provisioningSteps ?? [];
     steps.replaceChildren(
@@ -607,19 +533,13 @@ function detail(id: string, go: Go): Section {
         : [mutedLi(c.managed ? 'Factory hasn’t listed its steps.' : 'A BYOM computer is set up on your own machine.')]),
     );
     metricsCard.classList.toggle('hidden', !c.managed);
-    if (c.managed && c.status !== 'active') {
-      loadedFor = '';
-      rangeTabs.replaceChildren();
-      charts.replaceChildren(h('p.cmp-muted', {}, c.status === 'error' ? 'No metrics: it didn’t finish provisioning.' : 'Its metrics start once it’s provisioned.'));
-    } else if (c.managed && !loadedFor) void loadMetrics();
-    if (!fetched) {
-      fetched = true;
-      void factoryFetch('computers', `/${encodeURIComponent(id)}`).catch(() => undefined);
-    }
+    if (c.managed && c.status !== 'active')
+      void ((loadedFor = ''), rangeTabs.replaceChildren(), charts.replaceChildren(h('p.cmp-muted', {}, c.status === 'error' ? 'No metrics: it didn’t finish provisioning.' : 'Its metrics start once it’s provisioned.')));
+    else if (c.managed && !loadedFor) void loadMetrics();
+    if (!fetched) void ((fetched = true), void factoryFetch('computers', `/${encodeURIComponent(id)}`).catch(() => undefined));
   };
   return { nodes: [h('div.stack.loose.cmp-pane-inner', {}, h('div.stack.tight', {}, head, out), facts, stepsCard, metricsCard, edit, danger.node)], render };
 }
-
 function newForm(go: Go, environmentId?: string): Section {
   let bulk = false;
   const [one, several] = [h('button.btn', { type: 'button', onclick: () => setMode(false) }, 'One'), h('button.btn', { type: 'button', onclick: () => setMode(true) }, 'Several')];
@@ -667,8 +587,7 @@ function newForm(go: Go, environmentId?: string): Section {
         if (!fc.NAME_PREFIX.test(namePrefix)) throw new Error('The prefix is lower-case letters, digits and hyphens, starting with a letter');
         const r = await factoryFetch<{ computers: fc.FactoryComputer[]; error?: string }>('computers', '/bulk', { method: 'POST', body: { ...common, quantity, namePrefix } });
         if (r.error && !r.computers.length) throw new Error(r.error);
-        toast(`Making ${r.computers.length} Droid Computer${r.computers.length === 1 ? '' : 's'}${r.error ? ` (${r.error})` : ''}`, r.error ? 'warn' : 'info');
-        return void go({ kind: 'list' });
+        return toast(`Making ${r.computers.length} Droid Computer${r.computers.length === 1 ? '' : 's'}${r.error ? ` (${r.error})` : ''}`, r.error ? 'warn' : 'info'), void go({ kind: 'list' });
       }
       const name = nameIn.value.trim();
       if (!name) throw new Error('Give it a name');
@@ -679,26 +598,18 @@ function newForm(go: Go, environmentId?: string): Section {
     'primary',
   );
   const setMode = (b: boolean) => {
-    bulk = b;
-    one.classList.toggle('on', !b);
-    several.classList.toggle('on', b);
-    one.setAttribute('aria-pressed', String(!b));
-    several.setAttribute('aria-pressed', String(b));
-    single.classList.toggle('hidden', b);
+    void ((bulk = b), one.classList.toggle('on', !b), several.classList.toggle('on', b), one.setAttribute('aria-pressed', String(!b)), several.setAttribute('aria-pressed', String(b)), single.classList.toggle('hidden', b));
     multi.classList.toggle('hidden', !b);
   };
   const paintFrom = () => {
     const e = env();
-    plain.classList.toggle('hidden', !!e);
-    modeField.classList.toggle('hidden', !!e);
-    single.querySelector('.cmp-plain-only')?.classList.toggle('hidden', !!e);
+    void (plain.classList.toggle('hidden', !!e), modeField.classList.toggle('hidden', !!e), single.querySelector('.cmp-plain-only')?.classList.toggle('hidden', !!e));
     if (e) setMode(false);
     fromHint.textContent = e
       ? `Ready in seconds: ${e.name}’s build already has ${e.repositories.length ? e.repositories.map((r) => shortRepo(r.url)).join(', ') : 'no repositories'} installed and its setup script run.`
       : 'Factory’s default image. It clones the repositories you pick and installs their dependencies while it’s made.';
   };
-  from.addEventListener('change', paintFrom);
-  setMode(false);
+  void (from.addEventListener('change', paintFrom), setMode(false));
   let fromKey: string | null = null;
   const render = () => {
     const providers = store.factory.computers.providers.length ? store.factory.computers.providers : ['e2b'];
@@ -707,10 +618,8 @@ function newForm(go: Go, environmentId?: string): Section {
     const key = envs.map((e) => e.id).join(',');
     if (key !== fromKey) {
       const was = fromKey === null ? (environmentId ?? '') : from.value;
-      fromKey = key;
-      from.replaceChildren(h('option', { value: '' }, 'Factory default image'), ...envs.map((e) => h('option', { value: e.id }, `⧉ ${e.name}${e.isDefault ? ' (default)' : ''}`)));
-      from.value = envs.some((e) => e.id === was) ? was : '';
-      paintFrom();
+      void ((fromKey = key), from.replaceChildren(h('option', { value: '' }, 'Factory default image'), ...envs.map((e) => h('option', { value: e.id }, `⧉ ${e.name}${e.isDefault ? ' (default)' : ''}`))));
+      void ((from.value = envs.some((e) => e.id === was) ? was : ''), paintFrom());
     }
   };
   const cancel = h('button.btn.ghost', { type: 'button', onclick: () => go(environmentId ? { kind: 'env', id: environmentId } : { kind: 'list' }) }, 'Cancel');
@@ -728,18 +637,12 @@ function newForm(go: Go, environmentId?: string): Section {
     render,
   };
 }
-
-// ---- Environments tab --------------------------------------------------------------------------
-
 const envCall = (id: string, path: string, init: Parameters<typeof factoryFetch>[2] = { method: 'POST' }) => factoryFetch('environments', `/${encodeURIComponent(id)}${path}`, init);
-
 function buildLine(e: fe.FactoryEnvironment): string {
   const [b, p] = [e.latestBuild, fe.environmentPhase(e)];
   if (b && fe.buildRunning(b)) return `${b.status === 'queued' ? 'queued' : b.status === 'validating' ? 'validating' : 'building'} for ${duration(Date.now() - (b.startedAt ?? b.createdAt))}`;
-  if (p === 'failed' || p === 'update-failed') return `build failed ${b?.finishedAt ? timeAgo(b.finishedAt) : ''}`.trim();
-  return e.lastSuccessfulBuildAt ? `built ${timeAgo(e.lastSuccessfulBuildAt)}` : 'not built yet';
+  return p === 'failed' || p === 'update-failed' ? `build failed ${b?.finishedAt ? timeAgo(b.finishedAt) : ''}`.trim() : e.lastSuccessfulBuildAt ? `built ${timeAgo(e.lastSuccessfulBuildAt)}` : 'not built yet';
 }
-
 function envRows(view: View, go: Go): HTMLElement[] {
   const s = store.factory.environments;
   const instances = store.factory.computers.instances;
@@ -772,12 +675,10 @@ function envRows(view: View, go: Go): HTMLElement[] {
                 h('span.list-main', {}, h('span.list-title', { title: e.name }, e.name, e.isDefault ? h('span.env-default', { title: 'The organization’s default Environment' }, ' ★') : ''), h('span.list-meta', { title: meta }, meta)),
                 h('span.list-end', {}, envPill(fe.environmentPhase(e))),
               );
-              onPick(li, () => go({ kind: 'env', id: e.id }));
-              return li;
+              return onPick(li, () => go({ kind: 'env', id: e.id })), li;
             });
   return [overview, h('li.cmp-list-label', { role: 'presentation' }, 'Environments'), ...items];
 }
-
 function instanceRow(c: fc.FactoryComputer, out: HTMLElement, go: Go): HTMLElement {
   const w = workerOn(c.id);
   const meta = [c.unlisted ? 'unlisted' : 'listed', c.status, c.createdAt ? `made ${timeAgo(c.createdAt)}` : '', w ? `${w.name} works on it` : ''].filter(Boolean).join(' · ');
@@ -787,8 +688,7 @@ function instanceRow(c: fc.FactoryComputer, out: HTMLElement, go: Go): HTMLEleme
     async () => {
       const why = w ? `${w.name} works on it: deleting it ends ${w.name}’s session. ` : '';
       if (!confirm(`Delete ${c.name}? ${why}Its sessions are archived. This can’t be undone.`)) return undefined;
-      await factoryFetch('computers', `/${encodeURIComponent(c.id)}`, { method: 'DELETE', body: { confirm: c.name } });
-      return `Deleted ${c.name}.`;
+      return await factoryFetch('computers', `/${encodeURIComponent(c.id)}`, { method: 'DELETE', body: { confirm: c.name } }), `Deleted ${c.name}.`;
     },
     out,
     'danger sm',
@@ -802,7 +702,6 @@ function instanceRow(c: fc.FactoryComputer, out: HTMLElement, go: Go): HTMLEleme
     h('span.list-end', {}, openBtn, del),
   );
 }
-
 function envOverview(go: Go): Section {
   const [out, groups] = [h('p.cmp-out', { role: 'status' }), h('div.stack')];
   const compare = h(
@@ -864,7 +763,6 @@ function envOverview(go: Go): Section {
     render,
   };
 }
-
 function buildSteps(b?: fe.FactoryEnvBuild): HTMLElement[] {
   if (!b) return [mutedLi('No build yet.')];
   const at = b.status === 'failed' || b.status === 'superseded' ? -1 : ['queued', 'building', 'validating', 'succeeded'].indexOf(b.status);
@@ -880,7 +778,6 @@ function buildSteps(b?: fe.FactoryEnvBuild): HTMLElement[] {
     stage(3, b.status === 'superseded' ? 'Superseded by a newer build' : 'Live: new computers start from it', b.promotedAt ? timeAgo(b.promotedAt) : ''),
   ];
 }
-
 function envDetail(id: string, go: Go): Section {
   const [titleEl, badges, idEl, facts, out, failure, pending] = [
     h('h3.cmp-title'),
@@ -913,7 +810,6 @@ function envDetail(id: string, go: Go): Section {
   const head = h('div.cmp-head', {}, h('div.row.between.cmp-head-row', {}, h('div.cmp-head-title', {}, titleEl, badges), idEl), actions);
   const steps = h('ol.list.boxed.cmp-steps');
   const stepsCard = h('section.section', {}, h('div.eyebrow', {}, 'Latest build'), steps);
-
   const [log, logNote] = [h('pre.env-log', { tabindex: 0, 'aria-label': 'Build log' }), h('p.field-hint')];
   let logTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
@@ -947,23 +843,15 @@ function envDetail(id: string, go: Go): Section {
     'Type the Environment’s name to delete it',
     'Delete this Environment for good',
     () => env()?.name,
-    async (name) => {
-      await envCall(id, '', { method: 'DELETE', body: { confirm: name } });
-      toast(`Deleted ${name}`);
-      go({ kind: 'envs' });
-    },
+    async (name) => void (await envCall(id, '', { method: 'DELETE', body: { confirm: name } }), toast(`Deleted ${name}`), go({ kind: 'envs' })),
   );
-
   const body = [facts, actions, failure, pending, stepsCard, logCard, instCard, scriptsCard, danger.node];
   let [lastBuild, scriptsKey] = ['', ''];
   const render = () => {
     const s = store.factory.environments;
     const e = env();
     if (!e) {
-      titleEl.textContent = s.fetchedAt ? 'That Environment isn’t there any more.' : 'Reading it…';
-      badges.replaceChildren();
-      idEl.textContent = '';
-      body.forEach((n) => n.classList.add('hidden'));
+      void ((titleEl.textContent = s.fetchedAt ? 'That Environment isn’t there any more.' : 'Reading it…'), badges.replaceChildren(), (idEl.textContent = ''), body.forEach((n) => n.classList.add('hidden')));
       return;
     }
     body.forEach((n) => n.classList.remove('hidden'));
@@ -1000,19 +888,11 @@ function envDetail(id: string, go: Go): Section {
     failure.textContent = failing
       ? `${phase === 'update-failed' ? 'The latest build failed, so new computers still start from the last good one. ' : 'It has never built, so nothing can start from it yet. '}${b?.failureReason ?? e.failureReason ?? 'The log below says why.'}`
       : '';
-    failure.classList.toggle('hidden', !failing);
-    pending.textContent = fe.unbuiltChanges(e) && !fe.buildRunning(b) ? 'Its saved repositories differ from what the live build has: Rebuild to use them.' : '';
-    pending.classList.toggle('hidden', !pending.textContent);
-    startOne.toggleAttribute('disabled', !fe.canStartFrom(e));
-    rebuild.classList.toggle('hidden', fe.buildRunning(b));
-    cancel.classList.toggle('hidden', !fe.buildRunning(b));
-    makeDefault.classList.toggle('hidden', e.isDefault);
-    steps.replaceChildren(...buildSteps(b));
+    void (failure.classList.toggle('hidden', !failing), (pending.textContent = fe.unbuiltChanges(e) && !fe.buildRunning(b) ? 'Its saved repositories differ from what the live build has: Rebuild to use them.' : ''));
+    void (pending.classList.toggle('hidden', !pending.textContent), startOne.toggleAttribute('disabled', !fe.canStartFrom(e)), rebuild.classList.toggle('hidden', fe.buildRunning(b)));
+    void (cancel.classList.toggle('hidden', !fe.buildRunning(b)), makeDefault.classList.toggle('hidden', e.isDefault), steps.replaceChildren(...buildSteps(b)));
     const buildKey = `${b?.id}:${b?.status}`;
-    if (buildKey !== lastBuild) {
-      lastBuild = buildKey;
-      void readLog();
-    }
+    if (buildKey !== lastBuild) void ((lastBuild = buildKey), void readLog());
     const from = computersFrom(e.id);
     instances.replaceChildren(...(from.length ? from.map((c) => instanceRow(c, instOut, go)) : [mutedLi('None right now.')]));
     const key = JSON.stringify([e.setupScript, e.repositories]);
@@ -1024,16 +904,8 @@ function envDetail(id: string, go: Go): Section {
     }
     danger.sync(e.name, `Deleting ${e.name} can’t be undone. Computers already started from it keep running until you delete them. Type its name to delete it.`);
   };
-  return {
-    nodes: [h('div.stack.loose.cmp-pane-inner', {}, h('div.stack.tight', {}, head, out), ...body.filter((n) => n !== actions))],
-    render,
-    dispose: () => {
-      gone = true;
-      clearTimeout(logTimer);
-    },
-  };
+  return { nodes: [h('div.stack.loose.cmp-pane-inner', {}, h('div.stack.tight', {}, head, out), ...body.filter((n) => n !== actions))], render, dispose: () => void ((gone = true), clearTimeout(logTimer)) };
 }
-
 function envForm(go: Go, id?: string): Section {
   const was = id ? store.factory.environments.items.find((e) => e.id === id) : undefined;
   const nameIn = h('input.input', {
@@ -1067,12 +939,8 @@ function envForm(go: Go, id?: string): Section {
   setup.value = was?.setupScript ?? '';
   const setupCount = h('span.env-count');
   const counted = (ta: HTMLTextAreaElement, el: HTMLElement) => {
-    const paint = () => {
-      el.textContent = `${ta.value.length.toLocaleString()} / ${fe.ENV_SCRIPT_MAX.toLocaleString()}`;
-      el.classList.toggle('bad', ta.value.length > fe.ENV_SCRIPT_MAX * 0.95);
-    };
-    ta.addEventListener('input', paint);
-    paint();
+    const paint = () => void ((el.textContent = `${ta.value.length.toLocaleString()} / ${fe.ENV_SCRIPT_MAX.toLocaleString()}`), el.classList.toggle('bad', ta.value.length > fe.ENV_SCRIPT_MAX * 0.95));
+    void (ta.addEventListener('input', paint), paint());
   };
   counted(setup, setupCount);
   const picked = new Set<string>((was?.repositories ?? []).map((r) => r.url));
@@ -1083,10 +951,7 @@ function envForm(go: Go, id?: string): Section {
     let sc = scriptsByUrl.get(url);
     if (!sc) {
       const ta = h('textarea.input.env-code-in', { rows: 4, spellcheck: 'false', 'aria-label': `Install script for ${shortRepo(url)}`, placeholder: 'npm ci', maxlength: fe.ENV_SCRIPT_MAX }) as HTMLTextAreaElement;
-      ta.value = was?.repositories.find((r) => r.url === url)?.script ?? '';
-      sc = { ta, count: h('span.env-count') };
-      counted(ta, sc.count);
-      scriptsByUrl.set(url, sc);
+      void ((ta.value = was?.repositories.find((r) => r.url === url)?.script ?? ''), (sc = { ta, count: h('span.env-count') }), counted(ta, sc.count), scriptsByUrl.set(url, sc));
     }
     return sc;
   };
@@ -1119,9 +984,7 @@ function envForm(go: Go, id?: string): Section {
       const key = (rs: fe.FactoryEnvRepo[]) => JSON.stringify(rs.map((r) => [r.url, r.script]).sort());
       if (key(repos) !== key(was.repositories)) body.repositories = repos;
       if (setup.value !== was.setupScript) body.setupScript = setup.value;
-      if (!Object.keys(body).length) return 'Nothing changed.';
-      await factoryFetch('environments', `/${encodeURIComponent(was.id)}`, { method: 'PATCH', body });
-      return void go({ kind: 'env', id: was.id });
+      return !Object.keys(body).length ? 'Nothing changed.' : (await factoryFetch('environments', `/${encodeURIComponent(was.id)}`, { method: 'PATCH', body }), void go({ kind: 'env', id: was.id }));
     },
     out,
     'primary',

@@ -5,12 +5,10 @@ import updater from 'electron-updater';
 import { UpdateController } from './update-controller.js';
 import { UpdateSchedule } from './update-schedule.js';
 import { UPDATE_ACTIONS, type UpdateAction, type UpdatePhase, type UpdateView, updateView } from './update-view.js';
-
 const { autoUpdater, CancellationToken } = updater;
 const WIDTH = 440;
 const PRELOAD = fileURLToPath(new URL('./update-preload.cjs', import.meta.url));
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Software Update</title><style>:root{color-scheme:dark}html,body{margin:0;background:#111;color:#e8e8e8;font:13px -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;cursor:default;overflow:hidden}main{padding:20px 22px 18px}.label{font:600 11px ui-monospace,monospace;letter-spacing:.2em;color:#ef6f2e}h1{font-size:15px;font-weight:600;margin:10px 0 6px}p{color:#9a9a9a;margin:0;line-height:1.45;white-space:pre-wrap;word-break:break-word}.bar{position:relative;height:6px;border-radius:3px;background:#2a2a2a;overflow:hidden;margin-top:14px}.fill{position:absolute;inset:0 auto 0 0;width:0;background:#ef6f2e;border-radius:3px;transition:width .2s}.indeterminate .fill{width:30%;transition:none;animation:slide 1.2s ease-in-out infinite}@keyframes slide{from{left:-30%}to{left:100%}}.buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.buttons:empty{display:none}button{font:inherit;padding:5px 14px;border-radius:6px;border:1px solid #3a3a3a;background:#232323;color:#e8e8e8}button:hover{background:#2d2d2d}button.primary{background:#ef6f2e;border-color:#ef6f2e;color:#111;font-weight:600}button.primary:hover{background:#f58449}button:focus-visible{outline:2px solid #f58449;outline-offset:2px}[hidden]{display:none!important}</style><main><div class="label">DROID OFFICE</div><h1 id="title"></h1><p id="detail"></p><div class="bar" id="bar"><div class="fill" id="fill"></div></div><div class="buttons" id="buttons"></div></main><script>const $=(id)=>document.getElementById(id);let esc,shown='';window.droidUpdate.onView((v)=>{$('title').textContent=v.title;$('detail').textContent=v.detail||'';$('detail').hidden=!v.detail;const b=$('bar');b.hidden=v.progress===undefined;b.classList.toggle('indeterminate',v.progress==='indeterminate');$('fill').style.width=typeof v.progress==='number'?(v.progress*100).toFixed(1)+'%':'';esc=v.escape;const k=JSON.stringify(v.buttons);if(k!==shown){shown=k;const box=$('buttons');box.replaceChildren(...v.buttons.map((x)=>{const el=document.createElement('button');el.textContent=x.label;if(x.primary)el.className='primary';el.onclick=()=>window.droidUpdate.act(x.action);return el;}));box.querySelector('.primary')?.focus();}window.droidUpdate.height(document.querySelector('main').offsetHeight);});document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&esc)window.droidUpdate.act(esc);});</script>`;
-
 class UpdateWindow {
   private readonly win: BrowserWindow;
   private view?: UpdateView;
@@ -42,56 +40,36 @@ class UpdateWindow {
       backgroundColor: '#111111',
       webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false, preload: PRELOAD },
     });
-    ipcMain.on('update:action', this.onActionIpc);
-    ipcMain.on('update:height', this.onHeightIpc);
-    this.win.webContents.on('will-navigate', (e) => e.preventDefault());
-    this.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    this.win.webContents.once('did-finish-load', () => {
-      this.loaded = true;
-      this.send();
-    });
-    this.win.on('closed', () => {
-      ipcMain.off('update:action', this.onActionIpc);
-      ipcMain.off('update:height', this.onHeightIpc);
-      o.onClosed();
-    });
+    void (ipcMain.on('update:action', this.onActionIpc), ipcMain.on('update:height', this.onHeightIpc), this.win.webContents.on('will-navigate', (e) => e.preventDefault()));
+    void (this.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })), this.win.webContents.once('did-finish-load', () => void ((this.loaded = true), this.send())));
+    this.win.on('closed', () => void (ipcMain.off('update:action', this.onActionIpc), ipcMain.off('update:height', this.onHeightIpc), o.onClosed()));
     void this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(PAGE)}`).catch(() => {});
   }
   get open() {
     return !this.closing && !this.win.isDestroyed();
   }
   render(view: UpdateView) {
-    this.view = view;
-    this.send();
+    void ((this.view = view), this.send());
   }
   focus() {
     if (!this.open) return;
     if (this.o.parent && !this.o.parent.isDestroyed()) this.o.parent.show();
-    this.win.show();
-    this.win.focus();
+    void (this.win.show(), this.win.focus());
   }
   close() {
     if (!this.open) return;
-    this.closing = true;
-    this.win.close();
+    void ((this.closing = true), this.win.close());
   }
   private send() {
     if (this.loaded && this.view && this.open) this.win.webContents.send('update:view', this.view);
   }
 }
-
-export interface UpdatesOptions {
-  log: string;
-  beforeInstall: () => Promise<void>;
-  parent: () => BaseWindow | undefined;
-}
-
+export type UpdatesOptions = { log: string; beforeInstall: () => Promise<void>; parent: () => BaseWindow | undefined };
 export class Updates {
   private readonly schedule: UpdateSchedule;
   private window?: UpdateWindow;
   private checkedVersion?: string;
   readonly controller: UpdateController;
-
   constructor(private readonly o: UpdatesOptions) {
     this.schedule = new UpdateSchedule(powerMonitor, () => this.controller.check(false));
     const write = (level: string) => (msg: unknown) => {
@@ -99,9 +77,7 @@ export class Updates {
         appendFileSync(o.log, `${new Date().toISOString()} ${level} ${String(msg)}\n`);
       } catch {}
     };
-    autoUpdater.logger = { info: write('info'), warn: write('warn'), error: write('error'), debug: write('debug') };
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    void ((autoUpdater.logger = { info: write('info'), warn: write('warn'), error: write('error'), debug: write('debug') }), (autoUpdater.autoDownload = false), (autoUpdater.autoInstallOnAppQuit = true));
     this.controller = new UpdateController({
       enabled: app.isPackaged,
       currentVersion: app.getVersion(),
@@ -118,19 +94,12 @@ export class Updates {
           try {
             await autoUpdater.downloadUpdate(token);
             if (token.cancelled) return;
-            preparing();
-            await ready.promise;
+            void (preparing(), await ready.promise);
           } finally {
             ready.dispose();
           }
         })();
-        return {
-          promise,
-          cancel: () => {
-            token.cancel();
-            ready.dispose();
-          },
-        };
+        return { promise, cancel: () => void (token.cancel(), ready.dispose()) };
       },
       beforeInstall: o.beforeInstall,
       quitAndInstall: () => autoUpdater.quitAndInstall(false, true),
@@ -139,7 +108,6 @@ export class Updates {
     });
     autoUpdater.on('download-progress', (p) => this.controller.progress(p.transferred, p.total));
   }
-
   get enabled() {
     return app.isPackaged;
   }
@@ -154,7 +122,6 @@ export class Updates {
     if (manual) this.window?.focus();
     return c;
   }
-
   private show(phase: UpdatePhase, open: boolean) {
     if (!open && !this.window?.open) return;
     if (!this.window?.open) {
@@ -162,10 +129,7 @@ export class Updates {
         parent: this.o.parent(),
         onAction: (a) => this.controller.act(a),
         onClosed: () => {
-          if (this.window === opened) {
-            this.window = undefined;
-            this.controller.closed();
-          }
+          if (this.window === opened) void ((this.window = undefined), this.controller.closed());
         },
       });
       this.window = opened;
@@ -173,26 +137,13 @@ export class Updates {
     this.window.render(updateView(phase, app.getVersion()));
   }
 }
-
 function squirrelReady(): { promise: Promise<void>; dispose: () => void } {
   if (process.platform !== 'darwin') return { promise: Promise.resolve(), dispose: () => {} };
   let dispose = () => {};
   const promise = new Promise<void>((resolve, reject) => {
-    const ok = () => {
-      dispose();
-      resolve();
-    };
-    const fail = (err: Error) => {
-      dispose();
-      reject(err);
-    };
-    dispose = () => {
-      squirrel.off('update-downloaded', ok);
-      squirrel.off('error', fail);
-    };
-    squirrel.on('update-downloaded', ok);
-    squirrel.on('error', fail);
+    const ok = () => void (dispose(), resolve());
+    const fail = (err: Error) => void (dispose(), reject(err));
+    void ((dispose = () => void (squirrel.off('update-downloaded', ok), squirrel.off('error', fail))), squirrel.on('update-downloaded', ok), squirrel.on('error', fail));
   });
-  promise.catch(() => {});
-  return { promise, dispose };
+  return promise.catch(() => {}), { promise, dispose };
 }

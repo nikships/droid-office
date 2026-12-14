@@ -6,10 +6,8 @@ import type { ServerMsg } from '../../shared/protocol.js';
 import { guestOutbound, type GuestNamed, type GuestSendContext } from '../../shared/guest-policy.js';
 import type { Client } from './client.js';
 import { guestWorld } from './guest-gate.js';
-
 const SLOW_CLIENT_BYTES = 8 * 1024 * 1024;
 const DROP_BYTES = 4 * 1024 * 1024;
-
 export function createClientTransport({ clients, floors }: { clients: Map<string, Client>; floors: Map<string, Floor> }) {
   const world = guestWorld(floors);
   const frameFor = (c: Client, msg: ServerMsg, ctx: Omit<GuestSendContext, 'here'>, shared: () => string): string | undefined => {
@@ -52,10 +50,7 @@ export function createClientTransport({ clients, floors }: { clients: Map<string
   const termData = (workerId: string, data: string, ids: string[]) => termEvent({ t: 'term.data', workerId, data }, ids);
   const termGeometry = (workerId: string, cols: number, rows: number, ids: string[]) => termEvent({ t: 'term.geometry', workerId, cols, rows }, ids);
   const offFloorThrottle = new Map<string, { lastAt: number; timer?: ReturnType<typeof setTimeout> }>();
-  const clearOffFloorThrottle = (workerId: string) => {
-    clearTimeout(offFloorThrottle.get(workerId)?.timer);
-    offFloorThrottle.delete(workerId);
-  };
+  const clearOffFloorThrottle = (workerId: string) => void (clearTimeout(offFloorThrottle.get(workerId)?.timer), offFloorThrottle.delete(workerId));
   const flushOffFloorScreen = (floor: Floor, workerId: string) => {
     if (floors.get(floor.id) !== floor || floor.workers.get(workerId)?.status !== 'needs_input') return;
     const frame = floor.workers.fullScreen(workerId);
@@ -73,22 +68,14 @@ export function createClientTransport({ clients, floors }: { clients: Map<string
     const now = Date.now();
     const entry = offFloorThrottle.get(workerId);
     const elapsed = entry ? now - entry.lastAt : Infinity;
-    if (elapsed >= 50) {
-      clearTimeout(entry?.timer);
-      offFloorThrottle.set(workerId, { lastAt: now });
-      return flushOffFloorScreen(floor, workerId);
-    }
+    if (elapsed >= 50) return clearTimeout(entry?.timer), offFloorThrottle.set(workerId, { lastAt: now }), flushOffFloorScreen(floor, workerId);
     if (entry?.timer) return;
     const timer = setTimeout(() => {
       const cur = offFloorThrottle.get(workerId);
-      if (cur) {
-        cur.timer = undefined;
-        cur.lastAt = Date.now();
-      }
+      if (cur) void ((cur.timer = undefined), (cur.lastAt = Date.now()));
       flushOffFloorScreen(floor, workerId);
     }, 50 - elapsed);
-    timer.unref();
-    offFloorThrottle.set(workerId, { lastAt: entry?.lastAt ?? now, timer });
+    void (timer.unref(), offFloorThrottle.set(workerId, { lastAt: entry?.lastAt ?? now, timer }));
   };
   return {
     sendTo,
@@ -120,8 +107,7 @@ export function createClientTransport({ clients, floors }: { clients: Map<string
             c.ws.terminate();
             continue;
           }
-          c.isAlive = false;
-          c.ws.ping();
+          void ((c.isAlive = false), c.ws.ping());
           if (c.device) devices.seen(c.device);
         }
       }, 20_000);

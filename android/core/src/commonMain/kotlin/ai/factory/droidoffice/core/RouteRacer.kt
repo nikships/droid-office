@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -7,31 +6,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 import kotlin.time.TimeSource
-
 sealed interface Probe {
     data class Ok(val officeName: String? = null, val version: String? = null) : Probe
     data object Unauthorized : Probe
     data class Failed(val reason: String) : Probe
 }
-
 sealed interface RaceResult {
     data class Winner(val base: String, val kind: RouteKind, val latencyMs: Long, val probe: Probe.Ok) : RaceResult
     data class Unauthorized(val base: String) : RaceResult
     data class AllFailed(val reasons: Map<String, String>) : RaceResult
 }
-
-class RouteRacer(
-    private val timeoutMs: Long = 4_000,
-    private val graceMs: Long = 600,
-    private val kindOf: (String) -> RouteKind = Routes::kindOf,
-) {
+class RouteRacer(private val timeoutMs: Long = 4_000, private val graceMs: Long = 600, private val kindOf: (String) -> RouteKind = Routes::kindOf) {
     suspend fun race(bases: List<String>, probe: suspend (String) -> Probe): RaceResult = coroutineScope {
         val all = bases.distinct()
         if (all.isEmpty()) return@coroutineScope RaceResult.AllFailed(emptyMap())
         val started = TimeSource.Monotonic.markNow()
         val results = Channel<Triple<String, Probe, Long>>(Channel.UNLIMITED)
-        val jobs = all.map { base ->
-            launch {
+        val jobs = all.map { base -> launch {
                 val r = try { withTimeoutOrNull(timeoutMs) { probe(base) } ?: Probe.Failed("timed out") }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { Probe.Failed(e.message ?: e::class.simpleName.orEmpty()) }
@@ -59,13 +50,7 @@ class RouteRacer(
             ?: RaceResult.AllFailed(seen.mapValues { (_, v) -> (v as? Probe.Failed)?.reason ?: "no answer" })
     }
 }
-
-class Backoff(
-    private val baseMs: Long = 1_000,
-    private val maxMs: Long = 30_000,
-    private val jitter: Double = 0.2,
-    private val random: () -> Double = { Random.nextDouble() },
-) {
+class Backoff(private val baseMs: Long = 1_000, private val maxMs: Long = 30_000, private val jitter: Double = 0.2, private val random: () -> Double = { Random.nextDouble() }) {
     var attempt = 0; private set
     fun next(): Long {
         val exp = (baseMs shl attempt.coerceAtMost(20)).coerceAtMost(maxMs)

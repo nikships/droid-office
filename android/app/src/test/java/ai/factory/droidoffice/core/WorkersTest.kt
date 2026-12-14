@@ -1,12 +1,10 @@
 package ai.factory.droidoffice.core
-
 import ai.factory.droidoffice.ui.worker.describeWorktree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 class WorkersTest {
     private fun w(id: String, status: String, acked: Boolean = true, lead: String? = null, desk: String = "desk-$id", created: Long = 0, waiting: Long? = null) = WorkerInfo(id = id, name = id, status = status, acked = acked, lead = lead, deskId = desk, createdAt = created, waitingSince = waiting)
     @Test fun whoNeedsYouComesFirst() {

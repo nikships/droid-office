@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.Phase
 import ai.factory.droidoffice.ui.*
@@ -19,7 +18,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-
 fun describeWorktree(s: WorktreeState, branch: String): Pair<List<String>, Boolean> {
     if (s.error != null) return listOf("Couldn't check the worktree: ${s.error}.") to true
     val lines = mutableListOf<String>()

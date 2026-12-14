@@ -1,29 +1,14 @@
 import { h, type Modal, openModal } from './dom';
 import { mdIcon } from './thread-md-icons';
-
-export interface LightboxImage {
-  src: string;
-  alt?: string;
-  description?: string;
-  filename?: string;
-}
-export interface DiagramView {
-  scale: number;
-  x: number;
-  y: number;
-}
+export type LightboxImage = { src: string; alt?: string; description?: string; filename?: string };
+export type DiagramView = { scale: number; x: number; y: number };
 type Size = { width: number; height: number };
-
 export const IMAGE_ZOOM_STEPS = [1, 1.5, 2, 3, 4] as const;
-
-export function nextImageZoom(scale: number, dir: 1 | -1): number {
-  return dir === 1 ? (IMAGE_ZOOM_STEPS.find((s) => s > scale) ?? IMAGE_ZOOM_STEPS[IMAGE_ZOOM_STEPS.length - 1]) : ([...IMAGE_ZOOM_STEPS].reverse().find((s) => s < scale) ?? IMAGE_ZOOM_STEPS[0]);
-}
-
+export const nextImageZoom = (scale: number, dir: 1 | -1): number =>
+  dir === 1 ? (IMAGE_ZOOM_STEPS.find((s) => s > scale) ?? IMAGE_ZOOM_STEPS[IMAGE_ZOOM_STEPS.length - 1]) : ([...IMAGE_ZOOM_STEPS].reverse().find((s) => s < scale) ?? IMAGE_ZOOM_STEPS[0]);
 const iconBtn = (name: Parameters<typeof mdIcon>[0], label: string, onclick: () => void, size = 16) =>
   h('button.wt-lightbox-btn', { type: 'button', 'aria-label': label, title: label, onclick: (e: Event) => (e.stopPropagation(), onclick()) }, mdIcon(name, size)) as HTMLButtonElement;
 const sep = () => h('span.wt-lightbox-sep', { 'aria-hidden': 'true' });
-
 function downloadName(src: string, fallback: string): string {
   try {
     const url = new URL(src, location.href);
@@ -33,13 +18,11 @@ function downloadName(src: string, fallback: string): string {
     return fallback;
   }
 }
-
 export function openImageLightbox(images: readonly LightboxImage[], index = 0): Modal {
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
   let at = Math.min(Math.max(index, 0), Math.max(images.length - 1, 0));
   let scale = 1;
   let fitWidth = 0;
-
   const img = h('img.wt-lightbox-img', { alt: images[at]?.alt ?? '', draggable: 'false', referrerpolicy: 'no-referrer' }) as HTMLImageElement;
   const stage = h('div.wt-lightbox-stage', {}, img);
   const pct = h('button.wt-lightbox-btn.wt-lightbox-pct', { type: 'button', 'aria-label': 'Reset zoom', title: 'Reset zoom', onclick: (e: Event) => (e.stopPropagation(), zoomTo(1)) }, '100%');
@@ -60,9 +43,7 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
       const src = images[at]?.src;
       if (!src) return;
       const a = h('a', { href: src, download: images[at].filename ?? downloadName(src, 'image.png'), rel: 'noopener' });
-      document.body.append(a);
-      a.click();
-      a.remove();
+      void (document.body.append(a), a.click(), a.remove());
     }),
     sep(),
     iconBtn('x', 'Close preview', () => modal.close()),
@@ -74,20 +55,13 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
     stage,
     bar,
   );
-
   const paint = () => {
     const zoomed = scale > 1;
-    stage.classList.toggle('zoomed', zoomed);
-    img.classList.toggle('zoomed', zoomed);
+    void (stage.classList.toggle('zoomed', zoomed), img.classList.toggle('zoomed', zoomed));
     if (zoomed && fitWidth > 0) img.style.width = `${fitWidth * scale}px`;
     else img.style.removeProperty('width');
-    pct.textContent = `${Math.round(scale * 100)}%`;
-    zoomIn.disabled = scale >= IMAGE_ZOOM_STEPS[IMAGE_ZOOM_STEPS.length - 1];
-    zoomOut.disabled = scale <= IMAGE_ZOOM_STEPS[0];
-    counter.textContent = `${at + 1} / ${images.length}`;
-    counter.setAttribute('aria-label', `Image ${at + 1} of ${images.length}`);
-    prev.disabled = at <= 0;
-    next.disabled = at >= images.length - 1;
+    void ((pct.textContent = `${Math.round(scale * 100)}%`), (zoomIn.disabled = scale >= IMAGE_ZOOM_STEPS[IMAGE_ZOOM_STEPS.length - 1]), (zoomOut.disabled = scale <= IMAGE_ZOOM_STEPS[0]));
+    void ((counter.textContent = `${at + 1} / ${images.length}`), counter.setAttribute('aria-label', `Image ${at + 1} of ${images.length}`), (prev.disabled = at <= 0), (next.disabled = at >= images.length - 1));
   };
   const zoomTo = (target: number, anchor?: { x: number; y: number }) => {
     if (target === scale) return;
@@ -95,25 +69,17 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
     if (fitWidth <= 0) return;
     const fx = anchor?.x ?? (stage.scrollLeft + stage.clientWidth / 2 - img.offsetLeft) / Math.max(img.offsetWidth, 1);
     const fy = anchor?.y ?? (stage.scrollTop + stage.clientHeight / 2 - img.offsetTop) / Math.max(img.offsetHeight, 1);
-    scale = target;
-    paint();
+    void ((scale = target), paint());
     requestAnimationFrame(() => Object.assign(stage, { scrollLeft: img.offsetLeft + fx * img.offsetWidth - stage.clientWidth / 2, scrollTop: img.offsetTop + fy * img.offsetHeight - stage.clientHeight / 2 }));
   };
   const show = (i: number) => {
-    at = i;
-    scale = 1;
-    fitWidth = 0;
-    Object.assign(img, { src: images[at]?.src ?? '', alt: images[at]?.alt ?? '', title: images[at]?.description ?? '' });
-    content.setAttribute('aria-label', images[at]?.alt || 'Image preview');
-    content.setAttribute('aria-description', images[at]?.description ?? '');
-    paint();
-    Object.assign(stage, { scrollLeft: 0, scrollTop: 0 });
+    void ((at = i), (scale = 1), (fitWidth = 0), Object.assign(img, { src: images[at]?.src ?? '', alt: images[at]?.alt ?? '', title: images[at]?.description ?? '' }));
+    void (content.setAttribute('aria-label', images[at]?.alt || 'Image preview'), content.setAttribute('aria-description', images[at]?.description ?? ''), paint(), Object.assign(stage, { scrollLeft: 0, scrollTop: 0 }));
   };
   const go = (d: number) => {
     const i = at + d;
     if (i >= 0 && i < images.length && i !== at) show(i);
   };
-
   img.onclick = (e) => {
     e.stopPropagation();
     const r = img.getBoundingClientRect();
@@ -133,23 +99,15 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
       ArrowRight: () => go(1),
     };
     if (!fn[e.key] || (!many && e.key.startsWith('Arrow'))) return;
-    e.preventDefault();
-    e.stopPropagation();
-    fn[e.key]();
+    void (e.preventDefault(), e.stopPropagation(), fn[e.key]());
   };
-
   const modal = openModal(content, { closeButton: false, backdropCloses: true, doing: 'looking at a picture', onClose: () => opener?.focus() });
-  modal.backdrop.classList.add('wt-lightbox-backdrop');
-  show(at);
-  content.focus();
-  return modal;
+  return modal.backdrop.classList.add('wt-lightbox-backdrop'), show(at), content.focus(), modal;
 }
-
 export function fitDiagramView(content: Size, viewport: Size): DiagramView {
   const scale = Math.min((viewport.width * 0.84) / content.width, (viewport.height * 0.84) / content.height, 1.5);
   return { scale, x: (viewport.width - content.width * scale) / 2, y: (viewport.height - content.height * scale) / 2 };
 }
-
 export function clampDiagramView(view: DiagramView, content: Size, viewport: Size): DiagramView {
   const w = content.width * view.scale;
   const hgt = content.height * view.scale;
@@ -157,11 +115,7 @@ export function clampDiagramView(view: DiagramView, content: Size, viewport: Siz
   const ky = Math.min(64, hgt);
   return { scale: view.scale, x: Math.min(Math.max(view.x, kx - w), viewport.width - kx), y: Math.min(Math.max(view.y, ky - hgt), viewport.height - ky) };
 }
-
-export function zoomDiagramAt(view: DiagramView, scale: number, at: { x: number; y: number }): DiagramView {
-  return { scale, x: at.x - ((at.x - view.x) / view.scale) * scale, y: at.y - ((at.y - view.y) / view.scale) * scale };
-}
-
+export const zoomDiagramAt = (view: DiagramView, scale: number, at: { x: number; y: number }): DiagramView => ({ scale, x: at.x - ((at.x - view.x) / view.scale) * scale, y: at.y - ((at.y - view.y) / view.scale) * scale });
 export function openDiagramLightbox(svg: SVGSVGElement): Modal {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   const vb =
@@ -170,10 +124,7 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
       ?.split(/[\s,]+/)
       .map(Number) ?? [];
   const size: Size = { width: vb[2] > 0 ? vb[2] : Number(copy.getAttribute('width')) || 800, height: vb[3] > 0 ? vb[3] : Number(copy.getAttribute('height')) || 600 };
-  copy.setAttribute('width', String(size.width));
-  copy.setAttribute('height', String(size.height));
-  copy.style.removeProperty('max-width');
-
+  void (copy.setAttribute('width', String(size.width)), copy.setAttribute('height', String(size.height)), copy.style.removeProperty('max-width'));
   const canvas = h('div.wt-diagram-canvas', { role: 'img', 'aria-label': 'Rendered Mermaid diagram' }, copy);
   Object.assign(canvas.style, { width: `${size.width}px`, height: `${size.height}px` });
   const viewport = h('div.wt-diagram-viewport', {}, canvas);
@@ -199,17 +150,12 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
     controls,
   );
   const content = h('div.wt-lightbox.wt-diagram-lightbox', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mermaid diagram viewer', tabindex: -1 }, panel);
-
   const vp = (): Size => {
     const r = viewport.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { width: r.width, height: r.height } : { width: innerWidth, height: innerHeight };
   };
   let view: DiagramView = { scale: 1, x: 0, y: 0 };
-  const apply = (next: DiagramView) => {
-    view = clampDiagramView(next, size, vp());
-    canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-    level.textContent = `${Math.round(view.scale * 100)}%`;
-  };
+  const apply = (next: DiagramView) => void ((view = clampDiagramView(next, size, vp())), (canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`), (level.textContent = `${Math.round(view.scale * 100)}%`));
   const clampScale = (s: number) => Math.min(Math.max(s, Math.min(0.25, fitDiagramView(size, vp()).scale, view.scale)), 4);
   const zoomBy = (d: number) => {
     const v = vp();
@@ -220,7 +166,6 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
     const r = viewport.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-
   const pointers = new Map<number, { x: number; y: number }>();
   let drag: { px: number; py: number; view: DiagramView } | undefined;
   let pinch: { dist: number; view: DiagramView; at: { x: number; y: number } } | undefined;
@@ -230,17 +175,11 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
   };
   viewport.onpointerdown = (e) => {
     if (e.button !== 0) return;
-    viewport.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    void (viewport.setPointerCapture(e.pointerId), pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }));
     if (pointers.size === 2) {
       const p = pinchState();
-      pinch = { dist: p.dist, view, at: p.mid };
-      drag = undefined;
-      viewport.classList.remove('dragging');
-    } else {
-      drag = { px: e.clientX, py: e.clientY, view };
-      viewport.classList.add('dragging');
-    }
+      void ((pinch = { dist: p.dist, view, at: p.mid }), (drag = undefined), viewport.classList.remove('dragging'));
+    } else void ((drag = { px: e.clientX, py: e.clientY, view }), viewport.classList.add('dragging'));
   };
   viewport.onpointermove = (e) => {
     if (!pointers.has(e.pointerId)) return;
@@ -253,13 +192,9 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
   const release = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = undefined;
-    if (!pointers.size) {
-      drag = undefined;
-      viewport.classList.remove('dragging');
-    }
+    if (!pointers.size) void ((drag = undefined), viewport.classList.remove('dragging'));
   };
-  viewport.onpointerup = release;
-  viewport.onpointercancel = release;
+  void ((viewport.onpointerup = release), (viewport.onpointercancel = release));
   viewport.addEventListener(
     'wheel',
     (e) => {
@@ -283,17 +218,11 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
       ArrowDown: () => pan(0, -48),
     };
     if (!fn[e.key]) return;
-    e.preventDefault();
-    e.stopPropagation();
-    fn[e.key]();
+    void (e.preventDefault(), e.stopPropagation(), fn[e.key]());
   };
   content.onmousedown = (e) => {
     if (!panel.contains(e.target as Node)) modal.close();
   };
-
   const modal = openModal(content, { closeButton: false, doing: 'reading a diagram', reading: true });
-  modal.backdrop.classList.add('wt-lightbox-backdrop', 'wt-diagram-backdrop');
-  reset();
-  content.focus();
-  return modal;
+  return modal.backdrop.classList.add('wt-lightbox-backdrop', 'wt-diagram-backdrop'), reset(), content.focus(), modal;
 }

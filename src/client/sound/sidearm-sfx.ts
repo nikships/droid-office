@@ -2,40 +2,26 @@ import type { GunCue } from '../world/gun-motion';
 import type { WandCue } from '../world/wand-motion';
 import type { Pos, SynthKit } from './types';
 import { blip, click, noiseBurst, panTo, pick, playBuffer, rand, shimmer, swish } from './utils';
-
 const arp = (ctx: BaseAudioContext, dest: AudioNode, freqs: readonly number[], t0: number, step: number, ratio: number, len: number, gain: number) => freqs.forEach((f, i) => blip(ctx, dest, t0 + i * step, f, ratio, len, gain));
-
 export function playSidearmCharge(kit: SynthKit, wand: boolean): () => void {
   const { ctx } = kit;
   kit.count(wand ? 'wandChargeHold' : 'gunChargeHold');
   const [bus, now] = [ctx.createGain(), ctx.currentTime];
-  bus.gain.setValueAtTime(0, now);
-  bus.gain.linearRampToValueAtTime(1, now + 0.08);
-  bus.connect(kit.ambience);
+  void (bus.gain.setValueAtTime(0, now), bus.gain.linearRampToValueAtTime(1, now + 0.08), bus.connect(kit.ambience));
   const voices = [1, wand ? 2.005 : 1.012].map((ratio) => {
     const [tone, gain] = [ctx.createOscillator(), ctx.createGain()];
-    tone.type = wand ? 'sine' : 'triangle';
-    tone.frequency.setValueAtTime((wand ? 220 : 65) * ratio, now);
-    tone.frequency.exponentialRampToValueAtTime((wand ? 880 : 130) * ratio, now + 0.63);
-    gain.gain.setValueAtTime(0.012, now);
-    gain.gain.linearRampToValueAtTime(wand ? 0.045 : 0.035, now + 0.63);
-    tone.connect(gain).connect(bus);
-    tone.start(now);
-    tone.stop(now + 30);
-    return tone;
+    void ((tone.type = wand ? 'sine' : 'triangle'), tone.frequency.setValueAtTime((wand ? 220 : 65) * ratio, now), tone.frequency.exponentialRampToValueAtTime((wand ? 880 : 130) * ratio, now + 0.63));
+    return gain.gain.setValueAtTime(0.012, now), gain.gain.linearRampToValueAtTime(wand ? 0.045 : 0.035, now + 0.63), tone.connect(gain).connect(bus), tone.start(now), tone.stop(now + 30), tone;
   });
   let stopped = false;
   return () => {
     if (stopped) return;
     stopped = true;
     const t = ctx.currentTime;
-    bus.gain.cancelScheduledValues(t);
-    bus.gain.setValueAtTime(bus.gain.value, t);
-    bus.gain.linearRampToValueAtTime(0, t + 0.035);
+    void (bus.gain.cancelScheduledValues(t), bus.gain.setValueAtTime(bus.gain.value, t), bus.gain.linearRampToValueAtTime(0, t + 0.035));
     for (const v of voices) v.stop(t + 0.04);
   };
 }
-
 export function playGunshot(kit: SynthKit, superShot = false) {
   const { ctx } = kit;
   if (ctx.state === 'suspended') void ctx.resume();
@@ -54,13 +40,10 @@ export function playGunshot(kit: SynthKit, superShot = false) {
     exp: [0.015, superShot ? 0.8 : 0.7, superShot ? 0.95 : 0.7, 0.0001],
   });
   if (superShot) {
-    blip(ctx, kit.ambience, t0, 92, 0.42, 0.38, 0.22, 'sine');
-    swish(kit, t0 + 0.025, 0.08, 1800, 420, 0.2, 0.6);
-    blip(ctx, kit.ambience, t0 + 0.04, 2140, 0.94, 0.22, 0.025, 'triangle');
+    void (blip(ctx, kit.ambience, t0, 92, 0.42, 0.38, 0.22, 'sine'), swish(kit, t0 + 0.025, 0.08, 1800, 420, 0.2, 0.6), blip(ctx, kit.ambience, t0 + 0.04, 2140, 0.94, 0.22, 0.025, 'triangle'));
     click(kit, t0 + 0.26, 2600, 0.07);
   }
 }
-
 export function playGunCue(kit: SynthKit, cue: GunCue) {
   const { ctx } = kit;
   if (ctx.state === 'suspended') void ctx.resume();
@@ -95,39 +78,29 @@ export function playGunCue(kit: SynthKit, cue: GunCue) {
       return;
   }
 }
-
 export function playWandZap(kit: SynthKit) {
   const { ctx } = kit;
   if (ctx.state === 'suspended') void ctx.resume();
   kit.count('wandZap');
   const t0 = ctx.currentTime + 0.005;
-  blip(ctx, kit.ambience, t0, 520, 3.2, 0.22, 0.16, 'triangle');
-  arp(ctx, kit.ambience, [1319, 1568, 1976, 2637], t0 + 0.04, 0.045, 1.01, 0.28, 0.07);
-  shimmer(kit, kit.ambience, t0, 0.45, 0.06);
+  void (blip(ctx, kit.ambience, t0, 520, 3.2, 0.22, 0.16, 'triangle'), arp(ctx, kit.ambience, [1319, 1568, 1976, 2637], t0 + 0.04, 0.045, 1.01, 0.28, 0.07), shimmer(kit, kit.ambience, t0, 0.45, 0.06));
 }
-
 export function playSpellHit(kit: SynthKit, at: Pos, superShot = false) {
   kit.count(superShot ? 'superSpellHit' : 'spellHit');
   const [out, t0] = [panTo(kit, at), kit.ctx.currentTime + 0.005];
   blip(kit.ctx, out, t0, superShot ? 262 : 880, superShot ? 2 : 0.5, superShot ? 0.55 : 0.3, superShot ? 0.16 : 0.14, superShot ? 'triangle' : 'sine');
-  arp(kit.ctx, out, superShot ? [1047, 1568, 2093] : [2093, 2637, 3136], t0 + 0.05, 0.06, 1, superShot ? 0.6 : 0.22, 0.05);
-  shimmer(kit, out, t0, superShot ? 0.85 : 0.5, 0.05);
+  void (arp(kit.ctx, out, superShot ? [1047, 1568, 2093] : [2093, 2637, 3136], t0 + 0.05, 0.06, 1, superShot ? 0.6 : 0.22, 0.05), shimmer(kit, out, t0, superShot ? 0.85 : 0.5, 0.05));
 }
-
 export function playFizzle(kit: SynthKit, at: Pos, superShot = false) {
   kit.count('fizzle');
   const [out, t0] = [panTo(kit, at), kit.ctx.currentTime + 0.005];
-  blip(kit.ctx, out, t0, superShot ? 660 : 1400, superShot ? 0.25 : 0.6, superShot ? 0.35 : 0.16, superShot ? 0.09 : 0.06, 'triangle');
-  shimmer(kit, out, t0, superShot ? 0.55 : 0.3, 0.04);
+  void (blip(kit.ctx, out, t0, superShot ? 660 : 1400, superShot ? 0.25 : 0.6, superShot ? 0.35 : 0.16, superShot ? 0.09 : 0.06, 'triangle'), shimmer(kit, out, t0, superShot ? 0.55 : 0.3, 0.04));
 }
-
 export function playDoze(kit: SynthKit, at: Pos) {
   kit.count('doze');
   const [out, t0] = [panTo(kit, at, 2.5, 1), kit.ctx.currentTime + 0.005];
-  playBuffer(kit, pick(kit.buf.steps), { gain: 0.18, rate: 0.6, when: t0, dest: out });
-  arp(kit.ctx, out, [784, 659, 523], t0 + 0.12, 0.22, 0.97, 0.3, 0.07);
+  void (playBuffer(kit, pick(kit.buf.steps), { gain: 0.18, rate: 0.6, when: t0, dest: out }), arp(kit.ctx, out, [784, 659, 523], t0 + 0.12, 0.22, 0.97, 0.3, 0.07));
 }
-
 export function playWandCue(kit: SynthKit, cue: WandCue) {
   const { ctx } = kit;
   if (ctx.state === 'suspended') void ctx.resume();
@@ -182,22 +155,18 @@ export function playWandCue(kit: SynthKit, cue: WandCue) {
       return kit.count('wandDone'), arp(ctx, kit.ambience, [1047, 1319, 1568, 2093], t0, 0.07, 1, 0.35, 0.06), shimmer(kit, kit.ambience, t0 + 0.2, 0.6, 0.04);
   }
 }
-
 export function playThud(kit: SynthKit, at: Pos) {
   kit.count('thud');
   const [out, t0] = [panTo(kit, at, 2.5, 1), kit.ctx.currentTime + 0.005];
   noiseBurst(kit, { buf: kit.buf.brown, type: 'lowpass', freq: 260, q: 0.7, t0, stop: 0.35, exp: [0.02, 0.6, 0.3, 0.0001], dest: out });
   playBuffer(kit, pick(kit.buf.steps), { gain: 0.3, rate: 0.55, when: t0, dest: out });
 }
-
 export function playHit(kit: SynthKit, at: Pos) {
   kit.count('hit');
   const [out, t0] = [panTo(kit, at), kit.ctx.currentTime + 0.005];
   noiseBurst(kit, { type: 'bandpass', freq: 900, q: 1.1, t0, stop: 0.14, env: [0.004, 0.55, 0.04, 0.12, 0.12, 0], dest: out });
   noiseBurst(kit, { buf: kit.buf.brown, type: 'lowpass', freq: 180, q: 0.8, t0, stop: 0.22, exp: [0.012, 0.5, 0.2, 0.0001], dest: out });
 }
-
 export function playImpact(kit: SynthKit, at: Pos) {
-  kit.count('impact');
-  noiseBurst(kit, { type: 'highpass', freq: 2000, q: 0.7, t0: kit.ctx.currentTime + 0.005, stop: 0.2, env: [0.006, 0.4, 0.05, 0.15, 0.16, 0], dest: panTo(kit, at) });
+  void (kit.count('impact'), noiseBurst(kit, { type: 'highpass', freq: 2000, q: 0.7, t0: kit.ctx.currentTime + 0.005, stop: 0.2, env: [0.006, 0.4, 0.05, 0.15, 0.16, 0], dest: panTo(kit, at) }));
 }

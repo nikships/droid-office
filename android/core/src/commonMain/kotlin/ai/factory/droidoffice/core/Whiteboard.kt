@@ -1,20 +1,16 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import kotlin.math.round
 import kotlin.random.Random
-
 const val WB_OWNER = "owner"
 const val WB_CANONICAL_WIDTH = 1280
 const val WB_MAX_STICKY_TEXT = 2_000
 val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purple")
-
 @Serializable data class WbAuthor(val kind: String = "owner", val id: String? = null, val name: String? = null, val color: String? = null) {
     val isOwner: Boolean get() = kind == "owner"
     val reader: String get() = if (isOwner) WB_OWNER else id.orEmpty()
 }
-
 @Serializable data class WbStamp(val rev: Long = 0, val author: WbAuthor = WbAuthor())
 @Serializable data class WbPoint(val x: Double = 0.0, val y: Double = 0.0)
 @Serializable data class WbAnchor(val kind: String = "point", val point: WbPoint = WbPoint(), val wbId: String? = null, val selector: String? = null, val quote: String? = null)
@@ -30,7 +26,6 @@ val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purp
 @Serializable data class WbBuild(val state: String = "ok", val at: Long = 0, val log: String? = null)
 @Serializable data class WbContent(val entry: String = "", val format: String? = null, val files: Map<String, WbFileRef> = emptyMap())
 @Serializable data class WbCardStamps(val title: WbStamp = WbStamp(), val content: WbStamp? = null, val state: Map<String, WbStamp> = emptyMap())
-
 @Serializable data class WbCard(
     val id: String, val kind: String = "html", val title: String = "", val author: WbAuthor = WbAuthor(),
     val createdAt: Long = 0, val updatedAt: Long = 0, val content: WbContent? = null, val link: WbLink? = null,
@@ -51,7 +46,6 @@ val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purp
             else -> "html"
         }
     }
-
     fun stamps(): Sequence<WbStamp> = sequence {
         yield(stamps.title)
         stamps.content?.let { yield(it) }
@@ -61,26 +55,19 @@ val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purp
         for (p in pictures) yieldAll(p.stamps.values)
     }
 }
-
 @Serializable data class WbSelection(val kind: String = "grid", val id: String? = null)
 @Serializable data class WbTombstone(val kind: String = "", val id: String = "", val card: String = "", val parent: String? = null, val rev: Long = 0, val author: WbAuthor = WbAuthor(), val at: Long = 0)
-
-@Serializable data class WbBoard(
-    val rev: Long = 0, val cards: List<WbCard> = emptyList(), val selection: WbSelection = WbSelection(),
-    val reads: Map<String, Map<String, Long>> = emptyMap(), val tombstones: List<WbTombstone> = emptyList(),
-) {
+@Serializable data class WbBoard(val rev: Long = 0, val cards: List<WbCard> = emptyList(), val selection: WbSelection = WbSelection(), val reads: Map<String, Map<String, Long>> = emptyMap(), val tombstones: List<WbTombstone> = emptyList()) {
     fun card(id: String): WbCard? = cards.firstOrNull { it.id == id }
     fun newestFirst(): List<WbCard> = cards.asReversed().sortedByDescending { it.createdAt }
     fun readPoint(reader: String, card: String): Long = reads[reader]?.get(card) ?: 0
     fun isChanged(stamp: WbStamp, reader: String, since: Long): Boolean = stamp.rev > since && stamp.author.reader != reader
     fun changed(cardId: String, reader: String = WB_OWNER): Boolean {
         val since = readPoint(reader, cardId)
-        return (card(cardId)?.stamps()?.any { isChanged(it, reader, since) } == true) ||
-            tombstones.any { it.card == cardId && it.rev > since && it.author.reader != reader }
+        return (card(cardId)?.stamps()?.any { isChanged(it, reader, since) } == true) || tombstones.any { it.card == cardId && it.rev > since && it.author.reader != reader }
     }
     fun threadChanged(card: WbCard, thread: WbThread, reader: String = WB_OWNER): Boolean = threadChangedSince(thread, readPoint(reader, card.id), reader)
-    fun threadChangedSince(thread: WbThread, since: Long, reader: String = WB_OWNER): Boolean =
-        isChanged(thread.stamps.resolved, reader, since) || thread.messages.any { isChanged(it.stamp, reader, since) }
+    fun threadChangedSince(thread: WbThread, since: Long, reader: String = WB_OWNER): Boolean = isChanged(thread.stamps.resolved, reader, since) || thread.messages.any { isChanged(it.stamp, reader, since) }
     fun changedCards(reader: String = WB_OWNER): Int = cards.count { changed(it.id, reader) }
     fun changedMarks(card: WbCard, since: Long, reader: String = WB_OWNER): Set<String> = buildSet {
         for (t in card.threads) if (threadChangedSince(t, since, reader) || isChanged(t.stamps.anchor, reader, since)) add(t.id)
@@ -88,13 +75,11 @@ val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purp
         for (p in card.pictures) if (p.stamps.values.any { isChanged(it, reader, since) }) add(p.id)
     }
 }
-
 @Serializable data class WbRenderInfo(val rev: Long? = null, val at: Long? = null, val current: Boolean = false, val error: String? = null)
 @Serializable data class WbRendererStatus(val available: Boolean = false, val reason: String? = null, val installing: WbInstalling? = null)
 @Serializable data class WbInstalling(val percent: Double? = null, val message: String = "")
 @Serializable data class WbRenderStatus(val available: Boolean = false, val reason: String? = null, val image: WbImageInfo? = null, val error: WbRenderError? = null)
 @Serializable data class WbRenderError(val message: String = "", val at: Long = 0, val rev: Long = 0)
-
 @Serializable data class WbImageInfo(
     val rev: Long = 0, val at: Long = 0, val width: Int = WB_CANONICAL_WIDTH, val height: Int = 0,
     val tiles: Int = 1, val tileHeight: Int = 2048, val current: Boolean = false, val origin: WbPoint? = null, val scale: Double? = null,
@@ -110,7 +95,6 @@ val WB_STICKY_COLORS = listOf("yellow", "pink", "blue", "green", "orange", "purp
         return WbPoint((p.x - o.x) * s, (p.y - o.y) * s)
     }
 }
-
 object WbOps {
     private const val ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
     fun newId(prefix: String, random: Random = Random.Default): String = prefix + (1..12).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
@@ -138,19 +122,16 @@ object WbOps {
     }
     private inline fun op(name: String, card: String, body: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject { put("op", name); put("card", card); body() }
 }
-
 sealed interface WbResult {
     data class Ok(val rev: Long) : WbResult
     data class Invalid(val reason: String) : WbResult
     data object Expired : WbResult
 }
-
 data class WbFloor(
     val floor: String, val board: WbBoard? = null, val renderer: WbRendererStatus = WbRendererStatus(),
     val renders: Map<String, WbRenderInfo> = emptyMap(), val pending: Int = 0, val live: Boolean = false,
     val caps: Map<String, String> = emptyMap(), val cards: Map<String, JsonObject> = emptyMap(),
 )
-
 class WhiteboardSync(private val send: (String) -> Boolean) {
     private class Pending(var epoch: String, var seq: Int, val ops: List<JsonObject>, val done: (WbResult) -> Unit)
     private class Floor(val id: String) {
@@ -159,7 +140,6 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
         var renders: Map<String, WbRenderInfo> = emptyMap(); var caps: Map<String, String> = emptyMap()
         var cards: Map<String, JsonObject> = emptyMap(); var live = false; var syncing = false; var stale = false
     }
-
     private val floors = LinkedHashMap<String, Floor>()
     private var up = false
     var current: String? = null
@@ -167,21 +147,17 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
     var watching = false
         set(value) { field = value; if (value) floors.values.filter { it.stale && it.live }.forEach(::resync) }
     var onChange: () -> Unit = {}
-
     fun floor(id: String): WbFloor? = floors[id]?.let { f -> WbFloor(f.id, f.board, f.renderer, f.renders, f.pending.size, f.live, f.caps, f.cards) }
     fun all(): Map<String, WbFloor> = floors.keys.associateWith { floor(it)!! }
-
     fun status(isUp: Boolean) {
         up = isUp
         floors.values.forEach { it.live = false; it.syncing = false }
         onChange()
     }
-
     fun welcome(floor: String?) {
         floors.values.forEach { it.epoch = null; it.live = false; it.syncing = false }
         enter(floor)
     }
-
     fun enter(floor: String?) {
         val was = current
         current = floor
@@ -189,7 +165,6 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
         for (f in floors.values) if (f.id != floor && f.pending.isNotEmpty()) requestSync(f)
         onChange()
     }
-
     fun handle(t: String, o: JsonObject): Boolean {
         when (t) {
             "whiteboard.renderer" -> {
@@ -207,7 +182,6 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
         }
         return true
     }
-
     fun apply(floorId: String, ops: List<JsonObject>, done: (WbResult) -> Unit = {}) {
         if (ops.isEmpty()) return done(WbResult.Ok(floors[floorId]?.board?.rev ?: 0))
         val f = floorOf(floorId)
@@ -216,15 +190,12 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
         else { val p = Pending(epoch, nextSeq(f, epoch), ops, done); f.pending += p; if (f.live) sendBatch(f, p) }
         onChange()
     }
-
     fun close() {
         val left = floors.values.flatMap { f -> f.pending.toList().also { f.pending.clear() } }
         floors.clear()
         left.forEach { it.done(WbResult.Expired) }
     }
-
     fun refresh(floorId: String) = requestSync(floorOf(floorId))
-
     private fun update(f: Floor, o: JsonObject) {
         val u = o["update"] as? JsonObject ?: return
         val caps = (o["caps"] as? JsonObject)?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { k to it } }?.toMap()
@@ -256,7 +227,6 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
         }
         onChange()
     }
-
     private fun resync(f: Floor) { if (f.syncing) { f.stale = true; return }; f.stale = false; requestSync(f) }
     private fun requestSync(f: Floor) { if (up && send(buildJsonObject { put("t", "whiteboard.sync"); put("floor", f.id) }.toString())) f.syncing = true }
     private fun settle(f: Floor, epoch: String?, seq: Int?, r: WbResult) { val i = f.pending.indexOfFirst { it.epoch == epoch && it.seq == seq }; if (i >= 0) f.pending.removeAt(i).done(r) }
@@ -271,11 +241,9 @@ class WhiteboardSync(private val send: (String) -> Boolean) {
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.let { it.longOrNull?.toInt() ?: it.contentOrNull?.toDoubleOrNull()?.toInt() }
 }
-
 data class WbFilterSpec(val id: String, val label: String)
 data class WbNeighbors(val prev: String?, val next: String?, val index: Int, val total: Int)
 data class WbTimecode(val label: String, val seconds: Double)
-
 object WhiteboardView {
     val FILTERS: List<WbFilterSpec> = listOf(
         WbFilterSpec("all", "All"), WbFilterSpec("changed", "Changed"), WbFilterSpec("comments", "Open comments"),
@@ -283,14 +251,10 @@ object WhiteboardView {
         WbFilterSpec("image", "Images"), WbFilterSpec("canvas", "Canvas"),
     )
     private val TIMECODE = Regex("""(?:^|(?<=\s|\())@(?:(\d{1,2}):(\d{2})(?::(\d{2}))?|(\d+(?:\.\d+)?)s)\b""")
-
     fun author(a: WbAuthor): String = if (a.isOwner) "You" else a.name?.ifBlank { null } ?: "A worker"
     fun formatBadge(card: WbCard): String = when (card.format) { "canvas" -> "CANVAS"; "markdown" -> "MD"; "video" -> "VIDEO"; "image" -> "IMG"; "app" -> "APP"; else -> "HTML" }
     fun buildLabel(card: WbCard): String? = when (card.link?.app?.build?.state) { "failed" -> "Build failed"; "installing" -> "Installing…"; "building" -> "Building…"; "off" -> "Builds off"; else -> null }
-    fun meta(card: WbCard, onWall: Boolean, now: Long): String = listOfNotNull(
-        author(card.author), Workers.ago(card.updatedAt, now),
-        card.link?.let { if (it.status == "ok") "Linked" else "Link broken" }, buildLabel(card), "On the wall".takeIf { onWall },
-    ).joinToString(" · ")
+    fun meta(card: WbCard, onWall: Boolean, now: Long): String = listOfNotNull(author(card.author), Workers.ago(card.updatedAt, now), card.link?.let { if (it.status == "ok") "Linked" else "Link broken" }, buildLabel(card), "On the wall".takeIf { onWall }).joinToString(" · ")
     fun threads(card: WbCard): List<WbThread> = card.threads.filter { !it.resolved } + card.threads.filter { it.resolved }
     fun matchesFilter(board: WbBoard, card: WbCard, filter: String, reader: String = WB_OWNER): Boolean = when (filter) {
         "all" -> true; "changed" -> board.changed(card.id, reader); "comments" -> card.threads.any { !it.resolved }
@@ -299,8 +263,7 @@ object WhiteboardView {
     }
     fun filterCards(board: WbBoard, query: String = "", filter: String = "all", reader: String = WB_OWNER): List<WbCard> {
         val q = query.trim().lowercase()
-        return board.newestFirst().filter { card ->
-            matchesFilter(board, card, filter, reader) && (q.isEmpty() ||
+        return board.newestFirst().filter { card -> matchesFilter(board, card, filter, reader) && (q.isEmpty() ||
                 card.title.lowercase().contains(q) || card.id.lowercase().contains(q) || author(card.author).lowercase().contains(q) ||
                 card.link?.path?.lowercase()?.contains(q) == true || formatBadge(card).lowercase().contains(q) || card.format.contains(q) ||
                 card.threads.any { t -> t.messages.any { it.text.lowercase().contains(q) } } || card.stickies.any { it.text.lowercase().contains(q) })
@@ -314,8 +277,7 @@ object WhiteboardView {
     }
     fun timecodes(text: String): List<WbTimecode> {
         val seen = HashSet<String>()
-        return TIMECODE.findAll(text).mapNotNull { m ->
-            val raw = m.value
+        return TIMECODE.findAll(text).mapNotNull { m -> val raw = m.value
             if (!seen.add(raw)) return@mapNotNull null
             val secStr = m.groupValues[4]
             val seconds = if (secStr.isNotEmpty()) secStr.toDoubleOrNull() else {
@@ -329,12 +291,10 @@ object WhiteboardView {
     }
     fun stickyColor(name: String): String = when (name) { "pink" -> "#ff9fc6"; "blue" -> "#8fd3ff"; "green" -> "#a6e3a1"; "orange" -> "#ffb070"; "purple" -> "#cdb4ff"; else -> "#ffd866" }
 }
-
 sealed interface PingCheck {
     data class Ok(val how: String) : PingCheck
     data class No(val reason: String, val busy: Boolean = false) : PingCheck
 }
-
 object WhiteboardPing {
     fun eligibility(w: WorkerInfo): PingCheck {
         val name = w.name.ifBlank { w.id }
@@ -352,8 +312,7 @@ object WhiteboardPing {
     }
     fun doing(w: WorkerInfo): String = Workers.title(w) ?: w.prompt?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: "No task yet"
     fun author(card: WbCard?): String? = card?.author?.takeUnless { it.isOwner }?.id?.ifBlank { null }
-    fun order(workers: Collection<WorkerInfo>, author: String? = null): List<Pair<WorkerInfo, PingCheck>> =
-        workers.map { it to eligibility(it) }.sortedWith(compareBy({ (w, c) ->
+    fun order(workers: Collection<WorkerInfo>, author: String? = null): List<Pair<WorkerInfo, PingCheck>> = workers.map { it to eligibility(it) }.sortedWith(compareBy({ (w, c) ->
             when { author != null && w.id == author -> -1; c is PingCheck.Ok -> 0; c is PingCheck.No && c.busy -> 1; else -> 2 }
         }, { it.first.name.lowercase() }))
     fun outcome(name: String, how: String?): String = when (how) {
@@ -382,12 +341,10 @@ object WhiteboardPing {
         }
     }
 }
-
 sealed interface ButtonTarget {
     data class To(val id: String, val name: String) : ButtonTarget
     data class No(val reason: String) : ButtonTarget
 }
-
 data class WbPinged(val worker: String, val ok: Boolean, val how: String?, val error: String?) {
     companion object {
         fun of(o: JsonObject): WbPinged? {

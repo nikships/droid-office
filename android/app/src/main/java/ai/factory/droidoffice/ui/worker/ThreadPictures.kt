@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.session.OfficeConnection
 import ai.factory.droidoffice.ui.LocalGraph
@@ -27,16 +26,13 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.*
-
 internal data class PictureSource(val floor: String, val worker: String)
 internal val LocalPictureSource = staticCompositionLocalOf<PictureSource?> { null }
 @Composable internal fun ProvidePictures(source: PictureSource?, content: @Composable () -> Unit) = CompositionLocalProvider(LocalPictureSource provides source, content = content)
 private const val THUMB_SIDE = 720
 private const val FULL_SIDE = 2048
 private object ThreadPictureCache {
-    private val cache = object : LruCache<String, ImageBitmap>(32 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
-    }
+    private val cache = object : LruCache<String, ImageBitmap>(32 * 1024 * 1024) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     fun get(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, image: ImageBitmap) { cache.put(key, image) }
 }
@@ -53,8 +49,7 @@ private object ThreadPictureCache {
     val connection = LocalGraph.current.connection
     var viewing by remember(images) { mutableStateOf<Int?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
-        images.forEachIndexed { i, image ->
-            val name = if (images.size > 1) "$title · ${i + 1} of ${images.size}" else title
+        images.forEachIndexed { i, image -> val name = if (images.size > 1) "$title · ${i + 1} of ${images.size}" else title
             val picture = rememberPicture(connection, source, image, THUMB_SIDE)
             val ratio = shape(image, picture)
             val shape = RoundedCornerShape(4.dp)

@@ -1,7 +1,5 @@
 package ai.factory.droidoffice.core
-
 import kotlinx.serialization.json.*
-
 enum class ActivityState(val wire: String) {
     Working("working"), Complete("complete"), Incomplete("incomplete"), Failed("failed"), Cancelled("cancelled");
     companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } }
@@ -26,12 +24,10 @@ enum class TurnOutcome(val wire: String) {
     Completed("completed"), Cancelled("cancelled"), Failed("failed");
     companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } }
 }
-
 data class ThreadDiffLine(val kind: DiffLineKind, val text: String, val oldLine: Int? = null, val newLine: Int? = null)
 data class ThreadFileChange(val path: String, val shortPath: String, val kind: FileChangeKind, val additions: Int, val deletions: Int, val generated: Boolean, val truncated: Boolean = false, val lines: List<ThreadDiffLine> = emptyList(), val open: Boolean? = null)
 data class ThreadCommandMeta(val command: String, val summary: String? = null)
 data class ThreadDelegationMeta(val agent: String, val role: String? = null, val summary: String, val workerId: String? = null, val workerName: String? = null, val branch: String? = null)
-
 data class ThreadArgumentsRef(val label: String, val field: String? = null) {
     fun text(input: String?): String {
         val raw = input?.trim().orEmpty()
@@ -41,7 +37,6 @@ data class ThreadArgumentsRef(val label: String, val field: String? = null) {
         return (picked as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim() ?: raw
     }
 }
-
 data class ThreadModelAction(
     val id: String, val title: String, val detail: String? = null, val category: String, val state: ActivityState,
     val status: String, val causedBy: String? = null, val arguments: ThreadArgumentsRef? = null, val result: String,
@@ -49,7 +44,6 @@ data class ThreadModelAction(
     val command: ThreadCommandMeta? = null, val delegation: ThreadDelegationMeta? = null, val icon: String? = null,
     val verb: String? = null, val subject: String? = null, val failedLabel: String? = null,
 )
-
 sealed interface ThreadSegment {
     val id: String
     data class Explore(override val id: String, val blockIds: List<String>, val actionIds: List<String>, val action: String, val details: String, val providers: List<String> = emptyList(), val live: Boolean, val open: Boolean) : ThreadSegment
@@ -59,19 +53,16 @@ sealed interface ThreadSegment {
     data class Tasks(override val id: String, val actionIds: List<String>, val label: String, val settled: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
     data class Step(override val id: String, val actionIds: List<String>, val label: String, val count: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
 }
-
 data class ThreadFailure(val id: String, val title: String, val preview: String)
 data class ThreadToolGroup(val id: String, val blockIds: List<String>, val label: String, val state: ActivityState, val live: Boolean, val open: Boolean = false, val files: Int = 0, val additions: Int = 0, val deletions: Int = 0)
 data class ThreadTurnFold(val id: String, val first: Boolean, val current: Boolean, val outcome: TurnOutcome? = null, val durationMs: Long? = null, val label: String, val pinned: List<String> = emptyList())
 data class PlanStep(val done: Boolean, val active: Boolean, val text: String)
 data class ActivePlan(val steps: List<PlanStep>, val done: Int, val total: Int, val current: String? = null, val allDone: Boolean, val stale: Boolean)
-
 sealed interface ThreadBlock {
     val id: String; val live: Boolean; val open: Boolean
     data class Thought(override val id: String, val preview: String, override val live: Boolean, override val open: Boolean = false) : ThreadBlock
     data class Tools(override val id: String, val label: String, val state: ActivityState, override val live: Boolean, override val open: Boolean = false, val card: ThreadCardKind? = null, val actions: List<ThreadModelAction>) : ThreadBlock
 }
-
 sealed interface ThreadRow {
     val id: String; val from: Long; val to: Long; val sourceIds: List<String>
     data class Message(override val id: String, override val from: Long, override val to: Long, val role: ThreadRole, val startsTurn: Boolean) : ThreadRow { override val sourceIds get() = listOf(id) }
@@ -85,17 +76,14 @@ sealed interface ThreadRow {
         val stepSegments: List<ThreadSegment> = emptyList(), val turn: ThreadTurnFold? = null,
     ) : ThreadRow
 }
-
 data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
     companion object {
         const val VERSION = 1
-
         fun of(e: JsonElement?): ThreadPresentation? {
             val o = e as? JsonObject ?: return null
             val version = o.int("version") ?: 0
             return ThreadPresentation(version, if (version == VERSION) (o["rows"] as? JsonArray)?.mapNotNull(::row).orEmpty() else emptyList())
         }
-
         fun row(e: JsonElement): ThreadRow? {
             val o = e as? JsonObject ?: return null
             val id = o.nonEmpty("id") ?: return null
@@ -118,7 +106,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 else -> null
             }
         }
-
         internal fun segment(e: JsonElement): ThreadSegment? {
             val o = e as? JsonObject ?: return null
             return when (o.str("kind")) {
@@ -131,12 +118,10 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 else -> null
             }
         }
-
         internal fun group(e: JsonElement): ThreadToolGroup? {
             val o = e as? JsonObject ?: return null
             return ThreadToolGroup(o.nonEmpty("id") ?: return null, o.strings("blockIds"), o.str("label").orEmpty(), ActivityState.of(o.str("state")) ?: return null, o.bool("live") ?: false, o.bool("open") ?: false, o.int("files") ?: 0, o.int("additions") ?: 0, o.int("deletions") ?: 0)
         }
-
         internal fun block(e: JsonElement): ThreadBlock? {
             val o = e as? JsonObject ?: return null
             val id = o.nonEmpty("id") ?: return null
@@ -146,7 +131,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 else -> null
             }
         }
-
         internal fun action(e: JsonElement): ThreadModelAction? {
             val o = e as? JsonObject ?: return null
             return ThreadModelAction(
@@ -161,7 +145,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 icon = o.str("icon"), verb = o.str("verb"), subject = o.str("subject"), failedLabel = o.str("failedLabel"),
             )
         }
-
         private fun fileChange(e: JsonElement): ThreadFileChange? {
             val o = e as? JsonObject ?: return null
             val path = o.str("path") ?: return null
@@ -171,22 +154,15 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 truncated = o.bool("truncated") ?: false, lines = (o["lines"] as? JsonArray)?.mapNotNull(::diffLine).orEmpty(), open = o.bool("open"),
             )
         }
-
         private fun diffLine(e: JsonElement): ThreadDiffLine? {
             val o = e as? JsonObject ?: return null
             return ThreadDiffLine(DiffLineKind.of(o.str("kind")) ?: return null, o.str("text") ?: return null, o.int("oldLine"), o.int("newLine"))
         }
-
-        private fun turnFold(o: JsonObject): ThreadTurnFold? = ThreadTurnFold(
-            o.nonEmpty("id") ?: return null, o.bool("first") ?: false, o.bool("current") ?: false,
-            TurnOutcome.of(o.str("outcome")), o.long("durationMs"), o.str("label").orEmpty(), o.strings("pinned"),
-        )
-
+        private fun turnFold(o: JsonObject): ThreadTurnFold? = ThreadTurnFold(o.nonEmpty("id") ?: return null, o.bool("first") ?: false, o.bool("current") ?: false, TurnOutcome.of(o.str("outcome")), o.long("durationMs"), o.str("label").orEmpty(), o.strings("pinned"))
         internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null
             return ThreadFailure(o.str("id") ?: return null, o.str("title").orEmpty(), o.str("preview").orEmpty())
         }
-
         private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content
         private fun JsonObject.nonEmpty(k: String) = str(k)?.takeIf { it.isNotEmpty() }
         private fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -195,7 +171,6 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
         private fun JsonObject.strings(k: String) = (this[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
     }
 }
-
 enum class ThreadSupport(val title: String?, val message: String?) {
     Supported(null, null),
     OlderOffice("Update Droid Office", "Update Droid Office on your computer to read this Thread here. Raw TTY still works."),

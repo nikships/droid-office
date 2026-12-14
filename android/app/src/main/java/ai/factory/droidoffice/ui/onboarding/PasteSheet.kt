@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.onboarding
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.ui.components.*
 import ai.factory.droidoffice.ui.theme.*
@@ -14,7 +13,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun PasteSheet(onDismiss: () -> Unit, onInvite: (PairingInvite) -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)

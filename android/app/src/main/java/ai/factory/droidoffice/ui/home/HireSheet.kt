@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.home
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.ModelCatalogue
 import ai.factory.droidoffice.session.Phase
@@ -30,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
-
 private var promptDraft = ""
 private val PastedTextListSaver = listSaver<SnapshotStateList<ThreadCompose.PastedText>, Any>(
     save = { list -> list.flatMap { listOf(it.id, it.text) } },
@@ -155,8 +153,7 @@ private val PastedTextListSaver = listSaver<SnapshotStateList<ThreadCompose.Past
                     )
                     AnimatedVisibility(mention != null) {
                         Box(Modifier.padding(top = 8.dp)) {
-                            MentionMenu(mentionItems, searching = connected && files.base == null) { item ->
-                                val q = WorkspaceMention.find(prompt.text, prompt.selection.end) ?: mention ?: return@MentionMenu
+                            MentionMenu(mentionItems, searching = connected && files.base == null) { item -> val q = WorkspaceMention.find(prompt.text, prompt.selection.end) ?: mention ?: return@MentionMenu
                                 val next = WorkspaceMention.apply(prompt.text, q.start, q.end, item.path)
                                 editPrompt(TextFieldValue(next.value, selection = TextRange(next.cursor)))
                             }
@@ -166,8 +163,7 @@ private val PastedTextListSaver = listSaver<SnapshotStateList<ThreadCompose.Past
                     val suggestions = if (slashQuery != null) SlashCommands.suggestions(prompt.text, slashList, prompt.selection.end) else emptyList()
                     AnimatedVisibility(suggestions.isNotEmpty()) {
                         Box(Modifier.padding(top = 8.dp)) {
-                            SlashMenu(suggestions, thread = true, busy = false) { c ->
-                                val q = SlashCommands.find(prompt.text, prompt.selection.end) ?: slashQuery ?: return@SlashMenu
+                            SlashMenu(suggestions, thread = true, busy = false) { c -> val q = SlashCommands.find(prompt.text, prompt.selection.end) ?: slashQuery ?: return@SlashMenu
                                 val next = SlashCommands.apply(prompt.text, q.start, q.end, c.name)
                                 editPrompt(TextFieldValue(next.value, selection = TextRange(next.cursor)))
                             }
@@ -264,8 +260,7 @@ private fun RunsOnMenu(places: List<RunsOn>, place: RunsOn, onPick: (RunsOn) -> 
         }
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = shape, containerColor = Palette.SurfaceRaised, border = BorderStroke(1.dp, Palette.BorderStrong)) {
             var group: String? = null
-            places.forEach { p ->
-                val heading = when (p) {
+            places.forEach { p -> val heading = when (p) {
                     RunsOn.ThisMachine -> null
                     is RunsOn.Environment -> "A fresh computer"
                     is RunsOn.Computer -> "Your computers"

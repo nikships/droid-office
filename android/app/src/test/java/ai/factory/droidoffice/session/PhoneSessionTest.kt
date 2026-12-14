@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.session
-
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.data.*
 import ai.factory.droidoffice.net.*
@@ -12,7 +11,6 @@ import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
-
 class PhoneSessionTest {
     @get:Rule val folder = TemporaryFolder()
     @Test fun enrollmentWelcomeCrossFloorAnswerReceiptAndRevocationUseOneSession() = runBlocking {

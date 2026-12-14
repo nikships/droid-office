@@ -1,5 +1,4 @@
 package ai.factory.droidoffice.ui.worker
-
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.contextmenu.builder.item
@@ -7,7 +6,6 @@ import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMe
 import androidx.compose.foundation.text.selection.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-
 private object QuoteKey
 private val LocalQuote = compositionLocalOf<((String) -> Unit)?> { null }
 @Composable internal fun QuoteSelections(enabled: Boolean, onQuote: (String) -> Unit, content: @Composable () -> Unit) { CompositionLocalProvider(LocalQuote provides onQuote.takeIf { enabled }) { Box(Modifier.fillMaxSize()) { content() } } }
