@@ -2,9 +2,7 @@ import { ENV_NAME, ENV_NAME_MAX, ENV_REPOS_MAX, ENV_SCRIPT_MAX, buildRunning, em
 import type { FactoryApi } from './api.js';
 import { SliceFeature, badRequest, notFound, str, type FactoryRequest, type FactoryRoute, type FeatureHost } from './feature.js';
 
-/** The sources hardly ever change. */
 const SOURCES_EVERY_MS = 30 * 60_000;
-
 const enc = encodeURIComponent;
 
 function nameOf(v: unknown): string {
@@ -20,7 +18,6 @@ function scriptOf(v: unknown, what: string): string {
   return v;
 }
 
-/** An Environment's repositories: `{url, script}` each, an https URL or `owner/name` on GitHub. */
 function reposOf(v: unknown): FactoryEnvRepo[] {
   if (!Array.isArray(v)) throw badRequest('repositories is a list of { url, script }');
   if (v.length > ENV_REPOS_MAX) throw badRequest(`At most ${ENV_REPOS_MAX} repositories`);
@@ -44,25 +41,19 @@ function reposOf(v: unknown): FactoryEnvRepo[] {
   return out;
 }
 
-/**
- * Factory Environments: the list every five minutes (every 20 seconds while the Environments tab is
- * open or one builds), the sources a new one can use, and a route for every action. A build's log is
- * read on demand: it's a few thousand characters per Environment, too much to broadcast each poll.
- */
 export class EnvironmentsFeature extends SliceFeature<'environments'> {
   readonly interval = 5 * 60_000;
   readonly fastInterval = 20_000;
+  private now: () => number;
   private sourcesAt = 0;
 
   readonly routes: readonly FactoryRoute[] = [
     { method: 'POST', path: '', handle: (req) => this.create(req) },
     {
-      // Makes `environmentId` the organization's default Environment.
       method: 'PUT',
       path: '/default',
       handle: async ({ api, json, by }) => {
-        const body = await json<{ environmentId?: unknown }>();
-        const id = str(body.environmentId, 128);
+        const id = str((await json<{ environmentId?: unknown }>()).environmentId, 128);
         if (!id) throw badRequest('Say which Environment');
         const e = await this.find(api, id);
         const r = await api.request<{ defaultEnvironmentId?: unknown }>('PUT', '/environments/default', { body: { environmentId: e.id } });
@@ -76,7 +67,6 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
     { method: 'PATCH', path: '/:id', handle: (req) => this.update(req) },
     { method: 'DELETE', path: '/:id', handle: (req) => this.remove(req) },
     {
-      // Builds it again from what's saved: the repositories at their newest commits, and its scripts.
       method: 'POST',
       path: '/:id/rebuild',
       handle: async ({ api, params, by }) => {
@@ -90,7 +80,6 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
       },
     },
     {
-      // Stops its build that's running.
       method: 'POST',
       path: '/:id/cancel',
       handle: async ({ api, params, by }) => {
@@ -104,28 +93,20 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
       },
     },
     {
-      // A build's log (?build=, else the latest): its last few thousand characters.
       method: 'GET',
       path: '/:id/log',
       handle: async ({ api, params, query }) => {
         const build = str(query.get('build'), 128);
-        const path = build ? `/environments/${enc(params.id)}/builds/${enc(build)}/diagnostics` : `/environments/${enc(params.id)}/build-diagnostics`;
-        return { log: logOf(await api.get(path)) ?? null };
+        return { log: logOf(await api.get(build ? `/environments/${enc(params.id)}/builds/${enc(build)}/diagnostics` : `/environments/${enc(params.id)}/build-diagnostics`)) ?? null };
       },
     },
   ];
 
-  constructor(
-    host: FeatureHost,
-    private now: () => number = Date.now,
-  ) {
+  constructor(host: FeatureHost, now: () => number = Date.now) {
     super('environments', host, emptyEnvironments);
+    this.now = now;
   }
-
-  busy(): boolean {
-    return this.slice.items.some((e) => buildRunning(e.latestBuild));
-  }
-
+  busy = (): boolean => this.slice.items.some((e) => buildRunning(e.latestBuild));
   reset() {
     this.sourcesAt = 0;
     super.reset();
@@ -133,40 +114,32 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
 
   async poll(api: FactoryApi): Promise<void> {
     const now = this.now();
-    const wantSources = now - this.sourcesAt >= SOURCES_EVERY_MS;
-    const [list, sources] = await Promise.all([api.get<{ environments?: unknown[]; defaultEnvironmentId?: unknown }>('/environments'), wantSources ? api.get('/environments/source-options').catch(() => undefined) : undefined]);
+    const [list, sources] = await Promise.all([
+      api.get<{ environments?: unknown[]; defaultEnvironmentId?: unknown }>('/environments'),
+      now - this.sourcesAt >= SOURCES_EVERY_MS ? api.get('/environments/source-options').catch(() => undefined) : undefined,
+    ]);
     const items = (Array.isArray(list?.environments) ? list.environments : []).map(environmentOf).filter((e): e is FactoryEnvironment => !!e);
     const defaultId = typeof list?.defaultEnvironmentId === 'string' ? list.defaultEnvironmentId : items.find((e) => e.isDefault)?.id;
     const patch: Partial<typeof this.slice> = { items, defaultId, fetchedAt: now, error: undefined };
-    if (sources) {
-      this.sourcesAt = now;
-      patch.sources = sourcesOf(sources);
-    }
+    if (sources) void ((this.sourcesAt = now), (patch.sources = sourcesOf(sources)));
     this.set(patch);
   }
 
-  /** An Environment as the slice has it, else as Factory has it now. */
   private async find(api: FactoryApi, id: string): Promise<FactoryEnvironment> {
-    const e = this.known(id) ?? environmentOf(await api.get(`/environments/${enc(id)}`));
+    const e = this.slice.items.find((x) => x.id === id) ?? environmentOf(await api.get(`/environments/${enc(id)}`));
     if (!e) throw notFound('No such Environment');
     return e;
-  }
-
-  private known(id: string): FactoryEnvironment | undefined {
-    return this.slice.items.find((e) => e.id === id);
   }
 
   private async create({ api, json, by }: FactoryRequest) {
     const body = await json<Record<string, unknown>>();
     const name = nameOf(body.name);
-    const scope = body.scope === 'organization' ? 'organization' : 'user';
-    const repositories = reposOf(body.repositories ?? []);
     const setupScript = body.setupScript === undefined ? '' : scriptOf(body.setupScript, 'The setup script');
     const sourceId = str(body.sourceId, 128);
     const r = await api.post<{ id?: unknown; buildId?: unknown }>('/environments', {
       name,
-      scope,
-      repositories,
+      scope: body.scope === 'organization' ? 'organization' : 'user',
+      repositories: reposOf(body.repositories ?? []),
       ...(setupScript ? { setupScript } : {}),
       ...(sourceId ? { sourceId } : {}),
       ...(body.makeDefault === true ? { makeOrganizationDefault: true } : {}),
@@ -177,7 +150,6 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
     return { id: typeof r?.id === 'string' ? r.id : null, buildId: typeof r?.buildId === 'string' ? r.buildId : null };
   }
 
-  /** Saves a change. A change to its repositories or setup script starts a build; the last good build serves new computers meanwhile. */
   private async update({ api, params, json, by }: FactoryRequest) {
     const e = await this.find(api, params.id);
     const body = await json<Record<string, unknown>>();
@@ -195,11 +167,9 @@ export class EnvironmentsFeature extends SliceFeature<'environments'> {
     return { buildId: building ? r?.buildId : null };
   }
 
-  /** Deletes an Environment, only with its name typed out as `confirm`. Computers started from it stay until they're deleted. */
   private async remove({ api, params, json, by }: FactoryRequest) {
     const e = await this.find(api, params.id);
-    const body = await json<{ confirm?: unknown }>();
-    if (str(body.confirm, 200) !== e.name) throw badRequest(`Type the Environment’s name, ${e.name}, to delete it`);
+    if (str((await json<{ confirm?: unknown }>()).confirm, 200) !== e.name) throw badRequest(`Type the Environment’s name, ${e.name}, to delete it`);
     await api.delete(`/environments/${enc(e.id)}`);
     this.set({ items: this.slice.items.filter((x) => x.id !== e.id), defaultId: this.slice.defaultId === e.id ? undefined : this.slice.defaultId });
     this.host.toast(`🗑️ ${by} deleted the Environment ${e.name}`);
