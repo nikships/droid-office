@@ -86,7 +86,8 @@ export function threadFixture(current) {
   };
 }
 
-export const render = (fixture) => `${JSON.stringify(fixture, null, 2)}\n`;
+export const render = (fixture) =>
+  `{\n  "version": ${JSON.stringify(fixture.version)},\n  "about": ${JSON.stringify(fixture.about)},\n  "schema": ${JSON.stringify(fixture.schema)},\n  "cases": [\n${fixture.cases.map((c) => `    ${JSON.stringify(c)}`).join(',\n')}\n  ],\n  "paging": [\n${fixture.paging.map((p) => `    ${JSON.stringify(p)}`).join(',\n')}\n  ]\n}\n`;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(FIXTURE, render(threadFixture(JSON.parse(readFileSync(FIXTURE, 'utf8')))));
