@@ -40,7 +40,6 @@ interface OwnerContext {
   isCustomModel?: (id: string) => boolean;
 }
 
-/** Building agents use a private owner socket so receipts, replies and async toast context stay isolated. */
 export function createOwnerOffice({
   floors,
   orchestrator,
@@ -58,10 +57,6 @@ export function createOwnerOffice({
   handleMessage,
   isCustomModel,
 }: OwnerContext): OwnerOffice {
-  /**
-   * The owner's window for building agents. Each action goes through handleMessage on a connection
-   * of its own, named for the worker, so it has the owner's checks, effects and toasts exactly.
-   */
   return {
     floors: () =>
       [...floors.values()].map((f) => {
@@ -78,9 +73,8 @@ export function createOwnerOffice({
         };
       }),
     mission: () => {
-      const state = missionState();
       const agent = orchestrator.rosterAgent();
-      return [...(agent ? [agent] : []), ...state.bots];
+      return [...(agent ? [agent] : []), ...missionState().bots];
     },
     tail: (id, lines, floorId) => (id === OFFICE_SHELL_ID ? floors.get(floorId ?? '')?.shell.tail(lines) : workersOf(id)?.tail(id, lines)),
     labelsOn: () => labelPreferences.get().on,
@@ -91,20 +85,16 @@ export function createOwnerOffice({
         if (!w) return undefined;
         const runtime = orchestrator.workers.runtime(ORCHESTRATOR_ID);
         const model = w.activeModel ?? w.model;
-        const terminalRetry = inspectTerminalRetry(runtime?.screenRows, w.status, Boolean(runtime?.currentTool));
-        if (w.status === 'working' && model && isSubscriptionModel(model) && subscriptions.availability(model)?.state !== 'exhausted' && terminalRetry?.retrying) {
+        const retry = inspectTerminalRetry(runtime?.screenRows, w.status, Boolean(runtime?.currentTool));
+        if (w.status === 'working' && model && isSubscriptionModel(model) && subscriptions.availability(model)?.state !== 'exhausted' && retry?.retrying) {
           try {
             await subscriptions.recheck();
-          } catch {
-            // Fall back to cached availability.
-          }
+          } catch {}
         }
-        if (model && !isCustomModel?.(model) && factoryModelTier({ id: model }) && terminalRetry) {
+        if (model && !isCustomModel?.(model) && factoryModelTier({ id: model }) && retry) {
           try {
             await factory.recheckLimits();
-          } catch {
-            // Fall back to cached Factory limits.
-          }
+          } catch {}
         }
         const now = Date.now();
         return buildWorkerInspection({
@@ -128,27 +118,19 @@ export function createOwnerOffice({
       if (!f) return undefined;
       const queue = f.workers.queueState(id);
       const blocking = f.workers.blockingTool(id);
-      if (!queue?.count && !blocking) return undefined;
-      return {
-        ...(queue?.count ? { queuedMessages: queue } : {}),
-        ...(blocking ? { blockingTool: blocking } : {}),
-      };
+      return queue?.count || blocking ? { ...(queue?.count ? { queuedMessages: queue } : {}), ...(blocking ? { blockingTool: blocking } : {}) } : undefined;
     },
     threadImages: async (workerId, entries, floorId) => {
       const targetWorkers = workerId === ORCHESTRATOR_ID ? orchestrator.workers : ((floorId ? floors.get(floorId) : undefined)?.workers ?? workerFloor(workerId)?.workers);
       const source = targetWorkers?.threadSession(workerId);
       if (!source || !targetWorkers) return [];
       try {
-        return await remoteOffice.images.collectThreadImages(entries, {
-          dropPicture: (name) => targetWorkers.dropPicture(workerId, name),
-          sessionPicture: (imageId) => workerThreads.image(source, imageId),
-        });
+        return await remoteOffice.images.collectThreadImages(entries, { dropPicture: (name) => targetWorkers.dropPicture(workerId, name), sessionPicture: (imageId) => workerThreads.image(source, imageId) });
       } catch {
         return [];
       }
     },
     act: async (by: WorkerInfo, msg, opts = {}) => {
-      // A building agent's hire gets the model list its team_hire gets: here is the one way in for its owner-level actions.
       if (msg.t === 'worker.spawn' && msg.kind !== 'shell' && !opts.owner) {
         const model = typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : undefined;
         const cloudSpawn = msg.kind === 'cloud' || Boolean(msg.cloud && typeof msg.cloud === 'object') || Boolean(msg.ssh && typeof msg.ssh === 'object');
@@ -165,60 +147,47 @@ export function createOwnerOffice({
         let receipt: { error?: string; workerId?: string } | undefined;
         let reply: ServerMsg | undefined;
         let settled = false;
+        let ready = false;
         const onAbort = () => finish(true);
         const complete = () => !!receipt && (!!receipt.error || !expects || !!reply);
         const finish = (timedOut = false) => {
           if (settled) return;
-          // A receipt already in is the outcome, even if the wait ends before its toasts are collected.
           const pending = timedOut && !complete();
           settled = true;
           clearTimeout(timer);
           opts.signal?.removeEventListener('abort', onAbort);
           const refused = receipt?.error ?? (reply && 'error' in reply && typeof reply.error === 'string' ? reply.error : undefined);
-          // A success toast is confirmation enough; silence is not.
           const unconfirmed = !refused && !pending && !reply && !notes.length && client.owner?.unconfirmed;
-          resolve({
-            ...(refused ? { error: refused } : {}),
-            ...(pending ? { pending } : {}),
-            ...(unconfirmed ? { unconfirmed } : {}),
-            ...(receipt?.workerId ? { workerId: receipt.workerId } : {}),
-            notes,
-            ...(reply ? { reply } : {}),
-          });
+          resolve({ ...(refused ? { error: refused } : {}), ...(pending ? { pending } : {}), ...(unconfirmed ? { unconfirmed } : {}), ...(receipt?.workerId ? { workerId: receipt.workerId } : {}), notes, ...(reply ? { reply } : {}) });
         };
-        let ready = false;
         const check = () => {
           if (ready || !complete()) return;
           ready = true;
-          // Handlers often toast right after done(), in the same turn: let those land in the notes first.
           setImmediate(() => finish());
         };
         const timer = setTimeout(() => finish(true), OWNER_ACTION_WAIT_MS);
         const workerId = typeof msg.workerId === 'string' ? msg.workerId : undefined;
         const worksOn = workerId ? (workerFloor(workerId) ?? floors.get(cloud.find(workerId)?.floor.id ?? '')) : undefined;
         const home = [...floors.values()].find((f) => f.workers.get(by.id));
-        const socket = {
-          readyState: WebSocket.OPEN,
-          bufferedAmount: 0,
-          send: (json: string) => {
-            const m = JSON.parse(json) as ServerMsg;
-            if (m.t === 'action.result' && m.requestId === requestId) receipt = { ...(m.error ? { error: m.error } : {}), ...(m.workerId ? { workerId: m.workerId } : {}) };
-            else if (m.t === 'toast') {
-              if (settled) return;
-              notes.push(m.text);
-              // A synchronous handler refuses by warning without done(); only the first warning counts.
-              if (m.level !== 'info') client.owner!.refused ??= m.text;
-            } else if (m.t === expects) reply = m;
-            check();
-          },
-          close() {},
-          ping() {},
-          terminate() {},
-        };
         const client: Client = {
           id: `mcp-${requestId}`,
-          ws: socket,
-          // A worker action runs where that worker sits, as the owner's window has to be on its floor.
+          ws: {
+            readyState: WebSocket.OPEN,
+            bufferedAmount: 0,
+            send: (json: string) => {
+              const m = JSON.parse(json) as ServerMsg;
+              if (m.t === 'action.result' && m.requestId === requestId) receipt = { ...(m.error ? { error: m.error } : {}), ...(m.workerId ? { workerId: m.workerId } : {}) };
+              else if (m.t === 'toast') {
+                if (settled) return;
+                notes.push(m.text);
+                if (m.level !== 'info') client.owner!.refused ??= m.text;
+              } else if (m.t === expects) reply = m;
+              check();
+            },
+            close() {},
+            ping() {},
+            terminate() {},
+          },
           floor: worksOn?.id ?? opts.floor ?? (typeof msg.floor === 'string' && floors.has(msg.floor) ? msg.floor : undefined) ?? home?.id ?? null,
           peer: { name: by.name, color: by.color },
           attached: new Set([...(workerId ? [workerId] : []), OFFICE_SHELL_ID]),
@@ -232,7 +201,6 @@ export function createOwnerOffice({
         };
         if (opts.signal?.aborted) return finish(true);
         opts.signal?.addEventListener('abort', onAbort, { once: true });
-        // Timers a hire starts keep this context after the action settles; they no longer add to its notes.
         acting.run(
           (text) => {
             if (!settled) notes.push(text);
