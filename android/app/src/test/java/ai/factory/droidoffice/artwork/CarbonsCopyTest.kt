@@ -1,10 +1,8 @@
 package ai.factory.droidoffice.artwork
 
-import ai.factory.droidoffice.core.TermPage
 import ai.factory.droidoffice.R
-import ai.factory.droidoffice.ui.theme.artwork.Artworks
-import ai.factory.droidoffice.ui.theme.artwork.PortraitArt
-import ai.factory.droidoffice.ui.theme.artwork.TerminalInk
+import ai.factory.droidoffice.core.TermPage
+import ai.factory.droidoffice.ui.theme.artwork.*
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +18,4 @@ class CarbonsCopyTest {
         assertNull(theme.phoneArt(false, 800))
         assertNull(theme.copy(portrait = null).phoneArt(true, 393))
     }
-
-
 }
