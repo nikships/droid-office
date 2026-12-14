@@ -1,26 +1,21 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MONO, SANS } from '../fonts';
 import { FACTORY_GLYPH_PATH, FACTORY_GLYPH_VIEWBOX, fillGlyphText, measureGlyphText as measure, withGlyph } from './glyph';
-import { ANISOTROPY, LABEL_SCALE } from './texture-quality';
-import { type SurfaceFinish, withFinish } from './surface';
 import { boundStaticRaycast, type RaycastChunk } from './picking';
+import { type SurfaceFinish, withFinish } from './surface';
+import { ANISOTROPY, LABEL_SCALE } from './texture-quality';
 
 let gradient: THREE.DataTexture | null = null;
-
-/** Three-step ramp that gives MeshToonMaterial its flat cartoon banding. */
 function gradientMap(): THREE.DataTexture {
   if (gradient) return gradient;
-  const data = new Uint8Array([90, 90, 90, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
-  gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-  gradient.minFilter = THREE.NearestFilter;
-  gradient.magFilter = THREE.NearestFilter;
+  gradient = new THREE.DataTexture(new Uint8Array([90, 90, 90, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
+  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
   gradient.needsUpdate = true;
   return gradient;
 }
 
-/** The light ramps the Remastered renderer can swap in: texel brightnesses, and whether they blend into each other. */
 const RAMPS: Record<string, { levels: number[]; smooth: boolean }> = {
   classic: { levels: [90, 185, 255], smooth: false },
   bands5: { levels: [70, 125, 175, 220, 255], smooth: false },
@@ -28,10 +23,6 @@ const RAMPS: Record<string, { levels: number[]; smooth: boolean }> = {
   smooth: { levels: Array.from({ length: 64 }, (_, i) => Math.round(55 + (200 * i) / 63)), smooth: true },
 };
 
-/**
- * Swaps the ramp every toon material shares, in place: the same texture object, so no material needs rebuilding.
- * The texture is freed first, since its old storage is a fixed size.
- */
 export function setToonRamp(style: string) {
   const ramp = RAMPS[style] ?? RAMPS.classic;
   const tex = gradientMap();
@@ -41,13 +32,11 @@ export function setToonRamp(style: string) {
   if (img.width === ramp.levels.length && tex.magFilter === filter && img.data.every((v, i) => v === data[i])) return;
   tex.dispose();
   tex.image = { data, width: ramp.levels.length, height: 1 };
-  tex.minFilter = filter;
-  tex.magFilter = filter;
+  tex.minFilter = tex.magFilter = filter;
   tex.needsUpdate = true;
 }
 
 const cache = new Map<string, THREE.MeshToonMaterial>();
-
 export function toon(color: THREE.ColorRepresentation, opts: { emissive?: THREE.ColorRepresentation; transparent?: boolean; opacity?: number; finish?: SurfaceFinish } = {}): THREE.MeshToonMaterial {
   const key = `${new THREE.Color(color).getHexString()}|${opts.emissive ?? ''}|${opts.opacity ?? 1}|${opts.transparent ?? false}|${opts.finish ?? ''}`;
   const hit = cache.get(key);
@@ -63,16 +52,12 @@ export function toon(color: THREE.ColorRepresentation, opts: { emissive?: THREE.
   return m;
 }
 
-/** A fresh (uncached) toon material, for things whose color animates. */
 export function toonUnique(color: THREE.ColorRepresentation, finish?: SurfaceFinish): THREE.MeshToonMaterial {
-  const material = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap() });
-  return finish ? withFinish(material, finish) : material;
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap() });
+  return finish ? withFinish(m, finish) : m;
 }
 
-/** One bevel segment catches the light without changing the solid's dimensions or adding a draw. */
-export function beveledBox(w: number, h: number, d: number, radius = 0.012): THREE.BufferGeometry {
-  return new RoundedBoxGeometry(w, h, d, 1, radius);
-}
+export const beveledBox = (w: number, h: number, d: number, radius = 0.012): THREE.BufferGeometry => new RoundedBoxGeometry(w, h, d, 1, radius);
 
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
@@ -80,8 +65,51 @@ export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 
   return m;
 }
 
+export const box = (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+export const cyl = (rt: number, rb: number, h: number, seg: number, mat: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat, x, y, z);
+export const metalOnly = (m: THREE.MeshStandardMaterial) => toon(m.color, m.metalness > 0.5 ? { finish: 'metal' } : {});
+export const metalOrPaint = (m: THREE.MeshStandardMaterial, ...plain: string[]) => toon(m.color, plain.includes(m.name) ? {} : { finish: m.metalness > 0.5 ? 'metal' : 'paint' });
+
+export function restyle(root: THREE.Object3D, map: (m: THREE.MeshStandardMaterial) => THREE.Material, mats = new Map<THREE.Material, THREE.Material>()): THREE.Object3D {
+  const convert = (m: THREE.MeshStandardMaterial) => {
+    let hit = mats.get(m);
+    if (!hit) mats.set(m, (hit = map(m)));
+    return hit;
+  };
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = Array.isArray(o.material) ? o.material.map(convert) : convert(o.material);
+  });
+  return root;
+}
+
+export function installProp(source: THREE.Object3D, office: THREE.Object3D, mountName: string, partName: string, map: (m: THREE.MeshStandardMaterial) => THREE.Material, pos?: readonly [number, number, number]): boolean {
+  const mount = office.getObjectByName(mountName);
+  const part = source.getObjectByName(partName);
+  if (!mount || !part) return false;
+  const model = restyle(part.clone(true), map);
+  if (pos) model.position.set(pos[0], pos[1], pos[2]);
+  mount.clear();
+  mount.add(model);
+  return true;
+}
+
+export function installPropMounts(source: THREE.Object3D, office: THREE.Object3D, mountName: string, partName: string, map: (m: THREE.MeshStandardMaterial) => THREE.Material): number {
+  const part = source.getObjectByName(partName);
+  if (!part) return 0;
+  const mounts: THREE.Object3D[] = [];
+  office.traverse((o) => {
+    if (o.name === mountName) mounts.push(o);
+  });
+  if (!mounts.length) return 0;
+  const model = restyle(part.clone(true), map);
+  for (const m of mounts) {
+    m.clear();
+    m.add(model.clone(true));
+  }
+  return mounts.length;
+}
+
 export function roundedBox(w: number, h: number, d: number, r = 0.06): THREE.BufferGeometry {
-  // Cheap rounded box: an extruded rounded rectangle, centered.
   const shape = new THREE.Shape();
   const x = -w / 2;
   const y = -d / 2;
@@ -102,92 +130,43 @@ export function roundedBox(w: number, h: number, d: number, r = 0.06): THREE.Buf
   return geo;
 }
 
-export type TextOpts = {
-  color?: string;
-  bg?: string;
-  size?: number;
-  border?: string;
-  /**
-   * A numbered eyebrow before a sign's words, in Factory orange ("01" in "01 TRIAGE"). A sign whose
-   * text starts with a two-digit index from 01 to 09 and a space gets one without asking.
-   */
-  index?: string;
-  /** A word between the index and the words, in secondary gray ("FLOOR" in "▲ FLOOR PROJECT"). */
-  kicker?: string;
-  /** Keep the words' own case: a sign on a plate is otherwise set in uppercase. */
-  keepCase?: boolean;
-};
+type TextOpts = { color?: string; bg?: string; size?: number; border?: string; index?: string; kicker?: string; keepCase?: boolean };
 const TEXT_SCALE = 0.0055;
-
-/** Factory's signal orange and secondary gray, as signs and labels print them. */
 const SIGNAL = '#ee6018';
 const SECONDARY = '#8c8c8c';
-/** A plate's hairline, when the caller doesn't name one. */
 const HAIRLINE = 'rgba(255, 255, 255, .18)';
-/** How a sign's mono type is set, as fractions of its `size`: smaller than the old bold sans, with wide tracking. */
-const SIGN_TYPE = 0.74;
-const SIGN_TRACK = 0.14;
-const SIGN_INDEX_GAP = 0.6;
 
-/**
- * A label's words without emoji, as a plate or card chip prints them: "💬 READY" reads "READY",
- * and "🪜 ⬆ floor-beta" reads "↑ floor-beta", its arrow kept as a plain one.
- */
-export function plainLabel(label: string): string {
-  return label
+export const plainLabel = (label: string): string =>
+  label
     .replace(/\u2B06\uFE0F?/gu, '\u2191')
     .replace(/\u2B07\uFE0F?/gu, '\u2193')
     .replace(/\p{Extended_Pictographic}|\u{FE0F}|\u{200D}/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
 
-/** Every text label drawn so far, so they can be repainted once the bundled fonts finish loading. */
 const textLabels = new Set<() => void>();
-
-/** Repaints every text label made by textPlane/textSprite, e.g. after the fonts have loaded. */
 export function redrawText(): void {
   for (const redraw of textLabels) redraw();
 }
-
-/** A sign's leading two-digit index ("01 TRIAGE"), split from its words. */
-function splitIndex(text: string): [string, string] | null {
-  const m = /^(0[1-9])\s+(\S.*)$/su.exec(text);
-  return m ? [m[1], m[2]] : null;
-}
-
-/**
- * Sets `ctx`'s letter tracking where the canvas supports it. Tracking adds its space after the
- * last letter too; `measureTracked` takes that back off.
- */
 export function track(ctx: CanvasRenderingContext2D, px: number) {
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
 }
+const measureTracked = (ctx: CanvasRenderingContext2D, text: string, px: number) => (text ? Math.max(0, ctx.measureText(text).width - ('letterSpacing' in ctx ? px : 0)) : 0);
 
-function measureTracked(ctx: CanvasRenderingContext2D, text: string, trackPx: number): number {
-  return text ? Math.max(0, ctx.measureText(text).width - ('letterSpacing' in ctx ? trackPx : 0)) : 0;
-}
-
-/**
- * A text label drawn to a texture; `w`/`h` are its size in pixels. A `sign` with a background is a
- * Factory plate: a flat face with a hairline edge and square corners, its words in tracked
- * uppercase mono after an orange index and a gray kicker when it has them. A label that floats (a
- * sprite) is the same plate in its words' own case.
- */
 function textTexture(text: string, opts: TextOpts, sign = false) {
   const size = opts.size ?? 48;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
   const plate = !!opts.bg;
-  const split = plate && sign && opts.index === undefined ? splitIndex(text) : null;
-  const index = plate && sign ? (opts.index ?? split?.[0] ?? '') : '';
+  const split = plate && sign && opts.index === undefined ? /^(0[1-9])\s+(\S.*)$/su.exec(text) : null;
+  const index = plate && sign ? (opts.index ?? split?.[1] ?? '') : '';
   const kicker = plate && sign ? (opts.kicker ?? '') : '';
-  let words = split ? split[1] : text;
+  let words = split ? split[2] : text;
   if (plate && sign && !opts.keepCase) words = words.toUpperCase();
-  const typePx = plate ? Math.round(size * (sign ? SIGN_TYPE : 0.86)) : size;
-  const trackPx = plate ? typePx * (sign ? SIGN_TRACK : 0.02) : 0;
+  const typePx = plate ? Math.round(size * (sign ? 0.74 : 0.86)) : size;
+  const trackPx = plate ? typePx * (sign ? 0.14 : 0.02) : 0;
   const font = plate ? `${sign ? 500 : 600} ${typePx}px ${MONO}` : `700 ${size}px ${SANS}`;
-  const gap = typePx * SIGN_INDEX_GAP;
+  const gap = typePx * 0.6;
   ctx.font = font;
   track(ctx, trackPx);
   const indexW = measureTracked(ctx, index, trackPx);
@@ -207,7 +186,6 @@ function textTexture(text: string, opts: TextOpts, sign = false) {
     ctx.font = font;
     track(ctx, trackPx);
     if (opts.bg) {
-      // Square corners, drawn as paths like the rounded labels were (canvas stubs in tests draw paths only).
       ctx.fillStyle = opts.bg;
       ctx.beginPath();
       ctx.roundRect(0, 0, w, h, 0);
@@ -239,7 +217,6 @@ function textTexture(text: string, opts: TextOpts, sign = false) {
     } else {
       ctx.fillStyle = opts.color ?? '#2b2d42';
       ctx.textAlign = 'center';
-      // Tracking pads the right of the line: shift by half of it to keep the words centered.
       ctx.fillText(words, w / 2 + ('letterSpacing' in ctx ? trackPx / 2 : 0), y);
     }
     tex.needsUpdate = true;
@@ -250,66 +227,42 @@ function textTexture(text: string, opts: TextOpts, sign = false) {
   return { tex, w, h };
 }
 
-/** A camera-facing text label. */
 export function textSprite(text: string, opts: TextOpts = {}): THREE.Sprite {
   const { tex, w, h } = textTexture(text, opts);
-  const mat = new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true });
-  const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(w * TEXT_SCALE, h * TEXT_SCALE, 1);
-  sprite.renderOrder = 10;
-  return sprite;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
+  s.scale.set(w * TEXT_SCALE, h * TEXT_SCALE, 1);
+  s.renderOrder = 10;
+  return s;
 }
 
-/** A flat text sign facing +Z, for mounting on a wall. */
 export function textPlane(text: string, opts: TextOpts = {}): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const { tex, w, h } = textTexture(text, opts, true);
   return new THREE.Mesh(new THREE.PlaneGeometry(w * TEXT_SCALE, h * TEXT_SCALE), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.05 }));
 }
 
-export interface CardOpts {
-  /** A small pill across the top edge, e.g. "⌨️ WORKING". */
+interface CardOpts {
   chip?: { text: string; bg: string; color: string };
   title: string;
   body?: string;
   bg: string;
-  /** The outline's color, when it isn't the usual ink. */
   border?: string;
-  /** Title ink, when it isn't the usual dark ink (a light color on a dark card). */
   color?: string;
-  /** Body ink, when it isn't the usual muted ink. */
   muted?: string;
-  /** Widest a line of text may get, in textSprite `size` pixels. */
   maxWidth?: number;
-  /** Most lines of body text before it ends in "…" (3 unless given). */
   bodyLines?: number;
-  /** A line and a bar under the body: a todo list's "3/5 · Write the tests", `fraction` (0 to 1) of it filled in `color`. */
   progress?: { label: string; fraction: number; color: string };
 }
 
-/** Cards draw their text in smaller type than other labels, so they get a density of their own. */
-const CARD_RES = LABEL_SCALE;
 const INK = '#2b2d42';
-const FONT = SANS;
 
-/**
- * A speech-bubble card: status pill, bold title (up to 2 lines) and a smaller body (up to 3), with a
- * tail pointing down. Its position is the tip of the tail, so it sits right on top of what it's about.
- */
 export function cardSprite(o: CardOpts): THREE.Sprite {
-  const R = CARD_RES;
+  const R = LABEL_SCALE;
   const maxW = (o.maxWidth ?? 400) * R;
   const pad = 16 * R;
   const lw = 3 * R;
   const tail = 12 * R;
-  const chipFont = `600 ${18 * R}px ${MONO}`;
-  const chipH = 30 * R;
-  const titlePx = 30 * R;
-  const titleFont = `700 ${titlePx}px ${FONT}`;
-  const titleLH = 36 * R;
-  const bodyPx = 23 * R;
-  const bodyFont = `500 ${bodyPx}px ${FONT}`;
-  const bodyLH = 29 * R;
-
+  const [chipFont, chipH, titlePx, titleLH, bodyPx, bodyLH, progressPx, progressLH, barH] = [`600 ${18 * R}px ${MONO}`, 30 * R, 30 * R, 36 * R, 23 * R, 29 * R, 19 * R, 25 * R, 5 * R];
+  const [titleFont, bodyFont, progressFont] = [`700 ${titlePx}px ${SANS}`, `500 ${bodyPx}px ${SANS}`, `500 ${progressPx}px ${MONO}`];
   const ctx = document.createElement('canvas').getContext('2d')!;
   ctx.font = titleFont;
   const title = wrapText(ctx, withGlyph(o.title), maxW, 2, titlePx);
@@ -319,14 +272,9 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
   const bodyW = body.length ? Math.max(...body.map((l) => measure(ctx, l, bodyPx))) : 0;
   ctx.font = chipFont;
   const chipW = o.chip ? ctx.measureText(o.chip.text).width + 24 * R : 0;
-  const progressPx = 19 * R;
-  const progressFont = `500 ${progressPx}px ${MONO}`;
-  const progressLH = 25 * R;
-  const barH = 5 * R;
   ctx.font = progressFont;
   const progressLine = o.progress ? wrapText(ctx, withGlyph(o.progress.label), maxW, 1, progressPx) : [];
   const progressW = progressLine.length ? measure(ctx, progressLine[0], progressPx) : 0;
-
   const w = Math.ceil(Math.max(titleW, bodyW, progressW, chipW + 2 * pad) + 2 * pad);
   const top = o.chip ? chipH / 2 : lw;
   const titleY = top + (o.chip ? chipH / 2 + 6 * R : pad);
@@ -334,15 +282,10 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
   const progressY = bodyY + body.length * bodyLH + 6 * R;
   const bottom = (o.progress ? progressY + progressLH + barH + 4 * R : bodyY + body.length * bodyLH) + pad * 0.7;
   const h = Math.ceil(bottom + tail + lw);
-
   const canvas = ctx.canvas;
   canvas.width = w;
   canvas.height = h;
-  // One outline for the card and its tail, so the border runs unbroken down the tail.
-  const x0 = lw / 2;
-  const x1 = w - lw / 2;
-  const cx = w / 2;
-  const r = 3 * R;
+  const [x0, x1, cx, r] = [lw / 2, w - lw / 2, w / 2, 3 * R];
   ctx.beginPath();
   ctx.moveTo(x0 + r, top);
   ctx.arcTo(x1, top, x1, bottom, r);
@@ -359,7 +302,6 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
   ctx.lineJoin = 'miter';
   ctx.strokeStyle = o.border ?? INK;
   ctx.stroke();
-
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (o.chip) {
@@ -396,7 +338,6 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
       ctx.fill();
     }
   }
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = ANISOTROPY;
@@ -407,13 +348,11 @@ export function cardSprite(o: CardOpts): THREE.Sprite {
   return sprite;
 }
 
-/** Greedy word wrap to at most `maxLines`, ending in "…" when the text doesn't fit. */
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number, px: number): string[] {
   const fits = (s: string) => measure(ctx, s, px) <= maxW;
   const lines: string[] = [];
   let line = '';
   for (let word of text.split(/\s+/).filter(Boolean)) {
-    // A word wider than a whole line gets cut where it has to be.
     while (!fits(word)) {
       let n = word.length - 1;
       while (n > 1 && !fits(word.slice(0, n))) n--;
@@ -439,8 +378,6 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxW: number, max
 }
 
 let pinwheel: Path2D | null = null;
-
-/** The Factory pinwheel on a canvas, `size` px across, centered on (`cx`, `cy`), in the current fill. Draws nothing where there is no Path2D (Node). */
 export function paintGlyph(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number) {
   if (typeof Path2D === 'undefined') return;
   pinwheel ??= new Path2D(FACTORY_GLYPH_PATH);
@@ -459,7 +396,6 @@ export function disposeSprite(s: THREE.Sprite) {
   s.material.dispose();
 }
 
-/** Reuse bit-identical vertices, keeping split normals at hard edges and the original triangle order. */
 function indexSolid(geometry: THREE.BufferGeometry) {
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
@@ -472,12 +408,10 @@ function indexSolid(geometry: THREE.BufferGeometry) {
   const indices: number[] = [];
   for (let i = 0; i < position.count; i++) {
     const o = i * 3;
-    // Hash the float bits, not rounded coordinates: close but distinct bevel vertices must stay distinct.
     const key = `${positions[o]},${positions[o + 1]},${positions[o + 2]},${normals[o]},${normals[o + 1]},${normals[o + 2]}`;
     let index = unique.get(key);
     if (index === undefined) {
-      index = unique.size;
-      unique.set(key, index);
+      unique.set(key, (index = unique.size));
       points.push(position.getX(i), position.getY(i), position.getZ(i));
       directions.push(normal.getX(i), normal.getY(i), normal.getZ(i));
     }
@@ -489,14 +423,14 @@ function indexSolid(geometry: THREE.BufferGeometry) {
   geometry.setIndex(indices);
 }
 
-/** Merges untextured solids, including a box's separately painted faces, into one mesh per material. */
 export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
   const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const add = (mat: THREE.Material, geo: THREE.BufferGeometry) => {
-    if (!byMat.has(mat)) byMat.set(mat, []);
-    byMat.get(mat)!.push(geo);
+    const list = byMat.get(mat);
+    if (list) list.push(geo);
+    else byMat.set(mat, [geo]);
   };
   root.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -532,8 +466,6 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
       start += count;
       return chunk;
     });
-    // A merged wall or beam has a broad sphere but a thin box. Mesh.raycast uses this box
-    // to skip its triangles; the crosshair checks the office every frame.
     merged.computeBoundingBox();
     const solid = mesh(merged, mat);
     solid.updateMatrix();
