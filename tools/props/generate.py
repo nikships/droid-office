@@ -540,10 +540,7 @@ def build_bookshelf():
         cross += [(x+t,front-.010),(x,front-.010)]
         rings=[[(xx,yy,zz) for xx,zz in cross] for yy in (y,y+h)]
         group.append((loft("RoundedBookSpine",rings,recalc=True),mat))
-        # Foil title, subtitle and a tiny foil publisher's mark, clear of the bowed spine.
-        for k, (width, height) in enumerate(((.72,.012),(.48,.006),(.56,.006))):
-            group.append((box("FoilTitle",(t*width,height,.002),(x+t/2,y+h*.69-k*.016,front+.0065)),pages))
-        group.append((box("Imprint",(.019,.019,.002),(x+t/2,y+.034,front+.0065),rot=(0,0,math.pi/4)),steel))
+        group.append((box("SpineLabel",(t*.62,.028,.001),(x+t/2,y+h*.62,front+.0065)),pages))
         if rand()<.5:
             group.append((box("SpineBand",(t*.84,.008,.001),(x+t/2,y+h*.83,front+.006)),steel))
         if lean:
@@ -566,7 +563,7 @@ def build_bookshelf():
                 break
             if s==3 and -.70<x<-.33:
                 x=-.31
-            t=.070+.064*rand()
+            t=.090+.03*rand()
             if x+t>end:
                 break
             h=(bay-.07)*(.68+.31*rand())
@@ -756,9 +753,9 @@ def build_board_frame():
 @prop("executive-desk", "furniture", "desk", recenter=False)
 def build_executive_desk():
     """Loft casework only; the client mounts the shared worker laptop and task chair."""
-    top_mat=material("BossTop","#808489",roughness=.7)
-    frame=material("BossFrame","#596169",roughness=.5,metallic=.25)
-    steel=material("BossSteel","#b1b9c0",roughness=.3,metallic=.85)
+    top_mat=material("BossTop","#bf774b",roughness=.4)
+    frame=material("BossFrame","#263747",roughness=.5,metallic=.25)
+    steel=material("BossSteel","#efbf79",roughness=.3,metallic=.85)
     rubber=material("BossRubber","#24282d",roughness=.9)
     signal=material("BossSignal","#ee6018",roughness=.55,emission="#ee6018",emission_strength=1)
     parts=[]
@@ -807,12 +804,7 @@ def build_workbench():
     cut(slab, *holes)
     add(slab, top)
     add(box("EdgeSubstrate", (2.12, .018, 1.04), (0, .726, 0), bevel_w=.008), steel)
-    add(box("EdgeBand", (2.075, .007, .006), (0, .745, .529)), rubber)
-    for side in (-1, 1):
-        add(box("EdgeMarker", (.105, .007, .007), (side*.965, .745, .53)), orange)
-        add(box("ApronReturn", (.16, .058, .07), (side*.91, .683, .446), bevel_w=.008), frame)
-        for dx in (-.047, .047):
-            add(cyl("ApronStud", .011, .006, (side*.91+dx, .683, .482), rot=(math.pi/2,0,0), verts=8), steel)
+    add(box("FrontEdgeInlay", (1.97, .006, .006), (0, .748, .527), bevel_w=.002), steel)
     for x in (-.84, .84):
         add(torus("GrommetRim", .041, .0035, (x, .776, -.35), rot=(math.pi / 2, 0, 0), major_segs=24, minor_segs=6), steel)
         add(y_cyl("GrommetLiner", .038, .03, (x, .754, -.35), verts=24), rubber)
@@ -822,9 +814,7 @@ def build_workbench():
             x, z = sx * .99, sz * .445
             add(box("FootPad", (.09, .018, .09), (x, .009, z), bevel_w=.007), rubber)
             add(box("FootCollar", (.067, .027, .067), (x, .029, z), bevel_w=.006), steel)
-            add(box("LegTube", (.068, .678, .068), (x, .379, z), bevel_w=.006), frame)
-            add(box("LiftSleeve", (.079, .26, .079), (x, .171, z), bevel_w=.006), steel)
-            add(box("WiperSeal", (.081, .014, .081), (x, .306, z), bevel_w=.003, bevel_seg=1), rubber)
+            add(box("LegTube", (.056, .678, .056), (x, .379, z), bevel_w=.006), frame)
             add(box("CornerBracket", (.09, .075, .035), (sx * .945, .677, z), bevel_w=.005), steel)
             add(cyl("BracketBolt", .009, .006, (sx * .945, .677, z + sz * .021), rot=(math.pi / 2, 0, 0), verts=6), rubber)
         add(box("SideApron", (.055, .06, .92), (sx * .99, .683, 0), bevel_w=.006), frame)
@@ -847,10 +837,8 @@ def build_workbench():
         for dx in (-.012, .012):
             add(box("SocketContact", (.006, .003, .014), (x + dx, .680, -.39), bevel_w=.002), rubber)
     add(box("PowerSwitch", (.028, .012, .024), (.63, .682, -.39), bevel_w=.004), orange)
-    route = [(.68,.65,-.39),(.78,.59,-.39),(.87,.58,-.40),(.925,.54,-.44),(.939,.39,-.44),(.94,.13,-.44),(.94,.09,-.45),(.96,.07,-.45)]
-    add(tube_path("PowerLead", catmull_rom(route, steps=2), .009, sides=6, frame_axis=(0,0,1)), rubber)
-    for y in (.17, .39):
-        add(box("CableClip", (.048,.028,.035), (.945,y,-.44), bevel_w=.006, bevel_seg=1), steel)
+    add(tube_path("PowerLead", [(.68, .65, -.39), (.78, .61, -.39), (.87, .61, -.40), (.92, .57, -.44), (.92, .30, -.44)], .007, sides=8), rubber)
+    add(box("CableClip", (.03, .028, .035), (.92, .39, -.44), bevel_w=.006), steel)
     add(box("ServiceInset", (.18, .002, .075), (.58, .779, -.37), bevel_w=.008), rubber)
     for x in (.53, .57, .61):
         add(box("ServiceSlot", (.022, .001, .007), (x, .7795, -.37), bevel_w=.002), steel)
@@ -858,9 +846,9 @@ def build_workbench():
 @prop("conference-table", "furniture", "table", recenter=False)
 def build_conference_table():
     """Mission Control table, 3.6 x 1.2 m, with its original .76 m surface height."""
-    top_mat=material("TableTop","#808489",roughness=.7)
-    frame=material("TableFrame","#596169",roughness=.5,metallic=.25)
-    steel=material("TableSteel","#b1b9c0",roughness=.3,metallic=.85)
+    top_mat=material("TableTop","#eab77d",roughness=.45)
+    frame=material("TableFrame","#2c404a",roughness=.5,metallic=.25)
+    steel=material("TableSteel","#da9f5f",roughness=.3,metallic=.85)
     rubber=material("TableRubber","#282c31",roughness=.9)
     signal=material("TableSignal","#ee6018",roughness=.55,emission="#ee6018",emission_strength=1)
     parts=[]
@@ -1090,18 +1078,10 @@ def build_jukebox():
         parts.append((cyl("SpeakerSurround",.18,.022,(x,.58,.378),rot=(math.pi/2,0,0),verts=32),dark))
         parts.append((cone("SpeakerCone",.15,.075,.035,(x,.58,.395),rot=(math.pi/2,0,0),verts=24),cone_mat))
         parts.append((sphere("DustCap",.06,(x,.58,.414),segs=16,rings=8,scale=(1,1,.35)),dark))
-    for i in range(9):
-        parts.append((box("GrilleLouver",(.82,.008,.012),(0,.335+i*.059,.430)),steel))
+    for i in range(12):
+        parts.append((box("GrilleLouver",(.82,.008,.012),(0,.325+i*.044,.430),bevel_w=.003,bevel_seg=1),steel))
     for x in (-.41,0,.41):
-        parts.append((box("GrilleRib",(.014,.50,.012),(x,.57,.437)),steel))
-    for i in range(-5,6):
-        angle = i*.14
-        start = .275 / math.cos(angle)
-        mid = (.47 + start) / 2
-        parts.append((box("Sunburst",(.012,.47-start,.014),(mid*math.sin(angle),1.20+mid*math.cos(angle),.364),rot=(0,0,-angle)),steel))
-    for side in (-1,1):
-        for i in range(3):
-            parts.append((box("TubeCollar",(.114,.02,.086),(side*.55,.3+i*.045,.39),bevel_w=.006,bevel_seg=1),steel))
+        parts.append((box("GrilleRib",(.009,.50,.012),(x,.57,.437),bevel_w=.003,bevel_seg=1),paint))
     for x in (-.44,.44):
         for y in (.29,.86):
             parts.append((cyl("GrilleScrew",.007,.008,(x,y,.383),rot=(math.pi/2,0,0),verts=6),steel))
@@ -1116,12 +1096,12 @@ def build_jukebox():
 @prop("loft-couch", "furniture", "seating", recenter=False)
 def build_loft_couch():
     """The compact two-place couch faces -x, opposite the lounge's long sofa."""
-    fabric=material("LoftFabric","#87898c",roughness=.96,sheen=.25)
-    back=material("LoftBackShell","#85898c",roughness=.96,sheen=.25)
-    seam=material("LoftWelt","#555b61",roughness=.9)
-    steel=material("LoftSteel","#62686e",roughness=.4,metallic=.75)
-    light=material("LoftPillow","#deded8",roughness=.98,sheen=.3)
-    orange=material("LoftOrange","#ee6018",roughness=.85)
+    fabric=material("LoftFabric","#ce7043",roughness=.96,sheen=.25)
+    back=material("LoftBackShell","#934930",roughness=.96,sheen=.25)
+    seam=material("LoftWelt","#693527",roughness=.9)
+    steel=material("LoftSteel","#a87a50",roughness=.4,metallic=.75)
+    light=material("LoftPillow","#ffefc9",roughness=.98,sheen=.3)
+    orange=material("LoftOrange","#ffc16f",roughness=.85)
     parts=[]
     def add(obj,mat):
         parts.append((obj,mat))
@@ -1228,9 +1208,8 @@ def build_lounge_sofa():
         transform=Matrix.Translation(center) @ Matrix.Rotation(.10,4,"Z") @ Matrix.Translation(-center)
         for obj in objects:
             obj.matrix_world=transform @ obj.matrix_world
-        for dz in (-.28,0,.28):
-            add(x_cyl("UpholsteryButton",.016,.006,(-.178,.73,z+dz),verts=12),seam)
-            add(box("Tuft",(.005,.21,.009),(-.18,.73,z+dz),rot=(0,0,.1)),seam)
+        for dz in (-.28,.28):
+            add(x_cyl("UpholsteryButton",.011,.003,(-.178,.73,z+dz),verts=12),seam)
     for side in (-1,1):
         add(box("Armrest",(1,.62,.30),(0,.43,side*2),bevel_w=.065,bevel_seg=4),fabric)
         points=[(x,z,side*2.151) for x,_,z in rrect(-.46,.46,.18,.69,.055,0,k=4)]
@@ -1258,14 +1237,14 @@ def build_task_chair():
         parts.append((obj, mat))
         return raw(obj)
     add(box("SeatPan", (.57, .045, .52), (0, .465, 0), bevel_w=.02), shell)
-    cushion = add(box("SeatCushion", (.60, .09, .56), (0, .505, -.01), bevel_w=.04, bevel_seg=4), fabric)
+    cushion = add(box("SeatCushion", (.60, .09, .56), (0, .505, -.01), bevel_w=.04, bevel_seg=6), fabric)
     smooth_obj(cushion)
     seam = rrect(-.284, .284, -.272, .252, .07, .51, k=5)
     add(tube_path("SeatWelt", seam, .003, sides=5, closed=True), shell)
     profile = [(.61, .23, .24), (.66, .24, .22), (.74, .225, .205), (.82, .24, .225), (.92, .27, .26), (1.04, .28, .29), (1.13, .255, .32), (1.17, .205, .33), ]
     def back_surface(name, offset, thickness, mat):
         vertices, faces = [], []
-        columns = 12
+        columns = 20
         for side in (-1, 1):
             for y, half, z in profile:
                 for i in range(columns + 1):
@@ -1304,17 +1283,7 @@ def build_task_chair():
         add(tube_path("BackWelt", edge, .003, sides=5), shell)
     add(tube_path("OrangeShoulderSeam", [(x, 1.125, .287 + .045 * (x / .255) ** 2) for x in (-.19, -.1, 0, .1, .19)], .004, sides=6), orange)
     add(tube_path("BackSpine", [(0, .40, .12), (0, .53, .28), (0, .76, .29), (0, .9, .315)], .024, sides=8), shell)
-    add(box("LumbarBridge", (.35, .055, .044), (0, .75, .287), bevel_w=.012), steel)
-    for side in (-1, 1):
-        brace = [(0,.73,.29),(side*.05,.80,.294),(side*.17,.92,.324),(side*.223,1.05,.36),(side*.214,1.112,.377)]
-        add(tube_path("SuspensionYoke", brace, .018, sides=8, frame_axis=(0,0,1)), steel)
-        for x,y,z in (brace[-1], (side*.145,.75,.312)):
-            add(cyl("PivotCap", .022, .013, (x,y,z), rot=(math.pi/2,0,0), verts=12), orange)
-    for y,half,z in profile[3:-1]:
-        rib = [(half*u, y, z+.036+.045*u*u) for u in (-.68,-.34,0,.34,.68)]
-        add(tube_path("SuspensionRib", rib, .006, sides=5, frame_axis=(0,1,0)), fabric)
-    add(box("TensionHousing", (.089,.128,.043), (0,.755,.306), bevel_w=.017), shell)
-    add(box("TensionTab", (.057,.029,.019), (0,.771,.328), bevel_w=.005), orange)
+    add(box("LumbarBridge", (.34, .04, .025), (0, .75, .29), bevel_w=.012), steel)
     for side in (-1, 1):
         add(box("ArmUpright", (.035, .21, .045), (side * .325, .555, .08), bevel_w=.009), steel)
         add(box("ArmSocket", (.055, .10, .063), (side * .325, .535, .08), bevel_w=.012), shell)
@@ -1331,7 +1300,7 @@ def build_task_chair():
         add(y_cyl("CasterFork", .022, .055, (dx * .29, .069, dz * .29), verts=12), shell)
         for side in (-1, 1):
             x, z = dx * .30 + math.cos(a) * side * .022, dz * .30 - math.sin(a) * side * .022
-            wheel = add(cyl("CasterTyre", .041, .025, (x, .041, z), rot=(0, a, math.pi / 2), verts=12, bevel_w=.005), shell)
+            wheel = add(cyl("CasterTyre", .041, .025, (x, .041, z), rot=(0, a, math.pi / 2), verts=16, bevel_w=.005), shell)
             smooth_obj(wheel)
             add(cyl("CasterHub", .016, .027, (x, .041, z), rot=(0, a, math.pi / 2), verts=12), steel)
     return parts
@@ -1653,10 +1622,10 @@ def build_floor_ladder():
 @prop("droid-rack", "factory", "furniture", recenter=False, multipart=True)
 def build_droid_rack():
     """Local to the original plinth centre; all live cubes, labels and glow remain client-side."""
-    paint = material("RackCase", "#141414", roughness=0.7, metallic=0.25)
-    deck = material("RackDeck", "#2a2a2a", roughness=0.45, metallic=0.8)
-    board = material("RackBackboard", "#0e0e0e", roughness=0.75, metallic=0.2)
-    steel = material("RackHardware", "#6e767e", roughness=0.32, metallic=0.85)
+    paint = material("RackCase", "#324352", roughness=0.7, metallic=0.25)
+    deck = material("RackDeck", "#697988", roughness=0.45, metallic=0.8)
+    board = material("RackBackboard", "#25313b", roughness=0.75, metallic=0.2)
+    steel = material("RackHardware", "#d6a366", roughness=0.32, metallic=0.85)
     rubber = material("RackRubber", "#020202", roughness=0.9)
     body = box("DroidRack", (0.7, 0.13, 2.3), loc=(0, 0.065, 0), bevel_w=0.012, bevel_seg=3)
     cut(body, box("HollowPlinth", (0.66, 0.106, 2.26), loc=(0, 0.071, 0), bevel_w=0.006))
@@ -3285,8 +3254,8 @@ def build_merge_gong():
         poly.use_smooth = True
     face.location.y = 1.09
     disc.append((face, bronze))
-    for radius, z in ((.51, .021), (.36, .018), (.19, .031)):
-        disc.append((torus("TurnedPatinaRing", radius, .005, (0, 1.09, z), major_segs=48, minor_segs=4), patina))
+    for radius, z in ((.51, .021), (.36, .018)):
+        disc.append((torus("TurnedPatinaRing", radius, .0025, (0, 1.09, z), major_segs=64, minor_segs=5), patina))
     for sx in (-1, 1):
         points = [(sx * .26, 2.08, 0), (sx * .255, 1.91, .006), (sx * .23, 1.68, .012)]
         cords.append((tube_path("HangingCord", points, .010, sides=8), dark))
@@ -4127,9 +4096,12 @@ def furniture_uvs(obj):
     """Project the shared, metre-scaled finish tiles after joining and decimating the prop."""
     data = obj.data
     uv = data.uv_layers.active or data.uv_layers.new()
+    wood = ("BenchWorktop", "TableInlay", "ShelfCase", "BossTop", "TableTop")
+    cloth = ("ChairFabric", "SofaFabric", "SofaLightPillow", "SofaDarkPillow", "LoftFabric", "LoftBackShell", "LoftPillow")
+    hardware = ("BenchFrame", "BenchSteel", "ChairShell", "ChairSteel", "RackDeck", "RackCase", "RackBackboard")
     for face in data.polygons:
         name = data.materials[face.material_index].name
-        if name not in ("BenchWorktop", "TableInlay", "ShelfCase", "ChairFabric", "SofaFabric", "SofaLightPillow", "SofaDarkPillow", "GongBronze"):
+        if name not in (*wood, *cloth, *hardware, "GongBronze"):
             continue
         axis = max(range(3), key=lambda i: abs(face.normal[i]))
         a, b = ((1, 2), (0, 2), (0, 1))[axis]
@@ -4138,7 +4110,7 @@ def furniture_uvs(obj):
             if name == "GongBronze":
                 # Front elevation, centred on the suspended disc, not the frame.
                 uv.data[loop].uv = (.5 + p.x / 1.3, .5 + (p.z - 1.09) / 1.3)
-            elif name in ("BenchWorktop", "TableInlay", "ShelfCase"):
+            elif name in wood:
                 uv.data[loop].uv = (p[a] / 2.4, p[b] / 1.2)
             else:
                 uv.data[loop].uv = (p[a] / .32, p[b] / .32)
@@ -4146,7 +4118,8 @@ def export_prop(entry: Prop) -> dict:
     """Build one prop, export its GLB, and return its manifest row."""
     objs = build_prop(entry)
     before, after = decimate_prop(objs, TRI_BUDGET)
-    if entry.name in ("workbench", "lounge-table", "bookshelf", "task-chair", "lounge-sofa", "merge-gong"):
+    if entry.name in ("workbench", "lounge-table", "bookshelf", "task-chair", "lounge-sofa", "merge-gong",
+                      "conference-table", "executive-desk", "droid-rack", "loft-couch"):
         for obj in objs:
             furniture_uvs(obj)
     path = export(objs, entry.name, entry.draco)

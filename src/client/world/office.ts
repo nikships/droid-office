@@ -198,7 +198,7 @@ export function buildOffice(): Office {
     void (elevator.update(dt), gong.update(dt));
     for (const d of dressing) d.update(t, dt);
   };
-  const occupants = [...desks].flatMap(([id, d]): THREE.Object3D[] => (beanbags.has(id) ? [d.group] : [d.laptopAnchor, d.seatAnchor, d.stage, d.vacancy]));
+  const occupants = [...desks].flatMap(([id, d]): THREE.Object3D[] => (beanbags.has(id) ? [d.group] : [d.laptopAnchor, d.seatAnchor, d.stage]));
   const freezeStatics = (extraDynamicSubtrees: readonly THREE.Object3D[] = []) => {
     group.updateMatrixWorld(true);
     const dynamicSubtrees = new Set<THREE.Object3D>([

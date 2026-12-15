@@ -172,7 +172,6 @@ export function createWorkerScene(host: WorkerSceneHost) {
   }
   function arrangeSeats() {
     const free = vacantSeats(store.workers.values(), (id) => departures.seated(id));
-    for (const [id, desk] of office.desks) desk.vacancy.visible = free.has(id);
     host.liftOnto(office.setBeanbags(beanbagsOut((id) => !free.has(id))));
   }
   function prBadge(w: WorkerInfo): PrBadge | undefined {
