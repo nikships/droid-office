@@ -149,7 +149,7 @@ export function buildOffice(): Office {
   const setLook = (p: FloorPalette) => {
     const key = `${p.wall}|${p.trim}|${p.floor}|${p.floorAlt}|${p.seam}`;
     if (key === currentLookKey) return;
-    void ((currentLookKey = key), looks.wall.color.set(p.wall), looks.trim.color.set(p.trim));
+    void ((currentLookKey = key), looks.wall.color.set(p.wall).multiplyScalar(2.35), looks.trim.color.set(p.trim));
     const canvas = getSlabCanvas(p);
     for (const t of looks.slabs) void ((t.image = canvas), (t.needsUpdate = true));
   };
@@ -259,7 +259,7 @@ function buildGlassRoom(group: THREE.Group, colliders: Collider[], doors: Door[]
   const R = GLASS_ROOM;
   const H = R.height;
   const T = 0.1;
-  const frameMat = toon('#25333e', { finish: 'metal' });
+  const frameMat = toon('#21434b', { finish: 'satin' });
   const walls = new THREE.Group();
   const bar = (w: number, h: number, d: number, x: number, y: number, z: number) => walls.add(mesh(box(w, h, d), frameMat, x, y, z));
   const run = (axis: 'x' | 'z', a: number, b: number, at: number, pane = 2.2) => {
@@ -286,7 +286,7 @@ function buildGlassRoom(group: THREE.Group, colliders: Collider[], doors: Door[]
   group.add(mergeByMaterial(walls));
   const dx = (R.door.x0 + R.door.x1) / 2;
   const half = (R.door.x1 - R.door.x0) / 2;
-  const alu = toon('#bfa385', { finish: 'metal' });
+  const alu = toon('#e9b671', { finish: 'brass' });
   const leaves: [THREE.Group, number][] = [];
   for (const side of [-1, 1]) {
     const parts = new THREE.Group();
@@ -355,5 +355,6 @@ function buildGlassRoom(group: THREE.Group, colliders: Collider[], doors: Door[]
 }
 function createLooks(): Looks {
   const looks: Looks = { wall: toonUnique(PALETTE.wall), trim: toonUnique(PALETTE.wallTrim), slabs: [] };
+  looks.wall.color.multiplyScalar(2.35);
   return (looks.wall.userData.wallContact = true), looks;
 }

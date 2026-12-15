@@ -44,18 +44,10 @@ export function buildLoft(group: THREE.Group, colliders: Collider[], interactabl
   const T = 0.12;
   const wallMat = looks.wall;
   const frameMat = toon('#25333e', { finish: 'metal' });
-  const steelMat = toon('#8a999d', { finish: 'metal' });
-  const bronze = toon('#c89563', { finish: 'metal' });
-  const cove = overheadLit(night);
+  const steelMat = toon('#2d5862', { finish: 'enamel' });
   const edge = toon(PALETTE.accent, { emissive: PALETTE.accent });
   const frame = new THREE.Group();
-  void (frame.add(mesh(box(w, SLAB, d), frameMat, cx, floorY - SLAB / 2, cz)), frame.add(mesh(box(w, 0.016, 0.01), edge, cx, floorY - SLAB + 0.03, minZ - 0.006)));
-  frame.add(mesh(box(w, 0.035, 0.08), bronze, cx, floorY - 0.04, minZ - 0.035));
-  frame.add(mesh(box(w, 0.024, 0.04), cove, cx, roofY + 0.02, minZ - 0.053));
-  for (let i = 0; i < 6; i++) {
-    const x = minX + (i + 0.5) * (w / 6);
-    frame.add(mesh(box(w / 6 - 0.11, 0.095, 0.045), bronze, x, floorY - 0.135, minZ - 0.005));
-  }
+  void (frame.add(mesh(box(w, SLAB, d), toon('#69757a', { finish: 'satin' }), cx, floorY - SLAB / 2, cz)), frame.add(mesh(box(w, 0.016, 0.01), edge, cx, floorY - SLAB + 0.03, minZ - 0.006)));
   frame.add(mesh(box(0.01, 0.016, STAIRS.minZ - minZ - 0.1), edge, minX - 0.006, floorY - SLAB + 0.03, (minZ + STAIRS.minZ - 0.1) / 2));
   const slabTex = floorTexture(w, d);
   looks.slabs.push(slabTex);
@@ -79,12 +71,7 @@ export function buildLoft(group: THREE.Group, colliders: Collider[], interactabl
   const northZ = minZ + T / 2;
   const westX = minX + T / 2;
   for (let i = 0; i < 6; i++) pane(w / 6, minX + (i + 0.5) * (w / 6), northZ, 0);
-  for (let i = 0; i <= 6; i++) {
-    const x = minX + i * (w / 6);
-    bar(0.1, height, T + 0.04, x, floorY + height / 2, northZ);
-    frame.add(mesh(box(0.024, height - 0.28, 0.014), bronze, x, floorY + height / 2, northZ - T / 2 - 0.024));
-  }
-  bar(w, 0.05, T, cx, roofY - 0.47, northZ);
+  for (let i = 0; i <= 6; i++) bar(0.1, height, T + 0.04, minX + i * (w / 6), floorY + height / 2, northZ);
   void (bar(w, 0.12, T + 0.06, cx, floorY + 0.06, northZ), bar(w, 0.12, T + 0.06, cx, roofY - 0.06, northZ));
   const westLen = doorZ - minZ;
   for (let i = 0; i < 2; i++) pane(westLen / 2, westX, minZ + (i + 0.5) * (westLen / 2), Math.PI / 2);
@@ -93,13 +80,6 @@ export function buildLoft(group: THREE.Group, colliders: Collider[], interactabl
   void (colliders.push({ minX, maxX, minZ, maxZ: minZ + T, bottom: floorY, top: 99 }), colliders.push({ minX, maxX: minX + T, minZ, maxZ: doorZ, bottom: floorY, top: 99 }));
   const doorTop = floorY + 2.3;
   void (group.add(mesh(box(T + 0.04, roofY - doorTop, maxZ - doorZ), wallMat, westX, (roofY + doorTop) / 2, (doorZ + maxZ) / 2)), colliders.push({ minX, maxX: minX + T, minZ: doorZ, maxZ, bottom: doorTop, top: roofY }));
-  const run = (STAIRS.toX - STAIRS.fromX) / STAIRS.steps;
-  for (let i = 0; i < STAIRS.steps; i++) {
-    const x = STAIRS.fromX + i * run;
-    const y = ((i + 1) * floorY) / STAIRS.steps;
-    frame.add(mesh(box(0.016, 0.022, STAIRS.maxZ - STAIRS.minZ - 0.22), cove, x - 0.007, y - 0.07, (STAIRS.minZ + STAIRS.maxZ) / 2));
-    frame.add(mesh(box(0.16, 0.024, 0.012), cove, x + run / 2, y - 0.105, STAIRS.minZ - 0.006));
-  }
   void (group.add(buildLoftStairs(colliders)), group.add(mergeByMaterial(frame)));
   const inkMat = toon(PALETTE.deskLeg);
   const { group: desk, bossChair, bossLaptopAnchor } = buildBossDesk(colliders, interactables);
@@ -136,7 +116,7 @@ export function buildLoft(group: THREE.Group, colliders: Collider[], interactabl
   const inside = textPlane('BOSS OFFICE', { bg: '#0a0a0a', color: '#eeeeee', border: '#2f2f2f', size: 64 });
   void (inside.scale.multiplyScalar(0.8), inside.position.set(maxX - 3, floorY + 1.9, maxZ - 0.04), (inside.rotation.y = Math.PI), group.add(inside));
   const outside = textPlane('BOSS OFFICE', { bg: '#0a0a0a', color: '#eeeeee', border: '#2f2f2f', size: 64 });
-  return outside.scale.multiplyScalar(1.4), outside.position.set(cx, roofY + 0.29, minZ - 0.085), (outside.rotation.y = Math.PI), group.add(outside), { bossChair, bossLaptopAnchor };
+  return outside.scale.multiplyScalar(1.4), outside.position.set(cx, roofY + 0.2, minZ - 0.02), (outside.rotation.y = Math.PI), group.add(outside), { bossChair, bossLaptopAnchor };
 }
 export function buildBossDesk(colliders: Collider[], interactables: Interactable[]): Pick<Office, 'group' | 'bossChair' | 'bossLaptopAnchor'> {
   const seat = SEATING_BY_ID.get('boss-chair')!;

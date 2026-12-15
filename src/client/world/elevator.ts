@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ELEVATOR, ELEVATOR_CAR, ELEVATOR_FRONT, FLOOR, WALL_HEIGHT } from '../../shared/layout';
 import { beveledBox, mergeByMaterial, mesh, plainLabel, roundedBox, textPlane, toon } from './toon';
+import { projectPanels, satin } from './office/finishes';
 import type { Collider, Interactable } from './office';
 const STEEL = '#384753';
 const STEEL_DARK = '#141d25';
@@ -19,11 +20,9 @@ export function buildElevator(): Elevator {
   const back = FLOOR.minZ;
   const front = ELEVATOR_FRONT;
   const midZ = (back + front) / 2;
-  const steel = toon(STEEL, { finish: 'paint' });
+  const steel = satin(STEEL);
   const steelDark = toon(STEEL_DARK, { finish: 'rubber' });
-  const trim = toon(TRIM, { finish: 'metal' });
-  const light = toon('#fff4e3', { emissive: '#ffe1b1' });
-  const amber = toon(KEY_HERE, { emissive: KEY_HERE });
+  const trim = toon(TRIM, { finish: 'brass' });
   for (const sx of [minX + wall / 2, maxX - wall / 2])
     void (shell.add(mesh(new THREE.BoxGeometry(wall, WALL_HEIGHT, depth), steel, sx, WALL_HEIGHT / 2, midZ)), colliders.push({ minX: sx - wall / 2, maxX: sx + wall / 2, minZ: back, maxZ: front, top: 99 }));
   const pillar = (width - doorWidth) / 2;
@@ -35,63 +34,34 @@ export function buildElevator(): Elevator {
   const header = WALL_HEIGHT - doorHeight;
   shell.add(mesh(new THREE.BoxGeometry(doorWidth, header, wall), steel, x, doorHeight + header / 2, front - wall / 2));
   const frameT = 0.08;
-  shell.add(mesh(beveledBox(doorWidth + frameT * 2, frameT, 0.09), trim, x, doorHeight + frameT / 2, front + 0.04));
-  shell.add(mesh(beveledBox(width, 0.1, 0.28), steelDark, x, doorHeight + 0.16, front + 0.13));
-  shell.add(mesh(new THREE.BoxGeometry(doorWidth, 0.02, 0.1), light, x, doorHeight + 0.105, front + 0.19));
-  shell.add(mesh(new THREE.BoxGeometry(doorWidth, 0.022, wall + 0.12), trim, x, 0.011, front - wall / 2));
-  for (const sx of [-1, 1]) {
-    const jambX = x + sx * (doorWidth / 2 + frameT / 2);
-    shell.add(mesh(beveledBox(frameT, doorHeight, 0.09), trim, jambX, doorHeight / 2, front + 0.04));
-    shell.add(mesh(new THREE.BoxGeometry(0.018, doorHeight - 0.08, 0.008), light, jambX, doorHeight / 2, front + 0.088));
-    shell.add(mesh(new THREE.BoxGeometry(pillar, 0.19, 0.03), steelDark, x + (sx * (width - pillar)) / 2, 0.095, front + 0.014));
-    const cornerX = x + sx * (width / 2 - 0.05);
-    shell.add(mesh(new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.1), steelDark, cornerX, WALL_HEIGHT / 2, front));
-    shell.add(mesh(new THREE.BoxGeometry(0.025, header - 1.55, 0.02), amber, cornerX, WALL_HEIGHT - (header - 1.55) / 2, front + 0.052));
-    const sideX = x + (sx * width) / 2;
-    for (const z of [back + 0.13, front - 0.13]) {
-      shell.add(mesh(new THREE.BoxGeometry(0.025, WALL_HEIGHT, 0.075), trim, sideX, WALL_HEIGHT / 2, z));
-    }
-    for (let i = 0; i < 9; i++) {
-      const h = (WALL_HEIGHT - 1.68) / 2;
-      for (const y of [h / 2, WALL_HEIGHT - h / 2]) {
-        shell.add(mesh(new THREE.BoxGeometry(0.05, h, 0.085), steelDark, sideX, y, midZ + (i - 4) * 0.19));
-      }
-    }
-    for (const up of [-1, 1]) {
-      for (const end of [-1, 1]) {
-        const arm = mesh(new THREE.BoxGeometry(0.025, 0.085, 0.58), up === 1 ? amber : light, sideX + sx * 0.012, WALL_HEIGHT / 2 + up * 0.29, midZ + end * 0.2);
-        arm.rotation.x = (up * end * Math.PI) / 4;
-        shell.add(arm);
-      }
-    }
-  }
-  for (let i = -8; i <= 8; i++) {
-    const h = header - 1.55;
-    shell.add(mesh(new THREE.BoxGeometry(0.055, h, 0.06), steelDark, x + i * 0.13, WALL_HEIGHT - h / 2, front + 0.03));
-  }
+  shell.add(mesh(beveledBox(doorWidth + frameT * 2, frameT, 0.05), trim, x, doorHeight + frameT / 2, front + 0.02));
+  for (const sx of [-1, 1]) shell.add(mesh(beveledBox(frameT, doorHeight, 0.05), trim, x + sx * (doorWidth / 2 + frameT / 2), doorHeight / 2, front + 0.02));
+  shell.add(mesh(new THREE.BoxGeometry(width + 0.02, 0.25, wall + 0.04), steelDark, x, 0.125, front - wall / 2));
   const inW = ELEVATOR_CAR.maxX - ELEVATOR_CAR.minX;
   const inD = ELEVATOR_CAR.maxZ - ELEVATOR_CAR.minZ;
   const carFloor = mesh(new THREE.BoxGeometry(inW, 0.02, inD), toon('#101010'), x, 0.012, (ELEVATOR_CAR.minZ + ELEVATOR_CAR.maxZ) / 2);
   shell.add(carFloor);
-  for (let i = 1; i < 4; i++) shell.add(mesh(new THREE.BoxGeometry(inW, 0.024, 0.03), steel, x, 0.013, ELEVATOR_CAR.minZ + (i * inD) / 4));
-  shell.add(mesh(beveledBox(inW - 0.24, 1.54, 0.04), trim, x, 1.55, back + 0.022));
-  shell.add(mesh(new THREE.PlaneGeometry(inW - 0.3, 1.48), toon('#6894a7', { finish: 'metal' }), x, 1.55, back + 0.043));
-  shell.add(mesh(new THREE.BoxGeometry(inW, 0.08, inD), steelDark, x, doorHeight + 0.42, midZ - wall / 2));
-  for (const s of [-1, 1]) {
-    shell.add(mesh(new THREE.BoxGeometry(0.09, 0.025, inD - 0.32), light, x + s * (inW / 2 - 0.24), doorHeight + 0.37, midZ));
-    shell.add(mesh(new THREE.BoxGeometry(0.025, 1.5, 0.025), light, x + s * (inW / 2 - 0.06), 1.55, back + 0.03));
+  for (let i = 1; i < 4; i++) shell.add(mesh(new THREE.BoxGeometry(inW, 0.024, 0.03), toon('#2a2a2a'), x, 0.013, ELEVATOR_CAR.minZ + (i * inD) / 4));
+  const mirror = mesh(new THREE.PlaneGeometry(inW - 0.3, 1.5), new THREE.MeshBasicMaterial({ color: '#5d6266' }), x, 1.55, back + 0.02);
+  shell.add(mirror);
+  for (const [gx, gw] of [
+    [-0.4, 0.14],
+    [-0.15, 0.06],
+  ]) {
+    const glint = mesh(new THREE.PlaneGeometry(gw, 1.1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.18 }), x + gx, 1.6, back + 0.03);
+    void ((glint.rotation.z = -0.45), shell.add(glint));
   }
   const rail = (len: number, px: number, pz: number, alongX: boolean) => {
-    const r = mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 8), trim, px, 0.95, pz);
+    const r = mesh(new THREE.CylinderGeometry(0.025, 0.025, len, 24), toon(DOOR, { finish: 'metal' }), px, 0.95, pz);
     void ((r.rotation.z = alongX ? Math.PI / 2 : 0), (r.rotation.x = alongX ? 0 : Math.PI / 2), shell.add(r));
   };
   void (rail(inW - 0.2, x, back + 0.08, true), rail(inD - 0.5, ELEVATOR_CAR.minX + 0.06, midZ - 0.1, false), rail(inD - 0.5, ELEVATOR_CAR.maxX - 0.06, midZ - 0.1, false));
-  shell.add(mesh(new THREE.BoxGeometry(inW - 0.2, 0.06, 0.16), light, x, doorHeight + 0.35, front - wall - 0.1));
+  shell.add(mesh(new THREE.BoxGeometry(inW - 0.2, 0.06, 0.16), toon('#eeeeee', { emissive: '#d8d4cc' }), x, doorHeight + 0.35, front - wall - 0.1));
   const panelIn = new THREE.Group();
   panelIn.add(mesh(roundedBox(0.04, 0.7, 0.32, 0.02), steelDark, 0, 0, 0));
   for (let row = 0; row < 4; row++)
     for (const col of [-1, 1]) {
-      const b = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12), toon(KEY, { emissive: row === 0 && col === 1 ? KEY_HERE : '#2a2a2a' }), -0.03, 0.22 - row * 0.15, col * 0.07);
+      const b = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.02, 24), toon(KEY, { emissive: row === 0 && col === 1 ? KEY_HERE : '#2a2a2a' }), -0.03, 0.22 - row * 0.15, col * 0.07);
       void ((b.rotation.z = Math.PI / 2), panelIn.add(b));
     }
   void (panelIn.position.set(ELEVATOR_CAR.minX + 0.03, 1.25, front - wall - 0.35), (panelIn.rotation.y = Math.PI), shell.add(panelIn));
@@ -103,7 +73,7 @@ export function buildElevator(): Elevator {
     call.add(a);
   };
   void (arrow(true), arrow(false), call.position.set(x + doorWidth / 2 + pillar / 2, 1.2, front + 0.02), shell.add(call));
-  const group = mergeByMaterial(shell);
+  const group = projectPanels(mergeByMaterial(shell), steel, 1.5, 1.5);
   const half = doorWidth / 2 + 0.02;
   const doorZ = front - wall - 0.03;
   const doorMat = toon(DOOR, { finish: 'metal' });
@@ -122,7 +92,7 @@ export function buildElevator(): Elevator {
     const kicker = /floor|lobby|roof/i.test(name) ? undefined : 'FLOOR';
     sign = textPlane(name, { bg: INDICATOR, color: '#eeeeee', size: 64, border: '#2e2e2e', index: '\u25B2', kicker });
     const { width: sw } = sign.geometry.parameters;
-    void (sign.scale.multiplyScalar(Math.min(1.6, (width + 0.6) / sw)), sign.position.set(x, doorHeight + 0.75, front + 0.075), group.add(sign));
+    void (sign.scale.multiplyScalar(Math.min(1.6, (width + 0.6) / sw)), sign.position.set(x, doorHeight + 0.75, front + 0.03), group.add(sign));
   };
   let open = false;
   let openness = 0;

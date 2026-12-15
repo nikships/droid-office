@@ -1,37 +1,23 @@
 import * as THREE from 'three';
-import { ELEVATOR, EXIT_DOOR, EXIT_STAIRS, FLOOR, LADDER, STREET_Y, WALL_HEIGHT, WALL_T, type Opening, type Side } from '../../../shared/layout';
+import { ELEVATOR, EXIT_DOOR, EXIT_STAIRS, FLOOR, STREET_Y, WALL_HEIGHT, WALL_T, type Opening, type Side } from '../../../shared/layout';
 import { bulb, type NightParts } from '../outside';
 import { beveledBox, mergeByMaterial, mesh, textPlane, toon, toonUnique } from '../toon';
 import { box, GLASS, highBay, ledBar, mount, onWall, PALETTE } from './materials';
 import type { Collider, Door, Looks } from './types';
-import { carpet, projectPanels } from './finishes';
+import { carpet, oak, projectPanels, satin } from './finishes';
 import { CELLS, STRIP } from './cells';
-const WINDOW_GLASS = GLASS.clone();
-WINDOW_GLASS.opacity = 0.032;
 export function windowIn(o: Opening): THREE.Group {
   const g = new THREE.Group();
-  const frame = toon('#27323b', { finish: 'metal' });
-  const sill = toon('#b37e55', { finish: 'wood' });
-  const lip = toon('#92a1a6', { finish: 'metal' });
+  const frame = toon('#193742', { finish: 'satin' });
+  const sill = toon('#acb9bf', { finish: 'metal' });
   const w = o.width;
   const h = o.y1 - o.y0;
   const F = 0.09;
   const D = WALL_T + 0.04;
   const midY = (o.y0 + o.y1) / 2;
-  void (g.add(mesh(box(w, F, D), frame, 0, o.y1 - F / 2, 0)), g.add(mesh(box(w, F, D), frame, 0, o.y0 + F / 2, 0)));
-  for (const sx of [-1, 1]) g.add(mesh(box(F, h, D), frame, sx * (w / 2 - F / 2), midY, 0));
-  const transom = o.y1 - 0.42;
-  g.add(mesh(box(w - 2 * F, 0.045, 0.12), frame, 0, transom, 0));
-  g.add(mesh(box(w - 2 * F, 0.012, 0.014), lip, 0, transom + 0.016, -0.063));
-  for (const sx of [-1, 1]) {
-    const x = sx * (w / 2 - F);
-    g.add(mesh(box(0.022, h - 2 * F, 0.05), lip, x, midY, -0.106));
-    g.add(mesh(box(0.044, h - 2 * F, 0.12), frame, sx * w * 0.285, midY, 0));
-    g.add(mesh(box(0.05, 0.15, 0.13), frame, sx * (w / 2 - 0.22), o.y0 - 0.13, -WALL_T / 2 - 0.06));
-  }
-  g.add(mesh(new THREE.PlaneGeometry(w - 2 * F, h - 2 * F), WINDOW_GLASS, 0, midY, 0));
-  g.add(mesh(beveledBox(w + 0.2, 0.064, 0.23), sill, 0, o.y0 - 0.032, -(WALL_T / 2 + 0.085)));
-  g.add(mesh(box(w + 0.2, 0.05, 0.16), lip, 0, o.y0 - 0.025, WALL_T / 2 + 0.06));
+  void (g.add(mesh(beveledBox(w, F, D), frame, 0, o.y1 - F / 2, 0)), g.add(mesh(beveledBox(w, F, D), frame, 0, o.y0 + F / 2, 0)));
+  for (const sx of [-1, 1]) g.add(mesh(beveledBox(F, h, D), frame, sx * (w / 2 - F / 2), midY, 0));
+  void (g.add(mesh(beveledBox(w + 0.2, 0.05, 0.2), sill, 0, o.y0 - 0.025, -(WALL_T / 2 + 0.08))), g.add(mesh(beveledBox(w + 0.2, 0.05, 0.16), sill, 0, o.y0 - 0.025, WALL_T / 2 + 0.06)));
   const at = onWall(o.wall, o.u);
   return g.position.set(at.x, 0, at.z), (g.rotation.y = at.rotY), g;
 }
@@ -114,10 +100,14 @@ export function buildExitStairs(colliders: Collider[]): THREE.Group {
   return (stairs.name = 'exit-stairs'), stairs;
 }
 type WallMaterials = Pick<Looks, 'wall' | 'trim'>;
-const skirting = () => toon('#26313b', { finish: 'paint' });
+const skirting = () => toon('#18404a', { finish: 'satin' });
 export function buildWalls(parent: THREE.Group, colliders: Collider[], openings: Opening[], looks: WallMaterials) {
   const group = new THREE.Group();
   const inside = looks.wall;
+  const veneer = oak();
+  const teal = inside.clone();
+  teal.defines = inside.defines;
+  teal.color.set('#47868b');
   const outside = toon(PALETTE.exterior);
   const trimMat = looks.trim;
   const kick = skirting();
@@ -130,12 +120,13 @@ export function buildWalls(parent: THREE.Group, colliders: Collider[], openings:
   ];
   for (const w of walls) {
     const alongX = w.side === 'north' || w.side === 'south';
+    const field = w.side === 'north' ? veneer : w.side === 'east' ? teal : inside;
     const out = { east: 0, west: 1, south: 4, north: 5 }[w.side];
     const at = (u: number, y: number) => (alongX ? new THREE.Vector3(u, y, w.at) : new THREE.Vector3(w.at, y, u));
     const piece = (u0: number, u1: number, y0: number, y1: number) => {
       if (u1 - u0 < 0.001 || y1 - y0 < 0.001) return;
       const ends = alongX ? [u0 <= FLOOR.minX - T + 0.001 ? 1 : -1, u1 >= FLOOR.maxX + T - 0.001 ? 0 : -1] : [];
-      const mats = Array.from({ length: 6 }, (_, i) => (i === out || ends.includes(i) ? outside : inside));
+      const mats = Array.from({ length: 6 }, (_, i) => (i === out || ends.includes(i) ? outside : field));
       const m = new THREE.Mesh(alongX ? box(u1 - u0, y1 - y0, T) : box(T, y1 - y0, u1 - u0), mats);
       void (m.position.copy(at((u0 + u1) / 2, (y0 + y1) / 2)), group.add(m));
     };
@@ -163,7 +154,9 @@ export function buildWalls(parent: THREE.Group, colliders: Collider[], openings:
       void (piece(u, b, 0, top), run(floorU, b));
     }
   }
-  parent.add(projectPanels(mergeByMaterial(group), inside, 4));
+  const wallsBatched = projectPanels(mergeByMaterial(group), inside, 4);
+  projectPanels(wallsBatched, teal, 4);
+  parent.add(projectPanels(wallsBatched, veneer, 2.24));
 }
 export function exitPlug(looks: WallMaterials): { group: THREE.Group; collider: Collider } {
   const o = EXIT_DOOR;
@@ -215,28 +208,9 @@ export function buildCeiling(night: NightParts): THREE.Group {
   const linearHousings: THREE.Object3D[] = [];
   const cableTrays: THREE.Group[] = [];
   const fixtures = new THREE.Group();
-  const steel = toon('#63717b', { finish: 'metal' });
-  const dark = toon('#242d37', { finish: 'paint' });
+  const steel = satin('#829098');
+  const dark = toon('#293947', { finish: 'paint' });
   const lit = bulb(night, '#fff3e0', 0.7, true);
-  const cove = bulb(night, '#ffd49e', 0.6, true);
-  const timber = toon('#bb8359', { finish: 'wood' });
-  const cornice = (a: number, b: number, x: number, z: number, alongX: boolean) => {
-    const mid = (a + b) / 2;
-    const len = b - a;
-    const rail = new THREE.Group();
-    rail.add(mesh(box(len, 0.18, 0.15), dark, mid, H - 0.21));
-    rail.add(mesh(box(len, 0.04, 0.18), steel, mid, H - 0.31));
-    rail.add(mesh(box(len - 0.1, 0.026, 0.11), cove, mid, H - 0.342));
-    if (!alongX) rail.rotation.y = -Math.PI / 2;
-    rail.position.set(x, 0, z);
-    g.add(rail);
-  };
-  cornice(FLOOR.minX, ELEVATOR.x - ELEVATOR.width / 2, 0, FLOOR.minZ + 0.08, true);
-  cornice(ELEVATOR.x + ELEVATOR.width / 2, FLOOR.maxX, 0, FLOOR.minZ + 0.08, true);
-  cornice(FLOOR.minX, FLOOR.maxX, 0, FLOOR.maxZ - 0.08, true);
-  cornice(FLOOR.minZ, FLOOR.maxZ, FLOOR.maxX - 0.08, 0, false);
-  cornice(FLOOR.minZ, LADDER.hatch.minZ, FLOOR.minX + 0.08, 0, false);
-  cornice(LADDER.hatch.maxZ, FLOOR.maxZ, FLOOR.minX + 0.08, 0, false);
   const ft = 0.03;
   const fw = 0.22;
   for (const x of BEAM_XS) {
@@ -267,31 +241,13 @@ export function buildCeiling(night: NightParts): THREE.Group {
     const rodLen = H - PURLIN_DEPTH - trayY;
     for (let x = tray.x0 + 0.5; x <= tray.x1; x += 3) for (const s of [-1, 1]) g.add(mesh(box(0.012, rodLen, 0.012), steel, x, trayY + rodLen / 2, z + s * 0.14));
   }
-  for (const { x: cx, z: cz } of CELLS) {
-    const canopyY = 5.66;
-    for (const sx of [-1, 1]) {
-      const x = cx + sx * 1.5;
-      g.add(mesh(box(0.08, 0.08, 3.22), dark, x, canopyY + 0.1, cz));
-      for (const dz of [-1.45, 1.45]) {
-        const h = H - canopyY - 0.14;
-        g.add(mesh(box(0.022, h, 0.022), steel, x, H - h / 2, cz + dz));
-      }
-    }
-    for (let i = -6; i <= 6; i++) {
-      const z = cz + i * 0.25;
-      g.add(mesh(box(5.5, 0.18, 0.095), timber, cx, canopyY, z));
-      g.add(mesh(box(5.51, 0.035, 0.1), dark, cx, canopyY + 0.072, z));
-    }
-    for (const dz of [-1.5, 1.5]) {
-      g.add(mesh(box(5.42, 0.018, 0.052), cove, cx, canopyY - 0.096, cz + dz));
-    }
+  for (const { x: cx, z: cz } of CELLS)
     for (const dz of [-STRIP.offset, STRIP.offset]) {
-      const bar = ledBar(STRIP.length, canopyY - STRIP.y + 0.01, lit);
+      const bar = ledBar(STRIP.length, H - STRIP.y - 0.07, lit);
       bar.position.set(cx, STRIP.y, cz + dz);
       const housing = bar.getObjectByName('led-bar-housing')!;
       void (housing.removeFromParent(), housing.position.copy(bar.position), linearHousings.push(housing), g.add(bar));
     }
-  }
   const bayY = 4.3;
   for (const [x, z, top] of [
     [13, PURLIN_ZS[1], H - PURLIN_DEPTH],
@@ -299,13 +255,11 @@ export function buildCeiling(night: NightParts): THREE.Group {
     [-14.5, 10.4, H],
   ]) {
     const lamp = highBay(top - bayY - 0.3);
-    lamp.add(mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.028, 32), lit, 0, 0.017, 0));
-    lamp.add(mesh(new THREE.TorusGeometry(0.37, 0.012, 5, 32).rotateX(Math.PI / 2), cove, 0, -0.006, 0));
     lamp.position.set(x, bayY, z);
     const housing = lamp.getObjectByName('high-bay-lamp')!;
     void (housing.removeFromParent(), housing.position.copy(lamp.position), fixtures.add(housing), g.add(lamp));
   }
-  const ceiling = mergeByMaterial(g);
+  const ceiling = projectPanels(mergeByMaterial(g), steel, 1.5, 1.5);
   for (const mount of [...linearHousings, ...cableTrays, ...fixtures.children]) mount.userData.instanceFixture = true;
   return ceiling.add(...linearHousings), ceiling.add(...cableTrays), ceiling.add(fixtures), ceiling;
 }

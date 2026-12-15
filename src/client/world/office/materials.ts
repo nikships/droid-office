@@ -5,7 +5,8 @@ import { bulb, type NightParts } from '../outside';
 import { ANISOTROPY, TILE_SCALE } from '../texture-quality';
 import { beveledBox, mergeByMaterial, mesh, toon, toonUnique } from '../toon';
 import { screenMaterial } from '../screen';
-import { aggregate } from './finishes';
+import { GLASS_LIGHT, withFinish } from '../surface';
+import { aggregate, satin } from './finishes';
 import { STRIP } from './cells';
 import type { Interactable } from './types';
 export const PALETTE = {
@@ -25,15 +26,29 @@ export const PALETTE = {
   accent: '#ee6018',
   exterior: '#1c1c1c',
 };
-export const GLASS = new THREE.MeshBasicMaterial({ color: '#86b6cb', transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
-const FROST = new THREE.MeshBasicMaterial({ color: '#cee5e9', transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+export const GLASS = new THREE.MeshBasicMaterial({ color: '#dde6ea', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+const SHINE = new THREE.MeshBasicMaterial({ color: '#eeeeee', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+function laminatedGlass(opacity: number) {
+  const pane = withFinish(GLASS.clone(), 'glass');
+  pane.color.set('#67abba');
+  pane.opacity = opacity;
+  pane.onBeforeCompile = function (shader, renderer) {
+    THREE.Material.prototype.onBeforeCompile.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_fragment>', GLASS_LIGHT);
+  };
+  return pane;
+}
+const PARTITION = laminatedGlass(0.064);
 export function glassPane(w: number, h: number): THREE.Group {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.PlaneGeometry(w, h), GLASS, 0, 0, 0));
-  if (h > 2) {
-    const y = 1.03 - h / 2;
-    g.add(mesh(new THREE.PlaneGeometry(w, 0.055), FROST, 0, y, 0));
-    for (let x = -w / 2 + 0.08; x < w / 2; x += 0.12) g.add(mesh(new THREE.PlaneGeometry(0.046, 0.018), FROST, x, y + 0.062, 0));
+  g.add(mesh(new THREE.PlaneGeometry(w, h), h > 2 ? PARTITION : GLASS, 0, 0, 0));
+  if (h > 2) return g;
+  for (const [gx, gw] of [
+    [-w * 0.2, 0.18],
+    [-w * 0.2 + 0.32, 0.08],
+  ]) {
+    const glint = mesh(new THREE.PlaneGeometry(gw, h * 0.55), SHINE, gx, h * 0.07, 0.01);
+    void ((glint.rotation.z = -0.5), g.add(glint));
   }
   return g;
 }
@@ -59,27 +74,21 @@ function paintSlab(c: HTMLCanvasElement, p: FloorPalette) {
   g.setTransform(c.width / 512, 0, 0, c.height / 512, 0, 0);
   for (const x of [0, 256])
     for (const y of [0, 256]) {
-      g.fillStyle = x === y ? p.floorAlt : p.floor;
+      const tone = new THREE.Color(x === y ? p.floorAlt : p.floor);
+      g.fillStyle = tone.multiply(new THREE.Color(1.62, 1.57, 1.45)).getStyle();
       g.fillRect(x, y, 256, 256);
     }
   aggregate(g);
-  for (const x of [0, 256]) {
-    for (const y of [0, 256]) {
-      g.fillStyle = '#20242a';
-      g.fillRect(x, y, 256, 1.6);
-      g.fillRect(x, y, 1.6, 256);
+  for (const x of [0, 128, 256, 384]) {
+    for (const y of [0, 128, 256, 384]) {
+      g.fillStyle = '#293034';
+      g.fillRect(x, y, 128, 1.25);
+      g.fillRect(x, y, 1.25, 128);
       g.fillStyle = p.seam;
-      g.fillRect(x + 1.6, y + 1.6, 254.4, 0.65);
-      g.fillRect(x + 1.6, y + 1.6, 0.65, 254.4);
-      for (const dx of [5, 252])
-        for (const dy of [5, 252]) {
-          g.fillStyle = '#393c41';
-          g.beginPath();
-          g.arc(x + dx, y + dy, 1.5, 0, 2 * Math.PI);
-          g.fill();
-          g.fillStyle = '#b19674';
-          g.fillRect(x + dx - 0.75, y + dy - 0.75, 1.5, 1.5);
-        }
+      g.fillRect(x + 1.25, y + 1.25, 126.75, 0.65);
+      g.fillRect(x + 1.25, y + 1.25, 0.65, 126.75);
+      g.fillRect(x - 8, y, 18, 2);
+      g.fillRect(x, y - 8, 2, 18);
     }
   }
 }
@@ -138,8 +147,7 @@ export function chair(color: string): THREE.Group {
 }
 export function wallBoard(width: number, height: number, frameColor: string): { group: THREE.Group; face: THREE.Mesh } {
   const group = new THREE.Group();
-  const frame = mesh(beveledBox(width + 0.3, 0.12, height + 0.3, 0.025), toon(frameColor, { finish: 'paint' }), 0, 0, 0);
-  frame.rotation.x = Math.PI / 2;
+  const frame = mesh(beveledBox(width + 0.3, height + 0.3, 0.12, 0.025), satin(frameColor));
   const mountGroup = new THREE.Group();
   if (width === BOARDS.issues.width && height === BOARDS.issues.height) mountGroup.name = 'board-frame-mount';
   void (mountGroup.add(frame), group.add(mountGroup));
