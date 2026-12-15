@@ -201,8 +201,10 @@ export function syncBundledSkills(options: SyncBundledSkillsOptions): SyncBundle
     return { entries, problems };
   }
   const compatDirs = options.compatDirs ?? defaultCompatSkillDirs(options.skillsDir);
-  const retired = removeManagedSkill(path.join(options.skillsDir, 'sol-loop'));
-  if (retired) problems.push(retired);
+  for (const retiredName of ['sol-loop', 'modernize', 'takeover']) {
+    const retired = removeManagedSkill(path.join(options.skillsDir, retiredName));
+    if (retired) problems.push(retired);
+  }
   for (const spec of specs) {
     const targetDir = path.join(options.skillsDir, spec.name);
     const skillFile = path.join(targetDir, 'SKILL.md');

@@ -30,6 +30,29 @@ Commit, push, rebase, resolve conflicts, and update this task's branch with
   settings prevent disabling automatic merge, stop and ask via `AskUser` (or
   `team_report(question: true)` for Droid Office subagents) before pushing.
 
+## WIP on pushback
+
+If the PR is open and the user pushes back in any way (disagrees with the
+approach, asks for changes, flags an issue, or questions the diff), mark the
+PR as WIP immediately, before you investigate, edit code, or reply:
+
+1. Convert the PR to a draft (`gh pr ready --undo --repo <owner>/<repo>`) if
+   it is not already a draft, and add a `WIP:` prefix to the title if it does
+   not already have one.
+2. Confirm auto-merge is off and the PR is not in a merge queue. If you cannot
+   convert the PR to a draft, still add the `WIP:` prefix, disable auto-merge,
+   and warn the user that the PR is still mergeable.
+3. If the PR is already merged or closed, stop and report that immediately.
+
+Report when you mark the PR as WIP or ready again. Keep the PR in draft with
+the `WIP:` prefix while you discuss or iterate. When the pushback is resolved
+and the updated commits are pushed, remove the `WIP:` prefix and mark the PR
+ready for review (`gh pr ready --repo <owner>/<repo>`) so CI and review bots
+run on the new head before you stop at the gate. If you hand back with an open
+question or unresolved pushback, leave the PR as a draft with the `WIP:`
+prefix. Before handing off in that state, stop any running background
+`pr-wait` process (`TaskStop` or `kill <pid>`).
+
 ## Stop at the gate
 
 Use `full-send`'s merge gate as your readiness gate, and re-verify proof and
@@ -44,11 +67,14 @@ unset. If someone else already merged it, report that fact.
 Classify the handoff into one of three outcomes:
 
 - **Ready to merge**: every check, bot review, thread, proof, and base-freshness
-  requirement in the merge gate passes. Leave the PR open and unmerged.
-- **Waiting for required approval**: every technical gate passes and only a
-  required human review remains.
+  requirement in the merge gate passes, and the PR is not a draft or marked
+  `WIP:`. Leave the PR open and unmerged.
+- **Waiting for required approval**: every technical gate passes, only a
+  required human review remains, and the PR is not a draft or marked `WIP:`.
+  Confirm that this is the actual blocker.
 - **Blocked**: state what blocks readiness, what you tried, and the decision
   needed, using `AskUser` (or `team_report(question: true)` for subagents).
+  Keep the PR in draft with `WIP:` if pushback is unresolved.
 
 In Droid Office, subagents send the handoff via `team_report` with `prUrl` and
 `pushedSha` (and independent floor workers return any switched shared checkout

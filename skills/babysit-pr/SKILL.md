@@ -89,7 +89,9 @@ open. Verify every bot claim against the code before editing:
   in Droid Office when helpful) when UI or runtime behavior changes.
 
 Guard PR size across rounds. Review loops bloat diffs one "cheap" guard at a
-time. Keep a new permanent test if the user or repository requires it.
+time. If review fixes start growing the PR meaningfully, stop immediately and
+check with the user before making more changes. Keep a new permanent test if
+the user or repository requires it.
 Otherwise, apply the repository's testing bar; if there is no bar, keep it only
 for a realistic user-facing regression that types, lint, and existing tests
 miss. A temporary test can prove a fix; delete your temporary test after

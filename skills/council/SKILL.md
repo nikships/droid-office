@@ -99,10 +99,12 @@ Work incrementally as results arrive:
 
 Once the round's active reviewers finish, synthesize agreements, disagreements,
 and next steps. Fight scope creep: fix real bugs and design flaws within the
-goal, push back on speculative bloat with evidence, re-run checks, and start a
-fresh round (via `team_message(workers: [...])`, `Task(resume: ...)`, or
-`droid exec -s <session_id>`) whenever you make behavior changes. Count each
-full review pass as one round and loop until all blocking delegates agree. Do
+goal, and push back on speculative bloat with evidence. If review fixes start
+growing the PR meaningfully, stop immediately and check with the user. Re-run
+checks and start a fresh round (via `team_message(workers: [...])`,
+`Task(resume: ...)`, or `droid exec -s <session_id>`) whenever you make
+behavior changes. Count each full review pass as one round and loop until all
+blocking delegates agree. Do
 not add tests or extract helpers solely for optional nits or to chase a higher
 score.
 

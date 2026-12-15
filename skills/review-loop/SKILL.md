@@ -129,7 +129,8 @@ Read surrounding code. Find real bugs, broken callers, and mismatches with inten
 Skip style unless it hides a bug. Hold to the smallest change. Flag extra code,
 guards, and low-value or redundant tests the intent does not need; suggest
 deleting, trimming, or folding them. Ask for a permanent test when required by
-the user or repo, or when it clears the repo's testing bar. When neither
+the user or repo, or when it clears the repo's testing bar. Do not ask for
+permanent tests on rare cases, UI polish, or nits. When neither
 requires a test and the repo has no bar, ask only for a realistic user-facing
 regression that existing checks miss. For an optional test, name the regression
 and why existing checks miss it. Do not ask for one solely for rare cases, UI
@@ -161,7 +162,9 @@ test requests below the repository's testing bar (or the fallback below) as
 
 Update the ledger, re-run checks, and inspect
 `git -C "<abs-checkout>" diff --shortstat <base>`. If fixes bloated the diff,
-trim before continuing. Never concede a bogus finding just to exit the loop.
+trim before continuing. If the PR size starts to grow meaningfully from review
+changes you cannot trim away, stop immediately and check with the user before
+making more changes. Never concede a bogus finding just to exit the loop.
 
 ## 4. Next round
 

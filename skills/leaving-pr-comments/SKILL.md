@@ -16,13 +16,16 @@ note callout:
 Actual comment starts here.
 ```
 
-Use the verified public name of the model that wrote the comment from Droid's
-runtime context (or `team_models` / `office_whoami` in Droid Office; for example
-`Claude Opus 5.5`, `GPT-6.1 Sol`, or `Gemini 4 Carbon`), and the user's name or
-GitHub login (`gh api user --jq .login`).
+Use the human-readable name of the model that wrote the comment, as reported
+by Droid's runtime context or `team_models` / `office_whoami` in Droid
+Office (for example `Claude Opus 5.5`, `GPT-6.1 Sol`, or
+`Gemini 4 Carbon`), and the user's name or GitHub login
+(`gh api user --jq .login`). Treat models reported by Droid as public by
+default; do not omit or replace a known model name because it is newer than
+your training cutoff or unfamiliar.
 
-If the session does not expose a verified model name, write `Factory Droid`
-instead of guessing a model.
+Write `Factory Droid` only when Droid does not expose a model name. Do not
+guess or substitute another model's name.
 
 Keep the attribution inside the `[!NOTE]` block and start the reply after a
 blank line outside it. Start the attribution line with `🤖`. Omit horizontal

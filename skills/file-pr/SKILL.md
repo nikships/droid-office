@@ -54,17 +54,20 @@ Include a brief Verification section with the proof (reproduction output,
 temporary test results, a scenario run, or before/after captures). When no new
 permanent test is kept, write `Tests kept: none` and show the proof instead.
 
-End the description with the verified public model name and harness:
+End the description with the model name and Droid surface that made the changes:
 
 - In Droid Office (`DROID_OFFICE_WORKER_ID` is set):
   `Created with <model> in Droid Office.`
 - Outside Droid Office:
   `Created with <model> in Factory Droid.`
 
-Include any subagent models that authored code in the branch. Use only model
-names verified from Droid's runtime context or `team_models`; if model identity
-is unavailable, write `Created in Droid Office.` or `Created in Factory Droid.`
-without guessing.
+Include any subagent models that authored code in the branch. Use the
+human-readable model name reported by Droid's runtime context or
+`team_models` in Droid Office, rather than a raw slug. Treat models reported
+by Droid as public by default; do not omit or replace a known model name
+because it is newer than your training cutoff or unfamiliar. Write only
+`Created in Droid Office.` or `Created in Factory Droid.` when Droid does not
+expose a model identity, and never substitute another model's name.
 
 ## Filing
 
