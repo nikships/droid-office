@@ -515,11 +515,11 @@ def keycap(name, x0, x1, z0, z1):
 @prop("bookshelf", "furniture", "hero", recenter=False)
 def build_bookshelf():
     """Five-bay documentation library, leaving the fourth shelf's right .5 m for live AutoWiki."""
-    case=material("ShelfCase","#45494e",roughness=.7,metallic=.1)
-    steel=material("ShelfSteel","#969ea6",roughness=.32,metallic=.8)
+    case=material("ShelfCase","#bb8055",roughness=.7,metallic=.1)
+    steel=material("ShelfSteel","#e0bc80",roughness=.32,metallic=.8)
     pages=material("ShelfPages","#d3cdbf",roughness=.95)
-    green=material("ShelfPlant","#5c8264",roughness=.85)
-    spine_colors=["#282b30","#515760","#969ca4","#d0d0cb","#ee6018","#353b42"]
+    green=material("ShelfPlant","#8bbb79",roughness=.85)
+    spine_colors=["#394457","#568e88","#98b5c5","#f0d6a0","#ed7b42","#a44f46"]
     covers=[material(f"ShelfCover{i}",c,roughness=.85) for i,c in enumerate(spine_colors)]
     parts=[(box("BookshelfStatic",(1.70,2.30,.025),(0,1.15,-.1975),bevel_w=.004,bevel_seg=1),case)]
     for sx in (-1,1):
@@ -540,7 +540,10 @@ def build_bookshelf():
         cross += [(x+t,front-.010),(x,front-.010)]
         rings=[[(xx,yy,zz) for xx,zz in cross] for yy in (y,y+h)]
         group.append((loft("RoundedBookSpine",rings,recalc=True),mat))
-        group.append((box("SpineLabel",(t*.62,.028,.001),(x+t/2,y+h*.62,front+.0065)),pages))
+        # Foil title, subtitle and a tiny foil publisher's mark, clear of the bowed spine.
+        for k, (width, height) in enumerate(((.72,.012),(.48,.006),(.56,.006))):
+            group.append((box("FoilTitle",(t*width,height,.002),(x+t/2,y+h*.69-k*.016,front+.0065)),pages))
+        group.append((box("Imprint",(.019,.019,.002),(x+t/2,y+.034,front+.0065),rot=(0,0,math.pi/4)),steel))
         if rand()<.5:
             group.append((box("SpineBand",(t*.84,.008,.001),(x+t/2,y+h*.83,front+.006)),steel))
         if lean:
@@ -563,7 +566,7 @@ def build_bookshelf():
                 break
             if s==3 and -.70<x<-.33:
                 x=-.31
-            t=.090+.03*rand()
+            t=.070+.064*rand()
             if x+t>end:
                 break
             h=(bay-.07)*(.68+.31*rand())
@@ -790,9 +793,9 @@ def build_executive_desk():
 @prop("workbench", "furniture", "desk", recenter=False)
 def build_workbench():
     """Industrial workbench inside the existing 2.2 x 1.1 footprint; top exactly .78 m."""
-    top = material("BenchWorktop", "#969696", roughness=.72)
-    frame = material("BenchFrame", "#555b62", roughness=.55, metallic=.25)
-    steel = material("BenchSteel", "#b6bdc5", roughness=.28, metallic=.85)
+    top = material("BenchWorktop", "#eab881", roughness=.72)
+    frame = material("BenchFrame", "#3e4e59", roughness=.55, metallic=.25)
+    steel = material("BenchSteel", "#bbc4c7", roughness=.28, metallic=.85)
     rubber = material("BenchRubber", "#292d31", roughness=.9)
     orange = material("BenchSignal", "#ee6018", roughness=.6)
     parts = []
@@ -804,7 +807,12 @@ def build_workbench():
     cut(slab, *holes)
     add(slab, top)
     add(box("EdgeSubstrate", (2.12, .018, 1.04), (0, .726, 0), bevel_w=.008), steel)
-    add(box("FrontEdgeInlay", (1.97, .006, .006), (0, .748, .527), bevel_w=.002), steel)
+    add(box("EdgeBand", (2.075, .007, .006), (0, .745, .529)), rubber)
+    for side in (-1, 1):
+        add(box("EdgeMarker", (.105, .007, .007), (side*.965, .745, .53)), orange)
+        add(box("ApronReturn", (.16, .058, .07), (side*.91, .683, .446), bevel_w=.008), frame)
+        for dx in (-.047, .047):
+            add(cyl("ApronStud", .011, .006, (side*.91+dx, .683, .482), rot=(math.pi/2,0,0), verts=8), steel)
     for x in (-.84, .84):
         add(torus("GrommetRim", .041, .0035, (x, .776, -.35), rot=(math.pi / 2, 0, 0), major_segs=24, minor_segs=6), steel)
         add(y_cyl("GrommetLiner", .038, .03, (x, .754, -.35), verts=24), rubber)
@@ -814,7 +822,9 @@ def build_workbench():
             x, z = sx * .99, sz * .445
             add(box("FootPad", (.09, .018, .09), (x, .009, z), bevel_w=.007), rubber)
             add(box("FootCollar", (.067, .027, .067), (x, .029, z), bevel_w=.006), steel)
-            add(box("LegTube", (.056, .678, .056), (x, .379, z), bevel_w=.006), frame)
+            add(box("LegTube", (.068, .678, .068), (x, .379, z), bevel_w=.006), frame)
+            add(box("LiftSleeve", (.079, .26, .079), (x, .171, z), bevel_w=.006), steel)
+            add(box("WiperSeal", (.081, .014, .081), (x, .306, z), bevel_w=.003, bevel_seg=1), rubber)
             add(box("CornerBracket", (.09, .075, .035), (sx * .945, .677, z), bevel_w=.005), steel)
             add(cyl("BracketBolt", .009, .006, (sx * .945, .677, z + sz * .021), rot=(math.pi / 2, 0, 0), verts=6), rubber)
         add(box("SideApron", (.055, .06, .92), (sx * .99, .683, 0), bevel_w=.006), frame)
@@ -837,8 +847,10 @@ def build_workbench():
         for dx in (-.012, .012):
             add(box("SocketContact", (.006, .003, .014), (x + dx, .680, -.39), bevel_w=.002), rubber)
     add(box("PowerSwitch", (.028, .012, .024), (.63, .682, -.39), bevel_w=.004), orange)
-    add(tube_path("PowerLead", [(.68, .65, -.39), (.78, .61, -.39), (.87, .61, -.40), (.92, .57, -.44), (.92, .30, -.44)], .007, sides=8), rubber)
-    add(box("CableClip", (.03, .028, .035), (.92, .39, -.44), bevel_w=.006), steel)
+    route = [(.68,.65,-.39),(.78,.59,-.39),(.87,.58,-.40),(.925,.54,-.44),(.939,.39,-.44),(.94,.13,-.44),(.94,.09,-.45),(.96,.07,-.45)]
+    add(tube_path("PowerLead", catmull_rom(route, steps=2), .009, sides=6, frame_axis=(0,0,1)), rubber)
+    for y in (.17, .39):
+        add(box("CableClip", (.048,.028,.035), (.945,y,-.44), bevel_w=.006, bevel_seg=1), steel)
     add(box("ServiceInset", (.18, .002, .075), (.58, .779, -.37), bevel_w=.008), rubber)
     for x in (.53, .57, .61):
         add(box("ServiceSlot", (.022, .001, .007), (x, .7795, -.37), bevel_w=.002), steel)
@@ -1035,10 +1047,10 @@ def paint(obj, palette, swatch):
 @prop("jukebox", "furniture", "hero", recenter=False, multipart=True)
 def build_jukebox():
     """Graphite jukebox with chrome arch, real speakers and a separately animated light tube."""
-    paint = material("JukeboxPaint", "#45494e", roughness=.45, metallic=.25)
-    steel = material("JukeboxSteel", "#b9c2ca", roughness=.24, metallic=.9)
+    paint = material("JukeboxPaint", "#246166", roughness=.45, metallic=.25)
+    steel = material("JukeboxSteel", "#f1ca86", roughness=.24, metallic=.9)
     dark = material("JukeboxRubber", "#202327", roughness=.9)
-    cone_mat = material("JukeboxSpeaker", "#41454a", roughness=.85)
+    cone_mat = material("JukeboxSpeaker", "#88563a", roughness=.85)
     orange = material("JukeboxSignal", "#ee6018", roughness=.55)
     tube_mat = material("JukeboxTube", "#ee6018", roughness=.3, emission="#ee6018", emission_strength=.45)
     parts = []
@@ -1078,10 +1090,18 @@ def build_jukebox():
         parts.append((cyl("SpeakerSurround",.18,.022,(x,.58,.378),rot=(math.pi/2,0,0),verts=32),dark))
         parts.append((cone("SpeakerCone",.15,.075,.035,(x,.58,.395),rot=(math.pi/2,0,0),verts=24),cone_mat))
         parts.append((sphere("DustCap",.06,(x,.58,.414),segs=16,rings=8,scale=(1,1,.35)),dark))
-    for i in range(12):
-        parts.append((box("GrilleLouver",(.82,.008,.012),(0,.325+i*.044,.430),bevel_w=.003,bevel_seg=1),steel))
+    for i in range(9):
+        parts.append((box("GrilleLouver",(.82,.008,.012),(0,.335+i*.059,.430)),steel))
     for x in (-.41,0,.41):
-        parts.append((box("GrilleRib",(.009,.50,.012),(x,.57,.437),bevel_w=.003,bevel_seg=1),paint))
+        parts.append((box("GrilleRib",(.014,.50,.012),(x,.57,.437)),steel))
+    for i in range(-5,6):
+        angle = i*.14
+        start = .275 / math.cos(angle)
+        mid = (.47 + start) / 2
+        parts.append((box("Sunburst",(.012,.47-start,.014),(mid*math.sin(angle),1.20+mid*math.cos(angle),.364),rot=(0,0,-angle)),steel))
+    for side in (-1,1):
+        for i in range(3):
+            parts.append((box("TubeCollar",(.114,.02,.086),(side*.55,.3+i*.045,.39),bevel_w=.006,bevel_seg=1),steel))
     for x in (-.44,.44):
         for y in (.29,.86):
             parts.append((cyl("GrilleScrew",.007,.008,(x,y,.383),rot=(math.pi/2,0,0),verts=6),steel))
@@ -1161,11 +1181,11 @@ def build_loft_couch():
 @prop("lounge-sofa", "furniture", "seating", recenter=False)
 def build_lounge_sofa():
     """Three places facing +x, matching the lounge's existing asymmetric footprint."""
-    fabric=material("SofaFabric","#87898c",roughness=.96,sheen=.25)
-    seam=material("SofaWelt","#555b61",roughness=.9)
+    fabric=material("SofaFabric","#529696",roughness=.96,sheen=.25)
+    seam=material("SofaWelt","#28474d",roughness=.9)
     steel=material("SofaSteel","#62686e",roughness=.4,metallic=.75)
-    light=material("SofaLightPillow","#d1d1cb",roughness=.98,sheen=.3)
-    dark=material("SofaDarkPillow","#596168",roughness=.98,sheen=.3)
+    light=material("SofaLightPillow","#ffe3ad",roughness=.98,sheen=.3)
+    dark=material("SofaDarkPillow","#ee864f",roughness=.98,sheen=.3)
     orange=material("SofaOrange","#ee6018",roughness=.85)
     parts=[]
     def add(obj,mat):
@@ -1208,8 +1228,9 @@ def build_lounge_sofa():
         transform=Matrix.Translation(center) @ Matrix.Rotation(.10,4,"Z") @ Matrix.Translation(-center)
         for obj in objects:
             obj.matrix_world=transform @ obj.matrix_world
-        for dz in (-.28,.28):
-            add(x_cyl("UpholsteryButton",.011,.003,(-.178,.73,z+dz),verts=12),seam)
+        for dz in (-.28,0,.28):
+            add(x_cyl("UpholsteryButton",.016,.006,(-.178,.73,z+dz),verts=12),seam)
+            add(box("Tuft",(.005,.21,.009),(-.18,.73,z+dz),rot=(0,0,.1)),seam)
     for side in (-1,1):
         add(box("Armrest",(1,.62,.30),(0,.43,side*2),bevel_w=.065,bevel_seg=4),fabric)
         points=[(x,z,side*2.151) for x,_,z in rrect(-.46,.46,.18,.69,.055,0,k=4)]
@@ -1228,9 +1249,9 @@ def build_lounge_sofa():
 @prop("task-chair", "furniture", "seating", recenter=False)
 def build_task_chair():
     """Ergonomic task chair; seat at .55 m, back on +z, swivel axis at the origin."""
-    fabric = material("ChairFabric", "#73777c", roughness=0.95)
-    shell = material("ChairShell", "#34383d", roughness=0.65)
-    steel = material("ChairSteel", "#969da5", roughness=0.3, metallic=0.8)
+    fabric = material("ChairFabric", "#67969c", roughness=0.95)
+    shell = material("ChairShell", "#33434c", roughness=0.65)
+    steel = material("ChairSteel", "#b1c1cd", roughness=0.3, metallic=0.8)
     orange = material("ChairStitch", "#ee6018", roughness=0.8)
     parts = []
     def add(obj, mat):
@@ -1283,7 +1304,17 @@ def build_task_chair():
         add(tube_path("BackWelt", edge, .003, sides=5), shell)
     add(tube_path("OrangeShoulderSeam", [(x, 1.125, .287 + .045 * (x / .255) ** 2) for x in (-.19, -.1, 0, .1, .19)], .004, sides=6), orange)
     add(tube_path("BackSpine", [(0, .40, .12), (0, .53, .28), (0, .76, .29), (0, .9, .315)], .024, sides=8), shell)
-    add(box("LumbarBridge", (.34, .04, .025), (0, .75, .29), bevel_w=.012), steel)
+    add(box("LumbarBridge", (.35, .055, .044), (0, .75, .287), bevel_w=.012), steel)
+    for side in (-1, 1):
+        brace = [(0,.73,.29),(side*.05,.80,.294),(side*.17,.92,.324),(side*.223,1.05,.36),(side*.214,1.112,.377)]
+        add(tube_path("SuspensionYoke", brace, .018, sides=8, frame_axis=(0,0,1)), steel)
+        for x,y,z in (brace[-1], (side*.145,.75,.312)):
+            add(cyl("PivotCap", .022, .013, (x,y,z), rot=(math.pi/2,0,0), verts=12), orange)
+    for y,half,z in profile[3:-1]:
+        rib = [(half*u, y, z+.036+.045*u*u) for u in (-.68,-.34,0,.34,.68)]
+        add(tube_path("SuspensionRib", rib, .006, sides=5, frame_axis=(0,1,0)), fabric)
+    add(box("TensionHousing", (.089,.128,.043), (0,.755,.306), bevel_w=.017), shell)
+    add(box("TensionTab", (.057,.029,.019), (0,.771,.328), bevel_w=.005), orange)
     for side in (-1, 1):
         add(box("ArmUpright", (.035, .21, .045), (side * .325, .555, .08), bevel_w=.009), steel)
         add(box("ArmSocket", (.055, .10, .063), (side * .325, .535, .08), bevel_w=.012), shell)
@@ -1300,7 +1331,7 @@ def build_task_chair():
         add(y_cyl("CasterFork", .022, .055, (dx * .29, .069, dz * .29), verts=12), shell)
         for side in (-1, 1):
             x, z = dx * .30 + math.cos(a) * side * .022, dz * .30 - math.sin(a) * side * .022
-            wheel = add(cyl("CasterTyre", .041, .025, (x, .041, z), rot=(0, a, math.pi / 2), verts=16, bevel_w=.005), shell)
+            wheel = add(cyl("CasterTyre", .041, .025, (x, .041, z), rot=(0, a, math.pi / 2), verts=12, bevel_w=.005), shell)
             smooth_obj(wheel)
             add(cyl("CasterHub", .016, .027, (x, .041, z), rot=(0, a, math.pi / 2), verts=12), steel)
     return parts
@@ -2697,9 +2728,9 @@ def build_balcony_table():
 @prop("lounge-table", "furniture", "table", recenter=False, multipart=True)
 def build_lounge_table():
     """The lounge's 1.5 m square coffee table, with its top at the existing 0.46 m."""
-    edge=material("TableEdge","#929ba3",roughness=.32,metallic=.8)
-    inlay=material("TableInlay","#7f8383",roughness=.78)
-    frame=material("TableFrame","#626b72",roughness=.45,metallic=.8)
+    edge=material("TableEdge","#dbb77d",roughness=.32,metallic=.8)
+    inlay=material("TableInlay","#db9b64",roughness=.78)
+    frame=material("TableFrame","#44515c",roughness=.45,metallic=.8)
     rubber=material("TableRubber","#24282a",roughness=.9)
     orange=material("TableSignal","#ee6018",roughness=.7)
     parts=[]
@@ -3224,11 +3255,11 @@ WAND = {"back_z": -64.0, "tip_z": 284.0, "grip_r": 9.3, "grip_z": (-48.6, 37.0),
 @prop("merge-gong", "furniture", "hero", recenter=False, multipart=True)
 def build_merge_gong():
     """A hammered bronze gong, welded frame and felt mallet; separate animated disc and cords."""
-    paint = material("GongFramePaint", "#535960", roughness=.6, metallic=.2)
-    steel = material("GongSteel", "#a0a8af", roughness=.3, metallic=.85)
+    paint = material("GongFramePaint", "#864038", roughness=.6, metallic=.2)
+    steel = material("GongSteel", "#dab575", roughness=.3, metallic=.85)
     dark = material("GongRubber", "#292b2e", roughness=.95)
-    bronze = material("GongBronze", "#c7a877", roughness=.32, metallic=.85)
-    patina = material("GongPatina", "#75644d", roughness=.5, metallic=.7)
+    bronze = material("GongBronze", "#ffd288", roughness=.32, metallic=.85)
+    patina = material("GongPatina", "#694027", roughness=.5, metallic=.7)
     orange = material("GongSignal", "#ee6018", roughness=.6)
     fixed, disc, cords = [], [], []
     for sx in (-1, 1):
@@ -3254,8 +3285,8 @@ def build_merge_gong():
         poly.use_smooth = True
     face.location.y = 1.09
     disc.append((face, bronze))
-    for radius, z in ((.51, .021), (.36, .018)):
-        disc.append((torus("TurnedPatinaRing", radius, .0025, (0, 1.09, z), major_segs=64, minor_segs=5), patina))
+    for radius, z in ((.51, .021), (.36, .018), (.19, .031)):
+        disc.append((torus("TurnedPatinaRing", radius, .005, (0, 1.09, z), major_segs=48, minor_segs=4), patina))
     for sx in (-1, 1):
         points = [(sx * .26, 2.08, 0), (sx * .255, 1.91, .006), (sx * .23, 1.68, .012)]
         cords.append((tube_path("HangingCord", points, .010, sides=8), dark))
@@ -4092,10 +4123,32 @@ def build_prop(entry: Prop, reset: bool = True) -> list:
     if entry.keep_uvs and has_body:
         objs[0].name = entry.name
     return objs
+def furniture_uvs(obj):
+    """Project the shared, metre-scaled finish tiles after joining and decimating the prop."""
+    data = obj.data
+    uv = data.uv_layers.active or data.uv_layers.new()
+    for face in data.polygons:
+        name = data.materials[face.material_index].name
+        if name not in ("BenchWorktop", "TableInlay", "ShelfCase", "ChairFabric", "SofaFabric", "SofaLightPillow", "SofaDarkPillow", "GongBronze"):
+            continue
+        axis = max(range(3), key=lambda i: abs(face.normal[i]))
+        a, b = ((1, 2), (0, 2), (0, 1))[axis]
+        for loop in face.loop_indices:
+            p = data.vertices[data.loops[loop].vertex_index].co
+            if name == "GongBronze":
+                # Front elevation, centred on the suspended disc, not the frame.
+                uv.data[loop].uv = (.5 + p.x / 1.3, .5 + (p.z - 1.09) / 1.3)
+            elif name in ("BenchWorktop", "TableInlay", "ShelfCase"):
+                uv.data[loop].uv = (p[a] / 2.4, p[b] / 1.2)
+            else:
+                uv.data[loop].uv = (p[a] / .32, p[b] / .32)
 def export_prop(entry: Prop) -> dict:
     """Build one prop, export its GLB, and return its manifest row."""
     objs = build_prop(entry)
     before, after = decimate_prop(objs, TRI_BUDGET)
+    if entry.name in ("workbench", "lounge-table", "bookshelf", "task-chair", "lounge-sofa", "merge-gong"):
+        for obj in objs:
+            furniture_uvs(obj)
     path = export(objs, entry.name, entry.draco)
     size = os.path.getsize(path)
     row = {"url": f"/props/{entry.name}.glb", "triangles": after, "bytes": size, "materials": material_count(objs), "tags": entry.tags, **bounds(*objs), }
