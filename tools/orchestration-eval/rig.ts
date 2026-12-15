@@ -20,7 +20,7 @@ import { WhiteboardStore } from '../../src/server/whiteboard.js';
 import { readMenu } from '../../src/shared/asks.js';
 import { DESKS } from '../../src/shared/layout.js';
 import { ORCHESTRATOR_ID, type MissionAgent } from '../../src/shared/mission-control.js';
-import { WORKER_TEAM_LEAD, WORKER_TEAM_SOLO, WORKER_TEAM_SUBAGENT, WORKER_VISITS, workerBranchPolicy } from '../../src/shared/prompts.js';
+import { checkoutReturnInstruction, WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../src/shared/prompts.js';
 import { SUBAGENT_DEFAULTS, type SubagentSettings, type WorkerInfo } from '../../src/shared/protocol.js';
 import type { ModelAvailability, ModelUsage } from '../../src/shared/subscriptions.js';
 export type EvalRole = 'orchestrator' | 'external-bot' | 'floor-lead' | 'solo-worker' | 'subagent';
@@ -483,18 +483,14 @@ export async function createEvalRig(config: EvalWorldConfig) {
   await client.connect(new StreamableHTTPClientTransport(url, { ...(config.role === 'external-bot' ? { fetch: proxyFetch } : {}), requestInit: { headers } }));
   const listed = (await client.listTools()).tools;
   const mcpInstructions = client.getInstructions() ?? '';
-  const hasSeededSubagents = (config.workers ?? []).some((w) => w.lead === 'caller' || w.lead === callerId);
-  let teamSection = '';
-  if (config.role === 'floor-lead' && hasSeededSubagents) teamSection = WORKER_TEAM_LEAD;
-  else if (settings.on) teamSection = WORKER_TEAM_SOLO;
   const baseSystemPrompt =
     config.role === 'orchestrator'
       ? officePrompt(undefined, 'orchestrator.system', { name: 'Orchestrator', folder: '/tmp/droid-office/orchestrator' })
       : isFloorWorker
-        ? officePrompt(undefined, 'worker.system', { name: 'Nibble', team: teamSection, visits: settings.visits ? WORKER_VISITS : '', branchPolicy: workerBranchPolicy('main', '/work/droid-office/.droid-office/floor-branch.json') })
+        ? officePrompt(undefined, 'worker.system', { name: 'Nibble', branchPolicy: checkoutReturnInstruction(false), team: '', visits: settings.visits ? WORKER_VISITS : '' })
         : config.role === 'subagent'
           ? [
-              officePrompt(undefined, 'worker.system', { name: 'Pixel', team: WORKER_TEAM_SUBAGENT, visits: '', branchPolicy: workerBranchPolicy('main', '/work/droid-office/.droid-office/floor-branch.json') }),
+              officePrompt(undefined, 'worker.system', { name: 'Pixel', branchPolicy: checkoutReturnInstruction(true), team: WORKER_TEAM_SUBAGENT, visits: '' }),
               officePrompt(undefined, 'subagent.brief', {
                 name: 'Pixel',
                 lead: 'Nibble',

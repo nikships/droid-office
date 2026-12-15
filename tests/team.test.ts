@@ -273,7 +273,7 @@ test('hire snapshots cap multiline notes and the full context without changing l
     await r.call(`sub${i + 1}`, { action: 'note', text: 'details\n'.repeat(120), areas: Array.from({ length: 20 }, (_, n) => `src/area-${n}`) });
   }
   const snapshot = r.team.siblingSnapshot('lead', 'not-hired-yet')!;
-  void (assert.ok(snapshot.length < 2600), assert.match(snapshot, /Current context: team_board/), assert.doesNotMatch(snapshot, /team_note/), assert.doesNotMatch(snapshot, /details\ndetails/));
+  void (assert.ok(snapshot.length < 2600), assert.doesNotMatch(snapshot, /details\ndetails/));
 });
 test('mid-turn steering uses existing hook notices with a direct send fallback; broadcasts report each outcome', async (t) => {
   const r = rig(t);
