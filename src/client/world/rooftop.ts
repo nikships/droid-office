@@ -39,8 +39,8 @@ function deckTexture(): THREE.CanvasTexture {
     const board = 0.14 * px;
     for (let y = 0, row = 0; y < d * px; y += board, row++) {
       const tone = 0.9 + ((row * 37) % 11) / 55;
-      const v = Math.round(50 * tone);
-      void ((g.fillStyle = `rgb(${v}, ${v}, ${v})`), g.fillRect(0, y, w * px, board - 1.5), (g.fillStyle = 'rgba(0, 0, 0, 0.45)'));
+      const v = Math.round(95 * tone);
+      void ((g.fillStyle = `rgb(${v + 15}, ${v}, ${v - 10})`), g.fillRect(0, y, w * px, board - 1.5), (g.fillStyle = 'rgba(0, 0, 0, 0.45)'));
       for (let x = ((row * 53) % 7) * px * 0.4; x < w * px; x += 2.4 * px) g.fillRect(x, y, 1.5, board);
     }
   });
@@ -63,6 +63,8 @@ export function buildRooftop(night: NightParts, floors: number): Rooftop {
   colliders.push({ minX: B.minX, maxX: B.maxX, minZ: B.minZ, maxZ: B.maxZ, bottom: -0.3, top: 0 });
   const curb = toon('#161616');
   const steel = toon('#8c8c8c');
+  const cove = bulb(night, '#ffad65');
+  cove.userData.outlineParameters = { visible: false };
   const glassMat = new THREE.MeshBasicMaterial({ color: '#c9d2da', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const edges: [number, number, number, number][] = [
     [B.minX, B.maxX, B.minZ, FLOOR.minZ],
@@ -75,6 +77,7 @@ export function buildRooftop(night: NightParts, floors: number): Rooftop {
     const ez = (z0 + z1) / 2;
     const alongX = x1 - x0 > z1 - z0;
     statics.add(mesh(new THREE.BoxGeometry(x1 - x0, 0.45, z1 - z0), curb, ex, 0.225, ez));
+    statics.add(mesh(new THREE.BoxGeometry(x1 - x0 + 0.012, 0.032, z1 - z0 + 0.012), cove, ex, 0.38, ez));
     const len = alongX ? x1 - x0 : z1 - z0;
     const pane = mesh(new THREE.PlaneGeometry(len, 0.72), glassMat, ex, 0.81, ez);
     if (!alongX) pane.rotation.y = Math.PI / 2;

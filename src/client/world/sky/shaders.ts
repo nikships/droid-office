@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR, SLAB, STREET_Y, WALL_T } from '../../../shared/layout';
 import { AXIS_PROBE_GLSL, axisProbeUniforms } from '../probe-axis';
+import { ROOM_LIGHT, ROOM_PARS, roomUniforms } from './room-light';
 import { CONTACT_LIGHT, SURFACE_LIGHT, SURFACE_VERTEX, surfaceFinish, surfaceUniforms, WALL_CONTACT } from '../surface';
 export const MAX_LAMPS = 24;
 export const MAX_INDOOR_LAMPS = 4;
@@ -190,6 +191,7 @@ material.diffuseColor = mix( material.diffuseColor, vec3( 0.93, 0.96, 1.0 ), sky
 const LIGHT = /* glsl */ `
 if ( skyOn > 0.0 ) {
   vec3 skyLight = rmFill * skyIndoor * skyOffice * ( 0.65 + 0.35 * skyN.y ) + rmScreens * skyScreensAt( vSkyWorld, skyN );
+  ${ROOM_LIGHT}
   // Each side of the walls gets only its own lamps. The tiny indoor box skips the loop elsewhere.
   if ( skyIndoor > 0.0 ) skyLight += rmLamps * skyIndoor * skyIndoorLampsAt( vSkyWorld, skyN );
   if ( skyIndoor < 1.0 ) skyLight += rmLamps * ( 1.0 - skyIndoor ) * ( skyGar * skyGarage + skyLampsAt( vSkyWorld, skyN ) );
@@ -271,7 +273,8 @@ THREE.Material.prototype.onBeforeCompile = function (this: THREE.Material, shade
     shader.fragmentShader = shader.fragmentShader.replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\n${HAZE_PARS}`).replace('#include <fog_fragment>', HAZE);
   }
   if (lit) {
-    void (Object.assign(shader.uniforms, surfaceUniforms, axisProbeUniforms), (shader.fragmentShader = shader.fragmentShader.replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${AXIS_PROBE_GLSL}`)));
+    void (Object.assign(shader.uniforms, surfaceUniforms, axisProbeUniforms, roomUniforms),
+    (shader.fragmentShader = shader.fragmentShader.replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${AXIS_PROBE_GLSL}\n${ROOM_PARS}`)));
     const finish = surfaceFinish(this);
     if (finish) {
       shader.uniforms.rmFinish = { value: new THREE.Vector2(...finish) };
