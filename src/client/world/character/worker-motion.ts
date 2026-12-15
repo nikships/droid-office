@@ -63,9 +63,9 @@ export function applyWorkerLegs(legs: Pick<WorkerLimbs, 'thighL' | 'thighR' | 's
   const ankle = 0.18 * k - kick * 0.25 * k;
   void (legs.footL.rotation.set(ankle, 0, 0), legs.footR.rotation.set(ankle + tap * 0.36, 0, 0));
 }
-export function applyWorkerStride(legs: Pick<WorkerLimbs, 'thighL' | 'thighR' | 'shinL' | 'shinR' | 'footL' | 'footR'>, phase: number): number {
-  const s = Math.sin(phase);
-  const recovery = Math.cos(phase);
+export function applyWorkerStride(legs: Pick<WorkerLimbs, 'thighL' | 'thighR' | 'shinL' | 'shinR' | 'footL' | 'footR'>, phase: number, weight = 1): number {
+  const s = Math.sin(phase) * weight;
+  const recovery = Math.cos(phase) * weight;
   const kneeL = Math.max(0, -recovery) * 0.72;
   const kneeR = Math.max(0, recovery) * 0.72;
   legs.thighL.rotation.x += s * 0.48 - kneeL * 0.42;

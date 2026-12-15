@@ -116,7 +116,7 @@ export class Worker {
       this.walking ||
       this.visitPose !== null ||
       this.speech !== null ||
-      this.stride > 0 ||
+      this.walkBlend > 0 ||
       this.spawnT < 1 ||
       this.split !== null ||
       !!this.dancing ||
@@ -145,13 +145,14 @@ export class Worker {
   private spot = new THREE.Vector3(-1, 1.1, 1.3);
   private skin: THREE.MeshToonMaterial;
   private stride = 0;
+  private walkBlend = 0;
   private sitPose = { y: 0, z: 0, lean: 0 };
   constructor(
     name: string,
     private color: string,
     private nameScale = 1,
   ) {
-    const skin = (this.skin = toonUnique(color, 'paint'));
+    const skin = (this.skin = toonUnique(color, 'ceramic'));
     skin.emissive.copy(skin.color).multiplyScalar(0.12);
     this.root.add(this.body);
     const rig = buildProceduralWorkerRig(
@@ -298,6 +299,7 @@ export class Worker {
     void ((this.lost = lost), this.drawBubble());
   }
   private resetLimbs() {
+    this.walkBlend = this.stride = 0;
     resetWorkerLimbs(this.limbRig());
   }
   leave(farewell: string) {
@@ -485,17 +487,20 @@ export class Worker {
       void ((said.sprite.position.y = 1.74 + hopLift + Math.sin(t * 3) * 0.03), (said.left -= dt));
       if (said.left <= 0) this.hush();
     }
-    if (this.walking) {
-      this.stride += dt * 9.5;
-      const swing = Math.sin(this.stride);
-      const sway = Math.cos(this.stride);
-      this.body.position.y = base.y + applyWorkerStride(this, this.stride);
+    this.walkBlend = THREE.MathUtils.clamp(this.walkBlend + dt * (this.walking ? 7 : -5), 0, 1);
+    if (this.walkBlend > 0) {
+      const weight = ease(this.walkBlend);
+      this.stride += dt * 9.5 * (this.walking ? 1 : weight);
+      const swing = Math.sin(this.stride) * weight;
+      const sway = Math.cos(this.stride) * weight;
+      const rise = applyWorkerStride(this, this.stride, weight);
+      this.body.position.y = THREE.MathUtils.lerp(this.body.position.y, base.y + rise, weight);
       this.armL.rotation.x -= swing * 0.5;
       this.armR.rotation.x += swing * 0.5;
       this.forearmL.rotation.x -= Math.max(0, swing) * 0.28;
       this.forearmR.rotation.x -= Math.max(0, -swing) * 0.28;
       this.body.rotation.y -= swing * 0.075;
-      this.body.rotation.z = sway * 0.045;
+      this.body.rotation.z = this.body.rotation.z * (1 - weight) + sway * 0.045;
       this.head.rotation.z -= sway * 0.035;
       this.head.rotation.y += swing * 0.055;
       this.kit.syncHead(this.head);
@@ -515,7 +520,7 @@ export class Worker {
         continue;
       }
       this.acts.set(a, w);
-      const s = stanceOf(a, t, seated, this.stance);
+      const s = stanceOf(a, t, seated, this.stance, this.seat === 'beanbag');
       for (const key of STANCE_KEYS) out[key] += s[key] * w;
       total += w;
     }
