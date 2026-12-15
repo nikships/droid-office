@@ -474,6 +474,7 @@ object Tags {
         fun threadTurnPinned(id: String) = "worker.thread.turn.pinned/$id"
         const val THREAD_STATUS = "worker.thread.status"
         const val THREAD_STATUS_MORE = "worker.thread.status.more"
+        fun threadTeammate(id: String) = "worker.thread.team/$id"
         const val THREAD_SEARCH = "worker.thread.search"
         const val THREAD_SEARCH_FIELD = "worker.thread.search.field"
         const val THREAD_SEARCH_COUNT = "worker.thread.search.count"

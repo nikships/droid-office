@@ -37,7 +37,7 @@ export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadL
   if (working === 'streaming_assistant_message') return 'responding';
   return working === 'compacting_conversation' ? 'compacting' : working === 'idle' ? 'idle' : 'pondering';
 }
-const BACKGROUND_LABEL = 'Waiting for background work';
+export const BACKGROUND_LABEL = 'Waiting for background work';
 export function workingLabel(working: ThreadLiveWorking, toolName?: string): string | undefined {
   switch (working) {
     case 'working':

@@ -1,14 +1,17 @@
 import { contextLabel, textSignature, threadLivePhase } from '../../../shared/thread-live';
 import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
+import { showOfficeTeam } from '../../team-thread';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
 import { setDisclosureOpen } from '../thread-diff-view';
 import { threadMarkdown } from '../thread-markdown';
 import { chevron } from './row-renderer';
 import type { ThreadContext } from './types';
-export type LiveStreamController = { element: HTMLElement; paint: () => void; hide: () => void };
+export type LiveStreamController = { element: HTMLElement; team: HTMLElement; paint: () => void; hide: () => void };
 export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boolean>): LiveStreamController {
   const streamNode = h('article.wt-stream', { 'data-entry': 'live:stream', hidden: true });
+  const team = h('section.wt-live-team', { 'aria-label': 'Team activity', hidden: true });
+  let previousTeam: ThreadContext['activeTeam'] | undefined;
   let thoughts: { since: number; text: string; done?: boolean }[] = [];
   const landed = (text: string) => {
     const mine = textSignature(text).slice(0, 80);
@@ -27,14 +30,22 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const connected = ctx.connected();
     const stream = liveView?.stream;
     const current = !!liveView && !ctx.history.historical && (liveView.after === undefined || liveView.after === ctx.history.entries.at(-1)?.id);
-    const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
     const pendingTools = active && connected && current ? (liveView?.tools.filter((tool) => !tool.id && tool.session) ?? []) : [];
     const rows = ctx.history.rows;
     const tail = rows.at(-1);
     const liveRow = tail?.kind === 'activity' && tail.live ? tail : undefined;
     const phase = active && connected && current && liveView.status !== 'idle' ? threadLivePhase(liveView, liveRow?.running ? { label: liveRow.running, more: liveRow.runningMore ?? 0 } : undefined) : undefined;
+    team.hidden = !ctx.activeTeam.length || !showOfficeTeam(active && connected && !ctx.history.historical, ctx.worker().status === 'needs_input' || !ctx.opts.question.hidden, phase);
+    if (previousTeam !== ctx.activeTeam) {
+      previousTeam = ctx.activeTeam;
+      team.replaceChildren();
+      if (previousTeam.length) team.append(h('div.wt-team-heading', {}, 'Team activity'));
+      for (const member of previousTeam)
+        team.append(h('div.wt-live-teammate', { 'data-worker': member.id }, h('span.wt-team-name', { title: member.name }, member.name), h('span.wt-team-activity', { title: member.activity }, member.activity)));
+    }
+    const showStream = active && connected && current && liveView?.status !== 'idle' && !!stream;
     const headed = rows.some((row) => row.kind === 'activity' && row.turn?.current && row.turn.first);
-    const showStatus = !!phase?.line && !(phase.kind === 'working' && headed);
+    const showStatus = team.hidden && !!phase?.line && !(phase.kind === 'working' && headed);
     const statusLabel = showStatus ? phase?.label : undefined;
     const isRetry = phase?.kind === 'operation' && /retry|error|fail/i.test(phase.label);
     const statusMore = phase?.more ?? 0;
@@ -188,5 +199,5 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
       if (el.textContent !== text) el.textContent = text;
     }
   };
-  return { element: streamNode, paint, hide: () => void (streamNode.hidden = true) };
+  return { element: streamNode, team, paint, hide: () => void ((streamNode.hidden = true), (team.hidden = true)) };
 }

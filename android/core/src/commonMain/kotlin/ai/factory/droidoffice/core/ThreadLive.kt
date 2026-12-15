@@ -26,7 +26,7 @@ data class ThreadLive(
         if (working == "idle") return null
         if (working == "compacting_conversation") return Phase(PhaseKind.Operation, "Compacting conversation", line = true)
         label?.takeIf { RETRY.containsMatchIn(it) }?.let { return Phase(PhaseKind.Operation, it, line = true) }
-        if (working == "awaiting_background_work") return Phase(PhaseKind.Operation, "Waiting for background work", line = true)
+        if (working == "awaiting_background_work") return Phase(PhaseKind.Operation, BACKGROUND_LABEL, line = true)
         if (stream?.kind == "text" && stream.text.isNotBlank()) return Phase(PhaseKind.Reply, "Writing reply", line = false)
         val unfiled = tools.filter { it.id == null && it.session == null }
         if (running != null) return Phase(PhaseKind.Tool, running.label, running.more + unfiled.size, line = true)
@@ -36,6 +36,7 @@ data class ThreadLive(
         return Phase(PhaseKind.Working, "Working", line = true)
     }
     companion object {
+        internal const val BACKGROUND_LABEL = "Waiting for background work"
         private const val STREAM_CHARS = 40_000
         private val BLOCKED = mapOf("permission" to "Needs approval", "question" to "Waiting for your answer", "spec" to "Awaiting review")
         private val RETRY = Regex("retry|error|fail", RegexOption.IGNORE_CASE)

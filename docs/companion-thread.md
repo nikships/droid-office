@@ -42,6 +42,8 @@ Use the following copy as a contract. Examples are illustrative. There is at mos
 
 **Retry and context.** A live model retry replaces generic work, thinking and tool labels with the attempt and a fixed reason, for example `Retry 2 · Rate limited`. Blocking input and compaction still take priority. Context is quiet metadata below the live phase, not another status announcement. On a watched cloud turn it shows estimated tokens used and the model input limit. A local terminal can instead supply its own `context: N%` footer. Neither client derives occupancy from billing totals or treats the input limit as a compaction threshold. These readings disappear on idle, disconnect and in history.
 
+**Team activity** is a quiet owner-only list at the latest connected edge, not a phase of the lead’s turn. Show direct active Office workers from the roster, including the Orchestrator’s cross-floor workers. A blocking prompt, compaction or retry takes priority. Otherwise the list replaces lower-priority phase labels, not the lead’s streamed content. Keep it visible after the lead rests, without starting a clock or announcing roster changes.
+
 ## What stays Droid Office
 
 - **The composer is out of scope.** Keep its footprint, Luminous/artwork styling, control order, draft, shortcuts, mentions, attachments, model/effort, queue/steer/stop, background/context/MCP controls and `/btw`. Keep the sticky plan and existing decision cards where they are. Do not add a T3 input, move approval buttons into the transcript, or put a new status chip in the composer.
