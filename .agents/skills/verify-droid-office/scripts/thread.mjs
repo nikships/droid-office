@@ -339,7 +339,7 @@ try {
       await shot(`ask-${n}-sent`);
     }
     if (/exited|asleep/.test(s.status) && !o.worker) throw new Error(`the worker went ${s.status} at t=${s.t}s (open its Raw TTY in the office; see samples.jsonl)`);
-    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream) {
+    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream && !s.team) {
       finished = true;
       break;
     }

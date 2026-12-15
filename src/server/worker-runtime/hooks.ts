@@ -77,7 +77,9 @@ export class WorkerHooks {
     } else if (event === 'UserPromptSubmit') {
       void ((w.bootBlocked = false), (w.currentTool = undefined), (w.info.action = undefined));
       if (typeof report.prompt === 'string') {
-        const said = withoutReminders(report.prompt) || report.prompt;
+        // A team hire's first submission wraps the assignment in Office instructions.
+        const prompt = w.info.lead && !w.info.activity && w.info.prompt && report.prompt.includes(w.info.prompt) ? w.info.prompt : report.prompt;
+        const said = withoutReminders(prompt) || prompt;
         void ((w.info.activity = truncate(said, 80)), this.context.notePrompt(w, said));
       }
       if (replies) {

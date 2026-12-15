@@ -132,7 +132,7 @@ Thread image galleries expose `worker.thread.image_viewer.previous`, `.next` and
 
 The Thread composer is one row (attach, draft, Queue, Stop and Send) and shows no model, reasoning effort or mode; change those with Tab and `/model` in Raw TTY. Autonomy is managed by the office, not shown or editable in the Thread. An office that does not announce `threadActions` gets no rewind or queue actions.
 
-During a turn, `worker.live_line` explains model retries using the attempt and a recognized reason when available. `worker.thread.context` shows the Factory session's estimated tokens in use and input limit, or the local terminal's context percentage. Missing readings leave no placeholder.
+During a turn, `worker.thread.status` explains background waits and model retries, including the attempt and a recognized reason when available. `worker.thread.context` shows the Factory session's estimated tokens in use and input limit, or the local terminal's context percentage. Missing readings leave no placeholder.
 
 Artwork themes give the composer a sharp colored rim with a blurred glow outside it. Original has no glow.
 
