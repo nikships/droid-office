@@ -205,8 +205,8 @@ export function buildCity(night: NightParts): City {
         if (w < 6 || d < 6) continue;
         let h: number;
         if (dist < 100) h = 9 + r() * 24 + (r() < 0.1 ? 8 : 0);
-        else if (dist < 190) h = r() < 0.3 ? 64 + r() * 60 : 24 + r() * 38;
-        else h = r() < 0.34 ? 80 + r() * 108 : 38 + r() * 50;
+        else if (dist < 190) h = r() < 0.1 ? 50 + r() * 40 : 12 + r() * 28;
+        else h = r() < 0.2 ? 65 + r() * 95 : 20 + r() * 30;
         h *= 1 + downtown * 1.3;
         const glassy = h > 70 && r() < 0.6;
         const paint = glassy ? GLASS_TOWERS[Math.floor(r() * GLASS_TOWERS.length)] : Math.floor(r() * 7);
@@ -277,7 +277,6 @@ export function buildCity(night: NightParts): City {
     return m;
   };
   const roofs = toon('#262626');
-  const crowns = ['#7cb9ef', '#ec9563', '#73d2c5'].map((color) => new THREE.MeshBasicMaterial({ color }));
   const mastGeo = new THREE.CylinderGeometry(0.2, 0.35, 12, 6);
   const legGeo = new THREE.CylinderGeometry(0.12, 0.12, 2.4, 5);
   const tankGeo = new THREE.CylinderGeometry(1.6, 1.6, 3.2, 12);
@@ -310,16 +309,8 @@ export function buildCity(night: NightParts): City {
       if (lot.step) void (tops.top(lot.x, lot.z, lot.w, lot.d, topY), (tw = lot.step.w), (td = lot.step.d), bucket.box(lot.x, lot.z, tw, td, topY, topY + lot.step.up * k, lot.ou + 5, lot.ov + 3), (topY += lot.step.up * k));
       tops.top(lot.x, lot.z, tw, td, topY);
       const top = lot.top;
-      if (top?.kind === 'mast') {
-        const crown = crowns[lot.ou % crowns.length];
-        extras.add(mesh(mastGeo, toon('#3a3a3a'), lot.x, topY + 6, lot.z));
-        beacons.push(lot.x, topY + 12.3, lot.z);
-        extras.add(mesh(new THREE.BoxGeometry(tw + 0.3, 0.5, td + 0.3), crown, lot.x, topY, lot.z));
-        if (lot.step) {
-          extras.add(mesh(new THREE.BoxGeometry(tw * 0.75, 3, td * 0.75), roofs, lot.x, topY + 1.5, lot.z));
-          extras.add(mesh(new THREE.BoxGeometry(tw * 0.76, 0.32, td * 0.76), crown, lot.x, topY + 3, lot.z));
-        }
-      } else if (top?.kind === 'tank') {
+      if (top?.kind === 'mast') void (extras.add(mesh(mastGeo, toon('#3a3a3a'), lot.x, topY + 6, lot.z)), beacons.push(lot.x, topY + 12.3, lot.z));
+      else if (top?.kind === 'tank') {
         const wt = new THREE.Group();
         for (const [sx, sz] of [
           [-1, -1],
@@ -396,6 +387,24 @@ export function buildCity(night: NightParts): City {
     for (const m of [carMesh, heads, tails]) m.instanceMatrix.needsUpdate = true;
   };
   moveCars(0);
+  const cloud = night.clouds;
+  const sky = new THREE.Group();
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + r();
+    const dist = 220 + r() * 120;
+    const c = new THREE.Group();
+    for (const [dx, dy, rad] of [
+      [0, 0, 9],
+      [10, -2, 7],
+      [-10, -2, 6.5],
+      [4, 4, 6],
+    ]) {
+      const puff = mesh(new THREE.SphereGeometry(rad, 12, 9), cloud, dx, dy, 0);
+      void ((puff.scale.y = 0.7), c.add(puff));
+    }
+    void (c.position.set(Math.cos(a) * dist, 40 + r() * 50, Math.sin(a) * dist), c.lookAt(0, c.position.y, 0), sky.add(c));
+  }
+  group.add(mergeByMaterial(sky));
   let floorsNow = 0;
   let riseNow = -1;
   return {

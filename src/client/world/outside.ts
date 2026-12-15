@@ -315,28 +315,29 @@ export function buildStreet(group: THREE.Group, colliders: Collider[], night: Ni
     void (bb.position.set(x + Math.sin(turn) * (d / 2 + 0.32), G + Math.min(h - bw * 0.3 - 1.2, 7.5), z + Math.cos(turn) * (d / 2 + 0.32)), (bb.rotation.y = turn), boards.add(bb));
   }
   group.add(boards);
-  const lit = canvasTexture(
-    256,
-    512,
-    (c) => {
-      c.scale(16, 16);
-      windowLights(c, 16, 32, 0.68, 0.56, 0.2, 12437);
-    },
-    1,
-  );
-  lit.wrapS = lit.wrapT = THREE.RepeatWrapping;
-  const distant = new THREE.MeshToonMaterial({ color: '#344565', emissive: '#bbd3ff', emissiveMap: lit, gradientMap: toon('#fff').gradientMap });
-  night.windows.push(distant);
-  const skyline = new THREE.Group();
-  for (let i = 0; i < 58; i++) {
-    const angle = (i * Math.PI * 2) / 58;
-    const radius = 104 + ((i * 47) % 103);
-    const h = 130 + ((i * 61) % 73);
-    const w = 11 + ((i * 23) % 14);
-    const geo = box(w, h, w);
-    const uv = geo.getAttribute('uv');
-    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i + uv.getX(j) * Math.round(w / 2.8)) / 16, (i + uv.getY(j) * Math.round(h / 3.3)) / 32);
-    skyline.add(mesh(geo, distant, radius * Math.cos(angle), h / 2 - 115, radius * Math.sin(angle)));
+  const cloud = night.clouds;
+  cloud.fog = false;
+  const puffs = new THREE.Group();
+  for (const [x, y, z, s] of [
+    [-70, 34, -60, 1.3],
+    [-10, 40, -90, 1.6],
+    [60, 36, -70, 1.2],
+    [90, 30, 20, 1.4],
+    [-95, 32, 30, 1.1],
+    [30, 38, 95, 1.5],
+    [-45, 36, 90, 1.2],
+  ]) {
+    const c = new THREE.Group();
+    for (const [dx, dy, r] of [
+      [0, 0, 5],
+      [5.5, -1, 3.8],
+      [-5.5, -1.2, 3.6],
+      [2.5, 2.4, 3.4],
+    ]) {
+      const puff = mesh(new THREE.SphereGeometry(r, 14, 10), cloud, dx, dy, 0);
+      void ((puff.scale.y = 0.75), c.add(puff));
+    }
+    void (c.position.set(x, y, z), c.scale.setScalar(s), c.lookAt(0, y, 0), puffs.add(c));
   }
-  sky.add(mergeByMaterial(skyline));
+  sky.add(mergeByMaterial(puffs));
 }

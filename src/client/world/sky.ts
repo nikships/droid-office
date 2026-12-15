@@ -4,7 +4,7 @@ import type { SkyState, Weather } from '../../shared/protocol';
 import { guessPlace } from '../../shared/sun';
 import type { NightParts } from './outside';
 import { indoorLampColorSlots, indoorLampSlots, lampColorSlots, lampSlots, MAX_INDOOR_LAMPS, MAX_LAMPS, MAX_SCREENS, SCREEN_POWER, SCREEN_REACH, screenColorSlots, screenDirSlots, screenSlots, skyUniforms } from './sky/shaders';
-import { buildCelestialDome, buildLampHalos, clamp01, CLEAR_NIGHT, DEG, describeSky, ease, FULL_DAY, INDOOR_HANDS, lerp, MOON_AT, NIGHT, shelteredBounds, SKY_COLORS, withBaselineOfficeFill } from './sky/atmosphere';
+import { buildCelestialDome, buildLampHalos, clamp01, CLEAR_NIGHT, DEG, describeSky, ease, FULL_DAY, INDOOR_HANDS, lerp, MOON_AT, NIGHT, setOfficeFill, shelteredBounds, SKY_COLORS, skyward, withBaselineOfficeFill } from './sky/atmosphere';
 import { createPrecipitation, type LightningState, type PrecipitationParts, stepLightning, stepPrecipitation } from './sky/weather';
 export { HAZE_MAX, remasterUniforms } from './sky/shaders';
 export { CLEAR_NIGHT, describeSky, withBaselineOfficeFill };
@@ -42,7 +42,9 @@ export class Sky {
   private level = 1;
   private readonly dir = new THREE.Vector3();
   private readonly camPos = new THREE.Vector3();
-  private readonly weather: THREE.Vector4;
+  private readonly dome: THREE.Group;
+  private readonly stars: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  private readonly moonDisc: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private readonly halos: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>[];
   private readonly groundHalos = new THREE.Group();
   private street = NaN;
@@ -59,8 +61,8 @@ export class Sky {
     void ((this.state = { ...here, utcOffset: -new Date().getTimezoneOffset(), weather: 'clear', intensity: 0 }), (scene.fog ??= new THREE.Fog(SKY_COLORS.night, 40, 90)));
     if (!(scene.background instanceof THREE.Color)) scene.background = new THREE.Color(SKY_COLORS.night);
     void (this.setOverhead(this.overhead), skyUniforms.skyGarage.value.copy(SKY_COLORS.garage).multiplyScalar(NIGHT.garage), this.placeLamps());
-    const celestial = buildCelestialDome(scene.background);
-    void ((this.weather = celestial.weather), scene.add(celestial.dome), (this.halos = buildLampHalos(night, scene, this.groundHalos)), scene.add(this.groundHalos));
+    const celestial = buildCelestialDome();
+    void ((this.dome = celestial.dome), (this.stars = celestial.stars), (this.moonDisc = celestial.moonDisc), scene.add(this.dome), (this.halos = buildLampHalos(night, scene, this.groundHalos)), scene.add(this.groundHalos));
     this.precip = createPrecipitation(scene);
   }
   set(state: SkyState) {
@@ -92,7 +94,7 @@ export class Sky {
     }
   }
   setOverhead(k: number) {
-    void ((this.overhead = clamp01(k)), skyUniforms.skyOffice.value.copy(SKY_COLORS.officeNight).multiplyScalar(NIGHT.office * this.overhead));
+    void ((this.overhead = clamp01(k)), setOfficeFill(this.overhead));
   }
   setRoof(on: boolean, drop = 0) {
     void ((this.roof = on), (this.roofStreet = -drop), (skyUniforms.skyInside.value = skyUniforms.skyClearRooms.value = on ? 0 : 1));
@@ -161,7 +163,10 @@ export class Sky {
     fog.color.copy(sky);
     const precip = Math.max(this.rain, this.snow);
     void ((fog.near = lerp(40, 3, this.fog) * (1 - 0.4 * precip)), (fog.far = lerp(90, 28, this.fog) * (1 - 0.3 * precip)), (skyUniforms.skyStreet.value = this.roof ? this.roofStreet : this.night.street));
-    void (this.weather.set(this.cover, this.fog, flash, t), camera.getWorldPosition(this.camPos));
+    void (this.night.clouds.color.copy(SKY_COLORS.white).lerp(SKY_COLORS.cloudGrey, this.cover), (this.night.clouds.visible = this.fog < 0.6), camera.getWorldPosition(this.camPos), this.dome.position.copy(this.camPos));
+    const clear = (1 - this.cover) * (1 - this.fog);
+    void ((this.stars.material.opacity = clear), (this.stars.visible = this.stars.material.opacity > 0.01), skyward(MOON_AT.el, MOON_AT.az, this.dir), this.moonDisc.position.copy(this.dir).normalize().multiplyScalar(160));
+    void (this.moonDisc.scale.setScalar(1), this.moonDisc.material.color.copy(SKY_COLORS.white), (this.moonDisc.material.opacity = clear), (this.moonDisc.visible = this.moonDisc.material.opacity > 0.01));
     const lit = 0.3 + 0.7 * Math.max(this.level, this.lampsOn * 0.5);
     void (this.precip.rainLines.material.color.set('#bcd0e6').multiplyScalar(lit), this.precip.flakes.material.color.setScalar(lit));
     stepPrecipitation(this.precip, dt, t, this.camPos, this.street, this.storm, this.rain, this.snow, (x, z) => this.sheltered(x, z));
