@@ -89,11 +89,19 @@ export function stanceOf(act: Act, t: number, seated: boolean, s: Stance): Stanc
   void ((s.forearmRz = seated ? -0.16 : -0.04), (s.reach = s.drop = s.lean = s.turn = s.roll = s.headX = s.headY = s.headZ = s.tap = s.kick = s.look = s.lookX = s.browLift = s.browTilt = s.frown = 0));
   void ((s.lift = Math.sin(t * 2.1) * 0.01), (s.lid = 1), (s.mouthW = 1), (s.mouthH = 1));
   switch (act) {
-    case 'rest':
-      s.headY = Math.sin(t * 0.7) * 0.04;
-      s.headZ = Math.sin(t * 0.5 + 0.8) * 0.025;
-      s.browLift = 0.002;
+    case 'rest': {
+      const glance = Math.tanh(Math.sin(t * 0.83) * 4);
+      const breath = Math.sin(t * 2.1);
+      s.headY = Math.sin(t * 0.83 - 0.26) * (seated ? 0.09 : 0.17);
+      s.headX = breath * 0.018 + (seated ? 0.04 : 0);
+      s.headZ = Math.sin(t * 0.5 + 0.8) * 0.045;
+      s.lookX = glance * 0.006;
+      s.browLift = 0.003 + breath * 0.002;
+      s.roll = Math.sin(t * 0.78) * (seated ? 0.006 : 0.018);
+      s.forearmLx += breath * 0.04;
+      s.forearmRx += breath * 0.035;
       break;
+    }
     case 'up':
       s.armLx = s.armRx = -2.62;
       s.armLz = -0.26;
@@ -107,15 +115,16 @@ export function stanceOf(act: Act, t: number, seated: boolean, s: Stance): Stanc
       s.mouthH = 1.45;
       s.lift = 0;
       break;
-    case 'type':
+    case 'type': {
+      const burst = 0.6 + 0.4 * Math.sin(t * 3.2);
       s.armLx = -1.18 + Math.sin(t * 11) * 0.04;
       s.armRx = -1.18 + Math.sin(t * 11 + 1.6) * 0.04;
       s.armLz = -0.02;
       s.armRz = 0.02;
-      s.forearmLx = -0.66 + Math.sin(t * 22) * 0.14;
-      s.forearmRx = -0.66 + Math.sin(t * 22 + 1.9) * 0.14;
-      s.forearmLz = 0.34;
-      s.forearmRz = -0.34;
+      s.forearmLx = -0.66 + Math.sin(t * 22) * 0.16 * burst;
+      s.forearmRx = -0.66 + Math.sin(t * 23 + 1.9) * 0.16 * burst;
+      s.forearmLz = 0.34 + Math.sin(t * 4.2) * 0.065;
+      s.forearmRz = -0.34 + Math.sin(t * 5.1) * 0.065;
       s.reach = 0.38;
       s.lean = 0.06;
       s.headX = 0.05;
@@ -126,8 +135,9 @@ export function stanceOf(act: Act, t: number, seated: boolean, s: Stance): Stanc
       s.browTilt = 0.12;
       s.mouthW = 0.82;
       s.mouthH = 0.72;
-      s.lift = Math.abs(Math.sin(t * 11)) * 0.012;
+      s.lift = Math.sin(t * 2.1) * 0.006;
       break;
+    }
     case 'edit':
       s.armLx = -1.24 + Math.sin(t * 17) * 0.06;
       s.armRx = -1.24 + Math.sin(t * 17 + 1.8) * 0.06;
@@ -149,7 +159,7 @@ export function stanceOf(act: Act, t: number, seated: boolean, s: Stance): Stanc
       s.browTilt = 0.22;
       s.mouthW = 0.68;
       s.mouthH = 0.55;
-      s.lift = Math.abs(Math.sin(t * 17)) * 0.02;
+      s.lift = Math.sin(t * 2.6) * 0.008;
       break;
     case 'read': {
       const lineFrac = (t * 0.85) % 1;
