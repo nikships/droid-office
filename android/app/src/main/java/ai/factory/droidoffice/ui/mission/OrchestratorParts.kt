@@ -264,7 +264,7 @@ fun OrchestratorSheet(state: OrchestratorState, onDismiss: () -> Unit) {
                 Text(MissionControl.MODEL_CHANGE, style = MaterialTheme.typography.bodySmall, color = Palette.TextTertiary)
             }
             if (efforts.isNotEmpty()) EffortSlider(label = "Reasoning", options = efforts.map { EffortSliderOption(wire = it.wire, label = it.label) }, selectedWire = shownEffort, onSelect = { w -> if (s.effort != w) set(s.copy(effort = w)) }, tagFor = Tags.Orchestrator::effort, pinSelected = true) else if (knownEffort != null) Text(OrchestratorPick.effortNote(knownEffort), style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary, modifier = Modifier.tagged(Tags.Orchestrator.EFFORT_KNOWN))
-            SecondaryButton("Restart", { resetting = true }, Modifier.fillMaxWidth().tagged(Tags.Orchestrator.NEW_CONVERSATION), enabled = connected && state.agent != null, icon = OfficeIcons.Retry)
+            SecondaryButton("Restart", { resetting = true }, Modifier.fillMaxWidth().tagged(Tags.Orchestrator.NEW_CONVERSATION), enabled = connected && s.on && state.agent != null, icon = OfficeIcons.Retry)
         }
     }
     if (resetting) AlertDialog(
