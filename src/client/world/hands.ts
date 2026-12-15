@@ -4,6 +4,7 @@ import type { CarriedIssue } from '../../shared/protocol';
 import { OpenBook } from './book';
 import { HeldCard } from './card';
 import { REACH_TIME, emoteEnvelope, reachCurve } from './character';
+import { handMaterial, knitUV } from './character/hand-material';
 import { Muzzle, SPIN_AT, disposeGun, magnum, setCylinder } from './gun';
 import type { GunPose } from './gun-motion';
 import { Glove, gunHand, type HandShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
@@ -74,10 +75,10 @@ export class Hands {
   constructor(shirt: string, skin: string) {
     void ((this.shirt = shirt),
     (this.skinTone = skin),
-    (this.sleeve = toonUnique(shirt)),
+    (this.sleeve = handMaterial(shirt, 'fabric')),
     (this.skin = toonUnique(skin)),
-    (this.glove = toonUnique(GLOVE, 'paint')),
-    (this.cuffMat = toonUnique(CUFF, 'metal')),
+    (this.glove = handMaterial(GLOVE, 'rubber')),
+    (this.cuffMat = handMaterial(CUFF, 'metal')),
     (this.pinwheel = toonUnique('#ee6018')));
     this.glove.vertexColors = true;
     void (this.pinwheel.emissive.set('#5a2408'), (this.pinwheel.userData.outlineParameters = { visible: false }));
@@ -181,8 +182,9 @@ export class Hands {
   }
   private arm(side: 1 | -1): Arm {
     const group = new THREE.Group();
-    group.add(mesh(new THREE.CapsuleGeometry(0.058, 0.42, 6, 14).rotateX(Math.PI / 2), this.sleeve, 0, 0, 0.34));
-    group.add(mesh(new THREE.CylinderGeometry(0.049, 0.043, 0.025, 18).rotateX(Math.PI / 2), this.cuffMat, 0, 0, 0.074));
+    const sleeve = new THREE.CapsuleGeometry(0.058, 0.42, 6, 14).rotateX(Math.PI / 2);
+    group.add(mesh(knitUV(sleeve, 0.364, 0.602), this.sleeve, 0, 0, 0.34));
+    group.add(mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.025, 28).rotateX(Math.PI / 2), this.cuffMat, 0, 0, 0.07));
     const glove = new Glove(side, { glove: this.glove, steel: this.cuffMat, pinwheel: this.pinwheel });
     group.add(glove.group);
     const base = new THREE.Vector3(side * 0.25, -0.185, -0.44);

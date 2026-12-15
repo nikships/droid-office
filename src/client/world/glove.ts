@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { tint } from './character/crew-kit';
+import { knitUV } from './character/hand-material';
 import { glyphFlat } from './glyph3d';
 import { SPIN_AT } from './gun';
-import { beveledBox, toonUnique } from './toon';
 export type Bend = readonly [knuckle: number, middle: number];
 export type HandShape = { fingers: readonly [Bend, Bend, Bend, Bend]; spread: number; thumbIn: number; thumbBend: number; roll: number; thumbRoot?: readonly [number, number, number] };
 const shape = (fingers: HandShape['fingers'], spread: number, thumbIn: number, thumbBend: number, roll = 0, thumbRoot?: HandShape['thumbRoot']): HandShape =>
@@ -219,7 +217,11 @@ function palmGeometry(): THREE.BufferGeometry {
     colors.fill(0.55 + Math.max(0, v.y) * 0.6, i * 3, i * 3 + 3);
     void (v.multiplyScalar(f ** (-1 / Q)), pos.setXYZ(i, v.x * PALM.w, v.y * PALM.h * heel(v.z), v.z * PALM.l));
   }
-  return geo.computeVertexNormals(), geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  // Project across the palm so the weave doesn't pinch under the badge at the sphere pole.
+  const uv = geo.getAttribute('uv');
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 0.023, -pos.getZ(i) / 0.023);
+  return geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 function backY(x: number, z: number): number {
   const u = Math.abs(x / PALM.w);
@@ -245,40 +247,8 @@ function bone(r: number, length: number): THREE.BufferGeometry {
     const level = (0.7 + top * 1.35) * (1 - edge * 0.85);
     colors.fill(level, i * 3, i * 3 + 3);
   }
+  knitUV(geo, 2 * Math.PI * r, length + Math.PI * r);
   return geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-const guard = toonUnique('#ffffff', 'metal');
-guard.vertexColors = true;
-function handArmor(side: number): THREE.Mesh {
-  const pieces: THREE.BufferGeometry[] = [];
-  const band = (front: number, back: number, length: number, z: number, color: string) => {
-    const ring = new THREE.CylinderGeometry(back, front, length, 20).rotateX(Math.PI / 2);
-    pieces.push(tint(ring.scale(1, 0.78, 1).translate(0, 0, z), color));
-  };
-  band(0.034, 0.042, 0.03, 0.045, '#20283a');
-  band(0.04, 0.044, 0.008, 0.051, '#91a3bd');
-  band(0.044, 0.044, 0.007, 0.058, '#ff762b');
-  for (const f of FINGERS) {
-    const x = -side * f.x;
-    const z = f.z * 0.67;
-    const pad = beveledBox(f.r * 1.68, 0.01, 0.021, 0.004);
-    pad
-      .rotateX(-0.31)
-      .rotateZ(-x * 8)
-      .translate(x * 0.88, backY(x * 0.88, z), z);
-    pieces.push(tint(pad, '#71849e'));
-  }
-  for (const s of [-1, 1]) {
-    const rail = beveledBox(0.007, 0.006, 0.041, 0.003);
-    rail.rotateY(-s * 0.15).translate(s * 0.031, 0.017, 0.005);
-    pieces.push(tint(rail, '#263043'));
-    for (let i = 0; i < 3; ++i) {
-      const mark = new THREE.BoxGeometry(0.008, 0.002, 0.0025);
-      mark.rotateY(-s * 0.15).translate(s * (0.032 - i * 0.001), 0.0203, i * 0.006);
-      pieces.push(tint(mark, i === 0 ? '#ff762b' : '#adbed0'));
-    }
-  }
-  return new THREE.Mesh(mergeGeometries(pieces)!, guard);
 }
 type Finger = { joints: [THREE.Group, THREE.Group, THREE.Group]; fan: number };
 export type GloveMaterials = { glove: THREE.Material; steel: THREE.Material; pinwheel: THREE.Material };
@@ -295,7 +265,7 @@ export class Glove {
   ) {
     const s = side;
     const palm = new THREE.Mesh(palmGeometry(), m.glove);
-    this.group.add(palm, handArmor(side));
+    this.group.add(palm);
     const badge = new THREE.Mesh(badgeGeometry(0.042, 0.008), m.pinwheel);
     void ((badge.name = 'glove-pinwheel'), this.group.add(badge));
     const digit = (name: string, root: THREE.Vector3, bones: readonly number[], r: number, taper: number) => {

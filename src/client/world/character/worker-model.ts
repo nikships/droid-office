@@ -7,7 +7,6 @@ import { setTeamKitModel } from '../team-kit';
 import { mesh, roundedBox, toon, toonUnique } from '../toon';
 import { mergeWorkerPaint, type WorkerPart } from '../worker-parts';
 import { ledMaterial } from './crew-kit';
-import { fitTrim } from './trim';
 export const FADE_NEAR = 1.4;
 export const FADE_FAR = 6.4;
 export const LEVITATE_TIME = 3;
@@ -114,29 +113,31 @@ export function getWorkerMats(): Record<string, THREE.MeshToonMaterial> {
     DroidSteel: toon('#9aaec7'),
     DroidLight: noOutline(toonUnique('#f0f6ff')),
     DroidOrange: ledMaterial(),
-    DroidVisor: noOutline(toonUnique('#0a162b', 'paint')),
-    DroidRubber: toon('#121625'),
-    DroidEye: noOutline(toon('#ecf9ff', { emissive: '#aecded' })),
-    DroidPupil: noOutline(toonUnique('#060e22')),
+    DroidVisor: noOutline(toonUnique('#091c37', 'ceramic')),
+    DroidRubber: toon('#131c2a', { finish: 'rubber' }),
+    DroidEye: noOutline(toon('#ecf9ff', { emissive: '#a2c8ed', finish: 'ceramic' })),
+    DroidPupil: noOutline(toonUnique('#0b1932', 'ceramic')),
     DroidBlush: noOutline(toon('#ff859a', { emissive: '#ab3a53' })),
   };
   return workerMats;
 }
-function finishJoint(parts: WorkerPart[], signal: THREE.MeshToonMaterial): WorkerPart[] {
-  // The GLB interleaves opaque paint with independent skin and light channels.
-  const lit = parts.filter((part) => part.mat === signal);
-  const paint = parts.filter((part) => part.mat !== signal);
-  const order = (part: WorkerPart) => {
-    if (part.mat === 'skin' || part.mat.emissive.getHex()) return 2;
-    return part.mat.userData.outlineParameters ? 1 : 0;
-  };
-  const batches = mergeWorkerPaint(paint.sort((a, b) => order(a) - order(b)));
-  for (const batch of batches) {
-    if (batch.mat !== 'skin' && batch.mat.vertexColors && !batch.mat.userData.outlineParameters) withFinish(batch.mat, 'metal');
-  }
-  if (lit.length === 1) batches.push(lit[0]);
-  else if (lit.length) batches.push({ geo: mergeGeometries(lit.map((p) => p.geo))!, mat: signal });
+function finishJoint(parts: WorkerPart[]): WorkerPart[] {
+  // Batch the GLB's interleaved structural metals before assigning their shared finish.
+  const structural = (p: WorkerPart) => p.mat !== 'skin' && !p.mat.userData.outlineParameters && !p.mat.userData.remasterFinish;
+  const batches = mergeWorkerPaint(parts.sort((a, b) => Number(structural(b)) - Number(structural(a))));
+  for (const { mat } of batches) if (mat !== 'skin' && mat.vertexColors) withFinish(mat, 'metal');
   return batches;
+}
+// The exported face plates have flat cap normals even where the glass bows outward.
+// Tilt just the front cap normals, leaving the animated layers and bezel in place.
+function dome(geo: THREE.BufferGeometry, cx: number, cy: number, rx: number, ry: number) {
+  const { position, normal } = geo.attributes;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    if (normal.getZ(i) < 0.99) continue;
+    n.set((position.getX(i) - cx) / rx, (position.getY(i) - cy) / ry, 1).normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
 }
 export function setWorkerModel(scene: THREE.Object3D) {
   const mats = getWorkerMats();
@@ -147,8 +148,11 @@ export function setWorkerModel(scene: THREE.Object3D) {
   };
   const part = (m: THREE.Mesh, pivot?: THREE.Vector3, optic = false): WorkerPart => {
     const matName = (m.material as THREE.Material)?.name ?? '';
-    if (optic && matName === 'DroidLight') return { geo: centered(m.geometry, pivot), mat: mats.DroidEye };
-    return { geo: centered(m.geometry, pivot), mat: matName === 'DroidSkin' ? 'skin' : (mats[matName] ?? mats.DroidGraphite) };
+    const geo = centered(m.geometry, pivot);
+    if (optic && matName === 'DroidLight') return { geo, mat: mats.DroidEye };
+    if (matName === 'DroidVisor') dome(geo, 0, 0.128, 0.435, 0.38);
+    if (matName === 'DroidPupil') dome(geo, pivot === WORKER_PIVOTS.pupilL ? 0.005 : -0.005, -0.004, 0.092, 0.105);
+    return { geo, mat: matName === 'DroidSkin' ? 'skin' : (mats[matName] ?? mats.DroidGraphite) };
   };
   const next: Partial<WorkerModel> = { body: [], rotor: [], head: [], armL: [], armR: [], forearmL: [], forearmR: [], thighL: [], thighR: [], shinL: [], shinR: [], footL: [], footR: [], pupilL: [], pupilR: [] };
   scene.updateMatrixWorld(true);
@@ -226,8 +230,10 @@ export function setWorkerModel(scene: THREE.Object3D) {
   });
   if (next.skin && next.eyeL && next.eyeR && next.pupilL?.length && next.pupilR?.length && next.browL && next.browR && next.mouth && next.bulb) {
     const model = next as WorkerModel;
-    fitTrim(model, mats.DroidOrange);
-    for (const joint of ['body', 'rotor', 'head', 'armL', 'armR', 'forearmL', 'forearmR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'pupilL', 'pupilR'] as const) model[joint] = finishJoint(model[joint], mats.DroidOrange);
+    for (const eye of [model.eyeL, model.eyeR]) dome(eye, 0, 0, 0.105, 0.118);
+    for (const joint of ['body', 'rotor', 'head', 'armL', 'armR', 'forearmL', 'forearmR', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR', 'pupilL', 'pupilR'] as const) {
+      model[joint] = finishJoint(model[joint]);
+    }
     workerModel = model;
     for (const w of waitingWorkers) w.fillModel();
     waitingWorkers.clear();
