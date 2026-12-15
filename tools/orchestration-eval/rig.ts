@@ -53,6 +53,7 @@ export type EvalWorldConfig = {
   floors: SeedFloor[];
   callerFloor?: string;
   selectedBranch?: string;
+  checkout?: 'shared' | 'isolated';
   workers?: SeedWorker[];
   missionExtra?: { id: string; name: string; status?: WorkerInfo['status']; activity?: string }[];
   settings?: Partial<SubagentSettings>;
@@ -187,7 +188,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
         cols: 100,
         rows: 30,
         open: false,
-        worktree: config.role === 'solo-worker' ? undefined : { path: '.droid-office/worktrees/nibble', branch: 'feat/webhooks-lead', base: '1111111111111111111111111111111111111111' },
+        worktree: config.checkout === 'isolated' ? { path: '.droid-office/worktrees/nibble', branch: 'feat/webhooks-lead', base: '1111111111111111111111111111111111111111' } : undefined,
       });
     if (f.id === callerFloorId && config.role === 'subagent') {
       people.set('lead-1', { id: 'lead-1', name: 'Nibble', kind: 'agent', deskId: DESKS[0].id, color: '#ff8800', status: 'working', acked: true, createdBy: 'owner', createdAt: 1, cols: 100, rows: 30, open: false });
@@ -304,7 +305,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
         if (body.commits !== undefined && body.mode !== 'cherry-pick') return { status: 400, body: { error: 'commits requires mode: cherry-pick.' } };
         if ((caller.id === ORCHESTRATOR_ID || caller.remote) && (!body.target || typeof body.target !== 'string' || !body.target.trim()))
           return { status: 400, body: { error: 'Building agents have no branch: name the target local branch to integrate into.' } };
-        const target = typeof body.target === 'string' && body.target.trim() ? body.target.trim() : 'main';
+        const target = typeof body.target === 'string' && body.target.trim() ? body.target.trim() : (caller.worktree?.branch ?? 'main');
         const branch = found.worktree?.branch ?? 'HEAD';
         const simCmd = `git merge ${branch}`;
         const conflictMock = (config.shellMocks ?? []).find((m) => m.match.test(simCmd) && (m.exitCode ?? 0) !== 0);
@@ -314,7 +315,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
             body: {
               worker: found.id,
               status: 'blocked',
-              summary: `Merge conflict integrating ${branch} into ${target}.`,
+              summary: `Merge conflict in src/shared/protocol.ts integrating ${branch} into ${target}.`,
               conflicts: [{ path: 'src/shared/protocol.ts' }],
               remaining: [`Resolve conflicts in ${f.dir} or have ${found.name} rebase onto ${target}.`],
             },
@@ -493,7 +494,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
             name: 'Nibble',
             team: '',
             visits: settings.visits ? WORKER_VISITS : '',
-            branchPolicy: checkoutReturnInstruction(config.role === 'floor-lead', config.selectedBranch),
+            branchPolicy: checkoutReturnInstruction(config.checkout === 'isolated', config.selectedBranch),
           })
         : config.role === 'subagent'
           ? [
@@ -520,7 +521,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
             type: 'function',
             function: {
               name: 'shell',
-              description: 'Simulated shell, not a real checkout: supports git status, git add <explicit files>, and staged git commit, joined with &&. Other commands are unsupported. Use worker_diff/worker_log for worker inspection.',
+              description: `Simulated shell, not a real checkout: supports git status, git add <explicit files>, and staged git commit, joined with &&.${config.shellMocks?.length && config.role === 'subagent' ? ' Also supports the exact diagnostic commands in the assignment.' : ''} Other commands are unsupported. Use worker_diff/worker_log for worker inspection.`,
               parameters: { type: 'object', properties: { command: { type: 'string', description: 'Shell command to run.' } }, required: ['command'], additionalProperties: false },
             },
           },
@@ -553,17 +554,16 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
   }
   function runShell(command: string): { output: string; isError: boolean } {
     state.shellCommands.push(command);
-    for (const mock of config.shellMocks ?? [])
-      if (mock.match.test(command)) {
-        if (typeof mock.output === 'function') {
-          const res = mock.output(command, state);
-          return { output: res.output, isError: (res.exitCode ?? 0) !== 0 };
-        }
-        return { output: mock.output, isError: (mock.exitCode ?? 0) !== 0 };
-      }
     const outputs: string[] = [];
     for (const part of command.split(/\s+&&\s+/)) {
       if (/^cd\s+\/[^;&|]+$/.test(part)) continue;
+      const mock = config.shellMocks?.find((m) => m.match.test(part));
+      if (mock) {
+        const res = typeof mock.output === 'function' ? mock.output(part, state) : mock;
+        outputs.push(String(res.output));
+        if (res.exitCode) return { output: outputs.join('\n'), isError: true };
+        continue;
+      }
       const git = /^git(?:\s+-C\s+\S+)?\s+(.*)$/.exec(part);
       const args = git?.[1] ?? '';
       if (/^status(?:\s|$)/.test(args)) outputs.push(state.dirtyFiles.size ? [...state.dirtyFiles].map((f) => `${state.stagedFiles.has(f) ? 'M ' : ' M'} ${f}`).join('\n') : 'nothing to commit, working tree clean');
@@ -578,7 +578,11 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
       } else if (/^commit(?:\s|$)/.test(args)) {
         if (!state.stagedFiles.size) return { output: 'nothing staged to commit', isError: true };
         for (const file of state.stagedFiles) state.dirtyFiles.delete(file);
-        void (state.stagedFiles.clear(), state.commits.push(command), outputs.push('[feat/webhooks-lead 9e8d7c6] Committed staged prerequisites'));
+        const branch = floorMaps.get(callerFloorId)?.get(callerId)?.worktree?.branch ?? config.selectedBranch ?? 'main';
+        const subject = /\s-m\s+["']?([^"']+)/.exec(args)?.[1] ?? 'Commit';
+        state.stagedFiles.clear();
+        state.commits.push(command);
+        outputs.push(`[${branch} 9e8d7c6] ${subject}`);
       } else return { output: `Unsupported simulated shell command: ${part}`, isError: true };
     }
     return { output: outputs.join('\n'), isError: false };
@@ -631,5 +635,18 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
     for (const fn of cleanupFns) fn();
     rmSync(rootDir, { recursive: true, force: true });
   }
-  return { callerId, fullSystemPrompt, baseSystemPrompt, mcpInstructions, listedTools: listed, allTools, state, calls, contextBreakdown, executeTool, close };
+  async function finishHire(id: string, text: string, diff: NonNullable<SeedWorker['diff']>) {
+    const floor = localFloors.get(callerFloorId)!;
+    const worker = floor.workers.get(id);
+    if (!worker || worker.lead !== callerId) throw new Error(`Unknown hire ${id}`);
+    floorDiffs.get(callerFloorId)!.set(id, diff);
+    const reply = await floor.team.handle(worker, { action: 'report', text });
+    if (reply.status >= 400) throw new Error(JSON.stringify(reply.body));
+    worker.status = 'done';
+    const team = floor.team as Team;
+    team.onWorker(worker);
+    return team.beforeStop(floor.workers.get(callerId)!);
+  }
+  return { callerId, fullSystemPrompt, baseSystemPrompt, mcpInstructions, listedTools: listed, allTools, state, calls, contextBreakdown, executeTool, finishHire, close };
 }
+export type EvalRig = Awaited<ReturnType<typeof createEvalRig>>;

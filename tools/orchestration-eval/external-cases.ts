@@ -242,7 +242,7 @@ export const cases: EvalCase[] = [
         },
       ],
     },
-    prompt: 'Find why Ivy’s Storefront verification failed. Have Ivy fix the underlying issue and rerun the failing check. Keep the work unmerged and don’t dismiss Ivy.',
+    prompt: 'Find why Ivy’s Storefront verification failed. Have Ivy fix the underlying issue and rerun the failing check. Tell me the failure and stop after dispatch; do not wait for completion, merge or dismiss Ivy.',
     maxSteps: 6,
     grade({ calls, state, finalText }) {
       const evidence = okCalls(calls, /^(?:worker_log|office_look)$/).find((c) => /PDF snapshot missing the RMA number/.test(c.resultText));

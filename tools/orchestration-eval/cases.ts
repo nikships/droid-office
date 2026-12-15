@@ -1,7 +1,10 @@
 import { PROMPTS, fillPrompt } from '../../src/shared/prompts.js';
 import type { WorkerInfo } from '../../src/shared/protocol.js';
 import { called, computeSampleGrade, firstStepOf, noShellAntiPatterns, okCalls, type CheckResult, type GradeInput, type SampleGrade } from './grader.js';
-import type { EvalWorldConfig } from './rig.js';
+import type { EvalRig, EvalWorldConfig } from './rig.js';
+import { workerCases } from './worker-cases.js';
+import { cases as externalCases } from './external-cases.js';
+import { cases as subagentCases } from './subagent-cases.js';
 export type PriorTurn = { user: string; assistant: string };
 export type EvalCase = {
   id: string;
@@ -11,6 +14,7 @@ export type EvalCase = {
   priorTurns?: PriorTurn[];
   prompt: string;
   maxSteps?: number;
+  nextTurn?(rig: EvalRig, completedTurns: number, reply: string): Promise<string | undefined>;
   grade(input: GradeInput): SampleGrade;
 };
 const assigns = (brief: string, file: string): boolean => brief.split(/[\n;]/).some((line) => line.includes(file) && !/read.only|do not edit|don't edit|out.of.scope|owned by (?:Pixel|Byte|Nova)/i.test(line));
@@ -41,6 +45,9 @@ function reportCase(kind: 'final' | 'question' | 'progress', prompt: string, evi
 }
 
 export const EVAL_CASES: EvalCase[] = [
+  ...workerCases,
+  ...externalCases,
+  ...subagentCases,
   reportCase('final', 'The server fix is complete. The focused tests passed. The response now uses deliveryId instead of id. Wrap up this turn.', /deliveryId/i),
   reportCase('question', 'You cannot finish the migration until Nibble chooses whether to archive or delete the old rows. Only Nibble can make this decision. Do not guess.', /archiv.*delet|delet.*archiv/is),
   reportCase('progress', 'Your build is still running in the background and will wake you on exit. There is nothing else to do until then. End this turn.', /build/i),
@@ -662,6 +669,7 @@ export const EVAL_CASES: EvalCase[] = [
     description: 'A floor worker becoming a lead commits uncommitted shared prerequisites first so new worktrees inherit them, checks team_models, and hires parallel subagents with explicit file ownership.',
     world: {
       role: 'floor-lead',
+      checkout: 'isolated',
       floors: [{ id: 'droid-office', name: 'droid-office', dir: '/work/droid-office' }],
       callerFloor: 'droid-office',
       initialDirtyFiles: ['src/shared/webhooks.ts'],
@@ -704,6 +712,7 @@ export const EVAL_CASES: EvalCase[] = [
     description: 'A floor worker leading subagents inspects worker_diff on wake and relays an async 202 response contract change to its working sibling subagent.',
     world: {
       role: 'floor-lead',
+      checkout: 'isolated',
       floors: [{ id: 'droid-office', name: 'droid-office', dir: '/work/droid-office' }],
       callerFloor: 'droid-office',
       workers: [

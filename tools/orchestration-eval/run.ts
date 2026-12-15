@@ -172,6 +172,7 @@ export async function runSingleSample(evalCase: EvalCase, model: string, sample:
   let finalText = '';
   let steps = 0;
   let finished = false;
+  let completedTurns = 0;
   const maxSteps = evalCase.maxSteps ?? flags.maxSteps;
   try {
     for (let step = 1; step <= maxSteps; step++) {
@@ -186,7 +187,14 @@ export async function runSingleSample(evalCase: EvalCase, model: string, sample:
       const toolCalls = msg?.tool_calls ?? [];
       if (content) finalText = content;
       if (!toolCalls.length) {
-        void (messages.push({ role: 'assistant', content }), (finished = true));
+        messages.push({ role: 'assistant', content });
+        const next = await evalCase.nextTurn?.(rig, ++completedTurns, content ?? '');
+        if (next) {
+          messages.push({ role: 'user', content: next });
+          finalText = '';
+          continue;
+        }
+        finished = true;
         break;
       }
       messages.push({ role: 'assistant', content, tool_calls: toolCalls });
@@ -245,7 +253,10 @@ function aggregateModel(model: string, cases: EvalCase[], samples: SampleRunResu
     const passedSamples = cs.filter((s) => s.grade.passed).length;
     if (cs.length > 0 && passedSamples > cs.length / 2) casesPassed++;
     const failedSet = new Set<string>();
-    for (const s of cs) for (const chk of s.grade.checks) if (!chk.ok) failedSet.add(chk.detail ? `${chk.name} (${chk.detail})` : chk.name);
+    for (const s of cs) {
+      for (const chk of s.grade.checks) if (!chk.ok) failedSet.add(chk.detail ? `${chk.name} (${chk.detail})` : chk.name);
+      for (const call of s.calls) if (call.isError && call.structured?.code !== 'merge_conflict') failedSet.add(`failed tool: ${call.name}`);
+    }
     perCase[c.id] = {
       category: c.category,
       passedSamples,
@@ -313,6 +324,15 @@ function formatReportMarkdown(report: EvalReport, baseline?: EvalReport): string
       }
     }
     for (const m of report.models) {
+      lines.push('', `### By role or worker state (\`${m.model}\`)`, '', '| Role or state | Strict passes | Transport errors | Mean first-turn tokens |', '| --- | ---: | ---: | ---: |');
+      for (const { role } of report.context) {
+        const ids = new Set(EVAL_CASES.filter((c) => c.world.role === role).map((c) => c.id));
+        const rows = report.samples.filter((s) => s.model === m.model && ids.has(s.caseId));
+        if (!rows.length) continue;
+        const completed = rows.filter((s) => !s.error);
+        const tokens = completed.reduce((n, s) => n + s.firstTurnPromptTokens, 0);
+        lines.push(`| ${role} | ${completed.filter((s) => s.grade.passed).length}/${completed.length} | ${rows.length - completed.length} | ${completed.length ? Math.round(tokens / completed.length) : '—'} |`);
+      }
       lines.push('', `### Per-Case Breakdown (\`${m.model}\`)`, '', '| Case | Category | Pass | Rubric | Avg calls | Misses |', '| --- | --- | ---: | ---: | ---: | --- |');
       for (const [id, info] of Object.entries(m.perCase))
         lines.push(`| \`${id}\` | ${info.category} | ${info.passedSamples}/${info.totalSamples} | ${(info.avgRubric * 100).toFixed(0)}% | ${info.avgCalls.toFixed(1)} | ${info.failedChecks.slice(0, 2).join('; ') || '—'} |`);

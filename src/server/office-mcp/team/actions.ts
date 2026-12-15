@@ -112,7 +112,11 @@ export function registerHire(server: OfficeMcpServer, deps: OfficeMcpDeps): void
           ...(task ? { structured: true, ...(task.repo ? { repo: task.repo } : {}), from: task.baseBranch ?? args.from, branch: task.branch } : {}),
           worktree: args.worktree,
         }),
-        (body) => `Hired ${memberText(body.worker as TeamMember)}`,
+        (body) => {
+          const hired = `Hired ${memberText(body.worker as TeamMember)}`;
+          if (caller.building || !caller.settings.wakeLead) return hired;
+          return `${hired}\nWake the lead is on. When only waiting for workers, end your turn now instead of polling. Their reports will wake you to continue.`;
+        },
       );
     },
   );

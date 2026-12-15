@@ -4,13 +4,28 @@ Measures model-facing context footprint and scores real orchestration and active
 
 Each sample spins up an isolated `OfficeMcpServer` (`createOfficeMcp` / `remoteMcpListener`) over loopback HTTP. Models see this checkout's actual `instructions` and `tools/list` schemas. Zod validation, access checks, team messages/reviews/questions and inbox handling use real MCP code. Worker terminals/hiring and Git diff/merge backends are simulated; no worker processes or real Git merges run. The bounded shell simulator supports explicit `git status`, `git add <files>` and staged `git commit`; unsupported commands fail unless a case supplies an explicit mock.
 
-The behavioral suite covers all five roles. The solo worker chooses a base in a clean shared checkout with a non-default floor branch. Subagents must distinguish a final report, a blocking question and a background wait. Synthetic scenario fixtures are not evidence of real-product end-to-end behavior. Run artifacts include model conversations, tool results and the full checkout commit (with `-dirty` when modified).
+The suite has 45 scenarios, nine in each group. `solo-worker` and `floor-lead` are two states of the same regular worker, not separate identities. Both support `checkout: 'shared'` (default) and `checkout: 'isolated'`. The context table compares both on the same shared checkout. First-turn token counts also include the particular assignment, prior turns and tool schemas.
+
+| Group | Coverage |
+| --- | --- |
+| Orchestrator | Building status, worker and model selection, overlapping edits, cross-worker changes, review and integration |
+| Regular worker alone | Checkout choice, focused work, scoped commits, Visits, watching a peer, Whiteboard and owner authority |
+| Regular worker managing a team | Handoff, ownership, progress, blockers, review, dismissal, conflicts and the transition from solo work |
+| Subagent | Final, question and progress reporting, verification, scope, sibling coordination and owner authority |
+| External bot | Inbox inspection and acknowledgment, routing across floors, permissions, recovery, watching and coordination |
+
+`floor-lead-continuous` keeps one conversation, MCP connection and checkout. After a solo lookup the owner requests delegation. The simulated hire reports only after the lead yields; the real team report handler and `beforeStop` produce the next wake notice. The lead must verify the result, approve it and land it locally. The 16-step limit spans **all** turns. This deliberately tests delayed reports, not what happens when a worker finishes during a lead's turn.
+
+Synthetic scenarios are not real-product end-to-end proof. Run artifacts include conversations, tool results and the full checkout commit (with `-dirty` when modified). Check for transport errors before comparing runs: the per-role table separates them from model misses, while the top-line score conservatively counts every unfinished sample as a failure.
 
 ## Commands
 
 ```bash
-# Deterministic context/token footprint across all 5 office roles, solo-worker included (no model calls)
+# Deterministic context footprint across roles and worker states (no model calls)
 bun tools/orchestration-eval/run.ts --context
+
+# One continuous lifecycle (uses model credits)
+bun tools/orchestration-eval/run.ts --model gpt-6.2-sol --case floor-lead-continuous --samples 3
 
 # Paired context ablation on one checkout (provider/subscription costs may apply)
 bun tools/orchestration-eval/run.ts --model gpt-6.2-sol --samples 3 --out tools/orchestration-eval/runs/default
