@@ -63,8 +63,6 @@ export function buildRooftop(night: NightParts, floors: number): Rooftop {
   colliders.push({ minX: B.minX, maxX: B.maxX, minZ: B.minZ, maxZ: B.maxZ, bottom: -0.3, top: 0 });
   const curb = toon('#161616');
   const steel = toon('#8c8c8c');
-  const cove = bulb(night, '#ffad65');
-  cove.userData.outlineParameters = { visible: false };
   const glassMat = new THREE.MeshBasicMaterial({ color: '#c9d2da', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   const edges: [number, number, number, number][] = [
     [B.minX, B.maxX, B.minZ, FLOOR.minZ],
@@ -77,7 +75,6 @@ export function buildRooftop(night: NightParts, floors: number): Rooftop {
     const ez = (z0 + z1) / 2;
     const alongX = x1 - x0 > z1 - z0;
     statics.add(mesh(new THREE.BoxGeometry(x1 - x0, 0.45, z1 - z0), curb, ex, 0.225, ez));
-    statics.add(mesh(new THREE.BoxGeometry(x1 - x0 + 0.012, 0.032, z1 - z0 + 0.012), cove, ex, 0.38, ez));
     const len = alongX ? x1 - x0 : z1 - z0;
     const pane = mesh(new THREE.PlaneGeometry(len, 0.72), glassMat, ex, 0.81, ez);
     if (!alongX) pane.rotation.y = Math.PI / 2;

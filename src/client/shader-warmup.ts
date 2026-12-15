@@ -76,7 +76,7 @@ export function spellStandIns(): { world: THREE.Group; hands: THREE.Group } {
   finish.vertexColors = true;
   const detail = new THREE.BoxGeometry();
   detail.setAttribute('color', detail.getAttribute('normal').clone());
-  for (const root of [world, hands]) root.add(new THREE.Mesh(detail, finish));
+  world.add(new THREE.Mesh(detail, finish));
   const superMuzzle = new Muzzle();
   void (superMuzzle.fire(true), hands.add(new Wand().group, magnum(), new Muzzle().group, superMuzzle.group, pageLeaf(true)));
   for (const root of [world, hands])
@@ -152,7 +152,7 @@ export type ShaderCompiler = {
 };
 export type ShaderPass = { material: THREE.Material; pipeline: DrawPipeline };
 export type WarmOptions = {
-  renderer: ShaderCompiler;
+  renderer: ShaderCompiler & THREE.CubeCameraRenderer;
   outline(scene: THREE.Scene, camera: THREE.Camera): void;
   world: { scene: THREE.Scene; camera: THREE.Camera; wandLight: THREE.PointLight };
   hands: { scene: THREE.Scene; camera: THREE.Camera };
