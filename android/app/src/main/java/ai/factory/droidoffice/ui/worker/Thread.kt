@@ -351,6 +351,11 @@ private const val USER_LINES = 8
                     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("Newer messages were let go to make room for older ones.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center); QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp)) }
                 }
                 if (phase != null && showPhase) item(key = "live:status") { LiveStatusRow(phase.label, more = phase.more, operation = phase.kind == ThreadLive.PhaseKind.Operation, working = phase.kind == ThreadLive.PhaseKind.Working, since = phaseSince) }
+                if (!blocked) liveNow?.contextLabel()?.let { label ->
+                    item(key = "live:context") {
+                        Text(label, modifier = Modifier.padding(top = 4.dp).tagged(Tags.Worker.THREAD_CONTEXT), color = ThreadPalette.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 if (showAsk) item(key = ASK) {
                     Box(Modifier.padding(top = 12.dp)) {
                         if (menu == null) { NeedsTty(w.name, Asks.question(PendingAsk(w, null), state.entries), if (rawTty) onTty else null) } else {

@@ -1,4 +1,4 @@
-import { textSignature, threadLivePhase } from '../../../shared/thread-live';
+import { contextLabel, textSignature, threadLivePhase } from '../../../shared/thread-live';
 import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
 import { h } from '../dom';
 import { threadFileImageUrl } from '../file-preview';
@@ -40,6 +40,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const statusMore = phase?.more ?? 0;
     const statusSince = !headed ? liveView?.turnStartedAt : undefined;
     const holding = active && connected && current && liveView.status !== 'idle';
+    const context = holding && phase?.kind !== 'blocked' ? contextLabel(liveView.context, liveView.contextPercent) : undefined;
     const thinkingNow = holding && showStream && stream?.kind === 'thinking' ? stream : undefined;
     if (!holding) thoughts = [];
     if (thinkingNow) {
@@ -50,7 +51,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     for (const thought of thoughts) if (thought.since !== thinkingNow?.since) thought.done = true;
     thoughts = thoughts.filter((thought) => !thought.done || (thought.text.trim() && !landed(thought.text)));
     const settled = ctx.viewPrefs().thinking === 'hidden' ? [] : thoughts.filter((thought) => thought.done);
-    void ((streamNode.hidden = !showStream && !pendingTools.length && !showStatus && !settled.length), (streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream'));
+    void ((streamNode.hidden = !showStream && !pendingTools.length && !showStatus && !settled.length && !context), (streamNode.className = streamNode.hidden ? 'wt-stream' : 'wt-entry assistant text wt-stream'));
     if (streamNode.hidden) return;
     const shared = ctx.opts.sharedView;
     const prefs = ctx.viewPrefs();
@@ -68,6 +69,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
       showStream ? [stream?.kind, stream?.since] : undefined,
       shared ? pendingKeys : pendingTools.map((tool) => [tool.name, tool.output, tool.more]),
       showStatus ? [statusLabel, isRetry, statusSince, statusMore] : undefined,
+      context,
       thinkingHidden,
     ]);
     const textKey = showStream && stream ? stream.text : '';
@@ -151,6 +153,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
           ),
         );
       }
+      if (context) keepLive(`context:${context}`, () => h('div.wt-live-context', {}, context));
       if (existing) {
         const focus = document.activeElement;
         for (const node of existing.values()) node.remove();

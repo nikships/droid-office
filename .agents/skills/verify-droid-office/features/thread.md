@@ -29,6 +29,8 @@ Preconditions:
 - **Questions.** `--answer` answers each AskUser question through the pane's question card and **Answer questions** window with its first choice: `ask-NN-card.png`, `ask-NN-dialog-N.png` per question and review, `ask-NN-sent.png`, and `proof.asks`. The turn clock stops while the worker waits.
 - **Deliverables.** `--actions` opens the first created file's **Preview** (`action-preview.png`), then **Send to Whiteboard** (`action-whiteboard.png`, the new card open, and `proof.whiteboard.toasts`).
 - **Stop.** `--stop-after 10` presses the composer's Stop 10 s in; the turn settles to `Stopped after …` (or `Stopped`).
+- **Background wake.** `--interval 0.6 --prompt 'Start sleep 13 with fireAndForget: true. Immediately reply "started". Do not poll or wait. On exit notification reply "finished". No edits or network.'` Check `stream.phase` in `samples.jsonl`: the desk stays working through “Waiting for background work” until the follow-up reply. Check `stream.context` while busy and that the live overlay disappears at rest.
+- **Office team.** Give the lead a prompt to use `team_models` and `team_hire` for one local `claude-haiku-5-5` worker (`worktree: false`) with a short read-only job, review its report and `team_dismiss` it. Check `team` in `samples.jsonl` for the worker’s name and activity, then its disappearance. The driver sends the lead home; check that the lead dismissed its worker.
 - **Appearance and motion.** `--local '{"droid-office.companion-appearance":"{\"theme\":\"neo-tokyo\"}"}'` sets an artwork theme for the run; `--reduced-motion` emulates the OS setting.
 - **Another task or worker.** `--prompt "…"` gives the hire a different task; `--worker <id>` samples a worker that already exists (no hire, nothing sent home).
 

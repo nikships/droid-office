@@ -398,6 +398,7 @@ object Tags {
         const val THREAD_PROMPT = "worker.thread.prompt"
         const val THREAD_ACTIVITY = "worker.thread.activity"
         const val LIVE_LINE = "worker.live_line"
+        const val THREAD_CONTEXT = "worker.thread.context"
         const val THREAD_LIST = "worker.thread.list"
         const val THREAD_STATE = "worker.thread.state"
         const val THREAD_RETRY = "worker.thread.retry"
