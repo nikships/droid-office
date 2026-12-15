@@ -52,6 +52,7 @@ export type EvalWorldConfig = {
   role: EvalRole;
   floors: SeedFloor[];
   callerFloor?: string;
+  selectedBranch?: string;
   workers?: SeedWorker[];
   missionExtra?: { id: string; name: string; status?: WorkerInfo['status']; activity?: string }[];
   settings?: Partial<SubagentSettings>;
@@ -106,7 +107,7 @@ const DEFAULT_CATALOGUE: DroidModelCatalogue = {
     { id: 'custom:droidproxy:grok-4.7', displayName: 'DroidProxy: Grok 4.7', provider: 'xai', custom: true },
   ],
 };
-export async function createEvalRig(config: EvalWorldConfig) {
+export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) {
   for (const worker of config.workers ?? []) if (!config.floors.some((f) => f.id === worker.floor)) throw new Error(`Unknown seed floor ${worker.floor}`);
   const rootDir = mkdtempSync(path.join(os.tmpdir(), 'office-eval-'));
   const now = Date.parse('2026-11-11T12:00:00Z');
@@ -156,7 +157,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
   if (config.role === 'orchestrator') callerId = ORCHESTRATOR_ID;
   else if (config.role === 'external-bot') callerId = remoteBot.worker.id;
   else if (isFloorWorker) callerId = 'lead-1';
-  const files: Record<string, string> = { ...Object.fromEntries(config.floors.map((f) => [path.join(f.dir, '.droid-office/floor-branch.json'), JSON.stringify({ branch: 'main' })])), ...config.files };
+  const files: Record<string, string> = { ...Object.fromEntries(config.floors.map((f) => [path.join(f.dir, '.droid-office/floor-branch.json'), JSON.stringify({ branch: config.selectedBranch ?? 'main' })])), ...config.files };
   const floorMaps = new Map<string, Map<string, WorkerInfo>>();
   const floorTails = new Map<string, Map<string, string>>();
   const floorScreens = new Map<string, Map<string, string[]>>();
@@ -186,7 +187,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
         cols: 100,
         rows: 30,
         open: false,
-        worktree: { path: '.droid-office/worktrees/nibble', branch: 'feat/webhooks-lead', base: '1111111111111111111111111111111111111111' },
+        worktree: config.role === 'solo-worker' ? undefined : { path: '.droid-office/worktrees/nibble', branch: 'feat/webhooks-lead', base: '1111111111111111111111111111111111111111' },
       });
     if (f.id === callerFloorId && config.role === 'subagent') {
       people.set('lead-1', { id: 'lead-1', name: 'Nibble', kind: 'agent', deskId: DESKS[0].id, color: '#ff8800', status: 'working', acked: true, createdBy: 'owner', createdAt: 1, cols: 100, rows: 30, open: false });
@@ -482,12 +483,18 @@ export async function createEvalRig(config: EvalWorldConfig) {
       : { Authorization: `Bearer tok-${callerId}`, [OFFICE_MCP_WORKER_HEADER]: callerId };
   await client.connect(new StreamableHTTPClientTransport(url, { ...(config.role === 'external-bot' ? { fetch: proxyFetch } : {}), requestInit: { headers } }));
   const listed = (await client.listTools()).tools;
-  const mcpInstructions = client.getInstructions() ?? '';
-  const baseSystemPrompt =
-    config.role === 'orchestrator'
+  const mcpInstructions = toolsOnly ? '' : (client.getInstructions() ?? '');
+  const baseSystemPrompt = toolsOnly
+    ? ''
+    : config.role === 'orchestrator'
       ? officePrompt(undefined, 'orchestrator.system', { name: 'Orchestrator', folder: '/tmp/droid-office/orchestrator' })
       : isFloorWorker
-        ? officePrompt(undefined, 'worker.system', { name: 'Nibble', branchPolicy: checkoutReturnInstruction(false), team: '', visits: settings.visits ? WORKER_VISITS : '' })
+        ? officePrompt(undefined, 'worker.system', {
+            name: 'Nibble',
+            team: '',
+            visits: settings.visits ? WORKER_VISITS : '',
+            branchPolicy: checkoutReturnInstruction(config.role === 'floor-lead', config.selectedBranch),
+          })
         : config.role === 'subagent'
           ? [
               officePrompt(undefined, 'worker.system', { name: 'Pixel', branchPolicy: checkoutReturnInstruction(true), team: WORKER_TEAM_SUBAGENT, visits: '' }),
@@ -495,7 +502,7 @@ export async function createEvalRig(config: EvalWorldConfig) {
                 name: 'Pixel',
                 lead: 'Nibble',
                 where: 'You work in your own git worktree on branch office/pixel.',
-                text: 'Implement the assigned task and report back.',
+                text: 'Work on the assignment below.',
                 fence: '```',
                 pullName: 'pull request',
                 PullName: 'Pull request',

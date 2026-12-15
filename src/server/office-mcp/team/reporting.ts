@@ -143,7 +143,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
         text: text.describe('Results, checks, contract changes, remaining work and links, or the blocking question.'),
         question: z.boolean().optional().describe('True for a blocking question to your lead; omit or false for a report.'),
         options: z.array(z.string().trim().min(1).max(200)).min(2).max(9).optional().describe('Questions only: ordered choices.'),
-        progress: z.boolean().optional().describe('True only when ending your turn while a background job you started will wake you on exit; omit on final reports and questions.'),
+        progress: z.boolean().optional().describe('Set true when a pending background job will wake you. A partial result alone does not mark you as waiting. Omit on final reports and questions.'),
         pushedSha: z
           .string()
           .regex(/^[0-9a-f]{40,64}$/)

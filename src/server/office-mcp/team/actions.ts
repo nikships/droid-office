@@ -19,7 +19,7 @@ export function registerIntegration(server: OfficeMcpServer, deps: OfficeMcpDeps
   server.tool(
     {
       name: 'team_merge',
-      description: 'Integrate committed changes from a worker worktree into a local target branch. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution.',
+      description: 'Integrate committed work into a local branch only when authorized, after worker_diff and team_review approval. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
@@ -54,7 +54,7 @@ export function registerHire(server: OfficeMcpServer, deps: OfficeMcpDeps): void
   server.tool(
     {
       name: 'team_hire',
-      description: 'Hire a subagent. A worktree starts from a commit, not the caller’s pending edits. Leave conversation compaction to the Droid CLI harness.',
+      description: 'Hire a subagent. First check team_models for owner preferences, availability, capabilities and cost. A worktree starts from a commit, not pending edits. Leave compaction to the Droid CLI harness.',
       inputSchema: z.strictObject({
         title: z.string().trim().min(1).max(80).optional().describe('Short task title (use with top-level brief; omit when passing task).'),
         brief: text.optional().describe('Task instructions when not using a structured ticket.'),

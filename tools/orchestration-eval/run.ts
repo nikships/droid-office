@@ -5,7 +5,20 @@ import path from 'node:path';
 import { EVAL_CASES, type EvalCase } from './cases.js';
 import type { SampleGrade } from './grader.js';
 import { createEvalRig, type ContextBreakdown, type EvalRole, type OpenAiToolDef, type RecordedCall } from './rig.js';
-type CliFlags = { contextOnly: boolean; models: string[]; samples: number; concurrency: number; maxSteps: number; effort: string; baseUrl: string; apiKey: string; caseFilter?: Set<string>; outDir?: string; compareFile?: string };
+type CliFlags = {
+  contextOnly: boolean;
+  toolsOnly: boolean;
+  models: string[];
+  samples: number;
+  concurrency: number;
+  maxSteps: number;
+  effort: string;
+  baseUrl: string;
+  apiKey: string;
+  caseFilter?: Set<string>;
+  outDir?: string;
+  compareFile?: string;
+};
 type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; tool_call_id?: string };
 type SampleRunResult = {
   caseId: string;
@@ -39,10 +52,11 @@ type ModelAggregate = {
   avgFirstTurnPromptTokens: number;
   perCase: Record<string, { category: string; passedSamples: number; totalSamples: number; avgRubric: number; avgCalls: number; failedChecks: string[] }>;
 };
-type EvalReport = { commit: string; createdAt: string; effort: string; samplesPerCase: number; context: ContextBreakdown[]; models: ModelAggregate[]; samples: SampleRunResult[] };
+type EvalReport = { commit: string; createdAt: string; toolsOnly: boolean; effort: string; samplesPerCase: number; context: ContextBreakdown[]; models: ModelAggregate[]; samples: SampleRunResult[] };
 export function parseFlags(argv: string[]): CliFlags {
   const flags: CliFlags = {
     contextOnly: false,
+    toolsOnly: false,
     models: ['custom:droidproxy:gpt-6.1-sol'],
     samples: 2,
     concurrency: 6,
@@ -55,6 +69,7 @@ export function parseFlags(argv: string[]): CliFlags {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--context') flags.contextOnly = true;
+    else if (arg === '--tools-only') flags.toolsOnly = true;
     else if (arg === '--model' && argv[i + 1])
       explicitModels.push(
         ...argv[++i]
@@ -93,15 +108,18 @@ function currentCommit(): string {
     return 'unknown';
   }
 }
-async function measureAllContexts(): Promise<ContextBreakdown[]> {
+async function measureAllContexts(toolsOnly: boolean): Promise<ContextBreakdown[]> {
   const roles: EvalRole[] = ['orchestrator', 'external-bot', 'floor-lead', 'solo-worker', 'subagent'];
   const results: ContextBreakdown[] = [];
   for (const role of roles) {
-    const rig = await createEvalRig({
-      role,
-      floors: [{ id: 'droid-office', name: 'droid-office', dir: '/work/droid-office' }],
-      workers: role === 'floor-lead' ? [{ id: 'sub-seed', name: 'Pixel', floor: 'droid-office', lead: 'caller' }] : [],
-    });
+    const rig = await createEvalRig(
+      {
+        role,
+        floors: [{ id: 'droid-office', name: 'droid-office', dir: '/work/droid-office' }],
+        workers: role === 'floor-lead' ? [{ id: 'sub-seed', name: 'Pixel', floor: 'droid-office', lead: 'caller' }] : [],
+      },
+      toolsOnly,
+    );
     try {
       results.push(rig.contextBreakdown());
     } finally {
@@ -143,8 +161,8 @@ async function callChatCompletion(opts: { baseUrl: string; apiKey: string; model
 }
 export async function runSingleSample(evalCase: EvalCase, model: string, sample: number, flags: CliFlags): Promise<SampleRunResult> {
   const started = Date.now();
-  const rig = await createEvalRig(evalCase.world);
-  const messages: ChatMessage[] = [{ role: 'system', content: rig.fullSystemPrompt }];
+  const rig = await createEvalRig(evalCase.world, flags.toolsOnly);
+  const messages: ChatMessage[] = rig.fullSystemPrompt ? [{ role: 'system', content: rig.fullSystemPrompt }] : [];
   for (const turn of evalCase.priorTurns ?? []) void (messages.push({ role: 'user', content: turn.user }), messages.push({ role: 'assistant', content: turn.assistant }));
   messages.push({ role: 'user', content: evalCase.prompt });
   let promptTokens = 0;
@@ -264,7 +282,7 @@ function formatContextTable(contexts: ContextBreakdown[]): string {
   return lines.join('\n');
 }
 function formatReportMarkdown(report: EvalReport, baseline?: EvalReport): string {
-  const lines: string[] = [`# Orchestration & Office MCP Eval (${report.commit})`, '', '## Context Footprint', '', formatContextTable(report.context)];
+  const lines: string[] = [`# Orchestration & Office MCP Eval (${report.commit}${report.toolsOnly ? ', tools only' : ''})`, '', '## Context Footprint', '', formatContextTable(report.context)];
   if (baseline) {
     lines.push('', '### Context Delta vs Baseline', '', '| Role | Baseline chars (~tokens) | Current chars (~tokens) | Change |', '| --- | ---: | ---: | ---: |');
     for (const cur of report.context) {
@@ -304,10 +322,10 @@ function formatReportMarkdown(report: EvalReport, baseline?: EvalReport): string
 }
 async function main() {
   const flags = parseFlags(process.argv.slice(2));
-  const context = await measureAllContexts();
+  const context = await measureAllContexts(flags.toolsOnly);
   const baseline = flags.compareFile ? (JSON.parse(readFileSync(flags.compareFile, 'utf8')) as EvalReport) : undefined;
   if (flags.contextOnly) {
-    const report: EvalReport = { commit: currentCommit(), createdAt: new Date().toISOString(), effort: flags.effort, samplesPerCase: 0, context, models: [], samples: [] };
+    const report: EvalReport = { commit: currentCommit(), createdAt: new Date().toISOString(), toolsOnly: flags.toolsOnly, effort: flags.effort, samplesPerCase: 0, context, models: [], samples: [] };
     console.log(formatReportMarkdown(report, baseline));
     if (flags.outDir) void (mkdirSync(flags.outDir, { recursive: true }), writeFileSync(path.join(flags.outDir, 'context.json'), JSON.stringify(report, null, 2)));
     return;
@@ -335,7 +353,7 @@ async function main() {
   });
   await Promise.all(workers);
   const models = flags.models.map((m) => aggregateModel(m, cases, results));
-  const report: EvalReport = { commit: currentCommit(), createdAt: new Date().toISOString(), effort: flags.effort, samplesPerCase: flags.samples, context, models, samples: results };
+  const report: EvalReport = { commit: currentCommit(), createdAt: new Date().toISOString(), toolsOnly: flags.toolsOnly, effort: flags.effort, samplesPerCase: flags.samples, context, models, samples: results };
   const md = formatReportMarkdown(report, baseline);
   console.log(md);
   if (flags.outDir) void (mkdirSync(flags.outDir, { recursive: true }), writeFileSync(path.join(flags.outDir, 'report.json'), JSON.stringify(report, null, 2)), writeFileSync(path.join(flags.outDir, 'summary.md'), `${md}\n`));
