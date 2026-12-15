@@ -4,6 +4,7 @@ import { casualtyMarkers } from './world/casualties';
 import { toonifyProp } from './world/factory-props';
 import { BloodSpray, Muzzle, Puff, magnum } from './world/gun';
 import { allocateAtlas } from './world/remaster';
+import { bakeRoomLight } from './world/sky/room-light';
 import { toonUnique } from './world/toon';
 import { surfaceFinish } from './world/surface';
 import { teamKitStandIn } from './world/team-kit';
@@ -71,6 +72,11 @@ export function spellStandIns(): { world: THREE.Group; hands: THREE.Group } {
   void (world.add(new SpellImpact(at, new THREE.Vector3(0, 1, 0), true, true).group), world.add(new TipTrail().points), world.add(new Puff(at, new THREE.Vector3(0, 1, 0)).group));
   void (world.add(new BloodSpray(at, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)).group), world.add(casualtyMarkers()));
   world.add(smokeWisp(), pageLeaf(false), pageLeaf(true), cord(), teamKitStandIn(dotTexture()));
+  const finish = toonUnique('#ffffff', 'paint');
+  finish.vertexColors = true;
+  const detail = new THREE.BoxGeometry();
+  detail.setAttribute('color', detail.getAttribute('normal').clone());
+  for (const root of [world, hands]) root.add(new THREE.Mesh(detail, finish));
   const superMuzzle = new Muzzle();
   void (superMuzzle.fire(true), hands.add(new Wand().group, magnum(), new Muzzle().group, superMuzzle.group, pageLeaf(true)));
   for (const root of [world, hands])
@@ -196,6 +202,7 @@ export async function warmOfficeShaders(opts: WarmOptions): Promise<void> {
   const handsLight = new THREE.PointLight('#ffffff', 0, 1, 2);
   void ((handsLight.name = 'shader-warmup-light'), (handsLight.visible = false));
   try {
+    bakeRoomLight(renderer, world.scene);
     void ((stand = spellStandIns()), retained.push(stand.world, stand.hands));
     for (const src of opts.extras ?? []) {
       const raw = src.clone(true);

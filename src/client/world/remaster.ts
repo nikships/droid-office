@@ -360,8 +360,8 @@ export class Remaster {
     const on = s.enabled;
     const u = remasterUniforms;
     void ((u.glow.value = on ? s.screenGlow : 1), (u.emissive.value = on ? s.emissive : 1), (u.screens.value = on ? s.screenLight : 1), (u.fill.value = on ? s.officeFill : 1), (u.lamps.value = on ? s.lampLight : 1));
-    void ((u.gi.value = on && s.gi ? s.giIntensity : 0), (u.giOnly.value = on && s.gi && s.debug === 'gi' ? 1 : 0), (surfaceUniforms.rmSurface.value = on && s.toonRamp !== 'classic' ? 1 : 0));
-    void ((surfaceUniforms.rmContact.value = on ? 1 : 0), this.gi.configure(on && s.gi, s.giSpacing, s.giBounces), this.hdr.set(on && s.hdr));
+    void ((u.gi.value = on && s.gi ? s.giIntensity : 0), (u.giOnly.value = on && s.gi && s.debug === 'gi' ? 1 : 0), (surfaceUniforms.rmSurface.value = 1));
+    void ((surfaceUniforms.rmContact.value = 1), this.gi.configure(on && s.gi, s.giSpacing, s.giBounces), this.hdr.set(on && s.hdr));
     const ramp = on ? s.toonRamp : 'classic';
     if (ramp !== this.ramp) void ((this.ramp = ramp), setToonRamp(ramp));
     void ((this.renderer.toneMapping = on ? THREE_TONE[s.toneMap] : THREE.NoToneMapping), (this.renderer.toneMappingExposure = on ? s.exposure : 1));
