@@ -42,6 +42,7 @@ import { buildCeiling, buildExitStairs, buildWalls, doorFrame, exitDoor, exitPlu
 import { buildBalcony, buildBalconyPosts } from './office/balcony';
 import { BEANBAG_BOX, buildBeanbag, buildDesk, buildLoungeAndCompute, buildWallBoards } from './office/furniture';
 import { buildBossDesk, buildLoft, buildLoftStairs } from './office/loft';
+import { cladding, terrazzo } from './office/finishes';
 export type { Collider, DeskView, InteractKind, Interactable, MissionMounts, Office } from './office/types';
 export { buildBossDesk, buildExitStairs, buildLoftStairs };
 export function buildOffice(): Office {
@@ -53,14 +54,15 @@ export function buildOffice(): Office {
   const looks = createLooks();
   const floorTex = floorTexture();
   looks.slabs.push(floorTex);
-  const floorMaterial = new THREE.MeshToonMaterial({ map: floorTex, gradientMap: (toon('#fff') as THREE.MeshToonMaterial).gradientMap });
+  const floorMaterial = terrazzo(floorTex);
   floorMaterial.userData.floorContact = true;
   const stack = buildStack(colliders, floorMaterial);
   void (stack.set({ index: 0, count: 1 }), group.add(stack.group), interactables.push(...stack.interactables), fixture('west', LADDER.z + 0.6, WALL_HEIGHT / 2, LADDER.width + 2.4, WALL_HEIGHT));
   const night: NightParts = { bulbs: [], halos: [], lamps: [], windows: [], street: STREET_Y, clouds: toonUnique('#ffffff') };
   group.add(workCells(night));
   const openings = [...WINDOWS, EXIT_DOOR, BALCONY_DOOR];
-  buildWalls(group, colliders, openings, looks);
+  const walls = { wall: cladding(looks.wall), trim: looks.trim };
+  buildWalls(group, colliders, openings, walls);
   const frames = new THREE.Group();
   for (const o of WINDOWS) void (frames.add(windowIn(o)), fixture(o.wall, o.u, (o.y0 + o.y1) / 2 - 0.03, o.width + 0.2, o.y1 - o.y0 + 0.12));
   group.add(mergeByMaterial(frames));
@@ -75,7 +77,7 @@ export function buildOffice(): Office {
   void (buildBalconyPosts(balconyPosts, groundColliders), ground.add(mergeByMaterial(balconyPosts)), fixture(EXIT_DOOR.wall, EXIT_DOOR.u, (EXIT_DOOR.y1 + 0.7) / 2, EXIT_DOOR.width + 0.3, EXIT_DOOR.y1 + 0.7));
   void (buildGarage(ground, groundColliders), buildStreet(ground, groundColliders, night, group), group.add(ground), colliders.push(...groundColliders));
   const groundBase = groundColliders.map((c) => ({ c, top: c.top, bottom: c.bottom ?? 0 }));
-  const plug = exitPlug(looks);
+  const plug = exitPlug(walls);
   group.add(plug.group);
   const tower = buildTower(colliders, night);
   group.add(tower.group);
@@ -257,7 +259,7 @@ function buildGlassRoom(group: THREE.Group, colliders: Collider[], doors: Door[]
   const R = GLASS_ROOM;
   const H = R.height;
   const T = 0.1;
-  const frameMat = toon('#727272');
+  const frameMat = toon('#25333e', { finish: 'metal' });
   const walls = new THREE.Group();
   const bar = (w: number, h: number, d: number, x: number, y: number, z: number) => walls.add(mesh(box(w, h, d), frameMat, x, y, z));
   const run = (axis: 'x' | 'z', a: number, b: number, at: number, pane = 2.2) => {
@@ -284,15 +286,16 @@ function buildGlassRoom(group: THREE.Group, colliders: Collider[], doors: Door[]
   group.add(mergeByMaterial(walls));
   const dx = (R.door.x0 + R.door.x1) / 2;
   const half = (R.door.x1 - R.door.x0) / 2;
-  const alu = toon('#727272');
+  const alu = toon('#bfa385', { finish: 'metal' });
   const leaves: [THREE.Group, number][] = [];
   for (const side of [-1, 1]) {
-    const leaf = new THREE.Group();
+    const parts = new THREE.Group();
     const h = 2.25;
-    for (const y of [0.04, h - 0.04]) leaf.add(mesh(box(half, 0.07, 0.04), alu, 0, y, 0));
-    for (const x of [-half / 2 + 0.03, half / 2 - 0.03]) leaf.add(mesh(box(0.06, h, 0.04), alu, x, h / 2, 0));
+    for (const y of [0.04, h - 0.04]) parts.add(mesh(box(half, 0.07, 0.04), alu, 0, y, 0));
+    for (const x of [-half / 2 + 0.03, half / 2 - 0.03]) parts.add(mesh(box(0.06, h, 0.04), alu, x, h / 2, 0));
     const pane = glassPane(half - 0.12, h - 0.14);
-    void ((pane.position.y = h / 2), leaf.add(pane), leaf.add(mesh(box(0.03, 0.4, 0.07), toon(PALETTE.brushed), -side * (half / 2 - 0.1), 1.05, 0)));
+    void ((pane.position.y = h / 2), parts.add(pane), parts.add(mesh(box(0.03, 0.4, 0.07), toon(PALETTE.brushed), -side * (half / 2 - 0.1), 1.05, 0)));
+    const leaf = mergeByMaterial(parts);
     const x0 = dx + (side * half) / 2;
     void (leaf.position.set(x0, 0, R.minZ - T / 2 - 0.04), (leaf.userData.dynamicSubtree = true), group.add(leaf), leaves.push([leaf, x0]));
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { FLOOR } from '../../shared/layout';
+import { FLOOR, WALL_HEIGHT } from '../../shared/layout';
+import { CELLS, STRIP } from './office/cells';
 // Normal-incidence reflectance and perceptual roughness. All finishes share one shader.
 const SURFACE_FINISHES = {
   paint: [0.04, 0.58],
@@ -22,6 +23,10 @@ export const SURFACE_VERTEX = /* glsl */ `
 // Keep the ray unnormalized across large triangles (the entire floor can be two).
 vRmSurface = cameraPosition - vSkyWorld;
 `;
+const [firstCell, , , lastCell] = CELLS;
+const cellCenter = new THREE.Vector2(firstCell.x + lastCell.x, firstCell.z + lastCell.z).multiplyScalar(0.5);
+const cellOffset = new THREE.Vector2(lastCell.x, lastCell.z).sub(cellCenter);
+const vec2 = (v: THREE.Vector2) => `vec2( ${v.x.toFixed(2)}, ${v.y.toFixed(2)} )`;
 export const SURFACE_LIGHT = /* glsl */ `
 if ( rmSurface > 0.0 && skyIndoor > 0.0 && rmGIOnly < 0.5 ) {
   vec3 V = normalize( vRmSurface );
@@ -35,18 +40,19 @@ if ( rmSurface > 0.0 && skyIndoor > 0.0 && rmGIOnly < 0.5 ) {
   vec3 fresnel = mix( f0, max( f0, vec3( gloss ) ), grazing );
   // A cool horizon and a broad warm key, softened by the microfacet distribution.
   vec3 env = mix( vec3( 0.17, 0.19, 0.24 ), vec3( 0.74, 0.83, 1.0 ), smoothstep( -0.36, 0.45, R.y ) );
+  env *= mix( 1.0, 0.32, ( 1.0 - metal ) * edge );
   float a = rough * rough;
   float d = 1.0 - max( dot( R, normalize( vec3( -0.6, 0.75, 0.36 ) ) ), 0.0 );
   float lobe = a / ( a + d );
   env += vec3( 1.0, 0.84, 0.65 ) * lobe * lobe * gloss * 2.8;
   // Project the reflected ray onto the paired strips above the four work cells.
-  if ( R.y > 0.05 && vSkyWorld.y < 4.0 && rough < 0.7 ) {
-    float t = ( 4.0 - vSkyWorld.y ) / R.y;
+  if ( R.y > 0.05 && vSkyWorld.y < ${STRIP.y.toFixed(2)} && rough < 0.7 ) {
+    float t = ( ${STRIP.y.toFixed(2)} - vSkyWorld.y ) / R.y;
     vec2 hit = vSkyWorld.xz + R.xz * t;
-    vec2 cell = abs( hit - vec2( -6.0, 0.0 ) ) - vec2( 4.5, 4.0 );
-    vec2 dist = abs( vec2( cell.x, abs( cell.y ) - 0.9 ) );
+    vec2 cell = abs( hit - ${vec2(cellCenter)} ) - ${vec2(cellOffset)};
+    vec2 dist = abs( vec2( cell.x, abs( cell.y ) - ${STRIP.offset.toFixed(2)} ) );
     float blur = 0.06 + a * t * 0.65;
-    vec2 band = 1.0 - smoothstep( vec2( 1.74, 0.0 ), vec2( 1.8, 0.08 ) + blur, dist );
+    vec2 band = 1.0 - smoothstep( vec2( ${(STRIP.length / 2 - 0.06).toFixed(2)}, 0.0 ), vec2( ${(STRIP.length / 2).toFixed(2)}, 0.08 ) + blur, dist );
     env += vec3( 1.0, 0.82, 0.61 ) * band.x * band.y * ( 6.0 * gloss / ( 1.0 + blur * blur ) ) * smoothstep( 0.05, 0.3, R.y );
   }
   vec3 sheen = material.diffuseColor * ( smoothstep( 0.8, 0.96, rough ) * edge * edge * 1.8 );
@@ -55,6 +61,11 @@ if ( rmSurface > 0.0 && skyIndoor > 0.0 && rmGIOnly < 0.5 ) {
 }
 `;
 export const WALL_CONTACT = /* glsl */ `
+if ( skyIndoor > 0.0 && rmGIOnly < 0.5 ) {
+  float rmCoveDistance = abs( vSkyWorld.y - ${(WALL_HEIGHT - 0.35).toFixed(3)} );
+  vec3 rmCove = skyOffice * vec3( 1.0, 0.61, 0.29 ) * ( 2.8 / ( 0.22 + rmCoveDistance * 4.0 ) );
+  reflectedLight.indirectDiffuse += rmCove * material.diffuseColor * rmFill * skyIndoor;
+}
 if ( rmContact > 0.0 && skyOn > 0.0 ) {
   float rmWallX = min( abs( vSkyWorld.x - ${FLOOR.minX.toFixed(3)} ), abs( vSkyWorld.x - ${FLOOR.maxX.toFixed(3)} ) );
   float rmWallZ = min( abs( vSkyWorld.z - ${FLOOR.minZ.toFixed(3)} ), abs( vSkyWorld.z - ${FLOOR.maxZ.toFixed(3)} ) );
@@ -68,8 +79,9 @@ if ( rmContact > 0.0 && skyOn > 0.0 ) {
     ( vSkyWorld.x - ${FLOOR.minX.toFixed(3)} ) / ${(FLOOR.maxX - FLOOR.minX).toFixed(3)},
     ( ${FLOOR.maxZ.toFixed(3)} - vSkyWorld.z ) / ${(FLOOR.maxZ - FLOOR.minZ).toFixed(3)}
   );
-  float rmOcclusion = texture2D( rmContactMap, rmContactUv ).r;
-  reflectedLight.indirectDiffuse *= mix( 1.0, rmOcclusion, rmContact );
+  float rmOcclusion = mix( 1.0, texture2D( rmContactMap, rmContactUv ).r, rmContact );
+  reflectedLight.indirectDiffuse *= rmOcclusion;
+  reflectedLight.indirectSpecular *= rmOcclusion * rmOcclusion;
 }
 `;
 export type ContactFootprint = { minX: number; maxX: number; minZ: number; maxZ: number; strength: number; feather: number };

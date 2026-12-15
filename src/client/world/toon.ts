@@ -81,6 +81,24 @@ export function installPropMounts(source: THREE.Object3D, office: THREE.Object3D
   });
   if (!mounts.length) return 0;
   const model = restyle(part.clone(true), map);
+  if (mounts.every((m) => m.userData.instanceFixture && m.parent === mounts[0].parent)) {
+    // Keep each light anchor in place for the lighting field; only the casings are batched.
+    for (const m of mounts) {
+      m.clear();
+      m.updateMatrix();
+    }
+    const inverse = mounts[0].matrix.clone().invert();
+    model.updateMatrixWorld(true);
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const batch = new THREE.InstancedMesh(node.geometry, node.material, mounts.length);
+      const transform = new THREE.Matrix4();
+      for (const [i, m] of mounts.entries()) batch.setMatrixAt(i, transform.multiplyMatrices(inverse, m.matrix).multiply(node.matrixWorld));
+      batch.computeBoundingSphere();
+      mounts[0].add(batch);
+    });
+    return mounts.length;
+  }
   for (const m of mounts) void (m.clear(), m.add(model.clone(true)));
   return mounts.length;
 }
