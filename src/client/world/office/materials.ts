@@ -34,7 +34,7 @@ function laminatedGlass(opacity: number) {
   pane.opacity = opacity;
   pane.onBeforeCompile = function (shader, renderer) {
     THREE.Material.prototype.onBeforeCompile.call(this, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_fragment>', GLASS_LIGHT);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_fragment>', `#include <envmap_fragment>\n${GLASS_LIGHT}`);
   };
   return pane;
 }

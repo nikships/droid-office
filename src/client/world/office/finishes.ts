@@ -121,10 +121,14 @@ function mineral(source: HTMLCanvasElement, polished: boolean) {
   return relief(SIZE, heights, finish);
 }
 
-let slab: ReturnType<typeof relief> | undefined;
+const slabs = new WeakMap<HTMLCanvasElement, ReturnType<typeof relief>>();
 export function terrazzo(map: THREE.CanvasTexture) {
   const m = toonUnique('#ffffff', 'terrazzo');
-  slab ??= mineral(map.image, true);
+  let slab = slabs.get(map.image);
+  if (!slab) {
+    slab = mineral(map.image, true);
+    slabs.set(map.image, slab);
+  }
   const normal = slab.normal.clone();
   const ao = slab.ao.clone();
   normal.repeat.copy(map.repeat);
