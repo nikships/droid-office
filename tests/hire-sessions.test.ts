@@ -349,6 +349,10 @@ test('only authenticated owner requests can read hire history; floor and global 
     35,
   );
   assert.equal(folders.find((f) => f.cwd === cwd)?.count, 31);
+  const fromAnotherFloor = (await hit(`floor=f&library=1&scope=all&cwd=${encodeURIComponent(alias)}`)).body;
+  assert.equal(fromAnotherFloor.aliases[physical], alias);
+  assert.equal(fromAnotherFloor.total, 2);
+  assert.deepEqual(new Set(fromAnotherFloor.sessions.map((s: { cwd: string }) => s.cwd)), new Set([alias, physical]));
   const filtered = (await hit('floor=linked&library=1&scope=all&cwd=/other&q=missing&offset=5')).body;
   assert.equal(filtered.total, 1);
   assert.equal(filtered.matching, 0);
