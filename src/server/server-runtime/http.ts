@@ -17,6 +17,7 @@ import { officeStatus } from '../office-status.js';
 import { orchestratorNeedsOwner, ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
 import { readGpuStats } from '../gpu-stats.js';
 import { hireSessions } from '../hire-sessions.js';
+import type { WorkerInfo } from '../../shared/protocol.js';
 import { SEARCH_MAX } from '../../shared/search.js';
 import type { TrackpadHaptics } from '../haptics.js';
 import type { Floor } from '../floor.js';
@@ -312,14 +313,17 @@ export function createHttpHandler(ctx: HttpContext) {
         const cwd = scope === 'floor' ? floor.dir : params.get('cwd') || undefined;
         // The CLI records physical paths even when a floor was opened through a symlink.
         const physical = await realpath(floor.dir).catch(() => floor.dir);
-        const summaries = new Map<string, string>();
+        const workers = new Map<string, WorkerInfo>();
         for (const f of floors.values()) {
-          for (const worker of f.workers.list()) if (worker.sessionId && worker.task?.summary && !worker.remote) summaries.set(worker.sessionId, worker.task.summary);
+          for (const worker of f.workers.list()) if (worker.sessionId && !worker.remote) workers.set(worker.sessionId, worker);
         }
         const q = str(params.get('q'), SEARCH_MAX);
+        const library = params.get('library') === '1';
+        const crew = library && params.get('crew') === '1';
         // The two-row recent list doesn't show counts. Stop as soon as we know there's another row.
-        const recent = scope === 'floor' && !q && !offset && limit === 2;
-        const page = await hireSessions.list({ cwd, alias: scope === 'floor' ? physical : undefined, q, offset, limit, recent, summaries });
+        const recent = !library && scope === 'floor' && !q && !offset && limit === 2;
+        const page = await hireSessions.list({ cwd, alias: scope === 'floor' ? physical : undefined, q, offset, limit, recent, library, crew, workers });
+        for (const folder of page.folders ?? []) if (folder.cwd === floor.dir || folder.cwd === physical) folder.onFloor = true;
         if (physical !== floor.dir) page.sessions = page.sessions.map((s) => (s.cwd === physical ? { ...s, onFloor: true } : s));
         return send(res, 200, page);
       }

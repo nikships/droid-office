@@ -10,6 +10,8 @@ export type HireSession = AgentChoice & {
   updatedAt: number;
   messages?: number;
   outcome?: string;
+  crew?: boolean;
+  tail?: { role: 'user' | 'assistant'; text: string }[];
   request: string;
   lastRequest?: string;
   reply: string;

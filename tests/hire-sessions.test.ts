@@ -56,7 +56,7 @@ test('retains the opening human request and latest visible answer, not hidden te
     ],
     { id, at, start: { title: id } },
   );
-  const expected = { id, cwd, cwdExists: false, updatedAt: at, title: 'Fix the checkout', request: 'Fix the checkout', reply: 'Fixed it.', outcome: 'Finished' };
+  const expected = { id, cwd, cwdExists: false, updatedAt: at, title: 'Fix the checkout', request: 'Fix the checkout', reply: 'Fixed it.', outcome: 'Finished', tail: [{ role: 'assistant', text: 'Fixed it.' }] };
   assert.deepEqual(await sessions.list({ ...page, cwd }), { sessions: [expected], more: false, total: 1, matching: 1 });
   assert.deepEqual(await sessions.resolve(id), expected);
   assert.deepEqual(await sessions.list({ ...page, q: 'hidden' }), { sessions: [], more: false, total: 1, matching: 0 });
@@ -80,8 +80,8 @@ test('matches tokens across visible messages, title, summary and path, and refre
     { start: { cwd: folder, title: 'Explicit title' } },
   );
   await add([message('user', 'First request')]);
-  const summaries = new Map([[id, 'Helpful description<system-reminder>hidden</system-reminder>']]);
-  const result = await sessions.list({ ...page, summaries, q: 'FINAL  helpful\nfirst explicit intermediate folder Follow' });
+  const workers = new Map([[id, { task: { name: 'Project', summary: 'Helpful description<system-reminder>hidden</system-reminder>' } }]]);
+  const result = await sessions.list({ ...page, workers, q: 'FINAL  helpful\nfirst explicit intermediate folder Follow' });
   assert.equal(result.total, 2);
   assert.equal(result.matching, 1);
   const [s] = result.sessions;
@@ -94,13 +94,66 @@ test('matches tokens across visible messages, title, summary and path, and refre
   assert.equal(s.messages, 4);
   assert.equal(s.outcome, 'Finished');
   assert.equal(s.cwdExists, true);
-  assert.equal((await sessions.list({ ...page, summaries, q: 'hidden' })).matching, 0);
+  assert.equal((await sessions.list({ ...page, workers, q: 'hidden' })).matching, 0);
   await rm(folder, { recursive: true });
-  summaries.set(id, 'Revised description');
-  const [updated] = (await sessions.list({ ...page, summaries, q: 'revised' })).sessions;
+  workers.set(id, { task: { name: 'Project', summary: 'Revised description' } });
+  const [updated] = (await sessions.list({ ...page, workers, q: 'revised' })).sessions;
   assert.equal(updated.cwdExists, false);
   assert.equal(updated.summary, 'Revised description');
   assert.equal((await sessions.list({ ...page, q: 'helpful' })).matching, 0);
+});
+
+test('orders pages by the last visible activity, keeping only the last four texts in transcript order', async (t) => {
+  const { sessions, add } = await history(t);
+  const at = 1700000000000;
+  const old = await add([{ ...message('user', 'Resynced'), timestamp: new Date(at).toISOString() }], { at: at + 3000 });
+  const latest = await add(
+    [
+      message('user', 'First'),
+      message('assistant', 'One'),
+      message('assistant', 'Two'),
+      message('user', [{ type: 'tool_result', content: 'hidden' }]),
+      message('assistant', 'Three'),
+      { ...message('user', 'Four'), timestamp: new Date(at + 2000).toISOString() },
+      { ...message('assistant', 'hidden', { visibility: 'llm_only' }), timestamp: new Date(at + 5000).toISOString() },
+    ],
+    { at: at + 1000 },
+  );
+  const [first] = (await sessions.list({ ...page, library: true, limit: 1 })).sessions;
+  assert.equal(first.id, latest.id);
+  assert.equal(first.updatedAt, at + 2000);
+  assert.deepEqual(first.tail, [
+    { role: 'assistant', text: 'One' },
+    { role: 'assistant', text: 'Two' },
+    { role: 'assistant', text: 'Three' },
+    { role: 'user', text: 'Four' },
+  ]);
+  assert.equal((await sessions.list({ ...page, library: true, limit: 1, offset: 1 })).sessions[0].id, old.id);
+});
+
+test('crew toggles explicit Office assignments and review briefs but never internal sessions or ordinary short prompts', async (t) => {
+  const { sessions, add } = await history(t);
+  const role = 'Droid Office role: Bolt, subagent of Byte (a worker, not the owner).';
+  const office = await add([message('user', 'Droid Office notice: start'), message('user', [text(role)]), message('assistant', 'Subagent answer')]);
+  const task = await add([message('user', '# Task Tool Invocation\nRun tests'), message('assistant', 'Ready')]);
+  const review = await add([message('user', 'Review only. Do not edit, commit, push, comment on PRs, or start subagents.')]);
+  const titled = await add([message('user', 'Check it')], { start: { title: 'Review only: selected files' } });
+  const live = await add([message('user', 'Delegated')]);
+  const short = await add([message('user', 'Hi')], { start: { cwd: '/tmp/test' } });
+  const quote = await add([message('user', 'Explain the following'), message('user', role), message('assistant', 'Review only.')]);
+  const internal = await add([message('user', 'Internal')], { start: { callingSessionId: randomUUID() } });
+  const workers = new Map([[live.id, { lead: 'parent' }]]);
+  const options = { ...page, library: true, workers };
+  const main = await sessions.list(options);
+  assert.equal(main.allCount, 2);
+  assert.deepEqual(new Set(main.sessions.map((s) => s.id)), new Set([short.id, quote.id]));
+  const all = await sessions.list({ ...options, crew: true });
+  assert.equal(all.allCount, 7);
+  assert.deepEqual(new Set(all.sessions.filter((s) => s.crew).map((s) => s.id)), new Set([office.id, task.id, review.id, titled.id, live.id]));
+  assert.deepEqual(all.sessions.find((s) => s.id === office.id)?.tail, [{ role: 'assistant', text: 'Subagent answer' }]);
+  assert.equal(await sessions.resolve(internal.id), undefined);
+  assert.equal((await sessions.resolve(office.id))?.crew, true);
+  assert.equal((await sessions.list(options)).allCount, 2);
 });
 
 test('only reports an explicit outcome for the latest turn and counts intact transcripts', async (t) => {
@@ -236,6 +289,7 @@ test('only authenticated owner requests can read hire history; floor and global 
     return { status, body: body && JSON.parse(body) };
   }
   assert.equal((await hit('floor=f', 'GET', 'guest')).status, 404);
+  assert.equal((await hit('floor=f&library=1&crew=1', 'GET', 'guest')).status, 404);
   assert.equal((await hit('floor=f', 'GET', 'anonymous')).status, 401);
   assert.equal((await hit('floor=f', 'POST')).status, 405);
   assert.equal((await hit('floor=missing&scope=all')).status, 404);
@@ -282,4 +336,32 @@ test('only authenticated owner requests can read hire history; floor and global 
   assert.equal(everywhere.body.total, 34);
   assert.equal(everywhere.body.matching, 1);
   assert.equal(everywhere.body.sessions[0].id, worktree.id);
+  const crew = await add([message('user', 'Review only. Do not edit.')], { start: { cwd: physical } });
+  await add(rows, { start: { cwd: alias } });
+  const library = (await hit('floor=linked&library=1&limit=2')).body;
+  assert.equal(library.total, 2);
+  assert.equal(library.matching, 2);
+  assert.equal(library.allCount, 35);
+  const folders = library.folders as { cwd: string; count: number; onFloor?: boolean }[];
+  assert.deepEqual(new Set(folders.filter((f) => f.onFloor).map((f) => f.cwd)), new Set([alias, physical]));
+  assert.equal(
+    folders.reduce((sum, f) => sum + f.count, 0),
+    35,
+  );
+  assert.equal(folders.find((f) => f.cwd === cwd)?.count, 31);
+  const filtered = (await hit('floor=linked&library=1&scope=all&cwd=/other&q=missing&offset=5')).body;
+  assert.equal(filtered.total, 1);
+  assert.equal(filtered.matching, 0);
+  assert.equal(filtered.allCount, 35);
+  assert.deepEqual(filtered.folders, folders);
+  const withCrew = (await hit('floor=linked&library=1&crew=1&q=review')).body;
+  assert.equal(withCrew.total, 3);
+  assert.equal(withCrew.matching, 1);
+  assert.equal(withCrew.allCount, 36);
+  assert.equal(withCrew.sessions[0].id, crew.id);
+  assert.equal(withCrew.folders.find((f: { cwd: string }) => f.cwd === physical).count, 2);
+  const plain = (await hit('floor=linked&limit=2')).body;
+  assert.equal(plain.more, false);
+  assert.equal(plain.folders, undefined);
+  assert.equal(plain.allCount, undefined);
 });

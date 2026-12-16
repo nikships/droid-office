@@ -2,6 +2,7 @@ import { constants, type Stats } from 'node:fs';
 import { lstat, open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { HireSession } from '../shared/hire-session.js';
+import type { WorkerInfo } from '../shared/protocol.js';
 import { hideOfficeText } from '../shared/prompts.js';
 import { searchKey } from '../shared/search.js';
 import { DROID_SESSIONS_DIR, sessionModel } from './droid-session.js';
@@ -12,6 +13,8 @@ const HEADER = 4096;
 // The opening hidden context often puts the first human prompt tens of KiB into the transcript.
 const HEAD = 96 * 1024;
 const TAIL = 32 * 1024;
+const REVIEW = /^Review only\b/i;
+const SUBAGENT = /^(?:Droid Office role: [^\n]+, subagent of [^\n]+ \(|# Task Tool Invocation\b)/;
 type Entry = {
   file: string;
   id: string;
@@ -20,7 +23,25 @@ type Entry = {
   preview?: Promise<Preview | undefined>;
 };
 type Preview = { session: HireSession; search: string };
-type Query = { cwd?: string; alias?: string; q: string; offset: number; limit: number; recent?: boolean; summaries?: ReadonlyMap<string, string> };
+type Query = {
+  cwd?: string;
+  alias?: string;
+  q: string;
+  offset: number;
+  limit: number;
+  recent?: boolean;
+  library?: boolean;
+  crew?: boolean;
+  workers?: ReadonlyMap<string, Pick<WorkerInfo, 'task' | 'lead'>>;
+};
+type Page = {
+  sessions: HireSession[];
+  more: boolean;
+  total?: number;
+  matching?: number;
+  folders?: { cwd: string; count: number; onFloor?: boolean }[];
+  allCount?: number;
+};
 type Row = Record<string, unknown>;
 
 function parse(line: string): Row | undefined {
@@ -44,14 +65,9 @@ function clean(text: unknown): string {
   if (UUID.test(plain) || /^(?:Droid Office (?:notice|delivery|role)\b|Skill "[^"]+" activated$|<system_instructions>|\[Request interrupted)/i.test(plain)) return '';
   return plain.slice(0, 320);
 }
-function message(m: Row): string {
-  if (!Array.isArray(m.content)) return clean(m.content);
-  return m.content
-    .filter((part) => part?.type === 'text' && visible(part))
-    .map((part) => clean(part.text))
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 320);
+function textParts(m: Row): string[] {
+  if (!Array.isArray(m.content)) return typeof m.content === 'string' ? [m.content] : [];
+  return m.content.filter((part) => part?.type === 'text' && typeof part.text === 'string' && visible(part)).map((part) => part.text);
 }
 function outcome(reason: unknown) {
   switch (reason) {
@@ -105,8 +121,11 @@ async function preview(handle: FileHandle, entry: Entry): Promise<Preview | unde
     lines.push(...(await chunk(handle, stat.size - TAIL - 1, TAIL + 1)).split('\n').slice(1));
   }
   const texts: string[] = [];
+  const tail: NonNullable<HireSession['tail']> = [];
   let complete = !split;
   let { startedAt } = start;
+  let updatedAt = Math.floor(stat.mtimeMs);
+  let crew = REVIEW.test(start.title);
   let request = '';
   let lastRequest = '';
   let reply = '';
@@ -127,11 +146,17 @@ async function preview(handle: FileHandle, entry: Entry): Promise<Preview | unde
     const m = row.message as Row | undefined;
     if (!visible(row) || (m?.role !== 'user' && m?.role !== 'assistant') || !visible(m)) continue;
     if (m.userMessageSource && m.userMessageSource !== 'cli_tui' && m.userMessageSource !== 'desktop') continue;
-    const text = message(m);
+    const parts = textParts(m);
+    if (inHead && !request && m.role === 'user' && parts.some((part) => SUBAGENT.test(part.trimStart()))) crew = true;
+    const text = parts.map(clean).filter(Boolean).join(' ').slice(0, 320);
     // A resumed turn can begin with a tool call before it produces any text.
     if (text || m.role === 'assistant') ended = undefined;
     if (!text) continue;
     texts.push(text);
+    if (inTail) {
+      updatedAt = timestamp(row) ?? updatedAt;
+      tail.push({ role: m.role, text });
+    }
     if (m.role === 'user') {
       if (inHead) request ||= text;
       if (inTail) lastRequest = text;
@@ -142,7 +167,9 @@ async function preview(handle: FileHandle, entry: Entry): Promise<Preview | unde
   const generic = NAMES.includes(start.title) || /^(?:New Session|Untitled)$/i.test(start.title);
   const usePrompt = !start.manual && (generic || prompt.toLowerCase().startsWith(start.title.toLowerCase()));
   const title = (usePrompt && prompt.slice(0, 100)) || start.title || (request || lastRequest || reply).slice(0, 100);
-  const session: HireSession = { id, cwd: start.cwd, title, updatedAt: Math.floor(stat.mtimeMs), request, reply };
+  const session: HireSession = { id, cwd: start.cwd, title, updatedAt, request, reply };
+  if (crew || REVIEW.test(request)) session.crew = true;
+  if (tail.length) session.tail = tail.slice(-4);
   if (startedAt !== undefined) session.startedAt = startedAt;
   if (lastRequest) session.lastRequest = lastRequest;
   if (complete) session.messages = texts.length;
@@ -246,29 +273,43 @@ export class HireSessions {
     const item = await read(entry, preview);
     if (item) return details(entry, item.session);
   }
-  async list({ cwd, alias, q, offset, limit, recent, summaries }: Query) {
-    const sessions: Promise<HireSession>[] = [];
+  async list({ cwd, alias, q, offset, limit, recent, library, crew, workers }: Query): Promise<Page> {
+    const matches: { entry: Entry; session: HireSession }[] = [];
+    const folders = library ? new Map<string, number>() : undefined;
     const seen = new Set<string>();
     const words = searchKey(q).split(' ').filter(Boolean);
-    let matching = 0;
+    let total = 0;
     for (const batch of batches(await this.index())) {
-      const previews = await Promise.all(batch.map((entry) => scopedPreview(entry, cwd, alias)));
+      const previews = await Promise.all(batch.map((entry) => scopedPreview(entry, library ? undefined : cwd, alias)));
       for (const [index, item] of previews.entries()) {
         if (!item || seen.has(item.session.id)) continue;
         const { session, search } = item;
+        const worker = workers?.get(session.id);
+        const isCrew = session.crew || !!worker?.lead;
+        if (isCrew && !crew) continue;
         seen.add(session.id);
-        const summary = clean(summaries?.get(session.id));
+        if (folders) folders.set(session.cwd, (folders.get(session.cwd) ?? 0) + 1);
+        if (cwd && session.cwd !== cwd && session.cwd !== alias) continue;
+        total++;
+        const summary = clean(worker?.task?.summary);
         const haystack = summary ? `${search} ${searchKey(summary)}` : search;
         if (!words.every((word) => haystack.includes(word))) continue;
-        if (++matching <= offset) continue;
-        if (sessions.length === limit) {
-          if (recent) return { sessions: await Promise.all(sessions), more: true };
-          continue;
-        }
-        sessions.push(details(batch[index], summary ? { ...session, summary } : session));
+        matches.push({ entry: batch[index], session: worker ? { ...session, ...(summary && { summary }), ...(isCrew && { crew: true }) } : session });
       }
+      if (recent && matches.length > limit) break;
     }
-    return { sessions: await Promise.all(sessions), more: matching > offset + sessions.length, total: seen.size, matching };
+    // File mtimes can change on sync, so order actual activity before slicing the requested page.
+    matches.sort((a, b) => b.session.updatedAt - a.session.updatedAt);
+    const sessions = await Promise.all(matches.slice(offset, offset + limit).map(({ entry, session }) => details(entry, session)));
+    const page: Page = { sessions, more: matches.length > offset + limit };
+    if (recent && page.more) return page;
+    page.total = total;
+    page.matching = matches.length;
+    if (folders) {
+      page.folders = Array.from(folders, ([cwd, count]) => ({ cwd, count }));
+      page.allCount = seen.size;
+    }
+    return page;
   }
 }
 export const hireSessions = new HireSessions();
