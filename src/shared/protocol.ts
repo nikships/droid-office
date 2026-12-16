@@ -283,7 +283,21 @@ type ClientMessage =
   | { t: 'profile'; name: string; color: string; look: Look }
   | { t: 'chat.send'; floor: string; text: string; attachment?: string }
   | { t: 'chat.typing'; floor: string; typing: boolean }
-  | { t: 'worker.spawn'; deskId: string; prompt?: string; worktree?: boolean; kind?: WorkerKind; model?: string; effort?: AgentEffort; issue?: number; repos?: string[]; images?: string[]; cloud?: CloudHire; ssh?: CloudHire }
+  | {
+      t: 'worker.spawn';
+      deskId: string;
+      prompt?: string;
+      worktree?: boolean;
+      kind?: WorkerKind;
+      model?: string;
+      effort?: AgentEffort;
+      issue?: number;
+      repos?: string[];
+      images?: string[];
+      cloud?: CloudHire;
+      ssh?: CloudHire;
+      resumeSessionId?: string;
+    }
   | { t: 'worker.resume'; workerId: string }
   | { t: 'worker.interrupt'; workerId: string }
   | { t: 'worker.fork'; workerId: string; prompt?: string }
