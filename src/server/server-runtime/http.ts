@@ -15,6 +15,8 @@ import type { HotReload } from '../hot-reload.js';
 import { officeStatus } from '../office-status.js';
 import { orchestratorNeedsOwner, ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
 import { readGpuStats } from '../gpu-stats.js';
+import { hireSessions } from '../hire-sessions.js';
+import { SEARCH_MAX } from '../../shared/search.js';
 import type { TrackpadHaptics } from '../haptics.js';
 import type { Floor } from '../floor.js';
 import type { Orchestrator } from '../orchestrator.js';
@@ -296,6 +298,18 @@ export function createHttpHandler(ctx: HttpContext) {
         if ((typeof body.enabled === 'boolean') === (body.rebuild === true)) return send(res, 400, { error: 'Choose enabled (boolean) or rebuild (true)' });
         const error = typeof body.enabled === 'boolean' ? await hotReload.setEnabled(body.enabled) : hotReload.rebuild();
         return error ? send(res, 400, { error }) : send(res, 200, hotReload.state());
+      }
+      if (p === '/api/hire/sessions') {
+        if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' });
+        const params = url.searchParams;
+        const floor = floors.get(params.get('floor') ?? '');
+        if (!floor) return send(res, 404, { error: 'No such floor' });
+        const scope = params.get('scope') ?? 'floor';
+        const offset = Number(params.get('offset') ?? 0);
+        const limit = Number(params.get('limit') ?? 30);
+        if ((scope !== 'floor' && scope !== 'all') || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return send(res, 400, { error: 'Invalid scope or page' });
+        const cwd = scope === 'floor' ? floor.dir : params.get('cwd') || undefined;
+        return send(res, 200, await hireSessions.list({ cwd, q: str(params.get('q'), SEARCH_MAX), offset, limit }));
       }
       if (p === '/api/agents/droid/models' && req.method === 'GET')
         try {
