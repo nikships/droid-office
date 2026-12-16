@@ -227,7 +227,8 @@ test('only the owner can hire a local session, once across all floors, without c
   mkdirSync(dir, { recursive: true });
   const history = [JSON.stringify({ type: 'session_start', id, cwd, title: 'Previous project' }), JSON.stringify({ type: 'message', message: { role: 'user', content: [{ type: 'text', text: 'An old request' }] } }), ''].join('\n');
   writeFileSync(transcript, history);
-  const hire = { t: 'worker.spawn', deskId: 'auto', resumeSessionId: id, cwd: r.root } as const;
+  writeFileSync(path.join(dir, `${id}.settings.json`), JSON.stringify({ model: 'claude-haiku-5-5', reasoningEffort: 'medium' }));
+  const hire = { t: 'worker.spawn', deskId: 'auto', resumeSessionId: id, cwd: r.root, effort: 'max' } as const;
   const guest = r.guest((await r.link('Editor', 'edit-office')).token);
   await guest.wait('welcome');
   assert.match((await guest.act(hire)).error ?? '', /owner/);
@@ -245,6 +246,8 @@ test('only the owner can hire a local session, once across all floors, without c
   const floor = r.office.floors().find((f) => f.id === (replies[0].ok ? alphaId : betaId))!;
   const worker = floor.workers.get(workerId)!;
   assert.equal(worker.sessionId, id);
+  assert.equal(worker.model, 'claude-haiku-5-5');
+  assert.equal(worker.effort, 'medium');
   assert.equal(worker.prompt, undefined);
   assert.equal(floor.workers.agentFolder(workerId), floor.dir);
   const [winner, other] = replies[0].ok ? [owner, second] : [second, owner];

@@ -1390,8 +1390,8 @@ export async function startServer(cfg: Config) {
           if (typeof resumeSessionId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,159}$/.test(resumeSessionId)) return rejectHire('Invalid Droid session ID');
         }
         const kind = msg.kind === 'shell' ? 'shell' : 'agent';
-        const model = msg.model === undefined ? undefined : str(msg.model, DROID_MODEL_MAX + 1);
-        const effort = isAgentEffort(msg.effort) ? msg.effort : undefined;
+        let model = msg.model === undefined ? undefined : str(msg.model, DROID_MODEL_MAX + 1);
+        let effort = isAgentEffort(msg.effort) ? msg.effort : undefined;
         const ssh = msg.ssh && typeof msg.ssh === 'object' ? msg.ssh : undefined;
         if (ssh) {
           if (kind === 'shell') return refuse('A shell runs on this machine: only a Droid can work on a Factory computer');
@@ -1475,6 +1475,9 @@ export async function startServer(cfg: Config) {
           void resolveHireSession(resumeSessionId).then(
             (session) => {
               if (session?.id !== resumeSessionId) return rejectHire('That Droid session is no longer available');
+              // On resume the CLI uses the persisted choice, not sessionDefaultSettings.
+              model = session.model;
+              effort = session.effort;
               if (c.ws.readyState !== WebSocket.OPEN || c.floor !== floor.id || floors.get(floor.id) !== floor || repos.some((r) => floors.get(r.floor)?.dir !== r.dir)) return abortHire();
               prepare();
             },

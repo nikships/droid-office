@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { HireSession } from '../shared/hire-session.js';
 import { hideOfficeText } from '../shared/prompts.js';
 import { searchKey } from '../shared/search.js';
-import { DROID_SESSIONS_DIR } from './droid-session.js';
+import { DROID_SESSIONS_DIR, sessionModel } from './droid-session.js';
+import { NAMES } from './worker-runtime/contracts.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER = 4096;
@@ -18,7 +19,7 @@ type Entry = {
   cwd?: Promise<string | undefined>;
   preview?: Promise<HireSession | undefined>;
 };
-type Query = { cwd?: string; q: string; offset: number; limit: number };
+type Query = { cwd?: string; alias?: string; q: string; offset: number; limit: number };
 type Row = Record<string, unknown>;
 
 function parse(line: string): Row | undefined {
@@ -34,6 +35,7 @@ function visible(row: Row) {
 function clean(text: unknown): string {
   if (typeof text !== 'string') return '';
   const plain = hideOfficeText(text, true)
+    .replace(/!?\[([^\]\n]{1,256})\]\([^\s)]+\)/g, '$1')
     .replace(/data:[^\s"'<>]*;base64,[a-zA-Z0-9+/=]+|[a-zA-Z0-9+/]{256,}={0,2}/gi, '[attachment]')
     .replace(/\s+/g, ' ')
     .trim();
@@ -61,7 +63,7 @@ async function chunk(handle: FileHandle, start: number, length: number) {
 function header(head: string, id: string) {
   const row = parse(head.split('\n', 1)[0]);
   if (row?.type !== 'session_start' || row.id !== id || row.callingSessionId || typeof row.cwd !== 'string' || !path.isAbsolute(row.cwd) || row.cwd.includes('\0')) return;
-  return { cwd: row.cwd, title: clean(row.title) };
+  return { cwd: row.cwd, title: clean(row.title), manual: row.isSessionTitleManuallySet === true };
 }
 async function preview(handle: FileHandle, entry: Entry): Promise<HireSession | undefined> {
   const { id, stat } = entry;
@@ -85,7 +87,11 @@ async function preview(handle: FileHandle, entry: Entry): Promise<HireSession | 
     if (request && reply) break;
   }
   if (!request && !reply && (!split || !start.title)) return;
-  return { id, cwd: start.cwd, title: start.title || (request || reply).slice(0, 100), updatedAt: Math.floor(stat.mtimeMs), request, reply };
+  const prompt = request.replace(/^(?:\/[\w-]+\s+)+/, '').trim();
+  const generic = NAMES.includes(start.title) || /^(?:New Session|Untitled)$/i.test(start.title);
+  const usePrompt = !start.manual && (generic || prompt.toLowerCase().startsWith(start.title.toLowerCase()));
+  const title = (usePrompt && prompt.slice(0, 100)) || start.title || (request || reply).slice(0, 100);
+  return { id, cwd: start.cwd, title, updatedAt: Math.floor(stat.mtimeMs), request, reply };
 }
 
 async function read<T>(entry: Entry, fn: (handle: FileHandle, entry: Entry) => Promise<T>): Promise<T | undefined> {
@@ -101,17 +107,25 @@ async function read<T>(entry: Entry, fn: (handle: FileHandle, entry: Entry) => P
     await handle.close();
   }
 }
-async function summary(entry: Entry, cwd?: string) {
+async function withSettings(entry: Entry, session: HireSession): Promise<HireSession> {
+  const file = path.join(path.dirname(entry.file), `${session.id}.settings.json`);
+  const stat = await lstat(file).catch(() => undefined);
+  if (!stat?.isFile() || stat.size > 1024 * 1024) return session;
+  const choice = await read({ file, stat, id: session.id }, async (handle) => sessionModel(await chunk(handle, 0, stat.size)));
+  return { ...session, ...choice };
+}
+async function summary(entry: Entry, cwd?: string, alias?: string) {
   // Project names are lossy encodings and can outlive the checkout. Match the original header instead.
   if (cwd && !entry.preview) {
     entry.cwd ??= read(entry, async (handle) => {
       const head = await chunk(handle, 0, HEADER);
       return header(head.includes('\n') ? head : await chunk(handle, 0, HEAD), entry.id)?.cwd;
     });
-    if ((await entry.cwd) !== cwd) return;
+    const dir = await entry.cwd;
+    if (!dir || (dir !== cwd && dir !== alias)) return;
   }
   const session = await (entry.preview ??= read(entry, preview));
-  return !cwd || session?.cwd === cwd ? session : undefined;
+  return !cwd || session?.cwd === cwd || session?.cwd === alias ? session : undefined;
 }
 function* batches<T>(items: T[]) {
   for (let i = 0; i < items.length; i += 24) yield items.slice(i, i + 24);
@@ -164,23 +178,26 @@ export class HireSessions {
   async resolve(id: string): Promise<HireSession | undefined> {
     if (typeof id !== 'string' || !UUID.test(id)) return;
     const entry = (await this.index()).find((item) => item.id === id);
-    if (entry) return read(entry, preview);
+    if (!entry) return;
+    const session = await read(entry, preview);
+    if (session) return withSettings(entry, session);
   }
-  async list({ cwd, q, offset, limit }: Query) {
-    const sessions: HireSession[] = [];
+  async list({ cwd, alias, q, offset, limit }: Query) {
+    const sessions: Promise<HireSession>[] = [];
     const seen = new Set<string>();
     const needle = searchKey(q);
     for (const batch of batches(await this.index())) {
-      for (const session of await Promise.all(batch.map((entry) => summary(entry, cwd)))) {
+      const summaries = await Promise.all(batch.map((entry) => summary(entry, cwd, alias)));
+      for (const [index, session] of summaries.entries()) {
         if (!session || seen.has(session.id)) continue;
         if (needle && ![session.title, session.cwd, session.request, session.reply].some((s) => searchKey(s).includes(needle))) continue;
         seen.add(session.id);
         if (seen.size <= offset) continue;
-        if (sessions.length === limit) return { sessions, more: true };
-        sessions.push(session);
+        if (sessions.length === limit) return { sessions: await Promise.all(sessions), more: true };
+        sessions.push(withSettings(batch[index], session));
       }
     }
-    return { sessions, more: false };
+    return { sessions: await Promise.all(sessions), more: false };
   }
 }
 export const hireSessions = new HireSessions();

@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import type http from 'node:http';
 import type { Config } from '../config.js';
 import { serveDeepLinkBounce } from '../deep-links.js';
@@ -309,7 +310,11 @@ export function createHttpHandler(ctx: HttpContext) {
         const limit = Number(params.get('limit') ?? 30);
         if ((scope !== 'floor' && scope !== 'all') || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) return send(res, 400, { error: 'Invalid scope or page' });
         const cwd = scope === 'floor' ? floor.dir : params.get('cwd') || undefined;
-        return send(res, 200, await hireSessions.list({ cwd, q: str(params.get('q'), SEARCH_MAX), offset, limit }));
+        // The CLI records physical paths even when a floor was opened through a symlink.
+        const physical = await realpath(floor.dir).catch(() => floor.dir);
+        const page = await hireSessions.list({ cwd, alias: scope === 'floor' ? physical : undefined, q: str(params.get('q'), SEARCH_MAX), offset, limit });
+        if (physical !== floor.dir) page.sessions = page.sessions.map((s) => (s.cwd === physical ? { ...s, onFloor: true } : s));
+        return send(res, 200, page);
       }
       if (p === '/api/agents/droid/models' && req.method === 'GET')
         try {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -62,6 +62,19 @@ test('retains the opening human request and latest visible answer, not hidden te
   assert.deepEqual(await sessions.list({ ...page, q: 'hidden' }), { sessions: [], more: false });
 });
 
+test('shows the task instead of a generated worker name or clipped title without replacing an explicit title', async (t) => {
+  const { sessions, add } = await history(t);
+  const rows = [message('user', '/full-stop Check the open pull requests'), message('assistant', 'Merged [the fix](https://example.org/pr/1).')];
+  for (const title of ['Byte', 'Check the open', 'New Session']) {
+    const { id } = await add(rows, { start: { title } });
+    const session = await sessions.resolve(id);
+    assert.equal(session?.title, 'Check the open pull requests');
+    assert.equal(session.reply, 'Merged the fix.');
+  }
+  const manual = await add(rows, { start: { title: 'Byte', isSessionTitleManuallySet: true } });
+  assert.equal((await sessions.resolve(manual.id))?.title, 'Byte');
+});
+
 test('matches exact header cwd, searches across older pages and refreshes after append or deletion', async (t) => {
   const { sessions, add } = await history(t);
   const at = 1700000000000;
@@ -115,15 +128,16 @@ test('rejects malformed or internal history, traversal and symlinks, including a
 });
 
 test('only authenticated owner requests can read hire history; floor and global filters page after matching', async (t) => {
-  const { sessions, add } = await history(t);
+  const { sessions, add, home, dir } = await history(t);
   const rows = [message('user', 'Where is it?')];
   const other = await add(rows, { start: { cwd: '/other' }, at: 1600000000000 });
   for (let i = 0; i < 31; i++) await add(rows, { at: 1700000000000 + i * 1000 });
   const listing = t.mock.method(hireSessions, 'list', sessions.list.bind(sessions));
+  const floors = new Map([['f', { dir: cwd }]]);
   const handler = createHttpHandler({
     cfg: {},
     companion: { on: true },
-    floors: new Map([['f', { dir: cwd }]]),
+    floors,
     access: (req: IncomingMessage) => ({ ok: req.headers.authorization === 'owner' }),
     refuseHttp: (res: ServerResponse) => res.writeHead(401).end(),
   } as never);
@@ -161,4 +175,16 @@ test('only authenticated owner requests can read hire history; floor and global 
     const result = await hit(`floor=f&scope=all&${query}`);
     assert.deepEqual(result.body, { sessions: [await sessions.resolve(other.id)], more: false });
   }
+  const alias = path.join(home, 'checkout');
+  await symlink(dir, alias);
+  floors.set('linked', { dir: alias });
+  const physical = await realpath(dir);
+  await add(rows, { start: { cwd: physical } });
+  await add(rows, { start: { cwd: path.join(physical, 'worktree') } });
+  const linked = await hit('floor=linked');
+  assert.deepEqual(
+    linked.body.sessions.map((s: { cwd: string }) => s.cwd),
+    [physical],
+  );
+  assert.equal(linked.body.sessions[0].onFloor, true);
 });
