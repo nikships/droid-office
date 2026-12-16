@@ -79,6 +79,7 @@ export class WorkerManager {
   allowTools?: { matcher: string; reason: string };
   asleep?: (info: WorkerInfo) => boolean;
   beforeLaunch?: () => void;
+  onHook?: (info: WorkerInfo, event: string, payload: unknown) => void;
   private get forge(): Forge {
     return this.pulls.forge ?? 'github';
   }
@@ -153,6 +154,7 @@ export class WorkerManager {
     });
     this.hooks = new WorkerHooks({
       get: (id) => this.workers.get(id),
+      onHook: (info, event, payload) => this.onHook?.(info, event, payload),
       closing: () => this.closing,
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),

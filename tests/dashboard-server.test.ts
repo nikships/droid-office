@@ -15,6 +15,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { loadConfig } from '../src/server/config.js';
 import { Store } from '../src/client/state.js';
 import { leaveFloorTerminals, startServer } from '../src/server/server.js';
+import { readTelemetry, type TelemetryEvent } from '../src/server/telemetry/store.js';
 import { HOOK_VERSION } from '../src/server/workers.js';
 import { DevicesStore } from '../src/server/devices.js';
 import { OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER } from '../src/server/office-mcp/index.js';
@@ -32,7 +33,8 @@ async function office(t: TestContext, home?: string, agent?: string) {
     if (stopped || !server) return;
     stopped = true;
     const closing = once(server.server, 'close');
-    void (server.shutdown(keep), server.server.closeAllConnections(), await closing);
+    const stoppedOffice = server.shutdown(keep);
+    void (server.server.closeAllConnections(), await closing, await stoppedOffice);
   };
   if (!home)
     void (t.after(async () => {
@@ -271,6 +273,65 @@ async function ownerWindow(t: TestContext, base: string) {
   if (welcome.missionControl?.orchestrator.blocked) void (owner.send({ t: 'setup.check' }), await owner.wait('missionControl', (m) => !m.state.orchestrator.blocked));
   return owner;
 }
+test('local telemetry follows the owner switch across clients and boots and correlates actions, hooks, input and MCP', async (t) => {
+  const o = await missionOffice(t);
+  const owner = await ownerWindow(t, o.base);
+  const off = (await owner.wait('telemetry')).state;
+  const dataDir = path.dirname(off.path);
+  assert.equal(off.on, false);
+  owner.send({ t: 'worker.spawn', deskId: 'auto', requestId: 'before' });
+  const workerId = (await owner.wait('action.result', (m) => m.requestId === 'before')).workerId!;
+  const launch = await o.launched(workerId);
+  const call = await o.mcp(launch);
+  assert.equal((await call('team_status')).error, false);
+  assert.equal(existsSync(off.path), false);
+  const dash = socket(t, o.base, 'client=dashboard');
+  await dash.wait('telemetry');
+  owner.send({ t: 'telemetry.set', on: true, requestId: 'enable' });
+  await dash.wait('telemetry', (m) => m.state.on);
+  dash.send({ t: 'telemetry.delete', requestId: 'deny' });
+  assert.equal((await dash.wait('action.result')).ok, false);
+  const aid = 'click-1';
+  const prompt = 'Check the release build';
+  dash.send({ t: 'telemetry.batch', events: [{ type: 'ui.click', aid, d: { el: 'send' } }] });
+  dash.send({ t: 'worker.prompt', workerId, prompt, aid, requestId: 'send' });
+  assert.equal((await dash.wait('action.result', (m) => m.requestId === 'send')).ok, true);
+  await o.hook(launch, 'UserPromptSubmit', { prompt });
+  const result = await call('team_status');
+  dash.send({ t: 'term.input', workerId, data: 'ec' });
+  dash.send({ t: 'term.input', workerId, data: 'ho hi\r' });
+  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'wrong', requestFloor: 'gone' });
+  const failed = await dash.wait('action.result', (m) => m.requestId === 'wrong');
+  assert.equal(failed.ok, false);
+  await o.restart();
+  const next = socket(t, o.base, 'name=Owner&reconnect=1');
+  assert.equal((await next.wait('telemetry')).state.on, true);
+  next.send({ t: 'telemetry.set', on: false, requestId: 'disable' });
+  await next.wait('telemetry', (m) => !m.state.on);
+  const events: TelemetryEvent[] = [];
+  for await (const e of readTelemetry(dataDir)) events.push(e);
+  const click = events.find((e) => e.type === 'ui.click')!;
+  const action = events.find((e) => e.type === 'ws.action' && e.rid === 'send')!;
+  assert.ok(click.cid && click.cid === action.cid && action.aid === aid && action.worker === workerId && action.ms >= click.ms);
+  assert.equal(action.surface, 'dashboard');
+  assert.equal((action.d.message as { prompt: string }).prompt, prompt);
+  assert.equal(events.find((e) => e.type === 'ws.action' && e.rid === 'wrong')?.d.error, failed.error);
+  assert.ok(events.some((e) => e.type === 'ws.out' && e.aid === aid && e.d.t === 'action.result'));
+  assert.ok(events.some((e) => e.type === 'worker.lifecycle' && e.worker === workerId && e.d.hook === 'UserPromptSubmit'));
+  const [input] = events.filter((e) => e.type === 'ws.input');
+  assert.equal(input.d.data, 'echo hi\r');
+  assert.equal(input.d.count, 2);
+  const calls = events.filter((e) => e.type === 'mcp.tool_call');
+  assert.equal(calls.length, 1);
+  assert.deepEqual((calls[0].d.result as { structuredContent: unknown }).structuredContent, result.data);
+  assert.ok(!JSON.stringify(events).includes(launch.hookToken));
+  assert.equal(new Set(events.map((e) => e.boot)).size, 2);
+  assert.ok(events.some((e) => e.type === 'ws.session' && e.d.event === 'reconnect'));
+  assert.equal(events.at(-1)?.d.event, 'off');
+  next.send({ t: 'telemetry.delete', requestId: 'clear' });
+  assert.equal((await next.wait('action.result', (m) => m.requestId === 'clear')).ok, true);
+  assert.deepEqual(readdirSync(off.path), []);
+});
 test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { skip: process.platform !== 'darwin' }, async (t) => {
   const o = await missionOffice(t);
   const owner = await ownerWindow(t, o.base);
