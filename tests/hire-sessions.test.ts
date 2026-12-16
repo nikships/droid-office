@@ -56,10 +56,87 @@ test('retains the opening human request and latest visible answer, not hidden te
     ],
     { id, at, start: { title: id } },
   );
-  const expected = { id, cwd, updatedAt: at, title: 'Fix the checkout', request: 'Fix the checkout', reply: 'Fixed it.' };
-  assert.deepEqual(await sessions.list({ ...page, cwd }), { sessions: [expected], more: false });
+  const expected = { id, cwd, cwdExists: false, updatedAt: at, title: 'Fix the checkout', request: 'Fix the checkout', reply: 'Fixed it.', outcome: 'Finished' };
+  assert.deepEqual(await sessions.list({ ...page, cwd }), { sessions: [expected], more: false, total: 1, matching: 1 });
   assert.deepEqual(await sessions.resolve(id), expected);
-  assert.deepEqual(await sessions.list({ ...page, q: 'hidden' }), { sessions: [], more: false });
+  assert.deepEqual(await sessions.list({ ...page, q: 'hidden' }), { sessions: [], more: false, total: 1, matching: 0 });
+});
+
+test('matches tokens across visible messages, title, summary and path, and refreshes uncached facts', async (t) => {
+  const { sessions, add, home } = await history(t);
+  const folder = path.join(home, 'sample-folder');
+  await mkdir(folder);
+  const timestamp = '2026-01-02T03:04:05.000Z';
+  const { id } = await add(
+    [
+      { ...message('user', 'First request'), timestamp },
+      message('assistant', 'Intermediate note'),
+      message('user', 'Follow up', { userMessageSource: 'desktop' }),
+      message('user', 'Droid Office delivery: hidden'),
+      message('user', [{ type: 'tool_result', content: 'hidden' }]),
+      message('assistant', [text('Final answer'), { type: 'thinking', thinking: 'hidden' }]),
+      { type: 'agent_turn_outcome', reason: 'completed' },
+    ],
+    { start: { cwd: folder, title: 'Explicit title' } },
+  );
+  await add([message('user', 'First request')]);
+  const summaries = new Map([[id, 'Helpful description<system-reminder>hidden</system-reminder>']]);
+  const result = await sessions.list({ ...page, summaries, q: 'FINAL  helpful\nfirst explicit intermediate folder Follow' });
+  assert.equal(result.total, 2);
+  assert.equal(result.matching, 1);
+  const [s] = result.sessions;
+  assert.equal(s.id, id);
+  assert.equal(s.summary, 'Helpful description');
+  assert.equal(s.request, 'First request');
+  assert.equal(s.lastRequest, 'Follow up');
+  assert.equal(s.reply, 'Final answer');
+  assert.equal(s.startedAt, Date.parse(timestamp));
+  assert.equal(s.messages, 4);
+  assert.equal(s.outcome, 'Finished');
+  assert.equal(s.cwdExists, true);
+  assert.equal((await sessions.list({ ...page, summaries, q: 'hidden' })).matching, 0);
+  await rm(folder, { recursive: true });
+  summaries.set(id, 'Revised description');
+  const [updated] = (await sessions.list({ ...page, summaries, q: 'revised' })).sessions;
+  assert.equal(updated.cwdExists, false);
+  assert.equal(updated.summary, 'Revised description');
+  assert.equal((await sessions.list({ ...page, q: 'helpful' })).matching, 0);
+});
+
+test('only reports an explicit outcome for the latest turn and counts intact transcripts', async (t) => {
+  const { sessions, add } = await history(t);
+  const { file } = await add([message('user', 'Start here'), { type: 'agent_turn_outcome', reason: 'cancelled' }]);
+  const latest = async () => (await sessions.list(page)).sessions[0];
+  assert.equal((await latest()).outcome, 'You stopped it');
+  await appendFile(file, `${JSON.stringify(message('assistant', [{ type: 'tool_use', name: 'Read' }]))}\n`);
+  assert.equal((await latest()).outcome, undefined);
+  await appendFile(file, `${JSON.stringify({ type: 'agent_turn_outcome', reason: 'completed' })}\n`);
+  await appendFile(file, `${JSON.stringify(message('user', 'Continue'))}\n`);
+  const active = await latest();
+  assert.equal(active.outcome, undefined);
+  assert.equal(active.messages, 2);
+  assert.equal(active.lastRequest, 'Continue');
+  for (const [reason, expected] of [
+    ['process_exit', 'Left mid-task'],
+    ['unknown', undefined],
+  ]) {
+    await appendFile(file, `${JSON.stringify({ type: 'agent_turn_outcome', reason })}\n`);
+    assert.equal((await latest()).outcome, expected);
+  }
+  await appendFile(file, '{"type":');
+  assert.equal((await latest()).messages, undefined);
+});
+
+test('searches only complete records in the bounded head and tail without claiming an exact count', async (t) => {
+  const { sessions, add } = await history(t);
+  const gap = message('user', [{ type: 'tool_result', content: 'x'.repeat(150000) }]);
+  await add([message('user', 'Opening'), { type: 'agent_turn_outcome', reason: 'completed' }, gap, message('user', 'Outside windows'), gap, message('user', 'Latest'), message('assistant', 'Answer')]);
+  const [s] = (await sessions.list({ ...page, q: 'opening latest answer' })).sessions;
+  assert.equal(s.request, 'Opening');
+  assert.equal(s.lastRequest, 'Latest');
+  assert.equal(s.messages, undefined);
+  assert.equal(s.outcome, undefined);
+  assert.equal((await sessions.list({ ...page, q: 'outside' })).matching, 0);
 });
 
 test('shows the task instead of a generated worker name or clipped title without replacing an explicit title', async (t) => {
@@ -124,7 +201,7 @@ test('rejects malformed or internal history, traversal and symlinks, including a
   for (const start of [{ id: randomUUID() }, { type: 'message' }, { cwd: '../other' }, { callingSessionId: randomUUID() }]) await add(rows, { start });
   await writeFile(path.join(dir, `${randomUUID()}.jsonl`), 'bad json\n');
   assert.equal(await sessions.resolve(valid.id), undefined);
-  assert.deepEqual(await sessions.list(page), { sessions: [], more: false });
+  assert.deepEqual(await sessions.list(page), { sessions: [], more: false, total: 0, matching: 0 });
 });
 
 test('only authenticated owner requests can read hire history; floor and global filters page after matching', async (t) => {
@@ -133,7 +210,8 @@ test('only authenticated owner requests can read hire history; floor and global 
   const other = await add(rows, { start: { cwd: '/other' }, at: 1600000000000 });
   for (let i = 0; i < 31; i++) await add(rows, { at: 1700000000000 + i * 1000 });
   const listing = t.mock.method(hireSessions, 'list', sessions.list.bind(sessions));
-  const floors = new Map([['f', { dir: cwd }]]);
+  const workers = { list: () => [{ sessionId: other.id, task: { summary: 'Recorded summary' } }] };
+  const floors = new Map([['f', { dir: cwd, workers }]]);
   const handler = createHttpHandler({
     cfg: {},
     companion: { on: true },
@@ -163,28 +241,45 @@ test('only authenticated owner requests can read hire history; floor and global 
   assert.equal((await hit('floor=missing&scope=all')).status, 404);
   for (const invalid of ['limit=0', 'limit=101', 'offset=-1', 'offset=0.5', 'scope=unknown']) assert.equal((await hit(`floor=f&${invalid}`)).status, 400);
   assert.equal(listing.mock.callCount(), 0);
+  const recent = await hit('floor=f&limit=2');
+  assert.equal(recent.body.sessions.length, 2);
+  assert.equal(recent.body.more, true);
+  assert.equal(recent.body.total, undefined);
   const first = await hit('floor=f');
   assert.equal(first.status, 200);
   assert.equal(first.body.sessions.length, 30);
   assert.equal(first.body.more, true);
+  assert.equal(first.body.total, 31);
+  assert.equal(first.body.matching, 31);
   const next = await hit('floor=f&scope=floor&offset=30&limit=1');
   assert.equal(next.body.sessions.length, 1);
   assert.equal(next.body.more, false);
+  assert.equal(next.body.matching, 31);
   assert.equal((await hit('floor=f&scope=floor&cwd=/other&q=other')).body.sessions.length, 0);
-  for (const query of ['cwd=/other', 'q=other', 'offset=31']) {
+  for (const [query, total, matching] of [
+    ['cwd=/other', 1, 1],
+    ['q=other', 32, 1],
+    ['q=recorded+Where', 32, 1],
+    ['offset=31', 32, 32],
+  ]) {
     const result = await hit(`floor=f&scope=all&${query}`);
-    assert.deepEqual(result.body, { sessions: [await sessions.resolve(other.id)], more: false });
+    assert.deepEqual(result.body, { sessions: [{ ...(await sessions.resolve(other.id)), summary: 'Recorded summary' }], more: false, total, matching });
   }
   const alias = path.join(home, 'checkout');
   await symlink(dir, alias);
-  floors.set('linked', { dir: alias });
+  floors.set('linked', { dir: alias, workers });
   const physical = await realpath(dir);
   await add(rows, { start: { cwd: physical } });
-  await add(rows, { start: { cwd: path.join(physical, 'worktree') } });
+  const worktree = await add(rows, { start: { cwd: path.join(physical, '.droid-office', 'worktrees', 'branch') } });
   const linked = await hit('floor=linked');
   assert.deepEqual(
     linked.body.sessions.map((s: { cwd: string }) => s.cwd),
     [physical],
   );
   assert.equal(linked.body.sessions[0].onFloor, true);
+  assert.equal(linked.body.total, 1);
+  const everywhere = await hit('floor=linked&scope=all&q=worktrees+branch');
+  assert.equal(everywhere.body.total, 34);
+  assert.equal(everywhere.body.matching, 1);
+  assert.equal(everywhere.body.sessions[0].id, worktree.id);
 });

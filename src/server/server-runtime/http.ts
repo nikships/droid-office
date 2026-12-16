@@ -312,7 +312,14 @@ export function createHttpHandler(ctx: HttpContext) {
         const cwd = scope === 'floor' ? floor.dir : params.get('cwd') || undefined;
         // The CLI records physical paths even when a floor was opened through a symlink.
         const physical = await realpath(floor.dir).catch(() => floor.dir);
-        const page = await hireSessions.list({ cwd, alias: scope === 'floor' ? physical : undefined, q: str(params.get('q'), SEARCH_MAX), offset, limit });
+        const summaries = new Map<string, string>();
+        for (const f of floors.values()) {
+          for (const worker of f.workers.list()) if (worker.sessionId && worker.task?.summary && !worker.remote) summaries.set(worker.sessionId, worker.task.summary);
+        }
+        const q = str(params.get('q'), SEARCH_MAX);
+        // The two-row recent list doesn't show counts. Stop as soon as we know there's another row.
+        const recent = scope === 'floor' && !q && !offset && limit === 2;
+        const page = await hireSessions.list({ cwd, alias: scope === 'floor' ? physical : undefined, q, offset, limit, recent, summaries });
         if (physical !== floor.dir) page.sessions = page.sessions.map((s) => (s.cwd === physical ? { ...s, onFloor: true } : s));
         return send(res, 200, page);
       }
