@@ -14,7 +14,6 @@ import { describeTool, permissionAsk, truncate } from './activity.js';
 import type { WorkerDelivery } from './delivery.js';
 type HookContext = {
   get(id: string): Worker | undefined;
-  onHook?(info: WorkerInfo, event: string, payload: unknown): void;
   closing(): boolean;
   persist(): void;
   update(worker: Worker): void;
@@ -43,7 +42,7 @@ export class WorkerHooks {
     if (!payload || typeof payload !== 'object') return undefined;
     const report = payload as Record<string, unknown>;
     if (report.hook_event_name !== event) return undefined;
-    if (event === 'WorktreeSetup') return this.context.setup(w, report) ? (this.context.onHook?.(w.info, event, report), '') : undefined;
+    if (event === 'WorktreeSetup') return this.context.setup(w, report) ? '' : undefined;
     if (w.info.kind !== 'agent' || typeof report.session_id !== 'string' || !report.session_id) return undefined;
     if (!HOOK_EVENTS.includes(event)) return undefined;
     const session = report.session_id;
@@ -58,7 +57,6 @@ export class WorkerHooks {
     }
     const sub = w.subSessions.has(session);
     if (!sub && event !== 'SessionStart' && w.info.sessionId && session !== w.info.sessionId) return undefined;
-    this.context.onHook?.(w.info, event, report);
     const live = 'version' in from;
     if (live) w.hookVersion = from.version;
     void ((w.hookAt = live ? Date.now() : from.at), (w.stopAt = undefined));

@@ -376,7 +376,6 @@ export async function startServer(cfg: Config) {
     screen: (workerId, frame) => (threadWatches?.screenChanged(workerId), broadcast({ t: 'screen', workerId, ...frame }, undefined, true)),
   });
   void ((orchestrator.workers.beforeLaunch = syncDroidSettings), orchestrator.workers.setSharedImages(remoteOffice.images));
-  orchestrator.workers.onHook = (w, event, payload) => telemetry.hook(w, undefined, event, payload);
   const workersOf = (workerId: string) => (workerId === ORCHESTRATOR_ID ? orchestrator.workers : workerFloor(workerId)?.workers);
   const buildingAgents: BuildingAgents = {
     identity: (id) => (id === ORCHESTRATOR_ID ? orchestrator.identity() : remoteWorkers.identity(id)),
@@ -722,7 +721,7 @@ export async function startServer(cfg: Config) {
     if (!existsSync(def.dir)) return console.error(`droid-office: the ${def.name} floor's checkout is gone (${def.dir}) — it stays closed until it's back`), undefined;
     try {
       const floor = new Floor(def, floorContext);
-      floor.workers.onHook = (w, event, payload) => telemetry.hook(w, floor.id, event, payload);
+      floor.workers.onSetup = (w, phase, failures) => telemetry.record({ src: 'server', surface: 'agent', type: 'worker.lifecycle', worker: w.id, floor: floor.id, sessionId: w.sessionId, d: { event: 'setup', phase, failures } });
       void (floors.set(def.id, floor), syncDroidSettings(), remoteOffice.syncWatches());
       for (const w of floor.everyone()) {
         telemetry.worker(floor.id, w);

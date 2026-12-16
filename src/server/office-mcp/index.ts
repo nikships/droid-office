@@ -70,7 +70,7 @@ export type OfficeMcpDeps = {
   present?: WhiteboardPresenter['present'];
   queuePresent?: WhiteboardPresenter['queuePending'];
 };
-export type OfficeMcpCaller = { worker: WorkerInfo; floor?: OfficeMcpFloor; building: boolean; settings: SubagentSettings; cwd?: string; remoteOrigin?: string };
+export type OfficeMcpCaller = { worker: WorkerInfo; sessionId?: string; floor?: OfficeMcpFloor; building: boolean; settings: SubagentSettings; cwd?: string; remoteOrigin?: string };
 export function ownFloor(c: OfficeMcpCaller): OfficeMcpFloor {
   if (!c.floor) throw new Error(`${c.worker.name} is a building agent, with no floor of its own`);
   return c.floor;
@@ -191,7 +191,18 @@ export class OfficeMcpServer {
       const method = record(body) && typeof body.method === 'string' ? body.method : request.method;
       const error = await failure;
       const code = record(error) ? (error.code ?? (record(error.error) ? error.error.code : undefined)) : undefined;
-      telemetry.record({ src: 'mcp', surface: 'agent', type: 'mcp.request', worker: caller?.worker.id, floor: caller?.floor?.id, d: { method, status: response.status, code, body, durationMs, remote: !!remoteTransport } });
+      const tool = method === 'tools/call' && record(body) && record(body.params) && typeof body.params.name === 'string' ? body.params.name : undefined;
+      const sessionId = caller?.sessionId;
+      const omitBody = sessionId || (!caller && !remoteTransport && method === 'tools/call');
+      telemetry.record({
+        src: 'mcp',
+        surface: 'agent',
+        type: 'mcp.request',
+        worker: caller?.worker.id,
+        floor: caller?.floor?.id,
+        sessionId,
+        d: { method, tool, status: response.status, code, ...(omitBody ? {} : { body }), durationMs, remote: !!remoteTransport },
+      });
     }
   };
   authorizeRemote(request: Request): Response | { caller: OfficeMcpCaller; remoteOrigin: string } {
@@ -306,8 +317,9 @@ export class OfficeMcpServer {
       };
       let result: CallToolResult;
       let thrown: Error | undefined;
+      const sessionId = caller?.sessionId;
       try {
-        result = await (telemetry && started !== undefined ? telemetry.run({ by: 'mcp', worker: caller?.worker.id, floor: caller?.floor?.id }, invoke) : invoke());
+        result = await (telemetry && started !== undefined ? telemetry.run({ by: 'mcp', worker: caller?.worker.id, floor: caller?.floor?.id, sessionId }, invoke) : invoke());
       } catch (err) {
         console.error(`Office MCP tool ${params.name} failed for ${caller?.worker.name}:`, err);
         if (started !== undefined) thrown = err instanceof Error ? err : new Error(String(err));
@@ -321,14 +333,18 @@ export class OfficeMcpServer {
         const refused = errorCode === 'unknown_tool' || errorCode === 'unknown_worker_id' || errorCode === 'permission_denied';
         const outcome = signal.aborted ? 'cancelled' : invalid ? 'invalid' : refused ? 'refused' : result.isError ? 'error' : 'ok';
         const issues = invalid?.issues.map(({ path, code, message }) => ({ path, code, message }));
-        const error = thrown && { name: thrown.name, message: thrown.message, stack: thrown.stack };
+        const error = thrown && { name: thrown.name, ...(sessionId ? {} : { message: thrown.message, stack: thrown.stack }) };
+        // JSON-RPC request IDs and progress tokens are not Factory tool-use IDs.
+        const toolUseId = ctx.mcpReq._meta?.tool_use_id;
+        const details = sessionId ? (typeof toolUseId === 'string' ? { toolUseId } : {}) : { args: params.arguments ?? {}, result };
         telemetry.record({
           src: 'mcp',
           surface: 'agent',
           type: 'mcp.tool_call',
           worker: worker?.id,
           floor: caller?.floor?.id,
-          d: { tool: params.name, caller: identity, args: params.arguments ?? {}, result, durationMs: performance.now() - started, outcome, errorCode, issues, error },
+          sessionId,
+          d: { tool: params.name, caller: identity, ...details, durationMs: performance.now() - started, outcome, errorCode, issues, error },
         });
       }
       return result;
@@ -358,14 +374,14 @@ export class OfficeMcpServer {
     const orchestrator = id === ORCHESTRATOR_ID ? this.deps.orchestrator : undefined;
     if (orchestrator) {
       const worker = orchestrator.authenticate(id, token);
-      return worker ? { caller: { worker, building: true, settings, cwd: orchestrator.cwd } } : undefined;
+      return worker ? { caller: { worker, sessionId: worker.sessionId, building: true, settings, cwd: orchestrator.cwd } } : undefined;
     }
     const floor = this.deps.floor(id);
     const worker = floor?.workers.authenticate(id, token);
     if (!floor || !worker || worker.kind !== 'agent' || worker.cloud || worker.remote) return undefined;
     const relative = worker.ssh ? undefined : workspaceOf(worker);
     const cwd = worker.ssh ? worker.ssh.cwd : relative ? path.join(floor.dir, relative) : floor.dir;
-    return { caller: { worker, floor, building: false, settings, cwd } };
+    return { caller: { worker, sessionId: worker.sessionId, floor, building: false, settings, cwd } };
   }
 }
 export function createOfficeMcp(deps: OfficeMcpDeps): OfficeMcpServer {

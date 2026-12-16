@@ -273,7 +273,7 @@ function telemetryCard(net: Net) {
   const connection = net.onStatus(paint);
   return {
     row: card('Local telemetry', {
-      desc: desc('Record prompts, chat, terminal input, tool calls, clicks and errors on this computer only. Keep up to 21 days or 512 MB.'),
+      desc: desc('Record clicks, chat, Shell input, tool calls and errors locally for up to 21 days or 512 MB. Droid prompts stay in Factory sessions. Calls without a session include arguments and results.'),
       control: toggleOn.el,
       below: [h('div.stack.tight', {}, status, path), h('div.row.wrap', {}, open, remove), note],
     }),

@@ -1,6 +1,9 @@
+import { lstat, readdir } from 'node:fs/promises';
+import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
 import { telemetryDataDir } from './config.js';
+import { DROID_SESSIONS_DIR, SESSION_ID } from './droid-session.js';
 import { readTelemetry, telemetryStatus } from './telemetry/store.js';
 
 const HELP = `Usage: droid-office telemetry <command> [options]
@@ -12,13 +15,15 @@ complete JSON event per line and exit; status prints one JSON object.
   tail [--since 30m]                Recent events (does not follow)
   around '2026-12-16 01:05' [--window 5m]
                                     Events up to 5m before and after a time
-  trace --aid <ID>                  All retained events for an action
+  trace --aid <ID> | --session <ID> All retained events for an action or Factory session
   mcp [--since 7d]                  MCP requests and tool calls
   clicks [--since 7d]               UI clicks
   errors [--since 24h]              Errors and failed requests or calls
 
 Event filters (combine to narrow any query):
   --worker <ID>  --aid <ID>  --type <type>   Exact matches, e.g. --type ui.click
+  --session <ID> Match sessionId and include the local Factory JSONL path as
+                 transcript (null if unavailable). Never reads the transcript.
   --since <time>  Include events at or after a timestamp or a duration ago
                   (positive whole s, m, h or d). Use local 'YYYY-MM-DD HH:mm'
                   or ISO 8601, e.g. 2026-12-16T01:05:00Z, for timestamps.
@@ -51,6 +56,7 @@ function parse(args: string[]) {
       home: { type: 'string' },
       project: { type: 'string' },
       worker: { type: 'string' },
+      session: { type: 'string' },
       aid: { type: 'string' },
       type: { type: 'string' },
       since: { type: 'string' },
@@ -61,8 +67,9 @@ function parse(args: string[]) {
   if (!command || !Object.hasOwn(defaults, command)) throw new Error(command ? `unknown command "${command}"` : 'missing command');
   for (const [name, value] of Object.entries(values)) if (!value.trim()) throw new Error(`--${name} needs a value`);
   if (values.home && values.project) throw new Error('choose either --home or --project');
-  if (command === 'status' && (values.worker || values.aid || values.type || values.since)) throw new Error('status does not accept event filters');
-  if (command === 'trace' && !values.aid) throw new Error('trace requires --aid <ID>');
+  if (command === 'status' && (values.worker || values.aid || values.session || values.type || values.since)) throw new Error('status does not accept event filters');
+  if (values.session && !SESSION_ID.test(values.session)) throw new Error('--session needs a Factory session ID, not a path');
+  if (command === 'trace' && !values.aid && !values.session) throw new Error('trace requires --aid <ID> or --session <ID>');
   if (command !== 'around' && values.window) throw new Error('--window is only for around');
   if (command !== 'around' && rest.length) throw new Error(`unexpected argument "${rest[0]}"`);
 
@@ -79,15 +86,25 @@ function parse(args: string[]) {
   return { command, ...values, since, until };
 }
 
-async function* lines({ command, project, home, worker, aid, type, since, until }: ReturnType<typeof parse>) {
+async function transcriptPath(session: string) {
+  for (const dir of await readdir(DROID_SESSIONS_DIR, { withFileTypes: true }).catch(() => [])) {
+    if (!dir.isDirectory()) continue;
+    const file = path.join(DROID_SESSIONS_DIR, dir.name, `${session}.jsonl`);
+    if ((await lstat(file).catch(() => undefined))?.isFile()) return file;
+  }
+  return null;
+}
+
+async function* lines({ command, project, home, worker, aid, session, type, since, until }: ReturnType<typeof parse>) {
   const dataDir = telemetryDataDir(project, home);
   if (command === 'status') {
     yield `${JSON.stringify(await telemetryStatus(dataDir))}\n`;
     return;
   }
+  const transcript = session ? await transcriptPath(session) : undefined;
   for await (const event of readTelemetry(dataDir, since)) {
     if (until !== undefined && Date.parse(event.at) > until) continue;
-    if ((worker && worker !== event.worker) || (aid && aid !== event.aid) || (type && type !== event.type)) continue;
+    if ((worker && worker !== event.worker) || (aid && aid !== event.aid) || (session && session !== event.sessionId) || (type && type !== event.type)) continue;
     if (command === 'mcp' && !event.type.startsWith('mcp.')) continue;
     if (command === 'clicks' && event.type !== 'ui.click') continue;
     if (command === 'errors') {
@@ -95,7 +112,7 @@ async function* lines({ command, project, home, worker, aid, type, since, until 
       const failed = event.type.endsWith('.error') || error || level === 'error' || ok === false || (typeof status === 'number' && status >= 400) || (typeof outcome === 'string' && outcome !== 'ok');
       if (!failed) continue;
     }
-    yield `${JSON.stringify(event)}\n`;
+    yield `${JSON.stringify(session ? { ...event, transcript } : event)}\n`;
   }
 }
 

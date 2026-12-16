@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { ORCHESTRATOR_ID } from '../shared/mission-control.js';
 import type { ClientMsg, ServerMsg, TelemetryClientEvent, TelemetryState, WorkerInfo } from '../shared/protocol.js';
 import type { Client } from './server-runtime/client.js';
 import { observeDiagnostics } from './telemetry/diagnostics.js';
@@ -20,10 +21,44 @@ type Options = {
 const source = (c: Client) => ({ cid: c.id, floor: c.floor ?? undefined, surface: c.surface ?? 'office' });
 const id = (value: unknown) => (typeof value === 'string' && value ? value.slice(0, 64) : undefined);
 const browserEvents = new Set<TelemetryClientEvent['type']>(['ui.click', 'ui.key', 'ui.view', 'ui.error', 'perf.sample']);
+const workerState = ({ kind, name, status, lead, sessionId, exitCode }: WorkerInfo) => ({ kind, name, status, lead, sessionId, exitCode });
+const lengthOf = (value: unknown) => (typeof value === 'string' ? value.length : 0);
+
+// Never fall back to text for a Droid that's still starting or a target that disappeared.
+function actionDetails(msg: ClientMsg, shell: boolean) {
+  switch (msg.t) {
+    case 'worker.spawn':
+      if (shell) return { message: msg };
+      return { deskId: msg.deskId, kind: msg.kind, worktree: msg.worktree, issue: msg.issue, forkSessionId: msg.forkSessionId, length: lengthOf(msg.prompt) };
+    case 'worker.fork':
+      return { sourceWorker: msg.workerId, length: lengthOf(msg.prompt) };
+    case 'worker.prompt':
+      return shell ? { message: msg } : { length: lengthOf(msg.prompt) };
+    case 'orchestrator.prompt':
+      return { length: lengthOf(msg.prompt) };
+    case 'worker.answer':
+      return { length: lengthOf(msg.text) };
+    case 'worker.queue':
+      return { action: msg.action, group: msg.group, index: msg.index, length: lengthOf(msg.text) };
+    case 'worker.setting':
+      return { setting: msg.setting };
+    case 'automation.result':
+      return { id: msg.id, succeeded: msg.ok, failure: msg.error };
+    case 'prompts.set':
+      return { id: msg.id, length: lengthOf(msg.text) };
+    case 'prompts.agent':
+      return {};
+    case 'orchestrator.set':
+      return { on: msg.settings?.on };
+    default:
+      return { message: msg };
+  }
+}
+
 export class Telemetry {
   private readonly context = new AsyncLocalStorage<Context>();
   private readonly bursts = new Map<string, Burst>();
-  private readonly workers = new Map<string, WorkerInfo>();
+  private readonly workers = new Map<string, ReturnType<typeof workerState>>();
   private readonly store: TelemetryStore;
   private detach?: () => void;
   private notify?: NodeJS.Timeout;
@@ -112,7 +147,7 @@ export class Telemetry {
     await this.store.set(msg.on, by);
     if (msg.on) {
       this.enable('on');
-      for (const worker of this.options.workers()) this.workers.set(worker.id, { ...worker });
+      for (const worker of this.options.workers()) this.workers.set(worker.id, workerState(worker));
     } else this.disable('off');
     await this.store.flush();
   }
@@ -128,8 +163,8 @@ export class Telemetry {
     if (!this.enabled) return;
     const ctx = this.context.getStore();
     if (!ctx) return this.store.record(input);
-    const { cid, aid, rid, worker, floor } = ctx;
-    this.store.record({ cid, aid, rid, worker, floor, ...input });
+    const { cid, aid, rid, worker, floor, sessionId } = ctx;
+    this.store.record({ cid, aid, rid, worker, floor, sessionId, ...input });
   }
   batch(c: Client, events: TelemetryClientEvent[]) {
     if (!this.enabled || c.guest || !Array.isArray(events)) return;
@@ -150,34 +185,40 @@ export class Telemetry {
   action(c: Client, msg: ClientMsg, handle: (finish?: (error?: string, worker?: string) => void) => void) {
     if (!this.enabled || msg.t === 'ping' || msg.t === 'telemetry.batch' || msg.t === 'telemetry.delete' || msg.t === 'telemetry.set' || msg.t === 'telemetry.open') return handle();
     const start = performance.now();
-    const keys = { ...source(c), aid: id(msg.aid), rid: id(msg.requestId), worker: 'workerId' in msg ? id(msg.workerId) : undefined };
+    const target = msg.t === 'orchestrator.prompt' ? ORCHESTRATOR_ID : 'workerId' in msg ? id(msg.workerId) : undefined;
+    const before = target ? this.workers.get(target) : undefined;
+    const keys = { ...source(c), aid: id(msg.aid), rid: id(msg.requestId), worker: target, sessionId: before?.sessionId };
     if (msg.t === 'factory.connect' || msg.t === 'gemini.connect' || msg.t === 'benchmarks.connect') this.store.secrets.remember(msg.key);
     if (msg.t === 'jira.connect') this.store.secrets.remember(msg.token);
     if (msg.t === 'workerLabels.set' || msg.t === 'workerLabels.test') this.store.secrets.remember(msg.settings?.apiKey);
     let settled = false;
-    const finish = (error?: string, worker?: string) => {
+    const finish = (error?: string, worker = target) => {
       if (settled || !this.enabled) return;
       settled = true;
-      if (msg.t === 'term.input' || msg.t === 'shell.input') return this.input(keys, msg, start, error);
-      this.record({ ...keys, worker: worker ?? keys.worker, src: 'ws', type: 'ws.action', d: { t: msg.t, message: msg, durationMs: performance.now() - start, ok: !error, error } });
+      if (msg.t === 'term.input' || msg.t === 'shell.input') return this.input(keys, msg, start, msg.t === 'shell.input' || before?.kind === 'shell', error);
+      const state = worker === target && before ? before : worker ? this.workers.get(worker) : undefined;
+      const d = { t: msg.t, ...actionDetails(msg, state?.kind === 'shell'), durationMs: performance.now() - start, ok: !error, error };
+      this.record({ ...keys, worker, sessionId: state?.sessionId, src: 'ws', type: 'ws.action', d });
     };
     this.run({ ...keys, by: c.guest ? 'guest' : 'owner' }, () => handle(finish));
   }
-  private input(keys: Correlation & { surface: Surface }, msg: Extract<ClientMsg, { t: 'term.input' | 'shell.input' }>, now: number, error?: string) {
+  private input(keys: Correlation & { surface: Surface }, msg: Extract<ClientMsg, { t: 'term.input' | 'shell.input' }>, now: number, shell: boolean, error?: string) {
     if (typeof msg.data !== 'string') return;
     const key = `${keys.cid}:${keys.floor}:${msg.t}:${keys.worker}`;
     let burst = this.bursts.get(key);
-    if (burst && (now - burst.start >= 5000 || burst.input.d.error !== error || String(burst.input.d.data).length >= 65536)) {
+    const prior = burst?.input;
+    if (burst && prior && (now - burst.start >= 5000 || prior.d.error !== error || Number(prior.d.length) >= 65536 || prior.aid !== keys.aid || prior.rid !== keys.rid || prior.sessionId !== keys.sessionId)) {
       this.endBurst(key);
       burst = undefined;
     }
     if (!burst) {
-      burst = { start: now, input: { ...keys, src: 'ws', type: 'ws.input', d: { t: msg.t, count: 0, data: '', ok: !error, error } } };
+      burst = { start: now, input: { ...keys, src: 'ws', type: 'ws.input', d: { t: msg.t, count: 0, length: 0, ok: !error, error } } };
       this.bursts.set(key, burst);
     }
     const { d } = burst.input;
     d.count = Number(d.count) + 1;
-    d.data = String(d.data) + msg.data;
+    d.length = Number(d.length) + msg.data.length;
+    if (shell) d.data = (d.data ?? '') + msg.data;
     d.durationMs = now - burst.start;
     clearTimeout(burst.timer);
     burst.timer = setTimeout(() => this.endBurst(key), 750).unref();
@@ -190,33 +231,25 @@ export class Telemetry {
   }
   out(c: Client, msg: ServerMsg) {
     if (!this.enabled || (msg.t !== 'action.result' && !(msg.t === 'toast' && msg.level !== 'info'))) return;
-    this.record({ ...source(c), src: 'ws', type: 'ws.out', worker: msg.workerId, rid: msg.t === 'action.result' ? msg.requestId : undefined, d: msg });
+    const ctx = this.context.getStore();
+    const worker = msg.workerId ?? ctx?.worker;
+    const sessionId = worker && worker !== ctx?.worker ? this.workers.get(worker)?.sessionId : ctx?.sessionId;
+    this.record({ ...source(c), src: 'ws', type: 'ws.out', worker, sessionId, rid: msg.t === 'action.result' ? msg.requestId : undefined, d: msg });
   }
   worker(floor: string | undefined, info: WorkerInfo | string) {
     if (!this.enabled) return;
     const worker = typeof info === 'string' ? info : info.id;
     const before = this.workers.get(worker);
     const ctx = this.context.getStore();
-    const w = typeof info === 'string' ? before : info;
+    const w = typeof info === 'string' ? before : workerState(info);
     if (!w) return;
     const from = before?.status;
     const to = typeof info === 'string' ? undefined : info.status;
     if (!to) this.workers.delete(worker);
-    else this.workers.set(worker, { ...w });
-    if (from === to) return;
-    const event = !to ? 'dismissed' : !from ? (w.sessionId ? 'resumed' : 'spawned') : to === 'starting' ? 'resumed' : to === 'done' ? 'turn_done' : to === 'exited' || to === 'needs_input' ? to : 'status';
-    const d = { event, from, to, by: ctx?.by ?? 'agent', name: w.name, kind: w.kind, model: w.activeModel ?? w.model, effort: w.activeEffort ?? w.effort, lead: w.lead, sessionId: w.sessionId, prompt: w.prompt, exitCode: w.exitCode };
-    this.record({ src: 'server', surface: ctx?.surface ?? 'agent', type: 'worker.lifecycle', worker, floor, d });
-    if (to) this.record({ src: 'ws', surface: 'office', type: 'ws.out', worker, floor, d: { t: 'worker.update', worker: { ...w } } });
-  }
-  hook(worker: WorkerInfo, floor: string | undefined, hook: string, payload: unknown) {
-    this.record({
-      src: 'server',
-      surface: 'agent',
-      type: 'worker.lifecycle',
-      worker: worker.id,
-      floor,
-      d: { event: 'hook', by: 'agent', hook, payload, sessionId: worker.sessionId, model: worker.activeModel ?? worker.model, effort: worker.activeEffort ?? worker.effort, lead: worker.lead },
-    });
+    else this.workers.set(worker, w);
+    if (from === to && before?.sessionId === w.sessionId) return;
+    const event = !to ? 'dismissed' : from === to ? 'session' : !from ? (w.sessionId ? 'resumed' : 'spawned') : to === 'starting' ? 'resumed' : to === 'exited' ? 'exited' : 'status';
+    const d = { event, from, to, by: ctx?.by ?? 'agent', name: w.name, kind: w.kind, lead: w.lead, exitCode: w.exitCode };
+    this.record({ src: 'server', surface: ctx?.surface ?? 'agent', type: 'worker.lifecycle', worker, floor, sessionId: w.sessionId, d });
   }
 }

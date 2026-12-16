@@ -11,8 +11,7 @@ export type TelemetrySources = {
 const CONTROL = '[data-tel],button,input,textarea,select,summary,a,label,[role=button],[role=tab],[role=menuitem],[role=option],[contenteditable]';
 const ACTION_MS = 2000;
 
-// Don't copy location, href, input values, or document/terminal text. Labels and errors can
-// themselves contain credentials. Keep script locations in stacks but never URL parameters.
+// Keep script locations in stacks but never URL parameters.
 function scrub(value: string, credential: string) {
   return (credential ? value.replaceAll(credential, '[redacted]') : value)
     .replace(/(?:https?|wss?):\/\/[^\s)"'<>]+/gi, (url) => {
@@ -116,7 +115,7 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
     modal = '';
     modalPane = '';
     if (top) {
-      modal = short(top.getAttribute('data-tel') || [...top.classList].find((c) => !/^(modal|sm|lg|xl|full)$/.test(c)) || top.getAttribute('aria-label') || 'dialog');
+      modal = short(top.getAttribute('data-tel') || [...top.classList].find((c) => !/^(modal|sm|lg|xl|full)$/.test(c)) || 'dialog');
       if (modal === 'settings') {
         const nav = top.querySelector('.settings-nav');
         if (nav) observer.observe(nav, { subtree: true, attributeFilter: ['aria-selected'] });
@@ -140,9 +139,8 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   }
   function click(el: Element, input: 'mouse' | 'touch' | 'key') {
     if (!(input === 'key' && action?.enter && aid() && action.form?.deref() === el.closest('form'))) begin(el);
-    const label = short(el.getAttribute('aria-label') || el.getAttribute('title'));
-    const text = el.matches('button,a,summary,[role=button],[role=tab],[role=menuitem]') && !el.closest('[contenteditable],.office-wterm,.cm-editor') ? short(el.textContent) : '';
-    record('ui.click', { el: id(el), tag: el.localName, role: short(el.getAttribute('role')), label, text, route, view, pane, modal, theme: document.body.dataset.theme ?? 'office', input });
+    // Roster labels, queue titles and disclosure text can contain the conversation.
+    record('ui.click', { el: id(el), tag: el.localName, role: short(el.getAttribute('role')), route, view, pane, modal, theme: document.body.dataset.theme ?? 'office', input });
   }
   window.addEventListener(
     'click',

@@ -14,7 +14,7 @@ function office(t: TestContext) {
 function cli(home: string, ...args: string[]) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/server/cli.ts', 'telemetry', ...args], {
     encoding: 'utf8',
-    env: { ...process.env, DROID_OFFICE_HOME: home, DROID_OFFICE_TELEMETRY: 'off', TZ: 'America/New_York' },
+    env: { ...process.env, HOME: home, DROID_OFFICE_HOME: home, DROID_OFFICE_TELEMETRY: 'off', TZ: 'America/New_York' },
     maxBuffer: 4 * 1024 ** 2,
     timeout: 15_000,
   });
@@ -89,6 +89,29 @@ test('tail intersects exact filters; trace follows an action across segments wit
   assert.deepEqual(query(home, 'trace', '--aid', 'a1', '--since', '30m'), []);
 });
 
+test('session queries join exact IDs across boots, point at the worktree JSONL and survive its removal', (t) => {
+  const home = office(t);
+  const sessionId = 'f07f9c58-03aa-487b-a001-c83ccada3512';
+  const now = Date.now();
+  const [first] = segment(home, [{ ...action, sessionId, at: now - 86400000 }]);
+  const [last] = segment(home, [
+    { ...call, sessionId, at: now, d: { tool: 'team_status', outcome: 'ok' } },
+    { ...action, sessionId: `${sessionId}-other`, at: now + 1 },
+    { ...click, at: now + 2 },
+  ]);
+  const dir = path.join(home, '.factory', 'sessions', '-projects-office-.droid-office-worktrees-Jay');
+  mkdirSync(dir, { recursive: true });
+  const transcript = path.join(dir, `${sessionId}.jsonl`);
+  writeFileSync(transcript, 'transcript text stays outside the query');
+  assert.deepEqual(query(home, 'trace', '--session', sessionId), [
+    { ...first, transcript },
+    { ...last, transcript },
+  ]);
+  assert.deepEqual(query(home, 'around', last.at, '--session', sessionId, '--worker', 'w1'), [{ ...last, transcript }]);
+  rmSync(transcript);
+  assert.deepEqual(query(home, 'trace', '--session', sessionId, '--aid', 'a1'), [{ ...first, transcript: null }]);
+});
+
 test('around uses local wall time, includes both endpoints, and intersects an explicit ISO cutoff', (t) => {
   const home = office(t);
   const at = Date.parse('2026-12-16T06:05:00Z');
@@ -143,6 +166,8 @@ test('help and actionable usage errors are separate from JSONL and never open an
   for (const [problem, ...args] of [
     ['delete', 'delete'],
     ['--aid', 'trace'],
+    ['--session', 'trace', '--session', '../escape'],
+    ['filters', 'status', '--session', 'abc'],
     ['--since', 'tail', '--since', '30'],
     ['--window', 'around', '2026-12-16 01:05', '--window', '0m'],
     ['timestamp', 'around', '2026-02-31 01:05'],

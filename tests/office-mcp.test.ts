@@ -196,14 +196,16 @@ test('a local worker client that accepts only JSON gets one JSON body, and an SS
   const streamed = await post('application/json, text/event-stream', 2);
   void (assert.match(streamed.headers.get('content-type')!, /^text\/event-stream/), assert.match(await streamed.text(), /^data: .*"id":2/m));
 });
-test('opt-in MCP telemetry correlates async work and preserves raw arguments and the complete SDK result', async (t) => {
+test('MCP telemetry keeps bodies only without a Factory session, even when the session changes during a call', async (t) => {
   const { telemetry, events, context } = mcpTelemetry();
   telemetry.enabled = false;
   const r = await rig(t, false, { telemetry });
   const scopes: unknown[] = [];
+  const worker = r.people.get('sub')!;
   r.office.tool({ name: 'test_echo', description: 'Echo', inputSchema: z.object({ text: z.string().trim() }) }, officeAccess.worker, async ({ text }) => {
     await Promise.resolve();
     scopes.push(context.getStore());
+    if (worker.sessionId) worker.sessionId = 'successor';
     return officeResult(`Received ${text}`, { echo: { text } });
   });
   const sub = await r.connect('sub', undefined, r.url, { 'x-private': 'header-only-secret' });
@@ -214,7 +216,7 @@ test('opt-in MCP telemetry correlates async work and preserves raw arguments and
   telemetry.enabled = true;
   const result = await call();
   assert.deepEqual(result, off);
-  assert.deepEqual(scopes, [undefined, { by: 'mcp', worker: 'sub', floor: 'floor' }]);
+  assert.deepEqual(scopes, [undefined, { by: 'mcp', worker: 'sub', floor: 'floor', sessionId: undefined }]);
   assert.equal(events.length, 2);
   for (const event of events) {
     assert.deepEqual([event.src, event.surface, event.worker, event.floor], ['mcp', 'agent', 'sub', 'floor']);
@@ -227,6 +229,36 @@ test('opt-in MCP telemetry correlates async work and preserves raw arguments and
   assert.deepEqual([rpc.method, rpc.status, rpc.remote], ['tools/call', 200, false]);
   assert.deepEqual((rpc.body as { params: { arguments: unknown } }).params.arguments, args);
   assert.doesNotMatch(JSON.stringify(events), /test-token-sub|header-only-secret|authorization|x-droid-office-worker-id/i);
+
+  events.length = 0;
+  worker.sessionId = 'original';
+  const local = await sub.callTool({ name: 'test_echo', arguments: args, _meta: { tool_use_id: 'use-123' } });
+  assert.deepEqual(local, off);
+  assert.deepEqual(scopes.at(-1), { by: 'mcp', worker: 'sub', floor: 'floor', sessionId: 'original' });
+  assert.equal((await sub.callTool({ name: 'test_echo', arguments: { text: 42 } })).isError, true);
+  assert.equal((await sub.callTool({ name: 'no_such_tool', arguments: args })).isError, true);
+  const calls = events.filter((e) => e.type === 'mcp.tool_call');
+  assert.deepEqual(
+    calls.map((e) => [e.sessionId, e.d.toolUseId, e.d.outcome, e.d.errorCode]),
+    [
+      ['original', 'use-123', 'ok', undefined],
+      ['successor', undefined, 'invalid', 'bad_argument'],
+      ['successor', undefined, 'refused', 'unknown_tool'],
+    ],
+  );
+  assert.deepEqual(
+    events.filter((e) => e.type === 'mcp.request').map((e) => [e.sessionId, e.d.tool, e.d.status]),
+    [
+      ['original', 'test_echo', 200],
+      ['successor', 'test_echo', 200],
+      ['successor', 'no_such_tool', 200],
+    ],
+  );
+  for (const { d } of events) {
+    assert.ok(typeof d.durationMs === 'number' && d.durationMs >= 0);
+    assert.ok(!('args' in d || 'result' in d || 'body' in d));
+  }
+  assert.doesNotMatch(JSON.stringify(events), /Hello|Received|unparsed/);
 });
 test('an SSE wait streams immediately and records a disconnect as a cancelled call, not a validation failure', { timeout: 5000 }, async (t) => {
   const { telemetry, events } = mcpTelemetry();
@@ -342,6 +374,13 @@ test('tool failures return useful errors without internal diagnostics', async (t
     [[['count'], 'invalid_type']],
   );
   assert.match(issues[0].message, /number/);
+
+  r.people.get('lead')!.sessionId = 'bound';
+  events.length = 0;
+  assert.deepEqual(await client.callTool({ name: 'test_error', arguments: {} }), result);
+  const failure = events.find((e) => e.type === 'mcp.tool_call')!;
+  assert.deepEqual([failure.sessionId, failure.d.outcome, failure.d.errorCode, failure.d.error], ['bound', 'error', 'internal_error', { name: 'Error' }]);
+  assert.doesNotMatch(JSON.stringify(events), /private diagnostic|Read the current state/);
 });
 test('split team tools have strict action-specific schemas and retain the deprecated alias', async (t) => {
   const r = await rig(t);
@@ -525,6 +564,15 @@ test('HTTP authentication and SDK argument errors carry code and hint without ch
   assert.equal(events.length, 5);
   const event = events.at(-1)!;
   assert.deepEqual([event.type, event.worker, event.d.method, event.d.status, event.d.code, event.d.body], ['mcp.request', 'lead', 'tools/list', 400, 'bad_protocol_version', rpc]);
+  const refused = await fetch(r.url, {
+    method: 'POST',
+    headers: { ...base, Authorization: 'Bearer wrong' },
+    body: JSON.stringify({ ...rpc, method: 'tools/call', params: { name: 'team_report', arguments: { text: 'private report' } } }),
+  });
+  assert.equal(refused.status, 401);
+  await refused.text();
+  const denied = events.at(-1)!;
+  assert.deepEqual([denied.type, denied.worker, denied.d.tool, denied.d.status, denied.d.code, denied.d.body], ['mcp.request', undefined, 'team_report', 401, 'bad_token', undefined]);
   assert.doesNotMatch(JSON.stringify(events), /wrong|test-token|authorization|x-droid-office-worker-id/i);
 });
 test('rewritten SDK errors discard stale body framing while retaining protocol headers and JSON-RPC errors', async (t) => {
