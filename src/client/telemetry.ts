@@ -84,8 +84,8 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
     pending = [];
     send(batch);
   }
-  function record(type: TelemetryClientEvent['type'], d: TelemetryClientEvent['d']) {
-    pending.push(type === 'perf.sample' ? { type, d } : { type, aid: aid(), d });
+  function record(type: TelemetryClientEvent['type'], d: TelemetryClientEvent['d'], worker?: string) {
+    pending.push(type === 'perf.sample' ? { type, d } : { type, aid: aid(), worker, d });
     if (pending.length >= 16 || type === 'perf.sample') flush();
     else timer ??= window.setTimeout(flush, 200);
   }
@@ -140,7 +140,8 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   function click(el: Element, input: 'mouse' | 'touch' | 'key') {
     if (!(input === 'key' && action?.enter && aid() && action.form?.deref() === el.closest('form'))) begin(el);
     // Roster labels, queue titles and disclosure text can contain the conversation.
-    record('ui.click', { el: id(el), tag: el.localName, role: short(el.getAttribute('role')), route, view, pane, modal, theme: document.body.dataset.theme ?? 'office', input });
+    const worker = el.closest<HTMLElement>('[data-worker]')?.dataset.worker;
+    record('ui.click', { el: id(el), tag: el.localName, role: short(el.getAttribute('role')), route, view, pane, modal, theme: document.body.dataset.theme ?? 'office', input }, worker);
   }
   window.addEventListener(
     'click',

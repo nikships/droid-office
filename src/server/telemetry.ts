@@ -170,7 +170,9 @@ export class Telemetry {
     if (!this.enabled || c.guest || !Array.isArray(events)) return;
     for (const e of events.slice(0, 128)) {
       if (!e || !browserEvents.has(e.type) || !e.d || typeof e.d !== 'object' || Array.isArray(e.d)) continue;
-      this.record({ ...source(c), src: 'ui', type: e.type, aid: id(e.aid), d: e.d });
+      const worker = id(e.worker);
+      const sessionId = worker ? this.workers.get(worker)?.sessionId : undefined;
+      this.record({ ...source(c), src: 'ui', type: e.type, aid: id(e.aid), worker, sessionId, d: e.d });
     }
   }
   session(c: Client, event: 'open' | 'reconnect' | 'close', closeCode?: number, reason?: string) {

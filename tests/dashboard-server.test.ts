@@ -297,7 +297,7 @@ test('local telemetry follows the owner switch across boots and joins Droid acti
   await o.hook(launch, 'SessionStart');
   const aid = 'click-1';
   const prompt = 'Droid-only request 🌿';
-  dash.send({ t: 'telemetry.batch', events: [{ type: 'ui.click', aid, d: { el: 'send' } }] });
+  dash.send({ t: 'telemetry.batch', events: [{ type: 'ui.click', worker: workerId, aid, d: { el: 'send' } }] });
   dash.send({ t: 'worker.prompt', workerId, prompt, aid, requestId: 'send' });
   assert.equal((await dash.wait('action.result', (m) => m.requestId === 'send')).ok, true);
   await o.hook(launch, 'UserPromptSubmit', { prompt });
@@ -326,6 +326,7 @@ test('local telemetry follows the owner switch across boots and joins Droid acti
   assert.equal((chat.d.message as { text: string }).text, 'Keep office chat');
   const click = events.find((e) => e.type === 'ui.click')!;
   const action = events.find((e) => e.type === 'ws.action' && e.rid === 'send')!;
+  assert.deepEqual([click.worker, click.sessionId], [workerId, sessionId]);
   assert.ok(click.cid && click.cid === action.cid && action.aid === aid && action.worker === workerId && action.ms >= click.ms);
   assert.equal(action.surface, 'dashboard');
   assert.deepEqual([action.sessionId, action.d.length, action.d.message], [sessionId, prompt.length, undefined]);

@@ -44,14 +44,22 @@ tel trace --session "$sessionId" | jq -c '[.at,.type,.worker,.d.tool,.d.toolUseI
 tel around "$timestamp" --session "$sessionId" --window 2m
 file=$(tel trace --session "$sessionId" | jq -r 'select(.transcript) | .transcript' | sort -u)
 if [ -n "$file" ]; then
-  jq -c 'select(.type=="message" or .type=="agent_turn_outcome")' "$file" | less
-  jq . "${file%.jsonl}.settings.json" | less
+  jq -c 'select(.type=="session_start") | {id,cwd}' "$file"
+  jq -c 'select(.type=="message") | {timestamp,seq,id,parentId,role:.message.role}' "$file" | less
+  jq '{model,reasoningEffort,assistantActiveTimeMs}' "${file%.jsonl}.settings.json"
 fi
 ```
 
 With `--session`, the CLI looks under the querying user's `~/.factory/sessions/<cwd-slug>/` for `<sessionId>.jsonl`, including worker worktree folders. It adds `transcript` to each matching row **only in the query output**. It never opens the transcript or settings. `null` means no local file was found: check the worker's host and user, or whether the session was deleted. The office's `--home` selects the logs, not the Factory account.
 
 Compare telemetry `at` to message timestamps. Check the user message for the prompt and [hook activity](https://docs.factory.ai/cli/configuration/hooks-guide), and the assistant messages for the response. For [MCP tools](https://docs.factory.ai/harness/mcp), match `d.toolUseId` to the `tool_use` ID and the result's `tool_use_id` when available. Otherwise narrow by session, tool and time, allowing for `d.durationMs` before the call finished. Concurrent calls can be ambiguous. Check `agent_turn_outcome` for the turn result and the adjacent settings file for model, effort, usage and worktree details. A send alone does not prove Droid accepted a prompt.
+
+To read just one tool's input and result, set `toolUseId` to the value from the call above. A JSON-RPC request ID is not a Factory tool-use ID.
+
+```bash
+jq -c --arg id "$toolUseId" 'select(.type=="message") | .message.content[]? | objects |
+  select((.type=="tool_use" and .id==$id) or (.type=="tool_result" and .tool_use_id==$id))' "$file"
+```
 
 ## Review a week
 
@@ -72,13 +80,13 @@ Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construc
 | Type | Fields in `d` (when applicable) |
 | --- | --- |
 | `mcp.tool_call` | `tool`, `caller` (`id`, `name`, `kind`, `lead`), `durationMs`, `outcome` (ok/error/refused/invalid/cancelled), `errorCode`, `issues` (`path`, `code`, `message`), thrown `error.name`. Session calls can include `toolUseId` from explicit `_meta.tool_use_id`. Only sessionless calls include `args`, full SDK `result` and exception message and stack. |
-| `mcp.request` | `method`, `tool`, HTTP `status`, diagnostic `code`, `durationMs`, `remote`. Omit `body` for session requests and rejected local tool calls. Only the handling office records relayed requests. |
+| `mcp.request` | `method`, `tool`, HTTP `status`, diagnostic `code`, `durationMs`, `remote`. Omit `body` for session requests and all unauthenticated local requests, even malformed ones. Only the handling office records relayed requests. |
 | `ws.action` | `t`, `durationMs`, `ok`, `error`. Droid sends include `length` in UTF-16 code units instead of text, images or answer menus. Shell commands and chat keep `message`. Measured to settlement or dispatch for fire-and-forget commands. |
 | `ws.input` | `t` (`term.input` or `shell.input`), `length` in UTF-16 code units, `count`, `durationMs`, `ok`, `error`. Only Shell includes concatenated `data`. Bursts split by connection, floor, worker, session, action, request or error, after 750 ms idle, five seconds or 65,536 units. |
 | `ws.out` | `action.result` or warning/error `toast`. No worker snapshots, screens, terminal output or thread deltas. |
 | `ws.session` | `event` (open/reconnect/close), `device`, guest `linkId` and `label`, `closeCode`, `reason`, `lifetimeMs`. |
 | `worker.lifecycle` | `event` (spawned/resumed/status/session/exited/dismissed/setup), `from`, `to`, `by` (owner/guest/mcp/agent), `name`, `kind`, `lead`, `exitCode`. `session` marks an ID change without a status change. Worktree setup records `phase` and `failures`. |
-| `ui.click` | `el` (explicit `data-tel` for hire, send, worker, chat, pane, floor and settings controls; otherwise ID or tag/classes), `tag`, `role`, `route`, `view`, `pane`, `modal`, `theme`, `input` (mouse/touch/key). No page text or dynamic labels. |
+| `ui.click` | `el` (explicit `data-tel` for hire, send, worker, chat, pane, floor and settings controls; otherwise ID or tag/classes), `tag`, `role`, `route`, `view`, `pane`, `modal`, `theme`, `input` (mouse/touch/key). Controls with `data-worker` also link to the top-level `worker` and its known `sessionId`. No page text or dynamic labels. |
 | `ui.key` | Shortcut `combo`, focused `el`, `view`. Excludes ordinary text entry and key repeats. |
 | `ui.view` | `route`, `view`, `pane`, `modal`, `from`, `dwellMs` in the previous view. |
 | `ui.error` | `name`, `message`, `stack`, `view` for errors and unhandled rejections. |

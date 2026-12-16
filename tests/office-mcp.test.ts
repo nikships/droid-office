@@ -551,7 +551,7 @@ test('HTTP authentication and SDK argument errors carry code and hint without ch
     const body = await response.json();
     void (assert.equal(body.code, code), assert.ok(body.hint));
     const event = events.at(-1)!;
-    assert.deepEqual([event.type, event.worker, event.d.method, event.d.status, event.d.code, event.d.body], ['mcp.request', undefined, 'tools/list', 401, code, rpc]);
+    assert.deepEqual([event.type, event.worker, event.d.method, event.d.status, event.d.code, event.d.body], ['mcp.request', undefined, 'tools/list', 401, code, undefined]);
   }
   const response = await fetch(r.url, {
     method: 'POST',
@@ -573,7 +573,12 @@ test('HTTP authentication and SDK argument errors carry code and hint without ch
   await refused.text();
   const denied = events.at(-1)!;
   assert.deepEqual([denied.type, denied.worker, denied.d.tool, denied.d.status, denied.d.code, denied.d.body], ['mcp.request', undefined, 'team_report', 401, 'bad_token', undefined]);
-  assert.doesNotMatch(JSON.stringify(events), /wrong|test-token|authorization|x-droid-office-worker-id/i);
+  const truncated = await fetch(r.url, { method: 'POST', headers: { ...base, Authorization: 'Bearer wrong' }, body: '{"method":"tools/call","params":{"arguments":{"text":"private report' });
+  assert.equal(truncated.status, 401);
+  await truncated.text();
+  const malformed = events.at(-1)!;
+  assert.deepEqual([malformed.d.method, malformed.d.status, malformed.d.code, malformed.d.body], ['POST', 401, 'bad_token', undefined]);
+  assert.doesNotMatch(JSON.stringify(events), /private report|wrong|test-token|authorization|x-droid-office-worker-id/i);
 });
 test('rewritten SDK errors discard stale body framing while retaining protocol headers and JSON-RPC errors', async (t) => {
   const r = await rig(t);

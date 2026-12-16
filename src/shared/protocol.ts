@@ -280,7 +280,7 @@ export type GongWhy = 'hit' | 'merged';
 export const PRESENT_PLACEMENTS = ['opened', 'already_visible', 'notice', 'deferred', 'unknown'] as const;
 export type PresentPlacement = (typeof PRESENT_PLACEMENTS)[number];
 export type TelemetryState = { on: boolean; path: string; bytes: number; oldest?: string; locked?: boolean; error?: string };
-export type TelemetryClientEvent = { type: 'ui.click' | 'ui.key' | 'ui.view' | 'ui.error' | 'perf.sample'; aid?: string; d: Record<string, unknown> };
+export type TelemetryClientEvent = { type: 'ui.click' | 'ui.key' | 'ui.view' | 'ui.error' | 'perf.sample'; aid?: string; worker?: string; d: Record<string, unknown> };
 export type ClientMsg = ClientMessage & { requestId?: string; requestFloor?: string; aid?: string };
 type ClientMessage =
   | { t: 'telemetry.batch'; events: TelemetryClientEvent[] }

@@ -479,7 +479,7 @@ test('Accept: application/json gets one plain JSON-RPC body; clients that also a
   const calls = events.filter((e) => e.type === 'mcp.tool_call');
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].d.caller, { id: r.remote.worker.id, name: r.remote.worker.name, kind: 'bot' });
-  assert.deepEqual([calls[0].worker, calls[0].floor, calls[0].d.result], [r.remote.worker.id, undefined, call.result]);
+  assert.deepEqual([calls[0].worker, calls[0].floor, calls[0].d.args, calls[0].d.result], [r.remote.worker.id, undefined, {}, call.result]);
   assert.ok(!JSON.stringify(events).includes(r.remote.token));
   assert.doesNotMatch(JSON.stringify(events), /wrong-key|authorization|x-droid-office-worker-id/i);
   assert.equal(acceptsOnlyJson(new Request('http://x/', { method: 'POST', headers: { Accept: 'application/json;q=0.9' } })), true);

@@ -193,7 +193,8 @@ export class OfficeMcpServer {
       const code = record(error) ? (error.code ?? (record(error.error) ? error.error.code : undefined)) : undefined;
       const tool = method === 'tools/call' && record(body) && record(body.params) && typeof body.params.name === 'string' ? body.params.name : undefined;
       const sessionId = caller?.sessionId;
-      const omitBody = sessionId || (!caller && !remoteTransport && method === 'tools/call');
+      // Even a truncated local request can contain Droid input before we know its method or caller.
+      const omitBody = sessionId || (!caller && !remoteTransport);
       telemetry.record({
         src: 'mcp',
         surface: 'agent',
