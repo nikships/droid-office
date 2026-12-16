@@ -20,6 +20,7 @@
 .hire-settings .group-row { padding-inline: 0; gap: var(--space-2); }
 .hire-settings .group-row:last-child { padding-bottom: 0; min-height: var(--control-h); }
 .hire-settings .model-choice { margin-top: var(--space-1); }
+.hire-settings .ep-value { min-width: 64px; text-align: left; }
 .hire-settings .runs-on-row select { width: 100%; max-width: 100%; }
 .hire-settings .runs-on-row .group-label small, .hire-settings .wt-row small { display: none; }
 .hire-settings .wt-row .group-label { flex-basis: 0; }
