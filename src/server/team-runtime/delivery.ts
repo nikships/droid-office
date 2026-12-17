@@ -87,33 +87,30 @@ export function unnudged(ctx: TeamRuntimeContext, lead: string): TeamEvent[] {
   const after = ctx.nudged.get(lead) ?? 0;
   return ctx.log.filter((e) => e.lead === lead && !e.seen && !e.gate && e.seq > after);
 }
-function completion(ctx: TeamRuntimeContext, w: WorkerInfo, after: number) {
+function completion(ctx: TeamRuntimeContext, w: WorkerInfo) {
   if ((w.status !== 'done' && w.status !== 'idle') || w.ask || w.prOpening) return;
-  const events = ctx.log.filter((e) => e.worker === w.id && e.lead === w.lead);
-  const last = events.at(-1);
-  if (!last || last.gate || events.some((e) => e.kind === 'question' && !e.answered)) return;
-  const turn = events.reverse().find((e) => e.kind !== 'pr');
-  if (turn?.gate || turn?.progress || (turn?.result && turn.result.status !== 'ok')) return;
-  if (turn && turn.kind !== 'done' && turn.kind !== 'report') return;
-  if (!turn && w.status !== 'done') return;
-  if ((turn ?? last).seq <= after) return;
+  const seq = ctx.finishChecks.get(w.id)?.ready;
+  if (seq === undefined) return;
   for (const [key, state] of ctx.pullStates) if (state === 'open' && key.startsWith(`${w.id}:`)) return;
-  return last;
+  // The bounded log evicts read events first, so a missing event was already read and released.
+  const event = ctx.log.find((e) => e.seq === seq);
+  if (event?.gate) return;
+  return { seq, unread: Boolean(event && !event.seen) };
 }
 // Reading news is not a decision about the work. Keep the Stop checkpoint independent of the inbox cursor.
 export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'prompt' | 'stop' | 'rest') {
   if (lead.lead || lead.remote || !ctx.opts.settings().officeMcp) return;
-  const checks: { id: string; name: string; seq: number; after: number }[] = [];
+  const checks: { id: string; name: string; seq: number }[] = [];
   for (const w of ctx.teamOf(lead.id)) {
-    const { after, checked } = ctx.finishChecks.get(w.id) ?? { after: 0 };
-    const event = completion(ctx, w, after);
-    if (!event) continue;
-    if (phase === 'prompt' && checked !== event.seq && ctx.opts.settings().wakeLead) continue;
-    if (phase !== 'prompt' && checked === event.seq) continue;
+    const done = completion(ctx, w);
+    if (!done) continue;
+    const checked = ctx.finishChecks.get(w.id)?.checked;
+    if (phase === 'prompt' && checked !== done.seq && ctx.opts.settings().wakeLead) continue;
+    if (phase !== 'prompt' && checked === done.seq) continue;
     // Unread news already starts a turn with its own Stop checkpoint.
-    if (phase === 'rest' && !event.seen && event.seq > (ctx.nudged.get(lead.id) ?? 0)) continue;
+    if (phase === 'rest' && done.unread && done.seq > (ctx.nudged.get(lead.id) ?? 0)) continue;
     if (ctx.workers.queueState?.(w.id)?.count) continue;
-    checks.push({ id: w.id, name: w.name, seq: event.seq, after });
+    checks.push({ id: w.id, name: w.name, seq: done.seq });
   }
   if (!checks.length) return;
   const names = checks.map((w) => `${w.name} (${w.id})`).join(', ');
@@ -121,7 +118,10 @@ export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'p
   return {
     text: `Droid Office notice: check your resting hires${floor}: ${names}. ${FINISH_HIRES} Verify first: a finished turn is not proof of a merge. If still waiting, end your turn without polling.`,
     delivered() {
-      for (const { id, seq, after } of checks) ctx.finishChecks.set(id, { after, checked: seq });
+      for (const { id, seq } of checks) {
+        const entry = ctx.finishChecks.get(id);
+        if (entry) entry.checked = seq;
+      }
       ctx.persist();
     },
   };

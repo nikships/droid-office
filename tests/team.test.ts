@@ -7,6 +7,7 @@ import type { DroidModelCatalogue } from '../src/server/droid-models.js';
 import { emptySubscriptionsState, modelUsage, type ModelAvailability } from '../src/shared/subscriptions.js';
 import { modelList, outsideModelList, outsideModelListMessage } from '../src/server/model-policy.js';
 import { Team, settled, type TeamOptions, type TeamWorkers } from '../src/server/team.js';
+import { LOG_MAX } from '../src/server/team-runtime/types.js';
 import type { DeskDef } from '../src/shared/layout.js';
 import { teamOf, teamSummary, workersByTeam } from '../src/shared/team.js';
 import { SUBAGENT_DEFAULTS, type AgentChoice, type AgentEffort, type SubagentSettings, type WorkerInfo, type WorkerStatus, type WorkerTask } from '../src/shared/protocol.js';
@@ -1038,6 +1039,49 @@ test('finishing checks survive an office restart without repeats, stale reports 
   assert.equal(toLead().length, 1);
   assert.match(toLead()[0], /sub3/);
   assert.doesNotMatch(toLead()[0], /sub1|sub2/);
+});
+test('a permission prompt between the final report and rest does not cancel the finishing check', async (t) => {
+  const r = rig(t, { git: false, nudgeDelayMs: 60_000 });
+  const lead = r.fake.get('lead')!;
+  await r.call('lead', { action: 'hire', task: 'Draft' });
+  r.set('sub1', 'working');
+  await r.call('sub1', { action: 'report', text: 'Ready' });
+  r.set('sub1', 'needs_input', { activity: 'Allow git push?' });
+  r.set('sub1', 'working');
+  r.set('sub1', 'done');
+  await r.call('lead', { action: 'status' });
+  assert.match(r.team.beforeStop(lead) ?? '', /Pixel \(sub1\)/);
+});
+test('a resting hire whose PR attempt finishes gets a check without changing status', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t, { git: false });
+  r.set('lead', 'working');
+  await r.call('lead', { action: 'hire', task: 'Ship' });
+  r.set('sub1', 'working');
+  await r.call('sub1', { action: 'report', text: 'Committed' });
+  await r.call('lead', { action: 'status' });
+  r.set('lead', 'done');
+  r.set('sub1', 'done', { prOpening: true });
+  t.mock.timers.tick(10);
+  assert.deepEqual(r.fake.prompts, []);
+  r.set('sub1', 'done', { prOpening: undefined });
+  t.mock.timers.tick(10);
+  assert.equal(r.fake.prompts.length, 1);
+  assert.match(r.fake.prompts[0][1], /Pixel \(sub1\)/);
+});
+test('a read final report evicted from the bounded log still gets its finishing check', async (t) => {
+  const r = rig(t, { git: false, nudgeDelayMs: 60_000 });
+  const lead = r.fake.get('lead')!;
+  r.set('lead', 'working');
+  for (const task of ['Short', 'Long']) await r.call('lead', { action: 'hire', task });
+  r.set('sub1', 'working');
+  r.set('sub2', 'working');
+  await r.call('sub1', { action: 'report', text: 'Done' });
+  await r.call('lead', { action: 'status' });
+  for (let i = 0; i < LOG_MAX; i++) await r.call('sub2', { action: 'report', text: `Step ${i}`, progress: true });
+  await r.call('lead', { action: 'status' });
+  r.set('sub1', 'done');
+  assert.match(r.team.beforeStop(lead) ?? '', /\(sub1\)/);
 });
 test('the finishing check respects wake, MCP and gate boundaries', async (t) => {
   const r = rig(t, { git: false, nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic: 'hold_for_batch', source: 'model', reason: 'wait' }) } });

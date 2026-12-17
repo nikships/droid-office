@@ -15,6 +15,7 @@ import { handleDiff, handleDismiss, handleHire, handleLog, handleMerge, handleOp
 import {
   LOG_MAX,
   TEAM_EVENT_KINDS,
+  type FinishCheck,
   type KnownWorker,
   type ProviderQuotaSummary,
   type ResultStatus,
@@ -61,7 +62,7 @@ export class Team {
   private subagents = new Map<string, SubagentRecord>();
   private holdTimers = new Map<string, NodeJS.Timeout>();
   private pendingGates = new Set<number>();
-  private finishChecks = new Map<string, { after: number; checked?: number }>();
+  private finishChecks = new Map<string, FinishCheck>();
   private readonly runtimeCtx: TeamRuntimeContext;
   constructor(
     private workers: TeamWorkers,
@@ -188,10 +189,13 @@ export class Team {
   }
   private observe(w: WorkerInfo) {
     const prev = this.known.get(w.id);
-    void (this.known.set(w.id, { name: w.name, lead: w.lead, status: w.status, prNumber: w.pr?.number }), rememberSubagent(this.runtimeCtx, w));
+    void (this.known.set(w.id, { name: w.name, lead: w.lead, status: w.status, prNumber: w.pr?.number, ...(w.prOpening ? { prOpening: true } : {}) }), rememberSubagent(this.runtimeCtx, w));
     if (w.pr && w.pr.number !== prev?.prNumber && !this.pullStates.has(`${w.id}:${w.pr.number}`)) this.onPullState(w, { number: w.pr.number, url: w.pr.url, state: 'open' });
     if (w.status !== 'idle' && w.status !== 'done') this.idleSince.delete(w.id);
     else if (!this.idleSince.has(w.id)) this.idleSince.set(w.id, this.now());
+    const resting = w.status === 'idle' || w.status === 'done';
+    // A PR attempt ends without a status change.
+    if (prev?.prOpening && !w.prOpening && w.lead && resting) scheduleNudge(this.runtimeCtx, w.lead);
     if (!prev || prev.status === w.status) return;
     this.persist();
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
@@ -239,7 +243,7 @@ export class Team {
     for (const leadId of recipients) this.push({ lead: leadId, worker: w.id, name: w.name, kind: 'pr', text: summary, prUrl: pr.url, result: cloneWorkerResult(result), ...(leadId !== w.lead ? { watched: true as const } : {}) });
   }
   nextTurn(id: string) {
-    if (this.known.get(id)?.lead) void (this.finishChecks.set(id, { after: this.seq }), this.persist());
+    if (this.finishChecks.delete(id)) this.persist();
     void (this.reported.delete(id), this.spoke.delete(id), this.settleQuestions(id));
   }
   onWorkerGone(id: string) {
@@ -510,6 +514,7 @@ export class Team {
   private push(e: Omit<TeamEvent, 'seq' | 'at' | 'gate'>, gated = false): TeamEvent {
     const event: TeamEvent = { ...e, seq: ++this.seq, at: this.now(), ...(gated ? { gate: 'held' as const } : {}) };
     this.log.push(event);
+    this.noteOutcome(event);
     if (this.log.length > LOG_MAX) {
       const heard = this.log.findIndex((x) => x.seen);
       this.log.splice(heard >= 0 ? heard : 0, 1);
@@ -528,6 +533,17 @@ export class Team {
       } catch (err) {
         console.error('Team listener failed:', err);
       }
+  }
+  // Kept outside the bounded log so eviction cannot drop a hire's finished turn.
+  private noteOutcome(e: TeamEvent) {
+    if (e.watched || this.known.get(e.worker)?.lead !== e.lead) return;
+    const entry = this.finishChecks.get(e.worker) ?? {};
+    if (e.kind === 'question') void ((entry.asked = true), delete entry.ready);
+    else if (e.kind === 'report' && (e.progress || (e.result && e.result.status !== 'ok'))) delete entry.ready;
+    else if ((e.kind === 'report' || e.kind === 'done') && !entry.asked) entry.ready = e.seq;
+    else if (e.kind === 'pr' && entry.ready !== undefined) entry.ready = e.seq;
+    else return;
+    this.finishChecks.set(e.worker, entry);
   }
   private settleQuestions(worker: string) {
     let changed = false;
