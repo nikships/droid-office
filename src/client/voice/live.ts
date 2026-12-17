@@ -1,7 +1,8 @@
 import { withToken } from '../token';
-import type { VoiceToolCall, VoiceToolResponse } from '../../shared/voice-relay';
+import { VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+const SETUP_MS = 15_000;
 type Session = { token: string; model: string; setup: Record<string, unknown>; expiresAt: number };
 export type LiveEvents = {
   ready(resumed: boolean): void;
@@ -38,13 +39,21 @@ async function mint(handle?: string): Promise<Session> {
   if (!res.ok || !body.token || !body.setup) throw new LiveCallError(body.error ?? `The office couldn’t start a call (${res.status}).`, !!body.noKey);
   return body as Session;
 }
-/** One Gemini Live call. It reconnects by itself when Google drains the connection, keeping the conversation. */
+type Outgoing = { kind: 'tool'; responses: VoiceToolResponse[] } | { kind: 'text'; text: string };
+/**
+ * One Gemini Live call. It reconnects by itself when Google drains the connection, keeping the conversation.
+ * Replies and updates wait until Gemini finishes the sentence it is saying (one sent mid-turn is often never
+ * spoken) and survive a reconnect; answers to the old connection's calls go out as spoken updates.
+ */
 export class LiveCall {
   private ws?: WebSocket;
   private handle?: string;
   private closed = false;
   private ready = false;
-  private resumes = 0;
+  /** Gemini is in a turn: it called a tool or is speaking, and hasn't completed it. */
+  private busy = false;
+  private calls = new Set<string>();
+  private outbox: Outgoing[] = [];
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -53,11 +62,11 @@ export class LiveCall {
     const session = await mint(resuming ? this.handle : undefined);
     if (this.closed) return;
     const ws = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`);
-    this.ws = ws;
-    this.ready = false;
+    void ((this.ws = ws), (this.ready = false), (this.busy = false), this.calls.clear());
     await new Promise<void>((resolve, reject) => {
       let settled = false;
-      const fail = (why: string) => (settled ? undefined : ((settled = true), reject(new LiveCallError(why))));
+      const fail = (why: string) => (settled ? undefined : (void ((settled = true), clearTimeout(timer)), reject(new LiveCallError(why))));
+      const timer = setTimeout(() => void (fail('Gemini didn’t answer. Try calling again.'), ws.close()), SETUP_MS);
       ws.onopen = () => ws.send(JSON.stringify({ setup: session.setup }));
       ws.onerror = () => fail('Couldn’t connect to Gemini.');
       ws.onclose = (e) => {
@@ -74,7 +83,7 @@ export class LiveCall {
         }
         if (this.ws !== ws) return;
         if (m.setupComplete) {
-          void ((settled = true), (this.ready = true), resolve(), this.on.ready(resuming));
+          void ((settled = true), clearTimeout(timer), (this.ready = true), resolve(), this.on.ready(resuming), this.flush());
           return;
         }
         this.message(m, ws);
@@ -84,57 +93,91 @@ export class LiveCall {
   private message(m: Record<string, any>, ws: WebSocket) {
     if (m.sessionResumptionUpdate?.resumable !== false && typeof m.sessionResumptionUpdate?.newHandle === 'string') this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) return void this.resume(ws);
-    if (m.toolCall?.functionCalls?.length) this.on.toolCall(m.toolCall.functionCalls as VoiceToolCall[]);
+    if (m.toolCall?.functionCalls?.length) {
+      const calls = m.toolCall.functionCalls as VoiceToolCall[];
+      for (const c of calls) this.calls.add(c.id);
+      // Gemini acknowledges a call out loud next: a reply sent before that ends would be dropped.
+      this.busy = true;
+      this.on.toolCall(calls);
+    }
     if (m.toolCallCancellation?.ids?.length) this.on.toolCancelled(m.toolCallCancellation.ids as string[]);
     const sc = m.serverContent;
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
-    for (const part of sc.modelTurn?.parts ?? []) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
+    const parts = sc.modelTurn?.parts ?? [];
+    if (parts.length || sc.outputTranscription?.text) this.busy = true;
+    for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
-    if (sc.turnComplete || sc.interrupted) this.on.turnEnded(!!sc.interrupted);
+    if (sc.turnComplete || sc.interrupted) void ((this.busy = false), this.on.turnEnded(!!sc.interrupted), this.flush());
   }
   private dropped(e: CloseEvent) {
     if (this.closed) return;
-    // 1000 after a GoAway is handled by resume(); anything else is a drop we try to recover once or twice.
-    if (this.handle && this.resumes < 3) return void this.resume();
+    if (this.handle) return void this.resume();
     this.end(e.code === 1008 ? 'The call timed out.' : e.reason ? `The call dropped: ${e.reason}` : 'The call dropped.');
   }
   private async resume(old?: WebSocket) {
     if (this.closed) return;
-    this.resumes++;
     this.on.reconnecting();
-    const prev = this.ws;
-    this.ws = undefined;
-    if (old ?? prev) (old ?? prev)!.onclose = null;
-    try {
-      (old ?? prev)?.close(1000);
-    } catch {
-      /* already closed */
+    const prev = old ?? this.ws;
+    void ((this.ws = undefined), (this.ready = false));
+    if (prev) {
+      prev.onclose = null;
+      try {
+        prev.close(1000);
+      } catch {
+        /* already closed */
+      }
     }
-    try {
-      await this.connect(true);
-      this.resumes = 0;
-    } catch (err) {
-      this.end(err instanceof Error ? err.message : 'The call dropped.');
+    let error = 'The call dropped.';
+    for (let attempt = 0; attempt < 3 && !this.closed; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 1000 * attempt));
+      try {
+        return void (await this.connect(true));
+      } catch (err) {
+        error = err instanceof Error ? err.message : error;
+        if (err instanceof LiveCallError && err.noKey) break;
+      }
+    }
+    this.end(error);
+  }
+  private flush() {
+    if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN) return;
+    const out = this.outbox;
+    this.outbox = [];
+    for (const o of out) {
+      if (o.kind === 'text') {
+        this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
+        continue;
+      }
+      const here = o.responses.filter((r) => this.calls.has(r.id));
+      if (here.length) this.ws.send(JSON.stringify({ toolResponse: { functionResponses: here } }));
+      // Answers to calls from before a reconnect are spoken as updates; silent ones are dropped.
+      for (const r of o.responses.filter((x) => !this.calls.has(x.id) && x.response.scheduling !== 'SILENT')) {
+        const said = r.response.result ?? r.response.error;
+        if (typeof said === 'string') this.ws.send(JSON.stringify({ realtimeInput: { text: `${VOICE_UPDATE_PREFIX} ${said}` } }));
+      }
+      for (const r of o.responses) this.calls.delete(r.id);
     }
   }
   sendAudio(pcm: Int16Array) {
     if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcmToBase64(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
   }
-  sendText(text: string): boolean {
-    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return false;
-    return this.ws.send(JSON.stringify({ realtimeInput: { text } })), true;
+  /** Text for Gemini, sent when it is free to take it. */
+  sendText(text: string) {
+    void (this.outbox.push({ kind: 'text', text }), this.flush());
   }
-  respond(responses: VoiceToolResponse[]): boolean {
-    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return false;
-    return this.ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } })), true;
+  respond(responses: VoiceToolResponse[]) {
+    void (this.outbox.push({ kind: 'tool', responses }), this.flush());
+  }
+  get connected(): boolean {
+    return this.ready && this.ws?.readyState === WebSocket.OPEN;
   }
   /** Ends the call from our side. */
   close() {
     if (this.closed) return;
-    this.closed = true;
+    void ((this.closed = true), (this.outbox = []));
     const ws = this.ws;
     this.ws = undefined;
     if (ws) {

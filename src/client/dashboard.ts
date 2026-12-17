@@ -188,7 +188,7 @@ const voiceCall = createVoiceCall({
   live: () => live(),
   openOrchestrator: () => openHere(ORCHESTRATOR_ID, true),
   showingOrchestrator: () => paneOf(workspace.ws, ORCHESTRATOR_ID) >= 0,
-  settings: (pane) => void showSettings(pane),
+  geminiSettings: () => void showSettings('connections', 'Gemini API'),
 });
 void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));
 const paneHost: PaneHost = {
@@ -331,7 +331,7 @@ function paintNow() {
   }
   const mission = abilities.missionControl ? store.missionControl : undefined;
   const buildingRows = buildingRoster({ floors: store.floors, building: store.building, currentFloor: store.floor, workers: store.workers.values(), mission });
-  void ((document.title = companionDocumentTitle(officeName, buildingWaitingCount({ buildingRows, mission }), nativeCompanion)), floorNav.paintConsole(up, buildingRows));
+  void ((document.title = `${voiceCall.active ? '📞 ' : ''}${companionDocumentTitle(officeName, buildingWaitingCount({ buildingRows, mission }), nativeCompanion)}`), floorNav.paintConsole(up, buildingRows));
   if (!abilities.building) pulse.hidden = true;
   if (!abilities.roster) gitPill.hidden = true;
   void ((allWorkersCount.textContent = String(buildingRows.length)), allWorkersBtn.setAttribute('aria-label', `All workers, ${buildingRows.length}`));
@@ -438,7 +438,7 @@ function hire(deskId = 'auto', targetPane?: number) {
   });
 }
 bindDashboardMessages({ connection, workspace, chat, presenter, routeDialogs: dialogs.route, paint, schedulePaint: () => paints.schedule(), followLink });
-bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers: () => showingWorkers, showWorkers, goFloor, openHere, hire });
+bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers: () => showingWorkers, showWorkers, goFloor, openHere, hire, call: () => voiceCall.toggle() });
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('companion-background', document.hidden);
   if (document.hidden) void (workspace.cancelPreviews(), presenter.onHidden());

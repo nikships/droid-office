@@ -23,7 +23,7 @@ function viewPreferences(pane: 'you' | 'sound' | 'graphics' | 'appearance') {
   return [group(null, setting(`Edit in ${view}`, { desc: desc(how), control: link }))];
 }
 export function openSettings(net: Net, opts: SettingsOptions) {
-  const { first, hireForSetup, office } = opts;
+  const { first, focusCard, hireForSetup, office } = opts;
   const display = office && officeDisplayRows(office);
   const appearance = office ? undefined : appearanceSettings();
   const threadPane = threadRows();
@@ -173,6 +173,6 @@ export function openSettings(net: Net, opts: SettingsOptions) {
       void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), officePane.dispose(), worktrees.dispose());
     },
   });
-  void (show(first ?? lastPane), close.addEventListener('click', () => modal.close()));
+  void (show(first ?? lastPane), focusCard && requestAnimationFrame(() => flashRow(focusCard)), close.addEventListener('click', () => modal.close()));
   display?.character.addEventListener('click', () => void (modal.close(), office?.onCharacter()));
 }

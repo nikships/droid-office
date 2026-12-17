@@ -110,6 +110,17 @@ export class Speaker {
     for (const v of this.samples) sum += v * v;
     return Math.min(1, Math.sqrt(sum / this.samples.length) * 4);
   }
+  /** A soft rising two-note chime for a connected call. */
+  chime() {
+    const t = this.ctx.currentTime + 0.02;
+    [660, 880].forEach((hz, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      void ((osc.type = 'sine'), (osc.frequency.value = hz), osc.connect(gain), gain.connect(this.ctx.destination));
+      const at = t + i * 0.11;
+      void (gain.gain.setValueAtTime(0, at), gain.gain.linearRampToValueAtTime(0.07, at + 0.015), gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22), osc.start(at), osc.stop(at + 0.24));
+    });
+  }
   interrupt() {
     for (const s of this.sources) s.stop();
     void (this.sources.clear(), (this.next = 0));

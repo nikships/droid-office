@@ -143,6 +143,8 @@ export class Orchestrator {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
+    // A spoken request would be typed into the open menu as its answer.
+    if (voice && this.info?.status === 'needs_input') return 'The Orchestrator is waiting for an answer in the office. Nothing was sent.';
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = (give || voice) && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
@@ -174,7 +176,7 @@ export class Orchestrator {
   }
   /** Kills its session and, when it can run, starts a fresh one at once. True when a fresh session started. */
   reset(): boolean {
-    void ((this.restartAtRest = false), (this.hint = undefined), (this.pendingHint = undefined), this.workers.forget(ORCHESTRATOR_ID));
+    void ((this.restartAtRest = false), (this.hint = undefined), (this.pendingHint = undefined), (this.pendingVoice = false), this.workers.forget(ORCHESTRATOR_ID));
     const fresh = this.settings.on && !this.blocked() && this.spawn(undefined) === undefined;
     return this.opts.changed(), fresh;
   }

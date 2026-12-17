@@ -1,6 +1,5 @@
-import { VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../shared/voice-relay.js';
-import type { FetchLike } from './gemini-decisions.js';
-export const GEMINI_LIVE_MODEL = 'gemini-live-1';
+import { GEMINI_LIVE_MODEL, VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../shared/voice-relay.js';
+import { redactGeminiSecrets, type FetchLike } from './gemini-decisions.js';
 const AUTH_TOKENS_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const SYSTEM = `You are the voice of Droid Office, on a call with its owner. Behind you is the Orchestrator: an AI agent that plans, hires and directs coding workers across the owner's projects and does all of the real work. You are only the relay between the owner and the Orchestrator. You know nothing about the owner's projects, workers or code except what the Orchestrator tells you.
 
@@ -56,9 +55,9 @@ export async function mintGeminiLiveSession(key: string, opts: { handle?: string
       signal: AbortSignal.timeout(15_000),
     });
   } catch (err) {
-    return { error: `Couldn't reach Gemini: ${(err as Error).message}` };
+    return { error: redactGeminiSecrets(`Couldn't reach Gemini: ${(err as Error).message}`, [key]) };
   }
   const body = (await res.json().catch(() => ({}))) as { name?: unknown; error?: { message?: unknown } };
-  if (!res.ok || typeof body.name !== 'string') return { error: `Gemini refused the voice session (${res.status}): ${typeof body.error?.message === 'string' ? body.error.message : 'no details'}` };
+  if (!res.ok || typeof body.name !== 'string') return { error: redactGeminiSecrets(`Gemini refused the voice session (${res.status}): ${typeof body.error?.message === 'string' ? body.error.message : 'no details'}`, [key]) };
   return { token: body.name, model: GEMINI_LIVE_MODEL, setup, expiresAt };
 }

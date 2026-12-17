@@ -1329,7 +1329,7 @@ export async function startServer(cfg: Config) {
       const images = imageIds(m.images);
       const at = floorOf(c);
       const blocked = c.guest ? orchestrator.blocked()?.why : undefined;
-      const said = orchestrator.prompt(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir }, m.voice === true);
+      const said = orchestrator.prompt(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir }, m.voice === true && !c.guest);
       const err = blocked !== undefined && said === blocked ? GUEST_ORCHESTRATOR_BLOCKED : said;
       void (orchestrator.workers.unstage(images), warn(c, err), done(err, ORCHESTRATOR_ID));
     };
