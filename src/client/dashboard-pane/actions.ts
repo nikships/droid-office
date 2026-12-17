@@ -37,7 +37,7 @@ export function createPaneActions(host: PaneHost, actions: HTMLElement, findBtn:
           ? [
               h(
                 'button.btn.sm.dash-orc-call',
-                { type: 'button', class: calling ? 'on' : 'accent', 'aria-pressed': String(calling), title: calling ? 'End the call' : 'Talk to the Orchestrator by voice', disabled: !host.live(), onclick: () => host.call?.() },
+                { type: 'button', class: calling ? 'danger' : 'accent', 'aria-pressed': String(calling), title: calling ? 'End the call' : 'Talk to the Orchestrator by voice', disabled: !host.live(), onclick: () => host.call?.() },
                 icon(calling ? 'phoneOff' : 'phone', 13),
                 h('span', {}, calling ? 'End call' : 'Call'),
               ),

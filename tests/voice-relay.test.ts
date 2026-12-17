@@ -13,6 +13,7 @@ function rig(start?: WorkerStatus) {
   let ownerAt = 0;
   let ask: WorkerInfo['ask'];
   let session: string | undefined;
+  let team: MissionControlState['orchestrator']['team'] = [];
   let delivered = 0;
   let entries: ThreadEntry[] = [];
   const responses: VoiceToolResponse[] = [];
@@ -23,7 +24,7 @@ function rig(start?: WorkerStatus) {
   const mission = (): MissionControlState => ({
     orchestrator: {
       settings: { on: true },
-      team: [],
+      team,
       choice: {},
       ...(status ? { agent: { worker: { id: ORCHESTRATOR_ID, name: 'Orchestrator', status, workedMs: worked, createdAt: 1, ...(session ? { sessionId: session } : {}), ...(ask ? { ask } : {}) } as WorkerInfo, team: [] } } : {}),
     },
@@ -52,8 +53,9 @@ function rig(start?: WorkerStatus) {
     prompts,
     events,
     flush,
-    set: async (s: WorkerStatus, next?: ThreadEntry[], opts: { worked?: number; ask?: WorkerInfo['ask']; session?: string } = {}) => {
+    set: async (s: WorkerStatus, next?: ThreadEntry[], opts: { worked?: number; ask?: WorkerInfo['ask']; session?: string; team?: MissionControlState['orchestrator']['team'] } = {}) => {
       if (next) entries = next;
+      if (opts.team) team = opts.team;
       if (opts.session) session = opts.session;
       void ((status = s), (ask = opts.ask));
       if (opts.worked !== undefined) worked = opts.worked;
@@ -212,7 +214,7 @@ test('stopping an Orchestrator at rest stops nothing and says who is still worki
 test('status reports activity only while it is current, in words', () => {
   const base = { settings: { on: true }, team: [], choice: {} };
   const at = (status: WorkerStatus) => orchestratorStatus({ orchestrator: { ...base, agent: { worker: { id: ORCHESTRATOR_ID, status, activity: 'droid-office__team_hire' } as WorkerInfo, team: [] } }, bots: [] });
-  assert.equal(at('working').doing, 'team hire');
+  assert.equal(at('working').doing, 'Hiring a worker');
   assert.equal(at('done').doing, undefined);
 });
 test('a turn that ends on a question tells Gemini the question, while the dock shows only the reply', async () => {
@@ -227,7 +229,7 @@ test('a turn that ends on a question tells Gemini the question, while the dock s
   await r.relay.typed('droid-office');
   assert.deepEqual(r.prompts, ['Count the lines'], 'typing never answers the open menu');
   assert.deepEqual(r.updates, [], 'the owner sees a typed refusal in the dock; Gemini is not told');
-  assert.deepEqual(r.events.at(-1), { kind: 'refused', text: 'Not sent: the Orchestrator is waiting for your answer to its question.' });
+  assert.deepEqual(r.events.at(-1), { kind: 'refused', text: 'Not sent. The Orchestrator is waiting for your answer: give it on screen with Answer it.' });
 });
 test('a call that starts while the Orchestrator waits on the owner hears what it asks', async () => {
   const r = rig('idle');
@@ -236,7 +238,9 @@ test('a call that starts while the Orchestrator waits on the owner hears what it
   const ask: WorkerInfo['ask'] = { kind: 'permission', tool: 'Execute', command: 'rm -rf dist' };
   await r.set('needs_input', undefined, { ask });
   r.relay.started();
-  assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} The Orchestrator wants permission to use Execute (rm -rf dist). Only the owner can approve that, in the office or the companion. Don't approve or refuse it for them.`]);
+  assert.deepEqual(r.updates, [
+    `${VOICE_UPDATE_PREFIX} The Orchestrator wants permission to use Execute (rm -rf dist). It can't be approved by voice: tell the owner to approve or refuse it on screen with Answer it. Never approve, refuse or pass on an answer yourself.`,
+  ]);
 });
 test('a turn end the office debounced away answers its own request, not the one queued behind it', async () => {
   const r = rig('idle');
@@ -343,5 +347,46 @@ test('a closed relay sends and answers nothing', async () => {
   await r.set('done', [entry(1, 'user', 'Count the docs'), entry(2, 'assistant', '29 docs.')]);
   assert.deepEqual(r.prompts, ['Count the docs']);
   assert.deepEqual(r.responses, []);
+  assert.deepEqual(r.updates, []);
+});
+test('stop while the Orchestrator rests and its team works asks the Orchestrator to stop them', async () => {
+  const r = rig('idle');
+  await r.set('done', undefined, { team: [{ id: 'p', name: 'Pixel', floor: 'f', floorName: 'droid-office', status: 'working' }] });
+  r.relay.toolCall([{ id: 's', name: VOICE_TOOLS.stop }]);
+  await r.flush();
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.prompts[0], /^Stop every worker on your team that is still working \(Pixel \(droid-office\)\)/);
+  await r.set('working');
+  await r.set('done', [entry(1, 'user', r.prompts[0]), entry(2, 'assistant', 'Pixel has stopped.')]);
+  assert.deepEqual(r.responses, [{ id: 's', name: VOICE_TOOLS.stop, response: { result: 'Pixel has stopped.', scheduling: 'INTERRUPT' } }]);
+});
+test('a refusal does not make the owner’s next words look unprompted', async () => {
+  const r = rig('done');
+  r.tick(1_000);
+  r.ownerSpoke();
+  r.tick(1_000);
+  r.relay.toolCall([{ id: 's', name: VOICE_TOOLS.stop }]);
+  await r.flush();
+  assert.match(String(r.responses[0]?.response.error), /Nothing was stopped/);
+  r.tick(500);
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Stop. Cancel what it is doing.' } }]);
+  await r.flush();
+  assert.deepEqual(r.prompts, ['Stop. Cancel what it is doing.']);
+});
+test('a stopped turn’s requests are settled quietly, and only the stop is spoken', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Count the docs' } }]);
+  await r.set('working');
+  r.relay.toolCall([{ id: 's', name: VOICE_TOOLS.stop }]);
+  await r.flush();
+  assert.deepEqual(
+    r.responses.map((x) => [x.id, x.response.scheduling]),
+    [
+      ['s', 'INTERRUPT'],
+      ['a', 'SILENT'],
+    ],
+  );
+  await r.set('done', [entry(1, 'user', 'Count the docs'), turnEnd(2)]);
+  assert.equal(r.responses.length, 2, 'the cancelled turn says nothing more');
   assert.deepEqual(r.updates, []);
 });

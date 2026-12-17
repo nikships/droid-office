@@ -3,6 +3,13 @@ import { VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from 
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const SETUP_MS = 15_000;
+/** How long after the owner's last heard word they may still be talking: replies wait that long. */
+const HEARING_MS = 1_200;
+/** What Gemini should say for a tool response it can no longer answer as a call, if anything. */
+const asUpdate = (r: VoiceToolResponse) => {
+  const said = r.response.scheduling === 'SILENT' ? undefined : (r.response.result ?? r.response.error);
+  return typeof said === 'string' ? `${VOICE_UPDATE_PREFIX} ${said}` : undefined;
+};
 type Session = { token: string; model: string; setup: Record<string, unknown>; expiresAt: number };
 export type LiveEvents = {
   ready(resumed: boolean): void;
@@ -58,6 +65,11 @@ export class LiveCall {
   private abort?: (why: string) => void;
   /** When a reply or update last actually reached Gemini (ms). */
   handedAt = 0;
+  /** When the owner's words were last heard: a reply handed over mid-sentence is lost under them. */
+  private heardAt = 0;
+  private hearing?: ReturnType<typeof setTimeout>;
+  /** What was last handed over and not yet heard spoken: a barge-in before Gemini says a word re-sends it. */
+  private unspoken: string[] = [];
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -125,7 +137,9 @@ export class LiveCall {
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
     const parts = sc.modelTurn?.parts ?? [];
-    if (parts.length || sc.outputTranscription?.text) this.busy = true;
+    if (parts.length || sc.outputTranscription?.text) void ((this.busy = true), (this.unspoken = []));
+    if (sc.inputTranscription?.text) this.heardAt = Date.now();
+    if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
@@ -163,23 +177,31 @@ export class LiveCall {
     this.end(error);
   }
   private flush() {
-    if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN) return;
+    if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
+    // The owner is mid-sentence: wait until they pause.
+    const talking = this.heardAt + HEARING_MS - Date.now();
+    if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
-    this.outbox = [];
-    if (out.length) this.handedAt = Date.now();
+    void ((this.outbox = []), (this.handedAt = Date.now()), (this.unspoken = []));
     for (const o of out) {
       if (o.kind === 'text') {
         this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
+        this.unspoken.push(o.text);
         continue;
       }
       const here = o.responses.filter((r) => this.calls.has(r.id));
       if (here.length) this.ws.send(JSON.stringify({ toolResponse: { functionResponses: here } }));
-      // Answers to calls from before a reconnect are spoken as updates; silent ones are dropped.
-      for (const r of o.responses.filter((x) => !this.calls.has(x.id) && x.response.scheduling !== 'SILENT')) {
-        const said = r.response.result ?? r.response.error;
-        if (typeof said === 'string') this.ws.send(JSON.stringify({ realtimeInput: { text: `${VOICE_UPDATE_PREFIX} ${said}` } }));
+      // Answers to calls from before a reconnect or a barge-in are spoken as updates; silent ones are dropped.
+      for (const r of o.responses.filter((x) => !this.calls.has(x.id))) {
+        const text = asUpdate(r);
+        if (text) this.ws.send(JSON.stringify({ realtimeInput: { text } }));
       }
-      for (const r of o.responses) this.calls.delete(r.id);
+      // Should Gemini be cut off before saying a word, these go again as updates.
+      for (const r of o.responses) {
+        const text = asUpdate(r);
+        if (text) this.unspoken.push(text);
+        this.calls.delete(r.id);
+      }
     }
   }
   sendAudio(pcm: Int16Array) {
@@ -199,7 +221,7 @@ export class LiveCall {
   /** Ends the call from our side. */
   close() {
     if (this.closed) return;
-    void ((this.closed = true), (this.outbox = []), this.abort?.('The call ended.'));
+    void ((this.closed = true), (this.outbox = []), clearTimeout(this.hearing), this.abort?.('The call ended.'));
     const ws = this.ws;
     this.ws = undefined;
     if (ws) {

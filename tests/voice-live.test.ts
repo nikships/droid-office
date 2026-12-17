@@ -105,3 +105,27 @@ test('hanging up while the call sets up ends it at once', async () => {
   assert.ok(Date.now() - t < 1000, 'the setup timer does not hold the call open');
   assert.equal(FakeSocket.all[0].readyState, 3);
 });
+test('a reply arriving while the owner talks waits until they pause', async () => {
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  ws.serve({ serverContent: { inputTranscription: { text: 'Also, what branch' } } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  assert.equal(ws.sent.length, 1, 'held while the owner is mid-sentence');
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }] } });
+  call.close();
+});
+test('a reply Gemini was cut off from before saying a word goes again as an update', async () => {
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  assert.equal(ws.sent.length, 2);
+  // The owner barges in before any of the answer is spoken.
+  ws.serve({ serverContent: { inputTranscription: { text: 'Wait' } } });
+  ws.serve({ serverContent: { interrupted: true } });
+  await new Promise((r) => setTimeout(r, 1300));
+  assert.deepEqual(ws.sent.at(-1), { realtimeInput: { text: `${VOICE_UPDATE_PREFIX} MIT.` } });
+  call.close();
+});
