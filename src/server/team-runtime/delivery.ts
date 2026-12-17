@@ -122,6 +122,7 @@ export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'p
     text: `Droid Office notice: check your resting hires${floor}: ${names}. ${FINISH_HIRES} Verify first: a finished turn is not proof of a merge. If still waiting, end your turn without polling.`,
     delivered() {
       for (const { id, seq, after } of checks) ctx.finishChecks.set(id, { after, checked: seq });
+      ctx.persist();
     },
   };
 }

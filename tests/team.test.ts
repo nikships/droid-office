@@ -1004,6 +1004,41 @@ test('a keystroke leaves the completion intact, but queued or submitted follow-u
   r.set('sub1', 'done');
   assert.match(r.team.beforeStop(lead) ?? '', /sub1/);
 });
+test('finishing checks survive an office restart without repeats, stale reports or a lost wake', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t, { git: false });
+  const lead = r.fake.get('lead')!;
+  r.set('lead', 'working');
+  for (const task of ['Checked', 'Revised', 'Unchecked']) await r.call('lead', { action: 'hire', task });
+  for (const id of ['sub1', 'sub2', 'sub3']) {
+    r.set(id, 'working');
+    await r.call(id, { action: 'report', text: 'Done' });
+  }
+  await r.call('lead', { action: 'status' });
+  r.set('sub1', 'done');
+  assert.match(r.team.beforeStop(lead) ?? '', /sub1/);
+  await r.call('lead', { action: 'send', worker: 'sub2', text: 'Revise' });
+  r.set('sub2', 'idle');
+  r.set('lead', 'done');
+  r.set('sub3', 'done');
+  // The office stops before the scheduled wake fires.
+  r.team.stop();
+  for (const id of ['lead', 'sub1', 'sub2', 'sub3']) r.fake.get(id)!.status = 'offline';
+  const again = new Team(r.fake, { dataDir: r.dir, dir: '/proj', git: false, settings: () => r.settings, toast() {}, nudgeDelayMs: 5 });
+  t.after(() => again.stop());
+  const back = (id: string, status: WorkerStatus) => again.onWorker({ ...Object.assign(r.fake.get(id)!, { status }) });
+  const toLead = () => r.fake.prompts.filter(([to]) => to === 'lead').map(([, text]) => text);
+  back('lead', 'done');
+  t.mock.timers.tick(10);
+  assert.deepEqual(toLead(), [], 'hires still reconnecting');
+  back('sub1', 'done');
+  back('sub2', 'idle');
+  back('sub3', 'done');
+  t.mock.timers.tick(10);
+  assert.equal(toLead().length, 1);
+  assert.match(toLead()[0], /sub3/);
+  assert.doesNotMatch(toLead()[0], /sub1|sub2/);
+});
 test('the finishing check respects wake, MCP and gate boundaries', async (t) => {
   const r = rig(t, { git: false, nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic: 'hold_for_batch', source: 'model', reason: 'wait' }) } });
   const lead = r.fake.get('lead')!;

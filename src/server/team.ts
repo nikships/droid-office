@@ -61,6 +61,7 @@ export class Team {
   private subagents = new Map<string, SubagentRecord>();
   private holdTimers = new Map<string, NodeJS.Timeout>();
   private pendingGates = new Set<number>();
+  private finishChecks = new Map<string, { after: number; checked?: number }>();
   private readonly runtimeCtx: TeamRuntimeContext;
   constructor(
     private workers: TeamWorkers,
@@ -92,7 +93,7 @@ export class Team {
         self.log = value;
       },
       nudged: this.nudged,
-      finishChecks: new Map(),
+      finishChecks: this.finishChecks,
       timers: this.timers,
       known: this.known,
       watched: this.watched,
@@ -152,6 +153,7 @@ export class Team {
       subagents: this.subagents,
       watched: this.watched,
       pullStates: this.pullStates,
+      finishChecks: this.finishChecks,
     };
   }
   isWatching(leadId: string, workerId: string): boolean {
@@ -195,7 +197,8 @@ export class Team {
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
     if (w.status === 'done' || w.status === 'idle') {
       this.leadRested(w.id);
-      if (w.lead && this.reported.has(w.id)) scheduleNudge(this.runtimeCtx, w.lead);
+      // After a restart, the report that would have armed this wake may already be read.
+      if (w.lead) scheduleNudge(this.runtimeCtx, w.lead);
     }
     const recipients = this.recipientsOf(w);
     if (!recipients.length || prev.status === 'offline') return;
@@ -237,7 +240,7 @@ export class Team {
     for (const leadId of recipients) this.push({ lead: leadId, worker: w.id, name: w.name, kind: 'pr', text: summary, prUrl: pr.url, result: cloneWorkerResult(result), ...(leadId !== w.lead ? { watched: true as const } : {}) });
   }
   nextTurn(id: string) {
-    if (this.known.get(id)?.lead) this.runtimeCtx.finishChecks.set(id, { after: this.seq });
+    if (this.known.get(id)?.lead) void (this.finishChecks.set(id, { after: this.seq }), this.persist());
     void (this.reported.delete(id), this.spoke.delete(id), this.settleQuestions(id));
   }
   onWorkerGone(id: string) {
@@ -264,12 +267,14 @@ export class Team {
       }
     let hadPullState = false;
     for (const key of [...this.pullStates.keys()]) if (key.startsWith(`${id}:`)) void (this.pullStates.delete(key), (hadPullState = true));
-    void (this.reported.delete(id), this.spoke.delete(id), this.runtimeCtx.finishChecks.delete(id));
+    this.reported.delete(id);
+    this.spoke.delete(id);
+    const hadCheck = this.finishChecks.delete(id);
     const before = this.log.length;
     void ((this.log = this.log.filter((e) => (e.lead !== id ? true : (this.pendingGates.delete(e.seq), false)))), this.nudged.delete(id));
     const hadCursor = this.statusCursors.delete(id);
     void (clearTimeout(this.timers.get(id)), this.timers.delete(id));
-    if (this.log.length !== before || hadCursor || hadNote || hadSubagent || droppedFormer || hadWatch || hadPullState) this.persist();
+    if (this.log.length !== before || hadCursor || hadNote || hadSubagent || droppedFormer || hadWatch || hadPullState || hadCheck) this.persist();
     if (previous?.lead) this.recheckHolds(previous.lead);
   }
   sendingHome<T>(id: string, by: 'lead' | 'owner', send: () => T): T {

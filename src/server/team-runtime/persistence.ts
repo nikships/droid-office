@@ -13,10 +13,22 @@ export type TeamPersistedState = {
   subagents: Map<string, SubagentRecord>;
   watched: Map<string, Set<string>>;
   pullStates: Map<string, 'open' | 'merged' | 'closed'>;
+  finishChecks: Map<string, { after: number; checked?: number }>;
 };
 export function restoreTeamState(state: TeamPersistedState, filePath: string, workers: TeamWorkers, now: () => number): void {
   try {
-    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as { events?: unknown; nudged?: unknown; seq?: unknown; idleSince?: unknown; statusCursors?: unknown; notes?: unknown; former?: unknown; watched?: unknown; pullStates?: unknown };
+    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as {
+      events?: unknown;
+      nudged?: unknown;
+      seq?: unknown;
+      idleSince?: unknown;
+      statusCursors?: unknown;
+      notes?: unknown;
+      former?: unknown;
+      watched?: unknown;
+      pullStates?: unknown;
+      finishChecks?: unknown;
+    };
     if (Array.isArray(raw.former))
       for (const entry of raw.former) {
         if (!isPlainObject(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string' || typeof entry.lead !== 'string') continue;
@@ -53,6 +65,11 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
       for (const [key, pullState] of Object.entries(raw.pullStates)) {
         const workerId = key.split(':')[0];
         if ((pullState === 'open' || pullState === 'merged' || pullState === 'closed') && workerId && workers.get(workerId)) state.pullStates.set(key, pullState);
+      }
+    if (isPlainObject(raw.finishChecks))
+      for (const [id, value] of Object.entries(raw.finishChecks)) {
+        if (!isPlainObject(value) || !workers.get(id)?.lead || !Number.isSafeInteger(value.after) || (value.after as number) < 0) continue;
+        state.finishChecks.set(id, { after: value.after as number, ...(Number.isSafeInteger(value.checked) ? { checked: value.checked as number } : {}) });
       }
     if (Number.isSafeInteger(raw.seq)) state.seq = raw.seq as number;
     if (raw.idleSince && typeof raw.idleSince === 'object')
@@ -119,6 +136,7 @@ export function persistTeamState(state: TeamPersistedState, filePath: string): v
         former: [...state.subagents.values()].slice(-LOG_MAX),
         ...(Object.keys(watched).length ? { watched } : {}),
         ...(state.pullStates.size ? { pullStates: Object.fromEntries(state.pullStates) } : {}),
+        ...(state.finishChecks.size ? { finishChecks: Object.fromEntries(state.finishChecks) } : {}),
       }),
       { mode: 0o600 },
     );
