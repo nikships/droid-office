@@ -1,0 +1,90 @@
+import type { VoiceToolResponse } from './voice-relay.js';
+/**
+ * How replies reach Gemini Live, set by the session's thinking level.
+ * - `scheduled` (MINIMAL or no level): each response says when Gemini speaks it (`INTERRUPT`, `SILENT`), and
+ *   `turnComplete` means Gemini is idle.
+ * - `background` (LOW, MEDIUM, HIGH): Gemini reasons in the background and speaks fillers. It rejects any
+ *   `scheduling` field by closing the call, emits `turnComplete` after every utterance, and reports
+ *   `interactionStatus` (`IN_PROGRESS` until the whole multi-step turn is over, then `IDLE`). The interaction
+ *   stays `IN_PROGRESS` while it waits on one of our calls, so a call's response must not wait for `IDLE`.
+ */
+export type LiveDelivery = 'scheduled' | 'background';
+/** The delivery a session's BidiGenerateContent setup asks for. */
+export function liveDelivery(setup: unknown): LiveDelivery {
+  const level = (setup as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } } | undefined)?.generationConfig?.thinkingConfig?.thinkingLevel;
+  return typeof level === 'string' && level.toUpperCase() !== 'MINIMAL' ? 'background' : 'scheduled';
+}
+/** Marks a response Gemini must not speak where it can't be scheduled `SILENT`. The brief explains it. */
+export const VOICE_QUIET_KEY = 'quiet';
+export const VOICE_QUIET_NOTE = 'Already covered by another result. Say nothing about this one.';
+/** A FunctionResponse as Gemini takes it: `scheduling` sits beside `response`, never inside it. */
+export type WireFunctionResponse = { id: string; name: string; response: Record<string, unknown>; scheduling?: 'INTERRUPT' | 'SILENT' };
+/**
+ * The `toolResponse.functionResponses` for a delivery. Scheduled sessions keep each response's scheduling;
+ * background sessions drop it and mark a `SILENT` one quiet, so it goes into the conversation unspoken.
+ */
+export function wireResponses(responses: readonly VoiceToolResponse[], delivery: LiveDelivery): WireFunctionResponse[] {
+  return responses.map(({ id, name, response, scheduling }) => {
+    if (delivery === 'scheduled') return { id, name, response, ...(scheduling ? { scheduling } : {}) };
+    return { id, name, response: scheduling === 'SILENT' ? { ...response, [VOICE_QUIET_KEY]: VOICE_QUIET_NOTE } : response };
+  });
+}
+/** Longest an update waits for Gemini to finish reasoning about the owner's words before it goes anyway. */
+export const REASONING_CAP_MS = 15_000;
+/** What waits in the outbox: text Gemini hears as the owner's input, and how many of its calls are still open. */
+export type LiveOutbox = { text: boolean; openCalls: number };
+/**
+ * When Gemini can take what the office has for it. A reply or update handed over while Gemini speaks is often
+ * never spoken, and in background sessions text handed over while it reasons about the owner's words is merged
+ * into that answer.
+ */
+export class LiveTurns {
+  /** Gemini is speaking, or in a scheduled session owes a spoken acknowledgement of a call it just made. */
+  private speaking = false;
+  private status?: 'IN_PROGRESS' | 'IDLE';
+  /** When Gemini last started reasoning about new input: the owner's words, our responses or updates. */
+  private reasoningSince = 0;
+  constructor(readonly delivery: LiveDelivery) {}
+  /** Feed every server message. */
+  seen(m: { toolCall?: { functionCalls?: unknown[] }; serverContent?: Record<string, any> }, now: number) {
+    // In background sessions the filler comes before the call, and a response can go out while Gemini talks.
+    if (this.delivery === 'scheduled' && m.toolCall?.functionCalls?.length) this.speaking = true;
+    const sc = m.serverContent;
+    if (!sc) return;
+    if (sc.modelTurn?.parts?.length || sc.outputTranscription?.text) this.speaking = true;
+    // The owner's words start background reasoning before any status says so.
+    if (sc.inputTranscription?.text) this.reasoning(now);
+    if (sc.turnComplete || sc.interrupted) this.speaking = false;
+    if (sc.interactionStatus === 'IN_PROGRESS' || sc.interactionStatus === 'IDLE') this.progress(sc.interactionStatus, now);
+  }
+  /** Responses went out: Gemini reasons about them before it speaks. */
+  handed(now: number) {
+    this.reasoning(now);
+  }
+  /** Gemini starts reasoning about new input, whatever it was doing: the cap counts from here. */
+  private reasoning(now: number) {
+    if (this.delivery === 'background') void ((this.status = 'IN_PROGRESS'), (this.reasoningSince = now));
+  }
+  private progress(status: 'IN_PROGRESS' | 'IDLE', now: number) {
+    if (status === 'IN_PROGRESS' && this.status !== 'IN_PROGRESS') this.reasoningSince = now;
+    this.status = status;
+  }
+  /** Gemini is mid-utterance or owes one: the next `turnComplete` or `interrupted` re-checks the outbox. */
+  get busy() {
+    return this.speaking;
+  }
+  /**
+   * How long to hold the outbox: 0 sends it now, a number of ms checks again then, and `Infinity` waits for
+   * Gemini to finish speaking.
+   */
+  hold(out: LiveOutbox, now: number): number {
+    if (this.delivery === 'scheduled') return this.speaking ? Infinity : 0;
+    // Responses to open calls go to the background reasoner, which takes them mid-filler.
+    if (!out.text) return 0;
+    if (this.speaking) return Infinity;
+    // With none of our calls open, an interaction in progress is Gemini reasoning about the owner's words or
+    // speaking a reply it already has: text now would be merged into it.
+    if (this.status === 'IN_PROGRESS' && !out.openCalls) return Math.max(0, this.reasoningSince + REASONING_CAP_MS - now);
+    return 0;
+  }
+}

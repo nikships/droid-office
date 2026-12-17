@@ -138,7 +138,8 @@ function teamAtWork(state: MissionControlState | undefined): string[] {
   return (state?.orchestrator.team ?? []).filter((m) => active(m.status)).map((m) => `${m.name} (${m.floorName})`);
 }
 export type VoiceToolCall = { id: string; name: string; args?: Record<string, unknown> };
-export type VoiceToolResponse = { id: string; name: string; response: Record<string, unknown> };
+/** `scheduling` is when Gemini speaks it: `SILENT` adds it to the conversation unspoken. Background sessions can't schedule, so delivery rewrites it (see `live-delivery.ts`). */
+export type VoiceToolResponse = { id: string; name: string; response: Record<string, unknown>; scheduling?: 'INTERRUPT' | 'SILENT' };
 /** What the companion does for the relay. Every companion implements these with its own transport. */
 export type VoiceRelayHost = {
   /** Sends `orchestrator.prompt` with `voice: true`; resolves to the office's refusal, if any. */
@@ -264,7 +265,7 @@ export class VoiceRelay {
     // All calls in a batch share the same owner input.
     const handed = this.lastHanded();
     for (const call of calls) {
-      if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()), scheduling: 'INTERRUPT' });
+      if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()) });
       else if (call.name === VOICE_TOOLS.stop) void this.stop(call, handed);
       else if (call.name === VOICE_TOOLS.ask) void this.ask(call, handed);
       else this.host.respond([{ id: call.id, name: call.name, response: { error: `No tool named ${call.name}.` } }]);
@@ -327,7 +328,7 @@ export class VoiceRelay {
   }
   private reply(call: VoiceToolCall, response: Record<string, unknown>) {
     if (this.closed) return;
-    this.host.respond([{ id: call.id, name: call.name, response }]);
+    this.host.respond([{ id: call.id, name: call.name, response, scheduling: 'INTERRUPT' }]);
   }
   /** Text inside a reply or update is never a request: only the owner's own words since it reached Gemini are. Refuses the call when the owner said nothing since. */
   private unprompted(call: VoiceToolCall, handed: number, what: string) {
@@ -359,7 +360,7 @@ export class VoiceRelay {
       this.pending = this.pending.filter((x) => x !== p);
       this.host.event?.({ kind: 'refused', text: waiting ? `Not sent. The Orchestrator is waiting for your answer: give it on screen with Answer it.` : `Not sent: ${refused}` });
       // The owner sees a typed message's refusal in the dock; only Gemini's own calls need an answer.
-      if (p.id) this.reply({ id: p.id, name: p.name ?? VOICE_TOOLS.ask }, { error: `The office couldn't deliver it to the Orchestrator: ${refused}`, scheduling: 'INTERRUPT' });
+      if (p.id) this.reply({ id: p.id, name: p.name ?? VOICE_TOOLS.ask }, { error: `The office couldn't deliver it to the Orchestrator: ${refused}` });
       return;
     }
     this.host.event?.({ kind: 'sent', text, ...(typed ? { typed } : {}) });
@@ -369,7 +370,7 @@ export class VoiceRelay {
     if (this.unprompted(call, handed, 'stop the Orchestrator')) return;
     // A second "stop" must not cancel the turn in which the Orchestrator is stopping its team.
     if (this.pending.some((p) => p.name === VOICE_TOOLS.stop)) {
-      return this.reply(call, { result: 'The Orchestrator is already stopping its team. It says so when they have stopped.', scheduling: 'INTERRUPT' });
+      return this.reply(call, { result: 'The Orchestrator is already stopping its team. It says so when they have stopped.' });
     }
     const w = this.host.mission()?.orchestrator.agent?.worker;
     const team = teamAtWork(this.host.mission());
@@ -377,13 +378,13 @@ export class VoiceRelay {
       // Its team is still at work: the Orchestrator is the one who can stop them, so ask it to.
       if (team.length && w?.status !== 'needs_input') return this.send(`Stop every worker on your team that is still working (${team.join(', ')}) and tell me when they have stopped.`, call);
       this.host.event?.({ kind: 'refused', text: w?.status === 'needs_input' ? 'Nothing to stop: the Orchestrator is waiting for your answer.' : 'Nothing to stop: the Orchestrator and its team are at rest.' });
-      return this.reply(call, { error: w?.status === 'needs_input' ? `Nothing was stopped. ${orchestratorWaiting(w)}` : 'Nothing was stopped: the Orchestrator and its team are not working on anything.', scheduling: 'INTERRUPT' });
+      return this.reply(call, { error: w?.status === 'needs_input' ? `Nothing was stopped. ${orchestratorWaiting(w)}` : 'Nothing was stopped: the Orchestrator and its team are not working on anything.' });
     }
     const refused = await this.host.interrupt().catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
     if (this.closed) return;
     if (refused) {
       this.host.event?.({ kind: 'refused', text: `Not stopped: ${refused}` });
-      return this.reply(call, { error: `Nothing was stopped: ${refused}`, scheduling: 'INTERRUPT' });
+      return this.reply(call, { error: `Nothing was stopped: ${refused}` });
     }
     // The stopped turn's requests are over: they get no reply of their own. Ones queued behind it still run.
     const stopped = this.pending.filter((p) => p.at <= this.turnAt);
@@ -391,8 +392,8 @@ export class VoiceRelay {
     this.host.event?.({ kind: 'stopped' });
     const still = team.length ? ` Its workers are still working: ${team.join(', ')}. If the owner wants them stopped too, send that to the Orchestrator with ${VOICE_TOOLS.ask}.` : '';
     this.host.respond([
-      { id: call.id, name: call.name, response: { result: `Stopped the Orchestrator's current turn.${still}`, scheduling: 'INTERRUPT' } },
-      ...stopped.filter((p) => p.id).map((p) => ({ id: p.id!, name: p.name ?? VOICE_TOOLS.ask, response: { result: 'The owner stopped this before the Orchestrator replied.', scheduling: 'SILENT' } })),
+      { id: call.id, name: call.name, response: { result: `Stopped the Orchestrator's current turn.${still}` }, scheduling: 'INTERRUPT' },
+      ...stopped.filter((p) => p.id).map((p): VoiceToolResponse => ({ id: p.id!, name: p.name ?? VOICE_TOOLS.ask, response: { result: 'The owner stopped this before the Orchestrator replied.' }, scheduling: 'SILENT' })),
     ]);
   }
   private update(text: string) {
@@ -412,7 +413,7 @@ export class VoiceRelay {
         if (this.closed) return;
         const old = this.pending.filter((p) => this.now() - p.at >= UNTAKEN_MS);
         this.pending = this.pending.filter((p) => !old.includes(p));
-        for (const p of old) if (p.id) this.reply({ id: p.id, name: p.name ?? VOICE_TOOLS.ask }, { error: 'The Orchestrator hasn’t picked this up. The owner can check it in the office.', scheduling: 'INTERRUPT' });
+        for (const p of old) if (p.id) this.reply({ id: p.id, name: p.name ?? VOICE_TOOLS.ask }, { error: 'The Orchestrator hasn’t picked this up. The owner can check it in the office.' });
         this.schedule();
       });
     }, UNTAKEN_MS / 3);
@@ -488,8 +489,8 @@ export class VoiceRelay {
     if (!newest) return text ? this.update(text) : undefined;
     this.handedAt = this.now();
     this.host.respond([
-      { id: newest.id!, name: newest.name ?? VOICE_TOOLS.ask, response: { result: text || shown, ...also, scheduling: 'INTERRUPT' } },
-      ...older.map((p) => ({ id: p.id!, name: p.name ?? VOICE_TOOLS.ask, response: { result: 'The Orchestrator answered this together with the newer request.', scheduling: 'SILENT' } })),
+      { id: newest.id!, name: newest.name ?? VOICE_TOOLS.ask, response: { result: text || shown, ...also }, scheduling: 'INTERRUPT' },
+      ...older.map((p): VoiceToolResponse => ({ id: p.id!, name: p.name ?? VOICE_TOOLS.ask, response: { result: 'The Orchestrator answered this together with the newer request.' }, scheduling: 'SILENT' })),
     ]);
   }
 }

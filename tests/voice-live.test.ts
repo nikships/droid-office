@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VOICE_UPDATE_PREFIX } from '../src/shared/voice-relay.js';
+import { VOICE_QUIET_KEY, VOICE_QUIET_NOTE } from '../src/shared/live-delivery.js';
 import { LiveCall, type LiveEvents } from '../src/client/voice/live.js';
 /** A stand-in for Gemini's socket: tests play the server's side. */
 class FakeSocket {
@@ -32,10 +33,14 @@ class FakeSocket {
 }
 const real = { WebSocket: globalThis.WebSocket, fetch: globalThis.fetch };
 let mints = 0;
+/** The setup the office mints, as `geminiLiveSetup` returns it. */
+let setup: Record<string, unknown> = {};
+/** Past the owner's last heard word (HEARING_MS). */
+const HEARING_WAIT = 1_300;
 beforeEach(() => {
-  void ((FakeSocket.all = []), (mints = 0));
+  void ((FakeSocket.all = []), (mints = 0), (setup = {}));
   (globalThis as { WebSocket: unknown }).WebSocket = FakeSocket;
-  globalThis.fetch = (async () => (mints++, new Response(JSON.stringify({ token: `t${mints}`, model: 'gemini-live-1', setup: {}, expiresAt: 0 })))) as typeof fetch;
+  globalThis.fetch = (async () => (mints++, new Response(JSON.stringify({ token: `t${mints}`, model: 'gemini-live-1', setup, expiresAt: 0 })))) as typeof fetch;
 });
 afterEach(() => void (((globalThis as { WebSocket: unknown }).WebSocket = real.WebSocket), (globalThis.fetch = real.fetch)));
 const settle = async () => {
@@ -71,7 +76,7 @@ test('a reply held while Gemini speaks, for a call the owner barged over, is spo
   const { call, ws } = await connected(on);
   ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Merge it' } }] } });
   ws.serve({ serverContent: { outputTranscription: { text: 'Passing that on.' } } });
-  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Merged PR 412.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Merged PR 412.' }, scheduling: 'INTERRUPT' }]);
   assert.equal(ws.sent.length, 1, 'only the setup went out while Gemini speaks');
   ws.serve({ toolCallCancellation: { ids: ['c1'] } });
   ws.serve({ serverContent: { interrupted: true } });
@@ -110,19 +115,19 @@ test('a reply arriving while the owner talks waits until they pause', async () =
   ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
   ws.serve({ serverContent: { turnComplete: true } });
   ws.serve({ serverContent: { inputTranscription: { text: 'Also, what branch' } } });
-  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.' }, scheduling: 'INTERRUPT' }]);
   assert.equal(ws.sent.length, 1, 'held while the owner is mid-sentence');
   ws.serve({ serverContent: { outputTranscription: { text: 'On it.' } } });
   ws.serve({ serverContent: { turnComplete: true } });
   await new Promise((r) => setTimeout(r, 1300));
-  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }] } });
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.' }, scheduling: 'INTERRUPT' }] } });
   call.close();
 });
 test('a reply Gemini was cut off from before saying a word goes again as an update', async () => {
   const { call, ws } = await connected(events().on);
   ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
   ws.serve({ serverContent: { turnComplete: true } });
-  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.' }, scheduling: 'INTERRUPT' }]);
   assert.equal(ws.sent.length, 2);
   // The owner barges in before any of the answer is spoken.
   ws.serve({ serverContent: { inputTranscription: { text: 'Wait' } } });
@@ -138,11 +143,11 @@ test('a reply waits for Gemini to answer what the owner just said, for at most a
   ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
   ws.serve({ serverContent: { turnComplete: true } });
   ws.serve({ serverContent: { inputTranscription: { text: 'And stop the tests' } } });
-  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.' }, scheduling: 'INTERRUPT' }]);
   await new Promise((r) => setTimeout(r, 2000));
   assert.equal(ws.sent.length, 1, 'the owner paused, but Gemini has not acted on their words yet');
   await new Promise((r) => setTimeout(r, 3300));
-  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }] } });
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.' }, scheduling: 'INTERRUPT' }] } });
   call.close();
 });
 test('an error for a call Gemini already dropped is not spoken as an update', async () => {
@@ -151,7 +156,7 @@ test('an error for a call Gemini already dropped is not spoken as an update', as
   ws.serve({ toolCallCancellation: { ids: ['c1'] } });
   ws.serve({ serverContent: { turnComplete: true } });
   const before = ws.sent.length;
-  call.respond([{ id: 'c1', name: 'stop_orchestrator', response: { error: 'Nothing was stopped.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'stop_orchestrator', response: { error: 'Nothing was stopped.' }, scheduling: 'INTERRUPT' }]);
   await settle();
   assert.equal(ws.sent.length, before);
   assert.equal(call.handedAt, 0);
@@ -161,14 +166,14 @@ test('a refused ask or stop leaves a second instruction from the same utterance 
   const { call, ws } = await connected(events().on);
   for (const name of ['ask_orchestrator', 'stop_orchestrator']) {
     ws.serve({ toolCall: { functionCalls: [{ id: name, name }] } });
-    const refusal = { id: name, name, response: { error: 'Nothing was done.', scheduling: 'INTERRUPT' } };
+    const refusal = { id: name, name, response: { error: 'Nothing was done.' }, scheduling: 'INTERRUPT' as const };
     call.respond([refusal]);
     ws.serve({ serverContent: { turnComplete: true } });
     assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [refusal] } });
     assert.equal(call.handedAt, 0);
   }
   ws.serve({ toolCall: { functionCalls: [{ id: 'a', name: 'ask_orchestrator' }] } });
-  call.respond([{ id: 'a', name: 'ask_orchestrator', response: { result: 'Done.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'a', name: 'ask_orchestrator', response: { result: 'Done.' }, scheduling: 'INTERRUPT' }]);
   assert.equal(call.handedAt, 0, 'still queued');
   ws.serve({ serverContent: { turnComplete: true } });
   assert.ok(call.handedAt > 0);
@@ -179,19 +184,19 @@ test('a reply waits while the microphone hears the owner, before Gemini has tran
   const { call, ws } = await connected({ ...events().on, talking: () => talking });
   ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'How many files?' } }] } });
   ws.serve({ serverContent: { turnComplete: true } });
-  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.', scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.' }, scheduling: 'INTERRUPT' }]);
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(ws.sent.length, 1, 'held mid-utterance');
   talking = false;
   await new Promise((r) => setTimeout(r, 400));
-  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.', scheduling: 'INTERRUPT' } }] } });
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.' }, scheduling: 'INTERRUPT' }] } });
   call.close();
 });
 test('handing Gemini a status result does not count as handing it others’ words', async () => {
   const { call, ws } = await connected(events().on);
   ws.serve({ toolCall: { functionCalls: [{ id: 's', name: 'orchestrator_status', args: {} }] } });
   ws.serve({ serverContent: { turnComplete: true } });
-  call.respond([{ id: 's', name: 'orchestrator_status', response: { result: { orchestrator: 'resting' }, scheduling: 'INTERRUPT' } }]);
+  call.respond([{ id: 's', name: 'orchestrator_status', response: { result: { orchestrator: 'resting' } }, scheduling: 'INTERRUPT' }]);
   assert.equal(ws.sent.length, 2);
   assert.equal(call.handedAt, 0);
   call.sendText('[Update from the Orchestrator. Tell the owner.] Done.');
@@ -218,4 +223,61 @@ test('the talking cap counts from when the hold began, not from when the reply w
     Date.now = realNow;
     call.close();
   }
+});
+const HIGH = { model: 'models/gemini-live-1', generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' } } };
+const progress = (interactionStatus: 'IN_PROGRESS' | 'IDLE') => ({ serverContent: { turnComplete: true, interactionStatus } });
+test('at HIGH a reply goes out mid-filler with no scheduling, and an answered older request is sent quiet', async () => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  // As recorded on gemini-live-1 at HIGH: filler, then the call, then another filler while the call is open.
+  ws.serve({ serverContent: { inputTranscription: { text: 'What is the newest commit on main?' } } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Let me check on that for you.' } } });
+  ws.serve(progress('IN_PROGRESS'));
+  ws.serve({
+    toolCall: {
+      functionCalls: [
+        { id: 'inv_1_fc_0_0', name: 'ask_orchestrator', args: { request: 'What is the newest commit on main?' } },
+        { id: 'inv_1_fc_0_1', name: 'ask_orchestrator', args: { request: 'And on the website?' } },
+      ],
+    },
+  });
+  ws.serve({ serverContent: { outputTranscription: { text: 'hmm... hang on...' } } });
+  await new Promise((r) => setTimeout(r, HEARING_WAIT));
+  call.respond([
+    { id: 'inv_1_fc_0_1', name: 'ask_orchestrator', response: { result: 'f95a6a63 on both.' }, scheduling: 'INTERRUPT' },
+    { id: 'inv_1_fc_0_0', name: 'ask_orchestrator', response: { result: 'The Orchestrator answered this together with the newer request.' }, scheduling: 'SILENT' },
+  ]);
+  assert.deepEqual(ws.sent.at(-1), {
+    toolResponse: {
+      functionResponses: [
+        { id: 'inv_1_fc_0_1', name: 'ask_orchestrator', response: { result: 'f95a6a63 on both.' } },
+        { id: 'inv_1_fc_0_0', name: 'ask_orchestrator', response: { result: 'The Orchestrator answered this together with the newer request.', [VOICE_QUIET_KEY]: VOICE_QUIET_NOTE } },
+      ],
+    },
+  });
+  assert.ok(call.handedAt > 0);
+  call.close();
+});
+test('at HIGH an update waits until Gemini is idle, not just done with a sentence', async () => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  ws.serve({ serverContent: { outputTranscription: { text: 'The newest commit on main is f95a6a63.' } } });
+  call.sendText(`${VOICE_UPDATE_PREFIX} Byte merged PR 412.`);
+  ws.serve(progress('IN_PROGRESS'));
+  await settle();
+  assert.equal(ws.sent.length, 1, 'turnComplete alone does not mean idle at HIGH');
+  ws.serve({ serverContent: { outputTranscription: { text: 'Anything else?' } } });
+  ws.serve(progress('IDLE'));
+  assert.deepEqual(ws.sent.at(-1), { realtimeInput: { text: `${VOICE_UPDATE_PREFIX} Byte merged PR 412.` } });
+  call.close();
+});
+test('at HIGH an update goes while Gemini only waits on an open call', async () => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'inv_2_fc_0_0', name: 'ask_orchestrator', args: { request: 'Fix CI' } }] } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Hmm... hang on a second.' } } });
+  ws.serve(progress('IN_PROGRESS'));
+  call.sendText(`${VOICE_UPDATE_PREFIX} Byte merged PR 412.`);
+  assert.deepEqual(ws.sent.at(-1), { realtimeInput: { text: `${VOICE_UPDATE_PREFIX} Byte merged PR 412.` } });
+  call.close();
 });
