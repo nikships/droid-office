@@ -552,23 +552,33 @@ class VoiceRelayTest {
             assertEquals("\"$answer\"", answer, Voice.orchestratorReply(entries))
         }
     }
-    @Test fun orchestratorReplyTreatsTextBeforeALaterToolCallAsNarrationUnlessTheToolOnlyUpdatesThePlan() {
+    @Test fun orchestratorReplyLabelsTextWrittenBeforeLaterToolCallsUnlessTheyOnlyUpdateThePlan() {
+        fun earlier(text: String) = "${Voice.EARLIER_PREFIX} $text"
         val asked = entry(1, ThreadRole.User, "Is the deployment healthy?")
         val narration = entry(2, ThreadRole.Assistant, "I’ll check the deployment.")
         val close = listOf(entry(9, ThreadRole.Assistant, "---"), turnEnd(10))
-        assertNull("a finished tool", Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute")) + close))
-        assertNull("a failed tool", Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute").copy(error = true)) + close))
-        assertNull("a Script that does more than plan", Voice.orchestratorReply(listOf(asked, narration, done(3, "Script"), done(4, "Execute").copy(scriptId = "tool:3"), done(5, "TodoWrite").copy(scriptId = "tool:3")) + close))
-        val answer = entry(2, ThreadRole.Assistant, "It is healthy: all 3 pods are ready.")
-        assertEquals(answer.text, Voice.orchestratorReply(listOf(asked, answer, done(3, "TodoWrite"), plan(4)) + close))
-        assertEquals("a Script that only plans", answer.text, Voice.orchestratorReply(listOf(asked, answer, done(3, "Script"), done(4, "TodoWrite").copy(scriptId = "tool:3"), plan(5)) + close))
+        assertEquals("a finished tool", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute")) + close))
+        assertEquals("a failed tool", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute").copy(error = true)) + close))
+        assertEquals("a Script that does more than plan", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Script"), done(4, "Execute").copy(scriptId = "tool:3"), done(5, "TodoWrite").copy(scriptId = "tool:3")) + close))
+        val answer = entry(2, ThreadRole.Assistant, "All 3 pods are healthy.")
+        assertEquals("an answer followed by more work", earlier("All 3 pods are healthy."), Voice.orchestratorReply(listOf(asked, answer, done(3, "droid-office__team_dismiss")) + close))
+        assertEquals("All 3 pods are healthy.", Voice.orchestratorReply(listOf(asked, answer, done(3, "TodoWrite"), plan(4)) + close))
+        assertEquals("a Script that only plans", "All 3 pods are healthy.", Voice.orchestratorReply(listOf(asked, answer, done(3, "Script"), done(4, "TodoWrite").copy(scriptId = "tool:3"), plan(5)) + close))
+        // A tool still running at the end: the turn hasn't replied yet.
+        assertNull(Voice.orchestratorReply(listOf(asked, answer, done(3, "Execute"), entry(4, ThreadRole.Assistant, "ls", ThreadKind.Tool))))
+        // The cap applies to the text, not the label.
+        val long = Voice.orchestratorReply(listOf(asked, entry(2, ThreadRole.Assistant, "${"a".repeat(7000)} THE END"), done(3, "Execute")) + close).orEmpty()
+        assertTrue(long.startsWith("${Voice.EARLIER_PREFIX} …") && long.endsWith("THE END"))
+        assertEquals(Voice.EARLIER_PREFIX.length + 2 + Voice.REPLY_MAX, long.length)
     }
-    @Test fun aTurnWhoseOnlyTextNarratedALaterToolSaysItFinishedWithoutAReply() = runTest {
-        val r = Rig(this, WorkerStatus.Idle)
-        r.relay.toolCall(listOf(ask("a", "Is the deployment healthy?")))
-        r.set(WorkerStatus.Working)
-        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Is the deployment healthy?"), entry(2, ThreadRole.Assistant, "I’ll check the deployment."), done(3, "Execute"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
-        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "The Orchestrator finished without writing a reply."); put("scheduling", "INTERRUPT") })), r.responses)
+    @Test fun aTurnWhoseLastTextCameBeforeMoreToolCallsHandsGeminiThatTextLabeled() = runTest {
+        for ((text, tool) in listOf("I’ll check the deployment." to "Execute", "All 3 pods are healthy." to "droid-office__team_dismiss")) {
+            val r = Rig(this, WorkerStatus.Idle)
+            r.relay.toolCall(listOf(ask("a", "Is the deployment healthy?")))
+            r.set(WorkerStatus.Working)
+            r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Is the deployment healthy?"), entry(2, ThreadRole.Assistant, text), done(3, tool), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
+            assertEquals(text, listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "${Voice.EARLIER_PREFIX} $text"); put("scheduling", "INTERRUPT") })), r.responses)
+        }
     }
     @Test fun aTypedRequestForASymbolHearsThatSymbolAsAnUpdate() = runTest {
         for (answer in listOf("$", "+", "½", "𠮷")) {

@@ -12,6 +12,8 @@ object Voice {
     const val REPLY_MAX = 6000
     /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
     const val UPDATE_PREFIX = "[Update from the Orchestrator. Tell the owner.]"
+    /** Starts a reply the Orchestrator wrote before running more tools, when its turn ended without a later one. */
+    const val EARLIER_PREFIX = "[The Orchestrator wrote this before running more tools, then ended its turn without a later reply.]"
     /** How long a request may wait while the Orchestrator rests without taking it. */
     const val UNTAKEN_MS = 90_000L
     private val BUSY = setOf(WorkerStatus.Starting, WorkerStatus.Working)
@@ -29,29 +31,35 @@ object Voice {
         val steps = entries.filter { it.scriptId == e.id }
         return steps.isNotEmpty() && steps.all { it.name == "TodoWrite" }
     }
+    internal class Said(val text: String, val earlier: Boolean)
     /**
-     * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
-     * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
-     * Wake notes from its team don't appear in the Thread, so the run is bounded by tools, the owner's messages and
-     * notices. Entries at or before [after] were already delivered. A reply past the cap keeps its end, where the
-     * outcome is.
+     * The Orchestrator's last text with something to say, with the text written right before it, so narration such as
+     * "Checking the folder now." before a later tool call isn't spoken. [Said.earlier] marks text that tool calls other
+     * than a plan update followed: it may be an answer or a promise the turn never reported back on. Wake notes from its
+     * team don't appear in the Thread, so the run is bounded by tools, the owner's messages and notices. Entries at or
+     * before [after] were already delivered. Text past the cap keeps its end, where the outcome is.
      */
-    fun orchestratorReply(entries: List<ThreadEntry>, after: Long = -1): String? {
+    internal fun lastSaid(entries: List<ThreadEntry>, after: Long = -1): Said? {
         fun said(e: ThreadEntry) = e.role == ThreadRole.Assistant && (e.kind == ThreadKind.Text || e.kind == ThreadKind.Thinking)
         var end = entries.size
-        // A plan update or a divider or blank text the Orchestrator closes its turn with doesn't undo the reply before
-        // it. Any other tool call after the last text, running, finished or failed, makes that text narration: the turn
-        // wrote no reply.
+        var earlier = false
+        // A tool call still running after the last text (a turn stopped mid-way) means no reply yet. A plan update, a
+        // divider or blank text the Orchestrator closes its turn with doesn't follow up on the text before it.
         while (end > 0 && !speaks(entries[end - 1])) {
             val e = entries[--end]
-            if (e.kind == ThreadKind.Tool && (!plans(e, entries) || (e.output == null && e.resultSeq == null && !e.error))) return null
+            if (e.kind != ThreadKind.Tool) continue
+            if (e.output == null && e.resultSeq == null && !e.error) return null
+            if (!plans(e, entries)) earlier = true
         }
         var start = end
         while (start > 0 && said(entries[start - 1])) start--
         val text = entries.subList(start, end).filter { it.seq > after && speaks(it) }.joinToString("\n\n") { it.text!!.trim() }
         if (text.isEmpty()) return null
-        return if (text.length > REPLY_MAX) "…${text.takeLast(REPLY_MAX)}" else text
+        return Said(if (text.length > REPLY_MAX) "…${text.takeLast(REPLY_MAX)}" else text, earlier)
     }
+    /** What the Orchestrator said at the end of its latest turn, labeled when it ran more tools after saying it. */
+    fun orchestratorReply(entries: List<ThreadEntry>, after: Long = -1): String? =
+        lastSaid(entries, after)?.let { if (it.earlier) "$EARLIER_PREFIX ${it.text}" else it.text }
     private val STATUS_WORDS = mapOf(
         WorkerStatus.Starting to "starting", WorkerStatus.Idle to "idle", WorkerStatus.Working to "working", WorkerStatus.NeedsInput to "waiting for the owner",
         WorkerStatus.Done to "finished", WorkerStatus.Exited to "stopped", WorkerStatus.Offline to "offline",
@@ -359,9 +367,9 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
                         val all = segments(entries, after, resting)
                         val open = all.indexOfFirst { !it.complete }
                         done = if (open < 0) all else all.subList(0, open)
-                        // A request the Thread shows, with no reply yet, waits a moment for the transcript to catch up (a stopped turn
-                        // writes none, and a question waiting on the owner is already known).
-                        if (done.any { it.cancelled || Voice.orchestratorReply(it.entries) != null } || host.mission()?.orchestrator?.agent?.worker?.state == WorkerStatus.NeedsInput || pending.none { p -> all.any { s -> s.owner?.let { carries(it, p) } == true } }) break
+                        // A request the Thread shows, with no reply after its last tool call yet, waits a moment for the transcript to
+                        // catch up (a stopped turn writes none, and a question waiting on the owner is already known).
+                        if (done.any { it.cancelled || Voice.lastSaid(it.entries)?.earlier == false } || host.mission()?.orchestrator?.agent?.worker?.state == WorkerStatus.NeedsInput || pending.none { p -> all.any { s -> s.owner?.let { carries(it, p) } == true } }) break
                     }
                     if (closed) return@launch
                     val last = done.lastOrNull()?.let { it.entries.lastOrNull() ?: it.owner }

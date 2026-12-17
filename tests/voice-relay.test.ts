@@ -2,7 +2,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
-import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, activityWords, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
+import { VOICE_EARLIER_PREFIX, VOICE_REPLY_MAX, VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, activityWords, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 const entry = (seq: number, role: ThreadEntry['role'], text: string, kind: ThreadEntry['kind'] = 'text'): ThreadEntry => ({ id: `e${seq}`, seq, role, kind, text });
 const turnEnd = (seq: number): ThreadEntry => ({ id: `turn:t${seq}:completed`, seq, role: 'system', kind: 'notice', text: 'Turn ended · completed' });
@@ -629,29 +629,47 @@ test('orchestratorReply keeps meaningful symbol-only replies and supplementary-p
     assert.equal(orchestratorReply(entries), answer, JSON.stringify(answer));
   }
 });
-test('orchestratorReply treats text before a later tool call as narration, unless the tool only updates the plan', () => {
+test('orchestratorReply labels text written before later tool calls, unless they only update the plan', () => {
+  const earlier = (text: string) => `${VOICE_EARLIER_PREFIX} ${text}`;
   const asked = entry(1, 'user', 'Is the deployment healthy?');
   const narration = entry(2, 'assistant', 'I’ll check the deployment.');
   const close = [entry(9, 'assistant', '---'), turnEnd(10)];
-  assert.equal(orchestratorReply([asked, narration, done(3, 'Execute'), ...close]), undefined, 'a finished tool');
-  assert.equal(orchestratorReply([asked, narration, { ...done(3, 'Execute'), error: true }, ...close]), undefined, 'a failed tool');
-  assert.equal(orchestratorReply([asked, narration, done(3, 'Script'), { ...done(4, 'Execute'), scriptId: 'tool:3' }, { ...done(5, 'TodoWrite'), scriptId: 'tool:3' }, ...close]), undefined, 'a Script that does more than plan');
-  const answer = entry(2, 'assistant', 'It is healthy: all 3 pods are ready.');
-  assert.equal(orchestratorReply([asked, answer, done(3, 'TodoWrite'), plan(4), ...close]), answer.text);
-  assert.equal(orchestratorReply([asked, answer, done(3, 'Script'), { ...done(4, 'TodoWrite'), scriptId: 'tool:3' }, plan(5), ...close]), answer.text, 'a Script that only plans');
+  assert.equal(orchestratorReply([asked, narration, done(3, 'Execute'), ...close]), earlier('I’ll check the deployment.'), 'a finished tool');
+  assert.equal(orchestratorReply([asked, narration, { ...done(3, 'Execute'), error: true }, ...close]), earlier('I’ll check the deployment.'), 'a failed tool');
+  assert.equal(
+    orchestratorReply([asked, narration, done(3, 'Script'), { ...done(4, 'Execute'), scriptId: 'tool:3' }, { ...done(5, 'TodoWrite'), scriptId: 'tool:3' }, ...close]),
+    earlier('I’ll check the deployment.'),
+    'a Script that does more than plan',
+  );
+  const answer = entry(2, 'assistant', 'All 3 pods are healthy.');
+  assert.equal(orchestratorReply([asked, answer, done(3, 'droid-office__team_dismiss'), ...close]), earlier('All 3 pods are healthy.'), 'an answer followed by more work');
+  assert.equal(orchestratorReply([asked, answer, done(3, 'TodoWrite'), plan(4), ...close]), 'All 3 pods are healthy.');
+  assert.equal(orchestratorReply([asked, answer, done(3, 'Script'), { ...done(4, 'TodoWrite'), scriptId: 'tool:3' }, plan(5), ...close]), 'All 3 pods are healthy.', 'a Script that only plans');
+  // A tool still running at the end: the turn hasn't replied yet.
+  assert.equal(orchestratorReply([asked, answer, done(3, 'Execute'), entry(4, 'assistant', 'ls', 'tool')]), undefined);
+  // The cap applies to the text, not the label.
+  const long = orchestratorReply([asked, entry(2, 'assistant', `${'a'.repeat(7000)} THE END`), done(3, 'Execute'), ...close]) ?? '';
+  assert.ok(long.startsWith(`${VOICE_EARLIER_PREFIX} …`) && long.endsWith('THE END'));
+  assert.equal(long.length, VOICE_EARLIER_PREFIX.length + 2 + VOICE_REPLY_MAX);
 });
-test('a turn whose only text narrated a later tool says it finished without a reply', async () => {
+test('a turn whose last text came before more tool calls hands Gemini that text, labeled', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const r = rig('idle');
-    r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Is the deployment healthy?' } }]);
-    await r.set('working');
-    await r.set('done', [entry(1, 'user', 'Is the deployment healthy?'), entry(2, 'assistant', 'I’ll check the deployment.'), done(3, 'Execute'), entry(4, 'assistant', '---'), turnEnd(5)]);
-    for (let attempt = 1; attempt < 4; attempt++) {
-      mock.timers.tick(500 * attempt);
-      await r.flush();
+    for (const [text, tool] of [
+      ['I’ll check the deployment.', 'Execute'],
+      ['All 3 pods are healthy.', 'droid-office__team_dismiss'],
+    ]) {
+      const r = rig('idle');
+      r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Is the deployment healthy?' } }]);
+      await r.set('working');
+      await r.set('done', [entry(1, 'user', 'Is the deployment healthy?'), entry(2, 'assistant', text), done(3, tool), entry(4, 'assistant', '---'), turnEnd(5)]);
+      // The relay re-reads the Thread a few times in case a later reply is still being written.
+      for (let attempt = 1; attempt < 4; attempt++) {
+        mock.timers.tick(500 * attempt);
+        await r.flush();
+      }
+      assert.deepEqual(r.responses, [{ id: 'a', name: VOICE_TOOLS.ask, response: { result: `${VOICE_EARLIER_PREFIX} ${text}`, scheduling: 'INTERRUPT' } }], text);
     }
-    assert.deepEqual(r.responses, [{ id: 'a', name: VOICE_TOOLS.ask, response: { result: 'The Orchestrator finished without writing a reply.', scheduling: 'INTERRUPT' } }]);
   } finally {
     mock.timers.reset();
   }

@@ -9,6 +9,8 @@ export const VOICE_TOOLS = { ask: 'ask_orchestrator', status: 'orchestrator_stat
 export const VOICE_REPLY_MAX = 6000;
 /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
 export const VOICE_UPDATE_PREFIX = '[Update from the Orchestrator. Tell the owner.]';
+/** Starts a reply the Orchestrator wrote before running more tools, when its turn ended without a later one. */
+export const VOICE_EARLIER_PREFIX = '[The Orchestrator wrote this before running more tools, then ended its turn without a later reply.]';
 const BUSY: readonly WorkerStatus[] = ['starting', 'working'];
 const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entries.length ? entries[entries.length - 1].seq : undefined);
 /** Letters, numbers and symbols are meaningful; whitespace and punctuation-only dividers or ellipses are not. */
@@ -22,20 +24,22 @@ const plans = (e: ThreadEntry, entries: readonly ThreadEntry[]) => {
   return steps.length > 0 && steps.every((x) => x.name === 'TodoWrite');
 };
 /**
- * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
- * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
- * Wake notes from its team don't appear in the Thread, so the run is bounded by tools, the owner's messages and
- * notices. Entries at or before `after` were already delivered. A reply past the cap keeps its end, where the
- * outcome is.
+ * The Orchestrator's last text with something to say, with the text written right before it, so narration such as
+ * "Checking the folder now." before a later tool call isn't spoken. `earlier` marks text that tool calls other than
+ * a plan update followed: it may be an answer or a promise the turn never reported back on. Wake notes from its
+ * team don't appear in the Thread, so the run is bounded by tools, the owner's messages and notices. Entries at or
+ * before `after` were already delivered. Text past the cap keeps its end, where the outcome is.
  */
-export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
+function lastSaid(entries: readonly ThreadEntry[], after: number): { text: string; earlier: boolean } | undefined {
   let end = entries.length;
-  // A plan update or a divider or blank text the Orchestrator closes its turn with doesn't undo the reply before
-  // it. Any other tool call after the last text, running, finished or failed, makes that text narration: the turn
-  // wrote no reply.
+  let earlier = false;
+  // A tool call still running after the last text (a turn stopped mid-way) means no reply yet. A plan update, a
+  // divider or blank text the Orchestrator closes its turn with doesn't follow up on the text before it.
   while (end > 0 && !speaks(entries[end - 1])) {
     const e = entries[--end];
-    if (e.kind === 'tool' && (!plans(e, entries) || (e.output === undefined && e.resultSeq === undefined && !e.error))) return undefined;
+    if (e.kind !== 'tool') continue;
+    if (e.output === undefined && e.resultSeq === undefined && !e.error) return undefined;
+    if (!plans(e, entries)) earlier = true;
   }
   let start = end;
   while (start > 0 && entries[start - 1].role === 'assistant' && (entries[start - 1].kind === 'text' || entries[start - 1].kind === 'thinking')) start--;
@@ -45,7 +49,12 @@ export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): 
     .map((e) => e.text!.trim())
     .join('\n\n');
   if (!said) return undefined;
-  return said.length > VOICE_REPLY_MAX ? `…${said.slice(-VOICE_REPLY_MAX)}` : said;
+  return { text: said.length > VOICE_REPLY_MAX ? `…${said.slice(-VOICE_REPLY_MAX)}` : said, earlier };
+}
+/** What the Orchestrator said at the end of its latest turn, labeled when it ran more tools after saying it. */
+export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
+  const said = lastSaid(entries, after);
+  return said && (said.earlier ? `${VOICE_EARLIER_PREFIX} ${said.text}` : said.text);
 }
 const STATUS_WORDS: Record<WorkerStatus, string> = { starting: 'starting', idle: 'idle', working: 'working', needs_input: 'waiting for the owner', done: 'finished', exited: 'stopped', offline: 'offline' };
 /** What the Orchestrator asks the owner while it waits on them, for the dock. */
@@ -426,9 +435,14 @@ export class VoiceRelay {
           const all = segments(entries, this.after, resting);
           const open = all.findIndex((s) => !s.complete);
           done = open < 0 ? all : all.slice(0, open);
-          // A request the Thread shows, with no reply yet, waits a moment for the transcript to catch up (a stopped turn
-          // writes none, and a question waiting on the owner is already known).
-          if (done.some((s) => s.cancelled || orchestratorReply(s.entries)) || this.host.mission()?.orchestrator.agent?.worker?.status === 'needs_input' || !this.pending.some((p) => all.some((s) => s.owner && carries(s.owner, p)))) break;
+          // A request the Thread shows, with no reply after its last tool call yet, waits a moment for the transcript to
+          // catch up (a stopped turn writes none, and a question waiting on the owner is already known).
+          if (
+            done.some((s) => s.cancelled || lastSaid(s.entries, -1)?.earlier === false) ||
+            this.host.mission()?.orchestrator.agent?.worker?.status === 'needs_input' ||
+            !this.pending.some((p) => all.some((s) => s.owner && carries(s.owner, p)))
+          )
+            break;
         }
         if (this.closed) return;
         const last = done.at(-1)?.entries.at(-1) ?? done.at(-1)?.owner;
