@@ -224,7 +224,7 @@ export type TeamRuntimeContext = {
   readonly now: () => number;
   log: TeamEvent[];
   readonly nudged: Map<string, number>;
-  readonly finishChecks: Map<string, { seq: number; pending: boolean }>;
+  readonly finishChecks: Map<string, { after: number; checked?: number }>;
   readonly timers: Map<string, NodeJS.Timeout>;
   readonly known: Map<string, KnownWorker>;
   readonly watched: Map<string, Set<string>>;
@@ -240,7 +240,7 @@ export type TeamRuntimeContext = {
   persist(): void;
   emit(signal: TeamSignal): void;
   push(e: Omit<TeamEvent, 'seq' | 'at' | 'gate'>, gated?: boolean): TeamEvent;
-  settleQuestions(worker: string): void;
+  nextTurn(worker: string): void;
   scheduleNudge(lead: string): void;
   recheckHolds(lead: string): void;
   releaseHolds(lead: string): void;

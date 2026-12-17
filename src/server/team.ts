@@ -108,7 +108,7 @@ export class Team {
       persist: () => this.persist(),
       emit: (signal) => this.emit(signal),
       push: (e, gated) => this.push(e, gated),
-      settleQuestions: (worker) => this.settleQuestions(worker),
+      nextTurn: (worker) => this.nextTurn(worker),
       scheduleNudge: (lead) => scheduleNudge(this.runtimeCtx, lead),
       recheckHolds: (lead) => this.recheckHolds(lead),
       releaseHolds: (lead) => releaseHolds(this.runtimeCtx, lead),
@@ -195,7 +195,7 @@ export class Team {
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
     if (w.status === 'done' || w.status === 'idle') {
       this.leadRested(w.id);
-      if (w.lead && this.runtimeCtx.finishChecks.get(w.id)?.pending) scheduleNudge(this.runtimeCtx, w.lead);
+      if (w.lead && this.reported.has(w.id)) scheduleNudge(this.runtimeCtx, w.lead);
     }
     const recipients = this.recipientsOf(w);
     if (!recipients.length || prev.status === 'offline') return;
@@ -237,7 +237,8 @@ export class Team {
     for (const leadId of recipients) this.push({ lead: leadId, worker: w.id, name: w.name, kind: 'pr', text: summary, prUrl: pr.url, result: cloneWorkerResult(result), ...(leadId !== w.lead ? { watched: true as const } : {}) });
   }
   nextTurn(id: string) {
-    void (this.reported.delete(id), this.spoke.delete(id), this.runtimeCtx.finishChecks.delete(id), this.settleQuestions(id));
+    if (this.known.get(id)?.lead) this.runtimeCtx.finishChecks.set(id, { after: this.seq });
+    void (this.reported.delete(id), this.spoke.delete(id), this.settleQuestions(id));
   }
   onWorkerGone(id: string) {
     const previous = this.known.get(id);
@@ -335,7 +336,8 @@ export class Team {
     return [officePrompt(this.opts.prompts, 'subagent.nudge', { news: newsWords(news) }), check?.text].filter(Boolean).join('\n\n');
   }
   leadRested(lead: string) {
-    if (unnudged(this.runtimeCtx, lead).length || this.teamOf(lead).some((w) => this.runtimeCtx.finishChecks.get(w.id)?.pending)) scheduleNudge(this.runtimeCtx, lead);
+    // A second Stop during an active reminder skips beforeStop, even if more reports were read.
+    if (unnudged(this.runtimeCtx, lead).length || this.teamOf(lead).length) scheduleNudge(this.runtimeCtx, lead);
   }
   hasNews(lead: string): boolean {
     return this.log.some((event) => event.lead === lead && !event.seen);

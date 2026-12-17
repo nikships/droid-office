@@ -87,8 +87,8 @@ export function unnudged(ctx: TeamRuntimeContext, lead: string): TeamEvent[] {
   const after = ctx.nudged.get(lead) ?? 0;
   return ctx.log.filter((e) => e.lead === lead && !e.seen && !e.gate && e.seq > after);
 }
-function completion(ctx: TeamRuntimeContext, w: WorkerInfo) {
-  if (w.ask || w.prOpening) return;
+function completion(ctx: TeamRuntimeContext, w: WorkerInfo, after: number) {
+  if ((w.status !== 'done' && w.status !== 'idle') || w.ask || w.prOpening) return;
   const events = ctx.log.filter((e) => e.worker === w.id && e.lead === w.lead);
   const last = events.at(-1);
   if (!last || last.gate || events.some((e) => e.kind === 'question' && !e.answered)) return;
@@ -96,27 +96,24 @@ function completion(ctx: TeamRuntimeContext, w: WorkerInfo) {
   if (turn?.gate || turn?.progress || (turn?.result && turn.result.status !== 'ok')) return;
   if (turn && turn.kind !== 'done' && turn.kind !== 'report') return;
   if (!turn && w.status !== 'done') return;
-  if (w.lastInputAt && w.lastInputAt > (turn ?? last).at) return;
+  if ((turn ?? last).seq <= after) return;
   for (const [key, state] of ctx.pullStates) if (state === 'open' && key.startsWith(`${w.id}:`)) return;
-  return last.seq;
+  return last;
 }
 // Reading news is not a decision about the work. Keep the Stop checkpoint independent of the inbox cursor.
 export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'prompt' | 'stop' | 'rest') {
   if (lead.lead || lead.remote || !ctx.opts.settings().officeMcp) return;
-  const checks: { id: string; name: string; seq: number }[] = [];
+  const checks: { id: string; name: string; seq: number; after: number }[] = [];
   for (const w of ctx.teamOf(lead.id)) {
-    const previous = ctx.finishChecks.get(w.id);
-    if (phase === 'rest' && !previous?.pending) continue;
-    const seq = completion(ctx, w);
-    if (seq === undefined) continue;
-    const checked = previous?.seq === seq && !previous.pending;
-    if (phase === 'prompt' && !checked && ctx.opts.settings().wakeLead) continue;
-    if (phase === 'stop' && checked) continue;
-    if (phase === 'rest' && previous?.seq !== seq) continue;
-    // A report arrives before the worker's Stop. Don't ask the lead to wait for that transition.
-    if (w.status === 'working' && phase === 'stop' && ctx.reported.has(w.id)) ctx.finishChecks.set(w.id, { seq, pending: true });
-    if ((w.status !== 'done' && w.status !== 'idle') || ctx.workers.queueState?.(w.id)?.count) continue;
-    checks.push({ id: w.id, name: w.name, seq });
+    const { after, checked } = ctx.finishChecks.get(w.id) ?? { after: 0 };
+    const event = completion(ctx, w, after);
+    if (!event) continue;
+    if (phase === 'prompt' && checked !== event.seq && ctx.opts.settings().wakeLead) continue;
+    if (phase !== 'prompt' && checked === event.seq) continue;
+    // Unread news already starts a turn with its own Stop checkpoint.
+    if (phase === 'rest' && !event.seen && event.seq > (ctx.nudged.get(lead.id) ?? 0)) continue;
+    if (ctx.workers.queueState?.(w.id)?.count) continue;
+    checks.push({ id: w.id, name: w.name, seq: event.seq, after });
   }
   if (!checks.length) return;
   const names = checks.map((w) => `${w.name} (${w.id})`).join(', ');
@@ -124,7 +121,7 @@ export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'p
   return {
     text: `Droid Office notice: check your resting hires${floor}: ${names}. ${FINISH_HIRES} Verify first: a finished turn is not proof of a merge. If still waiting, end your turn without polling.`,
     delivered() {
-      for (const { id, seq } of checks) ctx.finishChecks.set(id, { seq, pending: false });
+      for (const { id, seq, after } of checks) ctx.finishChecks.set(id, { after, checked: seq });
     },
   };
 }
@@ -253,7 +250,7 @@ export async function handleSend(ctx: TeamRuntimeContext, lead: WorkerInfo, b: R
     }
   }
   if (err) return no(409, `${w.name}: ${err}`);
-  void (ctx.reported.delete(w.id), ctx.spoke.delete(w.id), ctx.settleQuestions(w.id));
+  ctx.nextTurn(w.id);
   return ok({ worker: ctx.member(ctx.workers.get(w.id) ?? w, lead.id), delivery, ...(images?.length ? { attachedImages: images } : {}), ...(blockingTool ? { blockingTool, warning } : {}) });
 }
 export async function handleReport(ctx: TeamRuntimeContext, w: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {

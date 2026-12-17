@@ -39,6 +39,7 @@ class Fake implements TeamWorkers {
   starts: [string, string | undefined][] = [];
   refuse?: string;
   switchModel?: TeamWorkers['switchModel'];
+  queueState?: TeamWorkers['queueState'];
   pickSeat?: (choose: (taken: (id: string) => boolean) => DeskDef | undefined) => DeskDef | undefined;
   private n = 0;
   add(w: WorkerInfo) {
@@ -952,7 +953,58 @@ test('when a lead reads the final report before the worker rests, it can stop an
   t.mock.timers.tick(10);
   assert.equal(r.fake.prompts.length, 1);
 });
-test('the finishing check respects wake, MCP, gate and follow-up input boundaries', async (t) => {
+test('a second completion read during a blocked Stop gets its own check when the lead rests', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig(t, { git: false });
+  const lead = r.fake.get('lead')!;
+  r.set('lead', 'working');
+  for (const task of ['First', 'Second']) await r.call('lead', { action: 'hire', task });
+  r.set('sub1', 'working');
+  r.set('sub2', 'working');
+  await r.call('sub1', { action: 'report', text: 'First done' });
+  r.set('sub1', 'done');
+  assert.match(r.team.beforeStop(lead) ?? '', /sub1/);
+  await r.call('sub2', { action: 'report', text: 'Second done' });
+  await r.call('lead', { action: 'status' });
+  r.set('sub2', 'done');
+  t.mock.timers.tick(10);
+  assert.deepEqual(r.fake.prompts, []);
+  // stop_hook_active skips beforeStop while handling the first check.
+  r.set('lead', 'done');
+  t.mock.timers.tick(10);
+  assert.equal(r.fake.prompts.length, 1);
+  assert.match(r.fake.prompts[0][1], /sub2/);
+  assert.doesNotMatch(r.fake.prompts[0][1], /sub1/);
+  assert.equal(r.team.beforeStop(lead), undefined);
+  r.team.leadRested('lead');
+  t.mock.timers.tick(10);
+  assert.equal(r.fake.prompts.length, 1);
+});
+test('a keystroke leaves the completion intact, but queued or submitted follow-up work takes precedence', async (t) => {
+  const r = rig(t, { git: false, nudgeDelayMs: 60_000 });
+  const lead = r.fake.get('lead')!;
+  await r.call('lead', { action: 'hire', task: 'Draft' });
+  r.set('sub1', 'working');
+  await r.call('sub1', { action: 'report', text: 'Ready' });
+  r.set('sub1', 'done');
+  await r.call('lead', { action: 'status' });
+  r.set('sub1', 'done', { lastInputAt: Date.now() + 1 });
+  r.fake.queueState = () => ({ count: 1, items: [], moreSteering: 0, moreQueued: 1 });
+  assert.equal(r.team.beforeStop(lead), undefined);
+  r.fake.queueState = undefined;
+  assert.match(r.team.beforeStop(lead) ?? '', /sub1/, 'a cancelled draft is not an assignment');
+  assert.equal((await r.call('lead', { action: 'send', worker: 'sub1', text: 'Revise' })).status, 200);
+  assert.equal(r.team.beforePrompt(lead), undefined, 'accepted before the worker changes status');
+  assert.equal(r.team.beforeStop(lead), undefined);
+  r.set('sub1', 'working');
+  r.set('sub1', 'idle');
+  assert.equal(r.team.beforeStop(lead), undefined, 'do not reuse an earlier turn’s report');
+  r.set('sub1', 'working');
+  await r.call('sub1', { action: 'report', text: 'Revised' });
+  r.set('sub1', 'done');
+  assert.match(r.team.beforeStop(lead) ?? '', /sub1/);
+});
+test('the finishing check respects wake, MCP and gate boundaries', async (t) => {
   const r = rig(t, { git: false, nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic: 'hold_for_batch', source: 'model', reason: 'wait' }) } });
   const lead = r.fake.get('lead')!;
   for (const task of ['Design', 'Review']) await r.call('lead', { action: 'hire', task });
@@ -970,9 +1022,6 @@ test('the finishing check respects wake, MCP, gate and follow-up input boundarie
   assert.equal(r.team.beforePrompt(lead), undefined);
   r.settings.wakeLead = true;
   assert.equal(r.team.beforeStop(lead), undefined);
-  r.settings.officeMcp = true;
-  r.set('sub1', 'done', { lastInputAt: Date.now() + 1 });
-  assert.equal(r.team.beforeStop(lead), undefined, 'already given a follow-up');
 });
 test('the model list limits all Office MCP callers, including external bots, unless empty', () => {
   const list = [{ id: 'a' }, { id: 'b', note: 'cheap' }];
