@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { WebSocket, type RawData } from 'ws';
-import { LiveCall, LiveCallError, type LiveSocket, type LiveTarget, type LiveTransport } from '../shared/live-call.js';
+import { LiveCall, type LiveSocket, type LiveTarget, type LiveTransport } from '../shared/live-call.js';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { formatCost, LiveUsageMeter, voiceCost, type VoiceVia } from '../shared/voice-cost.js';
 import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
@@ -24,7 +24,7 @@ const SILENCE = Buffer.alloc((VOICE_MIC_RATE / 10) * 2).toString('base64');
 const MAX_FRAME = VOICE_MIC_RATE * 2;
 const PING_MS = 15_000;
 /** What a call needs from the office's voice settings: the key and setup it connects with, or why it can't. */
-export type VoiceSessionConfig = { key: string; model: string; setup(handle?: string): unknown } | { error: string; noKey?: boolean };
+export type VoiceSessionConfig = { key: string; model: string; setup(handle?: string): unknown } | { error: string };
 /** What the office does for a call it hosts. */
 export type VoiceOffice = {
   config(): VoiceSessionConfig;
@@ -43,6 +43,7 @@ export type VoiceOffice = {
 };
 /** What the call says to its companion. */
 export type VoicePeer = { send(msg: VoiceCallDown): void; audio(pcm: Buffer): void; close(): void };
+type Caller = { device?: string; dashboard: boolean };
 const names = (list: string[]) => (list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 /** Team members the work strip lists before "and N more". */
 const TEAM_SHOWN = 4;
@@ -106,6 +107,7 @@ export function openGemini(target: LiveTarget, on: Parameters<LiveTransport['ope
 export class VoiceSession {
   readonly id = `call-${Date.now().toString(36)}-${randomBytes(5).toString('hex')}`;
   private live?: LiveCall;
+  private mission?: MissionControlState;
   private relay?: VoiceRelay;
   private meter = new LiveUsageMeter();
   private model?: string;
@@ -136,20 +138,20 @@ export class VoiceSession {
     return (this.office.now ?? Date.now)();
   }
   async start() {
-    const o = this.office.mission()?.orchestrator;
+    this.mission = this.office.mission();
+    const o = this.mission?.orchestrator;
     if (o && !o.settings.on) return this.stop('The Orchestrator is off. Turn it on in Settings → Orchestrator to call it.', true);
     this.paint();
     const office = this.office;
+    const c = office.config();
+    if ('error' in c) return this.stop(c.error, true);
+    this.model = c.model;
     const transport: LiveTransport = {
       async connect(handle) {
-        const c = office.config();
-        if ('error' in c) throw new LiveCallError(c.error, !!c.noKey);
         return { url: GEMINI_URL, setup: c.setup(handle), headers: { 'x-goog-api-key': c.key } };
       },
       open: office.gemini ?? openGemini,
     };
-    const c = office.config();
-    if (!('error' in c)) this.model = c.model;
     const live = (this.live = new LiveCall(
       {
         ready: (resumed) => {
@@ -237,6 +239,7 @@ export class VoiceSession {
   }
   /** A JSON message from the companion. */
   command(raw: string) {
+    if (this.done) return;
     let m: { t?: unknown; text?: unknown };
     try {
       m = JSON.parse(raw);
@@ -250,13 +253,14 @@ export class VoiceSession {
     this.ownerAt = this.now();
     void this.relay.typed(words);
   }
-  missionChanged() {
+  missionChanged(state: MissionControlState | undefined) {
     if (this.done) return;
+    this.mission = state;
     this.relay?.missionChanged();
     this.paint();
   }
   private waitingOnOwner() {
-    return this.office.mission()?.orchestrator.agent?.worker?.status === 'needs_input';
+    return this.mission?.orchestrator.agent?.worker?.status === 'needs_input';
   }
   private livePhase(): VoiceCallPhase {
     if (this.link !== 'live') return this.link;
@@ -277,7 +281,7 @@ export class VoiceSession {
   }
   /** What the Orchestrator is on for this call, and who on its team is still at work. */
   private work(): VoiceCallWork | undefined {
-    const team = (this.office.mission()?.orchestrator.team ?? []).filter((m) => m.status === 'working' || m.status === 'starting');
+    const team = (this.mission?.orchestrator.team ?? []).filter((m) => m.status === 'working' || m.status === 'starting');
     const asked = (this.relay?.waiting ?? 0) > 0;
     const busy = !!this.relay?.working || asked;
     if (!busy && !team.length) return undefined;
@@ -337,12 +341,12 @@ export class VoiceSession {
 }
 /** Every call the office hosts on `/ws/voice`. */
 export class VoiceCalls {
-  private calls = new Set<VoiceSession>();
+  private calls = new Map<VoiceSession, Caller>();
   constructor(private readonly office: VoiceOffice) {}
   /** Starts a call for a companion's socket: binary frames are its microphone, text frames its commands. */
-  accept(ws: WebSocket, via: VoiceVia): VoiceSession {
+  accept(ws: WebSocket, via: VoiceVia, caller: Caller = { dashboard: false }): VoiceSession {
     const send = (data: string | Buffer) => void (ws.readyState === WebSocket.OPEN && ws.send(data));
-    const call = this.open({ send: (m) => send(JSON.stringify(m)), audio: send, close: () => ws.close(1000, 'Call ended') }, via);
+    const call = this.open({ send: (m) => send(JSON.stringify(m)), audio: send, close: () => ws.close(1000, 'Call ended') }, via, caller);
     let alive = true;
     const ping = setInterval(() => {
       if (!alive) return void ws.terminate();
@@ -355,19 +359,22 @@ export class VoiceCalls {
     ws.on('error', () => ws.terminate());
     return call;
   }
-  open(peer: VoicePeer, via: VoiceVia): VoiceSession {
+  open(peer: VoicePeer, via: VoiceVia, caller: Caller = { dashboard: false }): VoiceSession {
     const call = new VoiceSession(this.office, peer, via, () => this.calls.delete(call));
-    this.calls.add(call);
+    this.calls.set(call, caller);
     void call.start();
     return call;
   }
   get size() {
     return this.calls.size;
   }
-  missionChanged() {
-    for (const c of this.calls) c.missionChanged();
+  missionChanged(state = this.office.mission()) {
+    for (const c of this.calls.keys()) c.missionChanged(state);
+  }
+  closeWhere(matches: (caller: Caller) => boolean, why: string) {
+    for (const [call, caller] of this.calls) if (matches(caller)) call.stop(why, true);
   }
   closeAll(why: string) {
-    for (const c of [...this.calls]) c.stop(why, true);
+    this.closeWhere(() => true, why);
   }
 }

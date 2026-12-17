@@ -65,7 +65,7 @@ function rig(opts: { key?: string; on?: boolean } = {}) {
   });
   const key = 'key' in opts ? opts.key : 'test-key';
   const office: VoiceOffice = {
-    config: () => (key ? { key, model: GEMINI_LIVE_MODEL, setup: geminiLiveSetup } : { error: 'Calls need a Gemini key.', noKey: true }),
+    config: () => (key ? { key, model: GEMINI_LIVE_MODEL, setup: geminiLiveSetup } : { error: 'Calls need a Gemini key.' }),
     mission,
     prompt: (text, typed) => void prompts.push({ text, typed }),
     interrupt: () => undefined,
@@ -89,7 +89,7 @@ function rig(opts: { key?: string; on?: boolean } = {}) {
     down,
     audio,
     closed: () => closed,
-    open: () => calls.open(peer, 'android'),
+    open: (device?: string) => calls.open(peer, 'android', { device, dashboard: false }),
     set: async (s: WorkerStatus, next?: ThreadEntry[], w?: number) => {
       void ((status = s), next && (thread = next), w !== undefined && (worked = w));
       calls.missionChanged();
@@ -153,6 +153,28 @@ test('the office hosts a call: it connects to Gemini with its key, relays the ow
   assert.equal(ended.failed, false);
   assert.ok(g.closed);
   assert.equal(r.closed(), 1);
+  assert.equal(r.calls.size, 0);
+});
+test('unpairing stops only that device’s sessions, including one still connecting', async () => {
+  const r = rig();
+  const first = r.open('one');
+  const other = r.open('two');
+  await settle();
+  for (const g of r.gemini) g.serve({ setupComplete: {} });
+  r.open('one');
+  r.calls.closeWhere((c) => c.device === 'one', 'Unpaired.');
+  await settle();
+  assert.equal(r.calls.size, 1);
+  assert.deepEqual(r.live, [
+    [first.id, true],
+    [other.id, true],
+    [first.id, false],
+  ]);
+  assert.ok(r.gemini[0].closed);
+  assert.ok(r.gemini[1].open);
+  assert.equal(r.usage.length, 1);
+  assert.equal(r.usage[0].call, first.id);
+  r.calls.closeAll('Shutdown.');
   assert.equal(r.calls.size, 0);
 });
 test('a call without a Gemini key ends with the office’s reason and never reaches Gemini', async () => {

@@ -127,6 +127,7 @@ class VoiceCallTest {
                 body(Env(first, store, connection, voice, fake, call, notices))
             }
         } finally {
+            voice.end()
             job.cancelAndJoin()
         }
     }
@@ -177,6 +178,18 @@ class VoiceCallTest {
         assertEquals(1, env.platform.ended)
         assertFalse(env.voice.state.value.active)
         assertEquals(VoiceNotice("Call ended · 0:00 · ≈ $0.01. The Orchestrator keeps working on anything you asked.", warn = false), env.notices.receive())
+    }
+    @Test fun redialNeverPlaysOrInterruptsFromThePreviousSocket() = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
+        env.ready()
+        env.voice.end()
+        env.voice.start()
+        val next = env.office.calls.receive()
+        next.listener.bytes(byteArrayOf(1, 2))
+        env.call.listener.bytes(byteArrayOf(3, 4))
+        env.call.listener.text("""{"t":"interrupted"}""")
+        val output = env.platform.speakers.last()
+        assertArrayEquals(byteArrayOf(1, 2), output.played.single())
+        assertEquals(0, output.interrupts)
     }
     @Test fun theOfficeHasTheLastWordOnHowTheCallEnded() = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
         env.ready()

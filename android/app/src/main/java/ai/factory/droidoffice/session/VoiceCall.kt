@@ -105,8 +105,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         if (!sameOffice()) { stop(officeEndedReason()); return false }
         // The Orchestrator takes nothing else until its question is answered: keep the text and point at the question.
         if (waitingOnOwner) { update { it.copy(nudge = it.nudge + 1) }; announce("Answer the question above first."); return false }
+        if (!ws.send(VoiceWire.type(t))) return false
         update { it.copy(transcript = it.transcript.typed(t)) }
-        ws.send(VoiceWire.type(t))
         return true
     }
     private fun officeEndedReason(
@@ -121,23 +121,25 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         val startedOffice = connection.link.value.officeId ?: connection.data.value.officeId
         if (!connection.connected || startedOffice == null) { _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
         val inbox = Channel<Inbound>(Channel.UNLIMITED)
+        // The last socket can still deliver audio after a quick redial, even on a different office.
+        val output = platform.openSpeaker()
         val ws = connection.voiceSocket(startedOffice, object : OfficeSocketListener {
             // Audio and barge-ins are handled on the socket's thread, in the order they arrive, so speech after a barge-in plays.
             override fun text(text: String) {
                 val m = VoiceDown.parse(text) ?: return
-                if (m is VoiceDown.Interrupted) speaker?.interrupt()
+                if (m is VoiceDown.Interrupted && speaker === output) output.interrupt()
                 inbox.trySend(Inbound.Msg(m))
             }
-            override fun bytes(bytes: ByteArray) { speaker?.play(bytes) }
+            override fun bytes(bytes: ByteArray) { if (speaker === output) output.play(bytes) }
             override fun closed(code: Int, reason: String) { inbox.trySend(Inbound.Dropped) }
             override fun failed(code: Int?) { inbox.trySend(Inbound.Dropped) }
         })
-        if (ws == null) { _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
+        if (ws == null) { output.close(); _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
         micDecided = false
         officeId = startedOffice
         _state.value = VoiceCallState(active = true)
         connection.hold(HOLD)
-        speaker = platform.openSpeaker()
+        speaker = output
         socket = ws
         platform.begin()
         val job = SupervisorJob()

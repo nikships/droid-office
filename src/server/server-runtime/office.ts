@@ -404,7 +404,7 @@ export async function startServer(cfg: Config) {
       missionTimer = undefined;
       const state = missionState();
       const json = JSON.stringify(state);
-      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged());
+      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged(state));
     }, 150);
   };
   const officeMcpFloor = (id: string) => {
@@ -426,7 +426,7 @@ export async function startServer(cfg: Config) {
   /** The key and setup an office-hosted call connects with. */
   const voiceConfig = (): VoiceSessionConfig => {
     const key = cfg.geminiLiveKey ?? geminiStore.apiKey();
-    return key ? { key, model: GEMINI_LIVE_MODEL, setup: geminiLiveSetup } : { error: 'Calls need a Gemini key. Connect one in the office under Settings → Connections → Gemini.', noKey: true };
+    return key ? { key, model: GEMINI_LIVE_MODEL, setup: geminiLiveSetup } : { error: 'Calls need a Gemini key. Connect one in the office under Settings → Voice calls.' };
   };
   const voiceSessions = new VoiceCalls({
     config: voiceConfig,
@@ -904,11 +904,15 @@ export async function startServer(cfg: Config) {
   const setCompanion = (on: boolean) => {
     if (companion.on === on) return;
     void (companion.set(on, 'owner'), console.log(`  🌐  The web companion is ${on ? 'on' : 'off'}`));
-    if (!on) for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
+    if (!on) {
+      voiceSessions.closeWhere((c) => c.dashboard, 'The web companion was turned off.');
+      for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
+    }
   };
   const forgetDevice = (id: string) => {
     const name = devices.list().find((d) => d.id === id)?.name;
     if (!devices.forget(id)) return false;
+    voiceSessions.closeWhere((c) => c.device === id, 'This device was unpaired.');
     for (const c of clients.values()) if (c.device === id) c.ws.close(4401, 'This device was unpaired');
     return console.log(`  📱 ${name} is no longer paired with the office`), true;
   };
@@ -1168,18 +1172,10 @@ export async function startServer(cfg: Config) {
     } catch {
       return socket.destroy();
     }
-    if (url.pathname === VOICE_CALL_PATH) {
-      if (isGuestRequest(req) || String(req.headers['sec-websocket-protocol'] ?? '').includes(GUEST_WS_PROTOCOL)) return refuseUpgrade(socket);
-      const gate = access(req, url);
-      if (gate.rebound) return refuseUpgrade(socket, 403);
-      if (!gate.ok || (!(gate.device && gate.header) && !sameOrigin(req, cfg))) return refuseUpgrade(socket);
-      if (!companion.on && gate.device?.kind === 'browser') return refuseUpgrade(socket);
-      if (gate.device) devices.seen(gate.device.id);
-      const via = url.searchParams.get('client') === 'quick-call' ? 'quick-send' : gate.device && gate.device.kind !== 'browser' ? 'android' : 'web';
-      return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, via));
-    }
-    if (url.pathname !== '/ws') return refuseUpgrade(socket);
+    const voice = url.pathname === VOICE_CALL_PATH;
+    if (url.pathname !== '/ws' && !voice) return refuseUpgrade(socket);
     if (isGuestRequest(req)) {
+      if (voice) return refuseUpgrade(socket);
       const verdict = guestLinks.authenticate(req, url);
       return verdict.ok ? wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, false, undefined, verdict.grant)) : refuseUpgrade(socket);
     }
@@ -1192,8 +1188,13 @@ export async function startServer(cfg: Config) {
     const gate = access(req, url);
     if (gate.rebound) return refuseUpgrade(socket, 403);
     if (!gate.ok || (!(gate.device && gate.header) && !sameOrigin(req, cfg))) return refuseUpgrade(socket);
-    if (!companion.on && (gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard')) return refuseUpgrade(socket);
+    const dashboard = gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard';
+    if (!companion.on && dashboard) return refuseUpgrade(socket);
     if (gate.device) devices.seen(gate.device.id);
+    if (voice) {
+      const via = gate.device && gate.device.kind !== 'browser' ? 'android' : url.searchParams.get('client') === 'quick-call' ? 'quick-send' : 'web';
+      return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, via, { device: gate.device?.id, dashboard }));
+    }
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ownPage(req), gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
