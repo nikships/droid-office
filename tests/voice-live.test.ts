@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VOICE_UPDATE_PREFIX } from '../src/shared/voice-relay.js';
+import { VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../src/shared/voice-relay.js';
 import { LiveCall, type LiveEvents } from '../src/client/voice/live.js';
+import { geminiLiveSetup } from '../src/server/gemini-live.js';
 /** A stand-in for Gemini's socket: tests play the server's side. */
 class FakeSocket {
   static readonly OPEN = 1;
@@ -66,6 +67,21 @@ async function connected(on: LiveEvents) {
   await started;
   return { call, ws };
 }
+test('Gemini receives the scope of voice status and the route for other workers', async () => {
+  globalThis.fetch = async () => Response.json({ token: 'test', setup: geminiLiveSetup() });
+  const { call, ws } = await connected(events().on);
+  try {
+    const setup = ws.sent[0].setup as ReturnType<typeof geminiLiveSetup>;
+    const status = setup.tools.flatMap((t) => t.functionDeclarations).find((tool) => tool.name === VOICE_TOOLS.status);
+    assert.match(status?.description ?? '', /the Orchestrator and its own team only/);
+    assert.match(status?.description ?? '', /A missing worker has unknown status/);
+    const system = setup.systemInstruction.parts[0].text;
+    assert.match(system, /named worker you don't know is currently on that team.*send the question straight to ask_orchestrator/);
+    assert.match(system, /Don't claim completion without an explicit task outcome for that worker/);
+  } finally {
+    call.close();
+  }
+});
 test('a reply held while Gemini speaks, for a call the owner barged over, is spoken as an update', async () => {
   const { on } = events();
   const { call, ws } = await connected(on);

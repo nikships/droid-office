@@ -14,7 +14,7 @@ import org.junit.Test
 class VoiceRelayTest {
     private fun entry(seq: Long, role: ThreadRole, text: String, kind: ThreadKind = ThreadKind.Text) = ThreadEntry("e$seq", seq, role, kind, text)
     /** The relay runs on the background scope: its sweep reschedules itself for as long as a request waits. */
-    private class Rig(private val test: TestScope, start: WorkerStatus?) {
+    private class Rig(private val test: TestScope, start: WorkerStatus?, private val bots: List<MissionAgent> = emptyList()) {
         var status: WorkerStatus? = start
         var worked = 0L
         var clock = 1_000L
@@ -31,7 +31,7 @@ class VoiceRelayTest {
         val events = mutableListOf<VoiceRelayEvent>()
         val readAfters = mutableListOf<Long?>()
         var refuse: String? = null
-        fun mission() = MissionControlState(OrchestratorState(OrchestratorSettings(on = true), team = team, agent = status?.let { MissionAgent(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, status = it.wire, workedMs = worked, ask = ask, createdAt = 1, sessionId = session)) }))
+        fun mission() = MissionControlState(OrchestratorState(OrchestratorSettings(on = true), team = team, agent = status?.let { MissionAgent(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, status = it.wire, workedMs = worked, ask = ask, createdAt = 1, sessionId = session)) }), bots)
         val relay = VoiceRelay(object : VoiceRelayHost {
             override suspend fun prompt(text: String, typed: Boolean): String? { prompts += text; typedFlags += typed; return refuse }
             override suspend fun interrupt(): String? = null
@@ -215,6 +215,30 @@ class VoiceRelayTest {
         assertNull(at(WorkerStatus.Done))
         assertEquals("Running a command", Voice.activityWords("Execute: ls -p | grep -v '/$' ; echo '---ALL---'"))
         assertEquals("Setting up its worktree", Voice.activityWords("Setting up its worktree"))
+    }
+    @Test fun liveVoiceStatusListsItsOlderSameNameTeammateNotTheExternalBotsWorker() = runTest {
+        val grokByte = MissionTeamMember(id = "current-byte", name = "Byte", floor = "qa", floorName = "QA", status = "working", title = "Verify QA")
+        val oldByte = grokByte.copy(id = "older-byte", floor = "home", floorName = "Home", title = "Count docs", activity = "droid-office__team_report")
+        val r = Rig(this, WorkerStatus.Idle, listOf(MissionAgent(WorkerInfo(id = "remote-grok", name = "Grok Bot"), team = listOf(grokByte), grokBot = true)))
+        fun status(): JsonElement? {
+            r.relay.toolCall(listOf(VoiceToolCall("status-${r.responses.size}", Voice.STATUS)))
+            return r.responses.last().response["result"]
+        }
+        r.set(WorkerStatus.Idle, team = listOf(oldByte))
+        assertEquals(Json.parseToJsonElement("""{"orchestrator":"idle","team":[{"name":"Byte","floor":"Home","status":"working","task":"Count docs","doing":"Reporting back"}]}"""), status())
+        r.set(WorkerStatus.Idle, team = listOf(oldByte.copy(status = "done")))
+        assertEquals(Json.parseToJsonElement("""{"orchestrator":"idle","team":[{"name":"Byte","floor":"Home","status":"turn ended","task":"Count docs"}]}"""), status())
+        r.set(WorkerStatus.Idle, team = emptyList())
+        assertEquals(Json.parseToJsonElement("""{"orchestrator":"idle","team":[]}"""), status())
+        assertEquals("team status changes are not unsolicited voice updates", emptyList<String>(), r.updates)
+    }
+    @Test fun aStatusRequestThatEndsWithoutAWrittenAnswerDoesNotClaimAWorkerFinished() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        val request = "Is Byte done?"
+        r.relay.toolCall(listOf(ask("c1", request)))
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, request), turnEnd(2)))
+        assertEquals(VoiceToolResponse("c1", Voice.ASK, buildJsonObject { put("result", "The Orchestrator's turn ended without a reply."); put("scheduling", "INTERRUPT") }), r.responses.single())
     }
     @Test fun aTurnThatEndsOnAQuestionTellsGeminiTheQuestionWhileTheDockShowsOnlyTheReply() = runTest {
         val r = Rig(this, WorkerStatus.Idle)
@@ -541,12 +565,12 @@ class VoiceRelayTest {
         r.set(WorkerStatus.Done, asked + listOf(done(13, "team_report_get"), entry(14, ThreadRole.Assistant, "Byte merged PR 412."), done(15, "TodoWrite"), plan(16), entry(17, ThreadRole.Assistant, "  "), turnEnd(18)))
         assertEquals(listOf("${Voice.UPDATE_PREFIX} Byte merged PR 412."), r.updates)
     }
-    @Test fun aTurnThatWroteOnlyADividerSaysItFinishedWithoutAReply() = runTest {
+    @Test fun aTurnThatWroteOnlyADividerSaysItEndedWithoutAReply() = runTest {
         val r = Rig(this, WorkerStatus.Idle)
         r.relay.toolCall(listOf(ask("a", "Update the plan")))
         r.set(WorkerStatus.Working)
         r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Update the plan"), done(2, "TodoWrite"), plan(3), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
-        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "The Orchestrator finished without writing a reply."); put("scheduling", "INTERRUPT") })), r.responses)
+        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "The Orchestrator's turn ended without a reply."); put("scheduling", "INTERRUPT") })), r.responses)
     }
     @Test fun orchestratorReplySkipsTextWithNothingToSayAndKeepsTheLastReplyBeforeIt() {
         fun after(last: String) = listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Checking the folder now."), done(3, "ls"), entry(4, ThreadRole.Assistant, "Done: 3 files."), done(5, "TodoWrite"), plan(6), entry(7, ThreadRole.Assistant, last))

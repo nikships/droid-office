@@ -68,7 +68,7 @@ object Voice {
         lastSaid(entries, after)?.let { if (it.earlier) "$EARLIER_PREFIX ${it.text}" else it.text }
     private val STATUS_WORDS = mapOf(
         WorkerStatus.Starting to "starting", WorkerStatus.Idle to "idle", WorkerStatus.Working to "working", WorkerStatus.NeedsInput to "waiting for the owner",
-        WorkerStatus.Done to "finished", WorkerStatus.Exited to "stopped", WorkerStatus.Offline to "offline",
+        WorkerStatus.Done to "turn ended", WorkerStatus.Exited to "stopped", WorkerStatus.Offline to "offline",
     )
     /** What the Orchestrator asks the owner while it waits on them, for the dock. */
     fun orchestratorAsks(w: WorkerInfo?): String? {
@@ -404,7 +404,7 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
         pending = pending.filter { it !in took }
         val reply = said.joinToString("\n\n")
         val stopped = done.lastOrNull()?.cancelled == true
-        val shown = reply.ifEmpty { if (waiting != null) "The Orchestrator is waiting for your answer." else if (stopped) "The Orchestrator was stopped before it replied." else "The Orchestrator finished without writing a reply." }
+        val shown = reply.ifEmpty { if (waiting != null) "The Orchestrator is waiting for your answer." else if (stopped) "The Orchestrator was stopped before it replied." else "The Orchestrator's turn ended without a reply." }
         val text = listOfNotNull(reply.ifEmpty { if (waiting != null) null else shown }, fresh).joinToString("\n\n")
         val asked = took.filter { it.id != null }
         val newest = asked.lastOrNull()

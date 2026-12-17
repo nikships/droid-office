@@ -60,7 +60,7 @@ export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): 
   const said = lastSaid(entries, after);
   return said && (said.earlier ? `${VOICE_EARLIER_PREFIX} ${said.text}` : said.text);
 }
-const STATUS_WORDS: Record<WorkerStatus, string> = { starting: 'starting', idle: 'idle', working: 'working', needs_input: 'waiting for the owner', done: 'finished', exited: 'stopped', offline: 'offline' };
+const STATUS_WORDS: Record<WorkerStatus, string> = { starting: 'starting', idle: 'idle', working: 'working', needs_input: 'waiting for the owner', done: 'turn ended', exited: 'stopped', offline: 'offline' };
 /** What the Orchestrator asks the owner while it waits on them, for the dock. */
 export function orchestratorAsks(w: Pick<WorkerInfo, 'status' | 'ask'> | undefined): string | undefined {
   if (w?.status !== 'needs_input' || !w.ask) return undefined;
@@ -474,7 +474,7 @@ export class VoiceRelay {
     this.pending = this.pending.filter((p) => !took.includes(p));
     const reply = said.join('\n\n');
     const stopped = done.at(-1)?.cancelled;
-    const shown = reply || (waiting ? 'The Orchestrator is waiting for your answer.' : stopped ? 'The Orchestrator was stopped before it replied.' : 'The Orchestrator finished without writing a reply.');
+    const shown = reply || (waiting ? 'The Orchestrator is waiting for your answer.' : stopped ? 'The Orchestrator was stopped before it replied.' : "The Orchestrator's turn ended without a reply.");
     const text = [reply || (waiting ? undefined : shown), fresh].filter(Boolean).join('\n\n');
     const asked = took.filter((p) => p.id);
     const [newest, ...older] = [...asked].reverse();

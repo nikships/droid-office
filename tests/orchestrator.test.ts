@@ -457,3 +457,16 @@ test('clearing the Orchestrator’s queue lets go of the messages it held', asyn
   assert.equal((await o.workers.clearQueue(ORCHESTRATOR_ID)).error, undefined);
   assert.equal(contextOf(r.hook(first, 'UserPromptSubmit', { prompt: 'Deploy staging' })), undefined, 'the same words typed later aren’t taken for speech');
 });
+test('a spoken worker status question gets live lookup and completion guidance in its prompt hook', async (t) => {
+  const o = rig(t);
+  const prompt = 'Is Byte done?';
+  o.orchestrator.voiceCall('web', true);
+  assert.equal(o.orchestrator.prompt(prompt, undefined, false, undefined, true), undefined);
+  const session = await o.launched(1);
+  o.hook(session, 'SessionStart');
+  const { hookSpecificOutput } = JSON.parse(o.hook(session, 'UserPromptSubmit', { prompt })!);
+  const context = hookSpecificOutput.additionalContext;
+  assert.match(context, /fresh office_roster or office_look lookup.*live worker ID and floor/);
+  assert.match(context, /If a name is ambiguous, ask which worker they mean/);
+  assert.match(context, /Don't claim completion without verifying the outcome for that worker/);
+});
