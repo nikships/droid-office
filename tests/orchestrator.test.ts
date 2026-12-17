@@ -377,6 +377,10 @@ test('a call shapes the reply to every submission; only a spoken request carries
   assert.equal(o.prompt('Check the build', undefined, false, undefined, true, true), undefined);
   const dock = await submit(first);
   void (assert.equal(dock.text, 'Check the build'), assert.equal(dock.context, VOICE_CALL_CONTEXT, 'typed in the dock: spoken reply, exact words'));
+  assert.match(dock.context, /short, plain sentences.*80 words.*one short sentence per item/, 'even a typed request gets the spoken rundown guidance');
+  assert.match(dock.context, /who is on it and what happens next, not the brief, model or branch/);
+  assert.match(dock.context, /say times and numbers the way people speak them/);
+  assert.match(dock.context, /keep any structured artifact the owner asked for intact/);
   r.hook(first, 'Stop');
   assert.equal(o.prompt('Open the README'), undefined);
   assert.equal((await submit(first)).context, VOICE_CALL_CONTEXT, 'typed in the composer during a call');
@@ -390,6 +394,7 @@ test('a call shapes the reply to every submission; only a spoken request carries
   assert.deepEqual(steers, ['Merge PR 12', 'Also run the tests', 'No, PR 13 instead'], 'each is typed as it was sent');
   at += 2;
   const joined = await submit(first, steers.join('\n\n'));
+  assert.ok(joined.context?.includes(VOICE_CALL_CONTEXT), 'a mixed submission still gets the full spoken reply guidance');
   assert.match(joined.context ?? '', /of the 3 messages joined in it, messages 1 and 3 came from speech/);
   r.hook(first, 'Stop');
 
