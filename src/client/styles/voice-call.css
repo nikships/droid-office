@@ -45,3 +45,17 @@
 @media (prefers-reduced-motion: reduce) { .voice-dock, .voice-orb-ring { animation: none !important; transition: none !important; } }
 @media (max-width: 560px) { .voice-dock { right: var(--space-2); left: var(--space-2); bottom: var(--space-2); width: auto; } }
 .voice-dock.no-mic .voice-mute { display: none; }
+/* Above the composer by default; dragged by its header to anywhere, and kept there. */
+.voice-dock { bottom: 132px; }
+.voice-dock.placed { right: auto; bottom: auto; }
+.voice-head { cursor: grab; user-select: none; touch-action: none; }
+.voice-dock.dragging { opacity: .92; }
+.voice-dock.dragging .voice-head { cursor: grabbing; }
+.voice-line.relay[data-tone='reply'] { cursor: pointer; }
+.voice-line.relay[data-tone='reply'][aria-expanded='false'] .voice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.voice-line.relay[data-tone='reply']:hover { border-left-color: var(--accent-hover); }
+/* The phone on the Orchestrator's Mission Control row: on hover, and always while a call runs. */
+.dash-row-call { position: absolute; right: calc(var(--space-1) + var(--control-h-sm) + var(--space-1)); bottom: var(--space-1); opacity: 0; transition: opacity var(--duration) var(--ease); }
+.dash-row:hover .dash-row-call, .dash-row-call:focus-visible, .dash-row-call.on { opacity: 1; }
+.dash-row-call.on { color: var(--success); }
+@media (hover: none) { .dash-row-call { opacity: 1; } }

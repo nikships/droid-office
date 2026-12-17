@@ -57,7 +57,22 @@ const presenter = createDashboardPresenter({ connection, workspace, showingWorke
 markPresentedLeft = presenter.markTurnedAway;
 clearTurnedAway = presenter.clearTurnedAway;
 const shellBtn = h('button.btn.dash-hire', { type: 'button', title: 'Open a plain shell at the next free desk', onclick: () => openShell() }, icon('terminal', 14), h('span', {}, 'Shell'));
-const sidebar = createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire: () => hire(), sendHome, showOrchestratorSettings: () => void showSettings('orchestrator'), action, paint });
+const sidebar = createDashboardSidebar({
+  connection,
+  workspace,
+  busy,
+  nativeCompanion,
+  shellBtn,
+  openHere,
+  openAcross,
+  hire: () => hire(),
+  sendHome,
+  showOrchestratorSettings: () => void showSettings('orchestrator'),
+  call: () => voiceCall.toggle(),
+  calling: () => voiceCall.active,
+  action,
+  paint,
+});
 const { roster, missionRoster, workerMenu, boardBtn, side } = sidebar;
 const floorNav = createFloorNavigation({
   connection,
@@ -172,6 +187,7 @@ const voiceCall = createVoiceCall({
   mission: () => store.missionControl,
   live: () => live(),
   openOrchestrator: () => openHere(ORCHESTRATOR_ID, true),
+  showingOrchestrator: () => paneOf(workspace.ws, ORCHESTRATOR_ID) >= 0,
   settings: (pane) => void showSettings(pane),
 });
 void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));

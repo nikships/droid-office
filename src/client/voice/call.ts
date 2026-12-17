@@ -5,9 +5,19 @@ import type { ThreadEntry } from '../../shared/worker-thread';
 import type { Net } from '../net';
 import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
+import { read, remember } from '../dashboard/storage';
 import { level, Mic, Speaker, type MicError } from './audio';
 import { LiveCall, LiveCallError } from './live';
-export type CallHost = { net: Net; mission(): MissionControlState | undefined; live(): boolean; openOrchestrator(): void; settings(pane: 'connections'): void };
+const DOCK_KEY = 'droid-office:voice-dock';
+export type CallHost = {
+  net: Net;
+  mission(): MissionControlState | undefined;
+  live(): boolean;
+  openOrchestrator(): void;
+  /** A pane shows the Orchestrator, so it keeps watching after the call. */
+  showingOrchestrator(): boolean;
+  settings(pane: 'connections'): void;
+};
 type Phase = 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'reconnecting';
 type Line = { who: 'you' | 'gemini' | 'relay'; text: string; tone?: 'sent' | 'reply' | 'warn'; el: HTMLElement; open: boolean };
 const MIC_WORDS: Record<MicError, string> = {
@@ -35,6 +45,7 @@ export function createVoiceCall(host: CallHost) {
   let raf = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
+  let watching: 'no' | 'asking' | 'yes' = 'no';
   let lines: Line[] = [];
   let expanded = true;
   const listeners = new Set<() => void>();
@@ -70,9 +81,49 @@ export function createVoiceCall(host: CallHost) {
     h('footer.voice-controls', {}, muteBtn, endBtn),
   );
   document.body.append(dock);
+  // The dock moves by its header, and keeps its place for the next call.
+  const head = dock.querySelector<HTMLElement>('.voice-head')!;
+  const place = (x: number, y: number) => {
+    const r = dock.getBoundingClientRect();
+    const left = Math.min(Math.max(8, x), window.innerWidth - r.width - 8);
+    const top = Math.min(Math.max(8, y), window.innerHeight - r.height - 8);
+    void (dock.style.setProperty('left', `${left}px`), dock.style.setProperty('top', `${top}px`), dock.classList.add('placed'));
+    return { left, top };
+  };
+  const restorePlace = () => {
+    const saved = read(DOCK_KEY).split(',').map(Number);
+    if (saved.length === 2 && saved.every(Number.isFinite)) place(saved[0], saved[1]);
+  };
+  head.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const r = dock.getBoundingClientRect();
+    const [dx, dy] = [e.clientX - r.left, e.clientY - r.top];
+    head.setPointerCapture(e.pointerId);
+    dock.classList.add('dragging');
+    const move = (m: PointerEvent) => place(m.clientX - dx, m.clientY - dy);
+    const up = () => {
+      void (head.removeEventListener('pointermove', move), head.removeEventListener('pointerup', up), head.removeEventListener('pointercancel', up), dock.classList.remove('dragging'));
+      const r2 = dock.getBoundingClientRect();
+      remember(DOCK_KEY, `${Math.round(r2.left)},${Math.round(r2.top)}`);
+    };
+    void (head.addEventListener('pointermove', move), head.addEventListener('pointerup', up), head.addEventListener('pointercancel', up));
+  });
+  head.addEventListener('dblclick', (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    void (remember(DOCK_KEY, ''), dock.classList.remove('placed'), dock.style.removeProperty('left'), dock.style.removeProperty('top'));
+  });
+  window.addEventListener('resize', () => {
+    if (dock.classList.contains('placed') && !dock.hidden) place(dock.getBoundingClientRect().left, dock.getBoundingClientRect().top);
+  });
   function addLine(who: Line['who'], text: string, tone?: Line['tone']) {
     const label = who === 'you' ? 'You' : who === 'gemini' ? 'Gemini' : tone === 'reply' ? 'Orchestrator' : tone === 'warn' ? 'Office' : 'Sent to Orchestrator';
     const el = h(`div.voice-line.${who}`, { 'data-tone': tone ?? '' }, h('span.voice-who', {}, label), h('span.voice-text', {}, text));
+    if (tone === 'reply') {
+      // Long replies fold to a few lines; a click shows the whole of what the Orchestrator wrote.
+      void (el.setAttribute('role', 'button'), el.setAttribute('tabindex', '0'), el.setAttribute('aria-expanded', 'false'), (el.title = 'Show the whole reply'));
+      const toggle = () => el.setAttribute('aria-expanded', String(el.getAttribute('aria-expanded') !== 'true'));
+      void (el.addEventListener('click', toggle), el.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())));
+    }
     const line: Line = { who, text, tone, el, open: who !== 'relay' };
     lines.push(line);
     if (lines.length > 60) lines.shift()?.el.remove();
@@ -95,7 +146,7 @@ export function createVoiceCall(host: CallHost) {
     if (e.kind !== 'working') closeLines();
     if (e.kind === 'sent') addLine('relay', e.text, 'sent');
     else if (e.kind === 'refused') addLine('relay', e.text, 'warn');
-    else if (e.kind === 'replied') addLine('relay', e.text.length > 280 ? `${e.text.slice(0, 280)}…` : e.text, 'reply');
+    else if (e.kind === 'replied') addLine('relay', e.text, 'reply');
     else if (e.kind === 'stopped') addLine('relay', 'Stopped the Orchestrator’s turn.', 'warn');
     if (e.kind === 'working') workingSince = Date.now();
     paint();
@@ -117,6 +168,16 @@ export function createVoiceCall(host: CallHost) {
     const r = await host.net.request(msg);
     return r.ok ? undefined : (r.error ?? 'The office refused it.');
   };
+  /** While a call runs, the companion watches the Orchestrator, so a reply spoken on the call counts as read. */
+  function watch() {
+    if (!call || watching !== 'no' || !host.mission()?.orchestrator.agent) return;
+    watching = 'asking';
+    void host.net.request({ t: 'worker.attach', workerId: ORCHESTRATOR_ID, stream: false }).then((r) => (watching = r.ok && call ? 'yes' : 'no'));
+  }
+  function unwatch() {
+    if (watching === 'yes' && !host.showingOrchestrator()) host.net.send({ t: 'worker.detach', workerId: ORCHESTRATOR_ID });
+    watching = 'no';
+  }
   function computePhase(): Phase {
     if (phase === 'connecting' || phase === 'reconnecting') return phase;
     if (speaker?.speaking) return 'speaking';
@@ -157,7 +218,7 @@ export function createVoiceCall(host: CallHost) {
     if (!host.live()) return void toast('Connect to the office first.', 'warn');
     const mission = host.mission()?.orchestrator;
     if (mission && !mission.settings.on) return void toast('The Orchestrator is off. Turn it on in Settings → Orchestrator to call it.', 'warn');
-    void ((lines = []), transcript.replaceChildren(empty), (phase = 'connecting'), (startedAt = 0), (workingSince = 0), (expanded = true), (dock.hidden = false), paint());
+    void ((lines = []), transcript.replaceChildren(empty), (phase = 'connecting'), (startedAt = 0), (workingSince = 0), (expanded = true), (dock.hidden = false), restorePlace(), paint());
     raf = requestAnimationFrame(frame);
     tick = setInterval(paint, 1000);
     // The click is the user gesture browsers need for audio: open both before anything awaits the network.
@@ -165,7 +226,7 @@ export function createVoiceCall(host: CallHost) {
     const live = new LiveCall({
       ready: (resumed) => {
         void ((phase = 'listening'), relay?.reconnected(), paint());
-        if (!resumed) void ((startedAt = Date.now()), listeners.forEach((fn) => fn()));
+        if (!resumed) void ((startedAt = Date.now()), watch(), listeners.forEach((fn) => fn()));
       },
       audio: (pcm) => speaker?.play(pcm),
       heard: (text) => void ((heardAt = Date.now()), stream('you', text)),
@@ -209,6 +270,7 @@ export function createVoiceCall(host: CallHost) {
   }
   function stop(why?: string, failed = false) {
     const wasLive = !!startedAt;
+    unwatch();
     void (call?.close(), mic?.close(), speaker?.close(), cancelAnimationFrame(raf), clearInterval(tick), clearInterval(keepAlive), dock.classList.remove('no-mic'));
     void ((call = undefined), (mic = undefined), (speaker = undefined), (relay = undefined), (startedAt = 0), (dock.hidden = true), listeners.forEach((fn) => fn()));
     if (why) toast(why, failed ? 'warn' : 'info');
@@ -234,6 +296,7 @@ export function createVoiceCall(host: CallHost) {
     /** Feed every Mission Control change. */
     missionChanged() {
       relay?.missionChanged();
+      watch();
       if (call) paint();
     },
     onChange(fn: () => void) {
