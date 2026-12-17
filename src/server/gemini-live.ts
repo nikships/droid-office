@@ -1,5 +1,6 @@
 import { GEMINI_LIVE_MODEL, VOICE_EARLIER_PREFIX, VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../shared/voice-relay.js';
 import { LIVE_PRICES, type LiveModelPrices } from '../shared/voice-cost.js';
+import { liveDelivery, VOICE_QUIET_KEY } from '../shared/live-delivery.js';
 import { redactGeminiSecrets, type FetchLike } from './gemini-decisions.js';
 const AUTH_TOKENS_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const SYSTEM = `You are the voice of Droid Office, on a call with its owner. Behind you is the Orchestrator: an AI agent that plans, hires and directs coding workers across the owner's projects and does all of the real work. You are only the relay between the owner and the Orchestrator. You know nothing about the owner's projects, workers or code except what the Orchestrator and your status tool tell you.
@@ -27,12 +28,21 @@ The call itself:
 - When the owner talks over you, stop and respond to what they just said.
 - You are talking to the owner: when a reply or update says "the owner", say "you" ("The owner chose Atlas" becomes "You chose Atlas").
 - Speak the owner's language, even when replies arrive in English. Be warm and brief, like a sharp assistant on the phone.`;
+/** Gemini thinking in the background speaks progress words of its own, and can't be told to keep a result silent. */
+const BACKGROUND = `
+
+While you think in the background:
+- Keep anything you say while you think or wait on the Orchestrator to a few words, such as "One moment." Never say what you or the Orchestrator are checking, reading or doing, and never guess its answer.
+- A result with "${VOICE_QUIET_KEY}" is already covered by another result: never speak it.`;
+/** Gemini Live thinking levels: MINIMAL answers at once; LOW, MEDIUM and HIGH reason in the background. */
+export type GeminiThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
 /** The BidiGenerateContent setup for the voice front desk: its tools relay to the Orchestrator. */
-export function geminiLiveSetup(handle?: string) {
+export function geminiLiveSetup(handle?: string, thinkingLevel?: GeminiThinkingLevel) {
+  const thinkingConfig = thinkingLevel ? { thinkingLevel } : undefined;
   return {
     model: `models/${GEMINI_LIVE_MODEL}`,
-    generationConfig: { responseModalities: ['AUDIO'] },
-    systemInstruction: { parts: [{ text: SYSTEM }] },
+    generationConfig: { responseModalities: ['AUDIO'], ...(thinkingConfig ? { thinkingConfig } : {}) },
+    systemInstruction: { parts: [{ text: liveDelivery({ generationConfig: { thinkingConfig } }) === 'background' ? SYSTEM + BACKGROUND : SYSTEM }] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     contextWindowCompression: { slidingWindow: {} },
@@ -68,8 +78,8 @@ export type GeminiLiveSession = { token: string; model: string; setup: ReturnTyp
 const HANDLE = /^[\w.:/+=-]{1,512}$/;
 export const validResumeHandle = (raw: unknown): string | undefined => (typeof raw === 'string' && HANDLE.test(raw) ? raw : undefined);
 /** Mints a one-session ephemeral token locked to the front desk setup, so the browser never sees the API key or edits the brief. A resumption handle continues an earlier call. */
-export async function mintGeminiLiveSession(key: string, opts: { handle?: string; fetchImpl?: FetchLike; now?: number } = {}): Promise<GeminiLiveSession | { error: string }> {
-  const setup = geminiLiveSetup(opts.handle);
+export async function mintGeminiLiveSession(key: string, opts: { handle?: string; thinkingLevel?: GeminiThinkingLevel; fetchImpl?: FetchLike; now?: number } = {}): Promise<GeminiLiveSession | { error: string }> {
+  const setup = geminiLiveSetup(opts.handle, opts.thinkingLevel);
   const now = opts.now ?? Date.now();
   const expiresAt = now + 30 * 60_000;
   let res: Response;
