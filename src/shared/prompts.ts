@@ -92,6 +92,8 @@ export function floorHint(floor: { name: string; dir: string }): string {
   const plain = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
   return `${OFFICE_SAYS} notice: The owner sent this from the ${plain(floor.name)} floor (${plain(floor.dir)}).`;
 }
+/** Rides with each prompt the owner speaks through the voice front desk (`orchestrator.prompt` with `voice`). */
+export const VOICE_HINT = `${OFFICE_SAYS} notice: The owner said this out loud on a voice call. A voice assistant transcribed it and will read your final reply to them, so expect slips in names and terms, and write that reply to be heard: lead with the outcome in a few short sentences, ask at most one clear question, and leave out tables, code blocks, long paths and ids unless the owner asked for them.`;
 export function workerMessageVars(text: string): { text: string; fence: string } {
   const longest = (text.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 0);
   return { text, fence: '`'.repeat(Math.max(3, longest + 1)) };

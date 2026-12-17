@@ -7,7 +7,7 @@ import type { ScreenFrame } from './screen-frame.js';
 import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
-import { floorHint } from '../shared/prompts.js';
+import { floorHint, VOICE_HINT } from '../shared/prompts.js';
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 const ORCHESTRATOR_FILE = 'orchestrator.json';
@@ -51,6 +51,7 @@ export class Orchestrator {
   private restartAtRest = false;
   private hint?: string;
   private pendingHint?: string;
+  private pendingVoice = false;
   constructor(private readonly opts: OrchestratorOptions) {
     void ((this.file = path.join(opts.dataDir, ORCHESTRATOR_FILE)), (this.settings = readSettings(this.file)), (this.cwd = path.join(opts.dataDir, ORCHESTRATOR_DIR)));
     const stateDir = path.join(this.cwd, '.droid-office');
@@ -80,9 +81,10 @@ export class Orchestrator {
     void ((this.workers.asleep = () => !this.settings.on), (this.workers.modelGate = (model) => opts.modelGate?.(model)));
     this.workers.beforePrompt = () => {
       const hint = this.pendingHint;
-      this.pendingHint = undefined;
+      const voice = this.pendingVoice;
+      void ((this.pendingHint = undefined), (this.pendingVoice = false));
       if (hint) this.hint = hint;
-      return hint;
+      return [hint, voice && VOICE_HINT].filter(Boolean).join('\n\n') || undefined;
     };
     this.workers.beforeStop = (info) => {
       const notes = opts.floors().flatMap((f) => f.team.beforeStop(info) ?? []);
@@ -137,17 +139,19 @@ export class Orchestrator {
     const why = this.opts.modelGate?.(this.choice().model);
     return why ? { why } : undefined;
   }
-  prompt(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }): string | undefined {
+  prompt(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }, voice = false): string | undefined {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
-    const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
-    const error = this.send(inline ? `${text}\n\n${hint}` : text, images, queue);
+    const inline = (give || voice) && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
+    const notes = [give && hint, voice && VOICE_HINT].filter(Boolean).join('\n\n');
+    const error = this.send(inline ? `${text}\n\n${notes}` : text, images, queue);
     if (!error && give)
       if (inline) void ((this.hint = hint), (this.pendingHint = undefined));
       else this.pendingHint = hint;
+    if (!error && voice && !inline) this.pendingVoice = true;
     return error;
   }
   private send(text: string, images: readonly string[] | undefined, queue: boolean): string | undefined {

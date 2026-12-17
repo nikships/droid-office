@@ -28,6 +28,9 @@ export type PaneHost = {
   mission(): MissionControlState | undefined;
   openAcross(id: string, floor: string): void;
   resetOrchestrator(): void;
+  /** Starts or ends the voice call with the Orchestrator. */
+  call?(): void;
+  calling?(): boolean;
   settings(pane?: SettingsPane): void;
   changes?(id: string): void;
   toWhiteboard?(workerId: string, path: string, intendedFloor: string): void;

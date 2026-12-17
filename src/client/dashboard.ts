@@ -33,6 +33,8 @@ import { worktreeWarning } from './ui/worktree-setup';
 import { createWorkspaceFrame, place } from './dashboard/splitter';
 import { read, remember } from './dashboard/storage';
 import { createWorkspace, ordered } from './dashboard/workspace';
+import { createVoiceCall } from './voice/call';
+import { ORCHESTRATOR_ID } from '../shared/mission-control';
 store.decodeBitmaps = false;
 const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /Electron\//.test(navigator.userAgent);
 const connection = createDashboardConnection(paint, () => workspace.scopeChanged(), followLink, currentPane);
@@ -165,6 +167,14 @@ function openAcross(id: string, to: string) {
   if (to === status.floor) return openHere(id, true);
   void (navigation.set({ worker: id, floor: to }), void followLink());
 }
+const voiceCall = createVoiceCall({
+  net,
+  mission: () => store.missionControl,
+  live: () => live(),
+  openOrchestrator: () => openHere(ORCHESTRATOR_ID, true),
+  settings: (pane) => void showSettings(pane),
+});
+void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));
 const paneHost: PaneHost = {
   get net() {
     return net;
@@ -191,6 +201,8 @@ const paneHost: PaneHost = {
   mission: () => store.missionControl,
   openAcross: (id, to) => openAcross(id, to),
   resetOrchestrator: () => void import('./ui/orchestrator').then(({ restartOrchestrator }) => restartOrchestrator(net)),
+  call: () => voiceCall.toggle(),
+  calling: () => voiceCall.active,
   settings: (pane) => void showSettings(pane),
   changes: (id) => void showChanges(id),
   toWhiteboard: (id, path, intended) => void toBoard(id, path, intended),
