@@ -17,7 +17,7 @@ function startPanel(panel: Bridge) {
   const net = new Net(
     () => ({ ...store.profile, name: 'Owner' }),
     () => null,
-    { floor: () => ROOF },
+    { floor: () => ROOF, client: 'quick-call' },
   );
   const call = createVoiceCall({
     net,

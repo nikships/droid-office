@@ -91,9 +91,9 @@ private final class PanelWebView: WKWebView {
             else { window?.makeFirstResponder(web) }
         case "fold": setFolded(true)
         case "expand": setFolded(false)
-        case "thread": NSWorkspace.shared.open(office.companion(.thread))
-        case "answer": NSWorkspace.shared.open(office.companion(.answer))
-        case "settings": NSWorkspace.shared.open(office.companion(.settings))
+        case "thread": Task { NSWorkspace.shared.open(await office.url(for: .thread)) }
+        case "answer": Task { NSWorkspace.shared.open(await office.url(for: .answer)) }
+        case "settings": Task { NSWorkspace.shared.open(await office.url(for: .settings)) }
         case "ended":
             guard let duration = body["duration"], duration.wholeMatch(of: #/[0-9]{1,6}:[0-5][0-9]/#) != nil else { return }
             end(duration: duration, error: body["error"].map { String($0.prefix(300)) })

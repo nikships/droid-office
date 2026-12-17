@@ -6,14 +6,32 @@ struct Office: Decodable {
 
     var callPage: URL { URL(string: "http://127.0.0.1:\(port)/quick-call.html")! }
 
-    enum Destination: String {
-        case thread = "worker=orchestrator&view=thread"
-        case answer = "quick=answer"
-        case settings = "quick=gemini"
+    enum Destination {
+        case thread, answer, settings
+
+        var companion: String {
+            switch self {
+            case .thread: "worker=orchestrator&view=thread"
+            case .answer: "quick=answer"
+            case .settings: "quick=gemini"
+            }
+        }
+
+        var office: String { self == .settings ? "settings=connections" : "worker=orchestrator" }
     }
 
-    func companion(_ destination: Destination) -> URL {
-        URL(string: "http://127.0.0.1:\(port)/dashboard#\(destination.rawValue)")!
+    private struct Hello: Decodable {
+        let companionOff: Bool?
+    }
+
+    // A turned-off web companion refuses the owner's own browser too, so open the 3D office instead.
+    func url(for destination: Destination) async -> URL {
+        let origin = "http://127.0.0.1:\(port)"
+        var request = URLRequest(url: URL(string: "\(origin)/api/mobile/hello?client=dashboard")!)
+        request.timeoutInterval = 2
+        let reply = try? await URLSession.shared.data(for: request)
+        let off = reply.flatMap { try? JSONDecoder().decode(Hello.self, from: $0.0) }?.companionOff == true
+        return URL(string: off ? "\(origin)/#\(destination.office)" : "\(origin)/dashboard#\(destination.companion)")!
     }
 
     @MainActor static func current() async throws -> Office {
