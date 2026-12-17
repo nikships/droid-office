@@ -541,3 +541,14 @@ test('a reply that answers a spoken and a typed request together tells Gemini to
   ]);
   assert.deepEqual(r.typedFlags, [false, true], 'only speech is sent as voice');
 });
+test('an ask in the batch after a status result is still the owner’s request', async () => {
+  const r = rig('idle');
+  r.ownerSpoke();
+  r.tick(1_000);
+  r.relay.toolCall([{ id: 's', name: VOICE_TOOLS.status }]);
+  await r.flush();
+  r.tick(1_000);
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Then run the tests' } }]);
+  await r.flush();
+  assert.deepEqual(r.prompts, ['Then run the tests']);
+});

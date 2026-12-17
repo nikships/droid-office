@@ -230,7 +230,8 @@ export class VoiceRelay {
     // A status answered in this batch doesn't make an ask beside it look unprompted.
     const handed = this.lastHanded();
     for (const call of calls) {
-      if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()), scheduling: 'INTERRUPT' }, true);
+      // A status result is the office's own facts, not anyone's words: Gemini acting on the owner's request after it is no less prompted.
+      if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()), scheduling: 'INTERRUPT' });
       else if (call.name === VOICE_TOOLS.stop) void this.stop(call, handed);
       else if (call.name === VOICE_TOOLS.ask) void this.ask(call, handed);
       else this.host.respond([{ id: call.id, name: call.name, response: { error: `No tool named ${call.name}.` } }]);
@@ -290,7 +291,7 @@ export class VoiceRelay {
   private lastHanded() {
     return Math.max(this.handedAt, this.host.handedAt?.() ?? 0);
   }
-  /** Answers a call. Only text that carries others' words (status, replies) starts the owner-input guard; the relay's own errors don't. */
+  /** Answers a call. Only text that carries others' words (replies) starts the owner-input guard; status and the relay's own errors don't. */
   private reply(call: VoiceToolCall, response: Record<string, unknown>, carries = false) {
     if (this.closed) return;
     if (carries) this.handedAt = this.now();

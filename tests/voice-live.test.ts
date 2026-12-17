@@ -169,3 +169,14 @@ test('a reply waits while the microphone hears the owner, before Gemini has tran
   assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.', scheduling: 'INTERRUPT' } }] } });
   call.close();
 });
+test('handing Gemini a status result does not count as handing it others’ words', async () => {
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 's', name: 'orchestrator_status', args: {} }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  call.respond([{ id: 's', name: 'orchestrator_status', response: { result: { orchestrator: 'resting' }, scheduling: 'INTERRUPT' } }]);
+  assert.equal(ws.sent.length, 2);
+  assert.equal(call.handedAt, 0);
+  call.sendText('[Update from the Orchestrator. Tell the owner.] Done.');
+  assert.ok(call.handedAt > 0);
+  call.close();
+});

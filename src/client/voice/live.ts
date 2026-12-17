@@ -1,5 +1,5 @@
 import { withToken } from '../token';
-import { VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
+import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const SETUP_MS = 15_000;
@@ -198,7 +198,9 @@ export class LiveCall {
     const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
-    void ((this.outbox = []), (this.handedAt = Date.now()), (this.unspoken = []));
+    // Status results are the office's own facts: only replies and updates carry words the owner didn't say.
+    const words = out.some((o) => o.kind === 'text' || o.responses.some((r) => r.name !== VOICE_TOOLS.status));
+    void ((this.outbox = []), words && (this.handedAt = Date.now()), (this.unspoken = []));
     for (const o of out) {
       if (o.kind === 'text') {
         this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
