@@ -85,10 +85,11 @@ export class LiveCall {
   /** The owner spoke and Gemini hasn't answered yet: its answer may be the owner's request, which goes before any reply. */
   private unanswered = false;
   private hearing?: ReturnType<typeof setTimeout>;
-  /** What was last handed over and not yet heard spoken: a barge-in before Gemini says a word re-sends it. */
+  /**
+   * What was last handed over and not yet heard spoken: a barge-in before Gemini says it re-sends it. In background
+   * sessions any utterance may be a filler, so only the interaction going idle shows the reply was spoken.
+   */
   private unspoken: string[] = [];
-  /** A filler already under way when a response went out can't be the answer to it. */
-  private midFiller = false;
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -97,7 +98,7 @@ export class LiveCall {
     const session = await mint(resuming ? this.handle : undefined);
     if (this.closed) return;
     const ws = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`);
-    void ((this.ws = ws), (this.ready = false), (this.turns = new LiveTurns(liveDelivery(session.setup))), (this.midFiller = false), this.calls.clear());
+    void ((this.ws = ws), (this.ready = false), (this.turns = new LiveTurns(liveDelivery(session.setup))), this.calls.clear());
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       // A failed attempt is dropped whole: its close event must not start another resume.
@@ -159,16 +160,17 @@ export class LiveCall {
     if (sc.interrupted) this.on.interrupted();
     const parts = sc.modelTurn?.parts ?? [];
     if (parts.length || sc.outputTranscription?.text) {
-      if (!this.midFiller) this.unspoken = [];
+      if (this.turns.delivery === 'scheduled') this.unspoken = [];
       this.unanswered = false;
     }
     if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
     if (sc.turnComplete) this.unanswered = false;
     if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
+    if (sc.interactionStatus === 'IDLE') this.unspoken = [];
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
-    if (sc.turnComplete || sc.interrupted) void ((this.midFiller = false), this.on.turnEnded(!!sc.interrupted));
+    if (sc.turnComplete || sc.interrupted) this.on.turnEnded(!!sc.interrupted);
     if (sc.turnComplete || sc.interrupted || sc.interactionStatus === 'IDLE') this.flush();
   }
   private dropped(e: CloseEvent) {
@@ -245,7 +247,7 @@ export class LiveCall {
       }
     }
     // A flush that hands nothing over (a stale response dropped) must not start a wait or forget what is unspoken.
-    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), (this.unspoken = unspoken), (this.midFiller = unspoken.length > 0 && this.turns.busy));
+    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), (this.unspoken = unspoken));
     if (unspoken.length) this.handedAt = Date.now();
     if (this.outbox.length) this.flush();
   }

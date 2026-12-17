@@ -269,6 +269,32 @@ test('at HIGH the rest of an interrupted filler cannot have spoken the reply jus
   ws.serve(progress('IDLE'));
   assert.deepEqual(ws.sent.slice(2), [{ realtimeInput: { text: `${VOICE_UPDATE_PREFIX} Four.` } }]);
 });
+test('at HIGH a second filler after the response is no more the answer than the first', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator' }] } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Hmm...' } } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Four.' }, scheduling: 'INTERRUPT' }]);
+  // Gemini keeps reasoning after the first filler and starts another, which the owner talks over.
+  ws.serve(progress('IN_PROGRESS'));
+  ws.serve({ serverContent: { outputTranscription: { text: 'One moment.' } } });
+  ws.serve({ serverContent: { interrupted: true } });
+  ws.serve(progress('IDLE'));
+  assert.deepEqual(ws.sent.slice(2), [{ realtimeInput: { text: `${VOICE_UPDATE_PREFIX} Four.` } }]);
+});
+test('at HIGH a reply spoken by the end of the interaction is not replayed by a later barge-in', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator' }] } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Four.' }, scheduling: 'INTERRUPT' }]);
+  ws.serve({ serverContent: { outputTranscription: { text: 'Four.' } } });
+  ws.serve(progress('IDLE'));
+  ws.serve({ serverContent: { outputTranscription: { text: 'Anything else?' } } });
+  ws.serve({ serverContent: { interrupted: true } });
+  assert.equal(ws.sent.slice(2).filter((m) => 'realtimeInput' in m).length, 0);
+});
 test('at HIGH dropping a stale tool error does not start a wait for an answer', async (t) => {
   setup = HIGH;
   const { call, ws } = await connected(events().on);
