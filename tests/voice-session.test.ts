@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { geminiLiveSetup } from '../src/server/gemini-live.js';
 import type { VoiceUsageReport } from '../src/server/voice-calls.js';
-import { readThreadSince, VoiceCalls, type VoiceOffice, type VoicePeer } from '../src/server/voice-session.js';
+import { geminiSdk, readThreadSince, VoiceCalls, type VoiceOffice, type VoicePeer } from '../src/server/voice-session.js';
 import type { LiveSocketEvents, LiveTarget } from '../src/shared/live-call.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
@@ -43,7 +43,7 @@ const loud = () => {
   for (let i = 0; i < 640; i++) b.writeInt16LE(i % 2 ? 8000 : -8000, i * 2);
   return b;
 };
-function rig(opts: { key?: string; on?: boolean } = {}) {
+function rig(opts: { key?: string; on?: boolean; gemini?: (key: string) => NonNullable<VoiceOffice['gemini']> } = {}) {
   let status: WorkerStatus = 'idle';
   let worked = 0;
   let thread: ThreadEntry[] = [];
@@ -72,11 +72,13 @@ function rig(opts: { key?: string; on?: boolean } = {}) {
     readThread: async () => ({ sessionId: 's1', entries: thread, hasMore: false }),
     voiceCall: (id, on) => void live.push([id, on]),
     usage: (_id, via, r) => void (assert.equal(via, 'android'), usage.push(r)),
-    gemini: (target, on) => {
-      const g = new FakeGemini(target, on);
-      gemini.push(g);
-      return g;
-    },
+    gemini:
+      opts.gemini?.(key ?? '') ??
+      ((target, on) => {
+        const g = new FakeGemini(target, on);
+        gemini.push(g);
+        return g;
+      }),
   };
   const calls = new VoiceCalls(office);
   const peer: VoicePeer = { send: (m) => void down.push(m), audio: (pcm) => void audio.push(pcm), close: () => void closed++ };
@@ -103,8 +105,7 @@ test('the office hosts a call: it connects to Gemini with its key, relays the ow
   const call = r.open();
   await settle();
   const g = r.gemini[0];
-  assert.equal(g.target.headers?.['x-goog-api-key'], 'test-key');
-  assert.ok(!g.target.url.includes('test-key'), 'the key never rides in the URL');
+  assert.ok(!JSON.stringify(g.target).includes('test-key'), 'the key stays with the opener');
   assert.equal(g.sent[0].setup.model, `models/${GEMINI_LIVE_MODEL}`);
   g.serve({ setupComplete: {} });
   assert.deepEqual(r.of('ready'), [{ t: 'ready', resumed: false }]);
@@ -266,4 +267,89 @@ test('a companion socket streams its microphone up and hears Gemini as binary fr
   await new Promise((res) => setTimeout(res, 50));
   assert.deepEqual(r.live.at(-1), [call.id, false]);
   assert.ok(r.gemini[0].closed);
+});
+/** A local stand-in for Gemini's Live endpoint that the official SDK connects to. */
+async function fakeGeminiServer(t: { after(fn: () => void): void }) {
+  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  t.after(() => void (wss.clients.forEach((c) => c.terminate()), wss.close()));
+  await once(wss, 'listening');
+  const got: { url: string; sent: Record<string, any>[]; socket: WebSocket; closed: Promise<unknown> }[] = [];
+  const next = new Promise<(typeof got)[number]>((resolve) =>
+    wss.on('connection', (socket, req) => {
+      const conn = { url: req.url ?? '', sent: [] as Record<string, any>[], socket, closed: once(socket, 'close') };
+      socket.on('message', (data) => conn.sent.push(JSON.parse(String(data))));
+      got.push(conn);
+      resolve(conn);
+    }),
+  );
+  return { baseUrl: `http://127.0.0.1:${(wss.address() as AddressInfo).port}`, next };
+}
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(ok());
+};
+test('the official SDK carries the hosted call to Gemini: the exact setup, the mic, tool replies and hanging up', async (t) => {
+  const server = await fakeGeminiServer(t);
+  const r = rig({ gemini: (key) => geminiSdk(key, { baseUrl: server.baseUrl }) });
+  const call = r.open();
+  const gemini = await server.next;
+  assert.match(gemini.url, /\/ws\/google\.ai\.generativelanguage\.v1beta\.GenerativeService\.BidiGenerateContent\?/);
+  await until(() => gemini.sent.length > 0);
+  assert.deepEqual(gemini.sent[0], { setup: geminiLiveSetup() });
+  gemini.socket.send(JSON.stringify({ setupComplete: {} }));
+  await until(() => r.of('ready').length > 0);
+  const frame = loud();
+  call.mic(frame);
+  await until(() => gemini.sent.length > 1);
+  assert.deepEqual(gemini.sent[1], { realtimeInput: { audio: { data: frame.toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
+  gemini.socket.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 's1', name: VOICE_TOOLS.status, args: {} }] } }));
+  gemini.socket.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+  await until(() => gemini.sent.length > 2);
+  const [reply] = gemini.sent[2].toolResponse.functionResponses;
+  assert.deepEqual([reply.id, reply.name, reply.response.scheduling], ['s1', VOICE_TOOLS.status, 'INTERRUPT']);
+  call.command(JSON.stringify({ t: 'hangup' }));
+  await gemini.closed;
+});
+test('the SDK connection passes Gemini’s messages through whole and holds those from setup until it can send', async (t) => {
+  const server = await fakeGeminiServer(t);
+  const heard: Record<string, any>[] = [];
+  const opens: boolean[] = [];
+  let socket!: ReturnType<ReturnType<typeof geminiSdk>>;
+  const setup = { ...geminiLiveSetup('h1'), generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' } } };
+  socket = geminiSdk('test-key', { baseUrl: server.baseUrl })(
+    { url: '', setup },
+    {
+      opened: () => assert.fail('the SDK sends the setup itself'),
+      text: (raw) => void (heard.push(JSON.parse(raw)), opens.push(socket.open)),
+      closed: () => undefined,
+      failed: () => assert.fail('connected'),
+    },
+  );
+  const gemini = await server.next;
+  await until(() => gemini.sent.length > 0);
+  assert.deepEqual(gemini.sent[0], { setup });
+  gemini.socket.send(JSON.stringify({ setupComplete: {} }));
+  gemini.socket.send(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'h2', resumable: true } }));
+  gemini.socket.send(JSON.stringify({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }));
+  await until(() => heard.length === 3);
+  assert.deepEqual(opens, [true, true, true], 'a message from setup arrives once the session can send');
+  assert.deepEqual(heard, [{ setupComplete: {} }, { sessionResumptionUpdate: { newHandle: 'h2', resumable: true } }, { serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }]);
+  const responses = [{ id: 'c1', name: VOICE_TOOLS.ask, response: { result: 'Done.' }, scheduling: 'INTERRUPT' }];
+  socket.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
+  socket.send(JSON.stringify({ realtimeInput: { text: 'An update.' } }));
+  await until(() => gemini.sent.length === 3);
+  assert.deepEqual(gemini.sent.slice(1), [{ toolResponse: { functionResponses: responses } }, { realtimeInput: { text: 'An update.' } }]);
+  socket.close();
+  await gemini.closed;
+  assert.equal(socket.open, false);
+});
+test('Gemini closing the SDK connection during setup ends the call with its reason', async (t) => {
+  const server = await fakeGeminiServer(t);
+  const r = rig({ gemini: (key) => geminiSdk(key, { baseUrl: server.baseUrl }) });
+  r.open();
+  const gemini = await server.next;
+  await until(() => gemini.sent.length > 0);
+  gemini.socket.close(1007, 'API key not valid.');
+  await until(() => r.of('ended').length > 0);
+  assert.equal(r.of('ended')[0].text, 'Gemini closed the call: API key not valid.');
 });

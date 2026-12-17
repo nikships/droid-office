@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import type { LiveConnectConfig, LiveConnectParameters, LiveSendRealtimeInputParameters, LiveSendToolResponseParameters, LiveServerMessage, Session } from '@google/genai';
 import { WebSocket, type RawData } from 'ws';
-import { LiveCall, type LiveSocket, type LiveTarget, type LiveTransport } from '../shared/live-call.js';
+import { LiveCall, type LiveTransport } from '../shared/live-call.js';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { formatCost, LiveUsageMeter, voiceCost, type VoiceVia } from '../shared/voice-cost.js';
 import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
 import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 import type { VoiceUsageReport } from './voice-calls.js';
-const GEMINI_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 /** A phase shows at least this long, so the header doesn't flicker between turns. */
 const PHASE_HOLD_MS = 800;
 const PAINT_MS = 200;
@@ -37,7 +37,7 @@ export type VoiceOffice = {
   /** A call went live or ended: the Orchestrator asks its questions in its replies while one is live. */
   voiceCall(id: string, on: boolean): void;
   usage(id: string, via: VoiceVia, report: VoiceUsageReport): void;
-  /** Opens Gemini's socket; tests stand in for Gemini here. */
+  /** Opens the connection to Gemini; tests stand in for Gemini here. */
   gemini?: LiveTransport['open'];
   now?(): number;
 };
@@ -78,25 +78,66 @@ export async function readThreadSince(read: VoiceOffice['readThread'], after?: n
   return pages.reverse().flat();
 }
 const text = (data: RawData) => (Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)).toString('utf8');
-/** The office's own socket to Gemini, authenticated with its key in a header rather than the URL. */
-export function openGemini(target: LiveTarget, on: Parameters<LiveTransport['open']>[1]): LiveSocket {
-  const ws = new WebSocket(target.url, { headers: target.headers, handshakeTimeout: 15_000 });
-  let live = true;
-  ws.on('open', () => live && on.opened());
-  ws.on('message', (data) => live && on.text(text(data)));
-  // Always listened to: an error with no listener would crash the office.
-  ws.on('error', () => live && on.failed());
-  ws.on('close', (code, reason) => live && on.closed(code, reason.toString()));
-  return {
-    get open() {
-      return ws.readyState === WebSocket.OPEN;
-    },
-    send: (data) => ws.send(data),
-    close: (code, reason) => {
-      live = false;
-      if (ws.readyState === WebSocket.CONNECTING) ws.terminate();
-      else ws.close(code ?? 1000, reason);
-    },
+/** The SDK's form of a BidiGenerateContent setup: its generation settings sit at the top of `config`. */
+export function liveConnectParams(setup: unknown): Pick<LiveConnectParameters, 'model' | 'config'> {
+  const { model, generationConfig, ...rest } = setup as { model: string; generationConfig?: Record<string, unknown> } & Record<string, unknown>;
+  return { model, config: { ...generationConfig, ...rest } as LiveConnectConfig };
+}
+/**
+ * The office's own connection to Gemini through the official SDK, with the office's key. The SDK sends the
+ * setup itself, so the call never sees `opened`; it hears Gemini's messages as they arrive, `setupComplete`
+ * included, and its realtime input and tool responses go out through the SDK's session.
+ */
+export function geminiSdk(key: string, httpOptions?: { baseUrl: string }): LiveTransport['open'] {
+  return (target, on) => {
+    let live = true;
+    let gone = false;
+    let session: Session | undefined;
+    // The SDK hands over messages that arrived during setup before `connect` resolves: hold them until the
+    // session can send, so a reply flushed on `setupComplete` isn't dropped.
+    const held: string[] = [];
+    const deliver = (m: LiveServerMessage) => {
+      if (!live) return;
+      const raw = JSON.stringify(m);
+      if (session) on.text(raw);
+      else held.push(raw);
+    };
+    void (async () => {
+      try {
+        const { GoogleGenAI } = await import('@google/genai');
+        // The SDK defaults to v1, where the Live endpoint answers 404; the setup is the v1beta one the browser uses too.
+        const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta', ...httpOptions } });
+        const s = await ai.live.connect({
+          ...liveConnectParams(target.setup),
+          callbacks: {
+            onmessage: deliver,
+            onerror: () => live && on.failed(),
+            onclose: (e) => void ((gone = true), live && on.closed(e.code, e.reason)),
+          },
+        });
+        if (!live) return s.close();
+        session = s;
+        for (const raw of held.splice(0)) if (live) on.text(raw);
+      } catch {
+        if (live && !gone) on.failed();
+      }
+    })();
+    return {
+      get open() {
+        return live && !gone && !!session;
+      },
+      send: (data) => {
+        if (!session) return;
+        const m = JSON.parse(data) as { realtimeInput?: LiveSendRealtimeInputParameters; toolResponse?: LiveSendToolResponseParameters };
+        if (m.realtimeInput) session.sendRealtimeInput(m.realtimeInput);
+        else if (m.toolResponse) session.sendToolResponse(m.toolResponse);
+      },
+      close: () => {
+        if (!live) return;
+        live = false;
+        if (session && !gone) session.close();
+      },
+    };
   };
 }
 /**
@@ -148,9 +189,10 @@ export class VoiceSession {
     this.model = c.model;
     const transport: LiveTransport = {
       async connect(handle) {
-        return { url: GEMINI_URL, setup: c.setup(handle), headers: { 'x-goog-api-key': c.key } };
+        // The SDK picks Gemini's endpoint; the key stays with the opener.
+        return { url: '', setup: c.setup(handle) };
       },
-      open: office.gemini ?? openGemini,
+      open: office.gemini ?? geminiSdk(c.key),
     };
     const live = (this.live = new LiveCall(
       {
