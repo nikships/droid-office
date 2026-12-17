@@ -74,6 +74,18 @@ test('a turn nobody on the call asked for is spoken once as an update', async ()
   assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} Byte merged PR 412.`]);
   assert.deepEqual(r.responses, []);
 });
+test('an update after a wake note speaks only the new turn, not the one the call already heard', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'c1', name: VOICE_TOOLS.ask, args: { request: 'Count the files' } }]);
+  const first = [entry(1, 'user', 'Count the files'), entry(2, 'assistant', 'team_hire', 'tool'), entry(3, 'assistant', 'Hired Pixel.'), entry(4, 'system', 'Turn ended', 'notice')];
+  await r.set('working');
+  await r.set('done', first);
+  assert.equal(r.responses[0]?.response.result, 'Hired Pixel.');
+  // The wake note that starts the next turn never shows in the Thread.
+  await r.set('working');
+  await r.set('done', [...first, entry(5, 'assistant', 'team_report_get', 'tool'), entry(6, 'assistant', 'There are 118 files.'), entry(7, 'system', 'Turn ended', 'notice')]);
+  assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} There are 118 files.`]);
+});
 test('a refused prompt answers the call with the office’s reason and leaves nothing pending', async () => {
   const r = rig('idle');
   r.refuseWith('The Orchestrator is off.');

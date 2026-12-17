@@ -8,17 +8,20 @@ export const VOICE_REPLY_MAX = 6000;
 /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
 export const VOICE_UPDATE_PREFIX = '[Update from the Orchestrator. Tell the owner.]';
 const BUSY: readonly WorkerStatus[] = ['starting', 'working'];
-/** What the Orchestrator wrote in its latest turn: its text after the newest user (or wake) message. */
-export function orchestratorReply(entries: readonly ThreadEntry[]): string | undefined {
-  let start = -1;
-  for (let i = entries.length - 1; i >= 0; i--)
-    if (entries[i].role === 'user' && entries[i].kind === 'text') {
-      start = i;
-      break;
-    }
+const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entries.length ? entries[entries.length - 1].seq : undefined);
+/**
+ * What the Orchestrator wrote in its latest turn: its text since the turn before it ended (a system notice) or
+ * the owner's newest message. Wake notes from its team don't appear in the Thread, so the previous turn's end
+ * is the boundary for a turn they started. Entries at or before `after` were already delivered.
+ */
+export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
+  let end = entries.length;
+  while (end > 0 && !(entries[end - 1].role === 'assistant' && entries[end - 1].kind === 'text')) end--;
+  let start = end;
+  while (start > 0 && entries[start - 1].role === 'assistant') start--;
   const said = entries
-    .slice(start + 1)
-    .filter((e) => e.role === 'assistant' && e.kind === 'text' && e.text?.trim())
+    .slice(start, end)
+    .filter((e) => e.seq > after && e.kind === 'text' && e.text?.trim())
     .map((e) => e.text!.trim())
     .join('\n\n');
   if (!said) return undefined;
@@ -79,6 +82,8 @@ export class VoiceRelay {
   private lastDelivered?: string;
   /** The Orchestrator is in a working turn whose end carries a reply. */
   private turn = false;
+  /** The newest Thread entry from before the current turn: replies are only what comes after it. */
+  private after = -1;
   constructor(private readonly host: VoiceRelayHost) {
     const status = host.mission()?.orchestrator.agent?.worker.status;
     void ((this.busy = BUSY.includes(status as WorkerStatus)), (this.turn = status === 'working'));
@@ -110,10 +115,20 @@ export class VoiceRelay {
   missionChanged() {
     const status = this.host.mission()?.orchestrator.agent?.worker.status;
     const now = BUSY.includes(status as WorkerStatus);
-    if (status === 'working' && !this.turn) void ((this.turn = true), this.host.event?.({ kind: 'working' }));
+    if (status === 'working' && !this.turn) void ((this.turn = true), this.host.event?.({ kind: 'working' }), this.mark());
     // A session starting up rests at idle before its first prompt: only the end of a working turn has a reply.
     if (!now && this.turn) void ((this.turn = false), this.settle());
     this.busy = now;
+  }
+  /** Notes the newest entry so a reply read before Droid writes the new one can't repeat an old one. */
+  private mark() {
+    void this.host
+      .readThread()
+      .then((entries) => {
+        const newest = lastSeq(entries);
+        if (newest !== undefined) this.after = Math.max(this.after, newest);
+      })
+      .catch(() => undefined);
   }
   private async ask(call: VoiceToolCall) {
     const text = typeof call.args?.request === 'string' ? call.args.request.trim() : '';
@@ -142,11 +157,17 @@ export class VoiceRelay {
         // Droid can finish writing its transcript a moment after the turn ends.
         for (let attempt = 0; attempt < 4 && !reply; attempt++) {
           if (attempt) await new Promise((r) => setTimeout(r, 500 * attempt));
-          reply = orchestratorReply(await this.host.readThread().catch(() => [] as readonly ThreadEntry[]));
+          const entries = await this.host.readThread().catch(() => [] as readonly ThreadEntry[]);
+          const newest = lastSeq(entries);
+          // A fresh session numbers its entries from the start again.
+          if (newest !== undefined && newest < this.after) this.after = -1;
+          reply = orchestratorReply(entries, this.after);
+          if (reply && newest !== undefined) this.after = newest;
         }
         const w = this.host.mission()?.orchestrator.agent?.worker;
         const parts = [reply, orchestratorWaiting(w)].filter(Boolean);
-        this.deliver(parts.length ? parts.join('\n\n') : 'The Orchestrator finished without writing a reply.');
+        // A turn nobody asked for that wrote nothing new has nothing to say.
+        if (parts.length || this.pending.length) this.deliver(parts.length ? parts.join('\n\n') : 'The Orchestrator finished without writing a reply.');
       } while (this.rereadAfter);
     })().finally(() => (this.reading = undefined));
     return this.reading;
