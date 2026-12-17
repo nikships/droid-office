@@ -892,6 +892,7 @@ test('reading reports does not clear the lead’s one finishing check for worktr
   r.set('sub2', 'done');
   const next = r.team.beforeStop(lead) ?? '';
   assert.match(next, /Byte reported back/);
+  assert.equal(next.match(/team_dismiss/g)?.length, 1, 'combined news and finishing check give the instruction once');
   assert.match(next, /sub2/);
   assert.doesNotMatch(next, /sub1|sub3/);
   assert.equal(r.team.beforeStop(lead), undefined);

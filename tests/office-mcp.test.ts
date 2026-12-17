@@ -118,7 +118,7 @@ test('real MCP integrates and hands off committed worker work, then returns stru
   const landed = await client.callTool({ name: 'team_merge', arguments: { worker: 'sub' } });
   void (assert.notEqual(landed.isError, true), assert.ok(landed.structuredContent), assert.equal(landed.structuredContent?.status, 'ok'));
   void (assert.equal((landed.structuredContent.artifacts as { mergeCommit: string }).mergeCommit, sha), assert.match(JSON.stringify(landed.content), /Landed office\/sub on main/));
-  assert.match(JSON.stringify(landed.content), /team_dismiss/);
+  assert.doesNotMatch(JSON.stringify(landed.content), /team_dismiss/);
   assert.ok(r.people.has('sub'), 'a local integration is not permission to terminate the worker');
   let hiredFrom: string | undefined;
   r.workers.hire = (deskId, _by, _brief, _worktree, _choice, lead, from) => ((hiredFrom = from), worker('fixer', { deskId, lead, worktree: { path: '.droid-office/worktrees/fixer', branch: 'office/fixer', base: from } }));

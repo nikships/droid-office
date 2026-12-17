@@ -172,8 +172,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_dismiss',
-      description:
-        'Send your hire home as soon as its work lands, you accept its deliverable or it is no longer needed. Keep the default worktree and branch retention. Never dismiss watched peers or a worker still needed for review, CI or follow-up.',
+      description: 'Send a subagent you hired home. Its worktree and branch are kept by default.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,

@@ -221,7 +221,7 @@ const DEFS = {
     used: 'Typed to a lead at rest when its subagents report, finish their turn, need input or leave, or given to a busy lead as its turn ends (⚙️ Settings → Subagents & visits → Waking the lead).',
     vars: { news: 'What happened, one sentence per subagent: "Pixel reported back. Nova finished its turn."' },
     needs: ['news'],
-    text: 'Droid Office notice: team update\n{{news}}\n\nThis is a status notice, not a message from a worker. Check reported code with worker_diff and relay contract changes to affected workers. Use team_dismiss for finished hires, not workers still awaiting review or CI.',
+    text: 'Droid Office notice: team update\n{{news}}\n\nThis is a status notice, not a message from a worker. Check reported code with worker_diff and relay contract changes to affected workers.',
   },
   'subagent.report': {
     group: 'subagents',

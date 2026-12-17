@@ -194,8 +194,8 @@ export class Team {
     this.persist();
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
     if (w.status === 'done' || w.status === 'idle') {
-      if (!w.lead) this.leadRested(w.id);
-      else if (this.runtimeCtx.finishChecks.get(w.id)?.pending) scheduleNudge(this.runtimeCtx, w.lead);
+      this.leadRested(w.id);
+      if (w.lead && this.runtimeCtx.finishChecks.get(w.id)?.pending) scheduleNudge(this.runtimeCtx, w.lead);
     }
     const recipients = this.recipientsOf(w);
     if (!recipients.length || prev.status === 'offline') return;
