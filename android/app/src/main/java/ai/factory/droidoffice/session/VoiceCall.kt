@@ -114,8 +114,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         return true
     }
     private val host = object : VoiceRelayHost {
-        // Typed text is the owner's exact words: only speech carries the hint about transcription slips.
-        override suspend fun prompt(text: String, typed: Boolean): String? { val id = Uuid.random().toString(); return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorPrompt(text, voice = !typed, requestId = id))) }
+        // Typed text keeps the office's guard against typing into an open dialog, without the speech hint.
+        override suspend fun prompt(text: String, typed: Boolean): String? { val id = Uuid.random().toString(); return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorPrompt(text, voice = true, typed = typed, requestId = id))) }
         override suspend fun interrupt(): String? { val id = Uuid.random().toString(); return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorInterrupt(id))) }
         override suspend fun readThread(): List<ThreadEntry> = coroutineScope {
             val request = "voice-${Uuid.random()}"
@@ -168,6 +168,7 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
                 relay?.reconnected()
                 update { it.copy(link = VoiceLink.Live, startedAt = if (resumed) it.startedAt else nowMs()) }
                 if (resumed) return note("Reconnected. The conversation carries on.")
+                tellOffice(true)
                 speaker?.chime()
                 announce("Call connected. Say what you want done.")
                 relay?.started()
@@ -184,7 +185,12 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
                 if (_state.value.relaying == null) transcript { it.stream(VoiceWho.Gemini, text) }
             }
             override fun turnEnded(interrupted: Boolean) = update { it.copy(relaying = null, transcript = it.transcript.closeTurn()) }
-            override fun interrupted() { speaker?.interrupt() }
+            override fun interrupted() {
+                speaker?.interrupt()
+                // A barge-in before Gemini read a word sends the reply again: only that re-send is its reading.
+                val due = relayDue
+                if (due != null && _state.value.relaying == null) relayDue = due.first to nowMs() + 1
+            }
             override fun toolCall(calls: List<VoiceToolCall>) { relay?.toolCall(calls) }
             override fun toolCancelled(ids: List<String>) { relay?.cancelled(ids) }
             // The mic's own voice detection: Gemini's transcript of the owner arrives only once they finish.
@@ -200,7 +206,7 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         platform.begin()
         calling.launch { connection.data.map { it.mission }.distinctUntilChanged().collect { relay?.missionChanged(); watch() } }
         // A dropped connection loses the attachment: watch again once it is back.
-        calling.launch { connection.link.map { it.phase == Phase.Connected }.distinctUntilChanged().collect { watching = null; if (it) watch() } }
+        calling.launch { connection.link.map { it.phase == Phase.Connected }.distinctUntilChanged().collect { watching = null; if (it && _state.value.startedAt != 0L) { watch(); tellOffice(true) } } }
         calling.launch {
             try { live.start() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (call !== live) return@launch
@@ -247,6 +253,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
             if (watching?.of == of) watching = if (r?.ok == true && call != null) Watching(true, of) else null
         }
     }
+    /** Tells the office a call is live, so the Orchestrator asks its questions in its replies, where Gemini can read them. */
+    private fun tellOffice(on: Boolean) { connection.send(ClientMsg.orchestratorVoice(on)) }
     private fun unwatch() {
         if (watching?.yes == true && connection.connected && !connection.attached(ORCHESTRATOR_ID)) connection.send(ClientMsg.detach(ORCHESTRATOR_ID))
         watching = null
@@ -256,6 +264,7 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private fun stop(why: String?, failed: Boolean = false) {
         if (call == null) return
         val wasLive = _state.value.startedAt != 0L
+        if (connection.connected) tellOffice(false)
         unwatch()
         jobs?.cancel()
         relay?.close(); call?.close(); mic?.close(); speaker?.close()

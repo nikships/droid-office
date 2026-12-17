@@ -188,6 +188,21 @@ class GeminiLiveTest {
         call.sendText("${Voice.UPDATE_PREFIX} Done.")
         assertTrue(call.handedAt > 0)
     }
+    @Test fun theTalkingCapCountsFromWhenTheHoldBeganNotFromWhenTheReplyWasQueued() = runTest {
+        var talking = false
+        val (call, sockets) = live(object : Log() { override fun talking() = talking })
+        val s = sockets.single()
+        s.serve("""{"setupComplete":{}}""")
+        s.serve("""{"toolCall":{"functionCalls":[{"id":"c1","name":"ask_orchestrator","args":{"request":"Count"}}]}}""")
+        s.serve("""{"serverContent":{"outputTranscription":{"text":"On it."}}}"""); runCurrent()
+        call.sendText("${Voice.UPDATE_PREFIX} Done.")
+        // Gemini stays busy past the cap, then the owner starts talking.
+        advanceTimeBy(11_000); runCurrent()
+        talking = true
+        s.serve("""{"serverContent":{"turnComplete":true}}"""); runCurrent()
+        advanceTimeBy(300); runCurrent()
+        assertEquals("held while the owner talks", emptyList<String>(), s.sent)
+    }
     @Test fun noiseThatNeverStopsHoldsAReplyForAtMostTenSeconds() = runTest {
         val (call, sockets) = live(object : Log() { override fun talking() = true })
         val s = sockets.single()

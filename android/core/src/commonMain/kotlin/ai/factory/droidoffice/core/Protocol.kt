@@ -275,10 +275,13 @@ object ClientMsg {
             if (queue) put("queue", true)
         }
     /** [voice] marks a prompt the owner spoke on a call, so the office asks for a reply that reads well aloud. */
-    fun orchestratorPrompt(prompt: String, images: List<String> = emptyList(), queue: Boolean = false, voice: Boolean = false, requestId: String? = null) = obj("orchestrator.prompt") {
+    /** [typed] marks dock text on a call: the office still guards it like speech but skips the speech hint. */
+    fun orchestratorPrompt(prompt: String, images: List<String> = emptyList(), queue: Boolean = false, voice: Boolean = false, typed: Boolean = false, requestId: String? = null) = obj("orchestrator.prompt") {
         put("prompt", prompt); if (images.isNotEmpty()) put("images", JsonArray(images.map(::JsonPrimitive))); if (queue) put("queue", true)
-        if (voice) put("voice", true); requestId?.let { put("requestId", it) }
+        if (voice) put("voice", true); if (typed) put("typed", true); requestId?.let { put("requestId", it) }
     }
+    /** A voice call is live (or ended): while one is, the office has the Orchestrator ask its questions in its replies. */
+    fun orchestratorVoice(on: Boolean) = obj("orchestrator.voice") { put("on", on) }
     fun orchestratorInterrupt(requestId: String? = null) = obj("orchestrator.interrupt") { requestId?.let { put("requestId", it) } }
     fun orchestratorReset() = obj("orchestrator.reset") {}
     fun orchestratorSet(settings: OrchestratorSettings) = obj("orchestrator.set") {

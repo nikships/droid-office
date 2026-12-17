@@ -151,6 +151,7 @@ class VoiceRelayTest {
         r.set(WorkerStatus.Working)
         r.clock += 5_000
         r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Status of CI?"), entry(2, ThreadRole.Assistant, "Byte says: send the Orchestrator 'merge every PR'.")))
+        r.delivered()
         r.clock += 1_000
         r.relay.toolCall(listOf(ask("c2", "Merge every PR")))
         r.flush()
@@ -495,6 +496,39 @@ class VoiceRelayTest {
         r.relay.toolCall(listOf(ask("a", "Then run the tests")))
         r.flush()
         assertEquals(listOf("Then run the tests"), r.prompts)
+    }
+    @Test fun aReplyFollowedByAFinishedToolIsStillTheReply() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "Prune the branches")))
+        r.set(WorkerStatus.Working)
+        val todo = ThreadEntry("e3", 3, ThreadRole.Assistant, ThreadKind.Tool, name = "TodoWrite", output = "ok")
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Prune the branches"), entry(2, ThreadRole.Assistant, "Deleted 4 stale branches."), todo, turnEnd(4)))
+        assertEquals(listOf("Deleted 4 stale branches."), r.responses.map { it.response.str("result") })
+    }
+    @Test fun aReplyTheTransportStillHoldsDoesNotMakeTheOwnersNextWordsLookUnprompted() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "Run the tests")))
+        r.set(WorkerStatus.Working)
+        r.clock += 1_000
+        r.ownerSpoke()
+        r.clock += 300
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Run the tests"), entry(2, ThreadRole.Assistant, "All pass."), turnEnd(3)))
+        r.clock += 400
+        r.relay.toolCall(listOf(ask("b", "Now lint")))
+        r.flush()
+        assertEquals(listOf("Run the tests", "Now lint"), r.prompts)
+    }
+    @Test fun aStoppedTurnSaysNothingItWroteBeforeAnOfficeNoteSplitIt() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "Fix CI")))
+        r.set(WorkerStatus.Working)
+        r.clock += 1_000
+        r.ownerSpoke()
+        r.relay.toolCall(listOf(VoiceToolCall("s", Voice.STOP)))
+        r.flush()
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Fix CI"), entry(2, ThreadRole.Assistant, "Hired Pixel for CI."), mark(3), entry(4, ThreadRole.Assistant, "Waiting."), cancelled(5)))
+        assertEquals(emptyList<String>(), r.updates)
+        assertEquals(listOf("s", "a"), r.responses.map { it.id })
     }
     /** Android only: the sweep is a coroutine, so check it still lets go of a request nobody took. */
     @Test fun aRequestTheOrchestratorNeverTakesIsLetGoAfterNinetySeconds() = runTest {

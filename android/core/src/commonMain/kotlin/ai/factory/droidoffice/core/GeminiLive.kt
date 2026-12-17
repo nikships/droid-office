@@ -120,8 +120,8 @@ class LiveCall(
     private var busy = false
     private val calls = mutableSetOf<String>()
     private var outbox = listOf<Outgoing>()
-    /** When the outbox's oldest item was queued. */
-    private var queuedAt = 0L
+    /** When the current hold for the owner's talking began. */
+    private var talkingSince = 0L
     /** Settles a connection still setting up, so hanging up mid-setup ends it at once. */
     private var setup: CompletableDeferred<Unit>? = null
     /** When a reply or update last actually reached Gemini (ms). */
@@ -193,7 +193,7 @@ class LiveCall(
         if (m.modelTurn || m.said != null) { busy = true; unspoken = emptyList(); unanswered = false }
         if (m.heard != null) { heardAt = now(); unanswered = true }
         if (m.turnComplete) unanswered = false
-        if (m.interrupted && unspoken.isNotEmpty()) { if (outbox.isEmpty()) queuedAt = now(); outbox = unspoken.map { Outgoing.Text(it) } + outbox; unspoken = emptyList() }
+        if (m.interrupted && unspoken.isNotEmpty()) { outbox = unspoken.map { Outgoing.Text(it) } + outbox; unspoken = emptyList() }
         for (pcm in m.audio) on.audio(pcm)
         m.heard?.let(on::heard)
         m.said?.let(on::said)
@@ -229,11 +229,16 @@ class LiveCall(
         if (!ready || busy || socket == null || outbox.isEmpty()) return
         // The owner is mid-sentence: wait until they pause (by the mic, capped, then by Gemini's transcript). Then until
         // Gemini answers them (capped), so a request in their words reaches the relay before this reply does.
-        if (on.talking() && now() - queuedAt < TALKING_CAP_MS) { hearing?.cancel(); hearing = scope.launch { delay(250); flush() }; return }
+        if (!on.talking()) talkingSince = 0
+        else {
+            if (talkingSince == 0L) talkingSince = now()
+            if (now() - talkingSince < TALKING_CAP_MS) { hearing?.cancel(); hearing = scope.launch { delay(250); flush() }; return }
+        }
         val talking = maxOf(heardAt + HEARING_MS, if (unanswered) heardAt + ANSWER_MS else Long.MIN_VALUE) - now()
         if (talking > 0) { hearing?.cancel(); hearing = scope.launch { delay(talking); flush() }; return }
         val out = outbox
         outbox = emptyList()
+        talkingSince = 0
         // Status results are the office's own facts: only replies and updates carry words the owner didn't say.
         if (out.any { it is Outgoing.Text || (it is Outgoing.Tool && it.responses.any { r -> r.name != Voice.STATUS }) }) handedAt = now()
         val sent = mutableListOf<String>()
@@ -256,7 +261,7 @@ class LiveCall(
     /** Text for Gemini, sent when it is free to take it. */
     fun sendText(text: String) = queue(Outgoing.Text(text))
     fun respond(responses: List<VoiceToolResponse>) = queue(Outgoing.Tool(responses))
-    private fun queue(o: Outgoing) { if (outbox.isEmpty()) queuedAt = now(); outbox = outbox + o; flush() }
+    private fun queue(o: Outgoing) { outbox = outbox + o; flush() }
     val connected: Boolean get() = ready && ws != null
     /** Ends the call from our side. */
     fun close() {

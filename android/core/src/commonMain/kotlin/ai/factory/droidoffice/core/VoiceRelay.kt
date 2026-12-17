@@ -27,8 +27,12 @@ object Voice {
     fun orchestratorReply(entries: List<ThreadEntry>, after: Long = -1): String? {
         fun said(e: ThreadEntry) = e.role == ThreadRole.Assistant && (e.kind == ThreadKind.Text || e.kind == ThreadKind.Thinking)
         var end = entries.size
-        // A turn that ends on a tool call (one that was stopped mid-way) wrote no reply: its narration isn't one.
-        while (end > 0 && !(entries[end - 1].role == ThreadRole.Assistant && entries[end - 1].kind == ThreadKind.Text)) if (entries[--end].kind == ThreadKind.Tool) return null
+        // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
+        // A finished tool after the reply (updating a plan, reading a file) doesn't undo the reply.
+        while (end > 0 && !(entries[end - 1].role == ThreadRole.Assistant && entries[end - 1].kind == ThreadKind.Text)) {
+            val e = entries[--end]
+            if (e.kind == ThreadKind.Tool && e.output == null && e.resultSeq == null && !e.error) return null
+        }
         var start = end
         while (start > 0 && said(entries[start - 1])) start--
         val text = entries.subList(start, end).filter { it.seq > after && it.kind == ThreadKind.Text && !it.text.isNullOrBlank() }.joinToString("\n\n") { it.text!!.trim() }
@@ -226,7 +230,8 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
             if (newest != null && reading == null) after = maxOf(after, newest)
         }
     }
-    private fun lastHanded() = maxOf(handedAt, host.handedAt() ?: 0L)
+    /** When others' words last actually reached Gemini: a reply still held by the transport hasn't, so it can't have prompted anything. */
+    private fun lastHanded() = host.handedAt() ?: handedAt
     /** Answers a call. Only text that carries others' words (replies) starts the owner-input guard; status and the relay's own errors don't. */
     private fun reply(call: VoiceToolCall, response: JsonObject, carries: Boolean = false) {
         if (closed) return
@@ -428,6 +433,8 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
         fun segments(entries: List<ThreadEntry>, after: Long, resting: Boolean): List<VoiceSegment> {
             val out = mutableListOf<VoiceSegment>()
             var cur: VoiceSegment? = null
+            // Where the current turn's segments begin: a stopped turn silences all of them.
+            var turn = 0
             for (e in entries) {
                 if (e.seq <= after) continue
                 if (isOwner(e)) { cur?.complete = true; cur = VoiceSegment(e, mutableListOf(e)).also(out::add); continue }
@@ -438,7 +445,10 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
                 }
                 val c = cur ?: VoiceSegment(null, mutableListOf()).also(out::add)
                 c.entries += e
-                cur = if (isTurnEnd(e)) { c.complete = true; c.cancelled = isCancelled(e); null } else c
+                if (!isTurnEnd(e)) { cur = c; continue }
+                c.complete = true; cur = null
+                if (isCancelled(e)) for (s in out.subList(turn, out.size)) s.cancelled = true
+                turn = out.size
             }
             if (resting) cur?.complete = true
             return out
