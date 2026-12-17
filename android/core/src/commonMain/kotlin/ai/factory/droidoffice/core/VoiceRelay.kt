@@ -18,8 +18,10 @@ object Voice {
     internal fun busy(status: WorkerStatus?) = status in BUSY
     internal fun active(status: WorkerStatus?) = status == WorkerStatus.Working || status == WorkerStatus.Starting
     internal fun lastSeq(entries: List<ThreadEntry>): Long? = entries.lastOrNull()?.seq
-    /** Assistant text with words or numbers to speak: a closing divider ("---"), blank text or bare punctuation has none. */
-    private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && e.text.orEmpty().any { it.isLetterOrDigit() }
+    /** Unicode categories classify code points, so supplementary-plane letters count alongside numbers and symbols. */
+    private val SPEAKABLE = Regex("""[\p{L}\p{N}\p{S}]""")
+    /** Whitespace and punctuation-only dividers or ellipses have nothing to say. */
+    private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && SPEAKABLE.containsMatchIn(e.text.orEmpty())
     /**
      * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
      * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.

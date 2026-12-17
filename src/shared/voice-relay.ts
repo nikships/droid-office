@@ -11,8 +11,9 @@ export const VOICE_REPLY_MAX = 6000;
 export const VOICE_UPDATE_PREFIX = '[Update from the Orchestrator. Tell the owner.]';
 const BUSY: readonly WorkerStatus[] = ['starting', 'working'];
 const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entries.length ? entries[entries.length - 1].seq : undefined);
-/** Assistant text with words or numbers to speak: a closing divider ("---"), blank text or bare punctuation has none. */
-const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && /[\p{L}\p{Nd}]/u.test(e.text ?? '');
+/** Letters, numbers and symbols are meaningful; whitespace and punctuation-only dividers or ellipses are not. */
+const SPEAKABLE = /[\p{L}\p{N}\p{S}]/u;
+const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && SPEAKABLE.test(e.text ?? '');
 /**
  * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
  * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.

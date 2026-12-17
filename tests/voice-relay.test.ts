@@ -615,13 +615,39 @@ test('a turn that wrote only a divider says it finished without a reply', async 
 });
 test('orchestratorReply skips text with nothing to say and keeps the last reply before it', () => {
   const after = (last: string) => [entry(1, 'user', 'go'), entry(2, 'assistant', 'Checking the folder now.'), done(3, 'ls'), entry(4, 'assistant', 'Done: 3 files.'), done(5, 'TodoWrite'), plan(6), entry(7, 'assistant', last)];
-  for (const last of ['---', '', '  \n', '***', '___', '— — —', '…']) assert.equal(orchestratorReply(after(last)), 'Done: 3 files.', JSON.stringify(last));
+  for (const last of ['---', '', '  \n', '***', '___', '— — —', '——', '…', '...']) assert.equal(orchestratorReply(after(last)), 'Done: 3 files.', JSON.stringify(last));
   assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Done.'), entry(3, 'assistant', '---')]), 'Done.', 'a divider right after the reply');
   assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', '---')]), undefined);
   // The newest substantive text wins over narration between tools.
   assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Found 3 files.'), done(3, 'Edit'), entry(4, 'assistant', 'Renamed all 3.'), entry(5, 'assistant', '---')]), 'Renamed all 3.');
   // A tool still running after the divider: the turn hasn't replied yet.
   assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Done.'), entry(3, 'assistant', '---'), entry(4, 'assistant', 'ls', 'tool')]), undefined);
+});
+test('orchestratorReply keeps meaningful symbol-only replies and supplementary-plane letters', () => {
+  for (const answer of ['𠮷', '$', '+', '½']) {
+    const entries = [entry(1, 'user', `Reply with exactly ${answer}`), entry(2, 'assistant', answer), done(3, 'TodoWrite'), entry(4, 'assistant', '---'), turnEnd(5)];
+    assert.equal(orchestratorReply(entries), answer, JSON.stringify(answer));
+  }
+});
+test('a typed request for a symbol hears that symbol as an update', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (const answer of ['$', '+', '½', '𠮷']) {
+      const r = rig('idle');
+      const request = `Reply with exactly ${answer}`;
+      await r.relay.typed(request);
+      await r.set('working');
+      await r.set('done', [entry(1, 'user', request), entry(2, 'assistant', answer), done(3, 'TodoWrite'), entry(4, 'assistant', '---'), turnEnd(5)]);
+      for (let attempt = 1; attempt < 4; attempt++) {
+        mock.timers.tick(500 * attempt);
+        await r.flush();
+      }
+      assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} ${answer}`], JSON.stringify(answer));
+      assert.equal(r.relay.waiting, 0, JSON.stringify(answer));
+    }
+  } finally {
+    mock.timers.reset();
+  }
 });
 test('a reply the transport still holds does not make the owner’s next words look unprompted', async () => {
   const r = rig('idle');

@@ -538,13 +538,30 @@ class VoiceRelayTest {
     }
     @Test fun orchestratorReplySkipsTextWithNothingToSayAndKeepsTheLastReplyBeforeIt() {
         fun after(last: String) = listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Checking the folder now."), done(3, "ls"), entry(4, ThreadRole.Assistant, "Done: 3 files."), done(5, "TodoWrite"), plan(6), entry(7, ThreadRole.Assistant, last))
-        for (last in listOf("---", "", "  \n", "***", "___", "— — —", "…")) assertEquals("\"$last\"", "Done: 3 files.", Voice.orchestratorReply(after(last)))
+        for (last in listOf("---", "", "  \n", "***", "___", "— — —", "——", "…", "...")) assertEquals("\"$last\"", "Done: 3 files.", Voice.orchestratorReply(after(last)))
         assertEquals("a divider right after the reply", "Done.", Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"))))
         assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "---"))))
         // The newest substantive text wins over narration between tools.
         assertEquals("Renamed all 3.", Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Found 3 files."), done(3, "Edit"), entry(4, ThreadRole.Assistant, "Renamed all 3."), entry(5, ThreadRole.Assistant, "---"))))
         // A tool still running after the divider: the turn hasn't replied yet.
         assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"), entry(4, ThreadRole.Assistant, "ls", ThreadKind.Tool))))
+    }
+    @Test fun orchestratorReplyKeepsMeaningfulSymbolOnlyRepliesAndSupplementaryPlaneLetters() {
+        for (answer in listOf("𠮷", "$", "+", "½")) {
+            val entries = listOf(entry(1, ThreadRole.User, "Reply with exactly $answer"), entry(2, ThreadRole.Assistant, answer), done(3, "TodoWrite"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5))
+            assertEquals("\"$answer\"", answer, Voice.orchestratorReply(entries))
+        }
+    }
+    @Test fun aTypedRequestForASymbolHearsThatSymbolAsAnUpdate() = runTest {
+        for (answer in listOf("$", "+", "½", "𠮷")) {
+            val r = Rig(this, WorkerStatus.Idle)
+            val request = "Reply with exactly $answer"
+            r.relay.typed(request)
+            r.set(WorkerStatus.Working)
+            r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, request), entry(2, ThreadRole.Assistant, answer), done(3, "TodoWrite"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
+            assertEquals("\"$answer\"", listOf("${Voice.UPDATE_PREFIX} $answer"), r.updates)
+            assertEquals("\"$answer\"", 0, r.relay.waiting)
+        }
     }
     @Test fun aReplyTheTransportStillHoldsDoesNotMakeTheOwnersNextWordsLookUnprompted() = runTest {
         val r = Rig(this, WorkerStatus.Idle)
