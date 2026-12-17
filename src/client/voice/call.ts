@@ -118,7 +118,7 @@ export function createVoiceCall(host: CallHost) {
     const top = Math.min(Math.max(8, y), window.innerHeight - r.height - 8);
     void (dock.style.setProperty('left', `${left}px`), dock.style.setProperty('top', `${top}px`), dock.classList.add('placed'));
   };
-  const unplace = () => void (dock.classList.remove('placed'), dock.style.removeProperty('left'), dock.style.removeProperty('top'));
+  const unplace = () => void (dock.classList.remove('placed'), ['left', 'top', 'bottom'].forEach((k) => dock.style.removeProperty(k)));
   const restorePlace = () => {
     const saved = read(DOCK_KEY).split(',').map(Number);
     if (!phone() && saved.length === 2 && saved.every(Number.isFinite)) place(saved[0], saved[1]);
@@ -152,7 +152,13 @@ export function createVoiceCall(host: CallHost) {
     if (expanded) void (e.preventDefault(), e.stopPropagation(), fold(false));
   });
   function fold(show: boolean) {
+    // The header stays where it was, so the fold button stays under the pointer.
+    const top = head.getBoundingClientRect().top;
     void ((expanded = show), paint());
+    if (!phone()) {
+      const height = dock.getBoundingClientRect().height;
+      void (dock.style.setProperty('top', `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`), dock.style.setProperty('bottom', 'auto'));
+    }
     (expanded ? dock : foldBtn).focus({ preventScroll: true });
   }
   const follow = () => (transcript.scrollTop = transcript.scrollHeight);
