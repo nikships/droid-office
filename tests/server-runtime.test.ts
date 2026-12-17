@@ -9,6 +9,8 @@ import type { Client } from '../src/server/server-runtime/client.js';
 import { createClientTransport } from '../src/server/server-runtime/transport.js';
 import { createHttpHandler } from '../src/server/server-runtime/http.js';
 import { isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
+import { voiceSessionConfig } from '../src/server/voice-settings.js';
+import { defaultVoiceSettings } from '../src/shared/voice-settings.js';
 function connection(id: string, floor = 'a') {
   const sent: unknown[] = [];
   let pings = 0;
@@ -138,9 +140,22 @@ test('/api/voice/calls serves every owner session the office lets in: paired, or
   const post = await hit('/api/voice/calls?d=paired-token', 'POST');
   void (assert.equal(post.status, 405), assert.equal(new Headers(post.headers).get('allow'), 'GET'));
 });
+test('/api/voice/settings serves the voice settings to owner sessions, never the key', async () => {
+  const state = { model: 'gemini-4-live', off: ['stop_orchestrator'], envKey: 'AIza…abcd' };
+  const { calls, handler } = httpContext({ access: (req) => (req.url?.includes('t=') ? { ok: true } : { ok: false }), voiceSettings: () => state as never });
+  const hit = async (path: string, method = 'GET') => {
+    const { res, output } = response();
+    await handler(request(path, method), res);
+    return { ...output, body: output.body ? JSON.parse(output.body) : undefined };
+  };
+  void (await hit('/api/voice/settings'), assert.deepEqual(calls, ['refused']));
+  const ok = await hit('/api/voice/settings?t=office-link');
+  void (assert.equal(ok.status, 200), assert.deepEqual(ok.body, state));
+  assert.equal((await hit('/api/voice/settings?t=office-link', 'POST')).status, 405);
+});
 test('/api/live/session requires an owner POST and distinguishes a missing key from a failed mint', async (t) => {
   let key: string | undefined;
-  const { handler } = httpContext({ geminiKey: () => key });
+  const { handler } = httpContext({ voiceSession: () => voiceSessionConfig(defaultVoiceSettings(), { office: key }) });
   const mint = t.mock.method(globalThis, 'fetch', async () => Response.json({ error: { message: `API key not valid: ${key}` } }, { status: 400 }));
   const hit = async (method: string, origin?: string) => {
     const { res, output } = response();

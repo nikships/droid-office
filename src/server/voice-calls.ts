@@ -47,7 +47,8 @@ export class VoiceCallLedger {
   private timer?: ReturnType<typeof setTimeout>;
   constructor(
     private readonly file: string | undefined,
-    private readonly model: string,
+    /** The model calls run on now: a call records it when its first report arrives. */
+    private readonly model: () => string,
     private readonly now: () => number = Date.now,
   ) {
     if (file)
@@ -67,7 +68,7 @@ export class VoiceCallLedger {
     if (typeof r.call !== 'string' || !CALL_ID.test(r.call) || !tokens || elapsed === undefined || turns === undefined) return undefined;
     if (r.duration !== undefined && (duration === undefined || duration > elapsed)) return undefined;
     let c = this.calls.find((x) => x.id === r.call);
-    if (!c) this.calls.push((c = { id: r.call, via, model: this.model, startedAt: now - elapsed, updatedAt: now, turns: 0, tokens }));
+    if (!c) this.calls.push((c = { id: r.call, via, model: this.model(), startedAt: now - elapsed, updatedAt: now, turns: 0, tokens }));
     const endedAt = duration === undefined ? undefined : Math.min(now, c.startedAt + duration);
     // A late report from before the latest one doesn't roll the totals back.
     if (turns >= c.turns) void ((c.turns = turns), (c.tokens = tokens));

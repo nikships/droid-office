@@ -546,7 +546,7 @@ export function createVoiceCall(host: CallHost) {
       if (call !== live) return;
       const noKey = err instanceof LiveCallError && err.noKey;
       if (noKey) host.geminiSettings();
-      stop(noKey ? 'Calls need a Gemini API key. Add one under Settings → Connections → Gemini API.' : err instanceof Error ? err.message : 'The call couldn’t start.', true);
+      stop(noKey ? 'Calls need a Gemini API key. Add one under Settings → Voice calls.' : err instanceof Error ? err.message : 'The call couldn’t start.', true);
       return;
     }
     if (call !== live) return;

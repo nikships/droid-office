@@ -62,6 +62,7 @@ import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
 import { Upgrader } from '../upgrade.js';
 import { VoiceCallLedger } from '../voice-calls.js';
+import { voiceSessionConfig, VoiceSettingsStore, voiceSettingsState } from '../voice-settings.js';
 import { WakeFilter } from '../wake-filter.js';
 import { WebCompanion } from '../web-companion.js';
 import { RenderEngine } from '../whiteboard-render.js';
@@ -85,7 +86,6 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView } from '../../shared/protocol.js';
-import { GEMINI_LIVE_MODEL } from '../../shared/voice-relay.js';
 import { ROOF } from '../../shared/rooftop.js';
 import { droidReady } from '../../shared/setup.js';
 import { isAsleep } from '../../shared/status.js';
@@ -419,7 +419,9 @@ export async function startServer(cfg: Config) {
     act: (...a) => ownerOffice.act(...a),
   };
   const geminiStore = new GeminiDecisionsStore(cfg.dataDir);
-  const voiceCalls = new VoiceCallLedger(path.join(cfg.dataDir, 'voice-calls.json'), GEMINI_LIVE_MODEL);
+  const voiceSettings = new VoiceSettingsStore(cfg.dataDir);
+  const voiceCalls = new VoiceCallLedger(path.join(cfg.dataDir, 'voice-calls.json'), () => voiceSettings.get().model);
+  const voiceState = () => voiceSettingsState(voiceSettings.get(), cfg.geminiLiveKey);
   let wakeTelemetryTimer: NodeJS.Timeout | undefined;
   const flushWakeHolds = () => {
     for (const f of floors.values()) f.team.flushHolds();
@@ -964,7 +966,8 @@ export async function startServer(cfg: Config) {
     floorRequest,
     guestOwnerRequest: guestHttp.ownerRequest,
     chatProfile,
-    geminiKey: () => geminiStore.apiKey(),
+    voiceSession: () => voiceSessionConfig(voiceSettings.get(), { env: cfg.geminiLiveKey, office: geminiStore.apiKey() }),
+    voiceSettings: voiceState,
     voiceCalls: () => voiceCalls.state(),
     remoteMcp: () => remoteMcp,
     tailnetHttps: () => httpsGateway,
@@ -1023,6 +1026,7 @@ export async function startServer(cfg: Config) {
       prompts: prompts.state(),
       factory: factory.state(),
       gemini: { ...gemini.state(), ...legacyUsage },
+      voice: voiceState(),
       benchmarks: benchmarks.state(),
       setup: setup.state(),
       subscriptions: subscriptions.state(),
@@ -2146,6 +2150,12 @@ export async function startServer(cfg: Config) {
       case 'gemini.check':
         void gemini.check((reply) => sendTo(c, reply)).catch(() => sendTo(c, { t: 'gemini.setup', ok: false, error: 'Gemini connection check failed.' }));
         break;
+      case 'voice.settings': {
+        const err = voiceSettings.change({ model: msg.model, tools: msg.tools, thinkingLevel: msg.thinkingLevel });
+        if (err) return stop(err);
+        void (broadcast({ t: 'voice.settings', state: voiceState() }), done());
+        break;
+      }
       case 'gemini.wakeFilter': {
         if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
         const err = gemini.setWakeFilterOn(msg.on);
