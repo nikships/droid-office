@@ -11,7 +11,7 @@ import { Team } from '../src/server/team.js';
 import { HOOK_VERSION, WorkerManager } from '../src/server/workers.js';
 import { ORCHESTRATOR_ID, type OrchestratorBlock } from '../src/shared/mission-control.js';
 import { SUBAGENT_DEFAULTS, type WorkerInfo } from '../src/shared/protocol.js';
-import { floorHint, VOICE_CALL_CONTEXT } from '../src/shared/prompts.js';
+import { floorHint, VOICE_CALL_CONTEXT, voiceSourceContext } from '../src/shared/prompts.js';
 type Launch = { args: string[]; token: string; stdin?: string };
 const fakeDroid = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -457,16 +457,13 @@ test('clearing the Orchestrator’s queue lets go of the messages it held', asyn
   assert.equal((await o.workers.clearQueue(ORCHESTRATOR_ID)).error, undefined);
   assert.equal(contextOf(r.hook(first, 'UserPromptSubmit', { prompt: 'Deploy staging' })), undefined, 'the same words typed later aren’t taken for speech');
 });
-test('a spoken worker status question gets live lookup and completion guidance in its prompt hook', async (t) => {
+test('a spoken worker status question gets the call notice and its source guidance', async (t) => {
   const o = rig(t);
   const prompt = 'Is Byte done?';
   o.orchestrator.voiceCall('web', true);
   assert.equal(o.orchestrator.prompt(prompt, undefined, false, undefined, true), undefined);
   const session = await o.launched(1);
   o.hook(session, 'SessionStart');
-  const { hookSpecificOutput } = JSON.parse(o.hook(session, 'UserPromptSubmit', { prompt })!);
-  const context = hookSpecificOutput.additionalContext;
-  assert.match(context, /fresh office_roster or office_look lookup.*live worker ID and floor/);
-  assert.match(context, /If a name is ambiguous, ask which worker they mean/);
-  assert.match(context, /Don't claim completion without verifying the outcome for that worker/);
+  const context = contextOf(o.hook(session, 'UserPromptSubmit', { prompt }));
+  assert.equal(context, [VOICE_CALL_CONTEXT, voiceSourceContext(1, [0])].join('\n\n'), 'the call notice, which holds the worker status rules, rides with the spoken question');
 });
