@@ -180,3 +180,24 @@ test('handing Gemini a status result does not count as handing it others’ word
   assert.ok(call.handedAt > 0);
   call.close();
 });
+test('the talking cap counts from when the hold began, not from when the reply was queued', async () => {
+  let talking = false;
+  const { call, ws } = await connected({ ...events().on, talking: () => talking });
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Count' } }] } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'On it.' } } });
+  call.sendText('[Update from the Orchestrator. Tell the owner.] Done.');
+  const sent = ws.sent.length;
+  // Gemini stays busy past the cap, then the owner starts talking.
+  await new Promise((r) => setTimeout(r, 300));
+  const realNow = Date.now;
+  Date.now = () => realNow() + 11_000;
+  try {
+    talking = true;
+    ws.serve({ serverContent: { turnComplete: true } });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(ws.sent.length, sent, 'held while the owner talks');
+  } finally {
+    Date.now = realNow;
+    call.close();
+  }
+});

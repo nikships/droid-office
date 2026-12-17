@@ -70,8 +70,8 @@ export class LiveCall {
   private busy = false;
   private calls = new Set<string>();
   private outbox: Outgoing[] = [];
-  /** When the outbox's oldest item was queued. */
-  private queuedAt = 0;
+  /** When the current hold for the owner's talking began. */
+  private talkingSince = 0;
   /** Settles a connection still setting up, so hanging up mid-setup ends it at once. */
   private abort?: (why: string) => void;
   /** When a reply or update last actually reached Gemini (ms). */
@@ -153,7 +153,7 @@ export class LiveCall {
     if (parts.length || sc.outputTranscription?.text) void ((this.busy = true), (this.unspoken = []), (this.unanswered = false));
     if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
     if (sc.turnComplete) this.unanswered = false;
-    if (sc.interrupted && this.unspoken.length) void (this.outbox.length || (this.queuedAt = Date.now()), this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
+    if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
@@ -193,14 +193,15 @@ export class LiveCall {
   private flush() {
     if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
     // The owner is mid-sentence: wait until they pause.
-    if (this.on.talking?.() && Date.now() - this.queuedAt < TALKING_CAP_MS) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), 250)));
+    if (!this.on.talking?.()) this.talkingSince = 0;
+    else if (Date.now() - (this.talkingSince ||= Date.now()) < TALKING_CAP_MS) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), 250)));
     // Then until Gemini answers them (capped), so a request in their words reaches the relay before this reply does.
     const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
     // Status results are the office's own facts: only replies and updates carry words the owner didn't say.
     const words = out.some((o) => o.kind === 'text' || o.responses.some((r) => r.name !== VOICE_TOOLS.status));
-    void ((this.outbox = []), words && (this.handedAt = Date.now()), (this.unspoken = []));
+    void ((this.outbox = []), words && (this.handedAt = Date.now()), (this.unspoken = []), (this.talkingSince = 0));
     for (const o of out) {
       if (o.kind === 'text') {
         this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
@@ -234,7 +235,6 @@ export class LiveCall {
     this.queue({ kind: 'tool', responses });
   }
   private queue(o: Outgoing) {
-    if (!this.outbox.length) this.queuedAt = Date.now();
     void (this.outbox.push(o), this.flush());
   }
   get connected(): boolean {

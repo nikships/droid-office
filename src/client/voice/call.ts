@@ -326,7 +326,9 @@ export function createVoiceCall(host: CallHost) {
     watching = undefined;
   }
   // A dropped connection loses the attachment: watch again once it is back.
-  host.net.onStatus((up) => void ((watching = undefined), up && watch()));
+  /** Tells the office a call is live, so the Orchestrator asks its questions in its replies, where Gemini can read them. */
+  const tellOffice = (on: boolean) => host.net.send({ t: 'orchestrator.voice', on });
+  host.net.onStatus((up) => void ((watching = undefined), up && call && (watch(), tellOffice(true))));
   const waitingOnOwner = () => host.mission()?.orchestrator.agent?.worker?.status === 'needs_input';
   function livePhase(): Phase {
     if (phase === 'connecting' || phase === 'reconnecting') return phase;
@@ -441,7 +443,7 @@ export function createVoiceCall(host: CallHost) {
       ready: (resumed) => {
         void ((phase = 'listening'), relay?.reconnected(), paint());
         if (resumed) return void note('Reconnected. The conversation carries on.');
-        void ((startedAt = Date.now()), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), watch(), listeners.forEach((fn) => fn()));
+        void ((startedAt = Date.now()), tellOffice(true), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), watch(), listeners.forEach((fn) => fn()));
       },
       audio: (pcm) => speaker?.play(pcm),
       heard: (text) => void ((heardAt = ownerAt = Date.now()), (pinned = true), stream('you', text)),
@@ -452,7 +454,11 @@ export function createVoiceCall(host: CallHost) {
         if (!relaying) stream('gemini', text);
       },
       turnEnded: () => void (closeTurn(), relaying && ((relaying = undefined), paint())),
-      interrupted: () => speaker?.interrupt(),
+      interrupted: () => {
+        speaker?.interrupt();
+        // A barge-in before Gemini read a word sends the reply again: only that re-send is its reading.
+        if (relayDue && !relaying) relayDue.at = Date.now() + 1;
+      },
       toolCall: (calls) => relay?.toolCall(calls),
       // The mic's own voice detection: Gemini's transcript of the owner arrives only once they finish.
       talking: () => !mic?.muted && Date.now() - voiceAt < 1_200,
@@ -463,7 +469,7 @@ export function createVoiceCall(host: CallHost) {
     call = live;
     relay = new VoiceRelay({
       // Typed text is the owner's exact words: only speech carries the hint about transcription slips.
-      prompt: (text, typed) => action({ t: 'orchestrator.prompt', prompt: text, voice: !typed }),
+      prompt: (text, typed) => action({ t: 'orchestrator.prompt', prompt: text, voice: true, ...(typed ? { typed } : {}) }),
       interrupt: () => action({ t: 'orchestrator.interrupt' }),
       readThread,
       mission: host.mission,
@@ -506,6 +512,7 @@ export function createVoiceCall(host: CallHost) {
   function stop(why?: string, failed = false) {
     const wasLive = !!startedAt;
     unwatch();
+    if (call && host.live()) tellOffice(false);
     void (relay?.close(), call?.close(), mic?.close(), speaker?.close(), cancelAnimationFrame(raf), clearInterval(tick), clearInterval(keepAlive));
     void ((call = undefined), (mic = undefined), (speaker = undefined), (relay = undefined), (startedAt = 0), (noMic = false), (dock.hidden = true), listeners.forEach((fn) => fn()));
     if (dock.contains(document.activeElement) || document.activeElement === document.body) returnFocus?.focus({ preventScroll: true });

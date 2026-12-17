@@ -19,8 +19,12 @@ const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entrie
  */
 export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
   let end = entries.length;
-  // A turn that ends on a tool call (one that was stopped mid-way) wrote no reply: its narration isn't one.
-  while (end > 0 && !(entries[end - 1].role === 'assistant' && entries[end - 1].kind === 'text')) if (entries[--end].kind === 'tool') return undefined;
+  // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
+  // A finished tool after the reply (updating a plan, reading a file) doesn't undo the reply.
+  while (end > 0 && !(entries[end - 1].role === 'assistant' && entries[end - 1].kind === 'text')) {
+    const e = entries[--end];
+    if (e.kind === 'tool' && e.output === undefined && e.resultSeq === undefined && !e.error) return undefined;
+  }
   let start = end;
   while (start > 0 && entries[start - 1].role === 'assistant' && (entries[start - 1].kind === 'text' || entries[start - 1].kind === 'thinking')) start--;
   const said = entries
@@ -166,6 +170,8 @@ type Segment = { owner?: ThreadEntry; entries: ThreadEntry[]; complete: boolean;
 function segments(entries: readonly ThreadEntry[], after: number, resting: boolean): Segment[] {
   const out: Segment[] = [];
   let cur: Segment | undefined;
+  /** Where the current turn's segments begin: a stopped turn silences all of them. */
+  let turn = 0;
   for (const e of entries) {
     if (e.seq <= after) continue;
     if (isOwner(e)) {
@@ -180,7 +186,10 @@ function segments(entries: readonly ThreadEntry[], after: number, resting: boole
     }
     if (!cur) out.push((cur = { entries: [], complete: false }));
     cur.entries.push(e);
-    if (isTurnEnd(e)) void ((cur.complete = true), (cur.cancelled = isCancelled(e)), (cur = undefined));
+    if (!isTurnEnd(e)) continue;
+    void ((cur.complete = true), (cur = undefined));
+    if (isCancelled(e)) for (const s of out.slice(turn)) s.cancelled = true;
+    turn = out.length;
   }
   if (cur && resting) cur.complete = true;
   return out;
@@ -288,8 +297,9 @@ export class VoiceRelay {
       })
       .catch(() => undefined);
   }
+  /** When others' words last actually reached Gemini: a reply still held by the transport hasn't, so it can't have prompted anything. */
   private lastHanded() {
-    return Math.max(this.handedAt, this.host.handedAt?.() ?? 0);
+    return this.host.handedAt?.() ?? this.handedAt;
   }
   /** Answers a call. Only text that carries others' words (replies) starts the owner-input guard; status and the relay's own errors don't. */
   private reply(call: VoiceToolCall, response: Record<string, unknown>, carries = false) {

@@ -61,7 +61,8 @@
 .voice-team b { font-weight: 500; color: var(--text); }
 .voice-team-floor, .voice-team-doing { color: var(--text-tertiary); }
 .voice-empty { margin: 0; padding: var(--space-4) var(--space-4) 0; color: var(--text-secondary); font-size: var(--text-small); line-height: var(--leading-small); }
-.voice-transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); overscroll-behavior: contain; mask-image: linear-gradient(to bottom, transparent 0, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent 100%); }
+/* The transcript yields its room first: cards below it shrink only once it is gone. */
+.voice-transcript { flex: 1 1000 auto; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); overscroll-behavior: contain; mask-image: linear-gradient(to bottom, transparent 0, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent 100%); }
 .voice-transcript:empty { padding: 0; }
 .voice-transcript:not(:empty) { min-height: 0; }
 /* While a question waits on the owner, the last reply steps back to one quiet line. */

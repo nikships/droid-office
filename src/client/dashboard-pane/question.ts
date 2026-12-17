@@ -21,7 +21,11 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
   /** Opens the answer sheet for the question on screen; set while one can be answered here. */
   let openSheet: (() => void) | undefined;
   function reset(next: string) {
-    void ((shownMenu = undefined), (questionKey = ''), (questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' }), (series = { key: '', answers: {} }));
+    void ((shownMenu = undefined),
+    (openSheet = undefined),
+    (questionKey = ''),
+    (questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' }),
+    (series = { key: '', answers: {} }));
     void ((answered = false), (questionReplying = false), clearTimeout(answerSettleTimer), (answerSettleTimer = undefined), (question.hidden = true), question.replaceChildren());
   }
   function paintQuestion(review = false) {
