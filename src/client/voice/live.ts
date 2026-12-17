@@ -87,6 +87,8 @@ export class LiveCall {
   private hearing?: ReturnType<typeof setTimeout>;
   /** What was last handed over and not yet heard spoken: a barge-in before Gemini says a word re-sends it. */
   private unspoken: string[] = [];
+  /** A filler already under way when a response went out can't be the answer to it. */
+  private midFiller = false;
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -95,7 +97,7 @@ export class LiveCall {
     const session = await mint(resuming ? this.handle : undefined);
     if (this.closed) return;
     const ws = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`);
-    void ((this.ws = ws), (this.ready = false), (this.turns = new LiveTurns(liveDelivery(session.setup))), this.calls.clear());
+    void ((this.ws = ws), (this.ready = false), (this.turns = new LiveTurns(liveDelivery(session.setup))), (this.midFiller = false), this.calls.clear());
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       // A failed attempt is dropped whole: its close event must not start another resume.
@@ -156,14 +158,18 @@ export class LiveCall {
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
     const parts = sc.modelTurn?.parts ?? [];
-    if (parts.length || sc.outputTranscription?.text) void ((this.unspoken = []), (this.unanswered = false));
+    if (parts.length || sc.outputTranscription?.text) {
+      if (!this.midFiller) this.unspoken = [];
+      this.unanswered = false;
+    }
     if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
     if (sc.turnComplete) this.unanswered = false;
     if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
-    if (sc.turnComplete || sc.interrupted) void (this.on.turnEnded(!!sc.interrupted), this.flush());
+    if (sc.turnComplete || sc.interrupted) void ((this.midFiller = false), this.on.turnEnded(!!sc.interrupted));
+    if (sc.turnComplete || sc.interrupted || sc.interactionStatus === 'IDLE') this.flush();
   }
   private dropped(e: CloseEvent) {
     if (this.closed) return;
@@ -197,10 +203,11 @@ export class LiveCall {
     this.end(error);
   }
   private flush() {
-    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
-    // Text Gemini hears as the owner's input: updates, and replies to calls it no longer has open.
-    const text = this.outbox.some((o) => o.kind === 'text' || o.responses.some((r) => !this.calls.has(r.id) && asUpdate(r)));
-    const turn = this.turns.hold({ text, openCalls: this.calls.size }, Date.now());
+    const ws = this.ws;
+    if (!this.ready || ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
+    // A queued update must neither hold up a background tool nor get folded into its answer.
+    const toolsFirst = this.turns.delivery === 'background' && this.outbox.some((o) => o.kind === 'tool' && o.responses.some((r) => this.calls.has(r.id)));
+    const turn = this.turns.hold({ text: !toolsFirst, openCalls: this.calls.size }, Date.now());
     if (turn === Infinity) return;
     if (turn > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), turn)));
     // The owner is mid-sentence: wait until they pause.
@@ -210,26 +217,36 @@ export class LiveCall {
     const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
-    void ((this.outbox = []), (this.unspoken = []), (this.talkingSince = 0));
+    void ((this.outbox = []), (this.talkingSince = 0));
+    const unspoken: string[] = [];
+    let sentTool = false;
+    const update = (text: string) => {
+      if (toolsFirst) return void this.outbox.push({ kind: 'text', text });
+      ws.send(JSON.stringify({ realtimeInput: { text } }));
+      unspoken.push(text);
+    };
     for (const o of out) {
       if (o.kind === 'text') {
-        this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
-        this.unspoken.push(o.text);
+        update(o.text);
         continue;
       }
       const here = o.responses.filter((r) => this.calls.has(r.id));
-      if (here.length) this.ws.send(JSON.stringify({ toolResponse: { functionResponses: wireResponses(here, this.turns.delivery) } }));
+      if (here.length) {
+        ws.send(JSON.stringify({ toolResponse: { functionResponses: wireResponses(here, this.turns.delivery) } }));
+        sentTool = true;
+      }
       // Replies to calls lost on reconnect or barge-in can only go out as updates.
       for (const r of o.responses) {
         const text = asUpdate(r);
         const answered = this.calls.delete(r.id);
         if (!text) continue;
-        if (!answered) this.ws.send(JSON.stringify({ realtimeInput: { text } }));
-        this.unspoken.push(text);
+        if (answered) unspoken.push(text);
+        else update(text);
       }
     }
-    this.turns.handed(Date.now());
-    if (this.unspoken.length) this.handedAt = Date.now();
+    if (sentTool || unspoken.length) this.turns.handed(Date.now());
+    if (unspoken.length) void ((this.unspoken = unspoken), (this.midFiller = this.turns.busy), (this.handedAt = Date.now()));
+    if (this.outbox.length) this.flush();
   }
   sendAudio(pcm: Int16Array) {
     if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;

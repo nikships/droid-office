@@ -226,6 +226,45 @@ test('the talking cap counts from when the hold began, not from when the reply w
 });
 const HIGH = { model: 'models/gemini-live-1', generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' } } };
 const progress = (interactionStatus: 'IN_PROGRESS' | 'IDLE') => ({ serverContent: { turnComplete: true, interactionStatus } });
+test('at HIGH queued text never blocks a tool response or gets folded into the answer', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator' }] } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Hmm...' } } });
+  const update = `${VOICE_UPDATE_PREFIX} Byte merged PR 412.`;
+  call.sendText(update);
+  const answer = { id: 'c1', name: 'ask_orchestrator', response: { result: 'Four.' } };
+  call.respond([{ ...answer, scheduling: 'INTERRUPT' }]);
+  assert.deepEqual(ws.sent.slice(1), [{ toolResponse: { functionResponses: [answer] } }]);
+  ws.serve(progress('IN_PROGRESS'));
+  assert.equal(ws.sent.length, 2);
+  ws.serve({ serverContent: { outputTranscription: { text: 'Four.' } } });
+  ws.serve(progress('IN_PROGRESS'));
+  ws.serve({ serverContent: { interactionStatus: 'IDLE' } });
+  assert.deepEqual(ws.sent.slice(2), [{ realtimeInput: { text: update } }]);
+});
+test('at HIGH the rest of an interrupted filler cannot have spoken the reply just handed over', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator' }] } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Hmm...' } } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Four.' }, scheduling: 'INTERRUPT' }]);
+  ws.serve({ serverContent: { outputTranscription: { text: ' hang on.' } } });
+  ws.serve({ serverContent: { interrupted: true } });
+  ws.serve(progress('IDLE'));
+  assert.deepEqual(ws.sent.slice(2), [{ realtimeInput: { text: `${VOICE_UPDATE_PREFIX} Four.` } }]);
+});
+test('at HIGH dropping a stale tool error does not start a wait for an answer', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  call.respond([{ id: 'old', name: 'stop_orchestrator', response: { error: 'Nothing was stopped.' }, scheduling: 'INTERRUPT' }]);
+  const text = `${VOICE_UPDATE_PREFIX} Done.`;
+  call.sendText(text);
+  assert.deepEqual(ws.sent.slice(1), [{ realtimeInput: { text } }]);
+});
 test('at HIGH a reply goes out mid-filler with no scheduling, and an answered older request is sent quiet', async () => {
   setup = HIGH;
   const { call, ws } = await connected(events().on);
