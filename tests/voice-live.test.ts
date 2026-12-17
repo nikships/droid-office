@@ -224,6 +224,19 @@ test('the talking cap counts from when the hold began, not from when the reply w
     call.close();
   }
 });
+test('a barge-in after a later tool-only response does not replay an update handed before it', async (t) => {
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  call.sendText(`${VOICE_UPDATE_PREFIX} Byte merged PR 412.`);
+  ws.serve({ toolCall: { functionCalls: [{ id: 's', name: 'orchestrator_status' }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  call.respond([{ id: 's', name: 'orchestrator_status', response: { result: { orchestrator: 'idle' } }, scheduling: 'INTERRUPT' }]);
+  const sent = ws.sent.length;
+  ws.serve({ serverContent: { interrupted: true } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  await new Promise((r) => setTimeout(r, HEARING_WAIT));
+  assert.equal(ws.sent.length, sent, 'Gemini moved on to the status result, so the barge-in does not resend the update');
+});
 const HIGH = { model: 'models/gemini-live-1', generationConfig: { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'HIGH' } } };
 const progress = (interactionStatus: 'IN_PROGRESS' | 'IDLE') => ({ serverContent: { turnComplete: true, interactionStatus } });
 test('at HIGH queued text never blocks a tool response or gets folded into the answer', async (t) => {

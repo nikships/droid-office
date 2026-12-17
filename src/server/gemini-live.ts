@@ -1,6 +1,6 @@
 import { GEMINI_LIVE_MODEL, VOICE_EARLIER_PREFIX, VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../shared/voice-relay.js';
 import { LIVE_PRICES, type LiveModelPrices } from '../shared/voice-cost.js';
-import { liveDelivery, VOICE_QUIET_KEY } from '../shared/live-delivery.js';
+import { reasonsInBackground, VOICE_QUIET_KEY } from '../shared/live-delivery.js';
 import { redactGeminiSecrets, type FetchLike } from './gemini-decisions.js';
 const AUTH_TOKENS_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 const SYSTEM = `You are the voice of Droid Office, on a call with its owner. Behind you is the Orchestrator: an AI agent that plans, hires and directs coding workers across the owner's projects and does all of the real work. You are only the relay between the owner and the Orchestrator. You know nothing about the owner's projects, workers or code except what the Orchestrator and your status tool tell you.
@@ -42,7 +42,7 @@ export function geminiLiveSetup(handle?: string, thinkingLevel?: GeminiThinkingL
   return {
     model: `models/${GEMINI_LIVE_MODEL}`,
     generationConfig: { responseModalities: ['AUDIO'], ...(thinkingConfig ? { thinkingConfig } : {}) },
-    systemInstruction: { parts: [{ text: liveDelivery({ generationConfig: { thinkingConfig } }) === 'background' ? SYSTEM + BACKGROUND : SYSTEM }] },
+    systemInstruction: { parts: [{ text: reasonsInBackground(thinkingLevel) ? SYSTEM + BACKGROUND : SYSTEM }] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     contextWindowCompression: { slidingWindow: {} },

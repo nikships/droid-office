@@ -244,8 +244,9 @@ export class LiveCall {
         else update(text);
       }
     }
-    if (sentTool || unspoken.length) this.turns.handed(Date.now());
-    if (unspoken.length) void ((this.unspoken = unspoken), (this.midFiller = this.turns.busy), (this.handedAt = Date.now()));
+    // A flush that hands nothing over (a stale response dropped) must not start a wait or forget what is unspoken.
+    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), (this.unspoken = unspoken), (this.midFiller = unspoken.length > 0 && this.turns.busy));
+    if (unspoken.length) this.handedAt = Date.now();
     if (this.outbox.length) this.flush();
   }
   sendAudio(pcm: Int16Array) {

@@ -9,10 +9,12 @@ import type { VoiceToolResponse } from './voice-relay.js';
  *   stays `IN_PROGRESS` while it waits on one of our calls, so a call's response must not wait for `IDLE`.
  */
 export type LiveDelivery = 'scheduled' | 'background';
+/** LOW, MEDIUM and HIGH reason in the background; MINIMAL or no level answers at once. */
+export const reasonsInBackground = (thinkingLevel: unknown): boolean => typeof thinkingLevel === 'string' && thinkingLevel.toUpperCase() !== 'MINIMAL';
 /** The delivery a session's BidiGenerateContent setup asks for. */
 export function liveDelivery(setup: unknown): LiveDelivery {
   const level = (setup as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } } | undefined)?.generationConfig?.thinkingConfig?.thinkingLevel;
-  return typeof level === 'string' && level.toUpperCase() !== 'MINIMAL' ? 'background' : 'scheduled';
+  return reasonsInBackground(level) ? 'background' : 'scheduled';
 }
 /** Marks a response Gemini must not speak where it can't be scheduled `SILENT`. The brief explains it. */
 export const VOICE_QUIET_KEY = 'quiet';
