@@ -35,11 +35,14 @@ function startPanel(panel: Bridge) {
     },
   });
   net.onMessage((message) => {
-    if (message.t === 'welcome') mission = message.missionControl;
-    else if (message.t === 'missionControl') mission = message.state;
-    else return;
-    if (started) return call.missionChanged();
+    if (message.t === 'missionControl') {
+      mission = message.state;
+      if (started) call.missionChanged();
+      return;
+    }
     if (message.t !== 'welcome') return;
+    mission = message.missionControl;
+    if (started) return call.missionChanged();
     started = true;
     void call.start().catch(() => {
       net.close();
