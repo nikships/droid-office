@@ -92,7 +92,7 @@ export function readTokens(raw: unknown): VoiceTokens | undefined {
   return out;
 }
 /** US dollars at the model's paid-tier rates, or undefined when they aren't known. */
-export const voiceCost = (model: string, t: VoiceTokens): number | undefined => voiceCostAt(LIVE_PRICES[model], t);
+export const voiceCost = (model: string, t: VoiceTokens): number | undefined => voiceCostAt(Object.hasOwn(LIVE_PRICES, model) ? LIVE_PRICES[model] : undefined, t);
 /** US dollars at the given paid-tier rates, such as the ones a minted session carries, or undefined without them. */
 export function voiceCostAt(p: LiveModelPrices | undefined, t: VoiceTokens): number | undefined {
   if (!p) return undefined;

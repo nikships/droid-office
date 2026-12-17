@@ -3,6 +3,7 @@ import test from 'node:test';
 import { geminiLiveSetup, mintGeminiLiveSession, validResumeHandle } from '../src/server/gemini-live.js';
 import { GEMINI_LIVE_MODEL } from '../src/shared/voice-relay.js';
 import { LIVE_PRICES } from '../src/shared/voice-cost.js';
+import type { VoiceToolName } from '../src/shared/voice-settings.js';
 
 test('a resume handle is a bounded opaque string, never coerced or trimmed', () => {
   for (const handle of ['x', 'A_z-09.:/+=', 'a'.repeat(512)]) assert.equal(validResumeHandle(handle), handle);
@@ -69,6 +70,14 @@ test('the setup runs on the chosen model and leaves a tool that is off out of it
   assert.ok(!('error' in session));
   void (assert.equal(session.model, 'gemini-4-live'), assert.deepEqual(session.tools, ['ask_orchestrator', 'stop_orchestrator']), assert.deepEqual(session.prices, LIVE_PRICES['gemini-4-live']));
   assert.deepEqual(sent.bidiGenerateContentSetup, session.setup, 'the token is locked to the configured setup');
+});
+test('with the status tool off, the brief never mentions a status tool', () => {
+  const text = (tools: VoiceToolName[]) => geminiLiveSetup(undefined, { tools }).systemInstruction.parts[0].text;
+  assert.match(text(['ask_orchestrator', 'orchestrator_status']), /the Orchestrator and your status tool tell you/);
+  for (const tools of [['ask_orchestrator'], ['ask_orchestrator', 'stop_orchestrator']] as VoiceToolName[][]) {
+    const brief = text(tools);
+    void (assert.equal(/status tool/i.test(brief), false, tools.join()), assert.match(brief, /except what the Orchestrator tells you\./));
+  }
 });
 test('Gemini Live rejects malformed responses and redacts the office key in network and provider errors', async () => {
   const key = 'test/key';

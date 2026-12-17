@@ -97,8 +97,13 @@ test('a call is recorded on the model its session runs on, whatever Settings say
   void (assert.equal(first?.model, 'gemini-4-live'), assert.equal(later?.model, 'gemini-4-live', 'a later report doesn’t relabel or reprice the call'));
   // Gemini 4 Live has no published caching rate: cached text bills at the full input rate, never under.
   assert.equal(later?.cost, LIVE_PRICES['gemini-4-live'].input.audio + LIVE_PRICES['gemini-4-live'].input.text);
-  // A model the office has no rates for, or none at all, is recorded as the default Live model.
-  for (const model of ['gemini-9', 'constructor', undefined]) assert.equal(ledger.report('client', 'web', { call: `call-model-${String(model)}`, model, elapsed: 1000, turns: 1, tokens })?.model, GEMINI_LIVE_MODEL, String(model));
+  // A model the office has no rates for keeps its name with the cost unknown; no model at all, or one that isn't a model id, records as the default.
+  for (const model of ['gemini-9-live', 'constructor']) {
+    const rec = ledger.report('client', 'web', { call: `call-model-${model}`, model, elapsed: 1000, turns: 1, tokens });
+    void (assert.equal(rec?.model, model), assert.equal(rec?.cost, undefined, `${model} has no price row`));
+  }
+  for (const model of [undefined, 42, '', 'models/../x', 'x'.repeat(65)])
+    assert.equal(ledger.report('client', 'web', { call: `call-model-${String(model).length}${typeof model}`, model, elapsed: 1000, turns: 1, tokens })?.model, GEMINI_LIVE_MODEL, String(model));
 });
 test('Settings finds every voice card in Voice calls, and #settings=calls opens it', () => {
   for (const q of ['gemini key', 'voice model', 'thinking level', 'stop_orchestrator', 'call costs']) assert.equal(searchSettings(q)[0]?.pane, 'voice', q);
