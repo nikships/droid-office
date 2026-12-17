@@ -112,6 +112,8 @@ test('a reply arriving while the owner talks waits until they pause', async () =
   ws.serve({ serverContent: { inputTranscription: { text: 'Also, what branch' } } });
   call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
   assert.equal(ws.sent.length, 1, 'held while the owner is mid-sentence');
+  ws.serve({ serverContent: { outputTranscription: { text: 'On it.' } } });
+  ws.serve({ serverContent: { turnComplete: true } });
   await new Promise((r) => setTimeout(r, 1300));
   assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }] } });
   call.close();
@@ -125,7 +127,32 @@ test('a reply Gemini was cut off from before saying a word goes again as an upda
   // The owner barges in before any of the answer is spoken.
   ws.serve({ serverContent: { inputTranscription: { text: 'Wait' } } });
   ws.serve({ serverContent: { interrupted: true } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'Sure.' } } });
+  ws.serve({ serverContent: { turnComplete: true } });
   await new Promise((r) => setTimeout(r, 1300));
   assert.deepEqual(ws.sent.at(-1), { realtimeInput: { text: `${VOICE_UPDATE_PREFIX} MIT.` } });
+  call.close();
+});
+test('a reply waits for Gemini to answer what the owner just said, for at most a few seconds', async () => {
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'Which license?' } }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  ws.serve({ serverContent: { inputTranscription: { text: 'And stop the tests' } } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }]);
+  await new Promise((r) => setTimeout(r, 2000));
+  assert.equal(ws.sent.length, 1, 'the owner paused, but Gemini has not acted on their words yet');
+  await new Promise((r) => setTimeout(r, 3300));
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: 'MIT.', scheduling: 'INTERRUPT' } }] } });
+  call.close();
+});
+test('an error for a call Gemini already dropped is not spoken as an update', async () => {
+  const { call, ws } = await connected(events().on);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'stop_orchestrator', args: {} }] } });
+  ws.serve({ toolCallCancellation: { ids: ['c1'] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  const before = ws.sent.length;
+  call.respond([{ id: 'c1', name: 'stop_orchestrator', response: { error: 'Nothing was stopped.', scheduling: 'INTERRUPT' } }]);
+  await settle();
+  assert.equal(ws.sent.length, before);
   call.close();
 });

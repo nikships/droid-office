@@ -5,9 +5,11 @@ const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativ
 const SETUP_MS = 15_000;
 /** How long after the owner's last heard word they may still be talking: replies wait that long. */
 const HEARING_MS = 1_200;
-/** What Gemini should say for a tool response it can no longer answer as a call, if anything. */
+/** How long a reply waits for Gemini to answer what the owner just said, so the owner's request goes first. */
+const ANSWER_MS = 5_000;
+/** What Gemini should say for an Orchestrator reply it can no longer answer as a call. The relay's own errors aren't the Orchestrator's words. */
 const asUpdate = (r: VoiceToolResponse) => {
-  const said = r.response.scheduling === 'SILENT' ? undefined : (r.response.result ?? r.response.error);
+  const said = r.response.scheduling === 'SILENT' ? undefined : r.response.result;
   return typeof said === 'string' ? `${VOICE_UPDATE_PREFIX} ${said}` : undefined;
 };
 type Session = { token: string; model: string; setup: Record<string, unknown>; expiresAt: number };
@@ -67,6 +69,8 @@ export class LiveCall {
   handedAt = 0;
   /** When the owner's words were last heard: a reply handed over mid-sentence is lost under them. */
   private heardAt = 0;
+  /** The owner spoke and Gemini hasn't answered yet: its answer may be the owner's request, which goes before any reply. */
+  private unanswered = false;
   private hearing?: ReturnType<typeof setTimeout>;
   /** What was last handed over and not yet heard spoken: a barge-in before Gemini says a word re-sends it. */
   private unspoken: string[] = [];
@@ -124,7 +128,7 @@ export class LiveCall {
       const calls = m.toolCall.functionCalls as VoiceToolCall[];
       for (const c of calls) this.calls.add(c.id);
       // Gemini acknowledges a call out loud next: a reply sent before that ends would be dropped.
-      this.busy = true;
+      void ((this.busy = true), (this.unanswered = false));
       this.on.toolCall(calls);
     }
     if (m.toolCallCancellation?.ids?.length) {
@@ -137,8 +141,9 @@ export class LiveCall {
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
     const parts = sc.modelTurn?.parts ?? [];
-    if (parts.length || sc.outputTranscription?.text) void ((this.busy = true), (this.unspoken = []));
-    if (sc.inputTranscription?.text) this.heardAt = Date.now();
+    if (parts.length || sc.outputTranscription?.text) void ((this.busy = true), (this.unspoken = []), (this.unanswered = false));
+    if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
+    if (sc.turnComplete) this.unanswered = false;
     if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
@@ -179,7 +184,8 @@ export class LiveCall {
   private flush() {
     if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
     // The owner is mid-sentence: wait until they pause.
-    const talking = this.heardAt + HEARING_MS - Date.now();
+    // Then until Gemini answers them (capped), so a request in their words reaches the relay before this reply does.
+    const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
     void ((this.outbox = []), (this.handedAt = Date.now()), (this.unspoken = []));
