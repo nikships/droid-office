@@ -156,3 +156,16 @@ test('an error for a call Gemini already dropped is not spoken as an update', as
   assert.equal(ws.sent.length, before);
   call.close();
 });
+test('a reply waits while the microphone hears the owner, before Gemini has transcribed a word', async () => {
+  let talking = true;
+  const { call, ws } = await connected({ ...events().on, talking: () => talking });
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator', args: { request: 'How many files?' } }] } });
+  ws.serve({ serverContent: { turnComplete: true } });
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.', scheduling: 'INTERRUPT' } }]);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(ws.sent.length, 1, 'held mid-utterance');
+  talking = false;
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [{ id: 'c1', name: 'ask_orchestrator', response: { result: '19 files.', scheduling: 'INTERRUPT' } }] } });
+  call.close();
+});

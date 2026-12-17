@@ -124,6 +124,8 @@ export function createVoiceCall(host: CallHost) {
   const moreBtn = h('button.btn.ghost.sm.voice-more', { type: 'button', hidden: true, onclick: () => showMore(hero.getAttribute('data-open') !== 'true') }) as HTMLButtonElement;
   const threadBtn = h('button.btn.ghost.sm.voice-thread', { type: 'button', title: 'Open the Orchestrator’s Thread', onclick: toPane }, 'Open Thread');
   const hero = h('div.voice-hero', { hidden: true }, h('div.voice-hero-head', {}, heroLabel, threadBtn), heroText, moreBtn);
+  // A narrower dock clips more of the reply: offer Show more again.
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => void (hero.hidden || hero.getAttribute('data-open') === 'true' || showMore(false))).observe(heroText);
   const hint = h('p.voice-empty', {}, 'Say what you want done. Gemini passes it to the Orchestrator and reads you the reply.');
   // What the Orchestrator and its team are doing right now.
   const workLabel = h('span.voice-work-label');
@@ -452,13 +454,16 @@ export function createVoiceCall(host: CallHost) {
       turnEnded: () => void (closeTurn(), relaying && ((relaying = undefined), paint())),
       interrupted: () => speaker?.interrupt(),
       toolCall: (calls) => relay?.toolCall(calls),
+      // The mic's own voice detection: Gemini's transcript of the owner arrives only once they finish.
+      talking: () => !mic?.muted && Date.now() - voiceAt < 1_200,
       toolCancelled: (ids) => relay?.cancelled(ids),
       reconnecting: () => void ((phase = 'reconnecting'), announce('Reconnecting the call…'), paint()),
       ended: (error) => stop(error ?? 'The call ended.', true),
     });
     call = live;
     relay = new VoiceRelay({
-      prompt: (text) => action({ t: 'orchestrator.prompt', prompt: text, voice: true }),
+      // Typed text is the owner's exact words: only speech carries the hint about transcription slips.
+      prompt: (text, typed) => action({ t: 'orchestrator.prompt', prompt: text, voice: !typed }),
       interrupt: () => action({ t: 'orchestrator.interrupt' }),
       readThread,
       mission: host.mission,

@@ -19,6 +19,7 @@ function rig(start?: WorkerStatus) {
   const responses: VoiceToolResponse[] = [];
   const updates: string[] = [];
   const prompts: string[] = [];
+  const typedFlags: boolean[] = [];
   const events: VoiceRelayEvent[] = [];
   let refuse: string | undefined;
   const mission = (): MissionControlState => ({
@@ -31,7 +32,7 @@ function rig(start?: WorkerStatus) {
     bots: [],
   });
   const relay = new VoiceRelay({
-    prompt: async (text) => (prompts.push(text), refuse),
+    prompt: async (text, typed) => (prompts.push(text), typedFlags.push(!!typed), refuse),
     interrupt: async () => undefined,
     readThread: async () => entries,
     mission,
@@ -51,6 +52,7 @@ function rig(start?: WorkerStatus) {
     responses,
     updates,
     prompts,
+    typedFlags,
     events,
     flush,
     set: async (s: WorkerStatus, next?: ThreadEntry[], opts: { worked?: number; ask?: WorkerInfo['ask']; session?: string; team?: MissionControlState['orchestrator']['team'] } = {}) => {
@@ -243,6 +245,7 @@ test('a call that starts while the Orchestrator waits on the owner hears what it
   assert.deepEqual(r.updates, [
     `${VOICE_UPDATE_PREFIX} The Orchestrator wants permission to use Execute (rm -rf dist). It can't be approved by voice: tell the owner to approve or refuse it on screen with Answer it. Never approve, refuse or pass on an answer yourself.`,
   ]);
+  assert.deepEqual(r.events.at(-1), { kind: 'asking' }, 'the dock keeps Gemini reading it out of the transcript');
 });
 test('a turn end the office debounced away answers its own request, not the one queued behind it', async () => {
   const r = rig('idle');
@@ -499,4 +502,42 @@ test('a turn that only asks a question tells the dock Gemini is reading it, not 
     ['asking'],
   );
   assert.match(String(r.responses.find((x) => x.id === 'a')?.response.result), /wants permission to use Execute/);
+});
+test('a team note steered into the turn keeps the reply written before it, and what follows is an update', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 's', name: VOICE_TOOLS.ask, args: { request: 'Stop that worker' } }]);
+  await r.set('working');
+  const mark = (seq: number): ThreadEntry => ({ id: `office:m${seq}`, seq, role: 'system', kind: 'notice', text: '' });
+  await r.set('done', [
+    entry(1, 'user', 'Stop that worker'),
+    entry(2, 'assistant', 'kill', 'tool'),
+    entry(3, 'assistant', 'Nibble has stopped and I sent it home.'),
+    mark(4),
+    entry(5, 'assistant', 'Byte also finished its count: 811.'),
+    turnEnd(6),
+  ]);
+  assert.deepEqual(r.responses, [{ id: 's', name: VOICE_TOOLS.ask, response: { result: 'Nibble has stopped and I sent it home.\n\nByte also finished its count: 811.', scheduling: 'INTERRUPT' } }]);
+});
+test('a team note steered in before any reply leaves the request waiting for it', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Count the docs' } }]);
+  await r.set('working');
+  const mark = (seq: number): ThreadEntry => ({ id: `office:m${seq}`, seq, role: 'system', kind: 'notice', text: '' });
+  await r.set('done', [entry(1, 'user', 'Count the docs'), mark(2), entry(3, 'assistant', 'There are 41 docs.'), turnEnd(4)]);
+  assert.deepEqual(
+    r.responses.map((x) => x.response.result),
+    ['There are 41 docs.'],
+  );
+});
+test('a reply that answers a spoken and a typed request together tells Gemini to read all of it', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'What is the license?' } }]);
+  await r.set('working');
+  r.tick(1_000);
+  await r.relay.typed('Also, how long is the README?');
+  await r.set('done', [entry(1, 'user', 'What is the license?\n\nAlso, how long is the README?'), entry(2, 'assistant', 'MIT. The README is 126 lines.'), turnEnd(3)]);
+  assert.deepEqual(r.responses, [
+    { id: 'a', name: VOICE_TOOLS.ask, response: { result: 'MIT. The README is 126 lines.', alsoAnswers: 'This reply also answers what the owner typed: “Also, how long is the README?”. Read all of it.', scheduling: 'INTERRUPT' } },
+  ]);
+  assert.deepEqual(r.typedFlags, [false, true], 'only speech is sent as voice');
 });

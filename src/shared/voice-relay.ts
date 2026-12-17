@@ -113,7 +113,7 @@ export type VoiceToolResponse = { id: string; name: string; response: Record<str
 /** What the companion does for the relay. Every companion implements these with its own transport. */
 export type VoiceRelayHost = {
   /** Sends `orchestrator.prompt` with `voice: true`; resolves to the office's refusal, if any. */
-  prompt(text: string): Promise<string | undefined>;
+  prompt(text: string, typed?: boolean): Promise<string | undefined>;
   /** Stops the Orchestrator's turn; resolves to the office's refusal, if any. */
   interrupt(): Promise<string | undefined>;
   /** Reads the Orchestrator's latest Thread page. */
@@ -132,7 +132,7 @@ export type VoiceRelayHost = {
 };
 export type VoiceRelayEvent = { kind: 'sent'; text: string; typed?: boolean } | { kind: 'refused'; text: string } | { kind: 'working' } | { kind: 'replied'; text: string; update: boolean } | { kind: 'asking' } | { kind: 'stopped' };
 /** A request the Orchestrator hasn't answered. `id` is Gemini's call id, absent when the owner typed it. `since` is the newest Thread entry when it was sent. */
-type Pending = { id?: string; name?: string; text: string; since: number; at: number };
+type Pending = { id?: string; name?: string; text: string; since: number; at: number; typed?: boolean };
 /** How long a request may wait while the Orchestrator rests without taking it. */
 const UNTAKEN_MS = 90_000;
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -154,6 +154,8 @@ function carried(e: ThreadEntry, pending: readonly Pending[], taken: readonly Pe
     if (!rest) return out;
   }
 }
+/** Where the office steered a note (a team update, a report reminder) into the turn: what came before it answered the owner. */
+const isOfficeMark = (e: ThreadEntry) => e.kind === 'notice' && e.id.startsWith('office:');
 const isCancelled = (e: ThreadEntry) => isTurnEnd(e) && (e.id.endsWith(':cancelled') || /cancelled/.test(e.text ?? ''));
 /** A stretch of the Thread answering one owner message (or none, for a turn its team's note started). */
 type Segment = { owner?: ThreadEntry; entries: ThreadEntry[]; complete: boolean; cancelled?: boolean };
@@ -169,6 +171,11 @@ function segments(entries: readonly ThreadEntry[], after: number, resting: boole
     if (isOwner(e)) {
       if (cur) cur.complete = true;
       out.push((cur = { owner: e, entries: [e], complete: false }));
+      continue;
+    }
+    if (isOfficeMark(e)) {
+      // Only once something was written: a note steered in before any reply leaves the request waiting for it.
+      if (cur && orchestratorReply(cur.entries)) void ((cur.complete = true), out.push((cur = { entries: [], complete: false })));
       continue;
     }
     if (!cur) out.push((cur = { entries: [], complete: false }));
@@ -245,7 +252,7 @@ export class VoiceRelay {
   started() {
     const waiting = orchestratorWaiting(this.host.mission()?.orchestrator.agent?.worker);
     this.told = waiting;
-    if (waiting) this.update(waiting);
+    if (waiting) void (this.host.event?.({ kind: 'asking' }), this.update(waiting));
   }
   close() {
     void ((this.closed = true), clearTimeout(this.sweep), (this.pending = []));
@@ -311,9 +318,9 @@ export class VoiceRelay {
     // Pasting into an open menu would answer it with these words. The owner answers menus in the office.
     const waiting = w?.status === 'needs_input' ? orchestratorWaiting(w) : undefined;
     // Recorded before the office confirms, so a cancel that arrives meanwhile still applies.
-    const p: Pending = { id: call?.id, name: call?.name, text, since: this.after, at: this.now() };
+    const p: Pending = { id: call?.id, name: call?.name, text, since: this.after, at: this.now(), ...(typed ? { typed } : {}) };
     if (!waiting) this.pending.push(p);
-    const refused = waiting ? `Nothing was sent. ${waiting}` : await this.host.prompt(text).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
+    const refused = waiting ? `Nothing was sent. ${waiting}` : await this.host.prompt(text, typed).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
     if (this.closed) return;
     if (refused) {
       this.pending = this.pending.filter((x) => x !== p);
@@ -433,6 +440,9 @@ export class VoiceRelay {
     const text = [reply || (waiting ? undefined : shown), fresh].filter(Boolean).join('\n\n');
     const asked = took.filter((p) => p.id);
     const [newest, ...older] = [...asked].reverse();
+    // Gemini reads a joined reply only for what it was asked aloud: name what the owner typed so it reads all of it.
+    const typed = took.filter((p) => p.typed).map((p) => `“${p.text}”`);
+    const also = typed.length ? { alsoAnswers: `This reply also answers what the owner typed: ${typed.join(', ')}. Read all of it.` } : {};
     // A reply to a typed request answers the owner too, though Gemini hears it as an update. A question
     // alone shows in the dock's needs-you bar, not as a reply.
     if (reply || !waiting) this.host.event?.({ kind: 'replied', text: shown, update: !took.length });
@@ -440,7 +450,7 @@ export class VoiceRelay {
     if (!newest) return text ? this.update(text) : undefined;
     this.handedAt = this.now();
     this.host.respond([
-      { id: newest.id!, name: newest.name ?? VOICE_TOOLS.ask, response: { result: text || shown, scheduling: 'INTERRUPT' } },
+      { id: newest.id!, name: newest.name ?? VOICE_TOOLS.ask, response: { result: text || shown, ...also, scheduling: 'INTERRUPT' } },
       ...older.map((p) => ({ id: p.id!, name: p.name ?? VOICE_TOOLS.ask, response: { result: 'The Orchestrator answered this together with the newer request.', scheduling: 'SILENT' } })),
     ]);
   }
