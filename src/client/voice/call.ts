@@ -14,6 +14,8 @@ export type CallHost = {
   mission(): MissionControlState | undefined;
   live(): boolean;
   openOrchestrator(): void;
+  /** Opens the Orchestrator's pane at its answer sheet. */
+  answerOrchestrator(): void;
   /** A pane shows the Orchestrator, so it keeps watching after the call. */
   showingOrchestrator(): boolean;
   /** Opens Settings at the card that fixes a missing Gemini key. */
@@ -83,8 +85,12 @@ export function createVoiceCall(host: CallHost) {
   let heardAt = 0;
   let ownerAt = 0;
   let noMic = false;
-  /** Gemini is reading out a reply the card already shows: its words don't repeat it in the transcript. */
-  let relaying = false;
+  /** Gemini is reading out a reply or question the dock already shows: its words don't repeat it in the transcript. */
+  let relaying: 'reply' | 'question' | undefined;
+  /** A reply or question is on its way to Gemini (since when): its reading starts once the transport hands it over. */
+  let relayDue: { what: 'reply' | 'question'; at: number } | undefined;
+  /** The transcript follows new lines unless the owner scrolled up to read. */
+  let pinned = true;
   let raf = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
@@ -133,10 +139,11 @@ export function createVoiceCall(host: CallHost) {
     h('span.voice-needs-eyebrow', {}, 'Needs your answer'),
     needsQuestion,
     needsOptions,
-    h('button.btn.sm.accent.voice-needs-open', { type: 'button', onclick: toPane }, 'Answer it'),
+    h('button.btn.sm.accent.voice-needs-open', { type: 'button', onclick: () => void (fold(false), host.answerOrchestrator()) }, 'Answer it'),
   );
   // The log is read on demand: replies and notes are announced once, through the status region.
   const transcript = h('div.voice-transcript', { role: 'log', 'aria-live': 'off', 'aria-label': 'Call transcript' });
+  transcript.addEventListener('scroll', () => void (pinned = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 24), { passive: true });
   const input = h('input.input.voice-input', { type: 'text', placeholder: 'Type to the Orchestrator…', 'aria-label': 'Type a message to the Orchestrator', maxlength: '4000', enterkeyhint: 'send' }) as HTMLInputElement;
   const typeForm = h(
     'form.voice-type',
@@ -145,8 +152,11 @@ export function createVoiceCall(host: CallHost) {
         e.preventDefault();
         const text = input.value.trim();
         if (!text || !relay) return;
+        // The Orchestrator takes nothing else until its question is answered: keep the text and point at the question.
+        if (waitingOnOwner())
+          return void (needs.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 240 }), announce('Answer the question above first.'));
         // The owner's words show at once, sent or not; Gemini's sentence in progress carries on.
-        void ((ownerAt = Date.now()), (input.value = ''), (relaying = false), delete open.you);
+        void ((ownerAt = Date.now()), (input.value = ''), delete open.you, (pinned = true));
         addLine('you', text, 'You · typed').el.dataset.tone = 'sent';
         void relay.typed(text);
       },
@@ -197,6 +207,14 @@ export function createVoiceCall(host: CallHost) {
     };
     void (head.addEventListener('pointermove', move), head.addEventListener('pointerup', up), head.addEventListener('pointercancel', up));
   });
+  // Phones: swipe the sheet down by its grabber or header to fold it.
+  dock.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement;
+    if (!phone() || !expanded || !t.closest('.voice-head, .voice-grabber') || t.closest('button')) return;
+    const y = e.clientY;
+    t.setPointerCapture(e.pointerId);
+    t.addEventListener('pointerup', (u) => void (u.clientY - y > 48 && fold(false)), { once: true });
+  });
   head.addEventListener('dblclick', (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
     void (remember(DOCK_KEY, ''), unplace());
@@ -210,7 +228,9 @@ export function createVoiceCall(host: CallHost) {
     void ((expanded = show), paint(), clamp());
     (expanded ? dock : foldBtn).focus({ preventScroll: true });
   }
-  const follow = () => (transcript.scrollTop = transcript.scrollHeight);
+  const follow = () => void (pinned && (transcript.scrollTop = transcript.scrollHeight));
+  // A card appearing below shrinks the transcript: keep its newest line in view.
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(follow).observe(transcript);
   function addLine(who: Who, text: string, label?: string) {
     const labels: Record<Who, string> = { you: 'You', gemini: 'Gemini', note: 'Call', reply: 'Orchestrator' };
     const el = h(`div.voice-line.${who}`, {}, h('span.voice-who', {}, label ?? labels[who]), h('span.voice-text', {}, text));
@@ -244,7 +264,7 @@ export function createVoiceCall(host: CallHost) {
     const toggle = () => el.setAttribute('aria-expanded', String(!el.classList.toggle('folded')));
     void (el.addEventListener('click', toggle), el.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())));
     current = el;
-    void ((heroLabel.textContent = `Orchestrator · ${label}`), (heroText.textContent = plain(text)), (hero.hidden = false), showMore(false));
+    void ((heroLabel.textContent = label), (heroText.textContent = plain(text)), (hero.hidden = false), showMore(false));
     announce(`${update ? 'Update' : 'Reply'} from the Orchestrator: ${plain(text).slice(0, 280)}`);
     paintEmpty();
   }
@@ -265,7 +285,8 @@ export function createVoiceCall(host: CallHost) {
     if (e.kind === 'sent') {
       if (!e.typed) note(e.text, 'sent');
     } else if (e.kind === 'refused') note(e.text, 'warn');
-    else if (e.kind === 'replied') void (setHero(e.text, e.update), closeTurn(), (relaying = true));
+    else if (e.kind === 'replied') void (setHero(e.text, e.update), closeTurn(), (relayDue = { what: 'reply', at: Date.now() }));
+    else if (e.kind === 'asking') relayDue = { what: 'question', at: Date.now() };
     else if (e.kind === 'stopped') note('Stopped the Orchestrator’s turn.', 'warn');
     else if (e.kind === 'working') workingSince = Date.now();
     paint();
@@ -350,18 +371,22 @@ export function createVoiceCall(host: CallHost) {
     const busy = !!relay?.working || asked;
     work.hidden = !busy && !team.length;
     if (work.hidden) return;
-    workLabel.textContent = busy
-      ? asked
-        ? 'Working on your request'
-        : 'Working on an update'
-      : `${names(team.slice(0, 3).map((m) => m.name))}${team.length > 3 ? ` and ${team.length - 3} more` : ''} ${team.length === 1 ? 'is' : 'are'} still working`;
+    const paused = waitingOnOwner();
+    work.classList.toggle('paused', paused);
+    workLabel.textContent = paused
+      ? 'Paused until you answer'
+      : busy
+        ? asked
+          ? 'Working on your request'
+          : 'Working on an update'
+        : `${names(team.slice(0, 3).map((m) => m.name))}${team.length > 3 ? ` and ${team.length - 3} more` : ''} ${team.length === 1 ? 'is' : 'are'} still working`;
     workTime.textContent = busy && workingSince ? lasted(Date.now() - workingSince) : '';
     const key = team.map((m) => `${m.id}${m.activity}${m.title}`).join('|');
     if (teamList.dataset.key === key) return;
     teamList.dataset.key = key;
     teamList.replaceChildren(
       ...team.slice(0, 4).map((m) => {
-        const doing = activityWords(m.activity) ?? m.title;
+        const doing = activityWords(m.activity) ?? (m.status === 'starting' ? 'Starting' : undefined);
         return h('li', {}, h('b', {}, m.name), h('span.voice-team-floor', {}, ` · ${m.floorName}`), doing ? h('span.voice-team-doing', {}, ` — ${doing}`) : null);
       }),
       ...(team.length > 4 ? [h('li.voice-team-more', {}, `and ${team.length - 4} more`)] : []),
@@ -372,11 +397,16 @@ export function createVoiceCall(host: CallHost) {
     dock.dataset.phase = p;
     dock.classList.toggle('folded', !expanded);
     const muted = !!mic?.muted;
-    void (dock.classList.toggle('muted', muted), dock.classList.toggle('no-mic', noMic), dock.classList.toggle('relaying', relaying && p === 'speaking'));
+    const reading = p === 'speaking' ? relaying : undefined;
+    void (dock.classList.toggle('muted', muted), dock.classList.toggle('no-mic', noMic), dock.classList.toggle('relaying', !!reading));
     const quiet = p === 'listening' || p === 'hearing';
-    phaseEl.textContent = noMic && quiet ? 'Mic off · type to talk' : muted && quiet ? 'Muted' : PHASE_WORDS[p];
+    phaseEl.textContent = noMic && quiet ? 'Mic off · type to talk' : muted && quiet ? 'Muted' : reading ? `Reading the ${reading}` : PHASE_WORDS[p];
+    const ask = waitingOnOwner();
+    input.placeholder = ask ? 'Answer the question above first' : 'Type to the Orchestrator…';
+    dock.classList.toggle('asking', ask);
     timeEl.textContent = startedAt ? clock(Date.now() - startedAt) : '';
-    const orbGlyph = (noMic || muted) && quiet ? 'micOff' : 'phone';
+    // Muted shows on the mute button; the orb says mic-off only when there is no mic at all.
+    const orbGlyph = noMic && quiet ? 'micOff' : 'phone';
     if (orbIcon.dataset.glyph !== orbGlyph) void (orbIcon.replaceChildren(icon(orbGlyph, 14)), (orbIcon.dataset.glyph = orbGlyph));
     for (const b of [muteBtn, miniMute]) {
       void (b.replaceChildren(icon(muted ? 'micOff' : 'mic', b === muteBtn ? 18 : 14)), b.setAttribute('aria-pressed', String(muted)), b.setAttribute('aria-label', muted ? 'Unmute' : 'Mute'), (b.title = muted ? 'Unmute (M)' : 'Mute (M)'));
@@ -399,7 +429,7 @@ export function createVoiceCall(host: CallHost) {
     tabs?.postMessage({ t: 'call', from: tabId });
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     void ((lines = []), (current = undefined), closeTurn(), transcript.replaceChildren(), (hero.hidden = true), (heroText.textContent = ''), (phase = 'connecting'), (shown = { phase: 'connecting', at: 0 }));
-    void ((startedAt = 0), (workingSince = 0), (ownerAt = 0), (voiceAt = 0), (noMic = false), (relaying = false), (expanded = true));
+    void ((startedAt = 0), (workingSince = 0), (ownerAt = 0), (voiceAt = 0), (noMic = false), (relaying = relayDue = undefined), (pinned = true), (expanded = true));
     void ((dock.hidden = false), restorePlace(), paintEmpty(), paint(), dock.focus({ preventScroll: true }));
     raf = requestAnimationFrame(frame);
     tick = setInterval(paint, 1000);
@@ -412,12 +442,16 @@ export function createVoiceCall(host: CallHost) {
         void ((startedAt = Date.now()), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), watch(), listeners.forEach((fn) => fn()));
       },
       audio: (pcm) => speaker?.play(pcm),
-      heard: (text) => void ((heardAt = ownerAt = Date.now()), (relaying = false), stream('you', text)),
-      // While Gemini reads out a reply the card shows, its words would only repeat it.
-      said: (text) => void (relaying || stream('gemini', text)),
-      turnEnded: () => closeTurn(),
+      heard: (text) => void ((heardAt = ownerAt = Date.now()), (pinned = true), stream('you', text)),
+      // While Gemini reads out a reply or question the dock shows, its words would only repeat it: the whole turn
+      // that starts once the transport hands it over.
+      said: (text) => {
+        if (relayDue && live.handedAt >= relayDue.at) void ((relaying = relayDue.what), (relayDue = undefined), paint());
+        if (!relaying) stream('gemini', text);
+      },
+      turnEnded: () => void (closeTurn(), relaying && ((relaying = undefined), paint())),
       interrupted: () => speaker?.interrupt(),
-      toolCall: (calls) => void ((relaying = false), relay?.toolCall(calls)),
+      toolCall: (calls) => relay?.toolCall(calls),
       toolCancelled: (ids) => relay?.cancelled(ids),
       reconnecting: () => void ((phase = 'reconnecting'), announce('Reconnecting the call…'), paint()),
       ended: (error) => stop(error ?? 'The call ended.', true),
@@ -451,7 +485,7 @@ export function createVoiceCall(host: CallHost) {
       const now = Date.now();
       if (lvl > VOICE_LEVEL) {
         loudFrom ||= now;
-        if (now - loudFrom >= VOICE_ONSET_MS) void ((voiceAt = now), (relaying = false));
+        if (now - loudFrom >= VOICE_ONSET_MS) voiceAt = now;
       } else loudFrom = 0;
       call?.sendAudio(pcm);
     });

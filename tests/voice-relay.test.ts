@@ -2,7 +2,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
-import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
+import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, activityWords, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 const entry = (seq: number, role: ThreadEntry['role'], text: string, kind: ThreadEntry['kind'] = 'text'): ThreadEntry => ({ id: `e${seq}`, seq, role, kind, text });
 const turnEnd = (seq: number): ThreadEntry => ({ id: `turn:t${seq}:completed`, seq, role: 'system', kind: 'notice', text: 'Turn ended · completed' });
@@ -216,6 +216,8 @@ test('status reports activity only while it is current, in words', () => {
   const at = (status: WorkerStatus) => orchestratorStatus({ orchestrator: { ...base, agent: { worker: { id: ORCHESTRATOR_ID, status, activity: 'droid-office__team_hire' } as WorkerInfo, team: [] } }, bots: [] });
   assert.equal(at('working').doing, 'Hiring a worker');
   assert.equal(at('done').doing, undefined);
+  assert.equal(activityWords("Execute: ls -p | grep -v '/$' ; echo '---ALL---'"), 'Running a command');
+  assert.equal(activityWords('Setting up its worktree'), 'Setting up its worktree');
 });
 test('a turn that ends on a question tells Gemini the question, while the dock shows only the reply', async () => {
   const r = rig('idle');
@@ -485,4 +487,16 @@ test('stop ends the running turn’s requests, and one queued behind it still ge
   await r.set('working');
   await r.set('done', [entry(1, 'user', 'Count the docs'), cancelled(2), entry(3, 'user', 'Then list the floors'), entry(4, 'assistant', 'Two floors.'), turnEnd(5)]);
   assert.deepEqual(r.responses.at(-1), { id: 'b', name: VOICE_TOOLS.ask, response: { result: 'Two floors.', scheduling: 'INTERRUPT' } });
+});
+test('a turn that only asks a question tells the dock Gemini is reading it, not a reply', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Clean up dist' } }]);
+  await r.set('working');
+  const ask: WorkerInfo['ask'] = { kind: 'permission', tool: 'Execute', command: 'rm -rf dist' };
+  await r.set('needs_input', [entry(1, 'user', 'Clean up dist'), entry(2, 'assistant', 'rm -rf dist', 'tool')], { ask });
+  assert.deepEqual(
+    r.events.filter((e) => e.kind === 'asking' || e.kind === 'replied').map((e) => e.kind),
+    ['asking'],
+  );
+  assert.match(String(r.responses.find((x) => x.id === 'a')?.response.result), /wants permission to use Execute/);
 });

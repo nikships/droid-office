@@ -77,7 +77,9 @@ const TOOL_WORDS: Record<string, string> = {
 export function activityWords(activity: string | undefined): string | undefined {
   const a = activity?.trim();
   if (!a) return undefined;
-  const bare = a.replace(/^[\w-]+__/, '');
+  // A tool's activity reads "Execute: ls -p …": its name says what it is doing.
+  const tool = /^([\w-]+):\s/.exec(a)?.[1];
+  const bare = (tool ?? a).replace(/^[\w-]+__/, '');
   if (TOOL_WORDS[bare]) return TOOL_WORDS[bare];
   return /^[\w-]+$/.test(bare) ? bare.replace(/[_-]+/g, ' ') : a;
 }
@@ -128,7 +130,7 @@ export type VoiceRelayHost = {
   event?(e: VoiceRelayEvent): void;
   now?(): number;
 };
-export type VoiceRelayEvent = { kind: 'sent'; text: string; typed?: boolean } | { kind: 'refused'; text: string } | { kind: 'working' } | { kind: 'replied'; text: string; update: boolean } | { kind: 'stopped' };
+export type VoiceRelayEvent = { kind: 'sent'; text: string; typed?: boolean } | { kind: 'refused'; text: string } | { kind: 'working' } | { kind: 'replied'; text: string; update: boolean } | { kind: 'asking' } | { kind: 'stopped' };
 /** A request the Orchestrator hasn't answered. `id` is Gemini's call id, absent when the owner typed it. `since` is the newest Thread entry when it was sent. */
 type Pending = { id?: string; name?: string; text: string; since: number; at: number };
 /** How long a request may wait while the Orchestrator rests without taking it. */
@@ -397,8 +399,9 @@ export class VoiceRelay {
           const all = segments(entries, this.after, resting);
           const open = all.findIndex((s) => !s.complete);
           done = open < 0 ? all : all.slice(0, open);
-          // A request the Thread shows, with no reply yet, waits a moment for the transcript to catch up (a stopped turn writes none).
-          if (done.some((s) => s.cancelled || orchestratorReply(s.entries)) || !this.pending.some((p) => all.some((s) => s.owner && carries(s.owner, p)))) break;
+          // A request the Thread shows, with no reply yet, waits a moment for the transcript to catch up (a stopped turn
+          // writes none, and a question waiting on the owner is already known).
+          if (done.some((s) => s.cancelled || orchestratorReply(s.entries)) || this.host.mission()?.orchestrator.agent?.worker?.status === 'needs_input' || !this.pending.some((p) => all.some((s) => s.owner && carries(s.owner, p)))) break;
         }
         if (this.closed) return;
         const last = done.at(-1)?.entries.at(-1) ?? done.at(-1)?.owner;
@@ -433,6 +436,7 @@ export class VoiceRelay {
     // A reply to a typed request answers the owner too, though Gemini hears it as an update. A question
     // alone shows in the dock's needs-you bar, not as a reply.
     if (reply || !waiting) this.host.event?.({ kind: 'replied', text: shown, update: !took.length });
+    else if (fresh) this.host.event?.({ kind: 'asking' });
     if (!newest) return text ? this.update(text) : undefined;
     this.handedAt = this.now();
     this.host.respond([

@@ -5,9 +5,10 @@
 .voice-dock:focus-visible { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); }
 .voice-dock.placed { right: auto; bottom: auto; max-height: min(560px, calc(100vh - var(--space-4))); }
 @keyframes voice-in { from { opacity: 0; transform: translateY(12px) scale(.98); } }
-/* Phase colors: green while it listens, orange while Gemini speaks or the Orchestrator waits on you, blue while it works. */
+/* Phase colors: green while it listens, the text color while Gemini speaks, blue while it works. The accent means only "you're needed". */
 .voice-dock[data-phase='hearing'] { --voice-tint: color-mix(in srgb, var(--success) 70%, white); }
-.voice-dock:is([data-phase='speaking'], [data-phase='waiting']) { --voice-tint: var(--accent); }
+.voice-dock[data-phase='speaking'] { --voice-tint: color-mix(in srgb, var(--text) 85%, transparent); }
+.voice-dock[data-phase='waiting'] { --voice-tint: var(--accent); }
 .voice-dock[data-phase='working'] { --voice-tint: var(--info); }
 .voice-dock:is([data-phase='connecting'], [data-phase='reconnecting']) { --voice-tint: var(--warning); }
 .voice-dock:is(.muted, .no-mic):is([data-phase='listening'], [data-phase='hearing']) { --voice-tint: var(--warning); }
@@ -32,6 +33,13 @@
 /* Body: what needs the owner, what's being worked on, the transcript, the latest reply, then the type box. */
 .voice-body { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
 .voice-body > :not(.voice-transcript), .voice-transcript > * { flex: none; }
+/* Cards give way before the type box does: the reply and the question shrink and scroll inside themselves. */
+.voice-body > .voice-hero { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.voice-body > .voice-needs { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.voice-hero[data-open='true'] .voice-hero-text { max-height: none; flex: 1 1 auto; min-height: 0; padding-bottom: var(--space-3); mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-5)), transparent); }
+/* An expanded reply takes the transcript's room; Show less brings it back. */
+.voice-dock:not(.asking):has(.voice-hero[data-open='true']) .voice-transcript { display: none; }
+.voice-dock:not(.asking):has(.voice-hero[data-open='true']) .voice-hero { margin-top: var(--space-3); }
 .voice-needs[hidden], .voice-work[hidden], .voice-hero[hidden], .voice-empty[hidden], .voice-needs-options[hidden] { display: none; }
 /* Needs-you is the loudest element: the companion's accent card, like a question in a pane. */
 .voice-needs { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); margin: var(--space-3) var(--space-3) 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 11%, transparent), color-mix(in srgb, var(--accent) 3%, transparent)); }
@@ -43,6 +51,8 @@
 .voice-work-head { display: flex; align-items: center; gap: var(--space-2); color: var(--text); }
 .voice-work-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice-work-time { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--info); }
+.voice-work.paused :is(.voice-spinner, .voice-work-time) { display: none; }
+.voice-work.paused .voice-work-head { color: var(--text-secondary); }
 .voice-spinner { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--info) 30%, transparent); border-top-color: var(--info); animation: voice-spin .9s linear infinite; }
 @keyframes voice-spin { to { transform: rotate(360deg); } }
 .voice-team { margin: 0; padding: 0 0 0 calc(12px + var(--space-2)); list-style: none; display: flex; flex-direction: column; gap: 2px; color: var(--text-secondary); }
@@ -51,18 +61,19 @@
 .voice-team b { font-weight: 500; color: var(--text); }
 .voice-team-floor, .voice-team-doing { color: var(--text-tertiary); }
 .voice-empty { margin: 0; padding: var(--space-4) var(--space-4) 0; color: var(--text-secondary); font-size: var(--text-small); line-height: var(--leading-small); }
-.voice-transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); overscroll-behavior: contain; mask-image: linear-gradient(to bottom, transparent 0, #000 var(--space-3)); }
+.voice-transcript { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); overscroll-behavior: contain; mask-image: linear-gradient(to bottom, transparent 0, #000 var(--space-3), #000 calc(100% - var(--space-3)), transparent 100%); }
 .voice-transcript:empty { padding: 0; }
-.voice-transcript:not(:empty) { min-height: 88px; }
-/* While a question waits on the owner, the last reply steps back to three lines. */
-.voice-dock:has(.voice-needs:not([hidden])) .voice-hero:not([data-open='true']) .voice-hero-text { -webkit-line-clamp: 3; line-clamp: 3; }
+.voice-transcript:not(:empty) { min-height: 0; }
+/* While a question waits on the owner, the last reply steps back to one quiet line. */
+.voice-dock:has(.voice-needs:not([hidden])) .voice-hero { gap: var(--space-1); padding-block: var(--space-2); }
+.voice-dock:has(.voice-needs:not([hidden])) .voice-hero .voice-hero-text { display: -webkit-box; max-height: none; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; font-size: var(--text-small); line-height: var(--leading-small); color: var(--text-secondary); }
+.voice-dock:has(.voice-needs:not([hidden])) :is(.voice-more, .voice-thread) { display: none; }
 .voice-line { display: flex; flex-direction: column; gap: 2px; line-height: var(--leading-body); }
 .voice-line.current { display: none; }
 .voice-who { font-family: var(--font-mono); font-size: var(--text-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-tertiary); }
 .voice-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .voice-line.you { align-items: flex-end; }
 .voice-line.you .voice-text { max-width: 88%; padding: var(--space-1) var(--space-3); border-radius: 12px 12px 4px 12px; background: var(--surface); border: 1px solid var(--border); text-align: left; }
-.voice-line.you[data-tone='sent'] .voice-who { color: var(--info); }
 .voice-line.gemini .voice-text { color: var(--text-secondary); font-size: var(--text-small); line-height: var(--leading-small); }
 .voice-line.note { flex-direction: row; align-items: baseline; gap: var(--space-2); padding-left: var(--space-2); border-left: 2px solid var(--border-strong); font-size: var(--text-small); line-height: var(--leading-small); color: var(--text-secondary); }
 .voice-line.note .voice-who { flex: none; }
@@ -71,9 +82,10 @@
 .voice-line.reply { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); font-size: var(--text-small); line-height: var(--leading-small); cursor: pointer; }
 .voice-line.reply.folded .voice-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* The latest reply: the main content, quiet in color, with an accent rule while Gemini reads it out. */
-.voice-hero { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 var(--space-3) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border-strong); box-shadow: inset 0 0 0 0 var(--accent); transition: box-shadow var(--duration) var(--ease); animation: voice-in 200ms var(--ease); }
+.voice-hero { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 var(--space-3) var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border-strong); position: relative; animation: voice-in 200ms var(--ease); }
+.voice-hero::before { content: ''; position: absolute; left: 0; top: var(--space-3); bottom: var(--space-3); width: 2px; border-radius: 0 2px 2px 0; background: var(--voice-tint); opacity: 0; transition: opacity var(--duration) var(--ease); }
 .themed .voice-hero { background: color-mix(in srgb, var(--th-pop) 60%, transparent); }
-.voice-dock.relaying .voice-hero { box-shadow: inset 2px 0 0 0 var(--accent); }
+.voice-dock.relaying .voice-hero::before { opacity: 1; }
 .voice-hero-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0 0; }
 .voice-hero-label { font-family: var(--font-mono); font-size: var(--text-label); text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
 .voice-hero-text { font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
@@ -104,13 +116,17 @@
 /* Phones: a bottom sheet with a grabber, folded to a pill above the bottom edge. */
 @media (max-width: 560px) {
   .voice-dock, .voice-dock.placed { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 62dvh; border-radius: 16px 16px 0 0; border-bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
-  .voice-grabber { display: block; flex: none; align-self: center; width: 36px; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--border-strong); }
+  .voice-grabber { display: block; flex: none; align-self: center; width: 36px; height: 4px; box-sizing: content-box; padding: 6px 24px 2px; border-radius: 2px; background: var(--border-strong); background-clip: content-box; touch-action: none; }
   .voice-head { cursor: default; min-height: 52px; }
   .voice-hero-text { -webkit-line-clamp: 4; line-clamp: 4; }
   .voice-input { font-size: 16px; }
-  .voice-dock.folded, .voice-dock.folded.placed { left: var(--space-2); right: var(--space-2); bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); border-radius: 999px; border-bottom: 1px solid var(--border-strong); padding-bottom: 0; }
+  .voice-dock.folded, .voice-dock.folded:not(.placed), .voice-dock.folded.placed { left: var(--space-2); right: var(--space-2); bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); border-radius: 999px; border-bottom: 1px solid var(--border-strong); padding-bottom: 0; }
   .voice-dock.folded .voice-grabber { display: none; }
   .voice-dock.folded .voice-titles b { display: block; }
+  /* The folded pill keeps clear of the pane's composer, and the pane's call button keeps the title readable. */
+  body:has(.voice-dock.folded:not([hidden])) .dash-workspace { margin-bottom: calc(52px + 2 * var(--space-2) + env(safe-area-inset-bottom)); }
+  .btn.dash-orc-call { width: var(--control-h-sm); min-width: var(--control-h-sm); padding: 0; justify-content: center; }
+  .dash-orc-call > span { display: none; }
 }
 @media (pointer: coarse) { .voice-dock :is(.voice-fold, .voice-send, .voice-thread, .voice-more, .voice-needs-open) { min-width: 44px; min-height: 44px; } .btn.icon.voice-round.sm { width: 44px; min-width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .voice-dock, .voice-hero, .voice-orb-ring, .voice-spinner { animation: none !important; transition: none !important; } }

@@ -187,6 +187,13 @@ const voiceCall = createVoiceCall({
   mission: () => store.missionControl,
   live: () => live(),
   openOrchestrator: () => openHere(ORCHESTRATOR_ID, true),
+  answerOrchestrator: () => {
+    openHere(ORCHESTRATOR_ID, true);
+    // The pane reads the question from its screen once it shows: try for a moment, else the pane's own card leads.
+    let tries = 0;
+    const tryOpen = () => void (panes[paneOf(workspace.ws, ORCHESTRATOR_ID)]?.answerQuestion() || (++tries < 10 && setTimeout(tryOpen, 100)));
+    requestAnimationFrame(tryOpen);
+  },
   showingOrchestrator: () => paneOf(workspace.ws, ORCHESTRATOR_ID) >= 0,
   geminiSettings: () => void showSettings('connections', 'Gemini API'),
 });
