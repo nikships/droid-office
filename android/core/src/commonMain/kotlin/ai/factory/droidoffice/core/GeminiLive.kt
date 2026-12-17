@@ -239,8 +239,6 @@ class LiveCall(
         val out = outbox
         outbox = emptyList()
         talkingSince = 0
-        // Status results are the office's own facts: only replies and updates carry words the owner didn't say.
-        if (out.any { it is Outgoing.Text || (it is Outgoing.Tool && it.responses.any { r -> r.name != Voice.STATUS }) }) handedAt = now()
         val sent = mutableListOf<String>()
         for (o in out) when (o) {
             is Outgoing.Text -> { socket.send(GeminiLive.text(o.text)); sent += o.text }
@@ -254,6 +252,8 @@ class LiveCall(
                 calls -= o.responses.map { it.id }.toSet()
             }
         }
+        // Only replies and updates carry others' words: status results, silent answers and the relay's own errors don't.
+        if (sent.isNotEmpty()) handedAt = now()
         unspoken = sent
     }
     /** 16 kHz mono PCM16. Safe from any thread. */

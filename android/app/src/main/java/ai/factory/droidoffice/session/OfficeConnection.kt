@@ -144,8 +144,6 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
         send(ClientMsg.detach(workerId))
     }
     fun feed(workerId: String): TermFeed? = feeds[workerId]
-    /** A screen on this phone has the worker attached. */
-    fun attached(workerId: String): Boolean = workerId in holds.value
     fun resnapshot(workerId: String) { if (workerId in attached) send(ClientMsg.attach(workerId)) }
     fun goFloor(floorId: String): Boolean { val sent = send(ClientMsg.floorGo(floorId)); if (sent) scope.launch { _data.value.officeId?.let { id -> store.update(id) { it.copy(lastFloor = floorId) } } }; return sent }
     fun reorderFloor(floorId: String, before: String?): Boolean = send(ClientMsg.floorReorder(floorId, before))
@@ -176,7 +174,11 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
         slash.value[key]?.let { (b, at, c) -> if (b == base && nowMs() - at < 60_000) return c }
         return api.slashCommands(base, auth, floorId = floorId)?.also { commands -> if (commands.isNotEmpty()) slash.update { it + (key to Triple(base, nowMs(), commands)) } }
     }
-    suspend fun liveSession(handle: String?): Result<LiveSession> { val (base, auth) = current ?: return Result.failure(LiveCallError("Connect to the office first.")); return api.liveSession(base, auth, handle) }
+    suspend fun liveSession(handle: String?, officeId: String? = null): Result<LiveSession> {
+        val endpoint = current ?: return Result.failure(LiveCallError("Connect to the office first."))
+        if (officeId != null && endpoint.forOffice(officeId, store.snapshot.value.active?.id) == null) return Result.failure(LiveCallError("The active office changed."))
+        return api.liveSession(endpoint.base, endpoint.auth, handle)
+    }
     suspend fun appRelease(): Result<String> { val (base, auth) = current ?: return Result.failure(IllegalStateException("Connect to your office to check for app updates.")); return api.appRelease(base, auth) }
     suspend fun hostUpdate(officeId: String, action: HostUpdateAction? = null, version: String? = null): Result<HostUpdateState> { val target = targetForOffice(officeId, "Open its host update view again.").getOrElse { return Result.failure(it) }; return api.hostUpdate(target.base, target.auth, action, version) }
     suspend fun factoryOverage(officeId: String, preference: String): Result<Unit> { val target = targetForOffice(officeId, "Open Subscriptions again.").getOrElse { return Result.failure(it) }; return api.factoryOverage(target.base, target.auth, preference) }

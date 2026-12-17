@@ -62,8 +62,6 @@ private fun nowMs() = Clock.System.now().toEpochMilliseconds()
  * `src/client/voice/call.ts` does. One per app; it outlives screens so the call survives navigation.
  */
 class VoiceCall(private val scope: CoroutineScope, private val connection: OfficeConnection, private val platform: VoicePlatform?) {
-    /** Watching the Orchestrator marks replies read. Keyed by its worker's creation, so a restart watches again. */
-    private data class Watching(val yes: Boolean, val of: Long)
     private val _state = MutableStateFlow(VoiceCallState())
     val state: StateFlow<VoiceCallState> = _state.asStateFlow()
     private val _notices = MutableSharedFlow<VoiceNotice>(extraBufferCapacity = 4)
@@ -74,6 +72,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private var speaker: VoiceSpeaker? = null
     private var mic: VoiceMic? = null
     private var jobs: Job? = null
+    /** The office this call started on: switching offices ends the call rather than routing prompts elsewhere. */
+    private var officeId: String? = null
     private var heardAt = Long.MIN_VALUE / 2
     /** When the mic last heard the owner talking, and since when it has been loud (audio thread). */
     @Volatile private var voiceAt = Long.MIN_VALUE / 2
@@ -81,10 +81,13 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private var micDecided = false
     /** When the owner last spoke or typed: Gemini may only send what they asked for since the last reply. */
     private var ownerAt = 0L
-    private var watching: Watching? = null
     /** A reply or question is on its way to Gemini (since when): its reading starts once the transport hands it over. */
     private var relayDue: Pair<VoiceReading, Long>? = null
-    private val waitingOnOwner: Boolean get() = connection.data.value.mission?.orchestrator?.agent?.worker?.state == WorkerStatus.NeedsInput
+    private fun sameOffice(): Boolean {
+        val id = officeId ?: return false
+        return connection.link.value.officeId == id && connection.data.value.officeId == id
+    }
+    private val waitingOnOwner: Boolean get() = sameOffice() && connection.data.value.mission?.orchestrator?.agent?.worker?.state == WorkerStatus.NeedsInput
     private fun update(f: (VoiceCallState) -> VoiceCallState) = _state.update(f)
     private fun transcript(f: (VoiceTranscript) -> VoiceTranscript) = update { it.copy(transcript = f(it.transcript)) }
     private fun announce(text: String) = update { it.copy(said = VoiceSaid((it.said?.id ?: 0) + 1, text)) }
@@ -106,6 +109,7 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         val t = text.trim()
         val r = relay ?: return false
         if (t.isEmpty()) return false
+        if (!sameOffice()) { stop(officeEndedReason()); return false }
         // The Orchestrator takes nothing else until its question is answered: keep the text and point at the question.
         if (waitingOnOwner) { update { it.copy(nudge = it.nudge + 1) }; announce("Answer the question above first."); return false }
         ownerAt = nowMs()
@@ -113,19 +117,33 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         r.typed(t)
         return true
     }
+    private fun officeEndedReason(
+        linkOffice: String? = connection.link.value.officeId,
+        dataOffice: String? = connection.data.value.officeId,
+    ): String = if (linkOffice == null || dataOffice == null) "Call ended because this office was removed." else "Call ended because you switched offices."
     private val host = object : VoiceRelayHost {
         // Typed text keeps the office's guard against typing into an open dialog, without the speech hint.
-        override suspend fun prompt(text: String, typed: Boolean): String? { val id = Uuid.random().toString(); return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorPrompt(text, voice = true, typed = typed, requestId = id))) }
-        override suspend fun interrupt(): String? { val id = Uuid.random().toString(); return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorInterrupt(id))) }
+        override suspend fun prompt(text: String, typed: Boolean): String? {
+            if (!sameOffice()) return "Switched offices."
+            val id = Uuid.random().toString()
+            return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorPrompt(text, voice = true, typed = typed, requestId = id)))
+        }
+        override suspend fun interrupt(): String? {
+            if (!sameOffice()) return "Switched offices."
+            val id = Uuid.random().toString()
+            return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorInterrupt(id)))
+        }
         override suspend fun readThread(): List<ThreadEntry> = coroutineScope {
+            if (!sameOffice()) error("Switched offices.")
             val request = "voice-${Uuid.random()}"
             val reply = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { connection.threads.filterIsInstance<ServerMsg.ThreadSnapshot>().first { it.workerId == ORCHESTRATOR_ID && it.request == request } } }
-            if (!connection.send(ClientMsg.threadRead(ORCHESTRATOR_ID, request))) { reply.cancel(); error("Disconnected from the office.") }
+            if (!sameOffice() || !connection.send(ClientMsg.threadRead(ORCHESTRATOR_ID, request))) { reply.cancel(); error("Disconnected from the office.") }
             val page = reply.await()
+            if (!sameOffice()) error("Switched offices.")
             page.error?.let { error(it) }
             page.entries
         }
-        override fun mission() = connection.data.value.mission
+        override fun mission() = if (sameOffice()) connection.data.value.mission else null
         override fun respond(responses: List<VoiceToolResponse>) { call?.respond(responses) }
         override fun update(text: String) { call?.sendText(text) }
         override fun ownerInputAt() = ownerAt
@@ -153,18 +171,21 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     fun start() {
         val platform = platform ?: return
         if (call != null) return expand(true)
-        if (!connection.connected) { _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
+        val startedOffice = connection.link.value.officeId ?: connection.data.value.officeId
+        if (!connection.connected || startedOffice == null) { _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
         val o = connection.data.value.mission?.orchestrator
         if (o != null && !o.settings.on) { _notices.tryEmit(VoiceNotice("The Orchestrator is off. Turn it on in Settings → Orchestrator to call it.", true)); return }
         heardAt = Long.MIN_VALUE / 2; voiceAt = Long.MIN_VALUE / 2; loudFrom = 0
         ownerAt = 0
         relayDue = null
         micDecided = false
+        officeId = startedOffice
         _state.value = VoiceCallState(active = true)
         connection.hold(HOLD)
         speaker = platform.openSpeaker()
-        val live = LiveCall(scope, { handle -> connection.liveSession(handle).getOrThrow() }, platform.sockets, object : LiveEvents {
+        val live = LiveCall(scope, { handle -> connection.liveSession(handle, startedOffice).getOrThrow() }, platform.sockets, object : LiveEvents {
             override fun ready(resumed: Boolean) {
+                if (!sameOffice()) return stop(officeEndedReason())
                 relay?.reconnected()
                 update { it.copy(link = VoiceLink.Live, startedAt = if (resumed) it.startedAt else nowMs()) }
                 if (resumed) return note("Reconnected. The conversation carries on.")
@@ -172,7 +193,6 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
                 speaker?.chime()
                 announce("Call connected. Say what you want done.")
                 relay?.started()
-                watch()
                 update { it.copy(askMic = true) }
             }
             override fun audio(pcm: ByteArray) { speaker?.play(pcm) }
@@ -204,12 +224,20 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         jobs = job
         val calling = CoroutineScope(scope.coroutineContext + job)
         platform.begin()
-        calling.launch { connection.data.map { it.mission }.distinctUntilChanged().collect { relay?.missionChanged(); watch() } }
-        // A dropped connection loses the attachment: watch again once it is back.
-        calling.launch { connection.link.map { it.phase == Phase.Connected }.distinctUntilChanged().collect { watching = null; if (it && _state.value.startedAt != 0L) { watch(); tellOffice(true) } } }
+        calling.launch {
+            combine(connection.link.map { it.officeId }, connection.data.map { it.officeId }) { linkOffice, dataOffice -> linkOffice to dataOffice }
+                .distinctUntilChanged()
+                .collect { (linkOffice, dataOffice) ->
+                    if (linkOffice != startedOffice || dataOffice != startedOffice) stop(officeEndedReason(linkOffice, dataOffice))
+                }
+        }
+        calling.launch { connection.data.map { it.mission }.distinctUntilChanged().collect { if (sameOffice()) relay?.missionChanged() } }
+        // A dropped connection clears the server's call flag: tell the office again once it is back.
+        calling.launch { connection.link.map { it.phase == Phase.Connected && it.officeId == startedOffice }.distinctUntilChanged().collect { if (it && _state.value.startedAt != 0L && sameOffice()) tellOffice(true) } }
         calling.launch {
             try { live.start() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (call !== live) return@launch
+                if (!sameOffice()) return@launch stop(officeEndedReason())
                 val noKey = e is LiveCallError && e.noKey
                 stop(if (noKey) "Calls need a Gemini API key. Add one in the office under Settings → Connections → Gemini API." else e.message ?: "The call couldn’t start.", failed = true)
             }
@@ -240,35 +268,17 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         if (now - loudFrom < VoicePhase.VOICE_ONSET_MS) return
         voiceAt = now
     }
-    /** While a call runs, the phone watches the Orchestrator, so a reply spoken on the call counts as read. */
-    private fun watch() {
-        val w = connection.data.value.mission?.orchestrator?.agent?.worker
-        // Before its first prompt the Orchestrator is a placeholder with no session to attach to.
-        if (call == null || !connection.connected || w?.sessionId == null || watching?.of == w.createdAt) return
-        val of = w.createdAt
-        watching = Watching(false, of)
-        scope.launch {
-            val id = Uuid.random().toString()
-            val r = connection.actionConfirmed(id, ClientMsg.watch(ORCHESTRATOR_ID, id))
-            if (watching?.of == of) watching = if (r?.ok == true && call != null) Watching(true, of) else null
-        }
-    }
-    /** Tells the office a call is live, so the Orchestrator asks its questions in its replies, where Gemini can read them. */
-    private fun tellOffice(on: Boolean) { connection.send(ClientMsg.orchestratorVoice(on)) }
-    private fun unwatch() {
-        if (watching?.yes == true && connection.connected && !connection.attached(ORCHESTRATOR_ID)) connection.send(ClientMsg.detach(ORCHESTRATOR_ID))
-        watching = null
-    }
+    /** Tells the office a call is live, so the Orchestrator asks its questions in its replies and counts them as read. */
+    private fun tellOffice(on: Boolean) { if (sameOffice()) connection.send(ClientMsg.orchestratorVoice(on)) }
     /** Hangs up. The Orchestrator keeps working on anything it was asked. */
     fun end() = stop(null)
     private fun stop(why: String?, failed: Boolean = false) {
         if (call == null) return
         val wasLive = _state.value.startedAt != 0L
-        if (connection.connected) tellOffice(false)
-        unwatch()
+        if (wasLive && connection.connected) tellOffice(false)
         jobs?.cancel()
         relay?.close(); call?.close(); mic?.close(); speaker?.close()
-        call = null; mic = null; speaker = null; relay = null; jobs = null
+        call = null; mic = null; speaker = null; relay = null; jobs = null; officeId = null
         platform?.end()
         connection.release(HOLD)
         _state.value = VoiceCallState()
