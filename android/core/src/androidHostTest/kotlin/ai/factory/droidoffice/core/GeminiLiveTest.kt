@@ -220,7 +220,7 @@ class GeminiLiveTest {
         relay = VoiceRelay(object : VoiceRelayHost {
             override suspend fun prompt(text: String, typed: Boolean): String? { prompts += text; return null }
             override suspend fun interrupt(): String? = null
-            override suspend fun readThread(): List<ThreadEntry> = emptyList()
+            override suspend fun readThread(after: Long?): List<ThreadEntry> = emptyList()
             override fun mission() = MissionControlState(OrchestratorState(OrchestratorSettings(on = true), agent = MissionAgent(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, status = WorkerStatus.Done.wire, createdAt = 1))))
             override fun respond(responses: List<VoiceToolResponse>) { call.respond(responses) }
             override fun update(text: String) { call.sendText(text) }

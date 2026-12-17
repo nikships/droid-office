@@ -215,4 +215,124 @@ class VoiceCallTest {
             job.cancelAndJoin()
         }
     }
+    private fun snapshotJson(request: String, sessionId: String, hasMore: Boolean, before: Long?, entriesJson: String) =
+        """{"t":"thread.snapshot","workerId":"orchestrator","request":"$request","sessionId":"$sessionId","hasMore":$hasMore${if (before != null) ""","before":$before""" else ""},"entries":[$entriesJson]}"""
+    private fun workerStatusJson(status: String, sessionId: String = "s1") =
+        """{"t":"worker.update","worker":{"id":"orchestrator","name":"Orchestrator","status":"$status","createdAt":10,"sessionId":"$sessionId"}}"""
+    @Test fun settlingALongTurnPagesBackToAfterInOrderAndMatchesTheOwnersRequest() = runBlocking {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(coroutineContext + job)
+        val officeA = FakeOffice("office-a", "https://office-a.example")
+        val (store, connection, platform) = createEnv(scope, job, listOf(officeA))
+        val voice = VoiceCall(scope, connection, platform)
+        try {
+            withTimeout(5_000) {
+                store.save(PairedOffice(officeA.id, "Office A", bases = listOf(officeA.base)), "tok-a")
+                store.snapshot.first { it.activeId == officeA.id }
+                connection.hold("test")
+                val ws = officeA.sockets.receive()
+                ws.text(welcomeJson())
+                connection.link.first { it.phase == Phase.Connected && it.officeId == officeA.id }
+                voice.start()
+                val live = platform.opened.receive()
+                live.listener.opened()
+                live.listener.text("""{"setupComplete":{}}""")
+                // Initial watermark reads only the latest page (hasMore=true must not page back).
+                val markRead = officeA.nextMessage(skipThreadRead = false).let { first ->
+                    if (first.getValue("t").jsonPrimitive.content == "thread.read") first else officeA.nextMessage(skipThreadRead = false)
+                }
+                assertEquals("thread.read", markRead.getValue("t").jsonPrimitive.content)
+                assertNull("baseline mark asks for latest page only", markRead["before"])
+                ws.text(snapshotJson(markRead.getValue("request").jsonPrimitive.content, "s1", hasMore = true, before = null, entriesJson = """{"id":"40","seq":40,"role":"assistant","kind":"text","text":"Previous reply."}"""))
+                voice.state.first { it.active && it.link == VoiceLink.Live }
+                officeA.drainSent()
+                assertTrue(voice.send("Count the files"))
+                val promptMsg = officeA.nextMessage()
+                assertEquals("orchestrator.prompt", promptMsg.getValue("t").jsonPrimitive.content)
+                ws.text("""{"t":"action.result","ok":true,"requestId":${promptMsg.getValue("requestId")}}""")
+                ws.text(workerStatusJson("working"))
+                connection.data.first { it.orchestrator?.state == WorkerStatus.Working }
+                ws.text(workerStatusJson("done"))
+                // Settle asks for the latest page first, then pages back with before=43 to reach after=40.
+                val settleLatest = officeA.nextMessage(skipThreadRead = false)
+                assertEquals("thread.read", settleLatest.getValue("t").jsonPrimitive.content)
+                assertNull(settleLatest["before"])
+                ws.text(snapshotJson(settleLatest.getValue("request").jsonPrimitive.content, "s1", hasMore = true, before = null, entriesJson = """{"id":"43","seq":43,"role":"assistant","kind":"text","text":"41 files."}"""))
+                val settleOlder = officeA.nextMessage(skipThreadRead = false)
+                assertEquals("thread.read", settleOlder.getValue("t").jsonPrimitive.content)
+                assertEquals(43L, settleOlder.getValue("before").jsonPrimitive.long)
+                ws.text(snapshotJson(
+                    settleOlder.getValue("request").jsonPrimitive.content, "s1", hasMore = true, before = 43L,
+                    entriesJson = """{"id":"41","seq":41,"role":"user","kind":"text","text":"Count the files"},{"id":"42","seq":42,"role":"assistant","kind":"thinking","text":"Checking."}""",
+                ))
+                val state = voice.state.first { it.transcript.hero?.text == "41 files." }
+                assertFalse("owner message on older page claims the answer as a Reply, not an Update", state.transcript.hero!!.update)
+                assertEquals(0, voice.waiting)
+                assertEquals("stops paging once oldest seq reaches after + 1", emptyList<JsonObject>(), officeA.drainSent())
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+    @Test fun pagingAbortsAndRetriesWhenSessionChangesOrPageStalls() = runBlocking {
+        val job = SupervisorJob()
+        val scope = CoroutineScope(coroutineContext + job)
+        val officeA = FakeOffice("office-a", "https://office-a.example")
+        val (store, connection, platform) = createEnv(scope, job, listOf(officeA))
+        val voice = VoiceCall(scope, connection, platform)
+        try {
+            withTimeout(10_000) {
+                store.save(PairedOffice(officeA.id, "Office A", bases = listOf(officeA.base)), "tok-a")
+                store.snapshot.first { it.activeId == officeA.id }
+                connection.hold("test")
+                val ws = officeA.sockets.receive()
+                ws.text(welcomeJson())
+                connection.link.first { it.phase == Phase.Connected && it.officeId == officeA.id }
+                voice.start()
+                val live = platform.opened.receive()
+                live.listener.opened()
+                live.listener.text("""{"setupComplete":{}}""")
+                val markRead = officeA.nextMessage(skipThreadRead = false).let { first ->
+                    if (first.getValue("t").jsonPrimitive.content == "thread.read") first else officeA.nextMessage(skipThreadRead = false)
+                }
+                ws.text(snapshotJson(markRead.getValue("request").jsonPrimitive.content, "s1", hasMore = false, before = null, entriesJson = """{"id":"40","seq":40,"role":"assistant","kind":"text","text":"Old."}"""))
+                voice.state.first { it.active && it.link == VoiceLink.Live }
+                officeA.drainSent()
+                assertTrue(voice.send("Check status"))
+                val promptMsg = officeA.nextMessage()
+                ws.text("""{"t":"action.result","ok":true,"requestId":${promptMsg.getValue("requestId")}}""")
+                ws.text(workerStatusJson("working"))
+                connection.data.first { it.orchestrator?.state == WorkerStatus.Working }
+                ws.text(workerStatusJson("done"))
+                // Attempt 1: sessionId changes mid-paging -> throws rather than mixing sessions.
+                val a1Latest = officeA.nextMessage(skipThreadRead = false)
+                ws.text(snapshotJson(a1Latest.getValue("request").jsonPrimitive.content, "s1", hasMore = true, before = null, entriesJson = """{"id":"50","seq":50,"role":"assistant","kind":"text","text":"Mixed."}"""))
+                val a1Older = officeA.nextMessage(skipThreadRead = false)
+                assertEquals(50L, a1Older.getValue("before").jsonPrimitive.long)
+                ws.text(snapshotJson(a1Older.getValue("request").jsonPrimitive.content, "s2", hasMore = false, before = 50L, entriesJson = """{"id":"41","seq":41,"role":"user","kind":"text","text":"Check status"}"""))
+                // Next turn: page doesn't advance (seq 50 >= before 50) -> throws rather than looping.
+                ws.text(workerStatusJson("working"))
+                connection.data.first { it.orchestrator?.state == WorkerStatus.Working }
+                ws.text(workerStatusJson("done"))
+                val a2Latest = officeA.nextMessage(skipThreadRead = false)
+                assertNull("aborted attempt 1 without further paging", a2Latest["before"])
+                ws.text(snapshotJson(a2Latest.getValue("request").jsonPrimitive.content, "s2", hasMore = true, before = null, entriesJson = """{"id":"50","seq":50,"role":"assistant","kind":"text","text":"Stuck."}"""))
+                val a2Older = officeA.nextMessage(skipThreadRead = false)
+                assertEquals(50L, a2Older.getValue("before").jsonPrimitive.long)
+                ws.text(snapshotJson(a2Older.getValue("request").jsonPrimitive.content, "s2", hasMore = true, before = 50L, entriesJson = """{"id":"50","seq":50,"role":"assistant","kind":"text","text":"Stuck."}"""))
+                // Next turn with consistent single page succeeds and nothing from the corrupted attempts leaked.
+                ws.text(workerStatusJson("working"))
+                connection.data.first { it.orchestrator?.state == WorkerStatus.Working }
+                ws.text(workerStatusJson("done"))
+                val a3Latest = officeA.nextMessage(skipThreadRead = false)
+                assertNull("aborted stalled attempt 2 without looping", a3Latest["before"])
+                ws.text(snapshotJson(a3Latest.getValue("request").jsonPrimitive.content, "s2", hasMore = false, before = null, entriesJson = """{"id":"41","seq":41,"role":"user","kind":"text","text":"Check status"},{"id":"42","seq":42,"role":"assistant","kind":"text","text":"All clear."}"""))
+                val state = voice.state.first { it.transcript.hero?.text == "All clear." }
+                assertFalse(state.transcript.hero!!.update)
+                assertEquals(0, voice.waiting)
+            }
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

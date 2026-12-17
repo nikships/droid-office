@@ -121,6 +121,16 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         linkOffice: String? = connection.link.value.officeId,
         dataOffice: String? = connection.data.value.officeId,
     ): String = if (linkOffice == null || dataOffice == null) "Call ended because this office was removed." else "Call ended because you switched offices."
+    private suspend fun readPage(before: Long? = null): ServerMsg.ThreadSnapshot = coroutineScope {
+        if (!sameOffice()) error("Switched offices.")
+        val request = "voice-${Uuid.random()}"
+        val reply = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { connection.threads.filterIsInstance<ServerMsg.ThreadSnapshot>().first { it.workerId == ORCHESTRATOR_ID && it.request == request } } }
+        if (!sameOffice() || !connection.send(ClientMsg.threadRead(ORCHESTRATOR_ID, request, before = before))) { reply.cancel(); error("Disconnected from the office.") }
+        val page = reply.await()
+        if (!sameOffice()) error("Switched offices.")
+        page.error?.let { error(it) }
+        page
+    }
     private val host = object : VoiceRelayHost {
         // Typed text keeps the office's guard against typing into an open dialog, without the speech hint.
         override suspend fun prompt(text: String, typed: Boolean): String? {
@@ -133,15 +143,19 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
             val id = Uuid.random().toString()
             return refusal(connection.actionConfirmed(id, ClientMsg.orchestratorInterrupt(id)))
         }
-        override suspend fun readThread(): List<ThreadEntry> = coroutineScope {
-            if (!sameOffice()) error("Switched offices.")
-            val request = "voice-${Uuid.random()}"
-            val reply = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { connection.threads.filterIsInstance<ServerMsg.ThreadSnapshot>().first { it.workerId == ORCHESTRATOR_ID && it.request == request } } }
-            if (!sameOffice() || !connection.send(ClientMsg.threadRead(ORCHESTRATOR_ID, request))) { reply.cancel(); error("Disconnected from the office.") }
-            val page = reply.await()
-            if (!sameOffice()) error("Switched offices.")
-            page.error?.let { error(it) }
-            page.entries
+        override suspend fun readThread(after: Long?): List<ThreadEntry> {
+            val live = call
+            var page = readPage()
+            if (after == null) return page.entries
+            val pages = mutableListOf(page.entries)
+            val session = page.sessionId
+            while (live === call && page.hasMore && page.entries.isNotEmpty() && page.entries.first().seq - 1 > after) {
+                val before = page.entries.first().seq
+                page = readPage(before)
+                if (page.sessionId != session || (page.entries.lastOrNull()?.seq ?: Long.MAX_VALUE) >= before) error("The Orchestrator’s conversation changed.")
+                pages += page.entries
+            }
+            return pages.asReversed().flatten()
         }
         override fun mission() = if (sameOffice()) connection.data.value.mission else null
         override fun respond(responses: List<VoiceToolResponse>) { call?.respond(responses) }
