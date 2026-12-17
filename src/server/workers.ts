@@ -71,7 +71,7 @@ export class WorkerManager {
   officeMcpOn?: () => boolean;
   sshApiKey?: () => string | undefined;
   droidSettingsFile?: string;
-  beforePrompt?: (info: WorkerInfo) => string | undefined;
+  beforePrompt?: (info: WorkerInfo, prompt: string | undefined) => string | undefined;
   beforeStop?: (info: WorkerInfo) => string | undefined;
   beforeTool?: (info: WorkerInfo, tool: string) => string | undefined;
   subagentContext?: (info: WorkerInfo) => string | undefined;
@@ -168,7 +168,7 @@ export class WorkerManager {
       syncBranch: (w) => this.workspace.syncBranch(w),
       tool: (id, refresh) => this.events.tool?.(id, refresh),
       notePrompt: (w, text) => this.turns.notePrompt(w, text),
-      beforePrompt: (info) => this.beforePrompt?.(info),
+      beforePrompt: (info, prompt) => this.beforePrompt?.(info, prompt),
       sessionStart: (info) => (plain || info.ssh || this.systemPrompt ? undefined : floorBranchNotice(!!info.worktree, this.trees.selectedBranch())),
       beforeStop: (info) => this.beforeStop?.(info),
       beforeTool: (info, tool) => this.beforeTool?.(info, tool),
