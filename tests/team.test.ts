@@ -1083,6 +1083,19 @@ test('a read final report evicted from the bounded log still gets its finishing 
   r.set('sub1', 'done');
   assert.match(r.team.beforeStop(lead) ?? '', /\(sub1\)/);
 });
+test('a progress report still defers the finishing check when the hire settles after an office restart', async (t) => {
+  const r = rig(t, { git: false, nudgeDelayMs: 60_000 });
+  r.set('lead', 'working');
+  await r.call('lead', { action: 'hire', task: 'Build' });
+  r.set('sub1', 'working');
+  await r.call('sub1', { action: 'report', text: 'Running', progress: true });
+  await r.call('lead', { action: 'status' });
+  r.team.stop();
+  const again = new Team(r.fake, { dataDir: r.dir, dir: '/proj', git: false, settings: () => r.settings, toast() {}, nudgeDelayMs: 60_000 });
+  t.after(() => again.stop());
+  again.onWorker({ ...Object.assign(r.fake.get('sub1')!, { status: 'done' as const }) });
+  assert.doesNotMatch(again.beforeStop(r.fake.get('lead')!) ?? '', /resting hires/);
+});
 test('the finishing check respects wake, MCP and gate boundaries', async (t) => {
   const r = rig(t, { git: false, nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic: 'hold_for_batch', source: 'model', reason: 'wait' }) } });
   const lead = r.fake.get('lead')!;

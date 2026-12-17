@@ -537,11 +537,12 @@ export class Team {
   // Kept outside the bounded log so eviction cannot drop a hire's finished turn.
   private noteOutcome(e: TeamEvent) {
     if (e.watched || this.known.get(e.worker)?.lead !== e.lead) return;
-    const entry = this.finishChecks.get(e.worker) ?? {};
-    if (e.kind === 'question') void ((entry.asked = true), delete entry.ready);
-    else if (e.kind === 'report' && (e.progress || (e.result && e.result.status !== 'ok'))) delete entry.ready;
-    else if ((e.kind === 'report' || e.kind === 'done') && !entry.asked) entry.ready = e.seq;
-    else if (e.kind === 'pr' && entry.ready !== undefined) entry.ready = e.seq;
+    const entry: FinishCheck = { ...this.finishChecks.get(e.worker) };
+    const unfinished = e.kind === 'report' && (e.progress || (e.result && e.result.status !== 'ok'));
+    // A question waits for the next turn; an unfinished report waits for a final report, even if the office restarts before the hire settles.
+    if (e.kind === 'question' || unfinished) void ((entry.wait = entry.wait === 'question' || e.kind === 'question' ? 'question' : 'report'), delete entry.ready);
+    else if (e.kind === 'report' && entry.wait !== 'question') void (delete entry.wait, (entry.ready = e.seq));
+    else if ((e.kind === 'done' && !entry.wait) || (e.kind === 'pr' && entry.ready !== undefined)) entry.ready = e.seq;
     else return;
     this.finishChecks.set(e.worker, entry);
   }

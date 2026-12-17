@@ -71,7 +71,7 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
         if (!isPlainObject(value) || !workers.get(id)?.lead) continue;
         const entry: FinishCheck = {
           ...(Number.isSafeInteger(value.ready) ? { ready: value.ready as number } : {}),
-          ...(value.asked === true ? { asked: true as const } : {}),
+          ...(value.wait === 'question' || value.wait === 'report' ? { wait: value.wait } : {}),
           ...(Number.isSafeInteger(value.checked) ? { checked: value.checked as number } : {}),
         };
         if (Object.keys(entry).length) state.finishChecks.set(id, entry);

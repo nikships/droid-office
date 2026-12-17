@@ -218,8 +218,8 @@ export const PROGRESS_NEWS = 'sent a progress report: it is not finished, and wa
 export const TEAM_EVENT_KINDS = Object.keys(WEIGHT) as TeamEventKind[];
 export type TeamViews = 'subscribe' | 'latest' | 'news' | 'markSeen' | 'questions' | 'reports' | 'roster' | 'isWatching';
 export type KnownWorker = { name: string; lead?: string; status: WorkerStatus; prNumber?: number; prOpening?: true };
-/** ready: seq of the hire's finished turn; asked: the turn ended on a question; checked: the ready seq the lead was last told about. */
-export type FinishCheck = { ready?: number; asked?: true; checked?: number };
+/** ready: seq of the hire's finished turn; wait: the turn awaits an answer or a final report; checked: the ready seq the lead was last told about. */
+export type FinishCheck = { ready?: number; wait?: 'question' | 'report'; checked?: number };
 export type TeamRuntimeContext = {
   readonly workers: TeamWorkers;
   readonly opts: TeamOptions;
