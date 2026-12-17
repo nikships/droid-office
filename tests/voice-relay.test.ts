@@ -214,3 +214,12 @@ test('a turn that ends on a question tells Gemini the question, while the dock s
   assert.deepEqual(r.updates, [], 'the owner sees a typed refusal in the dock; Gemini is not told');
   assert.deepEqual(r.events.at(-1), { kind: 'refused', text: 'Not sent: the Orchestrator is waiting for your answer to its question.' });
 });
+test('a call that starts while the Orchestrator waits on the owner hears what it asks', async () => {
+  const r = rig('idle');
+  r.relay.started();
+  assert.deepEqual(r.updates, [], 'nothing to say while it rests');
+  const ask: WorkerInfo['ask'] = { kind: 'permission', tool: 'Execute', command: 'rm -rf dist' };
+  await r.set('needs_input', undefined, { ask });
+  r.relay.started();
+  assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} The Orchestrator wants permission to use Execute (rm -rf dist). Only the owner can approve that, in the office or the companion. Don't approve or refuse it for them.`]);
+});

@@ -1,6 +1,6 @@
 import { ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control';
 import type { ClientMsg, ServerMsg } from '../../shared/protocol';
-import { orchestratorWaiting, VoiceRelay, type VoiceRelayEvent } from '../../shared/voice-relay';
+import { orchestratorAsks, VoiceRelay, type VoiceRelayEvent } from '../../shared/voice-relay';
 import type { ThreadEntry } from '../../shared/worker-thread';
 import type { Net } from '../net';
 import { h, toast } from '../ui/dom';
@@ -269,8 +269,8 @@ export function createVoiceCall(host: CallHost) {
   function paintWork() {
     const o = host.mission()?.orchestrator;
     const w = o?.agent?.worker;
-    const waitingOn = orchestratorWaiting(w);
-    void ((needs.hidden = !waitingOn), (needs.querySelector('.voice-needs-text')!.textContent = waitingOn ? waitingOn.replace(/ (Only the owner can approve that|The owner answers it) in the office or the companion\.$/, '') : ''));
+    const asks = orchestratorAsks(w);
+    void ((needs.hidden = !asks), (needs.querySelector('.voice-needs-text')!.textContent = asks ?? ''));
     const team = (o?.team ?? []).filter((m) => m.status === 'working' || m.status === 'starting');
     const busy = !!relay?.working || (relay?.waiting ?? 0) > 0;
     work.hidden = !busy && !team.length;
@@ -325,7 +325,7 @@ export function createVoiceCall(host: CallHost) {
       ready: (resumed) => {
         void ((phase = 'listening'), relay?.reconnected(), paint());
         if (resumed) return void note('Reconnected. The conversation carries on.');
-        void ((startedAt = Date.now()), speaker?.chime(), announce('Call connected. Say what you want done.'), watch(), listeners.forEach((fn) => fn()));
+        void ((startedAt = Date.now()), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), watch(), listeners.forEach((fn) => fn()));
       },
       audio: (pcm) => speaker?.play(pcm),
       heard: (text) => void ((heardAt = ownerAt = Date.now()), stream('you', text)),
