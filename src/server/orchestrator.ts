@@ -9,6 +9,8 @@ import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/inde
 import { officePrompt, type PromptSource } from './prompts.js';
 import { floorHint, VOICE_ASK_REFUSED, VOICE_CALL_CONTEXT, voiceSourceContext } from '../shared/prompts.js';
 import { SubmissionLog } from './orchestrator-sources.js';
+/** A message accepted this close to a turn's end may still be on its way into Droid's next submission. */
+const REST_GRACE_MS = 15_000;
 import { ASK_TOOLS } from './worker-runtime/hooks.js';
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
@@ -94,6 +96,7 @@ export class Orchestrator {
       const notes = [hint, this.calls.size ? VOICE_CALL_CONTEXT : undefined, spoken && voiceSourceContext(spoken.parts, spoken.spoken)];
       return [...notes, ...opts.floors().map((f) => f.team.beforePrompt(info))].filter(Boolean).join('\n\n') || undefined;
     };
+    this.workers.queueCleared = (_id, cleared) => (cleared ? cleared.forEach((m) => this.submissions.drop(m)) : this.submissions.forget());
     this.workers.beforeTool = (_info, tool) => (this.calls.size && ASK_TOOLS.has(tool) ? VOICE_ASK_REFUSED : undefined);
     this.workers.beforeStop = (info) => {
       const notes = opts.floors().flatMap((f) => f.team.beforeStop(info) ?? []);
@@ -240,6 +243,8 @@ export class Orchestrator {
     if (isAsleep(w.status)) this.restartAtRest = false;
     const rested = (w.status === 'done' || w.status === 'idle') && was !== w.status && was !== 'done' && was !== 'idle';
     if (rested) {
+      // A session that just started rests before its launch prompt arrives; only a turn's end has submitted everything.
+      if (was === 'working' || was === 'needs_input') this.submissions.expire(Date.now() - REST_GRACE_MS);
       for (const f of this.opts.floors()) f.team.leadRested(ORCHESTRATOR_ID);
       this.restartIfRested();
     }

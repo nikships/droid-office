@@ -440,3 +440,15 @@ test('refused, cancelled and reset voice requests carry no source guidance', asy
   r.hook(second, 'SessionStart', { source: 'startup' });
   assert.equal(contextOf(r.hook(second, 'UserPromptSubmit', { prompt: 'Deploy production' })), undefined, 'a reset forgets what the old session never took');
 });
+test('clearing the Orchestrator’s queue lets go of the messages it held', async (t) => {
+  const r = rig(t);
+  const o = r.orchestrator;
+  assert.equal(o.prompt('Plan the release'), undefined);
+  const first = await r.launched(1);
+  r.hook(first, 'SessionStart', { source: 'startup' });
+  r.hook(first, 'UserPromptSubmit', { prompt: await until(() => r.typed(first)[0], 'first') });
+  assert.equal(o.prompt('Deploy staging', undefined, false, undefined, true), undefined);
+  await until(() => r.typed(first)[1], 'the steer');
+  assert.equal((await o.workers.clearQueue(ORCHESTRATOR_ID)).error, undefined);
+  assert.equal(contextOf(r.hook(first, 'UserPromptSubmit', { prompt: 'Deploy staging' })), undefined, 'the same words typed later aren’t taken for speech');
+});
