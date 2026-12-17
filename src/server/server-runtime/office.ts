@@ -85,7 +85,6 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView } from '../../shared/protocol.js';
-import { tokenTotal } from '../../shared/voice-cost.js';
 import { GEMINI_LIVE_MODEL } from '../../shared/voice-relay.js';
 import { ROOF } from '../../shared/rooftop.js';
 import { droidReady } from '../../shared/setup.js';
@@ -2290,9 +2289,7 @@ export async function startServer(cfg: Config) {
       case 'voice.usage': {
         if (c.guest) return done('Only the owner can record call usage.');
         const via = c.quickCall ? 'quick-send' : c.surface === 'android' ? 'android' : 'web';
-        const record = voiceCalls.report(c.id, via, msg);
-        if (!record) return stop('Send the call id, start time, turns and token totals.');
-        sendTo(c, { t: 'voice.cost', call: record.id, ...(record.cost === undefined ? {} : { cost: record.cost }), tokens: tokenTotal(record.tokens) });
+        if (!voiceCalls.report(c.id, via, msg)) return stop('Send the call id, how long it has run, its turns and token totals.');
         done();
         break;
       }

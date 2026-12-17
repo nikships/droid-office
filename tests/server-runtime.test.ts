@@ -118,10 +118,10 @@ test('HTTP rejects foreign origins before floor resource dispatch', async () => 
   const { res, output } = response();
   void (await handler(request('/api/docs', 'GET', 'https://foreign.example'), res), assert.equal(output.status, 403), assert.deepEqual(calls, ['access']));
 });
-test('/api/voice/calls accepts owner GETs with paired query credentials and rejects unpaired requests', async () => {
+test('/api/voice/calls serves every owner session the office lets in: paired, or an office link without pairing', async () => {
   const state = { calls: [], today: { calls: 1 } };
-  const { handler } = httpContext({
-    access: (req) => (req.url?.includes('d=') ? { ok: true, device: { id: 'browser', kind: 'browser' }, header: false } : { ok: true }),
+  const { calls, handler } = httpContext({
+    access: (req) => (req.url?.includes('d=') ? { ok: true, device: { id: 'browser', kind: 'browser' }, header: false } : req.url?.includes('t=') ? { ok: true } : { ok: false }),
     voiceCalls: () => state,
   });
   const hit = async (path: string, method = 'GET') => {
@@ -129,7 +129,10 @@ test('/api/voice/calls accepts owner GETs with paired query credentials and reje
     await handler(request(path, method), res);
     return { ...output, body: output.body ? JSON.parse(output.body) : undefined };
   };
-  assert.equal((await hit('/api/voice/calls')).status, 403);
+  await hit('/api/voice/calls');
+  assert.deepEqual(calls, ['refused']);
+  const link = await hit('/api/voice/calls?t=office-link');
+  void (assert.equal(link.status, 200), assert.deepEqual(link.body, state));
   const paired = await hit('/api/voice/calls?d=paired-token');
   void (assert.equal(paired.status, 200), assert.deepEqual(paired.body, state));
   const post = await hit('/api/voice/calls?d=paired-token', 'POST');

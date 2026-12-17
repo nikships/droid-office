@@ -288,7 +288,6 @@ export function createHttpHandler(ctx: HttpContext) {
       }
       if (p === '/api/voice/calls') {
         if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' }, { allow: 'GET' });
-        if (!gate.device && !ownPage(req)) return send(res, 403, { error: 'Only the owner can read voice call costs.' });
         return send(res, 200, voiceCalls());
       }
       if (p === '/api/live/session') {

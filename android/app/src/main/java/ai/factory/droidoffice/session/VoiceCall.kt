@@ -59,6 +59,10 @@ data class VoiceCallState(
 data class VoiceSaid(val id: Long, val text: String)
 data class VoiceNotice(val text: String, val warn: Boolean)
 private fun nowMs() = Clock.System.now().toEpochMilliseconds()
+/** A call's usage for its office: lengths, not clock times, so the office places it on its own clock. */
+private data class VoiceUsage(val office: String, val call: String, val startedAt: Long, val turns: Int, val tokens: VoiceTokens, val endedAt: Long? = null) {
+    fun msg() = ClientMsg.voiceUsage(call, nowMs() - startedAt, turns, tokens, endedAt?.let { it - startedAt })
+}
 /**
  * The voice call with the Orchestrator: Gemini Live hears the owner and relays to it, as the web companion's
  * `src/client/voice/call.ts` does. One per app; it outlives screens so the call survives navigation.
@@ -98,10 +102,35 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private fun announce(text: String) = update { it.copy(said = VoiceSaid((it.said?.id ?: 0) + 1, text)) }
     private fun note(text: String, warn: Boolean = false) { transcript { it.note(text, if (warn) VoiceTone.Warn else VoiceTone.Info) }; if (warn) announce(text) }
     private fun updateCost() = update { it.copy(cost = voiceCost(prices, meter.tokens), costKnown = prices != null) }
-    private fun reportUsage(ended: Boolean = false) {
+    /** Hung-up calls' final reports that may not have reached their office: sent again when the phone next connects to it. */
+    private val unsent = MutableStateFlow<List<VoiceUsage>>(emptyList())
+    /** The office the phone is leaving: its connection closes right after the call's last messages, which can drop them. */
+    private var leavingOffice: String? = null
+    init {
+        connection.beforeLeave { from, to ->
+            if (call == null || officeId != from) return@beforeLeave
+            leavingOffice = from
+            try { stop(officeEndedReason(from, to)) } finally { leavingOffice = null }
+        }
+        scope.launch { connection.link.filter { it.phase == Phase.Connected }.collect { link -> link.officeId?.let(::sendUnsent) } }
+    }
+    private fun usage(endedAt: Long? = null): VoiceUsage? {
+        val office = officeId ?: return null
         val startedAt = _state.value.startedAt
-        if (callId.isEmpty() || startedAt == 0L || !sameOffice()) return
-        connection.send(ClientMsg.voiceUsage(callId, startedAt, meter.turns, meter.tokens, if (ended) nowMs() else null))
+        if (callId.isEmpty() || startedAt == 0L) return null
+        return VoiceUsage(office, callId, startedAt, meter.turns, meter.tokens, endedAt)
+    }
+    private fun reportUsage() { val u = usage() ?: return; if (sameOffice()) connection.send(u.msg()) }
+    private fun reportFinal() {
+        val u = usage(nowMs()) ?: return
+        val sent = sameOffice() && connection.send(u.msg())
+        if (!sent || leavingOffice != null) unsent.update { (it + u).takeLast(MAX_UNSENT) }
+    }
+    private fun sendUnsent(office: String) {
+        val due = unsent.value.filter { it.office == office }
+        if (due.isEmpty()) return
+        val sent = due.filter { connection.send(it.msg()) }.toSet()
+        unsent.update { it - sent }
     }
     fun phase(now: Long = nowMs()): VoicePhase {
         val s = _state.value
@@ -265,9 +294,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
                 }
         }
         calling.launch { connection.data.map { it.mission }.distinctUntilChanged().collect { if (sameOffice()) relay?.missionChanged() } }
-        calling.launch { connection.voiceCosts.collect { msg -> if (msg.call == callId && sameOffice()) update { it.copy(cost = msg.cost, costKnown = msg.cost != null) } } }
         // A dropped connection clears the server's call flag: tell the office again once it is back.
-        calling.launch { connection.link.map { it.phase == Phase.Connected && it.officeId == startedOffice }.distinctUntilChanged().collect { if (it && _state.value.startedAt != 0L && sameOffice()) tellOffice(true) } }
+        calling.launch { connection.link.map { it.phase == Phase.Connected && it.officeId == startedOffice }.distinctUntilChanged().collect { if (it && _state.value.startedAt != 0L && sameOffice()) { tellOffice(true); reportUsage() } } }
         calling.launch {
             try { live.start() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 if (call !== live) return@launch
@@ -313,10 +341,11 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         if (wasLive) {
             // The latest report also stands for a turn cut short by hanging up.
             meter.turnEnded()
-            reportUsage(ended = true)
+            reportFinal()
             updateCost()
         }
-        val cost = if (wasLive) formatCost(voiceCost(prices, meter.tokens)) else null
+        val cost = if (wasLive) voiceCost(prices, meter.tokens)?.let(::formatCost) else null
+        val told = if (wasLive) " · $duration${cost?.let { " · $it" } ?: ""}" else ""
         if (wasLive && connection.connected) tellOffice(false)
         jobs?.cancel()
         relay?.close(); call?.close(); mic?.close(); speaker?.close()
@@ -325,12 +354,14 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
         connection.release(HOLD)
         _state.value = VoiceCallState()
         when {
-            why != null -> _notices.tryEmit(VoiceNotice("$why${if (cost != null) " · $duration · $cost" else ""}", failed))
-            wasLive -> _notices.tryEmit(VoiceNotice("Call ended · $duration · $cost. The Orchestrator keeps working on anything you asked.", false))
+            why != null -> _notices.tryEmit(VoiceNotice("$why$told", failed))
+            wasLive -> _notices.tryEmit(VoiceNotice("Call ended$told. The Orchestrator keeps working on anything you asked.", false))
         }
     }
     private companion object {
         const val HOLD = "voice"
+        /** Final reports kept for offices the phone can't reach. */
+        const val MAX_UNSENT = 20
         /** How long after the mic last heard the owner they still count as talking. */
         const val TALKING_MS = 1_200L
     }

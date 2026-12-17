@@ -415,7 +415,8 @@ type ClientMessage =
   | { t: 'orchestrator.prompt'; prompt: string; images?: string[]; queue?: boolean; voice?: boolean; typed?: boolean }
   | { t: 'orchestrator.interrupt' }
   | { t: 'orchestrator.voice'; on: boolean }
-  | { t: 'voice.usage'; call: string; startedAt: number; turns: number; tokens: VoiceTokens; endedAt?: number }
+  /** `elapsed`: ms since the call started, as of sending. `duration`: a hung-up call's length in ms. */
+  | { t: 'voice.usage'; call: string; elapsed: number; turns: number; tokens: VoiceTokens; duration?: number }
   | { t: 'orchestrator.reset' }
   | { t: 'orchestrator.set'; settings: OrchestratorSettings }
   | { t: 'ping'; at: number };
@@ -518,7 +519,6 @@ export type ServerMsg =
   | { t: 'factory.setup'; ok: boolean; error?: string }
   | { t: 'gemini'; state: GeminiConnectionState }
   | { t: 'gemini.setup'; ok: boolean; error?: string; latencyMs?: number }
-  | { t: 'voice.cost'; call: string; cost?: number; tokens: number }
   | { t: 'benchmarks'; state: BenchmarksState }
   | { t: 'benchmarks.setup'; ok: boolean; error?: string }
   | { t: 'setup'; state: SetupState }

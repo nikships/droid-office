@@ -7,10 +7,17 @@ const MAX_CALLS = 2000;
 const SAVE_MS = 1000;
 const CALL_ID = /^[\w-]{8,64}$/;
 const VIA: readonly VoiceVia[] = ['web', 'android', 'quick-send'];
-/** What a companion reports about its call: everything so far, so a lost report is made up by the next. */
-export type VoiceUsageReport = { call?: unknown; startedAt?: unknown; endedAt?: unknown; turns?: unknown; tokens?: unknown };
+/** The longest call a report may describe. */
+const MAX_CALL_MS = 7 * DAY_MS;
+/**
+ * What a companion reports about its call: everything so far, so a lost report is made up by the next. Times are
+ * lengths measured on the companion's clock (`elapsed` since the call started, as of sending, and a hung-up call's
+ * `duration`), so the office places the call on its own clock whatever the companion's says.
+ */
+export type VoiceUsageReport = { call?: unknown; elapsed?: unknown; duration?: unknown; turns?: unknown; tokens?: unknown };
 type Data = { v: 1; calls: VoiceCallRecord[] };
 const time = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n) : undefined);
+const length = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= MAX_CALL_MS ? Math.round(n) : undefined);
 function parse(text: string): VoiceCallRecord[] {
   const raw = JSON.parse(text) as Partial<Data>;
   if (raw?.v !== 1 || !Array.isArray(raw.calls)) return [];
@@ -54,20 +61,21 @@ export class VoiceCallLedger {
   report(client: string, via: VoiceVia, r: VoiceUsageReport): VoiceCallRecord | undefined {
     const now = this.now();
     const tokens = readTokens(r.tokens);
-    const startedAt = time(r.startedAt);
+    const elapsed = length(r.elapsed);
+    const duration = r.duration === undefined ? undefined : length(r.duration);
     const turns = typeof r.turns === 'number' && Number.isSafeInteger(r.turns) && r.turns >= 0 ? r.turns : undefined;
-    if (typeof r.call !== 'string' || !CALL_ID.test(r.call) || !tokens || !startedAt || startedAt > now + 60_000 || turns === undefined) return undefined;
-    const endedAt = r.endedAt === undefined ? undefined : time(r.endedAt);
-    if (r.endedAt !== undefined && (!endedAt || endedAt < startedAt)) return undefined;
+    if (typeof r.call !== 'string' || !CALL_ID.test(r.call) || !tokens || elapsed === undefined || turns === undefined) return undefined;
+    if (r.duration !== undefined && (duration === undefined || duration > elapsed)) return undefined;
     let c = this.calls.find((x) => x.id === r.call);
-    if (!c) this.calls.push((c = { id: r.call, via, model: this.model, startedAt, updatedAt: now, turns: 0, tokens }));
+    if (!c) this.calls.push((c = { id: r.call, via, model: this.model, startedAt: now - elapsed, updatedAt: now, turns: 0, tokens }));
+    const endedAt = duration === undefined ? undefined : Math.min(now, c.startedAt + duration);
     // A late report from before the latest one doesn't roll the totals back.
     if (turns >= c.turns) void ((c.turns = turns), (c.tokens = tokens));
     const cost = voiceCost(c.model, c.tokens);
     void ((c.updatedAt = now), cost === undefined ? delete c.cost : (c.cost = cost));
-    if (endedAt) void ((c.endedAt = endedAt), this.open.delete(c.id));
+    if (endedAt !== undefined) void ((c.endedAt = endedAt), this.open.delete(c.id));
     else void (delete c.endedAt, this.open.set(c.id, client));
-    this.changed(!!endedAt);
+    this.changed(endedAt !== undefined);
     return { ...c };
   }
   /** A companion's office connection closed: its open calls end at their last report unless it reports again. */

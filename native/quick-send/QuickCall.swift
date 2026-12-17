@@ -96,7 +96,7 @@ private final class PanelWebView: WKWebView {
         case "settings": Task { NSWorkspace.shared.open(await office.url(for: .settings)) }
         case "ended":
             guard let duration = body["duration"], duration.wholeMatch(of: #/[0-9]{1,6}:[0-5][0-9]/#) != nil else { return }
-            let cost = body["cost"].flatMap { $0.wholeMatch(of: #/(?:≈ \$[0-9]+\.[0-9]{2,3}|cost unknown)/#) != nil ? $0 : nil }
+            let cost = body["cost"].flatMap { $0.wholeMatch(of: #/≈ \$[0-9]+\.[0-9]{2,3}/#) != nil ? $0 : nil }
             end(duration: duration, error: body["error"].map { String($0.prefix(300)) }, cost: cost)
         default: break
         }

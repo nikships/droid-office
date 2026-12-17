@@ -117,7 +117,6 @@ sealed interface ServerMsg {
     data class TermData(val workerId: String, val event: TermEvent.Data) : ServerMsg
     data class TermGeometry(val workerId: String, val event: TermEvent.Resize) : ServerMsg
     data class Toast(val text: String, val level: String, val workerId: String?) : ServerMsg
-    data class VoiceCost(val call: String, val cost: Double?, val tokens: Int) : ServerMsg
     data class Pulls(val state: GhPulls) : ServerMsg
     data class Pong(val at: Long, val now: Long) : ServerMsg
     data class Whiteboard(val t: String, val obj: JsonObject) : ServerMsg
@@ -181,7 +180,6 @@ object Protocol {
         "term.data" -> ServerMsg.TermData(o.str("workerId").orEmpty(), TermEvent.Data(o.str("data").orEmpty()))
         "term.geometry" -> ServerMsg.TermGeometry(o.str("workerId").orEmpty(), TermEvent.Resize(TermSize(o.int("cols") ?: 80, o.int("rows") ?: 24)))
         "toast" -> ServerMsg.Toast(o.str("text").orEmpty(), o.str("level") ?: "info", o.str("workerId"))
-        "voice.cost" -> ServerMsg.VoiceCost(o.str("call").orEmpty(), (o["cost"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull(), o.int("tokens") ?: 0)
         "gh.pulls" -> ServerMsg.Pulls(o.obj("state")?.let { OfficeJson.decodeFromJsonElement<GhPulls>(it) } ?: GhPulls())
         "pong" -> ServerMsg.Pong(o.long("at") ?: 0, o.long("now") ?: 0)
         "whiteboard", "whiteboard.rendered", "whiteboard.renderer" -> ServerMsg.Whiteboard(t, o)
@@ -284,10 +282,13 @@ object ClientMsg {
     }
     /** A voice call is live (or ended): while one is, the office has the Orchestrator ask its questions in its replies. */
     fun orchestratorVoice(on: Boolean) = obj("orchestrator.voice") { put("on", on) }
-    /** Totals so far, not deltas: the next report makes up one lost with a dropped office connection. */
-    fun voiceUsage(call: String, startedAt: Long, turns: Int, tokens: VoiceTokens, endedAt: Long? = null) = obj("voice.usage") {
-        put("call", call); put("startedAt", startedAt); put("turns", turns)
-        put("tokens", OfficeJson.encodeToJsonElement(VoiceTokens.serializer(), tokens)); endedAt?.let { put("endedAt", it) }
+    /**
+     * Totals so far, not deltas: the next report makes up one lost with a dropped office connection. Lengths, not clock
+     * times (ms since the call started as of sending, and a hung-up call's duration), so the office uses its own clock.
+     */
+    fun voiceUsage(call: String, elapsed: Long, turns: Int, tokens: VoiceTokens, duration: Long? = null) = obj("voice.usage") {
+        put("call", call); put("elapsed", elapsed); put("turns", turns)
+        put("tokens", OfficeJson.encodeToJsonElement(VoiceTokens.serializer(), tokens)); duration?.let { put("duration", it) }
     }
     fun orchestratorInterrupt(requestId: String? = null) = obj("orchestrator.interrupt") { requestId?.let { put("requestId", it) } }
     fun orchestratorReset() = obj("orchestrator.reset") {}

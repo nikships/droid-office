@@ -381,7 +381,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   'factory.setup': DROP,
   gemini: DROP,
   'gemini.setup': DROP,
-  'voice.cost': DROP,
   benchmarks: DROP,
   'benchmarks.setup': DROP,
   setup: DROP,

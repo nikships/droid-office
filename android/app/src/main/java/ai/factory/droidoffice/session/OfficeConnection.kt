@@ -98,8 +98,6 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
     val boards: StateFlow<Map<String, WbFloor>> = _boards.asStateFlow()
     private val _pinged = MutableSharedFlow<WbPinged>(extraBufferCapacity = 8)
     val pinged: SharedFlow<WbPinged> = _pinged.asSharedFlow()
-    private val _voiceCosts = MutableSharedFlow<ServerMsg.VoiceCost>(extraBufferCapacity = 8)
-    val voiceCosts: SharedFlow<ServerMsg.VoiceCost> = _voiceCosts.asSharedFlow()
     private val _threads = MutableSharedFlow<ServerMsg.ThreadMsg>(extraBufferCapacity = 16)
     val threads: SharedFlow<ServerMsg.ThreadMsg> = _threads.asSharedFlow()
     private val _threadLives = MutableSharedFlow<ServerMsg.ThreadLiveUpdate>(extraBufferCapacity = 32)
@@ -122,10 +120,16 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
     var answerEpoch: Long = 0
         private set
     val officeName: String = "📱 $deviceName".take(24).trim()
+    private val leaving = mutableListOf<(from: String, to: String?) -> Unit>()
+    /** Runs as the active office changes (`to` is null once none is left), while the old office's connection is still open. */
+    fun beforeLeave(fn: (from: String, to: String?) -> Unit) { leaving += fn }
     init {
         scope.launch {
             val wanted = holders.map { it.isNotEmpty() }.distinctUntilChanged().transformLatest { held -> if (held) emit(true) else { delay(IDLE_GRACE_MS); emit(false) } }.distinctUntilChanged()
+            var was: String? = null
             val office = store.snapshot.filter { it.loaded }.map { it.active }.distinctUntilChanged { a, b -> a?.id == b?.id && a?.bases == b?.bases && a?.auth == b?.auth }
+                // Ahead of the switch below, which closes the old office's connection.
+                .onEach { o -> val left = was; was = o?.id; if (left != null && left != o?.id) leaving.forEach { it(left, o?.id) } }
             val net = network.state.map { it.available to it.networkKey }.distinctUntilChanged()
             combine(office, wanted, net, nonce) { o, w, n, r -> Desire(o, w, n.first, n.second, r) }.collectLatest { run(it) }
         }
@@ -383,7 +387,6 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
             is ServerMsg.TermData -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.TermGeometry -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.Toast -> _toasts.tryEmit(msg)
-            is ServerMsg.VoiceCost -> _voiceCosts.tryEmit(msg)
             is ServerMsg.Pulls -> _data.update { d -> val nextPulls = if (d.hasBuildingRoster && d.floorId != null) d.buildingPulls + (d.floorId to msg.state.items) else d.buildingPulls; d.copy(pulls = msg.state.items, buildingPulls = nextPulls) }
             is ServerMsg.Worktree -> _worktrees.tryEmit(msg)
             is ServerMsg.Whiteboard -> whiteboard.handle(msg.t, msg.obj)
