@@ -3,8 +3,8 @@ import { WebSocket, type RawData } from 'ws';
 import { LiveCall, LiveCallError, type LiveSocket, type LiveTarget, type LiveTransport } from '../shared/live-call.js';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { formatCost, LiveUsageMeter, voiceCost, type VoiceVia } from '../shared/voice-cost.js';
-import { VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
-import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceNoteTone } from '../shared/voice-wire.js';
+import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
+import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 import type { VoiceUsageReport } from './voice-calls.js';
 const GEMINI_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -43,6 +43,9 @@ export type VoiceOffice = {
 };
 /** What the call says to its companion. */
 export type VoicePeer = { send(msg: VoiceCallDown): void; audio(pcm: Buffer): void; close(): void };
+const names = (list: string[]) => (list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+/** Team members the work strip lists before "and N more". */
+const TEAM_SHOWN = 4;
 const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -272,6 +275,31 @@ export class VoiceSession {
     if (next !== this.shown.phase && (urgent || now - this.shown.at >= PHASE_HOLD_MS)) this.shown = { phase: next, at: now };
     return this.shown.phase;
   }
+  /** What the Orchestrator is on for this call, and who on its team is still at work. */
+  private work(): VoiceCallWork | undefined {
+    const team = (this.office.mission()?.orchestrator.team ?? []).filter((m) => m.status === 'working' || m.status === 'starting');
+    const asked = (this.relay?.waiting ?? 0) > 0;
+    const busy = !!this.relay?.working || asked;
+    if (!busy && !team.length) return undefined;
+    const paused = this.waitingOnOwner();
+    const label = paused
+      ? 'Paused until you answer'
+      : busy
+        ? asked
+          ? 'Working on your request'
+          : 'Working on an update'
+        : `${names(team.slice(0, 3).map((m) => m.name))}${team.length > 3 ? ` and ${team.length - 3} more` : ''} ${team.length === 1 ? 'is' : 'are'} still working`;
+    return {
+      label,
+      paused,
+      timed: busy && !paused,
+      team: team.slice(0, TEAM_SHOWN).map((m) => {
+        const doing = activityWords(m.activity) ?? (m.status === 'starting' ? 'Starting' : undefined);
+        return { name: m.name, floor: m.floorName, ...(doing ? { doing } : {}) };
+      }),
+      more: Math.max(0, team.length - TEAM_SHOWN),
+    };
+  }
   private cost() {
     const usd = this.model ? voiceCost(this.model, this.meter.tokens) : undefined;
     return usd === undefined ? undefined : formatCost(usd);
@@ -279,16 +307,9 @@ export class VoiceSession {
   private paint() {
     if (this.done) return;
     const phase = this.phase();
-    const waiting = this.relay?.waiting ?? 0;
     const cost = this.startedAt ? this.cost() : undefined;
-    const state: VoiceCallDown = {
-      t: 'state',
-      phase,
-      ...(phase === 'speaking' && this.relaying ? { reading: this.relaying } : {}),
-      busy: !!this.relay?.working || waiting > 0,
-      asked: waiting > 0,
-      ...(cost ? { cost } : {}),
-    };
+    const work = this.work();
+    const state: VoiceCallDown = { t: 'state', phase, ...(phase === 'speaking' && this.relaying ? { reading: this.relaying } : {}), ...(cost ? { cost } : {}), ...(work ? { work } : {}) };
     const json = JSON.stringify(state);
     if (json !== this.painted) void ((this.painted = json), this.peer.send(state));
   }

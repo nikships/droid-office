@@ -9,6 +9,8 @@ export const VOICE_SPEAKER_RATE = 24_000;
 /** What the call is doing, for the dock's header. */
 export type VoiceCallPhase = 'connecting' | 'listening' | 'hearing' | 'speaking' | 'working' | 'waiting' | 'reconnecting';
 export type VoiceNoteTone = 'info' | 'sent' | 'warn';
+/** What the Orchestrator and its team are on, for the dock's work strip. `timed` while a turn from this call runs, so the dock shows its clock. */
+export type VoiceCallWork = { label: string; paused: boolean; timed: boolean; team: { name: string; floor: string; doing?: string }[]; more: number };
 /** From the companion. Closing the socket hangs up too. */
 export type VoiceCallUp = { t: 'type'; text: string } | { t: 'hangup' };
 /** To the companion. */
@@ -16,7 +18,7 @@ export type VoiceCallDown =
   /** Gemini is listening. `resumed` after a reconnect that kept the conversation. */
   | { t: 'ready'; resumed: boolean }
   /** The dock's header and work strip. `reading` is a reply or question the dock already shows. `cost` is formatted, absent when the model's rates are unknown. */
-  | { t: 'state'; phase: VoiceCallPhase; reading?: 'reply' | 'question'; busy: boolean; asked: boolean; cost?: string }
+  | { t: 'state'; phase: VoiceCallPhase; reading?: 'reply' | 'question'; cost?: string; work?: VoiceCallWork }
   /** The owner's words as Gemini heard them, streamed. */
   | { t: 'heard'; text: string }
   /** Gemini's words, streamed; none while it reads out a reply the dock shows. */
