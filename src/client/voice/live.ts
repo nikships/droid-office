@@ -11,7 +11,7 @@ const ANSWER_MS = 5_000;
 const TALKING_CAP_MS = 10_000;
 /** What Gemini should say for an Orchestrator reply it can no longer answer as a call. The relay's own errors aren't the Orchestrator's words. */
 const asUpdate = (r: VoiceToolResponse) => {
-  const said = r.response.scheduling === 'SILENT' ? undefined : r.response.result;
+  const said = r.name === VOICE_TOOLS.status || r.response.scheduling === 'SILENT' ? undefined : r.response.result;
   return typeof said === 'string' ? `${VOICE_UPDATE_PREFIX} ${said}` : undefined;
 };
 type Session = { token: string; model: string; setup: Record<string, unknown>; expiresAt: number };
@@ -199,9 +199,7 @@ export class LiveCall {
     const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
     const out = this.outbox;
-    // Status results are the office's own facts: only replies and updates carry words the owner didn't say.
-    const words = out.some((o) => o.kind === 'text' || o.responses.some((r) => r.name !== VOICE_TOOLS.status));
-    void ((this.outbox = []), words && (this.handedAt = Date.now()), (this.unspoken = []), (this.talkingSince = 0));
+    void ((this.outbox = []), (this.unspoken = []), (this.talkingSince = 0));
     for (const o of out) {
       if (o.kind === 'text') {
         this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
@@ -210,18 +208,16 @@ export class LiveCall {
       }
       const here = o.responses.filter((r) => this.calls.has(r.id));
       if (here.length) this.ws.send(JSON.stringify({ toolResponse: { functionResponses: here } }));
-      // Answers to calls from before a reconnect or a barge-in are spoken as updates; silent ones are dropped.
-      for (const r of o.responses.filter((x) => !this.calls.has(x.id))) {
-        const text = asUpdate(r);
-        if (text) this.ws.send(JSON.stringify({ realtimeInput: { text } }));
-      }
-      // Should Gemini be cut off before saying a word, these go again as updates.
+      // Replies to calls lost on reconnect or barge-in can only go out as updates.
       for (const r of o.responses) {
         const text = asUpdate(r);
-        if (text) this.unspoken.push(text);
-        this.calls.delete(r.id);
+        const answered = this.calls.delete(r.id);
+        if (!text) continue;
+        if (!answered) this.ws.send(JSON.stringify({ realtimeInput: { text } }));
+        this.unspoken.push(text);
       }
     }
+    if (this.unspoken.length) this.handedAt = Date.now();
   }
   sendAudio(pcm: Int16Array) {
     if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;

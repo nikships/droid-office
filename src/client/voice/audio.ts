@@ -39,39 +39,44 @@ export class Mic {
   private ctx?: AudioContext;
   private stream?: MediaStream;
   muted = false;
-  /** Opens the microphone. Call from a click so the browser allows audio. */
-  static async open(onFrame: (pcm: Int16Array) => void): Promise<Mic | MicError> {
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return 'insecure';
-    let stream: MediaStream;
+  constructor() {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      this.ctx = new AudioContext();
+      void this.ctx.resume().catch(() => this.close());
+    } catch {
+      this.close();
+    }
+  }
+  async open(onFrame: (pcm: Int16Array) => void): Promise<MicError | undefined> {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) return 'insecure';
+    const ctx = this.ctx;
+    if (!ctx) return 'failed';
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (err) {
       const name = (err as DOMException).name;
       return name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'failed';
     }
-    const mic = new Mic();
-    mic.stream = stream;
+    if (!this.ctx) return 'failed';
     try {
-      const ctx = (mic.ctx = new AudioContext());
       const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: 'text/javascript' }));
       await ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
       const node = new AudioWorkletNode(ctx, 'voice-capture');
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
         const pcm = new Int16Array(e.data);
         // Muted keeps sending silence: Gemini closes a call that hears nothing for two minutes.
-        if (mic.muted) pcm.fill(0);
+        if (this.muted) pcm.fill(0);
         onFrame(pcm);
       };
-      ctx.createMediaStreamSource(stream).connect(node);
-      if (ctx.state === 'suspended') await ctx.resume();
+      ctx.createMediaStreamSource(this.stream).connect(node);
     } catch {
-      return mic.close(), 'failed';
+      return 'failed';
     }
-    return mic;
   }
   close() {
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     void this.ctx?.close().catch(() => undefined);
+    this.ctx = this.stream = undefined;
   }
 }
 /** Plays Gemini's 24 kHz PCM16 replies back to back, and drops them all when the owner barges in. */

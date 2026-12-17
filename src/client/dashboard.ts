@@ -194,7 +194,6 @@ const voiceCall = createVoiceCall({
     const tryOpen = () => void (panes[paneOf(workspace.ws, ORCHESTRATOR_ID)]?.answerQuestion() || (++tries < 10 && setTimeout(tryOpen, 100)));
     requestAnimationFrame(tryOpen);
   },
-  showingOrchestrator: () => paneOf(workspace.ws, ORCHESTRATOR_ID) >= 0,
   geminiSettings: () => void showSettings('connections', 'Gemini API'),
 });
 void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));

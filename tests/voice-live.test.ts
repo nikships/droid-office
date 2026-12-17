@@ -154,6 +154,24 @@ test('an error for a call Gemini already dropped is not spoken as an update', as
   call.respond([{ id: 'c1', name: 'stop_orchestrator', response: { error: 'Nothing was stopped.', scheduling: 'INTERRUPT' } }]);
   await settle();
   assert.equal(ws.sent.length, before);
+  assert.equal(call.handedAt, 0);
+  call.close();
+});
+test('a refused ask or stop leaves a second instruction from the same utterance prompted', async () => {
+  const { call, ws } = await connected(events().on);
+  for (const name of ['ask_orchestrator', 'stop_orchestrator']) {
+    ws.serve({ toolCall: { functionCalls: [{ id: name, name }] } });
+    const refusal = { id: name, name, response: { error: 'Nothing was done.', scheduling: 'INTERRUPT' } };
+    call.respond([refusal]);
+    ws.serve({ serverContent: { turnComplete: true } });
+    assert.deepEqual(ws.sent.at(-1), { toolResponse: { functionResponses: [refusal] } });
+    assert.equal(call.handedAt, 0);
+  }
+  ws.serve({ toolCall: { functionCalls: [{ id: 'a', name: 'ask_orchestrator' }] } });
+  call.respond([{ id: 'a', name: 'ask_orchestrator', response: { result: 'Done.', scheduling: 'INTERRUPT' } }]);
+  assert.equal(call.handedAt, 0, 'still queued');
+  ws.serve({ serverContent: { turnComplete: true } });
+  assert.ok(call.handedAt > 0);
   call.close();
 });
 test('a reply waits while the microphone hears the owner, before Gemini has transcribed a word', async () => {

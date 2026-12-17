@@ -13,6 +13,8 @@ import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 const ORCHESTRATOR_FILE = 'orchestrator.json';
 const ORCHESTRATOR_DIR = 'orchestrator';
+// A call and a terminal can share a connection. Only the terminal owns that connection's stream.
+const VOICE_VIEWER = 'orchestrator:voice';
 const ORCHESTRATOR_ALLOWED_TOOLS = `^droid-office__(${[...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS].join('|')})$`;
 const ALLOWED = 'The Orchestrator works through the Office MCP: its own tools there need no approval.';
 export type OrchestratorFloor = { id: string; def: { name: string }; workers: Pick<WorkerManager, 'list'>; team: Pick<Team, 'leadRested' | 'beforeStop'> };
@@ -169,7 +171,8 @@ export class Orchestrator {
   private spawn(text: string | undefined, images?: readonly string[]): string | undefined {
     const { model, effort } = this.choice();
     const started = this.workers.spawnDeskless(ORCHESTRATOR_ID, ORCHESTRATOR_NAME, ORCHESTRATOR_COLOR, 'owner', text, model, effort, images);
-    return typeof started === 'string' ? started : undefined;
+    if (typeof started === 'string') return started;
+    if (this.calls.size) this.workers.open(ORCHESTRATOR_ID, VOICE_VIEWER);
   }
   private running(): boolean {
     return this.workers.running(ORCHESTRATOR_ID);
@@ -179,8 +182,10 @@ export class Orchestrator {
   }
   /** A companion started or ended a voice call with the Orchestrator. */
   voiceCall(client: string, on: boolean) {
-    if (on) this.calls.add(client);
-    else this.calls.delete(client);
+    if (on) {
+      this.calls.add(client);
+      this.workers.open(ORCHESTRATOR_ID, VOICE_VIEWER);
+    } else if (this.calls.delete(client) && !this.calls.size) this.workers.detach(ORCHESTRATOR_ID, VOICE_VIEWER);
   }
   interrupt(): boolean {
     return this.workers.cancelTurn(ORCHESTRATOR_ID);

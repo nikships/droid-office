@@ -120,8 +120,8 @@ export type VoiceRelayHost = {
   prompt(text: string, typed?: boolean): Promise<string | undefined>;
   /** Stops the Orchestrator's turn; resolves to the office's refusal, if any. */
   interrupt(): Promise<string | undefined>;
-  /** Reads the Orchestrator's latest Thread page. */
-  readThread(): Promise<readonly ThreadEntry[]>;
+  /** Reads through every entry newer than `after`; the initial watermark needs only the latest page. */
+  readThread(after?: number): Promise<readonly ThreadEntry[]>;
   mission(): MissionControlState | undefined;
   respond(responses: VoiceToolResponse[]): void;
   /** Speaks an update to the owner with no tool call to answer, as text input to Gemini. */
@@ -215,7 +215,7 @@ export class VoiceRelay {
   private session?: string;
   /** The newest Thread entry already accounted for: replies are only what comes after it. */
   private after = -1;
-  /** When text that didn't come from the owner (a reply, update or status) was last handed over. */
+  /** Last reply or update for transports that deliver immediately. */
   private handedAt = 0;
   /** What the Orchestrator waits on that Gemini was last told, so it is told once. */
   private told?: string;
@@ -236,10 +236,9 @@ export class VoiceRelay {
     return this.busy;
   }
   toolCall(calls: readonly VoiceToolCall[]) {
-    // A status answered in this batch doesn't make an ask beside it look unprompted.
+    // All calls in a batch share the same owner input.
     const handed = this.lastHanded();
     for (const call of calls) {
-      // A status result is the office's own facts, not anyone's words: Gemini acting on the owner's request after it is no less prompted.
       if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()), scheduling: 'INTERRUPT' });
       else if (call.name === VOICE_TOOLS.stop) void this.stop(call, handed);
       else if (call.name === VOICE_TOOLS.ask) void this.ask(call, handed);
@@ -301,10 +300,8 @@ export class VoiceRelay {
   private lastHanded() {
     return this.host.handedAt?.() ?? this.handedAt;
   }
-  /** Answers a call. Only text that carries others' words (replies) starts the owner-input guard; status and the relay's own errors don't. */
-  private reply(call: VoiceToolCall, response: Record<string, unknown>, carries = false) {
+  private reply(call: VoiceToolCall, response: Record<string, unknown>) {
     if (this.closed) return;
-    if (carries) this.handedAt = this.now();
     this.host.respond([{ id: call.id, name: call.name, response }]);
   }
   /** Text inside a reply or update is never a request: only the owner's own words since it reached Gemini are. Refuses the call when the owner said nothing since. */
@@ -408,7 +405,7 @@ export class VoiceRelay {
         // Droid can finish writing its transcript a moment after the turn ends.
         for (let attempt = 0; attempt < 4; attempt++) {
           if (attempt) await new Promise((r) => setTimeout(r, 500 * attempt));
-          const entries = await this.host.readThread().catch(() => [] as readonly ThreadEntry[]);
+          const entries = await this.host.readThread(this.after).catch(() => [] as readonly ThreadEntry[]);
           if (this.closed) return;
           const newest = lastSeq(entries);
           // A fresh session numbers its entries from the start again.

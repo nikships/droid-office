@@ -16,8 +16,6 @@ export type CallHost = {
   openOrchestrator(): void;
   /** Opens the Orchestrator's pane at its answer sheet. */
   answerOrchestrator(): void;
-  /** A pane shows the Orchestrator, so it keeps watching after the call. */
-  showingOrchestrator(): boolean;
   /** Opens Settings at the card that fixes a missing Gemini key. */
   geminiSettings(): void;
 };
@@ -94,8 +92,6 @@ export function createVoiceCall(host: CallHost) {
   let raf = 0;
   let tick: ReturnType<typeof setInterval> | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
-  /** Watching the Orchestrator marks replies read. Keyed by its worker's creation, so a restart watches again. */
-  let watching: { state: 'asking' | 'yes'; of: number } | undefined;
   let lines: Line[] = [];
   /** The transcript line of the reply the card shows, hidden until a newer reply takes the card. */
   let current: HTMLElement | undefined;
@@ -293,7 +289,7 @@ export function createVoiceCall(host: CallHost) {
     else if (e.kind === 'working') workingSince = Date.now();
     paint();
   }
-  function readThread(): Promise<readonly ThreadEntry[]> {
+  function readPage(before?: number): Promise<Extract<ServerMsg, { t: 'thread.snapshot' }>> {
     const request = `voice-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => void (off(), reject(new Error('The office didn’t send the thread.'))), 10_000);
@@ -301,34 +297,32 @@ export function createVoiceCall(host: CallHost) {
         if (m.t !== 'thread.snapshot' || m.workerId !== ORCHESTRATOR_ID || m.request !== request) return;
         void (clearTimeout(timer), off());
         if (m.error) reject(new Error(m.error));
-        else resolve(m.entries);
+        else resolve(m);
       });
-      if (!host.net.send({ t: 'thread.read', workerId: ORCHESTRATOR_ID, request } as ClientMsg)) void (clearTimeout(timer), off(), reject(new Error('Disconnected from the office.')));
+      if (!host.net.send({ t: 'thread.read', workerId: ORCHESTRATOR_ID, request, before })) void (clearTimeout(timer), off(), reject(new Error('Disconnected from the office.')));
     });
+  }
+  async function readThread(after?: number): Promise<readonly ThreadEntry[]> {
+    const live = call;
+    let page = await readPage();
+    if (after === undefined) return page.entries;
+    const pages = [page.entries];
+    const session = page.sessionId;
+    while (live === call && page.hasMore && page.entries.length && page.entries[0].seq > after + 1) {
+      const before = page.entries[0].seq;
+      page = await readPage(before);
+      if (page.sessionId !== session || (page.entries.at(-1)?.seq ?? Infinity) >= before) throw new Error('The Orchestrator’s conversation changed.');
+      pages.push(page.entries);
+    }
+    return pages.reverse().flat();
   }
   const action = async (msg: ClientMsg) => {
     const r = await host.net.request(msg);
     return r.ok ? undefined : (r.error ?? 'The office refused it.');
   };
-  /** While a call runs, the companion watches the Orchestrator, so a reply spoken on the call counts as read. */
-  function watch() {
-    const w = host.mission()?.orchestrator.agent?.worker;
-    // Before its first prompt the Orchestrator is a placeholder with no session to attach to.
-    if (!call || !host.live() || !w?.sessionId || watching?.of === w.createdAt) return;
-    const of = w.createdAt;
-    watching = { state: 'asking', of };
-    void host.net.request({ t: 'worker.attach', workerId: ORCHESTRATOR_ID, stream: false }).then((r) => {
-      if (watching?.of === of) watching = r.ok && call ? { state: 'yes', of } : undefined;
-    });
-  }
-  function unwatch() {
-    if (watching?.state === 'yes' && host.live() && !host.showingOrchestrator()) host.net.send({ t: 'worker.detach', workerId: ORCHESTRATOR_ID });
-    watching = undefined;
-  }
-  // A dropped connection loses the attachment: watch again once it is back.
-  /** Tells the office a call is live, so the Orchestrator asks its questions in its replies, where Gemini can read them. */
+  /** While a call is live, the office marks replies read and the Orchestrator asks questions in its replies. */
   const tellOffice = (on: boolean) => host.net.send({ t: 'orchestrator.voice', on });
-  host.net.onStatus((up) => void ((watching = undefined), up && call && (watch(), tellOffice(true))));
+  host.net.onStatus((up) => void (up && startedAt && tellOffice(true)));
   const waitingOnOwner = () => host.mission()?.orchestrator.agent?.worker?.status === 'needs_input';
   function livePhase(): Phase {
     if (phase === 'connecting' || phase === 'reconnecting') return phase;
@@ -437,13 +431,14 @@ export function createVoiceCall(host: CallHost) {
     void ((dock.hidden = false), restorePlace(), paintEmpty(), paint(), dock.focus({ preventScroll: true }));
     raf = requestAnimationFrame(frame);
     tick = setInterval(paint, 1000);
-    // The click is the user gesture browsers need for audio: create the speaker before anything awaits.
+    // Both audio contexts need the click, but the microphone permission prompt waits for a connected call.
     speaker = new Speaker();
+    const capture = (mic = new Mic());
     const live = new LiveCall({
       ready: (resumed) => {
         void ((phase = 'listening'), relay?.reconnected(), paint());
         if (resumed) return void note('Reconnected. The conversation carries on.');
-        void ((startedAt = Date.now()), tellOffice(true), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), watch(), listeners.forEach((fn) => fn()));
+        void ((startedAt = Date.now()), tellOffice(true), speaker?.chime(), announce('Call connected. Say what you want done.'), relay?.started(), listeners.forEach((fn) => fn()));
       },
       audio: (pcm) => speaker?.play(pcm),
       heard: (text) => void ((heardAt = ownerAt = Date.now()), (pinned = true), stream('you', text)),
@@ -479,7 +474,6 @@ export function createVoiceCall(host: CallHost) {
       handedAt: () => live.handedAt,
       event: relayEvent,
     });
-    // Connect before asking for the microphone, so a call that can't start never prompts for it.
     try {
       await live.start();
     } catch (err) {
@@ -490,7 +484,8 @@ export function createVoiceCall(host: CallHost) {
       return;
     }
     if (call !== live) return;
-    const opened = await Mic.open((pcm) => {
+    const error = await capture.open((pcm) => {
+      if (call !== live) return;
       const lvl = level(pcm);
       micLevel = micLevel * 0.6 + lvl * 0.4;
       const now = Date.now();
@@ -498,21 +493,21 @@ export function createVoiceCall(host: CallHost) {
         loudFrom ||= now;
         if (now - loudFrom >= VOICE_ONSET_MS) voiceAt = now;
       } else loudFrom = 0;
-      call?.sendAudio(pcm);
+      live.sendAudio(pcm);
     });
-    if (call !== live) return typeof opened === 'string' ? undefined : opened.close();
-    if (typeof opened === 'string') {
+    if (call !== live) return capture.close();
+    if (error) {
       // Listen and type instead. Gemini closes a call that hears nothing for a while, so keep it alive.
-      note(`${MIC_WORDS[opened]} You can still listen and type below.`, 'warn');
+      void (capture.close(), (mic = undefined));
+      note(`${MIC_WORDS[error]} You can still listen and type below.`, 'warn');
       keepAlive = setInterval(() => call?.sendAudio(new Int16Array(1600)), 30_000);
       noMic = true;
-    } else mic = opened;
+    }
     paint();
   }
   function stop(why?: string, failed = false) {
     const wasLive = !!startedAt;
-    unwatch();
-    if (call && host.live()) tellOffice(false);
+    if (wasLive) tellOffice(false);
     void (relay?.close(), call?.close(), mic?.close(), speaker?.close(), cancelAnimationFrame(raf), clearInterval(tick), clearInterval(keepAlive));
     void ((call = undefined), (mic = undefined), (speaker = undefined), (relay = undefined), (startedAt = 0), (noMic = false), (dock.hidden = true), listeners.forEach((fn) => fn()));
     if (dock.contains(document.activeElement) || document.activeElement === document.body) returnFocus?.focus({ preventScroll: true });
@@ -543,7 +538,6 @@ export function createVoiceCall(host: CallHost) {
     /** Feed every Mission Control change. */
     missionChanged() {
       relay?.missionChanged();
-      watch();
       if (call) paint();
     },
     onChange(fn: () => void) {

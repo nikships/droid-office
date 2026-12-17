@@ -285,6 +285,40 @@ test('while a companion is on a voice call, the Orchestrator asks its questions 
   o.orchestrator.voiceCall('c2', false);
   assert.equal(refused(), undefined);
 });
+test('calls watch even a new Orchestrator until the last hangup, independently of the companion terminal', async (t) => {
+  const { orchestrator: o, launched, hook } = rig(t);
+  o.voiceCall('phone', true);
+  assert.equal(o.prompt('List the floors'), undefined);
+  assert.equal(o.info?.open, true, 'the first prompt started a watched session');
+  o.voiceCall('web', true);
+  o.voiceCall('phone', false);
+  assert.equal(o.info?.open, true);
+  const first = await launched(1);
+  hook(first, 'SessionStart');
+  hook(first, 'UserPromptSubmit', { prompt: 'List the floors' });
+  o.voiceCall('web', false);
+  hook(first, 'Stop');
+  await until(() => o.info?.status === 'done', 'completion after hangup');
+  assert.equal(o.info?.acked, false, 'the call did not read the later completion');
+
+  o.voiceCall('web', true);
+  assert.equal(o.info?.acked, true);
+  assert.equal(o.reset(), true);
+  assert.equal(o.info?.open, true, 'a restart keeps the call watching');
+  o.voiceCall('web', false);
+  assert.equal(o.info?.open, false);
+
+  o.workers.attach(ORCHESTRATOR_ID, 'web');
+  o.voiceCall('web', true);
+  o.voiceCall('web', false);
+  assert.equal(o.workers.attach(ORCHESTRATOR_ID, 'other')?.shared, true, 'the terminal kept streaming across the call');
+  o.workers.detach(ORCHESTRATOR_ID, 'other');
+  o.voiceCall('web', true);
+  o.workers.detach(ORCHESTRATOR_ID, 'web');
+  assert.equal(o.info?.open, true, 'closing the pane leaves the call watching');
+  o.voiceCall('web', false);
+  assert.equal(o.info?.open, false);
+});
 test('text typed on a call is guarded like speech but carries no speech hint', async (t) => {
   const o = rig(t);
   const first = o.launched(1);
