@@ -346,6 +346,7 @@ export function createVoiceCall(host: CallHost) {
       respond: (responses) => live.respond(responses),
       update: (text) => live.sendText(text),
       ownerInputAt: () => ownerAt,
+      handedAt: () => live.handedAt,
       event: relayEvent,
     });
     const opened = await Mic.open((pcm) => {

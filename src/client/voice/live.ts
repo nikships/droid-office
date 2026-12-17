@@ -54,6 +54,10 @@ export class LiveCall {
   private busy = false;
   private calls = new Set<string>();
   private outbox: Outgoing[] = [];
+  /** Settles a connection still setting up, so hanging up mid-setup ends it at once. */
+  private abort?: (why: string) => void;
+  /** When a reply or update last actually reached Gemini (ms). */
+  handedAt = 0;
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -65,8 +69,19 @@ export class LiveCall {
     void ((this.ws = ws), (this.ready = false), (this.busy = false), this.calls.clear());
     await new Promise<void>((resolve, reject) => {
       let settled = false;
-      const fail = (why: string) => (settled ? undefined : (void ((settled = true), clearTimeout(timer)), reject(new LiveCallError(why))));
-      const timer = setTimeout(() => void (fail('Gemini didn’t answer. Try calling again.'), ws.close()), SETUP_MS);
+      // A failed attempt is dropped whole: its close event must not start another resume.
+      const fail = (why: string) => {
+        if (settled) return;
+        void ((settled = true), clearTimeout(timer), (this.abort = undefined), (ws.onopen = ws.onerror = ws.onclose = ws.onmessage = null));
+        try {
+          ws.close();
+        } catch {
+          /* already closed */
+        }
+        reject(new LiveCallError(why));
+      };
+      const timer = setTimeout(() => fail('Gemini didn’t answer. Try calling again.'), SETUP_MS);
+      this.abort = fail;
       ws.onopen = () => ws.send(JSON.stringify({ setup: session.setup }));
       ws.onerror = () => fail('Couldn’t connect to Gemini.');
       ws.onclose = (e) => {
@@ -83,7 +98,7 @@ export class LiveCall {
         }
         if (this.ws !== ws) return;
         if (m.setupComplete) {
-          void ((settled = true), clearTimeout(timer), (this.ready = true), resolve(), this.on.ready(resuming), this.flush());
+          void ((settled = true), clearTimeout(timer), (this.abort = undefined), (this.ready = true), resolve(), this.on.ready(resuming), this.flush());
           return;
         }
         this.message(m, ws);
@@ -100,7 +115,12 @@ export class LiveCall {
       this.busy = true;
       this.on.toolCall(calls);
     }
-    if (m.toolCallCancellation?.ids?.length) this.on.toolCancelled(m.toolCallCancellation.ids as string[]);
+    if (m.toolCallCancellation?.ids?.length) {
+      const ids = m.toolCallCancellation.ids as string[];
+      // A reply waiting in the outbox for a cancelled call is spoken as an update instead.
+      for (const id of ids) this.calls.delete(id);
+      this.on.toolCancelled(ids);
+    }
     const sc = m.serverContent;
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
@@ -132,6 +152,7 @@ export class LiveCall {
     let error = 'The call dropped.';
     for (let attempt = 0; attempt < 3 && !this.closed; attempt++) {
       if (attempt) await new Promise((r) => setTimeout(r, 1000 * attempt));
+      if (this.closed) return;
       try {
         return void (await this.connect(true));
       } catch (err) {
@@ -145,6 +166,7 @@ export class LiveCall {
     if (!this.ready || this.busy || this.ws?.readyState !== WebSocket.OPEN) return;
     const out = this.outbox;
     this.outbox = [];
+    if (out.length) this.handedAt = Date.now();
     for (const o of out) {
       if (o.kind === 'text') {
         this.ws.send(JSON.stringify({ realtimeInput: { text: o.text } }));
@@ -177,7 +199,7 @@ export class LiveCall {
   /** Ends the call from our side. */
   close() {
     if (this.closed) return;
-    void ((this.closed = true), (this.outbox = []));
+    void ((this.closed = true), (this.outbox = []), this.abort?.('The call ended.'));
     const ws = this.ws;
     this.ws = undefined;
     if (ws) {
