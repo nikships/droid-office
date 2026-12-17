@@ -265,7 +265,7 @@ async function followLink() {
     return;
   }
   if (result.step === 'gone') return toast('card' in result.link ? 'That Whiteboard card or floor is no longer available.' : 'That worker or floor is no longer available.', 'warn');
-  if ('quick' in result.link && !connection.abilities.owner) return;
+  if ('quick' in result.link && !connection.abilities.owner) return toast('Only the office owner can open this Quick Send link.', 'warn');
   void (closeAllModals(), showQuiet(false), showLayouts(false), workerMenu.close());
   if ('quick' in result.link) return result.link.quick === 'gemini' ? geminiSettings() : answerOrchestrator();
   if ('card' in result.link) return openBoard(result.link.card);

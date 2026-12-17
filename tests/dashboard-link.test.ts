@@ -57,3 +57,8 @@ test('Quick Send opens a fixed companion destination once, without changing floo
   assert.equal(parseDashboardLink('#quick=other'), undefined);
   assert.equal(parseDashboardLink('#quick=answer&quick=gemini'), undefined);
 });
+test('shared views recognize only exact Quick Send links for the owner-only warning', () => {
+  assert.deepEqual(parseDashboardLink('#quick=gemini', true), { quick: 'gemini' });
+  assert.deepEqual(parseDashboardLink('#quick=answer', true), { quick: 'answer' });
+  for (const hash of ['#worker=lead&floor=alpha', '#card=c1', '#quick=answer&worker=lead', '#quick=other', '#quick=answer&quick=gemini']) assert.equal(parseDashboardLink(hash, true), undefined, hash);
+});

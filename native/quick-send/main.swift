@@ -337,6 +337,8 @@ private final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate 
         window.contentView = NSHostingView(rootView: Composer(flight: flight, draft: draft, startCall: { [weak self] in
             self?.startCall()
         }) { [weak self] in self?.dismiss(quit: true) })
+        // Only the first frame. NSHostingView's default .standardBounds sizing sets the window's content min and
+        // max size from the SwiftUI content, so the window follows the composer, call sheet and pill.
         window.setContentSize(NSSize(width: cap + 296 + margin * 2, height: cap + margin * 2))
         window.delegate = self
         show()

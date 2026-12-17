@@ -6,9 +6,10 @@ type Target = WorkerLink | CardLink | { quick: 'gemini' | 'answer' };
 type Place = LinkPlace & { whiteboard: WhiteboardSync };
 type LinkResult = { step: 'wait' } | { step: 'go' } | { step: 'failed' | 'open' | 'gone'; link: Target };
 const ID = /^[A-Za-z0-9_:.-]{1,128}$/;
-export function parseDashboardLink(hash: string): Target | undefined {
+export function parseDashboardLink(hash: string, guest = false): Target | undefined {
   if (hash === '#quick=gemini') return { quick: 'gemini' };
   if (hash === '#quick=answer') return { quick: 'answer' };
+  if (guest) return undefined;
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   if (!params.has('card')) return parseWorkerLink(hash);
   const cards = params.getAll('card');
