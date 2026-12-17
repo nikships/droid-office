@@ -18,7 +18,7 @@ Markdown cards keep their floating index in the visible portion of the card as y
 
 ## What it does
 
-On [calls with the Orchestrator](../docs/mission-control.md#voice-calls), Gemini's quick status check covers only the Orchestrator's own team. The Orchestrator checks the live office for questions about other workers. “Turn ended” does not mean the task is complete.
+On [calls with the Orchestrator](../docs/mission-control.md#voice-calls), a worker whose turn has ended is reported as “turn ended”, which is not a completed task. Mission Control defines which workers a status check covers.
 
 On a Git floor, tap **Set up worktrees** under the floor chips to see which files new workers copy and which command they run. Confirm the suggested setup, customize it for this floor, or review a task for a local Droid that tests the repository setup in its own worktree. After setup, the branch icon next to the connection badge reopens the plan. If setup fails, the worker still starts and the warning returns.
 
