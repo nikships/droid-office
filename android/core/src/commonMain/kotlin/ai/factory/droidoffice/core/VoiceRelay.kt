@@ -18,24 +18,28 @@ object Voice {
     internal fun busy(status: WorkerStatus?) = status in BUSY
     internal fun active(status: WorkerStatus?) = status == WorkerStatus.Working || status == WorkerStatus.Starting
     internal fun lastSeq(entries: List<ThreadEntry>): Long? = entries.lastOrNull()?.seq
+    /** Assistant text with words or numbers to speak: a closing divider ("---"), blank text or bare punctuation has none. */
+    private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && e.text.orEmpty().any { it.isLetterOrDigit() }
     /**
-     * What the Orchestrator said at the end of its latest turn: the closing run of its text after its last tool
-     * call, so narration such as "Checking the folder now." mid-turn isn't spoken. Wake notes from its team don't
-     * appear in the Thread, so the run is bounded by tools, the owner's messages and notices. Entries at or before
-     * [after] were already delivered. A reply past the cap keeps its end, where the outcome is.
+     * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
+     * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
+     * Wake notes from its team don't appear in the Thread, so the run is bounded by tools, the owner's messages and
+     * notices. Entries at or before [after] were already delivered. A reply past the cap keeps its end, where the
+     * outcome is.
      */
     fun orchestratorReply(entries: List<ThreadEntry>, after: Long = -1): String? {
         fun said(e: ThreadEntry) = e.role == ThreadRole.Assistant && (e.kind == ThreadKind.Text || e.kind == ThreadKind.Thinking)
         var end = entries.size
         // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
-        // A finished tool after the reply (updating a plan, reading a file) doesn't undo the reply.
-        while (end > 0 && !(entries[end - 1].role == ThreadRole.Assistant && entries[end - 1].kind == ThreadKind.Text)) {
+        // Finished tools after the reply (updating a plan, reading a file) don't undo it, and neither does a divider or
+        // blank text the Orchestrator closes its turn with.
+        while (end > 0 && !speaks(entries[end - 1])) {
             val e = entries[--end]
             if (e.kind == ThreadKind.Tool && e.output == null && e.resultSeq == null && !e.error) return null
         }
         var start = end
         while (start > 0 && said(entries[start - 1])) start--
-        val text = entries.subList(start, end).filter { it.seq > after && it.kind == ThreadKind.Text && !it.text.isNullOrBlank() }.joinToString("\n\n") { it.text!!.trim() }
+        val text = entries.subList(start, end).filter { it.seq > after && speaks(it) }.joinToString("\n\n") { it.text!!.trim() }
         if (text.isEmpty()) return null
         return if (text.length > REPLY_MAX) "…${text.takeLast(REPLY_MAX)}" else text
     }

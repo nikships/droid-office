@@ -11,17 +11,21 @@ export const VOICE_REPLY_MAX = 6000;
 export const VOICE_UPDATE_PREFIX = '[Update from the Orchestrator. Tell the owner.]';
 const BUSY: readonly WorkerStatus[] = ['starting', 'working'];
 const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entries.length ? entries[entries.length - 1].seq : undefined);
+/** Assistant text with words or numbers to speak: a closing divider ("---"), blank text or bare punctuation has none. */
+const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && /[\p{L}\p{Nd}]/u.test(e.text ?? '');
 /**
- * What the Orchestrator said at the end of its latest turn: the closing run of its text after its last tool
- * call, so narration such as "Checking the folder now." mid-turn isn't spoken. Wake notes from its team don't
- * appear in the Thread, so the run is bounded by tools, the owner's messages and notices. Entries at or before
- * `after` were already delivered. A reply past the cap keeps its end, where the outcome is.
+ * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
+ * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
+ * Wake notes from its team don't appear in the Thread, so the run is bounded by tools, the owner's messages and
+ * notices. Entries at or before `after` were already delivered. A reply past the cap keeps its end, where the
+ * outcome is.
  */
 export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
   let end = entries.length;
   // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
-  // A finished tool after the reply (updating a plan, reading a file) doesn't undo the reply.
-  while (end > 0 && !(entries[end - 1].role === 'assistant' && entries[end - 1].kind === 'text')) {
+  // Finished tools after the reply (updating a plan, reading a file) don't undo it, and neither does a divider or
+  // blank text the Orchestrator closes its turn with.
+  while (end > 0 && !speaks(entries[end - 1])) {
     const e = entries[--end];
     if (e.kind === 'tool' && e.output === undefined && e.resultSeq === undefined && !e.error) return undefined;
   }
@@ -29,7 +33,7 @@ export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): 
   while (start > 0 && entries[start - 1].role === 'assistant' && (entries[start - 1].kind === 'text' || entries[start - 1].kind === 'thinking')) start--;
   const said = entries
     .slice(start, end)
-    .filter((e) => e.seq > after && e.kind === 'text' && e.text?.trim())
+    .filter((e) => e.seq > after && speaks(e))
     .map((e) => e.text!.trim())
     .join('\n\n');
   if (!said) return undefined;

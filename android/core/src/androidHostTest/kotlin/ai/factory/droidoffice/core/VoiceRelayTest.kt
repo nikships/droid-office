@@ -506,6 +506,46 @@ class VoiceRelayTest {
         r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Prune the branches"), entry(2, ThreadRole.Assistant, "Deleted 4 stale branches."), todo, turnEnd(4)))
         assertEquals(listOf("Deleted 4 stale branches."), r.responses.map { it.response.str("result") })
     }
+    private fun done(seq: Long, name: String) = ThreadEntry("tool:$seq", seq, ThreadRole.Assistant, ThreadKind.Tool, name = name, output = "ok")
+    private fun plan(seq: Long) = ThreadEntry("e$seq:todo", seq, ThreadRole.System, ThreadKind.Todo, "1. [completed] Merged PR #676 and #677")
+    @Test fun aReplyFollowedByAPlanUpdateAndAClosingDividerIsStillTheReplyOnACallAndAsAnUpdate() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "What effort level does the voice model run on?")))
+        r.set(WorkerStatus.Working)
+        val answer = "It has no effort setting. The voice model is Gemini Live 1, and the office only asks it for audio replies."
+        // The Thread of the turn that went unspoken: the answer, then a Script running TodoWrite, its plan, and a closing "---".
+        val asked = listOf(
+            entry(1, ThreadRole.User, "What effort level does the voice model run on?"),
+            done(2, "Grep"), done(3, "Execute"), done(4, "droid-office__team_message"),
+            entry(5, ThreadRole.Assistant, answer),
+            done(6, "Script"), done(7, "TodoWrite"), plan(8),
+            entry(9, ThreadRole.Assistant, "---"),
+            turnEnd(10), turnEnd(11), turnEnd(12),
+        )
+        r.set(WorkerStatus.Done, asked)
+        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", answer); put("scheduling", "INTERRUPT") })), r.responses)
+        assertEquals(listOf(VoiceRelayEvent.Replied(answer, update = false)), r.events.filterIsInstance<VoiceRelayEvent.Replied>())
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, asked + listOf(done(13, "team_report_get"), entry(14, ThreadRole.Assistant, "Byte merged PR 412."), done(15, "TodoWrite"), plan(16), entry(17, ThreadRole.Assistant, "  "), turnEnd(18)))
+        assertEquals(listOf("${Voice.UPDATE_PREFIX} Byte merged PR 412."), r.updates)
+    }
+    @Test fun aTurnThatWroteOnlyADividerSaysItFinishedWithoutAReply() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "Update the plan")))
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Update the plan"), done(2, "TodoWrite"), plan(3), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
+        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "The Orchestrator finished without writing a reply."); put("scheduling", "INTERRUPT") })), r.responses)
+    }
+    @Test fun orchestratorReplySkipsTextWithNothingToSayAndKeepsTheLastReplyBeforeIt() {
+        fun after(last: String) = listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Checking the folder now."), done(3, "ls"), entry(4, ThreadRole.Assistant, "Done: 3 files."), done(5, "TodoWrite"), plan(6), entry(7, ThreadRole.Assistant, last))
+        for (last in listOf("---", "", "  \n", "***", "___", "— — —", "…")) assertEquals("\"$last\"", "Done: 3 files.", Voice.orchestratorReply(after(last)))
+        assertEquals("a divider right after the reply", "Done.", Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"))))
+        assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "---"))))
+        // The newest substantive text wins over narration between tools.
+        assertEquals("Renamed all 3.", Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Found 3 files."), done(3, "Edit"), entry(4, ThreadRole.Assistant, "Renamed all 3."), entry(5, ThreadRole.Assistant, "---"))))
+        // A tool still running after the divider: the turn hasn't replied yet.
+        assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"), entry(4, ThreadRole.Assistant, "ls", ThreadKind.Tool))))
+    }
     @Test fun aReplyTheTransportStillHoldsDoesNotMakeTheOwnersNextWordsLookUnprompted() = runTest {
         val r = Rig(this, WorkerStatus.Idle)
         r.relay.toolCall(listOf(ask("a", "Run the tests")))

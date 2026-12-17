@@ -564,6 +564,65 @@ test('a reply followed by a finished tool is still the reply', async () => {
     ['Deleted 4 stale branches.'],
   );
 });
+const done = (seq: number, name: string): ThreadEntry => ({ id: `tool:${seq}`, seq, role: 'assistant', kind: 'tool', name, output: 'ok' });
+const plan = (seq: number): ThreadEntry => ({ id: `e${seq}:todo`, seq, role: 'system', kind: 'todo', text: '1. [completed] Merged PR #676 and #677' });
+test('a reply followed by a plan update and a closing divider is still the reply, on a call and as an update', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'What effort level does the voice model run on?' } }]);
+  await r.set('working');
+  const answer = 'It has no effort setting. The voice model is Gemini Live 1, and the office only asks it for audio replies.';
+  // The Thread of the turn that went unspoken: the answer, then a Script running TodoWrite, its plan, and a closing "---".
+  const asked = [
+    entry(1, 'user', 'What effort level does the voice model run on?'),
+    done(2, 'Grep'),
+    done(3, 'Execute'),
+    done(4, 'droid-office__team_message'),
+    entry(5, 'assistant', answer),
+    done(6, 'Script'),
+    done(7, 'TodoWrite'),
+    plan(8),
+    entry(9, 'assistant', '---'),
+    turnEnd(10),
+    turnEnd(11),
+    turnEnd(12),
+  ];
+  await r.set('done', asked);
+  assert.deepEqual(r.responses, [{ id: 'a', name: VOICE_TOOLS.ask, response: { result: answer, scheduling: 'INTERRUPT' } }]);
+  assert.deepEqual(
+    r.events.filter((e) => e.kind === 'replied'),
+    [{ kind: 'replied', text: answer, update: false }],
+  );
+  await r.set('working');
+  await r.set('done', [...asked, done(13, 'team_report_get'), entry(14, 'assistant', 'Byte merged PR 412.'), done(15, 'TodoWrite'), plan(16), entry(17, 'assistant', '  '), turnEnd(18)]);
+  assert.deepEqual(r.updates, [`${VOICE_UPDATE_PREFIX} Byte merged PR 412.`]);
+});
+test('a turn that wrote only a divider says it finished without a reply', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const r = rig('idle');
+    r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Update the plan' } }]);
+    await r.set('working');
+    await r.set('done', [entry(1, 'user', 'Update the plan'), done(2, 'TodoWrite'), plan(3), entry(4, 'assistant', '---'), turnEnd(5)]);
+    // The relay re-reads the Thread a few times in case the reply is still being written.
+    for (let attempt = 1; attempt < 4; attempt++) {
+      mock.timers.tick(500 * attempt);
+      await r.flush();
+    }
+    assert.deepEqual(r.responses, [{ id: 'a', name: VOICE_TOOLS.ask, response: { result: 'The Orchestrator finished without writing a reply.', scheduling: 'INTERRUPT' } }]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+test('orchestratorReply skips text with nothing to say and keeps the last reply before it', () => {
+  const after = (last: string) => [entry(1, 'user', 'go'), entry(2, 'assistant', 'Checking the folder now.'), done(3, 'ls'), entry(4, 'assistant', 'Done: 3 files.'), done(5, 'TodoWrite'), plan(6), entry(7, 'assistant', last)];
+  for (const last of ['---', '', '  \n', '***', '___', '— — —', '…']) assert.equal(orchestratorReply(after(last)), 'Done: 3 files.', JSON.stringify(last));
+  assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Done.'), entry(3, 'assistant', '---')]), 'Done.', 'a divider right after the reply');
+  assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', '---')]), undefined);
+  // The newest substantive text wins over narration between tools.
+  assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Found 3 files.'), done(3, 'Edit'), entry(4, 'assistant', 'Renamed all 3.'), entry(5, 'assistant', '---')]), 'Renamed all 3.');
+  // A tool still running after the divider: the turn hasn't replied yet.
+  assert.equal(orchestratorReply([entry(1, 'user', 'go'), entry(2, 'assistant', 'Done.'), entry(3, 'assistant', '---'), entry(4, 'assistant', 'ls', 'tool')]), undefined);
+});
 test('a reply the transport still holds does not make the owner’s next words look unprompted', async () => {
   const r = rig('idle');
   r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Run the tests' } }]);
