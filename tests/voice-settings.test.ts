@@ -67,14 +67,13 @@ test('a session config prefers the env key, lists only enabled tools with the re
   const settings = { model: 'gemini-4-live', off: ['orchestrator_status' as const], thinkingLevel: 'LOW' as const };
   assert.deepEqual(voiceSessionConfig(settings, { env: 'AIzaEnvKey000000000000', office: 'AIzaOfficeKey00000000' }), {
     key: 'AIzaEnvKey000000000000',
-    keySource: 'env',
     model: 'gemini-4-live',
     tools: ['ask_orchestrator', 'stop_orchestrator'],
     thinkingLevel: 'LOW',
   });
   assert.deepEqual(voiceSessionConfig(settings, { office: 'AIzaOfficeKey00000000' }).key, 'AIzaOfficeKey00000000');
   const none = voiceSessionConfig(defaultVoiceSettings(), {});
-  void (assert.equal(none.keySource, 'none'), assert.equal('key' in none, false));
+  assert.equal('key' in none, false);
   void (assert.deepEqual(none.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']), assert.equal(none.thinkingLevel, 'HIGH'));
 });
 test('a resumed call keeps only a known model and a set of known tools', () => {

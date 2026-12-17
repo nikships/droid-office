@@ -14,12 +14,9 @@ import {
   type VoiceThinkingLevel,
   type VoiceToolName,
 } from '../shared/voice-settings.js';
-/** Where a call's Gemini key comes from: `DROID_OFFICE_GEMINI_LIVE_KEY` wins over the key connected in Settings. */
-export type VoiceKeySource = 'env' | 'office' | 'none';
 /** Everything a voice session needs from the office's settings, read fresh for each session. */
 export type VoiceSessionConfig = {
   key?: string;
-  keySource: VoiceKeySource;
   model: string;
   /** Gemini tools to declare, in declaration order. Always includes `ask_orchestrator`. */
   tools: VoiceToolName[];
@@ -77,7 +74,6 @@ export function voiceSessionConfig(settings: VoiceSettings, keys: { env?: string
   const key = keys.env || keys.office || undefined;
   return {
     ...(key ? { key } : {}),
-    keySource: keys.env ? 'env' : keys.office ? 'office' : 'none',
     model: settings.model,
     tools: VOICE_TOOL_DEFS.filter((t) => voiceToolOn(settings, t.name)).map((t) => t.name),
     thinkingLevel: settings.thinkingLevel,
