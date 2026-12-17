@@ -22,6 +22,13 @@ object Voice {
     private val SPEAKABLE = Regex("""[\p{L}\p{N}\p{S}]""")
     /** Whitespace and punctuation-only dividers or ellipses have nothing to say. */
     private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && SPEAKABLE.containsMatchIn(e.text.orEmpty())
+    /** Updating the plan, directly or from a Script whose every step does, comes after an answer without acting on it. */
+    private fun plans(e: ThreadEntry, entries: List<ThreadEntry>): Boolean {
+        if (e.name == "TodoWrite") return true
+        if (e.name != "Script") return false
+        val steps = entries.filter { it.scriptId == e.id }
+        return steps.isNotEmpty() && steps.all { it.name == "TodoWrite" }
+    }
     /**
      * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
      * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
@@ -32,12 +39,12 @@ object Voice {
     fun orchestratorReply(entries: List<ThreadEntry>, after: Long = -1): String? {
         fun said(e: ThreadEntry) = e.role == ThreadRole.Assistant && (e.kind == ThreadKind.Text || e.kind == ThreadKind.Thinking)
         var end = entries.size
-        // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
-        // Finished tools after the reply (updating a plan, reading a file) don't undo it, and neither does a divider or
-        // blank text the Orchestrator closes its turn with.
+        // A plan update or a divider or blank text the Orchestrator closes its turn with doesn't undo the reply before
+        // it. Any other tool call after the last text, running, finished or failed, makes that text narration: the turn
+        // wrote no reply.
         while (end > 0 && !speaks(entries[end - 1])) {
             val e = entries[--end]
-            if (e.kind == ThreadKind.Tool && e.output == null && e.resultSeq == null && !e.error) return null
+            if (e.kind == ThreadKind.Tool && (!plans(e, entries) || (e.output == null && e.resultSeq == null && !e.error))) return null
         }
         var start = end
         while (start > 0 && said(entries[start - 1])) start--

@@ -14,6 +14,13 @@ const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entrie
 /** Letters, numbers and symbols are meaningful; whitespace and punctuation-only dividers or ellipses are not. */
 const SPEAKABLE = /[\p{L}\p{N}\p{S}]/u;
 const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && SPEAKABLE.test(e.text ?? '');
+/** Updating the plan, directly or from a Script whose every step does, comes after an answer without acting on it. */
+const plans = (e: ThreadEntry, entries: readonly ThreadEntry[]) => {
+  if (e.name === 'TodoWrite') return true;
+  if (e.name !== 'Script') return false;
+  const steps = entries.filter((x) => x.scriptId === e.id);
+  return steps.length > 0 && steps.every((x) => x.name === 'TodoWrite');
+};
 /**
  * What the Orchestrator said at the end of its latest turn: its last text with something to say, with the text
  * written right before it, so narration such as "Checking the folder now." before a later tool call isn't spoken.
@@ -23,12 +30,12 @@ const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' &
  */
 export function orchestratorReply(entries: readonly ThreadEntry[], after = -1): string | undefined {
   let end = entries.length;
-  // A turn that ends on a tool call still running (one stopped mid-way) wrote no reply: its narration isn't one.
-  // Finished tools after the reply (updating a plan, reading a file) don't undo it, and neither does a divider or
-  // blank text the Orchestrator closes its turn with.
+  // A plan update or a divider or blank text the Orchestrator closes its turn with doesn't undo the reply before
+  // it. Any other tool call after the last text, running, finished or failed, makes that text narration: the turn
+  // wrote no reply.
   while (end > 0 && !speaks(entries[end - 1])) {
     const e = entries[--end];
-    if (e.kind === 'tool' && e.output === undefined && e.resultSeq === undefined && !e.error) return undefined;
+    if (e.kind === 'tool' && (!plans(e, entries) || (e.output === undefined && e.resultSeq === undefined && !e.error))) return undefined;
   }
   let start = end;
   while (start > 0 && entries[start - 1].role === 'assistant' && (entries[start - 1].kind === 'text' || entries[start - 1].kind === 'thinking')) start--;

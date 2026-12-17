@@ -579,7 +579,7 @@ test('a reply followed by a plan update and a closing divider is still the reply
     done(4, 'droid-office__team_message'),
     entry(5, 'assistant', answer),
     done(6, 'Script'),
-    done(7, 'TodoWrite'),
+    { ...done(7, 'TodoWrite'), scriptId: 'tool:6' },
     plan(8),
     entry(9, 'assistant', '---'),
     turnEnd(10),
@@ -627,6 +627,33 @@ test('orchestratorReply keeps meaningful symbol-only replies and supplementary-p
   for (const answer of ['𠮷', '$', '+', '½']) {
     const entries = [entry(1, 'user', `Reply with exactly ${answer}`), entry(2, 'assistant', answer), done(3, 'TodoWrite'), entry(4, 'assistant', '---'), turnEnd(5)];
     assert.equal(orchestratorReply(entries), answer, JSON.stringify(answer));
+  }
+});
+test('orchestratorReply treats text before a later tool call as narration, unless the tool only updates the plan', () => {
+  const asked = entry(1, 'user', 'Is the deployment healthy?');
+  const narration = entry(2, 'assistant', 'I’ll check the deployment.');
+  const close = [entry(9, 'assistant', '---'), turnEnd(10)];
+  assert.equal(orchestratorReply([asked, narration, done(3, 'Execute'), ...close]), undefined, 'a finished tool');
+  assert.equal(orchestratorReply([asked, narration, { ...done(3, 'Execute'), error: true }, ...close]), undefined, 'a failed tool');
+  assert.equal(orchestratorReply([asked, narration, done(3, 'Script'), { ...done(4, 'Execute'), scriptId: 'tool:3' }, { ...done(5, 'TodoWrite'), scriptId: 'tool:3' }, ...close]), undefined, 'a Script that does more than plan');
+  const answer = entry(2, 'assistant', 'It is healthy: all 3 pods are ready.');
+  assert.equal(orchestratorReply([asked, answer, done(3, 'TodoWrite'), plan(4), ...close]), answer.text);
+  assert.equal(orchestratorReply([asked, answer, done(3, 'Script'), { ...done(4, 'TodoWrite'), scriptId: 'tool:3' }, plan(5), ...close]), answer.text, 'a Script that only plans');
+});
+test('a turn whose only text narrated a later tool says it finished without a reply', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const r = rig('idle');
+    r.relay.toolCall([{ id: 'a', name: VOICE_TOOLS.ask, args: { request: 'Is the deployment healthy?' } }]);
+    await r.set('working');
+    await r.set('done', [entry(1, 'user', 'Is the deployment healthy?'), entry(2, 'assistant', 'I’ll check the deployment.'), done(3, 'Execute'), entry(4, 'assistant', '---'), turnEnd(5)]);
+    for (let attempt = 1; attempt < 4; attempt++) {
+      mock.timers.tick(500 * attempt);
+      await r.flush();
+    }
+    assert.deepEqual(r.responses, [{ id: 'a', name: VOICE_TOOLS.ask, response: { result: 'The Orchestrator finished without writing a reply.', scheduling: 'INTERRUPT' } }]);
+  } finally {
+    mock.timers.reset();
   }
 });
 test('a typed request for a symbol hears that symbol as an update', async () => {

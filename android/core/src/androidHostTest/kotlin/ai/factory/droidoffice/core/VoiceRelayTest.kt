@@ -518,7 +518,7 @@ class VoiceRelayTest {
             entry(1, ThreadRole.User, "What effort level does the voice model run on?"),
             done(2, "Grep"), done(3, "Execute"), done(4, "droid-office__team_message"),
             entry(5, ThreadRole.Assistant, answer),
-            done(6, "Script"), done(7, "TodoWrite"), plan(8),
+            done(6, "Script"), done(7, "TodoWrite").copy(scriptId = "tool:6"), plan(8),
             entry(9, ThreadRole.Assistant, "---"),
             turnEnd(10), turnEnd(11), turnEnd(12),
         )
@@ -551,6 +551,24 @@ class VoiceRelayTest {
             val entries = listOf(entry(1, ThreadRole.User, "Reply with exactly $answer"), entry(2, ThreadRole.Assistant, answer), done(3, "TodoWrite"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5))
             assertEquals("\"$answer\"", answer, Voice.orchestratorReply(entries))
         }
+    }
+    @Test fun orchestratorReplyTreatsTextBeforeALaterToolCallAsNarrationUnlessTheToolOnlyUpdatesThePlan() {
+        val asked = entry(1, ThreadRole.User, "Is the deployment healthy?")
+        val narration = entry(2, ThreadRole.Assistant, "I’ll check the deployment.")
+        val close = listOf(entry(9, ThreadRole.Assistant, "---"), turnEnd(10))
+        assertNull("a finished tool", Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute")) + close))
+        assertNull("a failed tool", Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute").copy(error = true)) + close))
+        assertNull("a Script that does more than plan", Voice.orchestratorReply(listOf(asked, narration, done(3, "Script"), done(4, "Execute").copy(scriptId = "tool:3"), done(5, "TodoWrite").copy(scriptId = "tool:3")) + close))
+        val answer = entry(2, ThreadRole.Assistant, "It is healthy: all 3 pods are ready.")
+        assertEquals(answer.text, Voice.orchestratorReply(listOf(asked, answer, done(3, "TodoWrite"), plan(4)) + close))
+        assertEquals("a Script that only plans", answer.text, Voice.orchestratorReply(listOf(asked, answer, done(3, "Script"), done(4, "TodoWrite").copy(scriptId = "tool:3"), plan(5)) + close))
+    }
+    @Test fun aTurnWhoseOnlyTextNarratedALaterToolSaysItFinishedWithoutAReply() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("a", "Is the deployment healthy?")))
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(entry(1, ThreadRole.User, "Is the deployment healthy?"), entry(2, ThreadRole.Assistant, "I’ll check the deployment."), done(3, "Execute"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5)))
+        assertEquals(listOf(VoiceToolResponse("a", Voice.ASK, buildJsonObject { put("result", "The Orchestrator finished without writing a reply."); put("scheduling", "INTERRUPT") })), r.responses)
     }
     @Test fun aTypedRequestForASymbolHearsThatSymbolAsAnUpdate() = runTest {
         for (answer in listOf("$", "+", "½", "𠮷")) {
