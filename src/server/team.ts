@@ -5,7 +5,7 @@ import { isBuildingAgent } from './building-agent.js';
 import { analyzeCheckoutSafety, type FloorTreeContext } from './floor-watch.js';
 import { modelList } from './model-policy.js';
 import { officePrompt } from './prompts.js';
-import { flushHolds, gateEvent, gateOn, handleNote, handleReport, handleSend, localTeammates, recheckHolds, releaseHolds, scheduleNudge, unnudged, wakeContext, wakeLead, wakePacket } from './team-runtime/delivery.js';
+import { finishCheck, flushHolds, gateEvent, gateOn, handleNote, handleReport, handleSend, localTeammates, recheckHolds, releaseHolds, scheduleNudge, unnudged, wakeContext, wakeLead, wakePacket } from './team-runtime/delivery.js';
 import { clip, formatBoardMember, formatSiblingSnapshot, formatStatusEvent, newsWords, no, ok, teamBoardText, teamDeliveryReply } from './team-runtime/formatting.js';
 import { buildFormerMember, buildLiveMember, formerMatches, handleStatus, inspectWorker, recheckIfRetrying, rememberSubagent, resolveWithFormer, resolveWorker } from './team-runtime/members.js';
 import { handleModels, handleSwitchModel, refuseSpawnModel } from './team-runtime/models.js';
@@ -92,6 +92,7 @@ export class Team {
         self.log = value;
       },
       nudged: this.nudged,
+      finishChecks: new Map(),
       timers: this.timers,
       known: this.known,
       watched: this.watched,
@@ -192,7 +193,10 @@ export class Team {
     if (!prev || prev.status === w.status) return;
     this.persist();
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
-    if ((w.status === 'done' || w.status === 'idle') && unnudged(this.runtimeCtx, w.id).length) scheduleNudge(this.runtimeCtx, w.id);
+    if (w.status === 'done' || w.status === 'idle') {
+      if (!w.lead) this.leadRested(w.id);
+      else if (this.runtimeCtx.finishChecks.get(w.id)?.pending) scheduleNudge(this.runtimeCtx, w.lead);
+    }
     const recipients = this.recipientsOf(w);
     if (!recipients.length || prev.status === 'offline') return;
     let kind: TeamEventKind | undefined;
@@ -233,7 +237,7 @@ export class Team {
     for (const leadId of recipients) this.push({ lead: leadId, worker: w.id, name: w.name, kind: 'pr', text: summary, prUrl: pr.url, result: cloneWorkerResult(result), ...(leadId !== w.lead ? { watched: true as const } : {}) });
   }
   nextTurn(id: string) {
-    void (this.reported.delete(id), this.spoke.delete(id), this.settleQuestions(id));
+    void (this.reported.delete(id), this.spoke.delete(id), this.runtimeCtx.finishChecks.delete(id), this.settleQuestions(id));
   }
   onWorkerGone(id: string) {
     const previous = this.known.get(id);
@@ -259,7 +263,7 @@ export class Team {
       }
     let hadPullState = false;
     for (const key of [...this.pullStates.keys()]) if (key.startsWith(`${id}:`)) void (this.pullStates.delete(key), (hadPullState = true));
-    void (this.reported.delete(id), this.spoke.delete(id));
+    void (this.reported.delete(id), this.spoke.delete(id), this.runtimeCtx.finishChecks.delete(id));
     const before = this.log.length;
     void ((this.log = this.log.filter((e) => (e.lead !== id ? true : (this.pendingGates.delete(e.seq), false)))), this.nudged.delete(id));
     const hadCursor = this.statusCursors.delete(id);
@@ -315,16 +319,23 @@ export class Team {
     const safety = this.opts.git ? analyzeCheckoutSafety([this.floorTreeContext()]) : undefined;
     return this.followedOf(lead).map((w) => buildLiveMember(this.runtimeCtx, w, lead, safety?.perWorker.get(w.id)));
   }
+  beforePrompt(w: WorkerInfo): string | undefined {
+    return finishCheck(this.runtimeCtx, w, 'prompt')?.text;
+  }
   beforeStop(w: WorkerInfo): string | undefined {
     if (this.opts.settings().officeMcp === false) return undefined;
     const lead = w.lead ? this.workers.get(w.lead) : undefined;
     if (lead) return this.spoke.has(w.id) ? undefined : officePrompt(this.opts.prompts, 'subagent.report', { lead: lead.name });
     if (!this.opts.settings().wakeLead) return undefined;
     const news = unnudged(this.runtimeCtx, w.id);
-    return !news.length ? undefined : (this.nudged.set(w.id, news[news.length - 1].seq), this.persist(), officePrompt(this.opts.prompts, 'subagent.nudge', { news: newsWords(news) }));
+    const check = finishCheck(this.runtimeCtx, w, 'stop');
+    check?.delivered();
+    if (!news.length) return check?.text;
+    void (this.nudged.set(w.id, news[news.length - 1].seq), this.persist());
+    return [officePrompt(this.opts.prompts, 'subagent.nudge', { news: newsWords(news) }), check?.text].filter(Boolean).join('\n\n');
   }
   leadRested(lead: string) {
-    if (unnudged(this.runtimeCtx, lead).length) scheduleNudge(this.runtimeCtx, lead);
+    if (unnudged(this.runtimeCtx, lead).length || this.teamOf(lead).some((w) => this.runtimeCtx.finishChecks.get(w.id)?.pending)) scheduleNudge(this.runtimeCtx, lead);
   }
   hasNews(lead: string): boolean {
     return this.log.some((event) => event.lead === lead && !event.seen);

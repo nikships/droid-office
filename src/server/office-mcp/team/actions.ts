@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { z } from 'zod';
+import { FINISH_HIRES } from '../../../shared/prompts.js';
 import { floorNamed } from '../../remote-office.js';
 import type { TeamMember, TeamReply } from '../../team.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpDeps, type OfficeMcpServer } from '../index.js';
@@ -19,7 +20,7 @@ export function registerIntegration(server: OfficeMcpServer, deps: OfficeMcpDeps
   server.tool(
     {
       name: 'team_merge',
-      description: 'Integrate committed work into a local branch. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution.',
+      description: 'Integrate committed work into a local branch. Building agents can also integrate watched workers. Conflicts leave Git state open for resolution. Send finished hires home with team_dismiss.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
@@ -54,7 +55,8 @@ export function registerHire(server: OfficeMcpServer, deps: OfficeMcpDeps): void
   server.tool(
     {
       name: 'team_hire',
-      description: 'Hire a subagent. First check team_models for owner preferences, availability, capabilities and cost. A worktree starts from a commit, not pending edits. Leave compaction to the Droid CLI harness.',
+      description:
+        'Hire a subagent. First check team_models for owner preferences, availability, capabilities and cost. A worktree starts from a commit, not pending edits. Leave compaction to the Droid CLI harness. Call team_dismiss when finished.',
       inputSchema: z.strictObject({
         title: z.string().trim().min(1).max(80).optional().describe('Short task title (use with top-level brief; omit when passing task).'),
         brief: text.optional().describe('Task instructions when not using a structured ticket.'),
@@ -113,7 +115,7 @@ export function registerHire(server: OfficeMcpServer, deps: OfficeMcpDeps): void
           worktree: args.worktree,
         }),
         (body) => {
-          const hired = `Hired ${memberText(body.worker as TeamMember)}`;
+          const hired = `Hired ${memberText(body.worker as TeamMember)}\n${FINISH_HIRES}`;
           if (caller.building || !caller.settings.wakeLead) return hired;
           return `${hired}\nWake the lead is on. When only waiting for workers, end your turn now instead of polling. Their reports will wake you to continue.`;
         },

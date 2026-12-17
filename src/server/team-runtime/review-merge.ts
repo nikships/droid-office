@@ -107,7 +107,7 @@ export async function handleHire(ctx: TeamRuntimeContext, lead: WorkerInfo, b: R
   const full = () => {
     if (building) return undefined;
     const n = ctx.teamOf(lead.id).length;
-    return n >= s.maxPerLead ? `You have ${n} subagents, the most one lead has at once in this office: use team with action dismiss and its name only when both worker and worktree are no longer needed` : undefined;
+    return n >= s.maxPerLead ? `You have ${n} subagents, the most one lead has at once in this office. Use team_dismiss for finished hires; it keeps their worktrees and branches.` : undefined;
   };
   const tooMany = full();
   if (tooMany) return no(409, tooMany);
@@ -168,6 +168,7 @@ export async function handleMerge(ctx: TeamRuntimeContext, lead: WorkerInfo, b: 
   try {
     const target = typeof b.target === 'string' ? b.target.trim() : await currentBranch(workerCwd(ctx.opts.dir, lead));
     const result = await integrateWorker(ctx.opts.dir, w, { target, mode: b.mode === 'cherry-pick' ? 'cherry-pick' : 'merge', commits: b.commits as string[] | undefined, lead: lead.id, workers: ctx.workers.list() });
+    if (result.status === 'ok' && w.lead === lead.id) result.summary += ` If ${w.name}'s whole assignment is now complete, call team_dismiss with worker "${w.id}" and keep its worktree and branch.`;
     return { status: result.status === 'ok' ? 200 : 409, body: { worker: w.id, ...result } };
   } catch (err) {
     const summary = (err as Error).message;

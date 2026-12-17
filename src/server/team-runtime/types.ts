@@ -224,6 +224,7 @@ export type TeamRuntimeContext = {
   readonly now: () => number;
   log: TeamEvent[];
   readonly nudged: Map<string, number>;
+  readonly finishChecks: Map<string, { seq: number; pending: boolean }>;
   readonly timers: Map<string, NodeJS.Timeout>;
   readonly known: Map<string, KnownWorker>;
   readonly watched: Map<string, Set<string>>;
