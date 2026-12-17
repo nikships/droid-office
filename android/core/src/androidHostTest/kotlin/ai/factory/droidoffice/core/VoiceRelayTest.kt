@@ -29,12 +29,13 @@ class VoiceRelayTest {
         val prompts = mutableListOf<String>()
         val typedFlags = mutableListOf<Boolean>()
         val events = mutableListOf<VoiceRelayEvent>()
+        val readAfters = mutableListOf<Long?>()
         var refuse: String? = null
         fun mission() = MissionControlState(OrchestratorState(OrchestratorSettings(on = true), team = team, agent = status?.let { MissionAgent(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, status = it.wire, workedMs = worked, ask = ask, createdAt = 1, sessionId = session)) }))
         val relay = VoiceRelay(object : VoiceRelayHost {
             override suspend fun prompt(text: String, typed: Boolean): String? { prompts += text; typedFlags += typed; return refuse }
             override suspend fun interrupt(): String? = null
-            override suspend fun readThread() = entries
+            override suspend fun readThread(after: Long?): List<ThreadEntry> { readAfters += after; return entries }
             override fun mission() = this@Rig.mission()
             override fun respond(responses: List<VoiceToolResponse>) { this@Rig.responses += responses }
             override fun update(text: String) { updates += text }
@@ -540,5 +541,20 @@ class VoiceRelayTest {
         advanceTimeBy(Voice.UNTAKEN_MS / 3 + 1); runCurrent()
         assertTrue(r.responses.error("c1").contains("hasn’t picked this up"))
         assertEquals(0, r.relay.waiting)
+    }
+    @Test fun initialWatermarkReadsLatestPageAndSettlePassesAccountedAfter() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.entries = listOf(entry(40, ThreadRole.Assistant, "Previous reply."))
+        r.flush()
+        assertEquals("mark reads latest page without paging back", listOf(null), r.readAfters)
+        r.relay.toolCall(listOf(ask("c1", "Count the files")))
+        r.flush()
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(entry(41, ThreadRole.User, "Count the files"), entry(42, ThreadRole.Assistant, "Checking.", ThreadKind.Thinking), entry(43, ThreadRole.Assistant, "41 files.")))
+        assertEquals("settle passes the watermark from mark", listOf(null, 40L), r.readAfters)
+        assertEquals("41 files.", r.responses.single().response.str("result"))
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(entry(44, ThreadRole.Assistant, "Follow-up.")))
+        assertEquals("next settle advances after to the last delivered seq", listOf(null, 40L, 43L), r.readAfters)
     }
 }

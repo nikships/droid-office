@@ -188,6 +188,61 @@ class GeminiLiveTest {
         call.sendText("${Voice.UPDATE_PREFIX} Done.")
         assertTrue(call.handedAt > 0)
     }
+    @Test fun aRelayErrorOrSilentResponseDoesNotAdvanceHandedAt() = runTest {
+        val (call, sockets) = live()
+        val s = sockets.single()
+        s.serve("""{"setupComplete":{}}""")
+        s.serve("""{"toolCall":{"functionCalls":[{"id":"s1","name":"stop_orchestrator","args":{}},{"id":"a1","name":"ask_orchestrator","args":{"request":""}},{"id":"a0","name":"ask_orchestrator","args":{"request":"old"}}]}}""")
+        s.serve("""{"serverContent":{"turnComplete":true}}"""); runCurrent()
+        advanceTimeBy(10); runCurrent()
+        call.respond(listOf(
+            VoiceToolResponse("s1", Voice.STOP, buildJsonObject { put("error", "Nothing was stopped."); put("scheduling", "INTERRUPT") }),
+            VoiceToolResponse("a1", Voice.ASK, buildJsonObject { put("error", "The request was empty."); put("scheduling", "INTERRUPT") }),
+            answer("a0", "The Orchestrator answered this together with the newer request.", scheduling = "SILENT"),
+        ))
+        assertEquals(1, s.sent.size)
+        assertEquals("errors and silent answers never advance handedAt", 0L, call.handedAt)
+        s.serve("""{"toolCall":{"functionCalls":[{"id":"a2","name":"ask_orchestrator","args":{"request":"Status?"}}]}}""")
+        s.serve("""{"serverContent":{"turnComplete":true}}"""); runCurrent()
+        advanceTimeBy(10); runCurrent()
+        call.respond(listOf(answer("a2", "All green.")))
+        assertTrue("a delivered reply advances handedAt", call.handedAt > 0)
+    }
+    @Test fun aRefusedToolInOneUtteranceDoesNotMakeTheNextToolLookUnprompted() = runTest {
+        var ownerAt = 0L
+        val prompts = mutableListOf<String>()
+        lateinit var relay: VoiceRelay
+        val sockets = mutableListOf<FakeSocket>()
+        val call = LiveCall(backgroundScope, { LiveSession("t", setup) }, { url, l -> FakeSocket(url, l).also(sockets::add) }, object : Log() {
+            override fun heard(text: String) { ownerAt = testScheduler.currentTime }
+            override fun toolCall(calls: List<VoiceToolCall>) { relay.toolCall(calls) }
+        }, { testScheduler.currentTime })
+        relay = VoiceRelay(object : VoiceRelayHost {
+            override suspend fun prompt(text: String, typed: Boolean): String? { prompts += text; return null }
+            override suspend fun interrupt(): String? = null
+            override suspend fun readThread(after: Long?): List<ThreadEntry> = emptyList()
+            override fun mission() = MissionControlState(OrchestratorState(OrchestratorSettings(on = true), agent = MissionAgent(WorkerInfo(id = ORCHESTRATOR_ID, name = ORCHESTRATOR_NAME, status = WorkerStatus.Done.wire, createdAt = 1))))
+            override fun respond(responses: List<VoiceToolResponse>) { call.respond(responses) }
+            override fun update(text: String) { call.sendText(text) }
+            override fun ownerInputAt() = ownerAt
+            override fun handedAt() = call.handedAt
+            override fun now() = testScheduler.currentTime
+        }, backgroundScope)
+        launch { call.start() }
+        runCurrent()
+        val s = sockets.single()
+        s.serve("""{"setupComplete":{}}"""); runCurrent()
+        advanceTimeBy(1_000)
+        s.serve("""{"serverContent":{"inputTranscription":{"text":"Stop it and list the floors"}}}""")
+        s.serve("""{"toolCall":{"functionCalls":[{"id":"s1","name":"stop_orchestrator","args":{}}]}}""")
+        s.serve("""{"serverContent":{"turnComplete":true}}"""); runCurrent()
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals("the refusal tool response was delivered", 1, s.sent.size)
+        assertEquals("refusal did not advance handedAt", 0L, call.handedAt)
+        s.serve("""{"toolCall":{"functionCalls":[{"id":"a1","name":"ask_orchestrator","args":{"request":"List the floors"}}]}}""")
+        s.serve("""{"serverContent":{"turnComplete":true}}"""); runCurrent()
+        assertEquals(listOf("List the floors"), prompts)
+    }
     @Test fun theTalkingCapCountsFromWhenTheHoldBeganNotFromWhenTheReplyWasQueued() = runTest {
         var talking = false
         val (call, sockets) = live(object : Log() { override fun talking() = talking })

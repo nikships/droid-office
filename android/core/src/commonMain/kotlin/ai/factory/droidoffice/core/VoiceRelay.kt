@@ -120,8 +120,8 @@ interface VoiceRelayHost {
     suspend fun prompt(text: String, typed: Boolean): String?
     /** Stops the Orchestrator's turn; returns the office's refusal, if any. */
     suspend fun interrupt(): String?
-    /** Reads the Orchestrator's latest Thread page. */
-    suspend fun readThread(): List<ThreadEntry>
+    /** Reads through every entry newer than [after]; the initial watermark needs only the latest page. */
+    suspend fun readThread(after: Long? = null): List<ThreadEntry>
     fun mission(): MissionControlState?
     fun respond(responses: List<VoiceToolResponse>)
     /** Speaks an update to the owner with no tool call to answer, as text input to Gemini. */
@@ -160,7 +160,7 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
     private var session: String?
     /** The newest Thread entry already accounted for: replies are only what comes after it. */
     private var after = -1L
-    /** When text that didn't come from the owner (a reply, update or status) was last handed over. */
+    /** Last reply or update for transports that deliver immediately. */
     private var handedAt = 0L
     /** What the Orchestrator waits on that Gemini was last told, so it is told once. */
     private var told: String? = null
@@ -178,10 +178,9 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
     val waiting: Int get() = pending.size
     val working: Boolean get() = busy
     fun toolCall(calls: List<VoiceToolCall>) {
-        // A status answered in this batch doesn't make an ask beside it look unprompted.
+        // All calls in a batch share the same owner input.
         val handed = lastHanded()
         for (call in calls) when (call.name) {
-            // A status result is the office's own facts, not anyone's words: Gemini acting on the owner's request after it is no less prompted.
             Voice.STATUS -> reply(call, buildJsonObject { put("result", Voice.orchestratorStatus(host.mission(), host.now())); put("scheduling", "INTERRUPT") })
             // Like the web relay, stop reads the Orchestrator's state now, not after other queued work.
             Voice.STOP -> scope.launch(start = CoroutineStart.UNDISPATCHED) { stop(call, handed) }
@@ -232,10 +231,8 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
     }
     /** When others' words last actually reached Gemini: a reply still held by the transport hasn't, so it can't have prompted anything. */
     private fun lastHanded() = host.handedAt() ?: handedAt
-    /** Answers a call. Only text that carries others' words (replies) starts the owner-input guard; status and the relay's own errors don't. */
-    private fun reply(call: VoiceToolCall, response: JsonObject, carries: Boolean = false) {
+    private fun reply(call: VoiceToolCall, response: JsonObject) {
         if (closed) return
-        if (carries) handedAt = host.now()
         host.respond(listOf(VoiceToolResponse(call.id, call.name, response)))
     }
     private suspend fun refusal(block: suspend () -> String?): String? = try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: e.toString() }
@@ -340,7 +337,7 @@ class VoiceRelay(private val host: VoiceRelayHost, private val scope: CoroutineS
                     // Droid can finish writing its transcript a moment after the turn ends.
                     for (attempt in 0 until 4) {
                         if (attempt > 0) delay(500L * attempt)
-                        val entries = try { host.readThread() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                        val entries = try { host.readThread(after) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
                         if (closed) return@launch
                         val newest = Voice.lastSeq(entries)
                         // A fresh session numbers its entries from the start again.
