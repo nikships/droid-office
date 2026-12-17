@@ -295,6 +295,35 @@ test('at HIGH a reply spoken by the end of the interaction is not replayed by a 
   ws.serve({ serverContent: { interrupted: true } });
   assert.equal(ws.sent.slice(2).filter((m) => 'realtimeInput' in m).length, 0);
 });
+test('at HIGH a barge-in partway through the spoken answer does not replay it', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'ask_orchestrator' }] } });
+  ws.serve(progress('IN_PROGRESS'));
+  call.respond([{ id: 'c1', name: 'ask_orchestrator', response: { result: 'Byte merged PR 412 and the release notes are drafted.' }, scheduling: 'INTERRUPT' }]);
+  ws.serve({ serverContent: { outputTranscription: { text: 'Byte merged PR 412 and the release notes' } } });
+  ws.serve({ serverContent: { inputTranscription: { text: 'Great, thanks' } } });
+  ws.serve({ serverContent: { interrupted: true } });
+  ws.serve({ serverContent: { outputTranscription: { text: 'You are welcome.' } } });
+  ws.serve(progress('IDLE'));
+  await new Promise((r) => setTimeout(r, HEARING_WAIT));
+  assert.deepEqual(ws.sent.slice(2), [], 'the answer was heard; replaying it makes Gemini read it twice');
+});
+test('at HIGH a barge-in preserves every outstanding update', async (t) => {
+  setup = HIGH;
+  const { call, ws } = await connected(events().on);
+  t.after(() => call.close());
+  const first = `${VOICE_UPDATE_PREFIX} Byte merged PR 412.`;
+  const second = `${VOICE_UPDATE_PREFIX} The release notes are drafted.`;
+  call.sendText(first);
+  ws.serve({ toolCall: { functionCalls: [{ id: 'c1', name: 'orchestrator_status' }] } });
+  call.sendText(second);
+  ws.serve({ serverContent: { interrupted: true } });
+  ws.serve(progress('IDLE'));
+  await new Promise((r) => setTimeout(r, HEARING_WAIT));
+  assert.deepEqual(ws.sent.slice(1), [{ realtimeInput: { text: first } }, { realtimeInput: { text: second } }, { realtimeInput: { text: first } }, { realtimeInput: { text: second } }]);
+});
 test('at HIGH dropping a stale tool error does not start a wait for an answer', async (t) => {
   setup = HIGH;
   const { call, ws } = await connected(events().on);

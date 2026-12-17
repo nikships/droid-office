@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import { mintGeminiLiveSession, type GeminiThinkingLevel } from '../../src/server/gemini-live.js';
-import { LiveTurns, liveDelivery, wireResponses } from '../../src/shared/live-delivery.js';
+import { LiveReplies, LiveTurns, liveDelivery, wireResponses } from '../../src/shared/live-delivery.js';
 import { VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../src/shared/voice-relay.js';
 // The same endpoint the companions use: an ephemeral token can only open the setup it was minted for.
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
@@ -58,7 +58,7 @@ export class LiveCall {
   /** The owner spoke and Gemini hasn't answered yet: its answer may be the owner's request, which goes before any reply. */
   private unanswered = false;
   private hearing?: ReturnType<typeof setTimeout>;
-  private unspoken: string[] = [];
+  private replies = new LiveReplies();
   /** When the owner's last words finished reaching Gemini, and when Gemini last completed a turn. */
   private ownerDoneAt = 0;
   private turnDoneAt = 0;
@@ -118,15 +118,11 @@ export class LiveCall {
     const sc = m.serverContent;
     if (!sc) return;
     if (sc.interrupted) this.log({ kind: 'interrupted' });
-    if (sc.modelTurn?.parts?.length || sc.outputTranscription?.text) {
-      // In background sessions any utterance may be a filler: only the interaction going idle shows a reply was spoken.
-      if (this.turns.delivery === 'scheduled') this.unspoken = [];
-      this.unanswered = false;
-    }
+    if (sc.modelTurn?.parts?.length || sc.outputTranscription?.text) this.unanswered = false;
     if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
     if (sc.turnComplete) this.unanswered = false;
-    if (sc.interrupted && this.unspoken.length) void (this.outbox.length || (this.queuedAt = Date.now()), this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
-    if (sc.interactionStatus === 'IDLE') this.unspoken = [];
+    const replay = this.replies.seen(m, this.turns.delivery);
+    if (replay.length) void (this.outbox.length || (this.queuedAt = Date.now()), this.outbox.unshift(...replay.map((text) => ({ kind: 'text' as const, text }))));
     let bytes = 0;
     for (const part of sc.modelTurn?.parts ?? []) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) bytes += Buffer.from(part.inlineData.data, 'base64').length;
     if (bytes) void ((this.speakingNow = true), this.mergeAudio(bytes / 48_000));
@@ -177,7 +173,7 @@ export class LiveCall {
         else update(text);
       }
     }
-    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), (this.unspoken = unspoken));
+    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), this.replies.handed(unspoken, this.turns.delivery));
     if (unspoken.length) this.handedAt = Date.now();
     this.lastActivity = Date.now();
     if (this.outbox.length) this.flush();
@@ -271,7 +267,8 @@ export class LiveCall {
     while (Date.now() < end && !this.closed) {
       // Gemini can think for seconds before it answers the owner: wait for its turn (or 20 s of nothing).
       const answered = this.turnDoneAt > this.ownerDoneAt || Date.now() - this.ownerDoneAt > 20_000;
-      if (answered && !this.speakingNow && !this.outbox.length && Date.now() - this.lastActivity >= quiet && (opts.until?.() ?? true)) return true;
+      const idle = this.turns.delivery === 'scheduled' || this.turns.idle;
+      if (answered && idle && !this.speakingNow && !this.outbox.length && Date.now() - this.lastActivity >= quiet && (opts.until?.() ?? true)) return true;
       await sleep(200);
     }
     return false;

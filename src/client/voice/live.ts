@@ -1,7 +1,7 @@
 import { withToken } from '../token';
 import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
 import type { LiveUsageMetadata } from '../../shared/voice-cost';
-import { LiveTurns, liveDelivery, wireResponses } from '../../shared/live-delivery';
+import { LiveReplies, LiveTurns, liveDelivery, wireResponses } from '../../shared/live-delivery';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const SETUP_MS = 15_000;
@@ -85,11 +85,8 @@ export class LiveCall {
   /** The owner spoke and Gemini hasn't answered yet: its answer may be the owner's request, which goes before any reply. */
   private unanswered = false;
   private hearing?: ReturnType<typeof setTimeout>;
-  /**
-   * What was last handed over and not yet heard spoken: a barge-in before Gemini says it re-sends it. In background
-   * sessions any utterance may be a filler, so only the interaction going idle shows the reply was spoken.
-   */
-  private unspoken: string[] = [];
+  /** Replies not yet heard survive reconnects; a barge-in hands them over again. */
+  private replies = new LiveReplies();
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
@@ -159,14 +156,11 @@ export class LiveCall {
     if (!sc) return;
     if (sc.interrupted) this.on.interrupted();
     const parts = sc.modelTurn?.parts ?? [];
-    if (parts.length || sc.outputTranscription?.text) {
-      if (this.turns.delivery === 'scheduled') this.unspoken = [];
-      this.unanswered = false;
-    }
+    if (parts.length || sc.outputTranscription?.text) this.unanswered = false;
     if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
     if (sc.turnComplete) this.unanswered = false;
-    if (sc.interrupted && this.unspoken.length) void (this.outbox.unshift(...this.unspoken.map((text) => ({ kind: 'text' as const, text }))), (this.unspoken = []));
-    if (sc.interactionStatus === 'IDLE') this.unspoken = [];
+    const replay = this.replies.seen(m, this.turns.delivery);
+    if (replay.length) this.outbox.unshift(...replay.map((text) => ({ kind: 'text' as const, text })));
     for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
     if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
     if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
@@ -247,7 +241,7 @@ export class LiveCall {
       }
     }
     // A flush that hands nothing over (a stale response dropped) must not start a wait or forget what is unspoken.
-    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), (this.unspoken = unspoken));
+    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), this.replies.handed(unspoken, this.turns.delivery));
     if (unspoken.length) this.handedAt = Date.now();
     if (this.outbox.length) this.flush();
   }

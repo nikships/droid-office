@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveTurns, REASONING_CAP_MS, VOICE_QUIET_KEY, VOICE_QUIET_NOTE, liveDelivery, wireResponses } from '../src/shared/live-delivery.js';
+import { LiveReplies, LiveTurns, REASONING_CAP_MS, VOICE_QUIET_KEY, VOICE_QUIET_NOTE, liveDelivery, wireResponses } from '../src/shared/live-delivery.js';
 import type { VoiceToolResponse } from '../src/shared/voice-relay.js';
 const answer: VoiceToolResponse = { id: 'new', name: 'ask_orchestrator', response: { result: 'Hired Byte for both.' }, scheduling: 'INTERRUPT' };
 const older: VoiceToolResponse = { id: 'old', name: 'ask_orchestrator', response: { result: 'The Orchestrator answered this together with the newer request.' }, scheduling: 'SILENT' };
@@ -72,12 +72,33 @@ test('an update held for background reasoning goes anyway after the cap', () => 
   assert.equal(t.hold(text, 4_000), REASONING_CAP_MS - 3_000, 'the cap counts from when reasoning began');
   assert.equal(t.hold(text, 1_000 + REASONING_CAP_MS), 0);
 });
+
+test('a background reply is spoken after half its distinct words, capped at eight', () => {
+  const reply = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty';
+  for (const heard of ['one two three four five six seven', 'one two three four five six seven eight']) {
+    const replies = new LiveReplies();
+    replies.handed([reply], 'background');
+    replies.seen({ serverContent: { outputTranscription: { text: heard } } }, 'background');
+    assert.deepEqual(replies.seen({ serverContent: { interrupted: true } }, 'background'), heard.split(' ').length === 8 ? [] : [reply]);
+  }
+});
+test('background replies retain separate coverage and all clear at IDLE', () => {
+  const replies = new LiveReplies();
+  replies.handed(['alpha beta gamma delta'], 'background');
+  replies.handed(['one two three four'], 'background');
+  replies.seen({ serverContent: { outputTranscription: { text: 'alpha beta' } } }, 'background');
+  assert.deepEqual(replies.seen({ serverContent: { interrupted: true } }, 'background'), ['one two three four']);
+  replies.handed(['alpha beta gamma delta', 'one two three four'], 'background');
+  assert.deepEqual(replies.seen({ serverContent: { interactionStatus: 'IDLE' } }, 'background'), []);
+  assert.deepEqual(replies.seen({ serverContent: { interrupted: true } }, 'background'), []);
+});
+
 test('a barge-in ends the utterance in both deliveries', () => {
   for (const d of ['scheduled', 'background'] as const) {
     const t = new LiveTurns(d);
     t.seen({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AA==' } }] } } }, 0);
-    assert.equal(t.busy, true);
+    assert.equal(t.hold(text, 0), Infinity);
     t.seen({ serverContent: { interrupted: true } }, 10);
-    assert.equal(t.busy, false, d);
+    assert.equal(t.hold(text, 10), 0, d);
   }
 });

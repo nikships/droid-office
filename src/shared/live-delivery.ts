@@ -1,4 +1,4 @@
-import type { VoiceToolResponse } from './voice-relay.js';
+import { VOICE_EARLIER_PREFIX, VOICE_UPDATE_PREFIX, type VoiceToolResponse } from './voice-relay.js';
 /**
  * How replies reach Gemini Live, set by the session's thinking level.
  * - `scheduled` (MINIMAL or no level): each response says when Gemini speaks it (`INTERRUPT`, `SILENT`), and
@@ -30,6 +30,49 @@ export function wireResponses(responses: readonly VoiceToolResponse[], delivery:
     if (delivery === 'scheduled') return { id, name, response, ...(scheduling ? { scheduling } : {}) };
     return { id, name, response: scheduling === 'SILENT' ? { ...response, [VOICE_QUIET_KEY]: VOICE_QUIET_NOTE } : response };
   });
+}
+
+type PendingReply = { text: string; words: Set<string>; heard: Set<string> };
+const words = (text: string) =>
+  new Set(
+    text
+      .replaceAll(VOICE_UPDATE_PREFIX, '')
+      .replaceAll(VOICE_EARLIER_PREFIX, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? [],
+  );
+/** Replies handed to Gemini but not yet heard, with the same replay rule in the companion and eval. */
+export class LiveReplies {
+  private pending: PendingReply[] = [];
+  /** Records a handover. Background replies accumulate; a scheduled handover supersedes the previous one. */
+  handed(texts: readonly string[], delivery: LiveDelivery) {
+    if (delivery === 'scheduled') this.pending = [];
+    for (const text of texts) this.pending.push({ text, words: words(text), heard: new Set() });
+  }
+  /** Returns replies to hand over again after a barge-in. */
+  seen(m: { serverContent?: Record<string, any> }, delivery: LiveDelivery): string[] {
+    const sc = m.serverContent;
+    if (!sc) return [];
+    const said = sc.outputTranscription?.text;
+    if (sc.modelTurn?.parts?.length || said) {
+      if (delivery === 'scheduled') this.pending = [];
+      else if (said) {
+        const heard = words(said);
+        this.pending = this.pending.filter((reply) => {
+          for (const word of heard) if (reply.words.has(word)) reply.heard.add(word);
+          // Half the reply's distinct words, capped at eight, is enough to avoid repeating most of an answer.
+          return !reply.words.size || reply.heard.size < Math.min(8, Math.ceil(reply.words.size / 2));
+        });
+      }
+    }
+    if (!sc.interrupted) {
+      if (sc.interactionStatus === 'IDLE') this.pending = [];
+      return [];
+    }
+    const replay = this.pending.map((reply) => reply.text);
+    this.pending = [];
+    return replay;
+  }
 }
 /** Longest an update waits for Gemini to finish reasoning about the owner's words before it goes anyway. */
 export const REASONING_CAP_MS = 15_000;
@@ -71,9 +114,9 @@ export class LiveTurns {
     if (status === 'IN_PROGRESS' && this.status !== 'IN_PROGRESS') this.reasoningSince = now;
     this.status = status;
   }
-  /** Gemini is mid-utterance or owes one: the next `turnComplete` or `interrupted` re-checks the outbox. */
-  get busy() {
-    return this.speaking;
+  /** Gemini has reported the whole background interaction complete. */
+  get idle() {
+    return this.status === 'IDLE';
   }
   /**
    * How long to hold the outbox: 0 sends it now, a number of ms checks again then, and `Infinity` waits for
