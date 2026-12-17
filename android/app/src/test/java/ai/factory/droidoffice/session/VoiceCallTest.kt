@@ -125,7 +125,7 @@ class VoiceCallTest {
                 connection.link.first { it.phase == Phase.Connected && it.officeId == officeB.id }
                 voice.state.first { !it.active }
                 assertEquals(1000, live.closedWith)
-                assertEquals(VoiceNotice("Call ended because you switched offices.", warn = false), notices.receive())
+                assertEquals(VoiceNotice("Call ended because you switched offices. · 0:00 · cost unknown", warn = false), notices.receive())
                 assertEquals("Office B never mints a voice session for Office A's call", emptyList<String>(), officeB.liveSessionRequests)
                 assertEquals("Office B receives no messages from Office A's call", emptyList<JsonObject>(), officeB.allSent)
             }
@@ -158,7 +158,7 @@ class VoiceCallTest {
                 store.remove(officeA.id)
                 voice.state.first { !it.active }
                 assertEquals(1000, live.closedWith)
-                assertEquals(VoiceNotice("Call ended because this office was removed.", warn = false), notices.receive())
+                assertEquals(VoiceNotice("Call ended because this office was removed. · 0:00 · cost unknown", warn = false), notices.receive())
             }
         } finally {
             noticeJob.cancel()
@@ -204,8 +204,18 @@ class VoiceCallTest {
                 assertEquals("orchestrator.voice", onReconnect.getValue("t").jsonPrimitive.content)
                 assertTrue(onReconnect.getValue("on").jsonPrimitive.boolean)
                 assertTrue("call survives same-office reconnect", voice.state.value.active)
-                // Hanging up sends orchestrator.voice(false) and no worker.detach.
+                // A completed turn reports Gemini's per-turn usage by modality.
+                live.listener.text("""{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":2149,"responseTokenCount":73,"totalTokenCount":2275,"promptTokensDetails":[{"modality":"TEXT","tokenCount":2149}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":73}],"thoughtsTokenCount":53}}""")
+                val usage = officeA.nextMessage()
+                assertEquals("voice.usage", usage.getValue("t").jsonPrimitive.content)
+                assertEquals(1, usage.getValue("turns").jsonPrimitive.int)
+                assertEquals(73, usage.getValue("tokens").jsonObject.getValue("outAudio").jsonPrimitive.int)
+                assertEquals(53, usage.getValue("tokens").jsonObject.getValue("thoughts").jsonPrimitive.int)
+                // Hanging up sends its final usage, then orchestrator.voice(false), and no worker.detach.
                 voice.end()
+                val finalUsage = officeA.nextMessage()
+                assertEquals("voice.usage", finalUsage.getValue("t").jsonPrimitive.content)
+                assertTrue(finalUsage.containsKey("endedAt"))
                 val onEnd = officeA.nextMessage()
                 assertEquals("orchestrator.voice", onEnd.getValue("t").jsonPrimitive.content)
                 assertFalse(onEnd.getValue("on").jsonPrimitive.boolean)

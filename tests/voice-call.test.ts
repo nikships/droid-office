@@ -78,7 +78,7 @@ test('the call starts audio on the click, watches separately from the terminal a
   await page.locator('.voice-hero-text', { hasText: '41 files.' }).waitFor({ timeout: 3000 });
   assert.equal(await page.locator('.voice-hero-label').textContent(), 'Reply', 'an owner message on an older page still claims the answer');
   await page.locator('.voice-end').click();
-  assert.deepEqual(await page.evaluate('inspect()'), { messages: ['latest', true, 'orchestrator.prompt', 'latest', 43, false], micRequests: 1, states: ['closed', 'closed'] });
+  assert.deepEqual(await page.evaluate('inspect()'), { messages: ['latest', true, 'orchestrator.prompt', 'latest', 43, 'voice.usage', false], micRequests: 1, states: ['closed', 'closed'] });
   assert.deepEqual(await page.evaluate('window.onClick'), [2, 0], 'both audio contexts resumed before waiting for Gemini, but no permission prompt');
 
   await page.locator('#call').click();
@@ -86,7 +86,7 @@ test('the call starts audio on the click, watches separately from the terminal a
   await page.evaluate('reconnect()');
   await page.locator('.voice-end').click();
   assert.equal(await page.evaluate('window.track.readyState'), 'ended');
-  assert.deepEqual(await page.evaluate('inspect().messages.slice(-4)'), ['latest', true, true, false]);
+  assert.deepEqual(await page.evaluate('inspect().messages.slice(-5)'), ['latest', true, true, 'voice.usage', false]);
 });
 
 test('Quick Send uses the roof call, keeps a blocked draft through folding and releases the viewer on hang-up', { skip: !browser.installed && `Chromium is not installed in ${browser.path}` }, async (t) => {

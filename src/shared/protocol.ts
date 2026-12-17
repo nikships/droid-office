@@ -20,6 +20,7 @@ import type { ThreadDeltaPayload } from './thread-delta.js';
 import type { ThreadLive } from './thread-live.js';
 import type { ThreadPresentation } from './thread-presentation.js';
 import type { Visit } from './visits.js';
+import type { VoiceTokens } from './voice-cost.js';
 import type { OpEnvelope, WhiteboardUpdate } from './whiteboard.js';
 import type { PingHow } from './whiteboard-ping.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
@@ -414,6 +415,7 @@ type ClientMessage =
   | { t: 'orchestrator.prompt'; prompt: string; images?: string[]; queue?: boolean; voice?: boolean; typed?: boolean }
   | { t: 'orchestrator.interrupt' }
   | { t: 'orchestrator.voice'; on: boolean }
+  | { t: 'voice.usage'; call: string; startedAt: number; turns: number; tokens: VoiceTokens; endedAt?: number }
   | { t: 'orchestrator.reset' }
   | { t: 'orchestrator.set'; settings: OrchestratorSettings }
   | { t: 'ping'; at: number };
@@ -516,6 +518,7 @@ export type ServerMsg =
   | { t: 'factory.setup'; ok: boolean; error?: string }
   | { t: 'gemini'; state: GeminiConnectionState }
   | { t: 'gemini.setup'; ok: boolean; error?: string; latencyMs?: number }
+  | { t: 'voice.cost'; call: string; cost?: number; tokens: number }
   | { t: 'benchmarks'; state: BenchmarksState }
   | { t: 'benchmarks.setup'; ok: boolean; error?: string }
   | { t: 'setup'; state: SetupState }

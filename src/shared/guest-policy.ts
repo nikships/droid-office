@@ -188,6 +188,7 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'orchestrator.interrupt': write(MISSION, 'interrupt'),
   'orchestrator.reset': write(MISSION, 'mission'),
   'orchestrator.voice': NEVER,
+  'voice.usage': NEVER,
   'orchestrator.set': NEVER,
   ping: read({ kind: 'none' }),
 };
@@ -380,6 +381,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   'factory.setup': DROP,
   gemini: DROP,
   'gemini.setup': DROP,
+  'voice.cost': DROP,
   benchmarks: DROP,
   'benchmarks.setup': DROP,
   setup: DROP,

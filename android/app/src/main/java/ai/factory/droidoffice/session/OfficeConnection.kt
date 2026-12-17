@@ -98,6 +98,8 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
     val boards: StateFlow<Map<String, WbFloor>> = _boards.asStateFlow()
     private val _pinged = MutableSharedFlow<WbPinged>(extraBufferCapacity = 8)
     val pinged: SharedFlow<WbPinged> = _pinged.asSharedFlow()
+    private val _voiceCosts = MutableSharedFlow<ServerMsg.VoiceCost>(extraBufferCapacity = 8)
+    val voiceCosts: SharedFlow<ServerMsg.VoiceCost> = _voiceCosts.asSharedFlow()
     private val _threads = MutableSharedFlow<ServerMsg.ThreadMsg>(extraBufferCapacity = 16)
     val threads: SharedFlow<ServerMsg.ThreadMsg> = _threads.asSharedFlow()
     private val _threadLives = MutableSharedFlow<ServerMsg.ThreadLiveUpdate>(extraBufferCapacity = 32)
@@ -381,6 +383,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
             is ServerMsg.TermData -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.TermGeometry -> feeds[msg.workerId]?.push(msg.event)
             is ServerMsg.Toast -> _toasts.tryEmit(msg)
+            is ServerMsg.VoiceCost -> _voiceCosts.tryEmit(msg)
             is ServerMsg.Pulls -> _data.update { d -> val nextPulls = if (d.hasBuildingRoster && d.floorId != null) d.buildingPulls + (d.floorId to msg.state.items) else d.buildingPulls; d.copy(pulls = msg.state.items, buildingPulls = nextPulls) }
             is ServerMsg.Worktree -> _worktrees.tryEmit(msg)
             is ServerMsg.Whiteboard -> whiteboard.handle(msg.t, msg.obj)
