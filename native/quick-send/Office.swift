@@ -4,6 +4,18 @@ struct Office: Decodable {
     let pid: pid_t
     let port: UInt16
 
+    var callPage: URL { URL(string: "http://127.0.0.1:\(port)/quick-call.html")! }
+
+    enum Destination: String {
+        case thread = "worker=orchestrator&view=thread"
+        case answer = "quick=answer"
+        case settings = "quick=gemini"
+    }
+
+    func companion(_ destination: Destination) -> URL {
+        URL(string: "http://127.0.0.1:\(port)/dashboard#\(destination.rawValue)")!
+    }
+
     @MainActor static func current() async throws -> Office {
         let profile = CommandLine.arguments.first { $0.hasPrefix("--user-data-dir=") }
         let folder = profile.map { URL(filePath: String($0.dropFirst("--user-data-dir=".count))) }

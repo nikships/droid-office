@@ -44,3 +44,16 @@ test('a newer same-tab worker link supersedes a card waiting on reconnect', () =
   const link = { worker: 'lead', view: 'thread' as const };
   void (navigation.set(link), assert.deepEqual(follow(), { step: 'open', link }), snapshot('alpha', 'c1'), assert.equal(follow().step, 'wait'));
 });
+test('Quick Send opens a fixed companion destination once, without changing floors', () => {
+  const { navigation, sent, follow } = setup();
+  for (const quick of ['gemini', 'answer']) {
+    const link = parseDashboardLink(`#quick=${quick}`);
+    assert.deepEqual(link, { quick });
+    navigation.set(link!);
+    assert.deepEqual(follow(), { step: 'open', link });
+    assert.equal(follow().step, 'wait');
+  }
+  assert.deepEqual(sent, []);
+  assert.equal(parseDashboardLink('#quick=other'), undefined);
+  assert.equal(parseDashboardLink('#quick=answer&quick=gemini'), undefined);
+});
