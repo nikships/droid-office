@@ -2,7 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fingerprintGeminiKey } from '../shared/gemini-decisions.js';
-import { changeVoiceSettings, readVoiceSettings, VOICE_TOOL_DEFS, voiceToolOn, type VoiceSettings, type VoiceSettingsChange, type VoiceSettingsState, type VoiceThinkingLevel, type VoiceToolName } from '../shared/voice-settings.js';
+import {
+  changeVoiceSettings,
+  isVoiceModel,
+  readVoiceSettings,
+  VOICE_TOOL_DEFS,
+  voiceToolOn,
+  type VoiceSettings,
+  type VoiceSettingsChange,
+  type VoiceSettingsState,
+  type VoiceThinkingLevel,
+  type VoiceToolName,
+} from '../shared/voice-settings.js';
 /** Where a call's Gemini key comes from: `DROID_OFFICE_GEMINI_LIVE_KEY` wins over the key connected in Settings. */
 export type VoiceKeySource = 'env' | 'office' | 'none';
 /** Everything a voice session needs from the office's settings, read fresh for each session. */
@@ -52,6 +63,15 @@ export class VoiceSettingsStore {
 /** The settings as companions see them: no key, only the fingerprint of an env key that overrides the connected one. */
 export function voiceSettingsState(settings: VoiceSettings, envKey: string | undefined): VoiceSettingsState {
   return { ...settings, off: [...settings.off], ...(envKey ? { envKey: fingerprintGeminiKey(envKey) } : {}) };
+}
+/**
+ * What a resumed call asks to keep: the model and tools it started with, so a settings change applies from the next
+ * call rather than switching a call mid-way. Anything not a known model or a set of known tools is ignored.
+ */
+export function voiceResumeConfig(raw: { model?: unknown; tools?: unknown } | undefined): { model?: string; tools?: VoiceToolName[] } {
+  const names = VOICE_TOOL_DEFS.map((t) => t.name);
+  const tools = Array.isArray(raw?.tools) && raw.tools.every((t) => names.includes(t)) ? names.filter((n) => (raw.tools as unknown[]).includes(n)) : undefined;
+  return { ...(isVoiceModel(raw?.model) ? { model: raw.model } : {}), ...(tools ? { tools } : {}) };
 }
 export function voiceSessionConfig(settings: VoiceSettings, keys: { env?: string; office?: string }): VoiceSessionConfig {
   const key = keys.env || keys.office || undefined;

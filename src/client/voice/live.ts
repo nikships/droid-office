@@ -1,6 +1,6 @@
 import { withToken } from '../token';
 import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
-import type { LiveUsageMetadata } from '../../shared/voice-cost';
+import type { LiveModelPrices, LiveUsageMetadata } from '../../shared/voice-cost';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const SETUP_MS = 15_000;
@@ -15,7 +15,7 @@ const asUpdate = (r: VoiceToolResponse) => {
   const said = r.name === VOICE_TOOLS.status || r.response.scheduling === 'SILENT' ? undefined : r.response.result;
   return typeof said === 'string' ? `${VOICE_UPDATE_PREFIX} ${said}` : undefined;
 };
-type Session = { token: string; model: string; setup: Record<string, unknown>; expiresAt: number };
+type Session = { token: string; model: string; tools?: string[]; setup: Record<string, unknown>; expiresAt: number; prices?: LiveModelPrices };
 export type LiveEvents = {
   ready(resumed: boolean): void;
   audio(pcm: Int16Array): void;
@@ -47,10 +47,11 @@ export class LiveCallError extends Error {
     super(message);
   }
 }
-async function mint(handle?: string): Promise<Session> {
+/** A resumed call asks for the model and tools it started with, so a settings change waits for the next call. */
+async function mint(resume?: { handle: string; model?: string; tools?: string[] }): Promise<Session> {
   let res: Response;
   try {
-    res = await fetch(withToken('/api/live/session'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(handle ? { handle } : {}), credentials: 'same-origin', cache: 'no-store' });
+    res = await fetch(withToken('/api/live/session'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(resume ?? {}), credentials: 'same-origin', cache: 'no-store' });
   } catch {
     throw new LiveCallError('Couldn’t reach the office to start the call.');
   }
@@ -86,13 +87,16 @@ export class LiveCall {
   private hearing?: ReturnType<typeof setTimeout>;
   /** What was last handed over and not yet heard spoken: a barge-in before Gemini says a word re-sends it. */
   private unspoken: string[] = [];
+  /** The session the call runs on: its model, tools and the paid-tier rates it is priced at. */
+  session?: Session;
   constructor(private readonly on: LiveEvents) {}
   async start(): Promise<void> {
     await this.connect(false);
   }
   private async connect(resuming: boolean): Promise<void> {
-    const session = await mint(resuming ? this.handle : undefined);
+    const session = await mint(resuming && this.handle ? { handle: this.handle, model: this.session?.model, tools: this.session?.tools } : undefined);
     if (this.closed) return;
+    this.session = session;
     const ws = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`);
     void ((this.ws = ws), (this.ready = false), (this.busy = false), this.calls.clear());
     await new Promise<void>((resolve, reject) => {

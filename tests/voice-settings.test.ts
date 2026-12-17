@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { voiceSessionConfig, VoiceSettingsStore, voiceSettingsState } from '../src/server/voice-settings.js';
+import { voiceResumeConfig, voiceSessionConfig, VoiceSettingsStore, voiceSettingsState } from '../src/server/voice-settings.js';
 import { VoiceCallLedger } from '../src/server/voice-calls.js';
 import { changeVoiceSettings, defaultVoiceSettings, readVoiceSettings } from '../src/shared/voice-settings.js';
 import { emptyTokens, LIVE_PRICES } from '../src/shared/voice-cost.js';
-import { resolveSettingsPane, searchSettings } from '../src/shared/settings-nav.js';
+import { resolveSettingsPane, searchSettings, settingsPaneFromHash } from '../src/shared/settings-nav.js';
+import { GEMINI_LIVE_MODEL } from '../src/shared/voice-relay.js';
 const tempDir = (t: { after: (fn: () => void) => void }) => {
   const d = mkdtempSync(path.join(tmpdir(), 'voice-settings-'));
   t.after(() => rmSync(d, { recursive: true, force: true }));
@@ -76,27 +77,28 @@ test('a session config prefers the env key, lists only enabled tools with the re
   void (assert.equal(none.keySource, 'none'), assert.equal('key' in none, false));
   void (assert.deepEqual(none.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']), assert.equal(none.thinkingLevel, 'HIGH'));
 });
+test('a resumed call keeps only a known model and a set of known tools', () => {
+  assert.deepEqual(voiceResumeConfig({ model: 'gemini-4-live', tools: ['stop_orchestrator', 'ask_orchestrator'] }), { model: 'gemini-4-live', tools: ['ask_orchestrator', 'stop_orchestrator'] });
+  assert.deepEqual(voiceResumeConfig({ model: 'gemini-live-duplex-1', tools: ['ask_orchestrator', 'hang_up'] }), {});
+  assert.deepEqual(voiceResumeConfig({ tools: 'ask_orchestrator' }), {});
+  assert.deepEqual(voiceResumeConfig(undefined), {});
+});
 test('companions see the settings and an env key’s fingerprint, never a key', () => {
   const state = voiceSettingsState(defaultVoiceSettings(), 'AIzaSyEnvironmentKey1234');
   void (assert.deepEqual(state, { ...defaultVoiceSettings(), envKey: 'AIza…1234' }), assert.equal(JSON.stringify(state).includes('EnvironmentKey'), false));
   assert.equal('envKey' in voiceSettingsState(defaultVoiceSettings(), undefined), false);
 });
-test('a call records the model voice calls run on when it is first reported, and is priced at that model’s rates', () => {
-  let model = 'gemini-4-live';
+test('a call is recorded on the model its session runs on, whatever Settings says, and keeps it', () => {
   const now = 1_800_000_000_000;
-  const ledger = new VoiceCallLedger(
-    undefined,
-    () => model,
-    () => now,
-  );
+  const ledger = new VoiceCallLedger(undefined, () => now);
   const tokens = { ...emptyTokens(), inAudio: 1_000_000, cachedText: 1_000_000 };
-  const first = ledger.report('client', 'web', { call: 'call-four-live', elapsed: 1000, turns: 1, tokens });
-  model = 'gemini-live-1';
-  const later = ledger.report('client', 'web', { call: 'call-four-live', elapsed: 2000, turns: 2, tokens });
-  void (assert.equal(first?.model, 'gemini-4-live'), assert.equal(later?.model, 'gemini-4-live', 'a model change mid-call doesn’t relabel it'));
+  const first = ledger.report('client', 'web', { call: 'call-four-live', model: 'gemini-4-live', elapsed: 1000, turns: 1, tokens });
+  const later = ledger.report('client', 'web', { call: 'call-four-live', model: 'gemini-live-1', elapsed: 2000, turns: 2, tokens });
+  void (assert.equal(first?.model, 'gemini-4-live'), assert.equal(later?.model, 'gemini-4-live', 'a later report doesn’t relabel or reprice the call'));
   // Gemini 4 Live has no published caching rate: cached text bills at the full input rate, never under.
   assert.equal(later?.cost, LIVE_PRICES['gemini-4-live'].input.audio + LIVE_PRICES['gemini-4-live'].input.text);
-  assert.equal(ledger.report('client', 'web', { call: 'call-live-one', elapsed: 1000, turns: 1, tokens })?.model, 'gemini-live-1');
+  // A model the office has no rates for, or none at all, is recorded as the default Live model.
+  for (const model of ['gemini-9', 'constructor', undefined]) assert.equal(ledger.report('client', 'web', { call: `call-model-${String(model)}`, model, elapsed: 1000, turns: 1, tokens })?.model, GEMINI_LIVE_MODEL, String(model));
 });
 test('Settings finds every voice card in Voice calls, and #settings=calls opens it', () => {
   for (const q of ['gemini key', 'voice model', 'thinking level', 'stop_orchestrator', 'call costs']) assert.equal(searchSettings(q)[0]?.pane, 'voice', q);
@@ -105,4 +107,13 @@ test('Settings finds every voice card in Voice calls, and #settings=calls opens 
     ['Gemini API'],
   );
   assert.equal(resolveSettingsPane('calls'), 'voice');
+  for (const [hash, pane] of [
+    ['#settings=calls', 'voice'],
+    ['#settings=voice', 'voice'],
+    ['#settings=factory', 'connections'],
+    ['#settings=nope', undefined],
+    ['#worker=orchestrator', undefined],
+    ['', undefined],
+  ] as const)
+    assert.equal(settingsPaneFromHash(hash), pane, hash);
 });

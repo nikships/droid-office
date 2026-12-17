@@ -178,6 +178,25 @@ test('/api/live/session requires an owner POST and distinguishes a missing key f
   assert.equal(mint.mock.callCount(), 1);
   assert.deepEqual(JSON.parse(String(mint.mock.calls[0].arguments[1]?.body)).bidiGenerateContentSetup.sessionResumption, {});
 });
+test('/api/live/session mints a new call with the voice settings and lets a resumed call keep its own', async (t) => {
+  const settings = { model: 'gemini-4-live', off: ['orchestrator_status' as const], thinkingLevel: 'HIGH' as const };
+  const { handler } = httpContext({ voiceSession: () => voiceSessionConfig(settings, { office: 'test-office-key' }) });
+  const mint = t.mock.method(globalThis, 'fetch', async () => Response.json({ name: 'auth_tokens/test' }));
+  const hit = async (body: unknown) => {
+    const { res, output } = response();
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), request('/api/live/session', 'POST', 'http://localhost:1234'));
+    await handler(req, res);
+    const setup = JSON.parse(String(mint.mock.calls.at(-1)?.arguments[1]?.body)).bidiGenerateContentSetup;
+    return { session: JSON.parse(output.body), model: setup.model, tools: setup.tools[0].functionDeclarations.map((d: { name: string }) => d.name) };
+  };
+  const fresh = await hit({});
+  void (assert.equal(fresh.model, 'models/gemini-4-live'), assert.deepEqual(fresh.tools, ['ask_orchestrator', 'stop_orchestrator']));
+  void (assert.equal(fresh.session.model, 'gemini-4-live'), assert.deepEqual(fresh.session.tools, fresh.tools));
+  const resumed = await hit({ handle: 'h1', model: 'gemini-live-1', tools: ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'] });
+  void (assert.equal(resumed.model, 'models/gemini-live-1'), assert.deepEqual(resumed.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']));
+  const ignored = await hit({ model: 'gemini-live-1', tools: ['ask_orchestrator'] });
+  void (assert.equal(ignored.model, 'models/gemini-4-live', 'only a resumed call keeps its own'), assert.deepEqual(ignored.tools, ['ask_orchestrator', 'stop_orchestrator']));
+});
 test('asynchronous extracted floor failures retain the HTTP handler error response', async (t) => {
   const errors = t.mock.method(console, 'error', () => {});
   const { handler } = httpContext({

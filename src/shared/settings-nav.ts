@@ -40,7 +40,10 @@ export const SETTINGS_PANES: PaneDef[] = [
   { id: 'sharing', icon: '🔗', label: 'Sharing & chat', section: 'Office', scope: 'Office-wide', blurb: 'Share links for guests and how you appear in floor chat.' },
 ];
 const SETTINGS_PANE_ALIASES: Record<string, SettingsPane> = { calls: 'voice', factory: 'connections', subscriptions: 'connections', building: 'office', notify: 'sound' };
-export const resolveSettingsPane = (want: string | undefined): SettingsPane | undefined => (!want ? undefined : (SETTINGS_PANES.find((p) => p.id === want)?.id ?? SETTINGS_PANE_ALIASES[want]));
+export const resolveSettingsPane = (want: string | undefined): SettingsPane | undefined =>
+  !want ? undefined : (SETTINGS_PANES.find((p) => p.id === want)?.id ?? (Object.hasOwn(SETTINGS_PANE_ALIASES, want) ? SETTINGS_PANE_ALIASES[want] : undefined));
+/** The pane a `#settings=<pane or alias>` link opens. */
+export const settingsPaneFromHash = (hash: string): SettingsPane | undefined => resolveSettingsPane(/^#settings=([\w-]+)$/.exec(hash)?.[1]);
 export type CardDef = { pane: SettingsPane; title: string; keywords: string };
 export const SETTINGS_CARDS = [
   { pane: 'you', title: 'Your character', keywords: 'avatar appearance look name character profile' },

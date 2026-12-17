@@ -420,7 +420,7 @@ export async function startServer(cfg: Config) {
   };
   const geminiStore = new GeminiDecisionsStore(cfg.dataDir);
   const voiceSettings = new VoiceSettingsStore(cfg.dataDir);
-  const voiceCalls = new VoiceCallLedger(path.join(cfg.dataDir, 'voice-calls.json'), () => voiceSettings.get().model);
+  const voiceCalls = new VoiceCallLedger(path.join(cfg.dataDir, 'voice-calls.json'));
   const voiceState = () => voiceSettingsState(voiceSettings.get(), cfg.geminiLiveKey);
   let wakeTelemetryTimer: NodeJS.Timeout | undefined;
   const flushWakeHolds = () => {
@@ -2152,7 +2152,8 @@ export async function startServer(cfg: Config) {
         break;
       case 'voice.settings': {
         const err = voiceSettings.change({ model: msg.model, tools: msg.tools, thinkingLevel: msg.thinkingLevel });
-        if (err) return stop(err);
+        // The pane already shows the rejected click: send the saved settings back so it repaints.
+        if (err) return void (sendTo(c, { t: 'voice.settings', state: voiceState() }), stop(err));
         void (broadcast({ t: 'voice.settings', state: voiceState() }), done());
         break;
       }

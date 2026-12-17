@@ -417,7 +417,7 @@ type ClientMessage =
   | { t: 'orchestrator.interrupt' }
   | { t: 'orchestrator.voice'; on: boolean }
   /** `elapsed`: ms since the call started, as of sending. `duration`: a hung-up call's length in ms. */
-  | { t: 'voice.usage'; call: string; elapsed: number; turns: number; tokens: VoiceTokens; duration?: number }
+  | { t: 'voice.usage'; call: string; elapsed: number; turns: number; tokens: VoiceTokens; duration?: number /** The Live model the call's session runs on. */; model?: string }
   | { t: 'voice.settings'; model?: string; tools?: Partial<Record<VoiceToolName, boolean>>; thinkingLevel?: VoiceThinkingLevel }
   | { t: 'orchestrator.reset' }
   | { t: 'orchestrator.set'; settings: OrchestratorSettings }

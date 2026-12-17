@@ -30,9 +30,45 @@ test('Gemini Live mints a one-use token locked to the setup sent to the companio
     assert.deepEqual(setup.sessionResumption, handle ? { handle } : {});
     assert.equal(setup.model, `models/${GEMINI_LIVE_MODEL}`);
     assert.deepEqual(await request.json(), { uses: 1, expireTime: '2026-12-01T00:30:00.000Z', newSessionExpireTime: '2026-12-01T00:01:00.000Z', bidiGenerateContentSetup: setup });
-    assert.deepEqual(session, { token: 'auth_tokens/test', model: GEMINI_LIVE_MODEL, setup, expiresAt: now + 1_800_000, prices: LIVE_PRICES[GEMINI_LIVE_MODEL] });
+    assert.deepEqual(session, { token: 'auth_tokens/test', model: GEMINI_LIVE_MODEL, tools: ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'], setup, expiresAt: now + 1_800_000, prices: LIVE_PRICES[GEMINI_LIVE_MODEL] });
     assert.ok(!JSON.stringify(session).includes(key));
   }
+});
+test('the setup runs on the chosen model and leaves a tool that is off out of its declarations and its brief', async () => {
+  const all = geminiLiveSetup('h1');
+  assert.deepEqual(geminiLiveSetup('h1', { model: GEMINI_LIVE_MODEL, tools: ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'] }), all, 'every tool on is the default setup');
+  assert.deepEqual(
+    all.tools[0].functionDeclarations.map((d) => d.name),
+    ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'],
+  );
+  for (const [off, kept] of [
+    ['stop_orchestrator', 'orchestrator_status'],
+    ['orchestrator_status', 'stop_orchestrator'],
+  ] as const) {
+    const setup = geminiLiveSetup(undefined, { model: 'gemini-4-live', tools: ['ask_orchestrator', kept] });
+    assert.equal(setup.model, 'models/gemini-4-live');
+    assert.deepEqual(
+      setup.tools[0].functionDeclarations.map((d) => d.name),
+      ['ask_orchestrator', kept],
+    );
+    assert.equal(JSON.stringify(setup).includes(off), false, `${off} is named nowhere in the setup`);
+    assert.ok(setup.systemInstruction.parts[0].text.includes(kept));
+  }
+  const askOnly = geminiLiveSetup(undefined, { tools: [] });
+  assert.deepEqual(
+    askOnly.tools[0].functionDeclarations.map((d) => d.name),
+    ['ask_orchestrator'],
+    'the relay is declared even when nothing else is',
+  );
+  let sent: { bidiGenerateContentSetup?: unknown } = {};
+  const session = await mintGeminiLiveSession('test-office-key', {
+    model: 'gemini-4-live',
+    tools: ['ask_orchestrator', 'stop_orchestrator'],
+    fetchImpl: async (_url, init) => ((sent = JSON.parse(String(init?.body))), Response.json({ name: 'auth_tokens/test' })),
+  });
+  assert.ok(!('error' in session));
+  void (assert.equal(session.model, 'gemini-4-live'), assert.deepEqual(session.tools, ['ask_orchestrator', 'stop_orchestrator']), assert.deepEqual(session.prices, LIVE_PRICES['gemini-4-live']));
+  assert.deepEqual(sent.bidiGenerateContentSetup, session.setup, 'the token is locked to the configured setup');
 });
 test('Gemini Live rejects malformed responses and redacts the office key in network and provider errors', async () => {
   const key = 'test/key';
