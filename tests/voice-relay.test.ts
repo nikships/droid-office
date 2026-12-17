@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
-import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, orchestratorReply, orchestratorStatus, type VoiceToolResponse } from '../src/shared/voice-relay.js';
+import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 const entry = (seq: number, role: ThreadEntry['role'], text: string, kind: ThreadEntry['kind'] = 'text'): ThreadEntry => ({ id: `e${seq}`, seq, role, kind, text });
 function rig(start?: WorkerStatus) {
@@ -15,6 +15,7 @@ function rig(start?: WorkerStatus) {
   const responses: VoiceToolResponse[] = [];
   const updates: string[] = [];
   const prompts: string[] = [];
+  const events: VoiceRelayEvent[] = [];
   let refuse: string | undefined;
   const mission = (): MissionControlState => ({
     orchestrator: { settings: { on: true }, team: [], choice: {}, ...(status ? { agent: { worker: { id: ORCHESTRATOR_ID, name: 'Orchestrator', status, workedMs: worked, ...(ask ? { ask } : {}) } as WorkerInfo, team: [] } } : {}) },
@@ -29,6 +30,7 @@ function rig(start?: WorkerStatus) {
     update: (text) => updates.push(text),
     ownerInputAt: () => ownerAt,
     now: () => clock,
+    event: (e) => events.push(e),
   });
   const flush = () => new Promise((r) => setTimeout(r, 10));
   return {
@@ -36,6 +38,7 @@ function rig(start?: WorkerStatus) {
     responses,
     updates,
     prompts,
+    events,
     flush,
     set: async (s: WorkerStatus, next?: ThreadEntry[], opts: { worked?: number; ask?: WorkerInfo['ask'] } = {}) => {
       if (next) entries = next;
@@ -196,4 +199,18 @@ test('status reports activity only while it is current, in words', () => {
   const at = (status: WorkerStatus) => orchestratorStatus({ orchestrator: { ...base, agent: { worker: { id: ORCHESTRATOR_ID, status, activity: 'droid-office__team_hire' } as WorkerInfo, team: [] } }, bots: [] });
   assert.equal(at('working').doing, 'team hire');
   assert.equal(at('done').doing, undefined);
+});
+test('a turn that ends on a question tells Gemini the question, while the dock shows only the reply', async () => {
+  const r = rig('idle');
+  r.relay.toolCall([{ id: 'c1', name: VOICE_TOOLS.ask, args: { request: 'Count the lines' } }]);
+  await r.set('working');
+  const ask: WorkerInfo['ask'] = { kind: 'question', questions: [{ question: 'Which floor next?', options: ['Home', 'droid-office'], multiSelect: false }] };
+  await r.set('needs_input', [entry(1, 'user', 'Count the lines'), entry(2, 'assistant', 'Byte counted 14,593 lines.')], { ask });
+  const spoken = String(r.responses[0]?.response.result);
+  assert.match(spoken, /^Byte counted 14,593 lines\.\n\nThe Orchestrator asks: Which floor next\? Options: Home; droid-office\./);
+  assert.deepEqual(r.events.at(-1), { kind: 'replied', text: 'Byte counted 14,593 lines.', update: false });
+  await r.relay.typed('droid-office');
+  assert.deepEqual(r.prompts, ['Count the lines'], 'typing never answers the open menu');
+  assert.deepEqual(r.updates, [], 'the owner sees a typed refusal in the dock; Gemini is not told');
+  assert.deepEqual(r.events.at(-1), { kind: 'refused', text: 'Not sent: the Orchestrator is waiting for your answer to its question.' });
 });

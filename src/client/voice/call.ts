@@ -213,7 +213,7 @@ export function createVoiceCall(host: CallHost) {
       if (e.typed) addLine('you', e.text, 'You · typed').el.dataset.tone = 'sent';
       else note(e.text, 'sent');
     } else if (e.kind === 'refused') note(e.text, 'warn');
-    else if (e.kind === 'replied') setHero(e.text, e.update);
+    else if (e.kind === 'replied') void (setHero(e.text, e.update), relay?.waiting || (asked = ''));
     else if (e.kind === 'stopped') note('Stopped the Orchestrator’s turn.', 'warn');
     else if (e.kind === 'working') workingSince = Date.now();
     paint();
@@ -276,7 +276,7 @@ export function createVoiceCall(host: CallHost) {
     work.hidden = !busy && !team.length;
     if (work.hidden) return;
     // The request being worked on is the headline; the header already says the Orchestrator is working.
-    workLabel.textContent = busy ? (asked ? `“${asked}”` : 'Working on it') : `${team.length === 1 ? 'Its worker is' : `${team.length} of its workers are`} still at it`;
+    workLabel.textContent = busy ? (asked && relay?.waiting ? `“${asked}”` : 'Working') : `${team.length === 1 ? 'Its worker is' : `${team.length} of its workers are`} still at it`;
     workTime.textContent = busy && workingSince ? lasted(Date.now() - workingSince) : '';
     const key = team.map((m) => `${m.id}${m.activity}${m.title}`).join('|');
     if (teamList.dataset.key === key) return;

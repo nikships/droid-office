@@ -207,9 +207,9 @@ export class VoiceRelay {
     const refused = waiting ? `Nothing was sent. ${waiting}` : await this.host.prompt(text).catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
     if (refused) {
       this.pending = this.pending.filter((x) => x !== p);
-      this.host.event?.({ kind: 'refused', text: refused });
+      this.host.event?.({ kind: 'refused', text: waiting ? `Not sent: the Orchestrator is waiting for your answer to its ${w?.ask?.kind === 'permission' ? 'permission request' : 'question'}.` : `Not sent: ${refused}` });
+      // The owner sees a typed message's refusal in the dock; only Gemini's own calls need an answer.
       if (p.id) this.reply({ id: p.id, name: VOICE_TOOLS.ask }, { error: `The office couldn't deliver it to the Orchestrator: ${refused}`, scheduling: 'INTERRUPT' });
-      else this.update(`The office couldn't deliver "${text}": ${refused}`);
       return;
     }
     this.host.event?.({ kind: 'sent', text, ...(typed ? { typed } : {}) });
@@ -267,21 +267,25 @@ export class VoiceRelay {
         }
         const newest = lastSeq(entries);
         const w = this.host.mission()?.orchestrator.agent?.worker;
-        const parts = [reply, orchestratorWaiting(w)].filter(Boolean);
+        const waiting = orchestratorWaiting(w);
         const took = this.pending.filter((p) => shows(entries, p));
         if (newest !== undefined) this.after = Math.max(this.after, newest);
         // A turn nobody asked for that wrote nothing new has nothing to say.
-        if (parts.length || took.length) this.deliver(parts.length ? parts.join('\n\n') : 'The Orchestrator finished without writing a reply.', took);
+        if (reply || waiting || took.length) {
+          const shown = reply ?? (waiting ? 'The Orchestrator is waiting for your answer.' : 'The Orchestrator finished without writing a reply.');
+          this.deliver([reply ?? (waiting ? undefined : shown), waiting].filter(Boolean).join('\n\n'), shown, took);
+        }
       } while (this.rereadAfter);
     })().finally(() => (this.reading = undefined));
     return this.reading;
   }
-  private deliver(text: string, took: Pending[]) {
+  /** `text` is what Gemini hears, including what the Orchestrator waits on; `shown` is the reply for the dock. */
+  private deliver(text: string, shown: string, took: Pending[]) {
     this.pending = this.pending.filter((p) => !took.includes(p));
     const asked = took.filter((p) => p.id);
     const [newest, ...older] = [...asked].reverse();
     // A reply to a typed request answers the owner too, though Gemini hears it as an update.
-    this.host.event?.({ kind: 'replied', text, update: !took.length });
+    this.host.event?.({ kind: 'replied', text: shown, update: !took.length });
     if (!newest) return this.update(text);
     this.handedAt = this.now();
     this.host.respond([
