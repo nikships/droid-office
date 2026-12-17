@@ -197,7 +197,6 @@ export class Team {
     if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
     if (w.status === 'done' || w.status === 'idle') {
       this.leadRested(w.id);
-      // After a restart, the report that would have armed this wake may already be read.
       if (w.lead) scheduleNudge(this.runtimeCtx, w.lead);
     }
     const recipients = this.recipientsOf(w);
@@ -341,7 +340,7 @@ export class Team {
     return [officePrompt(this.opts.prompts, 'subagent.nudge', { news: newsWords(news) }), check?.text].filter(Boolean).join('\n\n');
   }
   leadRested(lead: string) {
-    // A second Stop during an active reminder skips beforeStop, even if more reports were read.
+    // Droid skips beforeStop on a Stop that follows a Stop reminder, so rest is the remaining checkpoint.
     if (unnudged(this.runtimeCtx, lead).length || this.teamOf(lead).length) scheduleNudge(this.runtimeCtx, lead);
   }
   hasNews(lead: string): boolean {
