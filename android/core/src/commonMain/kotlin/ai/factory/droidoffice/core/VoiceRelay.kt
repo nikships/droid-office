@@ -12,24 +12,30 @@ object Voice {
     const val REPLY_MAX = 6000
     /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
     const val UPDATE_PREFIX = "[Update from the Orchestrator. Tell the owner.]"
-    /** Starts a reply the Orchestrator wrote before running more tools, when its turn ended without a later one. */
-    const val EARLIER_PREFIX = "[The Orchestrator wrote this before running more tools, then ended its turn without a later reply.]"
+    /**
+     * Starts text the Orchestrator wrote before running more tools when nothing it wrote later answers the same request.
+     * A segment can end at a steered follow-up as well as at the end of a turn, so it doesn't say the turn ended.
+     */
+    const val EARLIER_PREFIX = "[The Orchestrator wrote this before running more tools and wrote no later reply to this request.]"
     /** How long a request may wait while the Orchestrator rests without taking it. */
     const val UNTAKEN_MS = 90_000L
     private val BUSY = setOf(WorkerStatus.Starting, WorkerStatus.Working)
     internal fun busy(status: WorkerStatus?) = status in BUSY
     internal fun active(status: WorkerStatus?) = status == WorkerStatus.Working || status == WorkerStatus.Starting
     internal fun lastSeq(entries: List<ThreadEntry>): Long? = entries.lastOrNull()?.seq
-    /** Unicode categories classify code points, so supplementary-plane letters count alongside numbers and symbols. */
-    private val SPEAKABLE = Regex("""[\p{L}\p{N}\p{S}]""")
-    /** Whitespace and punctuation-only dividers or ellipses have nothing to say. */
-    private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && SPEAKABLE.containsMatchIn(e.text.orEmpty())
-    /** Updating the plan, directly or from a Script whose every step does, comes after an answer without acting on it. */
+    /**
+     * Whitespace, divider runs (`---`, `***`, `═══`, `— — —`) and ellipses; any other character, such as `#` or `?`, is an
+     * answer. The Unicode spaces are listed because `\s` here covers only ASCII whitespace, unlike JavaScript's.
+     */
+    private val FILLER = Regex("\\.{3,}|[\\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff…\\-_*=~—–─═]")
+    private fun speaks(e: ThreadEntry) = e.role == ThreadRole.Assistant && e.kind == ThreadKind.Text && e.text.orEmpty().replace(FILLER, "").isNotEmpty()
+    /** A plan update that went through, directly or from a Script whose every step is one, comes after an answer without acting on it. */
     private fun plans(e: ThreadEntry, entries: List<ThreadEntry>): Boolean {
+        if (e.error) return false
         if (e.name == "TodoWrite") return true
         if (e.name != "Script") return false
         val steps = entries.filter { it.scriptId == e.id }
-        return steps.isNotEmpty() && steps.all { it.name == "TodoWrite" }
+        return steps.isNotEmpty() && steps.all { it.name == "TodoWrite" && !it.error }
     }
     internal class Said(val text: String, val earlier: Boolean)
     /**

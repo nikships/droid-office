@@ -9,19 +9,23 @@ export const VOICE_TOOLS = { ask: 'ask_orchestrator', status: 'orchestrator_stat
 export const VOICE_REPLY_MAX = 6000;
 /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
 export const VOICE_UPDATE_PREFIX = '[Update from the Orchestrator. Tell the owner.]';
-/** Starts a reply the Orchestrator wrote before running more tools, when its turn ended without a later one. */
-export const VOICE_EARLIER_PREFIX = '[The Orchestrator wrote this before running more tools, then ended its turn without a later reply.]';
+/**
+ * Starts text the Orchestrator wrote before running more tools when nothing it wrote later answers the same request.
+ * A segment can end at a steered follow-up as well as at the end of a turn, so it doesn't say the turn ended.
+ */
+export const VOICE_EARLIER_PREFIX = '[The Orchestrator wrote this before running more tools and wrote no later reply to this request.]';
 const BUSY: readonly WorkerStatus[] = ['starting', 'working'];
 const lastSeq = (entries: readonly ThreadEntry[]): number | undefined => (entries.length ? entries[entries.length - 1].seq : undefined);
-/** Letters, numbers and symbols are meaningful; whitespace and punctuation-only dividers or ellipses are not. */
-const SPEAKABLE = /[\p{L}\p{N}\p{S}]/u;
-const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && SPEAKABLE.test(e.text ?? '');
-/** Updating the plan, directly or from a Script whose every step does, comes after an answer without acting on it. */
+/** Whitespace, divider runs (`---`, `***`, `═══`, `— — —`) and ellipses; any other character, such as `#` or `?`, is an answer. */
+const FILLER = /\.{3,}|[\s…\-_*=~—–─═]/gu;
+const speaks = (e: ThreadEntry) => e.role === 'assistant' && e.kind === 'text' && (e.text ?? '').replace(FILLER, '') !== '';
+/** A plan update that went through, directly or from a Script whose every step is one, comes after an answer without acting on it. */
 const plans = (e: ThreadEntry, entries: readonly ThreadEntry[]) => {
+  if (e.error) return false;
   if (e.name === 'TodoWrite') return true;
   if (e.name !== 'Script') return false;
   const steps = entries.filter((x) => x.scriptId === e.id);
-  return steps.length > 0 && steps.every((x) => x.name === 'TodoWrite');
+  return steps.length > 0 && steps.every((x) => x.name === 'TodoWrite' && !x.error);
 };
 /**
  * The Orchestrator's last text with something to say, with the text written right before it, so narration such as

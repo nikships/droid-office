@@ -266,6 +266,18 @@ class VoiceRelayTest {
         assertEquals("There are 7 open PRs.\n\nNik wrote the oldest.", byId.getValue("B").str("result"))
         assertEquals("SILENT", byId.getValue("A").str("scheduling"))
     }
+    @Test fun anAnswerFollowedByMoreToolsBeforeASteeredFollowUpIsLabeledWithoutSayingTheTurnEnded() = runTest {
+        val r = Rig(this, WorkerStatus.Idle)
+        r.relay.toolCall(listOf(ask("A", "How many open PRs?")))
+        r.relay.toolCall(listOf(ask("B", "Who wrote the oldest?")))
+        r.set(WorkerStatus.Working)
+        r.set(WorkerStatus.Done, listOf(
+            entry(1, ThreadRole.User, "How many open PRs?"), entry(2, ThreadRole.Assistant, "There are 7 open PRs."), done(3, "Execute"),
+            entry(4, ThreadRole.User, "Who wrote the oldest?"), entry(5, ThreadRole.Assistant, "Nik wrote the oldest."),
+        ))
+        val byId = r.responses.associate { it.id to it.response }
+        assertEquals("[The Orchestrator wrote this before running more tools and wrote no later reply to this request.] There are 7 open PRs.\n\nNik wrote the oldest.", byId.getValue("B").str("result"))
+    }
     @Test fun aReplyGeminiGetsAfterTheOwnerSpokeStillCannotBeActedOn() = runTest {
         val r = Rig(this, WorkerStatus.Idle)
         r.relay.toolCall(listOf(ask("c1", "Status of CI?")))
@@ -538,7 +550,7 @@ class VoiceRelayTest {
     }
     @Test fun orchestratorReplySkipsTextWithNothingToSayAndKeepsTheLastReplyBeforeIt() {
         fun after(last: String) = listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Checking the folder now."), done(3, "ls"), entry(4, ThreadRole.Assistant, "Done: 3 files."), done(5, "TodoWrite"), plan(6), entry(7, ThreadRole.Assistant, last))
-        for (last in listOf("---", "", "  \n", "***", "___", "— — —", "——", "…", "...")) assertEquals("\"$last\"", "Done: 3 files.", Voice.orchestratorReply(after(last)))
+        for (last in listOf("---", "", "  \n", "***", "___", "— — —", "——", "…", "...", "===", "~~~", "═══", "─────", "- - -", "–––", "… …")) assertEquals("\"$last\"", "Done: 3 files.", Voice.orchestratorReply(after(last)))
         assertEquals("a divider right after the reply", "Done.", Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"))))
         assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "---"))))
         // The newest substantive text wins over narration between tools.
@@ -546,8 +558,8 @@ class VoiceRelayTest {
         // A tool still running after the divider: the turn hasn't replied yet.
         assertNull(Voice.orchestratorReply(listOf(entry(1, ThreadRole.User, "go"), entry(2, ThreadRole.Assistant, "Done."), entry(3, ThreadRole.Assistant, "---"), entry(4, ThreadRole.Assistant, "ls", ThreadKind.Tool))))
     }
-    @Test fun orchestratorReplyKeepsMeaningfulSymbolOnlyRepliesAndSupplementaryPlaneLetters() {
-        for (answer in listOf("𠮷", "$", "+", "½")) {
+    @Test fun orchestratorReplyKeepsMeaningfulSymbolOrPunctuationOnlyRepliesAndSupplementaryPlaneLetters() {
+        for (answer in listOf("𠮷", "$", "+", "½", "#", "@", "?", ".")) {
             val entries = listOf(entry(1, ThreadRole.User, "Reply with exactly $answer"), entry(2, ThreadRole.Assistant, answer), done(3, "TodoWrite"), entry(4, ThreadRole.Assistant, "---"), turnEnd(5))
             assertEquals("\"$answer\"", answer, Voice.orchestratorReply(entries))
         }
@@ -560,6 +572,9 @@ class VoiceRelayTest {
         assertEquals("a finished tool", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute")) + close))
         assertEquals("a failed tool", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Execute").copy(error = true)) + close))
         assertEquals("a Script that does more than plan", earlier("I’ll check the deployment."), Voice.orchestratorReply(listOf(asked, narration, done(3, "Script"), done(4, "Execute").copy(scriptId = "tool:3"), done(5, "TodoWrite").copy(scriptId = "tool:3")) + close))
+        val promise = entry(2, ThreadRole.Assistant, "I’ll update the plan.")
+        assertEquals("a failed plan update", earlier("I’ll update the plan."), Voice.orchestratorReply(listOf(asked, promise, done(3, "TodoWrite").copy(error = true)) + close))
+        assertEquals("a Script whose plan update failed", earlier("I’ll update the plan."), Voice.orchestratorReply(listOf(asked, promise, done(3, "Script"), done(4, "TodoWrite").copy(scriptId = "tool:3", error = true)) + close))
         val answer = entry(2, ThreadRole.Assistant, "All 3 pods are healthy.")
         assertEquals("an answer followed by more work", earlier("All 3 pods are healthy."), Voice.orchestratorReply(listOf(asked, answer, done(3, "droid-office__team_dismiss")) + close))
         assertEquals("All 3 pods are healthy.", Voice.orchestratorReply(listOf(asked, answer, done(3, "TodoWrite"), plan(4)) + close))
@@ -581,7 +596,7 @@ class VoiceRelayTest {
         }
     }
     @Test fun aTypedRequestForASymbolHearsThatSymbolAsAnUpdate() = runTest {
-        for (answer in listOf("$", "+", "½", "𠮷")) {
+        for (answer in listOf("$", "+", "½", "𠮷", "#", "@")) {
             val r = Rig(this, WorkerStatus.Idle)
             val request = "Reply with exactly $answer"
             r.relay.typed(request)
