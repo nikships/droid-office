@@ -1,6 +1,7 @@
 import { GEMINI_LIVE_MODEL, VOICE_EARLIER_PREFIX, VOICE_TOOLS, VOICE_UPDATE_PREFIX } from '../shared/voice-relay.js';
 import { LIVE_PRICES, type LiveModelPrices } from '../shared/voice-cost.js';
-import type { VoiceToolName } from '../shared/voice-settings.js';
+import type { VoiceThinkingLevel, VoiceToolName } from '../shared/voice-settings.js';
+import { reasonsInBackground, VOICE_QUIET_KEY } from '../shared/live-delivery.js';
 import { redactGeminiSecrets, type FetchLike } from './gemini-decisions.js';
 const AUTH_TOKENS_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens';
 /** The relay brief. A tool that is off is left out of it, and what it handled goes to the Orchestrator through ask_orchestrator. */
@@ -37,12 +38,19 @@ The call itself:
 - You are talking to the owner: when a reply or update says "the owner", say "you" ("The owner chose Atlas" becomes "You chose Atlas").
 - Speak the owner's language, even when replies arrive in English. Be warm and brief, like a sharp assistant on the phone.`;
 }
-/** The Live model and tools a session runs with. Omitted, the default model with every tool. */
-export type GeminiLiveConfig = { model?: string; tools?: readonly VoiceToolName[] };
+/** Gemini thinking in the background speaks progress words of its own, and can't be told to keep a result silent. */
+const BACKGROUND = `
+
+While you think in the background:
+- Keep anything you say while you think or wait on the Orchestrator to a few words, such as "One moment." Never say what you or the Orchestrator are checking, reading or doing, and never guess its answer.
+- A result with "${VOICE_QUIET_KEY}" is already covered by another result: never speak it.`;
+/** The Live model, tools and thinking level a session runs with. Omitted, the default model with every tool and Gemini's default thinking. */
+export type GeminiLiveConfig = { model?: string; tools?: readonly VoiceToolName[]; thinkingLevel?: VoiceThinkingLevel };
 const ALL_TOOLS: readonly VoiceToolName[] = [VOICE_TOOLS.ask, VOICE_TOOLS.status, VOICE_TOOLS.stop];
 /** The BidiGenerateContent setup for the voice front desk: its tools relay to the Orchestrator. `ask_orchestrator` is always declared. */
 export function geminiLiveSetup(handle?: string, config: GeminiLiveConfig = {}) {
   const on = new Set<VoiceToolName>([VOICE_TOOLS.ask, ...(config.tools ?? ALL_TOOLS)]);
+  const thinkingConfig = config.thinkingLevel ? { thinkingLevel: config.thinkingLevel } : undefined;
   const declarations = [
     {
       name: VOICE_TOOLS.ask,
@@ -65,8 +73,8 @@ export function geminiLiveSetup(handle?: string, config: GeminiLiveConfig = {}) 
   ].filter((d) => on.has(d.name));
   return {
     model: `models/${config.model ?? GEMINI_LIVE_MODEL}`,
-    generationConfig: { responseModalities: ['AUDIO'] },
-    systemInstruction: { parts: [{ text: brief(on) }] },
+    generationConfig: { responseModalities: ['AUDIO'], ...(thinkingConfig ? { thinkingConfig } : {}) },
+    systemInstruction: { parts: [{ text: reasonsInBackground(config.thinkingLevel) ? brief(on) + BACKGROUND : brief(on) }] },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
     contextWindowCompression: { slidingWindow: {} },

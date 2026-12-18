@@ -4,6 +4,7 @@ import { geminiLiveSetup, mintGeminiLiveSession, validResumeHandle } from '../sr
 import { GEMINI_LIVE_MODEL } from '../src/shared/voice-relay.js';
 import { LIVE_PRICES } from '../src/shared/voice-cost.js';
 import type { VoiceToolName } from '../src/shared/voice-settings.js';
+import { VOICE_QUIET_KEY, liveDelivery } from '../src/shared/live-delivery.js';
 
 test('a resume handle is a bounded opaque string, never coerced or trimmed', () => {
   for (const handle of ['x', 'A_z-09.:/+=', 'a'.repeat(512)]) assert.equal(validResumeHandle(handle), handle);
@@ -92,4 +93,29 @@ test('Gemini Live rejects malformed responses and redacts the office key in netw
   for (const response of [new Response('not JSON'), Response.json({ name: 12 })]) {
     assert.deepEqual(await mintGeminiLiveSession(key, { fetchImpl: async () => response }), { error: 'Gemini refused the voice session (200): no details' });
   }
+});
+test('the thinking level goes in the setup, and a background level gets the brief for background thinking', async () => {
+  const brief = (setup: ReturnType<typeof geminiLiveSetup>) => setup.systemInstruction.parts[0].text;
+  const plain = geminiLiveSetup();
+  assert.deepEqual(plain.generationConfig, { responseModalities: ['AUDIO'] });
+  const minimal = geminiLiveSetup(undefined, { thinkingLevel: 'MINIMAL' });
+  assert.deepEqual(minimal.generationConfig, { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: 'MINIMAL' } });
+  assert.equal(liveDelivery(minimal), 'scheduled');
+  assert.equal(brief(minimal), brief(plain));
+  for (const level of ['LOW', 'MEDIUM', 'HIGH'] as const) {
+    const setup = geminiLiveSetup('h1', { thinkingLevel: level });
+    assert.deepEqual(setup.generationConfig, { responseModalities: ['AUDIO'], thinkingConfig: { thinkingLevel: level } });
+    assert.equal(liveDelivery(setup), 'background');
+    assert.ok(brief(setup).startsWith(brief(plain)));
+    assert.ok(brief(setup).includes(`A result with "${VOICE_QUIET_KEY}"`), level);
+    assert.ok(
+      setup.tools[0].functionDeclarations.every((d) => d.behavior === 'NON_BLOCKING'),
+      'LOW and above reject BLOCKING tools',
+    );
+  }
+  let body: { bidiGenerateContentSetup?: unknown } = {};
+  const session = await mintGeminiLiveSession('k', { thinkingLevel: 'HIGH', fetchImpl: async (_url, init) => ((body = JSON.parse(String(init?.body))), Response.json({ name: 'auth_tokens/t' })) });
+  assert.ok(!('error' in session));
+  assert.deepEqual(body.bidiGenerateContentSetup, geminiLiveSetup(undefined, { thinkingLevel: 'HIGH' }));
+  assert.deepEqual(session.setup, body.bidiGenerateContentSetup, 'the companion reads its delivery from the setup it was locked to');
 });

@@ -306,7 +306,7 @@ export function createHttpHandler(ctx: HttpContext) {
         const body = await readJsonObj(req, 2048);
         const handle = validResumeHandle(body?.handle);
         const kept = handle ? voiceResumeConfig(body) : {};
-        const session = await mintGeminiLiveSession(config.key, { handle, model: kept.model ?? config.model, tools: kept.tools ?? config.tools });
+        const session = await mintGeminiLiveSession(config.key, { handle, model: kept.model ?? config.model, tools: kept.tools ?? config.tools, thinkingLevel: config.thinkingLevel });
         return 'error' in session ? send(res, 502, session) : send(res, 200, session);
       }
       if (p === '/api/droid-usage' && req.method === 'GET') {
