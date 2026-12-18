@@ -6,7 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { geminiLiveSetup } from '../src/server/gemini-live.js';
 import { VoiceCallLedger, type VoiceUsageReport } from '../src/server/voice-calls.js';
 import { voiceCost } from '../src/shared/voice-cost.js';
-import { geminiSdk, readThreadSince, VoiceCalls, type VoiceOffice, type VoicePeer } from '../src/server/voice-session.js';
+import { geminiSdk, orchestratorThread, readThreadSince, VoiceCalls, type VoiceOffice, type VoicePeer } from '../src/server/voice-session.js';
 import type { LiveSocketEvents, LiveTarget } from '../src/shared/live-call.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
@@ -49,7 +49,7 @@ function rig(opts: { key?: string; on?: boolean; model?: string; setup?: typeof 
   let worked = 0;
   let thread: ThreadEntry[] = [];
   const gemini: FakeGemini[] = [];
-  const prompts: { text: string; typed: boolean }[] = [];
+  const prompts: { text: string; typed: boolean; device?: string }[] = [];
   const usage: VoiceUsageReport[] = [];
   const live: [string, boolean][] = [];
   const down: VoiceCallDown[] = [];
@@ -68,7 +68,7 @@ function rig(opts: { key?: string; on?: boolean; model?: string; setup?: typeof 
   const office: VoiceOffice = {
     config: () => (key ? { key, model: opts.model ?? GEMINI_LIVE_MODEL, setup: opts.setup ?? geminiLiveSetup } : { error: 'Calls need a Gemini key.' }),
     mission,
-    prompt: (text, typed) => void prompts.push({ text, typed }),
+    prompt: (text, typed, device) => void prompts.push({ text, typed, ...(device ? { device } : {}) }),
     interrupt: () => undefined,
     readThread: async () => ({ sessionId: 's1', entries: thread, hasMore: false }),
     voiceCall: (id, on) => void live.push([id, on]),
@@ -248,6 +248,21 @@ test('typed text goes to the Orchestrator as written once the call is live', asy
   assert.deepEqual(r.prompts, [{ text: 'Ship the README fix', typed: true }]);
   call.stop();
 });
+test('prompts from a paired device’s call name that device, so the office can add the floor it is viewing', async () => {
+  const r = rig();
+  const call = r.open('phone-1');
+  await settle();
+  const g = r.gemini[0];
+  g.serve({ setupComplete: {} });
+  g.serve({ toolCall: { functionCalls: [{ id: 'c1', name: VOICE_TOOLS.ask, args: { request: 'What is Kai doing?' } }] } });
+  call.command(JSON.stringify({ t: 'type', text: 'Ship the README fix' }));
+  await settle();
+  assert.deepEqual(r.prompts, [
+    { text: 'What is Kai doing?', typed: false, device: 'phone-1' },
+    { text: 'Ship the README fix', typed: true, device: 'phone-1' },
+  ]);
+  call.stop();
+});
 test('Gemini dropping the call for good ends it with the reason and its length', async () => {
   const r = rig();
   r.open();
@@ -283,6 +298,28 @@ test('reading the Thread pages back to the watermark and notices a new session',
     readThreadSince(async () => ({ entries: [], hasMore: false, error: 'The Orchestrator has no conversation yet.' })),
     /no conversation yet/,
   );
+});
+test('a Thread page read while the Orchestrator restarts is refused, never handed over as the new session’s', async () => {
+  let current: { sessionId: string; cwd: string } | undefined = { sessionId: 'old', cwd: '/office' };
+  let busy = true;
+  const reads: [string, number | undefined, boolean][] = [];
+  let restartDuringRead = false;
+  const read = orchestratorThread(
+    () => current,
+    async (source, before, wasBusy) => {
+      reads.push([source.sessionId, before, wasBusy]);
+      if (restartDuringRead) current = { sessionId: 'new', cwd: '/office' };
+      return { sessionId: source.sessionId, entries: [entry(1, 'assistant', `from ${source.sessionId}`)], hasMore: false };
+    },
+    () => busy,
+  );
+  assert.deepEqual(await read(4), { sessionId: 'old', entries: [entry(1, 'assistant', 'from old')], hasMore: false });
+  assert.deepEqual(reads, [['old', 4, true]], 'the page is read for the session and busy state from before the read');
+  restartDuringRead = true;
+  busy = false;
+  assert.deepEqual(await read(), { entries: [], hasMore: false, error: 'The Orchestrator’s conversation changed. Read the thread again.' });
+  current = undefined;
+  assert.deepEqual(await read(), { entries: [], hasMore: false, error: 'The Orchestrator has no conversation yet.' });
 });
 test('a companion socket streams its microphone up and hears Gemini as binary frames; closing it hangs up', async (t) => {
   const r = rig();

@@ -8,6 +8,7 @@ import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../shared/voice
 import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 import type { VoiceUsageReport } from './voice-calls.js';
+import type { ThreadPage, ThreadSession } from './worker-thread.js';
 /** A phase shows at least this long, so the header doesn't flicker between turns. */
 const PHASE_HOLD_MS = 800;
 const PAINT_MS = 200;
@@ -29,8 +30,8 @@ export type HostedVoiceConfig = { key: string; model: string; setup(handle?: str
 export type VoiceOffice = {
   config(): HostedVoiceConfig;
   mission(): MissionControlState | undefined;
-  /** Sends a voice prompt to the Orchestrator; the refusal, if any. */
-  prompt(text: string, typed: boolean): string | undefined;
+  /** Sends a voice prompt to the Orchestrator; the refusal, if any. `device` is the paired device on the call, whose office connection says which floor the owner is on. */
+  prompt(text: string, typed: boolean, device?: string): string | undefined;
   interrupt(): string | undefined;
   /** One page of the Orchestrator's Thread, newest last, before `before`. */
   readThread(before?: number): Promise<{ sessionId?: string; entries: readonly ThreadEntry[]; hasMore: boolean; error?: string }>;
@@ -62,6 +63,19 @@ export function pcmLevel(pcm: Buffer): number {
   return n ? Math.min(1, Math.sqrt(sum / n) * 4) : 0;
 }
 /** Every Thread entry newer than `after`, paging back as far as it takes; without `after`, the latest page. */
+/**
+ * Reads a page of the Orchestrator's current Thread for a hosted call. A page read across a restart belongs to the
+ * session that ended, so it is refused rather than numbered as the new one's.
+ */
+export function orchestratorThread(session: () => ThreadSession | undefined, read: (source: ThreadSession, before: number | undefined, busy: boolean) => Promise<ThreadPage>, busy: () => boolean): VoiceOffice['readThread'] {
+  return async (before) => {
+    const source = session();
+    if (!source) return { entries: [], hasMore: false, error: 'The Orchestrator has no conversation yet.' };
+    const page = await read(source, before, busy());
+    if (session()?.sessionId !== source.sessionId) return { entries: [], hasMore: false, error: 'The Orchestrator’s conversation changed. Read the thread again.' };
+    return { ...page, sessionId: source.sessionId };
+  };
+}
 export async function readThreadSince(read: VoiceOffice['readThread'], after?: number): Promise<readonly ThreadEntry[]> {
   let page = await read();
   if (page.error) throw new Error(page.error);
@@ -195,6 +209,7 @@ export class VoiceSession {
     private readonly peer: VoicePeer,
     readonly via: VoiceVia,
     private readonly closed: () => void = () => undefined,
+    private readonly caller: Caller = { dashboard: false },
   ) {}
   private now() {
     return (this.office.now ?? Date.now)();
@@ -251,7 +266,7 @@ export class VoiceSession {
       transport,
     ));
     this.relay = new VoiceRelay({
-      prompt: async (words, typed) => office.prompt(words, !!typed),
+      prompt: async (words, typed) => office.prompt(words, !!typed, this.caller.device),
       interrupt: async () => office.interrupt(),
       readThread: (after) => readThreadSince(office.readThread, after),
       mission: () => office.mission(),
@@ -428,7 +443,7 @@ export class VoiceCalls {
     return call;
   }
   open(peer: VoicePeer, via: VoiceVia, caller: Caller = { dashboard: false }): VoiceSession {
-    const call = new VoiceSession(this.office, peer, via, () => this.calls.delete(call));
+    const call = new VoiceSession(this.office, peer, via, () => this.calls.delete(call), caller);
     this.calls.set(call, caller);
     void call.start();
     return call;

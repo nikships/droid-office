@@ -62,7 +62,7 @@ import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
 import { Upgrader } from '../upgrade.js';
 import { VoiceCallLedger } from '../voice-calls.js';
-import { VoiceCalls, type HostedVoiceConfig } from '../voice-session.js';
+import { orchestratorThread, VoiceCalls, type HostedVoiceConfig } from '../voice-session.js';
 import { voiceSessionConfig, VoiceSettingsStore, voiceSettingsState } from '../voice-settings.js';
 import { WakeFilter } from '../wake-filter.js';
 import { WebCompanion } from '../web-companion.js';
@@ -434,13 +434,18 @@ export async function startServer(cfg: Config) {
   const voiceSessions = new VoiceCalls({
     config: voiceConfig,
     mission: () => missionState(),
-    prompt: (text, typed) => orchestrator.prompt(text.slice(0, 20000), undefined, false, undefined, true, typed),
-    interrupt: () => (orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.'),
-    readThread: async (before) => {
-      const source = orchestrator.workers.threadSession(ORCHESTRATOR_ID);
-      if (!source) return { entries: [], hasMore: false, error: 'The Orchestrator has no conversation yet.' };
-      return { sessionId: source.sessionId, ...(await workerThreads.read(source, before, orchestrator.workers.threadBusy(ORCHESTRATOR_ID))) };
+    prompt: (text, typed, device) => {
+      // The call's own socket carries no floor: the device's office connection says where the owner is.
+      let at: Floor | undefined;
+      for (const c of clients.values()) if (device && c.device === device && c.floor) at = floorOf(c) ?? at;
+      return orchestrator.prompt(text.slice(0, 20000), undefined, false, at && { name: at.def.name, dir: at.dir }, true, typed);
     },
+    interrupt: () => (orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.'),
+    readThread: orchestratorThread(
+      () => orchestrator.workers.threadSession(ORCHESTRATOR_ID),
+      (source, before, busy) => workerThreads.read(source, before, busy),
+      () => orchestrator.workers.threadBusy(ORCHESTRATOR_ID),
+    ),
     voiceCall: (id, on) => orchestrator.voiceCall(id, on),
     usage: (id, via, report) => void voiceCalls.report(id, via, report),
   });
