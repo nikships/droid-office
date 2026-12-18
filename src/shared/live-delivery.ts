@@ -87,6 +87,8 @@ const words = (text: string) =>
 /** Replies handed to Gemini but not yet heard, with the same replay rule in the companion and eval. */
 export class LiveReplies {
   private pending: PendingReply[] = [];
+  /** The current utterance's transcription so far: Gemini streams it in fragments that can split a word. */
+  private said = '';
   /** Records a handover. Background replies accumulate; a scheduled handover supersedes the previous one. */
   handed(texts: readonly string[], delivery: LiveDelivery) {
     if (delivery === 'scheduled') this.pending = [];
@@ -100,14 +102,12 @@ export class LiveReplies {
     if (sc.modelTurn?.parts?.length || said) {
       if (delivery === 'scheduled') this.pending = [];
       else if (said) {
-        const heard = words(said);
-        this.pending = this.pending.filter((reply) => {
-          for (const word of heard) if (reply.words.has(word)) reply.heard.add(word);
-          // Half the reply's distinct words, capped at eight, is enough to avoid repeating most of an answer.
-          return !reply.words.size || reply.heard.size < Math.min(8, Math.ceil(reply.words.size / 2));
-        });
+        this.said += said;
+        // The last word may still be streaming: it counts once a later fragment or the utterance's end completes it.
+        this.hear(this.said.replace(/[\p{L}\p{N}]+$/u, ''));
       }
     }
+    if (sc.turnComplete || sc.interrupted || sc.interactionStatus === 'IDLE') void (this.hear(this.said), (this.said = ''));
     if (!sc.interrupted) {
       if (sc.interactionStatus === 'IDLE') this.pending = [];
       return [];
@@ -115,6 +115,15 @@ export class LiveReplies {
     const replay = this.pending.map((reply) => reply.text);
     this.pending = [];
     return replay;
+  }
+  private hear(text: string) {
+    if (!text || !this.pending.length) return;
+    const heard = words(text);
+    this.pending = this.pending.filter((reply) => {
+      for (const word of heard) if (reply.words.has(word)) reply.heard.add(word);
+      // Half the reply's distinct words, capped at eight, is enough to avoid repeating most of an answer.
+      return !reply.words.size || reply.heard.size < Math.min(8, Math.ceil(reply.words.size / 2));
+    });
   }
 }
 /** Longest an update waits for Gemini to finish reasoning about the owner's words before it goes anyway. */

@@ -304,12 +304,17 @@ export function createVoiceCall(host: CallHost) {
     line.el.dataset.tone = tone;
     if (tone === 'warn') announce(text);
   }
+  /**
+   * Gemini's next words are its reading of what the dock shows only when it answers at once. Thinking in the
+   * background, it may speak a filler or an earlier answer first, and those words belong in the transcript.
+   */
+  const readingDue = (what: 'reply' | 'question') => (call?.delivery === 'scheduled' ? { what, at: Date.now() } : undefined);
   function relayEvent(e: VoiceRelayEvent) {
     if (e.kind === 'sent') {
       if (!e.typed) note(e.text, 'sent');
     } else if (e.kind === 'refused') note(e.text, 'warn');
-    else if (e.kind === 'replied') void (setHero(e.text, e.update), closeTurn(), (relayDue = { what: 'reply', at: Date.now() }));
-    else if (e.kind === 'asking') relayDue = { what: 'question', at: Date.now() };
+    else if (e.kind === 'replied') void (setHero(e.text, e.update), closeTurn(), (relayDue = readingDue('reply')));
+    else if (e.kind === 'asking') relayDue = readingDue('question');
     else if (e.kind === 'stopped') note('Stopped the Orchestrator’s turn.', 'warn');
     else if (e.kind === 'working') workingSince = Date.now();
     paint();

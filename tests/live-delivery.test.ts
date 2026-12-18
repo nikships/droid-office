@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveReplies, LiveTurns, REASONING_CAP_MS, VOICE_QUIET_KEY, VOICE_QUIET_NOTE, liveDelivery, planLiveFlush, wireResponses } from '../src/shared/live-delivery.js';
-import type { VoiceToolResponse } from '../src/shared/voice-relay.js';
+import { VOICE_UPDATE_PREFIX, type VoiceToolResponse } from '../src/shared/voice-relay.js';
 const answer: VoiceToolResponse = { id: 'new', name: 'ask_orchestrator', response: { result: 'Hired Byte for both.' }, scheduling: 'INTERRUPT' };
 const older: VoiceToolResponse = { id: 'old', name: 'ask_orchestrator', response: { result: 'The Orchestrator answered this together with the newer request.' }, scheduling: 'SILENT' };
 test('the thinking level in the session setup picks the delivery', () => {
@@ -124,4 +124,20 @@ test('a barge-in ends the utterance in both deliveries', () => {
     t.seen({ serverContent: { interrupted: true } }, 10);
     assert.equal(t.hold(text, 10), 0, d);
   }
+});
+test('a background reply counts words Gemini streams across transcription fragments', () => {
+  const replies = new LiveReplies();
+  replies.handed([`${VOICE_UPDATE_PREFIX} Byte merged PR 412 and drafted the release notes.`], 'background');
+  // Gemini Live streams outputTranscription.text in subword chunks (concatenated verbatim by companions).
+  for (const chunk of ['By', 'te mer', 'ged P', 'R 4', '12 and draf', 'ted the rel', 'ease no', 'tes.']) {
+    assert.deepEqual(replies.seen({ serverContent: { outputTranscription: { text: chunk } } }, 'background'), []);
+  }
+  const replay = replies.seen({ serverContent: { interrupted: true } }, 'background');
+  assert.deepEqual(replay, [], 'all words of the reply were spoken across fragments; a barge-in must not replay it');
+});
+test('a word still streaming does not count until a later fragment completes it', () => {
+  const replies = new LiveReplies();
+  replies.handed([`${VOICE_UPDATE_PREFIX} Merged the fix.`], 'background');
+  for (const chunk of ['The fix', 'ing is']) assert.deepEqual(replies.seen({ serverContent: { outputTranscription: { text: chunk } } }, 'background'), []);
+  assert.deepEqual(replies.seen({ serverContent: { interrupted: true } }, 'background'), [`${VOICE_UPDATE_PREFIX} Merged the fix.`], '"fix" was the start of "fixing", not the reply');
 });
