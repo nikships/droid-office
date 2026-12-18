@@ -1,7 +1,7 @@
 import { withToken } from '../token';
 import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
 import type { LiveUsageMetadata } from '../../shared/voice-cost';
-import { LiveReplies, LiveTurns, liveDelivery, wireResponses } from '../../shared/live-delivery';
+import { LiveReplies, LiveTurns, liveDelivery, planLiveFlush, type LiveOutgoing } from '../../shared/live-delivery';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 const SETUP_MS = 15_000;
@@ -59,7 +59,7 @@ async function mint(handle?: string): Promise<Session> {
   if (!res.ok || !body.token || !body.setup) throw new LiveCallError(body.error ?? `The office couldn’t start a call (${res.status}).`, !!body.noKey);
   return body as Session;
 }
-type Outgoing = { kind: 'tool'; responses: VoiceToolResponse[] } | { kind: 'text'; text: string };
+type Outgoing = LiveOutgoing;
 /**
  * One Gemini Live call. It reconnects by itself when Google drains the connection, keeping the conversation.
  * Replies and updates wait until Gemini can take them (see {@link LiveTurns}: one sent mid-sentence is often
@@ -201,9 +201,8 @@ export class LiveCall {
   private flush() {
     const ws = this.ws;
     if (!this.ready || ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
-    // A queued update must neither hold up a background tool nor get folded into its answer.
-    const toolsFirst = this.turns.delivery === 'background' && this.outbox.some((o) => o.kind === 'tool' && o.responses.some((r) => this.calls.has(r.id)));
-    const turn = this.turns.hold({ text: !toolsFirst, openCalls: this.calls.size }, Date.now());
+    const plan = planLiveFlush(this.outbox, this.calls, this.turns.delivery, asUpdate);
+    const turn = this.turns.hold({ text: !plan.toolsFirst, openCalls: this.calls.size }, Date.now());
     if (turn === Infinity) return;
     if (turn > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), turn)));
     // The owner is mid-sentence: wait until they pause.
@@ -212,37 +211,15 @@ export class LiveCall {
     // Then until Gemini answers them (capped), so a request in their words reaches the relay before this reply does.
     const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
     if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
-    const out = this.outbox;
-    void ((this.outbox = []), (this.talkingSince = 0));
-    const unspoken: string[] = [];
-    let sentTool = false;
-    const update = (text: string) => {
-      if (toolsFirst) return void this.outbox.push({ kind: 'text', text });
-      ws.send(JSON.stringify({ realtimeInput: { text } }));
-      unspoken.push(text);
-    };
-    for (const o of out) {
-      if (o.kind === 'text') {
-        update(o.text);
-        continue;
-      }
-      const here = o.responses.filter((r) => this.calls.has(r.id));
-      if (here.length) {
-        ws.send(JSON.stringify({ toolResponse: { functionResponses: wireResponses(here, this.turns.delivery) } }));
-        sentTool = true;
-      }
-      // Replies to calls lost on reconnect or barge-in can only go out as updates.
-      for (const r of o.responses) {
-        const text = asUpdate(r);
-        const answered = this.calls.delete(r.id);
-        if (!text) continue;
-        if (answered) unspoken.push(text);
-        else update(text);
-      }
+    void ((this.outbox = plan.deferred.map((text) => ({ kind: 'text' as const, text }))), (this.talkingSince = 0));
+    for (const id of plan.answered) this.calls.delete(id);
+    for (const action of plan.actions) {
+      if (action.kind === 'text') ws.send(JSON.stringify({ realtimeInput: { text: action.text } }));
+      else ws.send(JSON.stringify({ toolResponse: { functionResponses: action.wire } }));
     }
     // A flush that hands nothing over (a stale response dropped) must not start a wait or forget what is unspoken.
-    if (sentTool || unspoken.length) void (this.turns.handed(Date.now()), this.replies.handed(unspoken, this.turns.delivery));
-    if (unspoken.length) this.handedAt = Date.now();
+    if (plan.sentTool || plan.unspoken.length) void (this.turns.handed(Date.now()), this.replies.handed(plan.unspoken, this.turns.delivery));
+    if (plan.unspoken.length) this.handedAt = Date.now();
     if (this.outbox.length) this.flush();
   }
   sendAudio(pcm: Int16Array) {

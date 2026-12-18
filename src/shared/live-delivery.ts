@@ -32,6 +32,45 @@ export function wireResponses(responses: readonly VoiceToolResponse[], delivery:
   });
 }
 
+export type LiveOutgoing = { kind: 'text'; text: string } | { kind: 'tool'; responses: VoiceToolResponse[] };
+export type LiveFlushAction = { kind: 'text'; text: string } | { kind: 'tool'; responses: VoiceToolResponse[]; wire: WireFunctionResponse[] };
+/** One transport-independent outbox flush: what to send, defer, and keep unspoken. */
+export function planLiveFlush(outbox: readonly LiveOutgoing[], openCalls: ReadonlySet<string>, delivery: LiveDelivery, asUpdate: (response: VoiceToolResponse) => string | undefined) {
+  // A queued update must neither hold up a background tool nor get folded into its answer.
+  const toolsFirst = delivery === 'background' && outbox.some((o) => o.kind === 'tool' && o.responses.some((r) => openCalls.has(r.id)));
+  const remaining = new Set(openCalls);
+  const actions: LiveFlushAction[] = [];
+  const deferred: string[] = [];
+  const unspoken: string[] = [];
+  const answered: string[] = [];
+  let sentTool = false;
+  const update = (text: string) => {
+    if (toolsFirst) return void deferred.push(text);
+    actions.push({ kind: 'text', text });
+    unspoken.push(text);
+  };
+  for (const o of outbox) {
+    if (o.kind === 'text') {
+      update(o.text);
+      continue;
+    }
+    const here = o.responses.filter((r) => remaining.has(r.id));
+    if (here.length) {
+      actions.push({ kind: 'tool', responses: here, wire: wireResponses(here, delivery) });
+      sentTool = true;
+    }
+    // Replies to calls lost on reconnect or barge-in can only go out as updates.
+    for (const r of o.responses) {
+      const text = asUpdate(r);
+      if (remaining.delete(r.id)) {
+        answered.push(r.id);
+        if (text) unspoken.push(text);
+      } else if (text) update(text);
+    }
+  }
+  return { toolsFirst, actions, deferred, unspoken, answered, sentTool };
+}
+
 type PendingReply = { text: string; words: Set<string>; heard: Set<string> };
 const words = (text: string) =>
   new Set(

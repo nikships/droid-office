@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LiveReplies, LiveTurns, REASONING_CAP_MS, VOICE_QUIET_KEY, VOICE_QUIET_NOTE, liveDelivery, wireResponses } from '../src/shared/live-delivery.js';
+import { LiveReplies, LiveTurns, REASONING_CAP_MS, VOICE_QUIET_KEY, VOICE_QUIET_NOTE, liveDelivery, planLiveFlush, wireResponses } from '../src/shared/live-delivery.js';
 import type { VoiceToolResponse } from '../src/shared/voice-relay.js';
 const answer: VoiceToolResponse = { id: 'new', name: 'ask_orchestrator', response: { result: 'Hired Byte for both.' }, scheduling: 'INTERRUPT' };
 const older: VoiceToolResponse = { id: 'old', name: 'ask_orchestrator', response: { result: 'The Orchestrator answered this together with the newer request.' }, scheduling: 'SILENT' };
@@ -29,6 +29,29 @@ test('a background session sends no scheduling, and an answered older request is
   ]);
   assert.equal(answer.scheduling, 'INTERRUPT', 'the relay’s response is left as it was');
 });
+
+test('a background flush sends open tools first and defers direct and stale-call updates', () => {
+  const stale = { ...answer, id: 'stale', response: { result: 'Old answer.' } };
+  const openCalls = new Set(['new']);
+  const update = (r: VoiceToolResponse) => (r.scheduling === 'SILENT' ? undefined : typeof r.response.result === 'string' ? `Update: ${r.response.result}` : undefined);
+  const plan = planLiveFlush(
+    [
+      { kind: 'text', text: 'News.' },
+      { kind: 'tool', responses: [answer, older, stale] },
+    ],
+    openCalls,
+    'background',
+    update,
+  );
+  assert.equal(plan.toolsFirst, true);
+  assert.equal(plan.sentTool, true);
+  assert.deepEqual(plan.deferred, ['News.', 'Update: Old answer.']);
+  assert.deepEqual(plan.unspoken, ['Update: Hired Byte for both.']);
+  assert.deepEqual(plan.answered, ['new']);
+  assert.deepEqual(plan.actions, [{ kind: 'tool', responses: [answer], wire: [{ id: 'new', name: 'ask_orchestrator', response: { result: 'Hired Byte for both.' } }] }]);
+  assert.deepEqual([...openCalls], ['new'], 'the transport owns closing its answered calls');
+});
+
 const text = { text: true, openCalls: 0 };
 const reply = { text: false, openCalls: 1 };
 test('a scheduled session holds everything while Gemini speaks or owes an acknowledgement', () => {
