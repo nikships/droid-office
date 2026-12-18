@@ -193,16 +193,24 @@ class VoiceCallTest {
     }
     @Test fun theOfficeHasTheLastWordOnHowTheCallEnded() = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
         env.ready()
-        env.call.listener.text("""{"t":"ended","text":"No Gemini API key. Add one in Settings → Connections → Gemini · 0:03","failed":true}""")
+        env.call.listener.text("""{"t":"ended","text":"Calls need a Gemini key. Connect one in the office under Settings → Voice calls.","failed":true}""")
         env.voice.state.first { !it.active }
         assertEquals("the office already ended it", emptyList<String>(), env.call.sent)
         assertTrue(env.call.closed)
-        assertEquals(VoiceNotice("No Gemini API key. Add one in Settings → Connections → Gemini · 0:03", warn = true), env.notices.receive())
+        assertEquals(VoiceNotice("Calls need a Gemini key. Connect one in the office under Settings → Voice calls.", warn = true), env.notices.receive())
     }
     @Test fun aCallThatNeverConnectsSaysSo() = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
         env.call.listener.failed(null)
         env.voice.state.first { !it.active }
         assertEquals(VoiceNotice("Couldn’t reach the office to start the call.", warn = true), env.notices.receive())
+    }
+    // An office from before hosted calls refuses the call socket's path (401); a server that doesn't know it may answer 404.
+    @Test fun anOfficeThatRefusesTheCallSocketAsksForAnUpdateOnTheMac() = refusedWith(401)
+    @Test fun anOfficeWithoutTheCallPathAsksForAnUpdateOnTheMac() = refusedWith(404)
+    private fun refusedWith(code: Int) = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
+        env.call.listener.failed(code)
+        env.voice.state.first { !it.active }
+        assertEquals(VoiceNotice("Couldn’t start the call. Update Droid Office on the Mac to call the Orchestrator.", warn = true), env.notices.receive())
     }
     @Test fun aDroppedCallSaysSo() = withCall(FakeOffice("office-a", "https://office-a.example")) { env ->
         env.ready()

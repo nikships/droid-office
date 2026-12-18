@@ -68,6 +68,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private sealed interface Inbound {
         data class Msg(val m: VoiceDown) : Inbound
         data object Dropped : Inbound
+        /** The office refused the call socket: an office from before hosted calls answers its path 401 or 404. */
+        data object Refused : Inbound
     }
     private val _state = MutableStateFlow(VoiceCallState())
     val state: StateFlow<VoiceCallState> = _state.asStateFlow()
@@ -132,7 +134,7 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
             }
             override fun bytes(bytes: ByteArray) { if (speaker === output) output.play(bytes) }
             override fun closed(code: Int, reason: String) { inbox.trySend(Inbound.Dropped) }
-            override fun failed(code: Int?) { inbox.trySend(Inbound.Dropped) }
+            override fun failed(code: Int?) { inbox.trySend(if (code == 401 || code == 404) Inbound.Refused else Inbound.Dropped) }
         })
         if (ws == null) { output.close(); _notices.tryEmit(VoiceNotice("Connect to the office first.", true)); return }
         micDecided = false
@@ -155,6 +157,8 @@ class VoiceCall(private val scope: CoroutineScope, private val connection: Offic
     private fun handle(i: Inbound) {
         val m = when (i) {
             Inbound.Dropped -> return stop(if (_state.value.startedAt == 0L) "Couldn’t reach the office to start the call." else "The call dropped.", failed = true)
+            // The phone's office connection is live, so its token is good: the office just doesn't host calls.
+            Inbound.Refused -> return stop("Couldn’t start the call. Update Droid Office on the Mac to call the Orchestrator.", failed = true)
             is Inbound.Msg -> i.m
         }
         when (m) {
