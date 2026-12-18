@@ -5,6 +5,21 @@ import type { ThreadEntry } from './worker-thread.js';
 export const GEMINI_LIVE_MODEL = 'gemini-live-1';
 /** Gemini's tools on the voice front desk. Each companion runs them against the office protocol. */
 export const VOICE_TOOLS = { ask: 'ask_orchestrator', status: 'orchestrator_status', stop: 'stop_orchestrator' } as const;
+/** Tool names declared in a BidiGenerateContent setup, or undefined when the setup omits tools. */
+export function declaredVoiceTools(setup: unknown): string[] | undefined {
+  const groups = (setup as { tools?: unknown } | undefined)?.tools;
+  if (!Array.isArray(groups)) return undefined;
+  const names: string[] = [];
+  for (const g of groups) {
+    const decls = (g as { functionDeclarations?: unknown } | undefined)?.functionDeclarations;
+    if (!Array.isArray(decls)) continue;
+    for (const d of decls) {
+      const name = (d as { name?: unknown } | undefined)?.name;
+      if (typeof name === 'string') names.push(name);
+    }
+  }
+  return names;
+}
 /** Longest Orchestrator reply handed to Gemini to speak. */
 export const VOICE_REPLY_MAX = 6000;
 /** Starts a message the Orchestrator sent without a pending voice request, such as after its team reported. */
@@ -156,6 +171,8 @@ export type VoiceRelayHost = {
   ownerInputAt?(): number;
   /** When the transport last actually handed Gemini a reply or update (ms); it can hold one until Gemini finishes speaking. */
   handedAt?(): number;
+  /** Tools enabled for this call's session. Omitted means all relay tools are allowed. */
+  tools?(): readonly string[] | undefined;
   /** For the companion's transcript. */
   event?(e: VoiceRelayEvent): void;
   now?(): number;
@@ -262,13 +279,25 @@ export class VoiceRelay {
     return this.busy;
   }
   toolCall(calls: readonly VoiceToolCall[]) {
+    if (this.closed) return;
     // All calls in a batch share the same owner input.
     const handed = this.lastHanded();
+    const list = this.host.tools?.();
+    const enabled = list ? new Set(list) : undefined;
     for (const call of calls) {
+      const known = call.name === VOICE_TOOLS.status || call.name === VOICE_TOOLS.stop || call.name === VOICE_TOOLS.ask;
+      if (!known) {
+        this.host.respond([{ id: call.id, name: call.name, response: { error: `No tool named ${call.name}.` } }]);
+        continue;
+      }
+      if (enabled && !enabled.has(call.name)) {
+        const fallback = enabled.has(VOICE_TOOLS.ask) ? ` Use ${VOICE_TOOLS.ask} instead.` : '';
+        this.host.respond([{ id: call.id, name: call.name, response: { error: `${call.name} is disabled for this call.${fallback}` } }]);
+        continue;
+      }
       if (call.name === VOICE_TOOLS.status) this.reply(call, { result: orchestratorStatus(this.host.mission(), this.now()) });
       else if (call.name === VOICE_TOOLS.stop) void this.stop(call, handed);
-      else if (call.name === VOICE_TOOLS.ask) void this.ask(call, handed);
-      else this.host.respond([{ id: call.id, name: call.name, response: { error: `No tool named ${call.name}.` } }]);
+      else void this.ask(call, handed);
     }
   }
   /** The owner typed this: it goes to the Orchestrator as written, without Gemini rewording it. */

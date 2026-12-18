@@ -1,6 +1,6 @@
 import { ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control';
 import type { ClientMsg, ServerMsg } from '../../shared/protocol';
-import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../../shared/voice-relay';
+import { activityWords, declaredVoiceTools, VoiceRelay, type VoiceRelayEvent } from '../../shared/voice-relay';
 import { formatCost, LiveUsageMeter, voiceCostAt, type LiveModelPrices, type LiveUsageMetadata, type VoiceTokens } from '../../shared/voice-cost';
 import type { ThreadEntry } from '../../shared/worker-thread';
 import type { Net } from '../net';
@@ -551,6 +551,7 @@ export function createVoiceCall(host: CallHost) {
       mission: host.mission,
       respond: (responses) => live.respond(responses),
       update: (text) => live.sendText(text),
+      tools: () => live.session?.tools ?? declaredVoiceTools(live.session?.setup),
       ownerInputAt: () => ownerAt,
       handedAt: () => live.handedAt,
       event: relayEvent,

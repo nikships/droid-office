@@ -4,7 +4,7 @@ import { WebSocket, type RawData } from 'ws';
 import { LiveCall, type LiveTransport } from '../shared/live-call.js';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { formatCost, LiveUsageMeter, voiceCost, type VoiceVia } from '../shared/voice-cost.js';
-import { activityWords, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
+import { activityWords, declaredVoiceTools, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
 import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 import type { VoiceUsageReport } from './voice-calls.js';
@@ -223,9 +223,14 @@ export class VoiceSession {
     const c = office.config();
     if ('error' in c) return this.stop(c.error, true);
     this.model = c.model;
+    let tools: string[] | undefined;
     const transport: LiveTransport = {
       // The SDK picks Gemini's endpoint; the key stays with the opener.
-      connect: async (handle) => ({ url: '', setup: c.setup(handle) }),
+      connect: async (handle) => {
+        const setup = c.setup(handle);
+        tools = declaredVoiceTools(setup);
+        return { url: '', setup };
+      },
       open: office.gemini ?? geminiSdk(c.key),
     };
     const live = (this.live = new LiveCall(
@@ -272,6 +277,7 @@ export class VoiceSession {
       mission: () => office.mission(),
       respond: (responses) => live.respond(responses),
       update: (words) => live.sendText(words),
+      tools: () => tools,
       ownerInputAt: () => this.ownerAt,
       handedAt: () => live.handedAt,
       event: (e) => this.relayEvent(e),

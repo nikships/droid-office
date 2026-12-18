@@ -2,11 +2,23 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo, WorkerStatus } from '../src/shared/protocol.js';
-import { VOICE_EARLIER_PREFIX, VOICE_REPLY_MAX, VOICE_TOOLS, VOICE_UPDATE_PREFIX, VoiceRelay, activityWords, orchestratorReply, orchestratorStatus, type VoiceRelayEvent, type VoiceToolResponse } from '../src/shared/voice-relay.js';
+import {
+  VOICE_EARLIER_PREFIX,
+  VOICE_REPLY_MAX,
+  VOICE_TOOLS,
+  VOICE_UPDATE_PREFIX,
+  VoiceRelay,
+  activityWords,
+  declaredVoiceTools,
+  orchestratorReply,
+  orchestratorStatus,
+  type VoiceRelayEvent,
+  type VoiceToolResponse,
+} from '../src/shared/voice-relay.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 const entry = (seq: number, role: ThreadEntry['role'], text: string, kind: ThreadEntry['kind'] = 'text'): ThreadEntry => ({ id: `e${seq}`, seq, role, kind, text });
 const turnEnd = (seq: number): ThreadEntry => ({ id: `turn:t${seq}:completed`, seq, role: 'system', kind: 'notice', text: 'Turn ended · completed' });
-function rig(start?: WorkerStatus, bots: MissionControlState['bots'] = []) {
+function rig(start?: WorkerStatus, bots: MissionControlState['bots'] = [], tools?: () => readonly string[] | undefined) {
   let status = start;
   let worked = 0;
   let clock = 1_000;
@@ -21,6 +33,7 @@ function rig(start?: WorkerStatus, bots: MissionControlState['bots'] = []) {
   const prompts: string[] = [];
   const typedFlags: boolean[] = [];
   const events: VoiceRelayEvent[] = [];
+  let interrupts = 0;
   let refuse: string | undefined;
   const mission = (): MissionControlState => ({
     orchestrator: {
@@ -33,11 +46,12 @@ function rig(start?: WorkerStatus, bots: MissionControlState['bots'] = []) {
   });
   const relay = new VoiceRelay({
     prompt: async (text, typed) => (prompts.push(text), typedFlags.push(!!typed), refuse),
-    interrupt: async () => undefined,
+    interrupt: async () => void interrupts++,
     readThread: async () => entries,
     mission,
     respond: (r) => responses.push(...r),
     update: (text) => updates.push(text),
+    ...(tools ? { tools } : {}),
     ownerInputAt: () => ownerAt,
     handedAt: () => delivered,
     now: () => clock,
@@ -52,6 +66,7 @@ function rig(start?: WorkerStatus, bots: MissionControlState['bots'] = []) {
     responses,
     updates,
     prompts,
+    interrupts: () => interrupts,
     typedFlags,
     events,
     flush,
@@ -771,4 +786,37 @@ test('a stopped turn says nothing it wrote before an office note split it', asyn
     r.responses.map((x) => x.id),
     ['s', 'a'],
   );
+});
+test('disabled or undeclared tools get an error response without executing', async () => {
+  const r = rig('working', [], () => [VOICE_TOOLS.ask]);
+  r.relay.toolCall([
+    { id: 's1', name: VOICE_TOOLS.status },
+    { id: 'x1', name: VOICE_TOOLS.stop },
+    { id: 'u1', name: 'hang_up' },
+    { id: 'a1', name: VOICE_TOOLS.ask, args: { request: 'List the floors' } },
+  ]);
+  await r.flush();
+  assert.equal(r.interrupts(), 0, 'disabled stop_orchestrator does not interrupt');
+  assert.deepEqual(r.prompts, ['List the floors'], 'enabled ask_orchestrator still runs');
+  assert.equal(
+    r.events.some((e) => e.kind === 'stopped'),
+    false,
+  );
+  const byId = Object.fromEntries(r.responses.map((x) => [x.id, x.response]));
+  assert.match(String(byId.s1?.error), /orchestrator_status.*disabled/i);
+  assert.match(String(byId.s1?.error), /ask_orchestrator/);
+  assert.match(String(byId.x1?.error), /stop_orchestrator.*disabled/i);
+  assert.match(String(byId.x1?.error), /ask_orchestrator/);
+  assert.equal(byId.u1?.error, 'No tool named hang_up.');
+
+  const none = rig('working', [], () => []);
+  none.relay.toolCall([{ id: 'a2', name: VOICE_TOOLS.ask, args: { request: 'Hello' } }]);
+  await none.flush();
+  assert.deepEqual(none.prompts, [], 'empty tool set blocks ask_orchestrator too');
+  assert.match(String(none.responses[0]?.response.error), /ask_orchestrator.*disabled/i);
+  assert.doesNotMatch(String(none.responses[0]?.response.error), /Use ask_orchestrator/);
+
+  assert.deepEqual(declaredVoiceTools({ tools: [{ functionDeclarations: [{ name: VOICE_TOOLS.ask }, { name: VOICE_TOOLS.stop }] }] }), [VOICE_TOOLS.ask, VOICE_TOOLS.stop]);
+  assert.deepEqual(declaredVoiceTools({ tools: [] }), []);
+  assert.equal(declaredVoiceTools({}), undefined);
 });

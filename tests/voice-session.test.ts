@@ -50,6 +50,7 @@ function rig(opts: { key?: string; on?: boolean; model?: string; setup?: typeof 
   let thread: ThreadEntry[] = [];
   const gemini: FakeGemini[] = [];
   const prompts: { text: string; typed: boolean; device?: string }[] = [];
+  let interrupts = 0;
   const usage: VoiceUsageReport[] = [];
   const live: [string, boolean][] = [];
   const down: VoiceCallDown[] = [];
@@ -69,7 +70,7 @@ function rig(opts: { key?: string; on?: boolean; model?: string; setup?: typeof 
     config: () => (key ? { key, model: opts.model ?? GEMINI_LIVE_MODEL, setup: opts.setup ?? geminiLiveSetup } : { error: 'Calls need a Gemini key.' }),
     mission,
     prompt: (text, typed, device) => void prompts.push({ text, typed, ...(device ? { device } : {}) }),
-    interrupt: () => undefined,
+    interrupt: () => void interrupts++,
     readThread: async () => ({ sessionId: 's1', entries: thread, hasMore: false }),
     voiceCall: (id, on) => void live.push([id, on]),
     usage: (_id, via, r) => void (assert.equal(via, 'android'), usage.push(r)),
@@ -87,6 +88,7 @@ function rig(opts: { key?: string; on?: boolean; model?: string; setup?: typeof 
     calls,
     gemini,
     prompts,
+    interrupts: () => interrupts,
     usage,
     live,
     down,
@@ -261,6 +263,30 @@ test('prompts from a paired device’s call name that device, so the office can 
     { text: 'What is Kai doing?', typed: false, device: 'phone-1' },
     { text: 'Ship the README fix', typed: true, device: 'phone-1' },
   ]);
+  call.stop();
+});
+test('a hosted call refuses a tool call that the session setup left off', async () => {
+  const r = rig({ setup: (handle) => geminiLiveSetup(handle, { tools: [VOICE_TOOLS.ask] }) });
+  const call = r.open();
+  await settle();
+  await r.set('working');
+  const g = r.gemini[0];
+  g.serve({ setupComplete: {} });
+  g.serve({
+    toolCall: {
+      functionCalls: [
+        { id: 's1', name: VOICE_TOOLS.status },
+        { id: 'x1', name: VOICE_TOOLS.stop },
+      ],
+    },
+  });
+  g.serve({ serverContent: { turnComplete: true } });
+  await settle();
+  assert.equal(r.interrupts(), 0, 'disabled stop_orchestrator never interrupts the Orchestrator');
+  assert.deepEqual(r.prompts, [], 'disabled stop_orchestrator never sends a prompt');
+  const replies = g.sent.flatMap((m) => m.toolResponse?.functionResponses ?? []);
+  assert.equal(replies.length, 2);
+  for (const reply of replies) assert.match(String(reply.response?.error), /off|disabled/i);
   call.stop();
 });
 test('Gemini dropping the call for good ends it with the reason and its length', async () => {
