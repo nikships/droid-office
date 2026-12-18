@@ -93,6 +93,7 @@ export function geminiSdk(key: string, httpOptions?: { baseUrl: string }): LiveT
     let live = true;
     let gone = false;
     let session: Session | undefined;
+    let pending: { socket?: WebSocket } | undefined;
     // The SDK hands over messages that arrived during setup before `connect` resolves: hold them until the
     // session can send, so a reply flushed on `setupComplete` isn't dropped.
     const held: string[] = [];
@@ -104,9 +105,28 @@ export function geminiSdk(key: string, httpOptions?: { baseUrl: string }): LiveT
     };
     void (async () => {
       try {
-        const { GoogleGenAI } = await import('@google/genai');
+        const { GoogleGenAI, Live } = await import('@google/genai');
+        // connect() has no working abortSignal and exposes no Session before setupComplete. Retain the socket from
+        // the exported Live constructor's factory so hanging up can also terminate a pending connection.
+        class CancellableGemini extends GoogleGenAI {
+          socket?: WebSocket;
+          override readonly live = new Live(this.apiClient, this.apiClient.clientOptions.auth, {
+            supportsHeaders: true,
+            create: (url, headers, callbacks) => {
+              const socket = new WebSocket(url, { headers });
+              this.socket = socket;
+              return {
+                connect: () => Object.assign(socket, callbacks),
+                send: (message) => socket.send(message),
+                close: () => socket.terminate(),
+              };
+            },
+          });
+        }
         // The SDK defaults to v1, where the Live endpoint answers 404; the setup is the v1beta one the browser uses too.
-        const ai = new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: 'v1beta', ...httpOptions } });
+        const ai = new CancellableGemini({ apiKey: key, httpOptions: { apiVersion: 'v1beta', ...httpOptions } });
+        pending = ai;
+        if (!live) return;
         const s = await ai.live.connect({
           ...liveConnectParams(target.setup),
           callbacks: {
@@ -136,6 +156,7 @@ export function geminiSdk(key: string, httpOptions?: { baseUrl: string }): LiveT
         if (!live) return;
         live = false;
         if (session && !gone) session.close();
+        else if (!session) pending?.socket?.terminate();
       },
     };
   };
@@ -188,10 +209,8 @@ export class VoiceSession {
     if ('error' in c) return this.stop(c.error, true);
     this.model = c.model;
     const transport: LiveTransport = {
-      async connect(handle) {
-        // The SDK picks Gemini's endpoint; the key stays with the opener.
-        return { url: '', setup: c.setup(handle) };
-      },
+      // The SDK picks Gemini's endpoint; the key stays with the opener.
+      connect: async (handle) => ({ url: '', setup: c.setup(handle) }),
       open: office.gemini ?? geminiSdk(c.key),
     };
     const live = (this.live = new LiveCall(
@@ -258,12 +277,19 @@ export class VoiceSession {
   private note(words: string, tone: VoiceNoteTone = 'info') {
     this.peer.send({ t: 'note', text: words, tone });
   }
+  /**
+   * Gemini's next words are its reading of what the dock shows only when it answers at once. Thinking in the
+   * background, it may speak a filler or an earlier answer first, and those words belong in the transcript.
+   */
+  private readingDue(what: 'reply' | 'question') {
+    return this.live?.delivery === 'scheduled' ? { what, at: this.now() } : undefined;
+  }
   private relayEvent(e: VoiceRelayEvent) {
     if (e.kind === 'sent') {
       if (!e.typed) this.note(e.text, 'sent');
     } else if (e.kind === 'refused') this.note(e.text, 'warn');
-    else if (e.kind === 'replied') void (this.peer.send({ t: 'reply', text: e.text, update: e.update }), (this.relayDue = { what: 'reply', at: this.now() }));
-    else if (e.kind === 'asking') this.relayDue = { what: 'question', at: this.now() };
+    else if (e.kind === 'replied') void (this.peer.send({ t: 'reply', text: e.text, update: e.update }), (this.relayDue = this.readingDue('reply')));
+    else if (e.kind === 'asking') this.relayDue = this.readingDue('question');
     else if (e.kind === 'stopped') this.note('Stopped the Orchestrator’s turn.', 'warn');
     else if (e.kind === 'working') this.peer.send({ t: 'working' });
     this.paint();
@@ -363,7 +389,7 @@ export class VoiceSession {
   private report(final = false) {
     if (!this.startedAt) return;
     const elapsed = this.now() - this.startedAt;
-    this.office.usage(this.id, this.via, { call: this.id, elapsed, turns: this.meter.turns, tokens: this.meter.tokens, ...(final ? { duration: elapsed } : {}) });
+    this.office.usage(this.id, this.via, { call: this.id, model: this.model, elapsed, turns: this.meter.turns, tokens: this.meter.tokens, ...(final ? { duration: elapsed } : {}) });
   }
   /** Ends the call; `why` when it didn't end by hanging up. The Orchestrator keeps working on anything it was asked. */
   stop(why?: string, failed = false) {
