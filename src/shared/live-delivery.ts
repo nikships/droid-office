@@ -11,10 +11,14 @@ import { VOICE_EARLIER_PREFIX, VOICE_UPDATE_PREFIX, type VoiceToolResponse } fro
 export type LiveDelivery = 'scheduled' | 'background';
 /** LOW, MEDIUM and HIGH reason in the background; MINIMAL or no level answers at once. */
 export const reasonsInBackground = (thinkingLevel: unknown): boolean => typeof thinkingLevel === 'string' && thinkingLevel.toUpperCase() !== 'MINIMAL';
+/** The thinking level a session's BidiGenerateContent setup asks for, if any. */
+export function liveThinkingLevel(setup: unknown): string | undefined {
+  const level = (setup as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } } | undefined)?.generationConfig?.thinkingConfig?.thinkingLevel;
+  return typeof level === 'string' ? level : undefined;
+}
 /** The delivery a session's BidiGenerateContent setup asks for. */
 export function liveDelivery(setup: unknown): LiveDelivery {
-  const level = (setup as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } } | undefined)?.generationConfig?.thinkingConfig?.thinkingLevel;
-  return reasonsInBackground(level) ? 'background' : 'scheduled';
+  return reasonsInBackground(liveThinkingLevel(setup)) ? 'background' : 'scheduled';
 }
 /** Marks a response Gemini must not speak where it can't be scheduled `SILENT`. The brief explains it. */
 export const VOICE_QUIET_KEY = 'quiet';

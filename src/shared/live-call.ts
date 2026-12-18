@@ -239,9 +239,6 @@ export class LiveCall {
   get delivery(): LiveDelivery {
     return this.turns.delivery;
   }
-  get connected(): boolean {
-    return this.ready && !!this.ws?.open;
-  }
   /** Ends the call from our side. */
   close() {
     if (this.closed) return;

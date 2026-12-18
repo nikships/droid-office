@@ -116,6 +116,24 @@ test('a resume attempt that fails retries once, leaving one session open', async
   assert.equal(FakeSocket.all.filter((s) => s.readyState === 1).length, 1);
   call.close();
 });
+test('a resumed call asks to keep the model, tools and thinking level it started with', async () => {
+  const bodies: unknown[] = [];
+  const started = geminiLiveSetup(undefined, { model: 'gemini-4-live', tools: ['ask_orchestrator', 'stop_orchestrator'], thinkingLevel: 'HIGH' });
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ token: `t${bodies.length}`, model: 'gemini-4-live', tools: ['ask_orchestrator', 'stop_orchestrator'], setup: started, expiresAt: 0 });
+  }) as typeof fetch;
+  const { on, log } = events();
+  const { call, ws } = await connected(on);
+  ws.serve({ sessionResumptionUpdate: { resumable: true, newHandle: 'h1' } });
+  ws.serve({ goAway: {} });
+  await settle();
+  FakeSocket.all.at(-1)!.serve({ setupComplete: {} });
+  await settle();
+  assert.deepEqual(log, ['ready:false', 'reconnecting', 'ready:true']);
+  assert.deepEqual(bodies, [{}, { handle: 'h1', model: 'gemini-4-live', tools: ['ask_orchestrator', 'stop_orchestrator'], thinkingLevel: 'HIGH' }]);
+  call.close();
+});
 test('hanging up while the call sets up ends it at once', async () => {
   const call = new LiveCall(events().on);
   const started = call.start();
