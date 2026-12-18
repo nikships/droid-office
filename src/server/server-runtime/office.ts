@@ -62,6 +62,7 @@ import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
 import { Upgrader } from '../upgrade.js';
 import { VoiceCallLedger } from '../voice-calls.js';
+import { VoiceCalls, type HostedVoiceConfig } from '../voice-session.js';
 import { voiceSessionConfig, VoiceSettingsStore, voiceSettingsState } from '../voice-settings.js';
 import { WakeFilter } from '../wake-filter.js';
 import { WebCompanion } from '../web-companion.js';
@@ -86,6 +87,8 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView } from '../../shared/protocol.js';
+import { VOICE_CALL_PATH } from '../../shared/voice-wire.js';
+import { geminiLiveSetup } from '../gemini-live.js';
 import { ROOF } from '../../shared/rooftop.js';
 import { droidReady } from '../../shared/setup.js';
 import { isAsleep } from '../../shared/status.js';
@@ -401,7 +404,7 @@ export async function startServer(cfg: Config) {
       missionTimer = undefined;
       const state = missionState();
       const json = JSON.stringify(state);
-      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }));
+      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged(state));
     }, 150);
   };
   const officeMcpFloor = (id: string) => {
@@ -422,6 +425,25 @@ export async function startServer(cfg: Config) {
   const voiceSettings = new VoiceSettingsStore(cfg.dataDir);
   const voiceCalls = new VoiceCallLedger(path.join(cfg.dataDir, 'voice-calls.json'));
   const voiceState = () => voiceSettingsState(voiceSettings.get(), cfg.geminiLiveKey);
+  const voiceSession = () => voiceSessionConfig(voiceSettings.get(), { env: cfg.geminiLiveKey, office: geminiStore.apiKey() });
+  /** The key and setup an office-hosted call connects with, read once per call so a settings change waits for the next one. */
+  const voiceConfig = (): HostedVoiceConfig => {
+    const { key, model, tools, thinkingLevel } = voiceSession();
+    return key ? { key, model, setup: (handle) => geminiLiveSetup(handle, { model, tools, thinkingLevel }) } : { error: 'Calls need a Gemini key. Connect one in the office under Settings → Voice calls.' };
+  };
+  const voiceSessions = new VoiceCalls({
+    config: voiceConfig,
+    mission: () => missionState(),
+    prompt: (text, typed) => orchestrator.prompt(text.slice(0, 20000), undefined, false, undefined, true, typed),
+    interrupt: () => (orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.'),
+    readThread: async (before) => {
+      const source = orchestrator.workers.threadSession(ORCHESTRATOR_ID);
+      if (!source) return { entries: [], hasMore: false, error: 'The Orchestrator has no conversation yet.' };
+      return { sessionId: source.sessionId, ...(await workerThreads.read(source, before, orchestrator.workers.threadBusy(ORCHESTRATOR_ID))) };
+    },
+    voiceCall: (id, on) => orchestrator.voiceCall(id, on),
+    usage: (id, via, report) => void voiceCalls.report(id, via, report),
+  });
   let wakeTelemetryTimer: NodeJS.Timeout | undefined;
   const flushWakeHolds = () => {
     for (const f of floors.values()) f.team.flushHolds();
@@ -885,11 +907,15 @@ export async function startServer(cfg: Config) {
   const setCompanion = (on: boolean) => {
     if (companion.on === on) return;
     void (companion.set(on, 'owner'), console.log(`  🌐  The web companion is ${on ? 'on' : 'off'}`));
-    if (!on) for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
+    if (!on) {
+      voiceSessions.closeWhere((c) => c.dashboard, 'The web companion was turned off.');
+      for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
+    }
   };
   const forgetDevice = (id: string) => {
     const name = devices.list().find((d) => d.id === id)?.name;
     if (!devices.forget(id)) return false;
+    voiceSessions.closeWhere((c) => c.device === id, 'This device was unpaired.');
     for (const c of clients.values()) if (c.device === id) c.ws.close(4401, 'This device was unpaired');
     return console.log(`  📱 ${name} is no longer paired with the office`), true;
   };
@@ -966,7 +992,7 @@ export async function startServer(cfg: Config) {
     floorRequest,
     guestOwnerRequest: guestHttp.ownerRequest,
     chatProfile,
-    voiceSession: () => voiceSessionConfig(voiceSettings.get(), { env: cfg.geminiLiveKey, office: geminiStore.apiKey() }),
+    voiceSession,
     voiceSettings: voiceState,
     voiceCalls: () => voiceCalls.state(),
     remoteMcp: () => remoteMcp,
@@ -1141,6 +1167,8 @@ export async function startServer(cfg: Config) {
     perMessageDeflate: { zlibDeflateOptions: { level: 3, memLevel: 7 }, zlibInflateOptions: { chunkSize: 16 * 1024 } },
     handleProtocols: (protocols, req) => (isGuestRequest(req) ? (protocols.has(GUEST_WS_PROTOCOL) ? GUEST_WS_PROTOCOL : false) : (protocols.values().next().value ?? false)),
   });
+  // Call audio doesn't compress: no deflate, and frames stay small.
+  const voiceWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
     let url: URL;
@@ -1149,8 +1177,10 @@ export async function startServer(cfg: Config) {
     } catch {
       return socket.destroy();
     }
-    if (url.pathname !== '/ws') return refuseUpgrade(socket);
+    const voice = url.pathname === VOICE_CALL_PATH;
+    if (url.pathname !== '/ws' && !voice) return refuseUpgrade(socket);
     if (isGuestRequest(req)) {
+      if (voice) return refuseUpgrade(socket);
       const verdict = guestLinks.authenticate(req, url);
       return verdict.ok ? wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, false, undefined, verdict.grant)) : refuseUpgrade(socket);
     }
@@ -1163,8 +1193,13 @@ export async function startServer(cfg: Config) {
     const gate = access(req, url);
     if (gate.rebound) return refuseUpgrade(socket, 403);
     if (!gate.ok || (!(gate.device && gate.header) && !sameOrigin(req, cfg))) return refuseUpgrade(socket);
-    if (!companion.on && (gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard')) return refuseUpgrade(socket);
+    const dashboard = gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard';
+    if (!companion.on && dashboard) return refuseUpgrade(socket);
     if (gate.device) devices.seen(gate.device.id);
+    if (voice) {
+      const via = gate.device && gate.device.kind !== 'browser' ? 'android' : url.searchParams.get('client') === 'quick-call' ? 'quick-send' : 'web';
+      return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, via, { device: gate.device?.id, dashboard }));
+    }
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ownPage(req), gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
@@ -2361,7 +2396,7 @@ export async function startServer(cfg: Config) {
   const httpsReady = cfg.tailnetHttps ? httpsGateway.start() : Promise.resolve(httpsGateway.state());
   void guestFunnel.start(guestLinks.on);
   const shutdown = (keep = false) => {
-    void ((closed = true), threadWatches.close());
+    void ((closed = true), threadWatches.close(), voiceSessions.closeAll('The office is shutting down.'));
     const labelsStopped = workerLabels.stop();
     void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens(), upgrader.stop());
     void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)), machine.stop(), sky.stop(), factory.stop(), gemini.stop(), setup.stop(), subscriptions.stop(), benchmarks.stop());

@@ -1,53 +1,11 @@
 import { withToken } from '../token';
-import { VOICE_TOOLS, VOICE_UPDATE_PREFIX, type VoiceToolCall, type VoiceToolResponse } from '../../shared/voice-relay';
-import type { LiveModelPrices, LiveUsageMetadata } from '../../shared/voice-cost';
-import { LiveReplies, LiveTurns, liveDelivery, planLiveFlush, type LiveOutgoing } from '../../shared/live-delivery';
+import { LiveCall as SharedLiveCall, LiveCallError, type LiveEvents as SharedLiveEvents, type LiveTransport } from '../../shared/live-call';
+import type { LiveModelPrices } from '../../shared/voice-cost';
 import { base64ToPcm, pcmToBase64 } from './audio';
 const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
-const SETUP_MS = 15_000;
-/** How long after the owner's last heard word they may still be talking: replies wait that long. */
-const HEARING_MS = 1_200;
-/** How long a reply waits for Gemini to answer what the owner just said, so the owner's request goes first. */
-const ANSWER_MS = 5_000;
-/** Longest a reply waits on the microphone saying the owner talks (background noise must not hold it forever). */
-const TALKING_CAP_MS = 10_000;
-/** What Gemini should say for an Orchestrator reply it can no longer answer as a call. The relay's own errors aren't the Orchestrator's words. */
-const asUpdate = (r: VoiceToolResponse) => {
-  const said = r.name === VOICE_TOOLS.status || r.scheduling === 'SILENT' ? undefined : r.response.result;
-  return typeof said === 'string' ? `${VOICE_UPDATE_PREFIX} ${said}` : undefined;
-};
 type Session = { token: string; model: string; tools?: string[]; setup: Record<string, unknown>; expiresAt: number; prices?: LiveModelPrices };
-export type LiveEvents = {
-  ready(resumed: boolean): void;
-  audio(pcm: Int16Array): void;
-  /** The owner's words as Gemini heard them, streamed. */
-  heard(text: string): void;
-  /** Gemini's spoken words, streamed. */
-  said(text: string): void;
-  /** Gemini finished or was cut off: close the current transcript lines. */
-  turnEnded(interrupted: boolean): void;
-  interrupted(): void;
-  toolCall(calls: VoiceToolCall[]): void;
-  toolCancelled(ids: string[]): void;
-  /** Gemini's usage for the turn in progress; the message completing a turn carries its final report. */
-  usage(usage: LiveUsageMetadata): void;
-  /** The call dropped for good. */
-  ended(error?: string): void;
-  reconnecting(): void;
-  /**
-   * The owner is talking right now, by the microphone's level. Gemini transcribes an utterance only once it ends,
-   * so a reply handed over mid-utterance would be lost under a new request that Gemini answers instead.
-   */
-  talking?(): boolean;
-};
-export class LiveCallError extends Error {
-  constructor(
-    message: string,
-    readonly noKey = false,
-  ) {
-    super(message);
-  }
-}
+export { LiveCallError };
+export type LiveEvents = Omit<SharedLiveEvents, 'audio'> & { audio(pcm: Int16Array): void };
 /** A resumed call asks for the model and tools it started with, so a settings change waits for the next call. */
 async function mint(resume?: { handle: string; model?: string; tools?: string[] }): Promise<Session> {
   let res: Response;
@@ -60,207 +18,46 @@ async function mint(resume?: { handle: string; model?: string; tools?: string[] 
   if (!res.ok || !body.token || !body.setup) throw new LiveCallError(body.error ?? `The office couldn’t start a call (${res.status}).`, !!body.noKey);
   return body as Session;
 }
-type Outgoing = LiveOutgoing;
-/**
- * One Gemini Live call. It reconnects by itself when Google drains the connection, keeping the conversation.
- * Replies and updates wait until Gemini can take them (see {@link LiveTurns}: one sent mid-sentence is often
- * never spoken) and survive a reconnect; answers to the old connection's calls go out as spoken updates.
- */
-export class LiveCall {
-  private ws?: WebSocket;
-  private handle?: string;
-  private closed = false;
-  private ready = false;
-  /** When Gemini can take a reply, by the session's thinking level. */
-  private turns = new LiveTurns('scheduled');
-  private calls = new Set<string>();
-  private outbox: Outgoing[] = [];
-  /** When the current hold for the owner's talking began. */
-  private talkingSince = 0;
-  /** Settles a connection still setting up, so hanging up mid-setup ends it at once. */
-  private abort?: (why: string) => void;
-  /** When a reply or update last actually reached Gemini (ms). */
-  handedAt = 0;
-  /** When the owner's words were last heard: a reply handed over mid-sentence is lost under them. */
-  private heardAt = 0;
-  /** The owner spoke and Gemini hasn't answered yet: its answer may be the owner's request, which goes before any reply. */
-  private unanswered = false;
-  private hearing?: ReturnType<typeof setTimeout>;
-  /** Replies not yet heard survive reconnects; a barge-in hands them over again. */
-  private replies = new LiveReplies();
+/** The browser reaches Gemini with a one-use token the office mints, locked to the front desk setup. */
+function browser(minted: { session?: Session }): LiveTransport {
+  return {
+    async connect(handle) {
+      const session = await mint(handle ? { handle, model: minted.session?.model, tools: minted.session?.tools } : undefined);
+      minted.session = session;
+      return { url: `${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`, setup: session.setup };
+    },
+    open(target, on) {
+      const ws = new WebSocket(target.url);
+      ws.onopen = () => on.opened();
+      ws.onerror = () => on.failed();
+      ws.onclose = (e) => on.closed(e.code, e.reason);
+      ws.onmessage = async (e) => on.text(typeof e.data === 'string' ? e.data : await (e.data as Blob).text());
+      return {
+        get open() {
+          return ws.readyState === WebSocket.OPEN;
+        },
+        send: (data) => ws.send(data),
+        close: (code, reason) => {
+          ws.onopen = ws.onerror = ws.onclose = ws.onmessage = null;
+          ws.close(code, reason);
+        },
+      };
+    },
+  };
+}
+/** One Gemini Live call from the browser, on the shared transport logic in `src/shared/live-call.ts`. */
+export class LiveCall extends SharedLiveCall {
+  private readonly minted: { session?: Session };
+  constructor(on: LiveEvents) {
+    const minted: { session?: Session } = {};
+    super({ ...on, audio: (data) => on.audio(base64ToPcm(data)) }, browser(minted));
+    this.minted = minted;
+  }
   /** The session the call runs on: its model, tools and the paid-tier rates it is priced at. */
-  session?: Session;
-  constructor(private readonly on: LiveEvents) {}
-  async start(): Promise<void> {
-    await this.connect(false);
-  }
-  private async connect(resuming: boolean): Promise<void> {
-    const session = await mint(resuming && this.handle ? { handle: this.handle, model: this.session?.model, tools: this.session?.tools } : undefined);
-    if (this.closed) return;
-    this.session = session;
-    const ws = new WebSocket(`${ENDPOINT}?access_token=${encodeURIComponent(session.token)}`);
-    void ((this.ws = ws), (this.ready = false), (this.turns = new LiveTurns(liveDelivery(session.setup))), this.calls.clear());
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      // A failed attempt is dropped whole: its close event must not start another resume.
-      const fail = (why: string) => {
-        if (settled) return;
-        void ((settled = true), clearTimeout(timer), (this.abort = undefined), (ws.onopen = ws.onerror = ws.onclose = ws.onmessage = null));
-        try {
-          ws.close();
-        } catch {
-          /* already closed */
-        }
-        reject(new LiveCallError(why));
-      };
-      const timer = setTimeout(() => fail('Gemini didn’t answer. Try calling again.'), SETUP_MS);
-      this.abort = fail;
-      ws.onopen = () => ws.send(JSON.stringify({ setup: session.setup }));
-      ws.onerror = () => fail('Couldn’t connect to Gemini.');
-      ws.onclose = (e) => {
-        if (!settled) return fail(e.reason ? `Gemini closed the call: ${e.reason}` : 'Gemini closed the call before it started.');
-        if (this.ws === ws) this.dropped(e);
-      };
-      ws.onmessage = async (e) => {
-        const raw = typeof e.data === 'string' ? e.data : await (e.data as Blob).text();
-        let m: Record<string, any>;
-        try {
-          m = JSON.parse(raw);
-        } catch {
-          return;
-        }
-        if (this.ws !== ws) return;
-        if (m.setupComplete) {
-          void ((settled = true), clearTimeout(timer), (this.abort = undefined), (this.ready = true), resolve(), this.on.ready(resuming), this.flush());
-          return;
-        }
-        this.message(m, ws);
-      };
-    });
-  }
-  private message(m: Record<string, any>, ws: WebSocket) {
-    if (m.sessionResumptionUpdate?.resumable !== false && typeof m.sessionResumptionUpdate?.newHandle === 'string') this.handle = m.sessionResumptionUpdate.newHandle;
-    // Usage rides on the message that completes the turn, so read it before closing that turn.
-    if (m.usageMetadata) this.on.usage(m.usageMetadata as LiveUsageMetadata);
-    if (m.goAway) return void this.resume(ws);
-    this.turns.seen(m, Date.now());
-    if (m.toolCall?.functionCalls?.length) {
-      const calls = m.toolCall.functionCalls as VoiceToolCall[];
-      for (const c of calls) this.calls.add(c.id);
-      this.unanswered = false;
-      this.on.toolCall(calls);
-    }
-    if (m.toolCallCancellation?.ids?.length) {
-      const ids = m.toolCallCancellation.ids as string[];
-      // A reply waiting in the outbox for a cancelled call is spoken as an update instead.
-      for (const id of ids) this.calls.delete(id);
-      this.on.toolCancelled(ids);
-    }
-    const sc = m.serverContent;
-    if (!sc) return;
-    if (sc.interrupted) this.on.interrupted();
-    const parts = sc.modelTurn?.parts ?? [];
-    if (parts.length || sc.outputTranscription?.text) this.unanswered = false;
-    if (sc.inputTranscription?.text) void ((this.heardAt = Date.now()), (this.unanswered = true));
-    if (sc.turnComplete) this.unanswered = false;
-    const replay = this.replies.seen(m, this.turns.delivery);
-    if (replay.length) this.outbox.unshift(...replay.map((text) => ({ kind: 'text' as const, text })));
-    for (const part of parts) if (part.inlineData?.data && String(part.inlineData.mimeType ?? '').startsWith('audio/')) this.on.audio(base64ToPcm(part.inlineData.data));
-    if (sc.inputTranscription?.text) this.on.heard(sc.inputTranscription.text);
-    if (sc.outputTranscription?.text) this.on.said(sc.outputTranscription.text);
-    if (sc.turnComplete || sc.interrupted) this.on.turnEnded(!!sc.interrupted);
-    if (sc.turnComplete || sc.interrupted || sc.interactionStatus === 'IDLE') this.flush();
-  }
-  private dropped(e: CloseEvent) {
-    if (this.closed) return;
-    if (this.handle) return void this.resume();
-    this.end(e.code === 1008 ? 'The call timed out.' : e.reason ? `The call dropped: ${e.reason}` : 'The call dropped.');
-  }
-  private async resume(old?: WebSocket) {
-    if (this.closed) return;
-    this.on.reconnecting();
-    const prev = old ?? this.ws;
-    void ((this.ws = undefined), (this.ready = false));
-    if (prev) {
-      prev.onclose = null;
-      try {
-        prev.close(1000);
-      } catch {
-        /* already closed */
-      }
-    }
-    let error = 'The call dropped.';
-    for (let attempt = 0; attempt < 3 && !this.closed; attempt++) {
-      if (attempt) await new Promise((r) => setTimeout(r, 1000 * attempt));
-      if (this.closed) return;
-      try {
-        return void (await this.connect(true));
-      } catch (err) {
-        error = err instanceof Error ? err.message : error;
-        if (err instanceof LiveCallError && err.noKey) break;
-      }
-    }
-    this.end(error);
-  }
-  private flush() {
-    const ws = this.ws;
-    if (!this.ready || ws?.readyState !== WebSocket.OPEN || !this.outbox.length) return;
-    const plan = planLiveFlush(this.outbox, this.calls, this.turns.delivery, asUpdate);
-    const turn = this.turns.hold({ text: !plan.toolsFirst, openCalls: this.calls.size }, Date.now());
-    if (turn === Infinity) return;
-    if (turn > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), turn)));
-    // The owner is mid-sentence: wait until they pause.
-    if (!this.on.talking?.()) this.talkingSince = 0;
-    else if (Date.now() - (this.talkingSince ||= Date.now()) < TALKING_CAP_MS) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), 250)));
-    // Then until Gemini answers them (capped), so a request in their words reaches the relay before this reply does.
-    const talking = Math.max(this.heardAt + HEARING_MS, this.unanswered ? this.heardAt + ANSWER_MS : 0) - Date.now();
-    if (talking > 0) return void (clearTimeout(this.hearing), (this.hearing = setTimeout(() => this.flush(), talking)));
-    void ((this.outbox = plan.deferred.map((text) => ({ kind: 'text' as const, text }))), (this.talkingSince = 0));
-    for (const id of plan.answered) this.calls.delete(id);
-    for (const action of plan.actions) {
-      if (action.kind === 'text') ws.send(JSON.stringify({ realtimeInput: { text: action.text } }));
-      else ws.send(JSON.stringify({ toolResponse: { functionResponses: action.wire } }));
-    }
-    // A flush that hands nothing over (a stale response dropped) must not start a wait or forget what is unspoken.
-    if (plan.sentTool || plan.unspoken.length) void (this.turns.handed(Date.now()), this.replies.handed(plan.unspoken, this.turns.delivery));
-    if (plan.unspoken.length) this.handedAt = Date.now();
-    if (this.outbox.length) this.flush();
+  get session(): Session | undefined {
+    return this.minted.session;
   }
   sendAudio(pcm: Int16Array) {
-    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: pcmToBase64(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
-  }
-  /** Text for Gemini, sent when it is free to take it. */
-  sendText(text: string) {
-    this.queue({ kind: 'text', text });
-  }
-  respond(responses: VoiceToolResponse[]) {
-    this.queue({ kind: 'tool', responses });
-  }
-  private queue(o: Outgoing) {
-    void (this.outbox.push(o), this.flush());
-  }
-  get connected(): boolean {
-    return this.ready && this.ws?.readyState === WebSocket.OPEN;
-  }
-  /** Ends the call from our side. */
-  close() {
-    if (this.closed) return;
-    void ((this.closed = true), (this.outbox = []), clearTimeout(this.hearing), this.abort?.('The call ended.'));
-    const ws = this.ws;
-    this.ws = undefined;
-    if (ws) {
-      ws.onclose = null;
-      try {
-        ws.close(1000, 'Call ended');
-      } catch {
-        /* already closed */
-      }
-    }
-  }
-  private end(error?: string) {
-    if (this.closed) return;
-    this.close();
-    this.on.ended(error);
+    this.sendAudioData(pcmToBase64(pcm));
   }
 }
