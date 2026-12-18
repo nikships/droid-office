@@ -5,7 +5,7 @@ import { LiveCall, type LiveTransport } from '../shared/live-call.js';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { formatCost, LiveUsageMeter, voiceCost, type VoiceVia } from '../shared/voice-cost.js';
 import { activityWords, declaredVoiceTools, VoiceRelay, type VoiceRelayEvent } from '../shared/voice-relay.js';
-import { VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
+import { parseVoiceCallUp, stillWorkingLabel, VOICE_MIC_RATE, VOICE_SPEAKER_RATE, type VoiceCallDown, type VoiceCallPhase, type VoiceCallWork, type VoiceNoteTone } from '../shared/voice-wire.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 import type { VoiceUsageReport } from './voice-calls.js';
 import type { ThreadPage, ThreadSession } from './worker-thread.js';
@@ -45,7 +45,6 @@ export type VoiceOffice = {
 /** What the call says to its companion. */
 export type VoicePeer = { send(msg: VoiceCallDown): void; audio(pcm: Buffer): void; close(): void };
 type Caller = { device?: string; dashboard: boolean };
-const names = (list: string[]) => (list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 /** Team members the work strip lists before "and N more". */
 const TEAM_SHOWN = 4;
 const clock = (ms: number) => {
@@ -62,7 +61,6 @@ export function pcmLevel(pcm: Buffer): number {
   }
   return n ? Math.min(1, Math.sqrt(sum / n) * 4) : 0;
 }
-/** Every Thread entry newer than `after`, paging back as far as it takes; without `after`, the latest page. */
 /**
  * Reads a page of the Orchestrator's current Thread for a hosted call. A page read across a restart belongs to the
  * session that ended, so it is refused rather than numbered as the new one's.
@@ -76,6 +74,7 @@ export function orchestratorThread(session: () => ThreadSession | undefined, rea
     return { ...page, sessionId: source.sessionId };
   };
 }
+/** Every Thread entry newer than `after`, paging back as far as it takes; without `after`, the latest page. */
 export async function readThreadSince(read: VoiceOffice['readThread'], after?: number): Promise<readonly ThreadEntry[]> {
   let page = await read();
   if (page.error) throw new Error(page.error);
@@ -329,14 +328,9 @@ export class VoiceSession {
   /** A JSON message from the companion. */
   command(raw: string) {
     if (this.done) return;
-    let m: { t?: unknown; text?: unknown };
-    try {
-      m = JSON.parse(raw);
-    } catch {
-      return;
-    }
+    const m = parseVoiceCallUp(raw);
     if (m?.t === 'hangup') return this.stop();
-    if (m?.t !== 'type' || typeof m.text !== 'string') return;
+    if (m?.t !== 'type') return;
     const words = m.text.trim().slice(0, 4000);
     if (!words || !this.relay || !this.startedAt) return;
     this.ownerAt = this.now();
@@ -375,13 +369,7 @@ export class VoiceSession {
     const busy = !!this.relay?.working || asked;
     if (!busy && !team.length) return undefined;
     const paused = this.waitingOnOwner();
-    const label = paused
-      ? 'Paused until you answer'
-      : busy
-        ? asked
-          ? 'Working on your request'
-          : 'Working on an update'
-        : `${names(team.slice(0, 3).map((m) => m.name))}${team.length > 3 ? ` and ${team.length - 3} more` : ''} ${team.length === 1 ? 'is' : 'are'} still working`;
+    const label = paused ? 'Paused until you answer' : busy ? (asked ? 'Working on your request' : 'Working on an update') : stillWorkingLabel(team.map((m) => m.name));
     return {
       label,
       paused,

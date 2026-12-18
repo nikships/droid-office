@@ -13,6 +13,24 @@ export type VoiceNoteTone = 'info' | 'sent' | 'warn';
 export type VoiceCallWork = { label: string; paused: boolean; timed: boolean; team: { name: string; floor: string; doing?: string }[]; more: number };
 /** From the companion. Closing the socket hangs up too. */
 export type VoiceCallUp = { t: 'type'; text: string } | { t: 'hangup' };
+/** A companion's JSON message, or undefined when it is neither a hang-up nor typed text. */
+export function parseVoiceCallUp(raw: string): VoiceCallUp | undefined {
+  let m: { t?: unknown; text?: unknown } | null;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (m?.t === 'hangup') return { t: 'hangup' };
+  if (m?.t === 'type' && typeof m.text === 'string') return { t: 'type', text: m.text };
+  return undefined;
+}
+/** The work strip's label while only the Orchestrator's team works: up to three names, then a count. */
+export function stillWorkingLabel(names: readonly string[]): string {
+  const shown = names.slice(0, 3);
+  const listed = shown.length < 3 ? shown.join(' and ') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+  return `${listed}${names.length > 3 ? ` and ${names.length - 3} more` : ''} ${names.length === 1 ? 'is' : 'are'} still working`;
+}
 /** To the companion. */
 export type VoiceCallDown =
   /** Gemini is listening. `resumed` after a reconnect that kept the conversation. */

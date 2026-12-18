@@ -2,6 +2,7 @@ import { ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-
 import type { ClientMsg, ServerMsg } from '../../shared/protocol';
 import { activityWords, declaredVoiceTools, VoiceRelay, type VoiceRelayEvent } from '../../shared/voice-relay';
 import { formatCost, LiveUsageMeter, voiceCostAt, type LiveModelPrices, type LiveUsageMetadata, type VoiceTokens } from '../../shared/voice-cost';
+import { stillWorkingLabel } from '../../shared/voice-wire';
 import type { ThreadEntry } from '../../shared/worker-thread';
 import type { Net } from '../net';
 import { h, toast } from '../ui/dom';
@@ -68,7 +69,6 @@ const plain = (md: string) =>
     .replace(/:\n\n(?=\s*(?:\d+\.|[-*•]) )/g, ':\n')
     .replace(/\n\n(?=\s*(?:\d+\.|[-*•]) )/g, '\n')
     .trim();
-const names = (list: string[]) => (list.length < 3 ? list.join(' and ') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 /** Calls in other tabs of this browser: starting one ends the rest, so only one speaks the Orchestrator's replies. */
 const tabs = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('droid-office:voice-call');
 const tabId = Math.random().toString(36).slice(2);
@@ -427,13 +427,7 @@ export function createVoiceCall(host: CallHost) {
     if (work.hidden) return;
     const paused = waitingOnOwner();
     work.classList.toggle('paused', paused);
-    workLabel.textContent = paused
-      ? 'Paused until you answer'
-      : busy
-        ? asked
-          ? 'Working on your request'
-          : 'Working on an update'
-        : `${names(team.slice(0, 3).map((m) => m.name))}${team.length > 3 ? ` and ${team.length - 3} more` : ''} ${team.length === 1 ? 'is' : 'are'} still working`;
+    workLabel.textContent = paused ? 'Paused until you answer' : busy ? (asked ? 'Working on your request' : 'Working on an update') : stillWorkingLabel(team.map((m) => m.name));
     workTime.textContent = busy && workingSince ? lasted(Date.now() - workingSince) : '';
     const key = team.map((m) => `${m.id}${m.activity}${m.title}`).join('|');
     if (teamList.dataset.key === key) return;
