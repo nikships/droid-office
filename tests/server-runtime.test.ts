@@ -187,15 +187,22 @@ test('/api/live/session mints a new call with the voice settings and lets a resu
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), request('/api/live/session', 'POST', 'http://localhost:1234'));
     await handler(req, res);
     const setup = JSON.parse(String(mint.mock.calls.at(-1)?.arguments[1]?.body)).bidiGenerateContentSetup;
-    return { session: JSON.parse(output.body), model: setup.model, tools: setup.tools[0].functionDeclarations.map((d: { name: string }) => d.name) };
+    return {
+      session: JSON.parse(output.body),
+      model: setup.model,
+      tools: setup.tools[0].functionDeclarations.map((d: { name: string }) => d.name),
+      thinkingLevel: setup.generationConfig?.thinkingConfig?.thinkingLevel,
+    };
   };
   const fresh = await hit({});
-  void (assert.equal(fresh.model, 'models/gemini-4-live'), assert.deepEqual(fresh.tools, ['ask_orchestrator', 'stop_orchestrator']));
+  void (assert.equal(fresh.model, 'models/gemini-4-live'), assert.deepEqual(fresh.tools, ['ask_orchestrator', 'stop_orchestrator']), assert.equal(fresh.thinkingLevel, 'HIGH'));
   void (assert.equal(fresh.session.model, 'gemini-4-live'), assert.deepEqual(fresh.session.tools, fresh.tools));
-  const resumed = await hit({ handle: 'h1', model: 'gemini-live-1', tools: ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'] });
-  void (assert.equal(resumed.model, 'models/gemini-live-1'), assert.deepEqual(resumed.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']));
-  const ignored = await hit({ model: 'gemini-live-1', tools: ['ask_orchestrator'] });
-  void (assert.equal(ignored.model, 'models/gemini-4-live', 'only a resumed call keeps its own'), assert.deepEqual(ignored.tools, ['ask_orchestrator', 'stop_orchestrator']));
+  const resumed = await hit({ handle: 'h1', model: 'gemini-live-1', tools: ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator'], thinkingLevel: 'MINIMAL' });
+  void (assert.equal(resumed.model, 'models/gemini-live-1'), assert.deepEqual(resumed.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']), assert.equal(resumed.thinkingLevel, 'MINIMAL'));
+  const resumedFallback = await hit({ handle: 'h1', thinkingLevel: 'XHIGH' });
+  assert.equal(resumedFallback.thinkingLevel, 'HIGH');
+  const ignored = await hit({ model: 'gemini-live-1', tools: ['ask_orchestrator'], thinkingLevel: 'MINIMAL' });
+  void (assert.equal(ignored.model, 'models/gemini-4-live', 'only a resumed call keeps its own'), assert.deepEqual(ignored.tools, ['ask_orchestrator', 'stop_orchestrator']), assert.equal(ignored.thinkingLevel, 'HIGH'));
 });
 test('asynchronous extracted floor failures retain the HTTP handler error response', async (t) => {
   const errors = t.mock.method(console, 'error', () => {});

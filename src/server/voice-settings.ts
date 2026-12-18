@@ -5,6 +5,7 @@ import { fingerprintGeminiKey } from '../shared/gemini-decisions.js';
 import {
   changeVoiceSettings,
   isVoiceModel,
+  isVoiceThinkingLevel,
   readVoiceSettings,
   VOICE_TOOL_DEFS,
   voiceToolOn,
@@ -61,14 +62,20 @@ export class VoiceSettingsStore {
 export function voiceSettingsState(settings: VoiceSettings, envKey: string | undefined): VoiceSettingsState {
   return { ...settings, off: [...settings.off], ...(envKey ? { envKey: fingerprintGeminiKey(envKey) } : {}) };
 }
+export type VoiceResumeConfig = { model?: string; tools?: VoiceToolName[]; thinkingLevel?: VoiceThinkingLevel };
 /**
- * What a resumed call asks to keep: the model and tools it started with, so a settings change applies from the next
- * call rather than switching a call mid-way. Anything not a known model or a set of known tools is ignored.
+ * What a resumed call asks to keep: the model, tools and thinking level it started with, so a settings change applies
+ * from the next call rather than switching a call mid-way. Anything not a known model, set of known tools or thinking
+ * level is ignored.
  */
-export function voiceResumeConfig(raw: { model?: unknown; tools?: unknown } | undefined): { model?: string; tools?: VoiceToolName[] } {
+export function voiceResumeConfig(raw: { model?: unknown; tools?: unknown; thinkingLevel?: unknown } | undefined): VoiceResumeConfig {
   const names = VOICE_TOOL_DEFS.map((t) => t.name);
   const tools = Array.isArray(raw?.tools) && raw.tools.every((t) => names.includes(t)) ? names.filter((n) => (raw.tools as unknown[]).includes(n)) : undefined;
-  return { ...(isVoiceModel(raw?.model) ? { model: raw.model } : {}), ...(tools ? { tools } : {}) };
+  return {
+    ...(isVoiceModel(raw?.model) ? { model: raw.model } : {}),
+    ...(tools ? { tools } : {}),
+    ...(isVoiceThinkingLevel(raw?.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}),
+  };
 }
 export function voiceSessionConfig(settings: VoiceSettings, keys: { env?: string; office?: string }): VoiceSessionConfig {
   const key = keys.env || keys.office || undefined;

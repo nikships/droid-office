@@ -76,10 +76,14 @@ test('a session config prefers the env key, lists only enabled tools with the re
   assert.equal('key' in none, false);
   void (assert.deepEqual(none.tools, ['ask_orchestrator', 'orchestrator_status', 'stop_orchestrator']), assert.equal(none.thinkingLevel, 'HIGH'));
 });
-test('a resumed call keeps only a known model and a set of known tools', () => {
-  assert.deepEqual(voiceResumeConfig({ model: 'gemini-4-live', tools: ['stop_orchestrator', 'ask_orchestrator'] }), { model: 'gemini-4-live', tools: ['ask_orchestrator', 'stop_orchestrator'] });
-  assert.deepEqual(voiceResumeConfig({ model: 'gemini-live-duplex-1', tools: ['ask_orchestrator', 'hang_up'] }), {});
-  assert.deepEqual(voiceResumeConfig({ tools: 'ask_orchestrator' }), {});
+test('a resumed call keeps only a known model, a set of known tools and a known thinking level', () => {
+  assert.deepEqual(voiceResumeConfig({ model: 'gemini-4-live', tools: ['stop_orchestrator', 'ask_orchestrator'], thinkingLevel: 'MINIMAL' }), {
+    model: 'gemini-4-live',
+    tools: ['ask_orchestrator', 'stop_orchestrator'],
+    thinkingLevel: 'MINIMAL',
+  });
+  assert.deepEqual(voiceResumeConfig({ model: 'gemini-live-duplex-1', tools: ['ask_orchestrator', 'hang_up'], thinkingLevel: 'XHIGH' }), {});
+  assert.deepEqual(voiceResumeConfig({ tools: 'ask_orchestrator', thinkingLevel: 'low' }), {});
   assert.deepEqual(voiceResumeConfig(undefined), {});
 });
 test('companions see the settings and an env key’s fingerprint, never a key', () => {
