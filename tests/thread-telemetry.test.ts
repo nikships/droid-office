@@ -226,6 +226,22 @@ test('the context meter shows tokens, room before the long-context zone and befo
   assert.deepEqual([contextMeter({ contextPercent: 80 }, 75)?.room, contextMeter({ contextPercent: 80 }, 75)?.tone], ['Past the long-context zone · 20% until full', 'zone']);
   assert.equal(contextMeter({ context: { used: 1, limit: 1 }, contextPercent: 3 }, 50)?.percent, 100, 'token counts win over a footer percent');
   for (const percent of [undefined, -1, 101, 4.5]) assert.equal(contextMeter({ contextPercent: percent }, 50), undefined);
+  assert.deepEqual(contextMeter({ context: { used: 107_000 }, contextPercent: 42 }, 40), {
+    unit: 'tokens',
+    percent: 42,
+    text: '107k · 42%',
+    brief: '107k',
+    label: 'Context 107k tokens, 42% used',
+    detail: '107k tokens (42% used)',
+    room: 'Past the long-context zone · 58% until full',
+    tone: 'zone',
+    past: true,
+  });
+  assert.deepEqual(
+    contextMeter({ context: { used: 107_000 } }, 40),
+    { unit: 'tokens', text: '107k', brief: '107k', label: 'Context 107k tokens', detail: '107k tokens', room: 'Droid doesn’t say how large this model’s context is.', tone: 'calm', past: false },
+    'a token count without a window has no share, so no zone or full tone',
+  );
 });
 
 test('cloud watches fence stale reads by session and publish overlay changes without page changes', async (t) => {

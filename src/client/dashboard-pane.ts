@@ -50,7 +50,7 @@ export function createPane(host: PaneHost, index: number): Pane {
   const stage = h('div.dash-stage');
   const body = h('div.dash-pane-body', {}, question, stage);
   const drop = h('div.dash-pane-drop', { 'aria-hidden': 'true' }, h('span', {}, 'Drop to open here'));
-  const el = h('section.dash-pane', {}, head, teamNav, body, drop);
+  const el = h('section.dash-pane', {}, head, teamNav, body, drop, context.line);
   let id = '';
   let disposed = false;
   let headKey = '';

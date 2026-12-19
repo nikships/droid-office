@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createDroidModelCatalogue, listDroidModels, parseDroidModelList, readDroidModels } from '../src/server/droid-models.js';
+import { createDroidModelCatalogue, customContextLimit, listDroidModels, parseDroidModelList, readDroidModels } from '../src/server/droid-models.js';
 function scratch(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'droid-office-droid-models-'));
   return t.after(() => rmSync(dir, { recursive: true, force: true })), dir;
@@ -225,4 +225,29 @@ process.stdin.on('data', (chunk) => {
   const quitter = path.join(dir, 'quitter');
   void (writeFileSync(quitter, '#!/bin/sh\nexit 0\n', { mode: 0o700 }), await assert.rejects(listDroidModels(quitter, dir), /exited without answering/));
   await assert.rejects(listDroidModels(path.join(dir, 'missing'), dir));
+});
+test('a custom model carries the context window its maxContextLimit declares, and only a positive whole one', (t) => {
+  const file = settingsFile(t, {
+    customModels: [
+      { id: 'custom:droidproxy:fable-5-2', displayName: 'Fable', maxContextLimit: 872_000 },
+      { id: 'custom:droidproxy:opus-5-5', displayName: 'Opus' },
+      { id: 'custom:bad-a', maxContextLimit: 0 },
+      { id: 'custom:bad-b', maxContextLimit: '200000' },
+      { id: 'custom:bad-c', maxContextLimit: 1.5 },
+    ],
+  });
+  assert.deepEqual(
+    readDroidModels(file).models.map((m) => [m.id, m.contextLimit]),
+    [
+      ['custom:droidproxy:fable-5-2', 872_000],
+      ['custom:droidproxy:opus-5-5', undefined],
+      ['custom:bad-a', undefined],
+      ['custom:bad-b', undefined],
+      ['custom:bad-c', undefined],
+    ],
+  );
+  assert.deepEqual([customContextLimit('custom:droidproxy:fable-5-2', file), customContextLimit('custom:droidproxy:opus-5-5', file)], [872_000, undefined]);
+  writeFileSync(file, JSON.stringify({ customModels: [{ id: 'custom:droidproxy:fable-5-2', maxContextLimit: 1_000_000, displayName: 'Fable 1M' }] }));
+  assert.equal(customContextLimit('custom:droidproxy:fable-5-2', file), 1_000_000, 'a settings change is seen');
+  assert.equal(customContextLimit('custom:droidproxy:fable-5-2', `${file}.missing`), undefined);
 });

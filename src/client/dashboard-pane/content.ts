@@ -56,7 +56,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let intro: HTMLElement | undefined;
   let orchestratorSession = '';
   let threadReading: ContextReading | undefined;
-  let footer: { key: string; screen?: ScreenState; version: number; held?: HeldFooter } | undefined;
+  let footer: { key: string; screen: ScreenState; version: number; held: HeldFooter } | undefined;
   const wbBackBtn = h('button.dash-wb-btn.dash-wb-back', { type: 'button', 'aria-label': 'Back to grid', title: 'Back to grid (Esc)', hidden: true, onclick: () => void (wb?.showGrid(), wb?.focus()) }, icon('back', 14));
   const wbOpenBtn = h(
     'button.dash-wb-btn.dash-wb-open',
@@ -342,17 +342,19 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   return {
     mode: () => mode,
     thread: () => thread,
-    /** The header meter for this pane's worker: a cloud session's Thread reading, or a local Droid's footer from its screen. */
+    /** The header meter for this pane's worker: a cloud session's Thread reading; for a local Droid, the token count its session settings record (with the model's window when known), else its footer's share from the screen. */
     contextMeter(w: WorkerInfo, zone: ContextZone): ContextMeter | undefined {
       if (w.kind !== 'agent' || (mode !== 'thread' && mode !== 'terminal')) return undefined;
       if (w.cloud) return threadReading && contextMeter({ context: threadReading.context }, zone);
-      const screen = isAsleep(w.status) ? undefined : store.screens.get(w.id);
-      if (!screen) return void (footer = undefined);
+      if (isAsleep(w.status)) return void (footer = undefined);
+      const screen = store.screens.get(w.id);
       const key = `${w.id}:${w.sessionId ?? ''}`;
-      if (footer?.key !== key) footer = { key, version: -1 };
-      // Droid's status lines can sit under the footer, so look a few rows up; the footer pattern is specific enough not to match elsewhere.
-      if (footer.screen !== screen || footer.version !== screen.version) void ((footer.screen = screen), (footer.version = screen.version), (footer.held = holdContextFooter(footer.held, tailRows(screen, 12), Date.now())));
-      return contextMeter({ contextPercent: footer.held?.percent }, zone);
+      if (!screen) footer = undefined;
+      else if (footer?.key !== key || footer.screen !== screen || footer.version !== screen.version) {
+        // Droid's status lines can sit under the footer, so look a few rows up; the footer pattern is specific enough not to match elsewhere.
+        footer = { key, screen, version: screen.version, held: holdContextFooter(footer?.key === key ? footer.held : undefined, tailRows(screen, 12), Date.now()) };
+      }
+      return contextMeter({ context: w.context, contextPercent: footer?.held?.percent }, zone);
     },
     teardown,
     reset() {

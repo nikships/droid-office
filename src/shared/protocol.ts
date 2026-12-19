@@ -18,7 +18,7 @@ import type { SetupState } from './setup.js';
 import type { SubscriptionProviderKey, SubscriptionsState } from './subscriptions.js';
 import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { ThreadDeltaPayload } from './thread-delta.js';
-import type { ThreadLive } from './thread-live.js';
+import type { ContextUsage, ThreadLive } from './thread-live.js';
 import type { ThreadPresentation } from './thread-presentation.js';
 import type { Visit } from './visits.js';
 import type { OpEnvelope, WhiteboardUpdate } from './whiteboard.js';
@@ -53,6 +53,8 @@ export type WorkerInfo = {
   effort?: AgentEffort;
   activeModel?: string;
   activeEffort?: AgentEffort;
+  /** A local Droid session's context: tokens in its last model call, and the model's window when Droid's settings declare one. */
+  context?: ContextUsage;
   deskId: string;
   name: string;
   color: string;

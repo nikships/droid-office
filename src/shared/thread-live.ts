@@ -24,7 +24,9 @@ export type ThreadLive = {
   rewind?: { entryId: string; since: number };
   side?: ThreadLiveSide;
 };
-export type ThreadContextUsage = { used: number; limit: number };
+/** Tokens in a session's context, and the model's window when known. */
+export type ContextUsage = { used: number; limit?: number };
+export type ThreadContextUsage = Required<ContextUsage>;
 export function threadContextUsage(used: unknown, limit: unknown): ThreadContextUsage | undefined {
   if (typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0 || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) return undefined;
   return { used, limit };
@@ -51,47 +53,53 @@ export function contextLabel(context?: ThreadContextUsage, percent?: number): st
   if (context) return `Context: ~${compactCount(context.used)} / ${compactCount(context.limit)} tokens`;
   return validPercent(percent) ? `Context: ${percent}%` : undefined;
 }
-export type ContextReading = Pick<ThreadLive, 'context' | 'contextPercent'>;
+/** What a meter is drawn from: a token count (with its window when known) and the terminal footer's share. */
+export type ContextReading = { context?: ContextUsage; contextPercent?: number };
 const CONTEXT_FULL_AT = 90;
 /** Long-context zone choices as a share of the model's limit; 0 turns the zone off. */
 export const CONTEXT_ZONES = [0, 40, 50, 60, 75] as const;
 export type ContextZone = (typeof CONTEXT_ZONES)[number];
 export type ContextMeter = {
   unit: 'tokens' | 'percent';
-  /** Share of the window used, 0–100, for the ring and aria-valuenow. */
-  percent: number;
-  /** Header text: `84.2k / 200k`, or `42%` when only the terminal footer's percent is known. */
+  /** Share of the window used, 0–100, for the ring, bars and aria-valuenow; absent when only a token count is known. */
+  percent?: number;
+  /** Header text: `84.2k / 200k`, `107k · 42%` with the footer's share, `107k` alone, or `42%`. */
   text: string;
-  /** Narrow header text: `84.2k` or `42%`. */
+  /** Narrow header text: the token count, else the percentage. */
   brief: string;
-  /** Accessible name: `Context 84.2k of 200k tokens` or `Context 42% used`. */
+  /** Accessible name: `Context 84.2k of 200k tokens`, `Context 107k tokens, 42% used`, `Context 107k tokens` or `Context 42% used`. */
   label: string;
-  /** Card line: `84.2k of 200k tokens (42%)` or `42% used`. */
+  /** Card line: `84.2k of 200k tokens (42%)`, `107k tokens (42% used)`, `107k tokens` or `42% used`. */
   detail: string;
-  /** Room left: before the long-context zone, else before full. */
+  /** Room left: before the long-context zone, else before full; or why there is no share. */
   room: string;
   tone: 'calm' | 'zone' | 'full';
   /** Whether the reading is past the long-context zone. */
   past: boolean;
 };
+/** The meter for a reading: tokens over their window when known; else tokens with the footer's share, tokens alone, or the share alone. */
 export function contextMeter({ context, contextPercent }: ContextReading, zone: ContextZone): ContextMeter | undefined {
-  const share = context ? Math.min(100, (context.used / context.limit) * 100) : validPercent(contextPercent) ? contextPercent : undefined;
-  if (share === undefined) return undefined;
-  const percent = Math.round(share);
-  const past = zone > 0 && share >= zone;
-  const left = (at: number) => (context ? compactCount(Math.max(0, Math.ceil((context.limit * at) / 100 - context.used))) : `${Math.max(0, at - percent)}%`);
-  const room = zone > 0 && !past ? `${left(zone)} until the long-context zone` : `${past ? 'Past the long-context zone · ' : ''}${left(100)} until full`;
-  const used = context ? compactCount(context.used) : `${percent}%`;
-  const amount = context ? `${used} of ${compactCount(context.limit)} tokens` : `${percent}% used`;
+  const limit = context?.limit;
+  const share = context && limit ? Math.min(100, (context.used / limit) * 100) : validPercent(contextPercent) ? contextPercent : undefined;
+  if (share === undefined && !context) return undefined;
+  const percent = share === undefined ? undefined : Math.round(share);
+  const past = share !== undefined && zone > 0 && share >= zone;
+  const left = (at: number) => (context && limit ? compactCount(Math.max(0, Math.ceil((limit * at) / 100 - context.used))) : `${Math.max(0, at - (percent ?? 0))}%`);
+  const room = percent === undefined ? 'Droid doesn’t say how large this model’s context is.' : zone > 0 && !past ? `${left(zone)} until the long-context zone` : `${past ? 'Past the long-context zone · ' : ''}${left(100)} until full`;
+  const used = context ? compactCount(context.used) : undefined;
+  const cap = limit ? compactCount(limit) : undefined;
+  const amount = !used ? `${percent}% used` : cap ? `${used} of ${cap} tokens` : `${used} tokens`;
+  // Tokens without a window can still carry the footer's share beside them.
+  const withShare = !!used && !cap && percent !== undefined;
   return {
-    unit: context ? 'tokens' : 'percent',
-    percent,
-    text: context ? `${used} / ${compactCount(context.limit)}` : used,
-    brief: used,
-    label: `Context ${amount}`,
-    detail: context ? `${amount} (${percent}%)` : amount,
+    unit: used ? 'tokens' : 'percent',
+    ...(percent !== undefined ? { percent } : {}),
+    text: !used ? `${percent}%` : cap ? `${used} / ${cap}` : withShare ? `${used} · ${percent}%` : used,
+    brief: used ?? `${percent}%`,
+    label: `Context ${amount}${withShare ? `, ${percent}% used` : ''}`,
+    detail: cap ? `${amount} (${percent}%)` : withShare ? `${amount} (${percent}% used)` : amount,
     room,
-    tone: share >= CONTEXT_FULL_AT ? 'full' : past ? 'zone' : 'calm',
+    tone: share !== undefined && share >= CONTEXT_FULL_AT ? 'full' : past ? 'zone' : 'calm',
     past,
   };
 }

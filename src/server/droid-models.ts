@@ -21,6 +21,8 @@ export type DroidModelOption = {
   tokenMultiplier?: number;
   noImages?: true;
   promo?: string;
+  /** A custom model's context window from its `maxContextLimit` in Droid's settings. */
+  contextLimit?: number;
 };
 export type DroidModelCatalogue = { models: DroidModelOption[]; disabledModels?: DroidModelOption[]; defaultModel?: string; defaultReasoningEffort?: AgentEffort };
 const effort = (value: unknown): AgentEffort | undefined => (isAgentEffort(value) ? value : undefined);
@@ -33,6 +35,7 @@ export function oneLine(value: unknown, max: number): string | undefined {
   const flat = value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
   return flat ? flat.slice(0, max) : undefined;
 }
+const windowSize = (value: unknown): number | undefined => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined);
 const multiplier = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000 ? value : undefined);
 const settingsCache = new Map<string, { stamp: string; value: DroidModelCatalogue }>();
 export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): DroidModelCatalogue {
@@ -52,10 +55,17 @@ export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): Dro
   }
   const models: DroidModelOption[] = [];
   const seen = new Set<string>();
-  const add = (id: unknown, name?: unknown, fallback?: AgentEffort, supported?: AgentEffort[], custom = false) => {
+  const add = (id: unknown, name?: unknown, fallback?: AgentEffort, supported?: AgentEffort[], custom = false, contextLimit?: number) => {
     if (!isValidDroidModel(id) || id.length > DROID_MODEL_MAX || seen.has(id)) return;
     seen.add(id);
-    models.push({ id, displayName: displayName(name, id), ...(custom ? { custom: true as const } : {}), ...(fallback ? { defaultReasoningEffort: fallback } : {}), ...(supported ? { supportedReasoningEfforts: supported } : {}) });
+    models.push({
+      id,
+      displayName: displayName(name, id),
+      ...(custom ? { custom: true as const } : {}),
+      ...(fallback ? { defaultReasoningEffort: fallback } : {}),
+      ...(supported ? { supportedReasoningEfforts: supported } : {}),
+      ...(contextLimit ? { contextLimit } : {}),
+    });
   };
   let raw: Record<string, unknown>;
   try {
@@ -68,7 +78,7 @@ export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): Dro
   for (const entry of custom) {
     if (!entry || typeof entry !== 'object') continue;
     const e = entry as Record<string, unknown>;
-    add(e.id, e.displayName, effort(e.defaultReasoningEffort) ?? effort(e.reasoningEffort), efforts(e.supportedReasoningEfforts), true);
+    add(e.id, e.displayName, effort(e.defaultReasoningEffort) ?? effort(e.reasoningEffort), efforts(e.supportedReasoningEfforts), true, windowSize(e.maxContextLimit));
   }
   const session = raw.sessionDefaultSettings as Record<string, unknown> | undefined;
   const rawDefault = isValidDroidModel(session?.model) ? (session.model as string) : undefined;
@@ -89,6 +99,19 @@ export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): Dro
     settingsCache.set(settingsPath, { stamp, value: result });
   }
   return result;
+}
+let limits: { path: string; stamp: string; byId: Map<string, number> } | undefined;
+/** The context window a custom model's `maxContextLimit` declares in Droid's settings, the limit Droid itself measures that model against. Rebuilt only when the settings file changes. */
+export function customContextLimit(model: string, settingsPath: string = DROID_SETTINGS_PATH): number | undefined {
+  let stamp: string;
+  try {
+    const st = statSync(settingsPath);
+    stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return undefined;
+  }
+  if (limits?.path !== settingsPath || limits.stamp !== stamp) limits = { path: settingsPath, stamp, byId: new Map(readDroidModels(settingsPath).models.flatMap((m) => (m.contextLimit ? [[m.id, m.contextLimit] as const] : []))) };
+  return limits.byId.get(model);
 }
 export function parseDroidModelList(list: unknown[], includeDisabled = false): DroidModelOption[] {
   const groups: [DroidModelOption[], DroidModelOption[], DroidModelOption[]] = [[], [], []];

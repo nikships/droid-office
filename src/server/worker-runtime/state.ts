@@ -40,6 +40,8 @@ export type Worker = {
   backgroundAt?: number;
   hookVersion: number;
   transcript?: string;
+  /** Context sampling for the current session: when it last read, whether a read is out, and whether the turn's final read is still owed. */
+  contextSample?: { sessionId: string; at: number; reading: boolean; owed: boolean };
   outbox: string[];
   cancelAt?: number;
   outboxTimer?: NodeJS.Timeout;

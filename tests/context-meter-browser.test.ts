@@ -83,3 +83,97 @@ test('a pane header reads the context footer above status lines, repaints for a 
     'the Thread keeps its context line whenever the header has no reading to show',
   );
 });
+test('the meter is quiet text below the zone, rings from it, draws a bottom hairline only with a share, and hides with its setting', { skip: !browser.installed && `Chromium is not installed in ${browser.path}` }, async (t) => {
+  t.after(closeBrowser);
+  const ctx = await newIsolatedContext(await launchBrowser());
+  const page = await ctx.newPage();
+  await page.setContent('<body></body>');
+  const assets = ['/icons/*', '/fonts/*', '/wallpapers/*', '/img/*', '/*.svg', '/*.png', '/*.woff2', '/*.jpg', '/*.webp'];
+  const css = buildSync({ bundle: true, write: false, entryPoints: ['src/client/style.css'], loader: { '.svg': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.webp': 'dataurl' }, external: assets }).outputFiles[0]
+    .text;
+  await page.addStyleTag({ content: `${css} .dash-pane { position: relative; left: 0; top: 0; height: 120px; animation: none; }` });
+  const bundle = buildSync({
+    bundle: true,
+    format: 'iife',
+    write: false,
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+        import { createPane } from './src/client/dashboard-pane';
+        import { store } from './src/client/state';
+        import { setThreadViewPrefs } from './src/client/ui/thread-view-prefs';
+        const noop = () => {};
+        const host = new Proxy({ live: () => true, floor: () => 'f', busy: () => false, usable: () => true, read: () => '', terminal: () => new Promise(noop), mission: () => undefined, worker: (id) => store.workers.get(id) }, { get: (target, key) => (key in target ? target[key] : noop) });
+        const panes = [];
+        window.mount = (cases) => cases.map((c, i) => {
+          const w = { id: 'v' + i, name: 'v' + i, color: '#6aa9ff', status: 'working', kind: 'agent', model: 'claude-opus-4', deskId: 'd', acked: true, ...(c.context ? { context: c.context } : {}) };
+          store.apply({ t: 'worker.update', worker: w });
+          const lines = {};
+          if (c.percent !== undefined) lines[23] = [['[⏱ 11s, context: ' + c.percent + '%] ? for help']];
+          store.apply({ t: 'screen', workerId: w.id, cols: 80, rows: 24, lines, full: true });
+          const pane = createPane(host, i);
+          pane.el.style.width = c.width + 'px';
+          document.body.append(pane.el);
+          pane.update({ worker: w, view: 'terminal', focused: false, maximized: false, canMaximize: false, covered: false, candidates: [], anyone: true, takeFocus: false });
+          panes.push(pane);
+        });
+        window.read = () => panes.map((pane) => {
+          const meter = pane.el.querySelector('.dash-context');
+          const line = pane.el.querySelector('.dash-context-line');
+          const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
+          return {
+            meter: shown(meter) ? pane.el.querySelector('.dash-context-meter').innerText.trim() : undefined,
+            tone: meter.dataset.tone,
+            ring: shown(meter) && shown(pane.el.querySelector('.dash-context-ring')),
+            role: pane.el.querySelector('.dash-context-meter').getAttribute('role'),
+            line: shown(line) ? Math.round((line.firstElementChild.getBoundingClientRect().width / line.getBoundingClientRect().width) * 100) : undefined,
+            notch: shown(line) && shown(line.lastElementChild),
+            inset: shown(line) ? [line.getBoundingClientRect().bottom === pane.el.getBoundingClientRect().bottom - 1, line.getBoundingClientRect().left > pane.el.getBoundingClientRect().left + 4] : undefined,
+          };
+        });
+        window.prefs = (p) => setThreadViewPrefs(p);`,
+    },
+  }).outputFiles[0].text;
+  await page.addScriptTag({ content: bundle });
+  type Read = { meter?: string; tone?: string; ring: boolean; role: string | null; line?: number; notch: boolean; inset?: boolean[] };
+  type Win = { mount(cases: unknown[]): void; read(): Read[]; prefs(p: unknown): void };
+  await page.evaluate(() => (window as unknown as Win).prefs({ contextMeter: true, contextZone: 50 }));
+  await page.evaluate(() =>
+    (window as unknown as Win).mount([
+      { width: 820, percent: 12 },
+      { width: 820, context: { used: 107_000, limit: 200_000 } },
+      { width: 820, context: { used: 107_000 } },
+      { width: 820, context: { used: 107_000 }, percent: 93 },
+      { width: 320, percent: 12 },
+      { width: 320, percent: 66 },
+    ]),
+  );
+  await page.waitForTimeout(100);
+  const read = await page.evaluate(() => (window as unknown as Win).read());
+  assert.deepEqual(read, [
+    { meter: '12%', tone: 'calm', ring: false, role: 'meter', line: 12, notch: true, inset: [true, true] },
+    { meter: '107k / 200k', tone: 'zone', ring: true, role: 'meter', line: 54, notch: true, inset: [true, true] },
+    { meter: '107k', tone: 'calm', ring: false, role: 'img', line: undefined, notch: false, inset: undefined },
+    { meter: '107k · 93%', tone: 'full', ring: true, role: 'meter', line: 93, notch: true, inset: [true, true] },
+    { meter: undefined, tone: 'calm', ring: false, role: 'meter', line: 12, notch: true, inset: [true, true] },
+    { meter: '66%', tone: 'zone', ring: false, role: 'meter', line: 66, notch: true, inset: [true, true] },
+  ]);
+  await page.evaluate(() => (window as unknown as Win).prefs({ contextZone: 0 }));
+  assert.deepEqual(
+    (await page.evaluate(() => (window as unknown as Win).read())).map((r) => [r.tone, r.notch]),
+    [
+      ['calm', false],
+      ['calm', false],
+      ['calm', false],
+      ['full', false],
+      ['calm', false],
+      ['calm', false],
+    ],
+    'with the zone off there is no notch and no zone tone, only the full pill',
+  );
+  await page.evaluate(() => (window as unknown as Win).prefs({ contextMeter: false }));
+  assert.ok(
+    (await page.evaluate(() => (window as unknown as Win).read())).every((r) => r.meter === undefined && r.line === undefined),
+    'the setting hides header meter and hairline together',
+  );
+});
