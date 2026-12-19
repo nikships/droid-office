@@ -315,6 +315,9 @@ test('the context meter shows tokens, room before the long-context zone and befo
 });
 
 test('cloud watches fence stale reads by session and publish overlay changes without page changes', async (t) => {
+  // The watch hub's timers do not hold the process open, so the test must.
+  const alive = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(alive));
   const tracker = new ThreadLiveTracker();
   const sent: ThreadLivePushMsg[] = [];
   const removed: string[] = [];

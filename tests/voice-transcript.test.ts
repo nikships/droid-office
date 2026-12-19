@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { appendFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { VoiceTranscript, type NarrationMessage } from '../src/server/voice-transcript.js';
 import { WorkerThreadReader, type ThreadSession } from '../src/server/worker-thread.js';
+
+// The transcript's timers and file watcher do not hold the process open, so the tests must.
+const alive = setInterval(() => undefined, 1000);
+after(() => clearInterval(alive));
 
 const record = (id: string, role: 'user' | 'assistant', content: unknown, visibility?: string) => `${JSON.stringify({ type: 'message', id, timestamp: '2026-12-18T12:00:00.000Z', message: { role, content, visibility } })}\n`;
 
