@@ -1,3 +1,4 @@
+import { DaemonClient } from '@factory/droid-sdk';
 import { threadContextUsage, type ThreadContextUsage, type ThreadLiveWorking } from '../../shared/thread-live.js';
 import { retryLabel } from '../thread-live.js';
 import { record } from './cloud-stream-messages.js';
@@ -15,7 +16,8 @@ const RETRY_CLEAR = new Set([
   'error',
 ]);
 const SAMPLE_INTERVAL = 15_000;
-const CONTEXT_TTL = 60_000;
+/** A working turn's reading this old is sampled again even with nothing new, and kept until the new sample lands or fails. */
+const CONTEXT_REFRESH = 60_000;
 const RETRY_TTL = 120_000;
 
 export class CloudThreadLive {
@@ -25,6 +27,8 @@ export class CloudThreadLive {
   private completed?: string;
   private context?: ThreadContextUsage;
   private expiry?: NodeJS.Timeout;
+  /** The reading is past `CONTEXT_REFRESH` and a fresh sample is owed. */
+  private stale = false;
   private wake?: NodeJS.Timeout;
   private nextSample = 0;
   private dirty = true;
@@ -32,15 +36,24 @@ export class CloudThreadLive {
   private generation = 0;
   private closed = false;
 
+  /** `sampler` reads the session's context stats, when the daemon supports them; the relay samples on its own while a turn works. */
   constructor(
     private now: () => number,
     private changed: () => void,
+    private sampler?: () => Promise<unknown>,
   ) {}
 
   state(value: unknown) {
     const compacting = this.working === 'compacting_conversation';
     this.working = value === 'thinking' || value === 'streaming_assistant_message' || value === 'executing_tool' || value === 'compacting_conversation' ? value : undefined;
-    if (value === 'idle' || compacting !== (this.working === 'compacting_conversation')) this.invalidate();
+    if (compacting !== (this.working === 'compacting_conversation')) {
+      const had = !!this.context;
+      this.invalidate();
+      if (had) this.changed();
+    }
+    // Out of work (at rest or waiting on the owner) sampling stops, so the last sample stays until a prompt, model, compaction or connection change invalidates it.
+    else if (!this.working) clearTimeout(this.expiry);
+    this.schedule();
   }
 
   notify(n: Record<string, unknown>) {
@@ -70,18 +83,10 @@ export class CloudThreadLive {
       this.invalidate();
       this.changed();
     } else if (n.type === 'tool_result' || n.type === 'create_message') this.dirty = true;
+    this.schedule();
   }
 
-  read(sample?: () => Promise<unknown>) {
-    if (sample && this.dirty && !this.pending) {
-      const delay = this.nextSample - this.now();
-      if (delay <= 0) void this.sample(sample);
-      else
-        this.wake ??= setTimeout(() => {
-          this.wake = undefined;
-          this.changed();
-        }, delay).unref();
-    }
+  read() {
     return { retry: this.retry, context: this.context, ...(this.working ? { working: this.working } : {}) };
   }
 
@@ -102,7 +107,27 @@ export class CloudThreadLive {
     this.wake = undefined;
     this.generation++;
     this.context = undefined;
+    this.stale = false;
     this.dirty = true;
+  }
+
+  /** A reading past its refresh whose new sample failed goes, rather than linger. */
+  private dropStale() {
+    if (!this.stale) return;
+    void ((this.stale = false), (this.context = undefined));
+    this.changed();
+  }
+
+  /** Samples when the turn works and something changed since the last sample, at most once per 15 seconds and one at a time. */
+  private schedule() {
+    if (!this.sampler || this.closed || !this.working || !this.dirty || this.pending || this.wake) return;
+    const delay = this.nextSample - this.now();
+    if (delay <= 0) void this.sample(this.sampler);
+    else
+      this.wake = setTimeout(() => {
+        this.wake = undefined;
+        this.schedule();
+      }, delay).unref();
   }
 
   private async sample(read: () => Promise<unknown>) {
@@ -114,19 +139,22 @@ export class CloudThreadLive {
       const stats = record(await read());
       if (generation !== this.generation) return;
       const context = threadContextUsage(stats.used, stats.limit);
-      if (!context) return;
-      this.context = context;
+      if (!context) return this.dropStale();
+      void ((this.context = context), (this.stale = false));
       clearTimeout(this.expiry);
-      this.expiry = setTimeout(() => {
-        this.context = undefined;
-        this.changed();
-      }, CONTEXT_TTL).unref();
+      if (this.working)
+        this.expiry = setTimeout(() => {
+          void ((this.stale = true), (this.dirty = true));
+          this.schedule();
+        }, CONTEXT_REFRESH).unref();
       this.changed();
-    } catch {
-      // Older daemons can stream a session without supporting context stats.
+    } catch (error) {
+      // Older daemons can stream a session without supporting context stats: stop asking this one. Anything else may be passing, so the next change tries again.
+      if (DaemonClient.isUnsupportedMethodFailure(error)) this.sampler = undefined;
+      if (generation === this.generation) this.dropStale();
     } finally {
       this.pending = false;
-      if (this.dirty && generation !== this.generation && !this.closed) this.changed();
+      this.schedule();
     }
   }
 }

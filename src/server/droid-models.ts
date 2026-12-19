@@ -1,7 +1,9 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { isAgentEffort, type AgentEffort } from '../shared/protocol.js';
+import { isAgentEffort, isPlainObject, type AgentEffort } from '../shared/protocol.js';
+import type { ContextUsage } from '../shared/thread-live.js';
+import { fileStamp } from './file-stamp.js';
 import { DROID_MODEL_MAX, isValidDroidModel } from './agents.js';
 import { askDroid, DROID_LIST } from './droid-rpc.js';
 import { isLabelEffort, type LabelEffort } from '../shared/worker-labels.js';
@@ -33,23 +35,41 @@ export function oneLine(value: unknown, max: number): string | undefined {
   const flat = value.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
   return flat ? flat.slice(0, max) : undefined;
 }
+const tokenLimit = (value: unknown): number | undefined => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined);
 const multiplier = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000 ? value : undefined);
-const settingsCache = new Map<string, { stamp: string; value: DroidModelCatalogue }>();
-export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): DroidModelCatalogue {
-  let stamp = '';
+type DroidSettings = { stamp: string; raw?: Record<string, unknown>; catalogue?: DroidModelCatalogue; limits?: Limits };
+const settingsCache = new Map<string, DroidSettings>();
+/** Droid's settings, parsed once per change to the file, with what is derived from them kept beside; undefined when the file is missing, and no `raw` when it isn't a JSON object. */
+function droidSettings(settingsPath: string): DroidSettings | undefined {
+  const stamp = fileStamp(settingsPath);
+  if (stamp === undefined) return void settingsCache.delete(settingsPath);
+  const hit = settingsCache.get(settingsPath);
+  if (hit?.stamp === stamp) return hit;
+  let raw: Record<string, unknown> | undefined;
   try {
-    const st = statSync(settingsPath);
-    stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
-    const cached = settingsCache.get(settingsPath);
-    if (cached?.stamp === stamp)
-      return {
-        models: cached.value.models.map((m) => ({ ...m, ...(m.supportedReasoningEfforts ? { supportedReasoningEfforts: [...m.supportedReasoningEfforts] } : {}) })),
-        ...(cached.value.defaultModel ? { defaultModel: cached.value.defaultModel } : {}),
-        ...(cached.value.defaultReasoningEffort ? { defaultReasoningEffort: cached.value.defaultReasoningEffort } : {}),
-      };
+    const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf8'));
+    if (isPlainObject(parsed)) raw = parsed;
   } catch {
-    return settingsCache.delete(settingsPath), { models: [] };
+    // Not JSON (or mid-write): read as empty until the file changes again.
   }
+  if (settingsCache.size >= 16) {
+    const oldest = settingsCache.keys().next().value;
+    if (oldest !== undefined) settingsCache.delete(oldest);
+  }
+  const entry: DroidSettings = { stamp, ...(raw ? { raw } : {}) };
+  return settingsCache.set(settingsPath, entry), entry;
+}
+export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): DroidModelCatalogue {
+  const settings = droidSettings(settingsPath);
+  if (!settings) return { models: [] };
+  const { models, defaultModel, defaultReasoningEffort } = (settings.catalogue ??= catalogue(settings.raw));
+  return {
+    models: models.map((m) => ({ ...m, ...(m.supportedReasoningEfforts ? { supportedReasoningEfforts: [...m.supportedReasoningEfforts] } : {}) })),
+    ...(defaultModel ? { defaultModel } : {}),
+    ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
+  };
+}
+function catalogue(raw: Record<string, unknown> | undefined): DroidModelCatalogue {
   const models: DroidModelOption[] = [];
   const seen = new Set<string>();
   const add = (id: unknown, name?: unknown, fallback?: AgentEffort, supported?: AgentEffort[], custom = false) => {
@@ -57,18 +77,9 @@ export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): Dro
     seen.add(id);
     models.push({ id, displayName: displayName(name, id), ...(custom ? { custom: true as const } : {}), ...(fallback ? { defaultReasoningEffort: fallback } : {}), ...(supported ? { supportedReasoningEfforts: supported } : {}) });
   };
-  let raw: Record<string, unknown>;
-  try {
-    raw = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, unknown>;
-  } catch {
-    return { models };
-  }
-  if (!raw || typeof raw !== 'object') return { models };
-  const custom = Array.isArray(raw.customModels) ? raw.customModels : [];
-  for (const entry of custom) {
-    if (!entry || typeof entry !== 'object') continue;
-    const e = entry as Record<string, unknown>;
-    add(e.id, e.displayName, effort(e.defaultReasoningEffort) ?? effort(e.reasoningEffort), efforts(e.supportedReasoningEfforts), true);
+  if (!raw) return { models };
+  for (const e of Array.isArray(raw.customModels) ? raw.customModels : []) {
+    if (isPlainObject(e)) add(e.id, e.displayName, effort(e.defaultReasoningEffort) ?? effort(e.reasoningEffort), efforts(e.supportedReasoningEfforts), true);
   }
   const session = raw.sessionDefaultSettings as Record<string, unknown> | undefined;
   const rawDefault = isValidDroidModel(session?.model) ? (session.model as string) : undefined;
@@ -80,15 +91,36 @@ export function readDroidModels(settingsPath: string = DROID_SETTINGS_PATH): Dro
     if (typeof fav === 'string' && fav.startsWith('custom:')) continue;
     add(fav);
   }
-  const result: DroidModelCatalogue = { models, ...(defaultModel ? { defaultModel } : {}), ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}) };
-  if (stamp) {
-    if (settingsCache.size >= 16) {
-      const oldest = settingsCache.keys().next().value;
-      if (oldest !== undefined) settingsCache.delete(oldest);
-    }
-    settingsCache.set(settingsPath, { stamp, value: result });
-  }
-  return result;
+  return { models, ...(defaultModel ? { defaultModel } : {}), ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}) };
+}
+/** Droid compacts a conversation at `compactionTokenLimit` unless set otherwise. */
+export const DROID_COMPACTION_LIMIT = 250_000;
+export type DroidContextLimit = Omit<ContextUsage, 'used'>;
+type Limits = { compaction: number; perModel: Map<string, number>; windows: Map<string, number> };
+function readLimits(raw: Record<string, unknown> = {}): Limits {
+  const sized = (entries: [unknown, unknown][]) =>
+    new Map(
+      entries.flatMap(([id, size]) => {
+        const n = tokenLimit(size);
+        return typeof id === 'string' && n ? [[id, n] as const] : [];
+      }),
+    );
+  const perModel = raw.compactionTokenLimitPerModel;
+  return {
+    compaction: tokenLimit(raw.compactionTokenLimit) ?? DROID_COMPACTION_LIMIT,
+    perModel: sized(isPlainObject(perModel) ? Object.entries(perModel) : []),
+    windows: sized((Array.isArray(raw.customModels) ? raw.customModels : []).map((m) => (isPlainObject(m) ? [m.id, m.maxContextLimit] : [undefined, undefined]))),
+  };
+}
+/** Where Droid compacts a local session on `model`, the limit its own threshold check measures against: `compactionTokenLimitPerModel[model]`, else `compactionTokenLimit`, else 250k, capped at a custom model's declared `maxContextLimit`, which rides along when it differs. A session with its threshold check off (`compacting` false) is measured against that window alone, or has no limit. Re-read only when the settings file changes. Project and organization settings aren't read. */
+export function droidContextLimit(model: string | undefined, compacting = true, settingsPath: string = DROID_SETTINGS_PATH): DroidContextLimit {
+  const settings = droidSettings(settingsPath);
+  const { compaction, perModel, windows } = settings ? (settings.limits ??= readLimits(settings.raw)) : readLimits();
+  const window = model ? windows.get(model) : undefined;
+  if (!compacting) return window ? { limit: window } : {};
+  const at = (model && perModel.get(model)) || compaction;
+  const limit = window ? Math.min(at, window) : at;
+  return { limit, compacts: true, ...(window && window !== limit ? { window } : {}) };
 }
 export function parseDroidModelList(list: unknown[], includeDisabled = false): DroidModelOption[] {
   const groups: [DroidModelOption[], DroidModelOption[], DroidModelOption[]] = [[], [], []];

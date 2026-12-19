@@ -37,7 +37,7 @@ test('companion acknowledges actual Board placement without changing keyboard fo
           const lazy = Promise.withResolvers();
           const workspace = createWorkspace(connection, () => {
             if (workspace.panes[1]) return;
-            const pane = createPane({ ...workspace.paneControls, net, live: connection.live, mission: () => store.missionControl, floor: () => floor, whiteboard: () => lazy.promise }, 1);
+            const pane = createPane({ ...workspace.paneControls, net, live: connection.live, mission: () => store.missionControl, floor: () => floor, worker: (id) => store.workers.get(id), whiteboard: () => lazy.promise }, 1);
             workspace.panes[1] = pane;
             document.body.append(pane.el);
             pane.update({ whiteboard: true, covered: false, maximized: false, focused: false, takeFocus: workspace.takeFocus });

@@ -27,7 +27,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const { first, focusCard, hireForSetup, office } = opts;
   const display = office && officeDisplayRows(office);
   const appearance = office ? undefined : appearanceSettings();
-  const threadPane = threadRows();
+  const threadPane = threadRows({ companion: !office });
   const terminalPane = terminalRows(net);
   const workersPane = workersRows(net);
   const worktrees = worktreePanel(net, () => void (modal.close(), hireForSetup()));

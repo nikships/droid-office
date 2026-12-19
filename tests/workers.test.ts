@@ -904,3 +904,12 @@ test('an upgrade stops the four kiosk sessions and preserves ordinary workers, s
   for (const w of [root, bag, sub, orphan]) assert.ok(alive(processes.get(w.id)!), w.id);
   void (assert.equal(launchesOf(f).length, 8, 'ordinary PTYs are adopted, not relaunched'), assert.equal(readFileSync(note, 'utf8'), 'Keep user work'));
 });
+test('the reconcile loop publishes Droid’s footer share on worker info, and drops it when the terminal stops being read', async (t) => {
+  const { workers, worker, hook } = await liveWorker(t, 'footer-session');
+  void (hook('SessionStart', { source: 'startup' }), await showIdle(workers, worker.id));
+  workers.reconcile(Date.now());
+  assert.equal(workers.get(worker.id)?.contextPercent, 4);
+  Reflect.get(workers, 'workers').get(worker.id).bootBlocked = true;
+  workers.reconcile(Date.now());
+  assert.equal(workers.get(worker.id)?.contextPercent, undefined);
+});

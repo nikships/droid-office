@@ -37,9 +37,34 @@
 .dash-pane-head .dash-pane-views.seg > .btn:is(.on, [aria-pressed=true]) { background: none; box-shadow: inset 0 0 0 1px var(--border-strong); color: #fff; } .dash-pane-flip { display: none; }
 .dash-pane-actions { flex: none; display: flex; align-items: center; gap: 2px; } .dash-pane-head .btn.ghost:where(:not(:hover, :focus-visible, .on, [aria-pressed=true])) { color: #8c8c8c; } .dash-pane-actions:empty { display: none; }
 .btn.dash-home:hover:where(:not(:disabled)) { color: var(--danger); }
+.dash-context { flex: none; display: flex; align-items: center; } .dash-context[hidden], .dash-context-line[hidden], .dash-context-card [hidden], .no-zone :is(.dash-context-tick, .dash-context-line-notch) { display: none; }
+.dash-context-meter { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--space-2) 0 3px; border-radius: 999px; outline: none; color: var(--text-tertiary); font: 400 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; transition: background var(--duration) var(--ease), color var(--duration) var(--ease); }
+.dash-context-meter:focus-visible { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.dash-context-full { min-width: 12ch; } .dash-context-brief { display: none; min-width: 5ch; } .dash-context[data-unit=percent] :is(.dash-context-full, .dash-context-brief) { min-width: 4ch; }
+/* Below the long-context zone the reading is quiet text; the ring arrives with the zone, so it never reads as a spinner beside the status. */
+.dash-context-ring { flex: none; display: none; fill: none; stroke-width: 2; } .dash-context-ring .track { stroke: var(--border); } .dash-context:not([data-tone=calm]) .dash-context-ring { display: block; }
+.dash-context[data-tone=calm] .dash-context-meter { padding-left: var(--space-2); }
+.dash-context-ring .arc { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray .4s var(--ease); }
+.dash-context[data-tone=zone] .dash-context-meter { color: var(--warning); }
+.dash-context[data-tone=full] .dash-context-meter { background: var(--danger-muted); color: var(--danger); }
+.dash-context-card { position: absolute; top: calc(100% + 6px); right: var(--space-2); z-index: 30; display: none; flex-direction: column; gap: var(--space-1); width: min(240px, calc(100cqw - var(--space-4))); padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); box-shadow: var(--shadow-pop); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); color: var(--text-secondary); white-space: normal; pointer-events: none; }
+.dash-context:hover .dash-context-card, .dash-context-meter:focus-visible + .dash-context-card { display: flex; }
+.dash-context-card > b { font: 500 var(--text-label)/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .1em; color: var(--text-tertiary); }
+.dash-context-detail { color: var(--text); font-variant-numeric: tabular-nums; } .dash-context-room { font-variant-numeric: tabular-nums; } .dash-context-note, .dash-context-window, .dash-context-model { color: var(--text-tertiary); }
+.dash-context-bar { position: relative; height: 4px; margin: var(--space-1) 0; border-radius: 999px; background: var(--border); }
+.dash-context-fill { position: absolute; inset: 0 auto 0 0; width: var(--used, 0%); border-radius: inherit; background: var(--text-secondary); transition: width .4s var(--ease); }
+.dash-context[data-tone=zone] .dash-context-fill { background: var(--warning); } .dash-context[data-tone=full] .dash-context-fill { background: var(--danger); }
+.dash-context-tick { position: absolute; top: -3px; bottom: -3px; left: var(--zone, 50%); width: 1.5px; margin-left: -.75px; border-radius: 1px; background: var(--text); }
+/* The hairline sits on the pane's own bottom edge, inside its rounded corners, over whichever view is showing. */
+.dash-context-line { position: absolute; z-index: 8; left: var(--radius-lg); right: var(--radius-lg); bottom: 0; height: 2px; pointer-events: none; }
+.dash-context-line-fill { position: absolute; inset: 0 auto 0 0; width: var(--used, 0%); background: color-mix(in srgb, var(--text-tertiary) 45%, transparent); transition: width .4s var(--ease); }
+.dash-context-line[data-tone=zone] .dash-context-line-fill { background: var(--warning); } .dash-context-line[data-tone=full] .dash-context-line-fill { background: var(--danger); }
+.dash-context-line-notch { position: absolute; top: 0; bottom: 0; left: var(--zone, 50%); width: 1px; background: var(--text-tertiary); }
+@media (prefers-reduced-motion: reduce) { .dash-context-ring .arc, .dash-context-fill, .dash-context-line-fill, .dash-context-meter { transition: none; } }
+.themed[data-motion="still"] :is(.dash-context-ring .arc, .dash-context-fill, .dash-context-line-fill, .dash-context-meter) { transition: none; }
 @container pane (max-width: 600px) { .dash-pane-task { display: none; } .dash-pane-model { display: flex; } .dash-pane-pr > span { display: none; } }
-@container pane (max-width: 460px) { .dash-pane-model, .dash-pane .dash-pane-head .dash-pane-views { display: none; } .dash-pane-flip { display: inline-flex; } .dash-pane-name { max-width: 100%; } }
-@container pane (max-width: 340px) { .dash-pane-head { gap: var(--space-1); } .dash-team-chip-role, .dash-pane-actions > :not(.dash-changes) { display: none; } }
+@container pane (max-width: 460px) { .dash-pane-model, .dash-pane .dash-pane-head .dash-pane-views, .dash-context-full { display: none; } .dash-context-brief { display: inline; } .dash-pane-flip { display: inline-flex; } .dash-pane-name { max-width: 100%; } }
+@container pane (max-width: 340px) { .dash-pane-head { gap: var(--space-1); } .dash-context[data-tone=calm] { display: none; } .dash-context[data-tone] .dash-context-ring { display: none; } .dash-context-meter { padding: 0 var(--space-1); } .dash-team-chip-role, .dash-pane-actions > :not(.dash-changes) { display: none; } }
 @container pane (max-width: 240px) { .dash-pane-who, .dash-pane-close { display: none; } }
 .dash-pane-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .dash-wb-controls { position: absolute; inset: var(--space-2) var(--space-2) auto; z-index: 6; display: flex; gap: var(--space-1); pointer-events: none; }

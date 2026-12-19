@@ -8,9 +8,12 @@ import { orchestratorAwake } from './mission-office';
 import { store } from './state';
 import { h } from './ui/dom';
 import { grokBotLogo, icon, orchestratorIcon } from './ui/icons';
-import { modelBadgeNode } from './ui/models';
+import { modelBadgeLabel, modelBadgeNode } from './ui/models';
+import { onThreadViewPrefs, threadViewPrefs } from './ui/thread-view-prefs';
+import { headerContextMeter } from '../shared/thread-live';
 import { doingLine, workerKind as kind } from './worker-words';
 import { createPaneActions } from './dashboard-pane/actions';
+import { createContextMeter } from './dashboard-pane/context-meter';
 import { createPaneContent } from './dashboard-pane/content';
 import { bindPaneGestures } from './dashboard-pane/gestures';
 import { createPaneQuestion } from './dashboard-pane/question';
@@ -42,12 +45,13 @@ export function createPane(host: PaneHost, index: number): Pane {
   const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', 'data-tel': 'pane.maximize', onclick: () => host.toggleMax(index) });
   const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'data-tel': 'pane.close', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
-  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
+  const context = createContextMeter();
+  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, context.el, views, flip, actions, maxBtn, closeBtn);
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
   const stage = h('div.dash-stage');
   const body = h('div.dash-pane-body', {}, question, stage);
   const drop = h('div.dash-pane-drop', { 'aria-hidden': 'true' }, h('span', {}, 'Drop to open here'));
-  const el = h('section.dash-pane', {}, head, teamNav, body, drop);
+  const el = h('section.dash-pane', {}, head, teamNav, body, drop, context.line);
   let id = '';
   let disposed = false;
   let headKey = '';
@@ -63,13 +67,37 @@ export function createPane(host: PaneHost, index: number): Pane {
     (): PaneMode | '' => content.mode(),
     (): WorkerThread | undefined => content.thread(),
   );
-  const content = createPaneContent({ host, works, owns, pinned, tty, slot, workerId, disposed: () => disposed, question, paintQuestion: questions.paint, closeQuestion: questions.close, setFindOpen, head, el, body, stage });
+  const content = createPaneContent({
+    host,
+    works,
+    owns,
+    pinned,
+    tty,
+    slot,
+    workerId,
+    disposed: () => disposed,
+    question,
+    paintQuestion: questions.paint,
+    closeQuestion: questions.close,
+    setFindOpen,
+    head,
+    el,
+    body,
+    stage,
+  });
   const paintTeam = createTeamNavigation(host, teamNav, pinned, slot);
   const paneActions = createPaneActions(host, actions, findBtn, works, owns);
   bindPaneGestures(host, el, badge, pinned, slot, content.mode, () => pane.focusContent());
   function reset(next: string) {
     void (content.reset(), (id = next), (headKey = ''), paneActions.reset(), questions.reset(next));
   }
+  function paintContext() {
+    const w = id && id !== WHITEBOARD_PANE_ID ? host.worker(id) : undefined;
+    const prefs = threadViewPrefs();
+    const reading = headerContextMeter(w, prefs, host.live() && content.showsSession());
+    context.paint(reading, prefs.contextZone, w && modelBadgeLabel(w.activeModel ?? w.model, w.activeEffort ?? w.effort));
+  }
+  const offPrefs = onThreadViewPrefs(paintContext);
   function headLine(w: WorkerInfo) {
     if (w.id === ORCHESTRATOR_ID) return orchestratorBlocked(host.mission()) ? 'Can’t start yet' : orchestratorLine(host.mission());
     const bot = w.remote ? missionAgent(host.mission(), w.id) : undefined;
@@ -160,7 +188,7 @@ export function createPane(host: PaneHost, index: number): Pane {
       const nextId = s.whiteboard ? WHITEBOARD_PANE_ID : (w?.id ?? '');
       const boardFloor = content.boardFloor();
       if (nextId !== id || (boardFloor !== undefined && boardFloor !== host.floor())) reset(nextId);
-      void (content.update(s), paintHead(s), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
+      void (content.update(s), paintHead(s), paintContext(), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
     },
     paintQuestion: questions.paint,
     answerQuestion: questions.answer,
@@ -174,7 +202,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     restoreBoardCard: content.restoreBoardCard,
     dispose() {
       if (disposed) return;
-      void (content.teardown(), (disposed = true), el.remove());
+      void (content.teardown(), offPrefs(), (disposed = true), el.remove());
     },
   };
   return pane;

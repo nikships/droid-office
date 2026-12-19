@@ -1,10 +1,9 @@
-import type { WorkerInfo } from '../../shared/protocol.js';
+import { isPlainObject, type WorkerInfo } from '../../shared/protocol.js';
 import { RESULT_STATUSES, type ResultStatus, type TeamEvent, type WorkerResult } from './types.js';
 const RESULT_SUMMARY_MAX = 2000;
 const RESULT_ITEM_MAX = 1000;
 const HUNK_TEXT_MAX = 4000;
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').slice(0, max) : '');
-export const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 export function prNumberFromUrl(url: string | undefined): number | undefined {
   if (!url) return undefined;
   const n = Number(/\/(?:pull|merge_requests)\/(\d+)(?:$|[/?#])/.exec(url)?.[1]);

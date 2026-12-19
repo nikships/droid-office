@@ -89,13 +89,13 @@ export class CloudStream {
     if (!this.timer && !this.stopped) void (void this.sync(), (this.timer = setInterval(() => void this.sync(), 1000)).unref?.());
   };
   healthy = (sessionId: string): boolean => !!this.ready(sessionId);
-  threadLive(sessionId: string, busy: boolean) {
+  threadLive(sessionId: string) {
     const key = this.credential;
     if (!key) return undefined;
     for (const c of this.connections.values()) {
       const client = c.client;
       if (!client || !c.loaded.has(sessionId) || !this.current(c, key, client)) continue;
-      return c.live.get(sessionId)?.read(busy && client.getContextStats ? () => client.getContextStats!({ sessionId }) : undefined);
+      return c.live.get(sessionId)?.read();
     }
     return undefined;
   }
@@ -268,7 +268,7 @@ export class CloudStream {
         if (c.loaded.has(sessionId)) continue;
         const loading: Loading = { sessionId, settings: false, title: false, state: false, ended: false, issued: new Map(), resolved: new Set(), endedTools: new Set(), blockers: new Map() };
         c.loading = loading;
-        const live = new CloudThreadLive(this.now, () => this.opts.liveChanged?.(sessionId));
+        const live = new CloudThreadLive(this.now, () => this.opts.liveChanged?.(sessionId), client.getContextStats ? () => client.getContextStats!({ sessionId }) : undefined);
         c.live.set(sessionId, live);
         const snapshot = await client.loadSession({ sessionId, token: key, messageLimit: 100 });
         if (!this.current(c, key, client)) return;
@@ -307,7 +307,8 @@ export class CloudStream {
         const staleWait = settled && !ask && !otherWait && loaded.workingState === 'waiting_for_tool_confirmation';
         if (!loading.state) live.state(loaded.workingState);
         this.opts.snapshot(sessionId, loaded, { settings: loading.settings, title: loading.title, state: loading.state || staleWait || ((!!ask || otherWait) && loaded.workingState === 'idle') });
-        void (this.opts.otherWait?.(sessionId, otherWait), c.loaded.add(sessionId), this.opts.ask?.(sessionId, ask));
+        // A context sample that landed while the session loaded was unreadable until now.
+        void (this.opts.otherWait?.(sessionId, otherWait), c.loaded.add(sessionId), this.opts.liveChanged?.(sessionId), this.opts.ask?.(sessionId, ask));
       }
       void ((c.failures = 0), (c.warned = false));
     } catch {

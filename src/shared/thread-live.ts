@@ -1,3 +1,6 @@
+import { compactCount } from './compact-count.js';
+import type { WorkerInfo } from './protocol.js';
+import { isAsleep } from './status.js';
 import { threadToolName } from './thread-presentation/format.js';
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'awaiting_background_work';
@@ -24,14 +27,101 @@ export type ThreadLive = {
   side?: ThreadLiveSide;
 };
 export type ThreadContextUsage = { used: number; limit: number };
+/** Tokens in a session's context and the limit they are measured against: where Droid compacts (`compacts`) for a local session, with the model's own window beside it when that differs; the model window for a cloud one. A local session that doesn't compact at a threshold and declares no window has no limit. */
+export type ContextUsage = { used: number; limit?: number; compacts?: true; window?: number };
 export function threadContextUsage(used: unknown, limit: unknown): ThreadContextUsage | undefined {
   if (typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0 || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) return undefined;
   return { used, limit };
 }
-export function contextLabel(context?: ThreadContextUsage, percent?: number): string | undefined {
-  if (context) return `Context: ~${context.used} / ${context.limit} tokens`;
-  return percent !== undefined && Number.isInteger(percent) && percent >= 0 && percent <= 100 ? `Context: ${percent}%` : undefined;
+const FOOTER = /^\s*\[[^\]]*\bcontext: (\d{1,3})%\]\s+\? for help\b/;
+const validPercent = (n: number | undefined): n is number => n !== undefined && Number.isInteger(n) && n >= 0 && n <= 100;
+/** The context percentage in Droid's footer row, the one under its input box. */
+export function readContextFooter(row: string): number | undefined {
+  const m = FOOTER.exec(row);
+  return m && validPercent(Number(m[1])) ? Number(m[1]) : undefined;
 }
+const FOOTER_HOLD_MS = 60_000;
+export type HeldFooter = { percent?: number; seenAt: number };
+/** The footer reading for a new screen frame: the footer's share when it shows, else the last one seen within a minute. Menus and side chats cover the footer for a while; a footer that stays gone must not leave a stale reading behind. */
+export function holdContextFooter(held: HeldFooter | undefined, percent: number | undefined, now: number): HeldFooter {
+  if (percent !== undefined) return { percent, seenAt: now };
+  return held && now - held.seenAt < FOOTER_HOLD_MS ? held : { seenAt: held?.seenAt ?? now };
+}
+export function contextLabel(context?: ContextUsage, percent?: number): string | undefined {
+  if (context) return `Context: ~${compactCount(context.used)}${context.limit ? ` / ${compactCount(context.limit)}` : ''} tokens`;
+  return validPercent(percent) ? `Context: ${percent}%` : undefined;
+}
+/** What a meter is drawn from: a token count and its limit, and the terminal footer's share, which is Droid's own number. */
+export type ContextReading = { context?: ContextUsage; contextPercent?: number };
+const CONTEXT_FULL_AT = 90;
+/** How far, in points, a computed share may stray from Droid's footer before the footer's share is shown instead. */
+const FOOTER_TOLERANCE = 3;
+/** Long-context zone choices as a share of the limit; 0 turns the zone off. */
+export const CONTEXT_ZONES = [0, 40, 50, 60, 75] as const;
+export type ContextZone = (typeof CONTEXT_ZONES)[number];
+export type ContextMeter = {
+  unit: 'tokens' | 'percent';
+  /** Share of the limit used, 0–100, for the ring, bars and aria-valuenow; absent when only a token count is known. */
+  percent?: number;
+  /** Header text: `84.2k / 200k`, `107k · 42%` with the footer's share, `107k` alone, or `42%`. */
+  text: string;
+  /** Narrow header text: the token count, else the percentage. */
+  brief: string;
+  /** Accessible name: `Context 84.2k of 200k tokens`, `Context 107k tokens, 42% used`, `Context 107k tokens` or `Context 42% used`. */
+  label: string;
+  /** Card line: `84.2k of 200k tokens (42%)`, `107k tokens (42% used)`, `107k tokens` or `42% used`. */
+  detail: string;
+  /** Room left: before the long-context zone, else before the limit (full, or where Droid compacts); or why there is no share. */
+  room: string;
+  /** Card line for a model window that differs from the limit: `Model window 872k`. */
+  window?: string;
+  tone: 'calm' | 'zone' | 'full';
+  /** Whether the reading is past the long-context zone. */
+  past: boolean;
+};
+/** The meter for a reading: tokens over their limit; else, or when that share disagrees with Droid's footer, tokens with the footer's share; tokens alone; or the footer's share alone. */
+export function contextMeter({ context, contextPercent }: ContextReading, zone: ContextZone): ContextMeter | undefined {
+  const footer = validPercent(contextPercent) ? contextPercent : undefined;
+  const own = context?.limit ? Math.min(100, (context.used / context.limit) * 100) : undefined;
+  const limit = own !== undefined && (footer === undefined || Math.abs(own - footer) <= FOOTER_TOLERANCE) ? context?.limit : undefined;
+  const share = limit ? own : footer;
+  if (share === undefined && !context) return undefined;
+  const percent = share === undefined ? undefined : Math.round(share);
+  const past = share !== undefined && zone > 0 && share >= zone;
+  const left = (at: number) => (context && limit ? compactCount(Math.max(0, Math.ceil((limit * at) / 100 - context.used))) : `${Math.max(0, at - (percent ?? 0))}%`);
+  const end = limit && context?.compacts ? 'until Droid compacts' : 'until full';
+  const room =
+    percent === undefined
+      ? 'Droid doesn’t compact this session at a set size, and its model declares no window.'
+      : zone > 0 && !past
+        ? `${left(zone)} until the long-context zone`
+        : `${past ? 'Past the long-context zone · ' : ''}${left(100)} ${end}`;
+  const used = context ? compactCount(context.used) : undefined;
+  const cap = limit ? compactCount(limit) : undefined;
+  const amount = !used ? `${percent}% used` : cap ? `${used} of ${cap} tokens` : `${used} tokens`;
+  // Tokens without a trusted limit can still carry the footer's share beside them.
+  const withShare = !!used && !cap && percent !== undefined;
+  return {
+    unit: used ? 'tokens' : 'percent',
+    ...(percent !== undefined ? { percent } : {}),
+    text: !used ? `${percent}%` : cap ? `${used} / ${cap}` : withShare ? `${used} · ${percent}%` : used,
+    brief: used ?? `${percent}%`,
+    label: `Context ${amount}${withShare ? `, ${percent}% used` : ''}`,
+    detail: cap ? `${amount} (${percent}%)` : withShare ? `${amount} (${percent}% used)` : amount,
+    room,
+    ...(context?.window ? { window: `Model window ${compactCount(context.window)}` } : {}),
+    tone: share !== undefined && share >= CONTEXT_FULL_AT ? 'full' : past ? 'zone' : 'calm',
+    past,
+  };
+}
+type ContextWorker = Pick<WorkerInfo, 'kind' | 'status' | 'context' | 'contextPercent'>;
+/** The meter a pane header shows, or undefined: with **Show context usage** on, while the pane shows the worker's Thread or terminal (`shown`, which includes being connected), a Droid worker's session context against its limit, cross-checked with Droid's footer share. Asleep workers and shells have none. The pane paints it; a Thread beneath leaves context out of its live line while it is set. */
+export function headerContextMeter(w: ContextWorker | undefined, prefs: { contextMeter: boolean; contextZone: ContextZone }, shown: boolean): ContextMeter | undefined {
+  return prefs.contextMeter && shown && w && w.kind !== 'shell' && !isAsleep(w.status) ? contextMeter({ context: w.context, contextPercent: w.contextPercent }, prefs.contextZone) : undefined;
+}
+/** The live line's context: the worker's own reading when it has one, else the live payload's. */
+export const liveContextLabel = (w: Pick<WorkerInfo, 'context' | 'contextPercent'>, live: { context?: ThreadContextUsage; contextPercent?: number }): string | undefined =>
+  w.context || w.contextPercent !== undefined ? contextLabel(w.context, w.contextPercent) : contextLabel(live.context, live.contextPercent);
 export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadLiveStatus {
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
   if (working === 'streaming_assistant_message') return 'responding';
@@ -134,7 +224,7 @@ export function readLiveScreen(lines: readonly string[]): LiveScreen {
   let chrome = box;
   const input = INPUT_ROW.test(lines[box + 1] ?? '');
   const bottom = input ? lines.findIndex((line, i) => i > box && /^\s*╰─+╯\s*$/.test(line)) : -1;
-  const footer = bottom < 0 ? undefined : /^\s*\[[^\]]*\bcontext: (\d{1,3})%\]\s+\? for help\b/.exec(lines[bottom + 1] ?? '');
+  const contextPercent = bottom < 0 ? undefined : readContextFooter(lines[bottom + 1] ?? '');
   let model: string | undefined;
   for (let i = box - 1; i >= Math.max(0, box - 2); i--) {
     const line = lines[i];
@@ -155,7 +245,7 @@ export function readLiveScreen(lines: readonly string[]): LiveScreen {
   while (chrome > 0 && !lines[chrome - 1].trim()) chrome--;
   return {
     transcript: lines.slice(0, chrome),
-    ...(footer && Number(footer[1]) <= 100 ? { contextPercent: Number(footer[1]) } : {}),
+    ...(contextPercent !== undefined ? { contextPercent } : {}),
     ...(label !== undefined ? { label, working: spinnerWorking(label) } : {}),
     ...(input && model ? { model } : {}),
     ...(input ? { spec: SPEC_BOX.test(lines[box]) } : {}),

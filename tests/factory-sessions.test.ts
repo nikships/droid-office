@@ -11,7 +11,6 @@ import { SessionsFeature, type OfficeSessionRef } from '../src/server/factory/se
 import {
   IMAGE_MAX,
   artifactLabel,
-  compactCredits,
   creditsNote,
   emptySessions,
   latestArtifacts,
@@ -429,8 +428,7 @@ test('shared: sessions, credits, where a session runs, and the transcript’s pi
     artifacts: [{ id: 'a', url: 'https://github.com/o/r/pull/9', kind: 'pull_request', action: 'merge', provider: 'github', title: 'Fix', createdAt: '2026-10-07T17:37:10.584Z' }],
   })!;
   void (assert.equal(s.credits, 841059), assert.equal(s.interactionMode, 'spec'), assert.equal(s.autonomyLevel, 'high'), assert.equal(s.artifacts[0].createdAt, Date.parse('2026-10-07T17:37:10.584Z')));
-  void (assert.equal(sessionOf([]), undefined), assert.equal(compactCredits(950), '950'), assert.equal(compactCredits(841059), '841k'), assert.equal(compactCredits(4519251), '4.5M'));
-  void (assert.equal(compactCredits(12_300), '12.3k'), assert.equal(compactCredits(2.5e9), '2.5B'), assert.equal(sessionWebUrl('a b'), 'https://app.factory.ai/sessions/a%20b'));
+  void (assert.equal(sessionOf([]), undefined), assert.equal(sessionWebUrl('a b'), 'https://app.factory.ai/sessions/a%20b'));
   void (assert.equal(artifactLabel({ id: 'i', kind: 'pull_request', url: 'https://github.com/o/r/pull/9' }), 'o/r#9'), assert.equal(artifactLabel({ id: 'i', kind: 'document', title: 'Doc' }), 'Doc'));
   assert.equal(artifactLabel({ id: 'i', kind: 'pull_request', externalId: 'o/r#1' }), 'o/r#1');
   const older: FactorySession = {

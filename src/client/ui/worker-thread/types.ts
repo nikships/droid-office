@@ -38,6 +38,8 @@ export type ThreadOptions = {
   readOnly?: boolean;
   noTerminal?: boolean;
   sharedView?: boolean;
+  /** A pane header above this Thread shows the worker's context meter when it has a reading; while it does, the live line leaves context out. */
+  headerMeter?: true;
 };
 export type ThreadRenderOptions = { author?: WorkerInfo; expanded?: Set<string>; toggles?: Map<string, boolean>; diffs?: Set<string>; isLastRow?: boolean; turnEnd?: boolean };
 export type PendingRead = { request: string; before?: number; at: number };
@@ -51,6 +53,8 @@ export type ThreadContext = {
   activeTeam: ActiveTeammate[];
   worker: () => WorkerInfo;
   connected: () => boolean;
+  /** Whether the pane header above shows the worker's context, so the live line leaves it out. */
+  headerShows: () => boolean;
   active: () => boolean;
   disposed: () => boolean;
   received: () => boolean;

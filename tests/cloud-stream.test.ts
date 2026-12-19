@@ -310,7 +310,7 @@ function featureRig(t: test.TestContext, answer: (url: string, init: RequestInit
   );
   return t.after(() => feature.stop()), { cloud, dir, toasts, worker, feature, client, api, clock: (ms = 1) => void (now += ms), connect: () => void (connected = true) };
 }
-test('only a watched cloud turn reads context through the loaded client and retry changes wake its thread', async (t) => {
+test('a running cloud turn samples context onto its worker with no Thread watching, and retry changes wake its thread', async (t) => {
   const changes: string[] = [];
   const r = featureRig(t, async () => json({}), true, { onThreadChange: (id) => changes.push(id) });
   const reads: string[] = [];
@@ -323,26 +323,40 @@ test('only a watched cloud turn reads context through the loaded client and retr
     },
   });
   await r.feature.stream!.sync();
-  assert.equal(r.feature.threadLive(r.worker.id)?.status, 'idle');
+  assert.deepEqual(reads, [], 'an idle session is not sampled');
   r.client.notify({ type: 'droid_working_state_changed', newState: 'thinking' });
-  await r.feature.stream!.sync();
-  assert.deepEqual(reads, []);
+  assert.deepEqual(reads, ['session'], 'a turn that starts working is sampled without a Thread asking');
   changes.length = 0;
   r.client.notify({ type: 'llm_retry', reason: 'rate_limited', attempt: 2 });
   assert.deepEqual(changes, [r.worker.id]);
   assert.equal(r.feature.threadLive(r.worker.id)?.retry, 'Retry 2 · Rate limited');
-  assert.equal(r.feature.threadLive(r.worker.id)?.context, undefined);
-  assert.deepEqual(reads, ['session']);
+  assert.equal(r.cloud.get(r.worker.id)!.context, undefined);
   gate.resolve();
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(changes, [r.worker.id, r.worker.id]);
+  assert.deepEqual(r.cloud.get(r.worker.id)!.context, { used: 20125, limit: 872000 }, 'the sample lands on the worker');
   assert.deepEqual(r.feature.threadLive(r.worker.id)?.context, { used: 20125, limit: 872000 });
   r.client.notify(DELTA);
   assert.equal(r.feature.threadLive(r.worker.id)?.retry, undefined);
-  assert.deepEqual(r.client.loads, ['session']);
+  const restored = new CloudWorkers(r.dir, { deskTaken: () => false, names: () => [], pool: { names: ['Ada'], colors: ['#fff'] } }, { update: () => {}, remove: () => {} });
+  assert.equal(restored.get(r.worker.id)!.context, undefined, 'the reading is not persisted');
+  r.client.notify({ type: 'settings_updated', settings: { modelId: 'glm-5.3-flash' } });
+  assert.equal(r.cloud.get(r.worker.id)!.context, undefined, 'a model change drops the reading from the worker');
   r.client.closed();
   assert.equal(r.feature.threadLive(r.worker.id)?.status, 'idle');
-  assert.equal(r.feature.threadLive(r.worker.id)?.context, undefined);
+  assert.equal(r.cloud.get(r.worker.id)!.context, undefined);
+});
+test('a context sample that lands while its session is still loading reaches the worker once loaded', async (t) => {
+  const r = featureRig(t, async () => json({}));
+  const reads: string[] = [];
+  Object.assign(r.client, { getContextStats: async ({ sessionId }: { sessionId: string }) => (reads.push(sessionId), { used: 20125, limit: 872000 }) });
+  let during: unknown = 'unset';
+  r.client.duringLoad = () => r.client.notify({ type: 'droid_working_state_changed', newState: 'thinking' });
+  const loading = r.feature.stream!.sync();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  during = r.cloud.get(r.worker.id)!.context;
+  await loading;
+  assert.deepEqual([reads, during], [['session'], undefined], 'sampled during the load, unreadable until it completes');
+  assert.deepEqual(r.cloud.get(r.worker.id)!.context, { used: 20125, limit: 872000 });
 });
 test('cloud feature: a stream starting during a delayed REST tail cannot rewind live state', async (t) => {
   const started = deferred();

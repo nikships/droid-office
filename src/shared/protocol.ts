@@ -18,7 +18,7 @@ import type { SetupState } from './setup.js';
 import type { SubscriptionProviderKey, SubscriptionsState } from './subscriptions.js';
 import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { ThreadDeltaPayload } from './thread-delta.js';
-import type { ThreadLive } from './thread-live.js';
+import type { ContextUsage, ThreadLive } from './thread-live.js';
 import type { ThreadPresentation } from './thread-presentation.js';
 import type { Visit } from './visits.js';
 import type { OpEnvelope, WhiteboardUpdate } from './whiteboard.js';
@@ -31,6 +31,7 @@ export type WorkerKind = 'agent' | 'shell' | 'cloud';
 export type WorkerAction = 'read' | 'edit' | 'test' | 'web' | 'failing';
 export type AgentEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const AGENT_EFFORTS: readonly AgentEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const isAgentEffort = (value: unknown): value is AgentEffort => value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh' || value === 'max';
 export type AgentChoice = { model?: string; effort?: AgentEffort };
 export type PromptsState = { custom: Partial<Record<PromptId, { text: string; by: string; at: number }>>; agent?: AgentChoice & { by: string; at: number } };
@@ -53,6 +54,10 @@ export type WorkerInfo = {
   effort?: AgentEffort;
   activeModel?: string;
   activeEffort?: AgentEffort;
+  /** The session's context: for a local Droid, tokens in its last model call against where Droid compacts it (or the model window when its threshold check is off), with a differing model window beside it; for a Factory session, Droid's estimate against the model's input window. Not persisted. */
+  context?: ContextUsage;
+  /** The share of context Droid's footer shows for a local session (0–100), held through a briefly covered footer. Not persisted. */
+  contextPercent?: number;
   deskId: string;
   name: string;
   color: string;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createDroidModelCatalogue, listDroidModels, parseDroidModelList, readDroidModels } from '../src/server/droid-models.js';
+import { createDroidModelCatalogue, droidContextLimit, listDroidModels, parseDroidModelList, readDroidModels } from '../src/server/droid-models.js';
 function scratch(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'droid-office-droid-models-'));
   return t.after(() => rmSync(dir, { recursive: true, force: true })), dir;
@@ -225,4 +225,40 @@ process.stdin.on('data', (chunk) => {
   const quitter = path.join(dir, 'quitter');
   void (writeFileSync(quitter, '#!/bin/sh\nexit 0\n', { mode: 0o700 }), await assert.rejects(listDroidModels(quitter, dir), /exited without answering/));
   await assert.rejects(listDroidModels(path.join(dir, 'missing'), dir));
+});
+test('a local session’s limit is where Droid compacts it, capped at a declared model window', (t) => {
+  const file = settingsFile(t, {
+    compactionTokenLimitPerModel: { 'custom:droidproxy:gpt-6-sol': 150_000, 'custom:droidproxy:haiku': 2_000_000, 'glm-5': -1, 'kimi-k2.6': 'big' },
+    customModels: [
+      { id: 'custom:droidproxy:fable-5-2', maxContextLimit: 872_000 },
+      { id: 'custom:droidproxy:gpt-6-sol', maxContextLimit: 272_000 },
+      { id: 'custom:droidproxy:haiku', maxContextLimit: 1_000_000 },
+      { id: 'custom:droidproxy:small', maxContextLimit: 128_000 },
+      { id: 'custom:droidproxy:bad', maxContextLimit: 1.5 },
+    ],
+  });
+  const C = { compacts: true } as const;
+  const cases: [string | undefined, ReturnType<typeof droidContextLimit>][] = [
+    [undefined, { limit: 250_000, ...C }],
+    ['claude-opus-5-5', { limit: 250_000, ...C }],
+    ['custom:droidproxy:opus-5-5', { limit: 250_000, ...C }],
+    ['custom:droidproxy:fable-5-2', { limit: 250_000, ...C, window: 872_000 }],
+    ['custom:droidproxy:gpt-6-sol', { limit: 150_000, ...C, window: 272_000 }],
+    ['custom:droidproxy:haiku', { limit: 1_000_000, ...C }],
+    ['custom:droidproxy:small', { limit: 128_000, ...C }],
+    ['custom:droidproxy:bad', { limit: 250_000, ...C }],
+    ['glm-5', { limit: 250_000, ...C }],
+    ['kimi-k2.6', { limit: 250_000, ...C }],
+  ];
+  for (const [model, want] of cases) assert.deepEqual(droidContextLimit(model, true, file), want, String(model));
+  assert.deepEqual(
+    [droidContextLimit('custom:droidproxy:fable-5-2', false, file), droidContextLimit('custom:droidproxy:opus-5-5', false, file)],
+    [{ limit: 872_000 }, {}],
+    'with its threshold check off a session is measured against its window, or nothing',
+  );
+  writeFileSync(file, JSON.stringify({ compactionTokenLimit: 400_000, customModels: [{ id: 'custom:droidproxy:fable-5-2', maxContextLimit: 872_000 }] }));
+  assert.deepEqual(droidContextLimit('custom:droidproxy:fable-5-2', true, file), { limit: 400_000, ...C, window: 872_000 }, 'a global override, seen once the file changes');
+  writeFileSync(file, JSON.stringify({ compactionTokenLimit: 0 }));
+  assert.deepEqual(droidContextLimit('claude-opus-5-5', true, file), { limit: 250_000, ...C }, 'an invalid override keeps the default');
+  assert.deepEqual(droidContextLimit('claude-opus-5-5', true, `${file}.missing`), { limit: 250_000, ...C }, 'no settings, Droid’s default');
 });

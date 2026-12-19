@@ -10,6 +10,7 @@ import type { Pty } from '../ptys.js';
 import type { ServerTerminal } from '../screen.js';
 import type { DroidScreen } from '../droid-screen.js';
 import type { TodoItem } from '../../shared/todos.js';
+import type { HeldFooter } from '../../shared/thread-live.js';
 export type Worker = {
   inputEpoch?: number;
   info: WorkerInfo;
@@ -40,6 +41,10 @@ export type Worker = {
   backgroundAt?: number;
   hookVersion: number;
   transcript?: string;
+  /** Context sampling for the current session: when it last read, whether a read is out, whether a turn was running, and until when to keep reading at rest. */
+  contextSample?: { sessionId: string; at: number; reading: boolean; busy: boolean; settleUntil: number };
+  /** Droid's footer share for the current session, held through a briefly covered footer. */
+  contextFooter?: { sessionId: string; held: HeldFooter };
   outbox: string[];
   cancelAt?: number;
   outboxTimer?: NodeJS.Timeout;

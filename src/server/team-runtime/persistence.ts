@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { restoreStoredImages } from '../office-images.js';
 import { noteAreas } from './formatting.js';
-import { isPlainObject, restoreWorkerResult, str } from './results.js';
+import { isPlainObject } from '../../shared/protocol.js';
+import { restoreWorkerResult, str } from './results.js';
 import { LOG_MAX, OPTION_MAX, OPTIONS_MAX, TASK_MAX, WEIGHT, type FinishCheck, type SubagentRecord, type TeamEvent, type TeamEventKind, type TeamNote, type TeamWorkers } from './types.js';
 export type TeamPersistedState = {
   log: TeamEvent[];

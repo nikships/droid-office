@@ -1,4 +1,4 @@
-import { contextLabel, textSignature, threadLivePhase } from '../../../shared/thread-live';
+import { liveContextLabel, textSignature, threadLivePhase } from '../../../shared/thread-live';
 import { thinkingSeconds, turnDuration } from '../../../shared/thread-status';
 import { showOfficeTeam } from '../../team-thread';
 import { h } from '../dom';
@@ -51,7 +51,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const statusMore = phase?.more ?? 0;
     const statusSince = !headed ? liveView?.turnStartedAt : undefined;
     const holding = active && connected && current && liveView.status !== 'idle';
-    const context = holding && phase?.kind !== 'blocked' ? contextLabel(liveView.context, liveView.contextPercent) : undefined;
+    const context = holding && phase?.kind !== 'blocked' && !ctx.headerShows() ? liveContextLabel(ctx.worker(), liveView) : undefined;
     const thinkingNow = holding && showStream && stream?.kind === 'thinking' ? stream : undefined;
     if (!holding) thoughts = [];
     if (thinkingNow) {

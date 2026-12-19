@@ -135,6 +135,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
               },
         ...(tty ? {} : { noTerminal: true }),
         sharedView: !owns,
+        headerMeter: true,
         floor: intended,
         ...(works ? {} : { readOnly: true }),
         ...(works && host.toWhiteboard && !w.cloud ? { sendToWhiteboard: (id: string, path: string) => host.toWhiteboard?.(id, path, intended) } : {}),
@@ -335,6 +336,8 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   return {
     mode: () => mode,
     thread: () => thread,
+    /** Whether the pane shows its worker's Thread or terminal, where the header carries a context meter. */
+    showsSession: () => mode === 'thread' || mode === 'terminal',
     teardown,
     reset() {
       void (teardown(), (mode = ''));

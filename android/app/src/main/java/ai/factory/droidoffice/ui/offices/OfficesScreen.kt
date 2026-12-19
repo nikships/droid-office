@@ -87,7 +87,12 @@ import kotlinx.coroutines.launch
                     Toggle(OfficeIcons.Sparkle, "When a worker finishes", "Its turn is done and the result is waiting.", store.settings.notifyDone, Tags.Offices.NOTIFY_DONE) { on -> settings { it.copy(notifyDone = on) } }
                 }
                 Eyebrow("Thread", Modifier.padding(start = 4.dp, top = 26.dp, bottom = 8.dp))
-                Column(Modifier.fillMaxWidth().panel()) { Toggle(OfficeIcons.Layers, "Group tool steps", "Show each script statement as one step you can open, rather than each of its calls.", store.settings.groupToolSteps, Tags.Offices.GROUP_TOOL_STEPS) { on -> settings { it.copy(groupToolSteps = on) } } }
+                Column(Modifier.fillMaxWidth().panel()) {
+                    Toggle(OfficeIcons.Layers, "Group tool steps", "Show each script statement as one step you can open, rather than each of its calls.", store.settings.groupToolSteps, Tags.Offices.GROUP_TOOL_STEPS) { on -> settings { it.copy(groupToolSteps = on) } }
+                    HorizontalDivider(color = Palette.Border)
+                    Toggle(OfficeIcons.Sliders, "Show context usage", "A reading in each worker’s header, in Thread and Raw TTY alike, of how much of its context the session uses. Tap it for the details.", store.settings.contextMeter, Tags.Offices.CONTEXT_METER) { on -> settings { it.copy(contextMeter = on) } }
+                    if (store.settings.contextMeter) { HorizontalDivider(color = Palette.Border); ContextZoneRow(store.settings.contextZone) { zone -> settings { it.copy(contextZone = zone) } } }
+                }
                 Eyebrow("Feel", Modifier.padding(start = 4.dp, top = 26.dp, bottom = 8.dp))
                 Column(Modifier.fillMaxWidth().panel()) { Toggle(OfficeIcons.Keyboard, "Haptics", "A light tap on keys, sends and alerts.", store.settings.haptics, Tags.Offices.HAPTICS) { on -> settings { it.copy(haptics = on) } } }
                 Eyebrow("About", Modifier.padding(start = 4.dp, top = 26.dp, bottom = 8.dp))
@@ -207,6 +212,15 @@ import kotlinx.coroutines.launch
         Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(sub, style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.width(10.dp))
         Switch(checked = checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Accent, checkedThumbColor = Palette.Bg, uncheckedTrackColor = Palette.SurfaceHigh, uncheckedBorderColor = Palette.BorderStrong))
+    }
+}
+@Composable private fun ContextZoneRow(zone: Int, onPick: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 44.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)) {
+        Text("Long-context warning at", style = MaterialTheme.typography.titleSmall)
+        Text("A rule of thumb, not a measurement: responses can get less reliable as context fills. The reading turns amber past this share of the limit, then red from 90%.", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ContextMeter.ZONES.forEach { z -> Chip(if (z == 0) "Off" else "$z%", z == zone, { onPick(z) }, Modifier.tagged(Tags.Offices.contextZone(z))) }
+        }
     }
 }
 @Composable private fun About(label: String, value: String) { Row { Text(label, style = MaterialTheme.typography.bodyMedium, color = Palette.TextSecondary, modifier = Modifier.width(96.dp)); Text(value, style = LocalOfficeType.current.monoBody, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
