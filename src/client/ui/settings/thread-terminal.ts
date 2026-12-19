@@ -5,8 +5,9 @@ import { h } from '../dom';
 import { isDefaultTerminalPrefs, onTerminalPrefs, resetTerminalPrefs, setTerminalPrefs, terminalPrefs, type TerminalPrefs } from '../terminal-prefs';
 import { onTermFontSize, setTermFontSize, termFontSize, TERM_FONT_DEFAULT, TERM_FONT_MAX, TERM_FONT_MIN, TERM_FONT_STEP } from '../term-font';
 import { isDefaultThreadViewPrefs, onThreadViewPrefs, resetThreadViewPrefs, setThreadViewPrefs, threadViewPrefs, type ThreadViewPrefs } from '../thread-view-prefs';
-import { card, desc, group, radios, toggle } from './helpers';
-export function threadRows() {
+import { card, desc, group, nest, radios, toggle } from './helpers';
+/** `companion` adds the pane header's context meter settings, which only the companion draws. */
+export function threadRows({ companion }: { companion: boolean }) {
   const choose = <K extends keyof ThreadViewPrefs>(key: K, label: string, options: readonly (readonly [ThreadViewPrefs[K], string])[]) =>
     radios<ThreadViewPrefs[K]>(
       label,
@@ -53,9 +54,28 @@ export function threadRows() {
     ['folded', 'Folded'],
     ['open', 'Open'],
   ]);
+  const meter = toggle(
+    'Show context usage',
+    () => threadViewPrefs().contextMeter,
+    (on) => setThreadViewPrefs({ contextMeter: on }),
+  );
+  const zone = choose('contextZone', 'Long-context warning at', [
+    [0, 'Off'],
+    [40, '40%'],
+    [50, '50%'],
+    [60, '60%'],
+    [75, '75%'],
+  ]);
+  const zoneRow = nest(
+    card('Long-context warning at', {
+      desc: desc('A rule of thumb, not a measurement: responses can get less reliable as context fills. The meter marks this share of the model’s window and turns amber past it, then red from 90%.'),
+      control: zone.row,
+    }),
+  );
   const restore = h('button.btn', { type: 'button', onclick: resetThreadViewPrefs }, 'Restore defaults') as HTMLButtonElement;
   const paint = () => {
-    for (const radio of [textSize, font, spacing, width, work, steps, tools, thinking]) radio.paint();
+    for (const choice of [textSize, font, spacing, width, work, steps, tools, thinking, meter, zone]) choice.paint();
+    zoneRow.classList.toggle('hidden', !threadViewPrefs().contextMeter);
     restore.disabled = isDefaultThreadViewPrefs(threadViewPrefs());
   };
   paint();
@@ -81,6 +101,20 @@ export function threadRows() {
         card('Tool calls', { desc: desc('Whether commands, edits and subagent results start open or folded. A row you open or close yourself stays as you left it.'), control: tools.row }),
         card('Thinking', { desc: desc('Whether a finished thought starts hidden, folded or open. Hidden, a live thought shows only how long it has run.'), control: thinking.row }),
       ),
+      ...(companion
+        ? [
+            group(
+              'Context',
+              card('Show context usage', {
+                desc: desc(
+                  'A meter in each worker pane’s header, in Thread and TTY views alike, showing how much of its context window the session uses. It keeps the last reading while the worker rests and stays hidden until one arrives.',
+                ),
+                control: meter.el,
+              }),
+              zoneRow,
+            ),
+          ]
+        : []),
       group(null, card('Restore Thread defaults', { desc: desc('Put every Thread setting back to how it came.'), control: restore })),
     ],
     dispose: off,

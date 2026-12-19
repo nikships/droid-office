@@ -1,3 +1,4 @@
+import { compactCount } from './compact-count.js';
 export type FactorySessionStatus = 'idle' | 'pending' | 'running';
 const FACTORY_APP = 'https://app.factory.ai';
 export const sessionWebUrl = (id: string) => `${FACTORY_APP}/sessions/${encodeURIComponent(id)}`;
@@ -102,12 +103,7 @@ export function spanText(ms: number): string {
 }
 export function creditsNote(s: FactorySessionsState, sessionId: string | undefined): string {
   const n = sessionCredits(s, sessionId);
-  return n === undefined ? '' : `⚡ ${compactCredits(n)} credits`;
-}
-export function compactCredits(n: number): string {
-  const a = Math.abs(n);
-  const cut = (v: number, unit: string) => `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}${unit}`;
-  return a >= 1e9 ? cut(n / 1e9, 'B') : a >= 1e6 ? cut(n / 1e6, 'M') : a >= 1e3 ? cut(n / 1e3, 'k') : String(Math.round(n));
+  return n === undefined ? '' : `⚡ ${compactCount(n)} credits`;
 }
 export function latestArtifacts(items: readonly FactorySession[], max: number): { artifact: FactorySessionArtifact; session: FactorySession }[] {
   const seen = new Map<string, { artifact: FactorySessionArtifact; session: FactorySession }>();

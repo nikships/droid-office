@@ -26,6 +26,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
   };
   const paint = () => {
     const liveView = ctx.liveView();
+    const headerContext = !!ctx.opts.onContext?.(ctx.connected() && liveView ? { context: liveView.context, contextPercent: liveView.contextPercent } : undefined);
     const active = ctx.active();
     const connected = ctx.connected();
     const stream = liveView?.stream;
@@ -51,7 +52,7 @@ export function mountLiveStream(ctx: ThreadContext, userToggles: Map<string, boo
     const statusMore = phase?.more ?? 0;
     const statusSince = !headed ? liveView?.turnStartedAt : undefined;
     const holding = active && connected && current && liveView.status !== 'idle';
-    const context = holding && phase?.kind !== 'blocked' ? contextLabel(liveView.context, liveView.contextPercent) : undefined;
+    const context = holding && phase?.kind !== 'blocked' && !headerContext ? contextLabel(liveView.context, liveView.contextPercent) : undefined;
     const thinkingNow = holding && showStream && stream?.kind === 'thinking' ? stream : undefined;
     if (!holding) thoughts = [];
     if (thinkingNow) {

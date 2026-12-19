@@ -1,6 +1,7 @@
 import type { WorkerInfo } from '../../shared/protocol';
 import { isAsleep, workerActivity } from '../../shared/status';
 import { sshWhere } from '../../shared/factory-cloud';
+import { contextMeter, holdContextFooter, type ContextMeter, type HeldFooter, type ContextReading, type ContextZone } from '../../shared/thread-live';
 import { missionAgent, ORCHESTRATOR_ID } from '../../shared/mission-control';
 import { draftKey } from '../browser-session';
 import { orchestratorBlockedFor } from '../dashboard-guest';
@@ -17,7 +18,8 @@ import type { InlineTerminalHandle } from '../ui/terminal';
 import type { InlineWhiteboardHandle } from '../ui/whiteboard';
 import { mountWorkerThread, type WorkerThread } from '../ui/worker-thread';
 import { workerKind as kind } from '../worker-words';
-import { lines, renderPreview } from './screen';
+import { lines, renderPreview, tailRows } from './screen';
+import type { ScreenState } from '../world/laptop';
 import { statusDot, workerDot } from './status';
 import type { PaneHost, PaneMode, PaneState } from './types';
 type ContentOptions = {
@@ -33,12 +35,14 @@ type ContentOptions = {
   paintQuestion(): void;
   closeQuestion(): void;
   setFindOpen(open: boolean): void;
+  /** Paints the header meter and answers whether it shows a reading. */
+  headerContext(): boolean;
   head: HTMLElement;
   el: HTMLElement;
   body: HTMLElement;
   stage: HTMLElement;
 };
-export function createPaneContent({ host, works, owns, pinned, tty, slot, workerId, disposed, question, paintQuestion, closeQuestion, setFindOpen, head, el, body, stage }: ContentOptions) {
+export function createPaneContent({ host, works, owns, pinned, tty, slot, workerId, disposed, question, paintQuestion, closeQuestion, setFindOpen, headerContext, head, el, body, stage }: ContentOptions) {
   let mode: PaneMode | '' = '';
   let pendingFind = false;
   let term: InlineTerminalHandle | undefined;
@@ -51,6 +55,8 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let info: { name: HTMLElement; meta: HTMLElement; activity: HTMLElement; who: HTMLElement; preview?: HTMLElement; team?: HTMLElement; key?: string } | undefined;
   let intro: HTMLElement | undefined;
   let orchestratorSession = '';
+  let threadReading: ContextReading | undefined;
+  let footer: { key: string; screen?: ScreenState; version: number; held?: HeldFooter } | undefined;
   const wbBackBtn = h('button.dash-wb-btn.dash-wb-back', { type: 'button', 'aria-label': 'Back to grid', title: 'Back to grid (Esc)', hidden: true, onclick: () => void (wb?.showGrid(), wb?.focus()) }, icon('back', 14));
   const wbOpenBtn = h(
     'button.dash-wb-btn.dash-wb-open',
@@ -63,7 +69,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   function teardown(keepThread = false) {
     closeQuestion();
     if (keepThread) thread?.activate(false);
-    else void (thread?.dispose(), (thread = undefined));
+    else void (thread?.dispose(), (thread = undefined), (threadReading = undefined));
     void (term?.close(), (term = undefined), wb?.close(), (wb = undefined), (wbOpening = false), pendingPresent?.ready(), (pendingPresent = undefined), (wbBackBtn.hidden = true), (pendingFind = false), setFindOpen(false));
     void ((opening = false), (info = undefined), (emptyKey = ''));
   }
@@ -135,6 +141,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
               },
         ...(tty ? {} : { noTerminal: true }),
         sharedView: !owns,
+        onContext: (reading) => ((threadReading = reading), headerContext()),
         floor: intended,
         ...(works ? {} : { readOnly: true }),
         ...(works && host.toWhiteboard && !w.cloud ? { sendToWhiteboard: (id: string, path: string) => host.toWhiteboard?.(id, path, intended) } : {}),
@@ -335,6 +342,18 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   return {
     mode: () => mode,
     thread: () => thread,
+    /** The header meter for this pane's worker: a cloud session's Thread reading, or a local Droid's footer from its screen. */
+    contextMeter(w: WorkerInfo, zone: ContextZone): ContextMeter | undefined {
+      if (w.kind !== 'agent' || (mode !== 'thread' && mode !== 'terminal')) return undefined;
+      if (w.cloud) return threadReading && contextMeter({ context: threadReading.context }, zone);
+      const screen = isAsleep(w.status) ? undefined : store.screens.get(w.id);
+      if (!screen) return void (footer = undefined);
+      const key = `${w.id}:${w.sessionId ?? ''}`;
+      if (footer?.key !== key) footer = { key, version: -1 };
+      // Droid's status lines can sit under the footer, so look a few rows up; the footer pattern is specific enough not to match elsewhere.
+      if (footer.screen !== screen || footer.version !== screen.version) void ((footer.screen = screen), (footer.version = screen.version), (footer.held = holdContextFooter(footer.held, tailRows(screen, 12), Date.now())));
+      return contextMeter({ contextPercent: footer.held?.percent }, zone);
+    },
     teardown,
     reset() {
       void (teardown(), (mode = ''));

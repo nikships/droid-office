@@ -40,7 +40,9 @@ export class CloudThreadLive {
   state(value: unknown) {
     const compacting = this.working === 'compacting_conversation';
     this.working = value === 'thinking' || value === 'streaming_assistant_message' || value === 'executing_tool' || value === 'compacting_conversation' ? value : undefined;
-    if (value === 'idle' || compacting !== (this.working === 'compacting_conversation')) this.invalidate();
+    if (compacting !== (this.working === 'compacting_conversation')) this.invalidate();
+    // Out of work (at rest or waiting on the owner) sampling stops, so the last sample stays until a prompt, model, compaction or connection change invalidates it.
+    else if (!this.working) clearTimeout(this.expiry);
   }
 
   notify(n: Record<string, unknown>) {
@@ -117,10 +119,11 @@ export class CloudThreadLive {
       if (!context) return;
       this.context = context;
       clearTimeout(this.expiry);
-      this.expiry = setTimeout(() => {
-        this.context = undefined;
-        this.changed();
-      }, CONTEXT_TTL).unref();
+      if (this.working)
+        this.expiry = setTimeout(() => {
+          this.context = undefined;
+          this.changed();
+        }, CONTEXT_TTL).unref();
       this.changed();
     } catch {
       // Older daemons can stream a session without supporting context stats.

@@ -1,3 +1,4 @@
+import { compactCount } from './compact-count.js';
 import { threadToolName } from './thread-presentation/format.js';
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'awaiting_background_work';
@@ -28,9 +29,71 @@ export function threadContextUsage(used: unknown, limit: unknown): ThreadContext
   if (typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0 || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) return undefined;
   return { used, limit };
 }
+const FOOTER = /^\s*\[[^\]]*\bcontext: (\d{1,3})%\]\s+\? for help\b/;
+const validPercent = (n: number | undefined): n is number => n !== undefined && Number.isInteger(n) && n >= 0 && n <= 100;
+/** The context percentage in Droid's footer, the bottom-most match among the given rows. */
+export function readContextFooter(rows: readonly string[]): number | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const m = FOOTER.exec(rows[i]);
+    if (m) return validPercent(Number(m[1])) ? Number(m[1]) : undefined;
+  }
+  return undefined;
+}
+const FOOTER_HOLD_MS = 60_000;
+export type HeldFooter = { percent?: number; seenAt: number };
+/** The footer reading for a new screen frame: the footer when it shows, else the last one seen within a minute. Menus and side chats cover the footer for a while; a footer that stays gone must not leave a stale reading behind. */
+export function holdContextFooter(held: HeldFooter | undefined, rows: readonly string[], now: number): HeldFooter {
+  const percent = readContextFooter(rows);
+  if (percent !== undefined) return { percent, seenAt: now };
+  return held && now - held.seenAt < FOOTER_HOLD_MS ? held : { seenAt: held?.seenAt ?? now };
+}
 export function contextLabel(context?: ThreadContextUsage, percent?: number): string | undefined {
-  if (context) return `Context: ~${context.used} / ${context.limit} tokens`;
-  return percent !== undefined && Number.isInteger(percent) && percent >= 0 && percent <= 100 ? `Context: ${percent}%` : undefined;
+  if (context) return `Context: ~${compactCount(context.used)} / ${compactCount(context.limit)} tokens`;
+  return validPercent(percent) ? `Context: ${percent}%` : undefined;
+}
+export type ContextReading = Pick<ThreadLive, 'context' | 'contextPercent'>;
+const CONTEXT_FULL_AT = 90;
+/** Long-context zone choices as a share of the model's limit; 0 turns the zone off. */
+export const CONTEXT_ZONES = [0, 40, 50, 60, 75] as const;
+export type ContextZone = (typeof CONTEXT_ZONES)[number];
+export type ContextMeter = {
+  unit: 'tokens' | 'percent';
+  /** Share of the window used, 0–100, for the ring and aria-valuenow. */
+  percent: number;
+  /** Header text: `84.2k / 200k`, or `42%` when only the terminal footer's percent is known. */
+  text: string;
+  /** Narrow header text: `84.2k` or `42%`. */
+  brief: string;
+  /** Accessible name: `Context 84.2k of 200k tokens` or `Context 42% used`. */
+  label: string;
+  /** Card line: `84.2k of 200k tokens (42%)` or `42% used`. */
+  detail: string;
+  /** Room left: before the long-context zone, else before full. */
+  room: string;
+  tone: 'calm' | 'zone' | 'full';
+  /** Whether the reading is past the long-context zone. */
+  past: boolean;
+};
+export function contextMeter({ context, contextPercent }: ContextReading, zone: ContextZone): ContextMeter | undefined {
+  const share = context ? Math.min(100, (context.used / context.limit) * 100) : validPercent(contextPercent) ? contextPercent : undefined;
+  if (share === undefined) return undefined;
+  const percent = Math.round(share);
+  const past = zone > 0 && share >= zone;
+  const left = (at: number) => (context ? compactCount(Math.max(0, Math.ceil((context.limit * at) / 100 - context.used))) : `${Math.max(0, at - percent)}%`);
+  const room = zone > 0 && !past ? `${left(zone)} until the long-context zone` : `${past ? 'Past the long-context zone · ' : ''}${left(100)} until full`;
+  const used = context ? compactCount(context.used) : `${percent}%`;
+  const amount = context ? `${used} of ${compactCount(context.limit)} tokens` : `${percent}% used`;
+  return {
+    unit: context ? 'tokens' : 'percent',
+    percent,
+    text: context ? `${used} / ${compactCount(context.limit)}` : used,
+    brief: used,
+    label: `Context ${amount}`,
+    detail: context ? `${amount} (${percent}%)` : amount,
+    room,
+    tone: share >= CONTEXT_FULL_AT ? 'full' : past ? 'zone' : 'calm',
+    past,
+  };
 }
 export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadLiveStatus {
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
@@ -134,7 +197,7 @@ export function readLiveScreen(lines: readonly string[]): LiveScreen {
   let chrome = box;
   const input = INPUT_ROW.test(lines[box + 1] ?? '');
   const bottom = input ? lines.findIndex((line, i) => i > box && /^\s*╰─+╯\s*$/.test(line)) : -1;
-  const footer = bottom < 0 ? undefined : /^\s*\[[^\]]*\bcontext: (\d{1,3})%\]\s+\? for help\b/.exec(lines[bottom + 1] ?? '');
+  const contextPercent = bottom < 0 ? undefined : readContextFooter([lines[bottom + 1] ?? '']);
   let model: string | undefined;
   for (let i = box - 1; i >= Math.max(0, box - 2); i--) {
     const line = lines[i];
@@ -155,7 +218,7 @@ export function readLiveScreen(lines: readonly string[]): LiveScreen {
   while (chrome > 0 && !lines[chrome - 1].trim()) chrome--;
   return {
     transcript: lines.slice(0, chrome),
-    ...(footer && Number(footer[1]) <= 100 ? { contextPercent: Number(footer[1]) } : {}),
+    ...(contextPercent !== undefined ? { contextPercent } : {}),
     ...(label !== undefined ? { label, working: spinnerWorking(label) } : {}),
     ...(input && model ? { model } : {}),
     ...(input ? { spec: SPEC_BOX.test(lines[box]) } : {}),

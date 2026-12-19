@@ -8,9 +8,11 @@ import { orchestratorAwake } from './mission-office';
 import { store } from './state';
 import { h } from './ui/dom';
 import { grokBotLogo, icon, orchestratorIcon } from './ui/icons';
-import { modelBadgeNode } from './ui/models';
+import { modelBadgeLabel, modelBadgeNode } from './ui/models';
+import { onThreadViewPrefs, threadViewPrefs } from './ui/thread-view-prefs';
 import { doingLine, workerKind as kind } from './worker-words';
 import { createPaneActions } from './dashboard-pane/actions';
+import { createContextMeter } from './dashboard-pane/context-meter';
 import { createPaneContent } from './dashboard-pane/content';
 import { bindPaneGestures } from './dashboard-pane/gestures';
 import { createPaneQuestion } from './dashboard-pane/question';
@@ -42,7 +44,8 @@ export function createPane(host: PaneHost, index: number): Pane {
   const maxBtn = h('button.btn.icon.sm.ghost', { type: 'button', 'data-tel': 'pane.maximize', onclick: () => host.toggleMax(index) });
   const closeBtn = h('button.btn.icon.sm.ghost.dash-pane-close', { type: 'button', 'data-tel': 'pane.close', 'aria-label': 'Close pane', title: 'Close pane', onclick: () => host.close(index) }, icon('x', 14));
   const teamNav = h('nav.dash-team-nav', { 'aria-label': 'Worker team', hidden: true });
-  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, views, flip, actions, maxBtn, closeBtn);
+  const context = createContextMeter();
+  const head = h('header.dash-pane-head', {}, badge, who, h('span.dash-pane-titles', {}, name, task, model), state, context.el, views, flip, actions, maxBtn, closeBtn);
   const question = h('section.dash-question', { 'aria-label': 'Question requiring input', hidden: true });
   const stage = h('div.dash-stage');
   const body = h('div.dash-pane-body', {}, question, stage);
@@ -51,6 +54,9 @@ export function createPane(host: PaneHost, index: number): Pane {
   let id = '';
   let disposed = false;
   let headKey = '';
+  let covered = false;
+  // What the Thread last heard from `headerContext`: whether this meter shows the reading its live line would otherwise carry.
+  let toldThread: boolean | undefined;
   const slot = () => index;
   const workerId = () => id;
   const questions = createPaneQuestion(
@@ -63,13 +69,41 @@ export function createPane(host: PaneHost, index: number): Pane {
     (): PaneMode | '' => content.mode(),
     (): WorkerThread | undefined => content.thread(),
   );
-  const content = createPaneContent({ host, works, owns, pinned, tty, slot, workerId, disposed: () => disposed, question, paintQuestion: questions.paint, closeQuestion: questions.close, setFindOpen, head, el, body, stage });
+  const content = createPaneContent({
+    host,
+    works,
+    owns,
+    pinned,
+    tty,
+    slot,
+    workerId,
+    disposed: () => disposed,
+    question,
+    paintQuestion: questions.paint,
+    closeQuestion: questions.close,
+    setFindOpen,
+    headerContext: () => ((toldThread = undefined), (toldThread = paintContext())),
+    head,
+    el,
+    body,
+    stage,
+  });
   const paintTeam = createTeamNavigation(host, teamNav, pinned, slot);
   const paneActions = createPaneActions(host, actions, findBtn, works, owns);
   bindPaneGestures(host, el, badge, pinned, slot, content.mode, () => pane.focusContent());
   function reset(next: string) {
-    void (content.reset(), (id = next), (headKey = ''), paneActions.reset(), questions.reset(next));
+    void (content.reset(), (id = next), (headKey = ''), (toldThread = undefined), paneActions.reset(), questions.reset(next));
   }
+  function paintContext(): boolean {
+    const w = id && id !== WHITEBOARD_PANE_ID ? host.worker(id) : undefined;
+    const { contextMeter, contextZone } = threadViewPrefs();
+    const reading = contextMeter && w && host.live() ? content.contextMeter(w, contextZone) : undefined;
+    context.paint(reading, contextZone, w && modelBadgeLabel(w.activeModel ?? w.model, w.activeEffort ?? w.effort));
+    // The Thread leaves context out of its live line while this meter shows it; tell it when that flips.
+    if (toldThread !== undefined && toldThread !== !!reading) void ((toldThread = !!reading), content.thread()?.paintLive());
+    return !!reading;
+  }
+  const offPrefs = onThreadViewPrefs(paintContext);
   function headLine(w: WorkerInfo) {
     if (w.id === ORCHESTRATOR_ID) return orchestratorBlocked(host.mission()) ? 'Can’t start yet' : orchestratorLine(host.mission());
     const bot = w.remote ? missionAgent(host.mission(), w.id) : undefined;
@@ -155,14 +189,16 @@ export function createPane(host: PaneHost, index: number): Pane {
     update(s) {
       if (disposed) return;
       const w = s.worker;
+      covered = s.covered;
       void (el.classList.toggle('focused', s.focused), el.classList.toggle('maximized', s.maximized), el.classList.toggle('covered', s.covered), el.classList.toggle('attn', !!w && needsOwnerInput(w)));
       void (el.toggleAttribute('inert', s.covered), (badge.title = `Pane ${index + 1}`));
       const nextId = s.whiteboard ? WHITEBOARD_PANE_ID : (w?.id ?? '');
       const boardFloor = content.boardFloor();
       if (nextId !== id || (boardFloor !== undefined && boardFloor !== host.floor())) reset(nextId);
-      void (content.update(s), paintHead(s), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
+      void (content.update(s), paintHead(s), paintContext(), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
     },
     paintQuestion: questions.paint,
+    paintContext: () => void (!covered && paintContext()),
     answerQuestion: questions.answer,
     paintPreview: content.paintPreview,
     reattach: content.reattach,
@@ -174,7 +210,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     restoreBoardCard: content.restoreBoardCard,
     dispose() {
       if (disposed) return;
-      void (content.teardown(), (disposed = true), el.remove());
+      void (content.teardown(), offPrefs(), (disposed = true), el.remove());
     },
   };
   return pane;

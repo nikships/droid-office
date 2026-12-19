@@ -1,5 +1,6 @@
 import type { ClientMsg, WorkerInfo } from '../../../shared/protocol';
 import type { ThreadRow } from '../../../shared/thread-presentation';
+import type { ContextReading } from '../../../shared/thread-live';
 import type { ThreadQueue } from '../../../shared/thread-queue';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import type { ThreadHistory } from '../../thread-history';
@@ -13,6 +14,8 @@ export type WorkerThread = {
   update(worker: WorkerInfo, connected: boolean): void;
   activate(active: boolean): void;
   dropZone(zone: HTMLElement, mark?: HTMLElement): void;
+  /** Repaints the live line, for when what `onContext` answered has changed. */
+  paintLive(): void;
   dispose(): void;
 };
 export type ThreadOptions = {
@@ -38,6 +41,8 @@ export type ThreadOptions = {
   readOnly?: boolean;
   noTerminal?: boolean;
   sharedView?: boolean;
+  /** Receives the session's context reading on each live paint and answers whether a pane header's meter shows a reading; while it does, the live line leaves context out. */
+  onContext?(reading: ContextReading | undefined): boolean;
 };
 export type ThreadRenderOptions = { author?: WorkerInfo; expanded?: Set<string>; toggles?: Map<string, boolean>; diffs?: Set<string>; isLastRow?: boolean; turnEnd?: boolean };
 export type PendingRead = { request: string; before?: number; at: number };

@@ -5,7 +5,8 @@ import { CloudThreadLive } from '../src/server/factory/cloud-thread-live.js';
 import { ThreadLiveTracker } from '../src/server/thread-live.js';
 import { ThreadWatchHub, type ThreadLivePushMsg } from '../src/server/thread-watch.js';
 import { WorkerThreadReader } from '../src/server/worker-thread.js';
-import { contextLabel, threadLivePhase } from '../src/shared/thread-live.js';
+import { compactCount } from '../src/shared/compact-count.js';
+import { contextLabel, contextMeter, holdContextFooter, readContextFooter, threadLivePhase } from '../src/shared/thread-live.js';
 
 const stats = { used: 20125, limit: 872000 };
 const next = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -44,10 +45,11 @@ test('relay retry reasons never relay provider text, survive unrelated events an
   assert.equal(relay.read().retry, undefined);
 });
 
-test('context is single-flight, event driven, bounded and invalidated before late results can cross turns or connections', async (t) => {
+test('context is single-flight, event driven, bounded and invalidated before late results can cross prompts or connections', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   let changes = 0;
   const relay = new CloudThreadLive(Date.now, () => changes++);
+  relay.state('thinking');
   let calls = 0;
   const sample = async () => {
     calls++;
@@ -75,7 +77,7 @@ test('context is single-flight, event driven, bounded and invalidated before lat
   relay.read(sample);
   relay.notify({ type: 'agent_turn_completed' });
   await next();
-  assert.equal(relay.read().context, undefined);
+  assert.deepEqual(relay.read().context, stats, 'a sample in flight as the turn ends is its final reading');
   t.mock.timers.tick(15_000);
   relay.read(sample);
   const before = changes;
@@ -123,6 +125,109 @@ test('PTY context comes from the footer and retry labels omit raw detail, even o
   assert.equal(transcript.live.contextPercent, undefined);
 });
 
+test('a finished cloud turn rests on its final context sample until a model change', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const relay = new CloudThreadLive(Date.now, () => {});
+  t.after(() => relay.close());
+  relay.state('thinking');
+  relay.read(async () => stats);
+  await next();
+  relay.notify({ type: 'tool_result' });
+  t.mock.timers.tick(15_000);
+  let late: (value: unknown) => void = () => {};
+  relay.read(() => new Promise((resolve) => (late = resolve)));
+  relay.notify({ type: 'agent_turn_completed', turnId: 'turn' });
+  const final = { used: 99_000, limit: 100_000 };
+  late(final);
+  await next();
+  assert.deepEqual(relay.read().context, final, 'the sample in flight as the turn ends lands');
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(relay.read().context, final, 'a resting reading does not expire');
+  const tracker = new ThreadLiveTracker();
+  const { live } = await tracker.compute('w', { ...busy, status: 'done', ...relay.read() }, []);
+  assert.deepEqual(live.context, final);
+  relay.notify({ type: 'settings_updated' });
+  assert.equal(relay.read().context, undefined, 'a model change can change the limit');
+});
+
+test('a cloud turn waiting on the owner keeps its context sample', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const relay = new CloudThreadLive(Date.now, () => {});
+  t.after(() => relay.close());
+  relay.state('thinking');
+  relay.read(async () => stats);
+  await next();
+  relay.notify({ type: 'droid_working_state_changed', newState: 'waiting_for_tool_confirmation' });
+  t.mock.timers.tick(120_000);
+  assert.deepEqual(relay.read().context, stats, 'answering a question does not expire the reading');
+});
+
+test('counts read compactly for tokens and credits alike', () => {
+  const cases: [number, string][] = [
+    [0, '0'],
+    [850, '850'],
+    [950, '950'],
+    [999, '999'],
+    [1000, '1k'],
+    [1500, '1.5k'],
+    [12_300, '12.3k'],
+    [20_000, '20k'],
+    [20_125, '20.1k'],
+    [20_500, '20.5k'],
+    [99_949, '99.9k'],
+    [99_950, '100k'],
+    [200_000, '200k'],
+    [841_059, '841k'],
+    [999_499, '999k'],
+    [999_500, '1M'],
+    [1_200_000, '1.2M'],
+    [4_519_251, '4.5M'],
+    [2.5e9, '2.5B'],
+    [-12_300, '-12.3k'],
+  ];
+  for (const [n, text] of cases) assert.equal(compactCount(n), text, String(n));
+  assert.equal(contextLabel(stats), 'Context: ~20.1k / 872k tokens');
+  assert.equal(readContextFooter(['', '[⏱ 11s, context: 42%] ? for help    MCP ✗']), 42);
+  for (const row of ['[⏱ 11s, context: 101%] ? for help', 'context: 42% ? for help', '']) assert.equal(readContextFooter([row]), undefined, row);
+});
+
+test('a local footer reading holds through a covered footer for a minute, then drops', () => {
+  const footer = '[⏱ 11s, context: 42%] ? for help';
+  assert.equal(readContextFooter([footer, '  Auto (High) · Opus', '  ~/repo · main', '  MCP: 2 servers']), 42, 'status lines under the footer');
+  let held = holdContextFooter(undefined, [footer], 0);
+  held = holdContextFooter(held, ['  Select a model'], 59_000);
+  assert.equal(held.percent, 42, 'a menu covering the footer keeps the reading');
+  held = holdContextFooter(held, ['  Select a model'], 60_000);
+  assert.equal(held.percent, undefined, 'a footer gone for a minute leaves no reading');
+  assert.equal(holdContextFooter(held, ['  Select a model'], 61_000).percent, undefined);
+  assert.equal(holdContextFooter(held, [footer.replace('42', '43')], 62_000).percent, 43);
+});
+
+test('the context meter shows tokens, room before the long-context zone and before full, and tones past each', () => {
+  const tokens = (used: number) => contextMeter({ context: { used, limit: 200_000 } }, 50);
+  assert.deepEqual(tokens(84_200), {
+    unit: 'tokens',
+    percent: 42,
+    text: '84.2k / 200k',
+    brief: '84.2k',
+    label: 'Context 84.2k of 200k tokens',
+    detail: '84.2k of 200k tokens (42%)',
+    room: '15.8k until the long-context zone',
+    tone: 'calm',
+    past: false,
+  });
+  assert.deepEqual([tokens(100_000)?.room, tokens(100_000)?.tone], ['Past the long-context zone · 100k until full', 'zone']);
+  assert.deepEqual([tokens(188_000)?.room, tokens(188_000)?.tone], ['Past the long-context zone · 12k until full', 'full']);
+  assert.deepEqual([tokens(250_000)?.percent, tokens(250_000)?.room], [100, 'Past the long-context zone · 0 until full']);
+  const off = contextMeter({ context: { used: 150_000, limit: 200_000 } }, 0);
+  assert.deepEqual([off?.tone, off?.past, off?.room], ['calm', false, '50k until full']);
+  assert.equal(contextMeter({ context: { used: 180_000, limit: 200_000 } }, 0)?.tone, 'full');
+  assert.deepEqual(contextMeter({ contextPercent: 42 }, 50), { unit: 'percent', percent: 42, text: '42%', brief: '42%', label: 'Context 42% used', detail: '42% used', room: '8% until the long-context zone', tone: 'calm', past: false });
+  assert.deepEqual([contextMeter({ contextPercent: 80 }, 75)?.room, contextMeter({ contextPercent: 80 }, 75)?.tone], ['Past the long-context zone · 20% until full', 'zone']);
+  assert.equal(contextMeter({ context: { used: 1, limit: 1 }, contextPercent: 3 }, 50)?.percent, 100, 'token counts win over a footer percent');
+  for (const percent of [undefined, -1, 101, 4.5]) assert.equal(contextMeter({ contextPercent: percent }, 50), undefined);
+});
+
 test('cloud watches fence stale reads by session and publish overlay changes without page changes', async (t) => {
   const tracker = new ThreadLiveTracker();
   const sent: ThreadLivePushMsg[] = [];
@@ -153,7 +258,7 @@ test('cloud watches fence stale reads by session and publish overlay changes wit
   await seen.promise;
   const first = liveFrom(sent[0], 'w', 'current', undefined);
   assert.ok(first);
-  assert.equal(contextLabel(first.context), 'Context: ~20125 / 872000 tokens');
+  assert.equal(contextLabel(first.context), 'Context: ~20.1k / 872k tokens');
   seen = Promise.withResolvers<void>();
   retry = 'Retry 2 · Rate limited';
   hub.notifyWorker('w');

@@ -6,6 +6,15 @@ export function lines(id: string) {
   const s = store.screens.get(id);
   return s && Array.from({ length: s.rows }, (_, i) => (s.lines[i] ?? []).map((r) => r[0]).join(''));
 }
+/** The screen's last `count` non-blank rows as text, bottom-most last. */
+export function tailRows(s: ScreenState, count: number): string[] {
+  const rows: string[] = [];
+  for (let y = s.rows - 1; y >= 0 && rows.length < count; y--) {
+    const text = (s.lines[y] ?? []).map((r) => r[0]).join('');
+    if (text.trim()) rows.unshift(text);
+  }
+  return rows;
+}
 const previews = new WeakMap<HTMLElement, { screen: ScreenState; version: number; max: number }>();
 export function renderPreview(into: HTMLElement, id: string, max: number) {
   const s = store.screens.get(id);

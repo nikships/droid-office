@@ -120,7 +120,7 @@ export class ThreadLiveTracker {
       status: inputs.rewind ? 'idle' : liveStatus(working, !!waitingFor),
       working,
       ...(label ? { label } : {}),
-      ...(busy && inputs.context ? { context: inputs.context } : {}),
+      ...(inputs.context ? { context: inputs.context } : {}),
       ...(busy && screen?.contextPercent !== undefined ? { contextPercent: screen.contextPercent } : {}),
       ...(inputs.rewind ? { rewind: inputs.rewind } : {}),
       ...(busy && inputs.workingSince ? { turnStartedAt: inputs.workingSince } : {}),

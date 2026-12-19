@@ -50,6 +50,8 @@ export type Pane = {
   mode(): PaneMode;
   update(state: PaneState): void;
   paintQuestion(review?: boolean): void;
+  /** Repaints the header's context meter for a new screen frame; a covered pane waits for its next update, which always paints. */
+  paintContext(): void;
   /** Opens the answer sheet for the worker's question, when the pane can answer it. */
   answerQuestion(): boolean;
   paintPreview(): void;

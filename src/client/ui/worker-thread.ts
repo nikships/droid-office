@@ -165,13 +165,22 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   });
   const offFactory = store.on('factory', () => void (composer.paintSlash(), updateControls()));
   document.addEventListener('visibilitychange', sync.onVisibility);
-  const offViewPrefs = (opts.sharedView ? sharedThreadView.on : onThreadViewPrefs)(() => {
+  const repaintView = () => {
     if (disposed) return;
     if (opts.sharedView) transcript.clearToggles();
     applyViewPrefs();
     if (received) transcript.paintEntries(false);
     transcript.paintLive();
-  });
+  };
+  let seenPrefs = threadViewPrefs();
+  const offViewPrefs = opts.sharedView
+    ? sharedThreadView.on(repaintView)
+    : onThreadViewPrefs((next) => {
+        const before = seenPrefs;
+        seenPrefs = next;
+        // The context settings belong to the pane header, which repaints the live line when what it shows changes.
+        if ((Object.keys(next) as (keyof ThreadViewPrefs)[]).some((key) => key !== 'contextMeter' && key !== 'contextZone' && next[key] !== before[key])) repaintView();
+      });
   return {
     element,
     entries: () => history.entries,
@@ -192,6 +201,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       else sync.read(undefined, received && sync.hasPushed() ? RECONCILE_INTERVAL_MS : 1000);
     },
     dropZone: (zone, mark) => composer.dropZone(zone, mark),
+    paintLive: () => void (!disposed && transcript.paintLive()),
     activate(on) {
       if (active === on) return;
       if (!on) transcript.onDeactivate();
