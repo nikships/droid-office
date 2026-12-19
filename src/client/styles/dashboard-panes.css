@@ -50,7 +50,7 @@
 .dash-context-card { position: absolute; top: calc(100% + 6px); right: var(--space-2); z-index: 30; display: none; flex-direction: column; gap: var(--space-1); width: min(240px, calc(100cqw - var(--space-4))); padding: var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); box-shadow: var(--shadow-pop); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); color: var(--text-secondary); white-space: normal; pointer-events: none; }
 .dash-context:hover .dash-context-card, .dash-context-meter:focus-visible + .dash-context-card { display: flex; }
 .dash-context-card > b { font: 500 var(--text-label)/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .1em; color: var(--text-tertiary); }
-.dash-context-detail { color: var(--text); font-variant-numeric: tabular-nums; } .dash-context-room { font-variant-numeric: tabular-nums; } .dash-context-note, .dash-context-model { color: var(--text-tertiary); }
+.dash-context-detail { color: var(--text); font-variant-numeric: tabular-nums; } .dash-context-room { font-variant-numeric: tabular-nums; } .dash-context-note, .dash-context-window, .dash-context-model { color: var(--text-tertiary); }
 .dash-context-bar { position: relative; height: 4px; margin: var(--space-1) 0; border-radius: 999px; background: var(--border); }
 .dash-context-fill { position: absolute; inset: 0 auto 0 0; width: var(--used, 0%); border-radius: inherit; background: var(--text-secondary); transition: width .4s var(--ease); }
 .dash-context[data-tone=zone] .dash-context-fill { background: var(--warning); } .dash-context[data-tone=full] .dash-context-fill { background: var(--danger); }

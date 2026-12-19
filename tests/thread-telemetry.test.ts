@@ -203,7 +203,7 @@ test('a local footer reading holds through a covered footer for a minute, then d
   assert.equal(holdContextFooter(held, [footer.replace('42', '43')], 62_000).percent, 43);
 });
 
-test('the context meter shows tokens, room before the long-context zone and before full, and tones past each', () => {
+test('the context meter shows tokens, room before the long-context zone and before full or compaction, and tones past each', () => {
   const tokens = (used: number) => contextMeter({ context: { used, limit: 200_000 } }, 50);
   assert.deepEqual(tokens(84_200), {
     unit: 'tokens',
@@ -224,23 +224,34 @@ test('the context meter shows tokens, room before the long-context zone and befo
   assert.equal(contextMeter({ context: { used: 180_000, limit: 200_000 } }, 0)?.tone, 'full');
   assert.deepEqual(contextMeter({ contextPercent: 42 }, 50), { unit: 'percent', percent: 42, text: '42%', brief: '42%', label: 'Context 42% used', detail: '42% used', room: '8% until the long-context zone', tone: 'calm', past: false });
   assert.deepEqual([contextMeter({ contextPercent: 80 }, 75)?.room, contextMeter({ contextPercent: 80 }, 75)?.tone], ['Past the long-context zone · 20% until full', 'zone']);
-  assert.equal(contextMeter({ context: { used: 1, limit: 1 }, contextPercent: 3 }, 50)?.percent, 100, 'token counts win over a footer percent');
   for (const percent of [undefined, -1, 101, 4.5]) assert.equal(contextMeter({ contextPercent: percent }, 50), undefined);
-  assert.deepEqual(contextMeter({ context: { used: 107_000 }, contextPercent: 42 }, 40), {
+  const local = (used: number) => contextMeter({ context: { used, limit: 250_000, compacts: true, window: 872_000 } }, 50);
+  assert.deepEqual(local(170_000), {
     unit: 'tokens',
-    percent: 42,
-    text: '107k · 42%',
-    brief: '107k',
-    label: 'Context 107k tokens, 42% used',
-    detail: '107k tokens (42% used)',
-    room: 'Past the long-context zone · 58% until full',
+    percent: 68,
+    text: '170k / 250k',
+    brief: '170k',
+    label: 'Context 170k of 250k tokens',
+    detail: '170k of 250k tokens (68%)',
+    room: 'Past the long-context zone · 80k until Droid compacts',
+    window: 'Model window 872k',
     tone: 'zone',
     past: true,
   });
+  assert.deepEqual([local(111_000)?.room, local(111_000)?.tone], ['14k until the long-context zone', 'calm']);
+  assert.equal(contextMeter({ context: { used: 111_000, limit: 250_000, compacts: true } }, 0)?.room, '139k until Droid compacts', 'a local limit is where Droid compacts');
+  assert.equal(contextMeter({ context: { used: 111_000, limit: 250_000, compacts: true } }, 0)?.window, undefined, 'no window line unless the model declares a different one');
+  const checked = (contextPercent: number) => contextMeter({ context: { used: 111_000, limit: 250_000, compacts: true }, contextPercent }, 50);
+  assert.equal(checked(47)?.text, '111k / 250k', 'a share within 3 points of Droid’s footer stands');
   assert.deepEqual(
-    contextMeter({ context: { used: 107_000 } }, 40),
-    { unit: 'tokens', text: '107k', brief: '107k', label: 'Context 107k tokens', detail: '107k tokens', room: 'Droid doesn’t say how large this model’s context is.', tone: 'calm', past: false },
-    'a token count without a window has no share, so no zone or full tone',
+    [checked(60)?.text, checked(60)?.percent, checked(60)?.label, checked(60)?.room, checked(60)?.tone],
+    ['111k · 60%', 60, 'Context 111k tokens, 60% used', 'Past the long-context zone · 40% until full', 'zone'],
+    'a share that disagrees with Droid’s own footer yields to it, keeping the tokens',
+  );
+  assert.deepEqual(
+    contextMeter({ context: { used: 111_000 } }, 50),
+    { unit: 'tokens', text: '111k', brief: '111k', label: 'Context 111k tokens', detail: '111k tokens', room: 'Droid doesn’t compact this session at a set size, and its model declares no window.', tone: 'calm', past: false },
+    'a session with no limit shows its tokens alone, with no share, zone or full tone',
   );
 });
 

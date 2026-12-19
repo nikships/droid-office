@@ -83,7 +83,9 @@ test('a pane header reads the context footer above status lines, repaints for a 
     'the Thread keeps its context line whenever the header has no reading to show',
   );
 });
-test('the meter is quiet text below the zone, rings from it, draws a bottom hairline only with a share, and hides with its setting', { skip: !browser.installed && `Chromium is not installed in ${browser.path}` }, async (t) => {
+test('the meter is quiet text below the zone, rings from it, draws a bottom hairline, names a differing model window, and hides with its setting', {
+  skip: !browser.installed && `Chromium is not installed in ${browser.path}`,
+}, async (t) => {
   t.after(closeBrowser);
   const ctx = await newIsolatedContext(await launchBrowser());
   const page = await ctx.newPage();
@@ -125,7 +127,7 @@ test('the meter is quiet text below the zone, rings from it, draws a bottom hair
             meter: shown(meter) ? pane.el.querySelector('.dash-context-meter').innerText.trim() : undefined,
             tone: meter.dataset.tone,
             ring: shown(meter) && shown(pane.el.querySelector('.dash-context-ring')),
-            role: pane.el.querySelector('.dash-context-meter').getAttribute('role'),
+            window: pane.el.querySelector('.dash-context-window').hidden ? undefined : pane.el.querySelector('.dash-context-window').textContent,
             line: shown(line) ? Math.round((line.firstElementChild.getBoundingClientRect().width / line.getBoundingClientRect().width) * 100) : undefined,
             notch: shown(line) && shown(line.lastElementChild),
             inset: shown(line) ? [line.getBoundingClientRect().bottom === pane.el.getBoundingClientRect().bottom - 1, line.getBoundingClientRect().left > pane.el.getBoundingClientRect().left + 4] : undefined,
@@ -135,15 +137,15 @@ test('the meter is quiet text below the zone, rings from it, draws a bottom hair
     },
   }).outputFiles[0].text;
   await page.addScriptTag({ content: bundle });
-  type Read = { meter?: string; tone?: string; ring: boolean; role: string | null; line?: number; notch: boolean; inset?: boolean[] };
+  type Read = { meter?: string; tone?: string; ring: boolean; window?: string; line?: number; notch: boolean; inset?: boolean[] };
   type Win = { mount(cases: unknown[]): void; read(): Read[]; prefs(p: unknown): void };
   await page.evaluate(() => (window as unknown as Win).prefs({ contextMeter: true, contextZone: 50 }));
   await page.evaluate(() =>
     (window as unknown as Win).mount([
       { width: 820, percent: 12 },
       { width: 820, context: { used: 107_000, limit: 200_000 } },
-      { width: 820, context: { used: 107_000 } },
-      { width: 820, context: { used: 107_000 }, percent: 93 },
+      { width: 820, context: { used: 111_000, limit: 250_000, compacts: true, window: 872_000 } },
+      { width: 820, context: { used: 240_000, limit: 250_000, compacts: true }, percent: 95 },
       { width: 320, percent: 12 },
       { width: 320, percent: 66 },
     ]),
@@ -151,12 +153,12 @@ test('the meter is quiet text below the zone, rings from it, draws a bottom hair
   await page.waitForTimeout(100);
   const read = await page.evaluate(() => (window as unknown as Win).read());
   assert.deepEqual(read, [
-    { meter: '12%', tone: 'calm', ring: false, role: 'meter', line: 12, notch: true, inset: [true, true] },
-    { meter: '107k / 200k', tone: 'zone', ring: true, role: 'meter', line: 54, notch: true, inset: [true, true] },
-    { meter: '107k', tone: 'calm', ring: false, role: 'img', line: undefined, notch: false, inset: undefined },
-    { meter: '107k · 93%', tone: 'full', ring: true, role: 'meter', line: 93, notch: true, inset: [true, true] },
-    { meter: undefined, tone: 'calm', ring: false, role: 'meter', line: 12, notch: true, inset: [true, true] },
-    { meter: '66%', tone: 'zone', ring: false, role: 'meter', line: 66, notch: true, inset: [true, true] },
+    { meter: '12%', tone: 'calm', ring: false, window: undefined, line: 12, notch: true, inset: [true, true] },
+    { meter: '107k / 200k', tone: 'zone', ring: true, window: undefined, line: 54, notch: true, inset: [true, true] },
+    { meter: '111k / 250k', tone: 'calm', ring: false, window: 'Model window 872k', line: 44, notch: true, inset: [true, true] },
+    { meter: '240k / 250k', tone: 'full', ring: true, window: undefined, line: 96, notch: true, inset: [true, true] },
+    { meter: undefined, tone: 'calm', ring: false, window: undefined, line: 12, notch: true, inset: [true, true] },
+    { meter: '66%', tone: 'zone', ring: false, window: undefined, line: 66, notch: true, inset: [true, true] },
   ]);
   await page.evaluate(() => (window as unknown as Win).prefs({ contextZone: 0 }));
   assert.deepEqual(

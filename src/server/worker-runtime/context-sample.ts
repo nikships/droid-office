@@ -1,14 +1,17 @@
 import type { ContextUsage } from '../../shared/thread-live.js';
 import type { Worker } from './state.js';
 const CONTEXT_SAMPLE_MS = 2000;
+/** How long after a turn ends reading continues, for a last call Droid flushes after its status settles. */
+const CONTEXT_SETTLE_MS = 6000;
 type Sampled = Pick<Worker, 'info' | 'transcript' | 'contextSample'>;
 export type ContextSampling<W extends Sampled = Sampled> = {
-  read(sessionId: string, transcript: string | undefined): Promise<ContextUsage | undefined>;
+  read(sessionId: string, w: W): Promise<ContextUsage | undefined>;
   /** Whether the worker is still the office's own, so a late read lands nowhere else. */
   current(w: W): boolean;
   changed(w: W): void;
 };
-/** Reads a local session's context from Droid's settings file: every few seconds while a turn runs, once after it ends, and afresh for each session (a compaction starts one). */
+const sameReading = (a: ContextUsage, b: ContextUsage | undefined) => !!b && a.used === b.used && a.limit === b.limit && a.compacts === b.compacts && a.window === b.window;
+/** Reads a local session's context from Droid's settings file every few seconds while a turn runs, and for a few seconds after it ends or a session starts, until the reading lands; never while idle beyond that. A missing, half-written or call-less file keeps the last reading: only a new session clears it. */
 export function sampleContext<W extends Sampled>(w: W, now: number, io: ContextSampling<W>): void {
   const { info } = w;
   const sessionId = info.sessionId;
@@ -16,16 +19,19 @@ export function sampleContext<W extends Sampled>(w: W, now: number, io: ContextS
   const busy = info.status === 'working' || info.status === 'needs_input';
   let sample = w.contextSample;
   if (sample?.sessionId !== sessionId) {
-    sample = w.contextSample = { sessionId, at: -Infinity, reading: false, owed: true };
+    sample = w.contextSample = { sessionId, at: -Infinity, reading: false, busy, settleUntil: now + CONTEXT_SETTLE_MS };
     if (info.context) void (delete info.context, io.changed(w));
   }
-  if (busy) sample.owed = true;
-  if (sample.reading || !sample.owed || now - sample.at < CONTEXT_SAMPLE_MS) return;
-  void ((sample.reading = true), (sample.at = now), (sample.owed = busy));
+  if (sample.busy && !busy) sample.settleUntil = now + CONTEXT_SETTLE_MS;
+  sample.busy = busy;
+  if (sample.reading || (!busy && now >= sample.settleUntil) || now - sample.at < CONTEXT_SAMPLE_MS) return;
+  void ((sample.reading = true), (sample.at = now));
   const asked = sample;
-  void io.read(sessionId, w.transcript).then((seen) => {
+  void io.read(sessionId, w).then((seen) => {
     asked.reading = false;
-    if (!io.current(w) || w.contextSample !== asked || (seen?.used === info.context?.used && seen?.limit === info.context?.limit)) return;
-    void (seen ? (info.context = seen) : delete info.context, io.changed(w));
+    if (!seen || !io.current(w) || w.contextSample !== asked || sameReading(seen, info.context)) return;
+    // At rest, the reading that changed is the turn's last: stop until the next turn.
+    if (!asked.busy) asked.settleUntil = 0;
+    void ((info.context = seen), io.changed(w));
   });
 }

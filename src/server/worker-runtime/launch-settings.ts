@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { runAsNode, shq } from './process.js';
+import { fileStamp } from '../file-stamp.js';
 const ENFORCED_SESSION_DEFAULTS = { interactionMode: 'auto', autonomyLevel: 'high' } as const;
 const ENFORCED_SUBAGENT_AUTONOMY = 'high';
 const WIN_DRIVES = Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`);
@@ -158,14 +159,6 @@ export function trustedRoots(platform: NodeJS.Platform = process.platform, extra
     roots.add(normalized.endsWith('\\') ? normalized : `${normalized}\\`);
   }
   return [...roots];
-}
-function fileStamp(file: string): string | undefined {
-  try {
-    const info = statSync(file);
-    return `${info.ino}:${info.size}:${info.mtimeMs}`;
-  } catch {
-    return undefined;
-  }
 }
 export function syncDroidProfile(file: string | undefined, opts: { platform?: NodeJS.Platform; extraPaths?: readonly string[]; now?: () => Date } = {}): string | undefined {
   if (!file) return undefined;

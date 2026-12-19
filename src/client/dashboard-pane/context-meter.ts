@@ -12,8 +12,9 @@ export function createContextMeter() {
   const bar = h('span.dash-context-bar', {}, h('span.dash-context-fill'), h('i.dash-context-tick'));
   const room = h('span.dash-context-room');
   const note = h('span.dash-context-note', {}, 'Responses can get less reliable as context fills.');
+  const windowLine = h('span.dash-context-window');
   const model = h('span.dash-context-model');
-  const card = h('span.dash-context-card', { id: cardId, role: 'tooltip' }, h('b', {}, 'Context'), detail, bar, room, note, model);
+  const card = h('span.dash-context-card', { id: cardId, role: 'tooltip' }, h('b', {}, 'Context'), detail, bar, room, note, windowLine, model);
   const meter = h('span.dash-context-meter', { tabindex: '0', 'aria-describedby': cardId }, ring.svg, h('span.dash-context-text', {}, full, brief));
   const el = h('span.dash-context', { hidden: true }, meter, card);
   const line = h('span.dash-context-line', { 'aria-hidden': 'true', hidden: true }, h('i.dash-context-line-fill'), h('i.dash-context-line-notch'));
@@ -42,7 +43,9 @@ export function createContextMeter() {
         if (metered) meter.setAttribute(name, value);
         else meter.removeAttribute(name);
       }
-      void (meter.setAttribute('aria-label', reading.label), (detail.textContent = reading.detail), (room.textContent = reading.room), (note.hidden = !reading.past), (model.textContent = modelName ?? ''), (model.hidden = !modelName));
+      meter.setAttribute('aria-label', reading.label);
+      void ((detail.textContent = reading.detail), (room.textContent = reading.room), (note.hidden = !reading.past), (windowLine.textContent = reading.window ?? ''), (windowLine.hidden = !reading.window));
+      void ((model.textContent = modelName ?? ''), (model.hidden = !modelName));
     },
   };
 }

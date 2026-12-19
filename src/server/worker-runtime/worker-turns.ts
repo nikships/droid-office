@@ -31,7 +31,7 @@ type WorkerTurnsDependencies = {
 };
 export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
   const contextSampling: ContextSampling<Worker> = {
-    read: (sessionId, transcript) => ctx.droidSessions.context(sessionId, transcript),
+    read: (sessionId, w) => ctx.droidSessions.context(sessionId, w.transcript, ctx.cwd(w.info)),
     current: (w) => ctx.workers.get(w.info.id) === w,
     changed: (w) => ctx.emitUpdate(w),
   };

@@ -24,9 +24,9 @@ export type ThreadLive = {
   rewind?: { entryId: string; since: number };
   side?: ThreadLiveSide;
 };
-/** Tokens in a session's context, and the model's window when known. */
-export type ContextUsage = { used: number; limit?: number };
-export type ThreadContextUsage = Required<ContextUsage>;
+export type ThreadContextUsage = { used: number; limit: number };
+/** Tokens in a session's context and the limit they are measured against: where Droid compacts (`compacts`) for a local session, with the model's own window beside it when that differs; the model window for a cloud one. A local session that doesn't compact at a threshold and declares no window has no limit. */
+export type ContextUsage = { used: number; limit?: number; compacts?: true; window?: number };
 export function threadContextUsage(used: unknown, limit: unknown): ThreadContextUsage | undefined {
   if (typeof used !== 'number' || !Number.isSafeInteger(used) || used < 0 || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) return undefined;
   return { used, limit };
@@ -53,15 +53,17 @@ export function contextLabel(context?: ThreadContextUsage, percent?: number): st
   if (context) return `Context: ~${compactCount(context.used)} / ${compactCount(context.limit)} tokens`;
   return validPercent(percent) ? `Context: ${percent}%` : undefined;
 }
-/** What a meter is drawn from: a token count (with its window when known) and the terminal footer's share. */
+/** What a meter is drawn from: a token count and its limit, and the terminal footer's share, which is Droid's own number. */
 export type ContextReading = { context?: ContextUsage; contextPercent?: number };
 const CONTEXT_FULL_AT = 90;
-/** Long-context zone choices as a share of the model's limit; 0 turns the zone off. */
+/** How far, in points, a computed share may stray from Droid's footer before the footer's share is shown instead. */
+const FOOTER_TOLERANCE = 3;
+/** Long-context zone choices as a share of the limit; 0 turns the zone off. */
 export const CONTEXT_ZONES = [0, 40, 50, 60, 75] as const;
 export type ContextZone = (typeof CONTEXT_ZONES)[number];
 export type ContextMeter = {
   unit: 'tokens' | 'percent';
-  /** Share of the window used, 0–100, for the ring, bars and aria-valuenow; absent when only a token count is known. */
+  /** Share of the limit used, 0–100, for the ring, bars and aria-valuenow; absent when only a token count is known. */
   percent?: number;
   /** Header text: `84.2k / 200k`, `107k · 42%` with the footer's share, `107k` alone, or `42%`. */
   text: string;
@@ -71,25 +73,35 @@ export type ContextMeter = {
   label: string;
   /** Card line: `84.2k of 200k tokens (42%)`, `107k tokens (42% used)`, `107k tokens` or `42% used`. */
   detail: string;
-  /** Room left: before the long-context zone, else before full; or why there is no share. */
+  /** Room left: before the long-context zone, else before the limit (full, or where Droid compacts); or why there is no share. */
   room: string;
+  /** Card line for a model window that differs from the limit: `Model window 872k`. */
+  window?: string;
   tone: 'calm' | 'zone' | 'full';
   /** Whether the reading is past the long-context zone. */
   past: boolean;
 };
-/** The meter for a reading: tokens over their window when known; else tokens with the footer's share, tokens alone, or the share alone. */
+/** The meter for a reading: tokens over their limit; else, or when that share disagrees with Droid's footer, tokens with the footer's share; tokens alone; or the footer's share alone. */
 export function contextMeter({ context, contextPercent }: ContextReading, zone: ContextZone): ContextMeter | undefined {
-  const limit = context?.limit;
-  const share = context && limit ? Math.min(100, (context.used / limit) * 100) : validPercent(contextPercent) ? contextPercent : undefined;
+  const footer = validPercent(contextPercent) ? contextPercent : undefined;
+  const own = context?.limit ? Math.min(100, (context.used / context.limit) * 100) : undefined;
+  const limit = own !== undefined && (footer === undefined || Math.abs(own - footer) <= FOOTER_TOLERANCE) ? context?.limit : undefined;
+  const share = limit ? own : footer;
   if (share === undefined && !context) return undefined;
   const percent = share === undefined ? undefined : Math.round(share);
   const past = share !== undefined && zone > 0 && share >= zone;
   const left = (at: number) => (context && limit ? compactCount(Math.max(0, Math.ceil((limit * at) / 100 - context.used))) : `${Math.max(0, at - (percent ?? 0))}%`);
-  const room = percent === undefined ? 'Droid doesn’t say how large this model’s context is.' : zone > 0 && !past ? `${left(zone)} until the long-context zone` : `${past ? 'Past the long-context zone · ' : ''}${left(100)} until full`;
+  const end = limit && context?.compacts ? 'until Droid compacts' : 'until full';
+  const room =
+    percent === undefined
+      ? 'Droid doesn’t compact this session at a set size, and its model declares no window.'
+      : zone > 0 && !past
+        ? `${left(zone)} until the long-context zone`
+        : `${past ? 'Past the long-context zone · ' : ''}${left(100)} ${end}`;
   const used = context ? compactCount(context.used) : undefined;
   const cap = limit ? compactCount(limit) : undefined;
   const amount = !used ? `${percent}% used` : cap ? `${used} of ${cap} tokens` : `${used} tokens`;
-  // Tokens without a window can still carry the footer's share beside them.
+  // Tokens without a trusted limit can still carry the footer's share beside them.
   const withShare = !!used && !cap && percent !== undefined;
   return {
     unit: used ? 'tokens' : 'percent',
@@ -99,6 +111,7 @@ export function contextMeter({ context, contextPercent }: ContextReading, zone: 
     label: `Context ${amount}${withShare ? `, ${percent}% used` : ''}`,
     detail: cap ? `${amount} (${percent}%)` : withShare ? `${amount} (${percent}% used)` : amount,
     room,
+    ...(context?.window ? { window: `Model window ${compactCount(context.window)}` } : {}),
     tone: share !== undefined && share >= CONTEXT_FULL_AT ? 'full' : past ? 'zone' : 'calm',
     past,
   };

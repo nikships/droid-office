@@ -72,45 +72,90 @@ test('context is the last call’s input, cached and newly cached tokens plus it
   ];
   for (const [raw, used] of cases) assert.equal(lastCallContext(raw), used, JSON.stringify(raw));
 });
-test('reads context beside the hooks’ conversation file, with the window only when the model declares one', async (t) => {
+test('reads context beside the hooks’ conversation file, against the limit Droid compacts the session’s model at', async (t) => {
   const s = sessions();
   t.after(() => rmSync(s.root, { recursive: true, force: true }));
   const transcript = path.join(s.root, '-app', `${ID}.jsonl`);
-  const limits: Record<string, number> = { 'custom:droidproxy:fable-5-2': 872_000 };
-  const reader = new DroidSessionReader(s.root, (model) => limits[model]);
+  const asked: [string | undefined, boolean][] = [];
+  const reader = new DroidSessionReader(
+    s.root,
+    (model, compacting) => (asked.push([model, compacting]), !compacting ? {} : model === 'custom:droidproxy:fable-5-2' ? { limit: 250_000, compacts: true, window: 872_000 } : { limit: 250_000, compacts: true }),
+  );
   s.put('-app', ID, { model: 'custom:droidproxy:opus-5-5', lastCallTokenUsage: { inputTokens: 1506, outputTokens: 1830, cacheReadTokens: 105_692 } });
-  assert.deepEqual(await reader.context(ID, transcript), { used: 109_028 }, 'an unknown window is left out, never guessed');
+  assert.deepEqual(await reader.context(ID, transcript, '/app'), { used: 109_028, limit: 250_000, compacts: true });
   s.put('-app', ID, { model: 'custom:droidproxy:fable-5-2', lastCallTokenUsage: { inputTokens: 20_125 } });
-  assert.deepEqual(await reader.context(ID, transcript), { used: 20_125, limit: 872_000 });
+  assert.deepEqual(await reader.context(ID, transcript, '/app'), { used: 20_125, limit: 250_000, compacts: true, window: 872_000 });
+  s.put('-app', ID, { model: 'custom:droidproxy:fable-5-2', compactionThresholdCheckEnabled: false, lastCallTokenUsage: { inputTokens: 20_125 } });
+  assert.deepEqual(await reader.context(ID, transcript, '/app'), { used: 20_125 }, 'with its threshold check off the session has no compaction limit');
+  assert.deepEqual(
+    asked,
+    [
+      ['custom:droidproxy:opus-5-5', true],
+      ['custom:droidproxy:fable-5-2', true],
+      ['custom:droidproxy:fable-5-2', false],
+    ],
+    'the limit is looked up for the session’s own model',
+  );
   s.put('-app', ID, { model: 'custom:droidproxy:fable-5-2' });
-  assert.equal(await reader.context(ID, transcript), undefined, 'no last call, no reading');
-  assert.equal(await reader.context(ID, undefined), undefined, 'without the hooks’ path it does not search the sessions folder');
+  assert.equal(await reader.context(ID, transcript, '/app'), undefined, 'no last call, no reading');
 });
-test('context sampling reads while a turn runs, once after it ends, and starts over for a new session', async () => {
+test('without a hook path, context searches the sessions folder for a session, retries a miss after 30 seconds, and keeps what it found', async (t) => {
+  const s = sessions();
+  t.after(() => rmSync(s.root, { recursive: true, force: true }));
+  let now = 0;
+  const reader = new DroidSessionReader(
+    s.root,
+    () => ({ limit: 250_000, compacts: true }),
+    () => now,
+  );
+  const OTHER = '99999999-2222-3333-4444-555555555555';
+  assert.equal(await reader.context(OTHER, undefined, '/app'), undefined);
+  s.put('-elsewhere', OTHER, { lastCallTokenUsage: { inputTokens: 5 } });
+  now = 29_000;
+  assert.equal(await reader.context(OTHER, undefined, '/app'), undefined, 'a miss is not searched for again at once');
+  now = 30_000;
+  assert.deepEqual(await reader.context(OTHER, undefined, '/app'), { used: 5, limit: 250_000, compacts: true }, 'a file Droid writes after the first look is found later');
+  s.put('-filed-elsewhere', ID, { lastCallTokenUsage: { inputTokens: 7 } });
+  assert.deepEqual(await reader.context(ID, undefined, '/app'), { used: 7, limit: 250_000, compacts: true });
+  s.put('-filed-elsewhere', ID, { lastCallTokenUsage: { inputTokens: 8 } });
+  assert.equal((await reader.context(ID, undefined, '/app'))?.used, 8, 'the found file is remembered');
+});
+test('context sampling reads while a turn runs and briefly after it ends, keeps its reading through failed reads, and starts over for a new session', async () => {
   const info = { id: 'w', sessionId: 'one', status: 'working' } as WorkerInfo;
   const w: Parameters<typeof sampleContext>[0] = { info, transcript: '/t/one.jsonl' };
   const reads: string[] = [];
-  let next: ContextUsage | undefined = { used: 1000 };
+  let next: ContextUsage | undefined = { used: 1000, limit: 250_000 };
   let changes = 0;
   const tick = async (now: number) => {
     sampleContext(w, now, { read: async (id) => (reads.push(id), next), current: () => true, changed: () => void changes++ });
     await new Promise((resolve) => setImmediate(resolve));
   };
   await tick(0);
-  assert.deepEqual([info.context, changes], [{ used: 1000 }, 1]);
+  assert.deepEqual([info.context, changes], [{ used: 1000, limit: 250_000 }, 1]);
   await tick(1000);
   assert.equal(reads.length, 1, 'no tight poll');
-  next = { used: 2000, limit: 200_000 };
+  next = undefined;
   await tick(2000);
-  assert.deepEqual(info.context, { used: 2000, limit: 200_000 });
+  assert.deepEqual(info.context, { used: 1000, limit: 250_000 }, 'a missing or half-written file keeps the last reading');
   info.status = 'done';
-  next = { used: 2500, limit: 200_000 };
   await tick(4000);
+  next = { used: 2500, limit: 250_000 };
   await tick(6000);
+  assert.equal(info.context?.used, 2500, 'a last call flushed after the turn ends still lands');
+  await tick(8000);
   await tick(60_000);
-  assert.deepEqual([reads.length, info.context?.used], [3, 2500], 'one read after the turn, then none while idle');
+  assert.equal(reads.length, 4, 'once the turn’s last reading lands, nothing more is read at rest');
+  info.status = 'working';
+  await tick(62_000);
+  info.status = 'done';
+  await tick(64_000);
+  await tick(66_000);
+  await tick(68_000);
+  await tick(70_000);
+  await tick(90_000);
+  assert.equal(reads.length, 8, 'with nothing new after a turn, reading stops after a few seconds');
   info.sessionId = 'two';
   next = undefined;
-  await tick(60_500);
-  assert.deepEqual([info.context, reads.at(-1)], [undefined, 'two'], 'a new session (a compaction starts one) drops the old reading at once');
+  await tick(90_500);
+  assert.deepEqual([info.context, reads.at(-1)], [undefined, 'two'], 'a new session drops the old reading at once');
 });

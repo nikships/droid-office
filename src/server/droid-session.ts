@@ -1,32 +1,36 @@
 import { access, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { isAgentEffort, type AgentEffort } from '../shared/protocol.js';
-import { threadContextUsage, type ContextUsage } from '../shared/thread-live.js';
+import { isAgentEffort, isPlainObject, type AgentEffort } from '../shared/protocol.js';
+import type { ContextUsage } from '../shared/thread-live.js';
 import { isValidDroidModel } from './agents.js';
-import { customContextLimit } from './droid-models.js';
+import { droidContextLimit, type DroidContextLimit } from './droid-models.js';
+import { statStamp } from './file-stamp.js';
 export const DROID_SESSIONS_DIR = path.join(homedir(), '.factory', 'sessions');
 export const SESSION_ID = /^[a-zA-Z0-9-]{1,160}$/;
 const MAX_BYTES = 1024 * 1024;
+/** How long a session whose settings file wasn't found waits before the folder is searched again. */
+const SEARCH_AGAIN_MS = 30_000;
 export type DroidSessionModel = { model: string; effort?: AgentEffort };
-type SessionFile = { model?: DroidSessionModel; contextTokens?: number };
+type SessionFile = { model?: DroidSessionModel; contextTokens?: number; noCompaction?: true };
 const tokenCount = (value: unknown) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0);
-/** Tokens in the session's context as of its last model call: that call's input (fresh, cached and newly cached) plus its output, which the next call reads back. */
+/** Tokens in the session's context as of its last model call: that call's input (fresh and cached) plus its output, which the next call reads back. This is the count Droid's own compaction check logs. `cacheCreationTokens` is summed in case a provider reports it; Droid doesn't record it today. */
 export function lastCallContext(raw: unknown): number | undefined {
-  const usage = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).lastCallTokenUsage : undefined;
-  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return undefined;
-  const u = usage as Record<string, unknown>;
+  const u = isPlainObject(raw) ? raw.lastCallTokenUsage : undefined;
+  if (!isPlainObject(u)) return undefined;
   const used = tokenCount(u.inputTokens) + tokenCount(u.cacheReadTokens) + tokenCount(u.cacheCreationTokens) + tokenCount(u.outputTokens);
   return used > 0 ? used : undefined;
 }
 function sessionFile(text: string): SessionFile {
   if (text.length > MAX_BYTES) return {};
-  const raw = JSON.parse(text) as Record<string, unknown> | null;
-  if (!raw || typeof raw !== 'object') return {};
+  const raw: unknown = JSON.parse(text);
+  if (!isPlainObject(raw)) return {};
   const contextTokens = lastCallContext(raw);
   return {
     ...(isValidDroidModel(raw.model) ? { model: { model: raw.model, ...(isAgentEffort(raw.reasoningEffort) ? { effort: raw.reasoningEffort } : {}) } } : {}),
     ...(contextTokens !== undefined ? { contextTokens } : {}),
+    // Droid checks a session against its compaction limit unless the session turns that off.
+    ...(raw.compactionThresholdCheckEnabled === false ? { noCompaction: true as const } : {}),
   };
 }
 export function sessionModel(text: string): DroidSessionModel | undefined {
@@ -38,24 +42,26 @@ const exists = (file: string) =>
     () => false,
   );
 export class DroidSessionReader {
-  private files = new Map<string, string>();
+  /** Where each session's settings file was found, or when a search last missed it. */
+  private files = new Map<string, string | { missedAt: number }>();
   private cache = new Map<string, { stamp: string; value: SessionFile }>();
   constructor(
     private root: string = DROID_SESSIONS_DIR,
-    private contextLimit: (model: string) => number | undefined = customContextLimit,
+    private contextLimit: (model: string | undefined, compacting: boolean) => DroidContextLimit = droidContextLimit,
+    private now: () => number = Date.now,
   ) {}
   async read(sessionId: string, cwd: string, transcript?: string): Promise<DroidSessionModel | undefined> {
     return (await this.file(sessionId, cwd, transcript))?.model;
   }
-  /** The session's context size from its last model call, with the model's window when Droid's settings declare one. Reads only the settings beside the conversation file its hooks named, so a busy worker's sampling never searches the sessions folder. */
-  async context(sessionId: string, transcript: string | undefined): Promise<ContextUsage | undefined> {
+  /** The session's context size from its last model call, against the limit where Droid compacts it. Reads the settings beside the conversation file its hooks named; without one (after a restart or resume) it searches the sessions folder for it, at most every 30 seconds while it is missing, and keeps what it finds. Undefined when the file is missing, mid-write or has no last call. */
+  async context(sessionId: string, transcript: string | undefined, cwd: string): Promise<ContextUsage | undefined> {
+    if (!SESSION_ID.test(sessionId)) return undefined;
     // parse()'s stat reports a missing file, so this path skips the existence check.
-    const file = SESSION_ID.test(sessionId) ? this.confined(sessionId, transcript) : undefined;
+    const known = this.files.get(sessionId);
+    const file = this.confined(sessionId, transcript) ?? (typeof known === 'string' ? known : known && this.now() - known.missedAt < SEARCH_AGAIN_MS ? undefined : await this.find(sessionId, cwd));
     const seen = file ? await this.parse(file) : undefined;
     const used = seen?.contextTokens;
-    if (used === undefined) return undefined;
-    const model = seen?.model?.model;
-    return threadContextUsage(used, model ? this.contextLimit(model) : undefined) ?? { used };
+    return used === undefined || !seen ? undefined : { used, ...this.contextLimit(seen.model?.model, !seen.noCompaction) };
   }
   private async file(sessionId: string, cwd: string, transcript?: string): Promise<SessionFile | undefined> {
     if (!SESSION_ID.test(sessionId)) return undefined;
@@ -64,8 +70,7 @@ export class DroidSessionReader {
   }
   private async parse(file: string): Promise<SessionFile | undefined> {
     try {
-      const st = await stat(file);
-      const stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
+      const stamp = statStamp(await stat(file));
       const hit = this.cache.get(file);
       if (hit?.stamp === stamp) return hit.value;
       const value = sessionFile(await readFile(file, 'utf8'));
@@ -91,7 +96,7 @@ export class DroidSessionReader {
   }
   private async find(sessionId: string, cwd: string): Promise<string | undefined> {
     const known = this.files.get(sessionId);
-    if (known && (await exists(known))) return known;
+    if (typeof known === 'string' && (await exists(known))) return known;
     this.files.delete(sessionId);
     const name = `${sessionId}.settings.json`;
     const guess = path.join(this.root, cwd.replace(/[^a-zA-Z0-9-]/g, '-'), name);
@@ -104,7 +109,11 @@ export class DroidSessionReader {
           break;
         }
       }
-    if (found) this.files.set(sessionId, found);
+    if (this.files.size >= 256) {
+      const oldest = this.files.keys().next().value;
+      if (oldest !== undefined) this.files.delete(oldest);
+    }
+    this.files.set(sessionId, found ?? { missedAt: this.now() });
     return found;
   }
 }

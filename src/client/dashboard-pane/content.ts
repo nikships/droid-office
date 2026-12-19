@@ -342,7 +342,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   return {
     mode: () => mode,
     thread: () => thread,
-    /** The header meter for this pane's worker: a cloud session's Thread reading; for a local Droid, the token count its session settings record (with the model's window when known), else its footer's share from the screen. */
+    /** The header meter for this pane's worker: a cloud session's Thread reading; for a local Droid, the tokens its session settings record against where Droid compacts, checked against its footer's share from the screen, which also stands in when the settings give nothing. */
     contextMeter(w: WorkerInfo, zone: ContextZone): ContextMeter | undefined {
       if (w.kind !== 'agent' || (mode !== 'thread' && mode !== 'terminal')) return undefined;
       if (w.cloud) return threadReading && contextMeter({ context: threadReading.context }, zone);
