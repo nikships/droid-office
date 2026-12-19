@@ -1,4 +1,6 @@
 import { compactCount } from './compact-count.js';
+import type { WorkerInfo } from './protocol.js';
+import { isAsleep } from './status.js';
 import { threadToolName } from './thread-presentation/format.js';
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'awaiting_background_work';
@@ -33,24 +35,20 @@ export function threadContextUsage(used: unknown, limit: unknown): ThreadContext
 }
 const FOOTER = /^\s*\[[^\]]*\bcontext: (\d{1,3})%\]\s+\? for help\b/;
 const validPercent = (n: number | undefined): n is number => n !== undefined && Number.isInteger(n) && n >= 0 && n <= 100;
-/** The context percentage in Droid's footer, the bottom-most match among the given rows. */
-export function readContextFooter(rows: readonly string[]): number | undefined {
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const m = FOOTER.exec(rows[i]);
-    if (m) return validPercent(Number(m[1])) ? Number(m[1]) : undefined;
-  }
-  return undefined;
+/** The context percentage in Droid's footer row, the one under its input box. */
+export function readContextFooter(row: string): number | undefined {
+  const m = FOOTER.exec(row);
+  return m && validPercent(Number(m[1])) ? Number(m[1]) : undefined;
 }
 const FOOTER_HOLD_MS = 60_000;
 export type HeldFooter = { percent?: number; seenAt: number };
-/** The footer reading for a new screen frame: the footer when it shows, else the last one seen within a minute. Menus and side chats cover the footer for a while; a footer that stays gone must not leave a stale reading behind. */
-export function holdContextFooter(held: HeldFooter | undefined, rows: readonly string[], now: number): HeldFooter {
-  const percent = readContextFooter(rows);
+/** The footer reading for a new screen frame: the footer's share when it shows, else the last one seen within a minute. Menus and side chats cover the footer for a while; a footer that stays gone must not leave a stale reading behind. */
+export function holdContextFooter(held: HeldFooter | undefined, percent: number | undefined, now: number): HeldFooter {
   if (percent !== undefined) return { percent, seenAt: now };
   return held && now - held.seenAt < FOOTER_HOLD_MS ? held : { seenAt: held?.seenAt ?? now };
 }
-export function contextLabel(context?: ThreadContextUsage, percent?: number): string | undefined {
-  if (context) return `Context: ~${compactCount(context.used)} / ${compactCount(context.limit)} tokens`;
+export function contextLabel(context?: ContextUsage, percent?: number): string | undefined {
+  if (context) return `Context: ~${compactCount(context.used)}${context.limit ? ` / ${compactCount(context.limit)}` : ''} tokens`;
   return validPercent(percent) ? `Context: ${percent}%` : undefined;
 }
 /** What a meter is drawn from: a token count and its limit, and the terminal footer's share, which is Droid's own number. */
@@ -116,6 +114,14 @@ export function contextMeter({ context, contextPercent }: ContextReading, zone: 
     past,
   };
 }
+type ContextWorker = Pick<WorkerInfo, 'kind' | 'status' | 'context' | 'contextPercent'>;
+/** The meter a pane header shows, or undefined: with **Show context usage** on, while the pane shows the worker's Thread or terminal (`shown`, which includes being connected), a Droid worker's session context against its limit, cross-checked with Droid's footer share. Asleep workers and shells have none. The pane paints it; a Thread beneath leaves context out of its live line while it is set. */
+export function headerContextMeter(w: ContextWorker | undefined, prefs: { contextMeter: boolean; contextZone: ContextZone }, shown: boolean): ContextMeter | undefined {
+  return prefs.contextMeter && shown && w && w.kind !== 'shell' && !isAsleep(w.status) ? contextMeter({ context: w.context, contextPercent: w.contextPercent }, prefs.contextZone) : undefined;
+}
+/** The live line's context: the worker's own reading when it has one, else the live payload's. */
+export const liveContextLabel = (w: Pick<WorkerInfo, 'context' | 'contextPercent'>, live: { context?: ThreadContextUsage; contextPercent?: number }): string | undefined =>
+  w.context || w.contextPercent !== undefined ? contextLabel(w.context, w.contextPercent) : contextLabel(live.context, live.contextPercent);
 export function liveStatus(working: ThreadLiveWorking, waiting = false): ThreadLiveStatus {
   if (waiting || working === 'waiting_for_tool_confirmation') return 'waiting';
   if (working === 'streaming_assistant_message') return 'responding';
@@ -218,7 +224,7 @@ export function readLiveScreen(lines: readonly string[]): LiveScreen {
   let chrome = box;
   const input = INPUT_ROW.test(lines[box + 1] ?? '');
   const bottom = input ? lines.findIndex((line, i) => i > box && /^\s*╰─+╯\s*$/.test(line)) : -1;
-  const contextPercent = bottom < 0 ? undefined : readContextFooter([lines[bottom + 1] ?? '']);
+  const contextPercent = bottom < 0 ? undefined : readContextFooter(lines[bottom + 1] ?? '');
   let model: string | undefined;
   for (let i = box - 1; i >= Math.max(0, box - 2); i--) {
     const line = lines[i];

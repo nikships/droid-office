@@ -146,6 +146,14 @@ internal val themedPhoneWorker: Boolean
         var threadLive by remember(liveState) { mutableStateOf<ThreadLive?>(null) }
         LaunchedEffect(liveState) { connection.threadLives.collect { msg -> val session = connection.data.value.worker(workerId)?.sessionId; if (msg.workerId == workerId && liveState.receive(msg.sessionId, msg.live, session)) threadLive = liveState.live } }
         val currentThreadLive = threadLive?.takeIf { liveState.session == worker.sessionId }
+        // One owner for the reading: with the header's meter on and fed by the office, the Thread's live line leaves context out.
+        val contextZone = store.settings.contextZone
+        // As on the web, a phone that is offline shows no stale reading in the header; the live line's rule then applies.
+        val showContext = store.settings.contextMeter && link.phase == Phase.Connected
+        val contextMeter = remember(worker.context, worker.contextPercent, worker.kind, worker.status, contextZone, showContext) { if (showContext) ContextMeter.ofWorker(worker, contextZone) else null }
+        var contextCard by remember(workerId) { mutableStateOf(false) }
+        // A card left open when the reading goes (a new session, sleep, a dropped link) must not pop back with the next one.
+        LaunchedEffect(contextMeter == null) { if (contextMeter == null) contextCard = false }
         LaunchedEffect(workerId) {
             connection.workerRewounds.collect { msg -> if (msg.workerId != workerId) return@collect
                 rewinding = false
@@ -195,7 +203,7 @@ internal val themedPhoneWorker: Boolean
             tty -> { -> TerminalNavActions(terminalNav) } else -> null
         }
         val inHeader = compactWorkerWindow && viewSwitch != null
-        Header(worker, embedded, link.phase == Phase.Connected, onBack, onSendHome = { if (mission) orchestratorMenu = true else sendingHome = true }, mission = mission, blocked = blocked != null, views = if (inHeader) viewSwitch else null)
+        Header(worker, embedded, link.phase == Phase.Connected, onBack, onSendHome = { if (mission) orchestratorMenu = true else sendingHome = true }, mission = mission, blocked = blocked != null, views = if (inHeader) viewSwitch else null, context = contextMeter, contextZone = contextZone, onContext = { contextCard = true })
         if (threadable && !cloud) Column(Modifier.fillMaxWidth().background(if (themedPhoneWorker) Color.Transparent else Palette.Bg)) {
             Actions(worker, lead = if (inHeader) null else viewSwitch, resumable = !mission, square = true)
             if (mission) TeamStrip(MissionControl.team(orchestrator), onOpen = { followTeamMember?.invoke(it) })
@@ -246,6 +254,7 @@ internal val themedPhoneWorker: Boolean
                         onQuote = { quote = it },
                         onQueuePanel = { queuePanel = it },
                         live = currentThreadLive,
+                        contextInHeader = contextMeter != null,
                         onRewind = if (link.phase == Phase.Connected && !cloud && !worker.isShell && data.threadActions) { entryId, restore, files -> rewinding = true; rewindError = null; if (!connection.send(ClientMsg.rewind(workerId, entryId, restore, files))) { rewinding = false; rewindError = "Couldn't reach the office. Nothing was rewound." } } else null,
                         rewinding = rewinding,
                         rewindError = rewindError,
@@ -328,40 +337,49 @@ internal val themedPhoneWorker: Boolean
         if (sendingHome) SendHomeDialog(worker, onDismiss = { sendingHome = false }, onSent = { sendingHome = false; onBack() })
         if (orchestratorMenu && orchestrator != null) OrchestratorSheet(orchestrator, onDismiss = { orchestratorMenu = false })
         if (factoryLimits) ai.factory.droidoffice.ui.offices.SubscriptionsSheet { factoryLimits = false }
+        if (contextCard && contextMeter != null) ContextCard(contextMeter, contextZone, onDismiss = { contextCard = false })
         if (copying) ThreadCopyDialog(threadEntries, worker.sessionId, onDismiss = { copying = false })
         openedQuestionMenu?.let { menu -> QuestionWorkspaceDialog(worker = worker, menu = menu, onDismiss = { openedQuestionMenu = null }, onRaw = { openedQuestionMenu = null; if (!worker.isCloud) ttyChoice = true }) }
     }
 }
-@Composable private fun Header(w: WorkerInfo, embedded: Boolean, connected: Boolean, onBack: () -> Unit, onSendHome: () -> Unit, mission: Boolean = false, blocked: Boolean = false, views: (@Composable () -> Unit)? = null) {
+@Composable private fun Header(w: WorkerInfo, embedded: Boolean, connected: Boolean, onBack: () -> Unit, onSendHome: () -> Unit, mission: Boolean = false, blocked: Boolean = false, views: (@Composable () -> Unit)? = null, context: ContextMeter? = null, contextZone: Int = 0, onContext: () -> Unit = {}) {
     val now = rememberNow()
     val graph = LocalGraph.current
     val data by graph.connection.data.collectAsStateWithLifecycle()
     val catalogue by graph.connection.catalogue.collectAsStateWithLifecycle()
     val floorName = if (mission || data.floors.size <= 1) null else data.floorOfWorker(w.id)?.name?.ifBlank { null }
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = if (compactWorkerWindow) 2.dp else 6.dp, bottom = if (compactWorkerWindow) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.tagged(Tags.Worker.BACK)) { Icon(if (embedded) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        if (mission) Box(Modifier.padding(end = 8.dp)) { OrchestratorTile(if (w.state == WorkerStatus.NeedsInput) Palette.Danger else OrchestratorTint, small = true, animated = !blocked) } else WorkerDot(parseColor(w.color), w.state, 10.dp)
-        Column(Modifier.weight(1f).padding(start = 2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(w.name.ifBlank { w.id }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).tagged(Tags.Worker.NAME)); if (views != null) Box(Modifier.tagged(Tags.Worker.THREAD_BAR)) { views() } }
-            var modelAt = -1
-            val parts = buildList {
-                if (mission) add("Mission Control")
-                (w.ssh?.where?.let { "☁ $it · SSH" } ?: w.cloud?.where?.let { "☁ $it" })?.let(::add)
-                if (w.isShell) add("Shell") else Workers.modelId(w)?.let { modelAt = size; add(Models.plainName(catalogue.nameOf(it))) }
-                if (!mission) { floorName?.let(::add); add(deskLabel(w.deskId).replaceFirstChar { it.uppercaseChar() }) }
-                Workers.workedMs(w, now).takeIf { it >= 1000 }?.let { add(Workers.duration(it)) }
+    // The header's own width, so a narrow detail pane on a wide screen also gets the brief reading (the web switches below a 460px pane).
+    val density = LocalDensity.current
+    var headerWidth by remember { mutableIntStateOf(0) }
+    val narrow = compactWorkerWindow || with(density) { headerWidth.toDp() } < 460.dp
+    Column(Modifier.fillMaxWidth().onSizeChanged { headerWidth = it.width }) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = if (compactWorkerWindow) 2.dp else 6.dp, bottom = if (compactWorkerWindow) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.tagged(Tags.Worker.BACK)) { Icon(if (embedded) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            if (mission) Box(Modifier.padding(end = 8.dp)) { OrchestratorTile(if (w.state == WorkerStatus.NeedsInput) Palette.Danger else OrchestratorTint, small = true, animated = !blocked) } else WorkerDot(parseColor(w.color), w.state, 10.dp)
+            Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Text(w.name.ifBlank { w.id }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).tagged(Tags.Worker.NAME)); if (views != null) Box(Modifier.tagged(Tags.Worker.THREAD_BAR)) { views() } }
+                var modelAt = -1
+                val parts = buildList {
+                    if (mission) add("Mission Control")
+                    (w.ssh?.where?.let { "☁ $it · SSH" } ?: w.cloud?.where?.let { "☁ $it" })?.let(::add)
+                    if (w.isShell) add("Shell") else Workers.modelId(w)?.let { modelAt = size; add(Models.plainName(catalogue.nameOf(it))) }
+                    if (!mission) { floorName?.let(::add); add(deskLabel(w.deskId).replaceFirstChar { it.uppercaseChar() }) }
+                    Workers.workedMs(w, now).takeIf { it >= 1000 }?.let { add(Workers.duration(it)) }
+                }
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WorkerModelLogo(w, catalogue, modifier = Modifier.padding(top = 1.dp).size(14.dp), behind = Palette.Bg)
+                    val effort = Workers.effort(w)?.takeIf { modelAt >= 0 }
+                    val spoken = parts.toMutableList().apply { if (effort != null) add(modelAt + 1, EffortDial.label(effort)) }.joinToString(" · ")
+                    MetaLine(parts, Modifier.weight(1f).tagged(Tags.Worker.META), spoken, effort?.let { e -> { EffortDialMark(e, Modifier.padding(start = 6.dp)) } }, modelAt.coerceAtLeast(0))
+                }
             }
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WorkerModelLogo(w, catalogue, modifier = Modifier.padding(top = 1.dp).size(14.dp), behind = Palette.Bg)
-                val effort = Workers.effort(w)?.takeIf { modelAt >= 0 }
-                val spoken = parts.toMutableList().apply { if (effort != null) add(modelAt + 1, EffortDial.label(effort)) }.joinToString(" · ")
-                MetaLine(parts, Modifier.weight(1f).tagged(Tags.Worker.META), spoken, effort?.let { e -> { EffortDialMark(e, Modifier.padding(start = 6.dp)) } }, modelAt.coerceAtLeast(0))
-            }
+            if (context != null) ContextReadingChip(context, narrow = narrow, onOpen = onContext)
+            if (connected) StatusIcon(w.state, Modifier.padding(horizontal = 6.dp), acked = w.acked, tag = Tags.Worker.STATUS, blocked = blocked, size = 20.dp)
+            // During a call the dock above hangs up, so the title gets the room back.
+            if (mission && !graph.voice.state.collectAsStateWithLifecycle().value.active) ai.factory.droidoffice.ui.voice.CallIconButton(Tags.Orchestrator.CALL, enabled = connected, small = true)
+            if (mission) IconButton(onClick = onSendHome, modifier = Modifier.tagged(Tags.Orchestrator.MENU)) { Icon(Icons.Default.MoreVert, "Orchestrator settings", tint = Palette.TextSecondary) } else IconButton(onClick = onSendHome, modifier = Modifier.tagged(Tags.Worker.SEND_HOME)) { Icon(OfficeIcons.Door, "Send home", tint = Palette.Danger) }
         }
-        if (connected) StatusIcon(w.state, Modifier.padding(horizontal = 6.dp), acked = w.acked, tag = Tags.Worker.STATUS, blocked = blocked, size = 20.dp)
-        // During a call the dock above hangs up, so the title gets the room back.
-        if (mission && !graph.voice.state.collectAsStateWithLifecycle().value.active) ai.factory.droidoffice.ui.voice.CallIconButton(Tags.Orchestrator.CALL, enabled = connected, small = true)
-        if (mission) IconButton(onClick = onSendHome, modifier = Modifier.tagged(Tags.Orchestrator.MENU)) { Icon(Icons.Default.MoreVert, "Orchestrator settings", tint = Palette.TextSecondary) } else IconButton(onClick = onSendHome, modifier = Modifier.tagged(Tags.Worker.SEND_HOME)) { Icon(OfficeIcons.Door, "Send home", tint = Palette.Danger) }
+        context?.let { m -> m.percent?.let { ContextLine(it, m.tone, contextZone, Modifier.padding(horizontal = 12.dp)) } }
     }
 }
 @Composable private fun Actions(w: WorkerInfo, lead: (@Composable () -> Unit)? = null, resumable: Boolean = true, square: Boolean = lead != null) {

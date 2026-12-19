@@ -57,7 +57,7 @@ export function bindDashboardMessages({ connection, workspace, chat, presenter, 
   void (store.on('whiteboard', () => presenter.onBoardUpdate()), store.on('subagents', () => presenter.onSubagentsChange()));
   store.on('screens', (changedId) => {
     if (document.hidden) return;
-    for (const p of workspace.panes) if (!changedId || p?.workerId() === changedId) void (p?.paintQuestion(), p?.paintContext());
+    for (const p of workspace.panes) if (!changedId || p?.workerId() === changedId) p?.paintQuestion();
     workspace.schedulePreviews(changedId);
   });
 }

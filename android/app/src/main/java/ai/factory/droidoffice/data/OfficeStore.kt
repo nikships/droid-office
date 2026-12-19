@@ -26,6 +26,8 @@ data class AppSettings(
     val recentModels: List<String> = emptyList(),
     val quickKeys: List<String>? = null,
     val groupToolSteps: Boolean = true,
+    val contextMeter: Boolean = true,
+    val contextZone: Int = ContextMeter.DEFAULT_ZONE,
     val artworkId: String? = null,
     val look: AppearanceLook = AppearanceLook(),
 )
@@ -60,6 +62,8 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
                 recentModels = p[RECENT_MODELS]?.split('\n')?.filter { it.isNotBlank() }?.distinct()?.take(4).orEmpty(),
                 quickKeys = QuickKeys.decode(p[QUICK_KEYS]),
                 groupToolSteps = p[GROUP_TOOL_STEPS]?.toBooleanStrictOrNull() ?: true,
+                contextMeter = p[CONTEXT_METER]?.toBooleanStrictOrNull() ?: true,
+                contextZone = p[CONTEXT_ZONE]?.toIntOrNull()?.takeIf { it in ContextMeter.ZONES } ?: ContextMeter.DEFAULT_ZONE,
                 artworkId = p[ArtworkPreference.key],
                 look = AppearancePreference.read(p),
             ),
@@ -111,6 +115,8 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
             p[RECENT_MODELS] = s.recentModels.take(4).joinToString("\n")
             s.quickKeys?.let { p[QUICK_KEYS] = QuickKeys.encode(it) } ?: p.remove(QUICK_KEYS)
             p[GROUP_TOOL_STEPS] = s.groupToolSteps.toString()
+            p[CONTEXT_METER] = s.contextMeter.toString()
+            p[CONTEXT_ZONE] = s.contextZone.toString()
             ArtworkPreference.write(p, s.artworkId)
             AppearancePreference.write(p, s.look)
         }
@@ -128,7 +134,9 @@ class OfficeStore internal constructor(private val store: OfficePreferences, sco
         private const val RECENT_MODELS = "recent_models"
         private const val QUICK_KEYS = "quick_keys"
         private const val GROUP_TOOL_STEPS = "group_tool_steps"
-        internal val booleanKeys = setOf(STAY, NOTIFY_INPUT, NOTIFY_DONE, HAPTICS, GROUP_TOOL_STEPS)
+        private const val CONTEXT_METER = "context_meter"
+        private const val CONTEXT_ZONE = "context_zone"
+        internal val booleanKeys = setOf(STAY, NOTIFY_INPUT, NOTIFY_DONE, HAPTICS, GROUP_TOOL_STEPS, CONTEXT_METER)
         private fun tokenKey(id: String) = "token.$id"
     }
 }

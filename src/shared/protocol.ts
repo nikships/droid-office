@@ -54,8 +54,10 @@ export type WorkerInfo = {
   effort?: AgentEffort;
   activeModel?: string;
   activeEffort?: AgentEffort;
-  /** A local Droid session's context: tokens in its last model call, against where Droid compacts it (or the model window when its threshold check is off), with a differing model window beside it. */
+  /** The session's context: for a local Droid, tokens in its last model call against where Droid compacts it (or the model window when its threshold check is off), with a differing model window beside it; for a Factory session, Droid's estimate against the model's input window. Not persisted. */
   context?: ContextUsage;
+  /** The share of context Droid's footer shows for a local session (0–100), held through a briefly covered footer. Not persisted. */
+  contextPercent?: number;
   deskId: string;
   name: string;
   color: string;

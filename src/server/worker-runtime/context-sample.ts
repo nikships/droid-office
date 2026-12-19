@@ -1,4 +1,4 @@
-import type { ContextUsage } from '../../shared/thread-live.js';
+import { holdContextFooter, type ContextUsage } from '../../shared/thread-live.js';
 import type { Worker } from './state.js';
 const CONTEXT_SAMPLE_MS = 2000;
 /** How long after a turn ends reading continues, for a last call Droid flushes after its status settles. */
@@ -34,4 +34,20 @@ export function sampleContext<W extends Sampled>(w: W, now: number, io: ContextS
     if (!asked.busy) asked.settleUntil = 0;
     void ((info.context = seen), io.changed(w));
   });
+}
+/** Publishes the share Droid's footer shows (`context: N%`, parsed once per screen by `readLiveScreen`) as the worker's `contextPercent`. A footer covered for a moment (a menu, a dialog) keeps its last share for a minute; a new session starts over. Answers whether it changed. */
+export function sampleFooter(w: Pick<Worker, 'info' | 'contextFooter'>, percent: number | undefined, now: number): boolean {
+  const { info } = w;
+  const sessionId = info.sessionId ?? '';
+  const held = holdContextFooter(w.contextFooter?.sessionId === sessionId ? w.contextFooter.held : undefined, percent, now);
+  w.contextFooter = { sessionId, held };
+  if (held.percent === info.contextPercent) return false;
+  if (held.percent === undefined) delete info.contextPercent;
+  else info.contextPercent = held.percent;
+  return true;
+}
+/** Drops the footer share when the worker's terminal stops being read. Answers whether there was one. */
+export function clearFooter(w: Pick<Worker, 'info' | 'contextFooter'>): boolean {
+  w.contextFooter = undefined;
+  return w.info.contextPercent !== undefined && (delete w.info.contextPercent, true);
 }

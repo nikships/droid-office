@@ -8,7 +8,7 @@ data class ThreadLive(
     val context: ContextUsage? = null, val contextPercent: Int? = null,
 ) {
     data class ContextUsage(val used: Long, val limit: Long)
-    fun contextLabel(): String? = context?.let { "Context: ~${it.used} / ${it.limit} tokens" } ?: contextPercent?.let { "Context: $it%" }
+    fun contextLabel(): String? = context?.let { "Context: ~${compactCount(it.used)} / ${compactCount(it.limit)} tokens" } ?: contextPercent?.let { "Context: $it%" }
     enum class Status(val wire: String) {
         Idle("idle"), Pondering("pondering"), Responding("responding"), Waiting("waiting"), Compacting("compacting");
         companion object { fun of(wire: String?) = entries.firstOrNull { it.wire == wire } }

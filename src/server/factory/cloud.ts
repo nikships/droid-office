@@ -137,7 +137,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       notification: (id, n) => this.streamEvent(id, n),
       liveChanged: (id) => {
         const found = this.session(id);
-        if (found) this.opts.onThreadChange?.(found.info.id);
+        if (found) void (this.mirrorContext(id, found), this.opts.onThreadChange?.(found.info.id));
       },
       ask: (id, ask) => this.streamAsk(id, ask),
       waiting: (id) => this.st.asks.has(id) || this.st.wait.has(id),
@@ -211,8 +211,13 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const { info, floor } = found;
     const sessionId = found.info.sessionId;
     const background = info.status === 'working' && floor.cloud.turn(workerId)?.backgroundSince !== undefined;
-    const live = this.stream?.threadLive(sessionId, info.status === 'working');
+    const live = this.stream?.threadLive(sessionId);
     return { sessionId, cloud: true, status: live || background ? info.status : 'idle', workingSince: info.workingSince, ask: info.ask, activeTool: new Map(), background, ...live };
+  }
+  /** Mirrors a session's context sample onto its worker when the live state changes, so a pane header reads it with no Thread watching. */
+  private mirrorContext(sessionId: string, found: { floor: CloudFloor; info: WorkerInfo }) {
+    const context = this.stream?.threadLive(sessionId)?.context;
+    if (!isDeepStrictEqual(context, found.info.context)) found.floor.cloud.update(found.info.id, (i) => void (context ? (i.context = { ...context }) : delete i.context));
   }
   private streamState(id: string, state: unknown, activity?: unknown): void {
     const found = this.session(id);

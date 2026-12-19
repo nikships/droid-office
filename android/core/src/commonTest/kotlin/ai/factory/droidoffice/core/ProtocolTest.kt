@@ -47,13 +47,30 @@ class ProtocolTest {
         fun decode(fields: String) = (Protocol.decode("""{"t":"thread.live","workerId":"w","sessionId":"session","live":{"rev":2,"at":1000,"working":"thinking","status":"pondering",$fields}}""") as ServerMsg.ThreadLiveUpdate).live
         val retry = decode(""""label":"Retry 2 · Rate limited","context":{"used":12345,"limit":200000}""")
         assertEquals("Retry 2 · Rate limited", retry.phase()?.label)
-        assertEquals("Context: ~12345 / 200000 tokens", retry.contextLabel())
+        assertEquals("Context: ~12.3k / 200k tokens", retry.contextLabel())
         assertEquals("Context: 0%", decode(""""contextPercent":0""").contextLabel())
         assertNull(decode(""""contextPercent":101,"context":{"used":12,"limit":0}""").contextLabel())
         assertNull(decode(""""context":{"used":"12","limit":100}""").contextLabel())
         assertNull(decode(""""context":{"used":-1,"limit":100}""").contextLabel())
         assertEquals("Compacting conversation", retry.copy(working = "compacting_conversation").phase()?.label)
         assertEquals("Waiting for your answer", retry.copy(waiting = ThreadLive.Waiting("question")).phase()?.label)
+    }
+    @Test
+    fun workerContextIsOptionalAndPartial() {
+        fun worker(fields: String) = (Protocol.decode("""{"t":"worker.update","worker":{"id":"w"$fields}}""") as ServerMsg.WorkerUpdate).worker
+        val local = worker(""","context":{"used":170000,"limit":250000,"compacts":true,"window":872000},"contextPercent":68""")
+        assertEquals(WorkerContext(used = 170_000, limit = 250_000, compacts = true, window = 872_000), local.context)
+        assertEquals(68, local.contextPercent)
+        val absent = worker("")
+        assertNull(absent.context)
+        assertNull(absent.contextPercent)
+        val partial = worker(""","context":{"used":111000}""")
+        assertEquals(WorkerContext(used = 111_000), partial.context)
+        assertNull(partial.contextPercent)
+        assertEquals("111k", ContextMeter.of(partial.context, partial.contextPercent, 50)?.text)
+        val footerOnly = worker(""","contextPercent":42""")
+        assertNull(footerOnly.context)
+        assertEquals("42%", ContextMeter.of(footerOnly.context, footerOnly.contextPercent, 50)?.text)
     }
     @Test
     fun externalWorkersAreNotLocalTerminals() {

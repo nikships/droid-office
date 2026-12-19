@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveFrom } from '../src/client/ui/thread-live-view.js';
+import { JsonRpcRequestError } from '@factory/droid-sdk';
 import { CloudThreadLive } from '../src/server/factory/cloud-thread-live.js';
 import { ThreadLiveTracker } from '../src/server/thread-live.js';
 import { ThreadWatchHub, type ThreadLivePushMsg } from '../src/server/thread-watch.js';
@@ -45,57 +46,111 @@ test('relay retry reasons never relay provider text, survive unrelated events an
   assert.equal(relay.read().retry, undefined);
 });
 
-test('context is single-flight, event driven, bounded and invalidated before late results can cross prompts or connections', async (t) => {
+test('context samples itself while a turn works: single-flight, event driven, bounded and invalidated before late results can cross prompts or connections', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   let changes = 0;
-  const relay = new CloudThreadLive(Date.now, () => changes++);
-  relay.state('thinking');
   let calls = 0;
-  const sample = async () => {
-    calls++;
-    return stats;
-  };
-  for (let i = 0; i < 50; i++) relay.read(sample);
-  await next();
-  assert.deepEqual(relay.read(sample).context, stats);
+  let gate: Promise<void> | undefined;
+  let open = () => {};
+  const hold = () => (gate = new Promise<void>((resolve) => (open = resolve)));
+  const relay = new CloudThreadLive(
+    Date.now,
+    () => changes++,
+    async () => {
+      calls++;
+      await gate;
+      return stats;
+    },
+  );
   relay.notify({ type: 'tool_result' });
-  for (let i = 0; i < 50; i++) relay.read(sample);
-  assert.equal(calls, 1);
+  assert.equal(calls, 0, 'nothing is sampled until the turn works');
+  relay.state('thinking');
+  for (let i = 0; i < 50; i++) relay.notify({ type: 'tool_result' });
+  await next();
+  assert.deepEqual([relay.read().context, calls, changes], [stats, 1, 1]);
+  relay.notify({ type: 'tool_result' });
+  assert.equal(calls, 1, 'at most one sample per 15 seconds');
   t.mock.timers.tick(15_000);
-  assert.equal(changes, 2);
-  relay.read(sample);
   await next();
-  t.mock.timers.tick(60_000);
-  assert.equal(relay.read(sample).context, undefined);
-  assert.equal(calls, 2);
+  assert.deepEqual([calls, changes], [2, 2]);
+  t.mock.timers.tick(59_000);
+  assert.equal(calls, 2, 'nothing new means no new sample');
+  hold();
+  t.mock.timers.tick(1000);
+  assert.deepEqual([relay.read().context, calls], [stats, 3], 'a minute-old working reading is sampled again and kept until the new one lands');
+  open();
+  await next();
+  t.mock.timers.tick(15_000);
+  hold();
   relay.notify({ type: 'tool_result' });
-  relay.read(sample);
   relay.notify({ type: 'settings_updated' });
+  open();
   await next();
-  assert.equal(relay.read().context, undefined);
+  assert.equal(relay.read().context, undefined, 'a sample from before a model change is dropped');
   t.mock.timers.tick(15_000);
-  relay.read(sample);
+  await next();
+  assert.deepEqual([relay.read().context, calls], [stats, 5], 'and the next one lands');
+  hold();
+  relay.notify({ type: 'tool_result' });
+  t.mock.timers.tick(15_000);
   relay.notify({ type: 'agent_turn_completed' });
+  open();
   await next();
-  assert.deepEqual(relay.read().context, stats, 'a sample in flight as the turn ends is its final reading');
+  assert.deepEqual([relay.read().context, calls], [stats, 6], 'a sample in flight as the turn ends is its final reading');
+  relay.state('thinking');
+  hold();
+  relay.notify({ type: 'tool_result' });
   t.mock.timers.tick(15_000);
-  relay.read(sample);
   const before = changes;
   relay.close();
+  open();
   await next();
   assert.equal(changes, before);
   assert.equal(relay.read().context, undefined);
 });
 
-test('unsupported context and malformed counts are omitted without stopping the live stream', async () => {
-  const relay = new CloudThreadLive(Date.now, () => {});
-  relay.state('thinking');
-  relay.read(async () => {
-    throw new Error('unsupported');
-  });
+test('a daemon without context stats is asked once, a passing failure is retried, a failed refresh drops the reading, and malformed counts are omitted', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  let calls = 0;
+  const unsupported = new CloudThreadLive(
+    Date.now,
+    () => {},
+    async () => {
+      calls++;
+      throw new JsonRpcRequestError('Method not found', { code: -32601, message: 'Method not found: daemon.get_context_stats' }, 'r1');
+    },
+  );
+  t.after(() => unsupported.close());
+  unsupported.state('thinking');
   await next();
-  assert.equal(relay.read().working, 'thinking');
-  assert.equal(relay.read().context, undefined);
+  assert.deepEqual([unsupported.read().working, unsupported.read().context], ['thinking', undefined], 'the live stream goes on');
+  unsupported.notify({ type: 'tool_result' });
+  t.mock.timers.tick(15_000);
+  await next();
+  assert.equal(calls, 1, 'an unsupported method is not asked again');
+  let fail = false;
+  calls = 0;
+  const flaky = new CloudThreadLive(
+    Date.now,
+    () => {},
+    async () => {
+      calls++;
+      if (fail) throw new Error('connection reset');
+      return stats;
+    },
+  );
+  t.after(() => flaky.close());
+  flaky.state('thinking');
+  await next();
+  fail = true;
+  t.mock.timers.tick(60_000);
+  await next();
+  assert.deepEqual([calls, flaky.read().context], [2, undefined], 'a refresh that fails drops the minute-old reading');
+  fail = false;
+  flaky.notify({ type: 'tool_result' });
+  t.mock.timers.tick(15_000);
+  await next();
+  assert.deepEqual([calls, flaky.read().context], [3, stats], 'a passing failure is retried on the next change');
   for (const context of [
     { used: -1, limit: 12 },
     { used: 12, limit: 0 },
@@ -127,15 +182,18 @@ test('PTY context comes from the footer and retry labels omit raw detail, even o
 
 test('a finished cloud turn rests on its final context sample until a model change', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
-  const relay = new CloudThreadLive(Date.now, () => {});
+  let late: ((value: unknown) => void) | undefined;
+  const relay = new CloudThreadLive(
+    Date.now,
+    () => {},
+    () => (late ? new Promise((resolve) => (late = resolve)) : Promise.resolve(stats)),
+  );
   t.after(() => relay.close());
   relay.state('thinking');
-  relay.read(async () => stats);
   await next();
+  late = () => {};
   relay.notify({ type: 'tool_result' });
   t.mock.timers.tick(15_000);
-  let late: (value: unknown) => void = () => {};
-  relay.read(() => new Promise((resolve) => (late = resolve)));
   relay.notify({ type: 'agent_turn_completed', turnId: 'turn' });
   const final = { used: 99_000, limit: 100_000 };
   late(final);
@@ -152,10 +210,13 @@ test('a finished cloud turn rests on its final context sample until a model chan
 
 test('a cloud turn waiting on the owner keeps its context sample', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
-  const relay = new CloudThreadLive(Date.now, () => {});
+  const relay = new CloudThreadLive(
+    Date.now,
+    () => {},
+    async () => stats,
+  );
   t.after(() => relay.close());
   relay.state('thinking');
-  relay.read(async () => stats);
   await next();
   relay.notify({ type: 'droid_working_state_changed', newState: 'waiting_for_tool_confirmation' });
   t.mock.timers.tick(120_000);
@@ -187,20 +248,18 @@ test('counts read compactly for tokens and credits alike', () => {
   ];
   for (const [n, text] of cases) assert.equal(compactCount(n), text, String(n));
   assert.equal(contextLabel(stats), 'Context: ~20.1k / 872k tokens');
-  assert.equal(readContextFooter(['', '[⏱ 11s, context: 42%] ? for help    MCP ✗']), 42);
-  for (const row of ['[⏱ 11s, context: 101%] ? for help', 'context: 42% ? for help', '']) assert.equal(readContextFooter([row]), undefined, row);
+  assert.equal(readContextFooter('[⏱ 11s, context: 42%] ? for help    MCP ✗'), 42);
+  for (const row of ['[⏱ 11s, context: 101%] ? for help', 'context: 42% ? for help', '']) assert.equal(readContextFooter(row), undefined, row);
 });
 
 test('a local footer reading holds through a covered footer for a minute, then drops', () => {
-  const footer = '[⏱ 11s, context: 42%] ? for help';
-  assert.equal(readContextFooter([footer, '  Auto (High) · Opus', '  ~/repo · main', '  MCP: 2 servers']), 42, 'status lines under the footer');
-  let held = holdContextFooter(undefined, [footer], 0);
-  held = holdContextFooter(held, ['  Select a model'], 59_000);
+  let held = holdContextFooter(undefined, 42, 0);
+  held = holdContextFooter(held, undefined, 59_000);
   assert.equal(held.percent, 42, 'a menu covering the footer keeps the reading');
-  held = holdContextFooter(held, ['  Select a model'], 60_000);
+  held = holdContextFooter(held, undefined, 60_000);
   assert.equal(held.percent, undefined, 'a footer gone for a minute leaves no reading');
-  assert.equal(holdContextFooter(held, ['  Select a model'], 61_000).percent, undefined);
-  assert.equal(holdContextFooter(held, [footer.replace('42', '43')], 62_000).percent, 43);
+  assert.equal(holdContextFooter(held, undefined, 61_000).percent, undefined);
+  assert.equal(holdContextFooter(held, 43, 62_000).percent, 43);
 });
 
 test('the context meter shows tokens, room before the long-context zone and before full or compaction, and tones past each', () => {

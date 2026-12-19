@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DroidSessionReader, lastCallContext } from '../src/server/droid-session.js';
-import { sampleContext } from '../src/server/worker-runtime/context-sample.js';
+import { clearFooter, sampleContext, sampleFooter } from '../src/server/worker-runtime/context-sample.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import type { ContextUsage } from '../src/shared/thread-live.js';
 const ID = '11111111-2222-3333-4444-555555555555';
@@ -158,4 +158,17 @@ test('context sampling reads while a turn runs and briefly after it ends, keeps 
   next = undefined;
   await tick(90_500);
   assert.deepEqual([info.context, reads.at(-1)], [undefined, 'two'], 'a new session drops the old reading at once');
+});
+test('the footer share is held while the footer is covered, reset by a new session, and cleared when the terminal stops', () => {
+  const info = { id: 'w', sessionId: 'one', status: 'working' } as WorkerInfo;
+  const w: Parameters<typeof sampleFooter>[0] = { info };
+  assert.deepEqual([sampleFooter(w, 93, 0), info.contextPercent], [true, 93]);
+  assert.equal(sampleFooter(w, 93, 1000), false, 'an unchanged share does not emit');
+  assert.deepEqual([sampleFooter(w, undefined, 30_000), info.contextPercent], [false, 93], 'a covered footer keeps its share for a while');
+  assert.deepEqual([sampleFooter(w, undefined, 61_000), info.contextPercent], [true, undefined], 'and then lets it go');
+  sampleFooter(w, 40, 62_000);
+  info.sessionId = 'two';
+  assert.deepEqual([sampleFooter(w, undefined, 62_500), info.contextPercent], [true, undefined], 'a new session never shows the old one’s share');
+  sampleFooter(w, 12, 63_000);
+  assert.deepEqual([clearFooter(w), info.contextPercent, clearFooter(w)], [true, undefined, false]);
 });

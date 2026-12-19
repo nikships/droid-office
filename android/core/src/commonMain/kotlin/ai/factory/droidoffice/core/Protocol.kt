@@ -31,6 +31,8 @@ enum class Effort(val wire: String, val label: String) {
 @Serializable data class TeamBadge(val id: String = "", val role: String = "", val leadName: String = "")
 @Serializable data class WorkerLimitPause(val tier: String = "standard", val reason: String = "limit_hit", val resetsAt: Long? = null, val restoreModel: String? = null, val autoContinue: Boolean = false)
 @Serializable data class LimitAutoContinueState(val on: Boolean = false, val droidCoreFallback: String = "allow", val resumeOn: String = "either", val by: String? = null, val at: Long? = null)
+/** Tokens in a worker's context and the limit they are measured against: where Droid compacts (`compacts`) for a local session, with the model's own window beside it when that differs; the model window for a cloud one (`ContextUsage` in `src/shared/thread-live.ts`). */
+@Serializable data class WorkerContext(val used: Long? = null, val limit: Long? = null, val compacts: Boolean = false, val window: Long? = null)
 @Serializable data class WorkerInfo(
     val id: String, val kind: String = "agent", val remote: Boolean = false, val model: String? = null,
     val effort: String? = null, val activeModel: String? = null, val activeEffort: String? = null,
@@ -42,7 +44,7 @@ enum class Effort(val wire: String, val label: String) {
     val activity: String? = null, val ask: WorkerAsk? = null, val action: String? = null, val task: WorkerTask? = null,
     val todos: TodoProgress? = null, val lastInputAt: Long? = null, val lead: String? = null, val team: TeamBadge? = null,
     val workedMs: Long? = null, val workingSince: Long? = null, val limitPause: WorkerLimitPause? = null, val cloud: CloudRef? = null, val ssh: SshRef? = null,
-    val lost: JsonObject? = null,
+    val lost: JsonObject? = null, val context: WorkerContext? = null, val contextPercent: Int? = null,
 ) {
     val state: WorkerStatus get() = WorkerStatus.of(status)
     val isShell: Boolean get() = kind == "shell"

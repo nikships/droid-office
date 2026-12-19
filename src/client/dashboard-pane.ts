@@ -10,6 +10,7 @@ import { h } from './ui/dom';
 import { grokBotLogo, icon, orchestratorIcon } from './ui/icons';
 import { modelBadgeLabel, modelBadgeNode } from './ui/models';
 import { onThreadViewPrefs, threadViewPrefs } from './ui/thread-view-prefs';
+import { headerContextMeter } from '../shared/thread-live';
 import { doingLine, workerKind as kind } from './worker-words';
 import { createPaneActions } from './dashboard-pane/actions';
 import { createContextMeter } from './dashboard-pane/context-meter';
@@ -54,9 +55,6 @@ export function createPane(host: PaneHost, index: number): Pane {
   let id = '';
   let disposed = false;
   let headKey = '';
-  let covered = false;
-  // What the Thread last heard from `headerContext`: whether this meter shows the reading its live line would otherwise carry.
-  let toldThread: boolean | undefined;
   const slot = () => index;
   const workerId = () => id;
   const questions = createPaneQuestion(
@@ -82,7 +80,6 @@ export function createPane(host: PaneHost, index: number): Pane {
     paintQuestion: questions.paint,
     closeQuestion: questions.close,
     setFindOpen,
-    headerContext: () => ((toldThread = undefined), (toldThread = paintContext())),
     head,
     el,
     body,
@@ -92,16 +89,13 @@ export function createPane(host: PaneHost, index: number): Pane {
   const paneActions = createPaneActions(host, actions, findBtn, works, owns);
   bindPaneGestures(host, el, badge, pinned, slot, content.mode, () => pane.focusContent());
   function reset(next: string) {
-    void (content.reset(), (id = next), (headKey = ''), (toldThread = undefined), paneActions.reset(), questions.reset(next));
+    void (content.reset(), (id = next), (headKey = ''), paneActions.reset(), questions.reset(next));
   }
-  function paintContext(): boolean {
+  function paintContext() {
     const w = id && id !== WHITEBOARD_PANE_ID ? host.worker(id) : undefined;
-    const { contextMeter, contextZone } = threadViewPrefs();
-    const reading = contextMeter && w && host.live() ? content.contextMeter(w, contextZone) : undefined;
-    context.paint(reading, contextZone, w && modelBadgeLabel(w.activeModel ?? w.model, w.activeEffort ?? w.effort));
-    // The Thread leaves context out of its live line while this meter shows it; tell it when that flips.
-    if (toldThread !== undefined && toldThread !== !!reading) void ((toldThread = !!reading), content.thread()?.paintLive());
-    return !!reading;
+    const prefs = threadViewPrefs();
+    const reading = headerContextMeter(w, prefs, host.live() && content.showsSession());
+    context.paint(reading, prefs.contextZone, w && modelBadgeLabel(w.activeModel ?? w.model, w.activeEffort ?? w.effort));
   }
   const offPrefs = onThreadViewPrefs(paintContext);
   function headLine(w: WorkerInfo) {
@@ -189,7 +183,6 @@ export function createPane(host: PaneHost, index: number): Pane {
     update(s) {
       if (disposed) return;
       const w = s.worker;
-      covered = s.covered;
       void (el.classList.toggle('focused', s.focused), el.classList.toggle('maximized', s.maximized), el.classList.toggle('covered', s.covered), el.classList.toggle('attn', !!w && needsOwnerInput(w)));
       void (el.toggleAttribute('inert', s.covered), (badge.title = `Pane ${index + 1}`));
       const nextId = s.whiteboard ? WHITEBOARD_PANE_ID : (w?.id ?? '');
@@ -198,7 +191,6 @@ export function createPane(host: PaneHost, index: number): Pane {
       void (content.update(s), paintHead(s), paintContext(), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
     },
     paintQuestion: questions.paint,
-    paintContext: () => void (!covered && paintContext()),
     answerQuestion: questions.answer,
     paintPreview: content.paintPreview,
     reattach: content.reattach,

@@ -66,6 +66,7 @@ private const val USER_LINES = 8
     rawTty: Boolean = true,
     onOpenWorker: ((String) -> Unit)? = null,
     live: ThreadLive? = null,
+    contextInHeader: Boolean = false,
     search: Boolean = false,
     onSearch: (Boolean) -> Unit = {},
     onQuote: (String) -> Unit = {},
@@ -353,7 +354,7 @@ private const val USER_LINES = 8
                     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("Newer messages were let go to make room for older ones.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center); QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp)) }
                 }
                 if (phase != null && showPhase) item(key = "live:status") { LiveStatusRow(phase.label, more = phase.more, operation = phase.kind == ThreadLive.PhaseKind.Operation, working = phase.kind == ThreadLive.PhaseKind.Working, since = phaseSince) }
-                if (!blocked) liveNow?.contextLabel()?.let { label ->
+                if (!blocked && !contextInHeader && liveNow != null) liveContextLabel(w, liveNow)?.let { label ->
                     item(key = "live:context") {
                         Text(label, modifier = Modifier.padding(top = 4.dp).tagged(Tags.Worker.THREAD_CONTEXT), color = ThreadPalette.TextSecondary, style = MaterialTheme.typography.bodySmall)
                     }

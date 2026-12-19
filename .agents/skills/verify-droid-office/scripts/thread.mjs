@@ -170,7 +170,7 @@ const snapshot = () =>
     const ask = document.querySelector(pane)?.querySelector('.dash-question-card');
     const phase = flat(stream?.querySelector('.wt-live-phase'));
     const context = flat(stream?.querySelector('.wt-live-context'));
-    const meter = document.querySelector(pane)?.querySelector('.dash-context:not([hidden]) [role=meter]')?.getAttribute('aria-label');
+    const meter = document.querySelector(pane)?.querySelector('.dash-context:not([hidden]) .dash-context-meter')?.getAttribute('aria-label');
     const team = [...root.querySelectorAll('.wt-live-teammate[data-worker]')].filter(shown).map(flat);
     return {
       rows,

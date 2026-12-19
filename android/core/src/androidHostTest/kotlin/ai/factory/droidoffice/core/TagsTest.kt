@@ -24,6 +24,7 @@ class TagsTest {
         assertEquals("hire.model/custom:droidproxy:opus-5-5", Tags.Hire.model("custom:droidproxy:opus-5-5"))
         assertEquals("hire.repo/atlas", Tags.Hire.repo("atlas"))
         assertEquals("worker.choice/2", Tags.Worker.choice(2))
+        assertEquals("settings.context_zone/50", Tags.Offices.contextZone(50))
         assertEquals("send_home.option/all", Tags.SendHome.option("all"))
         assertEquals("worker.thread.entry/u1", Tags.Worker.threadEntry("u1"))
         assertEquals("worker.thread.toggle/t1", Tags.Worker.threadToggle("t1"))

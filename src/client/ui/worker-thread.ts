@@ -1,5 +1,6 @@
 import { ORCHESTRATOR_ID } from '../../shared/mission-control';
 import type { WorkerInfo } from '../../shared/protocol';
+import { headerContextMeter } from '../../shared/thread-live';
 import type { Net } from '../net';
 import { store } from '../state';
 import { activeTeammates } from '../team-thread';
@@ -31,6 +32,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const fallback = cloud ? 'open it in Factory' : opts.noTerminal ? '' : 'open Raw TTY';
   const orFallback = fallback ? `, or ${fallback}` : '';
   let connected = false;
+  // Whether the pane header above shows the worker's context, and the worker's own reading the live line shows otherwise.
+  let headed = false;
+  let ownReading = '';
   let active = false;
   let disposed = false;
   let received = false;
@@ -55,6 +59,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     activeTeam: [],
     worker: () => worker,
     connected: () => connected,
+    headerShows: () => headed,
     active: () => active,
     disposed: () => disposed,
     received: () => received,
@@ -173,14 +178,24 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     transcript.paintLive();
   };
   let seenPrefs = threadViewPrefs();
-  const offViewPrefs = opts.sharedView
-    ? sharedThreadView.on(repaintView)
-    : onThreadViewPrefs((next) => {
-        const before = seenPrefs;
-        seenPrefs = next;
-        // The context settings belong to the pane header, which repaints the live line when what it shows changes.
-        if ((Object.keys(next) as (keyof ThreadViewPrefs)[]).some((key) => key !== 'contextMeter' && key !== 'contextZone' && next[key] !== before[key])) repaintView();
-      });
+  // A shared view takes its rows from the owner, but the pane header's context settings are always this viewer's own.
+  const offShared = opts.sharedView ? sharedThreadView.on(repaintView) : () => {};
+  const refreshHeader = () => {
+    const shows = !!opts.headerMeter && !!headerContextMeter(worker, threadViewPrefs(), connected);
+    const reading = shows ? '' : JSON.stringify([worker.context, worker.contextPercent]);
+    if (shows === headed && reading === ownReading) return;
+    void ((headed = shows), (ownReading = reading));
+    if (!disposed) transcript.paintLive();
+  };
+  const contextKey = (key: keyof ThreadViewPrefs) => key === 'contextMeter' || key === 'contextZone';
+  const offViewPrefs = onThreadViewPrefs((next) => {
+    const before = seenPrefs;
+    seenPrefs = next;
+    const changed = (Object.keys(next) as (keyof ThreadViewPrefs)[]).filter((key) => next[key] !== before[key]);
+    // The context settings only decide whether the live line leaves context to the pane header; the rest are the owner's in a shared view.
+    if (!opts.sharedView && changed.some((key) => !contextKey(key))) repaintView();
+    if (changed.some(contextKey)) refreshHeader();
+  });
   return {
     element,
     entries: () => history.entries,
@@ -192,6 +207,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       worker = next;
       if (workerChanged) composer.syncScope();
       connected = online;
+      refreshHeader();
       if (!online) sync.onDisconnected();
       if (reconnected || sessionChanged || !online) refreshTeam();
       void (sync.syncAttach(), sync.syncWatch());
@@ -201,7 +217,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       else sync.read(undefined, received && sync.hasPushed() ? RECONCILE_INTERVAL_MS : 1000);
     },
     dropZone: (zone, mark) => composer.dropZone(zone, mark),
-    paintLive: () => void (!disposed && transcript.paintLive()),
     activate(on) {
       if (active === on) return;
       if (!on) transcript.onDeactivate();
@@ -213,7 +228,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     dispose() {
       if (disposed) return;
       void ((disposed = true), (active = false), sync.syncTimer(), sync.syncAttach(), sync.syncWatch(), composer.dispose(), transcript.dispose(), overlays.dispose());
-      void (document.removeEventListener('visibilitychange', sync.onVisibility), off(), offFactory(), offViewPrefs(), offWorkers(), offBuilding());
+      void (document.removeEventListener('visibilitychange', sync.onVisibility), off(), offFactory(), offViewPrefs(), offShared(), offWorkers(), offBuilding());
     },
   };
 }

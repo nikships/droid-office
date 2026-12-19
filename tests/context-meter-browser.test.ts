@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildSync } from 'esbuild';
 import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 const browser = browserStatus();
-test('a pane header reads the context footer above status lines, repaints for a worker swapped in while covered, and leaves the Thread its context line when it has no reading', {
+test('a pane header reads the context on worker info for every worker kind, and the Thread leaves its context line to the header only while the header shows one', {
   skip: !browser.installed && `Chromium is not installed in ${browser.path}`,
 }, async (t) => {
   t.after(closeBrowser);
@@ -19,17 +19,12 @@ test('a pane header reads the context footer above status lines, repaints for a 
       contents: `
         import { createPane } from './src/client/dashboard-pane';
         import { store } from './src/client/state';
-        const worker = (id) => ({ id, name: id, color: '#6aa9ff', status: 'working', kind: 'agent', model: 'claude-opus-4', deskId: 'd', acked: true });
-        const footer = (id, percent, below) => {
-          const rows = 24;
-          const text = ['╭' + '─'.repeat(40) + '╮', '│ > ', '╰' + '─'.repeat(40) + '╯', '[⏱ 11s, context: ' + percent + '%] ? for help', ...below];
-          const lines = {};
-          text.forEach((row, i) => (lines[rows - text.length + i] = [[row]]));
-          store.apply({ t: 'screen', workerId: id, cols: 80, rows, lines, full: true });
-        };
-        for (const id of ['a', 'b']) store.apply({ t: 'worker.update', worker: worker(id) });
-        footer('a', 93, ['  Auto (High) · Opus', '  ~/repo · main', '  MCP: 2 servers']);
-        footer('b', 12, []);
+        import { setThreadViewPrefs } from './src/client/ui/thread-view-prefs';
+        const worker = (id, more = {}) => ({ id, name: id, color: '#6aa9ff', status: 'working', kind: 'agent', model: 'claude-opus-4', deskId: 'd', acked: true, ...more });
+        const put = (w) => store.apply({ t: 'worker.update', worker: w });
+        put(worker('a', { contextPercent: 93 }));
+        put(worker('b', { contextPercent: 12 }));
+        put(worker('z', { contextPercent: 30, status: 'offline' }));
         const noop = () => {};
         const listeners = new Set();
         const net = { send: () => Promise.resolve(undefined), onMessage: (fn) => (listeners.add(fn), () => listeners.delete(fn)) };
@@ -37,51 +32,64 @@ test('a pane header reads the context footer above status lines, repaints for a 
         const pane = createPane(host, 0);
         document.body.append(pane.el);
         const show = (id, covered, view = 'terminal') => pane.update({ worker: store.workers.get(id), view, focused: false, maximized: false, canMaximize: false, covered, candidates: [], anyone: true, takeFocus: false });
-        const label = () => (pane.el.querySelector('.dash-context').hidden ? undefined : pane.el.querySelector('[role=meter]').getAttribute('aria-label'));
+        const label = () => (pane.el.querySelector('.dash-context').hidden ? undefined : pane.el.querySelector('.dash-context-meter').getAttribute('aria-label'));
         window.run = () => {
           const seen = [];
           show('a', false);
           seen.push(label());
           show('b', true);
           seen.push(label());
-          footer('b', 40, []);
-          pane.paintContext();
-          seen.push(label());
+          put(worker('b', { contextPercent: 40 }));
           show('b', false);
+          seen.push(label());
+          show('z', false, 'info');
           seen.push(label());
           return seen;
         };
         let rev = 0;
-        const line = () => pane.el.querySelector('.wt-stream')?.textContent.match(/Context: \\d+%/)?.[0];
+        const line = () => pane.el.querySelector('.wt-stream')?.textContent.match(/Context: (?:~\\S+ \\/ \\S+ tokens|\\d+%)/)?.[0];
+        const live = (id, session) => { for (const fn of listeners) fn({ t: 'thread.live', workerId: id, sessionId: session, live: { rev: ++rev, at: Date.now(), status: 'working', working: 'thinking', contextPercent: 42, tools: [] } }); };
         window.thread = () => {
           const seen = [];
-          store.apply({ t: 'worker.update', worker: { ...worker('c'), sessionId: 's' } });
+          setThreadViewPrefs({ contextMeter: true });
+          put(worker('c', { sessionId: 's' }));
           show('c', false, 'thread');
-          const live = () => { for (const fn of listeners) fn({ t: 'thread.live', workerId: 'c', sessionId: 's', live: { rev: ++rev, at: Date.now(), status: 'working', working: 'thinking', contextPercent: 42, tools: [] } }); };
-          live();
+          live('c', 's');
           seen.push([label(), line()]);
-          footer('c', 42, []);
-          pane.paintContext();
+          put(worker('c', { sessionId: 's', contextPercent: 42 }));
+          show('c', false, 'thread');
           seen.push([label(), line()]);
-          store.apply({ t: 'worker.remove', workerId: 'c' });
-          store.apply({ t: 'worker.update', worker: { ...worker('c'), sessionId: 's' } });
-          pane.paintContext();
+          setThreadViewPrefs({ contextMeter: false });
+          seen.push([label(), line()]);
+          put(worker('c', { sessionId: 's', context: { used: 111000, limit: 250000, compacts: true } }));
+          show('c', false, 'thread');
+          seen.push([label(), line()]);
+          setThreadViewPrefs({ contextMeter: true });
           seen.push([label(), line()]);
           return seen;
+        };
+        window.cloud = () => {
+          put(worker('k', { kind: 'cloud', sessionId: 'ks', cloud: { computerId: 'c', computerName: 'mac', providerType: 'byom' }, context: { used: 20125, limit: 872000 } }));
+          show('k', false, 'thread');
+          return label();
         };`,
     },
   }).outputFiles[0].text;
   await page.addScriptTag({ content: bundle });
-  assert.deepEqual(await page.evaluate(() => (window as unknown as { run(): (string | undefined)[] }).run()), ['Context 93% used', 'Context 12% used', 'Context 12% used', 'Context 40% used']);
+  type Win = { run(): (string | undefined)[]; thread(): unknown[]; cloud(): string | undefined };
+  assert.deepEqual(await page.evaluate(() => (window as unknown as Win).run()), ['Context 93% used', 'Context 12% used', 'Context 40% used', undefined], 'a worker swapped in while covered shows its own share; an asleep worker shows none');
   assert.deepEqual(
-    await page.evaluate(() => (window as unknown as { thread(): unknown[] }).thread()),
+    await page.evaluate(() => (window as unknown as Win).thread()),
     [
       [undefined, 'Context: 42%'],
       ['Context 42% used', undefined],
       [undefined, 'Context: 42%'],
+      [undefined, 'Context: ~111k / 250k tokens'],
+      ['Context 111k of 250k tokens', undefined],
     ],
-    'the Thread keeps its context line whenever the header has no reading to show',
+    'the Thread keeps its context line, from the worker’s own reading when it has one, whenever the header has no reading or the setting is off',
   );
+  assert.equal(await page.evaluate(() => (window as unknown as Win).cloud()), 'Context 20.1k of 872k tokens', 'a Factory session’s reading reaches the header from worker info, with no Thread handshake');
 });
 test('the meter is quiet text below the zone, rings from it, draws a bottom hairline, names a differing model window, and hides with its setting', {
   skip: !browser.installed && `Chromium is not installed in ${browser.path}`,
@@ -108,11 +116,8 @@ test('the meter is quiet text below the zone, rings from it, draws a bottom hair
         const host = new Proxy({ live: () => true, floor: () => 'f', busy: () => false, usable: () => true, read: () => '', terminal: () => new Promise(noop), mission: () => undefined, worker: (id) => store.workers.get(id) }, { get: (target, key) => (key in target ? target[key] : noop) });
         const panes = [];
         window.mount = (cases) => cases.map((c, i) => {
-          const w = { id: 'v' + i, name: 'v' + i, color: '#6aa9ff', status: 'working', kind: 'agent', model: 'claude-opus-4', deskId: 'd', acked: true, ...(c.context ? { context: c.context } : {}) };
+          const w = { id: 'v' + i, name: 'v' + i, color: '#6aa9ff', status: 'working', kind: 'agent', model: 'claude-opus-4', deskId: 'd', acked: true, ...(c.context ? { context: c.context } : {}), ...(c.percent !== undefined ? { contextPercent: c.percent } : {}) };
           store.apply({ t: 'worker.update', worker: w });
-          const lines = {};
-          if (c.percent !== undefined) lines[23] = [['[⏱ 11s, context: ' + c.percent + '%] ? for help']];
-          store.apply({ t: 'screen', workerId: w.id, cols: 80, rows: 24, lines, full: true });
           const pane = createPane(host, i);
           pane.el.style.width = c.width + 'px';
           document.body.append(pane.el);

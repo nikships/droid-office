@@ -68,7 +68,9 @@ export function threadRows({ companion }: { companion: boolean }) {
   ]);
   const zoneRow = nest(
     card('Long-context warning at', {
-      desc: desc('A rule of thumb, not a measurement: responses can get less reliable as context fills. The meter marks this share of the model’s window and turns amber past it, then red from 90%.'),
+      desc: desc(
+        'A rule of thumb, not a measurement: responses can get less reliable as context fills. The meter marks this share of the limit (where Droid compacts a local session, or the model’s window) and turns amber past it, then red from 90%.',
+      ),
       control: zone.row,
     }),
   );

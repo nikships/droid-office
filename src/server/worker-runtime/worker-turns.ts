@@ -13,7 +13,7 @@ import { truncate } from './activity.js';
 import type { WorkerEvents } from './contracts.js';
 import { CARRY_ON_PROMPT } from './contracts.js';
 import { LAUNCH_PROMPT_FALLBACK_MS } from './clock-and-banners.js';
-import { sampleContext, type ContextSampling } from './context-sample.js';
+import { clearFooter, sampleContext, sampleFooter, type ContextSampling } from './context-sample.js';
 const TYPED_REFRESH_MS = 15_000;
 const SETUP_OUTPUT_MAX = 3000;
 type WorkerTurnsDependencies = {
@@ -90,12 +90,14 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
       if (w.launchPrompt && !w.settingUp && !w.hiredSession && w.pty && w.term && now - w.launchPrompt.at >= LAUNCH_PROMPT_FALLBACK_MS && droidScreen(w) === 'idle') ctx.delivery.sendLaunchPrompt(w);
       if (info.kind !== 'agent' || !w.pty || !w.term || w.bootBlocked || !info.sessionId || info.status === 'starting') {
         w.screenSeen = undefined;
+        if (clearFooter(w)) ctx.emitUpdate(w);
         continue;
       }
       if (w.stopAt !== undefined && now - w.stopAt >= STOP_GRACE_MS) ctx.hooks.settleStop(w, w.stopAt, now);
       sampleContext(w, now, contextSampling);
-      const rows = screenRows(w.term);
-      const shownModel = readLiveScreen(rows).model;
+      const live = readLiveScreen(screenRows(w.term));
+      if (sampleFooter(w, live.contextPercent, now)) ctx.emitUpdate(w);
+      const shownModel = live.model;
       if (shownModel !== w.screenModel) {
         w.screenModel = shownModel;
         refreshDroidModel(w);
