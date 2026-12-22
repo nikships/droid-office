@@ -1,4 +1,3 @@
-import { ROOF } from '../../shared/rooftop';
 import { fitTabs } from '../../shared/floor-relevance';
 import { buildingCounts, type BuildingWorkerRow } from '../dashboard-building';
 import { buildTriageFloors, filterSwitcherFloors, nextUrgentTarget, rankTriageFloors, unackedDoneBuildingCount, type TriageFloor } from '../dashboard-triage';
@@ -137,8 +136,7 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
     if (!size) return;
     const chips = [...floors.querySelectorAll<HTMLButtonElement>('button.dash-floor-chip')];
     const available = size.deck - size.fixed - size.reserved;
-    const current = store.floor && store.floor !== ROOF ? store.floor : null;
-    const fit = fitTabs({ widths: chips.map((c) => ({ id: c.dataset.floor ?? '', width: size.tabs.get(c.dataset.floor ?? '') ?? 0 })), ranked: latestRanked, current, available, more: size.more });
+    const fit = fitTabs({ widths: chips.map((c) => ({ id: c.dataset.floor ?? '', width: size.tabs.get(c.dataset.floor ?? '') ?? 0 })), ranked: latestRanked, current: store.floor, available, more: size.more });
     const shown = new Set(fit.shown);
     const focused = chips.find((c) => c === document.activeElement);
     for (const c of chips) c.hidden = !shown.has(c.dataset.floor ?? '');
@@ -231,16 +229,15 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
     latestRanked = rankTriageFloors(latestTriageItems, Date.now());
     const activeItem = latestTriageItems.find((item) => item.floor.id === store.floor);
     const prWord = words().pr;
-    const nextGitKey = store.floor === ROOF ? 'roof' : activeItem ? JSON.stringify([activeItem.floor.id, activeItem.floor.name, activeItem.floor.repo, activeItem.branch, activeItem.floor.plain, activeItem.openPrs, prWord]) : '';
+    const nextGitKey = activeItem ? JSON.stringify([activeItem.floor.id, activeItem.floor.name, activeItem.floor.repo, activeItem.branch, activeItem.floor.plain, activeItem.openPrs, prWord]) : '';
     gitPill.hidden = !nextGitKey;
     if (nextGitKey !== gitPillKey) {
       gitPillKey = nextGitKey;
-      const repo = store.floor !== ROOF && activeItem?.floor.repo;
+      const repo = activeItem?.floor.repo;
       if (repo) gitPill.href = repoWebUrl(repo);
       else gitPill.removeAttribute('href');
       gitPill.ariaDisabled = repo ? null : 'true';
-      if (store.floor === ROOF) void ((gitPill.title = 'Rooftop'), gitPill.replaceChildren(icon('branch', 11), h('b.dash-git-name', {}, 'Rooftop')));
-      else if (activeItem) {
+      if (activeItem) {
         const prText = activeItem.openPrs > 0 ? `· ${activeItem.openPrs} ${activeItem.openPrs === 1 ? prWord : `${prWord}s`}` : '';
         gitPill.title = [activeItem.floor.repo ?? activeItem.floor.name, activeItem.branch, activeItem.openPrs > 0 ? `${activeItem.openPrs} open ${prWord}` : ''].filter(Boolean).join(' · ');
         gitPill.replaceChildren(
@@ -255,16 +252,14 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
     const unackedDone = unackedDoneBuildingCount(buildingRows);
     void ((pulse.hidden = false), (pulseNeedsBtn.hidden = counts.needs_input === 0), (pulseNeedsBtn.disabled = !up), (pulseNeedsCount.textContent = `${counts.needs_input} needs you`), (pulseCalm.hidden = counts.needs_input > 0));
     void ((pulseWork.hidden = counts.working === 0), (pulseWork.textContent = `${counts.working} working`), (pulseDone.hidden = unackedDone === 0), (pulseDone.textContent = `${unackedDone} done`));
-    const key = JSON.stringify([
-      store.floor === ROOF,
+    const key = JSON.stringify(
       latestTriageItems.map((item) => [item.floor.id, item.number, item.floor.name, item.floor.repo, item.branch, item.chord, item.triage, item.needsInput, item.unackedDone, item.busy, item.totalWorkers, item.idleState]),
-    ]);
+    );
     const changedList = key !== floorListKey;
     let focused: string | undefined;
     if (changedList) {
       focused = document.activeElement instanceof HTMLElement && floors.contains(document.activeElement) ? document.activeElement.dataset.floor : undefined;
       floors.replaceChildren(
-        ...(store.floor === ROOF ? [h('span.dash-floor-chip.on.dash-floor-roof', {}, 'Rooftop')] : []),
         ...latestTriageItems.map((item) => {
           let waitingSummary = '';
           if (item.needsInput > 0) waitingSummary = `${item.needsInput} needs you`;

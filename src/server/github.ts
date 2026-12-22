@@ -52,14 +52,14 @@ function checkOf(c: any): GhCheck {
 const commentsOf = (raw: any[]): GhComment[] => (raw ?? []).map((c: any) => ({ id: String(c.id), author: c.author?.login ?? 'ghost', body: String(c.body ?? ''), createdAt: c.createdAt ?? c.submittedAt ?? '', url: c.url, state: c.state }));
 export class MergeWatch {
   private open?: Set<number>;
-  private rang = new Set<number>();
-  ring(n: number): boolean {
-    return this.rang.has(n) ? false : (this.rang.add(n), true);
+  private told = new Set<number>();
+  announced(n: number) {
+    this.told.add(n);
   }
   look(pulls: GhPull[]): GhPull[] {
     const open = this.open;
-    const merged = open ? pulls.filter((p) => p.state === 'MERGED' && open.has(p.number) && !this.rang.has(p.number)) : [];
-    for (const p of pulls) if (p.state === 'MERGED') this.rang.delete(p.number);
+    const merged = open ? pulls.filter((p) => p.state === 'MERGED' && open.has(p.number) && !this.told.has(p.number)) : [];
+    for (const p of pulls) if (p.state === 'MERGED') this.told.delete(p.number);
     return (this.open = new Set(pulls.filter((p) => p.state === 'OPEN').map((p) => p.number))), merged;
   }
 }

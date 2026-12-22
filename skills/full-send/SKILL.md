@@ -20,8 +20,8 @@ Only assume this autonomy when the user explicitly says "full send".
 ## Steps
 
 1. **Finish the change:** Create a branch if on the default branch (in Droid
-   Office, honor `.droid-office/floor-branch.json`; stay on your assigned
-   worktree's task branch). Make the smallest change that solves the goal.
+   Office, stay on your assigned worktree's task branch). Make the smallest
+   change that solves the goal.
 2. **Prove it:** Verify every change directly (repro before/after, repo checks,
    or running the app for UI/runtime work). Delete temporary repro tests unless
    they clear the repo's testing bar.
@@ -37,7 +37,7 @@ Only assume this autonomy when the user explicitly says "full send".
    (never `--admin`, never `team_merge` into the base branch). If a merge
    queue or auto-merge is used, wait until GitHub shows the PR as merged.
 7. **Clean up and report:** Stop any still-running `pr-wait`. Return a
-   switched shared floor checkout to the floor branch. Share the PR link,
+   switched shared floor checkout to the default branch. Share the PR link,
    merge commit, proof, and decisions made.
 
 ## Merge gate

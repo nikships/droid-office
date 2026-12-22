@@ -21,20 +21,12 @@ export function $(id: string): HTMLElement {
   return el;
 }
 export type ModalSize = 'sm' | 'lg' | 'xl' | 'full';
-export type Modal = { el: HTMLElement; backdrop: HTMLElement; doing?: string; reading?: boolean; close(): void };
+export type Modal = { el: HTMLElement; backdrop: HTMLElement; close(): void };
 const stack: Modal[] = [];
 const escapeClaims: { owner: HTMLElement; claim: () => boolean }[] = [];
 const listeners = new Set<(open: boolean) => void>();
 export const onModalChange = (fn: (open: boolean) => void) => void listeners.add(fn);
 export const modalOpen = (): boolean => stack.length > 0;
-export const readingNow = (): boolean => stack.some((m) => m.reading);
-export const lightboxOpen = (): boolean => stack.some((m) => m.backdrop.classList.contains('wt-lightbox-backdrop'));
-export const setDoing = (modal: Modal, doing: string | undefined) => void (modal.doing = doing);
-export const openModalList = (): { label: string; doing?: string }[] =>
-  stack.map((m) => {
-    const label = m.el.getAttribute('aria-label') || m.el.querySelector('h2')?.textContent || m.el.className;
-    return m.doing ? { label, doing: m.doing } : { label };
-  });
 export function claimEscape(owner: HTMLElement, claim: () => boolean): () => void {
   const entry = { owner, claim };
   return (
@@ -49,10 +41,7 @@ export function escapeClaimed(modal: HTMLElement): boolean {
   for (let i = escapeClaims.length - 1; i >= 0; i--) if (modal.contains(escapeClaims[i].owner) && escapeClaims[i].claim()) return true;
   return false;
 }
-export function openModal(
-  content: HTMLElement,
-  opts: { escCloses?: boolean | ((e: KeyboardEvent) => boolean); onClose?: () => void; backdropCloses?: boolean; closeButton?: boolean; doing?: string; reading?: boolean; size?: ModalSize } = {},
-): Modal {
+export function openModal(content: HTMLElement, opts: { escCloses?: boolean | ((e: KeyboardEvent) => boolean); onClose?: () => void; backdropCloses?: boolean; closeButton?: boolean; size?: ModalSize } = {}): Modal {
   if (opts.size) content.classList.add(opts.size);
   const backdrop = h('div.backdrop', {}, content);
   document.getElementById('modal-root')!.append(backdrop);
@@ -65,8 +54,6 @@ export function openModal(
   const modal: Modal = {
     el: content,
     backdrop,
-    doing: opts.doing,
-    reading: opts.reading,
     close() {
       if (closed) return;
       void ((closed = true), backdrop.remove(), window.removeEventListener('keydown', onKey, true));
@@ -100,7 +87,6 @@ export function toast(text: string, level: 'info' | 'warn' | 'error' = 'info'): 
   else root.append(el);
   return setTimeout(() => void ((el.style.transition = 'opacity .3s'), (el.style.opacity = '0'), setTimeout(() => el.remove(), 300)), 3500), el;
 }
-export const hintToast = (text: string, level: 'info' | 'warn' | 'error' = 'info'): void => void toast(text, level);
 export function timeAgo(iso: string | number): string {
   const s = Math.max(0, (Date.now() - (typeof iso === 'number' ? iso : Date.parse(iso))) / 1000);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;

@@ -56,11 +56,11 @@ function floorSetup(dir: string, gitFloor = true) {
   mkdirSync(data, { recursive: true });
   const trees = new Worktrees(dir);
   const setup = new FloorSetup('one', { name: 'One', dir, branch: gitFloor ? 'main' : undefined, forge: 'gitlab', agentCmd: 'droid' }, new OfficePrompts(data, () => {}), () => trees.startOf('main'));
-  return { setup, trees, data };
+  return { setup, data };
 }
 test('the warning and automatic choice follow the fresh worker commit, not dirty files, and yield to a committed setup', (t) => {
   const dir = checkout(t, { 'cli/uv.lock': '', 'cli/pyproject.toml': '' });
-  const { setup, trees, data } = floorSetup(dir);
+  const { setup, data } = floorSetup(dir);
   const file = path.join(dir, '.droid-office.json');
   writeFileSync(file, '{"worktree":{"setup":"uncommitted"}}');
   const before = setup.read();
@@ -81,13 +81,11 @@ test('the warning and automatic choice follow the fresh worker commit, not dirty
   git(dir, 'add', '.droid-office.json');
   git(dir, 'commit', '-qm', 'set up other');
   assert.equal(setup.read().resolved.setup, before.suggestion?.setup);
-  trees.saveBranch('other');
+  void (git(dir, 'checkout', '-q', 'main'), git(dir, 'merge', '-q', '--ff-only', 'other'));
   assert.equal(setup.read().resolved.setup, 'uncommitted');
   assert.equal(setup.read().override, undefined);
   assert.equal(setupStep(dir, dir, data)?.setup, 'uncommitted');
-  trees.saveBranch(null);
-  git(dir, 'checkout', '-q', 'main');
-  git(dir, 'rm', '-q', 'cli/uv.lock');
+  git(dir, 'rm', '-q', 'cli/uv.lock', '.droid-office.json');
   git(dir, 'commit', '-qm', 'drop uv');
   assert.equal(setup.read().warning, 'missing');
   assert.equal(setupStep(dir, dir, data), undefined);

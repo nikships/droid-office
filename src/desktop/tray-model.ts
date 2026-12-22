@@ -1,25 +1,22 @@
-import type { WindowMode } from './settings.js';
 export type StatusWaiting = { id: string; name: string; status: 'needs_input' | 'done'; floor: string; floorName: string; task?: string; since: number };
 export type OfficeStatus = { workers: number; working: number; needsInput: number; done: number; phones: number; browsers: number; floors: number; waiting: StatusWaiting[] };
 export type TrayOfficeState = 'starting' | 'running' | 'stopped';
-export type TrayView = { state: TrayOfficeState; status?: OfficeStatus; ownWindows: number; mode: WindowMode; external: boolean; notify: boolean; version: string };
-export type TrayAction = 'open' | 'switch' | 'quickSend' | 'restart' | 'updates' | 'notify' | 'quit' | 'quitStoppingWorkers';
+export type TrayView = { state: TrayOfficeState; status?: OfficeStatus; ownWindows: number; external: boolean; notify: boolean; version: string };
+export type TrayAction = 'open' | 'quickSend' | 'restart' | 'updates' | 'notify' | 'quit' | 'quitStoppingWorkers';
 export type WorkerLink = { worker: string; floor: string; view?: 'thread' };
 export type TrayItem = { type: 'separator' } | { label: string; enabled: boolean; sublabel?: string; action?: TrayAction; checked?: boolean };
-const MODE_NAME: Record<WindowMode, string> = { office: '3D Office', companion: 'Office Companion' };
 const NAME_MAX = 60;
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const plain = (v: unknown, max: number) => (typeof v === 'string' ? clip(v.replace(/\s+/g, ' ').trim(), max) : '');
 const natural = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const switchLabel = (mode: WindowMode) => `Switch to ${MODE_NAME[mode === 'office' ? 'companion' : 'office']}`;
 export const listCut = (status: OfficeStatus) => status.needsInput + status.done > status.waiting.length;
 export const trayTooltip = (v: TrayView) => ['Droid Office', ...statusLines(v)].join('\n');
 export const trayTitle = (v: TrayView) => {
   const n = v.state === 'running' && v.status ? v.status.needsInput + v.status.done : 0;
   return n ? String(n) : '';
 };
-export const shouldNotifyWaiting = (s: { enabled: boolean; supported: boolean; mode: WindowMode; windowOpen: boolean; windowFocused: boolean }) => s.enabled && s.supported && (!s.windowOpen || (s.mode === 'companion' && !s.windowFocused));
+export const shouldNotifyWaiting = (s: { enabled: boolean; supported: boolean; windowFocused: boolean }) => s.enabled && s.supported && !s.windowFocused;
 export const waitingNotice = (w: StatusWaiting, floors: number) => ({
   title: `${w.name} ${w.status === 'needs_input' ? 'needs input' : 'is done'}`,
   body: [w.task, !w.floor ? 'Mission Control' : floors > 1 ? `${w.floorName} floor` : undefined].filter(Boolean).join('\n'),
@@ -70,8 +67,7 @@ export function trayMenu(v: TrayView): TrayItem[] {
   return [
     ...statusLines(v).map((label): TrayItem => ({ label, enabled: false })),
     { type: 'separator' },
-    { label: `Open ${MODE_NAME[v.mode]}`, enabled: v.state !== 'starting', action: 'open' },
-    { label: switchLabel(v.mode), enabled: true, action: 'switch' },
+    { label: 'Open Droid Office', enabled: v.state !== 'starting', action: 'open' },
     { label: 'Quick Send to Orchestrator…', enabled: running, action: 'quickSend' },
     { type: 'separator' },
     { label: v.state === 'stopped' ? 'Start Office' : 'Restart Office', enabled: v.state !== 'starting' && !v.external, action: 'restart' },

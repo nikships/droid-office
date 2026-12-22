@@ -9,7 +9,6 @@ export function statusMark(status: WorkerStatus, acked = true, blocked = false):
   return status === 'idle' ? 'ready' : status === 'needs_input' ? 'needs_you' : status === 'done' ? (acked ? 'done' : 'done_new') : status === 'exited' || status === 'offline' ? 'asleep' : status;
 }
 export const STATUS_MARK_WORD: Record<StatusMark, string> = { working: 'Working', starting: 'Starting', ready: 'Ready', needs_you: 'Needs you', blocked: 'Blocked', done: 'Done', done_new: 'Done · new', asleep: 'Asleep' };
-export const alertDetail = (w: WorkerInfo): string | undefined => (w.status === 'needs_input' ? (w.activity ?? w.task?.summary) : (w.task?.summary ?? w.prompt));
 export const workerActivity = (w: WorkerInfo): string | undefined =>
   w.lost ? 'Worktree missing' : w.cloud?.error ? w.cloud.error : w.status === 'needs_input' || !w.task?.generated ? (w.activity ?? w.task?.summary) : (w.task.summary ?? w.activity);
 export type WorkerPr = { state: 'open' | 'merged'; number: number };

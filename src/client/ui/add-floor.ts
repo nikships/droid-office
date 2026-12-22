@@ -66,8 +66,8 @@ export function resolveFloorTarget(opts: { filter: string; selected: string | nu
   return unadded.length === 1 ? unadded[0].dir : matches.length === 0 ? trimmed : undefined;
 }
 export type AddFloorSectionOptions = { net: Net; submitBtn: HTMLButtonElement; onOpenFloor(floorId: string): void };
-export type AddFloorSection = { el: HTMLElement; input: HTMLInputElement; start(focusInput?: boolean): void; render(): void; dispose(): void };
-export function createAddFloorSection(opts: AddFloorSectionOptions): AddFloorSection {
+export type AddFloorSection = { el: HTMLElement; start(): void; dispose(): void };
+function createAddFloorSection(opts: AddFloorSectionOptions): AddFloorSection {
   const { net, submitBtn, onOpenFloor } = opts;
   let filter = '';
   let selected: string | null = null;
@@ -295,12 +295,10 @@ export function createAddFloorSection(opts: AddFloorSectionOptions): AddFloorSec
   ];
   return {
     el,
-    input,
-    start(focusInput = true) {
+    start() {
       void (needRepos(), render());
-      if (focusInput) setTimeout(() => input.focus(), 30);
+      setTimeout(() => input.focus(), 30);
     },
-    render,
     dispose() {
       void (unclaim(), addedWaiters.delete(onAdded), submitBtn.removeEventListener('click', onSubmitClick));
       for (const off of unsubs) off();
@@ -322,5 +320,5 @@ export function openAddFloor(net: Net, onOpenFloor: (floorId: string) => void): 
     h('footer', {}, h('span.grow', {}, h('span.key', {}, 'Enter'), 'add floor'), cancelBtn, submitBtn),
   );
   const modal = openModal(el, { onClose: () => void ((currentModal = null), section.dispose()) });
-  void ((currentModal = modal), section.start(true));
+  void ((currentModal = modal), section.start());
 }

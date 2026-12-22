@@ -7,7 +7,7 @@ import { CloudThreadLive } from './cloud-thread-live.js';
 export type CloudStreamSource = { computerId: string; sessionId: string };
 type Identity = { publicKey: string; keyId: string };
 export type CloudStreamComputer = { id: string; providerType: string; relayClientUrl: string; computerIdentity?: Identity };
-export type Superseded = { settings: boolean; title: boolean; state: boolean };
+type Superseded = { settings: boolean; title: boolean; state: boolean };
 export type CloudStreamClient = {
   connect(url: string): Promise<void>;
   authenticate(params: { apiKey: string; caller: 'sdk'; metadata: { sdk: { language: 'typescript'; version: string } } }): Promise<unknown>;

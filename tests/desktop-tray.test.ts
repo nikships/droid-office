@@ -6,7 +6,6 @@ import {
   shouldNotifyWaiting,
   type StatusWaiting,
   statusLines,
-  switchLabel,
   listCut,
   type TrayItem,
   trayMenu,
@@ -22,7 +21,7 @@ import { linkStep, parseWorkerLink } from '../src/client/worker-link.ts';
 const ada: StatusWaiting = { id: 'w-ada', name: 'Ada', status: 'needs_input', floor: 'f-web', floorName: 'web-app', task: 'Fix Login Redirect', since: 100 };
 const bob: StatusWaiting = { id: 'w-bob', name: 'Bob', status: 'done', floor: 'f-api', floorName: 'api', since: 50 };
 const status: OfficeStatus = { workers: 4, working: 2, needsInput: 1, done: 1, phones: 1, browsers: 2, floors: 2, waiting: [ada, bob] };
-const base = { ownWindows: 0, mode: 'office' as const, external: false, notify: true, version: '0.1.420' };
+const base = { ownWindows: 0, external: false, notify: true, version: '0.1.420' };
 const running: TrayView = { state: 'running', status, ...base };
 const labels = (v: TrayView) => trayMenu(v).flatMap((i) => ('label' in i ? [i.label] : []));
 const item = (v: TrayView, label: string) => trayMenu(v).find((i): i is Extract<TrayItem, { enabled: boolean }> => 'enabled' in i && i.label === label);
@@ -93,12 +92,11 @@ test('the menu does not list waiting workers or offer the office log', () => {
 });
 test('the menu offers only what the office can do in its state', () => {
   const enabled = (v: TrayView) => Object.fromEntries(trayMenu(v).flatMap((i) => ('action' in i && i.action ? [[i.action, i.enabled]] : [])));
-  const all = { open: true, switch: true, quickSend: true, restart: true, notify: true, updates: true, quit: true, quitStoppingWorkers: true };
+  const all = { open: true, quickSend: true, restart: true, notify: true, updates: true, quit: true, quitStoppingWorkers: true };
   assert.deepEqual(enabled({ ...running, status: { ...status, needsInput: 0, done: 0, waiting: [] } }), all);
   const actions = labels(running);
-  assert.deepEqual(actions.slice(actions.indexOf('Open 3D Office')), [
-    'Open 3D Office',
-    'Switch to Office Companion',
+  assert.deepEqual(actions.slice(actions.indexOf('Open Droid Office')), [
+    'Open Droid Office',
     'Quick Send to Orchestrator…',
     'Restart Office',
     'Notify When Workers Wait on You',
@@ -110,9 +108,6 @@ test('the menu offers only what the office can do in its state', () => {
     { label: '4 workers · 2 working · 1 needs input · 1 done', enabled: false },
     { label: '1 phone · 2 browsers connected', enabled: false },
   ]);
-  const companion: TrayView = { ...running, mode: 'companion' };
-  const opens = labels(companion).indexOf('Open Office Companion');
-  void (assert.deepEqual(labels(companion).slice(opens, opens + 2), ['Open Office Companion', 'Switch to 3D Office']), assert.equal(item(companion, 'Switch to 3D Office')?.action, 'switch'));
   void (assert.equal(item(running, 'Check for Updates…')?.sublabel, 'Version 0.1.420'), assert.equal(item(running, 'Notify When Workers Wait on You')?.checked, true));
   assert.equal(item(running, 'Notify When Workers Wait on You')?.sublabel, 'When the window is closed or unfocused');
   assert.equal(item({ ...running, notify: false }, 'Notify When Workers Wait on You')?.checked, false);
@@ -122,13 +117,9 @@ test('the menu offers only what the office can do in its state', () => {
   assert.deepEqual(enabled({ state: 'starting', ...base }), { ...all, open: false, quickSend: false, restart: false, quitStoppingWorkers: false });
 });
 test('worker wait notifications respect settings, support, and window focus', () => {
-  const closed = { enabled: true, supported: true, windowOpen: false, windowFocused: false };
-  for (const mode of ['office', 'companion'] as const) {
-    const state = { ...closed, mode };
-    void (assert.equal(shouldNotifyWaiting(state), true, `closed ${mode}`), assert.equal(shouldNotifyWaiting({ ...state, enabled: false }), false, `disabled ${mode}`));
-    void (assert.equal(shouldNotifyWaiting({ ...state, supported: false }), false, `unsupported ${mode}`), assert.equal(shouldNotifyWaiting({ ...state, windowOpen: true }), mode === 'companion', `unfocused ${mode}`));
-    assert.equal(shouldNotifyWaiting({ ...state, windowOpen: true, windowFocused: true }), false, `focused ${mode}`);
-  }
+  const state = { enabled: true, supported: true, windowFocused: false };
+  void (assert.equal(shouldNotifyWaiting(state), true, 'closed or unfocused'), assert.equal(shouldNotifyWaiting({ ...state, windowFocused: true }), false, 'focused'));
+  void (assert.equal(shouldNotifyWaiting({ ...state, enabled: false }), false, 'disabled'), assert.equal(shouldNotifyWaiting({ ...state, supported: false }), false, 'unsupported'));
 });
 test('a notification goes out only for a wait that started since the last status', () => {
   const watch = new WaitingWatch();
@@ -167,4 +158,3 @@ test('the Orchestrator waits on you from Mission Control, on no floor', () => {
   void (assert.equal(hash, '#worker=orchestrator'), assert.deepEqual(parseWorkerLink(hash), { worker: 'orchestrator' }));
   assert.equal(linkStep(parseWorkerLink(hash)!, { floor: 'f-web', hasWorker: (id) => id === 'orchestrator', hasFloor: () => true }), 'open', 'every floor opens it');
 });
-test('one switch names the mode it goes to', () => void (assert.equal(switchLabel('office'), 'Switch to Office Companion'), assert.equal(switchLabel('companion'), 'Switch to 3D Office')));

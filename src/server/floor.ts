@@ -7,8 +7,6 @@ import { configOrigin, isCheckout, type FloorDef } from './building.js';
 import { floorIdentity } from './floor-cleanup.js';
 import { excludeFromGit } from './config.js';
 import { isProtectedBaseBranch, readHeadBranch } from './floor-watch.js';
-import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
-import { OfficeShell } from './office-shell.js';
 import { COLORS, NAMES, WorkerManager, enforcedAgentArgs, type HookEnv } from './workers.js';
 import { CloudWorkers } from './cloud-workers.js';
 import type { SharedDropImages } from './drops.js';
@@ -20,8 +18,6 @@ import { floorPipelines, type Pipelines } from './pipelines.js';
 import { stateWord } from '../shared/pipelines.js';
 import { Changes } from './changes.js';
 import { debounce, type ToolRefresh } from './hook-refresh.js';
-import { Decor } from './decor.js';
-import { Docs } from './docs.js';
 import { FloorJira, type JiraOffice } from './jira.js';
 import { FloorChat } from './floor-chat.js';
 import type { ChatOwnerProfile } from '../shared/floor-chat.js';
@@ -136,16 +132,13 @@ export class Floor {
   readonly dir: string;
   readonly plain: boolean;
   readonly project: ProjectInfo;
-  private branchInfo: Pick<FloorInfo, 'baseBranch' | 'selectedBranch'> = {};
+  private branchInfo: Pick<FloorInfo, 'baseBranch'> = {};
   readonly workers: WorkerManager;
   readonly worktreeSetup: FloorSetup;
-  readonly shell: OfficeShell;
   readonly board: Board;
   readonly jira: FloorJira;
   readonly pipelines: Pipelines;
   readonly changes: Changes;
-  readonly decor: Decor;
-  readonly docs: Docs;
   readonly team: Team;
   readonly visits: Visits;
   readonly cloud: CloudWorkers;
@@ -175,7 +168,7 @@ export class Floor {
     if (!this.plain) excludeFromGit(def.dir);
     const forge = forgeOf(def.repo) ?? 'github';
     const words = forgeWords(forge);
-    void ((this.words = words), (this.project = projectInfo(def.dir, def.name, ctx.agentCmd, ctx.agentArgs, forge, this.plain)), (this.docs = new Docs(def.dir)));
+    void ((this.words = words), (this.project = projectInfo(def.dir, def.name, ctx.agentCmd, ctx.agentArgs, forge, this.plain)));
     const onIssues = (state: Board['issues']) => ctx.emit(this, { t: 'gh.issues', state });
     const onPulls = (state: Board['pulls']) => {
       ctx.emit(this, { t: 'gh.pulls', state });
@@ -183,7 +176,7 @@ export class Floor {
       const initialScan = !this.pullsPrimed;
       void ((this.pullsPrimed = true), this.syncWorkerPulls(state.items, initialScan), void this.workers.syncBranches().then(() => this.syncWorkerPulls(state.items, initialScan)));
       void this.workers.settleCheckout().catch(() => undefined);
-      for (const p of this.merges.look(state.items)) void (ctx.toast(this, `🎉 ${words.pr} ${words.ref(p.number)} merged: ${p.title}`), this.merged(p.number));
+      for (const p of this.merges.look(state.items)) ctx.toast(this, `🎉 ${words.pr} ${words.ref(p.number)} merged: ${p.title}`);
       void (this.sendLandedHome(), ctx.pullsChanged(this));
     };
     this.jira = new FloorJira(dataDir, ctx.jira, { state: (state) => ctx.emit(this, { t: 'jira', state }), board: (state) => ctx.emit(this, { t: 'jira.board', state }) });
@@ -196,10 +189,10 @@ export class Floor {
       ctx.hook,
       {
         update: (worker) => void (ctx.emit(this, { t: 'worker.update', worker }), this.team?.onWorker(worker), this.visits?.onWorker(worker), ctx.workerChanged(this, worker), this.sendLandedHome()),
-        remove: (workerId, shot, repos, kind) => {
+        remove: (workerId, repos, kind) => {
           this.changes?.forget(workerId);
           const left = [{ id: workerId, ...(repos ? { repos } : {}), ...(kind ? { kind } : {}) }];
-          void (ctx.emit(this, { t: 'worker.remove', workerId, ...(shot ? { shot } : {}) }, false, left), workerLeft(workerId, ctx.building, this), ctx.workerChanged(this, workerId, left));
+          void (ctx.emit(this, { t: 'worker.remove', workerId }, false, left), workerLeft(workerId, ctx.building, this), ctx.workerChanged(this, workerId, left));
         },
         data: (workerId, data, connectionIds) => ctx.termData(workerId, data, connectionIds),
         resize: (workerId, cols, rows, connectionIds) => ctx.termGeometry?.(workerId, cols, rows, connectionIds),
@@ -211,8 +204,8 @@ export class Floor {
         },
         toast: (text, level, workerId, about) => ctx.toast(this, text, level, workerId, about),
         checkout: (branch) => {
-          const changed = this.project.branch !== branch || this.branchInfo.selectedBranch !== this.workers.selectedBranch;
-          void ((this.project.branch = branch), (this.branchInfo = { baseBranch: this.workers.baseBranch, selectedBranch: this.workers.selectedBranch }));
+          const changed = this.project.branch !== branch;
+          void ((this.project.branch = branch), (this.branchInfo = { baseBranch: this.workers.baseBranch }));
           if (changed) this.refreshSetup();
         },
         tool: (workerId, refresh) => {
@@ -227,7 +220,7 @@ export class Floor {
       this.plain,
       ctx.building ? { agents: ctx.building, floor: this.id } : undefined,
     );
-    this.branchInfo = { baseBranch: this.workers.baseBranch, selectedBranch: this.workers.selectedBranch };
+    this.branchInfo = { baseBranch: this.workers.baseBranch };
     this.workers.onTrace = (info, d) => ctx.trace?.(this, info, d);
     this.workers.onBackgroundHold = (info) => this.team.leadRested(info.id);
     this.worktreeSetup = new FloorSetup(this.id, this.project, ctx.prompts, () => this.workers.worktreeStart());
@@ -315,7 +308,7 @@ export class Floor {
         pullItems: () => this.board.pulls.items,
         pipelineState: () => this.pipelines.state,
         labelsOn: () => ctx.workerLabelsOn?.() ?? true,
-        baseBranch: () => workers.selectedBranch ?? workers.baseBranch ?? this.project.branch,
+        baseBranch: () => workers.baseBranch ?? this.project.branch,
         checkoutBranch: () => {
           const live = !this.plain ? readHeadBranch(def.dir) : { found: false as const };
           return live.found ? live.branch : this.project.branch;
@@ -349,7 +342,7 @@ export class Floor {
         cancelTurn: (id) => workers.cancelTurn(id),
         turnScreen: (id) => workers.turnScreen(id),
       },
-      { on: () => ctx.subagents().visits, emit: (msg) => ctx.emit(this, msg), prompts: ctx.prompts, toast: (text, level, workerId, about) => ctx.toast(this, text, level, workerId, about) },
+      { on: () => ctx.subagents().visits, prompts: ctx.prompts, toast: (text, level, workerId, about) => ctx.toast(this, text, level, workerId, about) },
     );
     this.visits.start();
     this.changes = new Changes(
@@ -363,8 +356,8 @@ export class Floor {
             cwd: w.worktree ? path.join(def.dir, w.worktree.path) : def.dir,
             rel: w.worktree?.path ?? '',
             worktreeBase: w.worktree?.base,
-            baseBranch: w.worktree?.from ?? this.workers.selectedBranch ?? this.project.branch ?? null,
-            prBaseFallback: this.workers.selectedBranch ?? this.project.branch ?? null,
+            baseBranch: w.worktree?.from ?? this.project.branch ?? null,
+            prBaseFallback: this.project.branch ?? null,
             hooked: w.kind === 'agent',
           };
         const r = w.repos?.find((x) => x.floor === repo);
@@ -376,7 +369,7 @@ export class Floor {
           rel: r.path,
           worktreeBase: r.base,
           baseBranch: r.from ?? null,
-          prBaseFallback: other?.workers.selectedBranch ?? other?.project.branch ?? null,
+          prBaseFallback: other?.project.branch ?? null,
           openPull: (branch) => (other ? openPull(other, branch) : undefined),
           refreshGitHub: () => void other?.board.refresh(),
           hooked: w.kind === 'agent',
@@ -386,7 +379,6 @@ export class Floor {
       { state: (state, ids) => ctx.changes(state, ids), toast: (text, level, workerId) => ctx.toast(this, text, level, workerId), refreshGitHub: () => void this.board.refresh() },
       this.board,
     );
-    this.decor = new Decor(dataDir);
     this.whiteboard = new WhiteboardStore(def.dir, {
       readers: () => boardReaders(this.workers.list()),
       renderer: ctx.renderer?.floor(this.id, {
@@ -417,18 +409,7 @@ export class Floor {
         onFirstBuild: (card, ok) => ctx.onAppFirstBuild?.(this.id, card, ok),
       },
     });
-    this.shell = new OfficeShell(
-      def.dir,
-      dataDir,
-      this.workers.terminals,
-      {
-        screen: (frame) => ctx.emit(this, { t: 'screen', workerId: OFFICE_SHELL_ID, ...frame }, true),
-        data: (data, ids) => ctx.termData(OFFICE_SHELL_ID, data, ids),
-        resize: (cols, rows, ids) => ctx.termGeometry?.(OFFICE_SHELL_ID, cols, rows, ids),
-      },
-      ctx.shellIntegration,
-    );
-    void ((this.workers.officeShell = this.shell), (this.openedIdentity = floorIdentity(def.dir)), (this.ready = this.workers.start()));
+    void ((this.openedIdentity = floorIdentity(def.dir)), (this.ready = this.workers.start()));
     const startBoard = () => this.whiteboard.start();
     void (void this.ready.then(startBoard, startBoard), void this.board.refresh(), void this.jira.refresh());
     this.timer = setInterval(() => {
@@ -448,7 +429,7 @@ export class Floor {
     const list = this.workers.list();
     const live = readHeadBranch(this.dir);
     const checkoutBranch = live.found ? live.branch : this.project.branch;
-    const baseBranch = this.workers.selectedBranch ?? this.workers.baseBranch ?? this.project.branch;
+    const baseBranch = this.workers.baseBranch ?? this.project.branch;
     const checkoutAgents = list.filter((w) => !w.worktree && !w.cloud && !w.remote && w.kind === 'agent');
     for (const w of list) {
       if (w.remote || w.cloud) continue;
@@ -481,8 +462,9 @@ export class Floor {
       }
     }
   }
-  merged(n: number, by?: string) {
-    if (this.merges.ring(n)) this.ctx.emit(this, { t: 'gong', why: 'merged', pr: n, by });
+  /** Merged from the office, so the next look at the board doesn't announce it again. */
+  merged(n: number) {
+    this.merges.announced(n);
   }
   sendLandedHome() {
     if (this.landedTimer || !this.ctx.leaveOnMerge()) return;

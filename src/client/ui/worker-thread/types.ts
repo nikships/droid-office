@@ -12,7 +12,6 @@ export type WorkerThread = {
   entries(): readonly ThreadEntry[];
   update(worker: WorkerInfo, connected: boolean): void;
   activate(active: boolean): void;
-  dropZone(zone: HTMLElement, mark?: HTMLElement): void;
   dispose(): void;
 };
 export type ThreadOptions = {
@@ -23,7 +22,6 @@ export type ThreadOptions = {
   onDraft(text: string): void;
   send(msg: ClientMsg): Promise<string | undefined>;
   raw?(): void;
-  cloudErrorShown?: boolean;
   screen?(): readonly string[] | undefined;
   onEntries?(): void;
   team?(): readonly WorkerInfo[];

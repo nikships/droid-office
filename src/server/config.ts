@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { WEATHERS, type Weather } from '../shared/protocol.js';
 import { MAX_WORKER_LIMIT, parseWorkerLimit } from './machine.js';
 export type Config = {
   dir: string;
@@ -25,10 +24,8 @@ export type Config = {
   tls?: { cert: string; key: string };
   trustProxy: boolean;
   maxWorkers?: number;
-  city?: string;
-  weather?: Weather;
 };
-const HELP = `droid-office — a 3D office where you hire Droid workers at desks and work in their live terminals
+const HELP = `droid-office — an office where you hire Droid workers at desks and work in their live terminals
 
 Usage:
   droid-office [options]
@@ -38,10 +35,10 @@ Usage:
   droid-office browser <install|status|path|apparmor-profile>
   droid-office telemetry <status|tail|around|trace|mcp|clicks|errors> [options]
 
-Runs the office. Every project is a floor of the building: ride the elevator and
-pick one of the git checkouts you already have in your workspace folder. The
-office uses it where it is (it never clones or copies a repository). Workers,
-terminals and boards on a floor all belong to that checkout.
+Runs the office. Every project is a floor of the building: open the office in a
+browser and add one of the git checkouts you already have in your workspace
+folder. The office uses it where it is. Workers, terminals and boards on a floor
+all belong to that checkout.
 
 The first time it starts in a terminal with no floors, it walks you through
 which folder your projects are in and which of them to open first.
@@ -49,7 +46,7 @@ which folder your projects are in and which of them to open first.
 Started from anywhere, the office keeps its data in --home. Given a [dir] (or
 started in a project where an office already ran), it keeps its data in
 <dir>/.droid-office as it always has, and that project starts out as a floor
-(it can be taken off in the elevator like any other).
+(it can be removed like any other).
 
 Commands:
   telemetry               Read local usage and diagnostics (see telemetry --help).
@@ -88,12 +85,6 @@ Options:
                           floor (env DROID_OFFICE_MAX_WORKERS). Hiring past it
                           is refused. It can be lowered from ⚙️
                           Settings, but not raised past this
-      --city <name>       Put the office in a real city, e.g. "Berlin" or
-                          "Portland, Oregon" (env DROID_OFFICE_CITY): the weather
-                          outside follows its live forecast from open-meteo.com
-                          (it is always night). Without it the weather is made up
-      --weather <kind>    Pin the weather: clear, cloudy, rain, storm, snow or
-                          fog (env DROID_OFFICE_WEATHER)
       --tailscale-bin <file>
                           Run only this tailscale executable (an absolute path),
                           never one on PATH or an installed Tailscale. For
@@ -186,8 +177,6 @@ export function loadConfig(argv: string[]): Config {
   let selfSigned = false;
   let trustProxy = false;
   let maxWorkers = process.env.DROID_OFFICE_MAX_WORKERS || '';
-  let city = process.env.DROID_OFFICE_CITY || '';
-  let weather = process.env.DROID_OFFICE_WEATHER || '';
   let tailscaleBin = process.env.DROID_OFFICE_TAILSCALE_BIN || '';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -233,12 +222,6 @@ export function loadConfig(argv: string[]): Config {
       case '--projects':
         projects = path.resolve(takeValue(argv, i++, a));
         break;
-      case '--city':
-        city = takeValue(argv, i++, a);
-        break;
-      case '--weather':
-        weather = takeValue(argv, i++, a);
-        break;
       case '--tailscale-bin':
         tailscaleBin = takeValue(argv, i++, a);
         break;
@@ -255,8 +238,6 @@ export function loadConfig(argv: string[]): Config {
   if (!Number.isInteger(port) || port <= 0 || port > 65535) void (console.error('droid-office: invalid --port'), process.exit(2));
   const workerLimit = maxWorkers ? parseWorkerLimit(maxWorkers) : undefined;
   if (maxWorkers && workerLimit === undefined) void (console.error(`droid-office: --max-workers needs a whole number from 1 to ${MAX_WORKER_LIMIT}, e.g. --max-workers 6`), process.exit(2));
-  weather = weather.trim().toLowerCase();
-  if (weather && !(WEATHERS as readonly string[]).includes(weather)) void (console.error(`droid-office: --weather is one of ${WEATHERS.join(', ')}`), process.exit(2));
   if (tailscaleBin && (!path.isAbsolute(tailscaleBin) || !existsSync(tailscaleBin) || !statSync(tailscaleBin).isFile()))
     void (console.error(`droid-office: --tailscale-bin needs the absolute path of an executable file, not ${JSON.stringify(tailscaleBin)}`), process.exit(2));
   const dataDir = path.join(dir, '.droid-office');
@@ -283,8 +264,6 @@ export function loadConfig(argv: string[]): Config {
     tls,
     trustProxy,
     maxWorkers: workerLimit,
-    city: city.trim() || undefined,
-    weather: (weather as Weather) || undefined,
     tailscaleBin: tailscaleBin || undefined,
   };
 }

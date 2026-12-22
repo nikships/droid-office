@@ -27,7 +27,6 @@ export function teamSummary(team: readonly Activity[]): string | undefined {
 }
 export const TEAM_ACCENTS: readonly string[] = ['#2f7dff', '#ff3d7f', '#14c9a0', '#ffb81c', '#9b5cff', '#ff6a2b', '#18c0e8', '#9ccc2a'];
 export const TEAM_EMBLEMS: readonly TeamEmblem[] = ['chevron', 'star', 'diamond', 'bolt', 'ring', 'cross', 'hex', 'triangle'];
-export const TEAM_MARK: Record<TeamEmblem, string> = { chevron: '⌃', star: '★', diamond: '◆', bolt: 'ϟ', ring: '◎', cross: '✚', hex: '⬢', triangle: '▲' };
 type Look = Pick<TeamBadge, 'accent' | 'emblem'>;
 function teamsWorn(workers: Iterable<WorkerInfo>): Map<string, TeamBadge> {
   const teams = new Map<string, TeamBadge>();
@@ -72,12 +71,3 @@ export function settleTeams(workers: readonly WorkerInfo[]): Map<string, TeamBad
   for (const w of all) if (linked(w)) out.set(w.id, memberBadge(out.get(w.lead!)!));
   return out;
 }
-export function teamStanding(w: WorkerInfo, get: (id: string) => WorkerInfo | undefined): { badge: TeamBadge; leadHere: boolean; label: string } | undefined {
-  const badge = w.team;
-  if (!badge) return undefined;
-  if (badge.role === 'lead') return { badge, leadHere: true, label: 'Team lead' };
-  const leadHere = w.lead === badge.id && !!get(badge.id);
-  return { badge, leadHere, label: `${badge.leadName}'s team · ${leadHere ? 'Follower' : 'Lead has left'}` };
-}
-export const teamLinks = (workers: Iterable<WorkerInfo>): { lead: WorkerInfo; member: WorkerInfo; team: string; accent: string; moving: boolean }[] =>
-  workerTeams(workers).flatMap(({ lead, children }) => children.map((member) => ({ lead, member, team: lead.team?.id ?? lead.id, accent: lead.team?.accent ?? lead.color, moving: member.status === 'working' })));

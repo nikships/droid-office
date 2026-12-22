@@ -30,7 +30,6 @@ on:
       - 'tests/**'
       - 'README.md'
       - 'docs/guide/**'
-      - '.agents/skills/office-video-capture/references/example-launch/example-composition.html'
       - '.husky/**'
       - 'package.json'
       - 'package-lock.json'
@@ -50,17 +49,11 @@ on:
       - '.github/scripts/runner-toolchain.sh'
       - '.github/scripts/free-port.mjs'
       - '.github/scripts/app-card-smoke.mjs'
-      - 'tools/scene-hash.mjs'
       - 'tools/android-terminal.mjs'
       - 'tools/android-model-icons.mjs'
       - 'tools/thread-fixture.mjs'
-      - 'tools/props/**'
-      - 'tools/frame-bench/**'
       - 'tools/orchestration-eval/**'
       - '.agents/skills/office-clone/**'
-      - '.agents/skills/office-3d-testing/**'
-      - '.agents/skills/office-thermals/**'
-      - '.agents/skills/performance-proof/**'
       - '.agents/skills/verify-droid-office/**'
   pull_request:
     paths:
@@ -75,7 +68,6 @@ on:
       - 'tests/**'
       - 'README.md'
       - 'docs/guide/**'
-      - '.agents/skills/office-video-capture/references/example-launch/example-composition.html'
       - '.husky/**'
       - 'package.json'
       - 'package-lock.json'
@@ -95,17 +87,11 @@ on:
       - '.github/scripts/runner-toolchain.sh'
       - '.github/scripts/free-port.mjs'
       - '.github/scripts/app-card-smoke.mjs'
-      - 'tools/scene-hash.mjs'
       - 'tools/android-terminal.mjs'
       - 'tools/android-model-icons.mjs'
       - 'tools/thread-fixture.mjs'
-      - 'tools/props/**'
-      - 'tools/frame-bench/**'
       - 'tools/orchestration-eval/**'
       - '.agents/skills/office-clone/**'
-      - '.agents/skills/office-3d-testing/**'
-      - '.agents/skills/office-thermals/**'
-      - '.agents/skills/performance-proof/**'
       - '.agents/skills/verify-droid-office/**'
   workflow_dispatch:
 
@@ -206,16 +192,6 @@ jobs:
       - name: Run Node test suite with coverage
         run: npm run test:coverage
 
-      - name: Test the Office performance proof contract
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -B -m unittest discover -s .agents/skills/performance-proof/tests -p 'test*.py' -v
-
-      - name: Verify prop geometry and embedded textures
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: node tools/props/verify.mjs
-
       - name: Set the release version
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: version
@@ -242,14 +218,14 @@ jobs:
           office=$!
           trap 'kill -INT "$office" 2>/dev/null || true' EXIT
           for _ in $(seq 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/dashboard" || true)
             [ "$code" = 200 ] && break
             sleep 1
           done
           cat office.log
           [ "$code" = 200 ] || { echo "the checkout's office didn't answer (last status: $code)"; exit 1; }
-          dash=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/dashboard" || true)
-          [ "$dash" = 200 ] || { echo "the checkout's desktop companion didn't answer (last status: $dash)"; exit 1; }
+          home=$(curl -sL -o /dev/null -w '%{http_code} %{url_effective}' "http://127.0.0.1:$port/" || true)
+          [ "$home" = "200 http://127.0.0.1:$port/dashboard" ] || { echo "/ didn't lead to the checkout's office page (got: $home)"; exit 1; }
 
   website:
     needs: changes
@@ -309,13 +285,13 @@ jobs:
 
       - name: Install and build
         env:
-          # PRs compile the Node-API presenter without downloading the unused Electron runtime.
+          # PRs compile the Node-API window addon without downloading the unused Electron runtime.
           ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ env.PUBLISHING != 'true' && '1' || '' }}
-        run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client, the server, the app's main process and the native Metal presenter
+        run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client, the server, the app's main process and its native code
 
-      - name: Check the native Metal presenter was built for the Mac app
+      - name: Check the native code was built for the Mac app
         run: |
-          node="native/presenter/build/Release/presenter.node"
+          node="native/occlusion/build/Release/occlusion.node"
           test -f "$node"
           lipo -archs "$node" | grep -qx arm64
           quick="native/quick-send/build/Droid Quick Send.app"
@@ -405,7 +381,7 @@ jobs:
           mkdir -p "$dir"
           ditto "release/mac-arm64/Droid Office.app" "$dir/Droid Office.app"
 
-      # The app's own main process, with no window: the macOS 14 and Apple silicon gates, the presenter module loading
+      # The app's own main process, with no window: the macOS 14 and Apple silicon gates, the window addon loading
       # from the bundle, then exit 0. A fresh user-data folder keeps it off any other instance's lock and settings, and
       # the browser folder is the runner's, so the app never touches the owner's own Chromium.
       - name: Check the app's startup gates
@@ -419,10 +395,8 @@ jobs:
           # This check opens no windows. AppKit can block on talagentd before Electron is ready.
           "$bin" --startup-check --user-data-dir="$RUNNER_TEMP/startup-check" -ApplePersistence NO | tee startup-check.log
           grep -q '^startup-check ok' startup-check.log
-          grep -q '"presenter":{' startup-check.log
-          # startup-check exits 1 unless the presenter's probe made a Metal device, imported an IOSurface and made a layer.
-          grep -q '"probe":{' startup-check.log
-          test -f "$app/Contents/Resources/app/native/presenter/build/Release/presenter.node"
+          grep -q '"occlusion":\["OcclusionWatcher"\]' startup-check.log
+          test -f "$app/Contents/Resources/app/native/occlusion/build/Release/occlusion.node"
 
       # On the Helper binary, as src/desktop/runtime.ts runs it, so this is the signed binary the app uses.
       - name: Start the office on the app's own Electron
@@ -439,14 +413,14 @@ jobs:
           office=$!
           trap 'kill -INT "$office" 2>/dev/null || true' EXIT
           for _ in $(seq 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/dashboard" || true)
             [ "$code" = 200 ] && break
             sleep 1
           done
           cat office.log
           [ "$code" = 200 ] || { echo "the app's office didn't answer (last status: $code)"; exit 1; }
-          dash=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/dashboard" || true)
-          [ "$dash" = 200 ] || { echo "the app's desktop companion didn't answer (last status: $dash)"; exit 1; }
+          home=$(curl -sL -o /dev/null -w '%{http_code} %{url_effective}' "http://127.0.0.1:$port/" || true)
+          [ "$home" = "200 http://127.0.0.1:$port/dashboard" ] || { echo "/ didn't lead to the app's office page (got: $home)"; exit 1; }
           kill -INT "$office"
           grep -qx "version: ${{ steps.version.outputs.version }}" release/latest-mac.yml
 
@@ -474,12 +448,12 @@ jobs:
           codesign -dvv "$quick" 2>&1 | tee quick-send-signature.log
           grep -q 'TeamIdentifier=NW6B3R27LQ' quick-send-signature.log
           grep -q 'flags=0x10000(runtime)' quick-send-signature.log
-          # The presenter is its own signed Mach-O: Developer ID, hardened runtime, the app's team.
-          node="$app/Contents/Resources/app/native/presenter/build/Release/presenter.node"
+          # The window addon is its own signed Mach-O: Developer ID, hardened runtime, the app's team.
+          node="$app/Contents/Resources/app/native/occlusion/build/Release/occlusion.node"
           codesign --verify --strict --verbose=2 "$node"
-          codesign -dvv "$node" 2>&1 | tee presenter-signature.log
-          grep -q 'TeamIdentifier=NW6B3R27LQ' presenter-signature.log
-          grep -q 'flags=0x10000(runtime)' presenter-signature.log
+          codesign -dvv "$node" 2>&1 | tee occlusion-signature.log
+          grep -q 'TeamIdentifier=NW6B3R27LQ' occlusion-signature.log
+          grep -q 'flags=0x10000(runtime)' occlusion-signature.log
           usage="$app/Contents/Resources/app/node_modules/@ccusage/ccusage-darwin-arm64/bin/ccusage"
           codesign --verify --strict "$usage"
           codesign -dvv "$usage" 2>&1 | tee ccusage-signature.log

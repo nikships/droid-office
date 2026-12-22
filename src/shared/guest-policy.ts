@@ -2,8 +2,7 @@ import type { ClientMsg, FloorInfo, FloorRoster, FloorView, GhIssue, GhPull, GhS
 import { CHAT_ATTACHMENT_PATH } from './floor-chat.js';
 import { GUEST_PRESET_INFO, guestFloorIds, type GuestAuditAction, type GuestPreset } from './guest-links.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from './mission-control.js';
-import { OFFICE_SHELL_ID } from './office-shell.js';
-import { ROOF } from './rooftop.js';
+import { OFF_FLOOR } from './off-floor.js';
 import { NO_PIPELINES } from './pipelines.js';
 export type GuestScopeGrant = { preset: GuestPreset; floorId?: string; floorIds?: readonly string[]; workerId?: string };
 export type GuestWorld = {
@@ -11,7 +10,6 @@ export type GuestWorld = {
   isOpen(floorId: string): boolean;
   reposOf(workerId: string): readonly string[] | undefined;
   kindOf(workerId: string): WorkerKind | undefined;
-  visitOf(visitId: string): { visitor: string; host: string } | undefined;
 };
 export const repoFloors = (w: Pick<WorkerInfo, 'repos'>): string[] | undefined => w.repos?.map((r) => r.floor);
 export const GUEST_REFUSED = 'This share link doesn’t allow that.';
@@ -19,11 +17,11 @@ export const GUEST_ORCHESTRATOR_BLOCKED = 'Not available right now';
 const officeWide = (g: GuestScopeGrant) => GUEST_PRESET_INFO[g.preset].scope === 'office';
 const canWrite = (g: GuestScopeGrant) => GUEST_PRESET_INFO[g.preset].write;
 export function guestSeesWorker(g: GuestScopeGrant, workerId: string, floorId: string | undefined, repos: readonly string[] | undefined, kind: WorkerKind | undefined): boolean {
-  if (!workerId || workerId === OFFICE_SHELL_ID || kind === 'shell') return false;
+  if (!workerId || kind === 'shell') return false;
   if (workerId === ORCHESTRATOR_ID) return officeWide(g);
   const scope = GUEST_PRESET_INFO[g.preset].scope;
   if (scope === 'worker') return workerId === g.workerId && (floorId === undefined || floorId === g.floorId);
-  if (floorId === undefined || floorId === ROOF) return false;
+  if (floorId === undefined || floorId === OFF_FLOOR) return false;
   if (scope === 'office') return true;
   const allowed = guestFloorIds(g);
   return allowed.includes(floorId) && !repos?.some((r) => !allowed.includes(r));
@@ -42,12 +40,12 @@ function scopedWorker(w: WorkerInfo, g: GuestScopeGrant, floorId: string | undef
   return guestSeesWorker(g, w.id, floorId, repos, w.kind ?? world.kindOf(w.id)) ? guestWorkerInfo(w, g) : undefined;
 }
 export function guestSeesFloor(g: GuestScopeGrant, floorId: string | null | undefined): boolean {
-  if (!floorId || floorId === ROOF) return false;
+  if (!floorId || floorId === OFF_FLOOR) return false;
   const scope = GUEST_PRESET_INFO[g.preset].scope;
   return scope === 'office' || (scope === 'floor' && guestFloorIds(g).includes(floorId));
 }
 function guestListsFloor(g: GuestScopeGrant, floorId: string): boolean {
-  if (floorId === ROOF) return false;
+  if (floorId === OFF_FLOOR) return false;
   const scope = GUEST_PRESET_INFO[g.preset].scope;
   return scope === 'office' || (scope === 'floor' ? guestFloorIds(g).includes(floorId) : floorId === g.floorId);
 }
@@ -72,7 +70,6 @@ const MISSION = { kind: 'mission' } as const;
 const read = <M>(target: GuestTarget<M>): GuestInbound<M> => ({ access: 'read', target });
 const write = <M>(target: GuestTarget<M>, audit: GuestAuditAction | null): GuestInbound<M> => ({ access: 'write', target, audit });
 export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K>> } = {
-  profile: NEVER,
   'chat.send': { access: 'chat' },
   'chat.typing': { access: 'chat' },
   'worker.spawn': write(HERE, 'hire'),
@@ -80,9 +77,7 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'worker.interrupt': write(WORKER, 'interrupt'),
   'worker.fork': write(WORKER, 'hire'),
   'worker.kill': write(WORKER, 'dismiss'),
-  'worker.shoot': write(WORKER, 'dismiss'),
   'worker.worktree': read(WORKER),
-  'worker.rebuild': write(WORKER, 'worker'),
   'worker.attach': read(WORKER),
   'worker.detach': read(WORKER),
   'worker.prompt': write(WORKER, 'prompt'),
@@ -96,14 +91,9 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'worker.setting': write(WORKER, 'worker'),
   'worker.side': write(WORKER, 'worker'),
   'term.resize': NEVER,
-  'shell.attach': NEVER,
-  'shell.detach': NEVER,
-  'shell.input': NEVER,
-  'shell.resize': NEVER,
   'gh.refresh': read(HERE),
   'gh.merge': write(HERE, 'git'),
   'gh.comment': write(HERE, 'git'),
-  gong: NEVER,
   'gh.close': write(HERE, 'git'),
   'gh.labels': write(HERE, 'git'),
   'pipelines.refresh': read(HERE),
@@ -145,18 +135,8 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'changes.commit': write(WORKER, 'git'),
   'changes.discard': write(WORKER, 'git'),
   'changes.pr': write(WORKER, 'git'),
-  'upgrade.check': NEVER,
-  'upgrade.start': NEVER,
-  'decor.add': NEVER,
-  'decor.update': NEVER,
-  'decor.remove': NEVER,
-  'jukebox.play': NEVER,
-  'jukebox.skip': NEVER,
-  'jukebox.stop': NEVER,
   'floor.go': { access: 'read', target: FLOOR, move: true },
   'floor.reorder': NEVER,
-  'floor.branches': NEVER,
-  'floor.branch': NEVER,
   'floor.repos': NEVER,
   'floor.folders': NEVER,
   'floor.add': NEVER,
@@ -184,7 +164,6 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'whiteboard.sync': read(FLOOR),
   'whiteboard.ping': write({ kind: 'worker', id: (m) => m.worker }, 'whiteboard'),
   'whiteboard.receipt': NEVER,
-  'automation.result': NEVER,
   'orchestrator.prompt': write(MISSION, 'prompt'),
   'orchestrator.interrupt': write(MISSION, 'interrupt'),
   'orchestrator.reset': write(MISSION, 'mission'),
@@ -222,7 +201,7 @@ export function guestAdmit(g: GuestScopeGrant, msg: unknown, here: string | null
     }
     case 'floor': {
       const id = idOf(target.id(m));
-      if (!id || id === ROOF || !world.isOpen(id)) return undefined;
+      if (!id || id === OFF_FLOOR || !world.isOpen(id)) return undefined;
       const allowed = rule.access === 'read' && rule.move ? guestListsFloor(g, id) : guestSeesFloor(g, id);
       return !allowed ? undefined : ok({ kind: 'floor', floorId: id });
     }
@@ -260,7 +239,7 @@ const CHAT = redact<Out<'chat.snapshot' | 'chat.owner' | 'chat.message' | 'chat.
 const EMPTY_GH = { items: [], fetchedAt: 0, loading: false };
 export function guestFloorView(view: FloorView, g: GuestScopeGrant, world: GuestWorld): FloorView {
   const id = view.floor;
-  const empty: FloorView = { floor: null, project: null, workers: [], issues: EMPTY_GH as GhState<GhIssue>, pulls: EMPTY_GH as GhState<GhPull>, pipelines: NO_PIPELINES, decor: [], jira: {}, jiraBoard: null };
+  const empty: FloorView = { floor: null, project: null, workers: [], issues: EMPTY_GH as GhState<GhIssue>, pulls: EMPTY_GH as GhState<GhPull>, pipelines: NO_PIPELINES, jira: {}, jiraBoard: null };
   if (!id || !world.isOpen(id) || !guestListsFloor(g, id)) return empty;
   const content = guestSeesFloor(g, id);
   const p = view.project;
@@ -288,13 +267,7 @@ export function guestMission(state: MissionControlState, g: GuestScopeGrant): Mi
   const { blocked, blockedPane: _pane, settings, ...rest } = state.orchestrator;
   return { orchestrator: { ...rest, settings: { on: settings.on }, ...(blocked ? { blocked: GUEST_ORCHESTRATOR_BLOCKED } : {}) }, bots: [] };
 }
-function seesVisit(g: GuestScopeGrant, world: GuestWorld, ctx: GuestSendContext, v: { visitor: string; host: string } | undefined): boolean {
-  const floor = ctx.floor ?? ctx.here ?? undefined;
-  if (!v || !floor || !world.isOpen(floor) || !guestSeesFloor(g, floor)) return false;
-  const sees = (id: string) => (officeWide(g) || world.floorOf(id) !== undefined) && seesNamed(g, world, { id }, floor);
-  return sees(v.visitor) && sees(v.host);
-}
-const arrivalFor = (arrival: WelcomeMsg['arrival'], view: FloorView): WelcomeMsg['arrival'] => (arrival.floor === view.floor ? arrival : { floor: null, via: 'lobby' });
+const arrivalFor = (arrival: WelcomeMsg['arrival'], view: FloorView): WelcomeMsg['arrival'] => (arrival.floor === view.floor ? arrival : { floor: null });
 export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out<K>> } = {
   'chat.snapshot': CHAT,
   'chat.owner': CHAT,
@@ -340,7 +313,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   }),
   'building.remove': { pass: 'worker', worker: (m) => m.workerId, floor: (m) => m.floor },
   'building.pulls': ON_FLOOR,
-  'floor.branches': DROP,
   'floor.repos': DROP,
   'floor.folders': DROP,
   'floor.added': DROP,
@@ -350,7 +322,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
     return worker && { ...m, worker };
   }),
   'worker.remove': ABOUT_WORKER,
-  'worker.open': ABOUT_WORKER,
   'worker.worktree': ABOUT_WORKER,
   screen: ABOUT_WORKER,
   'term.snapshot': DROP,
@@ -360,16 +331,12 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   'gh.pulls': FLOOR_CONTENT,
   'gh.merged': FLOOR_CONTENT,
   'gh.commented': FLOOR_CONTENT,
-  gong: DROP,
   'gh.closed': FLOOR_CONTENT,
   'gh.labeled': FLOOR_CONTENT,
   toast: redact((m, { grant, world, ctx }) => {
     if (ctx.about?.some((w) => !seesNamed(grant, world, w, ctx.floor))) return undefined;
     return m.workerId !== undefined ? (seesNamed(grant, world, { id: m.workerId }, ctx.floor) ? m : undefined) : ctx.via === 'direct' ? m : ctx.via === 'floor' && guestSeesFloor(grant, ctx.floor) ? m : undefined;
   }),
-  upgrade: DROP,
-  decor: DROP,
-  jukebox: DROP,
   pipelines: FLOOR_CONTENT,
   'pipelines.detail': FLOOR_CONTENT,
   'pipelines.done': FLOOR_CONTENT,
@@ -385,7 +352,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   setup: DROP,
   subscriptions: DROP,
   machine: DROP,
-  sky: DROP,
   leaveOnMerge: DROP,
   freshMain: DROP,
   limitAutoContinue: DROP,
@@ -395,11 +361,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   bundledSkills: DROP,
   'models.hidden': redact((m, { grant }) => (canWrite(grant) ? m : undefined)),
   workerLabels: DROP,
-  visits: redact((m, { grant, world, ctx }) => {
-    const floor = ctx.floor ?? ctx.here ?? undefined;
-    return !floor || !world.isOpen(floor) || !guestSeesFloor(grant, floor) ? undefined : { ...m, visits: m.visits.filter((v) => seesVisit(grant, world, ctx, v)) };
-  }),
-  visit_say: redact((m, { grant, world, ctx }) => (seesVisit(grant, world, ctx, world.visitOf(m.visit)) ? m : undefined)),
   whiteboard: ON_FLOOR,
   'whiteboard.rendered': ON_FLOOR,
   'whiteboard.renderer': FLOOR_CONTENT,
@@ -409,7 +370,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   worktreeSetup: DROP,
   changes: { pass: 'worker', worker: (m) => m.state.workerId, write: true },
   'changes.diff': { pass: 'worker', worker: (m) => m.workerId, write: true },
-  'automation.run': DROP,
   pong: ALWAYS,
 };
 export function guestOutbound(g: GuestScopeGrant, msg: ServerMsg, ctx: GuestSendContext, world: GuestWorld): GuestServerMsg | undefined {

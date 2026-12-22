@@ -15,8 +15,6 @@ export type ExistingWorktrees = {
   followed(wt: WorktreeRef): Promise<WorktreeRef>;
   wouldLose(branch: string, besides?: string[]): Promise<string>;
   madeSince(branch: string, than: string): Promise<boolean>;
-  renamedTo(from: string, branch: string): Promise<boolean>;
-  createdAt(branch: string): Promise<number | undefined>;
   inspect(wt: WorktreeRef): Promise<WorktreeState>;
   owns(abs: string): boolean;
 };
@@ -113,59 +111,6 @@ export async function removeClean(ctx: ExistingWorktrees, wt: WorktreeRef, keepB
     return { note: `Removed worktree${keepBranch ? `; kept branch ${cur.branch}` : ` and branch ${cur.branch}`}` };
   } catch (err) {
     return { error: gitError(err) };
-  }
-}
-export async function dismiss(ctx: ExistingWorktrees, wt: WorktreeRef, home = ctx.dir, ownership?: WorktreeOwnership): Promise<string | undefined> {
-  try {
-    if (!wt.path) throw new Error('the worker has no owned worktree folder');
-    const abs = path.resolve(ctx.dir, wt.path);
-    if (!within(path.join(real(home), WORKTREES_DIR), real(abs))) throw new Error('refusing to delete a worktree outside the owning office');
-    if (existsSync(abs) && real(path.resolve(abs, await ctx.git(['rev-parse', '--git-common-dir'], abs))) !== ctx.commonDir()) throw new Error('the worktree belongs to a different repository');
-    const original = ownership?.branch ?? wt.made ?? wt.branch;
-    const branches = new Set<string>();
-    if (original.startsWith(BRANCH_PREFIX)) branches.add(original);
-    const candidates = new Set([wt.branch]);
-    if (existsSync(abs)) {
-      const live = await ctx.branchOf(wt);
-      if (live) candidates.add(live);
-      const log = await ctx.git(['reflog', 'show', '--format=%gs', 'HEAD'], abs);
-      for (const line of log.split('\n')) {
-        const checkout = /^checkout: moving from (\S+) to (\S+)$/.exec(line);
-        if (checkout) void (candidates.add(checkout[1]), candidates.add(checkout[2]));
-      }
-    }
-    for (const branch of candidates) {
-      if (branch === ctx.currentBranch() || ownership?.existing.includes(branch) || !(await ctx.hasBranch(branch))) continue;
-      if (await ctx.renamedTo(original, branch)) branches.add(branch);
-      else if (ownership) {
-        const createdAt = await ctx.createdAt(branch);
-        if (createdAt !== undefined && createdAt >= ownership.createdAt) branches.add(branch);
-      } else if (branch !== original && (await ctx.madeSince(branch, original))) {
-        const [createdAt, originalAt] = await Promise.all([ctx.createdAt(branch), ctx.createdAt(original)]);
-        if (createdAt !== undefined && originalAt !== undefined && createdAt > originalAt) branches.add(branch);
-      }
-    }
-    branches.delete(ctx.currentBranch() ?? '');
-    if (existsSync(abs))
-      try {
-        await ctx.git(['worktree', 'remove', '--force', '--force', abs]);
-      } catch (err) {
-        if (!within(path.join(real(home), WORKTREES_DIR), real(abs))) throw err;
-        await rm(abs, { recursive: true, force: true });
-      }
-    await ctx.git(['worktree', 'prune']);
-    const errors: string[] = [];
-    for (const branch of branches) {
-      if (!(await ctx.hasBranch(branch))) continue;
-      try {
-        await ctx.git(['branch', '-D', branch]);
-      } catch (err) {
-        errors.push(`${branch}: ${gitError(err)}`);
-      }
-    }
-    return errors.length ? errors.join('; ') : undefined;
-  } catch (err) {
-    return gitError(err);
   }
 }
 export async function list(ctx: ExistingWorktrees): Promise<{ worktrees: ListedWorktree[]; branches: string[]; strays: string[]; elsewhere: Map<string, string> }> {

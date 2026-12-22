@@ -1,26 +1,6 @@
 import type { ContextMenuParams, MenuItemConstructorOptions } from 'electron';
-export type EditTarget = { undo(): void; redo(): void; cut(): void; copy(): void; paste(): void; pasteAndMatchStyle(): void; delete(): void; selectAll(): void };
+export type EditTarget = { undo(): void; redo(): void; cut(): void; copy(): void; paste(): void; selectAll(): void };
 export type ContextParams = Pick<ContextMenuParams, 'linkURL' | 'isEditable' | 'selectionText' | 'editFlags'> & Partial<Pick<ContextMenuParams, 'misspelledWord' | 'dictionarySuggestions'>>;
-export function editMenu(target: () => EditTarget | undefined): MenuItemConstructorOptions {
-  const run = (act: (t: EditTarget) => void) => () => {
-    const t = target();
-    if (t) act(t);
-  };
-  return {
-    label: 'Edit',
-    submenu: [
-      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: run((t) => t.undo()) },
-      { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: run((t) => t.redo()) },
-      { type: 'separator' },
-      { label: 'Cut', accelerator: 'CmdOrCtrl+X', click: run((t) => t.cut()) },
-      { label: 'Copy', accelerator: 'CmdOrCtrl+C', click: run((t) => t.copy()) },
-      { label: 'Paste', accelerator: 'CmdOrCtrl+V', click: run((t) => t.paste()) },
-      { label: 'Paste and Match Style', accelerator: 'Shift+Option+CmdOrCtrl+V', click: run((t) => t.pasteAndMatchStyle()) },
-      { label: 'Delete', click: run((t) => t.delete()) },
-      { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: run((t) => t.selectAll()) },
-    ],
-  };
-}
 export const companionEditMenu = (): MenuItemConstructorOptions => ({
   label: 'Edit',
   submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }],

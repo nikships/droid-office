@@ -42,8 +42,6 @@ function actionDetails(msg: ClientMsg, shell: boolean) {
       return { action: msg.action, group: msg.group, index: msg.index, length: lengthOf(msg.text) };
     case 'worker.setting':
       return { setting: msg.setting };
-    case 'automation.result':
-      return { id: msg.id, succeeded: msg.ok, failure: msg.error };
     case 'prompts.set':
       return { id: msg.id, length: lengthOf(msg.text) };
     case 'prompts.agent':
@@ -197,14 +195,14 @@ export class Telemetry {
     const finish = (error?: string, worker = target) => {
       if (settled || !this.enabled) return;
       settled = true;
-      if (msg.t === 'term.input' || msg.t === 'shell.input') return this.input(keys, msg, start, msg.t === 'shell.input' || before?.kind === 'shell', error);
+      if (msg.t === 'term.input') return this.input(keys, msg, start, before?.kind === 'shell', error);
       const state = worker === target && before ? before : worker ? this.workers.get(worker) : undefined;
       const d = { t: msg.t, ...actionDetails(msg, state?.kind === 'shell'), durationMs: performance.now() - start, ok: !error, error };
       this.record({ ...keys, worker, sessionId: state?.sessionId, src: 'ws', type: 'ws.action', d });
     };
     this.run({ ...keys, by: c.guest ? 'guest' : 'owner' }, () => handle(finish));
   }
-  private input(keys: Correlation & { surface: Surface }, msg: Extract<ClientMsg, { t: 'term.input' | 'shell.input' }>, now: number, shell: boolean, error?: string) {
+  private input(keys: Correlation & { surface: Surface }, msg: Extract<ClientMsg, { t: 'term.input' }>, now: number, shell: boolean, error?: string) {
     if (typeof msg.data !== 'string') return;
     const key = `${keys.cid}:${keys.floor}:${msg.t}:${keys.worker}`;
     let burst = this.bursts.get(key);

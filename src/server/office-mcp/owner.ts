@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { DESK_BY_ID } from '../../shared/layout.js';
 import { ORCHESTRATOR_ID, type MissionAgent } from '../../shared/mission-control.js';
-import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import type { ClientMsg, ServerMsg, WorkerInfo, WorktreeState } from '../../shared/protocol.js';
 import type { ThreadEntry } from '../../shared/worker-thread.js';
 import { analyzeCheckoutSafety, workerLocation } from '../floor-watch.js';
@@ -20,7 +19,7 @@ export type OwnerFloor = { id: string; name: string; dir?: string; branch?: stri
 export type OwnerOffice = {
   floors(): OwnerFloor[];
   mission(): MissionAgent[];
-  tail(workerId: string, lines: number, floor?: string): string | undefined;
+  tail(workerId: string, lines: number): string | undefined;
   inspect?(workerId: string, floor?: string): Promise<WorkerInspection | undefined> | WorkerInspection | undefined;
   labelsOn?(): boolean;
   workerMeta?(workerId: string): { queuedMessages?: WorkerQueueState; blockingTool?: BlockingToolState } | undefined;
@@ -78,8 +77,8 @@ export function pickFloor(floors: OwnerFloor[], ref: string): { floor: OwnerFloo
   const id = floors.findIndex((f) => f.id.toLowerCase() === want);
   const numbered = n !== undefined && n >= 1 && n <= floors.length ? n - 1 : -1;
   const names = floors.flatMap((f, at) => (f.name.toLowerCase() === want ? [at] : []));
-  if (id < 0 && numbered < 0 && names.length > 1) return `Several floors are called ${ref}. Use a floor id or elevator number: ${names.map((at) => `${at + 1} (${floors[at].id})`).join(', ')}.`;
-  if (id < 0 && numbered >= 0 && names.some((at) => at !== numbered)) return `${ref} is both an elevator number and a different floor's name. Use the floor id.`;
+  if (id < 0 && numbered < 0 && names.length > 1) return `Several floors are called ${ref}. Use a floor id or number: ${names.map((at) => `${at + 1} (${floors[at].id})`).join(', ')}.`;
+  if (id < 0 && numbered >= 0 && names.some((at) => at !== numbered)) return `${ref} is both a floor number and a different floor's name. Use the floor id.`;
   let at = names[0] ?? -1;
   if (numbered >= 0) at = numbered;
   if (id >= 0) at = id;
@@ -369,12 +368,12 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'office_look',
-      description: `Read a local agent’s or the Orchestrator’s structured state with optional terminal output. The floor shell returns terminal lines only (default 40). Read-only. Use office_worker_thread for cloud workers and history.`,
+      description: 'Read a local agent’s or the Orchestrator’s structured state with optional terminal output. Read-only. Use office_worker_thread for cloud workers and history.',
       inputSchema: z
         .strictObject({
           ...workerTarget,
           floor: floorRef.optional(),
-          lines: z.number().int().min(0).max(400).optional().describe(`Latest terminal lines (default 0 for agent workers = structured state only, 40 for ${OFFICE_SHELL_ID}; max 400).`),
+          lines: z.number().int().min(0).max(400).optional().describe('Latest terminal lines (default 0 = structured state only; max 400).'),
           detail: z.enum(['compact', 'full']).default('compact').describe('compact (default) or full inspection fields.'),
           include: z
             .array(z.enum(['steps', 'links']))
@@ -386,33 +385,11 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: readOnly,
     },
     buildingOnly,
-    async (args, caller) => {
+    async (args) => {
       const name = resolveWorkerTarget(args)!;
       const { floor, lines, detail, include } = args;
       const full = detail === 'full';
       const wantLinks = full || Boolean(include?.includes('links'));
-      if (name.toLowerCase() === OFFICE_SHELL_ID) {
-        const shellLines = lines ?? 40;
-        if (shellLines === 0) return officeError(`${OFFICE_SHELL_ID} has no structured agent state; pass lines >= 1.`);
-        const floors = owner.floors();
-        let shellFloor: OwnerFloor | undefined;
-        if (floor) {
-          const picked = pickFloor(floors, floor);
-          if (typeof picked === 'string') return officeError(picked);
-          shellFloor = picked.floor;
-        } else shellFloor = floors.find((f) => f.workers.some((w) => w.id === caller.worker.id));
-        if (!shellFloor) return officeError('Name the floor whose shell to read.');
-        const text = owner.tail(OFFICE_SHELL_ID, shellLines, shellFloor.id);
-        if (text === undefined) return officeError(`${shellFloor.name}'s shell is not running.`);
-        const shown = terminalText(text);
-        return officeResult(`${shellFloor.name}'s shell:\n\n${shown.truncated ? '[Truncated: latest 48,000 characters]\n' : ''}${shown.text || '(empty)'}`, {
-          worker: OFFICE_SHELL_ID,
-          floor: shellFloor.id,
-          tail: shellLines,
-          truncated: Boolean(shown.truncated),
-          terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
-        });
-      }
       const wantLines = lines ?? 0;
       const wantSteps = full || wantLines === 0 || Boolean(include?.includes('steps'));
       const found = findWorker(owner.floors(), name, floor);

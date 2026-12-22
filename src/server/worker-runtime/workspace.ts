@@ -5,7 +5,7 @@ import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, workspaceOf, t
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { setupStep, writePlan, type SetupStep } from '../worktree-setup.js';
 import { readHeadBranch } from '../floor-watch.js';
-import { midTurn, type Worker } from './state.js';
+import type { Worker } from './state.js';
 import type { RepoSource, WorkerEvents } from './contracts.js';
 import { originRepo } from './pr-workflow.js';
 import { clearCardFolders } from '../whiteboard/card-files.js';
@@ -25,13 +25,13 @@ type WorkspaceDependencies = {
   readonly workers: Map<string, Worker>;
 };
 export function createWorkspace(ctx: WorkspaceDependencies) {
-  function planSetup(id: string, wt: Worktree, others: WorkerRepo[] | undefined, source?: WorkerInfo, rebuilt?: Set<string>): string | undefined {
+  function planSetup(id: string, wt: Worktree, others: WorkerRepo[] | undefined, source?: WorkerInfo): string | undefined {
     try {
       if (!ctx.setupScript || !existsSync(ctx.setupScript)) throw new Error('The setup script is unavailable. Restart the office to recreate it.');
       const many = !!others?.length;
       const steps = [
-        !rebuilt || rebuilt.has(ctx.dir) ? setupStep(source?.worktree ? path.join(ctx.dir, source.worktree.path) : ctx.dir, path.join(ctx.dir, wt.path), ctx.dataDir, many ? path.basename(wt.path) : undefined) : undefined,
-        ...(others ?? []).map((r, i) => (!rebuilt || rebuilt.has(r.dir) ? setupStep(source?.repos?.[i] ? path.join(ctx.dir, source.repos[i].path) : r.dir, path.join(ctx.dir, r.path), path.join(r.dir, '.droid-office'), r.name) : undefined)),
+        setupStep(source?.worktree ? path.join(ctx.dir, source.worktree.path) : ctx.dir, path.join(ctx.dir, wt.path), ctx.dataDir, many ? path.basename(wt.path) : undefined),
+        ...(others ?? []).map((r, i) => setupStep(source?.repos?.[i] ? path.join(ctx.dir, source.repos[i].path) : r.dir, path.join(ctx.dir, r.path), path.join(r.dir, '.droid-office'), r.name)),
       ].filter((s): s is SetupStep => !!s);
       return steps.length ? writePlan(ctx.dataDir, id, steps) : undefined;
     } catch (err) {
@@ -93,29 +93,6 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
       repos: [line(path.basename(primary.path), home, primary.from, " (this floor's project)"), ...others.map((o) => line(o.name, o.project, o.from))].join('\n'),
     });
     for (const file of WORKSPACE_FILES) writeFileSync(path.join(ctx.dir, path.dirname(primary.path), file), `${brief.trim()}\n`);
-  }
-  async function dismissWorktrees(w: Worker): Promise<{ note?: string; error?: string }> {
-    let trees: ReturnType<typeof treesOf>;
-    try {
-      trees = treesOf(w.info);
-    } catch (err) {
-      return { error: `Couldn't delete ${w.info.name}'s worktrees: ${(err as Error).message}` };
-    }
-    const errors = (
-      await Promise.all(
-        trees.map(async (t) => {
-          try {
-            const error = await t.trees.dismiss(t.ref, ctx.dir, w.worktreeOwnership?.[t.dir]);
-            return error && `${t.name}: ${error}`;
-          } catch (err) {
-            return `${t.name}: ${(err as Error).message}`;
-          }
-        }),
-      )
-    ).filter((e): e is string => !!e);
-    if (errors.length) return { error: `Couldn't delete all of ${w.info.name}'s worktrees: ${errors.join('; ')}` };
-    if (w.info.repos?.length) clearWorkspace(path.join(ctx.dir, workspaceOf(w.info)!));
-    return { note: `Deleted ${w.info.name}'s worktrees and owned branches` };
   }
   async function clearRepos(info: WorkerInfo, cleanup: WorktreeCleanup | undefined, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
     const trees = treesOf(info, landed, landedRepos);
@@ -185,69 +162,11 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
     return true;
   }
   function watchFolder(w: Worker) {
-    if (!w.info.worktree || w.rebuilding) return;
+    if (!w.info.worktree) return;
     const was = !!w.info.lost;
     if (!checkLost(w) && was && !w.pty) ctx.resume(w.info.id);
   }
-  async function rebuild(id: string): Promise<{ rebuilt?: boolean; note?: string; error?: string }> {
-    const w = ctx.workers.get(id);
-    if (!w) return { error: 'No such worker' };
-    const { info } = w;
-    if (!info.worktree) return { error: `${info.name} works in the main checkout` };
-    if (w.rebuilding) return {};
-    const missing = checkLost(w);
-    const froms: string[] = [];
-    if (missing) {
-      const across = !!info.repos?.length;
-      const rebuilt = (w.rebuiltDirs ??= new Set<string>());
-      w.rebuilding = true;
-      try {
-        for (const t of treesOf(info)) {
-          if (t.ref.path && existsSync(path.resolve(t.dir, t.ref.path))) continue;
-          const r = await t.trees.restore(t.ref);
-          const which = across ? `${t.name}'s ` : '';
-          if ('error' in r) return { error: `Couldn't rebuild ${info.name}'s worktree${across ? ` of ${t.name}` : ''}: ${r.error}` };
-          rebuilt.add(t.dir);
-          if (r.from === 'origin') froms.push(`${which}${t.ref.branch} came back from origin`);
-          if (r.from === 'gone') froms.push(`${which}${t.ref.branch} was deleted too, so it starts again from where it began`);
-        }
-        if (across) {
-          try {
-            writeBrief(
-              info.worktree,
-              info.repos!.map((r) => ({ name: r.name, project: r.repo ?? r.name, from: r.from })),
-            );
-          } catch {
-            // The worktrees are what it needs; the brief only says which folder is which.
-          }
-        }
-        w.setupPlan = planSetup(id, info.worktree, info.repos, undefined, rebuilt);
-        w.rebuiltDirs = undefined;
-      } finally {
-        w.rebuilding = false;
-      }
-    }
-    if (missing && !checkLost(w)) restartIn(w);
-    if (!missing) {
-      if (!w.pty) ctx.resume(id);
-      return { note: `${info.name}'s worktree is already there` };
-    }
-    return { rebuilt: true, note: froms.join('; ') || undefined };
-  }
-  function restartIn(w: Worker) {
-    const proc = w.pty;
-    if (proc) {
-      if (midTurn(w)) w.interrupted = true;
-      w.pty = undefined;
-      try {
-        proc.kill();
-      } catch {
-        // already gone
-      }
-    }
-    ctx.resume(w.info.id);
-  }
-  return { planSetup, makeWorkspace, writeBrief, dismissWorktrees, clearRepos, treesOf, holdsWork, inspectWorktree, syncBranches, syncBranch, current, checkLost, watchFolder, rebuild };
+  return { planSetup, makeWorkspace, writeBrief, clearRepos, treesOf, holdsWork, inspectWorktree, syncBranches, syncBranch, current, checkLost, watchFolder };
 }
 export function reposHomeNote(name: string, branch: string, where: string, sent: { name: string; note?: string }[]): string {
   const notes = sent.map((t) => t.note);

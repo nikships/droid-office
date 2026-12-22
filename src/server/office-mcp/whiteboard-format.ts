@@ -122,7 +122,7 @@ export function formatRead(out: ReadOut, options: FormatOptions): string {
   const changed = out.cards.filter((card) => card.changed).length;
   const peekNote = options.peek ? ' (peek — read points unchanged)' : '';
   const lines = [
-    `Whiteboard on ${out.floor.name}, revision ${out.rev}. The wall shows ${selection}.${peekNote}`,
+    `Whiteboard on ${out.floor.name}, revision ${out.rev}. The board shows ${selection}.${peekNote}`,
     `${out.cards.length} card${out.cards.length === 1 ? '' : 's'}${changed ? `, ${changed} changed for you` : ''}.${out.renderer.available ? '' : ` Renders: unavailable (${out.renderer.reason ?? 'no renderer'}).`}`,
   ];
   for (const card of out.cards) lines.push('', formatCard(card, options));

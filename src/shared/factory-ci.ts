@@ -194,13 +194,6 @@ export function groupCi(state: Pick<FactoryCiState, 'workflows' | 'runs' | 'jobs
   for (const g of groups.values()) g.workflows.sort((a, b) => a.workflow.path.localeCompare(b.workflow.path));
   return [...groups.values()].sort((a, b) => Number(b.here) - Number(a.here) || a.repo.localeCompare(b.repo));
 }
-export type CiTotals = { workflows: number; repos: number; week: number; passed: number; failed: number; running: number };
-export const WEEK_MS = 7 * 24 * 3600_000;
-export function ciTotals(state: Pick<FactoryCiState, 'workflows' | 'runs'>, now: number): CiTotals {
-  const week = state.runs.filter((r) => now - runTime(r) <= WEEK_MS);
-  const count = (o: CiOutcome) => week.filter((r) => ciOutcome(r) === o).length;
-  return { workflows: state.workflows.length, repos: new Set(state.workflows.map((w) => repoKey(w.repo))).size, week: week.length, passed: count('pass'), failed: count('fail'), running: count('running') };
-}
 export type CiAction = 'create' | 'edit' | 'delete';
 export const CI_EVENTS = [
   { id: 'pull-request', label: 'PR opened or updated', on: 'pull_request: opened, synchronize, ready_for_review' },

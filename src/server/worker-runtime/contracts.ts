@@ -42,7 +42,7 @@ export type RepoSource = { floor: string; name: string; repo?: string; dir: stri
 export type OpenedPr = { repo?: string; number: number; url: string; existed: boolean; dirty: boolean };
 export type WorkerEvents = {
   update(info: WorkerInfo): void;
-  remove(workerId: string, shot?: boolean, repos?: WorkerInfo['repos'], kind?: WorkerInfo['kind']): void;
+  remove(workerId: string, repos?: WorkerInfo['repos'], kind?: WorkerInfo['kind']): void;
   data(workerId: string, data: string, connectionIds: string[]): void;
   resize?(workerId: string, cols: number, rows: number, targets: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;

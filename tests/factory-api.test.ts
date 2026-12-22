@@ -48,7 +48,7 @@ test('errors carry the API’s status, title and detail, and never the key', asy
   ];
   for (const [status, message] of cases) {
     const { fn } = fakeFetch(() => json(status, { status, title: `Title ${KEY}`, detail: `Nope for ${KEY}` }));
-    const err = await new FactoryApi(KEY, fn).get('/wiki').catch((e) => e);
+    const err = await new FactoryApi(KEY, fn).get('/environments').catch((e) => e);
     void (assert.ok(err instanceof FactoryError), assert.equal(err.status, status), assert.match(err.message, message), assert.ok(!err.message.includes(KEY), `${status} message has no key`));
     void (assert.ok(!err.detail.includes(KEY) && !err.title.includes(KEY)), assert.match(err.detail, /Nope for \[redacted\]/));
   }
@@ -63,15 +63,15 @@ test("a validation 400's first errors[].message is the reason when there's no de
 });
 test('a non-JSON error still says what status it was', async () => {
   const { fn } = fakeFetch(() => new Response('<html>bad gateway</html>', { status: 502 }));
-  const err = await new FactoryApi(KEY, fn).get('/wiki').catch((e) => e);
+  const err = await new FactoryApi(KEY, fn).get('/environments').catch((e) => e);
   void (assert.equal(err.status, 502), assert.equal(err.message, 'Factory answered 502.'));
 });
 test('a 429 says when to come back', async () => {
   const { fn } = fakeFetch(() => json(429, { detail: 'slow down' }, { 'retry-after': '120' }));
-  const err = await new FactoryApi(KEY, fn).get('/wiki').catch((e) => e);
+  const err = await new FactoryApi(KEY, fn).get('/environments').catch((e) => e);
   void (assert.equal(err.status, 429), assert.equal(err.retryAfter, 120));
   const { fn: noAfter } = fakeFetch(() => json(429, {}));
-  assert.equal((await new FactoryApi(KEY, noAfter).get('/wiki').catch((e) => e)).retryAfter, undefined);
+  assert.equal((await new FactoryApi(KEY, noAfter).get('/environments').catch((e) => e)).retryAfter, undefined);
 });
 test('a GET that times out is tried once more, then fails as a timeout', async () => {
   const { fn, calls } = fakeFetch(hang);
@@ -87,7 +87,7 @@ test('a network error is retried for a GET, but never for a write, and the messa
     throw Object.assign(new TypeError(`fetch failed for ${KEY}`), { cause: { code: 'ECONNREFUSED' } });
   };
   const get = fakeFetch(boom);
-  const err = await new FactoryApi(KEY, get.fn).get('/wiki').catch((e) => e);
+  const err = await new FactoryApi(KEY, get.fn).get('/environments').catch((e) => e);
   void (assert.equal(err.status, 0), assert.equal(err.timedOut, false), assert.match(err.message, /ECONNREFUSED/), assert.equal(get.calls.length, 2));
   const post = fakeFetch(boom);
   void (await new FactoryApi(KEY, post.fn).post('/wiki', {}).catch(() => {}), assert.equal(post.calls.length, 1));
@@ -96,32 +96,21 @@ test('a network error is retried for a GET, but never for a write, and the messa
   const leaky = fakeFetch(() => {
     throw new TypeError(`bad ${KEY}`);
   });
-  const e2 = await new FactoryApi(KEY, leaky.fn).get('/wiki').catch((e) => e);
+  const e2 = await new FactoryApi(KEY, leaky.fn).get('/environments').catch((e) => e);
   assert.ok(!e2.message.includes(KEY));
 });
 test('an HTTP error is not retried', async () => {
   const { fn, calls } = fakeFetch(() => json(500, { detail: 'down' }));
-  void (await new FactoryApi(KEY, fn).get('/wiki').catch(() => {}), assert.equal(calls.length, 1));
+  void (await new FactoryApi(KEY, fn).get('/environments').catch(() => {}), assert.equal(calls.length, 1));
 });
 test('the typed reads hit the right paths', async () => {
   const { fn, calls } = fakeFetch(() => json(200, {}));
   const api = new FactoryApi(KEY, fn);
-  void (await api.providers(), await api.computers(), await api.metrics('a b', new Date('2026-10-07T00:00:00Z')), await api.metrics('c'), await api.ciOwners(), await api.ciScan(), await api.ciRuns());
-  void (await api.wikiRuns(), await api.users(), await api.serviceAccounts());
+  void (await api.providers(), await api.computers(), await api.ciOwners(), await api.ciScan(), await api.ciRuns());
+  void (await api.users(), await api.serviceAccounts());
   assert.deepEqual(
     calls.map((c) => c.url.pathname + c.url.search),
-    [
-      '/api/v0/computers/providers',
-      '/api/v0/computers',
-      '/api/v0/computers/a%20b/metrics?start=2026-10-07T00%3A00%3A00.000Z',
-      '/api/v0/computers/c/metrics',
-      '/api/v0/automations/ci/repository-owners',
-      '/api/v0/automations/ci/scan',
-      '/api/v0/automations/ci/runs',
-      '/api/v0/wiki',
-      '/api/v0/organization/users?limit=100',
-      '/api/v0/service-accounts',
-    ],
+    ['/api/v0/computers/providers', '/api/v0/computers', '/api/v0/automations/ci/repository-owners', '/api/v0/automations/ci/scan', '/api/v0/automations/ci/runs', '/api/v0/organization/users?limit=100', '/api/v0/service-accounts'],
   );
 });
 test('the fingerprint is the fk- prefix and the last four', () => void (assert.equal(fingerprint(KEY), 'fk-…cdef'), assert.equal(fingerprint('  sk-other-1234  '), '…1234')));

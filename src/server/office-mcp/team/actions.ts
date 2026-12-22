@@ -42,7 +42,7 @@ export function registerIntegration(server: OfficeMcpServer, deps: OfficeMcpDeps
         floor: floorArg,
         title: z.string().trim().min(1).max(200),
         body: z.string().max(20_000).optional().describe('PR description and checks.'),
-        base: z.string().trim().min(1).max(200).optional().describe('Forge base branch (omit for recorded/floor branch).'),
+        base: z.string().trim().min(1).max(200).optional().describe('Forge base branch (omit for recorded/default branch).'),
       }),
       annotations: { ...changesState, openWorldHint: true },
     },

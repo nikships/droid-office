@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { githubState, gitlabState, isLive, pipelineGroups, type PipelineRun } from '../src/shared/pipelines.js';
+import { clock, eventLabel, githubState, gitlabState, isLive, pipelineGroups, runTime, stateWord, waitTime, type PipelineRun } from '../src/shared/pipelines.js';
 import { floorPipelines, githubJob, githubRun, gitlabJob, gitlabPipeline, jobCount, parseYaml, Pipelines, workflowDispatch, type PipelineForge } from '../src/server/pipelines.js';
-import { runRows } from '../src/client/world/pipeline-rows.js';
 const NOW = Date.parse('2026-03-01T12:00:00Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 function run(id: number, over: Partial<PipelineRun> = {}): PipelineRun {
@@ -197,32 +196,25 @@ jobs:
   void (assert.deepEqual(workflowDispatch('- just a list'), { manual: false, inputs: [] }), assert.deepEqual(workflowDispatch(''), { manual: false, inputs: [] }), assert.equal(parseYaml('---\n# nothing\n'), null));
   assert.deepEqual(parseYaml("a: 'x: y'\nb: >\n  folded\n  text\nc:\nd: {}"), { a: 'x: y', b: 'folded text', c: null, d: {} });
 });
-test('the board lists running runs with their progress, then waiting, then finished ones', () => {
-  const rows = runRows(
-    {
-      runs: [
-        run(1, { state: 'failure', status: 'failure', actor: 'ada', startedAt: iso(200_000), updatedAt: iso(80_000) }),
-        run(2, { state: 'running', status: 'in_progress', startedAt: iso(65_000), jobs: { done: 1, total: 4, current: 'test', failed: 0 } }),
-        run(3, { state: 'pending', status: 'waiting', createdAt: iso(20_000) }),
-        run(4, { state: 'running', status: 'in_progress', startedAt: iso(5_000), jobs: { done: 2, total: 3, failed: 1 } }),
-        run(5, { state: 'cancelled', status: 'cancelled', event: 'workflow_dispatch', updatedAt: iso(10_000) }),
-        run(6, { state: 'running', status: 'in_progress', title: '', startedAt: iso(1_000) }),
-      ],
-      workflows: [],
-      fetchedAt: NOW,
-      loading: false,
-    },
-    NOW,
+test('runs read as running with their clock, then waiting, then finished ones', () => {
+  const { running, pending, recent } = pipelineGroups([
+    run(1, { state: 'failure', status: 'failure', startedAt: iso(200_000), updatedAt: iso(80_000) }),
+    run(2, { state: 'running', status: 'in_progress', createdAt: iso(70_000), startedAt: iso(65_000) }),
+    run(3, { state: 'pending', status: 'waiting', createdAt: iso(20_000) }),
+    run(4, { state: 'running', status: 'in_progress', createdAt: iso(6_000), startedAt: iso(5_000) }),
+    run(5, { state: 'cancelled', status: 'cancelled', event: 'workflow_dispatch', updatedAt: iso(10_000) }),
+  ]);
+  assert.deepEqual(
+    [running, pending, recent].map((runs) => runs.map((r) => r.id)),
+    [[4, 2], [3], [5, 1]],
   );
   assert.deepEqual(
-    rows.map((r) => r.id),
-    [2, 4, 6, 3, 5, 1],
+    [...running, ...recent].map((r) => clock(runTime(r, NOW))),
+    ['5s', '1m 05s', '9m 40s', '2m 00s'],
   );
-  const by = new Map(rows.map((r) => [r.id, r]));
-  void (assert.deepEqual([by.get(2)?.side, by.get(2)?.sideSub, by.get(2)?.progress], ['1/4 JOBS  ·  1m 05s', 'test', 0.25]), assert.equal(by.get(4)?.sideSub, '1 failed'));
-  assert.deepEqual([by.get(6)?.title, by.get(6)?.side, by.get(6)?.sideSub, by.get(6)?.progress], ['Release', '1s', 'running', undefined]);
-  void (assert.deepEqual([by.get(3)?.side, by.get(3)?.sideSub], ['NEEDS APPROVAL', 'for 20s']), assert.deepEqual([by.get(1)?.side, by.get(1)?.sideSub, by.get(1)?.sub], ['2m 00s', '1m ago', 'main  ·  push  ·  @ada']));
-  assert.deepEqual([by.get(5)?.side, by.get(5)?.sideSub, by.get(5)?.sub], ['cancelled', 'just now', 'main  ·  by hand']);
+  void (assert.equal(clock(waitTime(pending[0], NOW)), '20s'), assert.equal(runTime(pending[0], NOW), 0, 'a waiting run has not started'));
+  assert.deepEqual([...running, ...pending, ...recent].map(stateWord), ['running', 'running', 'needs approval', 'cancelled', 'failed']);
+  assert.deepEqual([eventLabel('push'), eventLabel('workflow_dispatch'), eventLabel('some_new_event')], ['push', 'by hand', 'some new event']);
 });
 function fakeForge(forge: 'github' | 'gitlab' = 'github') {
   const calls: string[] = [];

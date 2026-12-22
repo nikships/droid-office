@@ -34,6 +34,6 @@ export function openThreadCopy(opts: { entries: readonly ThreadEntry[]; sessionI
     ),
     h('footer', {}, h('span.grow'), h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Cancel')),
   );
-  const modal = openModal(content, { doing: 'copying from a conversation' });
+  const modal = openModal(content);
   content.querySelector<HTMLButtonElement>('.wt-copy-choice')?.focus();
 }

@@ -1,7 +1,6 @@
 import type { FactoryFeatureId } from '../shared/factory';
 import type { ServerMsg } from '../shared/protocol';
 import type { Net } from './net';
-import { store } from './state';
 import { withToken } from './token';
 type SetupMsg = Extract<ServerMsg, { t: 'factory.setup' }>;
 let net: Net | undefined;
@@ -32,7 +31,7 @@ export function watchFactory(feature: FactoryFeatureId): () => void {
   };
 }
 export const refreshFactory = (feature?: FactoryFeatureId) => void net?.send(feature ? { t: 'factory.refresh', feature } : { t: 'factory.refresh' });
-export type FactoryFetchInit = { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; query?: Record<string, string | number | boolean | undefined>; body?: unknown };
+export type FactoryFetchInit = { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown };
 class FactoryFetchError extends Error {
   constructor(
     message: string,
@@ -42,17 +41,14 @@ class FactoryFetchError extends Error {
   }
 }
 export async function factoryFetch<T = unknown>(feature: FactoryFeatureId, path = '', init: FactoryFetchInit = {}): Promise<T> {
-  const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(init.query ?? {})) if (v !== undefined) q.set(k, String(v));
-  const qs = q.toString();
-  const url = `/api/factory/${feature}${path && !path.startsWith('/') ? `/${path}` : path}${qs ? `?${qs}` : ''}`;
+  const url = `/api/factory/${feature}${path && !path.startsWith('/') ? `/${path}` : path}`;
   let res: Response;
   try {
     res = await fetch(withToken(url), {
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { accept: 'application/json', 'x-droid-office-name': store.profile.name, ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { accept: 'application/json', 'x-droid-office-name': 'Owner', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     });
   } catch {

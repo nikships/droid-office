@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { TerminalHit, WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
+import type { WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import type { TerminalSnapshot } from '../../shared/terminal-snapshot.js';
 import { readDroidQueue } from '../../shared/droid-queue.js';
 import type { WorkerRuntimeSnapshot } from '../worker-status.js';
 import { SCROLLBACK, type Adopted, type Pty } from '../ptys.js';
-import { type ScrollbackStore, searchTerminal, terminalTail } from '../history.js';
+import { type ScrollbackStore, terminalTail } from '../history.js';
 import { ServerTerminal, setTerminalResponder } from '../screen.js';
 import { snapshotScreen, type ScreenFrame } from '../screen-frame.js';
 import { readScreenMenu } from '../../shared/asks.js';
@@ -56,17 +56,6 @@ export function createTerminal(ctx: TerminalDependencies) {
     let changed = syncOpen(w);
     if (!w.info.acked && w.info.status !== 'needs_input') void ((w.info.acked = true), (changed = true));
     if (changed) ctx.emitUpdate(w);
-  }
-  function search(needle: string, perWorker: number): { hits: TerminalHit[]; more: boolean } {
-    const hits: TerminalHit[] = [];
-    let more = false;
-    for (const w of ctx.workers.values()) {
-      if (!w.term) continue;
-      const found = searchTerminal(w.term, needle, perWorker);
-      more ||= found.more;
-      for (const hit of found.hits) hits.push({ workerId: w.info.id, ...hit });
-    }
-    return { hits, more };
   }
   function detach(id: string, clientId: string) {
     const w = ctx.workers.get(id);
@@ -292,5 +281,5 @@ export function createTerminal(ctx: TerminalDependencies) {
     if (!w.term) return;
     void ((w.unsaved = false), ctx.scrollback.save(w.info.id, terminalTail(w.term, SCROLLBACK)));
   }
-  return { open, attach, search, detach, detachAll, resize, adopt, newTerm, follow, startFailed, runtime, screenLines, screenMenu, fullScreen, fullScreens, flushScreens, saveScrollback };
+  return { open, attach, detach, detachAll, resize, adopt, newTerm, follow, startFailed, runtime, screenLines, screenMenu, fullScreen, fullScreens, flushScreens, saveScrollback };
 }

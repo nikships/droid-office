@@ -65,7 +65,7 @@ export function openFilePreviewModal(opts: FilePreviewOptions): Modal {
   const closeFooterBtn = h('button.btn.ghost', { type: 'button', onclick: () => modal.close() }, 'Close');
   const footer = h('footer.wt-file-modal-foot', {}, metaEl, closeFooterBtn);
   const win = h('div.modal.wt-file-modal', { 'aria-label': `File preview: ${opts.path}` }, windowHeader(titleEl, subtitleParts.join(' · ') || undefined, copyPathBtn, copyFileBtn), body, footer);
-  const modal = openModal(win, { size: 'xl', backdropCloses: true, reading: true, doing: `reading ${opts.path}`, onClose: () => void (controller.abort(), resetCopyPath(), resetCopyFile()) });
+  const modal = openModal(win, { size: 'xl', backdropCloses: true, onClose: () => void (controller.abort(), resetCopyPath(), resetCopyFile()) });
   if (threadDeliverable(opts.path) === 'image') {
     const img = h('img.wt-file-image', { src: threadFileImageUrl(opts), alt: opts.path, decoding: 'async' });
     img.addEventListener('load', () => (metaEl.textContent = `${img.naturalWidth} × ${img.naturalHeight}`));

@@ -18,7 +18,6 @@ import { Building, type FloorDef } from '../building.js';
 import { BundledSkills } from '../bundled-skills.js';
 import { ChatProfile } from '../chat-profile.js';
 import type { Config } from '../config.js';
-import { ImageProxy } from '../decor.js';
 import { DevicesStore, machineName, pairingAddresses } from '../devices.js';
 import { createDroidCommandCatalogue } from '../droid-commands.js';
 import { createDroidModelCatalogue, readDroidModels } from '../droid-models.js';
@@ -31,13 +30,12 @@ import { ANDROID_RELEASE_REPO, cachedLatestRelease } from '../github-releases.js
 import { GuestAudit } from '../guest-audit.js';
 import { GuestFunnel } from '../guest-funnel.js';
 import { GuestLinks, type GuestGrant } from '../guest-links.js';
-import { TrackpadHaptics } from '../haptics.js';
 import { HiddenModels } from '../hidden-models.js';
 import { resolveHireSession } from '../hire-sessions.js';
 import { HostUpdates } from '../host-updates.js';
 import { HotReload, sourceAppDir } from '../hot-reload.js';
+import { ImageProxy } from '../image-proxy.js';
 import { JiraOffice } from '../jira.js';
-import { Jukebox } from '../jukebox.js';
 import { bearerToken, hostHeader, isGuestRequest, isLocalRequest, lanAllowed, lanIPv4s, lanTokenOk, loopbackHost, mintLanToken, reboundLoopback, tailscaleIPv4s } from '../lan.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
 import { LimitAutoContinueCoordinator, LimitAutoContinuePreferences } from '../limit-auto-continue.js';
@@ -53,7 +51,6 @@ import { RemoteOffice } from '../remote-office.js';
 import { RemoteWorkers } from '../remote-workers.js';
 import { FreshMain, SavedSwitch } from '../saved-switch.js';
 import { mountSetup } from '../setup/index.js';
-import { Sky } from '../sky.js';
 import { Subagents, removeBundledSkills } from '../subagents.js';
 import { MemoryChecks } from '../worker-runtime/memory.js';
 import { mountSubscriptions } from '../subscriptions/index.js';
@@ -62,12 +59,12 @@ import { TailscaleWatch, useTailscaleBinary } from '../tailscale.js';
 import { Telemetry } from '../telemetry.js';
 import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
-import { Upgrader } from '../upgrade.js';
 import { VoiceProviders, synthVoice } from '../voice-providers.js';
 import { voiceRewriter } from '../voice-rewrite.js';
 import { VoiceCalls } from '../voice-session.js';
 import { VoiceSettingsStore, readRewriteEndpoint, selectedVoiceProfile, testVoicePhrase, voiceProviderSetupTask } from '../voice-settings.js';
 import { VoiceTranscript } from '../voice-transcript.js';
+import { officeVersion } from '../version.js';
 import { WakeFilter } from '../wake-filter.js';
 import { WebCompanion } from '../web-companion.js';
 import { RenderEngine } from '../whiteboard-render.js';
@@ -77,25 +74,23 @@ import { WorkerLabels } from '../worker-labels.js';
 import { formatBlockingSteerWarning } from '../worker-queue.js';
 import type { DroidSetting } from '../worker-settings.js';
 import { WorkerThreadReader } from '../worker-thread.js';
-import { MAX_REPOS, childEnv, resolveAgent, syncDroidProfile, type RepoSource, type WorkerManager } from '../workers.js';
+import { MAX_REPOS, resolveAgent, syncDroidProfile, type RepoSource, type WorkerManager } from '../workers.js';
 import { pairingLink, type PairedDevice, type PairingState } from '../../shared/devices.js';
 import { splitImages } from '../../shared/drops.js';
 import { factoryModelGate, factoryModelTier } from '../../shared/factory-limits.js';
-import { MAX_FLOORS, forgeWords, returnLanding } from '../../shared/floors.js';
+import { forgeWords, landingFloor } from '../../shared/floors.js';
 import { GUEST_WS_PROTOCOL, guestFloorIds } from '../../shared/guest-links.js';
 import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../../shared/guest-policy.js';
-import { STREAM } from '../../shared/jukebox.js';
-import { elevatorSpot, nextFreeSeat, streetBelow } from '../../shared/layout.js';
+import { nextFreeSeat } from '../../shared/layout.js';
 import { normalizeLimitAutoContinueSettings } from '../../shared/limit-auto-continue.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../../shared/mission-control.js';
-import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
 import { VOICE_CALL_PATH } from '../../shared/voice-wire.js';
 import { VOICE_LOCAL_MODELS, type VoiceLocalModel } from '../../shared/voice-settings.js';
-import { ROOF } from '../../shared/rooftop.js';
 import { droidReady } from '../../shared/setup.js';
+import { OFF_FLOOR } from '../../shared/off-floor.js';
 import { isAsleep } from '../../shared/status.js';
 import { sameEndpointOrigin } from '../../shared/worker-labels.js';
 import { startAgentEvents } from './agent-events.js';
@@ -104,7 +99,7 @@ import type { Client, ToastLevel } from './client.js';
 import { createFloorHttp } from './floor-http.js';
 import { createGuestGate, guestName } from './guest-gate.js';
 import { createGuestHttp } from './guest-http.js';
-import { imageIds, num, readBody, refuseUpgrade, repoOf, sameOrigin, send, str } from './http-utils.js';
+import { imageIds, num, refuseUpgrade, repoOf, sameOrigin, send, str } from './http-utils.js';
 import { createHttpHandler } from './http.js';
 import { createOwnerOffice } from './owner.js';
 import { createClientTransport } from './transport.js';
@@ -114,23 +109,12 @@ const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
 const CLEANUPS = new Set(['keep', 'worktree', 'all']);
-const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const MIME: Record<string, string> = Object.fromEntries(
-  '.html=text/html; charset=utf-8|.js=text/javascript; charset=utf-8|.css=text/css; charset=utf-8|.svg=image/svg+xml|.png=image/png|.jpg=image/jpeg|.webp=image/webp|.ico=image/x-icon|.json=application/json|.webmanifest=application/manifest+json|.woff2=font/woff2|.wasm=application/wasm|.glb=model/gltf-binary|.gltf=model/gltf+json|.mp3=audio/mpeg|.ogg=audio/ogg'
+  '.html=text/html; charset=utf-8|.js=text/javascript; charset=utf-8|.css=text/css; charset=utf-8|.svg=image/svg+xml|.png=image/png|.jpg=image/jpeg|.webp=image/webp|.ico=image/x-icon|.json=application/json|.webmanifest=application/manifest+json|.woff2=font/woff2|.wasm=application/wasm|.gltf=model/gltf+json|.mp3=audio/mpeg|.ogg=audio/ogg'
     .split('|')
     .map((e) => e.split('=')),
 );
 const issueNumber = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : undefined);
-function arrivalSpot(at: unknown): { x: number; y: number; z: number; rotY: number } | undefined {
-  if (!at || typeof at !== 'object') return undefined;
-  const a = at as Record<string, unknown>;
-  const clamp = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, num(v)));
-  return { x: clamp(a.x, -60, 60), y: clamp(a.y, streetBelow(MAX_FLOORS - 1), 10), z: clamp(a.z, -60, 60), rotY: num(a.rotY) };
-}
-function spotFrom(q: URLSearchParams) {
-  const [x, y, z, rotY] = ['x', 'y', 'z', 'rotY'].map((k) => (q.get(k) ? Number(q.get(k)) : NaN));
-  return Number.isFinite(x) && Number.isFinite(z) ? arrivalSpot({ x, y, z, rotY }) : undefined;
-}
 function negotiateEncoding(req?: http.IncomingMessage): 'br' | 'gzip' | null {
   if (!req || req.method === 'HEAD') return null;
   const accept = Array.isArray(req.headers['accept-encoding']) ? req.headers['accept-encoding'].join(',') : (req.headers['accept-encoding'] ?? '');
@@ -186,11 +170,11 @@ function createStaticFiles(hotReload: HotReload) {
       .pipe(res));
   };
   const publicFile = (p: string) => hotReload.file(p);
-  const serveIndex = (res: http.ServerResponse, token: string | null, req: http.IncomingMessage, page: 'index.html' | 'dashboard.html') => {
-    let html = readFileSync(path.join(hotReload.publicDir, page), 'utf8')
+  const serveIndex = (res: http.ServerResponse, req: http.IncomingMessage) => {
+    let html = readFileSync(path.join(hotReload.publicDir, 'dashboard.html'), 'utf8')
       .replace(/<meta\b[^>]*name=["']office-revision["'][^>]*>/gi, '')
       .replace(/<script\b[^>]*src=["']\/api\/hot-reload\/client\.js["'][^>]*>\s*<\/script>/gi, '');
-    const recovery = `<meta name="office-revision" content="${hotReload.state().revision}"><script src="/api/hot-reload/client.js${token ? `?t=${encodeURIComponent(token)}` : ''}" defer></script>`;
+    const recovery = `<meta name="office-revision" content="${hotReload.state().revision}"><script src="/api/hot-reload/client.js" defer></script>`;
     html = /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, (head) => head + recovery) : recovery + html;
     const headers: http.OutgoingHttpHeaders = { 'content-type': MIME['.html'], 'cache-control': 'no-store', vary: 'Accept-Encoding', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' };
     const enc = html.length >= 512 ? negotiateEncoding(req) : null;
@@ -211,7 +195,7 @@ export function leaveFloorTerminals(c: Pick<Client, 'attached' | 'stale'>) {
 function findPublicDir(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [path.resolve(here, '../../../public'), path.resolve(here, '../../../dist/public')];
-  for (const c of candidates) if (existsSync(path.join(c, 'index.html'))) return c;
+  for (const c of candidates) if (existsSync(path.join(c, 'dashboard.html'))) return c;
   throw new Error(`Client bundle not found (looked in ${candidates.join(', ')}). Run \`npm run build\`.`);
 }
 export async function startServer(cfg: Config) {
@@ -232,14 +216,11 @@ export async function startServer(cfg: Config) {
   let closed = false;
   const transport = createClientTransport({ clients, floors, sent: (c, msg) => telemetry.out(c, msg) });
   const { sendTo, broadcast, toFloor, termData, termGeometry, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
-  const upgrader = new Upgrader(
-    (state) => broadcast({ t: 'upgrade', state }),
-    () => process.kill(process.pid, 'SIGTERM'),
-  );
+  const version = officeVersion();
   const telemetry = await Telemetry.start({
     dataDir: cfg.dataDir,
     override: cfg.telemetry,
-    version: upgrader.version,
+    version,
     changed: (state) => broadcast({ t: 'telemetry', state }),
     clients: () => clients.size,
     workers: () => allWorkers(),
@@ -265,7 +246,6 @@ export async function startServer(cfg: Config) {
   const guestAudit = new GuestAudit({ dataDir: cfg.dataDir, onAppend: () => guestLinksChanged(true) });
   const workerThreads = new WorkerThreadReader();
   const threadLive = new ThreadLiveTracker();
-  const trackpadHaptics = new TrackpadHaptics();
   let agentPath = resolveAgent(cfg.agentCmd);
   const droidModels = createDroidModelCatalogue({ command: () => agentPath ?? cfg.agentCmd, cwd: cfg.dir });
   const droidCommands = createDroidCommandCatalogue({ command: () => agentPath ?? cfg.agentCmd });
@@ -320,8 +300,6 @@ export async function startServer(cfg: Config) {
   let threadWatches: ThreadWatchHub;
   const { hookServer, hookPort, setOfficeMcp } = await startAgentEvents({ dataDir: cfg.dataDir, workersOf: (id) => workersOf(id), notifyWorker: (id) => threadWatches?.notifyWorker(id) });
   const hookUrl = `http://127.0.0.1:${hookPort}`;
-  const sky = new Sky({ city: cfg.city, weather: cfg.weather }, (state) => broadcast({ t: 'sky', state }));
-  sky.start();
   const leaveOnMerge = new LeaveOnMerge(cfg.dataDir, (state) => broadcast({ t: 'leaveOnMerge', state }));
   const freshMain = new FreshMain(cfg.dataDir, (state) => broadcast({ t: 'freshMain', state }));
   const limitAutoContinuePrefs = new LimitAutoContinuePreferences(cfg.dataDir, (state) => broadcast({ t: 'limitAutoContinue', state }));
@@ -353,7 +331,7 @@ export async function startServer(cfg: Config) {
     for (const floor of floors.values()) floor.whiteboard.apps.settingsChanged();
   });
   void ((wasPresentCardsOn = subagents.settings.presentCards), syncOfficeMcp(subagents.settings.officeMcp), setInterval(() => (syncDroidSettings(), syncOfficeMcp(subagents.settings.officeMcp)), 30_000).unref());
-  const whiteboardPresent = createWhiteboardPresenter({ subagents, companion, clients, sendTo, hasCard: (floorId, card) => floorHasCard(floors, floorId, card) });
+  const whiteboardPresent = createWhiteboardPresenter({ subagents, clients, sendTo, hasCard: (floorId, card) => floorHasCard(floors, floorId, card) });
   const modelGate = (model: string | undefined) => {
     const settings = readDroidModels();
     const catalogue = droidModels.peek() ?? settings;
@@ -570,11 +548,6 @@ export async function startServer(cfg: Config) {
       prompt: (id, vars) => officePrompt(prompts, id, vars),
       onThreadChange: (id) => threadWatches?.notifyWorker(id),
     },
-    officeSessions: () =>
-      [...floors.values()].flatMap((f) =>
-        f.everyone().flatMap((w) => (w.sessionId ? [{ sessionId: w.sessionId, workerId: w.id, name: w.name, floor: f.def.name, color: w.color, working: w.status === 'working', createdAt: w.createdAt }] : [])),
-      ),
-    wiki: { floors: () => [...floors.values()].map((f) => ({ id: f.id, dir: f.dir, repo: f.def.repo, name: f.def.name })), runner: { command: () => agentPath, env: childEnv } },
   });
   const cloud = factory.cloud!;
   const attachLimitManager = (key: string, floorId: string | null, mgr: WorkerManager) => {
@@ -877,10 +850,6 @@ export async function startServer(cfg: Config) {
   if (cfg.project) building.ensureLocal(cfg.project, 'the office');
   if (cfg.homeFloor) building.ensureHome(cfg.homeFloor);
   for (const def of building.list()) openFloor(def);
-  const jukebox = new Jukebox(
-    cfg.dataDir,
-    building.list().map((def) => path.join(def.dir, '.droid-office')),
-  );
   void (await Promise.all([...floors.values()].map((f) => f.ready)), await orchestrator.start());
   let remoteMcp: RemoteMcp | undefined;
   if (cfg.remoteMcp) {
@@ -894,16 +863,13 @@ export async function startServer(cfg: Config) {
     issues: floor?.board.issues ?? { items: [], fetchedAt: 0, loading: false },
     pulls: floor?.board.pulls ?? { items: [], fetchedAt: 0, loading: false },
     pipelines: floor?.pipelines.state ?? NO_PIPELINES,
-    decor: floor?.decor.list() ?? [],
     jira: floor?.jira.state() ?? { connection: jira.connection() },
     jiraBoard: floor?.jira.board ?? null,
   });
-  const roofView = (): FloorView => ({ ...floorView(undefined), floor: ROOF });
+  const offFloorView = (): FloorView => ({ ...floorView(undefined), floor: OFF_FLOOR });
   const buildingRoster = () => [...floors.values()].map((f) => ({ floor: f.id, workers: f.everyone(), pulls: f.board.pulls.items }));
   const screensOf = (c: Client, floor: Floor | undefined) => {
     const frames = [...(floor?.workers.fullScreens() ?? []), ...(floor?.cloud.fullScreens() ?? []), ...orchestrator.workers.fullScreens()];
-    const shell = floor?.shell.fullScreen();
-    if (shell) frames.push({ workerId: OFFICE_SHELL_ID, frame: shell });
     for (const f of floors.values())
       if (f !== floor)
         for (const w of f.workers.list())
@@ -916,25 +882,20 @@ export async function startServer(cfg: Config) {
   const joinChat = (c: Client, floor: Floor) => {
     if (c.dashboard && (!c.guest || guestSeesChat(c.guest, floor.id, guestGate.world))) floor.chat.join(c, sendTo);
   };
-  const leave = (c: Client, at?: { x: number; y: number; z: number; rotY: number }) => {
+  const leave = (c: Client) => {
     const was = floorOf(c);
-    if (was) void (was.chat.leave(c), was.workers.detachAll(c.id), was.shell.detach(c.id), was.cloud.detachAll(c.id), was.changes.unwatchAll(c.id));
-    return threadWatches.unwatchClient(c.id, true), leaveFloorTerminals(c), { spot: at ?? { ...elevatorSpot(), y: 0, rotY: 0 } };
+    if (was) void (was.chat.leave(c), was.workers.detachAll(c.id), was.cloud.detachAll(c.id), was.changes.unwatchAll(c.id));
+    void (threadWatches.unwatchClient(c.id, true), leaveFloorTerminals(c));
   };
-  const goToFloor = (c: Client, floor: Floor, at?: { x: number; y: number; z: number; rotY: number }) => {
+  const goToFloor = (c: Client, floor: Floor) => {
     if (c.floor === floor.id) return;
-    const { spot } = leave(c, at);
-    void ((c.floor = floor.id), sendTo(c, { t: 'floor.enter', arrival: { floor: floor.id, at: { x: spot.x, y: spot.y, z: spot.z, rotY: spot.rotY }, via: at ? 'requested' : 'elevator' }, ...floorView(floor) }));
-    void (screensOf(c, floor), whiteboard.sendBoard(c, floor), sendTo(c, { t: 'visits', visits: floor.visits.list() }), joinChat(c, floor), floor.arrived(!c.guest));
+    leave(c);
+    void ((c.floor = floor.id), sendTo(c, { t: 'floor.enter', arrival: { floor: floor.id }, ...floorView(floor) }));
+    void (screensOf(c, floor), whiteboard.sendBoard(c, floor), joinChat(c, floor), floor.arrived(!c.guest));
     if (!c.guest) floor.workers.wakeAll();
     floorsChanged();
   };
-  const goToRoof = (c: Client) => {
-    if (c.floor === ROOF) return;
-    const { spot } = leave(c);
-    void ((c.floor = ROOF), sendTo(c, { t: 'floor.enter', arrival: { floor: ROOF, at: { x: spot.x, y: spot.y, z: spot.z, rotY: spot.rotY }, via: 'elevator' }, ...roofView() }), floorsChanged());
-  };
-  const toLobby = (c: Client) => void (leave(c), (c.floor = null), sendTo(c, { t: 'floor.enter', arrival: { floor: null, via: 'lobby' }, ...floorView(undefined) }));
+  const toLobby = (c: Client) => void (leave(c), (c.floor = null), sendTo(c, { t: 'floor.enter', arrival: { floor: null }, ...floorView(undefined) }));
   const closeFloor = (floor: Floor, who: string) => {
     const { name } = floor.def;
     const next = [...floors.values()].find((f) => f !== floor);
@@ -954,16 +915,15 @@ export async function startServer(cfg: Config) {
         }
         continue;
       }
-      if (c.floor === floor.id || (!next && c.floor === ROOF)) {
+      if (c.floor === floor.id) {
         if (next) goToFloor(c, next);
         else toLobby(c);
-        sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
-      } else sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
+        sendTo(c, { t: 'toast', text: next ? `${who} took ${name} off the building, so you moved to ${next.def.name}` : `${who} took ${name}, the last floor, off the building`, level: 'warn' });
+      } else sendTo(c, { t: 'toast', text: `${who} took ${name} off the building`, level: 'info' });
     }
     for (const w of floor.everyone()) threadWatches.unwatchWorker(w.id);
     void (limitAutoContinue?.detachManager(floor.id), floors.delete(floor.id), floorActivity.forget(floor.id), whiteboardPresent.dropFloor(floor.id), remoteOffice.syncWatches(), floor.shutdown(), floorsChanged(), missionChanged());
   };
-  const images = new ImageProxy();
   const staticFiles = createStaticFiles(hotReload);
   const access = (req: http.IncomingMessage, url: URL): { ok: boolean; device?: PairedDevice; header?: boolean; unpaired?: boolean; rebound?: boolean } => {
     if (isGuestRequest(req)) return { ok: false };
@@ -976,7 +936,7 @@ export async function startServer(cfg: Config) {
     return reboundLoopback(req) && !lanTokenOk(url.searchParams.get('t'), lanToken) ? { ok: false, rebound: true } : { ok: lanAllowed(req, url, lanToken) };
   };
   const ownPage = (req: http.IncomingMessage) => isLocalRequest(req) && loopbackHost(hostHeader(req)) && !bearerToken(req) && (sameOrigin(req, cfg) || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin'));
-  const officeCard = () => ({ name: machineName(), version: upgrader.version });
+  const officeCard = () => ({ name: machineName(), version });
   const pairingState = async (): Promise<PairingState> => {
     const port = (server.address() as AddressInfo | null)?.port ?? cfg.port;
     const tailnet = await tailscale.get();
@@ -1013,8 +973,8 @@ export async function startServer(cfg: Config) {
     if (companion.on === on) return;
     void (companion.set(on, 'owner'), console.log(`  🌐  The web companion is ${on ? 'on' : 'off'}`));
     if (!on) {
-      voiceSessions.closeWhere((c) => c.dashboard, 'The web companion was turned off.');
-      for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
+      voiceSessions.closeWhere((c) => c.dashboard && !c.local, 'The web companion was turned off.');
+      for (const c of clients.values()) if (c.dashboard && !c.guest && !c.ownPage) c.ws.close(4403, 'The web companion was turned off');
     }
   };
   const forgetDevice = (id: string) => {
@@ -1032,40 +992,6 @@ export async function startServer(cfg: Config) {
     res.end(
       `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join link needed · Droid Office</title></head><body style="font:16px/1.5 system-ui,sans-serif;color:#2b2d42;background:#bfe3ff;display:grid;place-items:center;min-height:100vh;margin:0"><main style="background:#fffaf3;border:3px solid #2b2d42;border-radius:18px;padding:28px 32px;max-width:440px;margin:16px"><h1 style="margin:0 0 8px;font-size:22px">🔒 Join link needed</h1><p style="margin:0">This office only opens with its join link. ${hint}</p></main></body></html>`,
     );
-  };
-  type AutoAnswer = { ok: boolean; value?: unknown; error?: string; timedOut?: boolean };
-  const autoWaits = new Map<string, { client: string; done: (a: AutoAnswer) => void }>();
-  const automation = {
-    async request(req: http.IncomingMessage, res: http.ServerResponse, own: boolean) {
-      if (req.method !== 'POST') return send(res, 405, { error: 'POST a JSON command' }, { allow: 'POST' });
-      if (req.headers.origin && !own) return send(res, 403, { error: 'Forbidden' });
-      if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return send(res, 415, { error: 'Send JSON (content-type: application/json)' });
-      let body: { cmd?: unknown; args?: unknown; timeout?: unknown } | null = null;
-      try {
-        body = JSON.parse(await readBody(req, 64 * 1024));
-      } catch {}
-      const cmd = body && typeof body === 'object' ? str(body.cmd, 32) : '';
-      if (!body || !cmd) return send(res, 400, { error: 'Send JSON: {"cmd": "goTo", "args": ["desk-3"]}' });
-      const args = Array.isArray(body.args) ? body.args : body.args === undefined ? [] : [body.args];
-      const timeout = Math.min(Math.max(num(body.timeout) || 90_000, 1000), 5 * 60_000);
-      let tab: Client | undefined;
-      for (const c of clients.values()) if (!c.device && !c.dashboard && !c.quickCall && c.ws.readyState === WebSocket.OPEN) tab = c;
-      if (!tab) return send(res, 409, { ok: false, error: 'No office tab is open: open the office in a browser first' });
-      const id = randomBytes(6).toString('hex');
-      const answer = await new Promise<AutoAnswer>((resolve) => {
-        const timer = setTimeout(() => void (autoWaits.delete(id), resolve({ ok: false, error: `The office tab didn't answer within ${Math.round(timeout / 1000)}s`, timedOut: true })), timeout);
-        void (autoWaits.set(id, { client: tab.id, done: (a) => void (clearTimeout(timer), autoWaits.delete(id), resolve(a)) }), sendTo(tab, { t: 'automation.run', id, cmd, args }));
-      });
-      const { timedOut, ...out } = answer;
-      return send(res, answer.ok ? 200 : timedOut ? 504 : 422, out);
-    },
-    answer(c: Client, msg: Extract<ClientMsg, { t: 'automation.result' }>) {
-      const w = autoWaits.get(str(msg.id, 16));
-      if (w?.client === c.id) w.done(msg.ok === true ? { ok: true, value: msg.value } : { ok: false, error: str(msg.error, 2000) || 'The command failed' });
-    },
-    disconnect(id: string) {
-      for (const w of autoWaits.values()) if (w.client === id) w.done({ ok: false, error: 'The office tab closed before it answered' });
-    },
   };
   const workerInfo = (id: string) => workersOf(id)?.get(id) ?? cloud.find(id)?.info;
   const guestGate = createGuestGate({ floors, guestLinks, guestAudit, sendTo, workerInfo });
@@ -1085,14 +1011,12 @@ export async function startServer(cfg: Config) {
     toastAll,
     hostUpdates,
     androidRelease: cachedLatestRelease(ANDROID_RELEASE_REPO),
-    automationRequest: automation.request,
-    trackpadHaptics,
     hotReload,
     reloadScript,
     availableDroidModels: droidModels.get,
     droidCommands,
     workersOf,
-    images,
+    images: new ImageProxy(),
     serveCard: whiteboard.serveCard,
     floorRequest,
     guestOwnerRequest: guestHttp.ownerRequest,
@@ -1142,7 +1066,7 @@ export async function startServer(cfg: Config) {
     );
   };
   const legacyUsage = { calls: 0, inputTokens: 0 };
-  const sendWelcome = (client: Client, floor: Floor | undefined, onRoof: boolean, arrival: Arrival) =>
+  const sendWelcome = (client: Client, floor: Floor | undefined, arrival: Arrival) =>
     sendTo(client, {
       t: 'welcome',
       connection: client.id,
@@ -1150,11 +1074,8 @@ export async function startServer(cfg: Config) {
       arrival,
       floors: floorInfos(),
       projectsDir: building.projectsDirState(),
-      version: upgrader.version,
-      upgrade: upgrader.state,
+      version,
       machine: machine.state(),
-      sky: sky.state,
-      jukebox: jukebox.state(),
       leaveOnMerge: leaveOnMerge.state(),
       freshMain: freshMain.state(),
       limitAutoContinue: limitAutoContinuePrefs.state(),
@@ -1175,7 +1096,7 @@ export async function startServer(cfg: Config) {
       missionControl: missionState(),
       building: buildingRoster(),
       ...(client.guest ? { guest: client.guest.session } : {}),
-      ...(onRoof ? roofView() : floorView(floor)),
+      ...(arrival.floor === OFF_FLOOR ? offFloorView() : floorView(floor)),
     });
   const guestLanding = (grant: GuestGrant, wanted: string | null): Floor | undefined => {
     if (grant.session.scope === 'worker') return grant.floorId ? floors.get(grant.floorId) : undefined;
@@ -1196,9 +1117,8 @@ export async function startServer(cfg: Config) {
       void (targetFloor?.changes.unwatchAll(client.id), threadWatches.unwatchClient(client.id, true));
       for (const wid of [...client.attached]) if (!guestGate.sees(client, wid)) void (workersOf(wid)?.detach(wid, client.id), client.attached.delete(wid));
     }
-    const spot = { ...elevatorSpot(), y: 0, rotY: 0 };
-    void (sendWelcome(client, targetFloor, false, { floor: targetFloor?.id ?? null, ...(targetFloor ? { at: spot } : {}), via: !targetFloor ? 'lobby' : moved ? 'elevator' : 'saved' }), screensOf(client, targetFloor));
-    if (targetFloor) void (whiteboard.sendBoard(client, targetFloor), sendTo(client, { t: 'visits', visits: targetFloor.visits.list() }), joinChat(client, targetFloor));
+    void (sendWelcome(client, targetFloor, { floor: targetFloor?.id ?? null }), screensOf(client, targetFloor));
+    if (targetFloor) void (whiteboard.sendBoard(client, targetFloor), joinChat(client, targetFloor));
     if (moved) {
       if (prevFloor !== null && !keepFloor) sendTo(client, { t: 'toast', text: targetFloor ? `Access for this link was updated, so you moved to ${targetFloor.def.name}.` : 'This floor is no longer shared.', level: 'warn' });
       floorsChanged();
@@ -1207,31 +1127,22 @@ export async function startServer(cfg: Config) {
   const onConnection = (ws: WebSocket, url: URL, localPage: boolean, device?: PairedDevice, guest?: GuestGrant) => {
     const id = randomBytes(5).toString('hex');
     const wanted = url.searchParams.get('floor');
-    const landing = guest ? { onRoof: false, floorId: guestLanding(guest, wanted)?.id, back: false, gone: false } : returnLanding(wanted, [...floors.keys()], ROOF);
-    const floor = landing.floorId ? floors.get(landing.floorId) : undefined;
-    const saved = landing.back ? spotFrom(url.searchParams) : undefined;
-    const spot = saved ?? { ...elevatorSpot(), y: 0, rotY: 0 };
-    const arrival: Arrival = {
-      floor: landing.onRoof ? ROOF : (floor?.id ?? null),
-      ...(landing.onRoof || floor ? { at: { x: spot.x, y: spot.y, z: spot.z, rotY: spot.rotY } } : {}),
-      via: !landing.onRoof && !floor ? 'lobby' : saved ? 'saved' : landing.gone ? 'roof' : 'elevator',
-      ...(landing.gone ? { removed: true } : {}),
-    };
-    const colorParam = url.searchParams.get('color') ?? '';
+    const arrival: Arrival = guest ? { floor: guestLanding(guest, wanted)?.id ?? null } : landingFloor(wanted, [...floors.keys()]);
+    const floor = arrival.floor ? floors.get(arrival.floor) : undefined;
     const dashboard = !!guest || url.searchParams.get('client') === 'dashboard' || device?.kind === 'browser';
     const mac = url.searchParams.get('mac') === '1';
     const client: Client = {
       id,
       ws,
+      ownPage: localPage && !guest,
       localOwner: localPage && !device && !guest,
       openedAt: Date.now(),
-      surface: guest ? 'guest' : device && device.kind !== 'browser' ? 'android' : mac ? (dashboard ? 'mac-companion' : 'mac') : dashboard ? 'dashboard' : 'office',
-      floor: landing.onRoof ? ROOF : (floor?.id ?? null),
+      surface: guest ? 'guest' : device && device.kind !== 'browser' ? 'android' : mac ? 'mac-companion' : dashboard ? 'dashboard' : 'office',
+      floor: arrival.floor,
       attached: new Set(),
       stale: new Set(),
-      lastGongAt: 0,
       isAlive: true,
-      peer: { name: guest ? guestName(guest) : str(url.searchParams.get('name'), 24).trim() || `Guest ${id.slice(0, 3)}`, color: COLOR_RE.test(colorParam) ? colorParam : '#4f86f7' },
+      peer: { name: guest ? guestName(guest) : str(url.searchParams.get('name'), 24).trim() || `Guest ${id.slice(0, 3)}` },
       ...(device ? { device: device.id, ...(device.kind !== 'browser' ? { phoneSizes: new PhoneSizes() } : {}) } : {}),
       dashboard,
       ...(url.searchParams.get('client') === 'quick-call' ? { quickCall: true } : {}),
@@ -1249,9 +1160,9 @@ export async function startServer(cfg: Config) {
         )
       : undefined;
     if (floor && !guest) floorActivity.visited(floor.id);
-    void (sendWelcome(client, floor, landing.onRoof, arrival), screensOf(client, floor));
+    void (sendWelcome(client, floor, arrival), screensOf(client, floor));
     if (!guest) sendTo(client, { t: 'telemetry', state: telemetry.state });
-    if (floor) void (whiteboard.sendBoard(client, floor), sendTo(client, { t: 'visits', visits: floor.visits.list() }), joinChat(client, floor));
+    if (floor) void (whiteboard.sendBoard(client, floor), joinChat(client, floor));
     floorsChanged();
     if (floor) {
       floor.arrived(!guest);
@@ -1271,8 +1182,8 @@ export async function startServer(cfg: Config) {
       telemetry.session(client, 'close', code, reason.toString());
       void (clients.delete(id), floorOf(client)?.chat.leave(client), unregisterGuest?.());
       for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.targetSize(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
-      void (orchestrator.workers.detachAll(id), automation.disconnect(id));
-      for (const f of floors.values()) void (f.workers.detachAll(id), f.shell.detach(id), f.cloud.detachAll(id), f.changes.unwatchAll(id));
+      orchestrator.workers.detachAll(id);
+      for (const f of floors.values()) void (f.workers.detachAll(id), f.cloud.detachAll(id), f.changes.unwatchAll(id));
       void (factory.drop(id), threadWatches.unwatchClient(id), floorsChanged());
     });
     ws.on('error', () => ws.terminate());
@@ -1310,9 +1221,9 @@ export async function startServer(cfg: Config) {
     if (gate.rebound) return refuseUpgrade(socket, 403);
     if (!gate.ok || (!(gate.device && gate.header) && !sameOrigin(req, cfg))) return refuseUpgrade(socket);
     const dashboard = gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard';
-    if (!companion.on && dashboard) return refuseUpgrade(socket);
+    if (!companion.on && dashboard && !ownPage(req)) return refuseUpgrade(socket);
     if (gate.device) devices.seen(gate.device.id);
-    if (voice) return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard }));
+    if (voice) return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard, local: ownPage(req) }));
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ownPage(req), gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
@@ -1375,7 +1286,7 @@ export async function startServer(cfg: Config) {
     }
     const here = () => {
       const f = floorOf(c);
-      if (!f) refuse('Take the elevator to a floor first');
+      if (!f) refuse('Open a floor first');
       return f;
     };
     const doAnswer = (wid: string, mgr: WorkerManager, m: Extract<ClientMsg, { t: 'worker.answer' }>, live: () => boolean) => {
@@ -1570,8 +1481,6 @@ export async function startServer(cfg: Config) {
     const jiraChanged = () => {
       for (const f of floors.values()) void f.jira.connectionChanged();
     };
-    const decorChanged = (floor: Floor) => toFloor(floor, { t: 'decor', items: floor.decor.list() });
-    const jukeboxChanged = () => broadcast({ t: 'jukebox', state: jukebox.state() });
     switch (msg.t) {
       case 'worker.spawn': {
         const images = imageIds(msg.images);
@@ -1692,7 +1601,7 @@ export async function startServer(cfg: Config) {
       case 'worker.fork': {
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
-        if ((msg.requestFloor ?? c.floor) !== w.floor.id) return refuse('Take the elevator to that worker’s floor before forking');
+        if ((msg.requestFloor ?? c.floor) !== w.floor.id) return refuse('Open that worker’s floor before forking');
         defer();
         void w.floor.workers.fork(w.wid, who, str(msg.prompt, 20000) || undefined).then(
           (r) => {
@@ -1709,22 +1618,10 @@ export async function startServer(cfg: Config) {
         void (warn(c, error), done(error, w?.wid));
         break;
       }
-      case 'worker.shoot': {
-        const w = worker(msg.workerId);
-        if (!w) break;
-        const shot = w.floor.team.sendingHome(w.wid, 'owner', () => w.floor.workers.shoot(w.wid, msg.superShot === true));
-        warn(c, shot);
-        if (w.info.ssh && msg.superShot === true && !shot)
-          void cloud.releaseSsh(w.info.ssh).then(
-            (e) => e && toastFloor(w.floor, e, 'warn', undefined, [w.info]),
-            (e: unknown) => toastFloor(w.floor, e instanceof Error ? e.message : String(e), 'warn', undefined, [w.info]),
-          );
-        break;
-      }
       case 'worker.kill': {
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
-        if ((msg.requestFloor ?? c.floor) !== w.floor.id) return refuse('Take the elevator to that worker’s floor before sending it home');
+        if ((msg.requestFloor ?? c.floor) !== w.floor.id) return refuse('Open that worker’s floor before sending it home');
         const { floor, info } = w;
         const cleanup = floor.team.sendingHome(info.id, 'owner', () => floor.workers.kill(info.id, CLEANUPS.has(String(msg.cleanup)) ? msg.cleanup : undefined));
         void (toastFloor(floor, `${who} sent ${info.name} home`, 'info', undefined, [info]), defer());
@@ -1751,40 +1648,6 @@ export async function startServer(cfg: Config) {
         if (w) void w.floor.workers.inspectWorktree(w.wid).then((state) => state && sendTo(c, { t: 'worker.worktree', workerId: w.wid, state }));
         break;
       }
-      case 'worker.rebuild': {
-        const w = worker(msg.workerId);
-        if (!w) break;
-        const { floor } = w;
-        const ids = [
-          w.wid,
-          ...(msg.all === true
-            ? floor.workers
-                .list()
-                .filter((x) => x.lost && x.id !== w.wid && guestGate.sees(c, x.id))
-                .map((x) => x.id)
-            : []),
-        ];
-        const settle = auditOutcome();
-        void (async () => {
-          const [names, rebuilt, notes]: [string[], GuestNamed[], string[]] = [[], [], []];
-          for (const id of ids) {
-            const info = floor.workers.get(id);
-            if (!info || (id !== w.wid && !info.lost)) continue;
-            const r = await floor.workers.rebuild(id);
-            if (r.error) warn(c, r.error);
-            else if (!r.rebuilt) sendTo(c, { t: 'toast', text: r.note ?? `${info.name}'s worktree is already there`, level: 'info' });
-            else {
-              void (names.push(info.name), rebuilt.push(info));
-              if (r.note) notes.push(r.note);
-            }
-          }
-          settle(names.length ? undefined : 'Nothing was rebuilt');
-          if (!names.length) return;
-          const whose = names.length === 1 ? `${names[0]}'s worktree` : `the worktrees of ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-          toastFloor(floor, `🌿 ${who} rebuilt ${whose}${notes.length ? ` — ${notes.join('; ')}` : ''}`, 'info', undefined, rebuilt);
-        })();
-        break;
-      }
       case 'worker.attach': {
         const wid = str(msg.workerId, 32);
         if (msg.stream === false || c.guest) {
@@ -1800,21 +1663,6 @@ export async function startServer(cfg: Config) {
         void (c.attached.delete(wid), workerFloor(wid)?.workers.detach(wid, c.id));
         break;
       }
-      case 'shell.attach': {
-        const snap = here()?.shell.attach(c.id);
-        if (snap) void (c.attached.add(OFFICE_SHELL_ID), c.stale.delete(OFFICE_SHELL_ID), sendTo(c, { t: 'term.snapshot', workerId: OFFICE_SHELL_ID, ...snap }));
-        break;
-      }
-      case 'shell.detach':
-        c.attached.delete(OFFICE_SHELL_ID);
-        floorOf(c)?.shell.detach(c.id);
-        break;
-      case 'shell.input':
-        if (c.attached.has(OFFICE_SHELL_ID)) floorOf(c)?.shell.write(str(msg.data, 64 * 1024));
-        break;
-      case 'shell.resize':
-        if (c.attached.has(OFFICE_SHELL_ID)) floorOf(c)?.shell.resize(num(msg.cols), num(msg.rows));
-        break;
       case 'worker.prompt': {
         const w = worker(msg.workerId);
         const images = imageIds(msg.images);
@@ -1969,16 +1817,11 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'floor.go': {
-        if (msg.floor === ROOF) {
-          if (floors.size) goToRoof(c);
-          else warn(c, 'There is no building to go up on yet');
-          break;
-        }
         const floor = floors.get(str(msg.floor, 64));
         if (!floor) warn(c, 'No such floor');
         else {
           if (!c.guest) floorActivity.visited(floor.id);
-          void (goToFloor(c, floor, arrivalSpot(msg.at)), floorsChanged());
+          void (goToFloor(c, floor), floorsChanged());
         }
         break;
       }
@@ -2007,20 +1850,6 @@ export async function startServer(cfg: Config) {
         );
         break;
       }
-      case 'floor.branches':
-      case 'floor.branch': {
-        const floor = floorOf(c);
-        if (!floor || floor.id !== msg.floor) return stop('Choose a branch on the floor you are on');
-        const reply = (error?: string) => sendTo(c, { t: 'floor.branches', floor: floor.id, request: str(msg.request, 80), ...floor.workers.branchState(), ...(error ? { error } : {}) });
-        if (msg.t === 'floor.branches') reply();
-        else if (msg.branch !== null && (typeof msg.branch !== 'string' || msg.branch.length > 1024)) reply('Invalid branch name');
-        else
-          void floor.workers.selectBranch(msg.branch).then((error) => {
-            if (!error) floorsChanged();
-            reply(error);
-          });
-        break;
-      }
       case 'floor.add': {
         const dir = str(msg.dir, 1024);
         const finishAdd = (r: FloorDef | string, cloned: boolean) => {
@@ -2031,7 +1860,7 @@ export async function startServer(cfg: Config) {
             const error = `Added ${r.name}, but couldn't open its floor — see the office's log`;
             return floorsChanged(), sendTo(c, { t: 'floor.added', dir, error }), done(error);
           }
-          void (publishFloors(), console.log(`  ${who} ${cloned ? 'cloned and added' : 'added'} a floor for ${r.repo ?? r.name} (${r.dir})`), toastAll(`🛗 New floor: ${r.name}, added by ${who}`));
+          void (publishFloors(), console.log(`  ${who} ${cloned ? 'cloned and added' : 'added'} a floor for ${r.repo ?? r.name} (${r.dir})`), toastAll(`New floor: ${r.name}, added by ${who}`));
           void (sendTo(c, { t: 'floor.added', dir, floor: floor.id }), done());
         };
         const clone = building.isCloneUrl(dir);
@@ -2363,35 +2192,10 @@ export async function startServer(cfg: Config) {
       case 'subscriptions.refresh':
         subscriptions.message(who, msg);
         break;
-      case 'upgrade.check':
-        void upgrader.check();
-        break;
-      case 'upgrade.start':
-        defer();
-        void upgrader.start(who).then(
-          (err) => {
-            if (err) return refuse(err);
-            void (toastAll(`${who} is upgrading the office — it restarts when the new version is built`), done());
-          },
-          (e: unknown) => refuse(e instanceof Error ? e.message : 'The upgrade could not start.'),
-        );
-        break;
       case 'chat.send':
       case 'chat.typing': {
         const room = floorOf(c)?.chat;
         return !c.dashboard || !room || c.floor !== msg.floor ? done('Join this floor before chatting.') : msg.t === 'chat.send' ? done(room.post(c, msg)) : (room.typing(c, msg.typing === true), done());
-      }
-      case 'profile': {
-        const name = str(msg.name, 24).trim();
-        if (name) c.peer.name = name;
-        if (COLOR_RE.test(msg.color)) c.peer.color = msg.color;
-        break;
-      }
-      case 'gong': {
-        const floor = floorOf(c);
-        const now = Date.now();
-        if (floor && now - c.lastGongAt >= 500) void ((c.lastGongAt = now), toFloor(floor, { t: 'gong', why: 'hit', by: who }));
-        break;
       }
       case 'whiteboard.apply':
         whiteboard.applyBoard(c, str(msg.floor, 64), msg.envelope, auditOutcome());
@@ -2407,46 +2211,6 @@ export async function startServer(cfg: Config) {
         break;
       case 'whiteboard.receipt':
         whiteboardPresent.receive(c, msg);
-        break;
-      case 'decor.add': {
-        const floor = here();
-        if (!floor) break;
-        const d = floor.decor.add(msg.decor, who);
-        if (typeof d === 'string') return stop(d);
-        void (decorChanged(floor), toastFloor(floor, `🖼️ ${who} hung ${d.title ? `“${d.title}”` : 'a picture'}`));
-        break;
-      }
-      case 'decor.update': {
-        const floor = here();
-        if (!floor) break;
-        const d = floor.decor.update(str(msg.id, 32), msg.decor);
-        if (typeof d === 'string') return stop(d);
-        decorChanged(floor);
-        break;
-      }
-      case 'decor.remove': {
-        const floor = here();
-        const d = floor?.decor.remove(str(msg.id, 32));
-        if (floor && d) void (decorChanged(floor), toastFloor(floor, `${who} took down ${d.title ? `“${d.title}”` : 'a picture'}`));
-        break;
-      }
-      case 'jukebox.play': {
-        const r = jukebox.play({ track: msg.track, url: msg.url }, who);
-        if ('error' in r) return stop(r.error);
-        if (!r.changed) break;
-        void (jukeboxChanged(), toastAll(jukebox.state().track === STREAM ? `📻 ${who} tuned the jukebox to ${jukebox.title()}` : `🎵 ${who} put on “${jukebox.title()}”`));
-        break;
-      }
-      case 'jukebox.skip':
-        jukebox.skip(who);
-        jukeboxChanged();
-        toastAll(`⏭️ ${who} skipped to “${jukebox.title()}”`);
-        break;
-      case 'jukebox.stop':
-        if (jukebox.stop(who)) void (jukeboxChanged(), toastAll(`🔇 ${who} turned the jukebox off`));
-        break;
-      case 'automation.result':
-        automation.answer(c, msg);
         break;
       case 'orchestrator.prompt':
         promptOrchestrator(msg);
@@ -2503,7 +2267,7 @@ export async function startServer(cfg: Config) {
     handleMessage,
     isCustomModel: (id) => Boolean((droidModels.peek() ?? readDroidModels()).models.find((m) => m.id === id)?.custom || readDroidModels().models.find((m) => m.id === id)?.custom),
   });
-  const stopClientTimers = transport.startTimers((wid, c) => (wid === OFFICE_SHELL_ID ? floorOf(c)?.shell.attach(c.id) : attachTerminal(wid, c)), devices);
+  const stopClientTimers = transport.startTimers(attachTerminal, devices);
   await new Promise<void>((resolve, reject) => void (server.once('error', reject), server.listen(cfg.port, '127.0.0.1', () => resolve())));
   memoryChecks.setMode(subagents.settings.memoryChecks ?? 'off');
   try {
@@ -2516,16 +2280,8 @@ export async function startServer(cfg: Config) {
     memoryChecks?.setMode('off');
     void ((closed = true), threadWatches.close(), voiceSessions.closeAll('The office is shutting down.'));
     const labelsStopped = workerLabels.stop();
-    void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens(), upgrader.stop());
-    void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)),
-    machine.stop(),
-    sky.stop(),
-    factory.stop(),
-    gemini.stop(),
-    setup.stop(),
-    subscriptions.stop(),
-    benchmarks.stop(),
-    limitAutoContinue?.stop());
+    void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens());
+    void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)), machine.stop(), factory.stop(), gemini.stop(), setup.stop(), subscriptions.stop(), benchmarks.stop(), limitAutoContinue?.stop());
     for (const f of floors.values()) f.shutdown(keep);
     void (floorActivity.flush(), orchestrator.shutdown(keep));
     if (localDaemon)

@@ -18,7 +18,7 @@ it is; it never clones or copies a repository. Given --projects or --project it
 does just that and asks nothing, for scripts.
 
 A new office runs this by itself the first time it starts in a terminal. Run it
-while the office is stopped; while it runs, use its elevator and ⚙️ Settings.
+while the office is stopped; while it runs, use Add floor and ⚙️ Settings.
 
 Options:
       --home <dir>        The office to set up (default ~/droid-office, env DROID_OFFICE_HOME)
@@ -40,9 +40,9 @@ export async function welcome(cfg: Config): Promise<void> {
   Every project is a floor of the building, and this one doesn't have any yet.
   Let's add your first: pick one of the git projects you already have. The office
   works in it right where it is and never clones or copies anything. Press Enter
-  to skip any question and do it from the office's elevator instead.`);
+  to skip any question and do it with Add floor in the office instead.`);
   await walkthrough(building, !folderGiven && !building.projectsDirState().custom);
-  console.log(building.hasProjects() ? '\n  All set. Opening the office…' : '\n  Opening the office: its elevator asks for your first project.');
+  console.log(building.hasProjects() ? '\n  All set. Opening the office…' : '\n  Opening the office: use Add floor there for your first project.');
 }
 export async function setupCommand(argv: string[]): Promise<number> {
   let home = '';
@@ -66,7 +66,7 @@ export async function setupCommand(argv: string[]): Promise<number> {
   if (!home && !process.env.DROID_OFFICE_HOME && cwd !== dir && existsSync(path.join(cwd, '.droid-office', 'config.json'))) dir = cwd;
   const dataDir = path.join(dir, '.droid-office');
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  if (await officeRunning(dataDir)) return console.error(`droid-office setup: the office in ${tildify(dir)} is running. Add projects from its elevator, and pick the workspace folder in ⚙️ Settings.`), 1;
+  if (await officeRunning(dataDir)) return console.error(`droid-office setup: the office in ${tildify(dir)} is running. Add projects with its Add floor button, and pick the workspace folder in ⚙️ Settings.`), 1;
   const building = new Building(dataDir, defaultProjectsDir());
   if (projects || dirs.length || !interactive()) {
     if (!projects && !dirs.length) return console.error('droid-office setup: nothing to do without a terminal to ask in. Pass --projects <dir> and/or --project <dir>.'), 2;
@@ -101,7 +101,7 @@ async function pickFolder(building: Building) {
     if (!err) break;
     console.log(`     ✗ ${err}`);
   }
-  console.log(`     ✓ Looking in ${building.projectsDirState().dir} (change it in ⚙️ Settings or the elevator)`);
+  console.log(`     ✓ Looking in ${building.projectsDirState().dir} (change it in ⚙️ Settings)`);
 }
 async function pickProjects(building: Building) {
   process.stdout.write('     Looking for git projects…');
@@ -114,9 +114,9 @@ async function pickProjects(building: Building) {
   clearLine();
   let shown = repos.slice(0, SHOWN);
   if (shown.length) {
-    console.log(`\n  🛗 Git projects in ${building.projectsDirState().dir}, most recently active first${repos.length > SHOWN ? ` (${SHOWN} of ${repos.length}; type a word to search)` : ''}:\n`);
+    console.log(`\n  📁 Git projects in ${building.projectsDirState().dir}, most recently active first${repos.length > SHOWN ? ` (${SHOWN} of ${repos.length}; type a word to search)` : ''}:\n`);
     printRepos(shown, building);
-  } else console.log(`\n  🛗 No git projects in ${building.projectsDirState().dir}. Run \`droid-office setup\` again with the right folder, or pick one in the office's ⚙️ Settings.`);
+  } else console.log(`\n  📁 No git projects in ${building.projectsDirState().dir}. Run \`droid-office setup\` again with the right folder, or pick one in the office's ⚙️ Settings.`);
   if (!repos.length) return;
   let added = 0;
   for (;;) {

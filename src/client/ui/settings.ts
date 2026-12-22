@@ -5,28 +5,18 @@ import { appearanceSettings } from './appearance-settings';
 import { claimEscape, h, openModal } from './dom';
 import { orchestratorIcon } from './icons';
 import { connectionsRows } from './settings/connections';
-import { card, desc, group, setting, type OfficeSettings, type SettingsOptions } from './settings/helpers';
-import { officeDisplayRows, officeFloorsRows } from './settings/office-display';
+import { card, group, type SettingsOptions } from './settings/helpers';
+import { officeFloorsRows } from './settings/office-floors';
 import { phoneRows, sharingRows } from './settings/sharing-phone';
 import { terminalRows, threadRows } from './settings/thread-terminal';
 import { voiceRows } from './settings/voice';
 import { modelsRows, orchestratorRows, subagentsRows, workersRows } from './settings/workers-models';
 import { worktreePanel } from './worktree-setup';
-export type { OfficeSettings, SettingsOptions, SettingsPane };
+export type { SettingsPane };
 let lastPane: SettingsPane = 'office';
-function viewPreferences(pane: 'you' | 'sound' | 'graphics' | 'appearance') {
-  const companion = pane === 'appearance';
-  const view = companion ? 'Office Companion' : '3D Office';
-  const native = 'droidOfficeNative' in window || /Electron\//.test(navigator.userAgent);
-  const label = SETTINGS_PANES.find((p) => p.id === pane)!.label;
-  const link = !native && store.localOwner ? h('a.btn', { href: `${companion ? '/dashboard' : '/'}#settings=${pane}`, target: '_blank', rel: 'noopener' }, `Open ${view} ↗`) : null;
-  const how = native ? `Choose Office → Switch to ${view}, then open Settings → ${label}.` : `Open Settings → ${label} in ${view} to preview and change these preferences.`;
-  return [group(null, setting(`Edit in ${view}`, { desc: desc(how), control: link }))];
-}
 export function openSettings(net: Net, opts: SettingsOptions) {
-  const { first, focusCard, hireForSetup, office } = opts;
-  const display = office && officeDisplayRows(office);
-  const appearance = office ? undefined : appearanceSettings();
+  const { first, focusCard, hireForSetup } = opts;
+  const appearance = appearanceSettings();
   const threadPane = threadRows();
   const terminalPane = terminalRows(net);
   const workersPane = workersRows(net);
@@ -38,16 +28,11 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const voicePane = voiceRows();
   const officePane = officeFloorsRows(net);
   const panes: Record<SettingsPane, Node[]> = {
-    you: display?.you ?? viewPreferences('you'),
-    sound: display?.sound ?? viewPreferences('sound'),
-    graphics: display?.graphics ?? viewPreferences('graphics'),
-    appearance: appearance
-      ? [
-          group(null, card('Theme', appearance.theme)),
-          group('Backdrop', card('Wallpaper', appearance.wallpaper), card('Glass', appearance.glass), card('Motion', appearance.motion)),
-          group(null, card('Restore Appearance defaults', appearance.restore)),
-        ]
-      : viewPreferences('appearance'),
+    appearance: [
+      group(null, card('Theme', appearance.theme)),
+      group('Backdrop', card('Wallpaper', appearance.wallpaper), card('Glass', appearance.glass), card('Motion', appearance.motion)),
+      group(null, card('Restore Appearance defaults', appearance.restore)),
+    ],
     thread: threadPane.groups,
     terminal: terminalPane.groups,
     workers: workersPane.groups,
@@ -177,12 +162,10 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const close = h('button.btn.close', { 'aria-label': 'Close' }, '✕');
   const el = h('div.modal.xl.settings', { role: 'dialog', 'aria-label': 'Settings' }, h('header', {}, h('h2', {}, 'Settings'), close), h('div.split.settings-body', {}, nav, ...bodies.values(), results));
   const modal = openModal(el, {
-    doing: '⚙️ in settings',
     onClose: () => {
-      void (offSearchEscape(), clearTimeout(flashTimer), wide.removeEventListener('change', orient), display?.dispose(), appearance?.dispose(), threadPane.dispose(), terminalPane.dispose(), workersPane.dispose());
+      void (offSearchEscape(), clearTimeout(flashTimer), wide.removeEventListener('change', orient), appearance.dispose(), threadPane.dispose(), terminalPane.dispose(), workersPane.dispose());
       void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), voicePane.dispose(), officePane.dispose(), worktrees.dispose());
     },
   });
   void (show(first ?? lastPane), focusCard && requestAnimationFrame(() => (flashRow(focusCard), focusIn(focusCard))), close.addEventListener('click', () => modal.close()));
-  display?.character.addEventListener('click', () => void (modal.close(), office?.onCharacter()));
 }

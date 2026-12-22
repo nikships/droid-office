@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { WebSocket } from 'ws';
 import { guestBackendListener, type GuestFunnel } from '../src/server/guest-funnel.js';
 import { GUEST_FAILS_PER_SOURCE, GuestLinks } from '../src/server/guest-links.js';
 import { GuestAudit } from '../src/server/guest-audit.js';
@@ -16,7 +17,6 @@ import { send } from '../src/server/server-runtime/http-utils.js';
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
-import { OFFICE_SHELL_ID } from '../src/shared/office-shell.js';
 import type { GuestLinksState, GuestPreset, GuestTransportState } from '../src/shared/guest-links.js';
 import { tailnetProxy } from './tailnet-proxy.js';
 const ORIGIN = 'https://office-mac.tail08b849.ts.net:10000';
@@ -120,8 +120,6 @@ test('the guest backend serves only its allowlist, and refuses office credential
     '/api/remote-mcp',
     '/api/automation',
     '/api/factory/state',
-    '/api/docs',
-    '/api/decor/picture',
     '/api/image',
     '/open/floor/x',
     '/assets/missing.js',
@@ -263,7 +261,7 @@ test('a limited owner request reads, revokes and turns sharing off, but never cr
 });
 test('in a running office, guest tokens work only on the guest backend and management only on the owner’s own page', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'guest-office-'));
-  const cfg = loadConfig(['--home', home, '--projects', home, home, '--trust-proxy', '--weather', 'clear']);
+  const cfg = loadConfig(['--home', home, '--projects', home, home, '--trust-proxy']);
   cfg.port = 0;
   const office = await startServer(cfg);
   const local = `http://127.0.0.1:${(office.server.address() as AddressInfo).port}`;
@@ -317,8 +315,17 @@ test('in a running office, guest tokens work only on the guest backend and manag
       [outside, 'outside'],
     ])
       writeFileSync(path.join(dir, file), text);
+    const ws = new WebSocket(`${local.replace('http:', 'ws:')}/ws`, { origin: local });
+    t.after(() => ws.terminate());
+    const worker = await new Promise<string>((resolve) => {
+      ws.on('message', (data) => {
+        const m = JSON.parse(String(data));
+        if (m.t === 'welcome') ws.send(JSON.stringify({ t: 'worker.spawn', deskId: 'auto', kind: 'shell', requestId: 'hire' }));
+        else if (m.t === 'action.result' && m.requestId === 'hire') resolve(m.workerId);
+      });
+    });
     const resource = async (base: string, headers: Record<string, string>, preview: boolean, cwdHint?: string) => {
-      const query = new URLSearchParams({ floor: floorId, worker: OFFICE_SHELL_ID });
+      const query = new URLSearchParams({ floor: floorId, worker });
       if (preview) {
         query.set('path', file);
         if (cwdHint) query.set('cwdHint', cwdHint);

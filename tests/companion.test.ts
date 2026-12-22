@@ -28,7 +28,7 @@ const worker = (id: string, status: WorkerInfo['status'], fields: Partial<Worker
   ...fields,
 });
 test('the companion title identifies its surface and only prefixes positive waiting counts', () => {
-  void (assert.equal(companionDocumentTitle('Droid Office', 0, true), 'Droid Office · Companion'), assert.equal(companionDocumentTitle('Studio', 4, true), '(4) Studio · Companion'));
+  void (assert.equal(companionDocumentTitle('Droid Office', 0, true), 'Droid Office'), assert.equal(companionDocumentTitle('Studio', 4, true), '(4) Studio'));
   void (assert.equal(companionDocumentTitle('Studio', 1, false), '(1) Studio · Web companion'), assert.equal(companionDocumentTitle('Studio', 0, false), 'Studio · Web companion'));
 });
 test('the title waiting count matches the badge across live and background floors', () => {

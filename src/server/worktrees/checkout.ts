@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gitError, gitRefusal, real, resolveGitDirs } from './paths.js';
@@ -12,8 +12,6 @@ export abstract class FloorCheckout {
   private fetchedAt = new Map<string, number>();
   private fetching = new Map<string, Promise<void>>();
   private fetchError?: string;
-  private branchJson?: string;
-  private branchValue?: string;
   readonly ceiling?: string;
   private env?: NodeJS.ProcessEnv;
   constructor(
@@ -23,65 +21,8 @@ export abstract class FloorCheckout {
     this.root = real(dir);
     if (plain) void ((this.ceiling = path.dirname(this.root)), (this.env = { ...process.env, GIT_CEILING_DIRECTORIES: [this.ceiling, process.env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter) }));
   }
-  selectedBranch(): string | undefined {
-    try {
-      const json = readFileSync(this.branchFile, 'utf8');
-      if (json !== this.branchJson) {
-        const value = JSON.parse(json);
-        void ((this.branchValue = typeof value?.branch === 'string' && this.validBranch(value.branch) ? value.branch : undefined), (this.branchJson = json));
-      }
-      return this.branchValue;
-    } catch {
-      return (this.branchJson = undefined), (this.branchValue = undefined), undefined;
-    }
-  }
-  get branchFile(): string {
-    return path.join(this.dir, '.droid-office', 'floor-branch.json');
-  }
-  ensureBranchFile(): void {
-    const file = this.branchFile;
-    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    try {
-      writeFileSync(file, JSON.stringify({ branch: null }), { flag: 'wx', mode: 0o600 });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-    }
-  }
   baseBranch(): string | undefined {
-    return this.selectedBranch() ?? this.defaultBranch();
-  }
-  validBranch(branch: string): boolean {
-    if (!branch || branch.startsWith('-') || branch.includes('@{')) return false;
-    try {
-      return this.gitSync(['check-ref-format', '--branch', branch]), true;
-    } catch {
-      return false;
-    }
-  }
-  branches(): string[] {
-    try {
-      const refs = this.gitSync(['for-each-ref', '--format=%(refname)%00%(worktreepath)', 'refs/heads/', 'refs/remotes/origin/'])
-        .split('\n')
-        .map((r) => r.split('\0'));
-      const elsewhere = new Set(refs.filter(([ref, cwd]) => ref.startsWith('refs/heads/') && cwd && real(cwd) !== this.root).map(([ref]) => ref.slice('refs/heads/'.length)));
-      return [
-        ...new Set(
-          refs
-            .map(([ref]) => ref)
-            .filter((r) => r && r !== 'refs/remotes/origin/HEAD')
-            .map((r) => r.replace(/^refs\/(heads|remotes\/origin)\//, '')),
-        ),
-      ]
-        .filter((b) => !elsewhere.has(b))
-        .sort();
-    } catch {
-      return [];
-    }
-  }
-  saveBranch(branch: string | null): void {
-    if (branch !== null && !this.validBranch(branch)) throw new Error('Invalid branch name');
-    const file = this.branchFile;
-    void (mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }), writeFileSync(`${file}.tmp`, JSON.stringify({ branch }), { mode: 0o600 }), renameSync(`${file}.tmp`, file));
+    return this.defaultBranch();
   }
   protected readRefSnapshot(): { heads: Map<string, string>; remotes: Map<string, string>; originHead?: string } {
     const heads = new Map<string, string>();
@@ -105,16 +46,14 @@ export abstract class FloorCheckout {
     return { heads, remotes, originHead };
   }
   private branchFor(start: 'main' | 'checkout'): string | undefined {
-    return start === 'main' || this.selectedBranch() ? (this.baseBranch() ?? this.currentBranch()) : this.currentBranch();
+    return start === 'main' ? (this.baseBranch() ?? this.currentBranch()) : this.currentBranch();
   }
   startOf(start: WorktreeStart): { base: string; from?: string; note?: string; existingHeads?: string[] } {
     if (typeof start === 'object') return { base: start.commit, from: start.branch };
     const snap = this.readRefSnapshot();
-    const selected = this.selectedBranch();
     const cur = this.currentBranch();
     const fallbackDefault = snap.originHead ?? ['main', 'master'].find((b) => snap.remotes.has(b) || snap.heads.has(b));
-    const from = start === 'main' || selected ? (selected ?? fallbackDefault ?? cur) : cur;
-    if (selected && from && !snap.heads.has(from) && !snap.remotes.has(from)) throw new Error(`The selected floor branch ${from} no longer exists`);
+    const from = start === 'main' ? (fallbackDefault ?? cur) : cur;
     const existingHeads = [...snap.heads.keys()];
     const head = (cur ? snap.heads.get(cur) : undefined) ?? this.gitSync(['rev-parse', 'HEAD']);
     if (!from) return { base: head, existingHeads };

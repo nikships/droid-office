@@ -10,10 +10,3 @@ export function nearestForkSeat(source: DeskDef, taken: (id: string) => boolean)
   const free = DESKS.filter((d) => !taken(d.id));
   return (free.length ? free : SEATS.filter((d) => !taken(d.id))).sort((a, b) => Math.hypot(a.x - source.x, a.z - source.z) - Math.hypot(b.x - source.x, b.z - source.z))[0];
 }
-export function forkLinks(workers: Iterable<WorkerInfo>): { source: WorkerInfo; twin: WorkerInfo }[] {
-  const all = new Map([...workers].map((w) => [w.id, w]));
-  return [...all.values()].flatMap((twin) => {
-    const source = twin.forkedFrom && all.get(twin.forkedFrom.workerId);
-    return source ? [{ source, twin }] : [];
-  });
-}

@@ -2,8 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type CompanionBounds, parseCompanionBounds } from './companion-bounds.js';
-export type WindowMode = 'office' | 'companion';
-export type DesktopSettings = { mode?: WindowMode; companionBounds?: CompanionBounds; officeDir?: string; port?: number; menuBarExplained?: boolean; notify?: boolean };
+export type DesktopSettings = { companionBounds?: CompanionBounds; officeDir?: string; port?: number; menuBarExplained?: boolean; notify?: boolean };
 export const DEFAULT_PORT = 4600;
 export function loadSettings(file: string): DesktopSettings {
   try {
@@ -13,7 +12,6 @@ export function loadSettings(file: string): DesktopSettings {
     if (Number.isInteger(raw.port) && (raw.port as number) > 0 && (raw.port as number) <= 65535) out.port = raw.port as number;
     if (raw.menuBarExplained === true) out.menuBarExplained = true;
     if (typeof raw.notify === 'boolean') out.notify = raw.notify;
-    if (raw.mode === 'office' || raw.mode === 'companion') out.mode = raw.mode;
     const bounds = parseCompanionBounds(raw.companionBounds);
     if (bounds) out.companionBounds = bounds;
     return out;

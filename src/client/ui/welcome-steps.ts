@@ -1,5 +1,5 @@
 import type { AgentChoice } from '../../shared/protocol';
-import { droidReady, needsWelcome, type DroidCliState, type SetupState } from '../../shared/setup';
+import { droidReady, type DroidCliState, type SetupState } from '../../shared/setup';
 import { cannotRun, durationWords, isSubscriptionModel, providerName, type SubscriptionAccount, type SubscriptionProvider, type SubscriptionProviderKey, type SubscriptionsState, type UsageWindow } from '../../shared/subscriptions';
 export type WelcomeStepId = 'droid' | 'factory' | 'subscriptions' | 'ready';
 export const FEATURED_PROVIDERS: readonly SubscriptionProviderKey[] = ['claude', 'codex'];
@@ -96,7 +96,6 @@ export function stepPlan(id: WelcomeStepId, setup: SetupState, subs: Subscriptio
       return droidReady(setup) ? { primary: { kind: 'start', label: 'Start' }, secondary: null } : { primary: { kind: 'blocked', label: 'Start', why: 'Droid needs to be installed and signed in first' }, secondary: null };
   }
 }
-export const shouldAutoOpen = (setup: SetupState, closedHere: boolean, open: boolean): boolean => !open && !closedHere && needsWelcome(setup);
 export function justConnected(subs: SubscriptionsState, pressed: readonly SubscriptionProviderKey[]): SubscriptionProviderKey | undefined {
   for (let i = pressed.length - 1; i >= 0; i--) {
     const p = subs.providers.find((x) => x.key === pressed[i]);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FactoryApi, FactoryError } from '../src/server/factory/api.js';
 import { HttpError, SliceFeature, badRequest, httpErrorOf, matchPath, notFound, str, type FactoryRoute, type FeatureHost } from '../src/server/factory/feature.js';
 import { FactoryRegistry, HEARTBEAT_MS, MAX_BACKOFF_MS, sameness, type FactoryLink } from '../src/server/factory/registry.js';
-import { emptyWiki, type FactoryWikiState } from '../src/shared/factory-wiki.js';
+import { emptyEnvironments, type FactoryEnvironmentsState } from '../src/shared/factory-environments.js';
 import { emptyFactoryState, type FactoryConnection, type FactoryState } from '../src/shared/factory.js';
 const API = new FactoryApi('fk-test-registry-0000', (async () => new Response('{}')) as typeof fetch);
 function link() {
@@ -16,7 +16,7 @@ function link() {
   } satisfies FactoryLink & Record<string, unknown>;
   return l;
 }
-class Probe extends SliceFeature<'wiki'> {
+class Probe extends SliceFeature<'environments'> {
   readonly interval = 60_000;
   readonly fastInterval = 10_000;
   polls = 0;
@@ -25,7 +25,7 @@ class Probe extends SliceFeature<'wiki'> {
   routes: FactoryRoute[] = [];
   isBusy = false;
   constructor(host: FeatureHost) {
-    super('wiki', host, emptyWiki);
+    super('environments', host, emptyEnvironments);
   }
   async poll() {
     void (this.polls++, await this.next(), this.set({ fetchedAt: this.polls, error: undefined }));
@@ -39,7 +39,7 @@ class Probe extends SliceFeature<'wiki'> {
   hostOf() {
     return this.host;
   }
-  change(patch: Partial<FactoryWikiState>) {
+  change(patch: Partial<FactoryEnvironmentsState>) {
     this.set(patch);
   }
 }
@@ -74,9 +74,14 @@ test('nothing polls until the office is connected, then the features start stagg
 test('a feature polls on its interval, fast while watched or busy, never twice at once', async () => {
   const { reg, probe, connect, advance } = setup();
   void (connect(), await settle(), assert.equal(probe.polls, 1), advance(59_000), await reg.tick(), assert.equal(probe.polls, 1), advance(1000), await reg.tick(), assert.equal(probe.polls, 2));
-  void (reg.watch('tab-1', 'wiki', true), reg.watch('tab-2', 'wiki', true), assert.equal(reg.intervalOf('wiki'), 10_000), advance(10_000), await reg.tick(), assert.equal(probe.polls, 3));
-  void (reg.watch('tab-1', 'wiki', false), assert.ok(reg.watched('wiki'), 'tab-2 still watches'), reg.drop('tab-2'), assert.ok(!reg.watched('wiki')), assert.equal(reg.intervalOf('wiki'), 60_000), (probe.isBusy = true));
-  void (assert.equal(reg.intervalOf('wiki'), 10_000, 'busy polls fast too'), (probe.isBusy = false), assert.equal(reg.intervalOf('cloud' as 'wiki'), 0));
+  void (reg.watch('tab-1', 'environments', true), reg.watch('tab-2', 'environments', true), assert.equal(reg.intervalOf('environments'), 10_000), advance(10_000), await reg.tick(), assert.equal(probe.polls, 3));
+  void (reg.watch('tab-1', 'environments', false),
+  assert.ok(reg.watched('environments'), 'tab-2 still watches'),
+  reg.drop('tab-2'),
+  assert.ok(!reg.watched('environments')),
+  assert.equal(reg.intervalOf('environments'), 60_000),
+  (probe.isBusy = true));
+  void (assert.equal(reg.intervalOf('environments'), 10_000, 'busy polls fast too'), (probe.isBusy = false), assert.equal(reg.intervalOf('cloud' as 'environments'), 0));
   let release!: () => void;
   void ((probe.next = () => new Promise<void>((r) => (release = r))), advance(60_000));
   const running = reg.tick();
@@ -111,7 +116,7 @@ test('a refresh polls now, past the backoff', async () => {
   }),
   connect(),
   await settle(),
-  reg.refresh('wiki'),
+  reg.refresh('environments'),
   await settle(),
   assert.equal(probe.polls, 2),
   probe.hostOf().pollSoon(),
@@ -135,25 +140,25 @@ test('slice changes go out as one broadcast, with the connection', async () => {
   const { reg, probe, sent, toasts } = setup();
   const host = probe.hostOf();
   void (host.changed(), host.changed(), host.changed(), await settle(), assert.equal(sent.length, 1), assert.equal(sent[0].connection.connected, false));
-  void (assert.deepEqual(Object.keys(sent[0]).sort(), ['ci', 'cloud', 'computers', 'connection', 'environments', 'limits', 'sessions', 'wiki']), assert.equal(host.api(), undefined), host.toast('hello'));
-  void (assert.deepEqual(toasts, ['hello']), assert.equal(reg.feature('wiki'), probe), assert.throws(() => reg.register((h) => new Probe(h)), /registered twice/));
+  void (assert.deepEqual(Object.keys(sent[0]).sort(), ['ci', 'cloud', 'computers', 'connection', 'environments', 'limits']), assert.equal(host.api(), undefined), host.toast('hello'));
+  void (assert.deepEqual(toasts, ['hello']), assert.equal(reg.feature('environments'), probe), assert.throws(() => reg.register((h) => new Probe(h)), /registered twice/));
 });
 test('a poll that read the same data doesn’t go out, but one does at least every minute', async () => {
   const { reg, probe, sent, connect, advance } = setup();
-  void (connect(), await settle(), assert.equal(probe.polls, 1), assert.equal(sent.at(-1)?.wiki.fetchedAt, 1, 'the first read goes out: the slice went from never read to read'));
+  void (connect(), await settle(), assert.equal(probe.polls, 1), assert.equal(sent.at(-1)?.environments.fetchedAt, 1, 'the first read goes out: the slice went from never read to read'));
   const count = sent.length;
   void (advance(30_000), probe.hostOf().pollSoon(), await settle(), assert.equal(probe.polls, 2), assert.equal(sent.length, count, 'only fetchedAt moved'), advance(HEARTBEAT_MS - 30_000 - 1), await reg.tick());
   void (await settle(), assert.equal(sent.length, count, 'not yet a minute'), advance(1), await reg.tick(), assert.equal(sent.length, count + 1, 'a minute on, the newer fetchedAt goes out'));
-  void (assert.equal(sent.at(-1)?.wiki.fetchedAt, 2), await reg.tick(), assert.equal(sent.length, count + 1, 'once'));
-  void ((probe.next = async () => void probe.change({ runs: [{ id: 'r1', repoUrl: 'https://github.com/o/r', status: 'running', raw: {} }] })), probe.hostOf().pollSoon(), await settle());
-  void (assert.equal(sent.length, count + 2, 'new data goes out at once'), assert.equal(sent.at(-1)?.wiki.runs.length, 1), reg.stop());
+  void (assert.equal(sent.at(-1)?.environments.fetchedAt, 2), await reg.tick(), assert.equal(sent.length, count + 1, 'once'));
+  void ((probe.next = async () => void probe.change({ items: [{ id: 'e1', name: 'env', isDefault: true, status: 'ready', repositories: [] }] })), probe.hostOf().pollSoon(), await settle());
+  void (assert.equal(sent.length, count + 2, 'new data goes out at once'), assert.equal(sent.at(-1)?.environments.items.length, 1), reg.stop());
 });
 test('a broadcast compares fetchedAt only as read or not', () => {
   const a = emptyFactoryState();
   const b = emptyFactoryState();
-  void ((b.wiki.fetchedAt = 5), (b.computers.metrics = { c1: { history: [], fetchedAt: 9 } }));
+  void ((b.environments.fetchedAt = 5), (b.limits.fetchedAt = 9));
   const c = structuredClone(b);
-  void ((c.wiki.fetchedAt = 6), (c.computers.metrics.c1.fetchedAt = 10), assert.notEqual(sameness(a), sameness(b)), assert.equal(sameness(b), sameness(c)), (c.wiki.error = 'boom'), assert.notEqual(sameness(b), sameness(c)));
+  void ((c.environments.fetchedAt = 6), (c.limits.fetchedAt = 10), assert.notEqual(sameness(a), sameness(b)), assert.equal(sameness(b), sameness(c)), (c.environments.error = 'boom'), assert.notEqual(sameness(b), sameness(c)));
 });
 test('disconnecting resets every feature, even one that was polling', async () => {
   const { l, reg, probe, connect } = setup();
@@ -202,24 +207,24 @@ test('routes dispatch by feature, path and method behind the not-connected check
   const { reg, connect, l } = routed();
   const trusted = { trusted: true };
   assert.deepEqual(await reg.http('GET', '/nope/x', q(), body(''), trusted), { status: 404, body: { error: 'No such Factory feature' } });
-  void (assert.equal((await reg.http('GET', '/wiki/runs/a', q(), body(''), trusted)).status, 409, 'not connected'), connect());
-  assert.deepEqual(await reg.http('GET', '/wiki', q(), body(''), trusted), { status: 200, body: { root: true } });
-  assert.deepEqual(await reg.http('GET', '/wiki/runs/a%20b', q('q=1'), body(''), { trusted: false, by: 'Olive' }), { status: 200, body: { id: 'a b', q: '1', by: 'Olive' } });
-  assert.deepEqual((await reg.http('GET', '/wiki/runs/a', q(), body(''), trusted)).body, { id: 'a', q: null, by: 'Someone' });
-  void (assert.deepEqual(await reg.http('GET', '/wiki/empty', q(), body(''), trusted), { status: 200, body: {} }), assert.equal((await reg.http('GET', '/wiki/runs', q(), body(''), trusted)).status, 404));
-  assert.equal((await reg.http('OPTIONS', '/wiki/runs/a', q(), body(''), trusted)).status, 405);
-  assert.equal((await reg.http('POST', '/wiki/runs/a', q(), body('{}'), { trusted: false })).status, 403, 'a write needs the office’s own page');
-  assert.deepEqual(await reg.http('POST', '/wiki/runs/a', q(), body('{"n":1}'), trusted), { status: 200, body: { got: { n: 1 }, again: { n: 1 } } });
-  assert.deepEqual((await reg.http('POST', '/wiki/runs/a', q(), body(''), trusted)).body, { got: {}, again: {} });
-  assert.deepEqual(await reg.http('POST', '/wiki/runs/a', q(), body('{nope'), trusted), { status: 400, body: { error: 'Send JSON' } });
+  void (assert.equal((await reg.http('GET', '/environments/runs/a', q(), body(''), trusted)).status, 409, 'not connected'), connect());
+  assert.deepEqual(await reg.http('GET', '/environments', q(), body(''), trusted), { status: 200, body: { root: true } });
+  assert.deepEqual(await reg.http('GET', '/environments/runs/a%20b', q('q=1'), body(''), { trusted: false, by: 'Olive' }), { status: 200, body: { id: 'a b', q: '1', by: 'Olive' } });
+  assert.deepEqual((await reg.http('GET', '/environments/runs/a', q(), body(''), trusted)).body, { id: 'a', q: null, by: 'Someone' });
+  void (assert.deepEqual(await reg.http('GET', '/environments/empty', q(), body(''), trusted), { status: 200, body: {} }), assert.equal((await reg.http('GET', '/environments/runs', q(), body(''), trusted)).status, 404));
+  assert.equal((await reg.http('OPTIONS', '/environments/runs/a', q(), body(''), trusted)).status, 405);
+  assert.equal((await reg.http('POST', '/environments/runs/a', q(), body('{}'), { trusted: false })).status, 403, 'a write needs the office’s own page');
+  assert.deepEqual(await reg.http('POST', '/environments/runs/a', q(), body('{"n":1}'), trusted), { status: 200, body: { got: { n: 1 }, again: { n: 1 } } });
+  assert.deepEqual((await reg.http('POST', '/environments/runs/a', q(), body(''), trusted)).body, { got: {}, again: {} });
+  assert.deepEqual(await reg.http('POST', '/environments/runs/a', q(), body('{nope'), trusted), { status: 400, body: { error: 'Send JSON' } });
   const tooBig = async () => {
     throw new Error('too large');
   };
-  assert.equal((await reg.http('POST', '/wiki/runs/a', q(), tooBig, trusted)).status, 413);
-  assert.deepEqual(await reg.http('DELETE', '/wiki/runs/a', q(), body(''), trusted), { status: 402, body: { error: 'That needs another Factory plan (402).' } });
-  assert.deepEqual(await reg.http('PUT', '/wiki/runs/a', q(), body(''), trusted), { status: 400, body: { error: 'name is required' } });
-  void (assert.equal((await reg.http('PATCH', '/wiki/runs/a', q(), body(''), trusted)).status, 502, 'Factory’s 401 is about the key'), assert.equal(l.rejectedWith?.status, 401));
-  const rejected = await reg.http('GET', '/wiki', q(), body(''), trusted);
+  assert.equal((await reg.http('POST', '/environments/runs/a', q(), tooBig, trusted)).status, 413);
+  assert.deepEqual(await reg.http('DELETE', '/environments/runs/a', q(), body(''), trusted), { status: 402, body: { error: 'That needs another Factory plan (402).' } });
+  assert.deepEqual(await reg.http('PUT', '/environments/runs/a', q(), body(''), trusted), { status: 400, body: { error: 'name is required' } });
+  void (assert.equal((await reg.http('PATCH', '/environments/runs/a', q(), body(''), trusted)).status, 502, 'Factory’s 401 is about the key'), assert.equal(l.rejectedWith?.status, 401));
+  const rejected = await reg.http('GET', '/environments', q(), body(''), trusted);
   void (assert.equal(rejected.status, 409), assert.match((rejected.body as { error: string }).error, /rejected the office’s API key/));
 });
 test('route helpers', () => {

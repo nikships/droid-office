@@ -1,25 +1,24 @@
 #!/usr/bin/env bash
 # Copies the owner's installed Droid Office into a scratch folder, so a build can be tested against
 # their real configuration without touching the office they use: the office folder (Factory and Jira
-# connections, floors, prompts, theme, credits ledger), the three smallest project checkouts
-# with its real `origin`, each floor's own state (decor, jukebox, Whiteboard, team),
-# the Mac app's browser settings (profile, graphics, per-desk models), and the owner's Droid model
-# settings. start.sh signs Droid in with the office's Factory key.
+# connections, floors, prompts, theme), the three smallest project checkouts with
+# their real `origin`, each floor's own state (Whiteboard, team), the Mac app's browser settings
+# (theme, workspace layout, Thread and terminal settings), and the owner's Droid model settings.
+# start.sh signs Droid in with the office's Factory key.
 #
 #   .agents/skills/office-clone/scripts/clone-office.sh [--fresh | --office DIR] [--dest DIR] [--port N]
 #
 # Prints the folder and writes two files into it:
 #   start.sh             starts this checkout's built office (dist/) on the copy, on 127.0.0.1
 #   local-storage.json   the Mac app's droid-office.* localStorage
-#   load-settings.js     an expression that puts those into a test tab and reloads it (see SKILL.md)
 #
 # Left out or disarmed on purpose, because a started office acts on them:
 #   workers.json, cloud-workers.json, guests.json  a started office resumes every saved worker, so a
 #                                                  copy would run the owner's real sessions twice
 #   guest-funnel.json                              the owner's public Funnel mapping; start.sh also keeps
 #                                                  external sharing locked (DROID_OFFICE_GUEST_SHARING=off)
-#   pty.sock, pty-host.*, hook-port, shell.*       the running office's terminals and hooks
-#   scrollback/, worktrees/, drops/, images/, wiki-run*  other workers' terminals, checkouts, media and runs
+#   pty.sock, pty-host.*, hook-port                the running office's terminals and hooks
+#   scrollback/, worktrees/, drops/, images/       other workers' terminals, checkouts and media
 set -euo pipefail
 
 REAL_HOME=$HOME
@@ -34,7 +33,7 @@ while [[ $# -gt 0 ]]; do
     --office) OFFICE=$2; shift 2 ;;
     --dest) DEST=$2; shift 2 ;;
     --port) PORT=$2; shift 2 ;;
-    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "clone-office: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -81,14 +80,14 @@ fi
 if [[ "$FRESH" == true ]]; then
   git clone -q --local -- "$CHECKOUT" "$DEST/floors/droid-office"
   git -C "$DEST/floors/droid-office" remote set-url origin "$(git -C "$CHECKOUT" remote get-url origin)"
-  echo '{"droid-office.profile":"{\"name\":\"Verifier\",\"color\":\"#4f86f7\",\"look\":{\"skin\":2,\"hair\":1,\"style\":0}}"}' >"$DEST/local-storage.json"
+  echo '{}' >"$DEST/local-storage.json"
 else
 EXCLUDES=(--exclude workers.json --exclude cloud-workers.json --exclude guests.json
   --exclude /telemetry/ --exclude /telemetry.json
   --exclude /orchestrator/
   --exclude remote-workers.json --exclude remote-mcp.json --exclude tailnet-https.json --exclude guest-funnel.json
-  --exclude pty.sock --exclude 'pty-host.*' --exclude hook-port --exclude 'shell.*'
-  --exclude scrollback/ --exclude worktrees/ --exclude drops/ --exclude images/ --exclude 'wiki-run*'
+  --exclude pty.sock --exclude 'pty-host.*' --exclude hook-port
+  --exclude scrollback/ --exclude worktrees/ --exclude drops/ --exclude images/
   --exclude bin/ --exclude 'droid-*.json' --exclude 'system-*.md' --exclude grok-home/ --exclude muse-home/
   --exclude linear.json --exclude linear-floor.json)
 
@@ -191,23 +190,18 @@ if [[ -f "$REAL_HOME/.factory/settings.json" ]]; then cp "$REAL_HOME/.factory/se
 } >"$DEST/start.sh"
 chmod 700 "$DEST/start.sh"
 
-if [[ "$FRESH" == false && -d "$APP_DATA/Local Storage/leveldb" ]]; then
+# The app's window keeps its storage in the persist:office-companion partition.
+APP_STORAGE="$APP_DATA/Partitions/office-companion/Local Storage/leveldb"
+if [[ "$FRESH" == false && -d "$APP_STORAGE" ]]; then
   echo "==> the Mac app's browser settings -> $DEST/local-storage.json"
-  if out=$("$(dirname "$0")/export-local-storage.sh" "$APP_DATA/Local Storage/leveldb" "$DEST/local-storage.json" 2>&1); then
+  if out=$("$(dirname "$0")/export-local-storage.sh" "$APP_STORAGE" "$DEST/local-storage.json" 2>&1); then
     echo "    $out"
-    # One expression for the test tab: puts every setting in, then reloads into the owner's profile.
-    # Concatenated, not a template literal: a stored value can hold a backtick or ${.
-    node -e '
-const fs = require("fs");
-const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-fs.writeFileSync(process.argv[2], "(() => { const d = " + JSON.stringify(d) + "; for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v); setTimeout(() => location.reload(), 50); return Object.keys(d).length + \" settings\"; })()\n");
-' "$DEST/local-storage.json" "$DEST/load-settings.js"
   else
-    echo "    skipped (the test tab starts with the character picker): $(echo "$out" | tail -1)"
+    echo "    skipped (the test tab starts with default browser settings): $(echo "$out" | tail -1)"
   fi
 fi
 
 echo
 if [[ "$FRESH" == true ]]; then echo "Created a fresh office in $DEST"; else echo "Cloned the office in $OFFICE to $DEST"; fi
 echo "Start it (fireAndForget):  $DEST/start.sh"
-echo "Then open:                 http://127.0.0.1:$PORT/"
+echo "Then open:                 http://127.0.0.1:$PORT/dashboard"

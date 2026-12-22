@@ -24,7 +24,7 @@ export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[]
   const intro = h(
     'small.factory-intro',
     {},
-    'Brings your Factory computers, sessions, credits, CI and AutoWiki into the office. Make a key at ',
+    'Brings your Factory computers, cloud workers, plan limits and CI automations into the office. Make a key at ',
     h('a', { href: FACTORY_KEYS_URL, target: '_blank', rel: 'noopener noreferrer' }, 'app.factory.ai/settings/api-keys'),
     '; it stays on this machine.',
   );
@@ -37,7 +37,7 @@ export function factoryKeySettings(net: Net): { key: { desc: Node; below: Node[]
     {
       type: 'button',
       onclick: () => {
-        if (confirm('Disconnect the office from Factory? It forgets the key, and the Factory boards and windows go blank until someone connects it again.')) net.send({ t: 'factory.disconnect' });
+        if (confirm('Disconnect the office from Factory? It forgets the key, and its computers, cloud workers, plan limits and CI automations stay unavailable until someone connects it again.')) net.send({ t: 'factory.disconnect' });
       },
     },
     'Disconnect',

@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { LostBranch, WorktreeState } from '../shared/protocol.js';
 import { FloorCheckout } from './worktrees/checkout.js';
-import { dismiss, inspect, list, removeClean, sendHome, wouldLose, type ExistingWorktrees } from './worktrees/existing.js';
+import { inspect, list, removeClean, sendHome, wouldLose, type ExistingWorktrees } from './worktrees/existing.js';
 import { BRANCH_PREFIX, WORKTREES_DIR, gitError, real, within } from './worktrees/paths.js';
 import type { ListedWorktree, SentHome, WorktreeOwnership, WorktreeRef, WorktreeStart } from './worktrees/types.js';
 export type { WorktreeCleanup, WorktreeState } from '../shared/protocol.js';
@@ -27,7 +27,7 @@ export class Worktrees extends FloorCheckout {
       const fastSafeBranch = !requestedBranch && /^[a-z0-9][a-z0-9._-]*$/i.test(slug) && !slug.includes('..') && !slug.endsWith('.lock') && !slug.endsWith('.');
       if (!fastSafeBranch) this.gitSync(['check-ref-format', '--branch', branch]);
       this.gitSync(['worktree', 'add', '-b', branch, path.resolve(root, rel), base]);
-      const ownership: WorktreeOwnership = existingHeads ? { branch, existing: existingHeads.filter((b) => b !== branch), createdAt: Math.floor(Date.now() / 1000) } : this.ownership(branch);
+      const ownership: WorktreeOwnership = existingHeads ? { branch, existing: existingHeads.filter((b) => b !== branch) } : this.ownership(branch);
       return { path: rel, branch, base, from, note, ownership };
     } catch (err) {
       return `Could not create a git worktree: ${gitError(err)}`;
@@ -97,30 +97,6 @@ export class Worktrees extends FloorCheckout {
     };
     return has(`refs/heads/${branch}`) ? 'here' : has(`refs/remotes/origin/${branch}`) ? 'origin' : 'gone';
   }
-  async restore(wt: WorktreeRef): Promise<{ from: LostBranch } | { error: string }> {
-    if (!wt.path) return { error: 'it has no folder to put back' };
-    const abs = path.join(this.dir, wt.path);
-    try {
-      await this.git(['worktree', 'prune']);
-      const from = this.branchState(wt.branch);
-      if (from === 'here') await this.git(['worktree', 'add', abs, wt.branch]);
-      else if (from === 'origin') await this.git(['worktree', 'add', '-b', wt.branch, abs, `refs/remotes/origin/${wt.branch}`]);
-      else {
-        const base =
-          wt.base &&
-          (await this.git(['cat-file', '-e', `${wt.base}^{commit}`]).then(
-            () => true,
-            () => false,
-          ))
-            ? wt.base
-            : 'HEAD';
-        await this.git(['worktree', 'add', '-b', wt.branch, abs, base]);
-      }
-      return { from };
-    } catch (err) {
-      return { error: gitError(err) };
-    }
-  }
   async hasBranch(branch: string): Promise<boolean> {
     return this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(
       () => true,
@@ -133,10 +109,9 @@ export class Worktrees extends FloorCheckout {
       existing: this.gitSync(['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
         .split('\n')
         .filter((b) => b && b !== branch),
-      createdAt: Math.floor(Date.now() / 1000),
     };
   }
-  async renamedTo(from: string, branch: string): Promise<boolean> {
+  private async renamedTo(from: string, branch: string): Promise<boolean> {
     const log = await this.git(['log', '-g', '--format=%gs', `refs/heads/${branch}`, '--']).catch(() => '');
     return log.split('\n').includes(`Branch: renamed refs/heads/${from} to refs/heads/${branch}`);
   }
@@ -159,9 +134,6 @@ export class Worktrees extends FloorCheckout {
   removeClean(wt: WorktreeRef, keepBranch: boolean, home = this.dir, ownership?: WorktreeOwnership): Promise<SentHome> {
     return removeClean(this.existing, wt, keepBranch, home, ownership);
   }
-  dismiss(wt: WorktreeRef, home = this.dir, ownership?: WorktreeOwnership): Promise<string | undefined> {
-    return dismiss(this.existing, wt, home, ownership);
-  }
   list(): Promise<{ worktrees: ListedWorktree[]; branches: string[]; strays: string[]; elsewhere: Map<string, string> }> {
     return list(this.existing);
   }
@@ -179,8 +151,6 @@ export class Worktrees extends FloorCheckout {
     followed: (wt) => this.followed(wt),
     wouldLose: (branch, besides) => this.wouldLose(branch, besides),
     madeSince: (branch, than) => this.madeSince(branch, than),
-    renamedTo: (from, branch) => this.renamedTo(from, branch),
-    createdAt: (branch) => this.createdAt(branch),
     inspect: (wt) => this.inspect(wt),
     owns: (abs) => this.owns(abs),
   };

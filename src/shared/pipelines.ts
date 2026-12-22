@@ -75,12 +75,6 @@ export function clock(ms: number): string {
   const s = Math.floor(ms / 1000);
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
 }
-export function ago(iso: string, now: number): string {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const s = Math.max(0, Math.floor((now - t) / 1000));
-  return s < 45 ? 'now' : s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
-}
 const EVENTS: Record<string, string> = {
   push: 'push',
   pull_request: 'PR',
@@ -103,7 +97,7 @@ const EVENTS: Record<string, string> = {
   chat: 'chat',
 };
 export const eventLabel = (event: string): string => EVENTS[event] ?? event.replace(/_/g, ' ');
-export const STATE_WORD: Record<RunState, string> = { pending: 'waiting', running: 'running', success: 'passed', failure: 'failed', cancelled: 'cancelled', skipped: 'skipped' };
+const STATE_WORD: Record<RunState, string> = { pending: 'waiting', running: 'running', success: 'passed', failure: 'failed', cancelled: 'cancelled', skipped: 'skipped' };
 export function stateWord(run: Pick<PipelineRun, 'state' | 'status'>): string {
   if (run.state === 'pending') {
     const s = run.status.toLowerCase();
@@ -117,12 +111,7 @@ export type PipelineCopy = {
   runTitle: string;
   runBlurb: string;
   emptyWindow: string;
-  emptyWall: string;
-  wallTitle: string;
-  wallCommand: string;
   hint: string;
-  menuTitle: string;
-  paletteDetail: string;
   runAction: string;
   jobLog: string;
   retryLabel: string;
@@ -141,12 +130,7 @@ const GITHUB_PIPELINES: PipelinePolicy = {
     runTitle: 'Run a workflow',
     runBlurb: 'Starts a workflow that has a workflow_dispatch trigger, on a branch or tag.',
     emptyWindow: 'Runs of the workflows in .github/workflows show up here as they run.',
-    emptyWall: 'Workflows in .github/workflows show up here as they run',
-    wallTitle: 'GITHUB ACTIONS',
-    wallCommand: 'gh run list -- 02 pipelines',
     hint: '🚀 GitHub Actions',
-    menuTitle: 'GitHub Actions: running, waiting and recent',
-    paletteDetail: 'GitHub Actions runs: running, waiting and recent',
     runAction: 'Run a workflow',
     jobLog: 'Logs ↗',
     retryLabel: 'Re-run failed jobs',
@@ -165,12 +149,7 @@ const GITLAB_PIPELINES: PipelinePolicy = {
     runTitle: 'Run a pipeline',
     runBlurb: 'Starts a new pipeline from .gitlab-ci.yml on a branch or tag.',
     emptyWindow: 'Pipelines from .gitlab-ci.yml show up here as they run.',
-    emptyWall: 'Pipelines from .gitlab-ci.yml show up here as they run',
-    wallTitle: 'GITLAB PIPELINES',
-    wallCommand: 'glab ci list -- 02 pipelines',
     hint: '🚀 GitLab pipelines',
-    menuTitle: 'GitLab pipelines: running, waiting and recent',
-    paletteDetail: 'GitLab pipelines: running, waiting and recent',
     runAction: 'Run a pipeline',
     jobLog: 'Job log ↗',
     retryLabel: 'Retry failed jobs',

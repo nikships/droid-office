@@ -1,83 +1,68 @@
-export type VideoClip = { title: string; duration: string; src: string; poster: string };
+export type Shot = { title: string; label: string; src: string; width: number; height: number };
 export const GITHUB_URL = 'https://github.com/nikships/droid-office';
 export const RELEASES_URL = 'https://github.com/nikships/droid-office/releases/latest';
+export const IOS_URL = 'https://github.com/nikships/droid-office/blob/main/ios/README.md';
 export const UPSTREAM_URL = 'https://github.com/AgentSystemLabs/agent-office';
 export const DROID_CLI_URL = 'https://docs.factory.ai/cli/getting-started/quickstart';
-const RAW = 'https://raw.githubusercontent.com/nikships/droid-office/main';
 export const images = {
-  hero: `${RAW}/docs/hero.jpg`,
-  desk: `${RAW}/docs/desk.jpg`,
-  phoneHome: `${RAW}/android/docs/home.jpg`,
-  phoneThread: `${RAW}/android/docs/thread.jpg`,
-  phoneHire: `${RAW}/android/docs/hire.jpg`,
-  phoneNotification: `${RAW}/android/docs/notification.jpg`,
+  workspace: { src: '/images/companion-workspace.jpg', width: 2000, height: 1255 },
+  theme: { src: '/images/companion-theme.jpg', width: 2000, height: 1255 },
+  layouts: { src: '/images/companion-layouts.webp', width: 1440, height: 864 },
+  themes: { src: '/images/companion-themes.webp', width: 880, height: 960 },
+  phoneWorkers: '/images/phone-workers.jpg',
+  phoneThread: '/images/phone-thread.jpg',
+  phoneHire: '/images/phone-hire.jpg',
+  phoneNotification: '/images/phone-notification.jpg',
 };
 export const navLinks = [
+  ['#workspace', 'Workspace'],
   ['#tour', 'Tour'],
   ['#agents', 'Agents'],
   ['#workers', 'Workers'],
   ['#why', 'Why'],
-  ['#pocket', 'Android'],
+  ['#pocket', 'Mobile'],
   ['#install', 'Install'],
 ] as const;
-export const demoReel: VideoClip = { title: 'Droid Office in 90 seconds', duration: '1:34', src: '/videos/reel.mp4', poster: '/videos/reel.jpg' };
-export const playVideo: VideoClip = { title: 'A lap around the office', duration: '0:44', src: '/videos/play.mp4', poster: '/videos/play.jpg' };
 export const pillars = [
-  { id: 'fun', title: 'Genuinely fun', body: 'Walk the floor, hire workers, pull cards off the wall and hand them over. When a PR lands, ring the merge gong. Running a team of agents starts to feel like a game.' },
-  { id: 'spatial', title: 'Built for visual thinkers', body: 'Work has a place. Billing is on floor 2 and the auth refactor is at desk 4. You remember where things are the way you remember a room, not a list of tabs.' },
-  { id: 'glance', title: 'Everything in one room', body: 'Workers, boards, pipelines and the Whiteboard all live in the same space. Look around and you know what the whole team is doing.' },
+  { id: 'panes', title: 'Everything side by side', body: 'Keep up to eight panes open at once. Each local Droid worker has a readable Thread and a live TTY, so you pick the view that fits the work.' },
+  { id: 'floors', title: 'A floor for every project', body: 'Each of your git projects is a floor with its own workers, issues, pull requests and pipelines. Jump between floors from the keyboard with ⌘ K.' },
+  { id: 'glance', title: 'The whole team in view', body: 'Mission Control and its teams stay in the sidebar, and the Crew deck lists every task across floors. The Orchestrator can plan and delegate work between them.' },
+  { id: 'boards', title: 'Issues, PRs and CI at hand', body: 'Open the issue, pull request, Pipelines and CI boards from the workspace with ⌘ B, take a card and hand it to a worker.' },
+  { id: 'whiteboard', title: 'A Whiteboard you share', body: 'Workers put live HTML pages, screenshots and forms on the floor’s Whiteboard. Mark them up with comments and stickies, and the next read picks up your changes.' },
+  { id: 'worktrees', title: 'Parallel work, no collisions', body: 'A worker can take its own git worktree and branch, so parallel workers never share a checkout, or work across several repositories at once.' },
 ] as const;
-export const funThings = [
-  ['Rooftop', 'over the city, string lights included'],
-  ['Jukebox', 'put something on while they work'],
-  ['Weather', 'outside the windows, follows a real city'],
-  ['Merge gong', 'ring it when a PR lands'],
-  ['Lounge TV', 'every Droid session on one screen'],
-  ['Bean bags', 'for when all 16 desks are taken'],
-  ['Droid wand', 'send a finished worker home'],
+export const lookThings = [
+  ['Artwork themes', 'eight to pick from, Carbon’s Copy to Sakura Mist'],
+  ['Your own wallpaper', 'behind the glass, with the blur adjustable'],
+  ['Pane layouts', 'one pane up to a grid of eight'],
+  ['Terminal text', 'bigger or smaller with A+ and A−'],
+  ['Keyboard first', '⌘ N hires, ⌘ 1–8 sets the layout'],
+  ['Menu bar', 'close the window, workers keep running'],
 ] as const;
-export const tourChapters = [
+export const tourShots = [
   {
-    id: 'hire',
+    id: 'panes',
     index: '01',
-    title: 'A desk for every agent',
-    summary: 'Walk up, press E, pick a model and reasoning effort. A Droid worker sits down and its live terminal opens on the laptop in front of it.',
-    video: { title: 'Hiring a Droid worker at an empty desk', duration: '0:19', src: '/videos/tour-01.mp4', poster: '/videos/tour-01.jpg' },
+    title: 'Threads and terminals, side by side',
+    summary: 'Two workers open at once, each as its live TTY or its Thread. The sidebar keeps the floors, Mission Control and every worker on the floor in view.',
+    shot: { title: 'Two worker terminals side by side in the Mac companion', label: 'Mac companion', ...images.workspace },
+    alt: 'The Mac companion with two worker terminals side by side, project floors across the top and Mission Control and workers in the sidebar',
   },
   {
-    id: 'terminals',
+    id: 'layouts',
     index: '02',
-    title: 'One terminal, every window',
-    summary: 'Step into any worker’s real terminal. Open the same session in a second tab and it streams in both, with full scrollback.',
-    video: { title: 'Stepping into a live worker terminal', duration: '0:23', src: '/videos/tour-02.mp4', poster: '/videos/tour-02.jpg' },
+    title: 'From one pane to a grid of eight',
+    summary: 'The layout menu offers one pane, side by side, one plus two, a grid of four and up to a grid of eight. Auto picks for you, and the terminal text size is right there too.',
+    shot: { title: 'The layout menu on a floor with no workers yet', label: 'Layout menu', ...images.layouts },
+    alt: 'The companion’s Layout menu listing Auto, One pane, Side by side, One plus two, Grid of four, One plus four, Grid of six and Grid of eight, with a terminal text size control, over an empty project floor',
   },
   {
-    id: 'floors',
+    id: 'themes',
     index: '03',
-    title: 'A floor per project',
-    summary: 'Ride the elevator, pick a git project you already have, and the office opens a new floor right where it is. Nothing is cloned.',
-    video: { title: 'Opening a new floor from the elevator', duration: '0:21', src: '/videos/tour-03.mp4', poster: '/videos/tour-03.jpg' },
-  },
-  {
-    id: 'boards',
-    index: '04',
-    title: 'Boards you can touch',
-    summary: 'Issues and pull requests hang on the wall. Take a card off the board, carry it across the room and hand it to a worker.',
-    video: { title: 'Handing an issue card to a worker', duration: '0:24', src: '/videos/tour-04.mp4', poster: '/videos/tour-04.jpg' },
-  },
-  {
-    id: 'pipelines',
-    index: '05',
-    title: 'CI on the wall',
-    summary: 'GitHub Actions runs or GitLab pipelines show up as they run, wait and finish. Open a run, inspect its jobs, re-run what failed or cancel it.',
-    video: { title: 'Watching and re-running CI from the Pipelines board', duration: '0:23', src: '/videos/tour-05.mp4', poster: '/videos/tour-05.jpg' },
-  },
-  {
-    id: 'whiteboard',
-    index: '06',
-    title: 'A Whiteboard you share',
-    summary: 'Workers put live HTML pages, screenshots and forms on the wall. Mark them up with comments and stickies, and the next read picks up your changes.',
-    video: { title: 'Marking up a worker’s Whiteboard page', duration: '0:30', src: '/videos/tour-06.mp4', poster: '/videos/tour-06.jpg' },
+    title: 'Make the workspace yours',
+    summary: 'Choose an artwork theme or your own wallpaper and adjust the glass and background. This is the Orbital Foundry theme on a floor that is waiting for its first worker.',
+    shot: { title: 'The Orbital Foundry artwork theme on an empty floor', label: 'Artwork theme', ...images.theme },
+    alt: 'The Mac companion with the Orbital Foundry artwork theme on an empty project floor, offering to hire a Droid',
   },
 ] as const;
 export const runsOn = [
@@ -94,15 +79,15 @@ export const runsOn = [
     name: 'Factory computer',
     where: 'Desk · Runs on',
     tool: 'Factory cloud',
-    body: 'Pick Runs on when you hire. Its first message names the floor’s repository, the folder it starts in and the floor branch.',
+    body: 'Pick Runs on when you hire. Its first message names the floor’s repository, the folder it starts in and its default branch.',
     does: ['A fresh computer from an Environment', 'Or one of your own computers', 'Its Thread, with Stop, on web and Android'],
   },
   {
     id: 'tailnet',
     name: 'Bot on your tailnet',
-    where: 'Desk · external',
+    where: 'Mission Control · external',
     tool: 'Tailscale MCP',
-    body: 'An outside bot, such as an OpenClaw agent, gets a desk and a key of its own. Only your Tailscale devices can reach it.',
+    body: 'An outside bot, such as an OpenClaw agent, joins Mission Control with a key of its own. Only your Tailscale devices can reach it.',
     does: ['Add bot in Settings → Phone & web', 'Hires, visits, uses the Whiteboard', 'Reports its own status'],
   },
 ] as const;
@@ -119,32 +104,32 @@ export const officeTools = [
   ['team', 'check on, message or dismiss them'],
   ['team_report', 'a subagent reports to its lead'],
   ['visit_message', 'tell, ask or hand over to a peer'],
-  ['whiteboard_card', 'put a page on the wall'],
+  ['whiteboard_card', 'put a page on the Whiteboard'],
   ['whiteboard_read', 'read the board and your marks'],
   ['office_inbox', 'a tailnet bot’s messages'],
 ] as const;
 export const whyPoints = [
   { id: 'droid', title: 'Droid is the star', body: 'Every worker is a Droid session on any model you’ve configured, custom models included, at the reasoning effort you choose. Each desk remembers its pick across restarts.' },
   { id: 'gitlab', title: 'GitLab is first class', body: 'A floor can be a GitLab project on gitlab.com or your own host. Merge requests fill the PR board and workers open them with glab.' },
-  { id: 'jira', title: 'Jira on the wall', body: 'Connect Jira Cloud once with a read-only token and give a floor an epic. Its tickets appear as a tab on the board. The office never writes to Jira.' },
-  { id: 'factory', title: 'Built like a Factory', body: 'A dark, industrial look in Factory orange. The Mac app opens your office full screen and keeps itself up to date.' },
+  { id: 'jira', title: 'Jira alongside', body: 'Connect Jira Cloud once with a read-only token and give a floor an epic. Its tickets appear as a tab on the board. The office never writes to Jira.' },
+  { id: 'factory', title: 'Built like a Factory', body: 'A dark, industrial look in Factory orange, with artwork themes and your own wallpaper when you want more. The Mac app keeps itself up to date.' },
   {
     id: 'companion',
-    title: 'One window, two modes',
-    body: 'Switch the Mac app between the 3D office and the companion: up to eight workers side by side, each as its Thread or its live terminal. A browser on your Wi-Fi or tailnet can pair with it too.',
+    title: 'Mac, browser and phone',
+    body: 'The same pane-based workspace opens in the Mac app and in a browser, locally or on a paired device over Tailscale. The Android and iOS apps show the same workers.',
   },
   { id: 'plans', title: 'Runs on the plan you have', body: 'The welcome installs Droid and signs it in to Factory. It can also connect the Claude or ChatGPT plan you already pay for, through DroidProxy.' },
 ] as const;
 export const stats = [
+  ['8', 'panes in one workspace'],
   ['16', 'desks per floor'],
-  ['12', 'bean bags for overflow'],
   ['8', 'subagents per team lead'],
   ['3,000', 'lines of scrollback per worker'],
 ] as const;
 export const macSteps = [
   'Download Droid-Office-<version>-arm64.dmg from the latest release.',
   'Open it and drag Droid Office into Applications.',
-  'Launch it. The welcome installs and signs in Droid if you need it, then the office opens full screen and keeps itself up to date.',
+  'Launch it. The welcome installs and signs in Droid if you need it, then your workspace opens and keeps itself up to date.',
 ];
 export const requirements = [
   ['macOS 14+', 'Any Apple M-series chip (M1 or later)'],
@@ -155,6 +140,6 @@ export const requirements = [
 export const devCommands = 'git clone https://github.com/nikships/droid-office.git\ncd droid-office\nnpm ci\nnpm run dev';
 export const pocketSteps = [
   ['Install the APK', 'Grab Droid-Office-<version>.apk from the latest release.'],
-  ['Scan to pair', 'In the office, open Settings → Phone & web and scan the code.'],
+  ['Scan to pair', 'In Droid Office, open Settings → Phone & web and scan the code.'],
   ['Answer from anywhere', 'On your Wi-Fi or over Tailscale. Answer questions in Asks, or reply to a worker right from the notification.'],
 ] as const;

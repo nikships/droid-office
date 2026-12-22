@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FactoryError } from '../src/server/factory/api.js';
 import { FactoryOffice, accountOf, capabilityFromError } from '../src/server/factory/office.js';
-import { capabilityOf, factoryCan, emptyFactoryState } from '../src/shared/factory.js';
+import { capabilityOf, emptyFactoryState } from '../src/shared/factory.js';
 const KEY = 'fk-test-office-key-9z8y';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const USERS = {
@@ -25,7 +25,6 @@ function factory(overrides: Record<string, Handler> = {}) {
       json(200, { environments: [{ id: 'cf248f8e-05ce-4fa4-9769-84d85d19792e', name: 'droid-office-default', scope: 'organization', status: 'ready', isDefault: true }], defaultEnvironmentId: 'cf248f8e-05ce-4fa4-9769-84d85d19792e' }),
     '/api/v0/sessions': () => json(200, { sessions: [], pagination: { hasMore: false } }),
     '/api/v0/automations/ci/repository-owners': () => json(200, { owners: [{ login: 'olive', type: 'user' }], integration: { connected: true } }),
-    '/api/v0/wiki': () => json(200, { wikiRuns: [] }),
     '/api/v0/organization/users': () => json(200, USERS),
     '/api/v0/service-accounts': () => json(402, { detail: 'Remote delegations require a Teams plan or higher', status: 402, title: 'Payment Required' }),
     ...overrides,
@@ -42,10 +41,7 @@ function factory(overrides: Record<string, Handler> = {}) {
 }
 const reject401 = () => json(401, { detail: 'Api key not found or deleted', status: 401, title: 'Unauthorized' });
 const ALL_401: Record<string, Handler> = Object.fromEntries(
-  ['/api/v0/computers/providers', '/api/v0/computers', '/api/v0/environments', '/api/v0/sessions', '/api/v0/automations/ci/repository-owners', '/api/v0/wiki', '/api/v0/organization/users', '/api/v0/service-accounts'].map((p) => [
-    p,
-    reject401,
-  ]),
+  ['/api/v0/computers/providers', '/api/v0/computers', '/api/v0/environments', '/api/v0/sessions', '/api/v0/automations/ci/repository-owners', '/api/v0/organization/users', '/api/v0/service-accounts'].map((p) => [p, reject401]),
 );
 function tmp(t: { after: (fn: () => void) => void }) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'factory-office-'));
@@ -78,14 +74,14 @@ test('connecting checks the key, saves it 0600 and never hands it out', async (t
   void (assert.deepEqual(conn.account, { id: 'user_owner', name: 'Olive Owner', email: 'owner@example.com' }), assert.equal(conn.members, 2), assert.equal(conn.by, 'Olive'), assert.ok(conn.at && conn.checkedAt));
   assert.deepEqual(
     conn.capabilities.map((c) => c.group),
-    ['computers', 'environments', 'sessions', 'ci', 'wiki', 'organization', 'serviceAccounts'],
+    ['computers', 'environments', 'sessions', 'ci', 'organization', 'serviceAccounts'],
   );
   void (assert.equal(capabilityOf(conn, 'computers')?.status, 'ok'), assert.equal(capabilityOf(conn, 'computers')?.reason, 'Can make e2b computers'));
   void (assert.equal(capabilityOf(conn, 'environments')?.reason, '1 Environment'), assert.equal(capabilityOf(conn, 'ci')?.reason, 'GitHub connected'));
   assert.equal(capabilityOf(conn, 'organization')?.reason, '2 members');
   const sa = capabilityOf(conn, 'serviceAccounts');
   void (assert.equal(sa?.status, 'denied'), assert.equal(sa?.reason, 'Needs a Teams plan'), assert.equal(sa?.httpStatus, 402), assert.match(sa?.detail ?? '', /Teams plan/));
-  void (assert.equal(capabilityOf(conn, 'sessions')?.status, 'checking'), assert.ok(factoryCan(conn, 'sessions')), assert.ok(!factoryCan(conn, 'serviceAccounts')));
+  void (assert.equal(capabilityOf(conn, 'sessions')?.status, 'checking'), assert.equal(capabilityOf(conn, 'serviceAccounts')?.status, 'denied'));
   const before = changes;
   void (sessions.resolve(json(200, { sessions: [], pagination: { hasMore: false } })), await new Promise((r) => setTimeout(r, 10)), assert.equal(capabilityOf(office.connection(), 'sessions')?.status, 'ok'));
   void (assert.ok(changes > before), assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.find((c: { group: string }) => c.group === 'sessions').status, 'ok'), assert.ok(office.client()));
@@ -144,12 +140,12 @@ test('a broken or keyless factory.json is no connection', (t) => {
       key: KEY,
       capabilities: [
         { group: 'bogus', status: 'ok' },
-        { group: 'wiki', status: 'ok' },
+        { group: 'ci', status: 'ok' },
       ],
     }),
   );
   const conn = new FactoryOffice(dir).connection();
-  void (assert.equal(conn.by, '?'), assert.equal(capabilityOf(conn, 'wiki')?.status, 'ok'), assert.equal(capabilityOf(conn, 'computers')?.status, 'checking', 'groups not checked yet read as checking'));
+  void (assert.equal(conn.by, '?'), assert.equal(capabilityOf(conn, 'ci')?.status, 'ok'), assert.equal(capabilityOf(conn, 'computers')?.status, 'checking', 'groups not checked yet read as checking'));
 });
 test('whose key it is: the human owner of its computers, else the only user', () => {
   const users = USERS.users;
@@ -170,7 +166,7 @@ test('a probe’s error becomes no access with why, or an error', () => {
   assert.equal(capabilityFromError('ci', new FactoryError('x', 403), at).reason, 'The key’s account isn’t allowed to');
   void (assert.equal(capabilityFromError('ci', new FactoryError('x', 401), at).reason, 'Key rejected'), assert.equal(capabilityFromError('ci', new FactoryError('x', 404), at).status, 'denied'));
   const e = capabilityFromError('ci', new FactoryError('Factory answered 500.', 500), at);
-  void (assert.equal(e.status, 'error'), assert.equal(e.reason, 'Factory answered 500.'), assert.equal(capabilityFromError('wiki', new Error('weird'), at).httpStatus, 0));
+  void (assert.equal(e.status, 'error'), assert.equal(e.reason, 'Factory answered 500.'), assert.equal(capabilityFromError('ci', new Error('weird'), at).httpStatus, 0));
 });
 test('a GitHub that isn’t connected, and an organization with more pages, say so', async (t) => {
   const fake = factory({
@@ -186,6 +182,5 @@ test('a GitHub that isn’t connected, and an organization with more pages, say 
 });
 test('the empty state is disconnected with empty slices', () => {
   const s = emptyFactoryState();
-  void (assert.equal(s.connection.connected, false), assert.deepEqual(s.computers.items, []), assert.equal(s.sessions.fetchedAt, 0), assert.equal(s.ci.github, null), assert.deepEqual(s.wiki.runs, []));
-  void (assert.ok(!factoryCan(s.connection, 'computers')), assert.ok(!factoryCan({ connected: true, rejected: 'x', capabilities: [] }, 'computers')));
+  void (assert.equal(s.connection.connected, false), assert.deepEqual(s.computers.items, []), assert.deepEqual(s.environments.items, []), assert.equal(s.ci.github, null));
 });

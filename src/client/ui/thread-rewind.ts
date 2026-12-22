@@ -56,7 +56,7 @@ export function openThreadRewind(opts: ThreadRewindOptions) {
     ),
     h('footer', {}, h('span.grow'), back, confirm),
   );
-  const modal = openModal(content, { doing: 'rewinding a conversation', escCloses: () => !sending, backdropCloses: false });
+  const modal = openModal(content, { escCloses: () => !sending, backdropCloses: false });
   const controls = [...content.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')];
   confirm.addEventListener('click', async () => {
     if (sending) return;

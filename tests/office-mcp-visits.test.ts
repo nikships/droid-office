@@ -10,10 +10,9 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { Answers } from '../src/server/answers.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpFloor } from '../src/server/office-mcp/index.js';
 import { Team, type TeamWorkers } from '../src/server/team.js';
-import { ASK_REPLY_MS, TALK_MAX_MS, TALK_MIN_MS, Visits, type VisitWorkers } from '../src/server/visits.js';
+import { ASK_REPLY_MS, SEND_WAIT_MS, Visits, type VisitWorkers } from '../src/server/visits.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
-import { SUBAGENT_DEFAULTS, type ServerMsg, type WorkerInfo } from '../src/shared/protocol.js';
-import { visitRoute, visitWalkMs } from '../src/shared/visits.js';
+import { SUBAGENT_DEFAULTS, type WorkerInfo } from '../src/shared/protocol.js';
 const VISIT_TOOLS = ['visit_look', 'visit_message', 'visit_reply', 'visit_roster'];
 const worker = (id: string, deskId: string, extra: Partial<WorkerInfo> = {}): WorkerInfo => ({
   id,
@@ -43,7 +42,6 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
   let clock = 1_000_000;
   const typed: { id: string; text: string; resume?: true }[] = [];
   const escapes: string[] = [];
-  const emitted: ServerMsg[] = [];
   const tails = new Map([['Nibble', 'line 1\nline 2\n$ npm test\nok']]);
   const screens = new Map<string, 'asking' | 'idle' | 'busy'>();
   const failures = new Map<string, string>();
@@ -65,7 +63,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
     kill: async () => ({}),
     setTask() {},
   };
-  const visits = new Visits(workers, { on: () => settings.visits, emit: (message) => emitted.push(message), now: () => clock });
+  const visits = new Visits(workers, { on: () => settings.visits, now: () => clock });
   const team = new Team(workers, { dataDir: dir, dir, git: true, settings: () => settings, toast() {} });
   const whiteboard = new WhiteboardStore(dir);
   const floor: OfficeMcpFloor = { id: 'floor', name: 'Floor', dir, workers, team, visits, whiteboard };
@@ -93,9 +91,8 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
     const w = people.get(id)!;
     void ((w.status = status), visits.onWorker(w));
   };
-  return { connect, people, settings, typed, escapes, emitted, tails, screens, failures, visits, advance, setStatus };
+  return { connect, people, settings, typed, escapes, tails, screens, failures, visits, advance, setStatus };
 }
-const walk = (from = 'desk-3', to = 'desk-9') => visitWalkMs(visitRoute(from, to, 0));
 const messages = (r: Awaited<ReturnType<typeof rig>>, id: string) => r.typed.filter((message) => message.id === id);
 test('real MCP discovery, auth and live permissions gate every visit tool', async (t) => {
   const r = await rig(t);
@@ -134,28 +131,30 @@ test('the roster and bounded terminal snapshot are readable, structured and floo
   for (const name of ['Byte', 'Shell', 'Upstairs', 'Pixel']) assert.equal((await c.callTool({ name: 'visit_look', arguments: { name } })).isError, true);
   assert.equal((await c.callTool({ name: 'visit_look', arguments: { name: 'Dot' } })).isError, true);
   for (const lines of [0, 401, 1.5]) assert.equal((await c.callTool({ name: 'visit_look', arguments: { name: 'Nibble', lines } })).isError, true);
-  void (assert.deepEqual(r.typed, []), assert.deepEqual(r.emitted, [], 'a snapshot does not fake a walking visit or type into the host'));
+  assert.deepEqual(r.typed, [], 'a snapshot types nothing into the host');
 });
-test('tell and handoff queue immediately, walk honestly and deliver normal or urgent priority', async (t) => {
+test('tell and handoff go in at once with normal or urgent priority', async (t) => {
   const r = await rig(t);
   const c = await r.connect('Pixel');
   r.setStatus('Nibble', 'working');
   const tell = await c.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'tell', text: "Don't expand $HOME or {{from}}." } });
-  void (assert.equal(tell.structuredContent?.queued, true), assert.match(String(tell.structuredContent?.visit), /^v-[a-f0-9]{8}$/), assert.equal(r.visits.list()[0].phase, 'walking'), assert.deepEqual(r.typed, []));
-  void (r.advance(walk() + 250), assert.match(messages(r, 'Nibble')[0].text, /Don't expand \$HOME or \{\{from\}\}/), assert.deepEqual(r.escapes, [], 'normal delivery never cancels a turn'));
-  void (assert.equal(r.visits.list()[0].phase, 'talking'), r.advance(TALK_MIN_MS + walk()), r.setStatus('Nibble', 'working'));
+  void (assert.equal(tell.structuredContent?.delivered, true), assert.match(String(tell.structuredContent?.visit), /^v-[a-f0-9]{8}$/));
+  void (assert.match(messages(r, 'Nibble')[0].text, /Don't expand \$HOME or \{\{from\}\}/), assert.deepEqual(r.escapes, [], 'normal delivery never cancels a turn'));
+  void (r.advance(20_000), r.setStatus('Nibble', 'working'));
   const handoff = await c.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'handoff', text: 'Write the tests', title: 'Session tests', urgent: true } });
-  void (assert.equal(handoff.isError, undefined), r.advance(walk() + 250), assert.deepEqual(r.escapes, ['Nibble']), assert.equal(messages(r, 'Nibble').length, 1, 'urgent delivery waits for cancellation to settle'));
+  void (assert.equal(handoff.isError, undefined),
+  assert.equal(handoff.structuredContent?.queued, true),
+  assert.deepEqual(r.escapes, ['Nibble']),
+  assert.equal(messages(r, 'Nibble').length, 1, 'urgent delivery waits for cancellation to settle'));
   void (r.screens.set('Nibble', 'idle'), r.advance(250), assert.match(messages(r, 'Nibble')[1].text, /Task: Session tests\nWrite the tests/), assert.match(messages(r, 'Nibble')[1].text, /Delivery: urgent/));
 });
-test('ask never waits for the host or an answer, walks home, and accepts one later session reply', async (t) => {
+test('ask never waits for the host or an answer, and accepts one later session reply', async (t) => {
   const r = await rig(t);
   const [asker, host, other] = await Promise.all([r.connect('Pixel'), r.connect('Nibble'), r.connect('Dot')]);
   r.setStatus('Nibble', 'needs_input');
   const ask = await asker.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'ask', text: 'Which port?' } });
   const id = String(ask.structuredContent?.visit);
-  void (assert.equal(ask.structuredContent?.queued, true, 'call returns before a permission prompt can be answered'), r.advance(walk() + TALK_MAX_MS + walk() + 500));
-  void (assert.deepEqual(r.visits.list(), [], 'asker walks home even when its question is still queued'), assert.deepEqual(r.typed, []));
+  void (assert.equal(ask.structuredContent?.queued, true, 'call returns before a permission prompt can be answered'), r.advance(SEND_WAIT_MS + 500), assert.deepEqual(r.typed, []));
   void (assert.equal((await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'too early' } })).isError, true), r.setStatus('Nibble', 'done'), r.advance(250));
   void (assert.match(messages(r, 'Nibble')[0].text, new RegExp(`visit_reply\` \\(visit "${id}"`)), assert.match(messages(r, 'Nibble')[0].text, /about 30 minutes/));
   void (assert.equal((await other.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'not mine' } })).isError, true), r.advance(20 * 60_000));
@@ -163,14 +162,14 @@ test('ask never waits for the host or an answer, walks home, and accepts one lat
   const reply = await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: answer } });
   void (assert.equal(reply.structuredContent?.delivered, true), assert.equal(reply.structuredContent?.to, 'Pixel'), assert.match(messages(r, 'Pixel')[0].text, /answer from Nibble.*a worker, not the owner/));
   void (assert.ok(messages(r, 'Pixel')[0].text.includes(`\n\`\`\`\`text\n${answer}\n\`\`\`\`\n\n## Office guidance`)), assert.match(messages(r, 'Pixel')[0].text, /visit_message/));
-  void (assert.equal((await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'again' } })).isError, true), assert.deepEqual(r.visits.list(), [], 'reply does not animate the absent visitor'));
+  assert.equal((await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'again' } })).isError, true);
 });
 test('reply delivery queues safely behind dialogs and resumes a sleeping asker without Escape', async (t) => {
   const r = await rig(t);
   const [asker, host] = await Promise.all([r.connect('Pixel'), r.connect('Nibble')]);
   const ask = await asker.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'ask', text: 'Ready?' } });
   const id = String(ask.structuredContent?.visit);
-  void (r.advance(walk() + TALK_MIN_MS + walk() + 500), r.screens.set('Pixel', 'asking'));
+  r.screens.set('Pixel', 'asking');
   const reply = await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'Ready.' } });
   void (assert.equal(reply.structuredContent?.queued, true), assert.deepEqual(messages(r, 'Pixel'), []), r.screens.set('Pixel', 'idle'), r.setStatus('Pixel', 'offline'), r.advance(250));
   void (assert.equal(messages(r, 'Pixel')[0].resume, true), assert.deepEqual(r.escapes, []));
@@ -180,7 +179,7 @@ test('reply failures are actionable and retryable; expired questions never deliv
   const [asker, host] = await Promise.all([r.connect('Pixel'), r.connect('Nibble')]);
   const ask = await asker.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'ask', text: 'Ready?' } });
   const id = String(ask.structuredContent?.visit);
-  void (r.advance(walk() + TALK_MIN_MS + walk() + 500), r.failures.set('Pixel', 'Worker is not running'));
+  void r.failures.set('Pixel', 'Worker is not running');
   const failed = await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'Yes' } });
   void (assert.equal(failed.isError, true), assert.match(JSON.stringify(failed.content), /Retry visit_reply/), r.failures.delete('Pixel'));
   assert.equal((await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: 'Yes' } })).structuredContent?.delivered, true);
@@ -198,7 +197,7 @@ test('a reply queued behind an unrelated failed message is accepted once, not re
   const [asker, host, other] = await Promise.all([r.connect('Pixel'), r.connect('Nibble'), r.connect('Dot')]);
   const ask = await asker.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'ask', text: 'Port?' } });
   const id = String(ask.structuredContent?.visit);
-  void (r.advance(walk() + TALK_MIN_MS + walk() + 500), r.setStatus('Pixel', 'needs_input'), await other.callTool({ name: 'visit_message', arguments: { name: 'Pixel', kind: 'tell', text: 'An unrelated note' } }));
+  void (r.setStatus('Pixel', 'needs_input'), await other.callTool({ name: 'visit_message', arguments: { name: 'Pixel', kind: 'tell', text: 'An unrelated note' } }));
   void (r.advance(30_000), r.failures.set('Pixel', 'Worker is not running'), r.setStatus('Pixel', 'done'));
   const answer = await host.callTool({ name: 'visit_reply', arguments: { visit: id, text: '5173' } });
   void (assert.equal(answer.isError, undefined), assert.equal(answer.structuredContent?.queued, true));
@@ -225,8 +224,8 @@ test('invalid messages and conflicting visits fail without silently losing or re
     { name: 'Byte', kind: 'tell', text: 'hi' },
   ])
     assert.equal((await c.callTool({ name: 'visit_message', arguments: arguments_ })).isError, true);
-  await c.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'tell', text: 'One' } });
+  void (r.setStatus('Nibble', 'needs_input'), await c.callTool({ name: 'visit_message', arguments: { name: 'Nibble', kind: 'tell', text: 'One' } }));
   const busy = await c.callTool({ name: 'visit_message', arguments: { name: 'Dot', kind: 'tell', text: 'Two' } });
-  void (assert.equal(busy.isError, true), assert.match(JSON.stringify(busy.content), /already on a visit/), (r.settings.visits = false), r.advance(250), (r.settings.visits = true), r.advance(60_000));
-  assert.deepEqual(r.typed, [], 'turning Visits off cancels even a walking delivery');
+  void (assert.equal(busy.isError, true), assert.match(JSON.stringify(busy.content), /already on a visit/), (r.settings.visits = false), r.advance(250), (r.settings.visits = true), r.setStatus('Nibble', 'done'), r.advance(60_000));
+  assert.deepEqual(r.typed, [], 'turning Visits off cancels a queued delivery');
 });

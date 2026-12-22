@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives one worker's Thread in the web companion (/dashboard) of a verify-droid-office run
-// (scripts/launch.sh --companion). There is no 3D scene and no shader warm-up, so a Thread check starts in seconds.
+// (scripts/launch.sh).
 // Hires a Droid with a prompt (or opens a worker that already exists), applies Thread view settings,
 // samples the Thread while the turn runs and screenshots every change, then the finished Thread at
 // each size, and sends a worker it hired home.
@@ -75,7 +75,7 @@ if (o.help || !dir) {
   );
   process.exit(o.help ? 0 : 1);
 }
-if (!existsSync(path.join(dir, 'verify.env'))) throw new Error(`${dir} has no verify.env: start a run with scripts/launch.sh --companion`);
+if (!existsSync(path.join(dir, 'verify.env'))) throw new Error(`${dir} has no verify.env: start a run with scripts/launch.sh`);
 // launch.sh writes verify.env with printf %q: bash reads it back the way drive.sh sources it.
 const [port, runPid, evidence] = execFileSync('bash', ['-c', 'source "$1" && printf "%s\\0" "$PORT" "$PID" "$EVIDENCE"', 'env', path.join(dir, 'verify.env')], { encoding: 'utf8' })
   .split('\0')

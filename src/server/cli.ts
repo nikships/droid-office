@@ -56,8 +56,8 @@ const agent = office.resolvedAgent;
 function floorsLine() {
   const floors = office.floors();
   const where = `checkouts are looked for in ${tildify(office.projectsDir())}`;
-  if (!floors.length) return `🛗 no floors yet — ride the elevator in the office to add a project (${where})`;
-  return `🛗 ${floors.length} floor${floors.length === 1 ? '' : 's'}: ${floors.map((f) => f.def.name).join(', ')} (${where})`;
+  if (!floors.length) return `no floors yet: add a project from the office (${where})`;
+  return `${floors.length} floor${floors.length === 1 ? '' : 's'}: ${floors.map((f) => f.def.name).join(', ')} (${where})`;
 }
 const local = cfg.project && office.floors().some((f) => path.resolve(f.def.dir) === cfg.project);
 console.log(`
@@ -65,8 +65,8 @@ console.log(`
 
   ${floorsLine()}
 
-  ${localUrl}
-${office.companion() ? `\n  🌐  Web companion, in any browser on this machine: ${localUrl}${COMPANION_PATH} (links for other computers: ⚙️ Settings → Phone & web → Web companion)\n` : ''}
+  ${localUrl}${COMPANION_PATH}
+${office.companion() ? '\n  🌐  Links for other computers: ⚙️ Settings → Phone & web → Web companion\n' : ''}
   agent: ${[agent ?? `${cfg.agentCmd} (via login shell)`, '--auto', 'high', ...enforcedAgentArgs(cfg.agentArgs)].join(' ')}`);
 await office.httpsReady;
 const pairing = await office.pairing().catch(() => undefined);

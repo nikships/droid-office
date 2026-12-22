@@ -32,13 +32,13 @@ test('the simulated shell reports the caller’s branch and runs chained diagnos
 test('team ownership does not change a regular worker’s checkout or standing instructions', async (t) => {
   const floors = [{ id: 'alpha', name: 'alpha', dir: '/work/alpha' }];
   for (const checkout of ['shared', 'isolated'] as const) {
-    const solo = await createEvalRig({ role: 'solo-worker', floors, checkout, selectedBranch: 'release/next' });
+    const solo = await createEvalRig({ role: 'solo-worker', floors, checkout });
     t.after(solo.close);
-    const lead = await createEvalRig({ role: 'floor-lead', floors, checkout, selectedBranch: 'release/next', workers: [{ id: 'child', name: 'Vega', floor: 'alpha', lead: 'caller' }] });
+    const lead = await createEvalRig({ role: 'floor-lead', floors, checkout, workers: [{ id: 'child', name: 'Vega', floor: 'alpha', lead: 'caller' }] });
     t.after(lead.close);
     assert.equal(solo.fullSystemPrompt, lead.fullSystemPrompt);
     assert.deepEqual(solo.allTools, lead.allTools);
-    assert.equal(solo.baseSystemPrompt.includes('release/next'), checkout === 'shared');
+    assert.equal(solo.baseSystemPrompt.includes('repository default branch'), checkout === 'shared');
   }
 });
 

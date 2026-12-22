@@ -1,7 +1,6 @@
-import { store } from '../state';
+import { store, type ScreenState } from '../state';
 import { h } from '../ui/dom';
 import { previewRows } from '../screen-preview';
-import type { ScreenState } from '../world/laptop';
 export function lines(id: string) {
   const s = store.screens.get(id);
   return s && Array.from({ length: s.rows }, (_, i) => (s.lines[i] ?? []).map((r) => r[0]).join(''));

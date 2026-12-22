@@ -2,11 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { menuKeys } from '../shared/asks.js';
-import type { AgentChoice, AgentEffort, GhPull, TerminalHit, WorkerInfo, WorkerKind, WorkerTask } from '../shared/protocol.js';
+import type { AgentChoice, AgentEffort, GhPull, WorkerInfo, WorkerKind, WorkerTask } from '../shared/protocol.js';
 import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { SshWorker } from '../shared/factory-cloud.js';
 import { dropOnSshWorker } from './worker-runtime/remote-ssh.js';
-import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
 import { detectBlockingTool, type BlockingToolState, type QueuedMessageItem, type WorkerQueueState } from './worker-queue.js';
 import type { ThreadLiveInputs } from './thread-live.js';
 import type { RewindDriveResult, RewindDriveTarget, RewindRestore } from './worker-rewind.js';
@@ -104,10 +103,6 @@ export class WorkerManager {
   private closing = false;
   private stopping = false;
   private host: PtyHost;
-  officeShell?: { start(): Promise<void>; shutdown(keep: boolean): void };
-  get terminals(): PtyHost {
-    return this.host;
-  }
   private scrollback: ScrollbackStore;
   private drops: DropStore;
   private stopTimers: () => void;
@@ -140,7 +135,6 @@ export class WorkerManager {
   ) {
     const droidSessions = new DroidSessionReader();
     this.trees = new Worktrees(dir, plain);
-    if (!plain) this.trees.ensureBranchFile();
     const configuredBase = this.trees.currentBranch();
     this.state = new WorkerStateStore(dataDir, { deskless, cols: DEFAULT_COLS, rows: DEFAULT_ROWS, color: COLORS[0], buildingKnown: (id) => !!this.building?.agents.known(id), heldDesk: (id) => !!this.holds?.desk(id) });
     const settings = new WorkerLaunchSettings(dataDir, {
@@ -191,7 +185,7 @@ export class WorkerManager {
       onTurnStart: (info) => this.onTurnStart?.(info),
       onStop: (info) => this.onStop?.(info),
       onTurnProgress: (info) => this.onTurnProgress?.(info),
-      sessionStart: (info) => (plain || info.ssh || this.systemPrompt ? undefined : floorBranchNotice(!!info.worktree, this.trees.selectedBranch())),
+      sessionStart: (info) => (plain || info.ssh || this.systemPrompt ? undefined : floorBranchNotice(!!info.worktree)),
       beforeStop: (info) => this.beforeStop?.(info),
       beforeTool: (info, tool) => this.beforeTool?.(info, tool),
       nextTurn: (info) => this.nextTurn?.(info),
@@ -257,7 +251,6 @@ export class WorkerManager {
       plain: this.plain,
       planSetup: (...args) => this.workspace.planSetup(...args),
       prompts: this.prompts,
-      selectingBranch: () => this.checkout.selectingBranch,
       subagentContext: (info) => this.subagentContext?.(info),
       trees: this.trees,
       treesOf: (...args) => this.workspace.treesOf(...args),
@@ -273,7 +266,6 @@ export class WorkerManager {
       pickSeat: (...args) => this.pickSeat(...args),
       plain: this.plain,
       planSetup: (...args) => this.workspace.planSetup(...args),
-      selectingBranch: () => this.checkout.selectingBranch,
       trees: this.trees,
       treesOf: (...args) => this.workspace.treesOf(...args),
       writeBrief: (...args) => this.workspace.writeBrief(...args),
@@ -292,14 +284,12 @@ export class WorkerManager {
       dataDir,
       delivery: this.delivery,
       dir: this.dir,
-      dismissWorktrees: (...args) => this.workspace.dismissWorktrees(...args),
       drops: this.drops,
       events: this.events,
       host: this.host,
       launch: (...args) => this.sessionLaunch.launch(...args),
       modelGate: (model) => this.modelGate?.(model),
       notePrompt: (...args) => this.turns.notePrompt(...args),
-      startOfficeShell: () => this.officeShell?.start(),
       prompt: (...args) => this.prompt(...args),
       replaySpools: (...args) => this.replaySpools(...args),
       scrollback: this.scrollback,
@@ -360,7 +350,7 @@ export class WorkerManager {
       syncBranch: (...args) => this.workspace.syncBranch(...args),
     });
     this.sessionSettings = createSessionSettings({ ...workerState, driveSetting: (id, want) => this.setting(id, want), choose: (...args) => this.choose(...args), modelGate: (model) => this.modelGate?.(model) });
-    void (this.state.restore(this.workers), this.scrollback.prune(new Set(this.workers.keys())), this.spool.prune(), this.drops.prune(new Set([...this.workers.keys(), OFFICE_SHELL_ID])));
+    void (this.state.restore(this.workers), this.scrollback.prune(new Set(this.workers.keys())), this.spool.prune(), this.drops.prune(new Set(this.workers.keys())));
     for (const w of this.workers.values()) this.turns.refreshDroidModel(w);
     this.stopTimers = startWorkerTimers(this.workers, this.terminal, this.workspace.watchFolder, () => this.reconcile());
   }
@@ -373,17 +363,8 @@ export class WorkerManager {
   worktreeStart() {
     return this.trees.startOf(this.checkout.freshBase() ? 'main' : 'checkout');
   }
-  branchState() {
-    return this.checkout.branchState();
-  }
   get baseBranch(): string | undefined {
     return this.trees.baseBranch();
-  }
-  get selectedBranch(): string | undefined {
-    return this.trees.selectedBranch();
-  }
-  selectBranch(branch: string | null): Promise<string | undefined> {
-    return this.checkout.selectBranch(branch);
   }
   fetchStart(lead: string, from?: string): Promise<void> | undefined {
     return this.checkout.fetchStart(lead, from);
@@ -584,14 +565,11 @@ export class WorkerManager {
   dropPicture(id: string, name: string): { body: Buffer; type: string } | undefined {
     return this.workers.has(id) ? this.drops.picture(id, name) : undefined;
   }
-  shoot(id: string, superShot = false): string | undefined {
-    return this.lifecycle.shoot(id, superShot);
-  }
   dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
     return this.lifecycle.dismissTeam(id, pruneWorktree, keepBranch);
   }
-  async kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>, shot = false): Promise<{ note?: string; error?: string }> {
-    const result = await this.lifecycle.kill(id, cleanup, landed, landedRepos, shot);
+  async kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
+    const result = await this.lifecycle.kill(id, cleanup, landed, landedRepos);
     return this.onWorkerRemoved?.(id), result;
   }
   holdsWork(id: string, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<boolean> {
@@ -603,17 +581,11 @@ export class WorkerManager {
   syncBranches(): Promise<void> {
     return this.workspace.syncBranches();
   }
-  rebuild(id: string): Promise<{ rebuilt?: boolean; note?: string; error?: string }> {
-    return this.workspace.rebuild(id);
-  }
   open(id: string, clientId: string, watch = true): boolean {
     return this.terminal.open(id, clientId, watch);
   }
   attach(id: string, clientId: string, watch = true): TerminalSnapshot | undefined {
     return this.terminal.attach(id, clientId, watch);
-  }
-  search(needle: string, perWorker: number): { hits: TerminalHit[]; more: boolean } {
-    return this.terminal.search(needle, perWorker);
   }
   detach(id: string, clientId: string) {
     return this.terminal.detach(id, clientId);
@@ -715,7 +687,7 @@ export class WorkerManager {
   }
   shutdown(keep = false) {
     if (this.closing) return;
-    void ((this.closing = true), (this.stopping = !keep), this.officeShell?.shutdown(keep), this.stopTimers(), this.lifecycle.stopRecoveryTimer());
+    void ((this.closing = true), (this.stopping = !keep), this.stopTimers(), this.lifecycle.stopRecoveryTimer());
     void (stopWorkerTerminals(this.workers.values(), keep, this.terminal.saveScrollback), this.persist(true));
     if (keep) this.host.detach();
     else this.host.stop();

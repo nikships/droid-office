@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Writes the Mac app's droid-office.* localStorage (profile, graphics settings, per-desk models, the
-# floor it was on) as one JSON object, read from a copy of its LevelDB, so a test tab on another port
-# can load the same settings.
+# Writes the Mac app's droid-office.* localStorage (theme, workspace layout, Thread and terminal
+# settings, the floor it was on) as one JSON object, read from a copy of its LevelDB, so a test tab
+# on another port can load the same settings.
 #
 #   export-local-storage.sh <Local Storage/leveldb dir> <out.json>
 #

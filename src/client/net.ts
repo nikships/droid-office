@@ -1,5 +1,5 @@
 import type { ClientMsg, ServerMsg } from '../shared/protocol';
-import { lastFloor, spotParams, store, type Profile, type Spot } from './state';
+import { store } from './state';
 import { startTelemetry, type TelemetrySources } from './telemetry';
 import { guestTokenOn, lanToken } from './token';
 type Handler = (msg: ServerMsg) => void;
@@ -17,7 +17,6 @@ export class Net {
   private statusHandlers: ((up: boolean) => void)[] = [];
   private retry = 0;
   private closedByUs = false;
-  private restartExpected = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private connecting: number | undefined;
   private authorizing?: AbortController;
@@ -27,9 +26,8 @@ export class Net {
   capture?: ReturnType<typeof startTelemetry>;
   up = false;
   constructor(
-    private profile: () => Profile,
-    private where: () => Spot | null,
-    private options: NetOptions = {},
+    private name: string,
+    private options: NetOptions,
   ) {}
   onMessage(h: Handler) {
     return this.handlers.push(h), () => void (this.handlers = this.handlers.filter((fn) => fn !== h));
@@ -58,21 +56,18 @@ export class Net {
       if (this.authorizing === controller) this.authorizing = undefined;
     }
     if (generation !== this.generation) return;
-    const { name, color } = this.profile();
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const q = new URLSearchParams({ name, color });
-    const floor = this.options.floor ? this.options.floor() : (store.floor ?? lastFloor());
+    const q = new URLSearchParams({ name: this.name });
+    const floor = this.options.floor ? this.options.floor() : store.floor;
     if (floor) q.set('floor', floor);
-    const at = spotParams(floor, this.where());
-    if (at) for (const [k, v] of Object.entries(at)) q.set(k, v);
     const device = this.options.device?.();
     if (device) q.set('d', device);
     else {
       const t = lanToken();
       if (t) q.set('t', t);
     }
-    if (this.options.client) q.set('client', this.options.client);
-    if (typeof window !== 'undefined' && ('droidOfficeNative' in window || /Electron\//.test(navigator.userAgent))) q.set('mac', '1');
+    q.set('client', this.options.client);
+    if (/Electron\//.test(navigator.userAgent)) q.set('mac', '1');
     if (this.connectedBefore) q.set('reconnect', '1');
     const protocols = this.options.protocols?.();
     const url = `${proto}://${location.host}/ws?${q}`;
@@ -119,7 +114,7 @@ export class Net {
   private schedule() {
     if (this.closedByUs) return;
     clearTimeout(this.timer);
-    const delay = this.restartExpected ? 1000 : Math.min(8000, 500 * 2 ** this.retry++);
+    const delay = Math.min(8000, 500 * 2 ** this.retry++);
     this.timer = setTimeout(() => void this.connect(), delay);
   }
   private unauthorized() {
@@ -140,16 +135,9 @@ export class Net {
       const done = (result: Extract<ServerMsg, { t: 'action.result' }>) => void (clearTimeout(timer), this.requests.delete(requestId), resolve(result));
       const timer = setTimeout(() => done({ t: 'action.result', requestId, ok: false, error: 'Confirmation timed out. Check the office before trying again; the action was not replayed.' }), timeoutMs);
       this.requests.set(requestId, done);
-      const floor = this.options.floor ? this.options.floor() : (store.floor ?? null);
+      const floor = this.options.floor ? this.options.floor() : store.floor;
       if (!this.send({ ...msg, requestId, requestFloor: msg.requestFloor ?? floor ?? undefined })) done({ t: 'action.result', requestId, ok: false, error: 'Disconnected. Nothing was sent.' });
     });
-  }
-  expectRestart() {
-    this.restartExpected = true;
-  }
-  debugDrop() {
-    this.stopCapture();
-    this.ws?.close();
   }
   send(msg: ClientMsg): boolean {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;

@@ -106,7 +106,7 @@ async function rig(t: TestContext, { commits = false, session = 'process.stdin.r
     if (dir !== home) execFileSync('git', ['init', '-q'], { cwd: dir });
     if (dir !== home && commits) execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir });
   }
-  const cfg = loadConfig([alpha, '--home', home, '--projects', projects, '--weather', 'clear', '--host', '127.0.0.1', '--tailscale-bin', bin]);
+  const cfg = loadConfig([alpha, '--home', home, '--projects', projects, '--host', '127.0.0.1', '--tailscale-bin', bin]);
   void (assert.equal(cfg.tailscaleBin, bin), (cfg.port = 0));
   if (commits) {
     const fake = path.join(root, 'fake-droid');

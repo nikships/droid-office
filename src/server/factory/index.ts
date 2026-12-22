@@ -9,9 +9,6 @@ import { EnvironmentsFeature } from './environments.js';
 import { LIMITS_RECHECK_MS, LimitsFeature } from './limits.js';
 import { FactoryOffice } from './office.js';
 import { FactoryRegistry } from './registry.js';
-import { SessionsFeature, type OfficeSessionRef } from './sessions.js';
-import { WikiFeature, type WikiOptions } from './wiki.js';
-export { sendDownload } from './feature.js';
 export type FactoryMsg = Extract<ClientMsg, { t: `factory.${string}` }>;
 export type MountOptions = {
   dataDir: string;
@@ -20,18 +17,15 @@ export type MountOptions = {
   fetchImpl?: typeof fetch;
   base?: string;
   cloud?: Parameters<typeof mountCloud>[1];
-  officeSessions?: () => OfficeSessionRef[];
   hostedWorkers?: () => boolean;
   onLimits?: (limits: FactoryLimitsState) => void;
-  wiki?: Pick<WikiOptions, 'floors' | 'runner'>;
 };
 export function mountFactory(opts: MountOptions) {
   const office = new FactoryOffice(opts.dataDir, { fetchImpl: opts.fetchImpl, base: opts.base });
   const registry = new FactoryRegistry({ link: office, broadcast: opts.broadcast, toast: opts.toast });
   void (registry.register((h) => new ComputersFeature(h)), registry.register((h) => new EnvironmentsFeature(h)));
-  void (registry.register((h) => new SessionsFeature(h, { dataDir: opts.dataDir, officeSessions: opts.officeSessions })), registry.register((h) => new CiFeature(h)));
+  registry.register((h) => new CiFeature(h));
   registry.register((h) => new LimitsFeature(h, { hostedWorkers: opts.hostedWorkers, onLimits: opts.onLimits }));
-  const wiki = registry.register((h) => new WikiFeature(h, { ...opts.wiki, key: () => office.key(), fetchImpl: opts.fetchImpl, base: opts.base })) as WikiFeature;
   const cloud = opts.cloud && mountCloud(registry, { ...opts.cloud, key: () => office.key() });
   void ((office.onChange = () => (registry.connectionChanged(), cloud?.feature.connectionChanged())), registry.start(), void office.check());
   let rechecking: Promise<void> | undefined;
@@ -58,5 +52,5 @@ export function mountFactory(opts: MountOptions) {
       else if (isFactoryFeature(msg.feature)) registry.refresh(msg.feature);
     } else if (msg.t === 'factory.watch' && isFactoryFeature(msg.feature)) registry.watch(client, msg.feature, msg.on === true);
   };
-  return { office, registry, cloud, state: () => registry.state(), recheckLimits, message, drop: (c: string) => registry.drop(c), stop: () => (wiki.stop(), cloud?.feature.stop(), registry.stop()) };
+  return { office, registry, cloud, state: () => registry.state(), recheckLimits, message, drop: (c: string) => registry.drop(c), stop: () => (cloud?.feature.stop(), registry.stop()) };
 }

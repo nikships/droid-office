@@ -186,7 +186,7 @@ export function formatPresentLine(result: PresentResult | { status: 'pending' },
     case 'sent':
       return `Present: sent — placement: ${result.placement}. This does not confirm app readiness or that the owner looked.`;
     case 'off':
-      return result.reason === 'companion' ? 'Present: off — the web companion is turned off in Settings → Phone & web.' : 'Present: off — presenting is turned off in Settings → Subagents & visits (Workers can open cards beside you).';
+      return 'Present: off — presenting is turned off in Settings → Subagents & visits (Workers can open cards beside you).';
     case 'no_companion':
       return `Present: no_companion — no owner web companion is open on floor "${floorName}".`;
     case 'suppressed':
@@ -289,7 +289,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     {
       name: 'whiteboard_card',
       description:
-        'Create or edit a Whiteboard card. Default to action "init" (template defaults to "app": a Vite + React + TypeScript app that rebuilds on every save and reflows in companion panes) for visual, interactive, structured or custom artifacts. Use action "create" for existing Markdown docs, images, videos or blank canvases; standalone .html files are refused for local workers while app builds are enabled. Preview opens a private test URL for a built app; show selects the 3D wall; present requests a companion pane without focus (sent does not confirm opening). Update changes the title only for local workers; checkout gives you an editable copy. Card pages have network access: keep secrets out. Load whiteboard-guide for design tokens, SDK hooks and Factory marks.',
+        'Create or edit a Whiteboard card. Default to action "init" (template defaults to "app": a Vite + React + TypeScript app that rebuilds on every save and reflows in companion panes) for visual, interactive, structured or custom artifacts. Use action "create" for existing Markdown docs, images, videos or blank canvases; standalone .html files are refused for local workers while app builds are enabled. Preview opens a private test URL for a built app; show makes a card the one the Whiteboard shows; present requests a companion pane without focus (sent does not confirm opening). Update changes the title only for local workers; checkout gives you an editable copy. Card pages have network access: keep secrets out. Load whiteboard-guide for design tokens, SDK hooks and Factory marks.',
       inputSchema: z.object({
         floor: floorArg,
         action: z
@@ -302,7 +302,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           .describe(
             'Local create: {path, entry?, caption?, poster?, theme?} for Markdown, image, video or folder (standalone .html files are refused while app builds are enabled), or {canvas: true}. SSH create and update use inline content; canvas is create-only.',
           ),
-        show: z.boolean().optional().describe('With init/create/update: select this card on the 3D wall in the same batch.'),
+        show: z.boolean().optional().describe('With init/create/update: make this the card the Whiteboard shows, in the same batch.'),
         grid: z.boolean().optional().describe('Show only: true selects the card grid (omit card).'),
         takeover: z.boolean().optional().describe('Checkout only: take over a card another active worker’s file still drives.'),
         template: z
@@ -323,7 +323,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (args.present !== undefined && args.action !== 'create' && args.action !== 'init') return officeError('present is only valid on create or init. Use action: "present" to present an existing card.');
       const presentCard = async (cardId: string): Promise<PresentResult> => {
         if (deps.present) return deps.present({ id: floor.id, name: floor.name }, cardId, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color });
-        return caller.settings.presentCards === false ? { status: 'off', reason: 'setting' } : { status: 'no_companion' };
+        return caller.settings.presentCards === false ? { status: 'off' } : { status: 'no_companion' };
       };
       const card = args.card ?? (args.action === 'create' || args.action === 'init' ? newId('c') : undefined);
       const cwd = caller.cwd ?? floor.dir;

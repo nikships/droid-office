@@ -20,8 +20,6 @@ import {
 } from '../src/shared/guest-policy.js';
 import { guestAuditDetail, guestName } from '../src/server/server-runtime/guest-gate.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
-import { OFFICE_SHELL_ID } from '../src/shared/office-shell.js';
-import { ROOF } from '../src/shared/rooftop.js';
 import { readMenu } from '../src/shared/asks.js';
 import { orchestratorBlocked, orchestratorSettingsPane } from '../src/client/mission.js';
 import { GUEST_ORCHESTRATOR_BLOCKED as CLIENT_GUEST_ORCHESTRATOR_BLOCKED } from '../src/client/dashboard-guest.js';
@@ -30,13 +28,11 @@ const SEATS: Record<string, string> = { a1: 'A', a2: 'A', b1: 'B', c1: 'C', ab: 
 const KINDS: Record<string, WorkerKind> = { s1: 'shell' };
 const REPOS: Record<string, string[]> = { ab: ['B'] };
 const isOpen = (id: string) => id === 'A' || id === 'B';
-const VISITS: Record<string, { visitor: string; host: string }> = { v1: { visitor: 'a1', host: 'a2' }, v2: { visitor: 'ab', host: 'a1' }, v3: { visitor: 'a2', host: 'ab' }, v4: { visitor: 'a1', host: 'left' } };
 const world: GuestWorld = {
   floorOf: (id) => (isOpen(SEATS[id] ?? '') ? SEATS[id] : undefined),
   isOpen,
   reposOf: (id) => REPOS[id],
   kindOf: (id) => (isOpen(SEATS[id] ?? '') ? (KINDS[id] ?? 'agent') : undefined),
-  visitOf: (id) => VISITS[id],
 };
 const GRANTS: Record<GuestPreset, GuestScopeGrant> = {
   'view-office': { preset: 'view-office' },
@@ -56,10 +52,7 @@ test('every guest refusal is the same for owner-only types, unknown types and ju
     for (const junk of [null, 'worker.prompt', 42, {}, { t: 7 }, { t: 'guestLinks.create' }, { t: 'toString' }, { t: '__proto__' }]) assert.equal(guestAdmit(g, junk, 'A', world), undefined);
   }
   const owner = [
-    'profile',
     'orchestrator.set',
-    'shell.attach',
-    'shell.input',
     'floor.add',
     'floor.remove',
     'floor.reorder',
@@ -70,11 +63,6 @@ test('every guest refusal is the same for owner-only types, unknown types and ju
     'gemini.connect',
     'subscriptions.connect',
     'setup.droid.install',
-    'upgrade.start',
-    'decor.add',
-    'jukebox.play',
-    'gong',
-    'automation.result',
     'worktreeSetup.set',
     'subagents.set',
     'machine.limit',
@@ -95,7 +83,7 @@ test('view-only links never write, and write links write only inside their scope
   }
   assert.equal(GUEST_INBOUND['term.resize'].access, 'never', 'no guest resizes the owner’s terminal');
 });
-test('worker targets: in scope, other floors, closed floors, missing workers, the Orchestrator and the office shell', () => {
+test('worker targets: in scope, other floors, closed floors, missing workers, and the Orchestrator', () => {
   const cases: [GuestPreset, string, boolean][] = [
     ['view-worker', 'a1', true],
     ['view-worker', 'a2', false],
@@ -109,11 +97,10 @@ test('worker targets: in scope, other floors, closed floors, missing workers, th
   for (const [preset, id, ok] of cases) assert.equal(!!guestAdmit(GRANTS[preset], about('worker.attach', id), 'A', world), ok, `${preset} ${id}`);
   for (const preset of GUEST_PRESETS) {
     const g = GRANTS[preset];
-    for (const id of ['c1', 'nobody', OFFICE_SHELL_ID, '', 'x'.repeat(65)]) assert.equal(guestAdmit(g, about('worker.attach', id), 'A', world), undefined, `${preset} ${id}`);
+    for (const id of ['c1', 'nobody', '', 'x'.repeat(65)]) assert.equal(guestAdmit(g, about('worker.attach', id), 'A', world), undefined, `${preset} ${id}`);
     assert.equal(guestAdmit(g, { t: 'worker.attach' }, 'A', world), undefined);
     assert.deepEqual(guestAdmit(g, about('worker.attach', ORCHESTRATOR_ID), 'A', world)?.target, OFFICE.has(preset) ? { kind: 'missionControl' } : undefined);
     void (assert.equal(!!guestAdmit(g, about('worker.prompt', ORCHESTRATOR_ID), 'A', world), preset === 'edit-office'), assert.equal(!!guestAdmit(g, { t: 'orchestrator.reset' }, 'A', world), preset === 'edit-office'));
-    assert.equal(guestSeesWorker(g, 'a1', ROOF, undefined), false);
   }
   assert.deepEqual(guestAdmit(GRANTS['edit-floor'], about('worker.prompt', 'a2'), 'A', world), { write: true, audit: 'prompt', target: { kind: 'worker', workerId: 'a2', floorId: 'A' } });
   assert.equal(guestSeesWorker(GRANTS['view-worker'], 'a1', 'B', undefined), false);
@@ -169,16 +156,16 @@ test('floors: scoped links only ever return to their own floor, office links mov
     const g = GRANTS[preset];
     for (const floor of ['A', 'B']) assert.equal(!!guestAdmit(g, { t: 'floor.go', floor }, 'A', world), OFFICE.has(preset) || floor === g.floorId, `${preset} → ${floor}`);
     void (assert.equal(!!guestAdmit(g, { t: 'floor.go', floor: 'A' }, null, world), true), assert.equal(guestAdmit(g, { t: 'floor.go', floor: 'A' }, null, { ...world, isOpen: (id) => id === 'B' }), undefined));
-    for (const floor of ['C', ROOF, '', undefined]) assert.equal(guestAdmit(g, { t: 'floor.go', floor }, 'A', world), undefined);
+    for (const floor of ['C', '', undefined]) assert.equal(guestAdmit(g, { t: 'floor.go', floor }, 'A', world), undefined);
     void (assert.equal(!!guestAdmit(g, { t: 'whiteboard.sync', floor: 'A' }, 'A', world), preset !== 'view-worker'), assert.equal(!!guestAdmit(g, { t: 'whiteboard.sync', floor: 'B' }, 'A', world), OFFICE.has(preset)));
     void (assert.equal(!!guestAdmit(g, { t: 'whiteboard.apply', floor: 'B', ops: [] }, 'A', world), preset === 'edit-office'), assert.equal(!!guestAdmit(g, { t: 'gh.refresh' }, 'A', world), preset !== 'view-worker'));
     void (assert.equal(!!guestAdmit(g, { t: 'gh.refresh' }, 'B', world), OFFICE.has(preset)), assert.equal(guestAdmit(g, { t: 'gh.refresh' }, null, world), undefined));
     void (assert.equal(guestAdmit(g, { t: 'gh.refresh' }, 'C', world), undefined), assert.equal(!!guestAdmit(g, { t: 'worker.spawn', deskId: 'auto' }, 'A', world), WRITES.has(preset)));
     assert.equal(!!guestAdmit(g, { t: 'worker.spawn', deskId: 'auto', repos: ['B'] }, 'A', world), preset === 'edit-office');
-    for (const repos of [['C'], [ROOF], 'B', [1]]) assert.equal(guestAdmit(g, { t: 'worker.spawn', deskId: 'auto', repos }, 'A', world), undefined);
+    for (const repos of [['C'], 'B', [1]]) assert.equal(guestAdmit(g, { t: 'worker.spawn', deskId: 'auto', repos }, 'A', world), undefined);
     assert.deepEqual(guestAdmit(g, { t: 'ping', at: 1 }, null, world), { write: false, audit: null, target: { kind: 'none' } });
   }
-  void (assert.equal(guestSeesFloor(GRANTS['view-worker'], 'A'), false), assert.equal(guestSeesFloor(GRANTS['view-office'], ROOF), false));
+  assert.equal(guestSeesFloor(GRANTS['view-worker'], 'A'), false);
 });
 const ctx = (over: Partial<GuestSendContext> = {}): GuestSendContext => ({ via: 'all', here: 'A', ...over });
 const out = (preset: GuestPreset, msg: unknown, c = ctx()) => guestOutbound(GRANTS[preset], msg as ServerMsg, c, world);
@@ -186,7 +173,7 @@ const worker = (id: string) => ({ id, name: id }) as WorkerInfo;
 test('all five presets can chat on their current open floor; a worker link loses its room with its worker', () => {
   for (const preset of GUEST_PRESETS) {
     const grant = GRANTS[preset];
-    for (const floor of ['A', 'B', 'C', ROOF]) {
+    for (const floor of ['A', 'B', 'C']) {
       const visible = floor === 'A' || (floor === 'B' && OFFICE.has(preset));
       assert.equal(guestSeesChat(grant, floor, world), visible, `${preset} attachments on ${floor}`);
       for (const here of ['A', 'B', null]) {
@@ -202,13 +189,13 @@ test('outbound: owner-only messages never reach a guest, worker and floor messag
   const dropped = Object.entries(GUEST_OUTBOUND)
     .filter(([, r]) => r.pass === 'drop')
     .map(([t]) => t);
-  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'automation.run', 'upgrade', 'machine', 'projectsDir', 'floor.added', 'jira', 'gemini', 'decor']) assert.ok(dropped.includes(t), t);
+  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'machine', 'projectsDir', 'floor.added', 'jira', 'gemini']) assert.ok(dropped.includes(t), t);
   for (const preset of GUEST_PRESETS) {
     for (const t of dropped) assert.equal(out(preset, { t }), undefined, `${preset} ${t}`);
     void (assert.equal(out(preset, { t: 'no.such.message' }), undefined), assert.ok(out(preset, { t: 'pong', at: 1 })), assert.ok(out(preset, { t: 'action.result', requestId: 'r', ok: false })));
     const live = (id: string) => out(preset, { t: 'thread.live', workerId: id });
     void (assert.equal(!!live('a1'), true), assert.equal(!!live('a2'), preset !== 'view-worker'), assert.equal(!!live('b1'), OFFICE.has(preset)), assert.equal(live('c1'), undefined));
-    void (assert.equal(live(OFFICE_SHELL_ID), undefined), assert.equal(out(preset, { t: 'term.data', workerId: 'a1', data: 'x' }), undefined));
+    assert.equal(out(preset, { t: 'term.data', workerId: 'a1', data: 'x' }), undefined);
     assert.equal(out(preset, { t: 'term.snapshot', workerId: 'a1', data: 'x', cols: 80, rows: 24 }, ctx({ via: 'direct' })), undefined);
     assert.equal(!!out(preset, { t: 'worker.update', worker: worker(ORCHESTRATOR_ID) }), OFFICE.has(preset));
     assert.equal(!!out(preset, { t: 'building.worker', floor: 'B', worker: worker('b1') }), OFFICE.has(preset));
@@ -226,7 +213,7 @@ test('outbound: owner-only messages never reach a guest, worker and floor messag
   const saved = { orchestrator: { settings: { on: false, model: 'claude-opus', effort: 'high' }, team: [] }, bots: [] };
   for (const preset of ['view-office', 'edit-office'] as const) {
     assert.deepEqual(out(preset, { t: 'missionControl', state: saved }), { t: 'missionControl', state: { orchestrator: { settings: { on: false }, team: [] }, bots: [] } });
-    assert.deepEqual((out(preset, { t: 'welcome', connection: 'c', arrival: { floor: 'A', via: 'lobby' }, floors: [], version: '1', missionControl: saved, ...VIEW }) as { missionControl: unknown }).missionControl, {
+    assert.deepEqual((out(preset, { t: 'welcome', connection: 'c', arrival: { floor: 'A' }, floors: [], version: '1', missionControl: saved, ...VIEW }) as { missionControl: unknown }).missionControl, {
       orchestrator: { settings: { on: false }, team: [] },
       bots: [],
     });
@@ -240,7 +227,7 @@ test('why the Orchestrator is blocked is the owner’s setup: guests get one fix
       const sent = out(preset, { t: 'missionControl', state }) as Extract<ServerMsg, { t: 'missionControl' }>;
       assert.deepEqual(sent.state.orchestrator, { settings: { on: true }, team: [], blocked: GUEST_ORCHESTRATOR_BLOCKED });
       void (assert.equal(orchestratorBlocked(sent.state), GUEST_ORCHESTRATOR_BLOCKED, 'the guest page paints the fixed line'), assert.equal(orchestratorSettingsPane(sent.state), 'orchestrator'));
-      const welcome = out(preset, { t: 'welcome', connection: 'c', arrival: { floor: 'A', via: 'lobby' }, floors: [], version: '1', missionControl: state, ...VIEW }) as { missionControl: { orchestrator: unknown } };
+      const welcome = out(preset, { t: 'welcome', connection: 'c', arrival: { floor: 'A' }, floors: [], version: '1', missionControl: state, ...VIEW }) as { missionControl: { orchestrator: unknown } };
       assert.deepEqual(welcome.missionControl.orchestrator, sent.state.orchestrator);
     }
     assert.notEqual(state.orchestrator.blocked, GUEST_ORCHESTRATOR_BLOCKED, 'the owner’s state is untouched');
@@ -265,7 +252,6 @@ const VIEW = {
   issues: { items: [{ number: 1 }], fetchedAt: 1, loading: false },
   pulls: { items: [{ number: 2 }], fetchedAt: 1, loading: false },
   pipelines: { runs: [{ id: 1 }] },
-  decor: [{ id: 'plant' }],
   jira: { site: 'owner.atlassian.net' },
   jiraBoard: { issues: [] },
 } as unknown as FloorView;
@@ -273,7 +259,7 @@ test('a guest’s welcome, floor list and roster hold only its scope, without pa
   const welcome = {
     t: 'welcome',
     connection: 'c1',
-    arrival: { floor: 'A', via: 'lobby' },
+    arrival: { floor: 'A' },
     floors: FLOORS,
     version: '1',
     building: [
@@ -300,7 +286,7 @@ test('a guest’s welcome, floor list and roster hold only its scope, without pa
     w.workers.map((x) => x.id),
     ['a1'],
   ));
-  void (assert.deepEqual(w.building, [{ floor: 'A', workers: [worker('a1')], pulls: [] }]), assert.deepEqual([w.project.dir, w.project.agentCmd, w.decor, w.jira, w.jiraBoard], ['', '', [], {}, null]));
+  void (assert.deepEqual(w.building, [{ floor: 'A', workers: [worker('a1')], pulls: [] }]), assert.deepEqual([w.project.dir, w.project.agentCmd, w.jira, w.jiraBoard], ['', '', {}, null]));
   void (assert.deepEqual((w.issues as { items: unknown[] }).items, [], 'one worker sees no floor boards'), assert.deepEqual(w.guest, { preset: 'view-worker' }));
   const o = out('view-office', welcome, ctx({ via: 'direct' })) as Record<string, unknown> & { floors: FloorInfo[] };
   void (assert.deepEqual(
@@ -312,14 +298,13 @@ test('a guest’s welcome, floor list and roster hold only its scope, without pa
   ),
   assert.equal('lastVisitedAt' in o.floors[0]!, false));
   assert.deepEqual(o.missionControl, { orchestrator: { id: ORCHESTRATOR_ID, settings: { on: true } }, bots: [] });
-  const beta = out('view-floor', { t: 'floor.enter', arrival: { floor: 'B', via: 'elevator' }, ...VIEW, floor: 'B', workers: [worker('b1')] }) as unknown as FloorView & { arrival: unknown };
-  void (assert.equal(beta.floor, null), assert.deepEqual(beta.workers, []), assert.deepEqual(beta.arrival, { floor: null, via: 'lobby' }));
+  const beta = out('view-floor', { t: 'floor.enter', arrival: { floor: 'B' }, ...VIEW, floor: 'B', workers: [worker('b1')] }) as unknown as FloorView & { arrival: unknown };
+  void (assert.equal(beta.floor, null), assert.deepEqual(beta.workers, []), assert.deepEqual(beta.arrival, { floor: null }));
   assert.deepEqual(
     guestFloors(FLOORS, GRANTS['edit-floor']).map((f) => [f.id, f.dir, f.workers]),
     [['A', '', 2]],
   );
   assert.deepEqual(guestFloorView({ ...VIEW, floor: 'C' }, GRANTS['view-office'], world).floor, null);
-  assert.deepEqual(guestBuilding([{ floor: ROOF, workers: [], pulls: [] } as never], GRANTS['view-office'], world), []);
   assert.equal(guestMission({ orchestrator: {}, bots: [] } as never, GRANTS['edit-floor']), undefined);
 });
 test('a worker across repositories is outside floor links, and a single-worker link gets it without its other floor', () => {
@@ -385,40 +370,10 @@ test('toasts reach a floor link only when it sees every worker they name, the on
     ] as const)
       assert.ok(out(preset, msg, onA(about)), preset);
 });
-test('visits and what visitors say reach a guest only between two workers it sees', () => {
-  const visit = (id: string, visitor: string, host: string) => ({ id, visitor, host, kind: 'tell', phase: 'talking', slot: 0, since: 1 });
-  const visits = { t: 'visits', visits: [visit('v1', 'a1', 'a2'), visit('v2', 'ab', 'a1'), visit('v3', 'a2', 'ab')] };
-  const ids = (m: unknown) => (m as { visits?: { id: string }[] } | undefined)?.visits?.map((v) => v.id);
-  const say = (v: string) => ({ t: 'visit_say', visit: v, worker: VISITS[v]?.visitor ?? 'a1', text: 'the build is green' });
-  for (const via of ['floor', 'direct'] as const) {
-    const c = ctx({ via, ...(via === 'floor' ? { floor: 'A' } : {}), here: 'A' });
-    for (const preset of ['view-floor', 'edit-floor'] as const) {
-      void (assert.deepEqual(ids(out(preset, visits, c)), ['v1'], `${preset} ${via}`), assert.ok(out(preset, say('v1'), c)));
-      for (const v of ['v2', 'v3', 'gone']) assert.equal(out(preset, say(v), c), undefined, `${preset} ${v}`);
-    }
-    for (const preset of ['view-office', 'edit-office'] as const) {
-      assert.deepEqual(ids(out(preset, visits, c)), ['v1', 'v2', 'v3']);
-      for (const v of ['v1', 'v2', 'v3']) assert.ok(out(preset, say(v), c));
-      assert.equal(out(preset, say('gone'), c), undefined, 'a visit nobody knows says nothing');
-    }
-    const pick: GuestScopeGrant = { preset: 'view-worker', floorId: 'A', workerId: 'a1' };
-    void (assert.equal(guestOutbound(pick, visits as ServerMsg, c, world), undefined), assert.equal(guestOutbound(pick, say('v1') as ServerMsg, c, world), undefined));
-  }
-  assert.equal(out('view-floor', visits, ctx({ via: 'floor', floor: 'B' })), undefined, 'another floor’s visits');
-});
-test('a visit whose host was sent home mid-visit reaches only office links', () => {
-  const returning = { id: 'v4', visitor: 'a1', host: 'left', kind: 'tell', phase: 'returning', slot: 0, since: 1 };
-  const visits = { t: 'visits', visits: [{ ...returning, id: 'v1', host: 'a2', phase: 'talking' }, returning] };
-  const say = { t: 'visit_say', visit: 'v4', worker: 'a1', text: 'see you' };
-  const ids = (m: unknown) => (m as { visits?: { id: string }[] } | undefined)?.visits?.map((v) => v.id);
-  const c = ctx({ via: 'floor', floor: 'A' });
-  for (const preset of ['view-floor', 'edit-floor'] as const) void (assert.deepEqual(ids(out(preset, visits, c)), ['v1'], preset), assert.equal(out(preset, say, c), undefined, preset));
-  for (const preset of ['view-office', 'edit-office'] as const) void (assert.deepEqual(ids(out(preset, visits, c)), ['v1', 'v4'], preset), assert.ok(out(preset, say, c), preset));
-});
 test('removal news reaches every guest whose scope held the worker, after it left every map', () => {
   for (const preset of GUEST_PRESETS) {
     const onA = ctx({ via: 'floor', floor: 'A' });
-    void (assert.equal(!!out(preset, { t: 'worker.remove', workerId: 'a1' }, onA), true, `${preset} hears a1 leave`), assert.equal(!!out(preset, { t: 'worker.remove', workerId: 'a1', shot: { by: 'x' } }, onA), true));
+    assert.equal(!!out(preset, { t: 'worker.remove', workerId: 'a1' }, onA), true, `${preset} hears a1 leave`);
     assert.equal(!!out(preset, { t: 'worker.remove', workerId: 'a2' }, onA), preset !== 'view-worker');
     assert.equal(!!out(preset, { t: 'building.remove', floor: 'A', workerId: 'a1' }, ctx({ via: 'all', here: 'B' })), true);
     assert.equal(!!out(preset, { t: 'building.remove', floor: 'A', workerId: 'a2' }, ctx({ via: 'all' })), preset !== 'view-worker');
@@ -475,7 +430,6 @@ test('multi-floor links scope floor switching, building roster, chat, and cross-
     isOpen: (id) => id === 'A' || id === 'B' || id === 'C',
     reposOf: (id) => (id === 'ab' ? ['B'] : id === 'ac' ? ['C'] : undefined),
     kindOf: (id) => (id ? 'agent' : undefined),
-    visitOf: () => undefined,
   };
   const grant: GuestScopeGrant = { preset: 'edit-floor', floorId: 'A', floorIds: ['A', 'B'] };
   const viewGrant: GuestScopeGrant = { preset: 'view-floor', floorId: 'A', floorIds: ['A', 'B'] };

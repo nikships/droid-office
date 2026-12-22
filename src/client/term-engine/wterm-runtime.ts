@@ -2,19 +2,17 @@ import type { SearchState } from '@wterm/dom';
 import { CTRL_ENTER } from '../../shared/csi-enter';
 import type { OfficeGhosttyCore as GhosttyCore } from '../../shared/office-ghostty/index';
 import { parseTerminalPathRefs } from '../../shared/path-links';
-import { findLine } from '../../shared/search';
 import { guestTokenOn } from '../token';
 import type { KittyTerminalOptions } from '../term-kitty-overlay';
 import { claimEscape, h, toast } from '../ui/dom';
 import type { TerminalPaths } from '../ui/terminal-path-links';
-import type { TerminalFind, WtermSearchOptions } from './types';
+import type { WtermSearchOptions } from './types';
 import type { WebTerminalFeatures } from './web-terminal';
 import type { WTermAdapter, WTermFeature } from './wterm';
 import { attachWtermClipboard } from './wterm-clipboard';
 import { attachWtermGraphics } from './wterm-graphics';
 import { type Point, retainedRows } from './wterm-links-lines';
 import { createWtermSearch, hasNativeSearchControls, searchStarting } from './wterm-search-controls';
-import { registerTerminalReader } from './wterm-search-read';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const punct: Record<number, string> = { 186: ';:', 187: '=+', 188: ',<', 189: '-_', 190: '.>', 191: '/?', 192: '`~', 219: '[{', 220: '\\|', 221: ']}', 222: `'"` };
 const optionBase = (e: KeyboardEvent) =>
@@ -246,7 +244,6 @@ function attachWtermPrompts(adapter: WTermAdapter) {
 }
 type Target = { kind: 'osc8' | 'web' | 'path'; text: string; label: string; range: { start: Point; end: Point } };
 type XY = Pick<MouseEvent, 'clientX' | 'clientY'>;
-const missingLine = 'That line has scrolled out of the terminal since';
 const webRe = /(?:https?|HTTPS?):\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
 const modified = (e: MouseEvent | KeyboardEvent) => e.ctrlKey || e.metaKey;
 const sameTarget = (a: Target, b: Target | undefined) => a.kind === b?.kind && a.label === b.label && a.text === b.text;
@@ -283,56 +280,9 @@ function targetAt(core: GhosttyCore, at: Point): Target | undefined {
   for (const m of parseTerminalPathRefs(line.text)) if (index >= m.start && index < m.end) return make('path', m.raw, m.start, m.end);
 }
 function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
-  let find: (hit: TerminalFind) => string | undefined = () => missingLine;
+  if (!paths) return;
   adapter.onOpen((native, signal) => {
     const [root, grid, core] = [native.element, native.element.querySelector<HTMLElement>('.term-grid')!, adapter.core!];
-    let clearFind: (() => void) | undefined;
-    void (root.addEventListener(searchStarting, () => clearFind?.(), { signal }), adapter.onReset(() => clearFind?.()), signal.addEventListener('abort', () => clearFind?.(), { once: true }));
-    find = ({ needle, fromEnd }) => {
-      const rows = retainedRows(core);
-      const row = findLine(rows, needle, fromEnd);
-      if (row === undefined) return missingLine;
-      clearFind?.();
-      const marker = core.trackPosition({ row, col: 0 });
-      if (!marker) return missingLine;
-      void (adapter.cancelReaderRestore(), root.dispatchEvent(new Event(searchStarting)));
-      // The highlight lives on DOM rows, which a GPU frame would cover with stale text, so hold DOM text until it clears.
-      const host = native as unknown as { renderer?: { gpuWanted?: boolean }; _onTextNeeded?: () => void };
-      const gpu = host.renderer?.gpuWanted ? host.renderer : undefined;
-      if (gpu) void ((gpu.gpuWanted = false), host._onTextNeeded?.());
-      const text = rows.logical(row)!.text;
-      let [prevSize, scrolled] = ['', false];
-      const paint = () => {
-        const pos = marker.resolve();
-        const line = pos && retainedRows(core).logical(pos.row);
-        if (!line || line.text !== text) return clearFind?.();
-        const hPx = parseFloat(getComputedStyle(root).getPropertyValue('--term-row-height'));
-        const size = `${adapter.cols}:${adapter.rows}:${hPx}`;
-        if (prevSize !== size || !scrolled) {
-          const top = Math.max(0, line.start - Math.floor(adapter.rows / 3)) * hPx;
-          void ((root.scrollTop = top), (scrolled = root.scrollTop >= Math.min(top, core.getScrollbackCount() * hPx) - 1), (prevSize = size));
-        }
-        grid.querySelectorAll<HTMLElement>(':scope > .term-row').forEach((el) => {
-          const y = Math.round(el.offsetTop / hPx);
-          el.classList.toggle('wterm-find-line', y >= line.start && y <= line.end);
-        });
-      };
-      const frame = requestAnimationFrame(() => void ((scrolled = false), paint()));
-      const observer = new MutationObserver(paint);
-      observer.observe(grid, { childList: true });
-      const [sub, timer] = [adapter.onWriteParsed(paint), setTimeout(() => clearFind?.(), 8000)];
-      clearFind = () =>
-        void ((clearFind = undefined),
-        clearTimeout(timer),
-        cancelAnimationFrame(frame),
-        observer.disconnect(),
-        sub.dispose(),
-        marker.dispose(),
-        gpu && (gpu.gpuWanted = true),
-        grid.querySelectorAll('.wterm-find-line').forEach((el) => el.classList.remove('wterm-find-line')));
-      return paint(), undefined;
-    };
-    if (!paths) return;
     const opts = { signal, capture: true };
     const point = (e: XY): Point => {
       const [rect, style] = [grid.getBoundingClientRect(), getComputedStyle(root)];
@@ -444,7 +394,6 @@ function attachWtermLinks(adapter: WTermAdapter, paths?: TerminalPaths) {
     );
     signal.addEventListener('abort', () => paths.dispose(), { once: true });
   });
-  return { find: (hit: TerminalFind) => find(hit) };
 }
 function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options?: WtermSearchOptions) {
   let [toggleCurrent, pendingOpen] = [undefined as (() => void) | undefined, false];
@@ -453,7 +402,6 @@ function attachWtermSearch(adapter: WTermAdapter, paths?: TerminalPaths, options
       native.onWorkingDirectory = (uri) => void (paths.cwdHint = /^file:\/\//i.test(uri) && uri.length <= 4096 ? uri : undefined);
       signal.addEventListener('abort', () => void ((native.onWorkingDirectory = null), (paths.cwdHint = undefined)), { once: true });
     }
-    registerTerminalReader(adapter, signal);
     if (hasNativeSearchControls(adapter)) return;
     const [root, keyboardHost] = [native.element, adapter.textarea?.disabled ? native.element.parentElement : null];
     const button = (label: string, text: string, click: () => void) => {
@@ -552,6 +500,6 @@ export const webFeatures = (hooks: WebTerminalFeatures, images?: KittyTerminalOp
   (a) => void (hooks.toggleSearch = attachWtermSearch(a, paths, search).toggle),
   (a) => void (hooks.keyException = deskKeyExceptions(a)),
   (a) => void (hooks.handleKey = attachWtermScroll(a).handleKey),
-  (a) => void (hooks.find = attachWtermLinks(a, paths).find),
+  (a) => attachWtermLinks(a, paths),
   (a) => attachWtermGraphics(a, images),
 ];

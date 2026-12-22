@@ -151,7 +151,7 @@ Remote-bot `tools/list` returns the tools below. The list is stable when local h
 - Inspect the building with `office_roster`, `office_look` and `office_worker_thread`.
 - Hire an independent worker with `office_worker_spawn`, direct one with `office_worker_prompt`, or control its current turn with `office_worker_interrupt` and `office_worker_answer`.
 
-Worker-control tools have strict input schemas, including nested objects. Unknown fields are refused. Floor references accept an id, elevator number or name. Worker references accept an id or unambiguous name; an explicitly supplied floor must contain that worker. Worker operations follow the target worker's floor; spawning requires `floor`. Internal protocol fields and request ids are supplied by the server. Building agents in Mission Control are not controllable through these tools: `office_look` and `office_worker_thread` may read the Orchestrator, but nothing may prompt, interrupt, answer or send home a building agent.
+Worker-control tools have strict input schemas, including nested objects. Unknown fields are refused. Floor references accept an id, floor number or name. Worker references accept an id or unambiguous name; an explicitly supplied floor must contain that worker. Worker operations follow the target worker's floor; spawning requires `floor`. Internal protocol fields and request ids are supplied by the server. Building agents in Mission Control are not controllable through these tools: `office_look` and `office_worker_thread` may read the Orchestrator, but nothing may prompt, interrupt, answer or send home a building agent.
 
 Owner action results contain `status: done | pending | unconfirmed`, notes, and any bounded reply; refusals return `isError`. `pending` means no confirmed outcome within 30 seconds. `unconfirmed` means the handler neither confirmed nor refused it. Neither is a safe reason to retry a mutation. `office_send_home` keeps worktrees, branches and cloud sessions unless deletion is explicitly requested.
 
@@ -159,7 +159,7 @@ Worker, floor, question and Whiteboard tool results (including `office_whoami`, 
 
 A bot's key still conveys owner-level worker control, including hiring agents that execute commands and answering terminal menus. Floor workers do not see these owner tools. All paths and `cwd` values refer to the **office machine**, not the bot's host.
 
-Remote bots can read floor Whiteboards with `whiteboard_read` (including downloadable image URLs and ids), while Whiteboard mutation, visits, raw terminal input, floor-management, forge, pipeline, settings, connection, picture and jukebox tools stay internal. Internal workers retain `team`, `models_list`, `team_report`, `visit_roster`, `visit_look`, `whiteboard_read`, `whiteboard_card`, `whiteboard_state`, `whiteboard_marks` and `whiteboard_apply`, subject to their existing permissions.
+Remote bots can read floor Whiteboards with `whiteboard_read` (including downloadable image URLs and ids), while Whiteboard mutation, visits, raw terminal input, floor-management, forge, pipeline, settings and connection tools stay internal. Internal workers retain `team`, `models_list`, `team_report`, `visit_roster`, `visit_look`, `whiteboard_read`, `whiteboard_card`, `whiteboard_state`, `whiteboard_marks` and `whiteboard_apply`, subject to their existing permissions.
 
 `tests/remote-mcp.test.ts` asserts exact set equality for an external-bot session and checks this reference against the live tool arguments.
 
@@ -203,7 +203,7 @@ List every worker in the building, or on one floor (compact by default): id, nam
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
+| `floor` | string | no | Floor id, number (1 is the top of the floor list) or name. |
 | `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` worker/floor/mission metadata. |
 | `include` | array of "paths" \| "links" | no | Optional extra fields in compact mode: `paths` (`floors[].dir`, `workers[].cwd`), `links` (`deepLink`). |
 
@@ -216,7 +216,7 @@ Read structured worker state (plan steps and progress, current or last tool call
 | `worker` | string | one target | Worker id or name from office_roster (or `"office-shell"`). |
 | `name` | string | alias | Alias for `worker`. |
 | `workerId` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
+| `floor` | string | no | Floor id, number (1 is the top of the floor list) or name. |
 | `lines` | integer | no | Latest terminal lines (default `0` for agent workers = structured state only, `40` for `office-shell`; max 400). |
 | `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` inspection fields. |
 | `include` | array of "steps" \| "links" | no | Optional extra fields in compact mode: `steps` (`plan.steps[]` with `lines > 0`), `links` (`deepLink`). |
@@ -230,7 +230,7 @@ Send any floor worker home, exactly as the owner's SEND HOME does: an owner-hire
 | `worker` | string | one target | Worker id or name from office_roster. |
 | `name` | string | alias | Alias for `worker`. |
 | `workerId` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
+| `floor` | string | no | Floor id, number (1 is the top of the floor list) or name. |
 | `cleanup` | "keep" \| "worktree" \| "all" | no, default `"keep"` | What becomes of its worktree. Default keep. Use worktree or all only when the owner asked to delete it. |
 | `deleteSession` | boolean | no, default `false` | Also delete a cloud worker’s Factory session, only when the owner asked. Otherwise it is kept. |
 
@@ -240,7 +240,7 @@ Hire an independent worker, shell or cloud worker on a floor. For a subagent tha
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `floor` | string | yes | Floor id, elevator number or name from office_floors. |
+| `floor` | string | yes | Floor id, floor number or name from office_floors. |
 | `deskId` | string | no, default `"auto"` | Seat id, or auto for the first free seat. |
 | `prompt` | string | no |  |
 | `worktree` | boolean | no | Use an isolated Git worktree for a local agent. |
@@ -264,7 +264,7 @@ Prompt or steer any floor worker as the owner, as a message in its session. Your
 | `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
 | `workerId` | string | alias | Alias for `worker`. |
 | `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `floor` | string | no | Floor id, floor number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
 | `prompt` | string | one body | Prompt message (or pass `text`). |
 | `text` | string | alias | Alias for `prompt`. |
 | `issue` | integer | no |  |
@@ -280,7 +280,7 @@ Answer a worker’s currently displayed menu as the owner. Supply its exact menu
 | `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
 | `workerId` | string | alias | Alias for `worker`. |
 | `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `floor` | string | no | Floor id, floor number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
 | `menu` | object | yes | Exact menu snapshot from the worker’s screen. The server refuses an answer if the menu changed. |
 | `menu.question` | string | no | Exact question currently shown. |
 | `menu.choices` | object[] | yes | The currently displayed options, in order, with their original numbers and labels. |
@@ -300,7 +300,7 @@ Interrupt any worker’s current turn without dismissing it. Sends Escape locall
 | `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
 | `workerId` | string | alias | Alias for `worker`. |
 | `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `floor` | string | no | Floor id, floor number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
 
 ### `office_worker_thread`
 
@@ -311,7 +311,7 @@ Read one page of any local or cloud agent’s conversation, including the Orches
 | `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
 | `workerId` | string | alias | Alias for `worker`. |
 | `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `floor` | string | no | Floor id, floor number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
 | `before` | integer | no | Exclusive entry sequence for older history; omit for the newest page. |
 
 ### `team_models`
@@ -415,7 +415,7 @@ Open a PR/MR from an already-pushed worker branch through its floor's forge. Doe
 | `floor` | string | no | Open floor id, name or checkout path, when needed to resolve the worker. |
 | `title` | string | yes | Pull request title. |
 | `body` | string | no | Description and checks. |
-| `base` | string | no | Target branch on the forge; omit for the worker's recorded starting branch, then the floor branch. No leading dash. |
+| `base` | string | no | Target branch on the forge; omit for the worker's recorded starting branch, then the repository's default branch. No leading dash. |
 
 ### `worker_diff`
 

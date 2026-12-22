@@ -162,7 +162,7 @@ test('hostile artifacts reach nothing of the office, in a window, in the rendere
   });
   void (await new Promise<void>((r) => collector.listen(0, '127.0.0.1', r)), cleanups.push(async () => void (collector.closeAllConnections(), await new Promise<void>((resolve) => collector.close(() => resolve())))));
   const collectorUrl = `http://127.0.0.1:${(collector.address() as AddressInfo).port}`;
-  const cfg = loadConfig([project, '--home', home, '--weather', 'clear', '--host', '127.0.0.1']);
+  const cfg = loadConfig([project, '--home', home, '--host', '127.0.0.1']);
   void ((cfg.port = 0), (cfg.renders = true));
   const office = await startServer(cfg);
   cleanups.push(async () => {

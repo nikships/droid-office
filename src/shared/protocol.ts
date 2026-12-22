@@ -1,7 +1,5 @@
 import type { Menu } from './asks.js';
-import type { Look } from './avatar.js';
 import type { BenchmarksState } from './benchmarks.js';
-import type { Decoration, DecorPlacement } from './decor.js';
 import type { FactoryFeatureId, FactoryState } from './factory.js';
 import type { CloudHire, CloudWorker, SshWorker } from './factory-cloud.js';
 import type { ChatMessage, ChatOwnerProfile, ChatPerson } from './floor-chat.js';
@@ -9,7 +7,6 @@ import type { Forge } from './floors.js';
 import type { GeminiConnectionState } from './gemini-decisions.js';
 import type { GuestSession } from './guest-links.js';
 import type { JiraBoardState, JiraFloorState } from './jira.js';
-import type { JukeboxState } from './jukebox.js';
 import type { LimitAutoContinueSettings, LimitAutoContinueState, WorkerLimitPause } from './limit-auto-continue.js';
 import type { MissionControlState, OrchestratorSettings } from './mission-control.js';
 import type { PipelineDetail, PipelinesState } from './pipelines.js';
@@ -20,7 +17,6 @@ import type { TerminalSnapshot } from './terminal-snapshot.js';
 import type { ThreadDeltaPayload } from './thread-delta.js';
 import type { ThreadLive } from './thread-live.js';
 import type { ThreadPresentation } from './thread-presentation.js';
-import type { Visit } from './visits.js';
 import type { OpEnvelope, WhiteboardUpdate } from './whiteboard.js';
 import type { PingHow } from './whiteboard-ping.js';
 import type { WorkerLabelSettings, WorkerLabelState } from './worker-labels.js';
@@ -44,7 +40,6 @@ export type LostBranch = 'here' | 'origin' | 'gone';
 export type WorkerRepo = { floor: string; name: string; repo?: string; dir: string; path: string; branch: string; base: string; from?: string; pr?: { number: number; url: string } };
 export type WorktreeCleanup = 'keep' | 'worktree' | 'all';
 export type WorktreeState = { exists: boolean; dirty: number; ahead: number; unpushed: number; error?: string; repos?: { name: string; state: WorktreeState }[] };
-export type CarriedIssue = { issue: number; title: string };
 export type WorkerInfo = {
   id: string;
   kind: WorkerKind;
@@ -101,9 +96,6 @@ export const FLAG_INVISIBLE = 64;
 export const FLAG_OVERLINE = 128;
 export const DECORATIONS = FLAG_UNDERLINE | FLAG_STRIKE | FLAG_OVERLINE;
 export const paintsBlankCell = (bg: number, flags: number) => !!(flags & (FLAG_INVERSE | DECORATIONS) || (flags & FLAG_INVISIBLE && bg !== -1));
-export type ScreenImage = { format: 24 | 32 | 100; compression?: 'z'; width: number; height: number; cols?: number; rows?: number; data: string };
-export type ScreenPlacement = { id: number; x: number; y: number; cols: number; rows: number; srcCol: number; srcRow: number; totalCols: number; totalRows: number };
-export const screenHistoryRows = (cols: number, rows: number): number => Math.max(0, Math.min(rows, Math.ceil(cols / 3) - rows));
 export type GhLabel = { name: string; color: string; description?: string };
 export type GhIssue = { number: number; title: string; state: string; url: string; author: string; labels: GhLabel[]; assignees: string[]; createdAt: string; updatedAt: string; body: string; comments: number };
 export type GhPull = {
@@ -176,7 +168,6 @@ export type FloorInfo = {
   dir: string;
   branch?: string;
   baseBranch?: string;
-  selectedBranch?: string;
   palette: number;
   local?: boolean;
   home?: boolean;
@@ -200,7 +191,6 @@ export type FloorView = {
   issues: GhState<GhIssue>;
   pulls: GhState<GhPull>;
   pipelines: PipelinesState;
-  decor: Decoration[];
   jira: JiraFloorState;
   jiraBoard: JiraBoardState | null;
 };
@@ -231,22 +221,6 @@ export type ChangesState = {
   error?: string;
   at: number;
 };
-export type VersionInfo = { sha: string; subject: string; date: string };
-export type UpgradeState = {
-  available: boolean;
-  current?: VersionInfo;
-  latest?: VersionInfo;
-  changes?: { sha: string; subject: string }[];
-  behind?: number;
-  checking?: boolean;
-  checkedAt?: number;
-  phase: 'idle' | 'building' | 'restarting' | 'failed';
-  by?: string;
-  error?: string;
-};
-export type Weather = 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog';
-export const WEATHERS: readonly Weather[] = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'];
-export type SkyState = { lat: number; lon: number; utcOffset: number; weather: Weather; intensity: number; city?: string; temp?: number };
 type ToggleState = { on: boolean; by?: string; at?: number };
 export type LeaveOnMergeState = ToggleState;
 export type FreshMainState = ToggleState;
@@ -288,9 +262,6 @@ export type BundledSkillEntry = { name: string; description: string; userInvocab
 export type BundledSkillsState = { on: boolean; disabled: string[]; reviewModel?: string; skills: BundledSkillEntry[]; by?: string; at?: number };
 export type WhiteboardRendererStatus = { available: boolean; reason?: string; installing?: { percent?: number; message: string } };
 export type WhiteboardRenderInfo = { rev?: number; at?: number; current: boolean; error?: string };
-export type TerminalHit = { workerId: string; text: string; row: number; rows: number };
-export type SearchResults = { q: string; terminals: TerminalHit[]; more: boolean };
-export type GongWhy = 'hit' | 'merged';
 export const PRESENT_PLACEMENTS = ['opened', 'already_visible', 'notice', 'deferred', 'unknown'] as const;
 export type PresentPlacement = (typeof PRESENT_PLACEMENTS)[number];
 export type TelemetryState = { on: boolean; path: string; bytes: number; oldest?: string; locked?: boolean; error?: string };
@@ -301,7 +272,6 @@ type ClientMessage =
   | { t: 'telemetry.set'; on: boolean }
   | { t: 'telemetry.open' }
   | { t: 'telemetry.delete' }
-  | { t: 'profile'; name: string; color: string; look: Look }
   | { t: 'chat.send'; floor: string; text: string; attachment?: string }
   | { t: 'chat.typing'; floor: string; typing: boolean }
   | {
@@ -325,9 +295,7 @@ type ClientMessage =
   | { t: 'worker.interrupt'; workerId: string }
   | { t: 'worker.fork'; workerId: string; prompt?: string }
   | { t: 'worker.kill'; workerId: string; cleanup?: WorktreeCleanup; deleteSession?: boolean }
-  | { t: 'worker.shoot'; workerId: string; superShot?: boolean }
   | { t: 'worker.worktree'; workerId: string }
-  | { t: 'worker.rebuild'; workerId: string; all?: boolean }
   | { t: 'worker.attach'; workerId: string; stream?: boolean }
   | { t: 'worker.detach'; workerId: string }
   | { t: 'worker.prompt'; workerId: string; prompt: string; issue?: number; images?: string[]; queue?: boolean; urgent?: boolean }
@@ -341,14 +309,9 @@ type ClientMessage =
   | { t: 'worker.setting'; workerId: string; setting: 'effort' | 'model'; value: string; effort?: string }
   | { t: 'worker.side'; workerId: string; close: true }
   | { t: 'term.resize'; workerId: string; cols: number; rows: number }
-  | { t: 'shell.attach' }
-  | { t: 'shell.detach' }
-  | { t: 'shell.input'; data: string }
-  | { t: 'shell.resize'; cols: number; rows: number }
   | { t: 'gh.refresh' }
   | { t: 'gh.merge'; number: number; method: GhMergeMethod; deleteBranch: boolean; auto?: boolean }
   | { t: 'gh.comment'; kind: 'issue' | 'pull'; number: number; body: string }
-  | { t: 'gong' }
   | { t: 'gh.close'; kind: 'issue' | 'pull'; number: number; comment?: string; reason?: GhCloseReason; deleteBranch?: boolean }
   | { t: 'gh.labels'; kind: 'issue' | 'pull'; number: number; add: string[]; remove: string[] }
   | { t: 'pipelines.refresh' }
@@ -390,18 +353,8 @@ type ClientMessage =
   | { t: 'changes.commit'; workerId: string; message: string; repo?: string }
   | { t: 'changes.discard'; workerId: string; path?: string; repo?: string }
   | { t: 'changes.pr'; workerId: string; title: string; body: string; repo?: string }
-  | { t: 'upgrade.check' }
-  | { t: 'upgrade.start' }
-  | { t: 'decor.add'; decor: DecorPlacement }
-  | { t: 'decor.update'; id: string; decor: Partial<DecorPlacement> }
-  | { t: 'decor.remove'; id: string }
-  | { t: 'jukebox.play'; track?: string; url?: string }
-  | { t: 'jukebox.skip' }
-  | { t: 'jukebox.stop' }
-  | { t: 'floor.go'; floor: string; at?: { x: number; y: number; z: number; rotY: number } }
+  | { t: 'floor.go'; floor: string }
   | { t: 'floor.reorder'; floor: string; before: string | null }
-  | { t: 'floor.branches'; floor: string; request: string }
-  | { t: 'floor.branch'; floor: string; request: string; branch: string | null }
   | { t: 'floor.repos'; refresh?: boolean }
   | { t: 'floor.folders'; dir?: string; request?: string }
   | { t: 'floor.add'; dir: string }
@@ -425,14 +378,13 @@ type ClientMessage =
   | { t: 'whiteboard.sync'; floor: string }
   | { t: 'whiteboard.ping'; worker: string; card?: { floor: string; id: string } }
   | { t: 'whiteboard.receipt'; receipt: string; placement: PresentPlacement }
-  | { t: 'automation.result'; id: string; ok: boolean; value?: unknown; error?: string }
   | { t: 'orchestrator.prompt'; prompt: string; images?: string[]; queue?: boolean }
   | { t: 'orchestrator.interrupt' }
   /** `elapsed`: ms since the call started, as of sending. `duration`: a hung-up call's length in ms. */
   | { t: 'orchestrator.reset' }
   | { t: 'orchestrator.set'; settings: OrchestratorSettings }
   | { t: 'ping'; at: number };
-export type Arrival = { floor: string | null; at?: { x: number; y: number; z: number; rotY: number }; via: 'saved' | 'requested' | 'elevator' | 'roof' | 'lobby'; removed?: boolean };
+export type Arrival = { floor: string | null; removed?: boolean };
 export type ServerMsg =
   | { t: 'telemetry'; state: TelemetryState }
   | { t: 'chat.snapshot'; floor: string; you: ChatPerson; messages: ChatMessage[] }
@@ -466,10 +418,7 @@ export type ServerMsg =
       floors: FloorInfo[];
       projectsDir: ProjectsDirState;
       version: string;
-      upgrade: UpgradeState;
       machine: MachineState;
-      sky: SkyState;
-      jukebox: JukeboxState;
       leaveOnMerge: LeaveOnMergeState;
       freshMain: FreshMainState;
       limitAutoContinue?: LimitAutoContinueState;
@@ -498,16 +447,14 @@ export type ServerMsg =
   | { t: 'building.worker'; floor: string; worker: WorkerInfo }
   | { t: 'building.remove'; floor: string; workerId: string }
   | { t: 'building.pulls'; floor: string; pulls: GhPull[] }
-  | { t: 'floor.branches'; floor: string; request: string; branches: string[]; defaultBranch?: string; selectedBranch?: string; error?: string }
   | { t: 'floor.repos'; repos: RepoChoice[]; error?: string }
   | { t: 'floor.folders'; request?: string; dir: string; shown: string; git: boolean; blocked?: string; parent?: string; folders: FolderChoice[]; more?: boolean; error?: string }
   | { t: 'floor.added'; dir: string; floor?: string; error?: string }
   | { t: 'projectsDir'; state: ProjectsDirState }
   | { t: 'worker.update'; worker: WorkerInfo }
-  | { t: 'worker.remove'; workerId: string; shot?: boolean }
-  | { t: 'worker.open'; workerId: string }
+  | { t: 'worker.remove'; workerId: string }
   | { t: 'worker.worktree'; workerId: string; state: WorktreeState }
-  | { t: 'screen'; workerId: string; cols: number; rows: number; lines: Record<number, Run[]>; full: boolean; cursor: [number, number]; above?: Run[][]; placements?: ScreenPlacement[]; images?: Record<number, ScreenImage> }
+  | { t: 'screen'; workerId: string; cols: number; rows: number; lines: Record<number, Run[]>; full: boolean; cursor: [number, number] }
   | ({ t: 'term.snapshot'; workerId: string } & TerminalSnapshot)
   | { t: 'term.data'; workerId: string; data: string }
   | { t: 'term.geometry'; workerId: string; cols: number; rows: number }
@@ -515,13 +462,9 @@ export type ServerMsg =
   | { t: 'gh.pulls'; state: GhState<GhPull> }
   | { t: 'gh.merged'; number: number; error?: string }
   | { t: 'gh.commented'; kind: 'issue' | 'pull'; number: number; comment?: GhComment; error?: string }
-  | { t: 'gong'; why: GongWhy; by?: string; pr?: number }
   | { t: 'gh.closed'; kind: 'issue' | 'pull'; number: number; error?: string }
   | { t: 'gh.labeled'; kind: 'issue' | 'pull'; number: number; labels?: GhLabel[]; error?: string }
   | { t: 'toast'; text: string; level: 'info' | 'warn' | 'error'; workerId?: string }
-  | { t: 'upgrade'; state: UpgradeState }
-  | { t: 'decor'; items: Decoration[] }
-  | { t: 'jukebox'; state: JukeboxState }
   | { t: 'pipelines'; state: PipelinesState }
   | { t: 'pipelines.detail'; id: number; detail?: PipelineDetail; error?: string }
   | { t: 'pipelines.done'; action: 'run' | 'rerun' | 'cancel'; id?: number; error?: string }
@@ -537,7 +480,6 @@ export type ServerMsg =
   | { t: 'setup'; state: SetupState }
   | { t: 'subscriptions'; state: SubscriptionsState }
   | { t: 'machine'; state: MachineState }
-  | { t: 'sky'; state: SkyState }
   | { t: 'leaveOnMerge'; state: LeaveOnMergeState }
   | { t: 'freshMain'; state: FreshMainState }
   | { t: 'limitAutoContinue'; state: LimitAutoContinueState }
@@ -546,8 +488,6 @@ export type ServerMsg =
   | { t: 'bundledSkills'; state: BundledSkillsState }
   | { t: 'models.hidden'; ids: string[]; hideNative?: boolean }
   | { t: 'workerLabels'; state: WorkerLabelState }
-  | { t: 'visits'; visits: Visit[] }
-  | { t: 'visit_say'; visit: string; worker: string; text: string }
   | { t: 'whiteboard'; floor: string; update: WhiteboardUpdate; origin?: { epoch: string; seq: number }; caps?: Record<string, string>; renderer?: WhiteboardRendererStatus }
   | { t: 'whiteboard.rendered'; floor: string; card: string; info: WhiteboardRenderInfo }
   | { t: 'whiteboard.renderer'; status: WhiteboardRendererStatus }
@@ -557,5 +497,4 @@ export type ServerMsg =
   | { t: 'worktreeSetup'; state: WorktreeSetupState }
   | { t: 'changes'; state: ChangesState }
   | { t: 'changes.diff'; workerId: string; repo?: string; path: string; diff: string; truncated: boolean; error?: string }
-  | { t: 'automation.run'; id: string; cmd: string; args: unknown[] }
   | { t: 'pong'; at: number; now: number };

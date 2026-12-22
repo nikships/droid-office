@@ -14,7 +14,6 @@ type GridOptions = {
   main: HTMLElement;
   board(): Board | null;
   go(id: string): void;
-  setGridDoing(): void;
   keepFocus(fn: () => void): void;
   paintHeader(): void;
   addCard(): void;
@@ -22,7 +21,7 @@ type GridOptions = {
   wireGridDrop(wrap: HTMLElement): HTMLElement;
   apply: ApplyBoardOps;
 };
-export function createBoardGrid({ floor, inline, viewOnly, el, main, board, go, setGridDoing, keepFocus, paintHeader, addCard, newCanvas, wireGridDrop, apply }: GridOptions) {
+export function createBoardGrid({ floor, inline, viewOnly, el, main, board, go, keepFocus, paintHeader, addCard, newCanvas, wireGridDrop, apply }: GridOptions) {
   const sync = store.whiteboard;
   let selecting = false;
   const selected = new Set<string>();
@@ -86,7 +85,7 @@ export function createBoardGrid({ floor, inline, viewOnly, el, main, board, go, 
   }
   function paintGrid() {
     const b = board();
-    void (setGridDoing(), el.classList.remove('wb-on-card'));
+    el.classList.remove('wb-on-card');
     if (!b) {
       main.replaceChildren(h('div.wb-grid-wrap', {}, h('div.wb-loading', {}, h('div.spinner'), 'Loading the board…')));
       return;

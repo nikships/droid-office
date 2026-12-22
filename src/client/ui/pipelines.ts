@@ -7,7 +7,6 @@ import { emptyState, field, toggle } from './kit';
 import { icon } from './icons';
 import { runIcon } from './svg/forge';
 import { confirmDialog } from './prompt';
-export type PipelinesOpen = { runId?: number; run?: boolean };
 type Done = Extract<ServerMsg, { t: 'pipelines.done' }>;
 type Detail = Extract<ServerMsg, { t: 'pipelines.detail' }>;
 const doneWaiters = new Set<(msg: Done) => void>();
@@ -34,12 +33,12 @@ function runClock(r: PipelineRun, now: number): string {
   const t = runTime(r, now);
   return t ? clock(t) : '';
 }
-export function openPipelines(net: Net, opts: PipelinesOpen = {}) {
+export function openPipelines(net: Net) {
   const policy = () => pipelinePolicy(store.project?.forge);
   const title = () => policy().copy.windowTitle;
   const variables = () => policy().form === 'variables';
-  let picked: number | null = opts.runId ?? null;
-  let form = !!opts.run;
+  let picked: number | null = null;
+  let form = false;
   const details = new Map<number, { detail?: PipelineDetail; error?: string; updatedAt: string; at: number }>();
   const asking = new Set<number>();
   const busy = new Map<number, string>();
@@ -314,7 +313,7 @@ export function openPipelines(net: Net, opts: PipelinesOpen = {}) {
     const run = current();
     if (run && isLive(run.state) && !form) fetchDetail(run.id);
   }, 1000);
-  openModal(el, { doing: 'at the pipelines board', onClose: () => void (unsubs.forEach((u) => u()), clearInterval(tick), detailWaiters.delete(onDetail), doneWaiters.delete(onDone)) });
+  openModal(el, { onClose: () => void (unsubs.forEach((u) => u()), clearInterval(tick), detailWaiters.delete(onDetail), doneWaiters.delete(onDone)) });
   if (Date.now() - store.pipelines.fetchedAt > 10_000) net.send({ t: 'pipelines.refresh' });
   void (render(), (el.tabIndex = -1));
   if (!form) setTimeout(() => el.focus(), 30);

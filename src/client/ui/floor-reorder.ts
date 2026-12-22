@@ -4,28 +4,26 @@ import { store } from '../state';
 import { claimEscape, h, openModal, toast } from './dom';
 import { windowHeader } from './kit';
 import { confirmDialog } from './prompt';
-export const floorDragHandle = (name: string): HTMLButtonElement =>
-  h('button.btn.icon.ghost.floor-drag', { type: 'button', 'data-floor-drag': '', 'aria-label': `Reorder ${name}`, title: 'Drag to reorder. Arrow keys move this floor.' }, '⠿');
-export function confirmFloorRemove(f: FloorInfo, net: Net, companion = false): void {
+const floorDragHandle = (name: string): HTMLButtonElement => h('button.btn.icon.ghost.floor-drag', { type: 'button', 'data-floor-drag': '', 'aria-label': `Reorder ${name}`, title: 'Drag to reorder. Arrow keys move this floor.' }, '⠿');
+export function confirmFloorRemove(f: FloorInfo, net: Net): void {
   const next = store.floors.find((o) => o.id !== f.id);
   const workers = f.workers ? `${f.workers} worker${f.workers === 1 ? '' : 's'}` : 'workers';
-  const to = next ? next.name : 'the lobby';
-  const ride = f.id !== store.floor ? '' : companion ? `You go to ${to}. ` : `You ride the elevator to ${to}. `;
+  const move = f.id === store.floor && next ? `You go to ${next.name}. ` : '';
   const own = f.local ? ' The office keeps its own settings there too, so it carries on as before, just without this floor.' : '';
   confirmDialog(
     `Remove ${f.name}?`,
-    `This permanently deletes the floor’s ${workers}, their saved history and all Whiteboard cards and files. ${ride}Your folder at ${f.dir}, Git worktrees and external sessions stay intact.${own}`,
+    `This permanently deletes the floor’s ${workers}, their saved history and all Whiteboard cards and files. ${move}Your folder at ${f.dir}, Git worktrees and external sessions stay intact.${own}`,
     'Remove floor',
     () => net.send({ t: 'floor.remove', floor: f.id, addedAt: f.addedAt }),
     'cancel',
   );
 }
-export function floorRemoveButton(f: FloorInfo, net: Net, companion = false): HTMLElement {
+function floorRemoveButton(f: FloorInfo, net: Net): HTMLElement {
   if (f.home) return h('span.floor-off-slot');
   const off = h('button.btn.icon.ghost.floor-off', { type: 'button', title: `Take ${f.name} off the building`, 'aria-label': `Remove ${f.name}` }, '🗑');
-  return off.addEventListener('click', () => confirmFloorRemove(f, net, companion)), off;
+  return off.addEventListener('click', () => confirmFloorRemove(f, net)), off;
 }
-export function floorReorder(list: HTMLElement, net: Net, reversed = false): () => void {
+function floorReorder(list: HTMLElement, net: Net): () => void {
   let drag: { id: string; pointer: number; start: number; x: number; y: number; active: boolean; before?: string | null } | undefined;
   let frame = 0;
   let keyboardFocus = '';
@@ -70,7 +68,6 @@ export function floorReorder(list: HTMLElement, net: Net, reversed = false): () 
       marker?.classList.add(index < rest.length ? 'floor-drop-before' : 'floor-drop-after');
       const ids = rest.map((r) => r.dataset.floorId!);
       ids.splice(index, 0, drag.id);
-      if (reversed) ids.reverse();
       drag.before = ids[ids.indexOf(drag.id) + 1] ?? null;
     }
     void (rows()
@@ -118,7 +115,6 @@ export function floorReorder(list: HTMLElement, net: Net, reversed = false): () 
     const to = from + (e.key === 'ArrowUp' ? -1 : 1);
     if (to < 0 || to >= ids.length) return;
     void (ids.splice(from, 1), ids.splice(to, 0, id));
-    if (reversed) ids.reverse();
     void ((keyboardFocus = id), save(id, ids[ids.indexOf(id) + 1] ?? null));
   };
   let order = store.floors.map((f) => f.id).join('\n');
@@ -165,7 +161,7 @@ export function openFloorOrder(net: Net): void {
           floorDragHandle(f.name),
           h('span.list-main', {}, h('span.list-title', { title: f.name }, f.name)),
           h('span.key', {}, i < 10 ? `⌘${(i + 1) % 10}` : String(i + 1)),
-          floorRemoveButton(f, net, true),
+          floorRemoveButton(f, net),
         ),
       ),
     );

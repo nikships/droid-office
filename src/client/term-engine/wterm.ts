@@ -12,7 +12,6 @@ function event<T>() {
   return { on: (fn: (v: T) => void) => (s.add(fn), { dispose: () => s.delete(fn) }), fire: (v: T) => s.forEach((fn) => fn(v)), clear: () => s.clear() };
 }
 export type WTermFeature = (adapter: WTermAdapter) => void;
-type SavedReader = (() => void) & { revision: number };
 export class WTermAdapter {
   readonly options: ClientTerminalOptions;
   readonly parser = new VtScanner();
@@ -33,13 +32,12 @@ export class WTermAdapter {
   private replay?: 'waiting' | 'parsing' | 'parsed' | 'painted';
   private revealFrame = 0;
   private afterSnapshotPaint?: () => void;
-  private redrawReader?: SavedReader;
+  private redrawReader?: () => void;
   private root?: HTMLDivElement;
   private displayWrite = false;
   private paused = false;
   private fitting = false;
   private inViewport = true;
-  private paintLifetime?: AbortController;
   private metricsPending = true;
   private readerRow?: number;
   private reflowCell?: { col: number; top: number };
@@ -66,7 +64,7 @@ export class WTermAdapter {
     this.parser.registerEscHandler({ final: 'c' }, () => (this.scheduleViewport(null), (this.redrawReader = undefined), this.native?.clearSelection(), false));
     this.parser.registerCsiHandler({ final: 'J' }, ([mode]) => {
       if (mode === 3) {
-        void (this.scheduleViewport(null), (this.redrawReader = !this.replay && !this.afterSnapshotPaint && this.core?.synchronizedOutput() ? this.saveReader({ redraw: true }) : undefined));
+        void (this.scheduleViewport(null), (this.redrawReader = !this.replay && !this.afterSnapshotPaint && this.core?.synchronizedOutput() ? this.saveReader(true) : undefined));
         if (this.redrawReader && this.root) this.pendingRestore = { appliedTop: this.root.scrollTop };
       }
       return false;
@@ -124,9 +122,8 @@ export class WTermAdapter {
     const [baseY, discarded] = [this.core?.getScrollbackCount() ?? 0, this.core?.getScrollbackDiscardedCount() ?? 0];
     return this.sampleReader(), { active: { baseY, viewportY: this.readerRow === undefined ? baseY : Math.min(baseY, Math.max(0, Math.floor(this.readerRow - discarded))) } };
   }
-  saveReader({ explicit = false, pending, redraw = false }: { explicit?: boolean; pending?: SavedReader; redraw?: boolean } = {}): SavedReader | undefined {
+  saveReader(redraw = false): (() => void) | undefined {
     const { baseY, viewportY } = this.buffer.active;
-    if (pending?.revision === this.readerRevision) return pending;
     const [c, el] = [this.core, this.root];
     if (!c || !el || (redraw ? this.isAtTail() : !this.paintPending && viewportY >= baseY)) return;
     const savedRevision = this.readerRevision;
@@ -165,8 +162,8 @@ export class WTermAdapter {
       label = rowText(startRow, baseY);
       if (startRow + 1 < baseY) next = rowText(startRow + 1, baseY);
     }
-    const restore = () => {
-      const [revision, root] = [explicit ? this.readerRevision : savedRevision, this.root];
+    return () => {
+      const [revision, root] = [redraw ? savedRevision : this.readerRevision, this.root];
       if (!root || this.core !== c || revision !== this.readerRevision) return;
       const [base, start] = [c.getScrollbackCount(), Math.min(startRow, c.getScrollbackCount() - 1)];
       let row: number | undefined;
@@ -194,10 +191,8 @@ export class WTermAdapter {
         else this.afterSnapshotPaint = apply;
         return;
       }
-      if (explicit) requestAnimationFrame(apply);
-      else apply();
+      requestAnimationFrame(apply);
     };
-    return Object.assign(restore, { revision: savedRevision });
   }
   private findRedrawnRow(core: OfficeGhosttyCore, context: string[], start: number) {
     const compact = (s: string) => s.replace(/\s/g, '');
@@ -442,9 +437,8 @@ export class WTermAdapter {
     void (this.scheduleViewport(null), (this.redrawReader = this.afterSnapshotPaint = undefined), (this.replay = 'parsing'), this.syncRendering());
     return () => ((this.replay = this.root?.classList.contains('replaying') ? 'waiting' : undefined), this.syncRendering());
   }
-  endSnapshot(afterPaint?: () => void) {
-    this.afterSnapshotPaint = afterPaint;
-    if (afterPaint && this.root) this.pendingRestore = { appliedTop: this.root.scrollTop };
+  endSnapshot() {
+    this.afterSnapshotPaint = undefined;
     void ((this.replay = this.root?.classList.contains('replaying') ? 'parsed' : undefined), this.syncRendering());
   }
   private revealPaintedGrid() {
@@ -559,13 +553,8 @@ export class WTermAdapter {
   private get renderingPaused() {
     return this.paused || this.fitting || this.replay === 'parsing' || !this.inViewport || !!this.root?.ownerDocument.hidden;
   }
-  get paintSignal() {
-    return this.renderingPaused || this.lifetime.signal.aborted ? undefined : (this.paintLifetime ??= new AbortController()).signal;
-  }
   private syncRendering() {
-    const paused = this.renderingPaused;
-    this.native?.setRenderingPaused(paused);
-    if (paused) void (this.paintLifetime?.abort(), (this.paintLifetime = undefined));
+    this.native?.setRenderingPaused(this.renderingPaused);
   }
   scrollToBottom() {
     void (this.readerRevision++, this.followTail());
@@ -581,7 +570,7 @@ export class WTermAdapter {
     if (this.lifetime.signal.aborted) return;
     this.lifetime.abort();
     if (this.revealFrame) cancelAnimationFrame(this.revealFrame);
-    void (this.paintLifetime?.abort(), (this.pendingRestore = undefined), this.native?.destroy(), this.core?.dispose(), this.root?.remove(), (this.root = this.native = this.core = this.keyHandler = undefined));
+    void ((this.pendingRestore = undefined), this.native?.destroy(), this.core?.dispose(), this.root?.remove(), (this.root = this.native = this.core = this.keyHandler = undefined));
     void (this.parser.reset(), [this.before, this.changed, this.opened, this.parsed, this.nativeParsed, this.resetting, this.restoringGraphics, this.resized, this.fit, this.data].forEach((e) => e.clear()));
   }
 }

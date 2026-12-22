@@ -4,13 +4,12 @@ import { PRESENT_PLACEMENTS, type ClientMsg, type PresentPlacement } from '../..
 import { findCard } from '../../shared/whiteboard.js';
 import type { Floor } from '../floor.js';
 import type { Subagents } from '../subagents.js';
-import type { WebCompanion } from '../web-companion.js';
 import type { Client, SendTo } from './client.js';
 export const PRESENT_CARD_COOLDOWN_MS = 30_000;
 export const PRESENT_FLOOR_COOLDOWN_MS = 10_000;
 export const PRESENT_RECEIPT_MS = 1_500;
 export type PresentCaller = { id: string; name: string; color: string };
-type NotSent = { status: 'off'; reason: 'setting' | 'companion' } | { status: 'no_companion' } | { status: 'suppressed'; scope: 'card' | 'floor' };
+type NotSent = { status: 'off' } | { status: 'no_companion' } | { status: 'suppressed'; scope: 'card' | 'floor' };
 export type PresentResult = { status: 'sent'; placement: PresentPlacement } | NotSent;
 type Receipt = Extract<ClientMsg, { t: 'whiteboard.receipt' }>;
 type PendingPresent = { floor: { id: string; name: string }; card: string; caller: PresentCaller };
@@ -26,14 +25,12 @@ export type WhiteboardPresenter = {
 const cardKey = (floorId: string, card: string) => `${floorId}:${card}`;
 export function createWhiteboardPresenter({
   subagents,
-  companion,
   clients,
   sendTo,
   hasCard,
   now = Date.now,
 }: {
   subagents: Pick<Subagents, 'settings'>;
-  companion: Pick<WebCompanion, 'on'>;
   clients: ReadonlyMap<string, Client>;
   sendTo: SendTo;
   hasCard?: (floorId: string, card: string) => boolean;
@@ -58,8 +55,7 @@ export function createWhiteboardPresenter({
     });
   }
   function dispatch({ floor, card, caller }: PendingPresent, withReceipt: boolean): NotSent | { status: 'sent'; placement?: Promise<PresentPlacement> } {
-    if (!subagents.settings.presentCards) return { status: 'off', reason: 'setting' };
-    if (!companion.on) return { status: 'off', reason: 'companion' };
+    if (!subagents.settings.presentCards) return { status: 'off' };
     const at = now();
     const key = cardKey(floor.id, card);
     if (at - (cardAt.get(key) ?? -Infinity) < PRESENT_CARD_COOLDOWN_MS) return { status: 'suppressed', scope: 'card' };

@@ -46,7 +46,7 @@ function details(state: WorktreeSetupState) {
   }
   if (override?.automatic) return `Automatic setup confirmed for this floor. A committed ${SETUP_FILE} takes precedence.`;
   if (override) return 'This floor’s settings override the repository. Reset to follow the repository again.';
-  return `From ${SETUP_FILE}${state.include ? ` and ${INCLUDE_FILE}` : ''} on the floor branch.`;
+  return `From ${SETUP_FILE}${state.include ? ` and ${INCLUDE_FILE}` : ''} on the default branch.`;
 }
 
 export function worktreePanel(net: Net, hire: () => void) {
@@ -139,7 +139,7 @@ export function worktreePanel(net: Net, hire: () => void) {
     actions.hidden = !ready || !!draft;
     editor.hidden = !ready || !draft;
     if (!ready || !state) {
-      note.textContent = !floor ? 'Choose a project floor to set up worktrees.' : !git ? 'This floor uses a shared folder. Worktrees are only available on Git floors.' : 'Checking the floor branch…';
+      note.textContent = !floor ? 'Choose a project floor to set up worktrees.' : !git ? 'This floor uses a shared folder. Worktrees are only available on Git floors.' : 'Checking the default branch…';
       return;
     }
     const { warning, override, resolved, branch, suggestion } = state;

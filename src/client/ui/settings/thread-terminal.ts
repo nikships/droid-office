@@ -150,7 +150,7 @@ export function terminalRows(net: Net) {
     groups: [
       group(
         'Text',
-        card('Terminal text size', { desc: desc('How big terminal text draws. The A− and A+ buttons over a terminal change it too.'), control: h('div.volume', {}, size, sizeValue) }),
+        card('Terminal text size', { desc: desc('How big terminal text draws. The A− and A+ buttons in the pane layout menu change it too.'), control: h('div.volume', {}, size, sizeValue) }),
         card('Line spacing', { desc: desc('The room between rows of text. Compact fits the most rows on screen.'), control: lineHeight.row }),
         card('GPU text', {
           desc: desc('Draws streaming output with WebGL, using a third to three quarters less CPU. Selection, Find, history and images still draw as text. Applies to terminals opened afterwards.'),
@@ -173,9 +173,7 @@ export function terminalRows(net: Net) {
         }),
       ),
       group(null, card('Restore Terminal defaults', { desc: desc('Reset terminal preferences in this browser, including text size.'), control: restore })),
-      ...(shell
-        ? [group('Office-wide', card('Shell prompt integration', { desc: desc('Mark prompts and command results in new zsh sessions for Boss Shell and shell workers on all floors. Running shells are unchanged.'), control: shell.el }))]
-        : []),
+      ...(shell ? [group('Office-wide', card('Shell prompt integration', { desc: desc('Mark prompts and command results in new zsh sessions for shell workers on all floors. Running shells are unchanged.'), control: shell.el }))] : []),
     ],
     dispose: () => {
       for (const off of offs) off();

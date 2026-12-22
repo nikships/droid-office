@@ -1,10 +1,8 @@
 import { encode } from 'uqr';
 import { DIAL_VIEWBOX, dialGeometry } from '../../../shared/effort-dial';
-import type { FactoryMetricSample } from '../../../shared/factory-computers';
 import type { AgentEffort } from '../../../shared/protocol';
 import type { ThreadToolIcon } from '../../../shared/thread-presentation';
 import { EFFORT_LABEL } from '../effort-label';
-import type { FileIcon } from '../file-icons';
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 export type SvgAttrs = Record<string, string | number | undefined>;
 export type StrokeSvgOptions = { size?: number; strokeWidth?: number; className?: string; viewBox?: string };
@@ -62,7 +60,6 @@ export const UI_ICON_PATHS = {
   back: '<path d="m12 19-7-7 7-7M19 12H5"/>',
   link: LUCIDE_SHARED.link,
   bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
-  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
   cube: '<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>',
   minus: LUCIDE_SHARED.minus,
   frame: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
@@ -148,7 +145,6 @@ export const TOOL_ICON_PATHS = {
 } satisfies Record<ThreadToolIcon | string, string>;
 export type ThreadToolGlyph = keyof typeof TOOL_ICON_PATHS;
 export const toolGlyph = (name: ThreadToolGlyph, size = 14): SVGSVGElement => strokeSvg(TOOL_ICON_PATHS[name], { size, strokeWidth: 1.7, className: 'icon' });
-export const PIN_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h5.97v7l1 1 1-1v-7H19v-2a3 3 0 0 1-3-3z"/></svg>';
 export const checkGlyph = (): SVGSVGElement =>
   svgEl(
     'svg',
@@ -163,33 +159,12 @@ export const pictureGlyph = (): SVGSVGElement =>
     svgEl('circle', { cx: 7, cy: 7.8, r: 1.4, fill: 'currentColor' }),
     svgEl('path', { d: 'M3 15.2 7.6 10.8 11.2 14 13.8 11.6 17 15.2', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
   );
-export const searchGlassIcon = (): SVGSVGElement => svgEl('svg', { viewBox: '0 0 24 24', width: 18, height: 18 }, svgEl('circle', { cx: 11, cy: 11, r: 6.5 }), svgEl('path', { d: 'm16 16 4.5 4.5' }));
 export const fsIcon = (): SVGSVGElement =>
   svgEl(
     'svg',
     { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
     svgEl('path', { d: 'M2.5 6V2.5H6.5M9.5 2.5H13.5V6.5M13.5 10v3.5H10M6.5 13.5H2.5V10', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
   );
-export const computerLoadBarSvg = (pct: number): SVGSVGElement =>
-  svgEl('svg', { viewBox: '0 0 100 4', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, svgEl('rect', { class: 'cmp-bar-track', width: 100, height: 4 }), svgEl('rect', { class: 'cmp-bar-fill', width: pct, height: 4 }));
-export function computerTelemetryChartSvg(name: string, samples: FactoryMetricSample[], value: (s: FactoryMetricSample) => number, hours: number, start: number, end: number): SVGSVGElement {
-  const [W, H] = [600, 120];
-  const x = (at: number) => ((at - start) / (end - start)) * W;
-  const y = (v: number) => H - (Math.max(0, Math.min(100, v)) / 100) * H;
-  const runs: FactoryMetricSample[][] = [];
-  for (const s of samples) {
-    const run = runs[runs.length - 1];
-    if (run && s.at - run[run.length - 1].at <= 16 * 60_000) run.push(s);
-    else runs.push([s]);
-  }
-  const paths: SVGElement[] = [svgEl('line', { x1: 0, y1: y(90), x2: W, y2: y(90), class: 'grid' })];
-  for (const run of runs) {
-    const line = run.map((s, i) => `${i ? 'L' : 'M'}${x(s.at).toFixed(1)},${y(value(s)).toFixed(1)}`).join('');
-    if (run.length > 1) paths.push(svgEl('path', { d: `${line}L${x(run[run.length - 1].at).toFixed(1)},${H}L${x(run[0].at).toFixed(1)},${H}Z`, class: 'fill' }));
-    paths.push(svgEl('path', { d: run.length > 1 ? line : `M${x(run[0].at) - 1},${y(value(run[0]))}h2`, class: 'line' }));
-  }
-  return svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${name} over the last ${hours} hours` }, ...paths);
-}
 export function effortDial(effort: AgentEffort): SVGSVGElement {
   const g = dialGeometry(effort);
   const label = `${EFFORT_LABEL[effort]} effort`;
@@ -255,74 +230,3 @@ export function qrCode(text: string): SVGSVGElement {
     svgEl('image', { href: '/favicon.svg', x: at + 1.25, y: at + 1.25, width: badge - 2.5, height: badge - 2.5 }),
   );
 }
-function fileLabel(text: string, x: number, y: number, size: number, fill: string): SVGTextElement {
-  const t = svgEl('text', { x, y, 'font-size': size, fill, 'text-anchor': 'middle', 'font-weight': 700, 'font-family': 'var(--font-sans)', 'letter-spacing': '-0.02em' });
-  return (t.textContent = text), t;
-}
-export function iconSvg(icon: FileIcon, open = false): SVGSVGElement {
-  const svg = svgEl('svg', { viewBox: '0 0 16 16', width: 16, height: 16, class: 'ft-icon', 'aria-hidden': 'true', focusable: 'false' });
-  const { color } = icon;
-  if (icon.shape === 'badge') {
-    const text = icon.label ?? '';
-    svg.append(svgEl('rect', { x: 1, y: 2.5, width: 14, height: 11, rx: 2.2, fill: color }), fileLabel(text, 8, text.length >= 3 ? 10.2 : 10.7, text.length >= 3 ? 5.6 : text.length === 2 ? 7 : 8.2, icon.darkText ? '#141414' : '#ffffff'));
-  } else if (icon.shape === 'page')
-    svg.append(
-      svgEl('path', { d: 'M3.5 1.5h6l3 3v10h-9z', fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
-      svgEl('path', { d: 'M9.5 1.5v3h3', fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
-      icon.label
-        ? fileLabel(icon.label, 8, 12.2, icon.label.length >= 3 ? 4.4 : icon.label.length === 2 ? 5.2 : 6.6, color)
-        : svgEl('path', { d: 'M5.5 8h5M5.5 10.2h5M5.5 12.4h3', stroke: color, 'stroke-width': 1, 'stroke-linecap': 'round', opacity: 0.8 }),
-    );
-  else if (icon.shape === 'cog')
-    svg.append(
-      svgEl('circle', { cx: 8, cy: 8, r: 5, fill: 'none', stroke: color, 'stroke-width': 2.4, 'stroke-dasharray': '2.2 1.73' }),
-      svgEl('circle', { cx: 8, cy: 8, r: 3.6, fill: 'none', stroke: color, 'stroke-width': 1.3 }),
-      svgEl('circle', { cx: 8, cy: 8, r: 1.2, fill: color }),
-    );
-  else if (icon.shape === 'lock')
-    svg.append(
-      svgEl('path', { d: 'M5.2 7V5.2a2.8 2.8 0 0 1 5.6 0V7', fill: 'none', stroke: color, 'stroke-width': 1.4 }),
-      svgEl('rect', { x: 3.5, y: 7, width: 9, height: 7, rx: 1.5, fill: color }),
-      svgEl('circle', { cx: 8, cy: 10.5, r: 1.1, fill: '#141414' }),
-    );
-  else if (icon.shape === 'info')
-    svg.append(svgEl('circle', { cx: 8, cy: 8, r: 6.3, fill: color }), svgEl('circle', { cx: 8, cy: 5, r: 1.05, fill: '#141414' }), svgEl('rect', { x: 7.1, y: 6.9, width: 1.8, height: 5, rx: 0.6, fill: '#141414' }));
-  else if (icon.shape === 'braces') {
-    svg.append(
-      svgEl('path', {
-        d: 'M5.5 2.5c-1.6 0-2 .7-2 2v1.6c0 1-.5 1.6-1.5 1.9 1 .3 1.5.9 1.5 1.9v1.6c0 1.3.4 2 2 2M10.5 2.5c1.6 0 2 .7 2 2v1.6c0 1 .5 1.6 1.5 1.9-1 .3-1.5.9-1.5 1.9v1.6c0 1.3-.4 2-2 2',
-        fill: 'none',
-        stroke: color,
-        'stroke-width': 1.4,
-        'stroke-linecap': 'round',
-      }),
-      svgEl('circle', { cx: 8, cy: 8, r: 1, fill: color }),
-    );
-  } else if (icon.shape === 'folder') {
-    svg.append(
-      ...(open
-        ? [
-            svgEl('path', { d: 'M1.5 12.5v-9a1 1 0 0 1 1-1h3.2l1.5 1.5h5.3a1 1 0 0 1 1 1v1.5', fill: 'none', stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
-            svgEl('path', { d: 'M1.5 12.5l2-6h11.5l-2 6z', fill: color, 'fill-opacity': 0.35, stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
-          ]
-        : [svgEl('path', { d: 'M1.5 3.5a1 1 0 0 1 1-1h3.2l1.5 1.5h6.3a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z', fill: color, 'fill-opacity': 0.35, stroke: color, 'stroke-width': 1.2, 'stroke-linejoin': 'round' })]),
-    );
-  }
-  return svg;
-}
-export type ToolGlyph = 'chevron' | 'collapse' | 'expand' | 'locate' | 'refresh' | 'search' | 'files';
-export const GLYPH_PATHS: Record<ToolGlyph, string> = {
-  chevron: 'M6 4l4 4-4 4',
-  collapse: 'M4 3l4 4 4-4M4 13l4-4 4 4',
-  expand: 'M4 6l4-4 4 4M4 10l4 4 4-4',
-  locate: 'M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
-  refresh: 'M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3',
-  search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM10.3 10.3l3.2 3.2',
-  files: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
-};
-export const glyph = (name: ToolGlyph, cls = 'ft-glyph'): SVGSVGElement =>
-  svgEl(
-    'svg',
-    { viewBox: '0 0 16 16', width: 16, height: 16, class: cls, 'aria-hidden': 'true', focusable: 'false' },
-    svgEl('path', { d: GLYPH_PATHS[name], fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
-  );

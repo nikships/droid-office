@@ -1,5 +1,3 @@
-export const SANS = "'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif";
-export const MONO = "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 export const TERM_FONT = [
   "'Geist Mono'",
   "'Droid Office Terminal Symbols'",
@@ -25,7 +23,6 @@ export const TERM_FONT = [
 ].join(', ');
 let loaded: Promise<unknown> | undefined;
 let revision = 0;
-export const fontRevision = (): number => revision;
 export const loadFonts = (): Promise<unknown> =>
   (loaded ??= Promise.allSettled([
     document.fonts.load('400 16px Geist'),

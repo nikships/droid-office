@@ -101,7 +101,7 @@ export function openImageLightbox(images: readonly LightboxImage[], index = 0): 
     if (!fn[e.key] || (!many && e.key.startsWith('Arrow'))) return;
     void (e.preventDefault(), e.stopPropagation(), fn[e.key]());
   };
-  const modal = openModal(content, { closeButton: false, backdropCloses: true, doing: 'looking at a picture', onClose: () => opener?.focus() });
+  const modal = openModal(content, { closeButton: false, backdropCloses: true, onClose: () => opener?.focus() });
   return modal.backdrop.classList.add('wt-lightbox-backdrop'), show(at), content.focus(), modal;
 }
 export function fitDiagramView(content: Size, viewport: Size): DiagramView {
@@ -223,6 +223,6 @@ export function openDiagramLightbox(svg: SVGSVGElement): Modal {
   content.onmousedown = (e) => {
     if (!panel.contains(e.target as Node)) modal.close();
   };
-  const modal = openModal(content, { closeButton: false, doing: 'reading a diagram', reading: true });
+  const modal = openModal(content, { closeButton: false });
   return modal.backdrop.classList.add('wt-lightbox-backdrop', 'wt-diagram-backdrop'), reset(), content.focus(), modal;
 }

@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
-import { sceneHash } from './tools/scene-hash.mjs';
 export default defineConfig({
-  define: { __SCENE_HASH__: JSON.stringify(sceneHash(import.meta.dirname)) },
   plugins: [
     {
       name: 'dashboard-entry',
       configureServer(server) {
-        server.middlewares.use((req, _res, next) => {
+        server.middlewares.use((req, res, next) => {
+          const root = req.url && /^\/(?:index\.html)?(\?.*)?$/.exec(req.url);
+          if (root) return void res.writeHead(302, { location: `/dashboard${root[1] ?? ''}` }).end();
           if (req.url && /^\/dashboard\/?(?:\?|$)/.test(req.url)) req.url = req.url.replace(/^\/dashboard\/?/, '/dashboard.html');
           next();
         });
@@ -22,7 +22,6 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: {
-        main: resolve(import.meta.dirname, 'src/client/index.html'),
         dashboard: resolve(import.meta.dirname, 'src/client/dashboard.html'),
         quickCall: resolve(import.meta.dirname, 'src/client/quick-call.html'),
       },

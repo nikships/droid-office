@@ -17,7 +17,7 @@ export function openKittyPicture(img: ExpandedKittyImage, about: string, isAlive
     },
   });
 }
-export async function uploadDrop(workerId: string, f: File): Promise<string> {
+async function uploadDrop(workerId: string, f: File): Promise<string> {
   const name = f.name || 'That file';
   if (f.size > DROP_MAX_BYTES) throw new Error(`${name} is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
   const q = new URLSearchParams({ floor: store.floor ?? '', worker: workerId, name: f.name });
@@ -26,28 +26,26 @@ export async function uploadDrop(workerId: string, f: File): Promise<string> {
   if (!res.ok || !r.path) throw new Error(r.error ?? `${name} could not be dropped into the terminal`);
   return r.path;
 }
-export type TerminalDropOptions = {
+type TerminalDropOptions = {
   el: HTMLElement;
-  backdrop: HTMLElement;
+  mount: HTMLElement;
   host: HTMLElement;
   workerId: string;
   readOnly?: boolean;
-  canStart: () => 'ok' | 'skip' | 'disconnected';
-  canFinish: () => boolean;
+  connected: () => boolean;
+  canPaste: () => boolean;
   onPaste: (text: string) => void;
 };
 export function attachTerminalDrops(opts: TerminalDropOptions) {
-  const { el, backdrop, host, workerId, readOnly = false } = opts;
+  const { el, mount, host, workerId, readOnly = false } = opts;
   let uploading = 0;
   const insertFiles = async (files: File[]) => {
     if (readOnly || !files.length) return;
-    const status = opts.canStart();
-    if (status === 'skip') return;
-    if (status === 'disconnected') return toast('Disconnected. No files were sent.', 'warn');
+    if (!opts.connected()) return toast('Disconnected. No files were sent.', 'warn');
     el.classList.toggle('uploading', ++uploading > 0);
     try {
       const paths = await Promise.all(files.map((f) => uploadDrop(workerId, f)));
-      if (!opts.canFinish()) return;
+      if (!opts.canPaste()) return;
       opts.onPaste(droppedPaths(paths));
     } catch (err) {
       toast((err as Error).message, 'warn');
@@ -58,20 +56,20 @@ export function attachTerminalDrops(opts: TerminalDropOptions) {
   const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
   let dragDepth = 0;
   const dragEnd = () => void ((dragDepth = 0), el.classList.remove('dropping'));
-  backdrop.addEventListener('dragenter', (e) => {
+  mount.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
     if (readOnly) return;
     void (dragDepth++, el.classList.add('dropping'));
   });
-  backdrop.addEventListener('dragover', (e) => {
+  mount.addEventListener('dragover', (e) => {
     if (!hasFiles(e)) return;
     void (e.preventDefault(), (e.dataTransfer!.dropEffect = readOnly ? 'none' : 'copy'));
   });
-  backdrop.addEventListener('dragleave', (e) => {
+  mount.addEventListener('dragleave', (e) => {
     if (hasFiles(e) && --dragDepth <= 0) dragEnd();
   });
-  backdrop.addEventListener('drop', (e) => {
+  mount.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     void (e.preventDefault(), dragEnd(), void insertFiles([...e.dataTransfer!.files]));
   });

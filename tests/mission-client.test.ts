@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ORCHESTRATOR_ID, type MissionAgent, type MissionControlState } from '../src/shared/mission-control.js';
+import { ORCHESTRATOR_ID, orchestratorNeedsOwner, type MissionAgent, type MissionControlState } from '../src/shared/mission-control.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
 import {
   botLine,
   buildingAgent,
   missionLead,
-  missionWaiting,
   missionWorker,
   ORCHESTRATOR_EXAMPLES,
   orchestratorBlocked,
@@ -71,11 +70,11 @@ test('with no session the Orchestrator’s stand-in still leads the team it kept
   assert.equal(buildingAgent(state({ settings: { on: false }, team }), ORCHESTRATOR_ID), undefined, 'off, it leads nobody');
 });
 test('only the Orchestrator waits on the owner: a question or an unread finished turn', () => {
-  assert.equal(missionWaiting(state({ agent: { worker: worker({ status: 'needs_input' }), team: [] } })), 1);
-  assert.equal(missionWaiting(state({ agent: { worker: worker({ status: 'done', acked: false }), team: [] } })), 1);
-  assert.equal(missionWaiting(state({ agent: { worker: worker({ status: 'done', acked: true }), team: [] } })), 0);
-  assert.equal(missionWaiting(state({ settings: { on: false }, agent: { worker: worker({ status: 'needs_input' }), team: [] } })), 0);
-  assert.equal(missionWaiting(state({}, [{ ...bot, worker: { ...bot.worker, status: 'needs_input' } }])), 0, 'external bots never do');
+  assert.equal(orchestratorNeedsOwner(state({ agent: { worker: worker({ status: 'needs_input' }), team: [] } })), true);
+  assert.equal(orchestratorNeedsOwner(state({ agent: { worker: worker({ status: 'done', acked: false }), team: [] } })), true);
+  assert.equal(orchestratorNeedsOwner(state({ agent: { worker: worker({ status: 'done', acked: true }), team: [] } })), false);
+  assert.equal(orchestratorNeedsOwner(state({ settings: { on: false }, agent: { worker: worker({ status: 'needs_input' }), team: [] } })), false);
+  assert.equal(orchestratorNeedsOwner(state({}, [{ ...bot, worker: { ...bot.worker, status: 'needs_input' } }])), false, 'external bots never do');
 });
 test('a prompt and Stop are the Orchestrator’s own messages; everything else stays a worker message', () => {
   assert.deepEqual(orchestratorMessage({ t: 'worker.prompt', workerId: ORCHESTRATOR_ID, prompt: 'Go' }), { t: 'orchestrator.prompt', prompt: 'Go' });

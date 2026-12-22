@@ -1,5 +1,4 @@
 import { decodeBase64, KITTY_CELL_PX_H, KITTY_CELL_PX_W, KittyGraphicsStore, kittyImageSignature, type DecodedPlaceholder, type KittyImageFormat, type KittyImageRecord, type KittyPlaceRequest } from '../shared/kitty';
-import type { ScreenImage } from '../shared/protocol';
 import { icon } from './ui/icons';
 export type KittyRowAnchor = { readonly line: number; readonly isDisposed: boolean; dispose(): void };
 export type KittyShellState = { mouseTrackingMode: string; bufferType: string };
@@ -79,7 +78,6 @@ async function decodeKittyBitmap(format: KittyImageFormat, compression: 'z' | un
     return null;
   }
 }
-export const decodeScreenBitmap = (img: ScreenImage): Promise<ImageBitmap | null> => decodeKittyBitmap(img.format, img.compression, img.width, img.height, img.data);
 async function encodeKittyBlob(rec: KittyImageRecord, root: ImageBitmap): Promise<Blob | null> {
   if (rec.format === 100) {
     let bytes = decodeBase64(rec.data);

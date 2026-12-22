@@ -79,7 +79,7 @@ enum class Effort(val wire: String, val label: String) {
         else -> when {
             override?.automatic == true -> "Automatic setup confirmed. A committed .droid-office.json takes precedence."
             override != null -> "This floor overrides the repository. Reset to follow the repository again."
-            else -> "From .droid-office.json on the floor branch."
+            else -> "From .droid-office.json on the default branch."
         }
     }
     val preview get() = buildString {

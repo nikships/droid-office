@@ -29,7 +29,7 @@ export type RenderStatus = WhiteboardRendererStatus & {
   image?: { rev: number; at: number; ageMs: number; width: number; height: number; tiles: number; tileHeight: number; current: boolean; capped?: { capPx: number }; origin?: Point; scale?: number };
   error?: { message: string; at: number; rev: number };
 };
-const NO_RENDERER_REASON = 'Cards are not rendered to images in this office yet: it has no renderer (a headless Chromium) set up, so there are no PNGs, thumbnails or wall images. Everything else on the board works.';
+const NO_RENDERER_REASON = 'Cards are not rendered to images in this office yet: it has no renderer (a headless Chromium) set up, so there are no PNGs or thumbnails. Everything else on the board works.';
 export class NoRenderer implements WhiteboardRenderer {
   constructor(private reason = NO_RENDERER_REASON) {}
   status(): WhiteboardRendererStatus {

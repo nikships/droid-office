@@ -19,7 +19,7 @@ import { caption } from './voice-rewrite.js';
 import type { SynthesizedVoice } from './voice-providers.js';
 import type { NarrationMessage } from './voice-transcript.js';
 
-type Caller = { device?: string; dashboard: boolean };
+type Caller = { device?: string; dashboard: boolean; local?: boolean };
 type Audio = SynthesizedVoice & { format: VoiceAudioFormat; sampleRate: number };
 type CallConfig = {
   rewrite(message: NarrationMessage, cancel: AbortSignal): Promise<string[]>;

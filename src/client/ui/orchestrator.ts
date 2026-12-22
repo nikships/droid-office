@@ -1,9 +1,6 @@
 import type { Net } from '../net';
 import { toast } from './dom';
 import { confirmDialog } from './prompt';
-export function stopOrchestrator(net: Net, name: string): void {
-  if (net.send({ t: 'orchestrator.interrupt' })) toast(`✋ Stopping ${name}`);
-}
 export function restartOrchestrator(net: Net): void {
   confirmDialog(
     'Restart the Orchestrator?',

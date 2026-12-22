@@ -118,12 +118,10 @@ export class FactoryApi {
   setOveragePreference = (overagePreference: 'droidCore' | 'extraUsage'): Promise<unknown> => this.requestApi('POST', '/api/organization/subscription/set-overage-preference', { body: { overagePreference } });
   providers = (): Promise<{ providers?: unknown[] }> => this.get('/computers/providers');
   computers = (): Promise<{ computers?: unknown[] }> => this.get('/computers');
-  metrics = (computerId: string, start?: Date): Promise<unknown[]> => this.get(`/computers/${encodeURIComponent(computerId)}/metrics`, { start: start?.toISOString() });
   sessions = (limit: number, cursor?: string): Promise<ListSessionsResponse> => this.get('/sessions', { limit: Math.max(1, Math.min(100, Math.round(limit))), cursor });
   ciOwners = (): Promise<{ owners?: unknown[]; integration?: { connected?: boolean } }> => this.get('/automations/ci/repository-owners');
   ciScan = (): Promise<{ workflows?: unknown[]; scannedAt?: number; integration?: { connected?: boolean } }> => this.get('/automations/ci/scan');
   ciRuns = (): Promise<{ runs?: unknown[]; integration?: { connected?: boolean } }> => this.get('/automations/ci/runs');
-  wikiRuns = (): Promise<{ wikiRuns?: unknown[] }> => this.get('/wiki');
   users = (): Promise<{ users?: unknown[]; pagination?: { hasMore?: boolean } }> => this.get('/organization/users', { limit: 100 });
   serviceAccounts = (): Promise<unknown> => this.get('/service-accounts');
 }

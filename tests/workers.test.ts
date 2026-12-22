@@ -365,15 +365,6 @@ test('the Orchestrator approves only Office MCP tools; its shell, edits and othe
   ),
   floor.shutdown());
 });
-test('opening a git floor creates the branch setting in its checkout before any workers launch', (t) => {
-  const f = fixture();
-  void (t.after(() => f.close()), execFileSync('git', ['init', '-q', '-b', 'main', f.root]));
-  const file = path.join(f.root, '.droid-office', 'floor-branch.json');
-  assert.equal(existsSync(file), false);
-  const workers = manager(f, []);
-  void (t.after(() => workers.shutdown()), assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { branch: null }));
-  void (assert.equal(existsSync(path.join(f.data, 'floor-branch.json')), false, 'use the project checkout, not a separate worker data directory'), assert.deepEqual(f.read(), [], 'no agent has launched'));
-});
 test('the worker system prompt is the office’s as rewritten, filled in for each worker, and none when it is empty', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);
@@ -400,21 +391,14 @@ test('the worker system prompt is the office’s as rewritten, filled in for eac
   const file = path.join(f.data, `system-${a.id}.md`);
   const first = await launchOf(a.id);
   void (assert.equal(first.args[first.args.indexOf('--append-system-prompt-file') + 1], file), assert.equal(readFileSync(file, 'utf8'), `You are ${a.name}, at a desk.\n`), await workers.kill(a.id));
-  void (assert.equal(existsSync(file), false, 'a worker going home takes its system prompt with it'), new Worktrees(f.root).saveBranch('release/next'));
-  const overridden = workers.spawn('desk-2', 'test', 'work on the floor branch', true);
-  assert.equal(typeof overridden, 'string');
-  const custom = workers.spawn('desk-2', 'test', 'read only');
-  if (typeof custom === 'string') return assert.fail(custom);
-  await launchOf(custom.id);
-  const customSystem = readFileSync(path.join(f.data, `system-${custom.id}.md`), 'utf8');
-  assert.equal(customSystem, `You are ${custom.name}, at a desk.\n`);
-  void (await workers.kill(custom.id), (system = ''));
+  assert.equal(existsSync(file), false, 'a worker going home takes its system prompt with it');
+  system = '';
   const b = workers.spawn('desk-3', 'test', 'look around');
   if (typeof b === 'string') return assert.fail(b);
   const second = await launchOf(b.id);
   void (assert.ok(!second.args.includes('--append-system-prompt-file'), 'an empty prompt adds nothing'), assert.equal(existsSync(path.join(f.data, `system-${b.id}.md`)), false));
 });
-test('a Git worker learns the floor branch from SessionStart context, read fresh at every session start', async (t) => {
+test('a Git worker learns where to base its work from SessionStart context at every session start', async (t) => {
   const f = fixture();
   isolateAgentEnvironment(f, t);
   const previousLog = process.env.FAKE_AGENT_LOG;
@@ -426,7 +410,6 @@ test('a Git worker learns the floor branch from SessionStart context, read fresh
   }));
   const workers = managed(f, f.root, f.data, f.droid, [], { url: 'http://127.0.0.1:1', token: '' }, events([]));
   t.after(() => workers.shutdown());
-  new Worktrees(f.root).saveBranch('release/next');
   const w = workers.spawn('desk-2', 'test', 'look around');
   if (typeof w === 'string') return assert.fail(w);
   const launch = (
@@ -435,15 +418,14 @@ test('a Git worker learns the floor branch from SessionStart context, read fresh
       (records) => records.some((r) => r.kind === 'droid' && r.env.workerId === w.id && r.args.includes('--settings')),
     )
   ).find((r) => r.kind === 'droid' && r.env.workerId === w.id && r.args.includes('--settings'))!;
-  assert.equal(existsSync(path.join(f.data, `system-${w.id}.md`)), false, 'the floor branch is not in the system prompt');
+  assert.equal(existsSync(path.join(f.data, `system-${w.id}.md`)), false, 'the branch policy is not in the system prompt');
   const start = (source: string, version = HOOK_VERSION) => workers.hookReply(w.id, launch.env.hookToken!, 'SessionStart', { session_id: 'droid-1', hook_event_name: 'SessionStart', source }, version);
   const context = (reply: string | undefined) => (JSON.parse(reply!) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } }).hookSpecificOutput;
   assert.deepEqual(context(start('startup')), {
     hookEventName: 'SessionStart',
-    additionalContext: 'Droid Office notice:\nBase new work on the floor branch "release/next" unless directed otherwise. Only if you switched the shared checkout, return it there when finished. Leave dirty or occupied checkouts alone.',
+    additionalContext: 'Droid Office notice:\nBase new work on the repository default branch unless directed otherwise. Only if you switched the shared checkout, return it there when finished. Leave dirty or occupied checkouts alone.',
   });
-  new Worktrees(f.root).saveBranch(null);
-  assert.match(context(start('compact')).additionalContext, /Base new work on the repository default branch/, 'a later session start reads the floor branch the owner picked since');
+  assert.match(context(start('compact')).additionalContext, /Base new work on the repository default branch/);
   assert.equal(start('resume', 0), '', 'a hook command that cannot carry replies gets none');
 });
 test("a plain folder's workers get no branch policy, no worktrees, and git that stops at the folder", async (t) => {
@@ -461,7 +443,7 @@ test("a plain folder's workers get no branch policy, no worktrees, and git that 
   const data = path.join(folder, '.droid-office');
   mkdirSync(data, { recursive: true });
   const workers = managed(f, folder, data, f.droid, [], { url: 'http://127.0.0.1:1', token: '' }, events([]), undefined, undefined, undefined, true);
-  void (t.after(() => workers.shutdown()), assert.equal(existsSync(path.join(data, 'floor-branch.json')), false, 'plain floors have no branch setting'));
+  t.after(() => workers.shutdown());
   void (assert.match(String(workers.spawn('desk-2', 'test', 'branch out', true)), /plain folder.*can't have worktrees/), assert.equal(workers.spawn('station-issues', 'test', 'triage'), 'Unknown desk'));
   assert.equal(workers.spawn('station-actions', 'test', 'heal'), 'Unknown desk');
   const w = workers.spawn('desk-2', 'test', 'tidy the notes');
@@ -745,7 +727,7 @@ for (const nested of [false, true])
     const saved = JSON.parse(readFileSync(path.join(data, 'workers.json'), 'utf8')).find((w: WorkerInfo) => w.id === twin.id);
     void (assert.equal(saved.setupPlan, undefined), assert.equal(saved.worktreeOwnership, undefined), assert.equal(saved.pendingFork.sessionId, 'source-home'));
     const system = readFileSync(path.join(data, `system-${twin.id}.md`), 'utf8');
-    void (assert.match(system, /share this floor’s folder/), assert.doesNotMatch(system, /private snapshot|floor-branch\.json/), assert.equal(await startedWith(f, workers, launch, 'twin-home'), 'Try another approach'));
+    void (assert.match(system, /share this floor’s folder/), assert.doesNotMatch(system, /private snapshot/), assert.equal(await startedWith(f, workers, launch, 'twin-home'), 'Try another approach'));
     void (assert.equal(source.sessionId, 'source-home'), assert.equal(twin.sessionId, 'twin-home'), assert.equal(readFileSync(path.join(folder, 'notes.txt'), 'utf8'), 'shared notes'), workers.shutdown(true));
     const after = createManager();
     assert.equal(after.resume(twin.id), undefined);

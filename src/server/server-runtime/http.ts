@@ -3,7 +3,7 @@ import type http from 'node:http';
 import type { Config } from '../config.js';
 import { serveDeepLinkBounce } from '../deep-links.js';
 import { DEEP_LINK_OPEN_PREFIX } from '../../shared/deep-links.js';
-import { COMPANION_OFF, type PairedDevice, type PairingState } from '../../shared/devices.js';
+import { COMPANION_OFF, COMPANION_PATH, type PairedDevice, type PairingState } from '../../shared/devices.js';
 import { CHAT_PICTURE_MAX, CHAT_PROFILE_PATH } from '../../shared/floor-chat.js';
 import { parseChatProfile, type ChatProfile } from '../chat-profile.js';
 import { isGuestRequest, isLocalRequest, lanAllowed, lanTokenOk, reboundLoopback } from '../lan.js';
@@ -15,22 +15,18 @@ import type { GitHubRelease } from '../github-releases.js';
 import type { HotReload } from '../hot-reload.js';
 import { officeStatus } from '../office-status.js';
 import { orchestratorNeedsOwner, ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
-import { readGpuStats } from '../gpu-stats.js';
-import { createDroidUsage } from '../droid-usage.js';
 import { VOICE_API, VOICE_LOCAL_MODELS, type VoiceAddProviderResponse, type VoiceApiError, type VoiceLocalModel, type VoiceProvidersResponse, type VoiceSettingsResponse, type VoiceTestPhraseResponse } from '../../shared/voice-settings.js';
 import { hireSessions } from '../hire-sessions.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { SEARCH_MAX } from '../../shared/search.js';
-import type { TrackpadHaptics } from '../haptics.js';
 import type { Floor } from '../floor.js';
+import type { ImageProxy } from '../image-proxy.js';
 import type { Orchestrator } from '../orchestrator.js';
 import type { WorkerManager } from '../workers.js';
 import type { RemoteMcp } from '../remote-mcp-http.js';
 import type { RemoteMcpState } from '../../shared/remote-mcp.js';
 import type { createDroidModelCatalogue } from '../droid-models.js';
 import type { createDroidCommandCatalogue } from '../droid-commands.js';
-import { resolveSoundCloudStation } from '../soundcloud.js';
-import type { ImageProxy } from '../decor.js';
 import { CARD_ROUTE } from '../whiteboard.js';
 import type { Client } from './client.js';
 import { isFloorHttpPath, type createFloorHttp } from './floor-http.js';
@@ -46,7 +42,7 @@ type HttpContext = {
   refuseHttp(res: http.ServerResponse, api: boolean, unpaired?: boolean): void;
   serveFile(res: http.ServerResponse, file: string, cache: boolean | 'revalidate', req?: http.IncomingMessage): void;
   publicFile(p: string): string | undefined;
-  serveIndex(res: http.ServerResponse, token: string | null, req: http.IncomingMessage, page: 'index.html' | 'dashboard.html'): void;
+  serveIndex(res: http.ServerResponse, req: http.IncomingMessage): void;
   cfg: Config;
   lanToken: string;
   devices: DevicesStore;
@@ -61,8 +57,6 @@ type HttpContext = {
   toastAll(text: string): void;
   hostUpdates: HostUpdates;
   androidRelease(): Promise<GitHubRelease>;
-  automationRequest(req: http.IncomingMessage, res: http.ServerResponse, own: boolean): Promise<void>;
-  trackpadHaptics: TrackpadHaptics;
   hotReload: HotReload;
   reloadScript: string;
   availableDroidModels: ReturnType<typeof createDroidModelCatalogue>['get'];
@@ -81,9 +75,8 @@ type HttpContext = {
     test(value: unknown, signal: AbortSignal): Promise<VoiceTestPhraseResponse | VoiceApiError>;
   };
 };
-const PUBLIC_NO_CACHE = new Set(['/favicon.svg', '/factory-glyph.svg', '/manifest.webmanifest', '/dashboard.webmanifest']);
+const PUBLIC_NO_CACHE = new Set(['/favicon.svg', '/factory-glyph.svg', '/dashboard.webmanifest']);
 export function createHttpHandler(ctx: HttpContext) {
-  const droidUsage = createDroidUsage();
   const {
     cfg,
     lanToken,
@@ -97,8 +90,6 @@ export function createHttpHandler(ctx: HttpContext) {
     toastAll,
     hostUpdates,
     androidRelease,
-    automationRequest,
-    trackpadHaptics,
     hotReload,
     reloadScript,
     availableDroidModels,
@@ -135,15 +126,16 @@ export function createHttpHandler(ctx: HttpContext) {
       } catch {
         return send(res, 400, { error: 'Bad request' });
       }
+      if (p === '/' || p === '/index.html') return void res.writeHead(302, { location: `${COMPANION_PATH}${url.search}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
       if (p.startsWith('/assets/')) return servePublic(res, req, p, true);
-      if (p.startsWith('/props/') || p.startsWith('/themes/') || p.startsWith('/fonts/') || p === '/terminal/ghostty-vt.wasm') return servePublic(res, req, p, 'revalidate');
+      if (p.startsWith('/themes/') || p.startsWith('/fonts/') || p === '/terminal/ghostty-vt.wasm') return servePublic(res, req, p, 'revalidate');
       if (PUBLIC_NO_CACHE.has(p) || p.startsWith('/icons/')) return servePublic(res, req, p, false);
       if (url.pathname.startsWith(CARD_ROUTE)) return await serveCard(req, res, url.pathname.slice(CARD_ROUTE.length));
       if (p === '/open' || p.startsWith(DEEP_LINK_OPEN_PREFIX)) return serveDeepLinkBounce(req, res, req.url ?? p, cfg.tls || !isLocalRequest(req) ? 'https' : 'http', deepLinkBase());
       if (p === '/dashboard' || p === '/dashboard/' || p === '/dashboard.html') {
         const file = publicFile('/dashboard.html');
         if (!file) return send(res, 503, { error: 'Companion bundle missing. Rebuild or update Droid Office.' });
-        return isLocalRequest(req) && !reboundLoopback(req) ? serveIndex(res, null, req, 'dashboard.html') : serveFile(res, file, false, req);
+        return isLocalRequest(req) && !reboundLoopback(req) ? serveIndex(res, req) : serveFile(res, file, false, req);
       }
       if (p === '/api/mobile/pair' && req.method === 'POST') {
         if (reboundLoopback(req) && !lanTokenOk(url.searchParams.get('t'), lanToken)) return send(res, 403, { error: 'Forbidden' });
@@ -167,7 +159,7 @@ export function createHttpHandler(ctx: HttpContext) {
       const gate = access(req, url);
       if (gate.rebound) return send(res, 403, { error: 'Forbidden' });
       if (!gate.ok) return refuseHttp(res, p.startsWith('/api/'), gate.unpaired);
-      if (!companion.on && (gate.device?.kind === 'browser' || (p === '/api/mobile/hello' && url.searchParams.get('client') === 'dashboard'))) return send(res, 403, { error: COMPANION_OFF, companionOff: true });
+      if (!companion.on && !ownPage(req) && (gate.device?.kind === 'browser' || (p === '/api/mobile/hello' && url.searchParams.get('client') === 'dashboard'))) return send(res, 403, { error: COMPANION_OFF, companionOff: true });
       if (req.headers.origin && !sameOrigin(req, cfg)) return send(res, 403, { error: 'Forbidden' });
       if (gate.device) devices.seen(gate.device.id);
       const ownRequest = () => sameOrigin(req, cfg) || (!!gate.device && !!gate.header);
@@ -190,7 +182,6 @@ export function createHttpHandler(ctx: HttpContext) {
           return send(res, 409, { error: (err as Error).message });
         }
       }
-      if (p === '/api/automation') return automationRequest(req, res, ownRequest());
       if (p === '/api/mobile/hello' && req.method === 'GET') return send(res, 200, { ok: true, office: officeCard(), ...(gate.device ? { deviceId: gate.device.id } : {}) });
       if (p === '/api/mobile/app-release' && req.method === 'GET')
         try {
@@ -321,26 +312,6 @@ export function createHttpHandler(ctx: HttpContext) {
         }
         return send(res, 'error' in result ? 400 : 200, result);
       }
-      if (p === '/api/droid-usage' && req.method === 'GET') {
-        try {
-          return send(res, 200, await droidUsage());
-        } catch {
-          return send(res, 503, { error: 'Droid usage unavailable' });
-        }
-      }
-      if (p === '/api/gpu' && req.method === 'GET') {
-        if (!ownPage(req)) return send(res, 200, { stats: null, reason: 'not on the office’s machine' });
-        const stats = await readGpuStats();
-        return send(res, 200, stats ? { stats } : { stats: null, reason: process.platform === 'darwin' ? 'ioreg failed' : 'macOS only' });
-      }
-      if (p === '/api/haptics') {
-        if (req.method !== 'POST') return send(res, 405, { error: 'POST' }, { allow: 'POST' });
-        if (!ownPage(req)) return send(res, 200, { ok: false, supported: false, reason: 'not on the office’s machine' });
-        const body = await readJsonObj(req, 1024);
-        if (!body) return send(res, 400, { error: 'Send JSON: {"pattern": "tick" | "charged" | "super"}' });
-        const result = trackpadHaptics.perform(body.pattern);
-        return result.ok ? send(res, 200, result) : send(res, result.supported ? 400 : 200, { ...result, ...(result.supported ? { error: 'Unknown pattern' } : {}) });
-      }
       if (p === '/api/hot-reload/client.js' && req.method === 'GET') return res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }), res.end(reloadScript);
       if (p === '/api/hot-reload') {
         if (req.method === 'GET') return send(res, 200, hotReload.state());
@@ -394,16 +365,11 @@ export function createHttpHandler(ctx: HttpContext) {
         const folder = url.searchParams.has('worker') ? (workerId === ORCHESTRATOR_ID ? orchestrator.cwd : workerId ? workersOf(workerId)?.agentFolder(workerId) : undefined) : floors.get(str(url.searchParams.get('floor'), 64))?.dir;
         return !folder ? send(res, 404, { error: url.searchParams.has('worker') ? 'No such worker' : 'No such floor' }) : send(res, 200, { commands: await droidCommands.get(folder) });
       }
-      if (p === '/api/jukebox/soundcloud' && req.method === 'GET') {
-        const r = await resolveSoundCloudStation(url.searchParams.get('url') ?? '');
-        return 'error' in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
-      }
       if (p === '/api/image' && req.method === 'GET') {
         const r = await images.get(url.searchParams.get('url') ?? '');
         return 'error' in r ? send(res, r.status, { error: r.error }) : sendSandboxed(res, r.type, r.body, 'private, max-age=3600');
       }
       if (isFloorHttpPath(p, req.method)) return await floorRequest(req, res, p, url, ownRequest, () => !gate.device && ownPage(req), true);
-      if (p === '/' || p === '/index.html') return serveIndex(res, url.searchParams.get('t'), req, 'index.html');
       const file = publicFile(p);
       if (file) return serveFile(res, file, false, req);
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');

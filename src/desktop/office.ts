@@ -14,19 +14,17 @@ export function forwardDesktopErrors(child: ChildProcess) {
     if (errorTarget === child) errorTarget = undefined;
   });
 }
-export function reportDesktopError(surface: 'mac' | 'mac-companion', kind: string, failure: string | { reason: string; exitCode: number }, cause?: unknown) {
+export function reportDesktopError(kind: string, { reason, exitCode }: { reason: string; exitCode: number }) {
   if (!errorTarget?.connected) return;
   try {
-    const reason = typeof failure === 'string' ? failure : `${failure.reason} (exit ${failure.exitCode})`;
-    const stack = cause instanceof Error ? cause.stack : undefined;
-    errorTarget.send({ t: 'desktop.error', surface, kind, reason, ...(stack ? { stack } : {}) }, () => {});
+    errorTarget.send({ t: 'desktop.error', surface: 'mac-companion', kind, reason: `${reason} (exit ${exitCode})` }, () => {});
   } catch {
-    // A closing IPC channel must not interrupt recovery or startup failure handling.
+    // A closing IPC channel must not interrupt recovery.
   }
 }
 export const probePort = (port: number, timeoutMs = 1500): Promise<PortState> =>
   new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: timeoutMs }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/dashboard', timeout: timeoutMs }, (res) => {
       let body = '';
       void (res.setEncoding('utf8'),
       res.on('data', (c: string) => {

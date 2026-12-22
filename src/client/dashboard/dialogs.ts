@@ -12,13 +12,12 @@ type DialogOptions = {
   action: WorkerAction;
   canDismiss(id: string, floor: string): boolean;
   goFloor(id: string): void;
-  openBesideHere(id: string): void;
   onCardOpened?(card: string): void;
 };
 export function warn(error: string | undefined) {
   if (error) toast(error, 'warn');
 }
-export function createDashboardDialogs({ connection, action, canDismiss, goFloor, openBesideHere, onCardOpened }: DialogOptions) {
+export function createDashboardDialogs({ connection, action, canDismiss, goFloor, onCardOpened }: DialogOptions) {
   const { net, live, status } = connection;
   let terminal: typeof import('../ui/terminal') | undefined;
   let whiteboard: typeof import('../ui/whiteboard') | undefined;
@@ -37,8 +36,7 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
     return whiteboard;
   }
   async function loadTerminal() {
-    if (!terminal) void ((terminal = await import('../ui/terminal')), terminal.onOpenTeammate((mate) => openBesideHere(mate)));
-    return terminal;
+    return (terminal ??= await import('../ui/terminal'));
   }
   async function toBoard(workerId: string, path: string, intended: string) {
     if (!connection.abilities.work || !connection.abilities.whiteboard) return;
@@ -53,7 +51,7 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
     const w = store.workers.get(id);
     if (!w || w.cloud || w.ssh) return;
     if (w.lost) return toast(`${w.name}'s worktree is missing, so there are no changes to show`, 'warn');
-    void ((changesUi ??= await import('../ui/changes')), changesUi.openChanges(net, id, undefined, undefined, { log: connection.abilities.tty }));
+    void ((changesUi ??= await import('../ui/changes')), changesUi.openChanges(net, id, connection.abilities.tty));
   }
   async function showFloorOrder() {
     if (!connection.abilities.floorAdmin) return;

@@ -13,7 +13,11 @@ export function workedMs(info: WorkerInfo, now = Date.now()): number | undefined
   const ms = (info.workedMs ?? 0) + (info.workingSince === undefined ? 0 : Math.max(0, now - info.workingSince));
   return ms > 0 ? ms : undefined;
 }
-export const lostMessage = (info: WorkerInfo): string => `${info.name}'s worktree ${workspaceOf(info)} was deleted outside droid-office — rebuild it or send ${info.name} home from its desk`;
+export function lostMessage(info: WorkerInfo): string {
+  const { name, worktree, lost, repos } = info;
+  const restore = worktree && lost?.branch !== 'gone' && !repos?.length ? `Put it back with \`git worktree add -f ${worktree.path} ${worktree.branch}\` and ${name} carries on, or send` : 'Send';
+  return `${name}'s worktree ${workspaceOf(info)} was deleted outside droid-office. ${restore} ${name} home.`;
+}
 export function clockWork(info: WorkerInfo, next: WorkerStatus, now = Date.now()) {
   if (next === 'working') {
     info.workingSince ??= now;

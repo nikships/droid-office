@@ -81,8 +81,8 @@ private final class PanelWebView: WKWebView {
         case "layout":
             guard ready, let height = body["height"].flatMap(Int.init), height >= 0 else { return }
             resize(to: CGSize(width: Self.bar.width, height: CGFloat(min(420, max(100, height)))))
-        case "thread": Task { NSWorkspace.shared.open(await office.url(for: .thread)) }
-        case "answer": Task { NSWorkspace.shared.open(await office.url(for: .answer)) }
+        case "thread": NSWorkspace.shared.open(office.url(for: .thread))
+        case "answer": NSWorkspace.shared.open(office.url(for: .answer))
         case "ended":
             guard let duration = body["duration"], duration.wholeMatch(of: #/[0-9]{1,6}:[0-5][0-9]/#) != nil else { return }
             end(duration: duration, error: body["error"].map { String($0.prefix(300)) })

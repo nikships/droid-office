@@ -21,7 +21,6 @@ type WorkerForkDependencies = {
   readonly pickSeat: (choose: (taken: (id: string) => boolean) => DeskDef | undefined) => DeskDef | undefined;
   readonly plain: boolean;
   readonly planSetup: (id: string, wt: { path: string; branch: string; base: string; from?: string | undefined; made?: string | undefined }, others: WorkerRepo[] | undefined, source?: WorkerInfo | undefined) => string | undefined;
-  readonly selectingBranch: () => boolean;
   readonly trees: Worktrees;
   readonly treesOf: (info: WorkerInfo, landed?: string | undefined, landedRepos?: Record<string, string | undefined> | undefined) => { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string | undefined }[];
   readonly workers: Map<string, Worker>;
@@ -29,7 +28,7 @@ type WorkerForkDependencies = {
 };
 export function createWorkerFork(ctx: WorkerForkDependencies) {
   async function fork(id: string, by: string, prompt?: string): Promise<WorkerInfo | string> {
-    if (ctx.closing() || ctx.selectingBranch()) return 'Wait for the office to finish restarting or switching branches';
+    if (ctx.closing()) return 'Wait for the office to finish restarting';
     const source = ctx.workers.get(id);
     if (!source) return 'No such worker';
     const modelError = ctx.modelGate(source.info.activeModel ?? source.info.model);

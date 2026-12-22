@@ -8,8 +8,7 @@ description: Open or update a concise pull request that leads with the problem. 
 Before filing, check whether a PR for this branch already exists. Review the
 diff locally against the base branch to make sure its contents match the goal.
 When `origin` is a fork, pass `--repo <owner>/<repo>` on every `gh` command.
-In Droid Office, use the floor branch from `.droid-office/floor-branch.json`
-when set, otherwise `origin/HEAD`.
+In Droid Office, the base is the repository's default branch, `origin/HEAD`.
 
 PR titles usually become commit messages, so follow the repository's title
 conventions. Look at recently merged PRs and Git history for examples. Prefer a

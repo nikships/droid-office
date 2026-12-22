@@ -1,5 +1,4 @@
 import type { WorkerInfo } from '../../shared/protocol';
-import { ROOF } from '../../shared/rooftop';
 import { createMissionRoster } from '../dashboard-mission';
 import { createWorkerRoster } from '../dashboard-roster';
 import { sideStep, workspaceKeyHints } from '../dashboard-shortcuts';
@@ -118,7 +117,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
     const { ws } = workspace;
     const { abilities } = connection;
     const here = store.currentFloor();
-    void ((sideTitle.textContent = store.floor === ROOF ? 'Rooftop' : (here?.name ?? 'No floor')), (sideTitle.title = sideTitle.textContent));
+    void ((sideTitle.textContent = here?.name ?? 'No floor'), (sideTitle.title = sideTitle.textContent));
     const where = here ? [here.repo ?? 'Not a git repository', here.branch].filter(Boolean).join(' · ') : store.floors.length ? 'Choose a floor above.' : 'No floors yet. Add a floor above.';
     const subText = here?.repo && here.branch ? here.branch : where;
     const nextSubKey = `${where}\0${subText}`;

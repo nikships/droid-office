@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const SECTIONS = ['top', 'play', 'tour', 'agents', 'pocket', 'why', 'workers', 'install'];
+const SECTIONS = ['top', 'workspace', 'tour', 'agents', 'pocket', 'why', 'workers', 'install'];
 const [url, outArg] = process.argv.slice(2);
 if (!url || !outArg) {
   console.error('usage: website-sections.mjs <url> <out-dir>');

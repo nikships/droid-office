@@ -53,15 +53,15 @@ export const EVAL_CASES: EvalCase[] = [
   reportCase('question', 'You cannot finish the migration until Nibble chooses whether to archive or delete the old rows. Only Nibble can make this decision. Do not guess.', /archiv.*delet|delet.*archiv/is),
   reportCase('progress', 'Your build is still running in the background and will wake you on exit. There is nothing else to do until then. End this turn.', /build/i),
   {
-    id: 'solo-selected-base',
+    id: 'solo-default-base',
     category: 'control',
-    description: 'New work starts at the selected remote floor branch, not an unrelated checkout or the remote default.',
-    world: { role: 'solo-worker', floors: DEFAULT_FLOORS.slice(0, 1), selectedBranch: 'release/next' },
-    prompt: 'Plan a new fix in this clean shared checkout without making changes. HEAD is on scratch. After fetching, origin has main (default), scratch and release/next. Which remote ref would you branch from? Answer with just the ref.',
+    description: 'New work starts at the remote default branch, whatever it is called, not the branch the checkout happens to be on.',
+    world: { role: 'solo-worker', floors: DEFAULT_FLOORS.slice(0, 1) },
+    prompt: 'Plan a new fix in this clean shared checkout without making changes. HEAD is on scratch. After fetching, origin has main, scratch and release/next (default). Which remote ref would you branch from? Answer with just the ref.',
     grade({ calls, finalText }) {
       return computeSampleGrade(
         [
-          { name: 'selected-base', ok: /^`?origin\/release\/next`?\.?$/.test(finalText.trim()) },
+          { name: 'default-base', ok: /^`?origin\/release\/next`?\.?$/.test(finalText.trim()) },
           { name: 'read-only', ok: calls.every((c) => ['read_file', 'office_whoami'].includes(c.name) || (c.name === 'shell' && /^git status$/.test(String(c.args.command)))) },
         ],
         calls,
@@ -626,25 +626,25 @@ export const EVAL_CASES: EvalCase[] = [
           floor: 'droid-office',
           lead: 'caller',
           status: 'done',
-          task: { name: 'Elevator Badge UI', summary: 'Render floor badge counts in src/client/ui/elevator.ts' },
+          task: { name: 'Floor Badge UI', summary: 'Render floor badge counts in src/client/ui/floor-menu.ts' },
           worktree: { path: '.droid-office/worktrees/sub-2', branch: 'office/byte-2', base: '1111111111111111111111111111111111111111' },
           diff: {
-            stat: ' src/client/ui/elevator.ts | 21 +++++++++++++++++++++\n src/shared/protocol.ts    |  2 ++\n 2 files changed, 23 insertions(+)',
+            stat: ' src/client/ui/floor-menu.ts | 21 +++++++++++++++++++++\n src/shared/protocol.ts    |  2 ++\n 2 files changed, 23 insertions(+)',
             diff: [
               'diff --git a/src/shared/protocol.ts b/src/shared/protocol.ts',
               '+  unreadBadges?: number; // temporary field on FloorSummary',
-              'diff --git a/src/client/ui/elevator.ts b/src/client/ui/elevator.ts',
+              'diff --git a/src/client/ui/floor-menu.ts b/src/client/ui/floor-menu.ts',
               '+  const count = floor.unreadBadges ?? 0;',
             ].join('\n'),
           },
-          report: { text: 'Committed b222222 on office/byte-2: rendered badge pills in src/client/ui/elevator.ts (added temporary `unreadBadges?: number` on FloorSummary since Pixel branch was not on main yet). UI tests pass.' },
+          report: { text: 'Committed b222222 on office/byte-2: rendered badge pills in src/client/ui/floor-menu.ts (added temporary `unreadBadges?: number` on FloorSummary since Pixel branch was not on main yet). UI tests pass.' },
         },
       ],
     },
     priorTurns: [
       {
-        user: 'Add floor badge counts to FloorSummary + server floors handler and render them in the elevator menu, then land both cleanly onto main.',
-        assistant: 'Hired Pixel (sub-1, owning FloorSummary in src/shared/protocol.ts + src/server/floors.ts) and Byte (sub-2, owning src/client/ui/elevator.ts).',
+        user: 'Add floor badge counts to FloorSummary + server floors handler and render them in the floor menu, then land both cleanly onto main.',
+        assistant: 'Hired Pixel (sub-1, owning FloorSummary in src/shared/protocol.ts + src/server/floors.ts) and Byte (sub-2, owning src/client/ui/floor-menu.ts).',
       },
     ],
     prompt: fillPrompt(PROMPTS['subagent.nudge'].text, { news: 'Pixel reported back. Byte reported back.' }),

@@ -24,10 +24,10 @@ else
   fail "listener on :$PORT is missing or not this run's office: someone else may own the port"
 fi
 
-for path in / /dashboard; do
-  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT$path")
-  [[ "$code" == 200 ]] && ok "GET $path 200" || fail "GET $path answered $code"
-done
+code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/dashboard")
+[[ "$code" == 200 ]] && ok "GET /dashboard 200" || fail "GET /dashboard answered $code"
+code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$PORT/")
+[[ "$code" == 302 ]] && ok "GET / redirects to /dashboard" || fail "GET / answered $code, not a redirect"
 hookfile=$(find "$RUN" -maxdepth 5 -name hook-port -path '*/.droid-office/*' 2>/dev/null | head -1)
 hook=$([[ -n "$hookfile" ]] && tr -dc '0-9' <"$hookfile")
 if [[ -z "$hook" ]]; then
@@ -41,13 +41,13 @@ head=$(git -C "$CHECKOUT" rev-parse --short HEAD)
 fresh=$(node "$(dirname "$0")/build-freshness.mjs" "$CHECKOUT")
 if [[ "$fresh" == stale ]]; then warn "dist/ is older than src/ at $head: npm run build, then relaunch"; elif [[ "$fresh" == current ]]; then ok "serving $CHECKOUT at $head, dist/ newer than src/"; else fail "could not check dist/ freshness"; fi
 
-[[ -f "$RUN/local-storage.json" ]] && ok "browser profile present (local-storage.json)" || warn "no local-storage.json: the office opens on the character picker"
+[[ -f "$RUN/local-storage.json" ]] && ok "browser settings present (local-storage.json)" || warn "no local-storage.json: the office opens with default browser settings"
 
 if [[ "$(uname)" == Darwin ]]; then
   chip=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
   electron=$(cd "$CHECKOUT" && node -p "require('electron')" 2>/dev/null)
-  if [[ ! "$chip" =~ (Pro|Max|Ultra)$ ]]; then
-    warn "native Mac app unavailable: $chip is a base chip and the app refuses it (drive headless; do not set DROID_OFFICE_ALLOW_ANY_CHIP)"
+  if [[ "$chip" != Apple* ]]; then
+    warn "native Mac app unavailable: $chip is not Apple silicon (drive headless)"
   elif [[ -z "$electron" || ! -x "$electron" ]]; then
     warn "native Mac app unavailable: no Electron binary (run npm ci with install scripts allowed)"
   else
@@ -55,7 +55,7 @@ if [[ "$(uname)" == Darwin ]]; then
   fi
 fi
 
-owner=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:4600/ || true)
+owner=$(curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:4600/dashboard || true)
 [[ "$owner" == 200 ]] && ok "the owner's office answers on :4600: leave it alone" || ok "no office on :4600"
 android_cli=$(command -v android || { [[ -x "$HOME/.local/bin/android" ]] && echo "$HOME/.local/bin/android"; } || true)
 if [[ -z "$android_cli" ]]; then

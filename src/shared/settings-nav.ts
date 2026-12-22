@@ -1,16 +1,13 @@
-export type SettingsPane = 'you' | 'sound' | 'graphics' | 'appearance' | 'thread' | 'terminal' | 'workers' | 'models' | 'subagents' | 'orchestrator' | 'connections' | 'voice' | 'office' | 'phone' | 'sharing';
+export type SettingsPane = 'appearance' | 'thread' | 'terminal' | 'workers' | 'models' | 'subagents' | 'orchestrator' | 'connections' | 'voice' | 'office' | 'phone' | 'sharing';
 export type SettingsSection = 'Personal' | 'Workers' | 'Office';
 export type PaneDef = { id: SettingsPane; icon: string; label: string; section: SettingsSection; scope: string; blurb: string };
 export const SETTINGS_PANES: PaneDef[] = [
-  { id: 'you', icon: '🧍', label: 'You', section: 'Personal', scope: '3D Office', blurb: 'Your character, what you hold and the mouse.' },
-  { id: 'sound', icon: '🔊', label: 'Sound & alerts', section: 'Personal', scope: '3D Office', blurb: 'How loud the office is for you, and how it tells you a worker needs you.' },
-  { id: 'graphics', icon: '🖥️', label: 'Display', section: 'Personal', scope: '3D Office', blurb: 'How this screen draws the office.' },
-  { id: 'appearance', icon: '🎨', label: 'Appearance', section: 'Personal', scope: 'Companion', blurb: 'The companion’s theme, wallpaper, glass and motion. Kept in this browser.' },
+  { id: 'appearance', icon: '🎨', label: 'Appearance', section: 'Personal', scope: 'This browser', blurb: 'Theme, wallpaper, glass and motion.' },
   { id: 'thread', icon: '💬', label: 'Thread', section: 'Personal', scope: 'Just you', blurb: 'How worker conversations read: text, spacing, and how much of their tools and thinking shows. Kept in this browser.' },
   { id: 'terminal', icon: '⌨️', label: 'Terminal', section: 'Personal', scope: 'Browser & office', blurb: 'How terminals look and scroll in this browser, and how new shells mark prompts across the office.' },
   { id: 'workers', icon: '🤖', label: 'Workers', section: 'Workers', scope: 'Everyone', blurb: 'Where new workers start, how many run, when they leave and what the office tells them.' },
   { id: 'models', icon: '🧠', label: 'Models', section: 'Workers', scope: 'Browser & office', blurb: 'The model a worker starts on, and which models the pickers offer.' },
-  { id: 'subagents', icon: '🧭', label: 'Subagents & visits', section: 'Workers', scope: 'Everyone', blurb: 'Workers that hire workers at the desks near them, and workers visiting each other’s desks.' },
+  { id: 'subagents', icon: '🧭', label: 'Subagents & visits', section: 'Workers', scope: 'Everyone', blurb: 'Workers that hire workers of their own, and workers that visit each other to talk.' },
   { id: 'orchestrator', icon: '◈', label: 'Orchestrator', section: 'Workers', scope: 'Office-wide', blurb: 'The building’s own agent in Mission Control: whether it runs, the model it runs on, its conversation and its brief.' },
   {
     id: 'connections',
@@ -34,31 +31,18 @@ export const SETTINGS_PANES: PaneDef[] = [
     label: 'Office & floors',
     section: 'Office',
     scope: 'Office & current floor',
-    blurb: 'Worktree setup for this floor, workspace folder, weather, app updates, local telemetry and source hot reload.',
+    blurb: 'Worktree setup for this floor, workspace folder, app updates, local telemetry and source hot reload.',
   },
   { id: 'phone', icon: '📱', label: 'Phone & web', section: 'Office', scope: 'Your devices', blurb: 'Droid Office for Android, the web companion, and bots on your Tailscale devices.' },
   { id: 'sharing', icon: '🔗', label: 'Sharing & chat', section: 'Office', scope: 'Office-wide', blurb: 'Share links for guests and how you appear in floor chat.' },
 ];
-const SETTINGS_PANE_ALIASES: Record<string, SettingsPane> = { calls: 'voice', factory: 'connections', subscriptions: 'connections', building: 'office', notify: 'sound' };
+const SETTINGS_PANE_ALIASES: Record<string, SettingsPane> = { calls: 'voice', factory: 'connections', subscriptions: 'connections', building: 'office' };
 export const resolveSettingsPane = (want: string | undefined): SettingsPane | undefined =>
   !want ? undefined : (SETTINGS_PANES.find((p) => p.id === want)?.id ?? (Object.hasOwn(SETTINGS_PANE_ALIASES, want) ? SETTINGS_PANE_ALIASES[want] : undefined));
 /** The pane a `#settings=<pane or alias>` link opens. */
 export const settingsPaneFromHash = (hash: string): SettingsPane | undefined => resolveSettingsPane(/^#settings=([\w-]+)$/.exec(hash)?.[1]);
 export type CardDef = { pane: SettingsPane; title: string; keywords: string };
 export const SETTINGS_CARDS = [
-  { pane: 'you', title: 'Your character', keywords: 'avatar appearance look name character profile' },
-  { pane: 'you', title: 'What 7 puts in your hand', keywords: 'wand magnum gun weapon sidearm 7 hand skin finish space gray grey carbon tidal royal sakura reload' },
-  { pane: 'you', title: 'Look sensitivity', keywords: 'mouse sensitivity speed look turn view' },
-  { pane: 'you', title: 'Raw mouse input', keywords: 'mouse raw pointer acceleration look turn' },
-  { pane: 'sound', title: 'Office sounds', keywords: 'volume mute typing thunder audio sound' },
-  { pane: 'sound', title: 'Jukebox', keywords: 'music volume mute songs' },
-  { pane: 'sound', title: 'Alert sounds', keywords: 'volume mute tone alert needs input finished tests fail' },
-  { pane: 'sound', title: 'Desktop notifications', keywords: 'browser notifications permission alert desktop' },
-  { pane: 'graphics', title: 'Render scale', keywords: 'metalfx upscale resolution native 67 75 85 quality display' },
-  { pane: 'graphics', title: 'HDR', keywords: 'hdr edr highlights brightness display' },
-  { pane: 'graphics', title: 'Frame rate limit', keywords: 'fps frame rate limit 40 60 120 performance graphics' },
-  { pane: 'graphics', title: 'Performance overlay', keywords: 'fps gpu frame pacing stats overlay diagnostics performance' },
-  { pane: 'graphics', title: 'Overhead lights', keywords: 'lights brightness ceiling lamps lighting dark' },
   { pane: 'appearance', title: 'Theme', keywords: 'theme themes color colour palette look skin dark artwork og carbon nightly appearance' },
   { pane: 'appearance', title: 'Wallpaper', keywords: 'wallpaper background picture image photo upload custom link url dim blur appearance' },
   { pane: 'appearance', title: 'Glass', keywords: 'glass transparency translucent crystal clear tinted frosted smoked solid opacity blur panels appearance' },
@@ -81,8 +65,8 @@ export const SETTINGS_CARDS = [
   { pane: 'terminal', title: 'Scroll speed', keywords: 'terminal tty scroll speed sensitivity wheel trackpad slow fast' },
   { pane: 'terminal', title: 'Option key', keywords: 'terminal tty option alt key meta mac special characters keyboard layout' },
   { pane: 'terminal', title: 'Restore Terminal defaults', keywords: 'terminal tty reset restore defaults text size line spacing cursor scrolling option' },
-  { pane: 'terminal', title: 'Shell prompt integration', keywords: 'terminal boss shell worker zsh prompt command marks navigation status osc 133' },
-  { pane: 'workers', title: 'Where fresh workers start', keywords: 'fresh workers branch main floor branch checkout start' },
+  { pane: 'terminal', title: 'Shell prompt integration', keywords: 'terminal shell worker zsh prompt command marks navigation status osc 133' },
+  { pane: 'workers', title: 'Where fresh workers start', keywords: 'fresh workers branch main default branch checkout start' },
   { pane: 'workers', title: 'Worker limit', keywords: 'limit most workers at once max ceiling hire' },
   { pane: 'workers', title: 'Workers whose pull request merged', keywords: 'merged pull request go home leave stay worker cleanup' },
   { pane: 'workers', title: 'Auto-continue on usage limits', keywords: 'auto continue auto-continue reprompt usage limit limits factory reset standard droid core extra usage' },
@@ -114,7 +98,7 @@ export const SETTINGS_CARDS = [
   { pane: 'orchestrator', title: 'Restart', keywords: 'orchestrator restart new conversation reset forget start over fresh session clear context' },
   { pane: 'orchestrator', title: 'Orchestrator brief', keywords: 'orchestrator brief prompt instructions edit mission control' },
   { pane: 'connections', title: 'Droid', keywords: 'droid version update sign in install agent account factory' },
-  { pane: 'connections', title: 'Factory API key', keywords: 'factory api key connect cloud computers sessions credits ci autowiki' },
+  { pane: 'connections', title: 'Factory API key', keywords: 'factory api key connect cloud computers cloud workers limits ci' },
   { pane: 'connections', title: 'DroidProxy', keywords: 'droidproxy subscriptions claude chatgpt plan menu bar install start' },
   { pane: 'connections', title: 'Accounts', keywords: 'subscription accounts claude chatgpt plans usage connect remove' },
   { pane: 'connections', title: 'Models in Droid', keywords: 'subscription models droidproxy droid list update' },
@@ -125,8 +109,7 @@ export const SETTINGS_CARDS = [
   { pane: 'voice', title: 'Voice profile', keywords: 'voice call narration preset personality custom shinobu logic inosuke plain' },
   { pane: 'voice', title: 'Providers', keywords: 'voice audio tts fish add setup test phrase local model download kokoro drama' },
   { pane: 'voice', title: 'Rewrite model', keywords: 'voice call narration rewrite muse ember openrouter glm model key' },
-  { pane: 'office', title: 'Workspace folder', keywords: 'workspace folder projects elevator floors git look for' },
-  { pane: 'office', title: 'Outside', keywords: 'outside sky weather clock time city' },
+  { pane: 'office', title: 'Workspace folder', keywords: 'workspace folder projects floors git look for' },
   { pane: 'office', title: 'Host desktop app', keywords: 'host desktop mac app update version install restart' },
   { pane: 'office', title: 'Local telemetry', keywords: 'usage diagnostics clicks errors performance logs recording mcp' },
   { pane: 'office', title: 'Source hot reload', keywords: 'source hot reload development build reload local vite developer' },

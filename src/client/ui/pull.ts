@@ -131,7 +131,7 @@ export function openPull(first: GhPull, net: Net, actions: BoardActions) {
     if (!fresh) return;
     void ((it = detail ? { ...fresh, state: fresh.state === 'OPEN' ? detail.state : fresh.state } : fresh), renderFrame());
   });
-  const modal: Modal = openModal(el, { doing: `reading ${words().pr} ${words().ref(it.number)}`, onClose: () => void (unsub(), comment.dispose()) });
+  const modal: Modal = openModal(el, { onClose: () => void (unsub(), comment.dispose()) });
   void (close.addEventListener('click', () => modal.close()), renderFrame(), filesPane.setup(), loadAll(), setTimeout(() => el.focus({ preventScroll: true }), 30));
 }
 export function openIssue(first: GhIssue, net: Net, actions: BoardActions) {
@@ -148,8 +148,6 @@ export function openIssue(first: GhIssue, net: Net, actions: BoardActions) {
     void (detail.comments.push(c), render());
   });
   const closeIssue = h('button.btn.danger', { type: 'button', title: `Close this issue on ${words().site}`, onclick: () => openClose('issue', it, net, load) }, 'Close issue…');
-  const carry = actions.pickUp;
-  const pickUp = carry ? h('button.btn', { type: 'button', title: 'Carry its card to an empty desk or a worker, and press E there', onclick: () => carry(it) }, 'Pick it up') : null;
   const info = h('div.gh-side-info');
   conv.append(h('div.gh-detail', {}, h('div.gh-col', {}, thread, comment.el), h('aside.gh-side', {}, info)));
   const title = h('h3.gh-title', { title: it.title }, it.title);
@@ -168,7 +166,6 @@ export function openIssue(first: GhIssue, net: Net, actions: BoardActions) {
         {},
         ...actionGroups(
           [h('button.btn', { type: 'button', title: 'Send a worker your own prompt about this issue', onclick: () => actions.ask(issueContext(it), `Ask about issue #${it.number}`) }, 'Ask a worker…')],
-          [pickUp],
           [closeIssue, h('button.btn.primary', { type: 'button', onclick: () => actions.assign(issuePrompt(it), `Hand issue #${it.number} to a worker`, it.number) }, 'Hand to a worker')],
         ),
       ),
@@ -193,7 +190,7 @@ export function openIssue(first: GhIssue, net: Net, actions: BoardActions) {
         ),
       ),
     );
-    void ((pill.className = `pill ${isOpen ? 'done' : 'offline'}`), (pill.textContent = isOpen ? 'open' : 'closed'), closeIssue.classList.toggle('hidden', !isOpen), pickUp?.classList.toggle('hidden', !isOpen));
+    void ((pill.className = `pill ${isOpen ? 'done' : 'offline'}`), (pill.textContent = isOpen ? 'open' : 'closed'), closeIssue.classList.toggle('hidden', !isOpen));
   };
   const render = () => {
     thread.replaceChildren(commentCard({ id: 'body', author: it.author, body: detail?.body ?? it.body, createdAt: it.createdAt, url: it.url }, itemUrl, 'opened this'));
@@ -221,6 +218,6 @@ export function openIssue(first: GhIssue, net: Net, actions: BoardActions) {
       void ((it = detail ? { ...fresh, state: fresh.state === 'OPEN' ? detail.state : fresh.state } : fresh), renderFrame());
     }),
   ];
-  const modal = openModal(el, { doing: `reading issue #${it.number}`, onClose: () => void (comment.dispose(), unsubs.forEach((u) => u())) });
+  const modal = openModal(el, { onClose: () => void (comment.dispose(), unsubs.forEach((u) => u())) });
   void (close.addEventListener('click', () => modal.close()), renderFrame(), load());
 }

@@ -91,7 +91,7 @@ class WhiteboardTest {
         assertEquals("Atlas · 1m ago · Link broken", WhiteboardView.meta(c1, onWall = false, now = 60_900))
         assertEquals("You", WhiteboardView.author(WbAuthor()))
         assertEquals("A worker", WhiteboardView.author(WbAuthor(kind = "agent", id = "w1")))
-        assertTrue(WhiteboardView.meta(b.card("c2")!!, onWall = true, now = 100).endsWith("On the wall"))
+        assertTrue(WhiteboardView.meta(b.card("c2")!!, onWall = true, now = 100).endsWith("Shown on the board"))
         assertEquals(listOf("t2", "t1"), WhiteboardView.threads(c1).map { it.id })
         assertEquals("#ff9fc6", WhiteboardView.stickyColor("pink"))
         assertEquals("#ffd866", WhiteboardView.stickyColor("plaid"))

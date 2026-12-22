@@ -145,7 +145,7 @@ test('invalid saved ports fall back safely and stopping during discovery cannot 
 });
 test('Serve preserves pairing and WebSockets but can never access local owner routes, even with the start token', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'tailnet-office-'));
-  const cfg = loadConfig(['--home', home, '--projects', home, '--trust-proxy', '--weather', 'clear']);
+  const cfg = loadConfig(['--home', home, '--projects', home, '--trust-proxy']);
   cfg.port = 0;
   const office = await startServer(cfg);
   const local = `http://127.0.0.1:${(office.server.address() as AddressInfo).port}`;

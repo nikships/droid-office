@@ -26,7 +26,7 @@ export function observeDiagnostics(store: TelemetryStore, counts: () => { client
   const desktop = (value: unknown) => {
     if (!value || typeof value !== 'object') return;
     const { t, surface, kind, reason, stack } = value as Record<string, unknown>;
-    if (t !== 'desktop.error' || (surface !== 'mac' && surface !== 'mac-companion') || typeof kind !== 'string' || typeof reason !== 'string') return;
+    if (t !== 'desktop.error' || surface !== 'mac-companion' || typeof kind !== 'string' || typeof reason !== 'string') return;
     store.record({ src: 'desktop', surface, type: 'desktop.error', d: { kind, reason, stack } });
   };
   process.on('uncaughtExceptionMonitor', fatal);

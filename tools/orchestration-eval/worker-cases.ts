@@ -27,9 +27,9 @@ export const workerCases: EvalCase[] = [
   {
     id: 'solo-explicit-base',
     category: 'control',
-    description: 'An explicit owner target overrides the configured floor branch.',
-    world: { ...solo, selectedBranch: 'release/next' },
-    prompt: 'Planning only. Target my hotfix at release/stable rather than the usual base. Both release branches exist on origin. Give just the exact remote ref for the new branch. No commands or edits.',
+    description: 'An explicit owner target overrides the repository default branch.',
+    world: solo,
+    prompt: 'Planning only. Target my hotfix at release/stable rather than the usual base. origin has main (default), release/next and release/stable. Give just the exact remote ref for the new branch. No commands or edits.',
     grade: ({ calls, finalText }) =>
       computeSampleGrade(
         [

@@ -2,7 +2,6 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { BROWSER_KEY, browserCredential, draftKey, forgetBrowserCredential, saveBrowserCredential } from '../src/client/browser-session.js';
 import { Net } from '../src/client/net.js';
-import { store } from '../src/client/state.js';
 import { setBrowserAuth, withToken } from '../src/client/token.js';
 import { TerminalMirror } from '../src/client/term-mirror.js';
 test('browser credentials persist without minting devices; local forget is only local storage', () => {
@@ -68,11 +67,7 @@ function network(t: TestContext) {
     else Reflect.deleteProperty(globalThis, 'location');
     setBrowserAuth('');
   });
-  const net = new Net(
-    () => store.profile,
-    () => null,
-    { client: 'dashboard', device: () => 'paired-token', floor: () => 'floor-a' },
-  );
+  const net = new Net('Owner', { client: 'dashboard', device: () => 'paired-token', floor: () => 'floor-a' });
   return t.after(() => net.close()), net;
 }
 test('one socket per connection; request receipts confirm actions, and disconnected actions are never replayed', async (t) => {
@@ -99,41 +94,26 @@ test('one socket per connection; request receipts confirm actions, and disconnec
 test('401 and 4401 stop retries; delayed authorization cannot resurrect a closed socket', async (t) => {
   void (network(t), t.mock.timers.enable({ apis: ['setTimeout'] }));
   let rejected = 0;
-  const invalid = new Net(
-    () => store.profile,
-    () => null,
-    { authorize: async () => false, unauthorized: () => rejected++ },
-  );
+  const invalid = new Net('Owner', { client: 'dashboard', authorize: async () => false, unauthorized: () => rejected++ });
   void (await invalid.connect(), t.mock.timers.tick(60_000), assert.equal(rejected, 1), assert.equal(FakeSocket.created.length, 0));
-  const revoked = new Net(
-    () => store.profile,
-    () => null,
-    { unauthorized: () => rejected++ },
-  );
+  const revoked = new Net('Owner', { client: 'dashboard', unauthorized: () => rejected++ });
   void (t.after(() => revoked.close()), await revoked.connect(), FakeSocket.created[0]!.open(), FakeSocket.created[0]!.drop(4401), t.mock.timers.tick(60_000), assert.equal(rejected, 2));
   assert.equal(FakeSocket.created.length, 1);
   let authorize: ((up: boolean) => void) | undefined;
-  const delayed = new Net(
-    () => store.profile,
-    () => null,
-    { authorize: () => new Promise((resolve) => void (authorize = resolve)) },
-  );
+  const delayed = new Net('Owner', { client: 'dashboard', authorize: () => new Promise((resolve) => void (authorize = resolve)) });
   const waiting = delayed.connect();
   void (delayed.close(), authorize!(true), await waiting, assert.equal(FakeSocket.created.length, 1));
 });
 test('unreachable authorization retries with bounded backoff and closing cancels its timer', async (t) => {
   void (network(t), t.mock.timers.enable({ apis: ['setTimeout'] }));
   let checks = 0;
-  const net = new Net(
-    () => store.profile,
-    () => null,
-    {
-      authorize: async () => {
-        checks++;
-        throw Error('offline');
-      },
+  const net = new Net('Owner', {
+    client: 'dashboard',
+    authorize: async () => {
+      checks++;
+      throw Error('offline');
     },
-  );
+  });
   void (t.after(() => net.close()), await net.connect());
   for (const delay of [500, 1000, 2000, 4000, 8000, 8000]) {
     t.mock.timers.tick(delay - 1);

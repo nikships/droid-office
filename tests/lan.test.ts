@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AddressInfo } from 'node:net';
-import type { IncomingMessage } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { WebSocket } from 'ws';
@@ -51,7 +51,7 @@ test('a marked proxy never inherits loopback trust, and forwarded headers cannot
 });
 async function startOffice(t: { after(fn: () => unknown): unknown }, ...argv: string[]) {
   const home = mkdtempSync(path.join(tmpdir(), 'droid-office-lan-'));
-  const cfg = loadConfig(['--home', home, '--projects', home, '--weather', 'clear', ...argv]);
+  const cfg = loadConfig(['--home', home, '--projects', home, ...argv]);
   cfg.port = 0;
   const office = await startServer(cfg);
   return (
@@ -66,7 +66,7 @@ test('loopback connects with no token: pages, APIs and sockets', { timeout: 60_0
   const { office, home } = await startOffice(t, '--host', '127.0.0.1');
   const base = `http://127.0.0.1:${(office.server.address() as AddressInfo).port}`;
   void (assert.match(office.lanToken, /^[A-Za-z0-9_-]{32,}$/), assert.ok(!readFileSync(path.join(home, '.droid-office', 'config.json'), 'utf8').includes(office.lanToken), 'the token is never written to disk'));
-  void (assert.equal((await fetch(`${base}/`)).status, 200), assert.equal((await fetch(`${base}/api/health`)).status, 200), assert.equal((await fetch(`${base}/api/search?q=zzz-nothing-here`)).status, 200));
+  void (assert.equal((await fetch(`${base}/dashboard`)).status, 200), assert.equal((await fetch(`${base}/api/health`)).status, 200));
   assert.equal((await fetch(`${base}/favicon.svg`)).status, 200);
   const ws = new WebSocket(`${base.replace('http:', 'ws:')}/ws?name=Loopback`, { headers: { origin: base } });
   t.after(() => ws.terminate());
@@ -82,8 +82,8 @@ test('only Tailscale HTTPS reaches remote APIs, and missing or wrong tokens are 
   const base = remote.base;
   const fetch = remote.fetch;
   const token = office.lanToken;
-  void (assert.equal((await fetch(`${base}/`)).status, 401), assert.equal((await fetch(`${base}/?t=wrong`)).status, 401), assert.equal((await fetch(`${base}/api/health`)).status, 401));
-  void (assert.equal((await fetch(`${base}/?t=${token}`)).status, 200), assert.equal((await fetch(`${base}/api/health?t=${token}`)).status, 200), assert.equal((await fetch(`${base}/favicon.svg`)).status, 200));
+  void (assert.equal((await fetch(`${base}/api/health`)).status, 401), assert.equal((await fetch(`${base}/api/health?t=wrong`)).status, 401));
+  void (assert.equal((await fetch(`${base}/api/health?t=${token}`)).status, 200), assert.equal((await fetch(`${base}/favicon.svg`)).status, 200));
   const refused = new WebSocket(`${base.replace('http:', 'ws:')}/ws?name=Stranger`, { headers: { host: remote.host, origin: remote.origin } });
   t.after(() => refused.terminate());
   const [err] = await Promise.race([once(refused, 'error'), once(refused, 'open').then(() => assert.fail('a socket without the token opened'))]);
@@ -92,4 +92,16 @@ test('only Tailscale HTTPS reaches remote APIs, and missing or wrong tokens are 
   t.after(() => ws.terminate());
   const [raw] = await once(ws, 'message');
   assert.equal(JSON.parse(String(raw)).t, 'welcome');
+});
+test('a web picture reaches the phones through the office, and other links are refused', { timeout: 60_000 }, async (t) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64');
+  const site = createServer((req, res) => void res.writeHead(200, { 'content-type': req.url === '/pic.png' ? 'image/png' : 'text/html' }).end(req.url === '/pic.png' ? png : '<p>page</p>'));
+  void (site.listen(0, '127.0.0.1'), await once(site, 'listening'), t.after(() => void (site.closeAllConnections(), site.close())));
+  const from = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+  const { office } = await startOffice(t, '--host', '127.0.0.1');
+  const get = (url: string) => fetch(`http://127.0.0.1:${(office.server.address() as AddressInfo).port}/api/image?url=${encodeURIComponent(url)}`);
+  const pic = await get(`${from}/pic.png`);
+  void (assert.equal(pic.status, 200), assert.equal(pic.headers.get('content-type'), 'image/png'), assert.match(pic.headers.get('content-security-policy') ?? '', /sandbox/));
+  assert.deepEqual(Buffer.from(await pic.arrayBuffer()), png);
+  void (assert.equal((await get(`${from}/page`)).status, 415), assert.equal((await get('file:///etc/passwd')).status, 400));
 });

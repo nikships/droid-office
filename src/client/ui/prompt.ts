@@ -1,10 +1,10 @@
 import { DESK_BY_ID } from '../../shared/layout';
 import { PROMPT_MAX } from '../../shared/prompts';
-import type { AgentEffort, FloorInfo, LostBranch, ServerMsg, WorktreeCleanup, WorktreeState } from '../../shared/protocol';
+import type { AgentEffort, FloorInfo, ServerMsg, WorktreeCleanup, WorktreeState } from '../../shared/protocol';
 import { slashRefusal } from '../../shared/slash-commands';
 import { store, words } from '../state';
 import { attachComposerAssist, type ComposerAssist } from './composer-assist';
-import { claimEscape, h, openModal, type Child } from './dom';
+import { claimEscape, h, openModal } from './dom';
 import { promptImages, type PromptImages } from './images';
 import { choices as optionCards, groupRow, toggle, windowHeader } from './kit';
 import { agentPicker, type AgentFields } from './models';
@@ -15,7 +15,6 @@ import { hireRepos, workbench } from './hire-workbench';
 import { icon } from './svg/dom';
 export type PromptOptions = {
   title: string;
-  icon?: Child;
   subtitle?: string;
   warning?: string;
   placeholder?: string;
@@ -28,7 +27,6 @@ export type PromptOptions = {
   modelOption?: boolean;
   imagesOption?: boolean;
   library?: LibraryOptions;
-  workerId?: string;
   floor?: string;
   composer?: boolean;
   recall?: boolean;
@@ -36,18 +34,13 @@ export type PromptOptions = {
   hireFloor?: FloorInfo;
   savedSessions?: boolean;
   repoOptions?: { id: string; name: string }[];
-  queueOption?: boolean;
-  actions?: (HTMLElement | null)[];
   onDraft?(text: string): void;
-  onSubmit(
-    text: string,
-    opts: { worktree: boolean; model?: string; effort?: AgentEffort; repos: string[]; images: string[]; queue?: boolean; resumeSessionId?: string; forkSessionId?: string },
-  ): undefined | boolean | Promise<string | undefined>;
+  onSubmit(text: string, opts: { worktree: boolean; model?: string; effort?: AgentEffort; repos: string[]; images: string[]; resumeSessionId?: string; forkSessionId?: string }): undefined | boolean | Promise<string | undefined>;
   runsOn?: RunsOn | null;
   onCloud?(text: string, opts: { model?: string; effort?: AgentEffort; images: string[]; cloud: CloudChoice }): Promise<string | undefined>;
 };
 const WT_KEY = 'droid-office.worktree';
-export function worktreePref(): boolean {
+function worktreePref(): boolean {
   try {
     return localStorage.getItem(WT_KEY) === '1';
   } catch {
@@ -106,7 +99,7 @@ export function openSetupPrompt(
 }
 export function openPrompt(opts: PromptOptions) {
   const ta = h('textarea.input', {
-    'data-tel': opts.library ? 'worker.resume.prompt' : opts.modelOption ? 'worker.hire.prompt' : 'worker.prompt',
+    'data-tel': opts.library ? 'worker.resume.prompt' : 'worker.hire.prompt',
     rows: opts.modelOption ? 5 : 4,
     placeholder: opts.placeholder ?? 'What should the worker work on?',
     'aria-label': 'Prompt',
@@ -118,14 +111,14 @@ export function openPrompt(opts: PromptOptions) {
   const assist: ComposerAssist | null = useComposer
     ? attachComposerAssist({
         input: ta,
-        scope: () => ({ floor: opts.floor, workerId: opts.workerId, slash: !isCloud, mentions: !isCloud && Boolean(opts.workerId || opts.floor), pastes: true }),
+        scope: () => ({ floor: opts.floor, slash: !isCloud, mentions: !isCloud && Boolean(opts.floor), pastes: true }),
         factoryConnected: () => store.factory.connection.connected && !store.factory.connection.rejected,
         preloadSlash: true,
         onChange: (draft) => void (failed.classList.add('hidden'), opts.onDraft?.(draft)),
       })
     : null;
   if (assist) ta.addEventListener('keydown', (e) => void assist.handleKeydown(e));
-  const images: PromptImages | null = opts.imagesOption ? promptImages(ta, opts.workerId) : null;
+  const images: PromptImages | null = opts.imagesOption ? promptImages(ta) : null;
   const syncInput = () => void (failed.classList.add('hidden'), assist?.onInput(), opts.onDraft?.(assist ? assist.expand() : ta.value));
   ta.addEventListener('input', syncInput);
   const file = images ? h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' }) : null;
@@ -139,7 +132,6 @@ export function openPrompt(opts: PromptOptions) {
     add.title = 'Attach pictures';
   }
   const attachRow = images ? h('div.prompt-attach', {}, opts.hireFloor ? h('span.field-hint', {}, 'or paste or drop') : pictureHint(), add) : null;
-  const queue = opts.queueOption ? h('button.btn', { type: 'button', 'data-tel': 'worker.queue', title: 'Send once the current turn is over', onclick: () => send(true) }, 'Queue') : null;
   const extras = opts.recall === false ? null : promptExtras(ta, { onRecall: syncInput });
   const wt = worktreeRow(opts.library ? 'resume-worktree' : 'wt-toggle', opts.worktreeChecked ?? worktreePref());
   const wtBox = wt.box;
@@ -147,11 +139,7 @@ export function openPrompt(opts: PromptOptions) {
   const project = opts.hireFloor ?? opts.library?.floor;
   const repos = project ? hireRepos(project, opts.worktreeOption ? opts.repoOptions : undefined, wtBox) : repoPicker(opts.worktreeOption ? opts.repoOptions : undefined, wtBox);
   const models: AgentFields | null = opts.modelOption ? agentPicker('hire-models', opts.deskId ? `desk:${opts.deskId}` : 'hire') : null;
-  const submit = h(
-    opts.modelOption || opts.library ? 'button.btn.accent' : 'button.btn.primary',
-    { type: 'submit', 'data-tel': opts.library ? 'worker.resume' : opts.modelOption ? 'worker.hire' : 'worker.send' },
-    opts.submitLabel ?? 'Send',
-  );
+  const submit = h('button.btn.accent', { type: 'submit', 'data-tel': opts.library ? 'worker.resume' : 'worker.hire' }, opts.submitLabel ?? 'Send');
   const cancel = h('button.btn.ghost', { type: 'button' }, 'Cancel');
   const floor = opts.hireFloor;
   const history =
@@ -208,14 +196,14 @@ export function openPrompt(opts: PromptOptions) {
       cancel,
       failed,
       workspace: wtRow ? options : null,
-      fork: () => send(false, true),
+      fork: () => send(true),
     });
   const form = h(
     bench ? 'form.modal.prompt-box.hire-workbench' : library ? 'form.modal.prompt-box.hire-library' : 'form.modal.prompt-box',
-    { role: 'dialog', 'data-tel': library ? 'resume' : opts.modelOption ? 'hire' : 'prompt', 'aria-label': library ? 'Resume a worker' : opts.title },
-    bench?.header ?? windowHeader(opts.icon ? h('span.modal-title-icon', {}, opts.icon, opts.title) : opts.title, library ? 'Browse every conversation, read where it stopped, then continue it.' : opts.subtitle, ...(opts.actions ?? [])),
+    { role: 'dialog', 'data-tel': library ? 'resume' : 'hire', 'aria-label': library ? 'Resume a worker' : opts.title },
+    bench?.header ?? windowHeader(opts.title, library ? 'Browse every conversation, read where it stopped, then continue it.' : opts.subtitle),
     library?.body ?? bench?.body ?? h('div.body.stack', {}, warning, composer, options, failed),
-    library?.footer ?? h('footer', {}, sendHint(false), cancel, queue, submit),
+    library?.footer ?? h('footer', {}, sendHint(false), cancel, submit),
   ) as HTMLFormElement;
   form.noValidate = true;
   let waiting = false;
@@ -235,7 +223,7 @@ export function openPrompt(opts: PromptOptions) {
   });
   if (library) modal.backdrop.classList.add('hire-switch');
   void (images?.dropZone(modal.backdrop, modal.el), cancel.addEventListener('click', () => modal.close()));
-  const send = (queueSend = false, fork = false) => {
+  const send = (fork = false) => {
     if (waiting || !form.isConnected) return;
     const saved = library?.selected();
     if (library && !saved) return;
@@ -250,7 +238,7 @@ export function openPrompt(opts: PromptOptions) {
       return;
     }
     if (assist && !isCloud) {
-      const slashError = slashRefusal(text, opts.workerId ? 'this worker' : 'the new worker', false, assist.slashList());
+      const slashError = slashRefusal(text, 'the new worker', false, assist.slashList());
       if (slashError) {
         void ((failed.textContent = slashError), failed.classList.remove('hidden'));
         return;
@@ -260,7 +248,7 @@ export function openPrompt(opts: PromptOptions) {
       waiting = true;
       void images.settled().then(() => {
         waiting = false;
-        if (saved === library?.selected()) send(queueSend, fork);
+        if (saved === library?.selected()) send(fork);
       });
       return;
     }
@@ -319,7 +307,7 @@ export function openPrompt(opts: PromptOptions) {
     };
     let result: ReturnType<typeof opts.onSubmit>;
     try {
-      result = opts.onSubmit(text, { worktree, ...(saved ? (fork ? { forkSessionId: saved.id } : { resumeSessionId: saved.id }) : models?.choice()), repos: worktree ? repos.value() : [], images: images?.ids() ?? [], queue: queueSend });
+      result = opts.onSubmit(text, { worktree, ...(saved ? (fork ? { forkSessionId: saved.id } : { resumeSessionId: saved.id }) : models?.choice()), repos: worktree ? repos.value() : [], images: images?.ids() ?? [] });
     } catch (error) {
       refusedSubmit(failedText(error));
       return;
@@ -436,48 +424,6 @@ export function sendHomeDialog(opts: SendHomeOptions) {
     if (!touched) pick(risky ? 'keep' : 'all');
   });
   setTimeout(() => yes.focus(), 30);
-}
-export type LostWorktreeOptions = { name: string; worktree: { path: string; branch: string }; lost: { branch: LostBranch }; workspace?: string; others: string[]; openTerminal?: () => void; rebuild(all: boolean): void; sendHome(): void };
-export function lostWorktreeDialog(opts: LostWorktreeOptions) {
-  const { name, others } = opts;
-  const { branch } = opts.worktree;
-  const folder = opts.workspace ?? opts.worktree.path;
-  const title = `🌿 ${name}'s worktree was deleted`;
-  const what = {
-    here: `Its branch ${branch} is still here. Rebuilding checks it out again in the same place, and ${name} carries on its conversation; only uncommitted changes went with the folder.`,
-    origin: `Its branch ${branch} was deleted too, but it had been pushed: rebuilding checks origin's copy out again in the same place, and ${name} carries on its conversation.`,
-    gone: `Its branch ${branch} was deleted too and was never pushed, so the work on it is gone. Rebuilding makes the branch again from where it started, and ${name} carries on its conversation.`,
-  }[opts.lost.branch];
-  const one = h('button.btn.primary', { type: 'button' }, 'Rebuild worktree');
-  const all = others.length ? h('button.btn', { type: 'button' }, `Rebuild all ${others.length + 1}`) : null;
-  const home = h('button.btn.danger', { type: 'button' }, 'Send home…');
-  const look = opts.openTerminal ? h('button.btn', { type: 'button' }, 'Open terminal') : null;
-  const el = h(
-    'div.modal.lost-worktree',
-    { role: 'alertdialog', 'aria-label': title },
-    h('header', {}, h('h2', {}, title)),
-    h(
-      'div.body.stack',
-      {},
-      h('p.lost-text', {}, h('code.wt-path', { title: folder }, folder), ` was deleted outside droid-office, so ${name} ${opts.openTerminal ? 'is running in a folder that no longer exists' : "can't start there"}.`),
-      h(opts.lost.branch === 'gone' ? 'p.note.warn' : 'p.note.info', {}, what),
-      others.length ? h('p.note.warn', {}, `${plural(others.length, 'other worker')} on this floor lost ${others.length === 1 ? 'its worktree' : 'their worktrees'} too: ${others.join(', ')}.`) : null,
-    ),
-    h('footer', {}, home, h('span.grow'), look, all, one),
-  );
-  const modal = openModal(el);
-  const then = (fn: () => void) => () => void (modal.close(), fn());
-  void (one.addEventListener(
-    'click',
-    then(() => opts.rebuild(false)),
-  ),
-  all?.addEventListener(
-    'click',
-    then(() => opts.rebuild(true)),
-  ),
-  home.addEventListener('click', then(opts.sendHome)));
-  if (look) look.addEventListener('click', then(opts.openTerminal!));
-  setTimeout(() => one.focus(), 30);
 }
 function describeState(s: WorktreeState, branch: string, prefix = ''): { lines: string[]; risky: boolean } {
   if (s.error) return { lines: [`${prefix}Couldn't check the worktree: ${s.error}.`], risky: true };

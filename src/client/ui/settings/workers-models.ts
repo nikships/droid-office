@@ -3,7 +3,7 @@ import { DEFAULT_ORCHESTRATOR_SETTINGS, type OrchestratorSettings } from '../../
 import { SUBAGENT_MAX_PER_LEAD, type AgentChoice, type SubagentSettings } from '../../../shared/protocol';
 import { ORCHESTRATOR_MODEL_CHANGE, orchestratorStarted } from '../../mission';
 import type { Net } from '../../net';
-import { loadSettings, rememberDeskModels, saveSettings, SETTINGS_KEY, store } from '../../state';
+import { rememberDeskModels, setRememberDeskModels, SETTINGS_KEY, store } from '../../state';
 import { h } from '../dom';
 import { hiddenModelSettings } from '../hidden-models';
 import { disclosure, toggle as kitToggle } from '../kit';
@@ -19,7 +19,7 @@ export function workersRows(net: Net) {
   const fresh = radios(
     'Where fresh workers start',
     [
-      [true, 'Latest floor branch'],
+      [true, 'Latest default branch'],
       [false, 'Checkout’s branch'],
     ] as const,
     () => store.freshMain.on,
@@ -27,9 +27,7 @@ export function workersRows(net: Net) {
   );
   const paintFresh = () => {
     fresh.paint();
-    freshNote.textContent = store.freshMain.on
-      ? 'From the latest floor branch: the repository default, unless the floor menu picks another. Subagents start where their lead says.'
-      : 'From the branch the checkout is on, unless the floor menu picks one. Subagents start where their lead says.';
+    freshNote.textContent = store.freshMain.on ? 'From the repository’s default branch, up to date. Subagents start where their lead says.' : 'From the branch the checkout is on. Subagents start where their lead says.';
   };
   paintFresh();
   const limitInput = h('input.input.setting-number', { type: 'text', inputmode: 'numeric', 'aria-label': 'Most workers at once', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -69,7 +67,7 @@ export function workersRows(net: Net) {
     leave.paint();
     leaveNote.textContent = store.leaveOnMerge.on
       ? 'Once idle with its terminal closed, a merged worker goes home and its worktree and branch are deleted. Uncommitted or unpushed work is kept.'
-      : 'A merged worker stays at its desk, outlined in purple, until you send it home.';
+      : 'A merged worker stays at its desk until you send it home.';
   };
   paintLeave();
   const promptsOpen = h('button.btn.sm', { type: 'button', onclick: () => openPromptEditor(net) }, 'View prompts…');
@@ -284,7 +282,7 @@ export function modelsRows(net: Net) {
     agentNote.textContent = `What a new worker runs when nobody picks a model.${picked ? '' : ' Now it’s the agent the office started with, on its own default model.'}`;
   };
   paintAgent();
-  const rememberDesks = toggle('Remember models at desks', rememberDeskModels, (on) => saveSettings(loadSettings(), on));
+  const rememberDesks = toggle('Remember models at desks', rememberDeskModels, setRememberDeskModels);
   const onStorage = (event: StorageEvent) => {
     if (event.key === SETTINGS_KEY || event.key === null) rememberDesks.paint();
   };
@@ -445,7 +443,7 @@ export function subagentsRows(net: Net) {
       : 'Leads may give a subagent any model. Pick some to limit them, with a note on what each is for.';
     visitsNote.textContent =
       (s.visits ?? true)
-        ? 'Workers you hired find each other with visit_roster, walk over, read each other’s screens, and tell, ask or hand off work. An urgent message cancels the other worker’s turn.'
+        ? 'Workers you hired find each other with visit_roster, read each other’s screens, and tell, ask or hand off work. An urgent message cancels the other worker’s turn.'
         : 'Visit tools are unavailable, and visits under way end.';
   };
   paintSubagents();

@@ -147,7 +147,7 @@ fun BoardCardScreen(floorId: String, cardId: String, onBack: () -> Unit, onNavig
                     onNavigateCard = onNavigateCard,
                     onPing = { pinging = true },
                     onFullscreen = if (page != null) ({ immersive = true }) else null,
-                    onShow = { onWall -> scope.launch { if (apply("Showing it on the wall", WbOps.show(if (onWall) null else cardId))) { snackbar.showSnackbar(if (onWall) "The wall shows the grid again" else "The wall shows ${card?.title?.ifBlank { null } ?: "this card"}") } } },
+                    onShow = { onWall -> scope.launch { if (apply("Showing it on the board", WbOps.show(if (onWall) null else cardId))) { snackbar.showSnackbar(if (onWall) "The board shows the grid again" else "The board shows ${card?.title?.ifBlank { null } ?: "this card"}") } } },
                 )
             }
             if (board != null && card == null) { Gone(onBack); return@Column }
@@ -253,7 +253,7 @@ fun BoardCardScreen(floorId: String, cardId: String, onBack: () -> Unit, onNavig
         }
         if (card != null) {
             val onWall = board?.selection?.kind == "card" && board.selection.id == card.id
-            IconButton(onClick = { onShow(onWall) }, modifier = Modifier.tagged(Tags.Board.SHOW)) { Icon(OfficeIcons.Whiteboard, if (onWall) "Put the grid back on the wall" else "Show on the wall", tint = if (onWall) Palette.Accent else Palette.TextSecondary) }
+            IconButton(onClick = { onShow(onWall) }, modifier = Modifier.tagged(Tags.Board.SHOW)) { Icon(OfficeIcons.Whiteboard, if (onWall) "Put the grid back on the board" else "Show on the board", tint = if (onWall) Palette.Accent else Palette.TextSecondary) }
         }
         if (card != null && onFullscreen != null) { IconButton(onClick = onFullscreen, modifier = Modifier.tagged(Tags.Board.FULLSCREEN)) { Icon(OfficeIcons.Expand, "Full screen", tint = Palette.TextSecondary) } }
         IconButton(onClick = onPing, modifier = Modifier.tagged(Tags.Board.PING)) { Icon(OfficeIcons.Bell, "Ping a worker", tint = Palette.TextSecondary) }

@@ -17,7 +17,7 @@ export type PairingState = {
 export const DEVICE_NAME_MAX = 64;
 export const DEVICES_MAX = 32;
 export const COMPANION_PATH = '/dashboard';
-export const COMPANION_OFF = 'The web companion is turned off. Turn it on in ⚙️ Settings → Phone & web → Web companion on the office’s own machine.';
+export const COMPANION_OFF = 'The web companion is turned off for other computers. Turn it on in ⚙️ Settings → Phone & web → Web companion on the office’s own machine.';
 export type OriginKind = 'local' | 'tailscale' | 'lan';
 export function originKind(hostname: string): OriginKind {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();

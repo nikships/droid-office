@@ -13,7 +13,7 @@ export function openShare(feed: ShareFeed, onChange?: (state: ShareState | strin
   const controls = shareControls(feed, undefined, onChange);
   const footer = h('footer', {}, h('span.grow', {}, 'Guests never reach Settings, pairing or sharing. Revoking a link or turning sharing off disconnects its guests at once.'));
   const el = h('div.modal.lg.share', { role: 'dialog', 'aria-label': 'Share' }, windowHeader('🔗 Share', 'Secret links that open the web companion for people outside your tailnet'), h('div.body', {}, controls.el), footer);
-  openModal(el, { doing: '🔗 managing share links', onClose: controls.dispose });
+  openModal(el, { onClose: controls.dispose });
 }
 export function shareControls(feed: ShareFeed, floorId?: string, onChange?: (state: ShareState | string) => void) {
   let last: ShareState | undefined;

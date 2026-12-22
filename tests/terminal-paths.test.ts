@@ -10,7 +10,6 @@ import { threadFileImageUrl, threadFilePreviewUrl } from '../src/client/ui/file-
 import { ServerTerminal } from '../src/server/screen.js';
 import { createFloorHttp, isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
 import { openTerminalFile, REVEAL_ONLY_EXTENSIONS, revealOnly, TerminalPaths } from '../src/server/terminal-paths.js';
-import { OFFICE_SHELL_ID } from '../src/shared/office-shell.js';
 import { parseTerminalPathRefs, terminalPathRef } from '../src/shared/path-links.js';
 function asOracleBuffer(term: ServerTerminal) {
   const view = term.screenView('active');
@@ -239,7 +238,7 @@ test('terminal HTTP resolves worker and boss shell paths, serves previews and re
   const request = (route: string, worker = 'w1', paths: unknown = ['src/server.ts:120'], headers: Record<string, string> = {}) =>
     fetch(`${base}${route}?${new URLSearchParams({ floor: 'f1', worker })}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ paths }) });
   for (const route of ['/api/term/paths', '/api/term/path/open', '/api/term/file']) assert.ok(isFloorHttpPath(route, 'POST'));
-  for (const worker of ['w1', OFFICE_SHELL_ID, 'orchestrator']) {
+  for (const worker of ['w1', 'orchestrator']) {
     const response = await request('/api/term/paths', worker);
     void (assert.equal(response.status, 200), assert.deepEqual(await response.json(), { paths: [{ path: path.join(checkout, 'src/server.ts'), displayPath: 'src/server.ts', line: 120 }], local: false }));
   }
