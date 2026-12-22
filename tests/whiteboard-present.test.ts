@@ -25,10 +25,9 @@ import { SUBAGENT_DEFAULTS, type PresentPlacement, type ServerMsg, type WorkerIn
 const fakeClient = (overrides: Partial<WsClient> & { id: string }): WsClient => ({
   ws: { readyState: WebSocket.OPEN, bufferedAmount: 0, send() {}, close() {}, ping() {}, terminate() {} },
   floor: 'f1',
-  peer: { name: 'Owner', color: '#ee6018' },
+  peer: { name: 'Owner' },
   attached: new Set(),
   stale: new Set(),
-  lastGongAt: 0,
   isAlive: true,
   dashboard: false,
   requests: new Set(),
@@ -52,10 +51,9 @@ const worker = (id: string, extra: Partial<WorkerInfo> = {}): WorkerInfo => ({
 test('createWhiteboardPresenter enforces status order, recipients, and cooldowns across callers', async () => {
   let clock = 1_000_000;
   const subagents = { settings: { ...SUBAGENT_DEFAULTS, presentCards: true } };
-  const companion = { on: true };
   const sent: { client: string; msg: ServerMsg }[] = [];
   const clients = new Map<string, WsClient>([
-    ['office-3d', fakeClient({ id: 'office-3d', dashboard: false, floor: 'f1' })],
+    ['not-a-dashboard', fakeClient({ id: 'not-a-dashboard', dashboard: false, floor: 'f1' })],
     ['guest-dash', fakeClient({ id: 'guest-dash', dashboard: true, floor: 'f1', guest: { linkId: 'g1' } as WsClient['guest'] })],
     ['other-floor', fakeClient({ id: 'other-floor', dashboard: true, floor: 'f2' })],
     ['closing-dash', fakeClient({ id: 'closing-dash', dashboard: true, floor: 'f1', ws: { readyState: WebSocket.CLOSING, bufferedAmount: 0, send() {}, close() {}, ping() {}, terminate() {} } })],
@@ -64,7 +62,6 @@ test('createWhiteboardPresenter enforces status order, recipients, and cooldowns
   ]);
   const presenter = createWhiteboardPresenter({
     subagents,
-    companion,
     clients,
     sendTo: (c, msg) => {
       void (sent.push({ client: c.id, msg }), assert.ok(msg.t === 'whiteboard.present' && msg.receipt));
@@ -75,8 +72,7 @@ test('createWhiteboardPresenter enforces status order, recipients, and cooldowns
   const floor = { id: 'f1', name: 'Main' };
   const alice = { id: 'w1', name: 'Alice', color: '#ff8800' };
   const bob = { id: 'w2', name: 'Bob', color: '#00aaff' };
-  void ((subagents.settings.presentCards = false), (companion.on = false), assert.deepEqual(await presenter.present(floor, 'c1', alice), { status: 'off', reason: 'setting' }), (subagents.settings.presentCards = true));
-  void (assert.deepEqual(await presenter.present(floor, 'c1', alice), { status: 'off', reason: 'companion' }), (companion.on = true));
+  void ((subagents.settings.presentCards = false), assert.deepEqual(await presenter.present(floor, 'c1', alice), { status: 'off' }), (subagents.settings.presentCards = true));
   void (assert.deepEqual(await presenter.present(floor, 'c1', alice), { status: 'sent', placement: 'opened' }),
   assert.deepEqual(
     sent.map((e) => e.client),
@@ -98,7 +94,7 @@ test('receipts count only the original eligible tab once and select the stronges
   const floor = { id: 'f1', name: 'Main' };
   const caller = { id: 'worker', name: 'W', color: '#aaa' };
   let receipt = '';
-  const presenter = createWhiteboardPresenter({ subagents: { settings: SUBAGENT_DEFAULTS }, companion: { on: true }, clients, sendTo: (_, msg) => void (assert.ok(msg.t === 'whiteboard.present' && msg.receipt), (receipt = msg.receipt)) });
+  const presenter = createWhiteboardPresenter({ subagents: { settings: SUBAGENT_DEFAULTS }, clients, sendTo: (_, msg) => void (assert.ok(msg.t === 'whiteboard.present' && msg.receipt), (receipt = msg.receipt)) });
   const answer = (client: WsClient, placement: PresentPlacement, id = receipt) => presenter.receive(client, { t: 'whiteboard.receipt', receipt: id, placement });
   const first = presenter.present(floor, 'c1', caller);
   assert.deepEqual(await presenter.present(floor, 'c1', caller), { status: 'suppressed', scope: 'card' });
@@ -118,11 +114,10 @@ test('receipts count only the original eligible tab once and select the stronges
 });
 test('createWhiteboardPresenter pending presents flush, drop, clear, and respect floor removal and deleted cards', () => {
   const subagents = { settings: { ...SUBAGENT_DEFAULTS, presentCards: true } };
-  const companion = { on: true };
   const sent: ServerMsg[] = [];
   const existing = new Set(['f1:c1', 'f1:c2', 'f2:c3']);
   const clients = new Map<string, WsClient>([['owner', fakeClient({ id: 'owner', dashboard: true, floor: 'f1' })]]);
-  const presenter = createWhiteboardPresenter({ subagents, companion, clients, sendTo: (_c, msg) => sent.push(msg), hasCard: (floorId, card) => existing.has(`${floorId}:${card}`), now: () => 50_000 });
+  const presenter = createWhiteboardPresenter({ subagents, clients, sendTo: (_c, msg) => sent.push(msg), hasCard: (floorId, card) => existing.has(`${floorId}:${card}`), now: () => 50_000 });
   const caller = { id: 'w1', name: 'Nibble', color: '#44cc88' };
   void (presenter.queuePending({ id: 'f1', name: 'Main' }, 'c1', caller), assert.deepEqual(presenter.flushPending('f1', 'c1'), { status: 'sent' }), assert.equal(sent.length, 1));
   void (assert.equal(presenter.flushPending('f1', 'c1'), undefined), presenter.queuePending({ id: 'f1', name: 'Main' }, 'c2', caller), existing.delete('f1:c2'));
@@ -202,11 +197,9 @@ test('Office MCP whiteboard_card supports present on create, action: "present", 
   assert.equal(noComp.isError, undefined);
   const noCompText = (noComp.content as { type: string; text?: string }[])[0]?.text ?? '';
   void (assert.match(noCompText, /no_companion/), assert.match(noCompText, /droid-office/), assert.equal((noComp.structuredContent as Record<string, unknown>).present, 'no_companion'));
-  void (assert.equal(noComp.structuredContent?.placement, undefined), (nextResult = { status: 'off', reason: 'setting' }));
+  void (assert.equal(noComp.structuredContent?.placement, undefined), (nextResult = { status: 'off' }));
   const offSet = await client.callTool({ name: 'whiteboard_card', arguments: { action: 'present', card: 'c-plan' } });
-  void (assert.match((offSet.content as { type: string; text?: string }[])[0]?.text ?? '', /Workers can open cards beside you/), (nextResult = { status: 'off', reason: 'companion' }));
-  const offComp = await client.callTool({ name: 'whiteboard_card', arguments: { action: 'present', card: 'c-plan' } });
-  void (assert.match((offComp.content as { type: string; text?: string }[])[0]?.text ?? '', /Phone & web/), (nextResult = { status: 'suppressed', scope: 'card' }));
+  void (assert.match((offSet.content as { type: string; text?: string }[])[0]?.text ?? '', /Workers can open cards beside you/), (nextResult = { status: 'suppressed', scope: 'card' }));
   const supCard = await client.callTool({ name: 'whiteboard_card', arguments: { action: 'present', card: 'c-plan' } });
   void (assert.match((supCard.content as { type: string; text?: string }[])[0]?.text ?? '', /30 s/), (nextResult = { status: 'suppressed', scope: 'floor' }));
   const supFloor = await client.callTool({ name: 'whiteboard_card', arguments: { action: 'present', card: 'c-plan' } });

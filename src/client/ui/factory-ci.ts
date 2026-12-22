@@ -59,12 +59,9 @@ function blocked(): string | undefined {
   if (cap?.status === 'denied') return `The key can’t read CI automations: ${cap.reason ?? 'no access'}.`;
   return !ci.fetchedAt ? READING : ci.github === false ? 'Factory’s GitHub integration isn’t connected. Connect it in Factory’s settings (app.factory.ai → Settings → Integrations), then Rescan.' : undefined;
 }
-let open: { modal: Modal; add: () => void } | undefined;
-export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): Modal {
-  if (open) {
-    if (opts.add) open.add();
-    return open.modal;
-  }
+let open: Modal | undefined;
+export function openCiWindow(opts: { floorRepo?: string } = {}): Modal {
+  if (open) return open;
   let tab: Tab = 'workflows';
   let form: HTMLElement | undefined;
   let formActions: HTMLElement[] = [];
@@ -340,8 +337,7 @@ export function openCiWindow(opts: { floorRepo?: string; add?: boolean } = {}): 
   });
   const [offState, stopWatch, timer] = [store.on('factory', paint), watchFactory('ci'), setInterval(paint, 30_000)];
   paint();
-  const modal = openModal(el, { doing: 'looking at the CI automations', escCloses: () => (!form ? true : ((form = undefined), paint(), false)), onClose: () => void (offState(), stopWatch(), clearInterval(timer), (open = undefined)) });
-  open = { modal, add: () => startForm() };
-  if (opts.add) startForm();
+  const modal = openModal(el, { escCloses: () => (!form ? true : ((form = undefined), paint(), false)), onClose: () => void (offState(), stopWatch(), clearInterval(timer), (open = undefined)) });
+  open = modal;
   return modal;
 }

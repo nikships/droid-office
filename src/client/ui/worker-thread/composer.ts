@@ -35,7 +35,6 @@ export type ComposerController = {
   loadSlash: () => void;
   setDraft: (text: string, focus?: boolean) => void;
   updateControls: () => void;
-  dropZone: (zone: HTMLElement, mark?: HTMLElement) => void;
   attachQuote: (root: HTMLElement) => void;
   dispose: () => void;
 };
@@ -248,9 +247,6 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       if (focus) input.focus();
     },
     updateControls,
-    dropZone: (zone, mark) => {
-      if (!ctx.readOnly) images.dropZone(zone, mark);
-    },
     attachQuote: (root) => {
       detachQuote = attachQuoteReply(
         root,

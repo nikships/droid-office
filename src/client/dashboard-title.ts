@@ -7,4 +7,4 @@ export function buildingWaitingCount({ buildingRows, mission }: { buildingRows: 
   if (orchestratorNeedsOwner(mission)) waiting.add(ORCHESTRATOR_ID);
   return waiting.size;
 }
-export const companionDocumentTitle = (officeName: string, waiting: number, nativeCompanion: boolean): string => `${waiting > 0 ? `(${waiting}) ` : ''}${officeName} · ${nativeCompanion ? 'Companion' : 'Web companion'}`;
+export const companionDocumentTitle = (officeName: string, waiting: number, nativeCompanion: boolean): string => `${waiting > 0 ? `(${waiting}) ` : ''}${officeName}${nativeCompanion ? '' : ' · Web companion'}`;

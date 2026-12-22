@@ -1,66 +1,60 @@
-import { ArrowRight, Check, Cloud, Columns3, Copy, Download, Eye, Factory, Gamepad2, GitFork, GitMerge, KeyRound, Laptop, LayoutGrid, type LucideIcon, Network, Sparkles, SquareKanban, X } from 'lucide-react';
+import { ArrowRight, Check, Cloud, Columns3, Copy, Download, Eye, Factory, GitBranch, GitFork, GitMerge, KeyRound, Laptop, Layers, type LucideIcon, Network, Presentation, Sparkles, SquareKanban, X } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import * as m from 'motion/react-m';
 import type React from 'react';
 import { useState } from 'react';
-import { Badge, BadgeDot, Button, Eyebrow, Logo, openExternal, Reveal, SectionHeader, VideoFrame } from '../components/ui';
+import { Badge, BadgeDot, Button, Eyebrow, Logo, openExternal, Reveal, SectionHeader, ShotFrame } from '../components/ui';
 import {
   DROID_CLI_URL,
-  demoReel,
   devCommands,
-  funThings,
   GITHUB_URL,
   hookSignals,
   images,
+  IOS_URL,
+  lookThings,
   macSteps,
   navLinks,
   officeTools,
   pillars,
-  playVideo,
   pocketSteps,
   RELEASES_URL,
   requirements,
   runsOn,
   stats,
   todoDemo,
-  tourChapters,
+  tourShots,
   UPSTREAM_URL,
   whyPoints,
 } from '../data/content';
-const PLAY_ICONS: Record<string, LucideIcon> = { fun: Gamepad2, spatial: Eye, glance: LayoutGrid };
+const PILLAR_ICONS: Record<string, LucideIcon> = { panes: Columns3, floors: Layers, glance: Eye, boards: SquareKanban, whiteboard: Presentation, worktrees: GitBranch };
 const RUN_ICONS: Record<string, LucideIcon> = { local: Laptop, cloud: Cloud, tailnet: Network };
 const WHY_ICONS: Record<string, LucideIcon> = { droid: Sparkles, gitlab: GitMerge, jira: SquareKanban, factory: Factory, companion: Columns3, plans: KeyRound };
 const PRIMARY_CLS = 'text-[#020202]! hover:bg-white! hover:text-[#020202]!';
-const callouts = [
-  { label: 'desk 04 · auth refactor', color: 'var(--accent)', left: '47%', top: '22%' },
-  { label: 'desk 09 · reviewing !231', color: 'var(--accent)', left: '63%', top: '41%' },
-  { label: 'desk 12 · shipped', color: 'var(--green)', left: '41%', top: '58%' },
-];
 const phones = [
-  { src: images.phoneHome, alt: 'The Android app listing the office’s workers by floor', label: 'Workers' },
+  { src: images.phoneWorkers, alt: 'The Android app showing floor tabs, Mission Control and the workers on a floor', label: 'Workers' },
   { src: images.phoneThread, alt: 'A worker’s Thread on the phone: the prompt, a folded activity line and its Markdown reply, with a composer under it', label: 'Thread' },
   { src: images.phoneHire, alt: 'The full-screen hire form: Droid or Shell, a task, the model, reasoning effort, where it runs and its own worktree', label: 'Hire' },
   { src: images.phoneNotification, alt: 'Phone notifications that a worker is done and another needs you, with a reply box', label: 'Notifications' },
 ];
 function TourSection() {
-  const [activeId, setActiveId] = useState<string>(tourChapters[0].id);
-  const active = tourChapters.find((c) => c.id === activeId) ?? tourChapters[0];
+  const [activeId, setActiveId] = useState<string>(tourShots[0].id);
+  const active = tourShots.find((c) => c.id === activeId) ?? tourShots[0];
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const next = tourChapters[(tourChapters.findIndex((c) => c.id === activeId) + step + tourChapters.length) % tourChapters.length];
+    const next = tourShots[(tourShots.findIndex((c) => c.id === activeId) + step + tourShots.length) % tourShots.length];
     void (setActiveId(next.id), document.getElementById(`tab-${next.id}`)?.focus());
   };
   return (
     <section id="tour" className="scroll-mt-14 border-b border-line" aria-labelledby="tour-title">
       <div className="mx-auto max-w-[1240px] px-6 py-24">
         <Reveal>
-          <SectionHeader id="tour-title" index="02" label="Tour" title="Walk the floor." lede="Everything you’d do across a dozen terminals, done by walking around a room." />
+          <SectionHeader id="tour-title" index="02" label="Tour" title="A tour of the workspace." lede="Everything you’d do across a dozen terminals, in one window you arrange the way you work." />
         </Reveal>
-        <div className="mt-14 grid gap-6 lg:grid-cols-[360px_1fr]">
-          <div role="tablist" aria-orientation="vertical" aria-label="Tour chapters" onKeyDown={onKeyDown} className="flex flex-col">
-            {tourChapters.map((ch) => {
+        <div className="mt-14 grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <div role="tablist" aria-orientation="vertical" aria-label="Tour steps" onKeyDown={onKeyDown} className="flex flex-col">
+            {tourShots.map((ch) => {
               const selected = ch.id === activeId;
               return (
                 <button
@@ -99,7 +93,7 @@ function TourSection() {
           <div id="tour-panel" role="tabpanel" aria-labelledby={`tab-${active.id}`} className="lg:sticky lg:top-20 lg:self-start">
             <AnimatePresence mode="wait">
               <m.div key={active.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.4, 0, 0.2, 1] }}>
-                <VideoFrame video={active.video} size="lg" />
+                <ShotFrame shot={active.shot} alt={active.alt} />
               </m.div>
             </AnimatePresence>
           </div>
@@ -226,7 +220,7 @@ export function Landing() {
                   <BadgeDot spinning />
                   Built for Factory Droid
                 </Badge>
-                <span className="font-heading text-[11px] uppercase tracking-[0.08em] text-text-dim">Mac app · web and Android companions · MIT</span>
+                <span className="font-heading text-[11px] uppercase tracking-[0.08em] text-text-dim">Mac app · web, Android and iOS companions · MIT</span>
               </div>
               <div className="grid items-end gap-10 lg:grid-cols-[1.4fr_1fr]">
                 <h1 id="hero-title" className="font-body text-[46px] font-medium leading-[1.02] tracking-[-0.035em] text-text md:text-[80px]">
@@ -236,14 +230,14 @@ export function Landing() {
                 </h1>
                 <div className="lg:pb-3">
                   <p className="text-[17px] leading-[1.6] text-text-dim md:text-[18px]">
-                    Run a whole team of Droid agents from a 3D office. Hire them at desks, hand them work off the wall and step into their live terminals. The most fun way to work with many agents at once.
+                    Run a whole team of Droid agents from one workspace. Hire them at desks, hand them issues from your boards and keep their Threads and live terminals side by side, on your Mac, in a browser or on your phone.
                   </p>
                   <div className="mt-7 flex flex-wrap items-center gap-3">
                     <Button variant="primary" className={PRIMARY_CLS} onClick={openExternal(RELEASES_URL)}>
                       <Download size={14} aria-hidden />
                       Download for Mac
                     </Button>
-                    <Button onClick={() => document.getElementById('tour')?.scrollIntoView({ behavior: 'smooth' })}>
+                    <Button onClick={() => document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth' })}>
                       Take the tour
                       <ArrowRight size={14} aria-hidden />
                     </Button>
@@ -266,76 +260,43 @@ export function Landing() {
                   <span className="text-text-faint" aria-hidden>
                     /
                   </span>
-                  <span className="text-text">floor 3 · web-app</span>
+                  <span className="text-text">Mac companion</span>
                 </div>
-                <ul className="flex items-center gap-4" aria-label="Worker status">
-                  {[
-                    ['working', 6, 'var(--accent)'],
-                    ['shipped', 3, 'var(--green)'],
-                  ].map(([l, v, c]) => (
-                    <li key={String(l)} className="flex items-center gap-1.5 text-text-dim">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: String(c) }} aria-hidden />
-                      <span className="tabular-nums text-text">{v}</span>
-                      <span className="hidden md:inline">{l}</span>
-                    </li>
-                  ))}
-                  <li className="hidden rounded-[3px] border border-line px-1.5 py-0.5 text-text-dim lg:block">⌘K</li>
+                <ul className="flex items-center gap-4" aria-label="Keyboard shortcuts">
+                  <li className="rounded-[3px] border border-line px-1.5 py-0.5 text-text-dim">⌘ K floors</li>
+                  <li className="hidden rounded-[3px] border border-line px-1.5 py-0.5 text-text-dim sm:block">⌘ N hire</li>
                 </ul>
               </div>
-              <div className="relative">
-                <img
-                  src={images.hero}
-                  alt="A cutaway of the office building at night: five floors of desks with AI workers at glowing terminals, a glass elevator on the side and a rooftop"
-                  className="block aspect-3/2 w-full object-cover"
-                />
-                {callouts.map((c, i) => (
-                  <m.span
-                    key={c.label}
-                    className="absolute hidden items-center gap-1.5 rounded-[3px] border bg-bg-void px-2 py-1 font-heading text-[10px] font-semibold uppercase tracking-[0.08em] text-text md:flex"
-                    style={{ left: c.left, top: c.top, borderColor: c.color }}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3, delay: 0.6 + i * 0.25, ease: [0.4, 0, 0.2, 1] }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.color }} aria-hidden />
-                    {c.label}
-                  </m.span>
-                ))}
-              </div>
+              <img
+                src={images.workspace.src}
+                width={images.workspace.width}
+                height={images.workspace.height}
+                alt="The Mac companion: two worker terminals side by side, with project floors across the top and Mission Control and the floor’s workers in the sidebar"
+                className="block h-auto w-full"
+              />
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5 font-heading text-[10px] uppercase tracking-widest text-text-dim">
-                <span>Five floors, one per project</span>
-                <span className="hidden sm:inline">Elevator · ladder · rooftop</span>
+                <span>A floor per project</span>
+                <span className="hidden sm:inline">Thread · TTY · up to eight panes</span>
               </div>
             </div>
           </m.div>
         </section>
-        <section className="border-b border-line" aria-label="Demo reel">
-          <div className="mx-auto max-w-[1240px] px-6 py-20">
-            <Reveal>
-              <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
-                <Eyebrow index="00">The reel</Eyebrow>
-                <span className="font-heading text-[10px] uppercase tracking-widest text-text-dim">Full walkthrough · {demoReel.duration}</span>
-              </div>
-              <VideoFrame video={demoReel} size="lg" controls />
-            </Reveal>
-          </div>
-        </section>
-        <section id="play" className="scroll-mt-14 border-b border-line" aria-labelledby="play-title">
+        <section id="workspace" className="scroll-mt-14 border-b border-line" aria-labelledby="workspace-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
               <SectionHeader
-                id="play-title"
+                id="workspace-title"
                 index="01"
-                label="Why 3D"
-                title="Work you can walk around in."
-                lede="Droid Office isn’t another terminal multiplexer. It’s a place. Your agents sit at desks in a 3D office and you run the team by walking the floor. It’s great for visual thinkers, and it’s a lot of fun."
+                label="Workspace"
+                title="One window for the whole team."
+                lede="Your agents sit at named desks on project floors, and you run them from panes: Threads to read, terminals to steer, boards to hand work from. It’s all in one window you arrange to suit the work."
               />
             </Reveal>
             <div className="mt-14 grid gap-px overflow-hidden rounded-[6px] border border-line bg-line md:grid-cols-3">
               {pillars.map((p, i) => {
-                const Icon = PLAY_ICONS[p.id] ?? Gamepad2;
+                const Icon = PILLAR_ICONS[p.id] ?? Columns3;
                 return (
-                  <Reveal key={p.id} delay={i * 0.06} className="bg-bg-panel p-7">
+                  <Reveal key={p.id} delay={(i % 3) * 0.06} className="bg-bg-panel p-7">
                     <span className="flex h-9 w-9 items-center justify-center rounded-[4px] border border-line-strong bg-bg-raised text-accent">
                       <Icon size={16} aria-hidden />
                     </span>
@@ -345,18 +306,25 @@ export function Landing() {
                 );
               })}
             </div>
-            <div className="mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[0.8fr_1.2fr]">
               <Reveal className="overflow-hidden rounded-[6px] border border-line bg-bg-panel">
-                <img src={images.desk} alt="A robot worker at its desk with a green terminal, confetti bursting because it just finished" className="block aspect-16/10 h-full w-full object-cover" />
+                <img
+                  src={images.themes.src}
+                  width={images.themes.width}
+                  height={images.themes.height}
+                  alt="The empty-floor card in eight artwork themes: Carbon’s Copy, Nightly Orbit, Neo Tokyo, Kyoto Firefly, Orbital Foundry, Abyssal, Astral Cathedral and Sakura Mist"
+                  loading="lazy"
+                  className="block h-full w-full object-cover"
+                />
               </Reveal>
               <Reveal delay={0.08} className="flex flex-col rounded-[6px] border border-line bg-bg-panel">
                 <div className="border-b border-line px-5 py-4">
-                  <p className="font-heading text-[10px] font-semibold uppercase tracking-[0.16em] text-text-dim">A place worth being in</p>
-                  <p className="mt-1.5 text-[14px] leading-[1.55] text-text-dim">The details that make you want to keep the office open all day.</p>
+                  <p className="font-heading text-[10px] font-semibold uppercase tracking-[0.16em] text-text-dim">Make it yours</p>
+                  <p className="mt-1.5 text-[14px] leading-[1.55] text-text-dim">A workspace you’ll want to keep open all day.</p>
                 </div>
                 <ul className="flex-1 divide-y divide-line-faint">
-                  {funThings.map(([n, note]) => (
-                    <li key={n} className="flex items-baseline justify-between gap-4 px-5 py-3">
+                  {lookThings.map(([n, note]) => (
+                    <li key={n} className="flex items-baseline justify-between gap-4 px-5 py-4">
                       <span className="font-heading text-[12px] uppercase tracking-[0.06em] text-text">{n}</span>
                       <span className="text-right text-[13px] text-text-dim">{note}</span>
                     </li>
@@ -364,9 +332,6 @@ export function Landing() {
                 </ul>
               </Reveal>
             </div>
-            <Reveal className="mt-4">
-              <VideoFrame video={playVideo} />
-            </Reveal>
           </div>
         </section>
         <TourSection />
@@ -380,7 +345,7 @@ export function Landing() {
                 <Eyebrow index="03.1">Worker teams</Eyebrow>
                 <h3 className="mt-4 font-body text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-text md:text-[34px]">One job in. Real workers out.</h3>
                 <p className="mt-4 text-[16px] leading-[1.6] text-text-dim">
-                  An ordinary worker splits the job, hires up to eight subagents to real desks through the Office MCP, and reviews their reports. Subagents do their assigned work and report back; they cannot hire subagents of their own.
+                  An ordinary worker splits the job, hires up to eight subagents to desks through the Office MCP, and reviews their reports. Subagents do their assigned work and report back; they cannot hire subagents of their own.
                 </p>
                 <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line">
                   {[
@@ -405,7 +370,7 @@ export function Landing() {
                 index="04"
                 label="Workers"
                 title="Every worker, wherever it runs."
-                lede="A desk on this Mac, a Factory computer or a bot on your tailnet. They all sit in the same office, and you can see what each one is doing from across the room."
+                lede="A desk on this Mac, a Factory computer or a bot on your tailnet. They all show up in the same workspace, and the sidebar and Crew deck show what each one is doing."
               />
             </Reveal>
             <div className="mt-14 grid gap-px overflow-hidden rounded-[6px] border border-line bg-line md:grid-cols-3">
@@ -439,8 +404,8 @@ export function Landing() {
                 <Eyebrow index="04.1">Hooks</Eyebrow>
                 <h3 className="mt-4 font-body text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-text md:text-[34px]">Workers tell you how it’s going.</h3>
                 <p className="mt-4 text-[16px] leading-[1.6] text-text-dim">
-                  Droid’s own hooks carry each worker’s status, the question it’s waiting on and its todo list straight to the office. A working Droid shows how far through its list it is over its head, in the web companion and on your
-                  phone.
+                  Droid’s own hooks carry each worker’s status, the question it’s waiting on and its todo list straight to Droid Office. A working Droid shows how far through its list it is on its row in the sidebar, in the companion and on
+                  your phone.
                 </p>
               </Reveal>
               <Reveal delay={0.08} className="flex flex-col rounded-[6px] border border-line bg-bg-panel">
@@ -494,21 +459,10 @@ export function Landing() {
               </Reveal>
               <Reveal delay={0.08} className="order-1 lg:order-2">
                 <Eyebrow index="04.2">Office MCP</Eyebrow>
-                <h3 className="mt-4 font-body text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-text md:text-[34px]">One MCP server for the whole office.</h3>
+                <h3 className="mt-4 font-body text-[28px] font-medium leading-[1.15] tracking-[-0.02em] text-text md:text-[34px]">One MCP server for the whole team.</h3>
                 <p className="mt-4 text-[16px] leading-[1.6] text-text-dim">
-                  Workers hire subagents, visit each other and use the Whiteboard through one MCP server, in place of the old office commands and skills. Each worker sees only the tools it may use, and one switch in Settings turns it off.
+                  Workers hire subagents, visit each other and use the Whiteboard through one MCP server. Each worker sees only the tools it may use, and one switch in Settings turns it off.
                 </p>
-                <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-[6px] border border-line bg-line">
-                  {[
-                    ['Worker tools', '14'],
-                    ['Tailnet bot tools', '+4'],
-                  ].map(([k, v]) => (
-                    <div key={k} className="bg-bg-panel p-4">
-                      <dt className="font-heading text-[10px] uppercase tracking-widest text-text-dim">{k}</dt>
-                      <dd className="mt-1 font-heading text-[24px] tabular-nums text-text">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
               </Reveal>
             </div>
           </div>
@@ -516,7 +470,13 @@ export function Landing() {
         <section id="why" className="scroll-mt-14 border-b border-line" aria-labelledby="why-title">
           <div className="mx-auto max-w-[1240px] px-6 py-24">
             <Reveal>
-              <SectionHeader id="why-title" index="05" label="Why Droid Office" title="Built for teams that live in Factory." lede="It started as a fork of agent-office and went its own way: Droid first, GitLab and Jira on the wall." />
+              <SectionHeader
+                id="why-title"
+                index="05"
+                label="Why Droid Office"
+                title="Built for teams that live in Factory."
+                lede="It started as a fork of agent-office and went its own way: Droid first, with GitLab and Jira beside the boards."
+              />
             </Reveal>
             <div className="mt-14 grid gap-px overflow-hidden rounded-[6px] border border-line bg-line md:grid-cols-2">
               {whyPoints.map((p, i) => {
@@ -548,7 +508,7 @@ export function Landing() {
               <SectionHeader
                 id="pocket-title"
                 index="06"
-                label="Android"
+                label="Mobile"
                 title="Your office in your pocket."
                 lede="Away from your desk? See every worker on every floor and answer what they ask. Hire new ones on your Mac or a Factory computer, and follow each one in its Thread, pictures included, or its live terminal."
               />
@@ -563,7 +523,13 @@ export function Landing() {
                   </li>
                 ))}
               </ol>
-              <p className="mt-4 text-[13px] text-text-dim">A companion to your running office, not a standalone install.</p>
+              <p className="mt-4 text-[13px] text-text-dim">
+                Companions to your running Droid Office, not standalone installs. The{' '}
+                <a href={IOS_URL} target="_blank" rel="noopener noreferrer" className="text-text underline decoration-line-strong underline-offset-4 transition-colors duration-120 hover:text-accent-bright">
+                  iOS companion
+                </a>{' '}
+                runs the same screens on iPhone and iPad.
+              </p>
             </Reveal>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 md:gap-4">
               {phones.map((p, i) => (
@@ -608,7 +574,7 @@ export function Landing() {
               <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer" className="text-text underline decoration-line-strong underline-offset-4 transition-colors duration-120 hover:text-accent-bright">
                 AgentSystemLabs/agent-office
               </a>
-              , whose authors built the office, desks, terminals and boards.
+              , whose authors built the desks, terminals and boards.
             </p>
           </div>
         </div>

@@ -1,15 +1,15 @@
 import type { WTermAdapter } from '../../term-engine/wterm';
-export type TerminalSizerOptions = { term: WTermAdapter; readOnly?: boolean; ignoreSameGridGeometry?: boolean; canSend: () => boolean; sendResize: (cols: number, rows: number) => void };
+export type TerminalSizerOptions = { term: WTermAdapter; readOnly?: boolean; canSend: () => boolean; sendResize: (cols: number, rows: number) => void };
 export type TerminalSizer = {
   markBoxChanged(): void;
   setAdoptShared(next: boolean): void;
   needsClaimOnInput(): boolean;
   sendSize(claim: boolean, dimensions: () => WTermAdapter['observedDimensions']): void;
   onGeometry(cols: number, rows: number): void;
-  onSnapshot(cols: number, rows: number, shared: boolean | undefined, keepExistingWhenUndefined: boolean): void;
+  onSnapshot(cols: number, rows: number, shared: boolean | undefined): void;
 };
 export function createTerminalSizer(opts: TerminalSizerOptions): TerminalSizer {
-  const { term, readOnly = false, ignoreSameGridGeometry = false } = opts;
+  const { term, readOnly = false } = opts;
   let lastSentSize = '';
   let ptyCols = 0;
   let ptyRows = 0;
@@ -48,10 +48,10 @@ export function createTerminalSizer(opts: TerminalSizerOptions): TerminalSizer {
       const key = `${cols}x${rows}`;
       const acknowledged = pendingSizes.indexOf(key);
       if (acknowledged >= 0) pendingSizes.splice(0, acknowledged + 1);
-      else if (key !== lastSentSize && (!ignoreSameGridGeometry || cols !== term.cols || rows !== term.rows)) void ((adoptSharedSize = true), term.resize(cols, rows), (lastSentSize = ''), (pendingSizes.length = 0));
+      else if (key !== lastSentSize && (cols !== term.cols || rows !== term.rows)) void ((adoptSharedSize = true), term.resize(cols, rows), (lastSentSize = ''), (pendingSizes.length = 0));
     },
-    onSnapshot(cols, rows, shared, keepExistingWhenUndefined) {
-      void ((adoptSharedSize = keepExistingWhenUndefined ? (shared ?? adoptSharedSize) : shared === true), (ptyCols = cols), (ptyRows = rows), (lastSentSize = ''), (pendingSizes.length = 0));
+    onSnapshot(cols, rows, shared) {
+      void ((adoptSharedSize = shared ?? adoptSharedSize), (ptyCols = cols), (ptyRows = rows), (lastSentSize = ''), (pendingSizes.length = 0));
     },
   };
 }

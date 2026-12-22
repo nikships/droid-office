@@ -1,11 +1,12 @@
 import type { GhComment, GhLabel } from '../../../shared/protocol';
 import type { Net } from '../../net';
-import { AVATAR_COLORS, words } from '../../state';
+import { words } from '../../state';
 import { h, timeAgo } from '../dom';
 import { icon } from '../icons';
 import { emptyState } from '../kit';
 import { markdown } from '../markdown';
 import { DRAFT_KEY, commentWaiters, pref, savePref } from './api';
+const AVATAR_COLORS = ['#ff8a5b', '#4f86f7', '#06d6a0', '#ef476f', '#ffd166', '#9d4edd', '#00b4d8', '#f77f00'];
 export function labelChip(l: GhLabel) {
   const n = parseInt(l.color.slice(1), 16);
   const lum = Number.isNaN(n) ? 1 : (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;

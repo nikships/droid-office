@@ -8,7 +8,7 @@ import { telemetryOverride } from '../config.js';
 import { SavedSwitch } from '../saved-switch.js';
 import { TelemetrySecrets } from './secrets.js';
 
-export type Surface = 'office' | 'dashboard' | 'mac' | 'mac-companion' | 'android' | 'agent' | 'guest';
+export type Surface = 'office' | 'dashboard' | 'mac-companion' | 'android' | 'agent' | 'guest';
 export type Correlation = { cid?: string; aid?: string; rid?: string; worker?: string; floor?: string; sessionId?: string };
 export type EventInput = Correlation & {
   src: 'server' | 'mcp' | 'ws' | 'ui' | 'desktop';

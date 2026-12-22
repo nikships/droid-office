@@ -111,24 +111,25 @@ async function create(options: CompanionWindowOptions | (() => string | undefine
   }
   return factory.createCompanionWindow(options) as unknown as BrowserWindow;
 }
-test('bounds saves use normal bounds, debounce moves and preserve full screen when switching or quitting', { skip }, async (t) => {
+test('bounds saves use normal bounds, debounce moves and preserve full screen when quitting', { skip }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const saved: CompanionBounds[] = [];
-  let switching = false;
   let quitting = false;
-  const win = await create({ officeUrl: () => office, isSwitching: () => switching, isQuitting: () => quitting, onBoundsChange: (bounds) => saved.push(bounds) });
+  const win = await create({ officeUrl: () => office, isQuitting: () => quitting, onBoundsChange: (bounds) => saved.push(bounds) });
   void (win.emit('close'), assert.equal(saved.length, 0, 'do not overwrite saved bounds before the restored window shows'), win.emit('ready-to-show'), (win.normal.width = 860), win.emit('resize'), t.mock.timers.tick(200));
   void ((win.normal.x = 160), win.emit('move'), t.mock.timers.tick(249), assert.equal(saved.length, 0), t.mock.timers.tick(1));
   const normal = { x: 160, y: 62, width: 860, height: 800, maximized: false, fullScreen: false };
   void (assert.deepEqual(saved, [normal]), win.maximize(), assert.deepEqual(saved.at(-1), { ...normal, maximized: true }), (win.maximized = false), win.emit('unmaximize'), assert.deepEqual(saved.at(-1), normal));
   void (win.setFullScreen(true), assert.deepEqual(saved.at(-1), { ...normal, fullScreen: true }), win.setFullScreen(false), assert.deepEqual(saved.at(-1), normal));
-  for (const end of ['switch', 'quit']) {
-    void (win.setFullScreen(true), (switching = end === 'switch'), (quitting = end === 'quit'), win.setFullScreen(false), assert.deepEqual(saved.at(-1), { ...normal, fullScreen: true }), (switching = quitting = false));
-    void (win.emit('resize'), win.emit('close'), assert.deepEqual(saved.at(-1), { ...normal, fullScreen: true }));
-  }
+  void (win.setFullScreen(true), (quitting = true), win.setFullScreen(false), assert.deepEqual(saved.at(-1), { ...normal, fullScreen: true }), (quitting = false));
+  void (win.emit('resize'), win.emit('close'), assert.deepEqual(saved.at(-1), { ...normal, fullScreen: true }));
   void (win.emit('move'), win.emit('closed'));
   const before = saved.length;
   void (t.mock.timers.tick(250), assert.equal(saved.length, before));
+});
+test('the window keeps the owner’s saved browser session', { skip }, async () => {
+  const win = await create();
+  void (assert.equal(win.options.title, 'Droid Office'), assert.equal(win.options.webPreferences?.partition, 'persist:office-companion'));
 });
 test('browser popups and context actions work without expanding in-window navigation', { skip }, async () => {
   const win = await create();
@@ -178,7 +179,7 @@ test('only main dashboard load failures get three spaced retries and a retryable
     assert.equal(page.loads.at(-1), dashboard);
   }
   void (failLoad(win), assert.match(decodeURIComponent(page.loads[3]!), /href="http:\/\/localhost:4677\/dashboard">Retry/));
-  void (assert.deepEqual(warn.mock.calls[0]?.arguments, ['droid-office: companion failed to load after 3 retries (error -102)']), page.emit('did-navigate'), page.emit('did-finish-load'), failLoad(win));
+  void (assert.deepEqual(warn.mock.calls[0]?.arguments, ['droid-office: the office page failed to load after 3 retries (error -102)']), page.emit('did-navigate'), page.emit('did-finish-load'), failLoad(win));
   void (t.mock.timers.tick(500), assert.equal(page.loads.at(-1), dashboard), assert.equal(page.loads.length, 5), failLoad(win), page.emit('did-navigate'), page.emit('did-finish-load'), t.mock.timers.tick(6000));
   void (assert.equal(page.loads.length, 5), failLoad(win), win.emit('closed'), t.mock.timers.tick(6000), assert.equal(page.loads.length, 5));
 });

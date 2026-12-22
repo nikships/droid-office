@@ -18,18 +18,8 @@ struct Office: Decodable {
 
     }
 
-    private struct Hello: Decodable {
-        let companionOff: Bool?
-    }
-
-    // A turned-off web companion refuses the owner's own browser too, so open the 3D office instead.
-    func url(for destination: Destination) async -> URL {
-        let origin = "http://127.0.0.1:\(port)"
-        var request = URLRequest(url: URL(string: "\(origin)/api/mobile/hello?client=dashboard")!)
-        request.timeoutInterval = 2
-        let reply = try? await URLSession.shared.data(for: request)
-        let off = reply.flatMap { try? JSONDecoder().decode(Hello.self, from: $0.0) }?.companionOff == true
-        return URL(string: off ? "\(origin)/#worker=orchestrator" : "\(origin)/dashboard#\(destination.companion)")!
+    func url(for destination: Destination) -> URL {
+        URL(string: "http://127.0.0.1:\(port)/dashboard#\(destination.companion)")!
     }
 
     @MainActor static func current() async throws -> Office {

@@ -1,14 +1,9 @@
-import { CLOUD_HIRE_CONFIRM_MS, type CloudComputer, canHost, cloudBadge, cloudHire, cloudSessionUrl, computerHome } from '../../shared/factory-cloud';
+import { type CloudComputer, canHost, cloudBadge, cloudHire, computerHome } from '../../shared/factory-cloud';
 import { type FactoryEnvironment, canStartFrom, repoName } from '../../shared/factory-environments';
-import { creditsNote } from '../../shared/factory-sessions';
-import type { AgentEffort, ClientMsg, WorkerInfo } from '../../shared/protocol';
-import { watchFactory } from '../factory';
-import type { Net } from '../net';
+import type { AgentEffort, ClientMsg } from '../../shared/protocol';
 import { store } from '../state';
-import { type Modal, STATUS_LABEL, h, openModal } from './dom';
-import { colorDot, groupRow, toggle } from './kit';
-import { modelBadge } from './models';
-import { mountWorkerThread } from './worker-thread';
+import { h } from './dom';
+import { groupRow } from './kit';
 export type CloudChoice = { computerId: string; computerName: string; environmentId?: string; cwd: string; mode: 'session' | 'ssh' };
 export type RunsOn = { rows: HTMLElement[]; choice(): CloudChoice | undefined; onChange(fn: (cloud: boolean, ssh: boolean) => void): void };
 const CWD_KEY = 'droid-office.cloud-cwd';
@@ -108,73 +103,4 @@ export function cloudSpawn(deskId: string, text: string, o: { model?: string; ef
   return o.cloud.mode === 'ssh'
     ? { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, ssh: remote }
     : { t: 'worker.spawn', deskId, prompt: text || undefined, model: o.model, effort: o.effort, images: o.images.length ? o.images : undefined, cloud: remote };
-}
-export async function hireCloud(net: Net, deskId: string, text: string, o: { model?: string; effort?: AgentEffort; images: string[]; cloud: CloudChoice }): Promise<string | undefined> {
-  const result = await net.request(cloudSpawn(deskId, text, o), CLOUD_HIRE_CONFIRM_MS);
-  return result.ok ? undefined : (result.error ?? 'The office refused the hire.');
-}
-export const cloudLine = (w: WorkerInfo): string => (w.cloud ? [cloudBadge(w.cloud), modelBadge(w.activeModel ?? w.model, w.activeEffort ?? w.effort), w.cloud.cwd ?? '~'].filter(Boolean).join(' · ') : '');
-export function sendCloudHome(net: Net, w: WorkerInfo) {
-  const del = toggle({ label: 'Also delete its Factory session', description: 'Its transcript and settings go with it', id: 'cloud-delete' });
-  const yes = h('button.btn.danger', { type: 'button' }, 'Send home');
-  const no = h('button.btn.ghost', { type: 'button' }, 'Cancel');
-  const where = w.cloud ? w.cloud.computerName : 'Factory';
-  const busy = w.status === 'working' || w.status === 'starting';
-  const msg = w.cloud?.instance
-    ? `${w.name} leaves the desk, and the computer the office started for it from ${w.cloud.environmentName ?? 'its Environment'} (${where}) is deleted. Its session stays archived in Factory unless you delete it.`
-    : `${w.name} leaves the desk${busy ? `, and its session on ${where} is stopped` : ''}. The session stays in Factory unless you delete it.`;
-  const modal = openModal(
-    h('div.modal.sm.confirm', { role: 'alertdialog', 'aria-label': `Send ${w.name} home?` }, h('header', {}, h('h2', {}, `Send ${w.name} home?`)), h('div.body.stack', {}, h('p.confirm-text', {}, msg), del), h('footer', {}, no, yes)),
-  );
-  void (no.addEventListener('click', () => modal.close()), yes.addEventListener('click', () => void (modal.close(), net.send({ t: 'worker.kill', workerId: w.id, deleteSession: del.input.checked || undefined }))));
-  setTimeout(() => yes.focus(), 30);
-}
-let current: { workerId: string; modal: Modal } | null = null;
-const drafts = new Map<string, string>();
-export function openCloudWindow(net: Net, workerId: string) {
-  if (current?.workerId === workerId) return;
-  current?.modal.close();
-  const info = store.workers.get(workerId);
-  if (!info?.cloud) return;
-  const [title, pill, meta, error] = [h('h2'), h('span.pill'), h('div.cloud-meta'), h('p.cloud-error.note.bad.hidden', { role: 'alert' })];
-  const link = info.sessionId ? h('a.btn.sm', { href: cloudSessionUrl(info.sessionId), target: '_blank', rel: 'noopener noreferrer', title: 'Its session in the Factory web app' }, 'Open in Factory ↗') : null;
-  const closeBtn = h('button.btn.close', { title: 'Close (Esc)', 'aria-label': 'Close' }, '✕');
-  const thread = mountWorkerThread(net, {
-    worker: info,
-    question: h('div', { hidden: true }),
-    queueKey: `droid-office.cloud-queue:${store.floor ?? ''}:${workerId}`,
-    draft: drafts.get(workerId) ?? '',
-    onDraft: (text) => (text ? drafts.set(workerId, text) : drafts.delete(workerId)),
-    send: async (msg) => {
-      const r = await net.request(msg);
-      return r.ok ? undefined : (r.error ?? 'The office refused that.');
-    },
-    cloudErrorShown: true,
-  });
-  const el = h(
-    'div.modal.term.cloud-win',
-    { role: 'dialog', 'aria-label': `${info.name} on ${info.cloud.computerName}` },
-    h('header', {}, colorDot(info.color), title, pill, link ? h('div.actions', {}, link) : null, closeBtn),
-    meta,
-    error,
-    thread.element,
-  );
-  const refresh = () => {
-    const w = store.workers.get(workerId);
-    if (!w?.cloud) return modal.close();
-    void ((title.textContent = title.title = [`☁ ${w.name}`, w.title].filter(Boolean).join(' · ')), (pill.className = `pill ${w.status}`), (pill.textContent = STATUS_LABEL[w.status] ?? w.status));
-    meta.textContent = meta.title = [cloudLine(w), `autonomy ${w.cloud.autonomy}`, creditsNote(store.factory.sessions, w.sessionId)].filter(Boolean).join(' · ');
-    void ((error.textContent = w.cloud.error ? `☁ ${w.name} can't work: ${w.cloud.error}. Check again, or send it home and hire another.` : ''), error.classList.toggle('hidden', !w.cloud.error), thread.update(w, net.up));
-  };
-  const [unsub, unsubCredits, unstatus, unwatch] = [store.on('workers', refresh), store.on('factory', refresh), net.onStatus(refresh), watchFactory('cloud')];
-  const modal = openModal(el, {
-    backdropCloses: true,
-    doing: `☁ in ${info.name}'s window`,
-    onClose: () => {
-      void (unsub(), unsubCredits(), unstatus(), unwatch(), thread.dispose());
-      if (current?.modal === modal) current = null;
-    },
-  });
-  void (closeBtn.addEventListener('click', () => modal.close()), thread.dropZone(modal.backdrop, el), (current = { workerId, modal }), refresh(), thread.activate(true));
-  setTimeout(() => thread.element.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)')?.focus(), 30);
 }

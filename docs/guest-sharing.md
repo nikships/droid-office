@@ -17,9 +17,9 @@ Every link has exactly one preset. All five can chat; only write presets can cha
 | `edit-floor` Selected floors (full read & write) | one or more selected floors | yes | hidden |
 | `edit-office` Complete access overall | every open floor | yes | watch and drive |
 
-Settings and their actions (connections, prompts, models, setup, limits, upgrades), pairing and devices,
-remote MCP, share-link management and the sharing toggle, floor management, the office shell, automation,
-decor and the jukebox stay owner-only for every preset, including `edit-office`. The presets and their
+Settings and their actions (connections, prompts, models, setup, limits), pairing and devices,
+remote MCP, share-link management and the sharing toggle, and floor management
+stay owner-only for every preset, including `edit-office`. The presets and their
 words are in `src/shared/guest-links.ts`.
 
 - **Floor chat.** The companion sidebar shows the people on your current floor, who is typing, and their messages. One link in multiple tabs counts as one person on that floor. Single-worker links join their worker’s floor chat while the worker is there; they do not gain access to other workers. Tell teammates which floor you are sharing before posting sensitive content. The owner can set a display name and picture in **Settings → Sharing & chat → Chat profile**. Guests in the chat see both. Paste pictures or pick files, up to 10 attachments per message (8 MiB each, 12 MiB combined). Pictures can be previewed before sending and open from the inline gallery in the full-screen viewer. There is no per-worker chat or notification. Each floor keeps its latest 100 messages and up to 100 posted attachments (24 MiB) in memory. Sending over the budget evicts the oldest whole attachment batches. Unsent uploads have a separate budget and don't evict posted attachments. Closing the floor or restarting the office clears the chat.
@@ -189,7 +189,7 @@ Everything is checked on the server and denied by default.
     and hidden. A toast passes only when the guest sees every worker the server names for it (the worker it
     is about and any others its text names), when it is a direct reply to that guest, or when it is a
     floor's own news without a worker and the guest sees that floor's content. Visit lists keep only visits
-    between two workers the guest sees, and a visitor's line (`visit_say`) passes only for such a visit;
+    between two workers the guest sees;
     for a floor link both workers must also still be on the roster. A worker's departure (`worker.remove`,
     `building.remove`) carries the floors it worked in, since it no longer lists them once it has left,
     and passes only to guests that saw it with those floors counted.
@@ -300,8 +300,8 @@ No status screen names the office's address, paths or anything else about it.
 
 In the web companion, **Floor chat → Invites** lets the owner turn sharing on, create and copy a named link, invite another person, or manage and revoke the office’s links without leaving the sidebar. Opening an empty chat alone starts on Invites; an existing conversation opens on Messages. Invites default to view and chat on the current floor for 24 hours. **Link access** changes permission, target and expiry. Switching back to Messages clears the one-time URL and preserves the message draft. A paired browser has the same limited management rights here as in Settings; a guest sees only chat.
 
-The **🔗 Share** window opens from **Settings → Sharing & chat → Share links** on every Settings surface: the
-3D office, the Mac app's companion and the web companion in a browser. In a browser, Phone & web holds only
+The **🔗 Share** window opens from **Settings → Sharing & chat → Share links**, in the Mac
+app and in a browser. In a browser, Phone & web holds only
 Share links. Android has no Share UI: guests use the web companion only.
 
 - **What it holds.** The **External sharing** switch with the Funnel state and guest address, a form to
@@ -415,4 +415,3 @@ Refused attempts, and writes the forge or the office turned down, are not logged
   per-tab token, the guest-origin screen, the badge, credential isolation and write-only routes.
 - `tests/dashboard-guest-pane.test.ts`: a view-only pane offers no work and a write link keeps it, and
   both open the Thread with no TTY switch even when TTY was remembered (runs when Chromium is installed).
-- `tests/no-media.test.ts`: floor chat adds no media capture, calls, 3D presence or persisted chat.

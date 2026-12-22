@@ -28,7 +28,7 @@ export class FloorSetup {
       if (this.cached?.base !== base || (recheck && this.cached.inputs.error)) this.cached = { base, inputs: inspectCommit(dir, base) };
       inputs = this.cached.inputs;
     } catch {
-      inputs = { error: 'Could not inspect the starting commit. Check the floor branch and try again.' };
+      inputs = { error: 'Could not inspect the starting commit. Check the repository’s default branch and try again.' };
     }
     const state = setupState(this.id, dir, this.dataDir, true, inputs, branch);
     if (this.failedRevision === state.revision && state.warning !== 'invalid') state.warning = 'failed';

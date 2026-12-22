@@ -93,5 +93,4 @@
 @media (hover: none) { .wt-message-actions.wt-msg-actions, .wt-queue-actions { opacity: 1; pointer-events: auto; } }
 @media (max-width: 720px) { .wt-search { right: var(--space-3); width: calc(100% - var(--space-6)); } .wt-model { display: none; } }
 @media (prefers-reduced-motion: reduce) { .wt-shimmer, .wt-live-glyph, .wt-thinking[open] > .wt-thinking-text, .wt-enter { animation: none; } .wt-search { transition: none; } }
-.term-thread-host { flex: 1; min-height: 0; display: flex; overflow: hidden; } .term-thread-host[hidden], .term-host[hidden] { display: none; } .term-thread-host > .worker-thread { width: 100%; } .term-view { flex: none; }
 .modal.term .wt-scroll > .dash-question { padding: 0; }

@@ -3,25 +3,20 @@ import path from 'node:path';
 import type { Floor } from '../floor.js';
 import type { Orchestrator } from '../orchestrator.js';
 import type { WorkerThreadReader } from '../worker-thread.js';
-import { sendDownload, type mountFactory } from '../factory/index.js';
-import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
+import type { mountFactory } from '../factory/index.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 import { DROP_MAX_BYTES } from '../../shared/drops.js';
 import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_BYTES, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_LIMITS_TEXT } from '../../shared/floor-chat.js';
-import { UPLOAD_MAX_BYTES } from '../../shared/decor.js';
-import { SEARCH_MAX, SEARCH_MIN, searchKey } from '../../shared/search.js';
-import type { SearchResults } from '../../shared/protocol.js';
 import { loopbackHost } from '../lan.js';
 import { DROP_IMAGE_ID } from '../thread-images.js';
 import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, str } from './http-utils.js';
-const SEARCH_TERMINAL_HITS = 25;
-const FLOOR_EXACT = new Set([CHAT_ATTACHMENT_PATH, '/api/term/drop', '/api/term/paths', '/api/term/path/open', '/api/term/file', '/api/prompt/image', '/api/decor/picture', '/api/changes/file']);
-const FLOOR_GET = new Set(['/api/thread/image', '/api/thread/files', '/api/thread/file', '/api/jira/ticket', '/api/search']);
+const FLOOR_EXACT = new Set([CHAT_ATTACHMENT_PATH, '/api/term/drop', '/api/term/paths', '/api/term/path/open', '/api/term/file', '/api/prompt/image', '/api/changes/file']);
+const FLOOR_GET = new Set(['/api/thread/image', '/api/thread/files', '/api/thread/file', '/api/jira/ticket']);
 export const isFloorHttpPath = (p: string, method: string | undefined): boolean =>
-  FLOOR_EXACT.has(p) || p.startsWith('/api/factory/') || p.startsWith('/api/docs') || p.startsWith('/api/whiteboard/') || (method === 'GET' && (FLOOR_GET.has(p) || p.startsWith('/api/gh/')));
+  FLOOR_EXACT.has(p) || p.startsWith('/api/factory/') || p.startsWith('/api/whiteboard/') || (method === 'GET' && (FLOOR_GET.has(p) || p.startsWith('/api/gh/')));
 type FloorHttpContext = {
   floors: Map<string, Floor>;
   orchestrator: Orchestrator;
@@ -36,13 +31,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
   const terminalPaths = new TerminalPaths();
   const resolveThreadCwd = (workerId: string, floor: Floor | undefined) =>
     !workerId ? undefined : workerId === ORCHESTRATOR_ID ? orchestrator.cwd : (floor?.workers.agentFolder(workerId) ?? workerFloor(workerId)?.workers.agentFolder(workerId));
-  const search = (q: string, floor: Floor | undefined): SearchResults => {
-    q = q.slice(0, SEARCH_MAX);
-    const needle = searchKey(q);
-    if (needle.length < SEARCH_MIN) return { q, terminals: [], more: false };
-    const shown = floor?.workers.search(needle, SEARCH_TERMINAL_HITS) ?? { hits: [], more: false };
-    return { q, terminals: shown.hits, more: shown.more };
-  };
   return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, isOwner = false) => {
     const floor = floors.get(url.searchParams.get('floor') ?? '');
     if (p === CHAT_ATTACHMENT_PATH) {
@@ -91,7 +79,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (preview && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return send(res, 403, { error: 'Forbidden' });
       const workerId = str(url.searchParams.get('worker'), 32);
       const owner = workerId === ORCHESTRATOR_ID ? orchestrator.workers : (workerFloor(workerId)?.workers ?? floor?.workers);
-      const base = workerId === OFFICE_SHELL_ID ? floor?.shell.terminalContext() : owner?.terminalContext(workerId);
+      const base = owner?.terminalContext(workerId);
       if (!base) return send(res, 404, { error: 'No local terminal workspace.' });
       const context = { ...base, root: workerId === ORCHESTRATOR_ID ? base.cwd : (workerFloor(workerId)?.def.dir ?? floor?.def.dir ?? base.cwd) };
       let candidates: string[];
@@ -161,15 +149,14 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const workerId = str(url.searchParams.get('worker'), 32);
       const mission = workerId === ORCHESTRATOR_ID;
       if (!floor && !mission) return send(res, 404, { error: 'No such floor' });
-      const shellDrop = workerId === OFFICE_SHELL_ID;
       const target = mission ? orchestrator.workers : floor?.workers;
-      if (!shellDrop && !target?.get(workerId)) return send(res, 404, { error: 'No such worker' });
+      if (!target?.get(workerId)) return send(res, 404, { error: 'No such worker' });
       const body = await readUpload(req, res, DROP_MAX_BYTES, `That file is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
       if (!body) return;
       if (!mission && floor && floors.get(floor.id) !== floor) return send(res, 404, { error: 'The floor closed' });
       const [name, type] = [str(url.searchParams.get('name'), 256), str(req.headers['content-type'], 128)];
       try {
-        const file = shellDrop ? floor?.shell.drop(name, type, body) : await target?.drop(workerId, name, type, body);
+        const file = await target.drop(workerId, name, type, body);
         return file ? send(res, 200, { path: file }) : send(res, 500, { error: 'The office could not keep that file' });
       } catch {
         return send(res, 502, { error: 'The office could not transfer that file to the SSH worker' });
@@ -187,19 +174,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const id = stage.stageImage(str(url.searchParams.get('name'), 256), body);
       return id ? send(res, 200, { id }) : send(res, 415, { error: 'Only PNG, JPEG, GIF and WebP pictures can be sent with a prompt' });
     }
-    if (p === '/api/decor/picture') {
-      if (!floor) return send(res, 404, { error: 'No such floor' });
-      if (req.method === 'GET') {
-        const r = await floor.decor.pictures.read(str(url.searchParams.get('name'), 128));
-        return r ? sendSandboxed(res, r.type, r.body, 'private, max-age=31536000, immutable') : send(res, 404, { error: 'That picture is no longer kept on this floor' });
-      }
-      if (req.method !== 'POST') return send(res, 405, { error: 'GET or POST' }, { allow: 'GET, POST' });
-      if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
-      const body = await readUpload(req, res, UPLOAD_MAX_BYTES, `That file is over ${UPLOAD_MAX_BYTES / 1024 / 1024} MB. Try a smaller copy of it.`);
-      if (!body) return;
-      const r = await floor.decor.pictures.save(body, str(url.searchParams.get('name'), 256));
-      return 'error' in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
-    }
     if (p === '/api/changes/file') {
       if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
       const [workerId, file, side] = [str(url.searchParams.get('worker'), 32), str(url.searchParams.get('path'), 4096), url.searchParams.get('side')];
@@ -211,7 +185,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     }
     if (p.startsWith('/api/factory/')) {
       const r = await factory.registry.http(req.method ?? 'GET', p.slice('/api/factory'.length), url.searchParams, (limit) => readBody(req, limit), { trusted: ownRequest(), by: str(req.headers['x-droid-office-name'], 24) });
-      return r.download ? sendDownload(res, r.download) : send(res, r.status, r.body);
+      return send(res, r.status, r.body);
     }
     if (p === '/api/jira/ticket' && req.method === 'GET') {
       if (!floor) return send(res, 404, { error: 'No such floor' });
@@ -222,40 +196,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
         return send(res, status === 400 || status === 403 || status === 404 ? status : 502, { error: (err as Error).message });
       }
     }
-    if (p.startsWith('/api/docs')) {
-      if (!floor) return send(res, 404, { error: 'No such floor' });
-      if (p === '/api/docs/file' && req.method === 'PUT') {
-        if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
-        let body: { path?: unknown; text?: unknown; baseMtime?: unknown };
-        try {
-          body = JSON.parse(await readBody(req, 3 * 1024 * 1024));
-        } catch (err) {
-          return (err as Error).message === 'too large' ? send(res, 413, { error: 'That file is over 2 MB' }) : send(res, 400, { error: 'Bad JSON' });
-        }
-        const file = typeof body?.path === 'string' ? str(body.path, 4096) : '';
-        const text = typeof body?.text === 'string' ? body.text : undefined;
-        const baseMtime = typeof body?.baseMtime === 'number' && Number.isFinite(body.baseMtime) ? body.baseMtime : undefined;
-        if (!file || text === undefined) return send(res, 400, { error: 'Bad request' });
-        const r = await floor.docs.write(file, text, baseMtime);
-        return 'error' in r ? send(res, r.status, { error: r.error, ...(r.mtime !== undefined ? { mtime: r.mtime } : {}) }) : send(res, 200, r);
-      }
-      if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
-      if (p === '/api/docs') return send(res, 200, await floor.docs.list(url.searchParams.get('all') === '1'));
-      if (p === '/api/docs/search') return send(res, 200, await floor.docs.search(str(url.searchParams.get('q'), 256), url.searchParams.get('all') !== '0'));
-      const file = str(url.searchParams.get('path'), 4096);
-      if (!file) return send(res, 400, { error: 'Bad request' });
-      if (p === '/api/docs/file') {
-        const r = await floor.docs.read(file);
-        return 'error' in r ? send(res, r.status, { error: r.error }) : send(res, 200, r);
-      }
-      if (p === '/api/docs/picture') {
-        const r = await floor.docs.picture(file);
-        return 'error' in r ? send(res, r.status, { error: r.error }) : sendSandboxed(res, r.type, r.body);
-      }
-      return send(res, 404, { error: 'Not found' });
-    }
     if (p.startsWith('/api/whiteboard/')) return whiteboardRequest(req, res, p, url, floor, ownRequest());
-    if (p === '/api/search' && req.method === 'GET') return send(res, 200, search(url.searchParams.get('q') ?? '', floor));
     if (p.startsWith('/api/gh/') && req.method === 'GET') {
       const n = Number(url.searchParams.get('number'));
       if (p !== '/api/gh/labels' && (!Number.isSafeInteger(n) || n <= 0)) return send(res, 400, { error: 'Bad number' });

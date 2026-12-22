@@ -1,6 +1,6 @@
 import { emptyFactoryState, type FactoryConnection, type FactoryFeatureId, type FactoryState } from '../../shared/factory.js';
 import { FactoryError, type FactoryApi } from './api.js';
-import { FactoryDownload, HttpError, badRequest, httpErrorOf, keyRejected, matchPath, notConnected, type FactoryFeature, type FactoryRoute, type FeatureHost } from './feature.js';
+import { HttpError, badRequest, httpErrorOf, keyRejected, matchPath, notConnected, type FactoryFeature, type FactoryRoute, type FeatureHost } from './feature.js';
 const TICK_MS = 1000;
 const STAGGER_MS = 1500;
 const BROADCAST_MS = 250;
@@ -10,7 +10,7 @@ const RATE_LIMIT_MS = 60_000;
 const BODY_MAX = 256 * 1024;
 export type FactoryLink = { connection(): FactoryConnection; client(): FactoryApi | undefined; rejected(err: FactoryError): void };
 export type RegistryOptions = { link: FactoryLink; broadcast(state: FactoryState): void; toast(text: string, level?: 'info' | 'warn' | 'error'): void; now?: () => number; broadcastMs?: number };
-export type FactoryHttpReply = { status: number; body: unknown; download?: FactoryDownload };
+export type FactoryHttpReply = { status: number; body: unknown };
 type Run = { feature: FactoryFeature; running: boolean; lastAt: number; firstAt: number; backoffUntil: number; failures: number; forced: boolean; pending?: Promise<void> };
 export const sameness = (state: FactoryState): string => JSON.stringify(state, (key, value) => (key === 'fetchedAt' ? !!value : value));
 export class FactoryRegistry {
@@ -167,7 +167,6 @@ export class FactoryRegistry {
     }
     if (!route || !params) return pathMatched ? { status: 405, body: { error: 'Method not allowed' } } : { status: 404, body: { error: 'Not found' } };
     if (method !== 'GET' && !opts.trusted) return { status: 403, body: { error: 'Use Factory from the office itself' } };
-    const bodyMax = route.bodyMax ?? BODY_MAX;
     try {
       const conn = this.opts.link.connection();
       const api = this.opts.link.client();
@@ -185,7 +184,7 @@ export class FactoryRegistry {
         json: async <T>() => {
           if (!read) {
             read = true;
-            const text = await body(bodyMax).catch(() => {
+            const text = await body(BODY_MAX).catch(() => {
               throw new HttpError(413, 'That request is too big');
             });
             try {
@@ -197,7 +196,7 @@ export class FactoryRegistry {
           return parsed as T;
         },
       });
-      return answer instanceof FactoryDownload ? { status: 200, body: {}, download: answer } : { status: 200, body: answer ?? {} };
+      return { status: 200, body: answer ?? {} };
     } catch (err) {
       if (err instanceof FactoryError && err.status === 401) this.opts.link.rejected(err);
       const { status, error } = httpErrorOf(err);

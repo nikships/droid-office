@@ -27,7 +27,7 @@ test('GeminiDecisionsStore persists mode 0600 on disk and never leaks raw key in
   void (assert.equal(reloaded.connected(), true), assert.equal(reloaded.checkedAt(), 2000), assert.equal(reloaded.rejected(), 'API key expired'), assert.equal(reloaded.disconnect(), undefined));
   void (assert.equal(reloaded.connected(), false), assert.equal(reloaded.apiKey(), undefined));
 });
-test('an existing Gemini key and disabled noise gate survive removing the old 3D setting', (t) => {
+test('an existing Gemini key and disabled noise gate survive a retired setting saved beside them', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'gemini-upgrade-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'gemini.json');

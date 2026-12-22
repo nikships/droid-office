@@ -1,44 +1,42 @@
 # Hire a worker
 
-The owner walks to a free desk and hires a worker there: a Droid with a task and model, or a plain Shell. The worker sits down, its terminal runs live, the web companion lists it, and the owner can send it home to free the desk.
+The owner hires a worker on the open floor: a Droid with a task and model, or a plain Shell. Its row appears in the sidebar, its pane opens with the live terminal or Thread, every other client lists it, and the owner can send it home.
 
 ## Sub-features
 
-- `hire-shell` hires a Shell at a free desk with B.
-- `hire-run` runs a command in a Shell through its P window (`🐚 Run in <name>`).
-- `hire-terminal` opens the worker's live terminal with E and shows the command's output.
-- `hire-companion` lists the worker in the web companion at `/dashboard`.
+- `hire-shell` hires a Shell with the sidebar's **Shell** button.
+- `hire-terminal` runs a command typed into the Shell's live terminal and shows its output.
+- `hire-second-page` lists the worker on a second page at `/dashboard`.
 - `crew-deck` opens the same worker from another floor via **All workers**.
-- `hire-send-home` sends the worker home with X and frees the desk.
-- `hire-droid-dialog` opens the Droid hire window (`✨ Hire a worker at <desk>`, `✨ New task at <desk>`) with E or P at a free desk.
-- `hire-resume` finds a local conversation by task and starting folder, then continues it at a new desk.
+- `hire-send-home` sends the worker home from its pane header.
+- `hire-droid-dialog` opens the Droid hire window (`✨ Hire a worker`) with **Hire Droid**.
+- `hire-resume` finds a local conversation by task and starting folder, then continues it with a new worker.
 - `hire-fork` copies a local conversation into a separate session.
 
 ## How to get to it (user POV)
 
-- Stand at a free desk and press B (Shell), E (hire a Droid) or P (hire with a task).
-- At a Shell's desk, press P to run a command, E to open its terminal, X to send it home.
+- Click **Hire Droid** or **Shell** in the sidebar. An empty pane offers the same hire.
+- Click a worker's row to open it. Its pane header has **Changes** and **Send home**.
 - For local Droid workers, **Settings → Workers → Guidance** selects Off (default), Messages or Messages + thoughts.
-- In the web companion, the **Shell** and **Hire Droid** buttons in the sidebar, and each worker's row. **Hire Droid** opens the same `form.hire-workbench` (and Library) as the 3D office; a guest gets it without `.hire-resume` or `.hire-recent`.
+- **Hire Droid** opens `form.hire-workbench` and its Library; a guest gets it without `.hire-resume` or `.hire-recent`.
 - On Android, the hire screen (see [Android Workers list](./android-workers.md)).
 
-## Driving it with drive.sh and window.office
+## Driving it with drive.sh
 
 Preconditions:
 
 - `doctor.sh "$RUN"` passes.
-- The current floor has a free desk. The steps file picks the first desk in `office.list()` with no worker.
+- The open floor is below its worker limit.
 
-- **Full journey.** Run `.agents/skills/verify-droid-office/scripts/drive.sh "$RUN" .agents/skills/verify-droid-office/scripts/steps/hire-shell.mjs hire-shell`. Exit code `0`. The transcript has one `step` line per check below, and `$EVIDENCE/hire-shell/proof.json` records them.
-- **Hire a Shell.** `office.goTo(desk)`, then `office.interact('B')`. Within 30 s, `office.state().workers` has an entry at that desk with `kind: "shell"`. `02-shell-hired.png` shows the desk prompt `<name> · READY  E OPEN TERMINAL  C CHANGES  P RUN COMMAND  X SEND HOME`.
-- **Run a command.** `office.interact('P')` opens `[role=dialog][aria-label="🐚 Run in <name>"]`. Remove the previous probe file, fill `textarea[aria-label=Prompt]` with `echo <marker> | tee "$VERIFY_OUT/shell-wrote.txt"` (substitute the shell-quoted absolute output path), and click `button[type=submit]` (`Run ▶`). The window closes, and `shell-wrote.txt` holds the current marker within 15 s.
-- **Read the terminal.** `office.interact('E')` resolves with `terminal.workerId` equal to the worker's id and a modal labelled `<name> terminal`. `.office-wterm .term-grid` contains the marker. Shot `04-terminal.png`.
-- **Second view.** Open `/dashboard` in a second page and click `button.dash-floor-chip[data-floor="<floor id>"]` to select the worker's floor. `button.dash-row-open[data-worker="<id>"]` appears, with an `aria-label` that starts `Open <name>, ready: echo <marker>`. Shot `05-web-companion.png` records the companion view.
+- **Full journey.** Run `.agents/skills/verify-droid-office/scripts/drive.sh "$RUN" .agents/skills/verify-droid-office/scripts/steps/hire-shell.mjs hire-shell`. Exit code `0`. The transcript has one `step` line per check below, and `$EVIDENCE/hire-shell/proof.json` records them. `shell-journey.mjs` holds the hire, typing and send-home steps that other drives reuse.
+- **Hire a Shell.** Click `.dash-side button.dash-hire` with the text `Shell`. Within 30 s a new `button.dash-row-open[data-worker]` appears and its pane opens. Shot `02-shell-hired.png`.
+- **Run a command.** Remove the previous probe file, focus `.dash-pane.focused .office-wterm textarea`, type `echo <marker> | tee "$VERIFY_OUT/shell-wrote.txt"` (substitute the shell-quoted absolute output path) and press Enter. `shell-wrote.txt` holds the current marker within 15 s.
+- **Read the terminal.** A line of `.dash-pane.focused .office-wterm .term-grid` is exactly the marker. Shot `03-terminal.png`.
+- **Second page.** Open `/dashboard` in a second page and click `button.dash-floor-chip[data-floor="<floor id>"]` to select the worker's floor. `button.dash-row-open[data-worker="<id>"]` appears, with an `aria-label` that starts `Open <name>, ready:`. Shot `04-second-page.png`.
 - **Crew deck.** From a different floor in `/dashboard`, click `.dash-all-workers` and then `.dash-building-worker[data-worker="<id>"]`. The active floor changes to the shell's floor and `.dash-pane-name` shows its name. Open **All workers** again, then **Workspace**; the pane remains. After the last worker goes home, the deck says **No workers in the building yet**. A shell has no model or generated update.
 - **Crew deck dismissal.** Hire a Droid with its own worktree on a checked-out clone floor. From another floor click the sibling `.dash-building-dismiss` beside `.dash-building-worker[data-worker="<id>"]`. Check `form.send-home .note.good` and the delete-both selection, then Escape and verify the card stays. With a new untracked file, reopen and check `.note.warn` and **Keep both**. Remove the test file, reopen, confirm once and check that the card, Git worktree and local branch disappear without changing the active floor. For a shell, expect only the simple confirmation.
-- **Send home.** `office.goTo(desk)`, `office.interact('X')` opens `[role=alertdialog][aria-label="Send <name> home?"]`. Click its `Send home` button. The worker leaves `state().workers` within 30 s. Shot `07-desk-free.png`.
-- **Droid hire window.** At a free desk, `office.interact('P')` opens `[role=dialog][aria-label="✨ New task at <desk label>"]` with a model picker and a `Hire & start` submit. Close it with `office.closeAll()` unless the owner asked for a real Droid hire.
-- **Workbench.** At 1440×900 and 1024×700, check `form.hire-workbench` with E (optional task) and P (required for a new session). Change `#hire-models` and the Effort slider. On a Git floor with other checkouts, open **Add repositories**, search, select a project and click **Done**. Confirm `#wt-toggle` is checked and switching it off clears the selection. Escape closes a nested dialog before the Workbench.
+- **Send home.** Click `.dash-pane.focused .dash-home`, which opens `[role=alertdialog][aria-label="Send <name> home?"]`. Click its `Send home` button. The worker's row disappears within 30 s. Shot `06-gone.png`.
+- **Workbench.** At 1440×900 and 1024×700, click **Hire Droid** and check `form.hire-workbench` (the first task is optional). Change `#hire-models` and the Effort slider. On a Git floor with other checkouts, open **Add repositories**, search, select a project and click **Done**. Confirm `#wt-toggle` is checked and switching it off clears the selection. Escape closes a nested dialog before the Workbench. Do not submit unless the owner asked for a real Droid hire.
 - **Library.** Write a draft, click **Resume a worker**, then click **New task instead**. Verify that the original draft, model and effort remain. Check that Escape and the close button also return to Workbench.
 - **Fork.** Hire Haiku 5.5 with a unique word to remember. Wait for its reply and send it home. Check `.hire-recent .list-row` on that floor. Click the row, verify `.lib-detail` and type a follow-up. Press Option+Enter in the search box. Verify a distinct local session ID, the remembered word and an unchanged original reply. Send the copy home.
 - **Resume.** On another floor, open **Resume a worker** and verify the conversation is absent from **This floor**. Choose **Everywhere**, search by the remembered word, filter by folder and check the saved model, effort and transcript. Use the arrows to select the original. Ask for the word and current directory without repeating either, then **Resume & send**. Check the original session ID and new reply in the clone's local history, then send the worker home.
@@ -47,7 +45,7 @@ Preconditions:
 
 These are manual checks, separate from the `hire-shell.mjs` drive.
 
-- **Memory settings.** At 1440×900 and 1024×700 use `office.open('settings')`, `#settings-tab-workers` and the `Memory reminders` radiogroup. Verify it defaults to Off and that Off, Messages and Messages + thoughts persist in the clone's `subagents.json`.
+- **Memory settings.** At 1440×900 and 1024×700 open `[data-tel="settings.open"]`, `#settings-tab-workers` and the `Memory reminders` radiogroup. Verify it defaults to Off and that Off, Messages and Messages + thoughts persist in the clone's `subagents.json`.
 - **Memory steering.** If Gemini is connected and remote checks are authorized, select Messages. Hire Haiku 5.5 with “That needs you to sign in.” as the fictional final reply with no tool calls. Check the clone transcript for exactly one reminder, even if the worker reports another blocker. Send the worker home.
 
 Memory reminders use Gemini Decisions 2 with the shared Gemini API key. When Gemini is not connected or the key is rejected, checks are skipped.
@@ -61,6 +59,5 @@ Checks run serially and may be skipped under load. A positive check sends a fixe
 - A Droid hire in a clone runs `droid` signed in with the office's Factory key (a fresh office has none, and its workers stay signed out). Open the window freely. Finish a Droid hire only when the owner asks or the task needs one, use native Factory Haiku 5.5 (`claude-haiku-5-5`, 0.04x) or DroidProxy Luna 6 / Haiku 5.5 (never legacy Haiku 4.5 at 0.4x), and send it home afterwards.
 - A worker with a worktree gets the send-home sheet with cleanup choices, not the `Send <name> home?` confirm. A Shell never has a worktree.
 - The office refuses a hire at its worker limit with a toast. The steps file then times out waiting for the worker. Read `02-shell-hired.png`.
-- Names are random (`Pixel 🐚`). Always look the worker up by desk or id, never by a fixed name.
-- The first seconds after a load show `COMPILING SHADERS`. It does not block input, but it is in early shots.
-- Without `local-storage.json`, the office opens on the character picker and `office-run.mjs` times out. `launch.sh --fresh` writes a test profile. A clone gets the owner's.
+- Names are random (`Pixel 🐚`). Always look the worker up by id, never by a fixed name.
+- The shell echoes the command, so the marker is on screen before the command ran. Match a whole terminal line, or the file it wrote.

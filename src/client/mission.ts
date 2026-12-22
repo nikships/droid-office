@@ -1,4 +1,4 @@
-import { missionAgent, ORCHESTRATOR_COLOR, ORCHESTRATOR_ID, ORCHESTRATOR_NAME, orchestratorNeedsOwner, type MissionAgent, type MissionControlState } from '../shared/mission-control';
+import { missionAgent, ORCHESTRATOR_COLOR, ORCHESTRATOR_ID, ORCHESTRATOR_NAME, type MissionAgent, type MissionControlState } from '../shared/mission-control';
 import type { ClientMsg, WorkerInfo } from '../shared/protocol';
 import { SETTINGS_PANES, type SettingsPane } from '../shared/settings-nav';
 import { isAsleep } from '../shared/status';
@@ -32,6 +32,10 @@ export function orchestratorWorker(state: MissionControlState | undefined): Work
     ...(o.settings.effort ? { effort: o.settings.effort } : {}),
   };
 }
+export function orchestratorAwake(state: MissionControlState | null | undefined): WorkerInfo | undefined {
+  const w = state?.orchestrator.settings.on ? state.orchestrator.agent?.worker : undefined;
+  return w && !isAsleep(w.status) ? w : undefined;
+}
 export const orchestratorStarted = (state: MissionControlState | undefined): boolean => !!state?.orchestrator.settings.on && !!state.orchestrator.agent;
 export function buildingAgent(state: MissionControlState | undefined, id: string): MissionAgent | undefined {
   if (id !== ORCHESTRATOR_ID) return missionAgent(state, id);
@@ -39,7 +43,6 @@ export function buildingAgent(state: MissionControlState | undefined, id: string
   return worker && (state?.orchestrator.agent ?? { worker, team: state?.orchestrator.team ?? [] });
 }
 export const missionWorker = (state: MissionControlState | undefined, id: string): WorkerInfo | undefined => buildingAgent(state, id)?.worker;
-export const missionWaiting = (state: MissionControlState | undefined): number => (orchestratorNeedsOwner(state) ? 1 : 0);
 export const missionLead = (state: MissionControlState | undefined, lead: string | undefined): MissionAgent | undefined => (lead ? buildingAgent(state, lead) : undefined);
 export function orchestratorBlocked(state: MissionControlState | undefined): string | undefined {
   const o = state?.orchestrator;

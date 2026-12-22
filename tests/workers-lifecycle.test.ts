@@ -247,7 +247,7 @@ test("only a branch the worker made is its own to delete, and the office's stays
   void (assert.equal((await trees.sendHome({ ...made, branch: 'fix-y', made: made.branch }, 'all')).error, undefined), assert.equal(git('branch', '--list', 'fix-y'), ''));
   assert.equal(git('branch', '--list', made.branch).replace(/^\*?\s+/, ''), made.branch);
 });
-test('a worker whose worktree was deleted outside the office waits, marked lost, instead of failing to start; rebuilding puts it back and it carries on', async (t) => {
+test('a worker whose worktree was deleted outside the office waits, marked lost, instead of failing to start, and carries on once its folder is back', async (t) => {
   const f = carryOnFixture(t);
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim();
   void (git(f.root, 'init', '-q', '-b', 'main'), writeFileSync(path.join(f.root, 'a.txt'), 'a'), git(f.root, 'add', 'a.txt'), git(f.root, 'commit', '-qm', 'init'));
@@ -280,18 +280,28 @@ test('a worker whose worktree was deleted outside the office waits, marked lost,
   void (await after.start(), await new Promise((resolve) => setTimeout(resolve, 200)), assert.equal(launchesOf(f).length, launched), assert.deepEqual(toasts, []));
   void (assert.deepEqual(after.get(kept.id)?.lost, { branch: 'here' }), assert.deepEqual(after.get(gone.id)?.lost, { branch: 'gone' }), assert.equal(after.get(kept.id)?.status, 'offline'));
   void (assert.match(after.resume(kept.id) ?? '', /worktree .* was deleted outside droid-office/), assert.equal(launchesOf(f).length, launched));
-  writeFileSync(path.join(f.data, 'worktree-setup.json'), JSON.stringify({ setup: 'echo ready > rebuilt.txt', copy: [] }));
-  void (assert.deepEqual(await after.rebuild(kept.id), { rebuilt: true, note: undefined }), assert.equal(git(keptDir, 'rev-parse', '--abbrev-ref', 'HEAD'), kept.worktree!.branch));
-  void (assert.ok(existsSync(path.join(keptDir, 'work.txt'))), assert.equal(after.get(kept.id)?.lost, undefined));
+  git(f.root, 'worktree', 'add', '-q', keptDir, kept.worktree!.branch);
   const resumed = await waitFor(
     () => launchesOf(f).slice(launched),
     (x) => x.length > 0,
+    15_000,
   );
   assert.ok(resumed[0].args.includes('--resume') && resumed[0].args.includes('kept-branch'));
-  assert.equal(readFileSync(path.join(keptDir, 'rebuilt.txt'), 'utf8').trim(), 'ready');
-  const again = await after.rebuild(gone.id);
-  void (assert.equal(again.rebuilt, true), assert.match(again.note ?? '', /was deleted too/), assert.equal(git(path.join(f.root, gone.worktree!.path), 'rev-parse', 'HEAD'), gone.worktree!.base));
-  void (assert.equal(after.get(gone.id)?.lost, undefined), assert.deepEqual(toasts, []));
+  void (assert.ok(existsSync(path.join(keptDir, 'work.txt'))), assert.equal(after.get(kept.id)?.lost, undefined));
+  void (assert.equal((await after.kill(gone.id)).error, undefined, 'a worker whose folder never comes back can go home'), assert.equal(after.get(gone.id), undefined), assert.deepEqual(toasts, []));
+});
+test('sending a worker home with its worktree kept leaves uncommitted work and its branch in place', async (t) => {
+  const f = carryOnFixture(t);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim();
+  void (git(f.root, 'init', '-q', '-b', 'main'), writeFileSync(path.join(f.root, 'a.txt'), 'a'), git(f.root, 'add', 'a.txt'), git(f.root, 'commit', '-qm', 'init'));
+  const workers = manager(f, []);
+  t.after(() => workers.shutdown());
+  const w = workers.spawn('desk-1', 'test', undefined, true);
+  if (typeof w === 'string') return assert.fail(w);
+  const cwd = path.join(f.root, w.worktree!.path);
+  writeFileSync(path.join(cwd, 'dirty.txt'), 'keep me');
+  void (assert.equal((await workers.kill(w.id, 'keep')).error, undefined), assert.equal(workers.get(w.id), undefined));
+  void (assert.equal(readFileSync(path.join(cwd, 'dirty.txt'), 'utf8'), 'keep me'), assert.equal(git(f.root, 'branch', '--list', '--format=%(refname:short)', w.worktree!.branch), w.worktree!.branch));
 });
 test('a share link guest streams a terminal or thread without opening or acknowledging it for the owner', async (t) => {
   const f = carryOnFixture(t);
@@ -583,21 +593,6 @@ test('fresh workers start from the latest main, the checkout moved only when nob
   const remote = workers.spawn('desk-7', 'test', 'start from the remote', true, 'agent', undefined, undefined, [], lead.id, undefined, 'origin/remote-start');
   if (typeof remote === 'string') throw new Error(remote);
   void (assert.equal(remote.worktree?.base, remoteHead), assert.equal(remote.worktree?.from, 'remote-start'), assert.equal(git(f.root, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature'));
-  void (git(f.root, 'branch', 'release/next', 'origin/main'), assert.match((await workers.selectBranch('release/next')) ?? '', /working in it/), assert.equal(workers.selectedBranch, undefined));
-  for (const w of [direct, second, quiet]) await workers.kill(w.id);
-  void (writeFileSync(path.join(f.root, 'a.txt'), 'uncommitted'), assert.match((await workers.selectBranch('release/next')) ?? '', /uncommitted/), assert.equal(workers.selectedBranch, undefined));
-  writeFileSync(path.join(f.root, 'a.txt'), 'a');
-  const switching = workers.selectBranch('release/next');
-  const concurrent = workers.selectBranch('main');
-  void (assert.match(String(workers.spawn('desk-8', 'test', 'wait')), /switch to finish/), assert.match((await concurrent) ?? '', /already in progress/), assert.equal(await switching, undefined));
-  void (assert.equal(workers.baseBranch, 'release/next'), assert.equal(git(f.root, 'branch', '--show-current'), 'release/next'), assert.equal(new Worktrees(f.root).selectedBranch(), 'release/next'));
-  const onFloor = workers.spawn('desk-8', 'test', 'from the selected branch', true);
-  if (typeof onFloor === 'string') return assert.fail(onFloor);
-  void (assert.equal(onFloor.worktree?.from, 'release/next'), git(f.root, 'switch', '-q', 'feature'));
-  void ((workers.pullList = () => [{ state: 'MERGED', headRefName: 'feature', headRefOid: git(f.root, 'rev-parse', 'HEAD') }] as GhPull[]), await workers.settleCheckout());
-  void (assert.equal(git(f.root, 'branch', '--show-current'), 'release/next'), assert.equal(await workers.selectBranch('missing'), 'Choose an existing local or origin branch'));
-  void (assert.equal(await workers.selectBranch('--detach'), 'Choose an existing local or origin branch'), assert.equal(await workers.selectBranch(null), undefined), assert.equal(workers.selectedBranch, undefined));
-  assert.equal(git(f.root, 'branch', '--show-current'), 'main');
 });
 test('the checkout goes back to main once its branch merged, and subagents of a lead on an old main start from the latest', async (t) => {
   const f = carryOnFixture(t);

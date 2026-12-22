@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { screenBuffer, ScrollbackStore, searchTerminal, terminalTail } from '../src/server/history.js';
+import { screenBuffer, ScrollbackStore, terminalTail } from '../src/server/history.js';
 import { ServerTerminal } from '../src/server/screen.js';
-import { searchKey } from '../src/shared/search.js';
+import { logicalLines } from '../src/shared/search.js';
 function dataDir(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(path.join(tmpdir(), 'droid-office-history-'));
   return t.after(() => rmSync(dir, { recursive: true, force: true })), dir;
@@ -15,6 +15,7 @@ function terminal(cols = 80, rows = 10) {
   const write = (data: string) => term.write(data);
   return { term, write };
 }
+const lines = (term: ServerTerminal) => logicalLines(screenBuffer(term.screenView('normal'))).map((l) => l.text.trimEnd());
 test('a terminal tail restores its lines, colors and wrapping into a new terminal of another width', (t) => {
   const a = terminal(120);
   t.after(() => a.term.dispose());
@@ -31,36 +32,23 @@ test('a terminal tail restores its lines, colors and wrapping into a new termina
   void (assert.ok(!text.includes('line 30'), 'only the last 20 lines'), assert.ok(text.includes('line 50')));
   const next = text.indexOf('NEXT');
   assert.ok(text[next - 1].endsWith(' END'), 'what follows comes right after the old last line');
-  assert.equal(searchTerminal(b.term, searchKey('yyy end'), 5).hits.length, 1, 'a wrapped line is found as one line');
+  assert.ok(lines(b.term).includes(`wrapped ${'y'.repeat(150)} END`), 'a wrapped line reads as one line');
 });
-test('scrollback saved across a restart replays into a new terminal and stays searchable', (t) => {
+test('scrollback saved across a restart replays into a new terminal', (t) => {
   const dir = dataDir(t);
   const a = terminal(120);
   void (t.after(() => a.term.dispose()), a.write('first boot: all green\r\nfirst boot: disk full\r\n'), new ScrollbackStore(dir).save('w1', terminalTail(a.term, 500)));
   const kept = new ScrollbackStore(dir).load('w1');
   assert.ok(kept?.includes('disk full'));
   const b = terminal(100);
-  void (t.after(() => b.term.dispose()),
-  b.write(`${kept}\r\nsecond boot: running\r\n`),
-  assert.deepEqual(
-    searchTerminal(b.term, searchKey('disk full'), 10).hits.map((h) => h.text),
-    ['first boot: disk full'],
-  ));
+  void (t.after(() => b.term.dispose()), b.write(`${kept}\r\nsecond boot: running\r\n`), assert.ok(lines(b.term).includes('first boot: disk full')));
   void (new ScrollbackStore(dir).remove('w1'), assert.equal(new ScrollbackStore(dir).load('w1'), undefined));
 });
-test('terminalTail and searchTerminal read both alternate and normal screens while on alt screen', (t) => {
+test('terminalTail reads both alternate and normal screens while on alt screen', (t) => {
   const { term, write } = terminal(80, 6);
   void (t.after(() => term.dispose()), write('\x1b[32mnormal history line\x1b[0m\r\n\x1b[?1049h\x1b[Halt screen banner'));
   const tail = terminalTail(term, 50);
   void (assert.ok(tail.includes('normal history line')), assert.ok(tail.includes('\x1b[32m')), assert.ok(tail.includes('alt screen banner')));
-  assert.deepEqual(
-    searchTerminal(term, searchKey('normal history'), 5).hits.map((h) => h.text),
-    ['normal history line'],
-  );
-  assert.deepEqual(
-    searchTerminal(term, searchKey('alt screen'), 5).hits.map((h) => h.text),
-    ['alt screen banner'],
-  );
 });
 test('scrollback files are per worker, and pruning keeps only workers still at a desk', (t) => {
   const store = new ScrollbackStore(dataDir(t));

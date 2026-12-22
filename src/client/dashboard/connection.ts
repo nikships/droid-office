@@ -21,7 +21,7 @@ import { guestFloorIds, guestTokenFromHash, guestWsProtocols, type GuestSession,
 import { DashboardLink, parseDashboardLink } from '../dashboard-link';
 import { Net } from '../net';
 import { bindFactory } from '../factory';
-import { loadProfile, store } from '../state';
+import { store } from '../state';
 import { guestFetch, setBrowserAuth, setGuestAuth, withToken } from '../token';
 import { closeAllModals, toast } from '../ui/dom';
 import { startCompanionTheme } from '../ui/companion-theme';
@@ -69,78 +69,74 @@ export function createDashboardConnection(paint: () => void, scopeChanged: () =>
   const status = { authorized: false, fresh: false, switching: false, floor: '', officeName: 'Droid Office', notice: '' };
   let version = '';
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  const net = new Net(
-    () => ({ ...store.profile, name: guestToken ? 'Guest' : loadProfile()?.name || 'Owner' }),
-    () => null,
-    {
-      client: 'dashboard',
-      pane,
-      device: () => credential?.token ?? '',
-      floor: () => {
-        const remembered = store.floor ?? read(DASHBOARD_FLOOR_KEY);
-        if (guestToken && session && session.scope !== 'office') {
-          const allowed = guestFloorIds(session);
-          return (remembered && allowed.includes(remembered) ? remembered : allowed[0]) ?? null;
-        }
-        return remembered || null;
-      },
-      ...(guestToken
-        ? {
-            protocols: () => guestWsProtocols(guestToken),
-            closed: (code: number, reason: string) => {
-              const outcome = guestCloseOutcome(code, reason);
-              return outcome.kind === 'reconnect' ? false : (guestEnded(outcome.reason), true);
-            },
-          }
-        : {}),
-      authorize: async (signal) => {
-        if (guestToken) return guestHello(signal);
-        if (guestOrigin) {
-          const heardHere = await tokenlessProbe(signal);
-          if (heardHere === 'offline') {
-            if (!status.authorized) void ((gate = 'unreachable'), paint());
-            throw new Error('Office unavailable');
-          }
-          if (heardHere !== 'other') return (heardGuest = heardHere), false;
-          void ((guestOrigin = false), clearGuestOrigin(guestTab()));
-        }
-        let response: Response;
-        try {
-          response = await fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-        } catch (error) {
-          if (!signal.aborted && !status.authorized) void ((gate = 'unreachable'), paint());
-          throw error;
-        }
-        if (response.status === 401 || response.status === 403) return (heard = await refusal(response)), false;
-        if (mayBeGuestOrigin(response.status)) {
-          const heardHere = await tokenlessProbe(signal);
-          if (heardHere !== 'offline' && heardHere !== 'other') return (guestOrigin = true), markGuestOrigin(guestTab()), (heardGuest = heardHere), false;
-        }
-        if (!response.ok) throw new Error('Office unavailable');
-        const hello = (await response.json()) as { office?: { name: string; version: string } };
-        if (signal.aborted) throw new Error('Access check cancelled');
-        status.officeName = hello.office?.name ?? 'Droid Office';
-        const next = hello.office?.version ?? '';
-        if (version && version !== next) status.notice = 'The office was updated. Reload this page if something looks out of place.';
-        return (version = next), (status.authorized = true), true;
-      },
-      unauthorized: () => {
-        if (guestToken || guestOrigin) {
-          const why = heardGuest;
-          return (heardGuest = undefined), why ? guestEnded(why) : ((status.authorized = false), (status.fresh = false), clearTimeout(retryTimer), (retryTimer = setTimeout(() => void net.connect(), 5_000)), paint());
-        }
-        void ((status.authorized = false), (status.fresh = false), (bootstrap = ''), auth(), closeAllModals());
-        const why = heard;
-        heard = undefined;
-        if (why) locked(why);
-        // The socket was closed on us (unpaired, or the companion turned off): ask the office which.
-        else
-          void fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin' })
-            .then((res) => (res.ok ? net.connect() : refusal(res).then(locked)))
-            .catch(() => locked('unreachable'));
-      },
+  const net = new Net(guestToken ? 'Guest' : 'Owner', {
+    client: 'dashboard',
+    pane,
+    device: () => credential?.token ?? '',
+    floor: () => {
+      const remembered = store.floor ?? read(DASHBOARD_FLOOR_KEY);
+      if (guestToken && session && session.scope !== 'office') {
+        const allowed = guestFloorIds(session);
+        return (remembered && allowed.includes(remembered) ? remembered : allowed[0]) ?? null;
+      }
+      return remembered || null;
     },
-  );
+    ...(guestToken
+      ? {
+          protocols: () => guestWsProtocols(guestToken),
+          closed: (code: number, reason: string) => {
+            const outcome = guestCloseOutcome(code, reason);
+            return outcome.kind === 'reconnect' ? false : (guestEnded(outcome.reason), true);
+          },
+        }
+      : {}),
+    authorize: async (signal) => {
+      if (guestToken) return guestHello(signal);
+      if (guestOrigin) {
+        const heardHere = await tokenlessProbe(signal);
+        if (heardHere === 'offline') {
+          if (!status.authorized) void ((gate = 'unreachable'), paint());
+          throw new Error('Office unavailable');
+        }
+        if (heardHere !== 'other') return (heardGuest = heardHere), false;
+        void ((guestOrigin = false), clearGuestOrigin(guestTab()));
+      }
+      let response: Response;
+      try {
+        response = await fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      } catch (error) {
+        if (!signal.aborted && !status.authorized) void ((gate = 'unreachable'), paint());
+        throw error;
+      }
+      if (response.status === 401 || response.status === 403) return (heard = await refusal(response)), false;
+      if (mayBeGuestOrigin(response.status)) {
+        const heardHere = await tokenlessProbe(signal);
+        if (heardHere !== 'offline' && heardHere !== 'other') return (guestOrigin = true), markGuestOrigin(guestTab()), (heardGuest = heardHere), false;
+      }
+      if (!response.ok) throw new Error('Office unavailable');
+      const hello = (await response.json()) as { office?: { name: string; version: string } };
+      if (signal.aborted) throw new Error('Access check cancelled');
+      status.officeName = hello.office?.name ?? 'Droid Office';
+      const next = hello.office?.version ?? '';
+      if (version && version !== next) status.notice = 'The office was updated. Reload this page if something looks out of place.';
+      return (version = next), (status.authorized = true), true;
+    },
+    unauthorized: () => {
+      if (guestToken || guestOrigin) {
+        const why = heardGuest;
+        return (heardGuest = undefined), why ? guestEnded(why) : ((status.authorized = false), (status.fresh = false), clearTimeout(retryTimer), (retryTimer = setTimeout(() => void net.connect(), 5_000)), paint());
+      }
+      void ((status.authorized = false), (status.fresh = false), (bootstrap = ''), auth(), closeAllModals());
+      const why = heard;
+      heard = undefined;
+      if (why) locked(why);
+      // The socket was closed on us (unpaired, or the companion turned off): ask the office which.
+      else
+        void fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin' })
+          .then((res) => (res.ok ? net.connect() : refusal(res).then(locked)))
+          .catch(() => locked('unreachable'));
+    },
+  });
   bindFactory(net);
   let heard: Gate | undefined;
   let heardGuest: GuestUnavailableReason | undefined;

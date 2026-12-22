@@ -1,6 +1,6 @@
 # Website sections
 
-The public marketing site at https://droid-office.web.app is one landing page of numbered sections: hero, play, tour, agents, pocket, why, workers and install. Each has a heading and captured videos from the owner's office.
+The public marketing site at https://droid-office.web.app is one landing page of numbered sections: hero, workspace, tour, agents, pocket, why, workers and install. Each has a heading and real screenshots of the apps.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The public marketing site at https://droid-office.web.app is one landing page of
 
 ## How to get to it (user POV)
 
-- Open the site and scroll, or follow the header links to `#play`, `#tour` and the other ids.
+- Open the site and scroll, or follow the header links to `#workspace`, `#tour` and the other ids.
 
 ## Driving it with website-sections.mjs
 
@@ -27,5 +27,5 @@ Preconditions:
 ## Gotchas
 
 - `npm run dev:website -- --port …` does not reach Vite through the workspace script. Use `npm run dev --workspace website -- …`.
-- The videos are real captures. Replace one by re-recording it with `office-video-capture`, never with a mock.
+- The pictures are real captures. Replace one with a new screenshot from an [`office-clone`](../../office-clone/SKILL.md), never with a mock.
 - A new section needs its id in `SECTIONS` in `website-sections.mjs`, or the check passes without it.

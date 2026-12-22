@@ -137,7 +137,7 @@ function tempRig(t: { after(fn: () => unknown): unknown }, prefix: string) {
   return { dir, after: (fn: () => unknown) => void cleanups.push(fn) };
 }
 async function startOffice(t: { after(fn: () => unknown): unknown }, home: string, ...argv: string[]) {
-  const cfg = loadConfig(['--home', home, '--projects', home, '--weather', 'clear', ...argv]);
+  const cfg = loadConfig(['--home', home, '--projects', home, ...argv]);
   cfg.port = 0;
   const office = await startServer(cfg);
   let closed = false;
@@ -195,7 +195,7 @@ test('pairing through Serve: the token pairs, the bearer opens APIs and sockets,
   assert.deepEqual(hello, { ok: true, office: paired.office, deviceId: paired.deviceId });
   assert.equal(((await (await fetch(`${lan}/api/mobile/hello?d=${paired.token}`)).json()) as { deviceId?: string }).deviceId, paired.deviceId);
   void (assert.deepEqual(await (await fetch(`${lan}/api/mobile/hello?t=${t0}`)).json(), { ok: true, office: paired.office }), assert.equal((await fetch(`${lan}/api/mobile/hello`)).status, 401));
-  void (assert.equal((await fetch(`${lan}/api/health`, { headers: bearer })).status, 200), assert.equal((await fetch(`${lan}/`, { headers: bearer })).status, 200));
+  assert.equal((await fetch(`${lan}/api/health`, { headers: bearer })).status, 200);
   const viaHeader = await remoteSocket(`${wsLan}/ws?name=Pixel`, bearer);
   void (rig.after(() => viaHeader.ws.terminate()), assert.equal(viaHeader.first?.t, 'welcome'), assert.equal((await remoteSocket(`${wsLan}/ws?name=Pixel&d=${paired.token}`, {})).status, 401));
   const viaQuery = await remoteSocket(`${wsLan}/ws?name=Pixel&d=${paired.token}`, { origin: remote.origin });

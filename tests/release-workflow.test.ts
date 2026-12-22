@@ -115,3 +115,9 @@ test('the app-card template and vendored packages ship in the Mac app and are ch
   assert.deepEqual(checksFor(['.github/scripts/app-card-smoke.mjs']), all));
   for (const path of ["'templates/**'", "'vendor/**'", "'.github/scripts/app-card-smoke.mjs'"]) assert.equal(workflow.split(`- ${path}`).length - 1, 2, `${path} in push and pull_request paths`);
 });
+test('path filters and check routing agree on which skills and tools the office checks cover', () => {
+  const list = (event: string) => [...(workflow.match(new RegExp(` {2}${event}:\\n(?: {4}branches: .*\\n)? {4}paths:\\n((?: {6}- .*\\n)+)`))?.[1]?.matchAll(/- '(.*)'/g) ?? [])].map((m) => m[1]!);
+  const push = list('push');
+  void (assert.ok(push.length > 0), assert.deepEqual(list('pull_request'), push));
+  for (const filter of push.filter((p) => /^(?:tools|\.agents)\//.test(p))) assert.equal(checksFor([filter.replace('**', 'x.mjs')]).node, true, filter);
+});

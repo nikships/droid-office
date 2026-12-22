@@ -5,7 +5,7 @@ import { type Child, claimEscape, h } from './dom';
 import { modelLogo, providerLogo } from './model-logo';
 import { availabilityOf, canPick, highlightRanges, multiplierLabel, offersSubscriptions, type PickerModel, pushRecent, scopesOf, type Section, sectionsFor, splitFamily, withAvailability } from './model-search';
 export type NoneOption = { label: string; note?: string; cost?: number; detail?: string; model?: string };
-export type ModelPickerOptions = { label: string; id?: string; models: PickerModel[]; value?: string; none?: NoneOption; allowCustom?: boolean; placeholder?: string; small?: boolean; onChange?: (value: string) => void };
+export type ModelPickerOptions = { label: string; id?: string; models: PickerModel[]; value?: string; none?: NoneOption; allowCustom?: boolean; placeholder?: string; onChange?: (value: string) => void };
 export type ModelPicker = { element: HTMLButtonElement; value(): string; set(value: string): void; setModels(models: PickerModel[], none?: NoneOption): void; setDisabled(disabled: boolean): void; close(): void };
 const RECENTS_KEY = 'droid-office.model-recents';
 const NONE = '\u0000none';
@@ -50,7 +50,7 @@ export function modelPicker(opts: ModelPickerOptions): ModelPicker {
   let none = opts.none;
   let value = opts.value ?? '';
   let customValue = '';
-  const trigger = h('button.mp-trigger', { type: 'button', id: opts.id, 'aria-label': opts.label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false', class: opts.small ? 'sm' : '' });
+  const trigger = h('button.mp-trigger', { type: 'button', id: opts.id, 'aria-label': opts.label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
   const withLiveAvailability = (models: PickerModel[]) => withAvailability(models, store.subscriptions, Date.now(), store.factory);
   const listed = (): PickerModel[] => withLiveAvailability(visibleModels(source, store.hiddenModels, store.hideNativeModels));
   const known = (id: string) => withLiveAvailability(source).find((m) => m.id === id);

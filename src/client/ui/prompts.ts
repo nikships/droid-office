@@ -40,6 +40,6 @@ export function openPromptEditor(_net: Net, first: PromptId = PROMPT_IDS[0]) {
     );
     for (const [item, b] of items) void (b.classList.toggle('on', item === current), b.setAttribute('aria-current', String(item === current)));
   };
-  const modal = openModal(el, { doing: '📝 reading the office’s prompts' });
+  const modal = openModal(el);
   void (close.addEventListener('click', () => modal.close()), pick(current), setTimeout(() => items.get(current)?.focus(), 30));
 }

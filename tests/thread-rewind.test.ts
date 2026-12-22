@@ -158,7 +158,7 @@ test('a session fork during the async entry lookup refuses before touching the t
 test('WebSocket worker.rewind and group-scoped worker.queue defer action.result until async completion', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'office-rewind-ws-'));
   execFileSync('git', ['init', '-q'], { cwd: dir });
-  const cfg = loadConfig(['--home', dir, '--projects', dir, dir, '--weather', 'clear']);
+  const cfg = loadConfig(['--home', dir, '--projects', dir, dir]);
   cfg.port = 0;
   const running = await startServer(cfg);
   let stopped = false;

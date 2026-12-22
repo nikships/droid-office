@@ -1,12 +1,9 @@
 import { chmodSync, renameSync, writeFileSync } from 'node:fs';
-import type { ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { FactoryFeatureId, FactoryState } from '../../shared/factory.js';
 import { FactoryError, type FactoryApi } from './api.js';
 export type FeatureHost = { changed(): void; pollSoon(): void; api(): FactoryApi | undefined; toast(text: string, level?: 'info' | 'warn' | 'error'): void };
-export type FactoryRoute = { method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; path: string; bodyMax?: number; handle(req: FactoryRequest): unknown };
-export type FactoryRequest = { method: string; path: string; params: Record<string, string>; query: URLSearchParams; json<T = unknown>(): Promise<T>; api: FactoryApi; by: string };
+export type FactoryRoute = { method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; path: string; handle(req: FactoryRequest): unknown };
+type FactoryRequest = { method: string; path: string; params: Record<string, string>; query: URLSearchParams; json<T = unknown>(): Promise<T>; api: FactoryApi; by: string };
 export type FactoryFeature<K extends FactoryFeatureId = FactoryFeatureId> = {
   readonly key: K;
   readonly interval: number;
@@ -21,7 +18,7 @@ export type FactoryFeature<K extends FactoryFeatureId = FactoryFeatureId> = {
 type Slice<K extends FactoryFeatureId> = FactoryState[K];
 export const enc = encodeURIComponent;
 export const list = <T>(raw: unknown, map: (x: unknown) => T | undefined): T[] => (Array.isArray(raw) ? raw : []).map(map).filter((x): x is T => !!x);
-export const rt = (method: FactoryRoute['method'], path: string, handle: FactoryRoute['handle'], bodyMax?: number): FactoryRoute => (bodyMax ? { method, path, bodyMax, handle } : { method, path, handle });
+export const rt = (method: FactoryRoute['method'], path: string, handle: FactoryRoute['handle']): FactoryRoute => ({ method, path, handle });
 export const tryOr = <T>(fn: () => T, fallback: T): T => {
   try {
     return fn();
@@ -53,21 +50,6 @@ export abstract class SliceFeature<K extends FactoryFeatureId> implements Factor
   reset() {
     void ((this.slice = this.empty()), this.host.changed());
   }
-}
-export class FactoryDownload {
-  constructor(
-    readonly filename: string,
-    readonly type: string,
-    readonly body: AsyncIterable<Uint8Array> | Uint8Array,
-    readonly size?: number,
-  ) {}
-}
-export async function sendDownload(res: ServerResponse, d: FactoryDownload): Promise<void> {
-  const name = d.filename.replace(/[^\w.-]+/g, '-').slice(0, 120) || 'download';
-  const hdrs = { 'content-type': d.type, 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(d.size !== undefined ? { 'content-length': String(d.size) } : {}) };
-  res.writeHead(200, hdrs);
-  if (d.body instanceof Uint8Array) return void res.end(d.body);
-  await pipeline(Readable.from(d.body), res).catch(() => res.destroy());
 }
 export class HttpError extends Error {
   readonly status: number;

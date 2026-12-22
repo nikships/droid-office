@@ -1,8 +1,8 @@
 # Single-owner office
 
-Implemented. Droid Office belongs to one person, who works with AI agents at desks.
+Implemented. Droid Office belongs to one person, who works with AI agents.
 The owner can invite named teammates to the web companion. There are no accounts,
-passwords, session cookies, person-to-person voice or video calls, screen sharing, or 3D multiplayer.
+passwords, session cookies, person-to-person voice or video calls, or screen sharing.
 Only the owner can use [Orchestrator narration calls](mission-control.md#voice-calls), which take typed input and do not capture audio.
 
 ## Server and browser responsibilities
@@ -15,7 +15,6 @@ attached. The last window to type determines the PTY's size.
 
 Worker status comes from Droid's hooks. Terminal input does
 not create typing presence.
-Single-player games and local issue-card carrying remain browser features.
 
 ## Access
 
@@ -82,7 +81,5 @@ keep their current persistence formats.
   origins, Funnel refusal, proxy authentication and local owner isolation.
 - `tests/guest-http.test.ts` covers the guest backend's allowlist and credential
   isolation between the main, tailnet and guest listeners.
-- `tests/no-media.test.ts` rejects capture APIs, peer signaling, voice/share UI,
-  persisted chat and 3D teammate presence while preserving office sounds and the jukebox.
 - Worker, terminal, floor and pipeline suites cover the retained server
   workflows.

@@ -1,6 +1,6 @@
 # Local telemetry
 
-On the computer running the office, open **Settings → Office & floors → Local telemetry** in Companion or the 3D Office. The switch defaults to off. Turning it on starts recording immediately across all floors. Both views show the same recording state, host folder, size and oldest retained event. Paired browsers can see the status but can’t manage recording or files.
+On the computer running the office, open **Settings → Office & floors → Local telemetry** in the Mac app or its own browser. The switch defaults to off. Turning it on starts recording immediately across all floors. Every open window shows the same recording state, host folder, size and oldest retained event. Paired browsers can see the status but can’t manage recording or files.
 
 **Open folder** opens it on the host. Turning recording off flushes pending server events and leaves the logs readable. **Delete all…** stops recording and deletes the event files after confirmation. Neither action changes transcripts, sessions or guest audit history.
 
@@ -87,17 +87,16 @@ tel tail --since 7d --type perf.sample | jq -c '[.at,.id,.surface,.d.p99,.d.even
 
 Review repeated failures, hidden tools and validation errors. Separate cancelled and intentionally long waits from normal latency. Check frequent controls deep in menus, views with errors and frame or event-loop spikes. Compare explicit IDs against the controls offered before calling a feature unused. Exclude guest activity from owner counts. Rank a few improvements, citing counts, event IDs and coverage gaps. Count tool calls separately from HTTP requests, and action errors separately from their result echoes.
 
-
 ## Event reference (v1)
 
-Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construction, process `boot`, `src` (`server`, `ws`, `mcp`, `ui`, `desktop`), `surface` (`office`, `dashboard`, `mac`, `mac-companion`, `android`, `agent`, `guest`), `type` and `d`. Optional top-level fields are connection `cid`, action `aid`, request `rid`, `worker`, `floor` and Factory `sessionId`. The server stamps time, identity and boot on receipt. Browser batches flush before correlated sends or after 16 events or 200 ms. Disconnection can discard an unsent batch. Native mobile sessions use the phone surface `android`, including the shared iOS client. Only web and Electron owner pages collect UI events. Guests contribute server-side sessions and actions only.
+Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construction, process `boot`, `src` (`server`, `ws`, `mcp`, `ui`, `desktop`), `surface` (`office`, `dashboard`, `mac-companion`, `android`, `agent`, `guest`), `type` and `d`. Optional top-level fields are connection `cid`, action `aid`, request `rid`, `worker`, `floor` and Factory `sessionId`. The server stamps time, identity and boot on receipt. Browser batches flush before correlated sends or after 16 events or 200 ms. Disconnection can discard an unsent batch. Native mobile sessions use the phone surface `android`, including the shared iOS client. Only web and Electron owner pages collect UI events. Guests contribute server-side sessions and actions only.
 
 | Type | Fields in `d` (when applicable) |
 | --- | --- |
 | `mcp.tool_call` | `tool`, `caller` (`id`, `name`, `kind`, `lead`), `durationMs`, `outcome` (ok/error/refused/invalid/cancelled), `errorCode`, `issues` (`path`, `code`, `message`), thrown `error.name`. Session calls can include `toolUseId` from explicit `_meta.tool_use_id`. Only sessionless calls include `args`, full SDK `result` and exception message and stack. |
 | `mcp.request` | `method`, `tool`, HTTP `status`, diagnostic `code`, `durationMs`, `remote`. Omit `body` for session requests and all unauthenticated local requests, even malformed ones. Only the handling office records relayed requests. |
 | `ws.action` | `t`, `durationMs`, `ok`, `error`. Droid sends include `length` in UTF-16 code units instead of text, images or answer menus. Shell commands and chat keep `message`. Measured to settlement or dispatch for fire-and-forget commands. |
-| `ws.input` | `t` (`term.input` or `shell.input`), `length` in UTF-16 code units, `count`, `durationMs`, `ok`, `error`. Only Shell includes concatenated `data`. Bursts split by connection, floor, worker, session, action, request or error, after 750 ms idle, five seconds or 65,536 units. |
+| `ws.input` | `t` (`term.input`), `length` in UTF-16 code units, `count`, `durationMs`, `ok`, `error`. Only Shell includes concatenated `data`. Bursts split by connection, floor, worker, session, action, request or error, after 750 ms idle, five seconds or 65,536 units. |
 | `ws.out` | `action.result` or warning/error `toast`. No worker snapshots, screens, terminal output or thread deltas. |
 | `ws.session` | `event` (open/reconnect/close), `device`, guest `linkId` and `label`, `closeCode`, `reason`, `lifetimeMs`. |
 | `worker.lifecycle` | `event` (spawned/resumed/status/session/exited/dismissed/setup/background/stop/nudge), `from`, `to`, `by` (owner/guest/mcp/agent), `name`, `kind`, `lead`, `exitCode`. `session` marks an ID change without a status change. Worktree setup records `phase` and `failures`. `background` records `phase` (held/cleared), the check that saw it `via` (stop/idle_prompt/screen, or `hook` with the Droid `hook` event that started the wake turn) and, when held, `jobs` (`pid`, `toolUseId`, `startTime`). `stop` with `outcome` `blocked` means the office answered Droid's Stop with `notes` to read first; `reminder` marks team news or a finishing check among them. `nudge` records a lead wake for team news: `outcome` (held/delivered/failed), `reason`, `news` count, `check` (finishing check included), `background` (delivered to a lead held only by background work) and `error`. |
@@ -106,7 +105,7 @@ Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construc
 | `ui.view` | `route`, `view`, `pane`, `modal`, `from`, `dwellMs` in the previous view. |
 | `ui.error` | `name`, `message`, `stack`, `view` for errors and unhandled rejections. |
 | `server.error` | `where`, `name`, formatted `message`, `stack`, `args` from warnings, errors, unhandled rejections or the fatal exception monitor. |
-| `desktop.error` | `kind`, `reason`, optional `stack` from the Mac app's renderer, GPU or presenter failures while connected to its own daemon. |
+| `desktop.error` | `kind` (`renderer-crashed`), `reason` and optional `stack` when the Mac app's page crashes while the app is connected to its own office. |
 | `perf.sample` | Every 60 s: browser `p50`, `p95`, `p99` frame times in ms and `missed`; separate server `eventLoopP99Ms`, `rssMB`, `clients`, live `workers`, `queueDepth`, cumulative `dropped`. |
 | `telemetry.meta` | `event` (on/off/start/stop/rotation/drops), app `version`, `count` for rotations or drops. |
 

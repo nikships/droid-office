@@ -181,7 +181,7 @@ export function createBoardChrome({ net, floor, inline, readOnly, queueOffline, 
           h(
             'div.note.info.wb-draft',
             {},
-            h('span.grow', {}, `${n.by} put `, h('em', {}, c.title), ' on the wall'),
+            h('span.grow', {}, `${n.by} put `, h('em', {}, c.title), ' on the board'),
             h('button.btn.sm', { type: 'button', onclick: () => void ((notice = null), go(n.card, false)) }, 'Open it'),
             h('button.btn.sm.ghost.icon', { type: 'button', 'aria-label': 'Dismiss', onclick: () => void ((notice = null), paintBars()) }, '✕'),
           ),

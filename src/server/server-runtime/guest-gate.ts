@@ -21,13 +21,6 @@ export function guestWorld(floors: Map<string, Floor>): GuestWorld {
       return hit ? repoFloors(hit.w) : undefined;
     },
     kindOf: (id) => find(id)?.w.kind,
-    visitOf(visitId) {
-      for (const f of floors.values()) {
-        const v = f.visits.participants(visitId);
-        if (v) return v;
-      }
-      return undefined;
-    },
   };
 }
 export const guestName = (grant: Pick<GuestGrant, 'label'>): string => `${grant.label} (guest)`;
@@ -57,12 +50,8 @@ export function guestAuditDetail(msg: ClientMsg, worker: Pick<WorkerInfo, 'ask'>
       return { detail: ['Forked', clip(msg.prompt, 140)].filter(Boolean).join(': ') };
     case 'worker.kill':
       return { detail: msg.cleanup ? `Sent home (worktree: ${clip(msg.cleanup, 20)})` : 'Sent home' };
-    case 'worker.shoot':
-      return { detail: msg.superShot ? 'Sent home with a super shot' : 'Shot' };
     case 'worker.resume':
       return { detail: 'Resumed' };
-    case 'worker.rebuild':
-      return { detail: msg.all ? 'Rebuilt every lost worktree on the floor' : 'Rebuilt its worktree' };
     case 'worker.queue':
       return { detail: `Queued message: ${clip(msg.action, 20)}${msg.text ? ` (${clip(msg.text, 100)})` : ''}` };
     case 'worker.rewind':

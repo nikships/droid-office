@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { OfficeShell } from '../src/server/office-shell.js';
 import { PTY_PROTOCOL, PtyHost, type Pty, type PtyExit } from '../src/server/ptys.js';
 import { ServerTerminal } from '../src/server/screen.js';
 import { WorkerManager } from '../src/server/workers.js';
@@ -60,7 +59,7 @@ class FakeLocalPty implements Pty {
     for (const cb of this.dataCbs) cb(data);
   }
 }
-const fakeHost = (pty: Pty): PtyHost => ({ ready: async () => {}, spawn: () => pty, attach: async () => undefined, close: () => {} }) as unknown as PtyHost;
+const ptyHost = (workers: WorkerManager) => (workers as unknown as { host: PtyHost }).host;
 test('PTY_PROTOCOL is bumped to 7 for binary ghostty-v1 checkpoints and ordered resized framing', () => void assert.equal(PTY_PROTOCOL, 7));
 test('WorkerManager orders hosted mirror resize and events.resize at the host resized boundary, while local PTYs stay synchronous', async (t) => {
   const hostedDir = tmpDir(t);
@@ -85,7 +84,7 @@ test('WorkerManager orders hosted mirror resize and events.resize at the host re
     undefined,
     true,
   );
-  void (t.mock.method(hostedMgr.terminals, 'spawn', () => hostedPty), t.after(() => hostedMgr.shutdown()));
+  void (t.mock.method(ptyHost(hostedMgr), 'spawn', () => hostedPty), t.after(() => hostedMgr.shutdown()));
   const info = hostedMgr.spawn('desk-1', 'owner', undefined, false, 'shell');
   assert.notEqual(typeof info, 'string');
   if (typeof info === 'string') return;
@@ -120,7 +119,7 @@ test('WorkerManager orders hosted mirror resize and events.resize at the host re
     undefined,
     true,
   );
-  void (t.mock.method(localMgr.terminals, 'spawn', () => localPty), t.after(() => localMgr.shutdown()));
+  void (t.mock.method(ptyHost(localMgr), 'spawn', () => localPty), t.after(() => localMgr.shutdown()));
   const localInfo = localMgr.spawn('desk-1', 'owner', undefined, false, 'shell');
   assert.notEqual(typeof localInfo, 'string');
   if (typeof localInfo === 'string') return;
@@ -183,30 +182,4 @@ test('real PtyHost delivers binary ghostty-v1 checkpoints on adopt and streams o
   adopted.pty.write('PING\n'),
   await echoP);
   void (assert.equal(suffix.includes('READY'), false, 'suffix contains only post-checkpoint bytes with zero duplicate gap'), adopted.pty.write('EXIT\n'));
-});
-test('OfficeShell orders hosted mirror resize and events.resize at the host resized boundary, while local PTYs stay synchronous', async (t) => {
-  const hostedDir = tmpDir(t);
-  const hostedPty = new FakeHostedPty();
-  const hostedLog: string[] = [];
-  const hostedShell = new OfficeShell(hostedDir, path.join(hostedDir, '.droid-office'), fakeHost(hostedPty), {
-    screen: () => {},
-    data: (data, targets) => hostedLog.push(`data:${data}:${targets.join(',')}`),
-    resize: (cols, rows, targets) => hostedLog.push(`resize:${cols}x${rows}:${targets.join(',')}`),
-  });
-  void (t.after(() => hostedShell.shutdown()), await hostedShell.start());
-  const snap0 = hostedShell.attach('c1');
-  assert.equal(snap0?.format, TERMINAL_CHECKPOINT_FORMAT);
-  const startCols = snap0!.cols;
-  void (hostedShell.resize(100, 30), assert.deepEqual(hostedPty.resizeCalls, [[100, 30]]), assert.deepEqual(hostedLog, []), assert.equal(hostedShell.attach('c2')?.cols, startCols), hostedPty.pushData('old'));
-  void (hostedPty.pushResized(100, 30), hostedPty.pushData('new'), assert.deepEqual(hostedLog, ['data:old:c1,c2', 'resize:100x30:c1,c2', 'data:new:c1,c2']), assert.equal(hostedShell.attach('c3')?.cols, 100));
-  const localDir = tmpDir(t);
-  const localPty = new FakeLocalPty();
-  const localLog: string[] = [];
-  const localShell = new OfficeShell(localDir, path.join(localDir, '.droid-office'), fakeHost(localPty), {
-    screen: () => {},
-    data: (data, targets) => localLog.push(`data:${data}:${targets.join(',')}`),
-    resize: (cols, rows, targets) => localLog.push(`resize:${cols}x${rows}:${targets.join(',')}`),
-  });
-  void (t.after(() => localShell.shutdown()), await localShell.start(), localShell.attach('c1'), localShell.resize(96, 28), localPty.pushData('next'), assert.deepEqual(localLog, ['resize:96x28:c1', 'data:next:c1']));
-  assert.equal(localShell.attach('c2')?.cols, 96);
 });

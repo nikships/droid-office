@@ -41,7 +41,6 @@ export function sessionCwd(typed: string, c: Pick<CloudComputer, 'name' | 'provi
   }
   return !t.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(t) ? `Type the full path on ${c.name} (or ~/…), or leave it empty for its home folder` : { cwd: t };
 }
-export const cloudSessionUrl = (sessionId: string) => `https://app.factory.ai/sessions/${encodeURIComponent(sessionId)}`;
 export const cloudBadge = (c: Pick<CloudWorker, 'computerName' | 'environmentName'>) => `☁ ${c.environmentName || c.computerName}`;
 export const sshWhere = (s: Pick<SshWorker, 'computerName' | 'environmentName'>) => s.environmentName || s.computerName;
 export type WorkerPlace = { kind: 'cloud' | 'ssh'; host: string; title: string };

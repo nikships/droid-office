@@ -21,7 +21,6 @@ import {
   PROVIDER_PLAN,
   providerConnected,
   readyModel,
-  shouldAutoOpen,
   stepDone,
   stepMeta,
   stepPlan,
@@ -39,19 +38,10 @@ const LEDE: Record<WelcomeStepId, string> = {
   subscriptions: 'Use the Claude or ChatGPT plan you already pay for. DroidProxy, a small menu-bar app, connects them.',
   ready: 'Pick the model new workers start on. You can change it any time in Settings → Models.',
 };
-const HIRE_HINT = 'Walk up to an empty desk and press E to hire your first worker.';
+const HIRE_HINT = 'Press Hire Droid to hire your first worker.';
 let current: Modal | null = null;
-let closedHere = false;
 const skipped = new Set<WelcomeStepId>();
 const pressed: SubscriptionProviderKey[] = [];
-export function watchWelcome(net: Net, loaded: Promise<unknown>) {
-  let ready = false;
-  const maybe = () => {
-    if (ready && shouldAutoOpen(store.setup, closedHere, !!current)) openWelcome(net);
-  };
-  const go = () => void ((ready = true), maybe());
-  void (void loaded.then(go, go), store.on('setup', maybe));
-}
 export function openWelcome(net: Net, first?: WelcomeStepId) {
   if (current) return;
   let viewing: WelcomeStepId | null = first ?? null;
@@ -110,7 +100,7 @@ export function openWelcome(net: Net, first?: WelcomeStepId) {
     { role: 'dialog', 'aria-label': 'Welcome to Droid Office' },
     windowHeader('Welcome to Droid Office', 'A few steps, and your first worker can start.'),
     body,
-    h('footer', {}, h('span.grow', {}, h('span.key', {}, 'Esc'), 'closes · ☰ Welcome brings it back'), secondary, primarySlot),
+    h('footer', {}, h('span.grow', {}, h('span.key', {}, 'Esc'), 'closes · Settings → Connections brings it back'), secondary, primarySlot),
   );
   let navKey = '';
   let primaryKey = '';
@@ -255,9 +245,7 @@ export function openWelcome(net: Net, first?: WelcomeStepId) {
   const paintReady = (content: HTMLElement) => {
     void (loadModels(), preselect());
     content.replaceChildren(
-      droidReady(store.setup)
-        ? h('p.welcome-next', {}, 'Then walk up to an empty desk and press ', h('span.key', {}, 'E'), ' to hire your first worker.')
-        : h('p.note.info', {}, 'Droid needs to be installed and signed in first. The steps above do both.'),
+      droidReady(store.setup) ? h('p.welcome-next', {}, 'Then press ', h('b', {}, 'Hire Droid'), ' to hire your first worker.') : h('p.note.info', {}, 'Droid needs to be installed and signed in first. The steps above do both.'),
     );
   };
   const start = () => {
@@ -323,10 +311,9 @@ export function openWelcome(net: Net, first?: WelcomeStepId) {
   const timer = setInterval(paint, 30_000);
   const modal = openModal(el, {
     size: 'lg',
-    doing: '👋 setting up the office',
     backdropCloses: false,
     onClose: () => {
-      void ((current = null), (closedHere = true));
+      current = null;
       if (droidReady(store.setup) && !store.setup.onboarded) net.send({ t: 'setup.onboarded', done: true });
       void (picker.close(), clearInterval(timer));
       for (const off of offs) off();

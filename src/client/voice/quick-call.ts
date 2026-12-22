@@ -1,7 +1,6 @@
 import type { MissionControlState } from '../../shared/mission-control';
-import { ROOF } from '../../shared/rooftop';
+import { OFF_FLOOR } from '../../shared/off-floor';
 import { Net } from '../net';
-import { store } from '../state';
 import { createVoiceCall } from './call';
 
 type PanelEvent = { kind: 'ready' | 'thread' | 'answer' } | { kind: 'layout'; height: string } | { kind: 'ended'; duration: string; error?: string };
@@ -13,11 +12,7 @@ if (bridge && window === window.top && location.hostname === '127.0.0.1') startP
 function startPanel(panel: Bridge) {
   let mission: MissionControlState | undefined;
   let started = false;
-  const net = new Net(
-    () => ({ ...store.profile, name: 'Owner' }),
-    () => null,
-    { floor: () => ROOF, client: 'quick-call' },
-  );
+  const net = new Net('Owner', { floor: () => OFF_FLOOR, client: 'quick-call' });
   const call = createVoiceCall({
     mission: () => mission,
     live: () => net.up,

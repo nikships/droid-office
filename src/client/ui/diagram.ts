@@ -106,17 +106,6 @@ export async function renderMermaidSvg(source: string): Promise<SVGSVGElement> {
   const markup = await renderSanitizedMarkup(source);
   return parseSanitizedSvg(markup);
 }
-export async function drawDiagram(pre: HTMLElement, source: string): Promise<void> {
-  const box = h('div.wk-diagram-box', { role: 'img', 'aria-label': 'Diagram' }, h('span.spinner'));
-  pre.replaceWith(box);
-  try {
-    const svg = await renderMermaidSvg(source);
-    void ((svg.style.maxWidth = '100%'), box.replaceChildren(svg));
-  } catch (e) {
-    box.className = 'wk-diagram-box failed';
-    box.replaceChildren(h('div.wk-diagram', {}, `mermaid diagram, couldn’t draw it: ${e instanceof Error ? e.message.split('\n')[0] : 'unknown error'}`), h('pre', {}, h('code', {}, source)));
-  }
-}
 function standaloneSvg(svg: SVGSVGElement, background = '#0c0b0a'): string {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('xmlns', SVG_NS);

@@ -24,7 +24,7 @@ export function runnerOptions(argv) {
 }
 
 /** Native app navigation must retain its trusted localhost origin, not switch it to 127.0.0.1. */
-export const runnerUrl = (port, source) => `http://${source ? 'localhost' : '127.0.0.1'}:${port}/`;
+export const runnerUrl = (port, source) => `http://${source ? 'localhost' : '127.0.0.1'}:${port}/dashboard`;
 export function nativeClonePage(url, port) {
   try {
     return new URL(url).origin === `http://localhost:${port}`;

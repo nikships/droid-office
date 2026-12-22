@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const workflow = /^(?:\.github\/workflows\/release\.yml|\.github\/scripts\/release-[^/]+\.mjs|\.github\/scripts\/runner-toolchain\.sh|\.github\/scripts\/free-port\.mjs|\.github\/scripts\/app-card-smoke\.mjs)$/;
 const packages = /^package(?:-lock)?\.json$/;
-const config = /^(?:tsconfig[^/]*\.json|vite\.config\.ts|tools\/scene-hash\.mjs)$/;
+const config = /^(?:tsconfig[^/]*\.json|vite\.config\.ts)$/;
 export function checksFor(files, { manual = false, androidVersionChanged = false } = {}) {
   const changed = files.filter((file) => !file.endsWith('/AGENTS.md'));
   const touches = (pattern) => changed.some((file) => pattern.test(file));
@@ -15,7 +15,7 @@ export function checksFor(files, { manual = false, androidVersionChanged = false
       touches(config) ||
       touches(/^tools\/orchestration-eval\//) ||
       touches(
-        /^(?:src\/|bin\/|skills\/|templates\/|vendor\/|tests\/|native\/|\.husky\/|android\/app\/src\/main\/assets\/|android\/core\/src\/androidHostTest\/resources\/|android\/core\/src\/commonMain\/kotlin\/ai\/factory\/droidoffice\/core\/(?:EffortDial|FactoryLimits|MissionControl|ModelBrand|Protocol|SlashCommands)\.kt$|tools\/(?:props|frame-bench)\/|tools\/(?:android-terminal|android-model-icons|thread-fixture)\.mjs$|README\.md$|docs\/guide\/|biome\.jsonc$|\.oxlintrc\.json$|\.env\.example$|\.gitignore$|\.agents\/skills\/(?:office-clone|office-3d-testing|office-thermals|performance-proof|verify-droid-office)\/|\.agents\/skills\/office-video-capture\/references\/example-launch\/example-composition\.html$)/,
+        /^(?:src\/|bin\/|skills\/|templates\/|vendor\/|tests\/|native\/|\.husky\/|android\/app\/src\/main\/assets\/|android\/core\/src\/androidHostTest\/resources\/|android\/core\/src\/commonMain\/kotlin\/ai\/factory\/droidoffice\/core\/(?:EffortDial|FactoryLimits|MissionControl|ModelBrand|Protocol|SlashCommands)\.kt$|tools\/(?:android-terminal|android-model-icons|thread-fixture)\.mjs$|README\.md$|docs\/guide\/|biome\.jsonc$|\.oxlintrc\.json$|\.env\.example$|\.gitignore$|\.agents\/skills\/(?:office-clone|verify-droid-office)\/)/,
       ),
     website: all || touches(packages) || touches(/^(?:website\/|firebase\.json$|\.firebaserc$|biome\.jsonc$|\.oxlintrc\.json$)/),
     mac: all || touches(packages) || touches(config) || touches(/^(?:src\/|bin\/|skills\/|templates\/|vendor\/|build\/|native\/|electron-builder\.yml$)/),

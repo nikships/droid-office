@@ -47,7 +47,6 @@ type SeatingDependencies = {
   readonly plain: boolean;
   readonly planSetup: (id: string, wt: { path: string; branch: string; base: string; from?: string | undefined; made?: string | undefined }, others: WorkerRepo[] | undefined, source?: WorkerInfo | undefined) => string | undefined;
   readonly prompts: PromptSource | undefined;
-  readonly selectingBranch: () => boolean;
   readonly subagentContext: (info: WorkerInfo) => string | undefined;
   readonly trees: Worktrees;
   readonly treesOf: (info: WorkerInfo, landed?: string | undefined, landedRepos?: Record<string, string | undefined> | undefined) => { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string | undefined }[];
@@ -77,7 +76,6 @@ export function createSeating(ctx: SeatingDependencies) {
     if (savedSessionId !== undefined && (!savedSessionId || kind !== 'agent' || ssh || lead !== undefined)) return 'Only a local standalone Droid can resume or fork a saved session';
     if (ssh && (kind !== 'agent' || worktree || repos.length || lead !== undefined || from !== undefined || branch !== undefined)) return 'An SSH worker uses one existing remote folder, without worktrees or subagents';
     if (ssh && images?.length) return 'Pictures are not available to SSH workers yet: send text, or paste the picture on the remote computer';
-    if (ctx.selectingBranch()) return 'Wait for the floor branch switch to finish before hiring';
     const picked = kind === 'agent' && model === undefined ? ctx.officeDefault() : undefined;
     if (picked) void ((model = picked.model), (effort ??= picked.effort));
     const modelError = validateWorkerModel(kind, model);

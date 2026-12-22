@@ -23,7 +23,6 @@ import type { ComputersFeature } from './computers.js';
 import { HttpError, SliceFeature, badRequest, enc, list, notFound, rt, str, type FactoryRoute, type FeatureHost } from './feature.js';
 import { alreadyGone, whileNew, type NewSessionOptions } from './new-session.js';
 import type { FactoryRegistry } from './registry.js';
-import type { SessionsFeature } from './sessions.js';
 export type CloudFloor = { id: string; name: string; cloud: CloudWorkers; unstage(ids: readonly string[]): void; repo?: string; branch?(): string | undefined };
 export type CloudOptions = { key?: () => string | undefined; streamClient?: CloudStreamOptions['client']; modelName?(id: string): string | undefined; floors(): Iterable<CloudFloor>; agentArgs: readonly string[] } & {
   computers(): FactoryComputersState | undefined;
@@ -34,7 +33,6 @@ export type CloudOptions = { key?: () => string | undefined; streamClient?: Clou
 } & {
   now?: () => number;
   retry?: Omit<NewSessionOptions, 'now'>;
-  sessionDeleted?(sessionId: string): void;
   instanceWait?: { everyMs: number; maxMs: number };
   prompt?(id: PromptId, vars: PromptVars): string;
   onThreadChange?(workerId: string): void;
@@ -65,7 +63,6 @@ function reportModel(opts: CloudOptions, floor: CloudFloor, info: WorkerInfo, va
 }
 export function cloudRefusal(w: WorkerInfo, t: ClientMsg['t']): string {
   const where = w.cloud ? fc.cloudBadge(w.cloud) : 'a Factory computer';
-  if (t === 'worker.shoot') return `${w.name} works on ${where}: there's nobody really at this desk to shoot`;
   if (t === 'worker.pr' || t.startsWith('changes.')) return `${w.name} works on ${where}, not in a checkout on this machine: ask it to commit and open the pull request itself`;
   return `${w.name} works on ${where}: that only works for a worker on this machine`;
 }
@@ -80,7 +77,7 @@ function cloudContextVars(floor: Pick<CloudFloor, 'name' | 'repo'>, name: string
   else if (repo && c.cwd) where = `Your session starts in ${f}. If it isn't a clone of ${repo}, find the repository's clone on this computer or clone ${url}, and work there.`;
   else if (repo) where = `Your session starts in ${f}, which may not hold the repository: find its clone on this computer, or clone ${url}, and work there.`;
   const repository = repo ? `Repository: ${repo} on ${w.site} (${url}). Use \`${w.cli}\` for its issues and ${w.pull}s.` : '';
-  const base = branch ? `Base new work and ${w.pull}s on \`${branch}\`, the floor branch, unless the task names another.` : '';
+  const base = branch ? `Base new work and ${w.pull}s on \`${branch}\`, the repository’s default branch, unless the task names another.` : '';
   return { ...forgeVars(forge), name, floor: floor.name, computer: c.computerName, repo: repo ?? '', url, branch: branch ?? '', folder: c.cwd ?? '', repository, where, base };
 }
 export class CloudFeature extends SliceFeature<'cloud'> {
@@ -393,7 +390,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       while (c.status !== 'active') {
         if (c.status === 'error') throw new HttpError(502, `${c.name} didn't start from ${envName} on Factory`);
         if (this.now() >= until) throw new HttpError(504, `${c.name} didn't start from ${envName} within ${Math.round(maxMs / 60_000)} minutes`);
-        void (await new Promise((r) => setTimeout(r, everyMs)), (c = computerOf(await api.get(`/computers/${enc(made.id)}`, { includeProvisioningSteps: true })) ?? c), this.opts.computerMade?.(c));
+        void (await new Promise((r) => setTimeout(r, everyMs)), (c = computerOf(await api.get(`/computers/${enc(made.id)}`)) ?? c), this.opts.computerMade?.(c));
       }
     } catch (err) {
       await this.deleteInstance(api, made.id);
@@ -553,12 +550,11 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     } catch (err) {
       if (!alreadyGone(err, info.createdAt, asked)) sErr = (err as Error).message;
     }
-    if (deleteSession && !sErr) this.opts.sessionDeleted?.(sid);
     if (inst) {
       const name = info.cloud?.computerName ?? 'computer';
       if (!(await this.deleteInstance(api, info.cloud!.computerId))) {
         if (busy) await interrupt().catch(() => undefined);
-        return { error: `☁ Couldn't delete ${info.name}'s computer ${name}: delete it in the Computers window${sErr ? `. Its session: ${sErr}` : ''}` };
+        return { error: `☁ Couldn't delete ${info.name}'s computer ${name}: delete it at app.factory.ai${sErr ? `. Its session: ${sErr}` : ''}` };
       }
       if (sErr) return { error: `☁ ${info.name}'s computer ${name} was deleted, but its session wasn't: ${sErr}` };
       return { note: deleteSession ? `🗑️ ${info.name}'s computer ${name} and its session were deleted` : `🗑️ ${info.name}'s computer ${name} was deleted; its session stays archived in Factory` };
@@ -682,7 +678,6 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
         environments: () => registry.feature('environments')?.state(),
         computerMade: (c) => (registry.feature('computers') as ComputersFeature | undefined)?.track(c),
         computerDeleted: (id) => (registry.feature('computers') as ComputersFeature | undefined)?.forget(id),
-        sessionDeleted: (id) => (registry.feature('sessions') as SessionsFeature | undefined)?.forget(id),
       }),
   ) as CloudFeature;
   const errStr = (err: unknown, fb: string) => (err instanceof Error ? err.message : fb);

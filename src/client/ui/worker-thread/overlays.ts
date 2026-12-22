@@ -100,7 +100,7 @@ export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
     const pending = ctx.pending();
     void (retry.classList.toggle('hidden', !error), (retry.disabled = !connected || !!pending));
     notice.textContent = connected
-      ? error || ctx.told() || (broken && !ctx.opts.cloudErrorShown ? `${worker.name} can’t work: ${broken}` : '') || (isAsleep(worker.status) && !ctx.opts.promptWakes && !ctx.readOnly ? 'Resume this worker to send another message.' : '')
+      ? error || ctx.told() || (broken ? `${worker.name} can’t work: ${broken}` : '') || (isAsleep(worker.status) && !ctx.opts.promptWakes && !ctx.readOnly ? 'Resume this worker to send another message.' : '')
       : '';
     void (raw?.classList.toggle('hidden', !connected || !error), (resume.hidden = ctx.readOnly || ((!isAsleep(worker.status) || !!ctx.opts.promptWakes) && !broken)));
     void ((resume.disabled = !active || !connected || !!worker.lost || resuming), (resume.textContent = broken ? (resuming ? 'Checking…' : 'Check again') : resuming ? 'Resuming…' : 'Resume'));

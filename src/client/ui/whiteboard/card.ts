@@ -29,13 +29,12 @@ type CardOptions = {
   board(): Board | null;
   cardId(): string | null;
   go(id: string): void;
-  setCardDoing(title: string): void;
   currentNeighbors: ReturnType<typeof createBoardGrid>['currentNeighbors'];
   changes(): ChangeItem[];
   fileUrl(hash: string): string;
   apply: ApplyBoardOps;
 };
-export function createBoardCard({ floor, inline, readOnly, viewOnly, el, main, board, cardId, go, setCardDoing, currentNeighbors, changes, fileUrl, apply }: CardOptions) {
+export function createBoardCard({ floor, inline, readOnly, viewOnly, el, main, board, cardId, go, currentNeighbors, changes, fileUrl, apply }: CardOptions) {
   const sync = store.whiteboard;
   let surface: Surface | null = null;
   let panel: Panel | null = null;
@@ -43,7 +42,7 @@ export function createBoardCard({ floor, inline, readOnly, viewOnly, el, main, b
   const toolbar = createCardToolbar(main, readOnly, () => surface);
   function openCard(c: Card, opts?: { presented?: boolean; focus?: boolean; onInteract?: (kind: 'engage' | 'wheel' | 'pan') => void }) {
     const actedAt = new Map<string, number>();
-    void (el.classList.add('wb-on-card'), setCardDoing(c.title), (panel = inline ? null : new Panel({ apply, surface: () => surface, changes, fileUrl, readOnly })));
+    void (el.classList.add('wb-on-card'), (panel = inline ? null : new Panel({ apply, surface: () => surface, changes, fileUrl, readOnly })));
     surface = new Surface(
       {
         floor,

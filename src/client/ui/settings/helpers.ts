@@ -1,6 +1,4 @@
 import { store } from '../../state';
-import type { Settings } from '../../state';
-import type { DesktopNotifier } from '../../notify';
 import type { AgentChoice, SubagentSettings } from '../../../shared/protocol';
 import type { SettingsCardTitle, SettingsPane } from '../../../shared/settings-nav';
 import { h } from '../dom';
@@ -68,13 +66,4 @@ export function subagentSettings(): SubagentSettings {
     ...(models?.length ? { models } : {}),
   };
 }
-export type OfficeSettings = {
-  settings: Settings;
-  onChange: (s: Settings) => void;
-  onCharacter: () => void;
-  previewSound: () => void;
-  previewAlerts: () => void;
-  notifier: DesktopNotifier;
-  renderer?: { hdr: () => boolean; setHdr: (on: boolean) => void; hdrNote: () => string };
-};
-export type SettingsOptions = { first?: SettingsPane; focusCard?: SettingsCardTitle; hireForSetup: () => void; office?: OfficeSettings };
+export type SettingsOptions = { first?: SettingsPane; focusCard?: SettingsCardTitle; hireForSetup: () => void };

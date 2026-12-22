@@ -115,4 +115,3 @@
 .wb-ping-name { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .wb-ping-author-tag { flex: none; font: 500 var(--text-label)/1 var(--font-mono); text-transform: uppercase; letter-spacing: .07em; padding: 3px 6px; border-radius: var(--radius-xs); border: 1px solid rgba(238, 96, 24, .5); color: var(--accent); }
 .wb-ok { color: var(--success); } .wb-bad { color: var(--danger); } .wb-paste { min-height: 220px; font: 12px/1.5 var(--font-mono); }
-.scene-hdr { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; } #scene.hdr-under { opacity: 0; }

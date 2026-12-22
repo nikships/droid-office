@@ -191,7 +191,6 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
       if (reconnected || sessionChanged) sync.read(undefined, 0);
       else sync.read(undefined, received && sync.hasPushed() ? RECONCILE_INTERVAL_MS : 1000);
     },
-    dropZone: (zone, mark) => composer.dropZone(zone, mark),
     activate(on) {
       if (active === on) return;
       if (!on) transcript.onDeactivate();

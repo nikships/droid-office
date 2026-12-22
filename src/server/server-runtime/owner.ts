@@ -14,7 +14,6 @@ import type { WorkerThreadReader } from '../worker-thread.js';
 import { readHeadBranch } from '../floor-watch.js';
 import { buildWorkerInspection, inspectTerminalRetry } from '../worker-status.js';
 import { ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
-import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { isSubscriptionModel } from '../../shared/subscriptions.js';
 import { factoryModelTier } from '../../shared/factory-limits.js';
 import type { ClientMsg, ServerMsg, WorkerInfo } from '../../shared/protocol.js';
@@ -63,7 +62,7 @@ export const createOwnerOffice = ({
         dir: f.dir,
         plain: f.plain,
         branch: f.plain ? undefined : live.found ? live.branch : f.project.branch,
-        baseBranch: f.plain ? undefined : (f.workers.selectedBranch ?? f.workers.baseBranch ?? f.project.branch),
+        baseBranch: f.plain ? undefined : (f.workers.baseBranch ?? f.project.branch),
         watchedBy: (leadId, workerId) => f.team.isWatching(leadId, workerId),
         workers: f.everyone(),
       };
@@ -72,10 +71,9 @@ export const createOwnerOffice = ({
     const agent = orchestrator.rosterAgent();
     return [...(agent ? [agent] : []), ...missionState().bots];
   },
-  tail: (id, lines, floorId) => (id === OFFICE_SHELL_ID ? floors.get(floorId ?? '')?.shell.tail(lines) : workersOf(id)?.tail(id, lines)),
+  tail: (id, lines) => workersOf(id)?.tail(id, lines),
   labelsOn: () => labelPreferences.get().on,
   inspect: async (id, floorId) => {
-    if (id === OFFICE_SHELL_ID) return undefined;
     if (id === ORCHESTRATOR_ID) {
       const w = orchestrator.workers.get(ORCHESTRATOR_ID);
       if (!w) return undefined;
@@ -178,10 +176,9 @@ export const createOwnerOffice = ({
           terminate() {},
         },
         floor: worksOn?.id ?? opts.floor ?? (typeof msg.floor === 'string' && floors.has(msg.floor) ? msg.floor : undefined) ?? home?.id ?? null,
-        peer: { name: by.name, color: by.color },
-        attached: new Set([...(workerId ? [workerId] : []), OFFICE_SHELL_ID]),
+        peer: { name: by.name },
+        attached: new Set(workerId ? [workerId] : []),
         stale: new Set(),
-        lastGongAt: 0,
         isAlive: true,
         dashboard: true,
         requests: new Set(),

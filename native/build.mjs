@@ -3,13 +3,13 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const addon = path.join(root, 'native', 'presenter');
-const output = path.join(addon, 'build', 'Release', 'presenter.node');
-if (process.platform !== 'darwin') void (console.log(`native: skipped the Metal presenter (macOS only; this is ${process.platform})`), process.exit(0));
+const addon = path.join(root, 'native', 'occlusion');
+const output = path.join(addon, 'build', 'Release', 'occlusion.node');
+if (process.platform !== 'darwin') void (console.log(`native: skipped the Mac app's native code (macOS only; this is ${process.platform})`), process.exit(0));
 const gyp = path.join(root, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js');
 if (!existsSync(gyp)) void (console.error('native: node-gyp is missing; run npm ci'), process.exit(1));
 const run = spawnSync(process.execPath, [gyp, 'rebuild', '--arch=arm64', '--directory', addon], { cwd: root, stdio: 'inherit' });
-if (run.status !== 0 || !existsSync(output)) void (console.error(`native: building the Metal presenter failed${run.status === null ? ` (${run.signal})` : ''}`), process.exit(run.status || 1));
+if (run.status !== 0 || !existsSync(output)) void (console.error(`native: building the window occlusion addon failed${run.status === null ? ` (${run.signal})` : ''}`), process.exit(run.status || 1));
 console.log(`native: built ${path.relative(root, output)}`);
 
 const quick = path.join(root, 'native', 'quick-send');

@@ -49,4 +49,3 @@ export function validTodoProgress(value: unknown): TodoProgress | undefined {
 export const todosFinished = (p: TodoProgress) => p.done >= p.total;
 export const todoCount = (p: TodoProgress) => `${p.done}/${p.total}`;
 export const todoLine = (p: TodoProgress): string => (p.current ? `${todoCount(p)} · ${p.current}` : `${todoCount(p)} done`);
-export const todoFraction = (p: TodoProgress) => (p.total > 0 ? Math.min(1, Math.max(0, p.done / p.total)) : 0);

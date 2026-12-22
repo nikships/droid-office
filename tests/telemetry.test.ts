@@ -112,7 +112,7 @@ test('credentials disappear from nested args, free text, error stacks and deskto
   d.circular = d;
   tel.record({ src: 'mcp', surface: 'agent', type: 'mcp.tool_call', d });
   tel.run({ worker: 'w1', floor: 'f1', by: 'agent' }, () => console.warn('worker failed', new Error('read timed out')));
-  process.emit('message', { t: 'desktop.error', surface: 'mac', kind: 'renderer', reason: 'lost', stack: 'at line 12\nAuthorization: Basic desktop-canary' }, undefined);
+  process.emit('message', { t: 'desktop.error', surface: 'mac-companion', kind: 'renderer', reason: 'lost', stack: 'at line 12\nAuthorization: Basic desktop-canary' }, undefined);
   await tel.stop();
   assert.equal(console.warn, original);
   assert.equal(process.listenerCount('uncaughtExceptionMonitor'), monitor);

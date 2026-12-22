@@ -2,11 +2,10 @@ import { SUBAGENT_MODEL_NOTE_MAX, type SubagentModel } from '../../shared/protoc
 import { isModelHidden, offeredModels } from '../../shared/model-visibility';
 import { watchFactory } from '../factory';
 import { store } from '../state';
-import { withoutGlyph } from '../world/glyph';
 import { h } from './dom';
 import { availabilityOf } from './model-search';
 import { modelLogo } from './model-logo';
-import { droidCatalogue, droidDisplayName, multiplierLabel, type DroidModelOption } from './models';
+import { droidCatalogue, droidDisplayName, multiplierLabel, withoutGlyph, type DroidModelOption } from './models';
 export type SubagentModelPicker = { element: HTMLElement; paint(saved: SubagentModel[] | undefined): void; dispose(): void };
 function facts(m: DroidModelOption | undefined, id: string, why?: string): string {
   if (why) return `${why} · ${id}`;

@@ -3,7 +3,6 @@ import { isModelHidden } from '../../shared/model-visibility';
 import type { AgentChoice, AgentEffort } from '../../shared/protocol';
 import { isLabelEffort, type LabelEffort } from '../../shared/worker-labels';
 import { AGENT_EFFORTS } from '../../shared/protocol';
-import { withoutGlyph } from '../world/glyph';
 import { rememberDeskModels, store } from '../state';
 import { withToken } from '../token';
 import { h } from './dom';
@@ -29,6 +28,7 @@ export type DroidModelOption = {
 };
 export { multiplierLabel };
 const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', factory: 'Other' };
+export const withoutGlyph = (text: string): string => text.replace(/droidproxy:?\s*/gi, '');
 const titleCase = (word: string) => word.replace(/^./, (c) => c.toUpperCase());
 function gatewayOf(id: string): string {
   const seg = /^custom:([^:]+):/.exec(id)?.[1];
@@ -80,7 +80,7 @@ function defaultOption(runs: string | undefined, models: DroidModelOption[]): No
   return { label: 'Default', note: name, model: runs, ...(shown?.cost !== undefined ? { cost: shown.cost } : {}), detail: `Runs ${name}, as set in the office and Droid settings` };
 }
 const MODEL_MAX = 256;
-export type Catalogue = { models: DroidModelOption[]; defaultModel?: string; defaultReasoningEffort?: AgentEffort };
+type Catalogue = { models: DroidModelOption[]; defaultModel?: string; defaultReasoningEffort?: AgentEffort };
 let catalogue: Catalogue | null = null;
 let catalogueAt = 0;
 let request: Promise<Catalogue> | null = null;
@@ -200,11 +200,6 @@ function rememberedEffort(key: string): AgentEffort | undefined {
     // storage blocked
   }
   return undefined;
-}
-export function rememberedChoice(key: string): AgentChoice {
-  const model = rememberedModel(key);
-  const effort = rememberedEffort(key);
-  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 export function officeChoice(): AgentChoice {
   const picked = store.prompts.agent;

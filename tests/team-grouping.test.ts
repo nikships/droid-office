@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { WorkerInfo } from '../src/shared/protocol.js';
-import { teamCounts, teamOf, teamSummary, workersByTeam, workerTeams, teamLinks } from '../src/shared/team.js';
+import { teamCounts, teamOf, teamSummary, workersByTeam, workerTeams } from '../src/shared/team.js';
 const workers = ['Pixel', 'Nibble', 'Dot', 'Widget', 'Cosmo', 'Sprocket', 'Gizmo', 'Bolt'].map((name, index) => ({
   id: name.toLowerCase(),
   name,
@@ -36,10 +36,6 @@ test('missing leads, self-links, cycles and unsupported nested links never hide 
     const shown = workerTeams(input).flatMap((t) => [t.lead, ...t.children]);
     void (assert.deepEqual(shown.map((w) => w.id).sort(), workers.map((w) => w.id).sort()), assert.deepEqual(workersByTeam(input), shown));
     for (const w of input) assert.deepEqual(teamOf(input, w.id), workerTeams(input).find((t) => t.lead.id === w.id)?.children ?? []);
-    assert.deepEqual(
-      teamLinks(input).map(({ lead, member }) => [lead.id, member.id]),
-      workerTeams(input).flatMap(({ lead, children }) => children.map((member) => [lead.id, member.id])),
-    );
   }
   void (assert.equal(workerTeams(workers.slice(1)).length, 7), assert.deepEqual(workerTeams([]), []));
 });

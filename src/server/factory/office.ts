@@ -21,7 +21,6 @@ const PROBES: Record<FactoryGroup, (api: FactoryApi) => Promise<Found>> = {
     const c = (await api.ciOwners())?.integration?.connected;
     return { reason: c === false ? 'GitHub isn’t connected to Factory yet' : c ? 'GitHub connected' : undefined };
   },
-  wiki: async (api) => (await api.wikiRuns(), {}),
   organization: async (api) => {
     const r = await api.users();
     const users = Array.isArray(r?.users) ? r.users : [];

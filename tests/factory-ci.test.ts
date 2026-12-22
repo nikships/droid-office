@@ -3,17 +3,14 @@ import assert from 'node:assert/strict';
 import { FactoryApi } from '../src/server/factory/api.js';
 import { AFTER_EDIT_MS, CiFeature, REPOSITORIES_TTL_MS, editRequestOf } from '../src/server/factory/ci.js';
 import type { FeatureHost } from '../src/server/factory/feature.js';
-import { ago, ciBoardEmpty, ciBoardKey, type CiBoardInput } from '../src/client/world/factory-ci.js';
 import {
   CI_REVIEW_PATH,
-  WEEK_MS,
   ciEditBody,
   ciEditProblem,
   ciEditResultOf,
   ciJobOf,
   ciRepositoryOf,
   ciRunOf,
-  ciTotals,
   customWorkflowPath,
   emptyCi,
   ciForFloor,
@@ -24,7 +21,6 @@ import {
   runOfWorkflow,
   workflowOf,
   type CiEditRequest,
-  type FactoryCiState,
 } from '../src/shared/factory-ci.js';
 const KEY = 'fk-test-ci-1234';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -337,7 +333,6 @@ test('CI grouping: this floor first whatever the case, each workflow with its la
     ],
   );
   assert.ok(!runOfWorkflow(runs[0], workflows[1]), 'another file in the same repository');
-  void (assert.deepEqual(ciTotals({ workflows, runs }, T0), { workflows: 3, repos: 2, week: 2, passed: 1, failed: 1, running: 0 }), assert.equal(ciTotals({ workflows, runs }, T0 + WEEK_MS).week, 0));
   assert.deepEqual(groupCi(emptyCi()), []);
   const here = ciForFloor({ workflows, runs, jobs }, 'NikShips/Droid-Office');
   void (assert.deepEqual(
@@ -352,27 +347,4 @@ test('CI grouping: this floor first whatever the case, each workflow with its la
     ['nikships/droid-office'],
   ));
   assert.deepEqual(ciForFloor({ workflows, runs, jobs }, undefined), { workflows: [], runs: [], jobs: [] }, 'no GitHub origin shows nothing, not everyone else');
-});
-test('CI board: what it says with nothing to show, and redrawing only when that changes', () => {
-  const base: CiBoardInput = { connection: { connected: false, capabilities: [] }, ci: emptyCi(), now: T0 };
-  assert.match(ciBoardEmpty(base)?.title ?? '', /CONNECT FACTORY/);
-  const connected = { ...base, connection: { connected: true, capabilities: [] } };
-  assert.match(ciBoardEmpty({ ...connected, connection: { ...connected.connection, rejected: 'gone' } })?.title ?? '', /TURNED THE KEY DOWN/);
-  assert.match(ciBoardEmpty({ ...connected, connection: { connected: true, capabilities: [{ group: 'ci', status: 'denied', reason: 'Needs a plan' }] } })?.sub ?? '', /NEEDS A PLAN/);
-  assert.match(ciBoardEmpty(connected)?.title ?? '', /READING/);
-  const read: FactoryCiState = { ...emptyCi(), fetchedAt: T0, github: true };
-  assert.match(ciBoardEmpty({ ...connected, ci: { ...read, github: false } })?.title ?? '', /GITHUB ISN’T CONNECTED/);
-  void (assert.match(ciBoardEmpty({ ...connected, ci: read, floorRepo: 'o/r' })?.sub ?? '', /ADD DROID CODE REVIEW TO O\/R/), assert.match(ciBoardEmpty({ ...connected, ci: read })?.title ?? '', /NO GITHUB REPOSITORY/));
-  const full = { ...connected, ci: { ...read, workflows: [workflowOf(REVIEW)!, workflowOf(SECURITY)!], scannedAt: T0 - 90_000 }, floorRepo: 'nikships/droidproxy' };
-  assert.equal(ciBoardEmpty(full), undefined, 'this floor’s own workflow is enough to draw the row');
-  assert.match(ciBoardEmpty({ ...full, ci: { ...full.ci, workflows: [workflowOf(REVIEW)!] }, floorRepo: 'nikships/droid-office' })?.sub ?? '', /DROID-OFFICE/, 'another repository’s workflow does not fill this floor');
-  assert.match(ciBoardEmpty({ ...full, floorRepo: undefined })?.title ?? '', /NO GITHUB REPOSITORY/);
-  const key = ciBoardKey(full);
-  assert.equal(ciBoardKey({ ...full, ci: { ...full.ci, fetchedAt: T0 + 5 } }), key, 'a poll that changed nothing redraws nothing');
-  void (assert.equal(ciBoardKey({ ...full, now: T0 + 20_000 }), key, 'within the same minute'), assert.notEqual(ciBoardKey({ ...full, now: T0 + 60_000 }), key, 'the scan age ticks over'));
-  assert.notEqual(ciBoardKey({ ...full, floorRepo: 'NikShips/Droid-Office' }), key);
-  assert.equal(ciBoardKey({ ...full, ci: { ...full.ci, workflows: [workflowOf(REVIEW)!] } }), key, 'dropping another repository’s workflow redraws nothing');
-  const elsewhere = workflowOf({ ...REVIEW, repoFullName: 'nikships/foundry', workflowName: 'Foundry review' })!;
-  assert.equal(ciBoardKey({ ...full, ci: { ...full.ci, workflows: [...full.ci.workflows, elsewhere] } }), key, 'a workflow in another repository does not redraw this floor');
-  void (assert.equal(ago(T0 - 30_000, T0), 'NOW'), assert.equal(ago(T0 - 5 * 60_000, T0), '5M'), assert.equal(ago(T0 - 3 * HOUR, T0), '3H'), assert.equal(ago(T0 - 49 * HOUR, T0), '2D'));
 });

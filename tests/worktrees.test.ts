@@ -115,13 +115,12 @@ test('forks copy staged, unstaged, binary, deleted, executable and untracked fil
   const unstaged = f.git('diff', '--binary');
   const index = readFileSync(path.join(f.dir, '.git', 'index'));
   const trees = new Worktrees(f.dir);
-  trees.saveBranch('missing-floor-override');
   const made = trees.fork('twin', f.dir);
   assert.ok(typeof made !== 'string', String(made));
   if (typeof made === 'string') return;
   const target = path.join(f.dir, made.path);
   const git = (...args: string[]) => execFileSync('git', args, { cwd: target, encoding: 'utf8' }).trim();
-  void (assert.equal(made.base, head, 'does not fetch or use the floor override'), assert.equal(git('rev-parse', 'HEAD'), head), assert.equal(git('diff', '--cached', '--binary'), staged));
+  void (assert.equal(made.base, head, 'does not fetch'), assert.equal(git('rev-parse', 'HEAD'), head), assert.equal(git('diff', '--cached', '--binary'), staged));
   void (assert.equal(git('diff', '--binary'), unstaged), assert.deepEqual(readFileSync(path.join(target, 'image.bin')), Buffer.from([0, 255, 17, 0])));
   void (assert.equal(readFileSync(path.join(target, odd), 'utf8'), 'new file'), assert.equal(readlinkSync(path.join(target, 'link')), 'a.txt'), assert.equal(existsSync(path.join(target, 'removed.txt')), false));
   void (assert.equal(existsSync(path.join(target, '.env')), false, 'ignored files are left to the normal setup'), assert.equal(existsSync(path.join(target, '.droid-office')), false, 'runtime state is never copied'));
@@ -158,49 +157,6 @@ test('a failed fork cleans up only its new worktree and branch', (t) => {
   };
   void (assert.match(String(trees.fork('broken-twin', f.dir)), /Could not fork/), assert.equal(existsSync(path.join(f.dir, '.droid-office', 'worktrees', 'broken-twin')), false));
   void (assert.equal(trees.branchState('office/broken-twin'), 'gone'), assert.equal(readFileSync(path.join(f.dir, 'untracked'), 'utf8'), 'source'));
-});
-test('floor branch initialization creates a readable setting without pinning the repository default', (t) => {
-  const f = fixture(t);
-  const trees = new Worktrees(f.dir);
-  void (assert.equal(existsSync(trees.branchFile), false), trees.ensureBranchFile(), assert.deepEqual(JSON.parse(readFileSync(trees.branchFile, 'utf8')), { branch: null }));
-  void (assert.equal(trees.selectedBranch(), undefined), assert.equal(trees.baseBranch(), 'main'), f.git('branch', 'release/next'), f.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/release/next'));
-  void (new Worktrees(f.dir).ensureBranchFile(), assert.equal(trees.baseBranch(), 'release/next', 'a later repository-default change still applies'));
-  assert.deepEqual(JSON.parse(readFileSync(trees.branchFile, 'utf8')), { branch: null });
-});
-test('floor branch initialization leaves every existing setting untouched', (t) => {
-  const f = fixture(t);
-  const trees = new Worktrees(f.dir);
-  mkdirSync(path.dirname(trees.branchFile), { recursive: true });
-  for (const saved of ['{\n  "branch": "release/next"\n}\n', '{"branch":null}\n', '{broken', '']) void (writeFileSync(trees.branchFile, saved), trees.ensureBranchFile(), assert.equal(readFileSync(trees.branchFile, 'utf8'), saved));
-});
-test('floor branch initialization reports filesystem errors instead of hiding them', (t) => {
-  const f = fixture(t);
-  void (writeFileSync(path.join(f.dir, '.droid-office'), 'not a directory'), assert.throws(() => new Worktrees(f.dir).ensureBranchFile(), { code: 'EEXIST' }));
-});
-test('a saved floor branch overrides main and checkout starts, survives new instances, and resets to the default', async (t) => {
-  const f = fixture(t);
-  f.git('switch', '-q', '-c', 'release/next');
-  const release = f.commit('release.txt');
-  void (f.git('push', '-q', 'origin', 'release/next'), f.git('switch', '-q', 'main'));
-  const trees = new Worktrees(f.dir);
-  void (assert.equal(trees.baseBranch(), 'main'), trees.saveBranch('release/next'), assert.equal(new Worktrees(f.dir).selectedBranch(), 'release/next'));
-  void (assert.equal(trees.defaultBranch(), 'main', 'the forge default is unchanged'), assert.equal(trees.baseBranch(), 'release/next'), assert.ok(trees.branches().includes('release/next')), await trees.fetch('main'));
-  for (const start of ['main', 'checkout'] as const) {
-    const made = trees.create(`picked-${start}`, undefined, f.dir, start);
-    assert.notEqual(typeof made, 'string', String(made));
-    if (typeof made === 'string') return;
-    void (assert.equal(made.from, 'release/next'), assert.equal(made.base, release), assert.ok(!trees.branches().includes(made.branch), 'a branch checked out in a worker worktree is not a selectable floor base'));
-  }
-  void (assert.equal(f.git('branch', '--show-current'), 'main', 'worktree creation never moves the checkout'), assert.equal(trees.freshen().branch, 'release/next'));
-  void (assert.equal(trees.delivered([{ state: 'MERGED', headRefName: 'release/next', headRefOid: release }]), false, 'never settle away from the selected base'), trees.saveBranch(null));
-  void (assert.equal(new Worktrees(f.dir).selectedBranch(), undefined), assert.equal(trees.freshen().branch, 'main'));
-});
-test('invalid and missing saved floor branches never become arbitrary worktree bases', (t) => {
-  const f = fixture(t);
-  const trees = new Worktrees(f.dir);
-  for (const branch of ['--detach', '@{-1}', 'bad name', 'bad..branch']) assert.throws(() => trees.saveBranch(branch), /Invalid branch/);
-  void (trees.saveBranch('gone'), assert.match(String(trees.create('missing', undefined, f.dir, 'main')), /selected floor branch gone no longer exists/));
-  void (writeFileSync(path.join(f.dir, '.droid-office', 'floor-branch.json'), '{broken'), assert.equal(trees.selectedBranch(), undefined));
 });
 test("a worktree starts from the PR merged on origin, not from the project's stale checkout", async (t) => {
   const f = fixture(t);
@@ -289,7 +245,7 @@ test("the Changes window doesn't count PRs merged on origin as the worker's chan
   ),
   assert.equal(state.ahead, 1));
 });
-test('a worktree deleted with its branch comes back from origin when it was pushed', async (t) => {
+test('a branch deleted here is still found on origin when it was pushed', (t) => {
   const f = fixture(t);
   const trees = new Worktrees(f.dir);
   const made = trees.create('rex-9');
@@ -297,12 +253,8 @@ test('a worktree deleted with its branch comes back from origin when it was push
   const abs = path.join(f.dir, made.path);
   const run = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: abs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   void (writeFileSync(path.join(abs, 'pushed.txt'), 'pushed'), run('add', '.'), run('commit', '-qm', 'pushed'), run('push', '-q', 'origin', made.branch));
-  const pushed = run('rev-parse', 'HEAD');
   void (assert.equal(trees.branchState(made.branch), 'here'), rmSync(abs, { recursive: true, force: true }), f.git('worktree', 'prune'), f.git('branch', '-D', made.branch));
-  void (assert.equal(trees.branchState(made.branch), 'origin'), assert.deepEqual(await trees.restore(made), { from: 'origin' }), assert.equal(run('rev-parse', 'HEAD'), pushed));
-  void (assert.equal(run('rev-parse', '--abbrev-ref', 'HEAD'), made.branch), rmSync(abs, { recursive: true, force: true }), f.git('worktree', 'prune'), f.git('checkout', '-q', made.branch));
-  const refused = await trees.restore(made);
-  assert.ok('error' in refused && /already (checked out|used by worktree)/.test(refused.error), JSON.stringify(refused));
+  void (assert.equal(trees.branchState(made.branch), 'origin'), f.git('update-ref', '-d', `refs/remotes/origin/${made.branch}`), assert.equal(trees.branchState(made.branch), 'gone'));
 });
 test("with 'main', a worktree is cut from origin's latest main whatever branch the checkout is on", async (t) => {
   const f = fixture(t);

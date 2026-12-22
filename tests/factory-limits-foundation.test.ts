@@ -8,7 +8,7 @@ import { SliceFeature, type FeatureHost } from '../src/server/factory/feature.js
 import { mountFactory } from '../src/server/factory/index.js';
 import { LIMITS_RECHECK_MS, LimitsFeature, limitsOf } from '../src/server/factory/limits.js';
 import { FactoryRegistry } from '../src/server/factory/registry.js';
-import { emptySessions } from '../src/shared/factory-sessions.js';
+import { emptyCi } from '../src/shared/factory-ci.js';
 import { emptyLimits } from '../src/shared/factory-limits.js';
 import { emptyFactoryState, type FactoryConnection } from '../src/shared/factory.js';
 import { createOwnerOffice } from '../src/server/server-runtime/owner.js';
@@ -89,49 +89,49 @@ test('the limits poller is 60s normally, 20s watched or with hosted workers; fai
   void (assert.equal(reg.intervalOf('limits'), 20_000), feature.failed(new Error('read failed')), assert.equal(feature.state().limits.standard!.fiveHour.usedPercent, 61));
   void (assert.equal(feature.state().error, 'read failed'), feature.reset(), assert.deepEqual(feature.state(), emptyLimits()));
 });
-test('simultaneous rechecks coalesce with polling and never wait for cold sessions', async (t) => {
+test('simultaneous rechecks coalesce with polling and never wait for a slow feature', async (t) => {
   const limits = deferred<Response>();
-  const sessions = deferred<void>();
+  const ci = deferred<void>();
   const started = deferred<void>();
   let calls = 0;
   const api = new FactoryApi(KEY, (async () => (calls++, started.resolve(), limits.promise)) as typeof fetch);
   const reg = new FactoryRegistry({ link: { connection: () => ({ connected: true, capabilities: [] }), client: () => api, rejected: () => {} }, broadcast: () => {}, toast: () => {} });
   t.after(() => reg.stop());
-  class SlowSessions extends SliceFeature<'sessions'> {
+  class SlowCi extends SliceFeature<'ci'> {
     readonly interval = 60_000;
     readonly fastInterval = 20_000;
     constructor(h: FeatureHost) {
-      super('sessions', h, emptySessions);
+      super('ci', h, emptyCi);
     }
     async poll() {
-      await sessions.promise;
+      await ci.promise;
     }
   }
-  void (reg.register((h) => new SlowSessions(h)), reg.register((h) => new LimitsFeature(h)));
+  void (reg.register((h) => new SlowCi(h)), reg.register((h) => new LimitsFeature(h)));
   const tick = reg.tick();
   await started.promise;
   const first = reg.recheck('limits');
   const second = reg.recheck('limits');
   let tickDone = false;
   void (void tick.then(() => void (tickDone = true)), limits.resolve(json(200, capture())), await Promise.all([first, second]), assert.equal(calls, 1));
-  void (assert.equal(tickDone, false, 'limits completed without waiting for sessions'), sessions.resolve(), await tick);
+  void (assert.equal(tickDone, false, 'limits completed without waiting for ci'), ci.resolve(), await tick);
 });
 test('on-demand limits recheck does not start unrelated due pollers', async (t) => {
   const api = new FactoryApi(KEY, (async () => json(200, capture())) as typeof fetch);
   const reg = new FactoryRegistry({ link: { connection: () => ({ connected: true, capabilities: [] }), client: () => api, rejected: () => {} }, broadcast: () => {}, toast: () => {} });
   t.after(() => reg.stop());
-  let sessions = 0;
-  class Sessions extends SliceFeature<'sessions'> {
+  let ci = 0;
+  class Ci extends SliceFeature<'ci'> {
     readonly interval = 60_000;
     readonly fastInterval = 20_000;
     constructor(h: FeatureHost) {
-      super('sessions', h, emptySessions);
+      super('ci', h, emptyCi);
     }
     async poll() {
-      sessions++;
+      ci++;
     }
   }
-  void (reg.register((h) => new Sessions(h)), reg.register((h) => new LimitsFeature(h)), await Promise.all([reg.recheck('limits'), reg.recheck('limits')]), assert.equal(sessions, 0));
+  void (reg.register((h) => new Ci(h)), reg.register((h) => new LimitsFeature(h)), await Promise.all([reg.recheck('limits'), reg.recheck('limits')]), assert.equal(ci, 0));
 });
 test('overage requires a trusted office/paired-device request and manager permission, validates JSON, then refreshes', async (t) => {
   const calls: string[] = [];

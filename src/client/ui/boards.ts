@@ -12,7 +12,7 @@ import { labelChip, openIssue, openLabels, openPull } from './pull';
 import { renderJiraBoard } from './jira';
 import { officePrompt } from './prompts';
 import { issuePromptVars } from '../../shared/prompts';
-export type BoardActions = { assign(prompt: string, title: string, issue?: number): void; ask(context: string, title: string): void; goToDesk(deskId: string): void; pickUp?(issue: GhIssue): void };
+export type BoardActions = { assign(prompt: string, title: string, issue?: number): void; ask(context: string, title: string): void; goToDesk(deskId: string): void };
 export const issuePrompt = (it: Pick<GhIssue, 'number' | 'title'> & { url?: string }): string => officePrompt('issue.work', issueVars(it));
 export function issueVars(it: Pick<GhIssue, 'number' | 'title'> & { url?: string }) {
   return issuePromptVars(store.project?.forge, { ...it, url: it.url ?? store.issues.items.find((i) => i.number === it.number)?.url ?? '' });
@@ -281,6 +281,6 @@ export function openBoard(kind: 'issues' | 'pulls', net: Net, actions: BoardActi
   if (kind === 'issues') unsubs.push(store.on('jiraBoard', render));
   if (kind === 'pulls') unsubs.push(store.on('workers', render));
   const timer = setInterval(statusText, 15000);
-  const modal = openModal(el, { doing: kind === 'issues' ? 'at the issues board' : `at the ${words().pr} board`, onClose: () => void (unsubs.forEach((u) => u()), clearInterval(timer)) });
+  const modal = openModal(el, { onClose: () => void (unsubs.forEach((u) => u()), clearInterval(timer)) });
   void (close.addEventListener('click', () => modal.close()), render());
 }

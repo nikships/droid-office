@@ -20,8 +20,8 @@ Run the checks below locally before pushing. CI runs the full Node suite with co
 - [ ] `npm run lint`
 - [ ] `npm run typecheck`
 - [ ] `npm run test:coverage` (or `npm test` during iteration)
-- [ ] Start the built office from the checkout (smoke test: `/` answers 200)
-- [ ] When the Mac job runs, package the app and start the office on its own Electron (smoke test: `/` answers 200)
+- [ ] Start the built office from the checkout (smoke test: `/dashboard` answers 200 and `/` redirects to it)
+- [ ] When the Mac job runs, package the app and start the office on its own Electron (smoke test: `/dashboard` answers 200 and `/` redirects to it)
 
 `release.yml` runs only on pull requests that touch a path in its `pull_request.paths` filter.
 

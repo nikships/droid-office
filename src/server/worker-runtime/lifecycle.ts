@@ -48,7 +48,6 @@ type LifecycleDependencies = {
   readonly dataDir: string;
   readonly delivery: WorkerDelivery;
   readonly dir: string;
-  readonly dismissWorktrees: (w: Worker) => Promise<{ note?: string | undefined; error?: string | undefined }>;
   readonly drops: DropStore;
   readonly emitUpdate: (w: Worker) => void;
   readonly events: WorkerEvents;
@@ -56,7 +55,6 @@ type LifecycleDependencies = {
   readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
   readonly modelGate: (model: string | undefined) => string | undefined;
   readonly notePrompt: (w: Worker, prompt: string) => void;
-  readonly startOfficeShell: () => Promise<void> | undefined;
   readonly persist: (onShutdown?: boolean) => void;
   readonly prompt: (id: string, text: string, images?: readonly string[] | undefined, queue?: boolean) => string | undefined;
   readonly replaySpools: () => void;
@@ -92,8 +90,6 @@ export function createLifecycle(ctx: LifecycleDependencies) {
       }),
     );
     void ((spoolTimer = setTimeout(() => ctx.replaySpools(), SPOOL_RECHECK_MS)), spoolTimer.unref());
-    const shell = ctx.startOfficeShell();
-    if (shell) await shell;
     ctx.host.killUnclaimed();
     for (const w of ctx.workers.values()) ctx.checkLost(w);
     void (wakeAll(), void ctx.syncBranches());
@@ -146,24 +142,10 @@ export function createLifecycle(ctx: LifecycleDependencies) {
       // already gone
     }
     if (w.setupPlan) rmSync(w.setupPlan, { force: true });
-    return w.term?.dispose(), ctx.scrollback.remove(id), ctx.drops.remove(id), rmSync(ctx.spool.file(id), { force: true }), ctx.events.remove(id, false, w.info.repos, w.info.kind), ctx.persist(), true;
+    return w.term?.dispose(), ctx.scrollback.remove(id), ctx.drops.remove(id), rmSync(ctx.spool.file(id), { force: true }), ctx.events.remove(id, w.info.repos, w.info.kind), ctx.persist(), true;
   }
   function wakeAll() {
     for (const w of ctx.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
-  }
-  function shoot(id: string, superShot = false): string | undefined {
-    const w = ctx.workers.get(id);
-    if (!w) return 'No such worker';
-    if (ctx.closing()) return 'The office is closing';
-    if (!superShot) return undefined;
-    void kill(id, undefined, undefined, undefined, true).then(
-      ({ note, error }) => {
-        if (note) ctx.events.toast(note, 'info', id, [w.info]);
-        if (error) ctx.events.toast(error, 'warn', id, [w.info]);
-      },
-      (err: Error) => ctx.events.toast(`Couldn't dismiss ${w.info.name}: ${err.message}`, 'warn', id, [w.info]),
-    );
-    return undefined;
   }
   async function dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);
@@ -185,7 +167,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const errors = results.flatMap((r) => (r.error ? [r.error] : []));
     return errors.length ? { error: `Worker dismissed, but worktree cleanup refused: ${errors.join('; ')}` } : { note: results.map((r) => r.note).join('; ') };
   }
-  async function kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>, shot = false): Promise<{ note?: string; error?: string }> {
+  async function kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);
     if (!w) return {};
     void (ctx.workers.delete(id), ctx.subscribers.delete(id), ctx.viewers.delete(id));
@@ -207,14 +189,13 @@ export function createLifecycle(ctx: LifecycleDependencies) {
       } catch {
         // a leftover overlay is harmless: the next launch rewrites it
       }
-    ctx.events.remove(id, shot, w.info.repos, w.info.kind);
+    ctx.events.remove(id, w.info.repos, w.info.kind);
     for (const sub of ctx.workers.values()) {
       if (sub.info.lead !== id) continue;
       void (delete sub.info.lead, ctx.emitUpdate(sub));
     }
     ctx.persist();
     if (!w.info.worktree) return {};
-    if (shot) return ctx.dismissWorktrees(w);
     const wt = await ctx.current(w.info.worktree);
     const name = w.info.name;
     if (w.info.repos?.length) return ctx.clearRepos(w.info, cleanup, landed, landedRepos);
@@ -227,7 +208,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const sent = await ctx.trees.sendHome(wt, cleanup);
     return sent.error ? { error: `Couldn't delete ${name}'s worktree: ${sent.error}` } : { note: `Deleted ${name}'s ${sent.note}` };
   }
-  return { start, resume, halt, forget, wakeAll, shoot, dismissTeam, kill, stopRecoveryTimer: () => clearTimeout(spoolTimer) };
+  return { start, resume, halt, forget, wakeAll, dismissTeam, kill, stopRecoveryTimer: () => clearTimeout(spoolTimer) };
 }
 export function stopWorkerTerminals(workers: Iterable<Worker>, keep: boolean, saveScrollback: (w: Worker) => void) {
   for (const w of workers) {

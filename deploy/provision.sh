@@ -87,7 +87,7 @@ else
   [[ -n "${PROJECT_REPO:-}" ]] && setup_args+=(--project "$PROJECT_REPO")
   if [[ ${#setup_args[@]} -gt 0 ]]; then
     sudo systemctl stop droid-office >/dev/null 2>&1 || true
-    node /opt/droid-office/bin/droid-office.js setup "${setup_args[@]}" </dev/null || echo "    (add projects from the elevator)"
+    node /opt/droid-office/bin/droid-office.js setup "${setup_args[@]}" </dev/null || echo "    (add projects with Add floor in the office)"
   fi
   sudo rm -f /etc/droid-office/dir
 fi
@@ -113,7 +113,6 @@ Environment=DROID_OFFICE_HOME=$OFFICE_HOME
 Environment=DROID_OFFICE_BROWSERS_PATH=$BROWSERS
 Environment=SHELL=/bin/bash
 Environment=PATH=$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-Environment=DROID_OFFICE_SELF_UPDATE=1
 ExecStart=/usr/bin/node /opt/droid-office/bin/droid-office.js ${OFFICE_ARGS}--host 127.0.0.1 --port 4600
 Restart=always
 RestartSec=3

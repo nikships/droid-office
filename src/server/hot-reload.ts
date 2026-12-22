@@ -87,7 +87,7 @@ export class HotReload {
   constructor(private options: ReloadOptions) {
     void ((this.originalDir = options.publicDir), (this.settingsFile = path.join(options.dataDir, 'hot-reload.json')));
     const app = options.appDir;
-    const source = app && existsSync(path.join(app, 'src/client/index.html')) && existsSync(path.join(app, 'vite.config.ts'));
+    const source = app && existsSync(path.join(app, 'src/client/dashboard.html')) && existsSync(path.join(app, 'vite.config.ts'));
     const tools = app && ['node_modules/vite/bin/vite.js', 'node_modules/typescript/bin/tsc'].every((p) => existsSync(path.join(app, p)));
     const available = !!source && (!!options.build || !!tools);
     let enabled = false;
@@ -183,7 +183,7 @@ export class HotReload {
     try {
       if (!this.stage) void (await mkdir(this.options.dataDir, { recursive: true }), (this.stage = await mkdtemp(path.join(this.options.dataDir, 'hot-reload-'))));
       void ((output = await mkdtemp(path.join(this.stage, 'build-'))), await this.builder(output, abort.signal));
-      if (!existsSync(path.join(output, 'index.html'))) throw new Error('The client build did not produce index.html');
+      if (!existsSync(path.join(output, 'dashboard.html'))) throw new Error('The client build did not produce dashboard.html');
       const now = await sourceStamp(this.options.appDir!);
       if (this.stopped || epoch !== this.epoch || !this.current.enabled) return;
       this.current.restartRequired = !!this.baseline && now.server !== this.baseline.server;

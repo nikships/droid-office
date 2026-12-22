@@ -8,13 +8,13 @@ export type Client = {
   id: string;
   surface?: Surface;
   openedAt?: number;
+  ownPage?: boolean;
   localOwner?: boolean;
   ws: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'ping' | 'terminate'>;
   floor: string | null;
-  peer: { name: string; color: string };
+  peer: { name: string };
   attached: Set<string>;
   stale: Set<string>;
-  lastGongAt: number;
   isAlive: boolean;
   device?: string;
   phoneSizes?: PhoneSizes;

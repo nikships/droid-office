@@ -1,5 +1,5 @@
 import { savedPrefs, type PrefOptions } from './saved-prefs';
-export const THREAD_TEXT_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+const THREAD_TEXT_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
 export const THREAD_FONTS = ['sans', 'serif', 'mono'] as const;
 export const THREAD_SPACINGS = ['compact', 'default', 'relaxed'] as const;
 export const THREAD_WIDTHS = ['narrow', 'default', 'wide', 'full'] as const;

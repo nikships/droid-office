@@ -14,7 +14,7 @@ import { GUEST_WS_PROTOCOL } from '../src/shared/guest-links.js';
 import { VOICE_CALL_PATH } from '../src/shared/voice-wire.js';
 async function startOffice(t: { after(fn: () => unknown): unknown }) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'voice-ws-'));
-  const cfg = loadConfig(['--home', home, '--projects', home, '--weather', 'clear', '--host', '127.0.0.1']);
+  const cfg = loadConfig(['--home', home, '--projects', home, '--host', '127.0.0.1']);
   cfg.port = 0;
   const office = await startServer(cfg);
   t.after(async () => {

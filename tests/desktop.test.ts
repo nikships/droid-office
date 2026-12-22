@@ -1,9 +1,8 @@
 import './helpers/neutral-shell.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import * as nodeModule from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -11,12 +10,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { glBackend, gpuReport } from '../src/desktop/gpu.ts';
 import { companionEditMenu } from '../src/desktop/edit-menu.js';
-import { companionNavigation, companionWindowOpenAction, linkAction } from '../src/desktop/links.ts';
-import { forwardDesktopErrors, isOwnOffice, logTail, ownOffice, probePort, startOffice } from '../src/desktop/office.js';
+import { companionNavigation, companionWindowOpenAction } from '../src/desktop/links.ts';
+import { isOwnOffice, logTail, ownOffice, probePort, startOffice } from '../src/desktop/office.js';
 import { officeRuntime } from '../src/desktop/runtime.ts';
 import { DEFAULT_PORT, defaultOfficeDir, isolatedPortOk, loadSettings, officeArgs, saveSettings, startedInProject } from '../src/desktop/settings.ts';
 import { desktopEnv, fencedEnv, loginShellEnv, mergeEnv } from '../src/desktop/shell-path.ts';
-import { formatStartupFailure, nativeModuleFailure, sharedTextureFailure } from '../src/desktop/startup-failure.js';
+import { formatStartupFailure, nativeModuleFailure } from '../src/desktop/startup-failure.js';
 import { briefError, type UpdatePhase, updateBusy, updateView } from '../src/desktop/update-view.ts';
 import { runAsNode } from '../src/server/workers.ts';
 function tmp(t: { after: (fn: () => void) => void }): string {
@@ -56,21 +55,15 @@ test('a login shell answers with its environment, and a missing shell with nothi
   const env = await desktopEnv({ SHELL: shell, PATH: '/usr/bin:/bin', DROID_OFFICE_TEST_MARK: 'kept' });
   void (assert.equal(env.DROID_OFFICE_TEST_MARK, 'kept'), assert.ok(env.PATH?.split(':').includes('/bin')));
 });
-test("the office's own pages stay in the app; other links open in the browser or nowhere", () => {
-  const origin = 'http://localhost:4600';
-  void (assert.equal(linkAction('http://localhost:4600/?floor=home', origin), 'app'), assert.equal(linkAction('https://github.com/nikships/droid-office/pull/1', origin), 'browser'));
-  void (assert.equal(linkAction('http://localhost:3000/', origin), 'browser'), assert.equal(linkAction('mailto:someone@example.com', origin), 'browser'), assert.equal(linkAction('file:///etc/passwd', origin), 'ignore'));
-  void (assert.equal(linkAction('javascript:alert(1)', origin), 'ignore'), assert.equal(linkAction('not a url', origin), 'ignore'));
-});
 test('settings survive a round trip and ignore what makes no sense', (t) => {
   const dir = tmp(t);
   const file = path.join(dir, 'nested', 'settings.json');
-  void (assert.deepEqual(loadSettings(file), {}), saveSettings(file, { officeDir: '/x/office', port: 4700, menuBarExplained: true, notify: false, mode: 'companion' }));
-  assert.deepEqual(loadSettings(file), { officeDir: '/x/office', port: 4700, menuBarExplained: true, notify: false, mode: 'companion' });
+  void (assert.deepEqual(loadSettings(file), {}), saveSettings(file, { officeDir: '/x/office', port: 4700, menuBarExplained: true, notify: false }));
+  assert.deepEqual(loadSettings(file), { officeDir: '/x/office', port: 4700, menuBarExplained: true, notify: false });
   const companionBounds = { x: -900, y: 36, width: 870, height: 620, maximized: false, fullScreen: true };
-  void (saveSettings(file, { mode: 'companion', companionBounds }), assert.deepEqual(loadSettings(file), { mode: 'companion', companionBounds }));
-  void (writeFileSync(file, JSON.stringify({ mode: 'companion', companionBounds: { ...companionBounds, x: null } })), assert.deepEqual(loadSettings(file), { mode: 'companion' }));
-  void (writeFileSync(file, JSON.stringify({ officeDir: 3, port: 99999, menuBarExplained: 'yes', notify: 'no', mode: 'both' })), assert.deepEqual(loadSettings(file), {}), writeFileSync(file, '{not json'));
+  void (saveSettings(file, { notify: true, companionBounds }), assert.deepEqual(loadSettings(file), { notify: true, companionBounds }));
+  void (writeFileSync(file, JSON.stringify({ notify: true, companionBounds: { ...companionBounds, x: null } })), assert.deepEqual(loadSettings(file), { notify: true }));
+  void (writeFileSync(file, JSON.stringify({ officeDir: 3, port: 99999, menuBarExplained: 'yes', notify: 'no' })), assert.deepEqual(loadSettings(file), {}), writeFileSync(file, '{not json'));
   void (assert.deepEqual(loadSettings(file), {}), assert.equal(DEFAULT_PORT, 4600), assert.equal(defaultOfficeDir('/home/me'), path.join('/home/me', 'droid-office')));
 });
 test('an office opens the same way on every launch: as its home, unless it was started in it as a project', (t) => {
@@ -89,7 +82,10 @@ test('an office opens the same way on every launch: as its home, unless it was s
   void (assert.deepEqual(officeArgs(takenOff, 4600, home), [takenOff, '--port', '4600']), assert.deepEqual(officeArgs(office, 4600, home), ['--home', office, '--port', '4600']));
 });
 test('a port is free, held by the office, or held by something else', async (t) => {
-  const office = await listen((_req, res) => res.end('<!doctype html><title>Droid Office</title>'));
+  const office = await listen((req, res) => {
+    if (req.url === '/dashboard') res.end('<!doctype html><title>Droid Office</title>');
+    else res.writeHead(302, { Location: '/dashboard' }).end();
+  });
   const other = await listen((_req, res) => res.end('<title>Something else</title>'));
   void (t.after(() => Promise.all([office.close(), other.close()])), assert.equal(await probePort(office.port), 'office'), assert.equal(await probePort(other.port), 'other'));
   assert.equal(await probePort(await freePort()), 'free');
@@ -167,7 +163,7 @@ test('a failed control-channel setup stops the spawned office instead of leaking
 });
 export const app = { exit: (_code: number) => {}, getPath: () => '' };
 export const dialog = { showMessageBoxSync: () => {} };
-test('presenter failures send the full reason and original stack over the office IPC without changing the startup log or exit', { skip: !nodeModule.registerHooks }, async (t) => {
+test('a startup failure is written to the startup log in full and ends the app', { skip: !nodeModule.registerHooks }, async (t) => {
   const dir = tmp(t);
   t.mock.method(app, 'getPath', () => dir);
   const exit = t.mock.method(app, 'exit');
@@ -177,32 +173,13 @@ test('presenter failures send the full reason and original stack over the office
     },
   });
   const { failStartup, StartupAborted } = await import('../src/desktop/startup.js').finally(() => hooks.deregister());
-  const port = await freePort();
-  let child!: ChildProcess;
-  const office = await startOffice({
-    runtime: process.execPath,
-    cli: fakeCli(dir, 'serve'),
-    args: ['--port', String(port)],
-    port,
-    env: process.env,
-    log: path.join(dir, 'office.log'),
-    onSpawn: (c) => void ((child = c), forwardDesktopErrors(c)),
-  });
-  t.after(() => office.stop(true));
-  const error = new Error(`Metal refused a frame\n${'x'.repeat(1024)}`);
-  for (const failure of [nativeModuleFailure(error), sharedTextureFailure(`submit: ${error.message}`, error)]) {
-    const reply = once(child, 'message', { signal: AbortSignal.timeout(5000) });
-    assert.throws(() => failStartup(failure), StartupAborted);
-    const [message] = await reply;
-    assert.deepEqual(message, { t: 'desktop.error', surface: 'mac', kind: failure.kind, reason: formatStartupFailure(failure), stack: error.stack });
-    assert.ok(message.reason.includes(error.message));
-  }
-  assert.doesNotMatch(readFileSync(path.join(dir, 'startup.log'), 'utf8'), /\n +at /);
-  await office.stop(true);
-  assert.throws(() => failStartup(sharedTextureFailure('no texture')), StartupAborted);
+  const failure = nativeModuleFailure(new Error(`dlopen failed\n${'x'.repeat(1024)}`));
+  assert.throws(() => failStartup(failure), StartupAborted);
+  const log = readFileSync(path.join(dir, 'startup.log'), 'utf8');
+  void (assert.ok(log.includes(`[native-module] ${formatStartupFailure(failure)}`)), assert.doesNotMatch(log, /\n +at /));
   assert.deepEqual(
     exit.mock.calls.map((c) => c.arguments),
-    [[1], [1], [1]],
+    [[1]],
   );
 });
 test('the Mac app runs its office on the helper binary, which has no Dock icon, and falls back to Electron itself', () => {

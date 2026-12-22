@@ -12,5 +12,4 @@ export type ClientTerminalOptions = {
   macOptionIsMeta?: boolean;
   renderer?: 'dom' | 'webgl';
 };
-export type TerminalFind = { needle: string; fromEnd: number };
 export type WtermSearchOptions = { externalLauncher?: boolean; onOpenChange?: (open: boolean) => void };

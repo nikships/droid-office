@@ -5,8 +5,7 @@ import { missionAgent, ORCHESTRATOR_ID } from '../../shared/mission-control';
 import { draftKey } from '../browser-session';
 import { orchestratorBlockedFor } from '../dashboard-guest';
 import { WHITEBOARD_PANE_ID, type PaneView } from '../dashboard-workspace';
-import { botLine, ORCHESTRATOR_EXAMPLES, ORCHESTRATOR_PITCH, orchestratorBlocked, orchestratorMessage, orchestratorSettingsPane, orchestratorStarted } from '../mission';
-import { orchestratorAwake } from '../mission-office';
+import { botLine, ORCHESTRATOR_EXAMPLES, ORCHESTRATOR_PITCH, orchestratorAwake, orchestratorBlocked, orchestratorMessage, orchestratorSettingsPane, orchestratorStarted } from '../mission';
 import { store } from '../state';
 import { h, STATUS_LABEL, timeAgo } from '../ui/dom';
 import { grokBotLogo, icon, orchestratorIcon } from '../ui/icons';
@@ -158,7 +157,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     const terminal = await host.terminal();
     opening = false;
     if (disposed() || mode !== 'terminal' || workerId() !== wid || term || !stage.isConnected || !host.usable(wid, intended)) return;
-    term = terminal.openTerminal(host.net, wid, undefined, undefined, { mount: stage, focus: takeFocus, hideTeam: true, readOnly: !works, externalFind: true, onFindChange: setFindOpen });
+    term = terminal.openTerminal(host.net, wid, { mount: stage, focus: takeFocus, readOnly: !works, onFindChange: setFindOpen });
     if (pendingFind) void ((pendingFind = false), term?.toggleFind());
   }
   async function openWb(takeFocus: boolean) {

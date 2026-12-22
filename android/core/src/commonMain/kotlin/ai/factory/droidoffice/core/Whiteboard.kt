@@ -254,7 +254,7 @@ object WhiteboardView {
     fun author(a: WbAuthor): String = if (a.isOwner) "You" else a.name?.ifBlank { null } ?: "A worker"
     fun formatBadge(card: WbCard): String = when (card.format) { "canvas" -> "CANVAS"; "markdown" -> "MD"; "video" -> "VIDEO"; "image" -> "IMG"; "app" -> "APP"; else -> "HTML" }
     fun buildLabel(card: WbCard): String? = when (card.link?.app?.build?.state) { "failed" -> "Build failed"; "installing" -> "Installing…"; "building" -> "Building…"; "off" -> "Builds off"; else -> null }
-    fun meta(card: WbCard, onWall: Boolean, now: Long): String = listOfNotNull(author(card.author), Workers.ago(card.updatedAt, now), card.link?.let { if (it.status == "ok") "Linked" else "Link broken" }, buildLabel(card), "On the wall".takeIf { onWall }).joinToString(" · ")
+    fun meta(card: WbCard, onWall: Boolean, now: Long): String = listOfNotNull(author(card.author), Workers.ago(card.updatedAt, now), card.link?.let { if (it.status == "ok") "Linked" else "Link broken" }, buildLabel(card), "Shown on the board".takeIf { onWall }).joinToString(" · ")
     fun threads(card: WbCard): List<WbThread> = card.threads.filter { !it.resolved } + card.threads.filter { it.resolved }
     fun matchesFilter(board: WbBoard, card: WbCard, filter: String, reader: String = WB_OWNER): Boolean = when (filter) {
         "all" -> true; "changed" -> board.changed(card.id, reader); "comments" -> card.threads.any { !it.resolved }

@@ -99,7 +99,7 @@ Tailscale at all; Settings then says so. CI and office clones run that way.
   `team_hire` from `worker:<name or id>` or a worktree path for a follow-up.
   Open PRs from pushed worker branches with `team_pr`.
   The external MCP has no Whiteboard, visits, raw terminal
-  input, settings, floor-management, general forge, pipeline, connection, picture or music
+  input, settings, floor-management, general forge, pipeline, connection, picture
   controls. Those features remain in the app. Internal workers keep their existing
   tools and permissions. Worker-control actions name the bot in their toasts.
   The [tool reference](remote-mcp.md#tools) explains the scope and arguments of
@@ -119,7 +119,7 @@ stops, and inbox messages directly to that bot's webhook over HTTPS `POST` JSON 
 subagents `lead_notify` for immediate mid-turn notifications), while still saving durable items in
 `office_inbox` for `ack` deduplication. Worker messages are not owner instructions.
 
-The bot is visible in Mission Control in 3D, the web companion, and Android. Opening it explains
+The bot is visible in Mission Control in the companion and on Android. Opening it explains
 that it runs externally, rather than showing a broken terminal. The office
 cannot stop its external process. Remove it through Settings, not a worker-control tool.
 

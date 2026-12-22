@@ -1,11 +1,9 @@
 import type { TelemetryClientEvent } from '../shared/protocol';
-import { extraRefreshes, percentile, type FrameReport } from './frame-stats';
 import { store } from './state';
 
 export type TelemetrySources = {
-  client?: 'dashboard' | 'quick-call';
+  client: 'dashboard' | 'quick-call';
   pane?: () => string;
-  pacing?: (since: number) => Pick<FrameReport, 'frameTime' | 'missed'>;
 };
 
 const CONTROL = '[data-tel],button,input,textarea,select,summary,a,label,[role=button],[role=tab],[role=menuitem],[role=option],[contenteditable]';
@@ -25,36 +23,32 @@ function scrub(value: string, credential: string) {
     .replace(/\b(?:[fsr]k-|gh[pousr]_|github_pat_|glpat-|AIza|lin_api_|eyJ)[\w.-]+|(?<![\w-])(?:[\w-]{32}|[\w-]{43}|[a-fA-F\d]{64})(?![\w-])/g, '[redacted]');
 }
 
-// The office has an existing paced-frame ring. Only the companion needs its own rAF
-// sampler. Estimate its refresh period from the fast end of this minute's frame gaps.
-function sampleFrames(pacing: TelemetrySources['pacing'], report: (sample: Pick<FrameReport, 'frameTime' | 'missed'>) => void, signal: AbortSignal) {
-  let since = performance.now();
+function percentile(sorted: readonly number[], p: number): number {
+  return sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)] ?? 0;
+}
+
+// Estimate the refresh period from the fast end of this minute's frame gaps.
+function sampleFrames(report: (sample: { p50: number; p95: number; p99: number; missed: number }) => void, signal: AbortSignal) {
   let frame = 0;
   let last = 0;
   const gaps: number[] = [];
-  if (!pacing) {
-    const tick = (at: number) => {
-      if (last && at > last) gaps.push(at - last);
-      last = at;
-      frame = requestAnimationFrame(tick);
-    };
+  const tick = (at: number) => {
+    if (last && at > last) gaps.push(at - last);
+    last = at;
     frame = requestAnimationFrame(tick);
-    document.addEventListener('visibilitychange', () => void (last = 0), { signal });
-  }
+  };
+  frame = requestAnimationFrame(tick);
+  document.addEventListener('visibilitychange', () => void (last = 0), { signal });
   const timer = window.setInterval(() => {
-    if (pacing) report(pacing(since));
-    else {
-      gaps.sort((a, b) => a - b);
-      const refresh = percentile(gaps, 10);
-      const missed = gaps.reduce((n, gap) => n + Number(extraRefreshes(gap, refresh, refresh) > 0), 0);
-      report({ frameTime: { p50: percentile(gaps, 50), p95: percentile(gaps, 95), p99: percentile(gaps, 99), max: gaps.at(-1) ?? 0 }, missed });
-      gaps.length = 0;
-    }
-    since = performance.now();
+    gaps.sort((a, b) => a - b);
+    const refresh = percentile(gaps, 10);
+    const missed = gaps.filter((gap) => Math.round(gap / refresh) > 1).length;
+    report({ p50: percentile(gaps, 50), p95: percentile(gaps, 95), p99: percentile(gaps, 99), missed });
+    gaps.length = 0;
   }, 60_000);
   signal.addEventListener('abort', () => {
     clearInterval(timer);
-    if (!pacing) cancelAnimationFrame(frame);
+    cancelAnimationFrame(frame);
   });
 }
 
@@ -62,7 +56,7 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   const controller = new AbortController();
   const { signal } = controller;
   const capture = { capture: true, signal };
-  const route = sources.client === 'quick-call' ? '/quick-call.html' : sources.client ? '/dashboard' : '/';
+  const route = sources.client === 'quick-call' ? '/quick-call.html' : '/dashboard';
   const short = (s: string | undefined | null) =>
     scrub(s ?? '', credential)
       .trim()
@@ -97,7 +91,7 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   let pane = '';
   function updateView() {
     pane = modal ? modalPane : (sources.pane?.() ?? '');
-    const next = [sources.client ?? 'office', store.floor, modal, pane].filter(Boolean).join('/');
+    const next = [sources.client, store.floor, modal, pane].filter(Boolean).join('/');
     if (next === view) return;
     const now = performance.now();
     record('ui.view', { route, from: view || null, view: next, dwellMs: view ? Math.round(now - entered) : 0, modal, pane });
@@ -120,9 +114,6 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
         const nav = top.querySelector('.settings-nav');
         if (nav) observer.observe(nav, { subtree: true, attributeFilter: ['aria-selected'] });
         modalPane = nav?.querySelector('[aria-selected=true]')?.id.replace(/^settings-tab-/, '') || 'search';
-      } else if (modal === 'term') {
-        observer.observe(top, { attributeFilter: ['class'] });
-        modalPane = top.classList.contains('thread-open') ? 'thread' : 'terminal';
       }
     }
     updateView();
@@ -166,8 +157,7 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   function key(event: KeyboardEvent) {
     if (event.repeat || event.isComposing || event.getModifierState('AltGraph') || /^(Control|Shift|Alt|Meta|Dead|Process|Unidentified)$/.test(event.key)) return;
     const command = event.ctrlKey || event.metaKey || event.altKey;
-    const officeKey = !sources.client && !modal && /^(Key[EPRXBCOHFNMQG]|Slash)$/.test(event.code) && (event.target === document.body || event.target instanceof HTMLCanvasElement);
-    if (!command && !officeKey && !/^(Enter|Escape|Tab|F\d{1,2})$/.test(event.key)) return;
+    if (!command && !/^(Enter|Escape|Tab|F\d{1,2})$/.test(event.key)) return;
     const name = /^(Key[A-Z]|Digit\d)$/.test(event.code) ? event.code.replace(/^(Key|Digit)/, '') : event.key.length === 1 ? event.key.toUpperCase() : event.key;
     const combo = [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', event.altKey && 'Alt', event.shiftKey && 'Shift', name].filter(Boolean).join('+');
     const el = control(event.target);
@@ -184,7 +174,7 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
   }
   window.addEventListener('error', (e) => error(e.error, e.message), { signal });
   window.addEventListener('unhandledrejection', (e) => error(e.reason, 'Unhandled rejection'), { signal });
-  sampleFrames(sources.pacing, ({ frameTime: { p50, p95, p99 }, missed }) => record('perf.sample', { p50, p95, p99, missed }), signal);
+  sampleFrames((sample) => record('perf.sample', sample), signal);
   return {
     key,
     updateView,

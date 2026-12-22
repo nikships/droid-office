@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { ImageResult } from './decor.js';
 import { changedImageType, type ChangedFile, type ChangeStatus, type ChangesState } from '../shared/protocol.js';
 import { githubPulls } from './github.js';
 import type { PullHost } from './forge.js';
@@ -202,7 +201,7 @@ export class Changes {
       return (err as Error).message;
     }
   }
-  async file(workerId: string, filePath: string, side: 'old' | 'new', repo?: string): Promise<ImageResult> {
+  async file(workerId: string, filePath: string, side: 'old' | 'new', repo?: string): Promise<{ type: string; body: Buffer } | { status: number; error: string }> {
     if (!changedImageType(filePath)) return { status: 415, error: 'Only pictures can be previewed' };
     const t = this.target(workerId, repo);
     if (!t) return { status: 404, error: 'No such worker' };

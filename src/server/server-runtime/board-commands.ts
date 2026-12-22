@@ -34,7 +34,7 @@ export const createBoardCommands =
           void (sendTo(c, { t: 'gh.merged', number: n, error }), settle(error));
           if (error) return;
           toastFloor(floor, msg.auto ? `${who} set ${itemLabel(floor, 'pull', n)} to merge once its checks pass` : `🎉 ${who} merged ${itemLabel(floor, 'pull', n)}`);
-          if (!msg.auto) floor.merged(n, who);
+          if (!msg.auto) floor.merged(n);
         });
         break;
       }

@@ -2,7 +2,6 @@ import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { h } from './dom';
 const md = new Marked({ gfm: true, breaks: true });
-const mdFile = new Marked({ gfm: true });
 const purify = DOMPurify(window);
 purify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') void (node.setAttribute('target', '_blank'), node.setAttribute('rel', 'noopener noreferrer'));
@@ -71,10 +70,6 @@ export function markdown(src: string, itemUrl?: string): HTMLElement {
   const repoUrl = itemUrl ? repoUrlOf(itemUrl) : undefined;
   if (itemUrl && repoUrl) absolutize(el, itemUrl, repoUrl);
   return alerts(el), linkify(el, repoUrl), el;
-}
-export function markdownFile(src: string): HTMLElement {
-  const el = h('div.md');
-  return el.append(sanitized(mdFile.parse(src, { async: false }) as string)), alerts(el), el;
 }
 export function repoUrlOf(itemUrl: string): string {
   return itemUrl.replace(/\/-\/(?:merge_requests|issues|work_items)\/\d+.*$/, '').replace(/\/(pull|issues)\/\d+.*$/, '');

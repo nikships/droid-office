@@ -32,14 +32,13 @@ function ways(state: PairingState): Way[] {
   ];
 }
 export function openCompanion(onChange?: (state: PairingState) => void) {
-  const companion = document.body.classList.contains('dashboard');
   const toggleEl = toggle({
     label: 'Web companion',
     bare: true,
     onChange: (on) => {
-      if (on || !companion) return void setOn(on);
+      if (on) return void setOn(on);
       toggleEl.input.checked = true;
-      confirmDialog('Turn off the web companion?', 'This window and every paired browser will disconnect. To turn it back on, open Settings → Phone & web in the 3D Office on this computer.', 'Turn off', () => void setOn(false));
+      confirmDialog('Turn off the web companion?', 'Every paired browser will disconnect. To turn it back on, open Settings → Phone & web on the computer running the office.', 'Turn off', () => void setOn(false));
     },
   });
   const statePill = h('span.pill');
@@ -94,7 +93,7 @@ export function openCompanion(onChange?: (state: PairingState) => void) {
     ),
   );
   const footer = h('footer', {}, h('span.grow', {}, 'Keep this computer awake with the office running. Closing the office stops the companion too.'));
-  const el = h('div.modal.lg.wc', { role: 'dialog', 'aria-label': 'Web companion' }, windowHeader('🌐 Web companion', 'Workers, live terminals and the Whiteboard, without the 3D'), body, footer);
+  const el = h('div.modal.lg.wc', { role: 'dialog', 'aria-label': 'Web companion' }, windowHeader('🌐 Web companion', 'Workers, live terminals and the Whiteboard in any desktop browser'), body, footer);
   let last: PairingState | undefined;
   let httpsBusy = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -232,7 +231,7 @@ export function openCompanion(onChange?: (state: PairingState) => void) {
     else if (last) toggleEl.input.checked = last.companion;
     toggleEl.input.disabled = false;
   };
-  void (openModal(el, { doing: '🌐 setting up the web companion', onClose: () => void ((disposed = true), clearTimeout(timer), clearTimeout(armTimer)) }), (toggleEl.input.disabled = true));
+  void (openModal(el, { onClose: () => void ((disposed = true), clearTimeout(timer), clearTimeout(armTimer)) }), (toggleEl.input.disabled = true));
   void request('GET', '/api/mobile/pairing');
 }
 export async function companionState(): Promise<PairingState | string> {

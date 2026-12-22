@@ -3,7 +3,6 @@ import type { Dirent } from 'node:fs';
 import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { isBinaryBuffer } from '../shared/docs.js';
 import { insideCheckout } from './changes.js';
 import { pictureType } from './drops.js';
 import { cardFolderAt, isCardRelPath, officePlace } from './whiteboard/card-files.js';
@@ -22,6 +21,7 @@ export type ThreadFilesResult = { files: string[]; dirs: string[]; truncated: bo
 export type ThreadFilePreview = { path: string; text: string; totalLines: number; truncated: boolean };
 export type ThreadWorkspaceImage = { type: string; body: Buffer };
 export type ThreadWorkspaceFailure = { status: number; error: string; binary?: boolean };
+const isBinaryBuffer = (bytes: Uint8Array): boolean => bytes.subarray(0, 8192).includes(0);
 export function isEnvSecretPath(relPath: string): boolean {
   const normalized = relPath.trim().replace(/\\/g, '/');
   for (const segment of normalized.split('/')) {

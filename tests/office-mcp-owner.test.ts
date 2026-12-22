@@ -65,7 +65,7 @@ const building = (): OwnerFloor[] => [
   },
   { id: 'f-docs', name: 'docs', workers: [worker('sh', 'Sandy 🐚', { kind: 'shell', deskId: 'desk-5' })] },
 ];
-test('the building roster spans floors in elevator order, with desks, tasks, models and whose subagent each is', () => {
+test('the building roster spans floors in floor order, with desks, tasks, models and whose subagent each is', () => {
   const all = roster(building(), 'grok');
   assert.deepEqual(
     all.map((w) => [w.name, w.floorNumber, w.floor]),
@@ -86,7 +86,7 @@ test('the building roster spans floors in elevator order, with desks, tasks, mod
     ['pixel', 'b-2'],
   ));
 });
-test('floors resolve by id, elevator number or name; workers by id or name, refusing ambiguity and unknown names', () => {
+test('floors resolve by id, floor number or name; workers by id or name, refusing ambiguity and unknown names', () => {
   const floors = building();
   for (const ref of ['f-api', '2', 'API']) assert.deepEqual(pickFloor(floors, ref), { floor: floors[1], number: 2 });
   assert.match(pickFloor(floors, '4') as string, /No floor 4\. Floors: 1 app \(f-app\), 2 api \(f-api\), 3 docs \(f-docs\)/);
@@ -98,7 +98,7 @@ test('floors resolve by id, elevator number or name; workers by id or name, refu
   const repeated = floors.map((f) => ({ ...f, name: 'same' }));
   void (assert.match(pickFloor(repeated, 'same') as string, /Several floors are called same/), assert.deepEqual(pickFloor(repeated, '2'), { floor: repeated[1], number: 2 }));
   const numericName = floors.map((f, i) => ({ ...f, name: i === 2 ? '1' : f.name }));
-  void (assert.match(pickFloor(numericName, '1') as string, /both an elevator number/), assert.deepEqual(pickFloor(numericName, 'f-docs'), { floor: numericName[2], number: 3 }));
+  void (assert.match(pickFloor(numericName, '1') as string, /both a floor number/), assert.deepEqual(pickFloor(numericName, 'f-docs'), { floor: numericName[2], number: 3 }));
 });
 async function remoteRig(t: TestContext) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'owner-mcp-'));
@@ -144,7 +144,7 @@ async function remoteRig(t: TestContext) {
   const owner: OwnerOffice = {
     floors,
     mission: () => [{ worker: grok.worker, team: [] }],
-    tail: (id, lines, floorId) => (id === 'office-shell' ? (floorId === 'f-api' ? 'npm test\nok' : undefined) : id === 'pixel' ? `last ${lines} lines of Pixel` : undefined),
+    tail: (id, lines) => (id === 'pixel' ? `last ${lines} lines of Pixel` : undefined),
     act: async (by, msg, opts) => (calls.push({ msg, floor: opts?.floor, by: by.name }), answers[msg.t]?.(msg) ?? { notes: [] }),
   };
   const hostname = 'office.example.ts.net';
@@ -196,8 +196,6 @@ test('an external worker sees the whole building and every worker’s terminal t
   const lookFive = await r.call('office_look', { name: 'Pixel', lines: 5 });
   void (assert.match(lookFive.text, /Pixel on floor 2 \(api\):\n\nlast 5 lines of Pixel/), assert.equal('text' in lookFive.data!, false, 'office_look does not duplicate terminal text in structuredContent'));
   void (assert.equal(lookFive.data?.tail, 5), assert.equal(lookFive.data?.terminalBytes, Buffer.byteLength('last 5 lines of Pixel', 'utf8')));
-  const lookShell = await r.call('office_look', { name: 'office-shell', floor: 'api' });
-  void (assert.match(lookShell.text, /api's shell:\n\nnpm test/), assert.equal(lookShell.data?.tail, 40, 'office-shell keeps default 40 lines'), assert.equal('text' in lookShell.data!, false));
   void (assert.equal((await r.call('office_look', { name: 'Byte' })).error, true, 'a repeated name needs a floor or id'), assert.equal(r.calls.length, 0, 'reading the building takes no owner action'));
 });
 test('Mission Control is discoverable before a session and building agents cannot control each other', async (t) => {
@@ -233,15 +231,12 @@ test('Mission Control is discoverable before a session and building agents canno
   void (assert.equal(outside.error, true), assert.match(outside.text, /runs outside this office, so it has no conversation to read/), assert.doesNotMatch(outside.text, /may read it/));
   assert.equal(r.calls.length, 1, 'a bot’s thread asks the owner handler for nothing');
 });
-test('office_look bounds worker and boss-shell output while preserving the latest text', async (t) => {
+test('office_look bounds terminal output while preserving the latest text', async (t) => {
   const r = await remoteRig(t);
   const long = `${'older\n'.repeat(10_000)}latest output`;
   r.owner.tail = () => long;
-  for (const args of [
-    { name: 'Pixel', lines: 400 },
-    { name: 'office-shell', floor: 'api', lines: 400 },
-  ]) {
-    const result = await r.call('office_look', args);
+  {
+    const result = await r.call('office_look', { name: 'Pixel', lines: 400 });
     void (assert.equal(result.error, false), assert.equal('text' in (result.data ?? {}), false, 'terminal text stays in content only'), assert.equal(result.data?.tail, 400), assert.equal(result.data?.truncated, true));
     void (assert.equal(result.data?.terminalBytes, 48_000), assert.match(result.text, /\[Truncated: latest 48,000 characters\]/), assert.ok(result.text.endsWith('latest output')), assert.ok(result.text.length < 48_100));
   }
@@ -441,7 +436,7 @@ test('owner actions from an external worker run through the owner’s own handle
   const project = path.join(root, 'project');
   const home = path.join(root, 'home');
   for (const d of [project, home]) void (mkdirSync(d, { recursive: true }), execFileSync('git', ['init', '-q'], { cwd: d }));
-  const cfg = loadConfig([project, '--home', home, '--projects', root, '--weather', 'clear', '--host', '127.0.0.1']);
+  const cfg = loadConfig([project, '--home', home, '--projects', root, '--host', '127.0.0.1']);
   void ((cfg.port = 0), (office = await startServer(cfg)));
   const grok = worker('remote-grok', 'Grok', { remote: true, color: '#123456' });
   const first = office.owner.floors()[0];

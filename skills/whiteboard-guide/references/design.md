@@ -4,7 +4,7 @@ Use [tokens.json](tokens.json) for exact colors, type and motion. App cards alre
 
 ## Page and controls
 
-- **Dark product default:** transparent page, `color-scheme: dark`. The host supplies the companion backdrop or `#020202` in renders and on the wall. Keep panels opaque, flat and distinct with 1px hairlines, small surface steps and 3px corners.
+- **Dark product default:** transparent page, `color-scheme: dark`. The host supplies the companion backdrop, or `#020202` in renders. Keep panels opaque, flat and distinct with 1px hairlines, small surface steps and 3px corners.
 - **Light document:** set `data-theme="light"` on `<html>` for an opaque pale page with dark ink. For Markdown use `theme: light` in frontmatter.
 - **Type:** sentence-case Geist headings and prose. Use uppercase Geist Mono, 0.08–0.12em tracking and tabular numbers on labels, buttons and table headers. Keep keyboard symbols outside transformed text. Lead sections with a 10px semibold label and orange two-digit index (`01 ARCHITECTURE`).
 - **Color:** reserve Factory orange for indices, focus, hover, live indicators and one key chart series or diagram node. Invert the primary button against its surface and end its label with `→`. Use a raised, outlined secondary button with an orange hover border.

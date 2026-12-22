@@ -28,7 +28,7 @@ function connection(id: string, floor = 'a') {
       terminated++;
     },
   };
-  const client: Client = { id, ws, floor, peer: { name: id, color: '#4f86f7' }, attached: new Set(), stale: new Set(), lastGongAt: 0, isAlive: true, dashboard: false, requests: new Set(), boards: new Map() };
+  const client: Client = { id, ws, floor, peer: { name: id }, attached: new Set(), stale: new Set(), isAlive: true, dashboard: false, requests: new Set(), boards: new Map() };
   return { client, ws, sent, pings: () => pings, terminated: () => terminated };
 }
 test('transport preserves floor routing, exclusions and exact droppable buffer threshold', () => {
@@ -112,12 +112,21 @@ function httpContext(overrides: Partial<Parameters<typeof createHttpHandler>[0]>
 }
 test('HTTP capability routes bypass office auth, while floor APIs do not', async () => {
   const { calls, handler } = httpContext({ access: () => ({ ok: false }) });
-  void (await handler(request('/whiteboard/c/any-cap/index.html'), response().res), assert.deepEqual(calls, ['card']), await handler(request('/api/docs'), response().res), assert.deepEqual(calls, ['card', 'refused']));
+  void (await handler(request('/whiteboard/c/any-cap/index.html'), response().res), assert.deepEqual(calls, ['card']), await handler(request('/api/gh/labels'), response().res), assert.deepEqual(calls, ['card', 'refused']));
+});
+test('the office address opens the dashboard with its query kept, before office auth', async () => {
+  const { calls, handler } = httpContext({ access: () => ({ ok: false }) });
+  for (const page of ['/', '/index.html']) {
+    const { res, output } = response();
+    await handler(request(`${page}?t=key&floor=f1&worker=w1`), res);
+    void (assert.equal(output.status, 302), assert.equal((output.headers as { location?: string }).location, '/dashboard?t=key&floor=f1&worker=w1'));
+  }
+  assert.deepEqual(calls, []);
 });
 test('HTTP rejects foreign origins before floor resource dispatch', async () => {
   const { calls, handler } = httpContext();
   const { res, output } = response();
-  void (await handler(request('/api/docs', 'GET', 'https://foreign.example'), res), assert.equal(output.status, 403), assert.deepEqual(calls, ['access']));
+  void (await handler(request('/api/gh/labels', 'GET', 'https://foreign.example'), res), assert.equal(output.status, 403), assert.deepEqual(calls, ['access']));
 });
 test('voice settings and provider lists are read-only for owner links; only same-origin or paired-header writes run', async () => {
   const settings = defaultVoiceNarrationSettings();
@@ -155,12 +164,12 @@ test('asynchronous extracted floor failures retain the HTTP handler error respon
     },
   });
   const { res, output } = response();
-  void (await handler(request('/api/docs'), res), assert.equal(output.status, 500), assert.deepEqual(JSON.parse(output.body), { error: 'Internal error' }), assert.equal(errors.mock.callCount(), 1));
+  void (await handler(request('/api/gh/labels'), res), assert.equal(output.status, 500), assert.deepEqual(JSON.parse(output.body), { error: 'Internal error' }), assert.equal(errors.mock.callCount(), 1));
 });
 test('floor route selection preserves method fallthrough and prefix semantics', () => {
-  const writes = ['/api/term/drop', '/api/prompt/image', '/api/decor/picture', '/api/changes/file', '/api/factory/x', '/api/docs-extra', '/api/whiteboard/blob'];
+  const writes = ['/api/term/drop', '/api/prompt/image', '/api/changes/file', '/api/factory/x', '/api/whiteboard/blob'];
   for (const method of ['GET', 'POST', 'PUT', 'DELETE']) for (const route of writes) assert.equal(isFloorHttpPath(route, method), true, `${method} ${route}`);
-  const reads = ['/api/thread/image', '/api/jira/ticket', '/api/search', '/api/gh/pull'];
+  const reads = ['/api/thread/image', '/api/jira/ticket', '/api/gh/pull'];
   for (const route of reads) void (assert.equal(isFloorHttpPath(route, 'GET'), true, route), assert.equal(isFloorHttpPath(route, 'POST'), false, route));
   for (const route of ['/', '/index.html', '/api/health', '/api/factory', '/api/whiteboard', '/api/jira/ticket/extra']) assert.equal(isFloorHttpPath(route, 'GET'), false, route);
 });

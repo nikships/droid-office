@@ -34,7 +34,7 @@ export function createWtermSearch(adapter: WTermAdapter, native: WTerm, signal: 
   return {
     open() {
       if (opened || signal.aborted) return;
-      void (el.dispatchEvent(new Event(searchStarting)), (restore = adapter.isAtTail() ? () => adapter.scrollToBottom() : adapter.saveReader({ explicit: true })), (opened = true), (revealed = false));
+      void (el.dispatchEvent(new Event(searchStarting)), (restore = adapter.isAtTail() ? () => adapter.scrollToBottom() : adapter.saveReader()), (opened = true), (revealed = false));
     },
     setQuery(query: string, options?: SearchOptions) {
       if (!opened) return;

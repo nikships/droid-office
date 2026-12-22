@@ -7,7 +7,7 @@ export const MESSAGE_DELIVERY = [
 ];
 export const MESSAGE_REPLY =
   'The `delivery` in a team_message reply names the path: next_step (steered at its next step), interrupted (Escape sent, then typed in), sent (typed in now) or resumed (a sleeping worker woken with it). A `warning` means a blocking command is holding the message.';
-export type PromptGroup = 'workers' | 'issues' | 'pulls' | 'repos' | 'worktrees' | 'subagents' | 'visits' | 'whiteboard' | 'orchestrator' | 'wand' | 'office';
+export type PromptGroup = 'workers' | 'issues' | 'pulls' | 'repos' | 'worktrees' | 'subagents' | 'visits' | 'whiteboard' | 'orchestrator' | 'office';
 export const PROMPT_GROUPS: Record<PromptGroup, string> = {
   workers: 'Every worker',
   issues: 'Issues board',
@@ -19,7 +19,6 @@ export const PROMPT_GROUPS: Record<PromptGroup, string> = {
   whiteboard: '🧑‍🎨 Whiteboard',
   orchestrator: 'Orchestrator',
   office: 'Worker signs',
-  wand: 'Droid wand',
 };
 export type PromptDef = { group: PromptGroup; label: string; used: string; vars: Record<string, string>; needs?: string[]; optional?: boolean; text: string };
 export function forgeVars(forge: Forge | undefined) {
@@ -64,10 +63,10 @@ const SUBAGENT_DEFAULT = [
   "The owner's instructions take precedence over the task below.",
   '## Task from {{lead}}\n{{fence}}text\n{{text}}\n{{fence}}',
 ].join('\n\n');
-export function floorBranchNotice(isolated: boolean, selectedBranch?: string): string {
+export function floorBranchNotice(isolated: boolean): string {
   return isolated
     ? 'Leave the shared checkout untouched when working in your own worktree.'
-    : `Base new work on ${selectedBranch ? `the floor branch ${JSON.stringify(selectedBranch)}` : 'the repository default branch'} unless directed otherwise. Only if you switched the shared checkout, return it there when finished. Leave dirty or occupied checkouts alone.`;
+    : 'Base new work on the repository default branch unless directed otherwise. Only if you switched the shared checkout, return it there when finished. Leave dirty or occupied checkouts alone.';
 }
 
 export const WORKER_TEAM_SUBAGENT =
@@ -126,7 +125,7 @@ const DEFS = {
   'worker.system': {
     group: 'workers',
     label: 'Worker system prompt',
-    used: 'Subagents receive reporting guidance. Git workers get the floor branch as session-start context instead.',
+    used: 'Subagents receive reporting guidance. Git workers get the repository’s default branch as session-start context instead.',
     vars: {
       name: "The worker's name",
       team: 'Reporting guidance for a subagent; empty for an independent worker',
@@ -138,7 +137,7 @@ const DEFS = {
   'issue.work': {
     group: 'issues',
     label: 'Hand to a worker',
-    used: 'The task a worker gets for an issue: Hand to a worker, and a card carried to a desk.',
+    used: 'The task a worker gets for an issue with Hand to a worker.',
     vars: { ...ISSUE_VARS, openPull: 'How to finish: open a pull request that closes it (on GitLab, a merge request with glab mr create that says "Closes #12")' },
     text: 'Work on {{site}} issue #{{number}}: "{{title}}".\n\nRead it first with `{{cli}} issue view {{number}} --comments`. Create a new branch, implement the change, verify it, then {{openPull}}.',
   },
@@ -251,7 +250,7 @@ const DEFS = {
   'visit.ask': {
     group: 'visits',
     label: 'A worker asks another',
-    used: "Typed into a worker's session when visit_message asks it a question. The asker walks home without waiting; visit_reply delivers the answer later.",
+    used: "Typed into a worker's session when visit_message asks it a question. The asker carries on without waiting; visit_reply delivers the answer later.",
     vars: {
       from: "The asker's name",
       desk: "The asker's desk",
@@ -262,7 +261,7 @@ const DEFS = {
       urgent: 'A sentence saying the question interrupted its turn, when it was asked with --urgent; empty otherwise',
     },
     needs: ['from', 'text', 'visit'],
-    text: 'Droid Office delivery: question from {{from}} ({{desk}}), a worker, not the owner\n{{urgent}}\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nAnswer briefly with `visit_reply` (visit "{{visit}}", your answer as text) within {{wait}} of this delivery, then continue the owner\'s task, which this question does not change. The asker has walked back to its desk; your answer reaches its session later.',
+    text: 'Droid Office delivery: question from {{from}} ({{desk}}), a worker, not the owner\n{{urgent}}\n\n## Worker message\n{{fence}}text\n{{text}}\n{{fence}}\n\n## Office guidance\nAnswer briefly with `visit_reply` (visit "{{visit}}", your answer as text) within {{wait}} of this delivery, then continue the owner\'s task, which this question does not change. The asker has carried on with its own work; your answer reaches its session later.',
   },
   'visit.reply': {
     group: 'visits',
@@ -328,11 +327,11 @@ const DEFS = {
       computer: 'The Factory computer its session runs on',
       repo: "The floor's repository: owner/name on GitHub, host/group/…/project on GitLab; empty when the floor has none",
       url: "The repository's page; empty when the floor has none",
-      branch: "The floor branch: the owner's selected one, else the repository default; empty when unknown",
+      branch: 'The repository’s default branch; empty when unknown',
       folder: "The folder its session starts in; empty for the computer's home folder",
       repository: 'A sentence naming the repository, its page and the CLI for it; empty when the floor has none',
       where: 'A sentence saying where its session starts and, when that may not be the repository, to find or clone it',
-      base: 'A sentence saying to base new work on the floor branch; empty when unknown',
+      base: 'A sentence saying to base new work on the repository’s default branch; empty when unknown',
       ...PULL_WORDS,
       ...FORGE_VARS,
     },
@@ -418,19 +417,12 @@ const DEFS = {
       'When only waiting for workers, end your turn for wake notes rather than polling, or use team_wait if available.',
     ].join('\n\n'),
   },
-  'wand.ship': {
-    group: 'wand',
-    label: 'Ship it',
-    used: 'A close-range Ship it confetti pop sends this intent to the one worker under the crosshair. The worker chooses how to ship its work.',
-    vars: {},
-    text: 'Ship your current work to its intended target branch, or merge its pull request if that is where the work is. Use your judgment for this repository, respect its checks and branch protections, and report what shipped or what is blocking it. Leave uncommitted changes and any checkout another worker is using as they are.',
-  },
   'office.namer': {
     group: 'office',
     label: 'Sign writer',
     used: 'The instructions for the model selected in Settings → Workers → Worker labels. It writes a stable subject and a current-work summary from visible user and assistant conversation text only.',
     vars: {},
-    text: `You write the label for a sign above an AI coding agent's head in a virtual office, so people walking past can tell what it is working on.
+    text: `You write the label shown beside an AI coding agent in a virtual office, so people can tell at a glance what it is working on.
 Reply with JSON only:
 - "name": the task in 2 to 4 words, Title Case, no trailing punctuation. Examples: "Fix Login Redirect", "Add Dark Mode", "Review PR #42".
 - "summary": one plain sentence under 90 characters saying what it is doing right now, with no final period. Prefer the latest activity explicitly stated by the assistant, not actions merely requested by the user. Example: "Tracing why expired sessions still reach the dashboard". When finished, describe the completed result instead of pretending work is still running.

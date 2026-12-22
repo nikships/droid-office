@@ -1,34 +1,41 @@
-export async function freeShellDesk(js) {
-  await js(() => window.office.closeAll());
-  const desk = await js(() => {
-    const taken = new Set(window.office.state().workers.map((w) => w.deskId));
-    return window.office.list().find((t) => t.kind === 'desk' && !t.worker && !taken.has(t.id))?.id;
+export const workerRow = (page, id) => page.locator(`button.dash-row-open[data-worker="${id}"]`);
+
+const shellRows = () => [...document.querySelectorAll('button.dash-row-open[data-worker]:not([data-worker="orchestrator"])')].map((row) => row.dataset.worker);
+
+/** Clicks Shell in the sidebar and returns the worker it seated on the open floor. */
+export async function hireShell({ page, js }) {
+  const before = await js(shellRows);
+  await page.locator('.dash-side button.dash-hire', { hasText: 'Shell' }).click();
+  const added = await page.waitForFunction((seen) => [...document.querySelectorAll('button.dash-row-open[data-worker]:not([data-worker="orchestrator"])')].map((row) => row.dataset.worker).find((id) => !seen.includes(id)), before, {
+    timeout: 30_000,
   });
-  if (!desk) throw new Error('no free desk on this floor: send a worker home or ride to another floor');
-  await js((d) => window.office.goTo(d), desk);
-  return desk;
+  const id = await added.jsonValue();
+  await openShell(page, id);
+  const name = (await page.locator('.dash-pane.focused .dash-pane-name').textContent()).trim();
+  const floor = await js(() => document.querySelector('button.dash-floor-chip[aria-current]')?.dataset.floor);
+  return { id, name, floor };
 }
 
-export async function hireShell({ js, waitFor }, desk) {
-  await js(() => window.office.interact('B'));
-  await waitFor((d) => window.office.state().workers.some((w) => w.deskId === d && w.kind === 'shell'), desk, 30_000);
-  return (await js(() => window.office.state())).workers.find((w) => w.deskId === desk);
+/** Opens the worker in the focused pane and waits for its live terminal. */
+export async function openShell(page, id) {
+  await workerRow(page, id).click({ timeout: 30_000 });
+  await page.waitForFunction((worker) => document.querySelector(`button.dash-row-open[data-worker="${worker}"]`)?.getAttribute('aria-current') === 'true', id, { timeout: 10_000 });
+  await page.waitForFunction(() => document.querySelector('.dash-pane.focused .office-wterm .term-grid')?.textContent.trim(), undefined, { timeout: 30_000 });
 }
 
-export async function openShellRun({ page, js }, worker) {
-  await js(() => window.office.interact('P'));
-  const runWindow = page.locator(`[role=dialog][aria-label="🐚 Run in ${worker.name}"]`);
-  await runWindow.waitFor({ timeout: 10_000 });
-  return runWindow;
+/** Types a command into the focused pane's terminal with real keys. */
+export async function runInShell(page, command) {
+  await page.locator('.dash-pane.focused .office-wterm textarea').first().focus();
+  await page.keyboard.insertText(command);
+  await page.keyboard.press('Enter');
 }
 
-export async function sendShellHome({ page, js, waitFor }, worker, beforeSend) {
-  await js(() => window.office.closeAll());
-  await js((desk) => window.office.goTo(desk), worker.deskId);
-  await js(() => window.office.interact('X'));
+export async function sendShellHome({ page }, worker, beforeSend) {
+  await workerRow(page, worker.id).click();
+  await page.locator('.dash-pane.focused .dash-home').click();
   const confirm = page.locator(`[role=alertdialog][aria-label="Send ${worker.name} home?"]`);
   await confirm.waitFor({ timeout: 10_000 });
   if (beforeSend) await beforeSend();
   await confirm.locator('button', { hasText: 'Send home' }).click();
-  await waitFor((id) => !window.office.state().workers.some((w) => w.id === id), worker.id, 30_000);
+  await workerRow(page, worker.id).waitFor({ state: 'detached', timeout: 30_000 });
 }

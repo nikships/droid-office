@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import path from 'node:path';
 import type { UnderlineStyle } from '@wterm/core';
 import { isKittyPlaceholderCell, stripKittyPlaceholders } from '../shared/kitty.js';
-import { logicalLines, searchKey, snippet, type BufferLike } from '../shared/search.js';
+import { logicalLines, type BufferLike } from '../shared/search.js';
 import type { GhosttyScreenView, ServerCellData, ServerTerminal } from './screen.js';
 export class ScrollbackStore {
   private dir: string;
@@ -204,19 +204,4 @@ export function plainTail(term: ServerTerminal, lines: number): string {
   }
   if (run.length && out.length < want) flush();
   return out.reverse().join('\n');
-}
-export function searchTerminal(term: ServerTerminal, needle: string, limit: number): { hits: { text: string; row: number; rows: number }[]; more: boolean } {
-  const buffers = term.usingAltScreen ? [screenBuffer(term.screenView('alternate')), screenBuffer(term.screenView('normal'))] : [screenBuffer(term.screenView('normal'))];
-  const seen = new Set<string>();
-  const hits: { text: string; row: number; rows: number }[] = [];
-  for (const buf of buffers) {
-    const lines = logicalLines(buf);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const key = searchKey(lines[i].text);
-      if (!key.includes(needle) || seen.has(key)) continue;
-      if (hits.length === limit) return { hits, more: true };
-      void (seen.add(key), hits.push({ text: snippet(lines[i].text, needle), row: lines[i].row, rows: buf.length }));
-    }
-  }
-  return { hits, more: false };
 }

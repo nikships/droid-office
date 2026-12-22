@@ -12,11 +12,10 @@ import { h, openModal, toast, type Modal } from './dom';
 import { colorDot, emptyState } from './kit';
 import { onTermFontSize, termFontSize } from './term-font';
 import { followTerminalPrefs, terminalOptions } from './terminal-prefs';
-let current: { workerId: string; repo(): string | undefined; show(repo?: string): void; logging(): boolean; modal: Modal } | null = null;
+let current: { workerId: string; repo(): string | undefined; show(): void; modal: Modal } | null = null;
 const listeners = new Set<(msg: ServerMsg) => void>();
 export const routeChangesMessage = (msg: ServerMsg) => void listeners.forEach((fn) => fn(msg));
 export const openChangesFor = (): { workerId: string; repo?: string } | null => (current ? { workerId: current.workerId, repo: current.repo() } : null);
-export const changesLogFor = (): string | null => (current?.logging() ? current.workerId : null);
 const STATUS_WORD: Record<ChangedFile['status'], string> = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed', T: 'type changed', '?': 'new file' };
 const plusMinus = (a: number, d: number, binary = false): HTMLElement => (binary ? h('span.pm', {}, h('span.bin', {}, 'binary')) : h('span.pm', {}, h('span.add', {}, `+${a}`), ' ', h('span.del', {}, `−${d}`)));
 function statusLetter(f: ChangedFile, title?: string): HTMLElement {
@@ -76,12 +75,12 @@ function renderPreview(workerId: string, repo: string | undefined, f: ChangedFil
     }),
   );
 }
-export function openChanges(net: Net, workerId: string, onTerminal?: () => void, repo?: string, opts: { log?: boolean } = {}) {
-  const withLog = opts.log !== false;
-  if (current?.workerId === workerId) return current.show(repo);
+export function openChanges(net: Net, workerId: string, withLog: boolean) {
+  if (current?.workerId === workerId) return current.show();
   const info = store.workers.get(workerId);
   if (!info) return;
   const previous = current;
+  let repo: string | undefined;
   let state: ChangesState | null = null;
   let selected: string | null = null;
   let shownSig: string | null = null;
@@ -92,7 +91,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   const diffViewBtn = h('button.btn.on', { type: 'button', 'aria-pressed': 'true', title: 'The changed files and their diff (T)' }, 'Diff');
   const logViewBtn = h('button.btn', { type: 'button', 'aria-pressed': 'false', title: "The worker's terminal, to watch it (T)" }, 'Log', h('span.key', {}, 'T'));
   const viewSeg = h('span.seg', { role: 'group', 'aria-label': 'Show' }, diffViewBtn, logViewBtn);
-  const terminalBtn = h('button.btn', { type: 'button', title: 'Leave Changes for the terminal, to type to the worker' }, 'Terminal');
   const closeBtn = h('button.btn.icon.close', { 'aria-label': 'Close' }, '✕');
   const filesHead = h('div.eyebrow.changes-files-head', {}, 'Changed files');
   const list = h('ul.list', { role: 'listbox', 'aria-label': 'Changed files' });
@@ -108,7 +106,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   const el = h(
     'div.modal.full.desk-changes',
     { role: 'dialog', 'aria-label': `${info.name}'s changes`, tabindex: -1 },
-    h('header', {}, colorDot(info.color), h('div.titles', {}, title, branch), h('div.actions', {}, withLog ? viewSeg : null, onTerminal ? terminalBtn : null), closeBtn),
+    h('header', {}, colorDot(info.color), h('div.titles', {}, title, branch), h('div.actions', {}, withLog ? viewSeg : null), closeBtn),
     tabs,
     changesBody,
     logHost,
@@ -285,7 +283,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     else return;
     e.preventDefault();
   });
-  terminalBtn.addEventListener('click', () => void (onTerminal?.(), modal.close()));
   const renderTabs = () => {
     const w = store.workers.get(workerId) ?? info;
     const repos = w.repos ?? [];
@@ -323,7 +320,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     if (term && attached && (w.cols !== term.cols || w.rows !== term.rows)) term.resize(w.cols, w.rows);
   });
   const modal = openModal(el, {
-    doing: `🌿 looking over ${info.name}'s changes`,
     onClose: () => {
       void (listeners.delete(onMsg), unsub(), net.send({ t: 'changes.unwatch', workerId, repo }));
       if (attached) net.send({ t: 'worker.detach', workerId });
@@ -331,7 +327,6 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
       if (current?.modal === modal) current = null;
     },
   });
-  void ((current = { workerId, repo: () => repo, show, logging: () => attached, modal }), previous?.modal.close(), closeBtn.addEventListener('click', () => modal.close()));
-  if (repo && !info.repos?.some((r) => r.floor === repo)) repo = undefined;
+  void ((current = { workerId, repo: () => repo, show, modal }), previous?.modal.close(), closeBtn.addEventListener('click', () => modal.close()));
   void (renderTabs(), renderHeader(), renderFooter(), renderEmpty(), net.send({ t: 'changes.watch', workerId, repo }), setTimeout(() => el.focus(), 30));
 }

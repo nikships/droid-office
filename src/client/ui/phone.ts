@@ -133,7 +133,7 @@ export function openPhone(onChange?: (devices: PairedDevice[]) => void) {
       if (!disposed && !stopped) timer = setTimeout(() => void request('GET', '/api/mobile/pairing'), 3000);
     }
   };
-  void (openModal(el, { doing: '📱 pairing a phone', onClose: () => void ((disposed = true), clearTimeout(timer), clearTimeout(armTimer)) }), void request('GET', '/api/mobile/pairing'));
+  void (openModal(el, { onClose: () => void ((disposed = true), clearTimeout(timer), clearTimeout(armTimer)) }), void request('GET', '/api/mobile/pairing'));
 }
 export async function pairedPhones(): Promise<PairedDevice[] | string> {
   try {

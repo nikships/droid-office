@@ -1,7 +1,7 @@
 # Terminal glyph correction, 2026-09-30
 
 Terminal screenshots showed a clipped `git` icon and crowded prompt text on the
-original laptop screen. A browser replay reproduced the font-metric mismatch.
+worker screen preview. A browser replay reproduced the font-metric mismatch.
 
 Geist Mono advances each text cell by 0.6em. The former bundled symbols font
 advances its Nerd Font icons by 1em, with outlines that can also occupy 1em.
@@ -16,15 +16,15 @@ their height. Powerline separators retain their height and meet both horizontal
 cell edges. Its new family and URL identify the modified font. The source
 copyright metadata and bundled OFL notice remain. Regular and bold terminal text
 use the same icon outlines, avoiding synthetic bold extending beyond the cell.
-Both xterm and the original laptop painter retain their shared `TERM_FONT` stack.
+Both the terminal and the canvas preview retain their shared `TERM_FONT` stack.
 
 Terminals now open after the shared font load settles, so xterm's first cached
-measurements use the loaded faces. Canvas laptops repaint once after that load,
+measurements use the loaded faces. Canvas previews repaint once after that load,
 including an idle PTY. A failed unrelated face no longer finishes the font-load
 callback before the remaining icon requests settle.
 
 These are browser replays of the captured terminal grid, using the original
-laptop painter at its original canvas size.
+preview painter at its original canvas size.
 
 Before:
 
@@ -47,7 +47,7 @@ After:
   fixtures. A delayed font load, closing before completion and reopening left
   only one terminal and one attach. These fixtures used a local message stub;
   they did not connect to or type into workers.
-- The idle-laptop regression covers a failed prose face while the other fonts
+- The idle-preview regression covers a failed prose face while the other fonts
   are pending, completion without another PTY frame, shared loading, and no
   continuous repaint afterward.
 - Node 22 lint, typecheck and all 642 coverage tests passed (84.55% lines,

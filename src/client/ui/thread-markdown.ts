@@ -353,8 +353,6 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
           openModal(h('div.modal.wt-md-table-modal', { 'aria-label': 'Table' }, windowHeader('Table'), h('div.body.flush.wt-md-table-viewer', {}, h('div.md.wt-md', {}, table.cloneNode(true) as HTMLElement))), {
             size: 'full',
             backdropCloses: true,
-            reading: true,
-            doing: 'reading a table',
           }),
       },
       mdIcon('maximize', 14),

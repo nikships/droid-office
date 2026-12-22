@@ -20,7 +20,6 @@ import { HOOK_VERSION } from '../src/server/workers.js';
 import { DevicesStore } from '../src/server/devices.js';
 import { OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER } from '../src/server/office-mcp/index.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
-import { ROOF } from '../src/shared/rooftop.js';
 import { splitImages } from '../src/shared/drops.js';
 import type { ClientMsg, ServerMsg } from '../src/shared/protocol.js';
 import { OWNER_AUTHOR } from '../src/shared/whiteboard.js';
@@ -47,7 +46,7 @@ async function office(t: TestContext, home?: string, agent?: string) {
     }),
     execFileSync('git', ['init', '-q'], { cwd: dir }));
   else t.after(() => stop());
-  const cfg = loadConfig(['--home', dir, '--projects', dir, dir, '--weather', 'clear', '--host', '0.0.0.0', ...(agent ? ['--agent', agent] : [])]);
+  const cfg = loadConfig(['--home', dir, '--projects', dir, dir, '--host', '0.0.0.0', ...(agent ? ['--agent', agent] : [])]);
   void ((cfg.port = 0), (server = await startServer(cfg)));
   const port = (server.server.address() as AddressInfo).port;
   return { server, dir, stop, base: `http://127.0.0.1:${port}`, port };
@@ -143,28 +142,25 @@ test('shell integration broadcasts to owners, persists across restart, and reads
   const other = socket(t, first.base, 'client=dashboard');
   void (await other.wait('welcome'), owner.ws.send(JSON.stringify({ t: 'shellIntegration.set', on: 'false', requestId: 'malformed' })));
   assert.equal((await owner.wait('action.result', (m) => m.requestId === 'malformed')).ok, false);
-  async function probe(client: ReturnType<typeof socket>, workerId: string, expected: string) {
-    const boss = workerId === 'office-shell';
-    void (client.send(boss ? { t: 'shell.attach' } : { t: 'worker.attach', workerId }), await client.wait('term.snapshot', (m) => m.workerId === workerId));
-    const data = `printf '\\nStartup[%s]\\n' "$startup_context"\r`;
-    void (client.send(boss ? { t: 'shell.input', data } : { t: 'term.input', workerId, data }), await client.wait('term.data', (m) => m.workerId === workerId && m.data.includes(`Startup[${expected}]`)));
+  async function probe(client: ReturnType<typeof socket>, requestId: string, expected: string) {
+    client.send({ t: 'worker.spawn', kind: 'shell', deskId: 'auto', requestId });
+    const { workerId, error } = await client.wait('action.result', (m) => m.requestId === requestId);
+    void (assert.ok(workerId, error), client.send({ t: 'worker.attach', workerId }), await client.wait('term.snapshot', (m) => m.workerId === workerId));
+    void (client.send({ t: 'term.input', workerId, data: `printf '\\nStartup[%s]\\n' "$startup_context"\r` }), await client.wait('term.data', (m) => m.workerId === workerId && m.data.includes(`Startup[${expected}]`)));
   }
+  if (hasZsh) await probe(owner, 'integrated', 'file:file');
   owner.send({ t: 'shellIntegration.set', on: false });
   const update = await other.wait('shellIntegration');
   void (store.apply(update), assert.deepEqual(seen, [true, false]));
   const { state } = update;
   void (assert.equal(state.on, false), assert.ok(state.at && state.by));
-  if (hasZsh) {
-    void (await probe(owner, 'office-shell', 'file:file'), owner.send({ t: 'worker.spawn', kind: 'shell', deskId: 'auto', requestId: 'new' }));
-    const hired = await owner.wait('action.result', (m) => m.requestId === 'new');
-    void (assert.ok(hired.workerId, hired.error), await probe(owner, hired.workerId, 'file'));
-  }
+  if (hasZsh) await probe(owner, 'plain', 'file');
   await first.stop();
   const second = await office(t, first.dir);
   const restored = socket(t, second.base, 'name=Owner');
   const afterRestart = await restored.wait('welcome');
   void (assert.deepEqual(afterRestart.shellIntegration, state), store.apply(afterRestart));
-  if (hasZsh) await probe(restored, 'office-shell', 'file');
+  if (hasZsh) await probe(restored, 'after-restart', 'file');
   void (restored.send({ t: 'shellIntegration.set', on: true }), store.apply(await restored.wait('shellIntegration')), assert.deepEqual(seen, [true, false, false, true]), await second.stop());
 });
 test('Mission Control readiness updates on one connected client after sign-in and Office MCP changes', async (t) => {
@@ -199,8 +195,8 @@ exit 0
   void ((client.messages.length = 0), rmSync(signedIn), client.send({ t: 'setup.check' }), await client.wait('missionControl', (m) => !!m.state.orchestrator.blocked?.includes('Droid isn’t ready')));
   void (assert.equal(client.ws.readyState, WebSocket.OPEN), assert.equal(welcome.missionControl?.orchestrator.agent, undefined, 'readiness changes need no first prompt or PTY'));
 });
-test('a ride keeps the Orchestrator’s terminal open and still due the snapshot a slow link was waiting for', () => {
-  const c = { attached: new Set(['w-1', ORCHESTRATOR_ID, 'office-shell']), stale: new Set(['w-1', ORCHESTRATOR_ID]) };
+test('switching floors keeps the Orchestrator’s terminal open and still due the snapshot a slow link was waiting for', () => {
+  const c = { attached: new Set(['w-1', ORCHESTRATOR_ID]), stale: new Set(['w-1', ORCHESTRATOR_ID]) };
   void (leaveFloorTerminals(c), assert.deepEqual([[...c.attached], [...c.stale]], [[ORCHESTRATOR_ID], [ORCHESTRATOR_ID]]));
   const floorOnly = { attached: new Set(['w-1']), stale: new Set(['w-1']) };
   void (leaveFloorTerminals(floorOnly), assert.deepEqual([floorOnly.attached.size, floorOnly.stale.size], [0, 0]));
@@ -406,8 +402,6 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   owner.send({ t: 'term.input', workerId, data: 'ec' });
   owner.send({ t: 'term.input', workerId, data: 'ho hi\r' });
   assert.ok((await act({ t: 'worker.prompt', workerId, prompt: 'echo shell-command' })).ok);
-  owner.send({ t: 'shell.attach' });
-  owner.send({ t: 'shell.input', data: 'echo office-shell\r' });
   owner.send({ t: 'worker.spawn', deskId: 'auto', prompt: 'private-hire', requestId: 'hire' });
   const agent = (await owner.wait('action.result', (m) => m.requestId === 'hire')).workerId!;
   assert.ok(agent);
@@ -418,7 +412,6 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   owner.send({ t: 'worker.queue', workerId: 'missing', action: 'delete', text: 'private-queue' });
   owner.send({ t: 'worker.setting', workerId: 'missing', setting: 'model', value: 'private-model', effort: 'high' });
   owner.send({ t: 'orchestrator.prompt', requestFloor: 'gone', prompt: 'private-orchestrator' });
-  owner.send({ t: 'automation.result', id: 'state', ok: true, value: { workers: [{ prompt: 'private-snapshot' }] } });
   await o.hook(await o.launched(agent), 'SessionStart');
   owner.send({ t: 'telemetry.set', on: false, requestId: 'disable' });
   await owner.wait('action.result', (m) => m.requestId === 'disable');
@@ -426,7 +419,6 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   for await (const event of readTelemetry(dataDir)) events.push(event);
   const input = events.filter((e) => e.type === 'ws.input');
   assert.deepEqual(input.find((e) => e.worker === workerId)?.d.data, 'echo hi\r');
-  assert.equal(input.find((e) => e.d.t === 'shell.input')?.d.data, 'echo office-shell\r');
   assert.equal(input.find((e) => e.worker === agent)?.d.length, 20);
   const command = events.find((e) => e.type === 'ws.action' && e.worker === workerId && e.d.t === 'worker.prompt')!;
   assert.equal((command.d.message as { prompt: string }).prompt, 'echo shell-command');
@@ -877,7 +869,7 @@ test('a DNS-rebound Host and Origin is not the owner, and a loopback Host still 
     void (assert.equal((await namedRequest(port, 'GET', '/api/remote-mcp', name)).status, 200, name), assert.equal(await namedUpgrade(port, name), 101, name));
   }
 });
-test('the web companion switch refuses browsers while off, keeps their pairing, leaves phones alone and survives a restart', async (t) => {
+test('the web companion switch refuses other browsers while off, keeps their pairing, leaves phones and the owner’s own page alone and survives a restart', async (t) => {
   const first = await office(t);
   const { base, dir } = first;
   const own = { origin: base, 'content-type': 'application/json' };
@@ -886,26 +878,31 @@ test('the web companion switch refuses browsers while off, keeps their pairing, 
   assert.equal(typeof state.tailscale, 'boolean');
   const pair = (await (await fetch(`${base}/api/mobile/pair`, { method: 'POST', headers: own, body: '{"kind":"browser","device":"Desktop"}' })).json()) as { token: string };
   const phone = (await (await fetch(`${base}/api/mobile/pair`, { method: 'POST', body: '{"device":"Phone"}' })).json()) as { token: string };
-  const browser = socket(t, base, `d=${pair.token}&client=dashboard`);
-  await browser.wait('welcome');
+  const paired = socket(t, base, `d=${pair.token}&client=dashboard`);
+  await paired.wait('welcome');
   const local = socket(t, base, 'client=dashboard');
   await local.wait('welcome');
-  const tab = socket(t, base, 'name=Owner');
-  void (await tab.wait('welcome'), assert.equal((await fetch(`${base}/api/mobile/companion`, { method: 'PUT', headers: own, body: '{"on":"no"}' })).status, 400));
+  const remote = await tailnetProxy(t, first.server.server);
+  const queries = [`t=${first.server.lanToken}&client=dashboard`, `d=${pair.token}&client=dashboard`];
+  const remoteSocket = (query: string) => new WebSocket(`${remote.base.replace('http:', 'ws:')}/ws?${query}`, { headers: { host: remote.host, origin: remote.origin } });
+  const remotes = queries.map(remoteSocket);
+  await Promise.all(remotes.map((ws) => once(ws, 'message')));
+  assert.equal((await fetch(`${base}/api/mobile/companion`, { method: 'PUT', headers: own, body: '{"on":"no"}' })).status, 400);
   assert.equal((await fetch(`${base}/api/mobile/companion?d=${phone.token}`, { method: 'PUT', headers: own, body: '{"on":false}' })).status, 403, 'a phone cannot turn it off');
-  const closed = Promise.all([once(browser.ws, 'close'), once(local.ws, 'close')]);
+  const closed = Promise.all(remotes.map((ws) => once(ws, 'close')));
   const off = await fetch(`${base}/api/mobile/companion`, { method: 'PUT', headers: own, body: '{"on":false}' });
   void (assert.equal(off.status, 200), assert.equal(((await off.json()) as PairingState).companion, false));
   for (const [code] of await closed) assert.equal(code, 4403);
-  assert.equal(tab.ws.readyState, WebSocket.OPEN, 'the office’s own page stays connected');
-  const refusedHello = await fetch(`${base}/api/mobile/hello?client=dashboard`);
+  for (const page of [local, paired]) assert.equal(page.ws.readyState, WebSocket.OPEN, 'the office’s own page stays connected');
+  assert.equal((await fetch(`${base}/api/mobile/hello?client=dashboard`, { headers: { origin: base } })).status, 200, 'the owner can still open Droid Office on this computer');
+  await socket(t, base, 'client=dashboard').wait('welcome');
+  const refusedHello = await remote.fetch(`${remote.base}/api/mobile/hello?${queries[0]}`);
   void (assert.equal(refusedHello.status, 403), assert.equal(((await refusedHello.json()) as { companionOff?: boolean }).companionOff, true));
   assert.equal((await fetch(`${base}/api/mobile/hello?d=${pair.token}`)).status, 403);
   assert.equal((await fetch(`${base}/api/mobile/pair`, { method: 'POST', headers: own, body: '{"kind":"browser"}' })).status, 403);
   void (assert.equal((await fetch(`${base}/api/mobile/hello?d=${phone.token}`)).status, 200, 'phones are not the companion'), assert.equal((await fetch(`${base}/api/mobile/hello`)).status, 200));
   assert.equal((await fetch(`${base}/dashboard`)).status, 200, 'the bootstrap page still loads and explains');
-  for (const query of [`d=${pair.token}&client=dashboard`, 'client=dashboard']) {
-    const refused = new WebSocket(`${base.replace('http:', 'ws:')}/ws?${query}`, { origin: base });
+  for (const refused of queries.map(remoteSocket)) {
     void (refused.on('error', () => {}), assert.equal((await once(refused, 'unexpected-response'))[1].statusCode, 401), refused.terminate());
   }
   void (assert.match(readFileSync(path.join(dir, '.droid-office/web-companion.json'), 'utf8'), /"on": false/), await first.stop());
@@ -915,21 +912,4 @@ test('the web companion switch refuses browsers while off, keeps their pairing, 
   assert.equal((await fetch(`${second.base}/api/mobile/hello?d=${pair.token}`)).status, 200, 'the pairing outlived the switch');
   const back = socket(t, second.base, `d=${pair.token}&client=dashboard`);
   await back.wait('welcome');
-});
-
-test('a Quick Call opened after the 3D office leaves automation with the office tab', async (t) => {
-  const { base } = await office(t);
-  const tab = socket(t, base, 'name=Owner');
-  await tab.wait('welcome');
-  const call = socket(t, base, `name=Owner&floor=${encodeURIComponent(ROOF)}&client=quick-call`);
-  await call.wait('welcome');
-  const reply = fetch(`${base}/api/automation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'state', timeout: 5000 }) });
-  const run = await tab.wait('automation.run');
-  tab.send({ t: 'automation.result', id: run.id, ok: true, value: 'office' });
-  const res = await reply;
-  assert.deepEqual([res.status, await res.json()], [200, { ok: true, value: 'office' }]);
-  assert.equal(
-    call.messages.some((m) => m.t === 'automation.run'),
-    false,
-  );
 });

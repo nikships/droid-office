@@ -1,16 +1,18 @@
+import { OFF_FLOOR } from './off-floor.js';
+import type { Arrival } from './protocol.js';
 export const MAX_FLOORS = 16;
-export type FloorPalette = { name: string; wall: string; trim: string; floor: string; floorAlt: string; seam: string };
+type FloorPalette = { name: string; trim: string };
 export const FLOOR_PALETTES: FloorPalette[] = [
-  { name: 'Graphite', wall: '#878787', trim: '#ee6018', floor: '#6a6a6a', floorAlt: '#727272', seam: '#a2a2a2' },
-  { name: 'Steel', wall: '#84898e', trim: '#5c636b', floor: '#686c72', floorAlt: '#707478', seam: '#a0a6ac' },
-  { name: 'Concrete', wall: '#8c8a87', trim: '#75716a', floor: '#72706c', floorAlt: '#787774', seam: '#a9a8a2' },
-  { name: 'Carbon', wall: '#7b7b7b', trim: '#3a3a3a', floor: '#5c5c5c', floorAlt: '#626262', seam: '#8e8e8e' },
-  { name: 'Oxide', wall: '#8a817d', trim: '#a2481a', floor: '#70665e', floorAlt: '#776e64', seam: '#a99a8e' },
-  { name: 'Gunmetal', wall: '#83868e', trim: '#484c55', floor: '#666a72', floorAlt: '#6e7278', seam: '#9ea4ae' },
-  { name: 'Ash', wall: '#969696', trim: '#7a7a7a', floor: '#787878', floorAlt: '#7e7e7e', seam: '#b2b2b2' },
-  { name: 'Ember', wall: '#8a807b', trim: '#d15010', floor: '#6e6461', floorAlt: '#756c68', seam: '#a89890' },
-  { name: 'Iron', wall: '#818181', trim: '#565656', floor: '#646464', floorAlt: '#6c6c6c', seam: '#9a9a9a' },
-  { name: 'Signal', wall: '#878481', trim: '#b8541c', floor: '#6c6866', floorAlt: '#74706e', seam: '#a6a09c' },
+  { name: 'Graphite', trim: '#ee6018' },
+  { name: 'Steel', trim: '#5c636b' },
+  { name: 'Concrete', trim: '#75716a' },
+  { name: 'Carbon', trim: '#3a3a3a' },
+  { name: 'Oxide', trim: '#a2481a' },
+  { name: 'Gunmetal', trim: '#484c55' },
+  { name: 'Ash', trim: '#7a7a7a' },
+  { name: 'Ember', trim: '#d15010' },
+  { name: 'Iron', trim: '#565656' },
+  { name: 'Signal', trim: '#b8541c' },
 ];
 export const floorPalette = (i: number): FloorPalette => FLOOR_PALETTES[((i % FLOOR_PALETTES.length) + FLOOR_PALETTES.length) % FLOOR_PALETTES.length];
 export type Forge = 'github' | 'gitlab';
@@ -107,11 +109,7 @@ const WORDS: Record<Forge, ForgeWords> = { github: { site: 'GitHub', cli: 'gh', 
 export const forgeWords = (forge: Forge | undefined): ForgeWords => WORDS[forge ?? 'github'];
 export const repoChoices = (floors: readonly { id: string; name: string; branch?: string; plain?: boolean }[], current: string | null | undefined): { id: string; name: string }[] =>
   floors.filter((f) => f.id !== current && f.branch && !f.plain).map((f) => ({ id: f.id, name: f.name }));
-export function returnLanding(wanted: string | null, floorIds: readonly string[], roofId: string): { onRoof: boolean; floorId: string | undefined; back: boolean; gone: boolean } {
-  const known = wanted !== null && floorIds.includes(wanted);
-  const gone = wanted !== null && wanted !== roofId && !known;
-  const onRoof = (wanted === roofId || gone) && floorIds.length > 0;
-  const floorId = onRoof ? undefined : known ? wanted : floorIds[0];
-  const back = !gone && wanted !== null && (onRoof || floorId === wanted);
-  return { onRoof, floorId, back, gone };
+export function landingFloor(wanted: string | null, floorIds: readonly string[]): Arrival {
+  if (wanted === OFF_FLOOR || (wanted !== null && floorIds.includes(wanted))) return { floor: wanted };
+  return { floor: floorIds[0] ?? null, ...(wanted !== null ? { removed: true } : {}) };
 }

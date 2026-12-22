@@ -2,7 +2,7 @@ I am the only user of Droid Office.
 
 # Droid Office
 
-A 3D browser and Mac office where one owner hires Droid workers at desks and works in their live PTYs, backed by a Node server, a Vite/three.js client, and web and Android companions.
+A browser and Mac workspace where one owner hires Droid workers onto project floors and works in their live PTYs, backed by a Node server, a Vite/TypeScript client and an Android companion.
 
 ## Subsystem and design references
 
@@ -11,8 +11,8 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 
 | Area | Spec |
 | --- | --- |
-| Single-owner boundary (named guest chat in the web companion only; no accounts, calls or 3D multiplayer) | [docs/single-owner.md](docs/single-owner.md) |
-| Factory: API key, computers, sessions, credits, CI, AutoWiki, cloud workers | [docs/factory.md](docs/factory.md) |
+| Single-owner boundary (named guest chat; no accounts and no calls between people) | [docs/single-owner.md](docs/single-owner.md) |
+| Factory: API key, usage limits, computers, Environments, CI, cloud workers | [docs/factory.md](docs/factory.md) |
 | Whiteboard: cards, live iframe bridge, marks and comments, Chromium renders | [docs/whiteboard.md](docs/whiteboard.md) |
 | Web, Mac and Android terminals: renderer, lifecycle and measured compatibility | [docs/terminal-engines.md](docs/terminal-engines.md) |
 | Companion appearance: artwork themes, immersive treatments and migration checklist | [docs/companion-themes.md](docs/companion-themes.md) |
@@ -31,12 +31,12 @@ Each directory with local rules carries its own `AGENTS.md`:
 | --- | --- |
 | `src/server/`, `src/server/office-mcp/` | Node daemon (CLI, workers, PTY host, hooks, boards, pipelines, floors) and Office MCP tools |
 | `src/shared/` | Pure ES2022 types and logic shared by server and client (`protocol.ts`, `prompts.ts`, `layout.ts`) |
-| `src/client/` | Vite app: `ui/` (DOM modals and panels), `world/` (three.js scene), `/dashboard` (web companion) |
-| `src/desktop/`, `native/`, `build/`, `electron-builder.yml` | Mac Electron main process, Objective-C++ Metal presenter, signing and packaging |
+| `src/client/` | Vite app served at `/dashboard` to browsers and the Mac app: `dashboard*` (the workspace), `ui/` (DOM modals and panels), `voice/` (calls) |
+| `src/desktop/`, `native/`, `build/`, `electron-builder.yml` | Mac Electron main process, native window-visibility module and Quick Send helper, signing and packaging |
 | `android/` | Kotlin/Compose phone and tablet companion (independent Gradle build) |
 | `ios/` | Xcode host for the Android companion’s Compose screens; [simulator and TestFlight builds](ios/README.md) |
 | `website/` | Public React/Vite marketing site workspace (`firebase.json`) |
-| `bin/`, `tests/`, `tools/`, `deploy/`, `docs/` | CLI entry, `node:test` suites, asset generators and frame benchmarks, AWS EC2 scripts, user guide and specs |
+| `bin/`, `tests/`, `tools/`, `deploy/`, `docs/` | CLI entry, `node:test` suites, asset generators and benchmarks, AWS EC2 scripts, user guide and specs |
 
 ## Commands
 
@@ -68,11 +68,11 @@ When a web companion (`/dashboard`) fix or feature applies to mobile, implement 
 
 Scale verification to risk: focused unit tests settle bounded logic changes; exercise the running office whenever a change surfaces in UI, rendering, IPC or live workflows.
 
-- **Clone (`office-clone` skill)**: default target for running-office checks, bug repros, and PR screenshots or video. Copies the owner's floors, Factory/Jira connections, decor, Whiteboards and browser settings without touching `:4600`.
+- **Clone (`office-clone` skill)**: default target for running-office checks, bug repros, and PR screenshots. Copies the owner's floors, Factory/Jira connections, Whiteboards and browser settings without touching `:4600`.
 - **Android companion (`android-testing` skill)**: default target for Android UI checks, repros and screenshots. Runs the debug APK in DroidSim (the Android CLI's `android apksim`, Android 17) paired with a clone; pass `--emulator` only for the notification shade, other apps or system UI, which DroidSim lacks.
 - **Owner's live office (`:4600` and paired adb devices)**: use when verifying web companion or Android changes directly against the owner's active setup.
 - **PR end-to-end proof (`verify-droid-office` skill)**: launches an isolated clone (or `--fresh` when no office is installed), drives the feature, and captures screenshots and transcripts.
-- **Thread view and transcript changes**: verify in the web companion with `verify-droid-office`'s `scripts/thread.mjs` on a `launch.sh --companion` clone, never the 3D office or a hand-written steps file.
+- **Thread view and transcript changes**: verify in the web companion with `verify-droid-office`'s `scripts/thread.mjs` on a `launch.sh` clone, never a hand-written steps file.
 - **Droid sign-in in clones**: a clone's `start.sh` signs Droid in with the office's Factory key and copies the owner's Droid model settings under its scratch `HOME`. Never hand-build a scratch home, export the key yourself, or run a clone under the real `HOME`.
 
 Use real account state. When an item to show does not exist yet, create it through the product or API (with owner approval if it costs money or writes externally) and delete it afterwards; never substitute mocked, seeded or empty `git init` data. Unit-test stubs follow [tests/AGENTS.md](tests/AGENTS.md).

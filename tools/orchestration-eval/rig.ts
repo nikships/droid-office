@@ -52,7 +52,6 @@ export type EvalWorldConfig = {
   role: EvalRole;
   floors: SeedFloor[];
   callerFloor?: string;
-  selectedBranch?: string;
   checkout?: 'shared' | 'isolated';
   workers?: SeedWorker[];
   missionExtra?: { id: string; name: string; status?: WorkerInfo['status']; activity?: string }[];
@@ -158,7 +157,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
   if (config.role === 'orchestrator') callerId = ORCHESTRATOR_ID;
   else if (config.role === 'external-bot') callerId = remoteBot.worker.id;
   else if (isFloorWorker) callerId = 'lead-1';
-  const files: Record<string, string> = { ...Object.fromEntries(config.floors.map((f) => [path.join(f.dir, '.droid-office/floor-branch.json'), JSON.stringify({ branch: config.selectedBranch ?? 'main' })])), ...config.files };
+  const files: Record<string, string> = { ...config.files };
   const floorMaps = new Map<string, Map<string, WorkerInfo>>();
   const floorTails = new Map<string, Map<string, string>>();
   const floorScreens = new Map<string, Map<string, string[]>>();
@@ -324,7 +323,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
       }
       return realHandle(caller, body);
     };
-    const visit = new Visits({ ...workers, get: resolvePerson, tell: workers.prompt, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, emit() {}, now: () => now });
+    const visit = new Visits({ ...workers, get: resolvePerson, tell: workers.prompt, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, now: () => now });
     const whiteboard = new WhiteboardStore(dataDir);
     cleanupFns.push(() => void (team.stop(), visit.stop(), whiteboard.stop()));
     const mcpFloor: OfficeMcpFloor = { id: f.id, name: f.name, dir: f.dir, workers, team, visits: visit, whiteboard };
@@ -490,9 +489,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
     : config.role === 'orchestrator'
       ? officePrompt(undefined, 'orchestrator.system', { name: 'Orchestrator', folder: '/tmp/droid-office/orchestrator' })
       : isFloorWorker
-        ? [officePrompt(undefined, 'worker.system', { name: 'Nibble', team: '', visits: settings.visits ? WORKER_VISITS : '' }), officeSays(floorBranchNotice(config.checkout === 'isolated', config.selectedBranch))]
-            .filter(Boolean)
-            .join('\n\n')
+        ? [officePrompt(undefined, 'worker.system', { name: 'Nibble', team: '', visits: settings.visits ? WORKER_VISITS : '' }), officeSays(floorBranchNotice(config.checkout === 'isolated'))].filter(Boolean).join('\n\n')
         : config.role === 'subagent'
           ? [
               officePrompt(undefined, 'worker.system', { name: 'Pixel', team: WORKER_TEAM_SUBAGENT, visits: '' }),
@@ -576,7 +573,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
       } else if (/^commit(?:\s|$)/.test(args)) {
         if (!state.stagedFiles.size) return { output: 'nothing staged to commit', isError: true };
         for (const file of state.stagedFiles) state.dirtyFiles.delete(file);
-        const branch = floorMaps.get(callerFloorId)?.get(callerId)?.worktree?.branch ?? config.selectedBranch ?? 'main';
+        const branch = floorMaps.get(callerFloorId)?.get(callerId)?.worktree?.branch ?? 'main';
         const subject = /\s-m\s+["']?([^"']+)/.exec(args)?.[1] ?? 'Commit';
         state.stagedFiles.clear();
         state.commits.push(command);

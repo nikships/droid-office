@@ -91,6 +91,6 @@ export function openFolderBrowser(net: Net, onPick: (dir: string) => void): void
     else if (up && offline) return go(pathInput.value.trim() || undefined);
     render();
   });
-  const modal = openModal(el, { doing: '🛗 at the elevator', onClose: () => void (waiters.delete(onListing), offFloors(), offStatus()) });
+  const modal = openModal(el, { onClose: () => void (waiters.delete(onListing), offFloors(), offStatus()) });
   go();
 }

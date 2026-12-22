@@ -6,7 +6,7 @@ export type PingEligibility = { ok: true; how: PingHow } | { ok: false; reason: 
 export function pingEligibility(w: WorkerInfo): PingEligibility {
   if (w.kind === 'cloud') return { ok: false, reason: `${w.name} runs on a Factory computer, which can't reach this office's Whiteboard yet.` };
   if (w.kind === 'shell') return { ok: false, reason: `${w.name} is a plain shell, not an agent.` };
-  if (w.lost) return { ok: false, reason: `${w.name}'s worktree is gone, so it can't start. Rebuild it first.` };
+  if (w.lost) return { ok: false, reason: `${w.name}'s worktree is gone, so it can't start. Put the folder back or send ${w.name} home.` };
   if (w.status === 'idle' || w.status === 'done') return { ok: true, how: 'type' };
   if (w.status === 'exited' || w.status === 'offline') return { ok: true, how: 'resume' };
   if (w.status === 'working') return wantsCsiEnter(w.kind) ? { ok: true, how: 'queue' } : { ok: false, busy: true, reason: `${w.name} is busy and can't queue a message. Ping it when it's free.` };
@@ -21,7 +21,7 @@ export function buttonTarget(card: Pick<Card, 'stamps' | 'link'>, workers: Itera
   for (const x of workers) if (x.id === by.id) w = x;
   if (!w) return { ok: false, reason: `${by.name} is no longer on this floor.` };
   if (w.kind !== 'agent') return { ok: false, reason: `${w.name} can't take messages from the Whiteboard.` };
-  return w.lost ? { ok: false, reason: `${w.name}'s worktree is gone. Rebuild it first.` } : { ok: true, id: w.id, name: w.name };
+  return w.lost ? { ok: false, reason: `${w.name}'s worktree is gone. Put the folder back or send ${w.name} home.` } : { ok: true, id: w.id, name: w.name };
 }
 export type ButtonDelivery = 'tell' | 'resume' | 'hold';
 export const buttonDelivery = (w: WorkerInfo): ButtonDelivery => (w.remote ? 'tell' : w.status === 'exited' || w.status === 'offline' ? 'resume' : w.status === 'starting' || w.status === 'needs_input' ? 'hold' : 'tell');

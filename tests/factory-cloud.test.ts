@@ -11,22 +11,7 @@ import { FactoryRegistry } from '../src/server/factory/registry.js';
 import { toolAction } from '../src/shared/actions.js';
 import { computerOf, type FactoryComputer, type FactoryComputersState } from '../src/shared/factory-computers.js';
 import { emptyEnvironments, environmentOf, type FactoryEnvironmentsState } from '../src/shared/factory-environments.js';
-import {
-  SEND_SETTLE_MS,
-  answeredByAssistant,
-  canHost,
-  cloudBadge,
-  cloudHire,
-  cloudSessionUrl,
-  cloudStatus,
-  computerHome,
-  latestReply,
-  latestTool,
-  officeAutonomy,
-  sessionCwd,
-  toolActivity,
-  workerPlace,
-} from '../src/shared/factory-cloud.js';
+import { SEND_SETTLE_MS, answeredByAssistant, canHost, cloudBadge, cloudHire, cloudStatus, computerHome, latestReply, latestTool, officeAutonomy, sessionCwd, toolActivity, workerPlace } from '../src/shared/factory-cloud.js';
 import { DESKS } from '../src/shared/layout.js';
 import type { ClientMsg, WorkerInfo } from '../src/shared/protocol.js';
 const KEY = 'fk-test-cloud-1234';
@@ -51,7 +36,7 @@ function factory(routes: Record<string, Handler>) {
 const ORB = { id: 'orb-id', name: 'orb', providerType: 'e2b', status: 'active', createdAt: 1, remoteUser: 'factory-user' };
 const MAC = { id: 'mac-id', name: 'macbook', providerType: 'byom', status: 'active', createdAt: 2 };
 const SLEEPY = { id: 'zz-id', name: 'sleepy', providerType: 'e2b', status: 'provisioning', createdAt: 3 };
-const computersState = (raw = [ORB, MAC, SLEEPY], fetchedAt = 1): FactoryComputersState => ({ items: raw.map((c) => computerOf(c)!), instances: [], metrics: {}, providers: [], waking: {}, secrets: [], fetchedAt });
+const computersState = (raw = [ORB, MAC, SLEEPY], fetchedAt = 1): FactoryComputersState => ({ items: raw.map((c) => computerOf(c)!), instances: [], fetchedAt });
 function rig(
   t: test.TestContext,
   f: ReturnType<typeof factory>,
@@ -71,7 +56,6 @@ function rig(
   const computers = opts.computers ?? (() => computersState());
   const sleeps: number[] = [];
   const retry = { sleep: async (ms: number) => void sleeps.push(ms) };
-  const forgotten: string[] = [];
   const made: FactoryComputer[] = [];
   const deleted: string[] = [];
   const feature = new CloudFeature(host, {
@@ -85,9 +69,8 @@ function rig(
     toast: (_, text) => toasts.push(text),
     now: () => now,
     retry,
-    sessionDeleted: (id) => forgotten.push(id),
   });
-  return { dir, cloud, floor, feature, updates, removed, toasts, sleeps, forgotten, made, deleted, polls: () => polls, clock: (ms: number) => void (now += ms) };
+  return { dir, cloud, floor, feature, updates, removed, toasts, sleeps, made, deleted, polls: () => polls, clock: (ms: number) => void (now += ms) };
 }
 const hireBody = (extra: Record<string, unknown> = {}) => ({ floor: 'f1', deskId: DESK[0].id, computerId: 'orb-id', cwd: '~/proj', prompt: 'say hi', model: 'claude-opus-4', effort: 'high', ...extra });
 const session = (status: string, messageCount: number, updatedAt = messageCount) => json(200, { id: 's1', status, messageCount, updatedAt, title: 'Say hi', sessionSettings: { model: 'claude-opus-4', reasoningEffort: 'high' } });
@@ -107,7 +90,6 @@ test('shared: autonomy, folders, badge and the session link', () => {
   void (assert.deepEqual(sessionCwd('/srv/app', mac), { cwd: '/srv/app' }), assert.deepEqual(sessionCwd('C:\\code', mac), { cwd: 'C:\\code' }), assert.match(sessionCwd('~/proj', mac) as string, /full path on macbook/));
   void (assert.match(sessionCwd('proj', orb) as string, /full path/), assert.match(sessionCwd('/a\nb', orb) as string, /control characters/), assert.match(sessionCwd(`/${'x'.repeat(5000)}`, orb) as string, /too long/));
   void (assert.equal(canHost({ status: 'active' }), true), assert.equal(canHost({ status: 'provisioning' }), false), assert.equal(cloudBadge({ computerName: 'orb' }), '☁ orb'));
-  assert.equal(cloudSessionUrl('a b'), 'https://app.factory.ai/sessions/a%20b');
 });
 test('shared: workerPlace names the remote computer, and is empty for a worker on this machine', () => {
   const cloud = { computerId: 'c1', computerName: 'orb', autonomy: 'high' as const };
@@ -182,7 +164,7 @@ test('hire: makes the session on the computer, seats the worker and sends its fi
       'Droid Office context: you\'re Bea, a cloud worker on the "proj" floor, running on the Factory computer orb. The owner follows this session from Droid Office.',
       'Repository: nikships/droid-office on GitHub (https://github.com/nikships/droid-office). Use `gh` for its issues and pull requests.',
       "Your session starts in `/home/factory-user/proj`. If it isn't a clone of nikships/droid-office, find the repository's clone on this computer or clone https://github.com/nikships/droid-office, and work there.",
-      'Base new work and pull requests on `main`, the floor branch, unless the task names another.',
+      'Base new work and pull requests on `main`, the repository’s default branch, unless the task names another.',
       "Droid Office's tools aren't available on this computer: do the work yourself, and report what changed, checks and links in this session.",
       '',
       'say hi',
@@ -208,12 +190,12 @@ test('hire: the context names where to find the repository, and leaves out what 
   assert.match(texts[1], /^Droid Office context: you're Bea, a cloud worker on the "proj" floor/);
   assert.match(texts[1], /\nRepository: gitlab\.example\.com\/team\/app on GitLab \(https:\/\/gitlab\.example\.com\/team\/app\)\. Use `glab` for its issues and merge requests\.\n/);
   assert.match(texts[1], /\nYour session starts in the computer's home folder, which may not hold the repository: find its clone on this computer, or clone https:\/\/gitlab\.example\.com\/team\/app, and work there\.\n/);
-  void (assert.match(texts[1], /\nBase new work and merge requests on `develop`, the floor branch/), assert.match(texts[1], /\n\ngo$/), assert.equal(texts[2], 'and again'));
+  void (assert.match(texts[1], /\nBase new work and merge requests on `develop`, the repository’s default branch/), assert.match(texts[1], /\n\ngo$/), assert.equal(texts[2], 'and again'));
   const g = factory({ 'POST /sessions': () => json(201, { sessionId: 's1' }), 'POST /sessions/s1/messages': () => json(200, { status: 'running' }) });
   const plain = rig(t, g);
   void (await plain.feature.hire(g.api, hireBody(), 'Nik'), await tick());
   const only = (g.calls.find((c) => c.path === '/sessions/s1/messages')!.body as { text: string }).text;
-  void (assert.doesNotMatch(only, /Repository:|floor branch/), assert.match(only, /\nYour session starts in `\/home\/factory-user\/proj`\.\n/), assert.match(only, /\n\nsay hi$/));
+  void (assert.doesNotMatch(only, /Repository:|default branch/), assert.match(only, /\nYour session starts in `\/home\/factory-user\/proj`\.\n/), assert.match(only, /\n\nsay hi$/));
 });
 test('hire: a read right after the first message that still says idle from before it keeps the worker working', async (t) => {
   const f = factory({
@@ -363,7 +345,7 @@ test('hire on an Environment: a computer of its own, waited for, the session in 
     instance: true,
   });
   void (assert.equal(cloudBadge(w.cloud!), '☁ droid-office-default'), assert.ok(r.toasts.some((x) => x.includes('hired Bea on ☁ droid-office-default'))));
-  assert.ok(r.made.length >= 2 && r.made.every((c) => c.unlisted && c.environmentId === ENV_ID), 'the computers slice hears of it while it starts');
+  assert.ok(r.made.length >= 2 && r.made.every((c) => c.unlisted), 'the computers slice hears of it while it starts');
   const again = new CloudWorkers(r.dir, { deskTaken: () => false, names: () => [], pool: { names: ['Ada'], colors: ['#000'] } }, { update: () => {}, remove: () => {} });
   void (assert.equal(again.get(w.id)?.cloud?.instance, true), assert.equal(again.get(w.id)?.cloud?.environmentName, 'droid-office-default'), await tick());
   const texts = () => f.calls.filter((c) => c.method === 'POST' && c.path === '/sessions/s1/messages').map((c) => (c.body as { text: string }).text);
@@ -393,7 +375,7 @@ test('hire on an Environment: a typed folder wins, a failure deletes the compute
   const w = await r.feature.hire(f.api, envHire({ cwd: '~/scratch', prompt: '' }), 'Nik');
   assert.equal(w.cloud?.cwd, '/home/factory-user/scratch');
   const home = await r.feature.sendHome(w.id, true);
-  void (assert.match(home.note!, /computer droid-office-default-probe01 and its session were deleted/), assert.deepEqual(r.forgotten, ['s2']), (session = json(422, { detail: 'Computer is not reachable' })));
+  void (assert.match(home.note!, /computer droid-office-default-probe01 and its session were deleted/), (session = json(422, { detail: 'Computer is not reachable' })));
   void (await assert.rejects(r.feature.hire(f.api, envHire(), 'Nik'), /not reachable/), assert.equal(deletes, 2, 'the computer made for the failed hire is deleted (a 404 counts as gone)'));
   assert.equal(r.cloud.deskTaken(DESK[0].id), false);
   await assert.rejects(r.feature.hire(f.api, envHire({ environmentId: 'fresh' }), 'Nik'), /fresh is building: a computer starts from an Environment once it has built/);
@@ -415,11 +397,11 @@ test('hire on an Environment: send home deletes its computer even when the sessi
   const w = await r.feature.hire(f.api, envHire({ prompt: '' }), 'Nik');
   const home = await r.feature.sendHome(w.id, true);
   void (assert.match(home.error ?? '', /computer droid-office-default-probe01 was deleted, but its session wasn't: boom/), assert.deepEqual(r.deleted, [INSTANCE.id]));
-  void (assert.deepEqual(r.forgotten, [], 'a session that wasn’t deleted stays in the Sessions list'), (computerDelete = json(500, { detail: 'no' })));
+  computerDelete = json(500, { detail: 'no' });
   const busy = await r.feature.hire(f.api, envHire(), 'Nik');
   await tick();
   const again = await r.feature.sendHome(busy.id, false);
-  void (assert.match(again.error ?? '', /Couldn't delete .+'s computer droid-office-default-probe01: delete it in the Computers window$/), assert.ok(f.calls.some((c) => c.path === '/sessions/s3/interrupt')));
+  void (assert.match(again.error ?? '', /Couldn't delete .+'s computer droid-office-default-probe01: delete it at app\.factory\.ai$/), assert.ok(f.calls.some((c) => c.path === '/sessions/s3/interrupt')));
 });
 test('hire on an Environment: the catch-up note goes with exactly one message, and comes back if that one fails', async (t) => {
   let fail = true;
@@ -606,7 +588,7 @@ test('send home: interrupts it when it works, deletes the session only when aske
   void (assert.deepEqual(await r.feature.sendHome(idle.id, false), {}), assert.equal(f.calls.length, before, 'an idle one that keeps its session needs nothing from Factory'));
   const doomed = await r.feature.hire(f.api, hireBody({ prompt: '' }), 'Nik');
   void (assert.deepEqual(await r.feature.sendHome(doomed.id, true), { note: `🗑️ ${doomed.name}'s Factory session was deleted` }), assert.equal(f.calls.at(-1)?.method, 'DELETE'));
-  void (assert.deepEqual(r.forgotten, ['s1'], 'the Sessions feature drops it, and only once it was deleted'), assert.equal(r.cloud.list().length, 0), assert.deepEqual(await r.feature.sendHome('nobody', true), {}));
+  void (assert.equal(r.cloud.list().length, 0), assert.deepEqual(await r.feature.sendHome('nobody', true), {}));
   const g = factory({ 'POST /sessions': () => json(201, { sessionId: 's9' }), 'DELETE /sessions/s9': () => json(404, { detail: 'gone' }) });
   const r2 = rig(t, g);
   const w = await r2.feature.hire(g.api, hireBody({ prompt: '' }), 'Nik');
@@ -622,7 +604,6 @@ test('send home: interrupts it when it works, deletes the session only when aske
   const r5 = rig(t, never);
   const lost = await r5.feature.hire(never.api, hireBody({ prompt: '' }), 'Nik');
   void (r5.cloud.update(lost.id, (i) => void (i.createdAt = 1_000_000)), assert.match((await r5.feature.sendHome(lost.id, true)).error ?? '', /not yet/));
-  assert.deepEqual(r5.forgotten, [], 'still listed: it may yet turn up');
   const h = factory({ 'POST /sessions': () => json(201, { sessionId: 's8' }), 'DELETE /sessions/s8': () => json(500, { detail: 'boom' }) });
   const r3 = rig(t, h);
   const w3 = await r3.feature.hire(h.api, hireBody({ prompt: '' }), 'Nik');
@@ -643,9 +624,8 @@ test('messages: a cloud worker takes prompts, opens and closes its window, and s
   let feature: CloudFeature | undefined;
   const registry = {
     register: (make: (host: FeatureHost) => CloudFeature) => ((feature = make({ changed: () => {}, pollSoon: () => {}, api: () => f.api, toast: () => {} })), feature),
-    feature: (key: string) => (key === 'sessions' ? { forget: (id: string) => forgotten.push(id) } : { state: () => computersState() }),
+    feature: () => ({ state: () => computersState() }),
   } as unknown as FactoryRegistry;
-  const forgotten: string[] = [];
   const mounted = mountCloud(registry, { floors: () => [floor], agentArgs: [], toast: (_, text) => toasts.push(text) });
   assert.equal(mounted.feature, feature);
   const w = await mounted.feature.hire(f.api, hireBody({ prompt: '' }), 'Nik');
@@ -656,9 +636,9 @@ test('messages: a cloud worker takes prompts, opens and closes its window, and s
   void (assert.equal(mounted.message({ t: 'worker.attach', workerId: 'local-1' }, ctx), false, 'a local worker is not the cloud’s'), assert.equal(send({ t: 'worker.attach' }), true));
   void (assert.equal(cloud.get(w.id)!.open, true), send({ t: 'worker.detach' }), assert.equal(cloud.get(w.id)!.open, false), send({ t: 'term.input', data: 'rm -rf /\r' }), send({ t: 'term.resize', cols: 10, rows: 10 }));
   void (send({ t: 'changes.unwatch' }), assert.deepEqual(warned, []));
-  for (const t of ['worker.shoot', 'worker.pr', 'worker.worktree', 'worker.rebuild', 'changes.watch', 'changes.commit']) send({ t });
-  void (assert.equal(warned.length, 6), assert.match(warned[0], /nobody really at this desk to shoot/), assert.match(warned[1], /open the pull request itself/));
-  void (assert.match(warned[2], /only works for a worker on this machine/), assert.equal(cloudRefusal({ ...w, cloud: undefined }, 'worker.pr').includes('a Factory computer'), true));
+  for (const t of ['worker.pr', 'worker.worktree', 'changes.watch', 'changes.commit']) send({ t });
+  void (assert.equal(warned.length, 4), assert.match(warned[0], /open the pull request itself/));
+  void (assert.match(warned[1], /only works for a worker on this machine/), assert.equal(cloudRefusal({ ...w, cloud: undefined }, 'worker.pr').includes('a Factory computer'), true));
   void (send({ t: 'worker.prompt', prompt: 'look at issue 7', issue: 7 }), await tick(), assert.equal(f.calls.filter((c) => c.path === '/sessions/s1/messages').length, 1), assert.deepEqual(issues, [7]));
   void (assert.equal(cloud.get(w.id)!.status, 'working'), (warned.length = 0), send({ t: 'worker.prompt', prompt: '   ' }), await tick(), assert.deepEqual(warned, ['Type something to send']), send({ t: 'worker.resume' }));
   assert.match(warned[1], /Checking/);
@@ -669,8 +649,7 @@ test('messages: a cloud worker takes prompts, opens and closes its window, and s
   await assert.rejects(Promise.resolve(route('/:id/interrupt').handle(req({ id: 'nobody' }, {}))), /No such cloud worker/);
   const hired = (await route('/hire').handle(req({}, hireBody({ prompt: '', deskId: DESK[5].id })))) as { worker: WorkerInfo };
   void (assert.equal(hired.worker.kind, 'cloud'), send({ t: 'worker.kill', deleteSession: false }), await tick(), assert.equal(cloud.get(w.id), undefined), assert.ok(toasts.some((x) => x === `Nik sent ${w.name} home`)));
-  void (assert.deepEqual(forgotten, []), mounted.message({ t: 'worker.kill', workerId: hired.worker.id, deleteSession: true } as Extract<ClientMsg, { workerId: string }>, ctx), await tick());
-  assert.deepEqual(forgotten, [hired.worker.sessionId]);
+  void (mounted.message({ t: 'worker.kill', workerId: hired.worker.id, deleteSession: true } as Extract<ClientMsg, { workerId: string }>, ctx), await tick());
 });
 test('a hire dialog’s pick becomes the cloud of a worker.spawn', () => {
   const mac = 'd284b509-0803-4971-bca3-7a56532fb548';

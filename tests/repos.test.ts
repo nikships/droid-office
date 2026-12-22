@@ -146,21 +146,6 @@ test('a worker across repositories gets a workspace with a worktree of each on o
     (s) => s.length === 1,
   );
   void (assert.equal(realpathSync(start.cwd), ws), assert.equal(start.top, null), assert.equal(start.ceiling, path.dirname(ws)));
-  for (const dir of [f.a, f.b, f.c]) {
-    const data = path.join(dir, '.droid-office');
-    mkdirSync(data, { recursive: true });
-    writeFileSync(path.join(data, 'worktree-setup.json'), JSON.stringify({ setup: 'echo ready > rebuilt.txt', copy: [] }));
-  }
-  rmSync(path.join(ws, 'api'), { recursive: true });
-  assert.equal((await workers.rebuild(w.id)).rebuilt, true);
-  // Rebuilding includes a real worktree setup and a second process launch under coverage.
-  await waitFor(
-    () => f.starts(),
-    (s) => s.length === 2,
-    20_000,
-  );
-  assert.equal(readFileSync(path.join(ws, 'api', 'rebuilt.txt'), 'utf8').trim(), 'ready');
-  for (const name of ['web', 'admin']) assert.equal(existsSync(path.join(ws, name, 'rebuilt.txt')), false);
   workers.shutdown();
   const again = manager(f, t);
   assert.deepEqual(
@@ -196,7 +181,7 @@ test('hiring across repositories needs its own worktree and different repositori
 test('sending a worker across repositories home checks every worktree, and deletes them all and its workspace', async (t) => {
   const f = fixture(t);
   const removed: [string, string[] | undefined][] = [];
-  const workers = manager(f, t, { ...events, remove: (id, _shot, repos) => removed.push([id, repos?.map((r) => r.floor)]) });
+  const workers = manager(f, t, { ...events, remove: (id, repos) => removed.push([id, repos?.map((r) => r.floor)]) });
   const hire = () => workers.spawn('desk-1', 'Cody', undefined, true, 'agent', undefined, undefined, [source('floor-api', f.b)]) as WorkerInfo;
   const w = hire();
   const ws = path.join(f.a, '.droid-office', 'worktrees', w.worktree!.branch.slice('office/'.length));

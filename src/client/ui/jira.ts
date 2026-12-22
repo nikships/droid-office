@@ -45,7 +45,7 @@ export function renderJiraBoard(body: HTMLElement, actions: JiraActions) {
 }
 const commentCard = (c: JiraComment) =>
   h('article.gh-card', {}, h('header', {}, h('b', {}, c.author), h('span', {}, 'commented'), h('span.when', { title: c.created ? new Date(c.created).toLocaleString() : '' }, c.created ? timeAgo(c.created) : '')), markdown(c.body));
-export function openTicket(first: JiraTicket, actions: JiraActions) {
+function openTicket(first: JiraTicket, actions: JiraActions) {
   let it: JiraTicket = first;
   let detail: JiraTicketDetail | null = null;
   let error = '';
@@ -97,6 +97,6 @@ export function openTicket(first: JiraTicket, actions: JiraActions) {
     if (!fresh) return;
     void ((it = { ...it, ...fresh }), renderFrame());
   });
-  const modal = openModal(el, { doing: `🎫 reading ${it.key}`, onClose: unsub });
+  const modal = openModal(el, { onClose: unsub });
   void (close.addEventListener('click', () => modal.close()), renderFrame(), load());
 }

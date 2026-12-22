@@ -1,4 +1,4 @@
-// Native accessibility alongside window.office, scoped to the runner's own Electron PID.
+// Native accessibility for the Mac app's window, scoped to the runner's own Electron PID.
 // No app-name guessing, physical input, automatic retries or app lifecycle commands.
 import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';

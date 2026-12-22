@@ -53,8 +53,8 @@ after pushing. If watching fails on GitHub rate limits, check
   before closing unless closure was authorized.
 - Merge only if explicitly requested; re-verify the head and pass
   `--match-head-commit <sha>` so you never merge an unverified head. Once
-  merged, follow the floor branch policy: return a switched shared floor
-  checkout with `git fetch origin && git switch <floor>` (and
-  `git merge --ff-only origin/<floor>` when `origin` has it), or stay on your
+  merged, return a switched shared floor checkout to the default branch with
+  `git fetch origin && git switch <default>` (and
+  `git merge --ff-only origin/<default>` when `origin` has it), or stay on your
   task branch inside a dedicated worktree so optional auto-cleanup
   (`leaveOnMerge`) can run safely once you finish.

@@ -4,9 +4,9 @@ import { OWNER, cardChanged, findCard, type Board, type Op, type Selection } fro
 import type { Net } from '../net';
 import { store } from '../state';
 import { withToken } from '../token';
-import { h, openModal, setDoing, toast, type Modal } from './dom';
+import { h, openModal, toast, type Modal } from './dom';
 import { routePinged } from './whiteboard-dialogs';
-import { changedCount, ownerReadPoint } from './whiteboard-view';
+import { ownerReadPoint } from './whiteboard-view';
 import { createBoardCard } from './whiteboard/card';
 import { createBoardChrome } from './whiteboard/chrome';
 import { createBoardGrid } from './whiteboard/grid';
@@ -21,7 +21,6 @@ export const onCardOpenedByOwner = (fn: (floor: string, card: string) => void): 
 function notifyManualOpen(floor: string, card: string) {
   for (const fn of manualOpenListeners) fn(floor, card);
 }
-export const whiteboardChanged = (): number => (store.floor ? changedCount(store.whiteboard.board(store.floor)) : 0);
 export function routeWhiteboardMessage(msg: ServerMsg) {
   if (msg.t === 'whiteboard.pinged') return routePinged(msg);
   if (msg.t !== 'whiteboard' || msg.update.kind !== 'patch') return;
@@ -48,7 +47,7 @@ export function openWhiteboard(
   }
   const here = opts.floor ?? store.floor;
   if (!here) {
-    if (!inline) toast('The Whiteboard is on each floor: take the elevator to one first', 'warn');
+    if (!inline) toast('Open a floor first: each floor has its own Whiteboard', 'warn');
     return;
   }
   const floor: string = here;
@@ -94,7 +93,7 @@ export function openWhiteboard(
     const b = board();
     if (!b) return;
     const same = b.selection.kind === selection.kind && (selection.kind === 'grid' || (b.selection.kind === 'card' && b.selection.id === selection.id));
-    if (!same) void apply([{ op: 'show', selection }], 'Showing it on the wall');
+    if (!same) void apply([{ op: 'show', selection }], 'Showing it on the board');
   };
   const markRead = () => {
     clearTimeout(readTimer);
@@ -128,9 +127,6 @@ export function openWhiteboard(
     paintHeader: (): void => chrome.paintHeader(),
     addCard: () => chrome.addCard(),
     newCanvas: () => chrome.newCanvas(),
-    setGridDoing: () => {
-      if (!inline) setDoing(modal, '🧑‍🎨 at the Whiteboard');
-    },
   });
   const cardId = () => card;
   const chrome = createBoardChrome({
@@ -167,9 +163,6 @@ export function openWhiteboard(
     fileUrl,
     apply,
     currentNeighbors: grid.currentNeighbors,
-    setCardDoing: (title) => {
-      if (!inline) setDoing(modal, `🧑‍🎨 on “${title}” at the Whiteboard`);
-    },
   });
   const presentedOpenOpts = () => ({ presented: true, focus: false, onInteract: () => void ((cardPresented = false), markRead()) });
   function go(id: string | null, explicit = true, optsGo?: { focus?: boolean; notifyManual?: boolean }) {
@@ -259,7 +252,7 @@ export function openWhiteboard(
     }),
     inline.replaceChildren(el),
     inlineControllers.add(ctl));
-  } else void ((modal = openModal(el, { size: 'full', doing: '🧑‍🎨 at the Whiteboard', onClose: cleanup })), (open = ctl));
+  } else void ((modal = openModal(el, { size: 'full', onClose: cleanup })), (open = ctl));
   back.addEventListener('click', () => go(null));
   const b = board();
   if (opts.card && b && findCard(b, opts.card)) go(opts.card);

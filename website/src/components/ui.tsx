@@ -1,7 +1,7 @@
-import { Film } from 'lucide-react';
+import { Image as ImageIcon } from 'lucide-react';
 import * as m from 'motion/react-m';
-import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode, useEffect, useRef } from 'react';
-import type { VideoClip } from '../data/content';
+import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react';
+import type { Shot } from '../data/content';
 import { FACTORY_LOGO_PATH, FACTORY_LOGO_VIEWBOX } from '../svg/factory-logo';
 const badgeColors = { neutral: 'var(--text-dim)', accent: 'var(--accent)', green: 'var(--green)', amber: 'var(--amber)', red: 'var(--red)' };
 const btnVariants = {
@@ -55,14 +55,7 @@ export const SectionHeader = ({ id, index, label, title, lede }: { id?: string; 
     {lede && <p className="mt-4 text-[17px] leading-[1.6] text-text-dim">{lede}</p>}
   </div>
 );
-export function VideoFrame({ video, size = 'md', controls = false }: { video: VideoClip; size?: 'md' | 'lg'; controls?: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || controls) return;
-    const io = new IntersectionObserver(([e]) => (e.isIntersecting ? el.play().catch(() => {}) : el.pause()), { threshold: 0.25 });
-    return io.observe(el), () => io.disconnect();
-  }, [controls]);
+export function ShotFrame({ shot, alt }: { shot: Shot; alt: string }) {
   const corners = ['left-1.5 top-1.5 border-l border-t', 'right-1.5 top-1.5 border-r border-t', 'bottom-1.5 left-1.5 border-b border-l', 'bottom-1.5 right-1.5 border-b border-r'];
   return (
     <figure className="relative flex w-full flex-col overflow-hidden rounded-[6px] border border-line bg-bg-panel">
@@ -70,24 +63,13 @@ export function VideoFrame({ video, size = 'md', controls = false }: { video: Vi
         <span key={c} className={`pointer-events-none absolute z-10 h-2.5 w-2.5 border-accent ${c}`} aria-hidden />
       ))}
       <div className="flex items-center justify-between gap-4 border-b border-line px-4 py-2.5 font-heading text-[10px] uppercase tracking-[0.12em] text-text-dim">
-        <figcaption className={`flex min-w-0 items-center gap-2 ${size === 'lg' ? 'md:text-[11px]' : ''}`}>
-          <Film size={12} className="shrink-0" aria-hidden />
-          <span className="truncate">{video.title}</span>
+        <figcaption className="flex min-w-0 items-center gap-2 md:text-[11px]">
+          <ImageIcon size={12} className="shrink-0" aria-hidden />
+          <span className="truncate">{shot.title}</span>
         </figcaption>
-        <span className="shrink-0 tabular-nums">{video.duration}</span>
+        <span className="hidden shrink-0 sm:inline">{shot.label}</span>
       </div>
-      <video
-        ref={ref}
-        className="block aspect-video w-full bg-bg-void object-cover"
-        src={video.src}
-        poster={video.poster}
-        muted={!controls}
-        loop={!controls}
-        playsInline
-        controls={controls}
-        preload={controls ? 'none' : 'metadata'}
-        aria-label={video.title}
-      />
+      <img className="block aspect-8/5 w-full bg-bg-void object-cover object-top" src={shot.src} width={shot.width} height={shot.height} alt={alt} loading="lazy" decoding="async" />
     </figure>
   );
 }
