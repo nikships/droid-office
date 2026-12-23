@@ -1,5 +1,4 @@
 import { Engine } from '../rust-engine.js';
-import { randomBytes } from 'node:crypto';
 import type { Browser, BrowserContext, Frame, Page } from 'playwright-core';
 import { CANONICAL_WIDTH } from '../../shared/whiteboard.js';
 import { newIsolatedContext } from '../whiteboard-browser.js';
@@ -16,12 +15,12 @@ export async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptio
   const close = () => void context.close().catch(() => {});
   o.signal.addEventListener('abort', close, { once: true });
   try {
-    const nonce = randomBytes(18).toString('base64url');
+    const { nonce, html } = harnessPage(pin, plan);
     const net = watchNetwork(context);
     void (await context.grantPermissions(['local-network-access'], { origin: HARNESS_ORIGIN }),
     await context.route(
       (u) => u.host === HARNESS_HOST,
-      (route) => answer(route, pin, harnessPage(pin, nonce, plan)),
+      (route) => answer(route, pin, html),
     ));
     if (o.blocked) {
       const blocked = o.blocked;
@@ -47,7 +46,8 @@ export async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptio
     else {
       const settled = await settle(page, net, o);
       const located = settled.sdk ? await locate(page, pin.card, nonce) : undefined;
-      void ((verdicts = located ? [...located.values()].filter((p) => p.element).map((p) => ({ id: p.id, detached: p.detached })) : []), (height = await growFrame(page, o, settled.height)), (marks = drawsFor(pin.card, located)));
+      ({ marks, verdicts } = drawsFor(pin.card, located));
+      height = await growFrame(page, o, settled.height);
     }
     aborted(o.signal);
     const scale = plan?.scale ?? 1;

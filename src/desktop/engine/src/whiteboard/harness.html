@@ -1,0 +1,127 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>render</title>
+<style>
+html,body{margin:0;padding:0;background:{{BACKGROUND}};overflow:hidden}
+html[data-color-scheme="dark"],html[data-color-scheme="dark"] body{background:#020202}
+#stage{position:relative;{{STAGE}}}
+#wb-card{display:block;border:0;margin:0;padding:0;width:{{WIDTH}}px;height:{{HEIGHT}}px;background:#fff;color-scheme:light;visibility:hidden}
+#wb-card[data-color-scheme="dark"]{background:#020202;color-scheme:dark}
+#wb-card.revealed{visibility:visible}
+#marks{position:absolute;left:0;top:0;width:0;height:0;overflow:visible}
+.m{position:absolute;box-sizing:border-box}
+.sticky{padding:10px 12px;font:15px/1.35 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1d1d1d;border-radius:3px;box-shadow:0 2px 8px rgba(0,0,0,.28);overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
+.picture{object-fit:fill;box-shadow:0 2px 8px rgba(0,0,0,.28);background:#fff}
+.pin{border-radius:50%;background:#ef6f2e;color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);font:700 13px/24px -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;text-align:center}
+.pin.resolved{background:#8a8a8a;opacity:.55}
+.detached{opacity:.6;outline:2px dashed #d33;outline-offset:2px}
+</style></head>
+<body><div id="stage">{{FRAME}}<div id="marks"></div></div><div id="pad"></div>
+<script type="application/json" id="wb-init">{{INIT}}</script>
+<script>(function () {
+  'use strict';
+  var CHANNEL = {{CHANNEL}};
+  var cfg = JSON.parse(document.getElementById('wb-init').textContent);
+  var frame = document.getElementById('wb-card');
+  var st = { ready: false, loaded: !frame, scheme: null, height: 0 };
+  var req = 0;
+  var waiting = {};
+  function applyScheme(raw) {
+    var scheme = raw === 'dark' || raw === 'light' ? raw : 'normal';
+    st.scheme = scheme;
+    document.documentElement.dataset.colorScheme = scheme;
+    if (frame) {
+      frame.dataset.colorScheme = scheme;
+      frame.style.colorScheme = scheme === 'dark' ? 'dark' : 'light';
+      frame.classList.add('revealed');
+    }
+  }
+  function post(msg) {
+    msg.channel = CHANNEL;
+    msg.nonce = cfg.nonce;
+    frame.contentWindow.postMessage(msg, '*');
+  }
+  if (frame) frame.addEventListener('load', function () { st.loaded = true; });
+  window.addEventListener('message', function (e) {
+    if (!frame || e.source !== frame.contentWindow) return;
+    var d = e.data;
+    if (!d || typeof d !== 'object' || d.channel !== CHANNEL || d.nonce !== cfg.nonce) return;
+    if (d.type === 'ready') {
+      st.ready = true;
+      post({ type: 'init', card: cfg.card, state: cfg.state, rendering: true, mode: 'use', width: cfg.width });
+    } else if (d.type === 'colorScheme') {
+      applyScheme(d.scheme);
+    } else if (d.type === 'layout') {
+      if (typeof d.height === 'number' && isFinite(d.height)) st.height = d.height;
+    } else if (d.type === 'positions') {
+      var w = waiting[d.req];
+      if (w) {
+        delete waiting[d.req];
+        w(d.positions);
+      }
+    }
+  });
+  window.__wb = {
+    state: function () { return { ready: st.ready, loaded: st.loaded, scheme: st.scheme, height: st.height }; },
+    reveal: function () {
+      if (st.scheme === null) applyScheme('normal');
+      else if (frame) frame.classList.add('revealed');
+    },
+    locate: function (anchors) {
+      return new Promise(function (resolve) {
+        var r = ++req;
+        waiting[r] = resolve;
+        post({ type: 'locate', req: r, anchors: anchors });
+        setTimeout(function () {
+          if (waiting[r]) {
+            delete waiting[r];
+            resolve(null);
+          }
+        }, 3000);
+      });
+    },
+    setHeight: function (h) { frame.style.height = h + 'px'; },
+    // The marks, from plain data, pictures under stickies under pins; then the page is padded to whole tiles.
+    draw: function (marks, padTo) {
+      var layer = document.getElementById('marks');
+      var order = { picture: 0, sticky: 1, thread: 2 };
+      marks.slice().sort(function (a, b) { return order[a.kind] - order[b.kind]; }).forEach(function (m) {
+        var el = document.createElement(m.kind === 'picture' ? 'img' : 'div');
+        el.className = 'm ' + (m.kind === 'thread' ? 'pin' : m.kind) + (m.resolved ? ' resolved' : '') + (m.detached ? ' detached' : '');
+        el.style.left = m.x + 'px';
+        el.style.top = m.y + 'px';
+        el.style.width = m.w + 'px';
+        el.style.height = m.h + 'px';
+        if (m.kind === 'sticky') {
+          el.style.background = m.color || '#ffd866';
+          el.textContent = m.text || '';
+        } else if (m.kind === 'picture') el.src = m.src || '';
+        else el.textContent = String(m.n || '');
+        layer.appendChild(el);
+      });
+      var stage = document.getElementById('stage');
+      document.getElementById('pad').style.height = Math.max(0, padTo - stage.getBoundingClientRect().height) + 'px';
+    },
+    images: function () {
+      return Promise.all(Array.prototype.map.call(document.querySelectorAll('#marks img'), function (i) { return i.decode().catch(function () {}); }));
+    },
+    // Scrolls to a tile and waits two frames, so what's in it is painted.
+    scrollTo: function (y) {
+      window.scrollTo(0, y);
+      return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(function () { r(true); }); }); });
+    },
+    shrink: function (b64, w, h) {
+      var img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      return img.decode().then(function () {
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, w, h);
+        return c.toDataURL('image/png').slice('data:image/png;base64,'.length);
+      });
+    }
+  };
+})();</script>
+</body></html>

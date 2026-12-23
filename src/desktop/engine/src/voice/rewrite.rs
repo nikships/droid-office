@@ -7,7 +7,7 @@ const ROUTER: &str = r#"https://openrouter.ai/api/v1/chat/completions"#;
 fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
-fn caption(s: &str) -> String {
+pub(super) fn caption(s: &str) -> String {
     static TAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[[^\]\n]*\]|<[^>\n]+>").unwrap());
     clean(&TAGS.replace_all(s, ""))
 }

@@ -2,18 +2,17 @@
 //! assets here. The private socket carries stateful HTTP requests and
 //! framed office events. Only the Rust host handles WebSocket frames.
 //! Its existing device, origin, guest and Tailscale policies stay authoritative.
-use super::stream;
 use futures_util::TryStreamExt;
 use http_body_util::{BodyExt, Full, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::{Bytes, Frame, Incoming},
-    client::conn::http1 as client,
     header::{self, HeaderValue},
     server::conn::http1 as server,
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
+use office_engine::ingress::forward;
 use percent_encoding::percent_decode_str;
 use std::{
     convert::Infallible,
@@ -27,10 +26,7 @@ use std::{
     time::Duration,
 };
 use tempfile::TempDir;
-use tokio::{
-    net::UnixStream,
-    sync::{Semaphore, oneshot},
-};
+use tokio::sync::{Semaphore, oneshot};
 use tokio_util::io::ReaderStream;
 
 pub(super) type Failure = Box<dyn Error + Send + Sync>;
@@ -169,7 +165,7 @@ async fn dispatch(
             .await
             .unwrap_or_else(|_| empty(StatusCode::NOT_FOUND)));
     }
-    Ok(forward(req, &routes.engine)
+    Ok(forward(req, &routes.engine, false)
         .await
         .unwrap_or_else(|_| empty(StatusCode::BAD_GATEWAY)))
 }
@@ -274,51 +270,6 @@ async fn serve(
         *response.body_mut() = StreamBody::new(stream).boxed_unsync();
     }
     Ok(response)
-}
-
-async fn forward(mut req: Request<Incoming>, path: &Path) -> Result<Response<Body>, Failure> {
-    let socket = UnixStream::connect(path).await?;
-    let (mut sender, conn) = client::handshake(TokioIo::new(socket)).await?;
-    tokio::spawn(async move {
-        let _ = conn.with_upgrades().await;
-    });
-    let upgrade = if req.headers().contains_key(header::UPGRADE) {
-        let Some(handshake) = stream::handshake(&req) else {
-            return Ok(empty(StatusCode::BAD_REQUEST));
-        };
-        let voice = req.uri().path() == "/ws/voice";
-        Some((hyper::upgrade::on(&mut req), handshake, voice))
-    } else {
-        None
-    };
-    // Each upgrade has its own authenticated ingress. The engine cannot use
-    // client headers to opt into this channel on a standalone server.
-    let mut response = sender.send_request(req).await?;
-    if response.status() == StatusCode::SWITCHING_PROTOCOLS {
-        let Some((client_upgrade, handshake, voice)) = upgrade else {
-            return Ok(empty(StatusCode::BAD_GATEWAY));
-        };
-        if response
-            .headers()
-            .get(header::UPGRADE)
-            .and_then(|v| v.to_str().ok())
-            != Some(stream::CHANNEL)
-        {
-            return Ok(empty(StatusCode::BAD_GATEWAY));
-        }
-        let engine_upgrade = hyper::upgrade::on(&mut response);
-        tokio::spawn(async move {
-            if let Ok((client, engine)) = tokio::try_join!(client_upgrade, engine_upgrade) {
-                let _ = stream::pump(client, engine, voice).await;
-            }
-        });
-        return Ok(handshake.map(|()| {
-            Full::new(Bytes::new())
-                .map_err(|never| match never {})
-                .boxed_unsync()
-        }));
-    }
-    Ok(response.map(|b| b.map_err(Failure::from).boxed_unsync()))
 }
 
 #[cfg(test)]

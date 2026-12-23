@@ -1,13 +1,9 @@
-import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { Engine, native } from './rust-engine.js';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser, BrowserContext, BrowserContextOptions } from 'playwright-core';
-const SHELL = 'chromium-headless-shell';
-const INSTALL_ARGS = ['install', '--only-shell', 'chromium'];
-const INSTALL_TIMEOUT_MS = 15 * 60_000;
-const OUTPUT_TAIL = 4000;
+const browserEngine = new Engine('whiteboard');
 export type BrowsersPathEnv = { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; home?: string };
 export function browsersPath({ platform = process.platform, env = process.env, home = os.homedir() }: BrowsersPathEnv = {}): string {
   const override = env.DROID_OFFICE_BROWSERS_PATH?.trim();
@@ -25,22 +21,9 @@ const packageDir = () => path.dirname(require.resolve('playwright-core/package.j
 const playwrightCli = () => path.join(packageDir(), 'cli.js');
 export type Pinned = { revision: string; version: string };
 export function pinnedBrowser(): Pinned {
-  const list = JSON.parse(readFileSync(path.join(packageDir(), 'browsers.json'), 'utf8')) as { browsers: { name: string; revision: string; browserVersion?: string }[] };
-  const entry = list.browsers.find((b) => b.name === SHELL);
-  if (!entry) throw new Error(`playwright-core lists no ${SHELL} to install`);
-  return { revision: entry.revision, version: entry.browserVersion ?? '' };
+  return browserEngine.call('install.pinned', { package: packageDir() });
 }
-export const revisionDir = (folder: string, revision: string): string => path.join(folder, `${SHELL.replace(/-/g, '_')}-${revision}`);
-function findExecutable(dir: string): string | null {
-  const name = process.platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
-  try {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const file = path.join(dir, entry.name, name);
-      if (entry.isDirectory() && existsSync(file)) return file;
-    }
-  } catch {}
-  return null;
-}
+export const revisionDir = (folder: string, revision: string): string => browserEngine.call('install.revision', { folder, revision });
 export type BrowserErrorKind = 'not-installed' | 'download-failed' | 'missing-libraries' | 'sandbox-blocked' | 'sandbox-root' | 'other';
 export type BrowserFailure = { kind: BrowserErrorKind; summary: string; fix: string; detail: string; at: number };
 export class BrowserError extends Error {
@@ -53,35 +36,14 @@ export class BrowserError extends Error {
     void ((this.name = 'BrowserError'), (this.kind = f.kind), (this.summary = f.summary), (this.fix = f.fix), (this.detail = f.detail));
   }
 }
-export const installCommand = (): string => 'droid-office browser install';
+export const installCommand = (): string => browserEngine.call('install.command');
 export const installDepsCommand = (node = process.execPath, cli = playwrightCli()): string => `sudo "${node}" "${cli}" install-deps chromium`;
-const apparmorCommand = (): string => ['droid-office browser apparmor-profile | sudo tee /etc/apparmor.d/droid-office-chromium', 'sudo apparmor_parser -r /etc/apparmor.d/droid-office-chromium'].join('\n');
 export type Classify = { platform?: NodeJS.Platform; depsCommand?: string };
 export function classifyLaunchError(message: string, { platform = process.platform, depsCommand }: Classify = {}): Omit<BrowserFailure, 'at'> {
-  const detail = message.trim();
-  if (/Executable doesn't exist/i.test(detail))
-    return { kind: 'not-installed', summary: "Chromium isn't downloaded yet, so cards can't be rendered.", fix: `Download it (about 100 MB, no admin rights needed) with:\n  ${installCommand()}`, detail };
-  if (/No usable sandbox|setuid sandbox|SUID sandbox|Failed to move to new namespace|user namespace|apparmor/i.test(detail) && platform === 'linux')
-    return {
-      kind: 'sandbox-blocked',
-      summary: "Chromium's sandbox is blocked: this Linux restricts unprivileged user namespaces (Ubuntu 23.10 and later do, through AppArmor). The office never turns the sandbox off.",
-      fix: `With admin rights, install an AppArmor profile for the browser (deploy/provision.sh does this on an AWS box):\n  ${apparmorCommand().split('\n').join('\n  ')}`,
-      detail,
-    };
-  if (/Running as root without --no-sandbox/i.test(detail)) return { kind: 'sandbox-root', summary: "Chromium's sandbox doesn't run as root, and the office never turns the sandbox off.", fix: 'Run the office as a regular user.', detail };
-  if (/error while loading shared libraries|cannot open shared object file|Host system is missing dependencies|install-deps/i.test(detail))
-    return { kind: 'missing-libraries', summary: 'Chromium needs system libraries this machine does not have.', fix: `With admin rights, install them with:\n  ${depsCommand ?? installDepsCommand()}`, detail };
-  return { kind: 'other', summary: 'Chromium did not start.', fix: '', detail };
+  return browserEngine.call('install.launchError', { detail: message, platform, depsCommand: depsCommand ?? installDepsCommand() });
 }
 export function classifyInstallError(output: string): Omit<BrowserFailure, 'at'> {
-  const detail = output.trim() || 'the download command failed without saying why';
-  const network = /ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|Download fail|socket hang up|timed out|proxy|certificate/i.test(detail);
-  return {
-    kind: 'download-failed',
-    summary: network ? "Chromium couldn't be downloaded: the download server wasn't reachable." : "Chromium couldn't be downloaded.",
-    fix: `Check your network (a proxy goes in HTTPS_PROXY), then try again with:\n  ${installCommand()}`,
-    detail,
-  };
+  return browserEngine.call('install.installError', { detail: output });
 }
 export type BrowserStatus = { installed: boolean; revision: string; version: string; path: string; executable: string | null; installing: boolean; lastError: BrowserFailure | null };
 let lastError: BrowserFailure | null = null;
@@ -94,49 +56,23 @@ export function browserStatus(): BrowserStatus {
   } catch (err) {
     lastError ??= { kind: 'other', summary: "Chromium's version couldn't be read.", fix: '', detail: (err as Error).message, at: Date.now() };
   }
-  const dir = pinned.revision ? revisionDir(folder, pinned.revision) : '';
-  const installed = dir !== '' && existsSync(path.join(dir, 'INSTALLATION_COMPLETE'));
-  return { installed, ...pinned, path: folder, executable: installed ? findExecutable(dir) : null, installing: installing !== null, lastError };
+  const location = browserEngine.call<Pick<BrowserStatus, 'installed' | 'executable'>>('install.locate', { folder, revision: pinned.revision });
+  return { ...location, ...pinned, path: folder, installing: installing !== null, lastError };
 }
 export type InstallProgress = { phase: 'starting' | 'downloading' | 'done'; percent?: number; message: string };
 export type EnsureOptions = { onProgress?: (p: InstallProgress) => void; install?: (folder: string, emit: (p: InstallProgress) => void) => Promise<void> };
 let installing: { done: Promise<BrowserStatus>; listeners: Set<(p: InstallProgress) => void>; last: InstallProgress } | null = null;
-const PERCENT = /(\d{1,3})% of ([\d.]+ [KMG]iB)/;
-const DOWNLOADING = /Downloading (.+?)(?: from |$)/;
 export function parseProgress(line: string, what = 'Chromium'): InstallProgress | null {
-  const bar = PERCENT.exec(line);
-  if (bar) return { phase: 'downloading', percent: Math.min(100, Number(bar[1])), message: `Downloading ${what}: ${bar[1]}% of ${bar[2]}` };
-  const start = DOWNLOADING.exec(line.replace(/\u001b\[[0-9;]*m/g, ''));
-  return start ? { phase: 'downloading', message: `Downloading ${downloadName(start[1])}` } : null;
+  return browserEngine.call('install.progress', { line, what });
 }
-function downloadName(line: string): string {
-  return /chrom/i.test(line) ? 'Chromium' : (line.split(' ')[0] ?? 'Chromium');
-}
+type Installer = { installChromium(payload: string, notify: (err: Error | null, result: string) => void): unknown };
 const runInstall = (folder: string, emit: (p: InstallProgress) => void): Promise<void> =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [playwrightCli(), ...INSTALL_ARGS], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: folder }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    let tail = '';
-    let pending = '';
-    let what = 'Chromium';
-    const take = (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      tail = (tail + text).slice(-OUTPUT_TAIL);
-      const lines = (pending + text).split(/[\r\n]+/);
-      pending = lines.pop() ?? '';
-      for (const line of lines) {
-        const p = parseProgress(line, what);
-        if (!p) continue;
-        if (p.percent === undefined) what = p.message.slice('Downloading '.length);
-        emit(p);
-      }
-    };
-    void (child.stdout.on('data', take), child.stderr.on('data', take));
-    const timer = setTimeout(() => void ((tail += '\nthe download took more than 15 minutes and was stopped'), child.kill('SIGKILL')), INSTALL_TIMEOUT_MS);
-    child.once('error', (err) => void (clearTimeout(timer), reject(new Error(err.message))));
-    child.once('close', (code, signal) => {
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new Error(tail.trim() || `exit ${code ?? signal}`));
+    native<Installer>().installChromium(JSON.stringify({ node: process.execPath, cli: playwrightCli(), folder }), (err, json) => {
+      if (err) return reject(err);
+      const event = JSON.parse(json) as InstallProgress | null;
+      if (event) emit(event);
+      else resolve();
     });
   });
 export function ensureBrowser({ onProgress, install = runInstall }: EnsureOptions = {}): Promise<BrowserStatus> {
@@ -217,18 +153,7 @@ export async function closeBrowser(): Promise<void> {
 export type IsolatedContextOptions = Omit<BrowserContextOptions, 'permissions' | 'serviceWorkers' | 'acceptDownloads' | 'storageState' | 'recordVideo' | 'recordHar'>;
 export const newIsolatedContext = (b: Browser, options: IsolatedContextOptions = {}): Promise<BrowserContext> => b.newContext({ ...options, permissions: [], serviceWorkers: 'block', acceptDownloads: false });
 export function apparmorProfile(folder = browsersPath()): string {
-  const escaped = folder.replace(/[\\"*?[\]{}^,]/g, '\\$&').replace(/\/+$/, '');
-  const profile = (name: string, glob: string) => `profile ${name} "${escaped}/${glob}" flags=(unconfined) {\n  userns,\n\n  include if exists <local/${name}>\n}`;
-  return [
-    '# Droid Office: lets the Chromium the Whiteboard renders with use unprivileged user namespaces, which its sandbox needs.',
-    'abi <abi/4.0>,',
-    'include <tunables/global>',
-    '',
-    profile('droid-office-chromium-shell', 'chromium_headless_shell-*/*/chrome-headless-shell'),
-    '',
-    profile('droid-office-chromium', 'chromium-*/*/chrome'),
-    '',
-  ].join('\n');
+  return browserEngine.call('install.profile', { folder });
 }
 const BROWSER_HELP = `Usage: droid-office browser <command>
 

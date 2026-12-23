@@ -2,7 +2,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-mod format;
+pub(crate) mod format;
 mod proxy;
 mod store;
 

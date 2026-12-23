@@ -1,15 +1,18 @@
 //! Stateful Factory JSONL projection. One reader owns one bounded window.
-//! Source offsets remain in the transport for image reads and file watches.
+//! Native cursors retain offsets and verified file identity between reads.
 pub mod history;
+mod pictures;
 mod privacy;
+pub mod reader;
 mod records;
+mod workspace;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use privacy::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
 };
 
 type Reply = Result<Value, String>;
@@ -169,42 +172,50 @@ impl Thread {
         }
         timed(json!({"id":id,"role":msg["role"],"text":body}), at)
     }
+    fn oversized(&mut self) {
+        self.add(json!({"id":format!("oversized:{}",self.seq),"role":"system","kind":"notice","text":"A conversation record was too large to display."}),None);
+    }
+    fn snapshot(&self) -> Value {
+        json!({"entries":self.entries,"dropped":self.dropped,"bytes":self.bytes,"tools":{"size":self.tools.len()},"text":self.label.as_deref().unwrap_or_default()})
+    }
+    pub fn call_bytes(
+        &mut self,
+        action: &str,
+        p: Value,
+        data: &[u8],
+    ) -> Result<(Value, Vec<u8>), String> {
+        let result = match action {
+            "workspaceImage" => return crate::building::workspace::image(&p),
+            "image" => reader::Source::new(&p).and_then(|s| s.image(text(&p, "id"))),
+            "imageAt" => pictures::image(&p["row"], &p["address"]),
+            "picture" => Some((
+                json!(crate::images::format::picture(data).map(|v| v.0)),
+                vec![],
+            )),
+            "size" => Some((
+                pictures::size(text(&p, "type"), data).unwrap_or_default(),
+                vec![],
+            )),
+            _ => return Err("unknown thread operation".into()),
+        };
+        Ok(result.unwrap_or_default())
+    }
     pub fn call(&mut self, action: &str, p: Value) -> Reply {
         Ok(match action {
-            "line" => {
-                if let Ok(row) = serde_json::from_str::<Value>(text(&p, "line")) {
-                    self.record(&row, &p["images"]);
-                }
-                if self.prompts.is_empty() {
-                    Value::Null
-                } else {
-                    Value::Array(std::mem::take(&mut self.prompts))
-                }
+            "settings" => reader::settings(&p),
+            "live" => reader::live(&p).unwrap_or_default(),
+            "address" => pictures::address(text(&p, "id")).unwrap_or_default(),
+            "reference" => pictures::reference(&p["value"], text(&p, "at")).unwrap_or_default(),
+            "prompts" => {
+                pictures::prompts(text(&p, "text"), std::path::Path::new(text(&p, "drops")))
+                    .unwrap_or_default()
             }
-            "oversized" => {
-                self.add(json!({"id":format!("oversized:{}",self.seq),"role":"system","kind":"notice","text":"A conversation record was too large to display."}),None);
-                Value::Null
-            }
-            "pictures" => {
-                if let Some(i) = p["seq"].as_u64().and_then(|seq| self.index(seq)) {
-                    self.edit(i, |entry| {
-                        entry["images"] = p["images"].clone();
-                        entry["text"] = p["text"].clone();
-                    });
-                    self.trim();
-                }
-                Value::Null
-            }
-            "snapshot" => {
-                json!({"entries":self.entries,"dropped":self.dropped,"bytes":self.bytes,"tools":{"size":self.tools.len()},"text":self.label.as_deref().unwrap_or_default()})
-            }
-            "page" => self.page(p.as_u64().unwrap_or(u64::MAX)),
-            "child" => {
-                if let Some(i) = p["seq"].as_u64().and_then(|seq| self.index(seq)) {
-                    self.edit(i, |e| e["child"] = p["child"].clone());
-                }
-                json!(self.bytes)
-            }
+            "paths" | "pathsSync" => reader::Source::new(&p)
+                .map(|s| s.paths(&p, action == "paths"))
+                .unwrap_or_default(),
+            "child" => reader::Source::new(&p)
+                .and_then(|s| s.child(&p))
+                .unwrap_or_default(),
             "head" => {
                 let mut head = json!({});
                 if p["type"] == "session_start" {
@@ -220,9 +231,6 @@ impl Thread {
                 }
                 head
             }
-            "narration" => serde_json::from_str::<Value>(p.as_str().unwrap_or_default())
-                .map(|row| self.narration(&row))
-                .unwrap_or_default(),
             "rewind" => rewind(&p).unwrap_or_default(),
             _ => return Err("unknown thread operation".into()),
         })
@@ -235,14 +243,32 @@ fn rewind(p: &Value) -> Option<Value> {
         return None;
     }
     let (id, suffix) = entry.rsplit_once(':')?;
-    let file = std::fs::File::open(p["file"].as_str()?).ok()?;
+    let file = reader::Source::new(p)?.handle()?;
     let mut found = None;
-    for line in BufReader::new(file).lines() {
-        let line = line.ok()?;
+    let mut file = BufReader::new(file);
+    let mut raw = vec![];
+    loop {
+        raw.clear();
+        if file
+            .by_ref()
+            .take(reader::LINE as u64 + 1)
+            .read_until(b'\n', &mut raw)
+            .ok()?
+            == 0
+        {
+            break;
+        }
+        if raw.last() != Some(&b'\n') {
+            file.skip_until(b'\n').ok()?;
+            continue;
+        }
+        let Ok(line) = std::str::from_utf8(&raw) else {
+            continue;
+        };
         if !line.contains(id) {
             continue;
         }
-        let Ok(row) = serde_json::from_str::<Value>(&line) else {
+        let Ok(row) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         if row["type"] != "message" || clean(text(&row, "id"), 160, false) != id {

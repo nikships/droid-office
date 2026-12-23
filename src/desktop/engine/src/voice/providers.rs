@@ -7,7 +7,7 @@ use std::io::{self, Read};
 fn directory(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
-fn read(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+pub(super) fn read(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid provider file.");
     let info = path.symlink_metadata()?;
     if !info.is_file() || info.len() > max {
@@ -127,7 +127,7 @@ fn provider(root: &Path, name: &str, public: bool) -> Option<Value> {
     }
     Some(result)
 }
-fn bundled(p: &Value, assets: &Path) -> bool {
+pub(super) fn bundled(p: &Value, assets: &Path) -> bool {
     let item = &p["provider"];
     if item["id"] != "fish" || item["runtime"] != "node" {
         return false;
@@ -160,7 +160,7 @@ fn words(file: &str) -> Option<Value> {
     }
     Some(Value::Array(result))
 }
-fn audio(p: &Value) -> Reply {
+pub(super) fn audio(p: &Value) -> Reply {
     let file = text(p, "file");
     let data = read(Path::new(file), 16 * 1024 * 1024).map_err(|_| "Invalid provider file.")?;
     if data.is_empty() {

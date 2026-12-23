@@ -18,14 +18,20 @@ macro_rules! pattern {
 }
 mod apps;
 mod assets;
+mod http;
+pub mod install;
 mod markup;
 mod media;
+mod preview;
 pub mod process;
+mod render;
 mod toolchain;
 
 #[derive(Default)]
 pub struct Whiteboard {
     job: apps::Job,
+    previews: preview::Previews,
+    http: http::Cards,
     blobs: std::collections::HashMap<String, Vec<u8>>,
 }
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -57,10 +63,25 @@ fn unique() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 impl Whiteboard {
-    pub fn new(_: Value) -> Result<Self, String> {
-        Ok(Self::default())
+    pub fn new(init: Value) -> Result<Self, String> {
+        Ok(Self {
+            http: http::Cards::new(&init),
+            ..Self::default()
+        })
     }
     pub fn call(&mut self, action: &str, p: Value) -> Result<Value, String> {
+        if let Some(name) = action.strip_prefix("install.") {
+            return install::call(name, &p);
+        }
+        if let Some(name) = action.strip_prefix("render.") {
+            return render::call(name, &p);
+        }
+        if let Some(name) = action.strip_prefix("http.") {
+            return self.http.call(name, &p);
+        }
+        if let Some(name) = action.strip_prefix("preview.") {
+            return self.previews.call(name, &p);
+        }
         if let Some(name) = action.strip_prefix("job.") {
             return self.job.call(name, &p);
         }
@@ -82,6 +103,7 @@ impl Whiteboard {
         data: &[u8],
     ) -> Result<(Value, Vec<u8>), String> {
         match action {
+            "inject" => Ok((Value::Null, self.http.inject(data, &p))),
             "picture" | "image" | "video" | "dimensions" | "svgSize" => {
                 Ok((media::inspect(action, &p, data), vec![]))
             }

@@ -1,13 +1,10 @@
-import { Engine } from './rust-engine.js';
+import { Engine, native } from './rust-engine.js';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import type { SessionSocket } from './server-runtime/desktop-stream.js';
 import { WebSocket } from 'ws';
 import type { MissionControlState } from '../shared/mission-control.js';
-import { parseVoiceClientMessage, type VoiceAudioFormat, type VoiceClientMessage, type VoiceHistoryMessage, type VoicePlaybackProgress, type VoiceSentenceKey, type VoiceServerMessage } from '../shared/voice-wire.js';
-import { caption } from './voice-rewrite.js';
+import { parseVoiceClientMessage, type VoiceAudioFormat, type VoiceClientMessage, type VoicePlaybackProgress, type VoiceSentenceKey, type VoiceServerMessage } from '../shared/voice-wire.js';
+
 import type { SynthesizedVoice } from './voice-providers.js';
 import type { NarrationMessage } from './voice-transcript.js';
 
@@ -28,12 +25,13 @@ export type VoiceOffice = {
   now?(): number;
 };
 export type VoicePeer = { send(message: VoiceServerMessage): void; close(): void };
-type Sentence = { spoken: string; text: string; audio?: Omit<Audio, 'audio'> & { file: string } };
-type Narration = { messageId: string; sentences: Sentence[] };
+type Plan = { messageId: string; lines: { index: number; spoken?: string }[] };
+type Frame = { sent: VoiceSentenceKey & { words?: string[] }; frames: VoiceServerMessage[] };
+type Bindings = { VoiceMedia: new () => { call(action: string, payload: string): string; frame(payload: string, bytes?: Buffer): Promise<string> } };
 type NarrationJob = NarrationMessage & { nextSentence?: number };
 type Generation = { id: string; cancel: AbortController };
 const generation = (): Generation => ({ id: randomUUID(), cancel: new AbortController() });
-const AUDIO_CHUNK_BYTES = 24 * 1024;
+
 const MAX_SOCKET_BUFFER = 16 * 1024 * 1024;
 const PING_MS = 15_000;
 const PROMPT_RETRY_MS = 200;
@@ -41,14 +39,19 @@ const PROMPT_RETRY_MS = 200;
 export class VoiceSession {
   private watcher?: Watcher;
   private config?: CallConfig;
-  private started = false;
-  private starting = false;
-  private ended = false;
   private readonly playback = new Engine('voice');
   private promptRetry?: NodeJS.Timeout;
   private current = generation();
-  private cacheDir?: Promise<string>;
-  private readonly history = new Map<string, Narration>();
+  private readonly history = new (native<Bindings>().VoiceMedia)();
+  private media<T = void>(op: string, payload: unknown = null): T {
+    return JSON.parse(this.history.call(op, JSON.stringify(payload))) as T;
+  }
+  private get ended() {
+    return this.playback.call<boolean>('call.ended');
+  }
+  private get started() {
+    return this.playback.call<boolean>('call.live');
+  }
   constructor(
     private readonly office: VoiceOffice,
     private readonly peer: VoicePeer,
@@ -56,27 +59,25 @@ export class VoiceSession {
     private readonly caller: Caller,
   ) {
     this.playback.call('call.reset', { generationId: this.current.id });
+    this.media('reset', { generationId: this.current.id });
   }
 
   command(raw: string) {
     if (this.ended) return;
     const message = parseVoiceClientMessage(raw);
-    if (!message) return;
+    if (!message || !this.playback.call('call.admit', message)) return;
     if (message.t === 'end') return this.stop();
     if (message.t === 'start') return void this.start();
-    if (!this.started) return;
     switch (message.t) {
       case 'history':
-        return this.sendHistory();
+        return this.peer.send(this.media<VoiceServerMessage>('history'));
       case 'type':
         return this.submit(message.text);
       case 'playback-progress':
         return this.progress(message);
       case 'stop-speaking':
-        if (message.generationId === this.current.id) {
-          this.resetPlayback(true, this.playback.call<string | null>('call.skip') ?? undefined);
-          this.next();
-        }
+        this.resetPlayback(true, this.playback.call<string | null>('call.skip') ?? undefined);
+        this.next();
         return;
       case 'interrupt':
         return this.interrupt(message);
@@ -86,8 +87,6 @@ export class VoiceSession {
   }
 
   private async start() {
-    if (this.started || this.starting) return;
-    this.starting = true;
     const startedAt = this.now();
     const state = this.office.mission().orchestrator;
     if (!state.settings.on) return this.stop('The Orchestrator is off. Turn it on in Settings \u2192 Orchestrator.', true);
@@ -101,7 +100,7 @@ export class VoiceSession {
       if (this.ended) return;
       if ('error' in config) return this.stop(config.error, true);
       this.config = config;
-      this.started = true;
+      if (!this.playback.call('call.ready')) return;
       this.peer.send({ t: 'started', startedAt, generationId: this.current.id });
       this.missionChanged();
       this.next();
@@ -176,7 +175,7 @@ export class VoiceSession {
 
   private note(replace: boolean) {
     const id = this.playback.call<string | null>('call.last');
-    const sentences = id ? this.history.get(id)?.sentences.map((s) => s.text) : undefined;
+    const sentences = id ? this.media<string[] | null>('text', { id }) : undefined;
     this.playback.call('call.note', { now: this.now(), sentences, replace });
   }
   private progress(progress: VoicePlaybackProgress) {
@@ -185,6 +184,7 @@ export class VoiceSession {
   private resetPlayback(keepQueue = false, skip?: string, kept?: ReadonlySet<string>) {
     this.current.cancel.abort();
     this.current = generation();
+    this.media('reset', { generationId: this.current.id });
     this.playback.call('call.reset', { keepQueue, skip, kept: kept ? [...kept] : undefined, generationId: this.current.id });
     this.peer.send({ t: 'playback-reset', generationId: this.current.id });
   }
@@ -216,77 +216,53 @@ export class VoiceSession {
   }
   private async narrate(message: NarrationJob, gen: Generation, config: CallConfig) {
     const signal = gen.cancel.signal;
-    let item = this.history.get(message.id);
-    if (!item) {
-      const result = await config.rewrite(message, signal);
+    const input = { id: message.id, nextSentence: message.nextSentence };
+    let plan = this.media<Plan | null>('prepare', input);
+    if (!plan) {
+      const lines = await config.rewrite(message, signal);
       signal.throwIfAborted();
-      const sentences = result.map((spoken) => ({ spoken, text: caption(spoken) })).filter((s) => s.text);
-      if (!sentences.length) return;
-      item = { messageId: message.id, sentences };
+      plan = this.media<Plan | null>('prepare', { ...input, lines });
     }
+    if (!plan) return;
     let announced = false;
-    for (let index = message.nextSentence ?? 0; index < item.sentences.length; index++) {
-      const sentence = item.sentences[index];
-      const cached = !!sentence.audio;
-      let audio: Buffer;
+    for (const line of plan.lines) {
       try {
-        if (sentence.audio) audio = await readFile(sentence.audio.file, { signal });
-        else {
-          const { audio: bytes, ...info } = await config.synth(sentence.spoken, signal);
-          signal.throwIfAborted();
-          const dir = await (this.cacheDir ??= mkdtemp(path.join(tmpdir(), 'office-voice-history-')).catch((error: unknown) => {
-            this.cacheDir = undefined;
-            throw error;
-          }));
-          const file = path.join(dir, randomUUID());
-          await writeFile(file, bytes, { mode: 0o600, signal });
-          signal.throwIfAborted();
-          sentence.audio = { ...info, file };
-          audio = bytes;
+        const audio = line.spoken === undefined ? undefined : await config.synth(line.spoken, signal);
+        signal.throwIfAborted();
+        const frame = await this.frame(gen, plan.messageId, line.index, audio);
+        signal.throwIfAborted();
+        if (!announced) {
+          announced = true;
+          this.peer.send({ t: 'message', generationId: gen.id, messageId: plan.messageId, replay: false });
         }
+        this.deliver(frame);
       } catch {
         if (signal.aborted) return;
         this.error('The voice provider could not synthesize a sentence.');
-        continue;
       }
-      signal.throwIfAborted();
-      if (!announced) {
-        announced = true;
-        this.history.set(message.id, item);
-        this.peer.send({ t: 'message', generationId: gen.id, messageId: message.id, replay: false });
-      }
-      this.deliver(gen, item, index, audio);
-      if (!cached) this.sendHistory(item);
     }
   }
-
-  private deliver(gen: Generation, item: Narration, sentenceIndex: number, bytes: Buffer) {
-    const sentence = item.sentences[sentenceIndex];
-    const audio = sentence.audio;
-    if (!audio) return;
-    const key: VoiceSentenceKey = { generationId: gen.id, messageId: item.messageId, sentenceIndex };
-    this.peer.send({ t: 'sentence', ...key, text: sentence.text, words: audio.words });
-    for (let start = 0; start < bytes.length; start += AUDIO_CHUNK_BYTES) {
-      const end = Math.min(start + AUDIO_CHUNK_BYTES, bytes.length);
-      this.peer.send({ t: 'audio', ...key, format: audio.format, sampleRate: audio.sampleRate, chunkIndex: start / AUDIO_CHUNK_BYTES, final: end === bytes.length, data: bytes.subarray(start, end).toString('base64') });
-    }
-    this.playback.call('call.sent', { ...key, words: audio.words?.map((w) => w.text) });
+  private async frame(gen: Generation, messageId: string, sentenceIndex: number, audio?: Audio): Promise<Frame> {
+    const meta = audio ? { format: audio.format, sampleRate: audio.sampleRate, words: audio.words } : undefined;
+    return JSON.parse(await this.history.frame(JSON.stringify({ generationId: gen.id, messageId, sentenceIndex, meta }), audio?.audio)) as Frame;
+  }
+  private deliver(frame: Frame) {
+    for (const message of frame.frames) this.peer.send(message);
+    this.playback.call('call.sent', frame.sent);
   }
   private async replay(id?: string) {
-    const replayable = (item: Narration) => item.sentences.some((sentence) => sentence.audio);
-    const item = id ? this.history.get(id) : Array.from(this.history.values()).reverse().find(replayable);
-    if (!item || !replayable(item)) return this.error('No narration is available to replay.');
+    const item = this.media<Plan | null>('replay', { id });
+    if (!item) return this.error('No narration is available to replay.');
     this.resetPlayback(true, item.messageId);
     const gen = this.current;
     this.playback.call('call.replay', item.messageId);
     const signal = gen.cancel.signal;
     this.peer.send({ t: 'message', generationId: gen.id, messageId: item.messageId, replay: true });
     try {
-      for (const [i, sentence] of item.sentences.entries()) {
-        if (!sentence.audio) continue;
-        const bytes = await readFile(sentence.audio.file, { signal });
+      for (const line of item.lines) {
+        const frame = await this.frame(gen, item.messageId, line.index);
         signal.throwIfAborted();
-        this.deliver(gen, item, i, bytes);
+        this.deliver(frame);
       }
     } catch {
       if (!signal.aborted) this.error('Could not replay this message.');
@@ -295,27 +271,15 @@ export class VoiceSession {
     }
   }
 
-  private sendHistory(item?: Narration) {
-    const messages: VoiceHistoryMessage[] = (item ? [item] : [...this.history.values()]).flatMap(({ messageId, sentences }) => {
-      const cached = sentences.flatMap((sentence, sentenceIndex) => (sentence.audio ? [{ sentenceIndex, text: sentence.text }] : []));
-      return cached.length ? [{ messageId, sentences: cached }] : [];
-    });
-    this.peer.send({ t: 'history', messages, ...(item ? { append: true } : {}) });
-  }
-
   private error(text: string) {
     this.peer.send({ t: 'error', text });
   }
 
   stop(why = 'Call ended.', failed = false) {
-    if (this.ended) return;
-    this.ended = true;
+    if (!this.playback.call('call.stop')) return;
     this.current.cancel.abort();
     this.watcher?.close();
-    this.playback.call('call.stop');
-    this.history.clear();
-    void this.cacheDir?.then((dir) => rm(dir, { recursive: true, force: true })).catch(() => undefined);
-
+    this.media('stop');
     clearTimeout(this.promptRetry);
     this.peer.send({ t: 'ended', text: why, failed });
     this.peer.close();

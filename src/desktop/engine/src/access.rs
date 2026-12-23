@@ -2,6 +2,7 @@
 //! separately from untrusted headers, and never supplies an authorization result.
 mod audit;
 mod devices;
+mod gateway;
 mod guests;
 mod http;
 mod network;
@@ -17,6 +18,7 @@ use time::OffsetDateTime;
 
 pub enum Access {
     Policy,
+    Gateway(Box<gateway::Gateway>),
     Audit(audit::Log),
     Devices(devices::Registry),
     Guests(guests::Registry),
@@ -33,6 +35,10 @@ impl Access {
                 .ok_or("missing access storage directory")
         };
         match init["kind"].as_str() {
+            Some("gateway") => Ok(Self::Gateway(Box::new(gateway::Gateway::new(
+                directory()?,
+                &init,
+            )))),
             Some("devices") => Ok(Self::Devices(devices::Registry::open(directory()?))),
             Some("guests") => Ok(Self::Guests(guests::Registry::open(
                 directory()?,
@@ -45,6 +51,7 @@ impl Access {
     }
     pub fn call(&mut self, action: &str, p: Value) -> Reply {
         match self {
+            Self::Gateway(store) => store.call(action, &p),
             Self::Devices(store) => store.call(action, &p),
             Self::Guests(store) => store.call(action, &p),
             Self::Audit(store) => store.call(action, &p),
@@ -59,7 +66,7 @@ impl Access {
                     http::call(&action[6..], &p)
                 }
                 "guestToken" => Ok(json!(guests::guest_token(&p))),
-                "tailscaleStatus" | "serveStatus" | "plan" | "serveFailure" => {
+                "tailscaleCli" | "tailscaleStatus" | "serveStatus" | "plan" | "serveFailure" => {
                     tailscale::call(action, &p)
                 }
                 _ => {

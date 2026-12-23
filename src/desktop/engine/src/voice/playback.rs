@@ -23,8 +23,17 @@ impl Sent {
             .map(|(&i, _)| i)
     }
 }
+#[derive(Default, PartialEq)]
+enum Phase {
+    #[default]
+    Waiting,
+    Starting,
+    Live,
+    Ended,
+}
 #[derive(Default)]
 pub(super) struct Playback {
+    phase: Phase,
     generation: String,
     sent: Vec<Sent>,
     queue: VecDeque<Value>,
@@ -293,6 +302,31 @@ impl Playback {
     }
     pub(super) fn call(&mut self, action: &str, p: Value) -> Reply {
         match action {
+            "admit" => {
+                let t = text(&p, "t");
+                let allowed = match t {
+                    "start" if self.phase == Phase::Waiting => {
+                        self.phase = Phase::Starting;
+                        true
+                    }
+                    "end" => self.phase != Phase::Ended,
+                    "start" => false,
+                    "stop-speaking" | "interrupt" => {
+                        self.phase == Phase::Live && p["generationId"] == self.generation
+                    }
+                    _ => self.phase == Phase::Live,
+                };
+                return Ok(json!(allowed));
+            }
+            "ready" => {
+                if self.phase != Phase::Starting {
+                    return Ok(json!(false));
+                }
+                self.phase = Phase::Live;
+                return Ok(json!(true));
+            }
+            "live" => return Ok(json!(self.phase == Phase::Live)),
+            "ended" => return Ok(json!(self.phase == Phase::Ended)),
             "mission" => return Ok(self.mission(&p)),
             "submit" => return Ok(self.submit(p)),
             "flush" => return Ok(self.flush(&p)),
@@ -332,7 +366,16 @@ impl Playback {
                     self.replay = None;
                 }
             }
-            "stop" => *self = Self::default(),
+            "stop" => {
+                if self.phase == Phase::Ended {
+                    return Ok(json!(false));
+                }
+                *self = Self {
+                    phase: Phase::Ended,
+                    ..Default::default()
+                };
+                return Ok(json!(true));
+            }
             _ => return Err("unknown playback action".into()),
         }
         Ok(Value::Null)

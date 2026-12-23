@@ -1,7 +1,6 @@
 //! Files referenced in conversation threads and terminal output. Check both
 //! the requested name and canonical target before any read, including anchors.
 use super::*;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use std::{
     collections::{BTreeSet, VecDeque},
     io::Read,
@@ -219,7 +218,7 @@ fn preview(
     home: &Path,
     outside: bool,
     image: bool,
-) -> Result<Value, Value> {
+) -> Result<(Value, Vec<u8>), Value> {
     let path = path.trim();
     let kind = image_type(path);
     if image && kind.is_none() {
@@ -264,7 +263,7 @@ fn preview(
                 "Only PNG, JPEG, GIF and WebP pictures outside the workspace can be shown.",
             )
         })?;
-        return Ok(json!({"type":kind,"body":STANDARD.encode(buf)}));
+        return Ok((json!({"type":kind}), buf));
     }
     let buf = read_bounded(&real, MAX_TEXT, "File exceeds the 2 MB preview limit.")?;
     if buf[..buf.len().min(8192)].contains(&0) {
@@ -273,9 +272,21 @@ fn preview(
         );
     }
     let text = String::from_utf8_lossy(&buf);
-    Ok(
+    Ok((
         json!({"text":&text[..text.floor_char_boundary(PREVIEW)],"path":display,"totalLines":line_count(&buf),"truncated":buf.len()>PREVIEW}),
+        Vec::new(),
+    ))
+}
+
+pub(crate) fn image(p: &Value) -> Result<(Value, Vec<u8>), String> {
+    Ok(preview(
+        Path::new(text(p, "cwd")?),
+        text(p, "path")?,
+        Path::new(text(p, "home")?),
+        p["allowOutside"] == true,
+        true,
     )
+    .unwrap_or_else(|error| (error, vec![])))
 }
 
 fn anchors(cwd: &Path, p: &Value) -> Value {
@@ -496,7 +507,7 @@ fn rank(p: &Value) -> Value {
     result
 }
 
-pub(super) fn call(action: &str, p: &Value) -> Result<Value, String> {
+pub(crate) fn call(action: &str, p: &Value) -> Result<Value, String> {
     let cwd = || text(p, "cwd").map(Path::new);
     let path = || text(p, "path");
     Ok(match action {
@@ -515,13 +526,14 @@ pub(super) fn call(action: &str, p: &Value) -> Result<Value, String> {
         "ws.rank" => rank(p),
         "ws.anchors" => anchors(cwd()?, p),
         "ws.anchor" => json!(anchor(cwd()?, path()?)),
-        "ws.read" | "ws.image" => preview(
+        "ws.read" => preview(
             cwd()?,
             path()?,
             Path::new(text(p, "home")?),
             p["allowOutside"] == true,
-            action == "ws.image",
+            false,
         )
+        .map(|(meta, _)| meta)
         .unwrap_or_else(|e| e),
         _ => return Err("Unknown workspace action".into()),
     })

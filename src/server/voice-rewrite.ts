@@ -1,3 +1,4 @@
+import { voiceJob } from './voice-job.js';
 import { marked } from 'marked';
 import type { VoiceProfile } from '../shared/voice-settings.js';
 import type { NarrationMessage } from './voice-transcript.js';
@@ -21,10 +22,12 @@ export type VoiceRewrite = (message: NarrationMessage, profile: VoiceProfile, mo
 export type VoiceRewriteEndpoint = { url?: string; key?: string; model?: string; effort?: 'minimal' };
 type Request = { url: string; headers: Record<string, string>; body: string };
 
-export function voiceRewriter(endpoint: (model: string) => VoiceRewriteEndpoint, fetcher: typeof fetch = fetch): VoiceRewrite {
+export function voiceRewriter(endpoint: (model: string) => VoiceRewriteEndpoint, fetcher?: typeof fetch): VoiceRewrite {
   return async ({ text, request }, profile, model, cancelled) => {
     try {
-      const plan = engine.call<Request | null>('rewrite.request', { endpoint: endpoint(model), text, request, profile, model });
+      const input = { endpoint: endpoint(model), text, request, profile, model };
+      if (!fetcher) return (await voiceJob<string[] | null>('rewrite', input, cancelled)) ?? speechFallback(text);
+      const plan = engine.call<Request | null>('rewrite.request', input);
       if (!plan) return speechFallback(text);
       const response = await fetcher(plan.url, {
         method: 'POST',

@@ -19,5 +19,15 @@ tempfile = "3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 unicode-segmentation = "1"
 url = "2"
-ureq = { version = "3", default-features = false }
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch", "simd"] }
+
+[target.'cfg(unix)'.dependencies]
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "fs", "sync", "macros"] }
+tokio-util = { version = "0.7", features = ["io", "codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tungstenite = "0.28"
+tokio-tungstenite = { version = "0.28", default-features = false }

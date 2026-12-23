@@ -15,7 +15,6 @@ import { readDroidScreen } from '../droid-screen.js';
 import { readSideChat } from '../../shared/thread-live.js';
 import type { WorkerEvents } from './contracts.js';
 import { offlineBanner, BOOT_BLOCKED, BOOT_BLOCKED_MS } from './clock-and-banners.js';
-const KEYFRAME_MS = 8000;
 type TerminalDependencies = {
   readonly memoryChecks: () => MemoryChecks | undefined;
   readonly steer: (id: string, text: string) => string | undefined;
@@ -99,21 +98,19 @@ export function createTerminal(ctx: TerminalDependencies) {
   }
   function adopt(w: Worker, adopted: Adopted, saved: NonNullable<Worker['saved']>) {
     const { info } = w;
-    void ((w.interrupted = false), (w.launchPrompt = saved.launchPrompt), (w.outbox = saved.outbox ?? []), (info.cols = adopted.cols), (info.rows = adopted.rows));
+    const state = engine.call<{ worker: Partial<Worker>; info: Partial<WorkerInfo> }>('live.runtime.adopt', { status: info.status, saved });
+    Object.assign(w, { launchPrompt: undefined }, state.worker);
+    info.cols = adopted.cols;
+    info.rows = adopted.rows;
     const term = newTerm(w);
-    void (term.restore(adopted.snapshot), setTitle(w, adopted.title));
-    if (info.status === 'offline') {
-      void ((info.status = saved.status), (info.acked = saved.acked), (info.waitingSince = saved.waitingSince));
-      if (saved.status === 'needs_input' && saved.ask) info.ask = saved.ask;
-      if (saved.limitPause) {
-        info.limitPause = saved.limitPause;
-        if (saved.limitPauseHitAt !== undefined) w.limitPauseHitAt = saved.limitPauseHitAt;
-        if (saved.limitPauseRestoreEffort !== undefined) w.limitPauseRestoreEffort = saved.limitPauseRestoreEffort;
-      }
-    }
+    term.restore(adopted.snapshot);
+    setTitle(w, adopted.title);
+    if (info.status === 'offline') info.waitingSince = undefined;
+    Object.assign(info, state.info);
     void (follow(w, adopted.pty, term), ctx.emitUpdate(w));
   }
   function newTerm(w: Worker): ServerTerminal {
+    engine.call('live.runtime.reset', { id: w.info.id });
     const term = new ServerTerminal({
       cols: w.info.cols,
       rows: w.info.rows,
@@ -125,8 +122,8 @@ export function createTerminal(ctx: TerminalDependencies) {
     return w.term?.dispose(), (w.term = term), (w.snapshot = () => term.checkpoint()), w.termSeq++, (w.screenParse = undefined), (w.lastLines = []), (w.screenDirty = true), (w.needsKeyframe = false), (w.requestedSize = undefined), term;
   }
   function setTitle(w: Worker, title: string) {
-    const clean = title.replace(/^[^\p{L}\p{N}]+/u, '').trim();
-    if (clean && clean !== w.info.title && !/^droid$/i.test(clean)) void ((w.info.title = clean), ctx.emitUpdate(w));
+    const clean = engine.call<string | null>('live.runtime.title', { title, current: w.info.title });
+    if (clean) void ((w.info.title = clean), ctx.emitUpdate(w));
   }
   function follow(w: Worker, proc: Pty, term: ServerTerminal) {
     const { info } = w;
@@ -169,6 +166,7 @@ export function createTerminal(ctx: TerminalDependencies) {
       replies?.resize();
     });
     proc.onData((data) => {
+      if (w.pty !== proc || w.term !== term || ctx.workers.get(info.id) !== w) return;
       void (term.write(data), (w.outputAt = Date.now()), (w.screenDirty = true), (w.unsaved = true));
       replies?.write(data);
       const targets = subscriberIds(info.id);
@@ -221,12 +219,11 @@ export function createTerminal(ctx: TerminalDependencies) {
     ctx.emitUpdate(w);
   }
   function startFailed(w: Worker, message: string) {
-    const what = ctx.command(w.info);
-    const msg = `\r\n\x1b[31mFailed to start ${what}: ${message}\x1b[0m\r\n`;
+    const { message: msg, toast } = engine.call<{ message: string; toast: string }>('live.runtime.failed', { command: ctx.command(w.info), error: message });
     void ((w.info.status = 'exited'), (w.info.exitCode = -1), w.term?.write(msg));
     const targets = subscriberIds(w.info.id);
     if (targets.length) ctx.events.data(w.info.id, msg, targets);
-    void ((w.screenDirty = true), (w.unsaved = true), ctx.events.toast(`Could not start ${what}: ${message}`, 'error'), ctx.emitUpdate(w));
+    void ((w.screenDirty = true), (w.unsaved = true), ctx.events.toast(toast, 'error'), ctx.emitUpdate(w));
   }
   function subscriberIds(id: string): string[] {
     return engine.call('live.subscribers', { id });
@@ -236,17 +233,16 @@ export function createTerminal(ctx: TerminalDependencies) {
     if (!w) return undefined;
     const rows = w.term ? screenRows(w.term) : undefined;
     const droidQueue = rows ? readDroidQueue(rows) : undefined;
-    const queuedMessages = droidQueue?.length ? droidQueue.map((item) => `${item.text}${item.cut ? '…' : ''}${item.more > 0 ? ` (+${item.more} line${item.more === 1 ? '' : 's'})` : ''}`) : undefined;
-    return {
-      ...(w.todoSteps?.length ? { todoSteps: w.todoSteps.map((s) => ({ ...s })) } : {}),
-      ...(w.currentTool ? { currentTool: { ...w.currentTool } } : {}),
-      ...(w.completedTool ? { lastTool: { ...w.completedTool } } : {}),
-      ...(w.hookAt > 0 ? { lastHookAt: w.hookAt } : {}),
-      ...(w.outputAt > 0 ? { lastOutputAt: w.outputAt } : {}),
-      ...(queuedMessages ? { queuedMessages } : {}),
-      ...(w.outbox.length > 0 ? { queuedNotices: w.outbox.length } : {}),
-      ...(rows ? { screenRows: rows.slice(-20) } : {}),
-    };
+    return engine.call<WorkerRuntimeSnapshot>('live.runtime.snapshot', {
+      todoSteps: w.todoSteps,
+      currentTool: w.currentTool,
+      lastTool: w.completedTool,
+      lastHookAt: w.hookAt,
+      lastOutputAt: w.outputAt,
+      queue: droidQueue,
+      queuedNotices: w.outbox.length,
+      screenRows: rows?.slice(-20),
+    });
   }
   function screenLines(id: string): string[] | undefined {
     const term = ctx.workers.get(id)?.term;
@@ -273,15 +269,18 @@ export function createTerminal(ctx: TerminalDependencies) {
   }
   function flushScreens() {
     const now = Date.now();
-    for (const w of ctx.workers.values()) {
-      if (!w.term) continue;
-      if (w.needsKeyframe && now - w.keyframeAt > KEYFRAME_MS) void ((w.keyframeAt = now), (w.needsKeyframe = false), (w.lastLines = []), (w.screenDirty = true));
-      if (!w.screenDirty) continue;
+    const workers = [...ctx.workers.values()].flatMap((w) => (w.term ? [{ id: w.info.id, dirty: w.screenDirty }] : []));
+    if (!workers.length) return;
+    const due = engine.call<{ id: string; full: boolean }[]>('live.runtime.flush', { now, workers });
+    for (const { id, full } of due) {
+      const w = ctx.workers.get(id);
+      if (!w?.term) continue;
+      if (full) w.lastLines = [];
       w.screenDirty = false;
       const frame = snapshotScreen(w.term, w.lastLines);
       if (frame) {
-        if (frame.full) w.keyframeAt = now;
-        if (ctx.events.screen(w.info.id, frame) === true) w.needsKeyframe = true;
+        const lost = ctx.events.screen(id, frame) === true;
+        if (frame.full || lost) engine.call('live.runtime.frame', { id, now, full: frame.full, lost });
       }
       if (w.bootBlocked) bootAsk(w);
     }

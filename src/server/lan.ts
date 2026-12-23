@@ -8,6 +8,10 @@ export const isLoopback = (remote: string | undefined): boolean => policy.call('
 // cannot set these flags, even on sockets accepted by the desktop listener.
 const desktop = new WeakSet<IncomingMessage['socket']>();
 export const markDesktop = (socket: IncomingMessage['socket']): void => void desktop.add(socket);
+// A gateway peer is a loopback Tailscale backend, never the local owner.
+const gateways = new WeakSet<IncomingMessage['socket']>();
+export const markGateway = (socket: IncomingMessage['socket']): void => void gateways.add(socket);
+export const isGateway = (req: IncomingMessage) => gateways.has(req.socket);
 const proxied = new WeakSet<IncomingMessage>();
 export const markProxied = (req: IncomingMessage): void => void proxied.add(req);
 const guests = new WeakSet<IncomingMessage>();
@@ -53,7 +57,7 @@ export function acceptsIngress(req: IncomingMessage, transport: 'serve' | 'guest
     transport,
     expected,
     owner,
-    remote: req.socket.remoteAddress,
+    remote: isGateway(req) ? '127.0.0.1' : req.socket.remoteAddress,
     host: hostHeader(req),
     origin: req.headers.origin,
     login: req.headers['tailscale-user-login'],

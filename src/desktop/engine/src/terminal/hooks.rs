@@ -1,5 +1,6 @@
 //! The host verifies hook provenance before calling this policy. Session
 //! changes, idle prompts, and delayed stop observations use live worker state.
+mod commands;
 use super::{Reply, Value, json, number, rows, text};
 
 pub(super) fn call(action: &str, p: Value) -> Reply {
@@ -11,6 +12,9 @@ pub(super) fn call(action: &str, p: Value) -> Reply {
     let asking = status == "needs_input";
     let other = p["askingSession"].is_string() && p["askingSession"] != *session;
     Ok(match action {
+        "enter" | "stop" | "tool" | "notify" | "outcome" | "todos" => {
+            return commands::call(action, p);
+        }
         "session" => {
             let source = text(&p["source"]);
             let rewind = p["rewind"] == true

@@ -1,5 +1,6 @@
 //! Per-worker stream subscribers and user-visible viewers differ: an observer
 //! can receive raw output without acknowledging a pending question.
+mod runtime;
 use super::{Reply, Value, json, number, rows, text};
 use std::collections::HashMap;
 
@@ -10,6 +11,7 @@ struct Audience {
 }
 #[derive(Default)]
 pub(super) struct Live {
+    runtime: runtime::Runtime,
     audiences: HashMap<String, Audience>,
 }
 
@@ -63,10 +65,12 @@ impl Live {
     pub fn call(&mut self, action: &str, p: Value) -> Reply {
         let id = text(&p["id"]);
         Ok(match action {
+            s if s.starts_with("runtime.") => return self.runtime.call(&s[8..], p),
             "open" | "attach" => self.open(&p, action == "attach"),
             "detach" => self.detach(&p),
             "remove" => {
                 self.audiences.remove(id);
+                self.runtime.remove(id);
                 Value::Null
             }
             "subscribers" => self

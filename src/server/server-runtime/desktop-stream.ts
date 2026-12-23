@@ -2,7 +2,9 @@
 // listener owns WebSocket negotiation, masking, fragmentation and ping replies.
 import { EventEmitter } from 'node:events';
 import type { Duplex } from 'node:stream';
-import type { RawData, WebSocket } from 'ws';
+import type { RawData, WebSocket, WebSocketServer } from 'ws';
+import type { IncomingMessage } from 'node:http';
+import { isGateway, requestFacts } from '../lan.js';
 
 const TEXT = 1,
   BINARY = 2,
@@ -111,4 +113,12 @@ export class DesktopStream extends EventEmitter<Events> implements SessionSocket
       } else return this.terminate();
     }
   }
+}
+
+// Authenticated sessions use the framing negotiated on their actual listener.
+// Socket provenance is never inferred from client-supplied upgrade headers.
+export function acceptSession(req: IncomingMessage, socket: Duplex, head: Buffer, server: WebSocketServer, accept: (stream: SessionSocket) => void, voice = false) {
+  if (!isGateway(req) && !requestFacts(req).desktop) return server.handleUpgrade(req, socket, head, accept);
+  if (head.length) return void socket.destroy();
+  accept(new DesktopStream(socket, voice ? 256 * 1024 : 2 * 1024 * 1024));
 }

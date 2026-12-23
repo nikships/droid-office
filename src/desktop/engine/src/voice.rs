@@ -1,6 +1,10 @@
-//! State and validation for voice calls. No network or JS runtime dependencies.
+//! Voice configuration, call state and isolated audio operations.
 //! Shipping profiles are supplied by the application so browser and host use
 //! the same defaults. Keys are persisted separately from the public snapshot.
+mod job;
+pub use job::Job;
+mod media;
+pub use media::Media;
 mod playback;
 mod providers;
 mod rewrite;

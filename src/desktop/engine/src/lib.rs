@@ -11,10 +11,15 @@ pub mod factory;
 pub mod factory_relay;
 pub mod factory_sdk;
 pub mod floor;
+pub mod grok;
 pub mod images;
+#[cfg(unix)]
+pub mod ingress;
+pub mod label_runner;
 pub mod labels;
 pub mod mcp;
 pub mod mission;
+pub mod provider;
 #[cfg(unix)]
 pub mod pty_client;
 pub mod renderer;
@@ -28,6 +33,7 @@ pub mod voice;
 pub mod whiteboard;
 pub mod workers;
 pub enum Engine {
+    Grok,
     Access(Box<access::Access>),
     Workers(Box<workers::Workers>),
     Building(Box<building::Building>),
@@ -48,12 +54,14 @@ pub enum Engine {
     Terminal(Box<terminal::Terminal>),
     Factory(Box<factory::Factory>),
     Store(Box<store::Store>),
+    Provider(Box<provider::Provider>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
 impl Engine {
     pub fn new(service: &str, init: Value) -> Result<Self, String> {
         match service {
+            "grok" => Ok(Self::Grok),
             "access" => access::Access::new(init).map(Box::new).map(Self::Access),
             "workers" => workers::Workers::new(init).map(Box::new).map(Self::Workers),
             "building" => building::Building::new(init)
@@ -87,6 +95,9 @@ impl Engine {
                 .map(Self::Terminal),
             "factory" => factory::Factory::new(init).map(Box::new).map(Self::Factory),
             "store" => store::Store::new(init).map(Box::new).map(Self::Store),
+            "provider" => provider::Provider::new(init)
+                .map(Box::new)
+                .map(Self::Provider),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -95,6 +106,7 @@ impl Engine {
     }
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value, String> {
         match self {
+            Self::Grok => grok::call(action, payload),
             Self::Access(service) => service.call(action, payload),
             Self::Workers(service) => service.call(action, payload),
             Self::Building(service) => service.call(action, payload),
@@ -122,6 +134,7 @@ impl Engine {
             Self::Terminal(service) => service.call(action, payload),
             Self::Factory(service) => service.call(action, payload),
             Self::Store(service) => service.call(action, payload),
+            Self::Provider(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }
@@ -138,6 +151,7 @@ impl Engine {
             Self::Whiteboard(service) => service.call_bytes(action, payload, data),
             Self::Store(service) => service.call_bytes(action, payload, data),
             Self::Images(service) => service.call_bytes(action, payload, data),
+            Self::Thread(service) => service.call_bytes(action, payload, data),
             Self::Renderer(service) => service.call_bytes(action, payload, data),
             _ => Err(format!("Unsupported binary operation {action}")),
         }

@@ -102,7 +102,11 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, building 
   ];
   const orchestrator = worker('orchestrator', { name: 'Orchestrator', deskId: '' });
   const remote = building ? ({ floors: () => floors, store: { isGrokBot: () => false } } as unknown as RemoteOffice) : undefined;
-  const { hookServer: http, hookPort, setOfficeMcp } = await startAgentEvents({ dataDir: dir, workersOf: () => undefined, notifyWorker() {} });
+  const {
+    hookServer: http,
+    hookPort,
+    setOfficeMcp,
+  } = await startAgentEvents({ dataDir: dir, hostSocket: building && process.platform !== 'win32' ? path.join(dir, 'engine.sock') : undefined, workersOf: () => undefined, notifyWorker() {} });
   const hookUrl = `http://127.0.0.1:${hookPort}`;
   const mcp = createOfficeMcp({
     hookUrl,

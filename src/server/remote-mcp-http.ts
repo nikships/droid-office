@@ -1,8 +1,8 @@
 import { Engine } from './rust-engine.js';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { bindGateway, gatewayPort, stopGateway } from './gateway-ingress.js';
 import path from 'node:path';
-import { isLoopback } from './lan.js';
+import { isGateway, isLoopback } from './lan.js';
 import { handleOfficeImages, parseImageRoute } from './office-images.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpDeps } from './office-mcp/index.js';
 import type { RemoteOffice } from './remote-office.js';
@@ -15,7 +15,7 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
   const images = deps.images ?? deps.remote.images;
   const mcp = createOfficeMcp({ ...deps, images });
   const server = createServer(async (req, res) => {
-    if (!isLoopback(req.socket.remoteAddress)) {
+    if (!isGateway(req) && !isLoopback(req.socket.remoteAddress)) {
       res.writeHead(404).end();
       return;
     }
@@ -177,7 +177,7 @@ export class RemoteMcp {
   }
   private async disable() {
     clearTimeout(this.retry);
-    const backend = this.server?.listening ? (this.server.address() as AddressInfo).port : undefined;
+    const backend = this.server?.listening ? gatewayPort(this.server) : undefined;
     const livePort = this.engine.call<number | null>('disable');
     this.closeListener();
     const self = await this.cli.self();
@@ -192,23 +192,19 @@ export class RemoteMcp {
     if (wait !== null) this.retry = setTimeout(() => void this.start(), wait).unref();
   }
   private async listen(ports: number[]): Promise<number> {
-    if (this.server?.listening) return (this.server.address() as AddressInfo).port;
+    if (this.server?.listening) return gatewayPort(this.server);
     const server = remoteMcpListener({
       ...this.opts.mcp,
       remote: this.opts.office,
       images: this.opts.mcp.images ?? this.opts.office.images,
       remoteTransport: { hostname: () => this.dnsName(), httpsPort: () => this.transport().httpsPort, owner: () => this.transport().owner ?? undefined },
     });
-    for (const p of ports)
-      try {
-        void (await new Promise<void>((resolve, reject) => void (server.once('error', reject), server.listen(p, '127.0.0.1', () => void (server.off('error', reject), resolve())))), (this.server = server));
-        return (server.address() as AddressInfo).port;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE' || p === 0) throw err;
-      }
-    throw new Error('No free port for the external workers’ MCP');
+    await bindGateway(server, 'mcp', ports);
+    this.server = server;
+    return gatewayPort(server);
   }
   private closeListener() {
+    if (this.server) stopGateway(this.server);
     void (this.server?.closeAllConnections(), this.server?.close(), (this.server = undefined));
   }
   private log(line: string) {

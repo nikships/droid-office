@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { Engine } from './rust-engine.js';
+import { Engine, execute } from './rust-engine.js';
 const policy = new Engine('access', { kind: 'policy' });
 export type TailscaleSelf = { dnsName?: string; ips: string[]; login?: string };
 const TAILSCALE_BINARIES = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
@@ -23,8 +22,7 @@ export const FUNNEL_PORTS = [443, 8443, 10000];
 export const planFunnel = (routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): Plan | undefined =>
   policy.call<Plan | null>('plan', { routes, target, preferred, previousTarget, funnel: true }) ?? undefined;
 export type CliRun = (bin: string, args: string[], timeoutMs: number) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
-const runCli: CliRun = (bin, args, timeoutMs) =>
-  new Promise((resolve) => void execFile(bin, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) })));
+const runCli: CliRun = (bin, args, timeoutMs) => execute('access', { kind: 'policy' }, 'tailscaleCli', { bin, args, timeoutMs });
 export function serveFailure(output: string): { message: string; fixUrl?: string } {
   return policy.call('serveFailure', { output });
 }
@@ -76,17 +74,15 @@ export class TailscaleCli {
     return !this.bin ? false : (await this.run(this.bin, ['funnel', '--yes', `--https=${port}`, 'off'], 10_000)).ok;
   }
 }
-const statusFrom = (bin: string, timeoutMs: number): Promise<TailscaleSelf | undefined> =>
-  new Promise((resolve) => {
-    execFile(bin, ['status', '--json'], { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      if (err) return resolve(undefined);
-      try {
-        resolve(parseTailscaleStatus(JSON.parse(stdout)));
-      } catch {
-        resolve(undefined);
-      }
-    });
-  });
+async function statusFrom(bin: string, timeoutMs: number) {
+  const result = await runCli(bin, ['status', '--json'], timeoutMs);
+  if (result.ok) {
+    try {
+      return parseTailscaleStatus(JSON.parse(result.stdout));
+    } catch {}
+  }
+  return undefined;
+}
 export async function tailscaleSelf(bins: readonly string[] = binaries, timeoutMs = 2000): Promise<TailscaleSelf | undefined> {
   for (const bin of bins) {
     const self = await statusFrom(bin, timeoutMs);

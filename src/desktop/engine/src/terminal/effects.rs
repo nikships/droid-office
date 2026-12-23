@@ -1,10 +1,12 @@
 //! PTY writes are split across a paste and a later submission. Recheck the
 //! live process, prompt and queue after the delay, before allowing Enter.
+mod delivery;
 use super::{Reply, Value, json, number, rows, text};
 use crate::workers::Workers;
 
 pub fn call(action: &str, p: Value) -> Reply {
     Ok(match action {
+        "edit" | "delete" | "clear" | "compose" | "hold" => return delivery::call(action, p),
         "cancel" => json!(
             p["attached"] == true
                 && p["kind"] == "agent"
@@ -23,7 +25,13 @@ pub fn call(action: &str, p: Value) -> Reply {
             } else {
                 json!("\r")
             };
-            plan["escape"] = json!(p["side"] == true);
+            if p["side"] == true {
+                plan["escape"] = json!("\x1b");
+                plan["delay"] = json!(150);
+            }
+            if plan["queuedTurn"] == true {
+                plan["queued"] = json!(number(&p["queued"]) + 1)
+            }
             plan["body"] = p["body"].clone();
             plan
         }

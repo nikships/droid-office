@@ -2,7 +2,7 @@
 //! that appear later than the page cursor.
 use super::*;
 
-fn leaf(e: &Value) -> String {
+pub(super) fn leaf(e: &Value) -> String {
     text(e, "name")
         .rsplit(['.', ':', '/'])
         .next()

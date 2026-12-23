@@ -65,6 +65,14 @@ fn command(p: &Value) -> Result<Command, String> {
     if let Some(dir) = p["cwd"].as_str() {
         cmd.current_dir(dir);
     }
+    if let Some(path) = p["browserPath"].as_str() {
+        cmd.env("PLAYWRIGHT_BROWSERS_PATH", path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+    }
     if let Some(env) = p["env"].as_object() {
         cmd.env_clear();
         for (key, value) in env {
@@ -105,13 +113,17 @@ impl Cancellation {
             Some("probe") => toolchain::probe(self, p),
             Some("prime") => apps::prime(self, p).map(|dir| json!({"code":0,"output":dir})),
             Some("clone") => apps::clone_modules(self, p).map(|()| json!({"code":0})),
-            _ => self.supervise(p),
+            _ => self.supervise(p, |_| {}),
         };
         outcome.unwrap_or_else(
             |e| json!({"code":null,"signal":null,"timedOut":false,"output":"","error":e}),
         )
     }
-    fn supervise(&self, p: &Value) -> Result<Value, String> {
+    pub(super) fn supervise(
+        &self,
+        p: &Value,
+        mut progress: impl FnMut(&[u8]),
+    ) -> Result<Value, String> {
         let timeout =
             Duration::from_millis(p["timeoutMs"].as_u64().ok_or("Missing command timeout")?);
         let grace = Duration::from_millis(p["graceMs"].as_u64().unwrap_or(2000));
@@ -194,7 +206,10 @@ impl Cancellation {
                 continue;
             }
             match rx.recv_timeout(tick) {
-                Ok(chunk) => append(&mut log, &chunk),
+                Ok(chunk) => {
+                    progress(&chunk);
+                    append(&mut log, &chunk)
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => eof = true,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }

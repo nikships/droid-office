@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
-import { DesktopStream, type SessionSocket } from './desktop-stream.js';
+import { acceptSession, type SessionSocket } from './desktop-stream.js';
 import { WebSocket, WebSocketServer } from 'ws';
 import { DROID_MODEL_MAX } from '../agents.js';
 import { Answers } from '../answers.js';
@@ -39,7 +39,7 @@ import { HostUpdates } from '../host-updates.js';
 import { HotReload, sourceAppDir } from '../hot-reload.js';
 import { ImageProxy } from '../image-proxy.js';
 import { JiraOffice } from '../jira.js';
-import { isGuestRequest, lanIPv4s, markDesktop, requestFacts, mintLanToken, ownerPage, tailscaleIPv4s } from '../lan.js';
+import { isGuestRequest, lanIPv4s, markDesktop, mintLanToken, ownerPage, tailscaleIPv4s } from '../lan.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
 import { LimitAutoContinueCoordinator, LimitAutoContinuePreferences } from '../limit-auto-continue.js';
 import { ManagedLocalDaemon } from '../factory/sdk/local.js';
@@ -300,7 +300,7 @@ export async function startServer(cfg: Config) {
   const deepLinkBase = () => tailnetHttps?.state().origin;
   const remoteOffice = new RemoteOffice(remoteWorkers, () => [...floors.values()], { deepLinkBase });
   let threadWatches: ThreadWatchHub;
-  const { hookServer, hookPort, setOfficeMcp } = await startAgentEvents({ dataDir: cfg.dataDir, workersOf: (id) => workersOf(id), notifyWorker: (id) => threadWatches?.notifyWorker(id) });
+  const { stopHooks, hookPort, setOfficeMcp } = await startAgentEvents({ dataDir: cfg.dataDir, hostSocket: cfg.hostSocket, workersOf: (id) => workersOf(id), notifyWorker: (id) => threadWatches?.notifyWorker(id) });
   const hookUrl = `http://127.0.0.1:${hookPort}`;
   const leaveOnMerge = new LeaveOnMerge(cfg.dataDir, (state) => broadcast({ t: 'leaveOnMerge', state }));
   const freshMain = new FreshMain(cfg.dataDir, (state) => broadcast({ t: 'freshMain', state }));
@@ -1228,20 +1228,12 @@ export async function startServer(cfg: Config) {
     if (route.kind === 'refuse') return refuseUpgrade(socket, route.status);
     if (route.kind === 'guest') {
       const verdict = guestLinks.authenticate(req, url);
-      return verdict.ok ? wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, false, undefined, verdict.grant)) : refuseUpgrade(socket);
+      if (!verdict.ok) return refuseUpgrade(socket);
+      return acceptSession(req, socket, head, wss, (ws) => onConnection(ws, url, false, undefined, verdict.grant));
     }
     if (gate.device) devices.seen(gate.device.id);
-    if (requestFacts(req).desktop) {
-      // Only connections accepted on the private host socket can opt in.
-      // Hyper holds pipelined client data until the public handshake succeeds.
-      if (head.length) return socket.destroy();
-      const voice = route.kind === 'voice';
-      const stream = new DesktopStream(socket, voice ? 256 * 1024 : 2 * 1024 * 1024);
-      if (voice) return voiceSessions.accept(stream, { device: gate.device?.id, dashboard: route.dashboard, local: localPage });
-      return onConnection(stream, url, localPage, gate.device);
-    }
-    if (route.kind === 'voice') return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard: route.dashboard, local: localPage }));
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, localPage, gate.device));
+    if (route.kind === 'voice') return acceptSession(req, socket, head, voiceWss, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard: route.dashboard, local: localPage }), true);
+    acceptSession(req, socket, head, wss, (ws) => onConnection(ws, url, localPage, gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
     if (finish) c.lastWarning = undefined;
@@ -2302,7 +2294,7 @@ export async function startServer(cfg: Config) {
     const daemonStopped = keep ? localDaemon?.disconnect() : localDaemon?.stop();
     void (clearTimeout(missionTimer), clearTimeout(wakeTelemetryTimer), void renderer?.close());
     for (const c of clients.values()) c.ws.close();
-    void (server.close(), hookServer.close(), remoteOffice.stop(), remoteMcp?.stop(), httpsGateway.stop(), clearTimeout(guestLinksTimer), guestLinks.stop(), guestAudit.stop());
+    void (server.close(), stopHooks(), remoteOffice.stop(), remoteMcp?.stop(), httpsGateway.stop(), clearTimeout(guestLinksTimer), guestLinks.stop(), guestAudit.stop());
     return Promise.all([...terminals, daemonStopped, labelsStopped, guestFunnel.stop(), telemetry.stop()]).then(() => undefined);
   };
   return {

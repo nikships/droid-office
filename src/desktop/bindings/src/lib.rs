@@ -1,9 +1,14 @@
 //! The JavaScript event loop owns the lifetime of a service, while its state
 //! and decisions live in office-engine. No native handles cross the wire.
+#[cfg(unix)]
+pub mod ingress;
+pub mod label;
 pub mod local;
 #[cfg(unix)]
 pub mod pty_client;
 pub mod relay;
+pub mod thread;
+pub mod voice;
 pub mod whiteboard;
 use napi::{Env, Error, Result, Task, bindgen_prelude::AsyncTask};
 use napi_derive::napi;

@@ -127,10 +127,35 @@ fn failure(output: &str) -> Value {
 }
 pub(super) fn call(action: &str, p: &Value) -> Reply {
     Ok(match action {
+        "tailscaleCli" => return cli(p),
         "tailscaleStatus" => status(&p["status"]),
         "serveStatus" => routes(p),
         "plan" => plan(p),
         "serveFailure" => failure(text(p, "output")),
         _ => return Err("unknown tailnet action".into()),
     })
+}
+
+fn cli(p: &Value) -> Reply {
+    use crate::building::process;
+    use std::{process::Command, time::Duration};
+    let mut command = Command::new(text(p, "bin"));
+    let args = p["args"].as_array().ok_or("Missing Tailscale arguments")?;
+    for arg in args {
+        command.arg(arg.as_str().ok_or("Invalid Tailscale argument")?);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let timeout = Duration::from_millis(p["timeoutMs"].as_u64().unwrap_or(3000).clamp(1, 30000));
+    Ok(
+        match process::run(&mut command, timeout, 8 * 1024 * 1024, false) {
+            Ok(r) => {
+                json!({"ok":r.status.success(),"stdout":String::from_utf8_lossy(&r.stdout),"stderr":String::from_utf8_lossy(&r.stderr)})
+            }
+            Err(_) => json!({"ok":false,"stdout":"","stderr":""}),
+        },
+    )
 }

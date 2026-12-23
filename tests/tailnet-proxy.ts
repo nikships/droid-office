@@ -1,18 +1,17 @@
 import { once } from 'node:events';
 import { request, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { bindGateway, gatewayPort, stopGateway } from '../src/server/gateway-ingress.js';
 import { tailnetHttpsListener } from '../src/server/tailnet-https.js';
 export async function tailnetProxy(t: { after(fn: () => unknown): unknown }, office: Server) {
   const origin = 'https://office.example.ts.net:8444';
   const host = new URL(origin).host;
   const listener = tailnetHttpsListener({ origin: () => origin, owner: () => 'owner@example.com', request: (req, res) => office.emit('request', req, res), upgrade: (req, socket, head) => office.emit('upgrade', req, socket, head) });
-  void (listener.server.listen(0, '127.0.0.1'),
-  await once(listener.server, 'listening'),
+  void (await bindGateway(listener.server, 'serve', [0]),
   t.after(async () => {
     const closed = once(listener.server, 'close');
-    void (listener.close(), await closed);
+    void (stopGateway(listener.server), listener.close(), await closed);
   }));
-  const base = `http://127.0.0.1:${(listener.server.address() as AddressInfo).port}`;
+  const base = `http://127.0.0.1:${gatewayPort(listener.server)}`;
   const fetchViaServe: typeof fetch = async (input, init) => {
     const req = new Request(input, init);
     if (new URL(req.url).origin !== base) return fetch(input, init);

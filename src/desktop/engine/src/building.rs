@@ -23,7 +23,7 @@ mod http;
 pub(crate) mod process;
 mod repos;
 mod terminal;
-mod workspace;
+pub(crate) mod workspace;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]

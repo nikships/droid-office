@@ -1,5 +1,5 @@
 //! Read image headers only. Never decode pixel buffers from untrusted uploads.
-pub(super) fn picture(data: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn picture(data: &[u8]) -> Option<(&'static str, &'static str)> {
     if data.len() > 8 && data.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("image/png", ".png"))
     } else if data.len() > 3 && data.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -77,7 +77,7 @@ fn jpeg(data: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-pub(super) fn dimensions(mime: &str, data: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn dimensions(mime: &str, data: &[u8]) -> Option<(u32, u32)> {
     let le = |at| Some(u16::from_le_bytes(bytes(data, at)?) as u32);
     let u24 = |at| {
         let [a, b, c] = bytes(data, at)?;

@@ -39,6 +39,30 @@ export class WorkerDelivery {
     return terminal.call<string | null>('effect.queueGuard', { kind: w.info.kind, name: w.info.name, remote: !!w.info.cloud || !!w.info.remote });
   }
   constructor(private context: DeliveryContext) {}
+  private edit(w: Worker, op: 'cancel' | 'submit' | 'discard' | 'notice' | 'promote' | 'recover' | 'clear' | 'restore' | 'take', params: Record<string, unknown> = {}) {
+    const effect = terminal.call<Pick<Worker, 'queued' | 'sentQueue' | 'sentQueueSeq'> & { outbox?: string[]; clear?: boolean; keys?: string; disarm?: boolean; delivered?: boolean }>('effect.edit', {
+      op,
+      queued: w.queued,
+      seq: w.sentQueueSeq,
+      sent: w.sentQueue,
+      attached: !!w.pty && !!w.term,
+      outbox: op === 'restore' || op === 'take' ? w.outbox : undefined,
+      ...params,
+    });
+    w.queued = effect.queued;
+    w.sentQueue = effect.sentQueue;
+    w.sentQueueSeq = effect.sentQueueSeq;
+    if (effect.outbox) {
+      w.outbox = effect.outbox;
+      if (effect.disarm) void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
+      this.context.persist();
+    }
+    if (effect.keys) w.pty?.write(effect.keys);
+    return effect;
+  }
+  private compose(text: string) {
+    return terminal.call<{ text: string }>('effect.compose', { text }).text;
+  }
   cancelTurn(id: string): boolean {
     const w = this.context.get(id);
     if (!w?.pty || !terminal.call<boolean>('effect.cancel', { attached: true, kind: w.info.kind, status: w.info.status, screen: this.turnScreen(id) })) return false;
@@ -73,7 +97,7 @@ export class WorkerDelivery {
     const error = this.promptError(w, false, avoidMenu);
     if (error) return error;
     if (!w.pty) return 'Worker is not running';
-    const typed = text.replace(/\r\n?/g, '\n').trim();
+    const typed = this.compose(text);
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return 'Empty prompt';
     if (!internal) {
@@ -82,23 +106,24 @@ export class WorkerDelivery {
     }
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w.term)) : undefined;
     const question = side ? sideQuestion(clean) : undefined;
-    const plan = terminal.call<{ body: string; escape: boolean; submit: string; queuedTurn: boolean; pendingGroup?: 'queued' | 'steering' }>('effect.prepare', {
+    const plan = terminal.call<{ body: string; escape?: string; delay?: number; queued?: number; submit: string; queuedTurn: boolean; pendingGroup?: 'queued' | 'steering' }>('effect.prepare', {
       kind: w.info.kind,
       status: w.info.status,
       queue,
+      queued: w.queued,
       background: w.backgroundAt !== undefined,
       side: !!side,
       question,
       body: clean,
     });
-    if (plan.queuedTurn) w.queued++;
+    if (plan.queued !== undefined) w.queued = plan.queued;
     const proc = w.pty;
     const paste = () => {
       if (w.pty === proc && this.context.get(id) === w) this.typeIn(w, plan.body, plan.submit, plan.queuedTurn, plan.pendingGroup, avoidMenu);
     };
     if (plan.escape) {
-      proc.write('\x1b');
-      setTimeout(paste, 150);
+      proc.write(plan.escape);
+      setTimeout(paste, plan.delay);
     } else paste();
     const shown = withoutReminders(typed) || 'See the attached images';
     return (w.info.activity = truncate(shown, 80)), this.context.notePrompt(w, shown), (w.info.lastInputAt = Date.now()), this.context.update(w), undefined;
@@ -146,15 +171,10 @@ export class WorkerDelivery {
     w.inFlight.add(entry);
   }
   private cancelInFlightQueued(w: Worker): boolean {
-    let any = false;
-    for (const entry of [...w.inFlight]) {
-      if (!entry.queued) continue;
-      void (clearTimeout(entry.timer), w.inFlight.delete(entry));
-      if (w.queued > 0) w.queued--;
-      any = true;
-    }
-    if (any) w.pty?.write('\x15');
-    return any;
+    const queued = [...w.inFlight].filter((entry) => entry.queued);
+    for (const entry of queued) void (clearTimeout(entry.timer), w.inFlight.delete(entry));
+    if (queued.length) this.edit(w, 'cancel', { count: queued.length });
+    return queued.length > 0;
   }
   private resolvedQueue(w: Worker, now = Date.now()) {
     const res = resolveWorkerQueue({ outbox: w.outbox, sent: w.sentQueue, inFlight: [...w.inFlight].filter((f) => f.queued).map((f) => ({ text: f.text, queued: true })), rows: w.term ? screenRows(w.term) : undefined, now });
@@ -172,7 +192,7 @@ export class WorkerDelivery {
     const refusal = this.promptError(w, true);
     if (refusal) return { error: refusal };
     if (!w.pty) {
-      const typed = text.replace(/\r\n?/g, '\n').trim();
+      const typed = this.compose(text);
       const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
       return !clean ? { error: 'Empty prompt' } : { error: this.context.resume(id, clean) };
     }
@@ -209,10 +229,10 @@ export class WorkerDelivery {
     const guard = this.queueGuard(w);
     if (guard) return { error: guard, cleared: [], remaining: empty };
     const current = this.resolvedQueue(w);
-    if (index !== undefined) {
-      if (!current.resolved.length) return { error: `${w.info.name} has no queued messages to clear`, cleared: [], remaining: this.queueState(id) ?? empty };
-      const target = current.resolved[index - 1];
-      if (!target) return { error: `No queued message #${index} on ${w.info.name} (queue has ${current.resolved.length})`, cleared: [], remaining: this.queueState(id) ?? empty };
+    const plan = terminal.call<{ index: number } | { all: true } | { error: string }>('effect.clear', { name: w.info.name, index, count: current.resolved.length });
+    if ('error' in plan) return { error: plan.error, cleared: [], remaining: this.queueState(id) ?? empty };
+    if ('index' in plan) {
+      const target = current.resolved[plan.index];
       const delErr = await this.deleteSingleQueueItem(w, target, current.droid?.items.length ?? 0);
       if (delErr) return { error: delErr, cleared: [], remaining: this.queueState(id) ?? empty };
       const { index: i, text, preview, moreLines, source, delivery } = target;
@@ -222,37 +242,32 @@ export class WorkerDelivery {
     this.cancelInFlightQueued(w);
     if (this.takeOutbox(w).length) this.context.persist();
     if (w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
-    return (w.queued = 0), (w.sentQueue = []), { cleared, remaining: this.queueState(id) ?? empty };
+    return this.edit(w, 'clear'), { cleared, remaining: this.queueState(id) ?? empty };
   }
   private async deleteSingleQueueItem(w: Worker, item: ResolvedQueueItem, droidTotal: number): Promise<string | undefined> {
-    if (item.outboxIndex !== undefined) {
-      w.outbox.splice(item.outboxIndex, 1);
-      if (!w.outbox.length) void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
-      return this.context.persist(), undefined;
+    const plan = terminal.call<{ action: 'outbox'; index: number | null } | { action: 'flight'; index: number } | { action: 'drive'; index: number; group: 'queued' | 'steering' } | { action: 'discard' }>('effect.delete', {
+      item,
+      attached: !!w.pty && !!w.term,
+      outbox: item.outboxIndex !== undefined ? w.outbox : undefined,
+    });
+    if (plan.action === 'outbox') {
+      if (plan.index !== null) this.edit(w, 'take', { index: plan.index });
+      return undefined;
     }
-    if (item.inFlightIndex !== undefined) {
-      const queuedEntries = [...w.inFlight].filter((f) => f.queued);
-      const entry = queuedEntries[item.inFlightIndex];
+    if (plan.action === 'flight') {
+      const entry = [...w.inFlight].filter((f) => f.queued)[plan.index];
       if (entry) {
-        void (clearTimeout(entry.timer), w.inFlight.delete(entry));
-        if (w.queued > 0) w.queued--;
-        w.pty?.write('\x15');
+        clearTimeout(entry.timer);
+        w.inFlight.delete(entry);
+        this.edit(w, 'cancel', { count: 1 });
       }
       return undefined;
     }
-    if (item.droidIndex !== undefined && w.pty && w.term) {
-      const ok = await driveDroidQueueItem(this.queueIO(w), item.droidIndex, droidTotal, 'delete', {
-        group: item.delivery === 'after_turn' ? 'queued' : 'steering',
-        text: item.text,
-      });
+    if (plan.action === 'drive') {
+      const ok = await driveDroidQueueItem(this.queueIO(w), plan.index, droidTotal, 'delete', { group: plan.group, text: item.text });
       if (!ok) return `Droid queue review did not open on ${w.info.name}; check its terminal before retrying`;
     }
-    if (item.delivery === 'after_turn' && w.queued > 0) w.queued--;
-    if (item.sentId !== undefined) {
-      const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-      if (pos >= 0) w.sentQueue.splice(pos, 1);
-      if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
-    }
+    if (this.edit(w, 'discard', { item, droidTotal }).clear) await clearDroidPendingAll(this.queueIO(w));
     return undefined;
   }
   async promoteQueue(
@@ -290,14 +305,14 @@ export class WorkerDelivery {
       for (const item of [...targets].reverse()) {
         const delErr = await this.deleteSingleQueueItem(w, item, droidCount);
         if (delErr) {
-          if (removedTexts.length) void (w.outbox.push(...removedTexts.reverse()), this.context.persist());
+          if (removedTexts.length) this.edit(w, 'restore', { texts: removedTexts, reverse: true });
           return failWithPending(delErr, targetTexts);
         }
         removedTexts.push(item.text);
         if (item.droidIndex !== undefined) droidCount = Math.max(0, droidCount - 1);
       }
       const sent = await this.urgentPrompt(id, joined);
-      if (sent.error) return w.outbox.push(...targetTexts), this.context.persist(), failWithPending(sent.error, targetTexts);
+      if (sent.error) return this.edit(w, 'restore', { texts: targetTexts }), failWithPending(sent.error, targetTexts);
       return { promoted: plainItems, delivery: sent.interrupted ? 'interrupted' : 'sent', stillPending: false, remaining: this.queueState(id) ?? empty };
     }
     const initialInFlight = [...w.inFlight].filter((f) => f.queued);
@@ -316,13 +331,11 @@ export class WorkerDelivery {
       }
       if (effect.action === 'send') {
         const outIdx = effect.index;
-        if (outIdx >= 0) w.outbox.splice(outIdx, 1);
-        if (!w.outbox.length) void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
-        this.context.persist();
+        this.edit(w, 'take', { index: outIdx });
         const err = this.prompt(id, item.text, undefined, false);
         if (err) {
-          const restoreIdx = outIdx >= 0 && outIdx <= w.outbox.length ? outIdx : w.outbox.length;
-          return w.outbox.splice(restoreIdx, 0, item.text), this.context.persist(), failWithPending(err, targetTexts);
+          this.edit(w, 'restore', { index: outIdx, texts: [item.text] });
+          return failWithPending(err, targetTexts);
         }
         delivery = 'sent';
         continue;
@@ -331,8 +344,7 @@ export class WorkerDelivery {
         const entry = initialInFlight[effect.index];
         if (entry && w.inFlight.has(entry)) {
           void (clearTimeout(entry.timer), w.inFlight.delete(entry));
-          if (w.queued > 0) w.queued--;
-          w.pty?.write('\r');
+          this.edit(w, 'submit', { count: 1 });
         }
         delivery = 'steering';
         continue;
@@ -345,40 +357,28 @@ export class WorkerDelivery {
           const afterRows = w.term ? screenRows(w.term) : undefined;
           const afterPending = afterRows ? readDroidPending(afterRows) : undefined;
           const afterScreen = afterRows ? readDroidScreen(afterRows) : undefined;
-          const recovery = terminal.call<{ delivered?: boolean; decrement?: boolean; refresh?: boolean; restore?: boolean }>('effect.recover', {
-            before: queuedBefore,
-            queued: w.queued,
-            wasWorking: statusBefore === 'working',
-            status: w.info.status,
-            screen: afterScreen,
-            present: !!afterPending,
-            review: !!afterPending?.reviewActive,
-            matches: afterPending?.items.some((r) => showsAs(r, item.text)),
-            more: afterPending?.moreQueued,
-            held: w.outbox.includes(item.text),
-            sent: item.sentId !== undefined,
-            preview: item.preview,
+          const recovery = this.edit(w, 'recover', {
+            item,
+            now: Date.now(),
+            after: {
+              before: queuedBefore,
+              wasWorking: statusBefore === 'working',
+              status: w.info.status,
+              screen: afterScreen,
+              present: !!afterPending,
+              review: !!afterPending?.reviewActive,
+              matches: afterPending?.items.some((r) => showsAs(r, item.text)),
+              more: afterPending?.moreQueued,
+              held: w.outbox.includes(item.text),
+            },
           });
           if (recovery.delivered) {
-            if (recovery.decrement && w.queued > 0) w.queued--;
-            if (item.sentId !== undefined) {
-              const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-              if (pos >= 0) w.sentQueue.splice(pos, 1);
-            }
             delivery = 'already_delivered';
             continue;
           }
-          if (item.sentId !== undefined) {
-            const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
-            if (sentEntry && recovery.refresh) void ((sentEntry.seen = undefined), (sentEntry.at = Date.now()));
-          } else if (recovery.restore) w.sentQueue.push({ id: ++w.sentQueueSeq, text: item.text, group: 'queued', at: Date.now() });
           return failWithPending(`Droid queue review did not open on ${w.info.name}; check its terminal before retrying`, targetTexts);
         }
-        if (w.queued > 0) w.queued--;
-        if (item.sentId !== undefined) {
-          const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
-          if (sentEntry) sentEntry.group = 'steering';
-        }
+        this.edit(w, 'promote', { item });
       } else {
         if (this.notice(id, item.text)) delivery = 'next_step';
         else {
@@ -386,12 +386,7 @@ export class WorkerDelivery {
           if (err) return failWithPending(err, targetTexts);
           delivery = w.info.status === 'working' ? 'steering' : 'sent';
         }
-        if (w.queued > 0) w.queued--;
-        if (item.sentId !== undefined) {
-          const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-          if (pos >= 0) w.sentQueue.splice(pos, 1);
-          if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
-        }
+        if (this.edit(w, 'notice', { item, droidTotal: current.droid?.items.length ?? 0 }).clear) await clearDroidPendingAll(this.queueIO(w));
       }
     }
     return { promoted: plainItems, delivery, stillPending: false, remaining: this.queueState(id) ?? empty };
@@ -408,7 +403,7 @@ export class WorkerDelivery {
   }
   notice(id: string, text: string, images?: readonly string[]): boolean {
     const w = this.context.get(id);
-    const typed = text.replace(/\r\n?/g, '\n').trim();
+    const typed = this.compose(text);
     // A worker held only by background work has ended its turn: no next step would carry the notice.
     if (
       !w ||
@@ -424,14 +419,15 @@ export class WorkerDelivery {
     )
       return false;
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-    return !clean ? false : (w.outbox.push(clean), this.context.persist(), true);
+    return !clean ? false : (this.edit(w, 'restore', { texts: [clean] }), true);
   }
   hold(id: string, text: string): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
-    if (!w.pty) return 'Worker is not running';
-    const clean = text.replace(/\r\n?/g, '\n').trim();
-    return !clean ? 'Empty prompt' : (w.outbox.push(clean), this.context.persist(), undefined);
+    const plan = terminal.call<{ error: string } | { text: string }>('effect.hold', { text, attached: !!w.pty });
+    if ('error' in plan) return plan.error;
+    this.edit(w, 'restore', { texts: [plan.text] });
+    return undefined;
   }
   takeOutbox(w: Worker): string[] {
     void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));

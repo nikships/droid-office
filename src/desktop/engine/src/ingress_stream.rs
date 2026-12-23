@@ -1,4 +1,4 @@
-//! Desktop clients speak RFC 6455 only to Rust. The office's private socket
+//! Mac office clients speak RFC 6455 only to Rust. The office's private socket
 //! receives one length-prefixed event at a time, after its existing access
 //! checks admit the upgrade. No client-provided headers enable this channel.
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -98,7 +98,7 @@ async fn event<W: tokio::io::AsyncWrite + Unpin>(
 async fn reject_oversized<S: AsyncRead + AsyncWrite + Unpin>(
     mut wire: WebSocketStream<S>,
     limit: usize,
-) -> Result<(), super::http::Failure> {
+) -> Result<(), super::Failure> {
     tokio::time::timeout(
         WRITE_TIMEOUT,
         wire.close(Some(CloseFrame {
@@ -121,7 +121,7 @@ pub(super) async fn pump(
     client: Upgraded,
     engine: Upgraded,
     voice: bool,
-) -> Result<(), super::http::Failure> {
+) -> Result<(), super::Failure> {
     let limit = if voice { 256 * 1024 } else { 2 * 1024 * 1024 };
     let config = WebSocketConfig::default()
         .max_frame_size(Some(limit))

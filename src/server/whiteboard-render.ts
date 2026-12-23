@@ -24,6 +24,7 @@ import {
   type WhiteboardRenderers,
 } from './whiteboard-render/types.js';
 export { CANVAS_MARGIN, THUMB_WIDTH, canvasPlan, capRenderMediaRange, type Capture, type CaptureOptions, type FloorHooks, type RenderEngineOptions, type WhiteboardRenderers };
+const projection = new Engine('whiteboard');
 const DEBOUNCE_MS = 400;
 const RENDER_TIMEOUT_MS = 45_000;
 const SETTLE_MS = 10_000;
@@ -154,26 +155,11 @@ export class RenderEngine implements WhiteboardRenderers {
       return ac.abort(), this.settle(f, slot, pin, { ok: false, error: `The card couldn't be rendered: ${errorText(err)}` });
     }
     if (cap === TIMEOUT) return ac.abort(), this.settle(f, slot, pin, { ok: false, error: `The card didn't finish rendering within ${seconds(timeoutMs)} (its page kept loading or running scripts). The last good image is kept.` });
-    const image: RenderImage = {
-      key: pin.key,
-      rev: pin.rev,
-      at: this.now(),
-      width: cap.width,
-      height: cap.height,
-      tiles: cap.tiles,
-      tileHeight: cap.tileHeight,
-      ...(cap.capped ? { capped: cap.capped } : {}),
-      ...(cap.thumb ? { thumb: cap.thumb } : {}),
-      ...(cap.origin && (cap.origin.x || cap.origin.y) ? { origin: cap.origin } : {}),
-      ...(cap.scale !== undefined && cap.scale !== 1 ? { scale: cap.scale } : {}),
-      marks: cap.marks,
-    };
+    const { tiles, thumb, ...captureInfo } = cap;
+    const live = [...pin.card.threads, ...pin.card.stickies, ...pin.card.pictures].map(({ id, detached }) => ({ id, detached }));
+    const { meta, differ } = projection.call<{ meta: Omit<RenderImage, 'tiles' | 'thumb'>; differ: Capture['verdicts'] }>('render.image', { key: pin.key, rev: pin.rev, at: this.now(), capture: captureInfo, live });
+    const image: RenderImage = { ...meta, tiles, ...(thumb ? { thumb } : {}) };
     const out = this.settle(f, slot, pin, { ok: true, image });
-    const live = (id: string) => [...pin.card.threads, ...pin.card.stickies, ...pin.card.pictures].find((m) => m.id === id);
-    const differ = cap.verdicts.filter((v) => {
-      const m = live(v.id);
-      return !!m && !!m.detached !== v.detached;
-    });
     if (differ.length && !f.stopped)
       try {
         f.hooks.resolveMarks?.(pin.card.id, pin.key, differ);
