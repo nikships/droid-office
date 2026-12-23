@@ -19,12 +19,8 @@ use tungstenite::{
     protocol::{CloseFrame, Role, WebSocketConfig},
 };
 
-pub(super) const CHANNEL: &str = "office-messages-v1";
-const TEXT: u8 = 1;
-const BINARY: u8 = 2;
-const CLOSE: u8 = 8;
-const PING: u8 = 9;
-const PONG: u8 = 10;
+pub(super) use crate::channel::CHANNEL;
+use crate::channel::{BINARY, CLOSE, MAX_REPLY, PING, PONG, TEXT};
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) fn handshake<B>(request: &Request<B>) -> Option<Response<()>> {
@@ -134,7 +130,7 @@ pub(super) async fn pump(
     // An outbound resume may contain multiple base64 Kitty images. Read no
     // further private data while the peer is backpressured.
     let codec = LengthDelimitedCodec::builder()
-        .max_frame_length(128 * 1024 * 1024)
+        .max_frame_length(MAX_REPLY)
         .new_codec();
     let mut messages = FramedRead::new(reader, codec);
     loop {

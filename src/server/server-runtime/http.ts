@@ -207,10 +207,9 @@ export function createHttpHandler(ctx: HttpContext) {
         case 'refuse':
           return refuseHttp(res, effect.api, effect.unpaired);
         case 'pair': {
-          const paired = devices.pair(effect.device, effect.browser ? 'browser' : undefined);
-          if (!paired) return send(res, 409, { error: 'Too many devices are paired with this office. Forget one in ⚙️ Settings → Phone & web first.' });
-          void (console.log(`  📱 ${paired.device.name} paired with the office`), toastAll(`📱 ${paired.device.name} paired with the office`));
-          return send(res, 200, { deviceId: paired.device.id, token: paired.token, office: officeCard(), ...(effect.browser ? { device: paired.device } : {}) });
+          const reply = devices.issue(effect.device, !!effect.browser, officeCard());
+          if (reply.name) void (console.log(`  📱 ${reply.name} paired with the office`), toastAll(`📱 ${reply.name} paired with the office`));
+          return send(res, reply.status, reply.body);
         }
         case 'update':
           try {

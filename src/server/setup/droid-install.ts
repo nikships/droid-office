@@ -1,105 +1,90 @@
-import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import path from 'node:path';
-export const FACTORY_TEAM = 'SW6TL4V6Q5';
-const DOWNLOADS = 'https://downloads.factory.ai/factory-cli';
-const MAX_REDIRECTS = 5;
+import { Engine, execute, native } from '../rust-engine.js';
 export type RunResult = { code: number; stdout: string; stderr: string };
 export type Runner = (cmd: string, args: string[], opts?: { timeout?: number; env?: Record<string, string> }) => Promise<RunResult>;
-export const runCommand: Runner = (cmd, args, opts = {}) =>
-  new Promise((resolve) => {
-    execFile(cmd, args, { encoding: 'utf8', timeout: opts.timeout ?? 30_000, maxBuffer: 16 * 1024 * 1024, env: opts.env }, (err, stdout, stderr) => {
-      const code = err ? (typeof (err as NodeJS.ErrnoException).code === 'number' ? Number((err as NodeJS.ErrnoException).code) : -1) : 0;
-      resolve({ code, stdout: stdout ?? '', stderr: stderr ?? (err ? err.message : '') });
-    });
-  });
-export const canInstall = (platform: string, arch: string): boolean => (platform === 'darwin' || platform === 'linux') && (arch === 'arm64' || arch === 'x64');
-export async function droidTarget(o: { platform: string; arch: string; run: Runner; cpuinfo?: () => Promise<string> }): Promise<{ os: string; arch: string }> {
-  if (!canInstall(o.platform, o.arch)) throw new Error(`Droid Office can't install Droid on ${o.platform} ${o.arch}.`);
-  if (o.arch === 'arm64') return { os: o.platform, arch: 'arm64' };
-  let avx2 = false;
-  if (o.platform === 'linux') {
-    const info = await (o.cpuinfo ?? (() => readFile('/proc/cpuinfo', 'utf8')))().catch(() => '');
-    avx2 = /avx2/i.test(info);
-  } else {
-    const r = await o.run('sysctl', ['-a'], { timeout: 10_000 });
-    avx2 = /machdep\.cpu.*AVX2/.test(r.stdout);
-  }
-  return { os: o.platform, arch: avx2 ? 'x64' : 'x64-baseline' };
+export type InstallOptions = { version: string; home: string; platform: string; arch: string; fetchImpl: typeof fetch; run: Runner; cpuinfo?: () => Promise<string>; onProgress?(fraction: number): void; signal?: AbortSignal };
+const setup = new Engine('setup');
+export const FACTORY_TEAM = setup.call<string>('install.team');
+export const runCommand: Runner = (cmd, args, opts = {}) => execute('setup', {}, 'cli.run', { cmd, args, ...opts });
+export const canInstall = (platform: string, arch: string): boolean => setup.call('cli.supported', { platform, arch });
+type Target = { os: string; arch: string };
+export async function droidTarget(o: { platform: string; arch: string; run: Runner; cpuinfo?: () => Promise<string> }): Promise<Target> {
+  const { platform, arch } = o;
+  let info: string | undefined;
+  if (arch === 'x64' && platform === 'darwin') info = (await o.run('sysctl', ['-a'], { timeout: 10000 })).stdout;
+  if (arch === 'x64' && platform === 'linux' && o.cpuinfo) info = await o.cpuinfo().catch(() => '');
+  return execute('setup', {}, 'cli.target', { platform, arch, info });
 }
-export const droidUrl = (version: string, target: { os: string; arch: string }): string => `${DOWNLOADS}/releases/${version}/${target.os}/${target.arch}/droid`;
-export const cleanVersion = (text: string): string | null => /\b(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/.exec(text.trim())?.[1] ?? null;
+export const droidUrl = (version: string, target: Target): string => setup.call('install.url', { version, target });
+export const cleanVersion = (text: string): string | null => setup.call('cli.version', text);
+export async function droidVersion(file: string, run: Runner, env?: Record<string, string>): Promise<string | null> {
+  const r = await run(file, ['--version'], { timeout: 20000, env });
+  return r.code === 0 ? cleanVersion(r.stdout) : null;
+}
+type Bindings = { SetupDownload: new (payload: string, notify: (data: string) => void) => { cancel(): void } };
+function download<T>(params: object, signal?: AbortSignal, onProgress?: (f: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const abort = () => job.cancel();
+    const job = new (native<Bindings>().SetupDownload)(JSON.stringify(params), (data) => {
+      const reply = JSON.parse(data) as { progress?: number; result: T; error?: string };
+      if (reply.progress !== undefined) {
+        onProgress?.(reply.progress);
+        return;
+      }
+      signal?.removeEventListener('abort', abort);
+      if (reply.error) reject(new Error(signal?.aborted ? 'The Droid install was stopped.' : reply.error));
+      else resolve(reply.result);
+    });
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
 export async function latestDroid(fetchImpl: typeof fetch, signal?: AbortSignal): Promise<string | null> {
   try {
-    const res = await httpsGet(`${DOWNLOADS}/LATEST`, fetchImpl, signal ?? AbortSignal.timeout(15_000));
-    return !res.ok ? null : cleanVersion(await res.text());
+    if (fetchImpl === fetch) return await download({ latest: true }, signal);
+    const res = await httpsGet(setup.call('install.latest'), fetchImpl, signal ?? AbortSignal.timeout(15000));
+    return res.ok ? cleanVersion(await res.text()) : null;
   } catch {
     return null;
   }
 }
-export async function droidVersion(file: string, run: Runner, env?: Record<string, string>): Promise<string | null> {
-  const r = await run(file, ['--version'], { timeout: 20_000, env });
-  return r.code === 0 ? cleanVersion(r.stdout) : null;
-}
+// Injected transports share the native redirect, checksum, signature and publication logic.
 export async function httpsGet(url: string, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<Response> {
-  let at = url;
+  let at = setup.call<string>('install.https', { at: url });
   for (let hop = 0; ; hop++) {
-    if (new URL(at).protocol !== 'https:') throw new Error(`refused a download over ${new URL(at).protocol.replace(':', '')} (${at})`);
-    const res = await fetchImpl(at, { redirect: 'manual', signal });
-    if (res.status < 300 || res.status >= 400) return res;
-    const next = res.headers.get('location');
-    if (!next) return res;
-    if (hop >= MAX_REDIRECTS) throw new Error('too many redirects');
-    at = new URL(next, at).href;
+    const response = await fetchImpl(at, { redirect: 'manual', signal });
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status >= 400 || !location) return response;
+    at = setup.call('install.https', { at, location, hop });
   }
 }
-export type InstallOptions = { version: string; home: string; platform: string; arch: string; fetchImpl: typeof fetch; run: Runner; cpuinfo?: () => Promise<string>; onProgress?(fraction: number): void; signal?: AbortSignal };
-class InstallError extends Error {}
 export async function installDroid(o: InstallOptions): Promise<string> {
-  const target = await droidTarget(o);
-  const url = droidUrl(o.version, target);
-  const dir = path.join(o.home, '.local', 'bin');
-  const dest = path.join(dir, 'droid');
-  await mkdir(dir, { recursive: true });
-  const tmp = path.join(dir, `.droid-${randomBytes(6).toString('hex')}.download`);
+  const params = { version: o.version, home: o.home, target: await droidTarget(o) };
+  if (o.fetchImpl === fetch && o.run === runCommand) return download(params, o.signal, o.onProgress);
+  const tx = new Engine('setup');
   try {
-    const shaRes = await httpsGet(`${url}.sha256`, o.fetchImpl, o.signal);
-    if (!shaRes.ok) throw new InstallError(`Couldn't get Droid ${o.version}'s checksum (HTTP ${shaRes.status}).`);
-    const expected = /\b[0-9a-f]{64}\b/i.exec(await shaRes.text())?.[0]?.toLowerCase();
-    if (!expected) throw new InstallError(`Droid ${o.version}'s checksum file has no SHA-256 in it.`);
+    o.signal?.throwIfAborted();
+    const url = tx.call<string>('install.start', params);
+    const sha = await httpsGet(`${url}.sha256`, o.fetchImpl, o.signal);
+    tx.call('install.checksum', { status: sha.status, body: await sha.text() });
     const res = await httpsGet(url, o.fetchImpl, o.signal);
-    if (!res.ok || !res.body) throw new InstallError(`Couldn't download Droid ${o.version} (HTTP ${res.status}).`);
-    const total = Number(res.headers.get('content-length')) || 0;
-    const hash = createHash('sha256');
-    const fh = await open(tmp, 'w', 0o600);
-    let got = 0;
-    try {
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        void (hash.update(chunk), await fh.write(chunk), (got += chunk.byteLength));
-        if (total) o.onProgress?.(Math.min(1, got / total));
-      }
-    } finally {
-      await fh.close();
+    tx.call('install.begin', { status: res.body ? res.status : 0, total: Number(res.headers.get('content-length')) });
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      o.signal?.throwIfAborted();
+      const progress = tx.call<number | null>('install.write', Buffer.from(chunk).toString('base64'));
+      if (progress !== null) o.onProgress?.(progress);
     }
-    if (total && got !== total) throw new InstallError(`Droid's download stopped short (${got} of ${total} bytes).`);
-    if (hash.digest('hex') !== expected) throw new InstallError('Droid failed its SHA-256 check: the download is not the file Factory published.');
+    let args = tx.call<string[] | null>('install.finish');
     o.onProgress?.(1);
-    if (o.platform === 'darwin') {
-      const verify = await o.run('codesign', ['--verify', '--strict', tmp], { timeout: 60_000 });
-      if (verify.code !== 0) throw new InstallError(`Droid failed its code signature check (codesign --verify): ${lastLine(verify.stderr) || 'not signed'}.`);
-      const info = await o.run('codesign', ['-dv', tmp], { timeout: 60_000 });
-      const team = /^TeamIdentifier=(\S+)/m.exec(`${info.stdout}\n${info.stderr}`)?.[1];
-      if (team !== FACTORY_TEAM) throw new InstallError(`Droid failed its signature check: it's signed by team ${team ?? 'none'}, not Factory (${FACTORY_TEAM}).`);
+    while (args) {
+      o.signal?.throwIfAborted();
+      args = tx.call('install.signature', await o.run('codesign', args, { timeout: 60000 }));
     }
-    return await chmod(tmp, 0o755), await rename(tmp, dest), dest;
-  } catch (err) {
-    await rm(tmp, { force: true });
-    if (err instanceof InstallError) throw err;
-    if ((err as Error).name === 'AbortError') throw new InstallError('The Droid install was stopped.');
-    throw new InstallError(`Couldn't install Droid: ${(err as Error).message}`);
+    o.signal?.throwIfAborted();
+    return tx.call('install.commit');
+  } catch (error) {
+    if (o.signal?.aborted || (error as Error).name === 'AbortError') throw new Error('The Droid install was stopped.');
+    throw error;
+  } finally {
+    tx.call('install.cancel');
   }
-}
-function lastLine(s: string): string {
-  return s.trim().split('\n').filter(Boolean).pop()?.trim() ?? '';
 }

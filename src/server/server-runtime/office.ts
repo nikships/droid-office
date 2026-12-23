@@ -21,7 +21,7 @@ import { Building, type FloorDef } from '../building.js';
 import { BundledSkills } from '../bundled-skills.js';
 import { ChatProfile } from '../chat-profile.js';
 import type { Config } from '../config.js';
-import { DevicesStore, machineName, pairingAddresses } from '../devices.js';
+import { DevicesStore, machineName, joinRefusal } from '../devices.js';
 import { createDroidCommandCatalogue } from '../droid-commands.js';
 import { createDroidModelCatalogue, readDroidModels } from '../droid-models.js';
 import { mountFactory } from '../factory/index.js';
@@ -79,7 +79,7 @@ import { formatBlockingSteerWarning } from '../worker-queue.js';
 import type { DroidSetting } from '../worker-settings.js';
 import { WorkerThreadReader } from '../worker-thread.js';
 import { MAX_REPOS, resolveAgent, syncDroidProfile, type RepoSource, type WorkerManager } from '../workers.js';
-import { pairingLink, type PairedDevice, type PairingState } from '../../shared/devices.js';
+import type { PairedDevice, PairingState } from '../../shared/devices.js';
 import { splitImages } from '../../shared/drops.js';
 import { factoryModelGate, factoryModelTier } from '../factory/limits.js';
 import { forgeWords } from '../../shared/floors.js';
@@ -90,7 +90,7 @@ import { normalizeLimitAutoContinueSettings } from '../../shared/limit-auto-cont
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../../shared/mission-control.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
-import { AUTO_DESK, AGENT_EFFORTS, isAgentEffort, type AgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
+import { AUTO_DESK, AGENT_EFFORTS, isAgentEffort, type AgentEffort, type Arrival, type ClientMsg, type ServerMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
 import { VOICE_LOCAL_MODELS, type VoiceLocalModel } from '../../shared/voice-settings.js';
 import { droidReady } from '../../shared/setup.js';
 import { OFF_FLOOR } from '../../shared/off-floor.js';
@@ -935,34 +935,7 @@ export async function startServer(cfg: Config) {
   const pairingState = async (): Promise<PairingState> => {
     const port = (server.address() as AddressInfo | null)?.port ?? cfg.port;
     const tailnet = await tailscale.get();
-    const httpsState = cfg.tailnetHttps === false ? { on: false, status: 'off' as const, locked: 'Tailscale HTTPS is disabled by DROID_OFFICE_TAILNET_HTTPS=off.' } : httpsGateway.state();
-    const addresses = pairingAddresses(httpsState.origin);
-    const office = officeCard();
-    const reachable = addresses.length > 0;
-    const reason = reachable
-      ? undefined
-      : (httpsState.locked ??
-        httpsState.reason ??
-        (httpsState.on ? 'Tailscale HTTPS is not ready. Start Tailscale on both devices and check HTTPS in the Web companion window.' : 'Tailscale HTTPS is off. Turn it on in the Web companion window to pair phones or browsers.'));
-    const link = addresses.length
-      ? pairingLink(
-          office.name,
-          lanToken,
-          addresses.map((a) => a.url),
-        )
-      : undefined;
-    return {
-      office,
-      companion: companion.on,
-      https: httpsState,
-      local: `${cfg.tls ? 'https' : 'http'}://localhost:${port}`,
-      reachable,
-      tailscale: !!tailnet,
-      ...(link ? { link } : {}),
-      addresses,
-      ...(reason ? { reason } : {}),
-      devices: devices.list(),
-    };
+    return devices.state({ port, tls: !!cfg.tls, disabled: cfg.tailnetHttps === false, https: httpsGateway.state(), tailscale: !!tailnet, companion: companion.on, office: officeCard(), token: lanToken });
   };
   const setCompanion = (on: boolean) => {
     if (companion.on === on) return;
@@ -980,13 +953,10 @@ export async function startServer(cfg: Config) {
     return console.log(`  📱 ${name} is no longer paired with the office`), true;
   };
   const refuseHttp = (res: http.ServerResponse, api: boolean, unpaired = false) => {
-    if (unpaired) return send(res, 401, { error: 'This device is not paired with the office any more. Pair it again from ⚙️ Settings → Phone & web.' });
-    const hint = 'Open the join link from the office’s terminal (it prints a QR code on startup).';
-    if (api) return send(res, 401, { error: `This office needs its join link (?t=). ${hint}` });
-    res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' });
-    res.end(
-      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join link needed · Droid Office</title></head><body style="font:16px/1.5 system-ui,sans-serif;color:#2b2d42;background:#bfe3ff;display:grid;place-items:center;min-height:100vh;margin:0"><main style="background:#fffaf3;border:3px solid #2b2d42;border-radius:18px;padding:28px 32px;max-width:440px;margin:16px"><h1 style="margin:0 0 8px;font-size:22px">🔒 Join link needed</h1><p style="margin:0">This office only opens with its join link. ${hint}</p></main></body></html>`,
-    );
+    const refusal = joinRefusal(api, unpaired);
+    if ('error' in refusal) return send(res, 401, refusal);
+    res.writeHead(401, refusal.headers);
+    res.end(refusal.html);
   };
   const workerInfo = (id: string) => workersOf(id)?.get(id) ?? cloud.find(id)?.info;
   const guestGate = createGuestGate({ floors, guestLinks, guestAudit, sendTo, workerInfo });
@@ -1237,19 +1207,13 @@ export async function startServer(cfg: Config) {
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
     if (finish) c.lastWarning = undefined;
-    let settleGuest: ((error: string | undefined) => void) | undefined;
+    let recordGuest: (() => void) | undefined;
     if (c.guest) {
       const guest = c as Client & { guest: GuestGrant };
       const admitted = guestGate.admit(guest, msg);
       if (!admitted) return finish?.('Guest access denied');
-      let settled = false;
-      void ((c.lastWarning = undefined),
-      (settleGuest = (error) => {
-        if (!settled) {
-          settled = true;
-          if (!error) guestGate.record(guest, msg, admitted, ask);
-        }
-      }));
+      c.lastWarning = undefined;
+      recordGuest = () => guestGate.record(guest, msg, admitted, ask);
     }
     const ask = msg.t === 'worker.answer' ? workerInfo(msg.workerId)?.ask : undefined;
     const who = c.peer.name;
@@ -1267,29 +1231,26 @@ export async function startServer(cfg: Config) {
       knownFloor: !!msg.requestFloor && floors.has(msg.requestFloor),
       cloud: !!remote,
     });
-    const { requestId } = admission;
-    let finished = false;
-    let pending = false;
-    let auditHeld = false;
-    const auditOutcome = () => ((auditHeld = true), (error?: string) => void (settleGuest?.(error), finish?.(error)));
-    const done = (error?: string, workerId?: string, note?: string) => {
-      if (!auditHeld) void (settleGuest?.(error), finish?.(error, workerId));
-      if (!requestId || finished) return;
-      void ((finished = true), sendTo(c, { t: 'action.result', requestId, ok: !error, ...(error ? { error } : {}), ...(workerId ? { workerId } : {}), ...(note ? { note } : {}) }));
+    const receipt = new Engine('receipt', admission.requestId);
+    const complete = (event: 'unanswered' | 'done' | 'audit', data: { error?: string; workerId?: string; note?: string; owner?: boolean; refused?: string; warning?: string }) => {
+      const result = receipt.call<{ observe?: boolean; record?: boolean; failure?: string; response?: Extract<ServerMsg, { t: 'action.result' }>; unconfirmed?: boolean }>(event, data);
+      if (result.record) recordGuest?.();
+      if (result.observe) finish?.(result.failure, data.workerId);
+      if (result.unconfirmed && c.owner) c.owner.unconfirmed = true;
+      if (result.response) sendTo(c, result.response);
     };
+    const auditOutcome = () => {
+      receipt.call('hold');
+      return (error?: string) => complete('audit', { error });
+    };
+    const done = (error?: string, workerId?: string, note?: string) => complete('done', { error, workerId, note });
     const refuse = (error: string | undefined) => {
       warn(c, error);
       if (error) done(error);
     };
     const stop = (error: string) => void (warn(c, error), done(error));
-    const defer = () => void (pending = true);
-    const unanswered = () => {
-      if (pending || finished) return;
-      if (!requestId && !auditHeld) finish?.(c.lastWarning);
-      if (!auditHeld) settleGuest?.(c.lastWarning);
-      if (c.owner && !c.owner.refused) c.owner.unconfirmed = true;
-      done(c.owner ? c.owner.refused : 'This action was not confirmed. Check the office before trying again; it was not replayed.');
-    };
+    const defer = () => void receipt.call('defer');
+    const unanswered = () => complete('unanswered', { owner: !!c.owner, refused: c.owner?.refused, warning: c.lastWarning });
     if (admission.error) {
       done(admission.error);
       if (admission.close) c.ws.close(1012, 'Reconnect to continue');

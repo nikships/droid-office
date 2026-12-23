@@ -6,6 +6,7 @@ mod gateway;
 mod guests;
 mod http;
 mod network;
+mod pair;
 mod policy;
 mod tailscale;
 
@@ -58,6 +59,8 @@ impl Access {
             Self::Policy => match action {
                 "mint" => Ok(json!(token::<24>()?)),
                 "cleanName" => Ok(json!(clean_name(&p["name"], text(&p, "fallback")))),
+                "machineName" => Ok(json!(pair::machine_name(text(&p, "fallback")))),
+                "refusal" => Ok(pair::refusal(&p)),
                 "pairingAddresses" => Ok(devices::addresses(text(&p, "origin"))),
                 "guest.audit" => Ok(audit::detail(&p)),
                 "guest.detail" => Ok(audit::sanitize(&p)),

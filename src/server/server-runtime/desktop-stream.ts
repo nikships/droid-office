@@ -6,11 +6,7 @@ import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import { isGateway, requestFacts } from '../lan.js';
 
-const TEXT = 1,
-  BINARY = 2,
-  CLOSE = 8,
-  PING = 9,
-  PONG = 10;
+import { native } from '../rust-engine.js';
 type Events = {
   message: [data: RawData, binary: boolean];
   pong: [data: Buffer];
@@ -29,89 +25,68 @@ export type SessionSocket = {
   on(event: 'close', callback: (code: number, reason: Buffer) => void): unknown;
   on(event: 'error', callback: () => void): unknown;
 };
+type Channel = {
+  readonly closing: boolean;
+  readonly code: number;
+  readonly reason: Buffer;
+  handshake(): Buffer;
+  receive(chunk: Buffer): Buffer[];
+  send(text: string): Buffer | null;
+  ping(): Buffer;
+  close(code: number | undefined, reason: string): Buffer | null;
+};
+type Bindings = { EventChannel: new (limit: number) => Channel };
 export class DesktopStream extends EventEmitter<Events> implements SessionSocket {
   readyState: WebSocket['readyState'] = 1;
-  private readonly header = Buffer.alloc(4);
-  private frame?: Buffer;
-  private offset = 0;
-  private code = 1006;
-  private reason: Buffer = Buffer.alloc(0);
-
+  private readonly channel: Channel;
   constructor(
     private readonly socket: Duplex,
-    private readonly limit: number,
+    limit: number,
   ) {
     super();
-    socket.on('data', (chunk: Buffer) => this.receive(chunk));
+    const channel = (this.channel = new (native<Bindings>().EventChannel)(limit));
+    socket.on('data', (chunk: Buffer) => {
+      if (this.readyState !== 1) return;
+      for (const frame of channel.receive(chunk)) {
+        if (this.readyState !== 1) break;
+        if (frame[0] === 10) this.emit('pong', frame.subarray(1));
+        else this.emit('message', frame.subarray(1), frame[0] === 2);
+      }
+      if (channel.closing && this.readyState === 1) {
+        if (channel.code === 1006) return this.terminate();
+        this.readyState = 2;
+        socket.end();
+      }
+    });
     socket.on('end', () => socket.end());
     socket.on('close', () => {
       this.readyState = 3;
-      this.emit('close', this.code, this.reason);
+      this.emit('close', channel.code, channel.reason);
     });
-    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: office-messages-v1\r\n\r\n');
+    socket.write(channel.handshake());
   }
   get bufferedAmount() {
     return this.socket.writableLength;
   }
-  private write(tag: number, data: Buffer = Buffer.alloc(0)) {
-    if (this.readyState !== 1) return;
-    const header = Buffer.allocUnsafe(5);
-    header.writeUInt32BE(1 + data.length);
-    header[4] = tag;
-    this.socket.cork();
-    this.socket.write(header);
-    if (data.length) this.socket.write(data);
-    this.socket.uncork();
-  }
   send(text: string) {
-    this.write(TEXT, Buffer.from(text));
+    if (this.readyState !== 1) return;
+    const frame = this.channel.send(text);
+    if (frame) this.socket.write(frame);
+    else this.terminate();
   }
   ping() {
-    this.write(PING);
+    if (this.readyState === 1) this.socket.write(this.channel.ping());
   }
   close(code?: number, reason = '') {
     if (this.readyState !== 1) return;
-    const body = Buffer.alloc(code === undefined ? 0 : 2 + Buffer.byteLength(reason));
-    if (code !== undefined) {
-      body.writeUInt16BE(code);
-      body.write(reason, 2);
-    }
-    this.code = code ?? 1005;
-    this.reason = body.subarray(2);
-    this.write(CLOSE, body);
+    const frame = this.channel.close(code, reason);
+    if (!frame) return this.terminate();
     this.readyState = 2;
-    this.socket.end();
+    this.socket.end(frame);
   }
   terminate() {
     this.readyState = 2;
     this.socket.destroy();
-  }
-  private receive(chunk: Buffer) {
-    while (chunk.length && this.readyState === 1) {
-      const target = this.frame ?? this.header;
-      const copied = chunk.copy(target, this.offset);
-      this.offset += copied;
-      chunk = chunk.subarray(copied);
-      if (this.offset < target.length) return;
-      this.offset = 0;
-      if (!this.frame) {
-        const length = this.header.readUInt32BE();
-        if (length < 1 || length > this.limit + 1) return this.terminate();
-        this.frame = Buffer.allocUnsafe(length);
-        continue;
-      }
-      this.frame = undefined;
-      const tag = target[0],
-        data = target.subarray(1);
-      if (tag === TEXT || tag === BINARY) this.emit('message', data, tag === BINARY);
-      else if (tag === PONG) this.emit('pong', data);
-      else if (tag === CLOSE && (data.length === 0 || data.length >= 2)) {
-        this.code = data.length ? data.readUInt16BE() : 1005;
-        this.reason = data.subarray(2);
-        this.readyState = 2;
-        this.socket.end();
-      } else return this.terminate();
-    }
   }
 }
 

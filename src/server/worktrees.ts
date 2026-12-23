@@ -1,157 +1,61 @@
-import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync } from 'node:fs';
-import path from 'node:path';
 import type { LostBranch, WorktreeState } from '../shared/protocol.js';
 import { FloorCheckout } from './worktrees/checkout.js';
-import { inspect, list, removeClean, sendHome, wouldLose, type ExistingWorktrees } from './worktrees/existing.js';
-import { BRANCH_PREFIX, WORKTREES_DIR, gitError, real, within } from './worktrees/paths.js';
 import type { ListedWorktree, SentHome, WorktreeOwnership, WorktreeRef, WorktreeStart } from './worktrees/types.js';
 export type { WorktreeCleanup, WorktreeState } from '../shared/protocol.js';
 export { WORKSPACE_FILES, WORKTREES_DIR, describeWork, gitError, workspaceOf } from './worktrees/paths.js';
 export type { Freshened, ListedWorktree, SentHome, WorktreeOwnership, WorktreeRef, WorktreeStart } from './worktrees/types.js';
+type Created = Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string };
+type Listed = { worktrees: ListedWorktree[]; branches: string[]; strays: string[] };
 export class Worktrees extends FloorCheckout {
-  constructor(dir: string, plain = false) {
-    super(dir, plain);
-  }
-  create(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): (Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string }) | string {
+  create(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): Created | string {
     const made = this.createOwned(slug, sub, root, start, requestedBranch);
     if (typeof made === 'string') return made;
     const { ownership: _ownership, ...ref } = made;
     return ref;
   }
-  createOwned(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): (Required<Omit<WorktreeRef, 'made'>> & { from?: string; note?: string; ownership: WorktreeOwnership }) | string {
-    try {
-      const { base, from, note, existingHeads } = this.startOf(start);
-      const rel = path.join(WORKTREES_DIR, slug, sub ?? '');
-      const branch = requestedBranch ?? `${BRANCH_PREFIX}${slug}`;
-      const fastSafeBranch = !requestedBranch && /^[a-z0-9][a-z0-9._-]*$/i.test(slug) && !slug.includes('..') && !slug.endsWith('.lock') && !slug.endsWith('.');
-      if (!fastSafeBranch) this.gitSync(['check-ref-format', '--branch', branch]);
-      this.gitSync(['worktree', 'add', '-b', branch, path.resolve(root, rel), base]);
-      const ownership: WorktreeOwnership = existingHeads ? { branch, existing: existingHeads.filter((b) => b !== branch) } : this.ownership(branch);
-      return { path: rel, branch, base, from, note, ownership };
-    } catch (err) {
-      return `Could not create a git worktree: ${gitError(err)}`;
-    }
+  createOwned(slug: string, sub?: string, root = this.dir, start: WorktreeStart = 'checkout', requestedBranch?: string): (Created & { ownership: WorktreeOwnership }) | string {
+    return this.engine.call('create', { slug, sub, root, start, requestedBranch });
   }
-  fork(slug: string, source: string, sub?: string, root = this.dir): ReturnType<Worktrees['create']> {
-    let made: Exclude<ReturnType<Worktrees['create']>, string> | undefined;
-    const git = (args: string[], cwd = source, input?: Buffer) => execFileSync('git', args, { cwd, input, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 64 * 1024 * 1024, timeout: 20_000, stdio: ['pipe', 'pipe', 'pipe'] });
-    try {
-      const at = this.resolve('HEAD', source);
-      if (!at || new Worktrees(source).commonDir() !== this.commonDir()) return 'The source is not a worktree of this repository';
-      if (git(['diff', '--name-only', '--diff-filter=U']).length) return 'Resolve the source worktree conflicts before forking';
-      const gitlinks = [git(['diff', '--cached', '--raw', 'HEAD', '--ignore-submodules=none']), git(['diff', '--raw', '--ignore-submodules=none'])];
-      if (gitlinks.some((diff) => /^:.*160000/m.test(diff.toString()))) return 'Commit or clean up submodule changes before forking';
-      const options = ['--binary', '--full-index', '--no-ext-diff', '--no-textconv'];
-      const staged = git(['diff', '--cached', ...options, at.commit, '--', '.', ':(exclude).droid-office']);
-      const unstaged = git(['diff', ...options, '--', '.', ':(exclude).droid-office']);
-      const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'])
-        .toString()
-        .split('\0')
-        .filter((f) => f && f !== '.droid-office' && !f.startsWith('.droid-office/'));
-      const result = this.create(slug, sub, root, at);
-      if (typeof result === 'string') return result;
-      made = result;
-      const target = path.resolve(root, made.path);
-      if (staged.length) git(['apply', '--index', '--binary', '-'], target, staged);
-      if (unstaged.length) git(['apply', '--binary', '-'], target, unstaged);
-      for (const file of untracked) {
-        const dest = path.join(target, file);
-        void (mkdirSync(path.dirname(dest), { recursive: true }), cpSync(path.join(source, file), dest, { dereference: false, verbatimSymlinks: true, errorOnExist: true, force: false }));
-      }
-      return made;
-    } catch (err) {
-      let cleanup = '';
-      if (made)
-        try {
-          void (this.gitSync(['worktree', 'remove', '--force', path.resolve(root, made.path)]), this.gitSync(['branch', '-D', made.branch]));
-        } catch (error) {
-          cleanup = `; could not clean up the incomplete fork: ${gitError(error)}`;
-        }
-      return `Could not fork the git worktree: ${gitError(err)}${cleanup}`;
-    }
+  fork(slug: string, source: string, sub?: string, root = this.dir): Created | string {
+    const start = this.engine.call<{ commit: string; branch?: string } | string>('beginFork', { source });
+    if (typeof start === 'string') return start;
+    return this.engine.call('finishFork', { slug, sub, root, made: this.create(slug, sub, root, start) });
   }
   async branchOf(wt: WorktreeRef): Promise<string | undefined> {
-    if (!wt.path) return undefined;
-    const abs = path.join(this.dir, wt.path);
-    if (!existsSync(abs)) return undefined;
-    const b = await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], abs).catch(() => '');
-    return b && b !== 'HEAD' ? b : undefined;
+    return (await this.run<string | null>('branchOf', { wt })) ?? undefined;
   }
-  async madeSince(branch: string, than: string): Promise<boolean> {
-    const [a, b] = await Promise.all([this.createdAt(branch), this.createdAt(than)]);
-    return a !== undefined && b !== undefined && a >= b;
-  }
-  private async createdAt(branch: string): Promise<number | undefined> {
-    const log = await this.git(['log', '-g', '--date=unix', '--format=%gd %gs', `refs/heads/${branch}`, '--']).catch(() => '');
-    const first = /@\{(\d+)\} branch: Created from /.exec(log.split('\n').filter(Boolean).pop() ?? '');
-    return first ? Number(first[1]) : undefined;
+  madeSince(branch: string, than: string): Promise<boolean> {
+    return this.run('madeSince', { branch, than });
   }
   branchState(branch: string): LostBranch {
-    const has = (ref: string) => {
-      try {
-        return this.gitSync(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]), true;
-      } catch {
-        return false;
-      }
-    };
-    return has(`refs/heads/${branch}`) ? 'here' : has(`refs/remotes/origin/${branch}`) ? 'origin' : 'gone';
+    return this.engine.call('branchState', { branch });
   }
-  async hasBranch(branch: string): Promise<boolean> {
-    return this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).then(
-      () => true,
-      () => false,
-    );
+  hasBranch(branch: string): Promise<boolean> {
+    return this.run('hasBranch', { branch });
   }
   ownership(branch: string): WorktreeOwnership {
-    return {
-      branch,
-      existing: this.gitSync(['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
-        .split('\n')
-        .filter((b) => b && b !== branch),
-    };
-  }
-  private async renamedTo(from: string, branch: string): Promise<boolean> {
-    const log = await this.git(['log', '-g', '--format=%gs', `refs/heads/${branch}`, '--']).catch(() => '');
-    return log.split('\n').includes(`Branch: renamed refs/heads/${from} to refs/heads/${branch}`);
+    return this.engine.call('ownership', { branch });
   }
   async followed(wt: WorktreeRef): Promise<WorktreeRef> {
-    const live = await this.branchOf(wt);
-    if (!live) return wt;
-    let made = wt.made ?? (live === wt.branch ? undefined : wt.branch);
-    if (made === live || (made && (await this.renamedTo(made, live)))) made = undefined;
-    return live === wt.branch && made === wt.made ? wt : { ...wt, branch: live, made };
+    return (await this.run<WorktreeRef | null>('followed', { wt })) ?? wt;
   }
   wouldLose(branch: string, besides: string[] = []): Promise<string> {
-    return wouldLose(this.existing, branch, besides);
+    return this.run('wouldLose', { branch, besides });
   }
   inspect(wt: WorktreeRef, landed?: string): Promise<WorktreeState> {
-    return inspect(this.existing, wt, landed);
+    return this.run('inspect', { wt, landed });
   }
   sendHome(wt: WorktreeRef, cleanup: 'worktree' | 'all'): Promise<SentHome> {
-    return sendHome(this.existing, wt, cleanup);
+    return this.run('sendHome', { wt, cleanup });
   }
   removeClean(wt: WorktreeRef, keepBranch: boolean, home = this.dir, ownership?: WorktreeOwnership): Promise<SentHome> {
-    return removeClean(this.existing, wt, keepBranch, home, ownership);
+    return this.run('removeClean', { wt, keepBranch, home, ownership });
   }
-  list(): Promise<{ worktrees: ListedWorktree[]; branches: string[]; strays: string[]; elsewhere: Map<string, string> }> {
-    return list(this.existing);
+  async list(): Promise<Listed & { elsewhere: Map<string, string> }> {
+    const { elsewhere, ...rest } = await this.run<Listed & { elsewhere: [string, string][] }>('list');
+    return { ...rest, elsewhere: new Map(elsewhere) };
   }
   owns(abs: string): boolean {
-    return within(path.join(this.root, WORKTREES_DIR), real(abs));
+    return this.engine.call('owns', { abs });
   }
-  private readonly existing: ExistingWorktrees = {
-    dir: this.dir,
-    root: this.root,
-    git: (args, cwd) => this.git(args, cwd),
-    currentBranch: () => this.currentBranch(),
-    commonDir: () => this.commonDir(),
-    hasBranch: (branch) => this.hasBranch(branch),
-    branchOf: (wt) => this.branchOf(wt),
-    followed: (wt) => this.followed(wt),
-    wouldLose: (branch, besides) => this.wouldLose(branch, besides),
-    madeSince: (branch, than) => this.madeSince(branch, than),
-    inspect: (wt) => this.inspect(wt),
-    owns: (abs) => this.owns(abs),
-  };
 }

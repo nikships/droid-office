@@ -115,6 +115,8 @@ impl Registry {
         match action {
             "access" => Ok(self.access(p)),
             "verify" => Ok(json!(self.verify(text(p, "token")))),
+            "state" => Ok(pair::state(p, self.call("list", &Value::Null)?)),
+            "issue" => Ok(pair::response(p, self.call("pair", p)?)),
             "pair" => {
                 if self.records.len() >= DEVICES_MAX {
                     return Ok(Value::Null);

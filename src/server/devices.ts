@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
-import type { PairedDevice, PairingAddress } from '../shared/devices.js';
+import type { PairedDevice, PairingAddress, PairingState, TailnetHttpsState } from '../shared/devices.js';
 import { requestFacts } from './lan.js';
 import { Engine } from './rust-engine.js';
 const policy = new Engine('access', { kind: 'policy' });
@@ -22,6 +21,12 @@ export class DevicesStore {
   pair(name: unknown, kind?: 'browser'): Pair | undefined {
     return this.registry.call<Pair | null>('pair', { name, kind, now: this.now() }) ?? undefined;
   }
+  issue(name: unknown, browser: boolean, office: PairingState['office']) {
+    return this.registry.call<{ status: number; name?: string; body: unknown }>('issue', { name, kind: browser ? 'browser' : undefined, office, now: this.now() });
+  }
+  state(data: { port: number; tls: boolean; disabled: boolean; https: TailnetHttpsState; tailscale: boolean; companion: boolean; office: PairingState['office']; token: string }): PairingState {
+    return this.registry.call('state', data);
+  }
   verify(token: string | null | undefined): PairedDevice | undefined {
     return this.registry.call<PairedDevice | null>('verify', { token }) ?? undefined;
   }
@@ -38,18 +43,11 @@ export class DevicesStore {
     return this.registry.call('list');
   }
 }
-let cachedMachineName: string | undefined;
 export function machineName(): string {
-  if (cachedMachineName) return cachedMachineName;
-  let name = '';
-  if (process.platform === 'darwin') {
-    try {
-      name = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
-      // Not there (a minimal macOS image): the host name below.
-    }
-  }
-  return (cachedMachineName = name || os.hostname().replace(/\.local$/i, '') || 'Droid Office'), cachedMachineName;
+  return policy.call('machineName', { fallback: os.hostname() });
+}
+export function joinRefusal(api: boolean, unpaired: boolean) {
+  return policy.call<{ error: string } | { headers: Record<string, string>; html: string }>('refusal', { api, unpaired });
 }
 export function pairingAddresses(origin?: string): PairingAddress[] {
   return policy.call('pairingAddresses', { origin });

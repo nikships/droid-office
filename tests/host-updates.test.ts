@@ -69,3 +69,33 @@ test('update state validation rejects malformed or unsafe install controls', () 
     assert.equal(isHostUpdateState(bad), false);
   assert.ok(isHostUpdateState({ ...state, canInstall: true, version: '0.1.1' }));
 });
+
+test('an install acknowledgement consumes its request exactly once and releases one slot', async () => {
+  const sent: HostUpdateRequest[] = [];
+  const channel = Object.assign(new EventEmitter(), {
+    connected: true,
+    send: (value: HostUpdateRequest, callback: (err: null) => void) => {
+      sent.push(value);
+      callback(null);
+    },
+  });
+  const client = new HostUpdates(channel as unknown as NodeJS.Process);
+  try {
+    const requests = Array.from({ length: 32 }, () => client.request({ action: 'install', version: '0.1.1' }));
+    await assert.rejects(client.request({ action: 'status' }), /Too many/);
+    assert.equal(sent.length, 32);
+    const reply = (id: string) => channel.emit('message', { t: 'host.update.result', id, state: idle });
+    reply(sent[0]!.id);
+    reply(sent[0]!.id);
+    const latest = client.request({ action: 'status' });
+    await assert.rejects(client.request({ action: 'status' }), /Too many/);
+    const ids = sent.map(({ id }) => id);
+    assert.equal(new Set(ids).size, 33);
+    for (const id of ids.reverse()) reply(id);
+    const results = await Promise.all([...requests, latest]);
+    assert.ok(results.every((s) => s.currentVersion === idle.currentVersion));
+    assert.equal(sent.length, 33);
+  } finally {
+    client.dispose();
+  }
+});

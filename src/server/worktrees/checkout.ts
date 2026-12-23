@@ -1,279 +1,75 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { promisify } from 'node:util';
-import { gitError, gitRefusal, real, resolveGitDirs } from './paths.js';
+import { Engine, execute } from '../rust-engine.js';
 import type { Freshened, WorktreeStart } from './types.js';
-const execFileP = promisify(execFile);
-const FETCH_FRESH_MS = 15_000;
-const FETCH_TIMEOUT_MS = 15_000;
+
+type Revision = { commit: string; branch?: string };
 export abstract class FloorCheckout {
-  protected readonly root: string;
-  private fetchedAt = new Map<string, number>();
   private fetching = new Map<string, Promise<void>>();
-  private fetchError?: string;
   readonly ceiling?: string;
-  private env?: NodeJS.ProcessEnv;
+  protected readonly engine: Engine;
   constructor(
     protected dir: string,
-    plain = false,
+    private plain = false,
   ) {
-    this.root = real(dir);
-    if (plain) void ((this.ceiling = path.dirname(this.root)), (this.env = { ...process.env, GIT_CEILING_DIRECTORIES: [this.ceiling, process.env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter) }));
+    this.engine = new Engine('checkout', { dir, plain });
+    this.ceiling = this.optional('ceiling');
+  }
+  protected optional<T>(action: string, payload?: unknown): T | undefined {
+    return this.engine.call<T | null>(action, payload) ?? undefined;
+  }
+  protected run<T>(action: string, payload?: unknown): Promise<T> {
+    return execute('checkout', { dir: this.dir, plain: this.plain }, action, payload);
   }
   baseBranch(): string | undefined {
     return this.defaultBranch();
   }
-  protected readRefSnapshot(): { heads: Map<string, string>; remotes: Map<string, string>; originHead?: string } {
-    const heads = new Map<string, string>();
-    const remotes = new Map<string, string>();
-    let originHead: string | undefined;
-    try {
-      const out = this.gitSync(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)', 'refs/heads/', 'refs/remotes/origin/']);
-      for (const line of out.split('\n')) {
-        if (!line) continue;
-        const [ref, sha, symref] = line.split('\0');
-        if (ref === 'refs/remotes/origin/HEAD') {
-          if (symref?.startsWith('refs/remotes/origin/')) originHead = symref.slice('refs/remotes/origin/'.length);
-          continue;
-        }
-        if (ref.startsWith('refs/heads/') && sha) heads.set(ref.slice('refs/heads/'.length), sha);
-        else if (ref.startsWith('refs/remotes/origin/') && sha) remotes.set(ref.slice('refs/remotes/origin/'.length), sha);
-      }
-    } catch {
-      // repository may have no refs yet
-    }
-    return { heads, remotes, originHead };
-  }
-  private branchFor(start: 'main' | 'checkout'): string | undefined {
-    return start === 'main' ? (this.baseBranch() ?? this.currentBranch()) : this.currentBranch();
-  }
-  startOf(start: WorktreeStart): { base: string; from?: string; note?: string; existingHeads?: string[] } {
-    if (typeof start === 'object') return { base: start.commit, from: start.branch };
-    const snap = this.readRefSnapshot();
-    const cur = this.currentBranch();
-    const fallbackDefault = snap.originHead ?? ['main', 'master'].find((b) => snap.remotes.has(b) || snap.heads.has(b));
-    const from = start === 'main' ? (fallbackDefault ?? cur) : cur;
-    const existingHeads = [...snap.heads.keys()];
-    const head = (cur ? snap.heads.get(cur) : undefined) ?? this.gitSync(['rev-parse', 'HEAD']);
-    if (!from) return { base: head, existingHeads };
-    const local = from === cur ? head : snap.heads.get(from);
-    const remote = snap.remotes.get(from);
-    if (!remote) return { from, base: local ?? head, existingHeads };
-    if (local === remote || !local || this.isAncestor(local, remote)) return { from, base: remote, existingHeads };
-    if (this.isAncestor(remote, local)) return { from, base: local, existingHeads };
-    const n = Number(this.gitSync(['rev-list', '--count', local, '--not', remote]));
-    return { from, base: remote, note: `starts from origin/${from}, without the ${n} commit${n === 1 ? '' : 's'} on ${from} that origin doesn't have`, existingHeads };
-  }
-  fetch(start: 'main' | 'checkout' = 'checkout'): Promise<void> | undefined {
-    const from = this.branchFor(start);
-    return !from ? undefined : this.fetchBranch(from);
-  }
-  fetchRef(ref: string, cwd = this.dir): Promise<void> | undefined {
-    if (ref === 'HEAD') return undefined;
-    const prefix = ['origin/', 'refs/remotes/origin/'].find((p) => ref.startsWith(p));
-    if (!prefix) {
-      const at = this.resolve(ref, cwd);
-      if (at && (!at.branch || this.commitOf(`refs/heads/${ref}`))) return undefined;
-    }
-    const from = prefix ? ref.slice(prefix.length) : ref;
-    if (prefix && from === 'HEAD') {
-      const branch = this.defaultBranch();
-      return branch ? this.fetchBranch(branch) : undefined;
-    }
-    try {
-      this.gitSync(['check-ref-format', `refs/heads/${from}`]);
-    } catch {
-      return undefined;
-    }
-    return this.fetchBranch(from);
-  }
-  private fetchBranch(from: string): Promise<void> | undefined {
-    const under = this.fetching.get(from);
-    if (under) return under;
-    if (Date.now() - (this.fetchedAt.get(from) ?? 0) < FETCH_FRESH_MS || !this.hasOrigin()) return undefined;
-    const env = { ...(this.env ?? process.env), GIT_TERMINAL_PROMPT: '0' };
-    const fetching = execFileP('git', ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${from}:refs/remotes/origin/${from}`], { cwd: this.dir, env, timeout: FETCH_TIMEOUT_MS })
-      .then(
-        () => void (this.fetchError = undefined),
-        (err) => {
-          const why =
-            String((err as { stderr?: string }).stderr ?? '')
-              .split('\n')
-              .find((l) => /^(fatal|error):/.test(l)) ?? gitError(err);
-          if (why !== this.fetchError) console.warn(`droid-office: couldn't fetch origin/${from} in ${this.dir}, so new workers start from what's here: ${why}`);
-          this.fetchError = why;
-        },
-      )
-      .then(() => void (this.fetchedAt.set(from, Date.now()), this.fetching.delete(from)));
-    return this.fetching.set(from, fetching), fetching;
-  }
   defaultBranch(): string | undefined {
-    try {
-      const head = this.gitSync(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
-      if (head.startsWith('origin/') && head.length > 'origin/'.length) return head.slice('origin/'.length);
-    } catch {
-      // origin/HEAD is only set by a clone (or `git remote set-head`)
-    }
-    return ['main', 'master'].find((b) => this.commitOf(`refs/remotes/origin/${b}`) || this.commitOf(`refs/heads/${b}`));
-  }
-  resolve(ref: string, cwd = this.dir): { commit: string; branch?: string } | undefined {
-    const at = (r: string) => {
-      try {
-        return this.gitSync(['rev-parse', '--verify', '--quiet', `${r}^{commit}`], cwd);
-      } catch {
-        return undefined;
-      }
-    };
-    if (ref === 'HEAD') {
-      const commit = at('HEAD');
-      if (!commit) return undefined;
-      const b = this.gitSync(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
-      return { commit, ...(b && b !== 'HEAD' ? { branch: b } : {}) };
-    }
-    const candidates: [string, string | undefined][] = [
-      [`refs/heads/${ref}`, ref],
-      [`refs/remotes/${ref}`, ref.startsWith('origin/') ? ref.slice('origin/'.length) : undefined],
-      [`refs/remotes/origin/${ref}`, ref],
-      [ref, undefined],
-    ];
-    for (const [r, branch] of candidates) {
-      const commit = at(r);
-      if (commit) return { commit, ...(branch ? { branch } : {}) };
-    }
-    return undefined;
-  }
-  freshen(busy: string[] = [], parked: string[] = [], main = this.baseBranch()): Freshened {
-    if (!main) return {};
-    const current = this.currentBranch();
-    const latest = this.commitOf(`refs/remotes/origin/${main}`);
-    const head = this.commitOf('HEAD');
-    if (current === main && (!latest || (head && this.isAncestor(latest, head)))) return { branch: main, main };
-    const kept = (why: string, branch = current): Freshened => ({ kept: why, main, ...(branch ? { branch } : {}) });
-    const working = (names: string[]) => `${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} ${names.length === 1 ? 'is' : 'are'} working in it`;
-    if (busy.length) return kept(working(busy));
-    if (this.midOperation()) return kept('a merge, rebase or cherry-pick is under way there');
-    if (!current) return kept("it isn't on a branch");
-    if (current !== main && parked.length) return kept(working(parked));
-    const local = this.commitOf(`refs/heads/${main}`);
-    const behind = !!latest && (!local || this.isAncestor(local, latest));
-    let switchedFrom: string | undefined;
-    if (current !== main) {
-      const dirty = this.gitSync(['status', '--porcelain', '--untracked-files=no']).split('\n').filter(Boolean).length;
-      if (dirty) return kept(`it has ${dirty} uncommitted change${dirty === 1 ? '' : 's'} on ${current}`);
-      try {
-        if (behind && local) this.gitSync(['switch', '--quiet', '--no-overwrite-ignore', '-C', main, `refs/remotes/origin/${main}`]);
-        else if (behind) this.gitSync(['switch', '--quiet', '--no-overwrite-ignore', '--create', main, '--track', `origin/${main}`]);
-        else if (local) this.gitSync(['switch', '--quiet', '--no-overwrite-ignore', main]);
-        else return kept(`it has no ${main} branch`);
-      } catch (err) {
-        return kept(`git wouldn't switch it to ${main}: ${gitRefusal(err)}`);
-      }
-      switchedFrom = current;
-    }
-    const done: Freshened = { main, branch: main, ...(switchedFrom ? { switchedFrom } : {}) };
-    const now = this.commitOf('HEAD');
-    if (!latest || !now || this.isAncestor(latest, now)) return done;
-    if (!this.isAncestor(now, latest)) {
-      const n = Number(this.gitSync(['rev-list', '--count', now, '--not', latest]));
-      return { ...done, kept: `${main} here has ${n} commit${n === 1 ? '' : 's'} that origin doesn't have, so it wasn't brought up to origin/${main}` };
-    }
-    try {
-      this.gitSync(['merge', '--ff-only', '--quiet', '--no-overwrite-ignore', `refs/remotes/origin/${main}`]);
-    } catch (err) {
-      return { ...done, kept: `git wouldn't bring ${main} up to origin/${main}: ${gitRefusal(err)}` };
-    }
-    return done;
-  }
-  delivered(pulls: readonly { state: string; headRefName: string; headRefOid?: string }[]): boolean {
-    const branch = this.currentBranch();
-    const head = this.commitOf('HEAD');
-    return !branch || !head || branch === this.baseBranch() ? false : pulls.some((p) => p.state === 'MERGED' && p.headRefName === branch && p.headRefOid === head);
-  }
-  caughtUp(at: { commit: string; branch?: string }): { commit: string; branch?: string } {
-    const remote = at.branch ? this.commitOf(`refs/remotes/origin/${at.branch}`) : undefined;
-    return !remote || remote === at.commit || !this.isAncestor(at.commit, remote) ? at : { commit: remote, branch: at.branch };
-  }
-  refresh(branch: string): Promise<void> | undefined {
-    return this.commitOf(`refs/remotes/origin/${branch}`) ? this.fetchBranch(branch) : undefined;
-  }
-  private midOperation(): boolean {
-    return ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'].some((p) => {
-      try {
-        return existsSync(path.resolve(this.dir, this.gitSync(['rev-parse', '--git-path', p])));
-      } catch {
-        return false;
-      }
-    });
-  }
-  private commitOf(ref: string): string | undefined {
-    try {
-      return this.gitSync(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
-    } catch {
-      return undefined;
-    }
-  }
-  private hasOrigin(): boolean {
-    try {
-      return !!this.gitSync(['remote', 'get-url', 'origin']);
-    } catch {
-      return false;
-    }
-  }
-  private isAncestor(a: string, b: string): boolean {
-    try {
-      return this.gitSync(['merge-base', '--is-ancestor', a, b]), true;
-    } catch {
-      return false;
-    }
-  }
-  commonDir(): string | undefined {
-    if (!this.ceiling) {
-      const fast = resolveGitDirs(this.dir);
-      if (fast) return real(fast.commonDir);
-    }
-    try {
-      return real(path.resolve(this.dir, this.gitSync(['rev-parse', '--git-common-dir'])));
-    } catch {
-      return undefined;
-    }
+    return this.optional('defaultBranch');
   }
   currentBranch(): string | undefined {
-    if (!this.ceiling) {
-      const fast = resolveGitDirs(this.dir);
-      if (fast) {
-        try {
-          const head = readFileSync(path.join(fast.gitDir, 'HEAD'), 'utf8').trim();
-          const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
-          return ref?.[1] || undefined;
-        } catch {
-          // fall back to git
-        }
-      }
-    }
-    try {
-      const b = this.gitSync(['rev-parse', '--abbrev-ref', 'HEAD']);
-      return b === 'HEAD' ? undefined : b;
-    } catch {
-      return undefined;
-    }
+    return this.optional('currentBranch');
+  }
+  commonDir(): string | undefined {
+    return this.optional('commonDir');
+  }
+  startOf(start: WorktreeStart): { base: string; from?: string; note?: string; existingHeads?: string[] } {
+    return this.engine.call('startOf', start);
+  }
+  resolve(ref: string, cwd = this.dir): Revision | undefined {
+    return this.optional('resolve', { ref, cwd });
+  }
+  caughtUp(at: Revision): Revision {
+    return this.engine.call('caughtUp', at);
+  }
+  delivered(pulls: readonly { state: string; headRefName: string; headRefOid?: string }[]): boolean {
+    return this.engine.call('delivered', pulls);
+  }
+  freshen(busy: string[] = [], parked: string[] = [], main = this.baseBranch()): Freshened {
+    return this.engine.call('freshen', { busy, parked, main });
   }
   async pushedBranch(candidates: (string | undefined)[], not: string): Promise<string | undefined> {
-    for (const c of candidates) {
-      if (!c || c === not) continue;
-      try {
-        return await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${c}`]), c;
-      } catch {
-        // not on the remote (or never fetched)
-      }
-    }
-    return undefined;
+    return (await this.run<string | null>('pushedBranch', { candidates, not })) ?? undefined;
   }
-  protected gitSync(args: string[], cwd = this.dir): string {
-    return execFileSync('git', args, { cwd, env: this.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20_000 }).trim();
+  fetch(start: 'main' | 'checkout' = 'checkout'): Promise<void> | undefined {
+    return this.fetchBranch({ start });
   }
-  protected async git(args: string[], cwd = this.dir): Promise<string> {
-    const { stdout } = await execFileP('git', args, { cwd, env: this.env, encoding: 'utf8', timeout: 60_000, maxBuffer: 16 * 1024 * 1024 });
-    return stdout.trim();
+  fetchRef(ref: string, cwd = this.dir): Promise<void> | undefined {
+    return this.fetchBranch({ ref, cwd });
+  }
+  refresh(branch: string): Promise<void> | undefined {
+    return this.fetchBranch({ refresh: branch });
+  }
+  private fetchBranch(request: object): Promise<void> | undefined {
+    const branch = this.optional<string>('prepareFetch', { ...request, now: Date.now() });
+    if (!branch) return;
+    const pending = this.fetching.get(branch);
+    if (pending) return pending;
+    const promise = this.run<string | null>('fetch', { branch })
+      .then((error) => {
+        const warning = this.optional<string>('finishFetch', { branch, error, now: Date.now() });
+        if (warning) console.warn(warning);
+      })
+      .finally(() => this.fetching.delete(branch));
+    this.fetching.set(branch, promise);
+    return promise;
   }
 }

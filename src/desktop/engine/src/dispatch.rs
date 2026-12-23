@@ -2,6 +2,7 @@
 //! The caller holds the actual sockets and supplies only current observations.
 mod commands;
 mod hire;
+mod host;
 mod http;
 mod mcp;
 mod state;
@@ -12,6 +13,7 @@ use std::collections::HashSet;
 #[derive(Default)]
 pub struct Dispatch {
     requests: HashSet<String>,
+    host: host::Host,
     state: state::State,
 }
 
@@ -42,6 +44,7 @@ impl Dispatch {
 
     pub fn call(&mut self, action: &str, p: Value) -> Result<Value, String> {
         Ok(match action {
+            s if s.starts_with("host.") => return self.host.call(&s[5..], &p),
             s if s.starts_with("mcp.") => return mcp::call(&s[4..], &p),
             s if s.starts_with("command.") => return commands::plan(&s[8..], &p),
             "hire" => hire::plan(&p),

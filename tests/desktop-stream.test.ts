@@ -48,3 +48,16 @@ test('desktop channel rejects oversized event lengths before allocation and prop
     assert.equal(stream.readyState, 3);
   }
 });
+
+test('private channel never dispatches a queued event after close, even within one chunk', async () => {
+  const { stream, socket } = channel();
+  const seen: string[] = [];
+  stream.on('message', (data) => seen.push(String(data)));
+  const closed = once(stream, 'close');
+  socket.push(Buffer.from([0, 0, 0, 2, 1, 97, 0, 0, 0, 4, 8, 3, 232, 120, 0, 0, 0, 2, 1, 98]));
+  socket.push(null);
+  const [code, reason] = await closed;
+  assert.deepEqual(seen, ['a']);
+  assert.equal(code, 1000);
+  assert.equal(String(reason), 'x');
+});

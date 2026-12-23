@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { ORCHESTRATOR_COLOR, ORCHESTRATOR_ID, ORCHESTRATOR_NAME, type MissionAgent, type OrchestratorBlock, type OrchestratorSettings, type OrchestratorState } from '../shared/mission-control.js';
 import { AGENT_EFFORTS, type AgentChoice, type WorkerInfo } from '../shared/protocol.js';
@@ -7,12 +6,11 @@ import type { ScreenFrame } from './screen-frame.js';
 import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
-import { floorHint } from '../shared/prompts.js';
-import { SubmissionLog } from './orchestrator-sources.js';
+import { OFFICE_SAYS, floorHint, withoutReminders } from '../shared/prompts.js';
+import { splitImages } from '../shared/drops.js';
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 const ORCHESTRATOR_FILE = 'orchestrator.json';
-const ORCHESTRATOR_DIR = 'orchestrator';
 const ORCHESTRATOR_ALLOWED_TOOLS = `^droid-office__(${[...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS].join('|')})$`;
 const ALLOWED = 'The Orchestrator works through the Office MCP: its own tools there need no approval.';
 export type OrchestratorFloor = { id: string; def: { name: string }; workers: Pick<WorkerManager, 'list'>; team: Pick<Team, 'leadRested' | 'beforePrompt' | 'beforeStop'> };
@@ -39,12 +37,10 @@ export class Orchestrator {
   private get on() {
     return this.engine.call<boolean>('on');
   }
-  private readonly submissions = new SubmissionLog();
   constructor(private readonly opts: OrchestratorOptions) {
-    this.cwd = path.join(opts.dataDir, ORCHESTRATOR_DIR);
-    this.engine = new Engine('workers', { kind: 'orchestrator', file: path.join(opts.dataDir, ORCHESTRATOR_FILE), efforts: AGENT_EFFORTS });
-    const stateDir = path.join(this.cwd, '.droid-office');
-    mkdirSync(stateDir, { recursive: true });
+    this.engine = new Engine('workers', { kind: 'orchestrator', file: path.join(opts.dataDir, ORCHESTRATOR_FILE), efforts: AGENT_EFFORTS, notice: OFFICE_SAYS, id: ORCHESTRATOR_ID, name: ORCHESTRATOR_NAME, color: ORCHESTRATOR_COLOR });
+    const { cwd, stateDir } = this.engine.call<{ cwd: string; stateDir: string }>('workspace');
+    this.cwd = cwd;
     this.workers = new WorkerManager(
       this.cwd,
       stateDir,
@@ -69,14 +65,14 @@ export class Orchestrator {
     void ((this.workers.systemPrompt = (info) => officePrompt(opts.prompts, 'orchestrator.system', { name: info.name, folder: this.cwd })), (this.workers.allowTools = { matcher: ORCHESTRATOR_ALLOWED_TOOLS, reason: ALLOWED }));
     void ((this.workers.asleep = () => !this.on), (this.workers.modelGate = (model) => opts.modelGate?.(model)));
     this.workers.beforePrompt = (info, prompt) => {
-      const hint = this.engine.call<string>('beforePrompt');
-      const notes = [hint, ...(prompt === undefined ? [] : this.submissions.match(prompt))];
-      return [...notes, ...opts.floors().map((f) => f.team.beforePrompt(info))].filter(Boolean).join('\n\n') || undefined;
+      const notes = opts.floors().map((f) => f.team.beforePrompt(info));
+      return this.engine.call<string | null>('context', { notes, prompt: prompt === undefined ? undefined : withoutReminders(prompt) || prompt, now: Date.now() }) ?? undefined;
     };
-    this.workers.queueCleared = (_id, cleared) => {
-      if (cleared) cleared.forEach((m) => this.submissions.drop(m));
-      else this.submissions.forget();
-    };
+    this.workers.queueCleared = (_id, cleared) =>
+      void this.engine.call(
+        'cleared',
+        cleared?.map((m) => ({ ...m, bare: splitImages(m.text)?.text })),
+      );
     this.workers.onTurnStart = () => void (this.engine.call('advance'), opts.narrationWake?.());
     this.workers.nextTurn = () => void (this.engine.call('advance'), opts.narrationWake?.());
     this.workers.onStop = () => opts.narrationWake?.();
@@ -100,24 +96,7 @@ export class Orchestrator {
   }
   identity(): WorkerInfo | undefined {
     if (!this.on) return undefined;
-    return (
-      this.info ?? {
-        id: ORCHESTRATOR_ID,
-        name: ORCHESTRATOR_NAME,
-        kind: 'agent',
-        deskId: '',
-        color: ORCHESTRATOR_COLOR,
-        status: 'idle',
-        activity: this.blocked()?.why ?? 'Ready for its first prompt',
-        acked: true,
-        createdBy: 'owner',
-        createdAt: 0,
-        cols: 100,
-        rows: 30,
-        open: false,
-        ...this.choice(),
-      }
-    );
+    return this.info ?? this.engine.call<WorkerInfo | null>('identity', { choice: this.choice(), blocked: this.blocked() }) ?? undefined;
   }
   authenticate(id: string, token: string): WorkerInfo | undefined {
     return this.on && id === ORCHESTRATOR_ID ? this.workers.authenticate(id, token) : undefined;
@@ -132,22 +111,24 @@ export class Orchestrator {
     return why ? { why } : undefined;
   }
   prompt(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }, viaCall?: { interruption?: string }): string | undefined {
-    if (!this.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
-    const blocked = this.blocked();
-    if (blocked) return blocked.why;
-    if (viaCall && this.callTurn().waiting) return 'The Orchestrator is waiting for an answer in the office. Nothing was sent.';
-    const plan = this.engine.call<{ send: 'spawn' | 'resume' | 'prompt'; inline: boolean; hint?: string }>('plan', {
+    const blocked = this.on ? this.blocked() : undefined;
+    const plan = this.engine.call<{ send: 'spawn' | 'resume' | 'prompt'; message: string } | { error: string }>('plan', {
+      text,
+      images: !!images?.length,
+      interruption: viaCall?.interruption,
+      blocked,
+      waiting: this.on && !blocked && !!viaCall && this.callTurn().waiting,
       hint: floor ? floorHint(floor) : undefined,
       queue,
       running: this.running(),
       status: this.info?.status,
       legacy: this.workers.legacyHooks(ORCHESTRATOR_ID),
     });
-    const message = plan.inline ? `${text}\n\n${plan.hint}` : text;
+    if ('error' in plan) return plan.error;
+    const { message } = plan;
     const error = plan.send === 'spawn' ? this.spawn(message, images) : plan.send === 'resume' ? this.workers.resume(ORCHESTRATOR_ID, message, images) : this.workers.prompt(ORCHESTRATOR_ID, message, images, queue, { avoidMenu: !!viaCall });
     if (error) return error;
-    this.engine.call('accepted', plan);
-    this.submissions.accept(text, { queued: queue, images: !!images?.length, interruption: viaCall?.interruption });
+    this.engine.call('accepted', { ...plan, now: Date.now() });
     return undefined;
   }
   private spawn(text: string | undefined, images?: readonly string[]): string | undefined {
@@ -159,7 +140,7 @@ export class Orchestrator {
     return this.workers.running(ORCHESTRATOR_ID);
   }
   tell(text: string): string | undefined {
-    return !this.on ? 'The Orchestrator is off' : !this.running() ? 'The Orchestrator has no session running' : this.workers.tell(ORCHESTRATOR_ID, text);
+    return this.engine.call<string | null>('tell', this.running()) ?? this.workers.tell(ORCHESTRATOR_ID, text);
   }
   callTurn() {
     const info = this.info;
@@ -169,13 +150,12 @@ export class Orchestrator {
   interrupt(): boolean {
     const stopped = this.workers.cancelTurn(ORCHESTRATOR_ID);
     // Escape drops the steers still waiting in the stopped turn; Ctrl+Enter queued turns still run.
-    if (stopped) this.submissions.forget(true);
+    if (stopped) this.engine.call('interrupted');
     return stopped;
   }
   /** Kills its session and, when it can run, starts a fresh one at once. True when a fresh session started. */
   reset(): boolean {
     this.engine.call('reset');
-    this.submissions.forget();
     this.workers.forget(ORCHESTRATOR_ID);
     const fresh = this.on && !this.blocked() && this.spawn(undefined) === undefined;
     return this.opts.changed(), fresh;
@@ -192,7 +172,6 @@ export class Orchestrator {
     }
     const effect = this.engine.call<'halt' | 'resume' | 'restart' | null>('commit', { exists: !!this.info, running: this.running() });
     if (effect === 'halt') {
-      this.submissions.forget();
       this.workers.halt(ORCHESTRATOR_ID);
     } else if (effect === 'resume') this.workers.resume(ORCHESTRATOR_ID);
     else if (effect === 'restart') this.restartIfRested();
@@ -202,19 +181,11 @@ export class Orchestrator {
     const info = this.info;
     const blocked = this.on ? this.blocked() : undefined;
     const team = missionTeam(this.opts.floors(), ORCHESTRATOR_ID);
-    const { model, effort } = info ?? this.choice();
-    return {
-      settings: this.engine.call<OrchestratorSettings>('settings'),
-      ...(info ? { agent: { worker: info, team } } : {}),
-      team,
-      choice: { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
-      ...(blocked ? { blocked: blocked.why, ...(blocked.pane ? { blockedPane: blocked.pane } : {}) } : {}),
-    };
+    return this.engine.call<OrchestratorState>('state', { worker: info, team, choice: info ? undefined : this.choice(), blocked });
   }
   private updated(w: WorkerInfo) {
-    const { rested, expire } = this.engine.call<{ rested: boolean; expire?: number }>('updated', { status: w.status, now: Date.now() });
+    const { rested } = this.engine.call<{ rested: boolean }>('updated', { status: w.status, now: Date.now() });
     if (rested) {
-      if (expire !== undefined) this.submissions.expire(expire);
       for (const f of this.opts.floors()) f.team.leadRested(ORCHESTRATOR_ID);
       this.restartIfRested();
     }

@@ -138,7 +138,9 @@ export class LinkWatcher {
     if (!card?.link) return;
     const link = card.link;
     if (link.app) {
-      void ((w.force = false), (w.link = link), (w.files = [link.path]), (w.sig = signatureFor(link, w.files)), this.rewatch(w), this.host.appChanged?.(card.id, true));
+      // A late watcher verification can follow a failed build. Let the job
+      // compare its source signature unless this was an explicit refresh.
+      void ((force = force || !!w.force), (w.force = false), (w.link = link), (w.files = [link.path]), (w.sig = signatureFor(link, w.files)), this.rewatch(w), this.host.appChanged?.(card.id, force));
       return;
     }
     void ((force = force || !!w.force), (w.force = false));

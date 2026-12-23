@@ -1,4 +1,4 @@
-import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
+import { toolPlan, type Explanation } from './native-tools.js';
 import { AppError, initMarkdown } from '../whiteboard-apps.js';
 import type { WhiteboardStore } from '../whiteboard.js';
 import { workerAuthor } from '../whiteboard-agent.js';
@@ -16,20 +16,21 @@ export type InitContext = {
   presented?: (result: ReturnType<typeof officeResult>) => Promise<ReturnType<typeof officeResult>>;
   queuePresent?: (floor: { id: string; name: string }, card: string, caller: { id: string; name: string; color: string }) => void;
 };
-function initRefusal(caller: OfficeMcpCaller): string | undefined {
-  if (caller.worker.ssh) return 'SSH workers can’t start template cards: the office writes and builds them on this machine. Send inline html or markdown instead.';
-  return caller.building && (caller.worker.id !== ORCHESTRATOR_ID || caller.worker.remote) ? 'External bots can’t start template cards.' : undefined;
-}
 export async function initCard(args: InitArgs, ctx: InitContext): Promise<ReturnType<typeof officeResult>> {
   const { caller, floor, cwd } = ctx;
-  const refused = initRefusal(caller);
-  if (refused) return officeError(refused);
-  const template = args.template ?? 'app';
-  const title = args.title?.trim();
-  if (!title) return officeError('Init needs a nonempty title.');
+  const plan = toolPlan<{ title: string; markdown: boolean; show: Record<string, unknown>[]; queue: boolean } | string>('board.init', {
+    args,
+    ssh: !!caller.worker.ssh,
+    worker: caller.worker.id,
+    building: caller.building,
+    remote: !!caller.worker.remote,
+    canQueue: !!ctx.queuePresent,
+  });
+  if (typeof plan === 'string') return officeError(plan);
+  const { title, show } = plan;
   const folder = ensureCardFolder(cwd, caller.worker.id);
   const author = workerAuthor(caller.worker);
-  if (template === 'markdown') {
+  if (plan.markdown) {
     let file: string;
     try {
       file = initMarkdown(folder, title, args.name);
@@ -38,10 +39,10 @@ export async function initCard(args: InitArgs, ctx: InitContext): Promise<Return
     }
     const checked = checkFileSource({ path: file }, cwd);
     if (typeof checked === 'string') return officeError(printable(checked));
-    const show = args.show ? [{ op: 'show', selection: { kind: 'card', id: args.card } }] : [];
     const result = ctx.apply([{ op: 'card.create', card: args.card, title, kind: 'html', content: { load: sourceFields(checked) } }, ...show], { card: args.card, path: file, ...(args.show ? { shown: true } : {}) });
     if (result.isError) return result;
-    return result.content.push({ type: 'text', text: printable(`File: ${file}. Edit it to update the card; the owner's views update in place.`) }), ctx.presented ? ctx.presented(result) : result;
+    result.content.push({ type: 'text', text: toolPlan('board.fileNote', { file }) });
+    return ctx.presented ? ctx.presented(result) : result;
   }
   let made: { dir: string; files: string[] };
   try {
@@ -49,25 +50,8 @@ export async function initCard(args: InitArgs, ctx: InitContext): Promise<Return
   } catch (e) {
     return officeError(printable(e instanceof AppError ? e.message : `Couldn't start the app card: ${(e as Error).message}`));
   }
-  if (args.show) ctx.apply([{ op: 'show', selection: { kind: 'card', id: args.card } }]);
-  let present: 'pending' | undefined;
-  if (args.present && ctx.queuePresent) void (ctx.queuePresent({ id: floor.id, name: floor.name }, args.card, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color }), (present = 'pending'));
-  const deepLink = ctx.deepLink(args.card);
-  const lines = [
-    `Card: ${args.card}. App folder: ${made.dir}`,
-    `Edit: ${made.files.join(', ')}`,
-    'Build: installing. Read AGENTS.md first. Saves rebuild the card. Run npm run check in the app folder and confirm App build: ok with whiteboard_read.',
-    `Playtest the private previewUrl from whiteboard_card { action: "preview", card: "${args.card}" } at 1280, 640 and 360 px. Click inside for keyboard focus.`,
-    ...(present ? ['Present: pending. The office will request presentation after the first good build. This does not confirm the card opened.'] : []),
-  ];
-  return officeResult(printable(lines.join('\n')), {
-    ok: true,
-    card: args.card,
-    dir: made.dir,
-    files: made.files,
-    build: 'installing',
-    ...(present ? { present } : {}),
-    ...(args.show ? { shown: true } : {}),
-    ...(deepLink ? { deepLink } : {}),
-  });
+  if (show.length) ctx.apply(show);
+  if (plan.queue) ctx.queuePresent?.({ id: floor.id, name: floor.name }, args.card, { id: caller.worker.id, name: caller.worker.name, color: caller.worker.color });
+  const result = toolPlan<Explanation>('board.app', { card: args.card, ...made, queue: plan.queue, show: args.show, deepLink: ctx.deepLink(args.card) });
+  return officeResult(result.text, result.data);
 }

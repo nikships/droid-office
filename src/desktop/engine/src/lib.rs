@@ -6,6 +6,8 @@ pub mod access;
 pub mod board;
 pub mod building;
 pub mod catalog;
+pub mod channel;
+pub mod checkout;
 pub mod dispatch;
 pub mod factory;
 pub mod factory_relay;
@@ -22,12 +24,15 @@ pub mod mission;
 pub mod provider;
 #[cfg(unix)]
 pub mod pty_client;
+pub mod receipt;
 pub mod renderer;
 pub mod screen;
+pub mod setup;
 pub mod store;
 pub mod telemetry;
 pub mod terminal;
 pub mod thread;
+pub mod tools;
 pub mod usage;
 pub mod voice;
 pub mod whiteboard;
@@ -55,6 +60,10 @@ pub enum Engine {
     Factory(Box<factory::Factory>),
     Store(Box<store::Store>),
     Provider(Box<provider::Provider>),
+    Receipt(Box<receipt::Receipt>),
+    Setup(Box<setup::Setup>),
+    Checkout(Box<checkout::Checkout>),
+    Tools(tools::Tools),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -98,6 +107,12 @@ impl Engine {
             "provider" => provider::Provider::new(init)
                 .map(Box::new)
                 .map(Self::Provider),
+            "receipt" => receipt::Receipt::new(init).map(Box::new).map(Self::Receipt),
+            "setup" => setup::Setup::new(init).map(Box::new).map(Self::Setup),
+            "checkout" => checkout::Checkout::new(init)
+                .map(Box::new)
+                .map(Self::Checkout),
+            "tools" => tools::Tools::new(init).map(Self::Tools),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -135,6 +150,10 @@ impl Engine {
             Self::Factory(service) => service.call(action, payload),
             Self::Store(service) => service.call(action, payload),
             Self::Provider(service) => service.call(action, payload),
+            Self::Receipt(service) => service.call(action, payload),
+            Self::Setup(service) => service.call(action, payload),
+            Self::Checkout(service) => service.call(action, payload),
+            Self::Tools(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }
