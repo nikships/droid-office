@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ORCHESTRATOR_ID } from '../shared/mission-control.js';
 import { escapeHtml, slugify } from '../shared/whiteboard/artifact-shared.js';
@@ -10,6 +10,8 @@ import { TEMPLATE_LOCK } from './whiteboard-app-template.js';
 import { LoadError, loadPackage, pageFromText } from './whiteboard-assets.js';
 import type { ApplyOutcome } from './whiteboard/storage.js';
 import { resolveCommand } from './worker-runtime/process.js';
+import { Engine } from './rust-engine.js';
+const engine = new Engine('whiteboard');
 export const APP_DEBOUNCE_MS = 300;
 export const APP_INSTALL_TIMEOUT_MS = 300_000;
 export const APP_BUILD_TIMEOUT_MS = 120_000;
@@ -28,42 +30,8 @@ export function appTemplateDir(): string | undefined {
 }
 export type Toolchain = { node: string; npm: string; nodeVersion: string; env: NodeJS.ProcessEnv };
 export type ToolchainResult = { ok: true; tools: Toolchain } | { ok: false; reason: string };
-function parseVersion(v: string): number[] | undefined {
-  const m = /^v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?/.exec(v.trim());
-  return !m ? undefined : [m[1], m[2], m[3]].map((p) => (p === undefined || p === 'x' || p === '*' ? Number.NaN : Number(p)));
-}
-function cmp(a: number[], b: number[]): number {
-  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) - (b[i] || 0);
-  return 0;
-}
 export function satisfiesRange(version: string, range: string): boolean {
-  const v = parseVersion(version);
-  if (!v || v.some(Number.isNaN)) return false;
-  return range.split('||').some((set) => {
-    const parts = set.trim().split(/\s+/).filter(Boolean);
-    if (!parts.length) return true;
-    return parts.every((part) => {
-      const m = /^(\^|~|>=|<=|>|<|=)?\s*(.+)$/.exec(part);
-      if (!m) return false;
-      const want = parseVersion(m[2]);
-      if (!want) return false;
-      const lo = want.map((n) => (Number.isNaN(n) ? 0 : n));
-      const op = m[1] ?? '';
-      if (op === '>=') return cmp(v, lo) >= 0;
-      if (op === '>') return cmp(v, lo) > 0;
-      if (op === '<=') return cmp(v, lo) <= 0;
-      if (op === '<') return cmp(v, lo) < 0;
-      const fixed = want.filter((n) => !Number.isNaN(n)).length;
-      let hi: number[];
-      if (op === '^') {
-        const first = lo.findIndex((n, i) => n !== 0 || i === fixed - 1 || i === 2);
-        hi = lo.map((n, i) => (i < first ? n : i === first ? n + 1 : 0));
-      } else if (op === '~') hi = fixed >= 2 ? [lo[0], lo[1] + 1, 0] : [lo[0] + 1, 0, 0];
-      else if (fixed === 3) return cmp(v, lo) === 0;
-      else hi = fixed === 2 ? [lo[0], lo[1] + 1, 0] : [lo[0] + 1, 0, 0];
-      return cmp(v, lo) >= 0 && cmp(v, hi) < 0;
-    });
-  });
+  return engine.call('range', { version, range });
 }
 export function viteNodeRange(templateDir: string): string | undefined {
   try {
@@ -104,7 +72,7 @@ export async function findToolchain(templateDir: string, resolve: (cmd: string) 
   const env = buildEnv(node, npm);
   const v = await capture(node, ['-v'], env);
   const nodeVersion = v.out.trim().replace(/^v/, '');
-  if (v.code !== 0 || !parseVersion(nodeVersion)) return { ok: false, reason: `${node} -v failed: ${v.out.trim().slice(0, 300) || `exit ${v.code}`}` };
+  if (v.code !== 0 || !engine.call<boolean>('version', { version: nodeVersion })) return { ok: false, reason: `${node} -v failed: ${v.out.trim().slice(0, 300) || `exit ${v.code}`}` };
   if (!satisfiesRange(nodeVersion, range)) return { ok: false, reason: `App cards build with Vite, which needs Node.js ${range}; ${node} is v${nodeVersion}. Install a newer Node.js and try again.` };
   const n = await capture(npm, ['version', '--json'], env);
   let npmNode: unknown;
@@ -118,109 +86,19 @@ export async function findToolchain(templateDir: string, resolve: (cmd: string) 
   return { ok: true, tools: { node, npm, nodeVersion, env } };
 }
 export function appSignature(dir: string, mode: 'build' | 'poll' = 'build'): string {
-  const h = createHash('sha256');
-  const walked = new Set<string>();
-  const stat = (f: string) => {
-    try {
-      const s = statSync(f, { bigint: true });
-      const digest = mode === 'build' && s.isFile() && s.size <= 1024n * 1024n ? sha256File(f) : undefined;
-      return { text: `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}:${s.isDirectory() ? 'd' : 'f'}${digest ?? ''}`, dir: s.isDirectory() ? `${s.dev}:${s.ino}` : undefined };
-    } catch {
-      return { text: '-', dir: undefined };
-    }
-  };
-  const root = stat(dir).dir;
-  if (root) walked.add(root);
-  const walk = (d: string, depth: number) => {
-    let names: string[];
-    try {
-      names = readdirSync(d).sort();
-    } catch {
-      h.update(`${d}:-|`);
-      return;
-    }
-    for (const n of names) {
-      const env = depth === 0 && (n === '.env' || n.startsWith('.env.'));
-      if ((n.startsWith('.') && !env) || n === 'node_modules' || (depth === 0 && n === 'dist')) continue;
-      const f = path.join(d, n);
-      const s = stat(f);
-      h.update(`${f}:${s.text}|`);
-      if (s.dir && !walked.has(s.dir)) void (walked.add(s.dir), walk(f, depth + 1));
-    }
-  };
-  return walk(dir, 0), h.digest('hex');
+  return engine.call('signature', { dir, mode });
 }
 function sha256File(file: string): string | undefined {
-  try {
-    return createHash('sha256').update(readFileSync(file)).digest('hex');
-  } catch {
-    return undefined;
-  }
-}
-type LockEntry = { version?: string; integrity?: string; link?: boolean; optional?: boolean; devOptional?: boolean; os?: unknown; cpu?: unknown; libc?: unknown };
-function allows(list: unknown, value: string | undefined): boolean {
-  if (!Array.isArray(list)) return true;
-  const values = list.filter((v): v is string => typeof v === 'string');
-  if (value !== undefined && values.includes(`!${value}`)) return false;
-  const only = values.filter((v) => !v.startsWith('!'));
-  return !only.length || (value !== undefined && only.includes(value));
-}
-let libcFamily: string | undefined | null = null;
-function libc(): string | undefined {
-  if (libcFamily === null) {
-    const header = process.platform === 'linux' ? (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header : undefined;
-    libcFamily = process.platform !== 'linux' ? undefined : header?.glibcVersionRuntime ? 'glibc' : 'musl';
-  }
-  return libcFamily;
-}
-const forThisMachine = (p: LockEntry): boolean => (!allows(p.os, process.platform) || !allows(p.cpu, process.arch) ? false : p.libc === undefined ? true : process.platform === 'linux' && allows(p.libc, libc()));
-function installedVersion(dir: string, key: string): string | undefined {
-  try {
-    const v = (JSON.parse(readFileSync(path.join(dir, key, 'package.json'), 'utf8')) as { version?: unknown }).version;
-    return typeof v === 'string' ? v : undefined;
-  } catch {
-    return undefined;
-  }
+  return engine.call<string | null>('digest', { file }) ?? undefined;
 }
 export function installedTreeMatches(dir: string): boolean {
-  type Lock = { packages?: Record<string, LockEntry> };
-  let lock: Lock;
-  let tree: Lock;
-  try {
-    void ((lock = JSON.parse(readFileSync(path.join(dir, 'package-lock.json'), 'utf8')) as Lock), (tree = JSON.parse(readFileSync(path.join(dir, 'node_modules', '.package-lock.json'), 'utf8')) as Lock));
-  } catch {
-    return false;
-  }
-  const have = tree.packages ?? {};
-  const want = new Set<string>();
-  for (const [k, p] of Object.entries(lock.packages ?? {})) {
-    if (k === '' || ((p.optional || p.devOptional) && !forThisMachine(p))) continue;
-    want.add(k);
-    const t = have[k];
-    if (!t || t.version !== p.version || (t.integrity && p.integrity && t.integrity !== p.integrity)) return false;
-    if (!p.link && k.includes('node_modules/') && installedVersion(dir, k) !== p.version) return false;
-  }
-  return Object.keys(have).every((k) => want.has(k));
+  return engine.call('matches', { dir, platform: process.platform, arch: process.arch });
 }
 export function needsInstall(dir: string): boolean {
-  if (!existsSync(path.join(dir, 'node_modules'))) return true;
-  let marker: string;
-  try {
-    marker = readFileSync(path.join(dir, APP_MARKER), 'utf8').trim();
-  } catch {
-    return true;
-  }
-  const lock = sha256File(path.join(dir, 'package-lock.json'));
-  return lock && marker === lock ? false : lock && installedTreeMatches(dir) ? (writeFileSync(path.join(dir, APP_MARKER), lock), false) : true;
+  return engine.call('needsInstall', { dir, platform: process.platform, arch: process.arch });
 }
 export function cleanLog(raw: string, max = MAX_BUILD_LOG): string {
-  const text = raw
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_]/g, '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return text.length > max ? text.slice(text.length - max) : text;
+  return engine.call('cleanLog', { raw, max });
 }
 export function firstErrorLine(log: string): string {
   const lines = log.split('\n').map((l) => l.trim());
@@ -390,14 +268,9 @@ export class AppBuilds {
     const template = this.templateDir()!;
     mkdirSync(o.folder, { recursive: true });
     const dir = freePath(o.folder, initName(o.title, o.name));
-    const staging = path.join(o.folder, `.init-${randomBytes(6).toString('hex')}`);
     try {
-      cpSync(template, staging, { recursive: true, filter: (src) => !/[\\/](node_modules|dist|\.office-build)$/.test(src) && !src.endsWith(APP_MARKER) });
-      renameSync(path.join(staging, TEMPLATE_LOCK), path.join(staging, 'package-lock.json'));
-      const index = path.join(staging, 'index.html');
-      void (writeFileSync(index, readFileSync(index, 'utf8').replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(o.title)}</title>`)), renameSync(staging, dir));
+      engine.call('init', { template, dir, title: escapeHtml(o.title) });
     } catch (e) {
-      rmSync(staging, { recursive: true, force: true });
       throw new AppError(`Couldn't copy the app template into ${dir}: ${(e as Error).message}`);
     }
     const page = appPlaceholder(o.title, 'installing');
@@ -539,21 +412,20 @@ export class AppBuilds {
         if (!link) return;
         if (r.timedOut || r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm ci', r, timeoutMs), r.output);
       }
-      if (lock) writeFileSync(path.join(dir, APP_MARKER), lock);
+      if (lock) engine.call('mark', { dir, lock });
     }
     link = this.live(cardId, s, job);
     if (!link) return;
     this.setBuild(cardId, link, 'building', undefined, { status: 'ok', reason: undefined });
-    const rel = path.join(APP_OUT_DIR, `${job.gen}-${randomBytes(6).toString('hex')}`);
+    const rel = engine.call<string>('prepare', { dir, gen: job.gen });
     const out = path.join(dir, rel);
-    rmSync(path.join(dir, APP_OUT_DIR), { recursive: true, force: true });
     try {
       const r = await runGroup(npm, ['run', 'build', '--', '--outDir', rel, '--emptyOutDir'], dir, env, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS, (kill) => (job.kill = kill));
       void ((job.kill = undefined), (link = this.live(cardId, s, job)));
       if (!link) return;
       if (!this.enabled) return;
       if (r.timedOut || r.code !== 0 || r.signal) return this.fail(cardId, s, link, first, outcome('npm run build', r, this.opts.buildTimeoutMs ?? APP_BUILD_TIMEOUT_MS), r.output);
-      if (!hasFiles(out)) return this.fail(cardId, s, link, first, `The build exited 0 but wrote nothing to ${rel}: the \`build\` script must end in \`vite build\` (the office appends --outDir).`, r.output);
+      if (!engine.call<boolean>('ready', { dir, rel })) return this.fail(cardId, s, link, first, `The build exited 0 but wrote nothing to ${rel}: the \`build\` script must end in \`vite build\` (the office appends --outDir).`, r.output);
       let loaded: ReturnType<typeof loadPackage>;
       try {
         loaded = loadPackage(out, 'index.html');
@@ -574,7 +446,7 @@ export class AppBuilds {
       s.failing = false;
       if (first) this.opts.onFirstBuild?.(cardId, true);
     } finally {
-      rmSync(out, { recursive: true, force: true });
+      engine.call('cleanup', { dir, rel });
     }
   }
   private fail(cardId: string, s: Slot, link: CardLink, first: boolean, why: string, output = ''): void {
@@ -633,13 +505,6 @@ function outcome(what: string, r: RunResult, timeoutMs: number): string {
   if (r.timedOut) return `${what} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped.`;
   return r.error && r.code === null && !r.signal ? `${what} couldn't start: ${r.error}` : r.signal ? `${what} was killed (${r.signal}).` : `${what} exited with code ${r.code}.`;
 }
-function hasFiles(dir: string): boolean {
-  try {
-    return lstatSync(dir).isDirectory() && readdirSync(dir).length > 0;
-  } catch {
-    return false;
-  }
-}
 const canCowClone = (): boolean => process.platform === 'darwin' || process.platform === 'linux';
 const templateCachePrimes = new Map<string, Promise<string | undefined>>();
 function hasWarmCache(entryDir: string, lock: string): boolean {
@@ -660,14 +525,13 @@ function ensureTemplateCache(cacheDir: string, lock: string, templateDir: string
     try {
       mkdirSync(cacheDir, { recursive: true });
       if (hasWarmCache(entryDir, lock)) return path.join(entryDir, 'node_modules');
-      cpSync(templateDir, stage, { recursive: true, filter: (src) => !/[\\/](node_modules|dist|\.office-build)$/.test(src) && !src.endsWith(APP_MARKER) });
-      renameSync(path.join(stage, TEMPLATE_LOCK), path.join(stage, 'package-lock.json'));
+      engine.call('init', { template: templateDir, dir: stage, title: 'Whiteboard' });
       const r = await runGroup(tools.npm, ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], stage, tools.env, timeoutMs, () => {});
       if (r.timedOut || r.code !== 0 || r.signal) {
         rmSync(stage, { recursive: true, force: true });
         return undefined;
       }
-      writeFileSync(path.join(stage, APP_MARKER), lock);
+      engine.call('mark', { dir: stage, lock });
       if (!hasWarmCache(entryDir, lock)) {
         rmSync(entryDir, { recursive: true, force: true });
         renameSync(stage, entryDir);

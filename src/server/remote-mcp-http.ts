@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { Engine } from './rust-engine.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -59,15 +59,7 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
   return (server.requestTimeout = 60_000), (server.headersTimeout = 10_000), server;
 }
 type Saved = { on: boolean; backendPort?: number; httpsPort?: number };
-const port = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 65536 ? (v as number) : undefined);
-function readSaved(file: string): Saved {
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort) };
-  } catch {
-    return { on: true };
-  }
-}
+const protocol = new Engine('dispatch');
 const remoteMcpUrl = (hostname: string, httpsPort: number): string => `https://${hostname}${httpsPort === 443 ? '' : `:${httpsPort}`}${OFFICE_MCP_PATH}`;
 export type RemoteMcpOptions = { dataDir: string; office: RemoteOffice; mcp: Omit<OfficeMcpDeps, 'remote' | 'remoteTransport'>; cli?: TailscaleCli; backendPort?: number; retryMs?: number; log?(line: string): void };
 export class RemoteMcp {
@@ -86,7 +78,7 @@ export class RemoteMcp {
   private readonly cli: TailscaleCli;
   private readonly file: string;
   constructor(private readonly opts: RemoteMcpOptions) {
-    void ((this.file = path.join(opts.dataDir, REMOTE_MCP_FILE)), (this.cli = opts.cli ?? new TailscaleCli()), (this.saved = readSaved(this.file)), this.opts.office.setImageOrigin(() => this.origin()));
+    void ((this.file = path.join(opts.dataDir, REMOTE_MCP_FILE)), (this.cli = opts.cli ?? new TailscaleCli()), (this.saved = protocol.call<Saved>('mcp.load', this.file)), this.opts.office.setImageOrigin(() => this.origin()));
   }
   origin(): string | undefined {
     return this.status !== 'serving' || !this.hostname || !this.httpsPort ? undefined : `https://${this.hostname}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}`;
@@ -195,12 +187,13 @@ export class RemoteMcp {
   private async disable() {
     clearTimeout(this.retry);
     const backend = this.server?.listening ? (this.server.address() as AddressInfo).port : undefined;
-    const ports = new Set([this.httpsPort, this.saved.httpsPort].filter((p) => p !== undefined));
+    const livePort = this.httpsPort;
     void ((this.status = 'off'), (this.reason = this.fixUrl = this.hostname = this.owner = this.httpsPort = undefined), this.closeListener());
     const self = await this.cli.self();
     if (!self?.dnsName) return;
-    const targets = new Set([backend, this.saved.backendPort].filter((p) => p !== undefined).map((p) => `http://127.0.0.1:${p}`));
-    for (const r of (await this.cli.routes(self.dnsName)) ?? []) if (ports.has(r.port) && r.proxy && targets.has(r.proxy)) await this.cli.unserve(r.port);
+    const routes = await this.cli.routes(self.dnsName);
+    const ports = protocol.call<number[]>('mcp.removeRoutes', { backend, livePort, saved: this.saved, routes });
+    for (const port of ports) await this.cli.unserve(port);
   }
   private unavailable(reason: string, fixUrl?: string) {
     void ((this.status = 'unavailable'), (this.reason = reason), (this.fixUrl = fixUrl), (this.hostname = this.owner = this.httpsPort = undefined), clearTimeout(this.retry));
@@ -230,11 +223,7 @@ export class RemoteMcp {
   }
   private save(next: Saved) {
     this.saved = next;
-    try {
-      writeFileSync(this.file, `${JSON.stringify(next)}\n`, { mode: 0o600 });
-    } catch {
-      // the office still runs; the setting just won't survive a restart
-    }
+    protocol.call('mcp.save', { file: this.file, state: next });
   }
   private log(line: string) {
     (this.opts.log ?? console.log)(line);

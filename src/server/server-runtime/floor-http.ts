@@ -16,6 +16,10 @@ import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, str } from './http-utils.js';
 const dispatch = new Engine('dispatch');
 export const isFloorHttpPath = (path: string, method: string | undefined): boolean => dispatch.call('floorPath', { path, method });
+const policy = new Engine('building');
+type Refusal = { status: number; error: string };
+type Upload = { multipart: boolean; limit: number };
+type TerminalAccess = { local: boolean; allowOutside: boolean; cwdHint?: string };
 type FloorHttpContext = {
   floors: Map<string, Floor>;
   orchestrator: Orchestrator;
@@ -32,14 +36,14 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     !workerId ? undefined : workerId === ORCHESTRATOR_ID ? orchestrator.cwd : (floor?.workers.agentFolder(workerId) ?? workerFloor(workerId)?.workers.agentFolder(workerId));
   return async (req: http.IncomingMessage, res: http.ServerResponse, p: string, url: URL, ownRequest: () => boolean, ownPage: () => boolean = () => false, isOwner = false) => {
     const floor = floors.get(url.searchParams.get('floor') ?? '');
+    const gate = <T = null>(details: Record<string, unknown> = {}) => policy.call<T | Refusal>('http.gate', { route: p, method: req.method, floor: !!floor, ...details });
     if (p === CHAT_ATTACHMENT_PATH) {
       if (!floor) return send(res, 404, { error: 'No such floor' });
-      if (req.method === 'POST') {
-        if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
-        const contentType = req.headers['content-type'] ?? '';
-        const multipart = contentType.toLowerCase().startsWith('multipart/form-data;');
-        const limit = multipart ? CHAT_BATCH_BYTES + 16 * 1024 : CHAT_FILE_BYTES;
-        if (Number(req.headers['content-length']) > limit) return send(res, 413, { error: CHAT_LIMITS_TEXT });
+      const contentType = req.headers['content-type'] ?? '';
+      const access = gate<Upload | null>({ trusted: req.method === 'POST' && ownRequest(), contentType, single: CHAT_FILE_BYTES, batch: CHAT_BATCH_BYTES, size: Number(req.headers['content-length']), limitsText: CHAT_LIMITS_TEXT });
+      if (access && 'error' in access) return send(res, access.status, { error: access.error });
+      if (access) {
+        const { multipart, limit } = access;
         try {
           const result = await floor.chat.upload(async () => {
             const bytes = await readBytes(req, limit);
@@ -47,7 +51,7 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
             const form = await new Request('http://localhost', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(bytes) }).formData();
             const files = form.getAll('file').filter((item): item is File => item instanceof File);
             if (!files.length || files.length !== [...form].length) return null;
-            if (files.length > CHAT_BATCH_MAX || files.some((f) => f.size > CHAT_FILE_BYTES) || files.reduce((n, f) => n + f.size, 0) > CHAT_BATCH_BYTES) return false;
+            if (!policy.call<boolean>('http.batch', { sizes: files.map((f) => f.size), max: CHAT_BATCH_MAX, single: CHAT_FILE_BYTES, batch: CHAT_BATCH_BYTES })) return false;
             return floor.chat.stage(await Promise.all(files.map(async (file) => ({ name: str(file.name, 256), bytes: Buffer.from(await file.arrayBuffer()) }))));
           });
           if (result === undefined) return send(res, 429, { error: 'This floor is uploading other attachments. Try sending again.' });
@@ -56,7 +60,6 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
           return send(res, 400, { error: 'Could not read the attachments.' });
         }
       }
-      if (req.method !== 'GET') return send(res, 405, { error: 'Use GET or POST' });
       const file = floor.chat.attachment(url.searchParams.get('id') ?? '');
       if (!file) return send(res, 404, { error: 'This attachment is no longer available.' });
       res.writeHead(200, {
@@ -72,10 +75,8 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
     }
     if (p === '/api/term/paths' || p === '/api/term/path/open' || p === '/api/term/file') {
       const preview = p === '/api/term/file';
-      if (req.method !== (preview ? 'GET' : 'POST')) return send(res, 405, { error: preview ? 'Use GET' : 'Use POST' });
-      if (!preview && !ownRequest()) return send(res, 403, { error: 'Forbidden' });
-      const fetchSite = req.headers['sec-fetch-site'];
-      if (preview && fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return send(res, 403, { error: 'Forbidden' });
+      const refusal = gate({ trusted: !preview && ownRequest(), site: req.headers['sec-fetch-site'] });
+      if (refusal) return send(res, refusal.status, { error: refusal.error });
       const workerId = str(url.searchParams.get('worker'), 32);
       const owner = workerId === ORCHESTRATOR_ID ? orchestrator.workers : (workerFloor(workerId)?.workers ?? floor?.workers);
       const base = owner?.terminalContext(workerId);
@@ -85,20 +86,19 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       let cwdHint: unknown = url.searchParams.get('cwdHint');
       if (preview) candidates = [str(url.searchParams.get('path'), 4096)];
       else {
-        let body: { paths?: unknown; cwdHint?: unknown };
+        let body: { paths: string[]; cwdHint?: unknown } | null;
         try {
           body = JSON.parse(await readBody(req, 64 * 1024));
         } catch (err) {
           return (err as Error).message === 'too large' ? send(res, 413, { error: 'That request is too large.' }) : send(res, 400, { error: 'Send JSON with paths.' });
         }
-        if (!body || !Array.isArray(body.paths) || !body.paths.length || body.paths.length > 64 || body.paths.some((e) => typeof e !== 'string' || e.length > 4096)) return send(res, 400, { error: 'Send 1 to 64 file paths.' });
-        void ((candidates = body.paths), (cwdHint = body.cwdHint));
+        candidates = body?.paths ?? [];
+        cwdHint = body?.cwdHint;
       }
-      if (p === '/api/term/path/open' && candidates.length !== 1) return send(res, 400, { error: 'Send exactly one file path to open.' });
-      const ownerPage = ownPage() && loopbackHost(req.headers.host);
-      const local = ownerPage && process.platform === 'darwin';
-      if (p === '/api/term/path/open' && !local) return send(res, 403, { error: 'Host applications can be opened only from the office on its own Mac.' });
-      const paths = await terminalPaths.resolve(context, candidates, { allowOutside: ownerPage, cwdHint: isOwner ? cwdHint : undefined });
+      const access = policy.call<TerminalAccess | Refusal>('http.terminal', { paths: candidates, open: p === '/api/term/path/open', ownerPage: ownPage() && loopbackHost(req.headers.host), owner: isOwner, cwdHint });
+      if ('error' in access) return send(res, access.status, { error: access.error });
+      const { local } = access;
+      const paths = await terminalPaths.resolve(context, candidates, access);
       if (p === '/api/term/paths') return send(res, 200, { paths, local });
       const target = paths[0];
       if (!target) return send(res, 404, { error: 'File not found in the terminal workspace.' });
@@ -143,8 +143,8 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       return 'error' in r ? send(res, r.status, { error: r.error, ...(r.binary ? { binary: true } : {}) }) : send(res, 200, r);
     }
     if (p === '/api/term/drop') {
-      if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
-      if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
+      const refusal = gate({ trusted: ownRequest() });
+      if (refusal) return send(res, refusal.status, { error: refusal.error });
       const workerId = str(url.searchParams.get('worker'), 32);
       const mission = workerId === ORCHESTRATOR_ID;
       if (!floor && !mission) return send(res, 404, { error: 'No such floor' });
@@ -162,8 +162,8 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       }
     }
     if (p === '/api/prompt/image') {
-      if (req.method !== 'POST' && req.method !== 'DELETE') return send(res, 405, { error: 'Method not allowed' });
-      if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
+      const refusal = gate({ trusted: ownRequest() });
+      if (refusal) return send(res, refusal.status, { error: refusal.error });
       const stage = url.searchParams.get('worker') === ORCHESTRATOR_ID ? orchestrator.workers : floor?.workers;
       if (!stage) return send(res, 404, { error: 'No such floor' });
       if (req.method === 'DELETE') return stage.unstage(imageIds([url.searchParams.get('id')])), send(res, 200, {});
@@ -174,12 +174,13 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       return id ? send(res, 200, { id }) : send(res, 415, { error: 'Only PNG, JPEG, GIF and WebP pictures can be sent with a prompt' });
     }
     if (p === '/api/changes/file') {
-      if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
-      const [workerId, file, side] = [str(url.searchParams.get('worker'), 32), str(url.searchParams.get('path'), 4096), url.searchParams.get('side')];
-      if (!workerId || !file || (side !== 'old' && side !== 'new')) return send(res, 400, { error: 'Bad request' });
+      const [workerId, file] = [str(url.searchParams.get('worker'), 32), str(url.searchParams.get('path'), 4096)];
+      const side = url.searchParams.get('side');
+      const refusal = gate({ worker: workerId, path: file, side });
+      if (refusal) return send(res, refusal.status, { error: refusal.error });
       if (!floor) return send(res, 404, { error: 'No such floor' });
       if (!floor.workers.get(workerId)) return send(res, 404, { error: 'No such worker' });
-      const r = await floor.changes.file(workerId, file, side, repoOf(url.searchParams.get('repo')));
+      const r = await floor.changes.file(workerId, file, side as 'old' | 'new', repoOf(url.searchParams.get('repo')));
       return 'error' in r ? send(res, r.status, { error: r.error }) : sendSandboxed(res, r.type, r.body);
     }
     if (p.startsWith('/api/factory/')) {

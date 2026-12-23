@@ -1,6 +1,8 @@
 //! Admission, routing, flow control and per-connection request history.
 //! The caller holds the actual sockets and supplies only current observations.
+mod hire;
 mod http;
+mod mcp;
 mod state;
 mod websocket;
 use serde_json::{Value, json};
@@ -39,6 +41,9 @@ impl Dispatch {
 
     pub fn call(&mut self, action: &str, p: Value) -> Result<Value, String> {
         Ok(match action {
+            s if s.starts_with("mcp.") => return mcp::call(&s[4..], &p),
+            "hire" => hire::plan(&p),
+            "checkHire" => hire::check(&p),
             "http" => http::route(&p),
             "body" => http::body(&p),
             "floorPath" => json!(http::floor_path(text(&p["path"]), text(&p["method"]))),

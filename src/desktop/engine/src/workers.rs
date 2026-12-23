@@ -4,13 +4,17 @@ mod dispatch;
 mod orchestrator;
 mod persistence;
 mod queue;
+mod remote;
 mod submissions;
+mod team;
 mod turns;
 
 use serde_json::{Value, json};
 use std::{fs, io::Write, path::Path};
 
 pub enum Workers {
+    Remote(Box<remote::Remote>),
+    Team(Box<team::Team>),
     Capacity(capacity::Capacity),
     Store(persistence::Store),
     Orchestrator(orchestrator::Orchestrator),
@@ -21,6 +25,8 @@ pub enum Workers {
 impl Workers {
     pub fn new(init: Value) -> Result<Self, String> {
         Ok(match text(&init["kind"]) {
+            "remote" => Self::Remote(Box::new(remote::Remote::new(init)?)),
+            "team" => Self::Team(Box::new(team::Team::new(init))),
             "capacity" => Self::Capacity(capacity::Capacity::new(init)),
             "store" => Self::Store(persistence::Store::new(init)),
             "orchestrator" => Self::Orchestrator(orchestrator::Orchestrator::new(init)),
@@ -33,6 +39,8 @@ impl Workers {
         match self {
             Self::Submissions(state) => state.call(action, payload),
             Self::Orchestrator(state) => state.call(action, payload),
+            Self::Remote(state) => state.call(action, payload),
+            Self::Team(state) => state.call(action, payload),
             Self::Capacity(state) => state.call(action, payload),
             Self::Store(state) => state.call(action, payload),
             Self::Turns => turns::call(action, payload),
@@ -64,8 +72,14 @@ fn read_json(path: &Path) -> Value {
 // Keep the last complete snapshot when the disk fills up. The file contains hook tokens.
 fn write_json(path: &Path, data: &Value) -> std::io::Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
-    serde_json::to_writer_pretty(&mut tmp, data)?;
-    writeln!(tmp)?;
+    {
+        // serde_json emits many small writes. Buffer a snapshot before its
+        // atomic rename, and propagate any failure flushing the final block.
+        let mut output = std::io::BufWriter::new(&mut tmp);
+        serde_json::to_writer_pretty(&mut output, data)?;
+        writeln!(output)?;
+        output.flush()?;
+    }
     tmp.persist(path)?;
     Ok(())
 }

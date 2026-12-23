@@ -19,6 +19,7 @@ macro_rules! pattern {
 mod changes;
 mod cleanup;
 mod clone;
+mod http;
 mod process;
 mod repos;
 mod terminal;
@@ -550,6 +551,7 @@ impl Building {
         let dir = || text(&p, "dir").map(Path::new);
         let err = |e: io::Error| e.to_string();
         Ok(match action {
+            a if a.starts_with("http.") => return http::call(a, &p),
             a if a.starts_with("changes.") => return changes::call(a, &p),
             a if a.starts_with("ws.") => return workspace::call(a, &p),
             a if a.starts_with("term.") => return terminal::call(a, &p),

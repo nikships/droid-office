@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { access, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { execute } from './rust-engine.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,131 +9,34 @@ import type { VoiceWordTiming } from '../shared/voice-wire.js';
 import { workerHelper } from './worker-runtime/process.js';
 
 const ASSETS = fileURLToPath(new URL('./voice-providers/fish/', import.meta.url));
-export const VOICE_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/;
-const MAX_AUDIO = 16 * 1024 * 1024;
-const MAX_TIMING = 128 * 1024;
-const MAX_NOTES = 12_000;
-const READ = constants.R_OK;
 export type VoiceProvider = VoiceProviderInfo & { dir: string; notes: string; runtime?: 'node' };
 export type SynthesizedVoice = { audio: Buffer; words?: VoiceWordTiming[] };
-
-async function regular(file: string, max = Infinity) {
-  const info = await lstat(file);
-  if (!info.isFile() || info.size > max) throw new Error('Invalid provider file.');
-  return info;
-}
-
-async function readable(file: string, execute = false) {
-  try {
-    await regular(file);
-    await access(file, READ | (execute ? constants.X_OK : 0));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function providerInfo(raw: unknown, id: string, dir: string, notes: string): VoiceProvider {
-  const m = raw as Partial<VoiceProvider> | null;
-  if (
-    !m ||
-    m.id !== id ||
-    typeof m.name !== 'string' ||
-    !m.name.trim() ||
-    m.name.length > 100 ||
-    (m.format !== 'mp3' && m.format !== 'wav') ||
-    !Number.isInteger(m.sampleRate) ||
-    m.sampleRate! < 8000 ||
-    m.sampleRate! > 192000 ||
-    typeof m.wordTimestamps !== 'boolean' ||
-    (m.runtime !== undefined && m.runtime !== 'node')
-  )
-    throw new Error('Invalid provider.json.');
-  return { id, dir, name: m.name, format: m.format, sampleRate: m.sampleRate!, wordTimestamps: m.wordTimestamps, runtime: m.runtime, ready: false, notes };
-}
 
 export class VoiceProviders {
   readonly root: string;
   private installed?: Promise<void>;
-
   constructor(dataDir: string) {
     this.root = path.join(dataDir, 'voice-providers');
   }
-
   initialize() {
-    return (this.installed ??= this.installFish().catch(() => {
-      this.installed = undefined;
+    return (this.installed ??= execute<boolean>('voice', {}, 'install', { root: this.root, assets: ASSETS }).then((ok) => {
+      if (!ok) this.installed = undefined;
     }));
   }
-
-  private async installFish() {
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
-    const dest = path.join(this.root, 'fish');
-    await mkdir(dest, { recursive: true, mode: 0o700 });
-    if (!(await lstat(dest)).isDirectory()) throw new Error('Invalid bundled provider directory.');
-    await Promise.all(['provider.json', 'synth', 'notes.md'].map((name) => cp(path.join(ASSETS, name), path.join(dest, name), { force: false })));
-  }
-
   async get(id: string): Promise<VoiceProvider | undefined> {
-    if (!VOICE_PROVIDER_ID.test(id)) return;
     await this.initialize();
-    const dir = path.join(this.root, id);
-    try {
-      if (!(await lstat(dir)).isDirectory()) return;
-      const manifest = path.join(dir, 'provider.json');
-      const notesFile = path.join(dir, 'notes.md');
-      await Promise.all([regular(manifest, 16_000), regular(notesFile, MAX_NOTES)]);
-      const [json, notes] = await Promise.all([readFile(manifest, 'utf8'), readFile(notesFile, 'utf8')]);
-      const provider = providerInfo(JSON.parse(json), id, dir, notes.trim());
-      const credential = id !== 'fish' || (await readable(path.join(dir, 'api.key')));
-      return { ...provider, ready: credential && (await readable(path.join(dir, 'synth'), provider.runtime !== 'node')) };
-    } catch {
-      return;
-    }
+    return (await execute<VoiceProvider | null>('voice', {}, 'provider', { id, root: this.root })) ?? undefined;
   }
-
   async list(): Promise<VoiceProviderInfo[]> {
     await this.initialize();
-    const dirs = await readdir(this.root, { withFileTypes: true }).catch(() => []);
-    const providers = await Promise.all(dirs.filter((entry) => entry.isDirectory()).map(({ name }) => this.get(name)));
-    return providers.flatMap((p) => (p ? [{ id: p.id, name: p.name, format: p.format, sampleRate: p.sampleRate, wordTimestamps: p.wordTimestamps, ready: p.ready }] : [])).sort((a, b) => a.name.localeCompare(b.name));
+    const providers = await execute<VoiceProviderInfo[]>('voice', {}, 'providers', { root: this.root });
+    return providers.sort((a, b) => a.name.localeCompare(b.name));
   }
 }
 
-function outputMatches(audio: Buffer, provider: VoiceProvider) {
-  if (provider.format === 'mp3') return audio.subarray(0, 3).toString('ascii') === 'ID3' || (audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0);
-  return audio.length >= 44 && audio.subarray(0, 4).toString('ascii') === 'RIFF' && audio.subarray(8, 12).toString('ascii') === 'WAVE';
-}
-
-async function readWords(file: string): Promise<VoiceWordTiming[] | undefined> {
-  try {
-    await regular(file, MAX_TIMING);
-    const value: unknown = JSON.parse(await readFile(file, 'utf8'));
-    if (!Array.isArray(value) || !value.length || value.length > 4_000) return;
-    let last = 0;
-    const words: VoiceWordTiming[] = [];
-    for (const item of value as Partial<VoiceWordTiming>[]) {
-      if (!item || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 160 || !Number.isFinite(item.startMs) || !Number.isFinite(item.endMs) || item.startMs! < last || item.endMs! < item.startMs!) return;
-      last = item.endMs!;
-      words.push({ text: item.text.trim(), startMs: item.startMs!, endMs: last });
-    }
-    return words;
-  } catch {
-    return;
-  }
-}
-
-/** The office installs these files only if absent. An owner can edit either
- * one after installation, including between two sentences in the same call. */
-export async function bundledFish(provider: VoiceProvider): Promise<boolean> {
-  if (provider.id !== 'fish' || provider.runtime !== 'node') return false;
-  for (const name of ['provider.json', 'synth']) {
-    const file = path.join(provider.dir, name);
-    const shipped = await readFile(path.join(ASSETS, name));
-    const info = await regular(file);
-    if (info.size !== shipped.length || !shipped.equals(await readFile(file))) return false;
-  }
-  return true;
+/** Recheck on every sentence because an owner can edit installed providers at any time. */
+export function bundledFish(provider: VoiceProvider): Promise<boolean> {
+  return execute('voice', {}, 'bundled', { provider, assets: ASSETS });
 }
 
 /** The provider sees text over stdin, never on the process command line. It can only report back through the audio file and word sidecar. */
@@ -185,13 +88,9 @@ export async function synthVoice(provider: VoiceProvider, voice: string, text: s
       });
       if (signal.aborted) stop();
     });
-    const info = await regular(out, MAX_AUDIO);
-    if (!info.size) throw new Error('The provider returned no audio.');
-    const audio = await readFile(out);
-    if (!outputMatches(audio, provider)) throw new Error('The provider returned an unexpected audio format.');
-    const words = provider.wordTimestamps ? await readWords(`${out}.words.json`) : undefined;
+    const { data, words } = await execute<{ data: string; words?: VoiceWordTiming[] }>('voice', {}, 'audio', { file: out, format: provider.format, wordTimestamps: provider.wordTimestamps });
     signal.throwIfAborted();
-    return { audio, ...(words ? { words } : {}) };
+    return { audio: Buffer.from(data, 'base64'), ...(words ? { words } : {}) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

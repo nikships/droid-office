@@ -32,14 +32,17 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - Worker records, restart and launch decisions, queue editing, capacity, turn transitions, orchestrator settings and prompt attribution
 - LAN, device, guest and Tailscale validation, credential persistence, guest scopes, request admission and outbound filtering
 - HTTP routing and owner gates, pairing and update commands, WebSocket admission and targeting, backpressure, terminal size restoration, tray summaries and companion preferences
+- Hire and resume validation, team event journals, delivery decisions, remote worker credentials, inbox receipts and MCP identity checks
+- Thread record projection and privacy filtering, voice profiles, playback state, transcript parsing and provider output validation
+- Whiteboard asset containment, size limits, build inputs, markup references and output validation
 
 The SDK entry points in `src/server/factory/sdk` retain the official Factory APIs for daemon sessions, live cloud events, model and skill discovery, and isolated labels. The server uses these adapters in process where it already runs Node. Rust callers use `factory_sdk::FactorySdk` over inherited pipes with bounded requests and replies. The private entry point does not listen on a network port. The package check opens and disconnects this bridge outside the checkout without a Factory account. Tests with fake providers cover events and cancellation. Those checks cannot establish live account compatibility.
 
 ## Remaining Node dependencies
 
 - Factory's supported Node SDK is the agreed exception. Its cloud and daemon clients and the isolated label helper stay behind the SDK adapters.
-- The office process still uses the Node HTTP and WebSocket event loop, worker callbacks, team coordination, command effects, external integrations, terminal previews, voice and Whiteboard operations. These are remaining migration work. They have no established requirement to run in Node.
-- The shared MCP server uses its JavaScript SDK. Whiteboard rendering uses Playwright for browser isolation, resource interception, socket blocking and tiled captures. Community Rust Playwright bindings also ship a Node driver. A direct browser protocol implementation would have to preserve and test those restrictions independently. User-authored Whiteboard projects may also request npm.
+- The office process still uses the Node HTTP and WebSocket event loop, worker callbacks, command effects, external integrations, terminal previews, provider I/O, live audio and browser capture. These are remaining migration work. They have no established requirement to run in Node.
+- The shared MCP server uses its JavaScript SDK for JSON-RPC, streaming and tool registration. Rust controls the office-owned configuration file, request identity, content negotiation and redaction. Whiteboard rendering uses Playwright for browser isolation, resource interception, socket blocking and tiled captures. The [Rust Playwright binding](https://github.com/padamson/playwright-rust) also ships a Node driver. Playwright documents [lower fidelity with CDP](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp). A direct browser protocol implementation would have to preserve and test those restrictions independently. User-authored Whiteboard projects may also request npm.
 - The original Fish voice provider runs in Rust on Mac. A user-modified or third-party voice provider may explicitly request a Node script through its provider manifest. Preserving that executable interface requires a JavaScript runtime for those specific scripts.
 - Source and CI builds use npm, Vite and TypeScript for the shared UI and engine. Windows development uses `node-pty`. The Mac package excludes it. A remote worker can use the portable hook on its own machine without installing a Mac binary.
 

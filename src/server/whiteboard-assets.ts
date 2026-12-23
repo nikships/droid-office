@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { Engine } from './rust-engine.js';
 import path from 'node:path';
 import { MAX_ASSET_BYTES, MAX_CARD_BYTES, MAX_FILES_PER_CARD, MAX_HTML_BYTES, type IMAGE_CARD_MIMES, type PICTURE_MIMES, type VIDEO_MIMES, isContentPath, type CardContent, type FileRef } from '../shared/whiteboard.js';
 import type { DesignTheme } from '../shared/whiteboard-design.js';
@@ -53,59 +54,11 @@ const MB = 1024 * KB;
 function bytes(n: number): string {
   return n >= MB ? `${Math.round((n / MB) * 10) / 10} MB` : n >= KB ? `${Math.round((n / KB) * 10) / 10} KB` : `${n} bytes`;
 }
-const LOADING_ATTRS: Record<string, string[]> = {
-  img: ['src', 'srcset'],
-  source: ['src', 'srcset'],
-  script: ['src'],
-  link: ['href'],
-  video: ['src', 'poster'],
-  audio: ['src'],
-  track: ['src'],
-  embed: ['src'],
-  object: ['data'],
-  input: ['src'],
-  iframe: ['src'],
-  image: ['href', 'xlink:href'],
-  use: ['href', 'xlink:href'],
-};
-const ATTR = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-export function htmlReferences(html: string): string[] {
-  const out: string[] = [];
-  const styles: string[] = [];
-  const markup = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script\s*>/gi, '$1')
-    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_all, css: string) => (styles.push(css), ''));
-  for (const m of markup.matchAll(/<([a-zA-Z][\w:-]*)\b([^>]*)>/g)) {
-    const tag = m[1].toLowerCase();
-    const wanted = LOADING_ATTRS[tag] ?? [];
-    for (const a of m[2].matchAll(ATTR)) {
-      const name = a[1].toLowerCase();
-      const value = decodeEntities(a[2] ?? a[3] ?? a[4] ?? '');
-      if (name === 'style') styles.push(value);
-      else if (!wanted.includes(name)) continue;
-      else if (name === 'srcset') out.push(...srcset(value));
-      else out.push(value);
-    }
-  }
-  for (const css of styles) out.push(...cssReferences(css));
-  return out;
+export function htmlReferences(input: string): string[] {
+  return engine.call('html', { input });
 }
-export function cssReferences(css: string): string[] {
-  const out: string[] = [];
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi)) out.push(m[1] ?? m[2] ?? m[3] ?? '');
-  for (const m of text.matchAll(/@import\s+["']([^"']+)["']/gi)) out.push(m[1]);
-  return out;
-}
-function srcset(v: string): string[] {
-  return v
-    .split(',')
-    .map((s) => s.trim().split(/\s+/)[0] ?? '')
-    .filter(Boolean);
-}
-function decodeEntities(s: string): string {
-  return s.replace(/&(amp|quot|apos|#39|lt|gt);/g, (_all, e: string) => ({ amp: '&', quot: '"', apos: "'", '#39': "'", lt: '<', gt: '>' })[e] ?? '');
+export function cssReferences(input: string): string[] {
+  return engine.call('css', { input });
 }
 function localRef(ref: string): { path: string } | { skip: true } | { outside: string } {
   const r = ref.trim();
@@ -120,6 +73,34 @@ function localRef(ref: string): { path: string } | { skip: true } | { outside: s
     // keep it as written
   }
   return { path: decoded };
+}
+const engine = new Engine('whiteboard');
+type Asset = { real: string; size: number; dev?: string; ino?: string };
+// Keep the bytes in one Buffer. The largest card is 100 MiB. Encoding an
+// entire video in a JSON response would create several full-sized copies.
+function readAsset(asset: Asset): Buffer {
+  const fd = openSync(asset.real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const initial = fstatSync(fd, { bigint: true });
+    if (!initial.isFile() || Number(initial.size) !== asset.size || (asset.ino !== undefined && (String(initial.ino) !== asset.ino || String(initial.dev) !== asset.dev))) {
+      throw new LoadError('The asset changed while it was being loaded');
+    }
+    const data = Buffer.allocUnsafe(asset.size);
+    let offset = 0;
+    while (offset < data.length) {
+      const count = readSync(fd, data, offset, data.length - offset, offset);
+      if (!count) throw new LoadError('The asset changed while it was being loaded');
+      offset += count;
+    }
+    return data;
+  } finally {
+    closeSync(fd);
+  }
+}
+function checkedFile(file: string, limit: number): Buffer {
+  const result = engine.call<Asset | string>('asset', { file, limit, what: 'file' });
+  if (typeof result === 'string') throw new LoadError(`${file} is ${result}`);
+  return readAsset(result);
 }
 class Collector {
   readonly files: Record<string, FileRef> = {};
@@ -140,18 +121,10 @@ class Collector {
     return why;
   }
   private take(rel: string, abs: string, limit: number, what: string): string | undefined {
-    let st: ReturnType<typeof statSync>;
-    try {
-      st = statSync(abs);
-    } catch {
-      return 'not found';
-    }
-    if (!st.isFile()) return 'not a file';
-    const real = realpathSync(abs);
-    if (real !== this.realRoot && !real.startsWith(this.realRoot + path.sep)) return 'a link to a file outside the folder';
-    if (st.size > limit) return `${bytes(st.size)}, over the ${bytes(limit)} limit per ${what}`;
+    const result = engine.call<Asset | string>('asset', { root: this.realRoot, file: abs, limit, what });
+    if (typeof result === 'string') return result;
     if (Object.keys(this.files).length >= MAX_FILES_PER_CARD) return `over the ${MAX_FILES_PER_CARD} files a card holds`;
-    const body = readFileSync(abs);
+    const body = readAsset(result);
     const ref = fileRef(body, mimeOf(abs));
     if (!this.blobs.has(ref.hash)) {
       if (this.total + body.length > MAX_CARD_BYTES) return `over the ${bytes(MAX_CARD_BYTES)} a card holds`;
@@ -216,7 +189,7 @@ export function loadPage(file: string): Loaded {
   const c = new Collector(root);
   const entry = path.basename(abs);
   if (!isContentPath(entry)) throw new LoadError(`${entry} can't be a card's page name`);
-  const body = readFileSync(abs);
+  const body = checkedFile(abs, MAX_HTML_BYTES);
   const ref = { hash: sha256(body), size: body.length, mime: 'text/html; charset=utf-8' };
   return (c.files[entry] = ref), c.blobs.set(ref.hash, body), c.read.push(abs), c.crawl(entry), c.done(entry);
 }
@@ -233,20 +206,11 @@ export function loadPackage(dir: string, entry = 'index.html'): Loaded {
   if (!isContentPath(entryPath)) throw new LoadError(`--entry ${entry} must be a path inside the folder`);
   checkPage(path.join(root, entryPath));
   const c = new Collector(root);
-  const walk = (rel: string) => {
-    for (const name of readdirSync(path.join(root, rel)).sort()) {
-      if (name.startsWith('.') || name === 'node_modules') continue;
-      const childRel = rel ? `${rel}/${name}` : name;
-      const abs = path.join(root, childRel);
-      const ls = lstatSync(abs);
-      if (ls.isDirectory()) walk(childRel);
-      else if (ls.isFile() || ls.isSymbolicLink()) {
-        const why = c.add(childRel, abs, childRel === entryPath ? MAX_HTML_BYTES : MAX_ASSET_BYTES, 'file');
-        if (why && why !== 'not a file') throw new LoadError(`${childRel} in ${dir} is ${why}. Make the folder smaller, or push one page with --file.`);
-      }
-    }
-  };
-  walk('');
+  const entries = engine.call<string[]>('package', { root, limit: MAX_FILES_PER_CARD });
+  for (const rel of entries) {
+    const why = c.add(rel, path.join(root, rel), rel === entryPath ? MAX_HTML_BYTES : MAX_ASSET_BYTES, 'file');
+    if (why && why !== 'not a file') throw new LoadError(`${rel} in ${dir} is ${why}. Make the folder smaller, or push one page with --file.`);
+  }
   const page = c.files[entryPath];
   if (!page) throw new LoadError(`${dir} has no ${entryPath}; name its page with --entry`);
   c.files[entryPath] = { ...page, mime: 'text/html; charset=utf-8' };
@@ -346,7 +310,7 @@ export function loadPicture(file: string): { ref: FileRef; bytes: Buffer; size?:
   }
   if (!st.isFile()) throw new LoadError(`${file} is not a file`);
   if (st.size > MAX_ASSET_BYTES) throw new LoadError(`${file} is ${bytes(st.size)}; the limit for a picture is ${bytes(MAX_ASSET_BYTES)}`);
-  const body = readFileSync(abs);
+  const body = checkedFile(abs, MAX_ASSET_BYTES);
   const mime = pictureMime(body);
   if (!mime) throw new LoadError(`${file} isn't a PNG, JPEG, WebP or GIF picture`);
   return { ref: fileRef(body, mime), bytes: body, size: imageSize(body) };
@@ -361,7 +325,7 @@ export function loadImageCard(file: string, title: string, opts: { caption?: str
   }
   if (!st.isFile()) throw new LoadError(`${file} is not a file`);
   if (st.size > MAX_ASSET_BYTES) throw new LoadError(`${file} is ${bytes(st.size)}; the limit for an image is ${bytes(MAX_ASSET_BYTES)}`);
-  const imgBytes = readFileSync(abs);
+  const imgBytes = checkedFile(abs, MAX_ASSET_BYTES);
   const mime = cardImageMime(imgBytes, abs);
   if (!mime) throw new LoadError(`${file} isn't a PNG, JPEG, WebP, GIF or SVG image`);
   const size = mime === 'image/svg+xml' ? svgSize(imgBytes) : imageSize(imgBytes);
@@ -387,7 +351,7 @@ export function loadVideoCard(file: string, title: string, opts: { poster?: stri
   if (!st.isFile()) throw new LoadError(`${file} is not a file`);
   if (st.size > MAX_ASSET_BYTES) throw new LoadError(`${file} is ${bytes(st.size)}; the limit for a video is ${bytes(MAX_ASSET_BYTES)}`);
   if (st.size === 0) throw new LoadError(`${file} is empty`);
-  const vidBytes = readFileSync(abs);
+  const vidBytes = checkedFile(abs, MAX_ASSET_BYTES);
   const mime = videoMime(vidBytes, abs);
   if (!mime) throw new LoadError(`${file} isn't an MP4, WebM, MOV or Ogg video`);
   const ext = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/ogg': 'ogg' }[mime];
@@ -412,7 +376,7 @@ export function loadVideoCard(file: string, title: string, opts: { poster?: stri
       if (explicit) throw new LoadError(`Poster ${candidate} exceeds the card size limit`);
       return;
     }
-    const raw = readFileSync(pAbs);
+    const raw = checkedFile(pAbs, MAX_ASSET_BYTES);
     const pMime = cardImageMime(raw, pAbs);
     if (!pMime) {
       if (explicit) throw new LoadError(`Poster ${candidate} isn't a PNG, JPEG, WebP, GIF or SVG image`);
@@ -466,7 +430,7 @@ export function loadMarkdownFile(file: string, title?: string, opts: { theme?: D
   checkPage(abs);
   const root = path.dirname(abs);
   const c = new Collector(root);
-  const mdBytes = readFileSync(abs);
+  const mdBytes = checkedFile(abs, MAX_HTML_BYTES);
   const markdown = mdBytes.toString('utf8');
   if (!markdown.trim()) throw new LoadError(`${file} is empty`);
   const resolvedTitle = title?.trim() || extractMarkdownTitle(markdown) || path.basename(abs, path.extname(abs));

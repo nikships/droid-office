@@ -1,23 +1,24 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import type { TeamJournal } from './journal.js';
 import { restoreStoredImages } from '../office-images.js';
 import { noteAreas } from './formatting.js';
 import { isPlainObject, restoreWorkerResult, str } from './results.js';
 import { LOG_MAX, OPTION_MAX, OPTIONS_MAX, TASK_MAX, WEIGHT, type FinishCheck, type SubagentRecord, type TeamEvent, type TeamEventKind, type TeamNote, type TeamWorkers } from './types.js';
 export type TeamPersistedState = {
-  log: TeamEvent[];
-  seq: number;
-  nudged: Map<string, number>;
+  journal: TeamJournal;
   idleSince: Map<string, number>;
-  statusCursors: Map<string, number>;
   notes: Map<string, TeamNote>;
   subagents: Map<string, SubagentRecord>;
   watched: Map<string, Set<string>>;
   pullStates: Map<string, 'open' | 'merged' | 'closed'>;
-  finishChecks: Map<string, FinishCheck>;
 };
-export function restoreTeamState(state: TeamPersistedState, filePath: string, workers: TeamWorkers, now: () => number): void {
+export function restoreTeamState(state: TeamPersistedState, workers: TeamWorkers, now: () => number): void {
+  const events: TeamEvent[] = [];
+  const finishChecks = new Map<string, FinishCheck>();
+  const nudged = new Map<string, number>();
+  const statusCursors = new Map<string, number>();
+  let seq = 0;
   try {
-    const raw = JSON.parse(readFileSync(filePath, 'utf8')) as {
+    const raw = state.journal.read('read') as {
       events?: unknown;
       nudged?: unknown;
       seq?: unknown;
@@ -29,6 +30,7 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
       pullStates?: unknown;
       finishChecks?: unknown;
     };
+    if (!raw) return;
     if (Array.isArray(raw.former))
       for (const entry of raw.former) {
         if (!isPlainObject(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string' || typeof entry.lead !== 'string') continue;
@@ -74,9 +76,9 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
           ...(value.wait === 'question' || value.wait === 'report' ? { wait: value.wait } : {}),
           ...(Number.isSafeInteger(value.checked) ? { checked: value.checked as number } : {}),
         };
-        if (Object.keys(entry).length) state.finishChecks.set(id, entry);
+        if (Object.keys(entry).length) finishChecks.set(id, entry);
       }
-    if (Number.isSafeInteger(raw.seq)) state.seq = raw.seq as number;
+    if (Number.isSafeInteger(raw.seq)) seq = raw.seq as number;
     if (raw.idleSince && typeof raw.idleSince === 'object')
       for (const [id, at] of Object.entries(raw.idleSince)) {
         const status = workers.get(id)?.status;
@@ -89,7 +91,7 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
       if (typeof x.lead !== 'string' || typeof x.worker !== 'string' || typeof x.name !== 'string' || !kinds.has(String(x.kind)) || typeof x.seq !== 'number' || typeof x.at !== 'number') continue;
       const restoredImages = restoreStoredImages(x.images);
       const restoredResult = restoreWorkerResult(x.result);
-      state.log.push({
+      events.push({
         seq: x.seq,
         lead: x.lead,
         worker: x.worker,
@@ -116,36 +118,27 @@ export function restoreTeamState(state: TeamPersistedState, filePath: string, wo
         ...(restoredResult ? { result: restoredResult } : {}),
       });
     }
-    state.log = state.log.slice(-LOG_MAX);
-    if (raw.nudged && typeof raw.nudged === 'object') for (const [k, v] of Object.entries(raw.nudged)) if (typeof v === 'number') state.nudged.set(k, v);
-    if (raw.statusCursors && typeof raw.statusCursors === 'object') for (const [id, seq] of Object.entries(raw.statusCursors)) if (Number.isSafeInteger(seq) && (seq as number) >= 0) state.statusCursors.set(id, seq as number);
+    if (raw.nudged && typeof raw.nudged === 'object') for (const [k, v] of Object.entries(raw.nudged)) if (typeof v === 'number') nudged.set(k, v);
+    if (raw.statusCursors && typeof raw.statusCursors === 'object') for (const [id, seq] of Object.entries(raw.statusCursors)) if (Number.isSafeInteger(seq) && (seq as number) >= 0) statusCursors.set(id, seq as number);
   } catch {
     // nothing kept yet
   }
-  state.log = state.log.filter((e) => !!workers.get(e.lead) || workers.buildingAgent?.(e.lead));
+  state.journal.change('restore', {
+    events: events.slice(-LOG_MAX).filter((e) => !!workers.get(e.lead) || workers.buildingAgent?.(e.lead)),
+    seq,
+    finishChecks: Object.fromEntries(finishChecks),
+    nudged: Object.fromEntries(nudged),
+    statusCursors: Object.fromEntries(statusCursors),
+  });
   for (const [subId, rec] of state.subagents) if (!workers.get(rec.lead) && !workers.buildingAgent?.(rec.lead)) state.subagents.delete(subId);
-  state.seq = state.log.reduce((m, e) => Math.max(m, e.seq), Math.max(state.seq, ...state.statusCursors.values()));
 }
-export function persistTeamState(state: TeamPersistedState, filePath: string): void {
-  try {
-    const watched = Object.fromEntries([...state.watched].filter(([, ids]) => ids.size > 0).map(([leadId, ids]) => [leadId, [...ids]]));
-    writeFileSync(
-      filePath,
-      JSON.stringify({
-        seq: state.seq,
-        events: state.log,
-        nudged: Object.fromEntries(state.nudged),
-        idleSince: Object.fromEntries(state.idleSince),
-        statusCursors: Object.fromEntries(state.statusCursors),
-        notes: Object.fromEntries(state.notes),
-        former: [...state.subagents.values()].slice(-LOG_MAX),
-        ...(Object.keys(watched).length ? { watched } : {}),
-        ...(state.pullStates.size ? { pullStates: Object.fromEntries(state.pullStates) } : {}),
-        ...(state.finishChecks.size ? { finishChecks: Object.fromEntries(state.finishChecks) } : {}),
-      }),
-      { mode: 0o600 },
-    );
-  } catch {
-    // disk issues shouldn't take the office down
-  }
+export function persistTeamState(state: TeamPersistedState): void {
+  const watched = Object.fromEntries([...state.watched].filter(([, ids]) => ids.size > 0).map(([leadId, ids]) => [leadId, [...ids]]));
+  state.journal.read('save', {
+    idleSince: Object.fromEntries(state.idleSince),
+    notes: Object.fromEntries(state.notes),
+    former: [...state.subagents.values()].slice(-LOG_MAX),
+    ...(Object.keys(watched).length ? { watched } : {}),
+    ...(state.pullStates.size ? { pullStates: Object.fromEntries(state.pullStates) } : {}),
+  });
 }

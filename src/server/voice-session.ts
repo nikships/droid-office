@@ -1,20 +1,11 @@
+import { Engine } from './rust-engine.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import type { MissionControlState } from '../shared/mission-control.js';
-import {
-  parseVoiceClientMessage,
-  stillWorkingLabel,
-  type VoiceAudioFormat,
-  type VoiceClientMessage,
-  type VoiceHistoryMessage,
-  type VoicePlaybackProgress,
-  type VoiceSentenceKey,
-  type VoiceServerMessage,
-  type VoiceWordTiming,
-} from '../shared/voice-wire.js';
+import { parseVoiceClientMessage, type VoiceAudioFormat, type VoiceClientMessage, type VoiceHistoryMessage, type VoicePlaybackProgress, type VoiceSentenceKey, type VoiceServerMessage } from '../shared/voice-wire.js';
 import { caption } from './voice-rewrite.js';
 import type { SynthesizedVoice } from './voice-providers.js';
 import type { NarrationMessage } from './voice-transcript.js';
@@ -39,41 +30,12 @@ export type VoicePeer = { send(message: VoiceServerMessage): void; close(): void
 type Sentence = { spoken: string; text: string; audio?: Omit<Audio, 'audio'> & { file: string } };
 type Narration = { messageId: string; sentences: Sentence[] };
 type NarrationJob = NarrationMessage & { nextSentence?: number };
-type Heard = { started: boolean; completed: boolean; words: number };
-type Generation = {
-  id: string;
-  cancel: AbortController;
-  sent: Map<string, Set<number>>;
-  heard: Map<string, Map<number, Heard>>;
-  last?: string;
-  replayId?: string;
-  replaying?: true;
-};
-const generation = (): Generation => ({ id: randomUUID(), cancel: new AbortController(), sent: new Map(), heard: new Map() });
+type Generation = { id: string; cancel: AbortController };
+const generation = (): Generation => ({ id: randomUUID(), cancel: new AbortController() });
 const AUDIO_CHUNK_BYTES = 24 * 1024;
 const MAX_SOCKET_BUFFER = 16 * 1024 * 1024;
 const PING_MS = 15_000;
 const PROMPT_RETRY_MS = 200;
-
-function exactWords(words: VoiceWordTiming[], count: number) {
-  return words
-    .slice(0, count)
-    .map((word) => word.text)
-    .join(' ');
-}
-
-function interruptNote(now: number, latest?: Narration, heard?: Map<number, Heard>) {
-  const lines = [`The owner interrupted at ${new Date(now).toISOString()}.`];
-  if (latest) {
-    for (const [i, sentence] of latest.sentences.entries()) {
-      const playback = heard?.get(i);
-      if (playback?.completed) lines.push(`Heard sentence ${i + 1}: ${JSON.stringify(sentence.text)}`);
-      else if (playback?.words && sentence.audio?.words?.length) lines.push(`Heard up to ${JSON.stringify(exactWords(sentence.audio.words, playback.words))} in sentence ${i + 1}. Did not hear the rest of ${JSON.stringify(sentence.text)}`);
-      else lines.push(`Did not hear sentence ${i + 1} in full: ${JSON.stringify(sentence.text)}`);
-    }
-  } else lines.push('No narration playback was reported.');
-  return lines.join('\n').slice(0, 12_000);
-}
 
 export class VoiceSession {
   private watcher?: Watcher;
@@ -81,23 +43,19 @@ export class VoiceSession {
   private started = false;
   private starting = false;
   private ended = false;
-  private shown = '';
-  private interruptedTurn?: { id?: string };
-  private pendingPrompt?: { text: string; turnId?: string };
+  private readonly playback = new Engine('voice');
   private promptRetry?: NodeJS.Timeout;
   private current = generation();
   private cacheDir?: Promise<string>;
-  private queue: NarrationJob[] = [];
   private readonly history = new Map<string, Narration>();
-  private active?: NarrationJob;
-  private pendingNote?: string;
-
   constructor(
     private readonly office: VoiceOffice,
     private readonly peer: VoicePeer,
     private readonly closed: () => void,
     private readonly caller: Caller,
-  ) {}
+  ) {
+    this.playback.call('call.reset', { generationId: this.current.id });
+  }
 
   command(raw: string) {
     if (this.ended) return;
@@ -115,7 +73,7 @@ export class VoiceSession {
         return this.progress(message);
       case 'stop-speaking':
         if (message.generationId === this.current.id) {
-          this.resetPlayback(true, this.current.last ?? this.current.replayId ?? this.current.sent.keys().next().value ?? this.active?.id);
+          this.resetPlayback(true, this.playback.call<string | null>('call.skip') ?? undefined);
           this.next();
         }
         return;
@@ -164,53 +122,30 @@ export class VoiceSession {
     if (!this.started || this.ended) return;
     const mission = this.office.mission().orchestrator;
     if (!mission.settings.on) return this.stop('The Orchestrator was turned off.', true);
-    const { working, waiting, id } = this.office.turn();
-    if (id !== this.interruptedTurn?.id || !working) this.interruptedTurn = undefined;
-    const team = mission.team.filter((m) => m.status === 'working' || m.status === 'starting');
-    const phase = waiting ? 'waiting' : working ? 'working' : 'idle';
-    const asked = mission.agent?.worker?.lastInputAt !== undefined;
-    const msg: VoiceServerMessage = {
-      t: 'state',
-      phase,
-      turnId: id,
-      ...(waiting || working || team.length
-        ? {
-            work: {
-              label: waiting ? 'Paused until you answer' : working ? (asked ? 'Working on your request' : 'Working on an update') : stillWorkingLabel(team.map((m) => m.name)),
-              paused: waiting,
-              timed: working && !waiting,
-              team: team.slice(0, 4).map((m) => ({ name: m.name, floor: m.floorName, doing: m.activity || (m.status === 'starting' ? 'Starting' : undefined) })),
-              more: Math.max(0, team.length - 4),
-            },
-          }
-        : {}),
-    };
-    const json = JSON.stringify(msg);
-    if (json !== this.shown) {
-      this.shown = json;
-      this.peer.send(msg);
-    }
+    const msg = this.playback.call<VoiceServerMessage | null>('call.mission', {
+      turn: this.office.turn(),
+      team: mission.team.map(({ status, name, floorName, activity }) => ({ status, name, floorName, activity })),
+      asked: mission.agent?.worker?.lastInputAt !== undefined,
+    });
+    if (msg) this.peer.send(msg);
     this.flushPrompt();
   }
-
   private submit(text: string) {
-    const { id, waiting } = this.office.turn();
-    if (waiting) return this.error('Answer the Orchestrator\u2019s question in the office before sending a message.');
-    if (this.pendingPrompt) return this.error('A message is already waiting for the interrupted turn to stop.');
-    this.pendingPrompt = { text, turnId: id };
+    const error = this.playback.call<string | null>('call.submit', { ...this.office.turn(), text });
+    if (error) return this.error(error);
     this.flushPrompt();
   }
-
   private flushPrompt() {
-    const prompt = this.pendingPrompt;
-    if (this.ended || !prompt) return;
-    const { id, waiting, working } = this.office.turn();
-    if (waiting || working) {
-      if (!waiting && working && prompt.turnId === id && (!this.interruptedTurn || this.interruptedTurn.id !== id) && this.cancelTurn(id)) {
-        this.pendingNote ??= this.note();
+    if (this.ended) return;
+    const turn = this.office.turn();
+    const action = this.playback.call<{ retry: true; cancel: boolean } | { retry?: false; text: string; note?: string } | null>('call.flush', turn);
+    if (!action) return;
+    if (action.retry) {
+      if (action.cancel && this.cancelTurn(turn.id)) {
+        this.note(false);
         this.resetPlayback();
       }
-      // Escape returns before Droid accepts another paste. The screen can settle without a Stop hook.
+      // Escape returns before Droid accepts another paste. Retry even without a Stop hook.
       this.promptRetry ??= setTimeout(() => {
         this.promptRetry = undefined;
         this.flushPrompt();
@@ -219,15 +154,13 @@ export class VoiceSession {
     }
     clearTimeout(this.promptRetry);
     this.promptRetry = undefined;
-    this.pendingPrompt = undefined;
-    const error = this.office.prompt(prompt.text, this.caller.device, this.pendingNote);
+    const error = this.office.prompt(action.text, this.caller.device, action.note);
     if (error) return this.error(error);
-    this.pendingNote = undefined;
+    this.playback.call('call.submitted');
   }
-
   private cancelTurn(id?: string) {
     if (!this.office.interrupt()) return false;
-    this.interruptedTurn = { id };
+    this.playback.call('call.cancelled', id);
     return true;
   }
 
@@ -235,81 +168,51 @@ export class VoiceSession {
     const turn = this.office.turn();
     if (this.current.id !== message.generationId || turn.id !== message.turnId) return;
     if (message.progress) this.progress(message.progress);
-    this.pendingNote = this.note();
+    this.note(true);
     this.resetPlayback();
     if (turn.working) this.cancelTurn(turn.id);
   }
 
-  private note() {
-    const id = this.current.last;
-    return interruptNote(this.now(), id ? this.history.get(id) : undefined, id ? this.current.heard.get(id) : undefined);
+  private note(replace: boolean) {
+    const id = this.playback.call<string | null>('call.last');
+    const sentences = id ? this.history.get(id)?.sentences.map((s) => s.text) : undefined;
+    this.playback.call('call.note', { now: this.now(), sentences, replace });
   }
-
   private progress(progress: VoicePlaybackProgress) {
-    const current = this.current;
-    if (progress.generationId !== current.id || !current.sent.get(progress.messageId)?.has(progress.sentenceIndex)) return;
-    const sentence = this.history.get(progress.messageId)?.sentences[progress.sentenceIndex];
-    if (!sentence?.audio) return;
-    let heard = current.heard.get(progress.messageId);
-    if (!heard) current.heard.set(progress.messageId, (heard = new Map()));
-    const previous = heard.get(progress.sentenceIndex);
-    const words = sentence.audio.words?.length ?? 0;
-    const completed = progress.completed || previous?.completed === true;
-    heard.set(progress.sentenceIndex, { started: true, completed, words: completed ? words : Math.max(previous?.words ?? 0, Math.min(progress.wordsHeard ?? 0, words)) });
-    current.last = progress.messageId;
+    this.playback.call('call.progress', progress);
   }
-
   private resetPlayback(keepQueue = false, skip?: string, kept?: ReadonlySet<string>) {
-    if (keepQueue) {
-      const resume = new Map<string, NarrationJob>();
-      const eligible = (id: string) => id !== skip && (!kept || kept.has(id));
-      for (const [id, indices] of this.current.sent) {
-        if (!eligible(id) || id === this.current.replayId) continue;
-        const nextSentence = [...indices].find((index) => !this.current.heard.get(id)?.get(index)?.completed);
-        if (nextSentence !== undefined) resume.set(id, { id, text: '', nextSentence });
-      }
-      if (this.active && eligible(this.active.id) && !resume.has(this.active.id)) {
-        const sent = this.current.sent.get(this.active.id);
-        resume.set(this.active.id, sent?.size ? { ...this.active, nextSentence: Math.max(...sent) + 1 } : this.active);
-      }
-      this.queue = [...resume.values(), ...this.queue];
-    } else this.queue = [];
     this.current.cancel.abort();
     this.current = generation();
-    this.active = undefined;
+    this.playback.call('call.reset', { keepQueue, skip, kept: kept ? [...kept] : undefined, generationId: this.current.id });
     this.peer.send({ t: 'playback-reset', generationId: this.current.id });
   }
-
   private rewound(kept: ReadonlySet<string>) {
-    this.queue = this.queue.filter((m) => kept.has(m.id));
-    if ((this.active && !kept.has(this.active.id)) || [...this.current.sent].some(([id, indices]) => !kept.has(id) && [...indices].some((index) => !this.current.heard.get(id)?.get(index)?.completed))) {
+    if (this.playback.call<boolean>('call.rewind', [...kept])) {
       this.resetPlayback(true, undefined, kept);
       this.next();
     }
   }
-
   private enqueue(message: NarrationMessage) {
-    this.queue.push(message);
+    this.playback.call('call.enqueue', message);
     this.next();
   }
-
   private next() {
-    if (!this.started || this.ended || this.active || this.current.replaying || !this.config) return;
-    const message = this.queue.shift();
+    if (!this.started || this.ended || !this.config) return;
+    const message = this.playback.call<NarrationJob | null>('call.next');
     if (!message) return;
     const gen = this.current;
-    this.active = message;
     void this.narrate(message, gen, this.config)
       .catch(() => {
         if (!gen.cancel.signal.aborted) this.error('Could not narrate this message.');
       })
-      .finally(() => {
-        if (this.current !== gen) return;
-        this.active = undefined;
-        this.next();
-      });
+      .finally(() => this.finish(gen));
   }
-
+  private finish(gen: Generation) {
+    if (this.current !== gen || this.ended) return;
+    this.playback.call('call.finished', gen.id);
+    this.next();
+  }
   private async narrate(message: NarrationJob, gen: Generation, config: CallConfig) {
     const signal = gen.cancel.signal;
     let item = this.history.get(message.id);
@@ -366,19 +269,15 @@ export class VoiceSession {
       const end = Math.min(start + AUDIO_CHUNK_BYTES, bytes.length);
       this.peer.send({ t: 'audio', ...key, format: audio.format, sampleRate: audio.sampleRate, chunkIndex: start / AUDIO_CHUNK_BYTES, final: end === bytes.length, data: bytes.subarray(start, end).toString('base64') });
     }
-    let sent = gen.sent.get(item.messageId);
-    if (!sent) gen.sent.set(item.messageId, (sent = new Set()));
-    sent.add(sentenceIndex);
+    this.playback.call('call.sent', { ...key, words: audio.words?.map((w) => w.text) });
   }
-
   private async replay(id?: string) {
     const replayable = (item: Narration) => item.sentences.some((sentence) => sentence.audio);
     const item = id ? this.history.get(id) : Array.from(this.history.values()).reverse().find(replayable);
     if (!item || !replayable(item)) return this.error('No narration is available to replay.');
     this.resetPlayback(true, item.messageId);
     const gen = this.current;
-    gen.replayId = item.messageId;
-    gen.replaying = true;
+    this.playback.call('call.replay', item.messageId);
     const signal = gen.cancel.signal;
     this.peer.send({ t: 'message', generationId: gen.id, messageId: item.messageId, replay: true });
     try {
@@ -391,8 +290,7 @@ export class VoiceSession {
     } catch {
       if (!signal.aborted) this.error('Could not replay this message.');
     } finally {
-      gen.replaying = undefined;
-      this.next();
+      this.finish(gen);
     }
   }
 
@@ -413,11 +311,10 @@ export class VoiceSession {
     this.ended = true;
     this.current.cancel.abort();
     this.watcher?.close();
-    this.queue = [];
+    this.playback.call('call.stop');
     this.history.clear();
     void this.cacheDir?.then((dir) => rm(dir, { recursive: true, force: true })).catch(() => undefined);
-    this.pendingNote = undefined;
-    this.pendingPrompt = undefined;
+
     clearTimeout(this.promptRetry);
     this.peer.send({ t: 'ended', text: why, failed });
     this.peer.close();

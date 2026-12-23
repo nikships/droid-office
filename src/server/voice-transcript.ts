@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import { watch, type FSWatcher } from 'node:fs';
 import type { ThreadNarrationRead, ThreadSession, WorkerThreadReader } from './worker-thread.js';
 
@@ -22,10 +23,7 @@ export class VoiceTranscript {
   private again = false;
   private key?: string;
   private cursor?: () => Promise<ThreadNarrationRead>;
-  private captured = false;
-  private armingSession?: string | null;
-  private readonly seen = new Set<string>();
-  private request?: string;
+  private readonly transcript = new Engine('voice');
 
   constructor(
     private readonly options: TranscriptOptions,
@@ -33,7 +31,7 @@ export class VoiceTranscript {
   ) {}
 
   async start() {
-    this.armingSession = this.options.source()?.sessionId ?? null;
+    this.transcript.call('arm', { session: this.options.source()?.sessionId, started: this.startedAt });
     await this.scan();
     if (!this.stopped) this.poll = setInterval(() => this.wake(), WATCH_FALLBACK_MS).unref();
   }
@@ -87,8 +85,7 @@ export class VoiceTranscript {
       if (this.key !== key) {
         this.key = key;
         this.cursor = this.options.reader.narrationCursor(source);
-        this.captured = false;
-        this.request = undefined;
+        this.transcript.call('reset');
         this.bind(undefined);
       }
       const result = await this.cursor?.();
@@ -99,26 +96,9 @@ export class VoiceTranscript {
         return;
       }
       this.bind(result.file);
-      const records = result.records.map((record) => ({ ...record, id: `${source.sessionId}:${record.id}` }));
-      if (result.rebuilt) {
-        const active = new Set(records.filter((r) => r.role === 'assistant').map((r) => r.id));
-        for (const id of this.seen) if (id.startsWith(`${source.sessionId}:`) && !active.has(id)) this.seen.delete(id);
-        this.request = undefined;
-        if (this.captured) this.options.rewound(new Set(this.seen));
-      }
-      const arming = !this.captured && (this.armingSession === null || this.armingSession === source.sessionId);
-      for (const record of records) {
-        if (record.role === 'user') {
-          this.request = record.text;
-          continue;
-        }
-        if (this.seen.has(record.id)) continue;
-        this.seen.add(record.id);
-        if (arming || (!this.captured && (record.at ?? this.startedAt) < this.startedAt)) continue;
-        this.options.message({ id: record.id, text: record.text, request: this.request });
-      }
-      if (arming) this.armingSession = undefined;
-      this.captured = true;
+      const { rewound, messages } = this.transcript.call<{ rewound?: string[]; messages: NarrationMessage[] }>('records', { session: source.sessionId, records: result.records, rebuilt: result.rebuilt });
+      if (rewound) this.options.rewound(new Set(rewound));
+      for (const message of messages) this.options.message(message);
     } catch {
       // A rewind can replace the file while it is being read. Retry from a fresh cursor in the fallback scan.
       this.cursor = undefined;

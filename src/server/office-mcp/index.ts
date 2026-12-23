@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { Engine } from '../rust-engine.js';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -144,6 +143,7 @@ export function closedUnionAt(schema: unknown, at = ''): string | undefined {
   return undefined;
 }
 type RegisteredTool = { listed: Tool; schema: z.ZodObject; access: OfficeMcpAccess; run(args: unknown, caller: OfficeMcpCaller, signal: AbortSignal, progress?: OfficeProgress): CallToolResult | Promise<CallToolResult> };
+const protocol = new Engine('dispatch');
 const UNAUTHORIZED = 'Office MCP requires an active local agent, its worker id header and its own bearer hook token, with Office MCP on in Settings.';
 export class OfficeMcpServer {
   readonly previews = new AppPreviews();
@@ -187,13 +187,17 @@ export class OfficeMcpServer {
           body = raw.text;
         }
       }
-      const method = record(body) && typeof body.method === 'string' ? body.method : request.method;
-      const error = await failure;
-      const code = record(error) ? (error.code ?? (record(error.error) ? error.error.code : undefined)) : undefined;
-      const tool = method === 'tools/call' && record(body) && record(body.params) && typeof body.params.name === 'string' ? body.params.name : undefined;
       const sessionId = caller?.sessionId;
-      // Even a truncated local request can contain Droid input before we know its method or caller.
-      const omitBody = sessionId || (!caller && !remoteTransport);
+      const details = protocol.call<Record<string, unknown>>('mcp.telemetry', {
+        body,
+        error: await failure,
+        method: request.method,
+        remote: !!remoteTransport,
+        caller: !!caller,
+        session: !!sessionId,
+        status: response.status,
+        durationMs,
+      });
       telemetry.record({
         src: 'mcp',
         surface: 'agent',
@@ -201,7 +205,7 @@ export class OfficeMcpServer {
         worker: caller?.worker.id,
         floor: caller?.floor?.id,
         sessionId,
-        d: { method, tool, status: response.status, code, ...(omitBody ? {} : { body }), durationMs, remote: !!remoteTransport },
+        d: details,
       });
     }
   };
@@ -215,14 +219,7 @@ export class OfficeMcpServer {
     const who = this.caller(request);
     if (!who) return this.unauthorized(request, 'Active remote worker id and bearer credential required');
     if (who.key) this.deps.remote?.store.touch(who.caller.worker.id, who.key);
-    const httpsPort = remote.httpsPort?.();
-    const hostHeader = request.headers.get('host')?.trim() ?? '';
-    let resolvedPort = httpsPort;
-    if (resolvedPort === undefined && hostHeader.toLowerCase().startsWith(`${hostname.toLowerCase()}:`)) {
-      const parsed = Number(hostHeader.slice(hostname.length + 1));
-      if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) resolvedPort = parsed;
-    }
-    const remoteOrigin = `https://${hostname}${resolvedPort && resolvedPort !== 443 ? `:${resolvedPort}` : ''}`;
+    const remoteOrigin = protocol.call<string>('mcp.origin', { hostname, host: request.headers.get('host'), port: remote.httpsPort?.() });
     return { caller: { ...who.caller, remoteOrigin }, remoteOrigin };
   }
   private localTarget(request: Request): URL | Response | { caller: OfficeMcpCaller } {
@@ -235,14 +232,7 @@ export class OfficeMcpServer {
     const id = request.headers.get(OFFICE_MCP_WORKER_HEADER)?.trim();
     const local = !this.deps.remoteTransport;
     const known = (id: string) => (local ? (id === ORCHESTRATOR_ID && !!this.deps.orchestrator) || !!this.deps.floor(id)?.workers.get(id) : !!this.deps.remote?.store.identity(id));
-    const code = !bearer(request) ? 'missing_token' : !id && local ? 'missing_worker_id' : !this.deps.settings().officeMcp ? 'office_mcp_off' : id && !known(id) ? 'unknown_worker_id' : 'bad_token';
-    const hint =
-      code === 'missing_token' || code === 'bad_token'
-        ? 'Send this worker’s active credential as Authorization: Bearer <token>.'
-        : code === 'missing_worker_id' || code === 'unknown_worker_id'
-          ? 'Send an active worker id in x-droid-office-worker-id; ask the owner to check the worker credential.'
-          : 'Ask the owner to enable Office MCP in Settings.';
-    return Response.json({ error, code, hint }, { status: 401 });
+    return Response.json(protocol.call('mcp.unauthorized', { id, local, bearer: !!bearer(request), on: this.deps.settings().officeMcp, known: !!id && known(id), error }), { status: 401 });
   }
   private async serve(request: Request, caller: OfficeMcpCaller): Promise<Response> {
     if (!acceptsOnlyJson(request) || !(await isLegacyRequest(request))) return diagnosed(await this.mcp.fetch(request, { authInfo: { token: bearer(request) ?? '', clientId: caller.worker.id, scopes: [], extra: { caller } } }));
@@ -364,14 +354,21 @@ export class OfficeMcpServer {
     if (!token) return undefined;
     const sent = request.headers.get(OFFICE_MCP_WORKER_HEADER)?.trim();
     const found = this.deps.remoteTransport ? this.deps.remote?.store.resolve(token) : undefined;
-    if (found && sent && sent !== found.id) return undefined;
-    const id = this.deps.remoteTransport ? found?.id : sent;
-    if (!id) return undefined;
-    if (this.deps.remoteTransport) {
+    const identity = protocol.call<{ role: 'bot' | 'orchestrator' | 'floor'; id: string } | null>('mcp.identity', {
+      on: settings.officeMcp,
+      bearer: !!token,
+      sent,
+      resolved: found?.id,
+      remote: !!this.deps.remoteTransport,
+      orchestrator: !!this.deps.orchestrator,
+    });
+    if (!identity) return undefined;
+    const { id, role } = identity;
+    if (role === 'bot') {
       const bot = found && this.deps.remote?.store.identity(id);
       return bot ? { caller: { worker: bot, building: true, settings }, key: found.key } : undefined;
     }
-    const orchestrator = id === ORCHESTRATOR_ID ? this.deps.orchestrator : undefined;
+    const orchestrator = role === 'orchestrator' ? this.deps.orchestrator : undefined;
     if (orchestrator) {
       const worker = orchestrator.authenticate(id, token);
       return worker ? { caller: { worker, sessionId: worker.sessionId, building: true, settings, cwd: orchestrator.cwd } } : undefined;
@@ -389,20 +386,13 @@ export function createOfficeMcp(deps: OfficeMcpDeps): OfficeMcpServer {
   return registerTeam(server, deps), registerTeamEvents(server, deps), registerWhiteboard(server, deps), registerVisits(server, deps), registerRemote(server, deps), registerOwner(server, deps), server;
 }
 export function tailnetIdentity(headers: Headers, owner?: string): boolean {
-  if (headers.has('tailscale-funnel-request')) return false;
-  const login = headers.get('tailscale-user-login')?.trim();
-  return !login || !owner || login.toLowerCase() === owner.toLowerCase();
+  return protocol.call('mcp.tailnet', { owner, login: headers.get('tailscale-user-login'), funnel: headers.has('tailscale-funnel-request') });
 }
 function bearer(request: Request): string | undefined {
   return /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
 }
 export function acceptsOnlyJson(request: Request): boolean {
-  if (request.method !== 'POST') return false;
-  const types = (request.headers.get('accept') ?? '')
-    .split(',')
-    .map((t) => t.split(';')[0].trim().toLowerCase())
-    .filter(Boolean);
-  return !types.length ? true : !types.includes('text/event-stream') && types.some((t) => t === 'application/json' || t === 'application/*' || t === '*/*');
+  return protocol.call('mcp.json', { method: request.method, accept: request.headers.get('accept') });
 }
 async function diagnosed(response: Response): Promise<Response> {
   if (response.status !== 400) return response;
@@ -425,12 +415,8 @@ export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 function localOffice(value: string): URL | undefined {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port ? url : undefined;
-  } catch {
-    return undefined;
-  }
+  const origin = protocol.call<string | null>('mcp.local', value);
+  return origin ? new URL(origin) : undefined;
 }
 async function relay(request: Request, target: URL): Promise<Response> {
   const headers = new Headers(request.headers);
@@ -454,60 +440,10 @@ export async function officeAnswers(url: string): Promise<boolean> {
     return false;
   }
 }
-const officeConnection = (hookUrl: string) => ({
-  type: 'http',
-  url: new URL(OFFICE_MCP_PATH, hookUrl).href,
-  oauth: false,
-  headers: { Authorization: `Bearer \${DROID_OFFICE_HOOK_TOKEN}`, [OFFICE_MCP_WORKER_HEADER]: `\${DROID_OFFICE_WORKER_ID}`, [OFFICE_MCP_OFFICE_HEADER]: `\${DROID_OFFICE_HOOK_URL}` },
-});
-function ownedConnection(value: unknown): boolean {
-  if (!record(value) || value.type !== 'http' || !record(value.headers)) return false;
-  return value.headers.Authorization === `Bearer \${DROID_OFFICE_HOOK_TOKEN}` && value.headers[OFFICE_MCP_WORKER_HEADER] === `\${DROID_OFFICE_WORKER_ID}`;
-}
 export async function syncOfficeMcpConnection(file: string | undefined, hookUrl: string, on: boolean, answers: (url: string) => Promise<boolean> = officeAnswers): Promise<string | undefined> {
-  let peer: string | undefined;
-  const first = applyOfficeMcpConnection(file, hookUrl, on, (url) => ((peer = url), true));
-  if (!peer) return first;
-  const alive = await answers(peer);
-  return applyOfficeMcpConnection(file, hookUrl, on, (url) => alive && url === peer);
-}
-function applyOfficeMcpConnection(file: string | undefined, hookUrl: string, on: boolean, keepPeer: (url: string) => boolean): string | undefined {
-  if (!file) return undefined;
-  let current: Record<string, unknown>;
-  try {
-    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (!record(raw) || (raw.mcpServers !== undefined && !record(raw.mcpServers))) return `Office MCP left ${file} unchanged: expected an MCP configuration object.`;
-    current = raw;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return `Office MCP could not read ${file}; it was left unchanged.`;
-    if (!on) return undefined;
-    current = {};
-  }
-  const servers = (current.mcpServers ?? {}) as Record<string, unknown>;
-  const existing = servers['droid-office'];
-  if (existing !== undefined && !ownedConnection(existing)) return `Office MCP left the existing droid-office entry in ${file} unchanged because it was not written by the office.`;
-  const next = officeConnection(hookUrl);
-  const elsewhere = record(existing) && typeof existing.url === 'string' && existing.url !== next.url ? existing.url : undefined;
-  if (on) {
-    if (JSON.stringify(existing) === JSON.stringify(next)) return undefined;
-    const routes = record(existing) && record(existing.headers) && existing.headers[OFFICE_MCP_OFFICE_HEADER] === next.headers[OFFICE_MCP_OFFICE_HEADER];
-    if (elsewhere && routes && keepPeer(elsewhere)) return undefined;
-    servers['droid-office'] = next;
-  } else {
-    if (existing === undefined || elsewhere) return undefined;
-    delete servers['droid-office'];
-  }
-  const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    void (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(temporary, `${JSON.stringify({ ...current, mcpServers: servers }, null, 2)}\n`, { mode: 0o600 }), renameSync(temporary, file));
-  } catch {
-    return `Office MCP could not update ${file}. Check that its folder is writable.`;
-  } finally {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // A failed write may also leave its parent folder inaccessible.
-    }
-  }
-  return undefined;
+  if (!file) return;
+  const sync = (probed?: string, alive?: boolean) => protocol.call<{ error?: string; peer?: string }>('mcp.config', { file, hookUrl, on, probed, alive });
+  const first = sync();
+  if (!first.peer) return first.error;
+  return sync(first.peer, await answers(first.peer)).error;
 }

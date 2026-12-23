@@ -53,9 +53,8 @@ export function wakeContext(ctx: TeamRuntimeContext, lead: string, sender: Worke
 export const wakePacket = (ctx: TeamRuntimeContext, channel: WakePacket['channel'], lead: string, sender: WorkerInfo, message: WakePacket['message']): WakePacket => ({ channel, ...wakeContext(ctx, lead, sender), message });
 export async function gateEvent(ctx: TeamRuntimeContext, event: TeamEvent, packet: WakePacket): Promise<WakeVerdict> {
   const verdict = await decideWake(ctx, packet);
-  if (!ctx.pendingGates.delete(event.seq)) return verdict;
-  const e = ctx.log.find((x) => x.seq === event.seq);
-  if (e?.gate !== 'held') return verdict;
+  const e = ctx.journal.change<TeamEvent | null>('gate', { seq: event.seq, traffic: verdict.traffic });
+  if (!e) return verdict;
   if (verdict.traffic === 'hold_for_batch') {
     ctx.emit({ type: 'gate', event: { ...e }, traffic: 'hold_for_batch' });
     if (!ctx.holdTimers.has(e.lead)) {
@@ -63,12 +62,12 @@ export async function gateEvent(ctx: TeamRuntimeContext, event: TeamEvent, packe
       void (timer.unref?.(), ctx.holdTimers.set(e.lead, timer));
     }
     ctx.recheckHolds(e.lead);
-  } else if (verdict.traffic === 'record_silently' || verdict.traffic === 'block_and_coach') void ((e.gate = 'silent'), ctx.persist(), ctx.emit({ type: 'gate', event: { ...e }, traffic: 'record_silently' }));
+  } else if (verdict.traffic === 'record_silently' || verdict.traffic === 'block_and_coach') void (ctx.persist(), ctx.emit({ type: 'gate', event: { ...e }, traffic: 'record_silently' }));
   else ctx.releaseHolds(e.lead);
   return verdict;
 }
 export function recheckHolds(ctx: TeamRuntimeContext, lead: string): void {
-  if (!ctx.log.some((e) => e.lead === lead && e.gate === 'held' && !ctx.pendingGates.has(e.seq))) return;
+  if (!ctx.journal.read<boolean>('held', lead)) return;
   if (wakeTeammates(ctx, lead, undefined, false).some(isActiveTeammate)) return;
   ctx.releaseHolds(lead);
 }
@@ -77,51 +76,28 @@ export function flushHolds(ctx: TeamRuntimeContext): void {
 }
 export function releaseHolds(ctx: TeamRuntimeContext, lead: string): void {
   void (clearTimeout(ctx.holdTimers.get(lead)), ctx.holdTimers.delete(lead));
-  const released = ctx.log.filter((e) => e.lead === lead && e.gate === 'held');
+  const released = ctx.journal.change<TeamEvent[]>('release', lead);
   if (!released.length) return;
-  for (const e of released) void (delete e.gate, ctx.pendingGates.delete(e.seq));
   void (ctx.persist(), ctx.scheduleNudge(lead));
   for (const e of released) ctx.emit({ type: 'gate', event: { ...e }, traffic: 'wake_immediately' });
 }
 export function unnudged(ctx: TeamRuntimeContext, lead: string): TeamEvent[] {
-  const after = ctx.nudged.get(lead) ?? 0;
-  return ctx.log.filter((e) => e.lead === lead && !e.seen && !e.gate && e.seq > after);
-}
-function completion(ctx: TeamRuntimeContext, w: WorkerInfo) {
-  if ((w.status !== 'done' && w.status !== 'idle') || w.ask || w.prOpening) return;
-  const seq = ctx.finishChecks.get(w.id)?.ready;
-  if (seq === undefined) return;
-  for (const [key, state] of ctx.pullStates) if (state === 'open' && key.startsWith(`${w.id}:`)) return;
-  // The bounded log evicts read events first, so a missing event was already read and released.
-  const event = ctx.log.find((e) => e.seq === seq);
-  if (event?.gate) return;
-  return { seq, unread: Boolean(event && !event.seen) };
+  return ctx.journal.read<TeamEvent[]>('unnudged', lead);
 }
 // Reading news is not a decision about the work. Keep the Stop checkpoint independent of the inbox cursor.
 export function finishCheck(ctx: TeamRuntimeContext, lead: WorkerInfo, phase: 'prompt' | 'stop' | 'rest') {
   if (lead.lead || lead.remote || !ctx.opts.settings().officeMcp) return;
-  const checks: { id: string; name: string; seq: number }[] = [];
-  for (const w of ctx.teamOf(lead.id)) {
-    const done = completion(ctx, w);
-    if (!done) continue;
-    const checked = ctx.finishChecks.get(w.id)?.checked;
-    if (phase === 'prompt' && checked !== done.seq && ctx.opts.settings().wakeLead) continue;
-    if (phase !== 'prompt' && checked === done.seq) continue;
-    // Unread news already starts a turn with its own Stop checkpoint.
-    if (phase === 'rest' && done.unread && done.seq > (ctx.nudged.get(lead.id) ?? 0)) continue;
-    if (ctx.workers.queueState?.(w.id)?.count) continue;
-    checks.push({ id: w.id, name: w.name, seq: done.seq });
-  }
+  const openPulls = new Set([...ctx.pullStates].filter(([, state]) => state === 'open').map(([key]) => key.slice(0, key.lastIndexOf(':'))));
+  const workers = ctx.teamOf(lead.id).map((w) => ({ id: w.id, name: w.name, status: w.status, asking: !!w.ask, prOpening: !!w.prOpening, openPull: openPulls.has(w.id) }));
+  const ready = ctx.journal.read<{ id: string; name: string; seq: number }[]>('finish', { lead: lead.id, phase, wakeLead: ctx.opts.settings().wakeLead, workers });
+  const checks = ready.filter((w) => !ctx.workers.queueState?.(w.id)?.count);
   if (!checks.length) return;
   const names = checks.map((w) => `${w.name} (${w.id})`).join(', ');
   const floor = ctx.opts.floorId ? ` on floor ${ctx.opts.floorId}` : '';
   return {
     text: `Droid Office notice: check your resting hires${floor}: ${names}. ${FINISH_HIRES} Verify first: a finished turn is not proof of a merge. If still waiting, end your turn without polling.`,
     delivered() {
-      for (const { id, seq } of checks) {
-        const entry = ctx.finishChecks.get(id);
-        if (entry) entry.checked = seq;
-      }
+      ctx.journal.change('checked', checks);
       ctx.persist();
     },
   };
@@ -156,7 +132,7 @@ export function nudgeLead(ctx: TeamRuntimeContext, leadId: string): void {
   ctx.opts.trace?.(leadId, { event: 'nudge', outcome: error ? 'failed' : 'delivered', news: news.length, check: Boolean(check), ...(background ? { background } : {}), ...(error ? { error } : {}) });
   if (error) return;
   check?.delivered();
-  if (news.length) void (ctx.nudged.set(leadId, news[news.length - 1].seq), ctx.persist());
+  if (news.length) void (ctx.journal.change('nudged', { lead: leadId, seq: news[news.length - 1].seq }), ctx.persist());
 }
 export function parseAttachImages(ctx: TeamRuntimeContext, raw: unknown): string[] | TeamReply | undefined {
   if (raw === undefined) return undefined;

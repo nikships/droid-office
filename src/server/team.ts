@@ -1,3 +1,4 @@
+import { TeamJournal } from './team-runtime/journal.js';
 import path from 'node:path';
 import { DESK_BY_ID } from '../shared/layout.js';
 import type { WorkerInfo } from '../shared/protocol.js';
@@ -10,12 +11,10 @@ import { clip, formatBoardMember, formatSiblingSnapshot, formatStatusEvent, news
 import { buildFormerMember, buildLiveMember, formerMatches, handleStatus, inspectWorker, recheckIfRetrying, rememberSubagent, resolveWithFormer, resolveWorker } from './team-runtime/members.js';
 import { handleModels, handleSwitchModel, refuseSpawnModel } from './team-runtime/models.js';
 import { persistTeamState, restoreTeamState, type TeamPersistedState } from './team-runtime/persistence.js';
-import { cloneTeamEvent, cloneWorkerResult, settled } from './team-runtime/results.js';
+import { cloneWorkerResult, settled } from './team-runtime/results.js';
 import { handleDiff, handleDismiss, handleHire, handleLog, handleMerge, handleOpenPull, handleWatch } from './team-runtime/review-merge.js';
 import {
-  LOG_MAX,
   TEAM_EVENT_KINDS,
-  type FinishCheck,
   type KnownWorker,
   type ProviderQuotaSummary,
   type ResultStatus,
@@ -41,11 +40,8 @@ import type { WorkerInspection } from './worker-status.js';
 export { settled, TEAM_EVENT_KINDS, teamBoardText, teamDeliveryReply };
 export type { ProviderQuotaSummary, ResultStatus, TeamBoardMember, TeamDelivery, TeamEvent, TeamEventKind, TeamMember, TeamModel, TeamNote, TeamOptions, TeamReply, TeamSignal, TeamState, TeamViews, TeamWorkers, WorkerResult };
 export class Team {
-  private log: TeamEvent[] = [];
+  private readonly journal: TeamJournal;
   private listeners = new Set<(signal: TeamSignal) => void>();
-  private seq = 0;
-  private statusCursors = new Map<string, number>();
-  private nudged = new Map<string, number>();
   private timers = new Map<string, NodeJS.Timeout>();
   private known = new Map<string, KnownWorker>();
   private watched = new Map<string, Set<string>>();
@@ -54,21 +50,18 @@ export class Team {
   private reported = new Set<string>();
   private spoke = new Set<string>();
   private sending = new Map<string, 'lead' | 'owner'>();
-  private path: string;
   private stopped = false;
   private now: () => number;
   private idleSince = new Map<string, number>();
   private notes = new Map<string, TeamNote>();
   private subagents = new Map<string, SubagentRecord>();
   private holdTimers = new Map<string, NodeJS.Timeout>();
-  private pendingGates = new Set<number>();
-  private finishChecks = new Map<string, FinishCheck>();
   private readonly runtimeCtx: TeamRuntimeContext;
   constructor(
     private workers: TeamWorkers,
     private opts: TeamOptions,
   ) {
-    void ((this.path = path.join(opts.dataDir, 'team.json')), (this.now = opts.now ?? Date.now), (this.startedAt = this.now()), (this.runtimeCtx = this.createRuntimeContext()), this.restore());
+    void ((this.journal = new TeamJournal(path.join(opts.dataDir, 'team.json'))), (this.now = opts.now ?? Date.now), (this.startedAt = this.now()), (this.runtimeCtx = this.createRuntimeContext()), this.restore());
     for (const w of workers.list()) {
       void (this.known.set(w.id, { name: w.name, lead: w.lead, status: w.status, prNumber: w.pr?.number }), rememberSubagent(this.runtimeCtx, w));
       if (w.pr && !this.pullStates.has(`${w.id}:${w.pr.number}`)) this.pullStates.set(`${w.id}:${w.pr.number}`, 'open');
@@ -88,13 +81,9 @@ export class Team {
         return self.now;
       },
       get log() {
-        return self.log;
+        return self.journal.log;
       },
-      set log(value: TeamEvent[]) {
-        self.log = value;
-      },
-      nudged: this.nudged,
-      finishChecks: this.finishChecks,
+      journal: this.journal,
       timers: this.timers,
       known: this.known,
       watched: this.watched,
@@ -106,7 +95,6 @@ export class Team {
       notes: this.notes,
       subagents: this.subagents,
       holdTimers: this.holdTimers,
-      pendingGates: this.pendingGates,
       persist: () => this.persist(),
       emit: (signal) => this.emit(signal),
       push: (e, gated) => this.push(e, gated),
@@ -133,29 +121,7 @@ export class Team {
     };
   }
   private persistedState(): TeamPersistedState {
-    const self = this;
-    return {
-      get log() {
-        return self.log;
-      },
-      set log(value: TeamEvent[]) {
-        self.log = value;
-      },
-      get seq() {
-        return self.seq;
-      },
-      set seq(value: number) {
-        self.seq = value;
-      },
-      nudged: this.nudged,
-      idleSince: this.idleSince,
-      statusCursors: this.statusCursors,
-      notes: this.notes,
-      subagents: this.subagents,
-      watched: this.watched,
-      pullStates: this.pullStates,
-      finishChecks: this.finishChecks,
-    };
+    return { journal: this.journal, idleSince: this.idleSince, notes: this.notes, subagents: this.subagents, watched: this.watched, pullStates: this.pullStates };
   }
   isWatching(leadId: string, workerId: string): boolean {
     return this.watched.get(leadId)?.has(workerId) ?? false;
@@ -191,27 +157,25 @@ export class Team {
     const prev = this.known.get(w.id);
     void (this.known.set(w.id, { name: w.name, lead: w.lead, status: w.status, prNumber: w.pr?.number, ...(w.prOpening ? { prOpening: true } : {}) }), rememberSubagent(this.runtimeCtx, w));
     if (w.pr && w.pr.number !== prev?.prNumber && !this.pullStates.has(`${w.id}:${w.pr.number}`)) this.onPullState(w, { number: w.pr.number, url: w.pr.url, state: 'open' });
-    if (w.status !== 'idle' && w.status !== 'done') this.idleSince.delete(w.id);
+    const transition = this.journal.read<{ changed: boolean; resting: boolean; nextTurn: boolean; nudge: boolean; kind?: TeamEventKind }>('observe', {
+      previous: prev?.status,
+      status: w.status,
+      opening: prev?.prOpening,
+      stillOpening: !!w.prOpening,
+    });
+    if (!transition.resting) this.idleSince.delete(w.id);
     else if (!this.idleSince.has(w.id)) this.idleSince.set(w.id, this.now());
-    const resting = w.status === 'idle' || w.status === 'done';
-    // A PR attempt ends without a status change.
-    if (prev?.prOpening && !w.prOpening && w.lead && resting) scheduleNudge(this.runtimeCtx, w.lead);
-    if (!prev || prev.status === w.status) return;
+    if (transition.nudge && w.lead) scheduleNudge(this.runtimeCtx, w.lead);
+    if (!transition.changed) return;
     this.persist();
-    if (w.status === 'working' && (prev.status === 'done' || prev.status === 'idle')) this.nextTurn(w.id);
-    if (w.status === 'done' || w.status === 'idle') {
+    if (transition.nextTurn) this.nextTurn(w.id);
+    if (transition.resting) {
       this.leadRested(w.id);
       if (w.lead) scheduleNudge(this.runtimeCtx, w.lead);
     }
     const recipients = this.recipientsOf(w);
-    if (!recipients.length || prev.status === 'offline') return;
-    let kind: TeamEventKind | undefined;
-    if (w.status === 'done' && (prev.status === 'working' || prev.status === 'needs_input')) {
-      if (this.reported.delete(w.id)) return;
-      kind = 'done';
-    } else if (w.status === 'needs_input') kind = 'needs_input';
-    else if (w.status === 'exited') kind = 'stopped';
-    if (!kind) return;
+    const { kind } = transition;
+    if (!recipients.length || !kind || (kind === 'done' && this.reported.delete(w.id))) return;
     const text = kind === 'needs_input' ? w.activity : kind === 'done' ? (w.task?.summary ?? w.activity) : w.exitCode !== undefined ? `exit code ${w.exitCode}` : undefined;
     for (const leadId of recipients) {
       const gating = kind === 'done' && leadId === w.lead && gateOn(this.runtimeCtx);
@@ -223,17 +187,11 @@ export class Team {
   onPullState(w: WorkerInfo, pr: { number: number; url: string; title?: string; state: 'open' | 'merged' | 'closed'; createdAt?: number }, opts?: { excludeLead?: string; initialScan?: boolean }) {
     const key = `${w.id}:${pr.number}`;
     const prev = this.pullStates.get(key);
-    if (prev === pr.state) return;
-    if (opts?.initialScan && !prev && (pr.state !== 'open' || w.createdAt < this.startedAt)) {
-      void (this.pullStates.set(key, pr.state), this.persist());
-      return;
-    }
-    const createdByWorker = !opts?.initialScan && pr.createdAt !== undefined && Number.isFinite(pr.createdAt) && pr.createdAt >= w.createdAt;
-    if (!prev && pr.state !== 'open' && !createdByWorker) {
-      void (this.pullStates.set(key, pr.state), this.persist());
-      return;
-    }
-    void (this.pullStates.set(key, pr.state), this.persist());
+    const action = this.journal.read<'same' | 'remember' | 'announce'>('pull', { previous: prev, state: pr.state, initial: opts?.initialScan, workerAt: w.createdAt, startedAt: this.startedAt, createdAt: pr.createdAt });
+    if (action === 'same') return;
+    this.pullStates.set(key, pr.state);
+    this.persist();
+    if (action === 'remember') return;
     const recipients = this.recipientsOf(w).filter((leadId) => leadId !== opts?.excludeLead);
     if (!recipients.length) return;
     const verb = pr.state === 'open' ? 'Opened' : pr.state === 'merged' ? 'Merged' : 'Closed';
@@ -243,8 +201,9 @@ export class Team {
     for (const leadId of recipients) this.push({ lead: leadId, worker: w.id, name: w.name, kind: 'pr', text: summary, prUrl: pr.url, result: cloneWorkerResult(result), ...(leadId !== w.lead ? { watched: true as const } : {}) });
   }
   nextTurn(id: string) {
-    if (this.finishChecks.delete(id)) this.persist();
-    void (this.reported.delete(id), this.spoke.delete(id), this.settleQuestions(id));
+    this.reported.delete(id);
+    this.spoke.delete(id);
+    if (this.journal.change<boolean>('nextTurn', id)) this.persist();
   }
   onWorkerGone(id: string) {
     const previous = this.known.get(id);
@@ -272,12 +231,9 @@ export class Team {
     for (const key of [...this.pullStates.keys()]) if (key.startsWith(`${id}:`)) void (this.pullStates.delete(key), (hadPullState = true));
     this.reported.delete(id);
     this.spoke.delete(id);
-    const hadCheck = this.finishChecks.delete(id);
-    const before = this.log.length;
-    void ((this.log = this.log.filter((e) => (e.lead !== id ? true : (this.pendingGates.delete(e.seq), false)))), this.nudged.delete(id));
-    const hadCursor = this.statusCursors.delete(id);
+    const changed = this.journal.change<boolean>('gone', id);
     void (clearTimeout(this.timers.get(id)), this.timers.delete(id));
-    if (this.log.length !== before || hadCursor || hadNote || hadSubagent || droppedFormer || hadWatch || hadPullState || hadCheck) this.persist();
+    if (changed || hadNote || hadSubagent || droppedFormer || hadWatch || hadPullState) this.persist();
     if (previous?.lead) this.recheckHolds(previous.lead);
   }
   sendingHome<T>(id: string, by: 'lead' | 'owner', send: () => T): T {
@@ -293,11 +249,10 @@ export class Team {
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
     for (const t of this.holdTimers.values()) clearTimeout(t);
-    void (this.holdTimers.clear(), this.pendingGates.clear());
+    void (this.holdTimers.clear(), this.journal.change('stop'));
   }
   eventBySeq(seq: number): TeamEvent | undefined {
-    const found = this.log.find((e) => e.seq === seq);
-    return found ? { ...found } : undefined;
+    return this.journal.read<TeamEvent | null>('event', seq) ?? undefined;
   }
   subscribe(listener: (signal: TeamSignal) => void): () => void {
     return this.listeners.add(listener), () => this.listeners.delete(listener);
@@ -306,16 +261,13 @@ export class Team {
     return this.listeners.size;
   }
   latest(): number {
-    return this.seq;
+    return this.journal.read<number>('latest');
   }
   news(lead: string, filter: { after?: number; kinds?: ReadonlySet<TeamEventKind>; workers?: ReadonlySet<string>; unread?: boolean } = {}): TeamEvent[] {
-    return this.log.filter((e) => e.lead === lead && e.seq > (filter.after ?? 0) && (!filter.unread || !e.seen) && (!filter.kinds || filter.kinds.has(e.kind)) && (!filter.workers || filter.workers.has(e.worker))).map(cloneTeamEvent);
+    return this.journal.read<TeamEvent[]>('news', { lead, after: filter.after, unread: filter.unread, kinds: filter.kinds && [...filter.kinds], workers: filter.workers && [...filter.workers] });
   }
   markSeen(lead: string, seqs: Iterable<number>) {
-    const ids = new Set(seqs);
-    let changed = false;
-    for (const e of this.log) if (e.lead === lead && ids.has(e.seq) && !e.seen) void ((e.seen = true), (changed = true));
-    if (changed) this.persist();
+    if (this.journal.change<boolean>('seen', { lead, ids: [...seqs] })) this.persist();
   }
   questions(lead: string): TeamEvent[] {
     return this.news(lead, { kinds: new Set(['question']) }).filter((e) => !e.answered && (this.workers.get(e.worker)?.lead === lead || this.isWatching(lead, e.worker)));
@@ -340,7 +292,7 @@ export class Team {
     const check = finishCheck(this.runtimeCtx, w, 'stop');
     check?.delivered();
     if (!news.length) return check?.text;
-    void (this.nudged.set(w.id, news[news.length - 1].seq), this.persist());
+    void (this.journal.change('nudged', { lead: w.id, seq: news[news.length - 1].seq }), this.persist());
     return [officePrompt(this.opts.prompts, 'subagent.nudge', { news: newsWords(news) }), check?.text].filter(Boolean).join('\n\n');
   }
   leadRested(lead: string) {
@@ -348,13 +300,11 @@ export class Team {
     if (unnudged(this.runtimeCtx, lead).length || this.teamOf(lead).length) scheduleNudge(this.runtimeCtx, lead);
   }
   hasNews(lead: string): boolean {
-    return this.log.some((event) => event.lead === lead && !event.seen);
+    return this.journal.read<boolean>('hasNews', lead);
   }
   inbox(lead: string, ack: readonly number[] = []): TeamEvent[] {
-    const ids = new Set(ack);
-    for (const e of this.log) if (e.lead === lead && ids.has(e.seq)) e.seen = true;
-    if (ids.size) this.persist();
-    return this.log.filter((e) => e.lead === lead && !e.seen).map((e) => ({ ...e }));
+    if (ack.length) this.markSeen(lead, ack);
+    return this.news(lead, { unread: true });
   }
   async handle(caller: WorkerInfo, raw: unknown): Promise<TeamReply> {
     const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -368,7 +318,7 @@ export class Team {
           b,
           (w) => this.whoami(w),
           (l, s, k) => this.statusNews(l, s, k),
-          this.seq,
+          this.latest(),
         );
       case 'board':
         return ok({ members: this.board(caller.lead ?? caller.id), you: caller.id });
@@ -492,13 +442,9 @@ export class Team {
     return isBuildingAgent(lead) || Boolean(this.workers.buildingAgent?.(lead.id));
   }
   private remoteStatusNews(lead: string, kinds?: ReadonlySet<TeamEventKind>): TeamEvent[] {
-    const previous = this.statusCursors.get(lead);
-    const after = previous ?? this.seq;
-    const news = this.log.filter((e) => e.lead === lead && !e.seen && e.seq > after);
-    const skipped = kinds && news.find((e) => !kinds.has(e.kind));
-    const next = skipped ? skipped.seq - 1 : this.seq;
-    if (previous !== next) void (this.statusCursors.set(lead, next), this.persist());
-    return news.filter((e) => !kinds || kinds.has(e.kind)).map(cloneTeamEvent);
+    const { events, changed } = this.journal.change<{ events: TeamEvent[]; changed: boolean }>('remoteNews', { lead, kinds: kinds && [...kinds] });
+    if (changed) this.persist();
+    return events;
   }
   private statusNews(lead: WorkerInfo, since: number | undefined, kinds: ReadonlySet<TeamEventKind> | undefined) {
     if (lead.remote) return since === undefined ? this.remoteStatusNews(lead.id, kinds) : this.news(lead.id, { after: since, kinds });
@@ -512,16 +458,8 @@ export class Team {
     );
   }
   private push(e: Omit<TeamEvent, 'seq' | 'at' | 'gate'>, gated = false): TeamEvent {
-    const event: TeamEvent = { ...e, seq: ++this.seq, at: this.now(), ...(gated ? { gate: 'held' as const } : {}) };
-    this.log.push(event);
-    this.noteOutcome(event);
-    if (this.log.length > LOG_MAX) {
-      const heard = this.log.findIndex((x) => x.seen);
-      this.log.splice(heard >= 0 ? heard : 0, 1);
-    }
-    if (gated) this.pendingGates.add(event.seq);
-    // News that wakes its lead brings everything held for it along.
-    else releaseHolds(this.runtimeCtx, e.lead);
+    const event = this.journal.change<TeamEvent>('push', { event: e, gated, owner: this.known.get(e.worker)?.lead, now: this.now() });
+    if (!gated) releaseHolds(this.runtimeCtx, e.lead);
     this.persist();
     if (!gated) scheduleNudge(this.runtimeCtx, e.lead);
     return this.emit({ type: 'event', event: { ...event } }), event;
@@ -534,28 +472,11 @@ export class Team {
         console.error('Team listener failed:', err);
       }
   }
-  // Kept outside the bounded log so eviction cannot drop a hire's finished turn.
-  private noteOutcome(e: TeamEvent) {
-    if (e.watched || this.known.get(e.worker)?.lead !== e.lead) return;
-    const entry: FinishCheck = { ...this.finishChecks.get(e.worker) };
-    const unfinished = e.kind === 'report' && (e.progress || (e.result && e.result.status !== 'ok'));
-    // A question waits for the next turn; an unfinished report waits for a final report, even if the office restarts before the hire settles.
-    if (e.kind === 'question' || unfinished) void ((entry.wait = entry.wait === 'question' || e.kind === 'question' ? 'question' : 'report'), delete entry.ready);
-    else if (e.kind === 'report' && entry.wait !== 'question') void (delete entry.wait, (entry.ready = e.seq));
-    else if ((e.kind === 'done' && !entry.wait) || (e.kind === 'pr' && entry.ready !== undefined)) entry.ready = e.seq;
-    else return;
-    this.finishChecks.set(e.worker, entry);
-  }
-  private settleQuestions(worker: string) {
-    let changed = false;
-    for (const e of this.log) if (e.worker === worker && e.kind === 'question' && !e.answered) void ((e.answered = true), (changed = true));
-    if (changed) this.persist();
-  }
   private restore() {
-    restoreTeamState(this.persistedState(), this.path, this.workers, this.now);
+    restoreTeamState(this.persistedState(), this.workers, this.now);
   }
   private persist() {
     if (this.stopped) return;
-    persistTeamState(this.persistedState(), this.path);
+    persistTeamState(this.persistedState());
   }
 }

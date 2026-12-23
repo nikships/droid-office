@@ -6,11 +6,17 @@ pub mod access;
 pub mod building;
 pub mod dispatch;
 pub mod factory_sdk;
+pub mod thread;
+pub mod voice;
+pub mod whiteboard;
 pub mod workers;
 pub enum Engine {
     Access(Box<access::Access>),
     Workers(Box<workers::Workers>),
     Building(Box<building::Building>),
+    Voice(Box<voice::Voice>),
+    Whiteboard(Box<whiteboard::Whiteboard>),
+    Thread(Box<thread::Thread>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -22,6 +28,11 @@ impl Engine {
             "building" => building::Building::new(init)
                 .map(Box::new)
                 .map(Self::Building),
+            "voice" => voice::Voice::new(init).map(Box::new).map(Self::Voice),
+            "whiteboard" => whiteboard::Whiteboard::new(init)
+                .map(Box::new)
+                .map(Self::Whiteboard),
+            "thread" => thread::Thread::new(init).map(Box::new).map(Self::Thread),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -33,6 +44,9 @@ impl Engine {
             Self::Access(service) => service.call(action, payload),
             Self::Workers(service) => service.call(action, payload),
             Self::Building(service) => service.call(action, payload),
+            Self::Voice(service) => service.call(action, payload),
+            Self::Whiteboard(service) => service.call(action, payload),
+            Self::Thread(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }
