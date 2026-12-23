@@ -2,13 +2,12 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { formatWithOptions } from 'node:util';
 import type { EventInput, TelemetryStore } from './store.js';
 
-export function observeDiagnostics(store: TelemetryStore, counts: () => { clients: number; workers: number }, record: (input: EventInput) => void) {
+export function observeDiagnostics(store: TelemetryStore, counts: () => { clients: number; statuses: string[] }, record: (input: EventInput) => void) {
   const delay = monitorEventLoopDelay();
   delay.enable();
   const timer = setInterval(() => {
-    const d = { ...counts(), eventLoopP99Ms: delay.percentile(99) / 1e6, rssMB: process.memoryUsage.rss() / 1024 ** 2, queueDepth: store.depth, dropped: store.dropped };
+    store.event('metrics', { ...counts(), ns: delay.percentile(99), rss: process.memoryUsage.rss() });
     delay.reset();
-    store.record({ src: 'server', surface: 'office', type: 'perf.sample', d });
   }, 60_000).unref();
   const problem = (where: string, args: unknown[]): EventInput => {
     const error = args.find((v) => v instanceof Error) ?? new Error(where);
@@ -24,10 +23,7 @@ export function observeDiagnostics(store: TelemetryStore, counts: () => { client
   }
   const fatal = (err: Error, origin: string) => store.fatal(problem(origin, [err]));
   const desktop = (value: unknown) => {
-    if (!value || typeof value !== 'object') return;
-    const { t, surface, kind, reason, stack } = value as Record<string, unknown>;
-    if (t !== 'desktop.error' || surface !== 'mac-companion' || typeof kind !== 'string' || typeof reason !== 'string') return;
-    store.record({ src: 'desktop', surface, type: 'desktop.error', d: { kind, reason, stack } });
+    store.event('desktop', value);
   };
   process.on('uncaughtExceptionMonitor', fatal);
   process.on('message', desktop);

@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { normalizeDeepLinkBase, questionDeepLink, workerDeepLink } from '../shared/deep-links.js';
@@ -41,14 +42,14 @@ export type RemoteOfficeOptions = {
 };
 type PendingPush = { type: 'team'; id: string; floor: RemoteFloor; event: TeamEvent } | { type: 'inbox'; id: string; message: RemoteMessage } | { type: 'direct'; id: string; item: GrokWebhookItem };
 const WEBHOOK_DELAY_MS = 1500;
-const PUSHED_HISTORY_MAX = 1000;
+
 export class RemoteOffice {
   private readonly unsubs = new Map<RemoteFloor, () => void>();
-  private readonly pending = new Map<string, Map<string, PendingPush>>();
+  private readonly queue = new Engine('mission', { kind: 'remote' });
+  // The native queue owns ordering and lifetime. Keep the live floor handles here.
+  private readonly handles = new Map<number, PendingPush>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly inFlight = new Map<string, Promise<GrokWebhookResult | undefined>>();
-  private readonly pushedIds = new Set<string>();
-  private readonly webhookDeliveries = new Map<string, { leadId: string; ackIds: string[] }>();
   readonly images: OfficeImageStore;
   private stopped = false;
   constructor(
@@ -75,8 +76,8 @@ export class RemoteOffice {
       this.unsubs.set(
         floor,
         floor.team.subscribe((signal) => {
-          if (signal.type === 'event') this.onTeamEvent(floor, signal.event);
-          else if (signal.type === 'gate') this.onTeamGate(floor, signal.event, signal.traffic);
+          if (signal.type === 'event') this.teamPush(floor, signal.event);
+          else if (signal.type === 'gate') this.teamPush(floor, signal.event, signal.traffic);
         }),
       );
     }
@@ -86,7 +87,9 @@ export class RemoteOffice {
     for (const unsub of this.unsubs.values()) unsub();
     this.unsubs.clear();
     for (const timer of this.timers.values()) clearTimeout(timer);
-    void (this.timers.clear(), this.pending.clear());
+    this.timers.clear();
+    this.queue.call('stop');
+    this.handles.clear();
   }
   add(name: string, grokBot?: GrokBotInput) {
     const added = this.store.add(name, grokBot);
@@ -113,7 +116,7 @@ export class RemoteOffice {
     if (event) {
       const floor = this.floors().find((f) => f.id === floorId);
       const id = `team:${floorId}:${event.seq}`;
-      if (floor && !this.pushedIds.has(id)) this.queuePush(leadId, { type: 'team', id, floor, event });
+      if (floor) this.queuePush(leadId, { type: 'team', id, floor, event });
       if (event.gate) return undefined;
     }
     return this.flushLeadPush(leadId);
@@ -219,34 +222,19 @@ export class RemoteOffice {
       next
     );
   }
-  private onTeamGate(floor: RemoteFloor, event: TeamEvent, traffic: WakeTraffic) {
+  private teamPush(floor: RemoteFloor, event: TeamEvent, traffic?: WakeTraffic) {
     if (this.stopped || !this.store.isGrokBot(event.lead)) return;
-    if (event.kind === 'done') {
-      const member = floor.team.roster(event.lead).find((m) => m.id === event.worker);
-      if (member && (member.openQuestion !== undefined || member.awaitingJob)) return;
-    }
-    const id = `team:${floor.id}:${event.seq}`;
-    if (this.pushedIds.has(id)) return;
-    this.queuePush(event.lead, { type: 'team', id, floor, event });
-    if (traffic === 'wake_immediately') this.scheduleFlush(event.lead);
+    const member = event.kind === 'done' ? floor.team.roster(event.lead).find((m) => m.id === event.worker) : undefined;
+    const waiting = !!member && (member.openQuestion !== undefined || !!member.awaitingJob);
+    this.queuePush(event.lead, { type: 'team', id: `team:${floor.id}:${event.seq}`, floor, event }, { source: traffic ? 'gate' : 'event', traffic, waiting, gated: !!event.gate });
   }
-  private onTeamEvent(floor: RemoteFloor, event: TeamEvent) {
-    if (this.stopped || !this.store.isGrokBot(event.lead)) return;
-    if (event.gate) return;
-    if (event.kind === 'done') {
-      const member = floor.team.roster(event.lead).find((m) => m.id === event.worker);
-      if (member && (member.openQuestion !== undefined || member.awaitingJob)) return;
-    }
-    const id = `team:${floor.id}:${event.seq}`;
-    if (this.pushedIds.has(id)) return;
-    void (this.queuePush(event.lead, { type: 'team', id, floor, event }), this.scheduleFlush(event.lead));
-  }
-  private queuePush(leadId: string, entry: PendingPush) {
-    let map = this.pending.get(leadId);
-    if (!map) void ((map = new Map()), this.pending.set(leadId, map));
-    const existing = map.get(entry.id);
-    if (!existing) map.set(entry.id, entry);
+  private queuePush(lead: string, entry: PendingPush, gate?: { source: 'gate' | 'event'; traffic?: WakeTraffic; waiting: boolean; gated: boolean }) {
+    const result = this.queue.call<{ token: number; schedule: boolean } | null>('queue', { lead, id: entry.id, kind: entry.type, source: 'manual', ...gate });
+    if (!result) return;
+    const existing = this.handles.get(result.token);
+    if (!existing) this.handles.set(result.token, entry);
     else if (existing.type === 'team' && entry.type === 'team') existing.event = entry.event;
+    if (result.schedule) this.scheduleFlush(lead);
   }
   private scheduleFlush(leadId: string) {
     if (this.stopped || this.timers.has(leadId)) return;
@@ -257,38 +245,27 @@ export class RemoteOffice {
   private clearLeadQueue(leadId: string) {
     const timer = this.timers.get(leadId);
     if (timer) clearTimeout(timer);
-    void (this.timers.delete(leadId), this.pending.delete(leadId));
-    for (const [deliveryId, rec] of this.webhookDeliveries) if (rec.leadId === leadId) this.webhookDeliveries.delete(deliveryId);
+    this.timers.delete(leadId);
+    for (const token of this.queue.call<number[]>('clear', { lead: leadId })) this.handles.delete(token);
   }
-  deliveryAckIds(leadId: string, deliveryId: string): string[] | undefined {
-    const found = this.webhookDeliveries.get(deliveryId);
-    return found?.leadId === leadId ? [...found.ackIds] : undefined;
+  deliveryAckIds(lead: string, id: string): string[] | undefined {
+    return this.queue.call<string[] | null>('lookup', { lead, id }) ?? undefined;
   }
   private async deliverPending(leadId: string): Promise<GrokWebhookResult | undefined> {
-    const queued = this.pending.get(leadId);
-    if (!queued?.size) return undefined;
-    const entries = [...queued.values()];
-    this.pending.delete(leadId);
     const bot = this.store.identity(leadId);
     const target = this.store.grokWebhook(leadId);
-    if (!bot || !target) return undefined;
-    for (const entry of entries) {
-      this.pushedIds.add(entry.id);
-      if (this.pushedIds.size > PUSHED_HISTORY_MAX) {
-        const oldest = this.pushedIds.values().next().value;
-        if (oldest) this.pushedIds.delete(oldest);
-      }
+    const tokens = this.queue.call<number[]>('drain', { lead: leadId, deliver: !!bot && !!target });
+    const entries: PendingPush[] = [];
+    for (const token of tokens) {
+      const entry = this.handles.get(token);
+      this.handles.delete(token);
+      if (entry) entries.push(entry);
     }
+    if (!entries.length || !bot || !target) return undefined;
     const items = entries.map((entry) => this.materializeItem(leadId, entry));
     const ackIds = items.flatMap((item) => (item.ackId ? [item.ackId] : []));
     const deliveryId = ackIds.length ? `whk-${randomBytes(8).toString('hex')}` : undefined;
-    if (deliveryId) {
-      this.webhookDeliveries.set(deliveryId, { leadId, ackIds });
-      while (this.webhookDeliveries.size > PUSHED_HISTORY_MAX) {
-        const oldest = this.webhookDeliveries.keys().next().value;
-        if (oldest) this.webhookDeliveries.delete(oldest);
-      }
-    }
+    if (deliveryId) this.queue.call('delivery', { lead: leadId, id: deliveryId, ids: ackIds });
     const now = (this.opts.now ?? Date.now)();
     const payload = buildGrokWebhookPayload({ id: bot.id, name: bot.name }, items, now, deliveryId);
     const result = await sendGrokWebhook(target, payload, { fetchImpl: this.opts.fetchImpl, timeoutMs: this.opts.webhookTimeoutMs });
@@ -325,18 +302,8 @@ export class RemoteOffice {
     return this.floors().map((f) => ({ id: f.id, name: f.def.name, cwd: f.dir, subagents: f.workers.list().filter((w) => w.lead === id).length, unreadTeam: f.team.inbox(id).length }));
   }
   inbox(id: string, ack: readonly string[] = [], limit = 50, own = true, filter?: { ids?: readonly string[]; deliveryId?: string; origin?: string }) {
-    const deliveryIds = filter?.deliveryId !== undefined ? (this.deliveryAckIds(id, filter.deliveryId) ?? []) : undefined;
-    const scopedList = filter?.ids !== undefined || filter?.deliveryId !== undefined ? [...(deliveryIds ?? []), ...(filter?.ids ?? [])] : undefined;
-    const onlyIds = scopedList ? new Set(scopedList) : undefined;
-    const expandedAck: string[] = [];
-    for (const rawEntry of ack) {
-      const entry = rawEntry.trim();
-      const fromDelivery = this.deliveryAckIds(id, entry);
-      if (fromDelivery) expandedAck.push(...fromDelivery);
-      else expandedAck.push(entry);
-    }
-    const ignoredAck = onlyIds ? expandedAck.filter((a) => !onlyIds.has(a)) : [];
-    const effectiveAck = onlyIds ? expandedAck.filter((a) => onlyIds.has(a)) : expandedAck;
+    const { only, effectiveAck, ignoredAck } = this.queue.call<{ only: string[] | null; effectiveAck: string[]; ignoredAck: string[] }>('scope', { lead: id, ack, delivery: filter?.deliveryId, ids: filter?.ids });
+    const onlyIds = only ? new Set(only) : undefined;
     const storeLimit = onlyIds ? Math.max(500, onlyIds.size) : 500;
     const messages: Array<{ id: string; floor?: string; at: number; kind: string; text: string; acked?: boolean; images?: OfficeImageRef[] }> = own
       ? this.store.inbox(id, effectiveAck, storeLimit, onlyIds).messages.map((m) => {

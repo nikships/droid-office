@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { SessionSocket } from './server-runtime/desktop-stream.js';
 import { WebSocket } from 'ws';
 import type { MissionControlState } from '../shared/mission-control.js';
 import { parseVoiceClientMessage, type VoiceAudioFormat, type VoiceClientMessage, type VoiceHistoryMessage, type VoicePlaybackProgress, type VoiceSentenceKey, type VoiceServerMessage } from '../shared/voice-wire.js';
@@ -327,7 +328,7 @@ export class VoiceCalls {
 
   constructor(private readonly office: VoiceOffice) {}
 
-  accept(ws: WebSocket, caller: Caller) {
+  accept(ws: SessionSocket, caller: Caller) {
     const call = this.open(
       {
         send: (message) => {

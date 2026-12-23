@@ -4,6 +4,7 @@ mod http;
 mod ipc;
 mod runtime;
 mod settings;
+mod stream;
 
 use ipc::Channel;
 use runtime::{Runtime, capture};

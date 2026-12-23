@@ -6,15 +6,15 @@ The Apple silicon app targets macOS 14 and newer. The window, menu bar, notifica
 
 | Component | Responsibility |
 | --- | --- |
-| `Contents/MacOS/Droid Office` | AppKit lifecycle and menus, one WKWebView, notifications, office directory selection and settings, startup and crash recovery, HTTP listener, update checks and installation |
+| `Contents/MacOS/Droid Office` | AppKit lifecycle and menus, one WKWebView, notifications, office directory selection and settings, startup and crash recovery, HTTP and WebSocket listeners, update checks and installation |
 | `Contents/Helpers/Droid Quick Send.app` | Text and image delivery with acknowledgment checks, activation, dedicated Quick Call panel and typed call page |
 | `Contents/Helpers/office-pty` | Unix PTY descriptors and child process groups, resize and termination, private sign-in terminals, authenticated detached sessions and checkpoint ordering |
 | `Contents/Helpers/office-worker` | Local worker hook delivery, refusal responses, durable spool, worktree setup execution and the bundled Fish voice synthesizer |
 | `Contents/Helpers/office-engine.node` | Rust service library for floor and worker persistence, access control, guest redaction, routing, orchestration and settings |
-| `Contents/Helpers/node` | Shared server event loop, live connections, SDK integrations, remaining application logic and asynchronous effects |
+| `Contents/Helpers/node` | Private event and HTTP adapters, external ingress, SDK integrations, remaining application logic and asynchronous effects |
 | `office-package` | Build-time assembly, icons, nested signatures, ZIP digest and feed, DMG, optional notarization and stapling |
 
-When the app starts an office, Rust binds the selected loopback port and serves the bundled dashboard. It streams dynamic HTTP requests and WebSocket upgrades to a Unix socket in a private, per-launch directory. The engine applies the existing Host, origin, device and guest checks. The host marks local connections by the actual socket, never by an HTTP header. The update protocol uses a separate inherited descriptor. An office started independently keeps its listener and lifecycle.
+When the app starts an office, Rust binds the selected loopback port and serves the bundled dashboard. Dynamic HTTP requests reach the engine over a Unix socket in a private, per-launch directory. For WebSocket upgrades the listener validates the handshake and waits for the same Host, origin, device and guest checks to pass before accepting the connection. Rust handles the dashboard and voice wire protocol, including masking, message limits, fragmentation, ping replies, timeouts and close codes. On loopback it declines optional compression. The engine consumes length-prefixed messages over the private socket. The channel uses a four-byte big-endian event length, including a one-byte event type and its payload. Standalone offices and external ingress retain their existing wire transport. The host marks local connections by the actual socket, never by an HTTP header. The update protocol uses a separate inherited descriptor. An office started independently keeps its listener and lifecycle.
 
 The dashboard and call page use the shared client code in WebKit. They do not load Node or have access to the Node child channel. WebKit has its own data store. Settings, office files and worker records stay in their existing locations. Chromium local storage, cookies and drafts are not imported into WebKit, so browser-only preferences may need to be set again.
 
@@ -34,6 +34,8 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - HTTP routing and owner gates, pairing and update commands, WebSocket admission and targeting, backpressure, terminal size restoration, tray summaries and companion preferences
 - Hire and resume validation, team event journals, delivery decisions, remote worker credentials, inbox receipts and MCP identity checks
 - Thread record projection and privacy filtering, voice profiles, playback state, transcript parsing and provider output validation
+- Model and skill projections, hidden models and prompts, label preferences and credentials, label scheduling, cancellation, retry and session checks
+- Chat history and presence, floor activity, visits, worktree setup revision checks, limit recovery, wake filtering, remote delivery and telemetry storage and privacy
 - Whiteboard asset containment, size limits, build inputs, markup references and output validation
 
 The SDK entry points in `src/server/factory/sdk` retain the official Factory APIs for daemon sessions, live cloud events, model and skill discovery, and isolated labels. The server uses these adapters in process where it already runs Node. Rust callers use `factory_sdk::FactorySdk` over inherited pipes with bounded requests and replies. The private entry point does not listen on a network port. The package check opens and disconnects this bridge outside the checkout without a Factory account. Tests with fake providers cover events and cancellation. Those checks cannot establish live account compatibility.
@@ -41,7 +43,7 @@ The SDK entry points in `src/server/factory/sdk` retain the official Factory API
 ## Remaining Node dependencies
 
 - Factory's supported Node SDK is the agreed exception. Its cloud and daemon clients and the isolated label helper stay behind the SDK adapters.
-- The office process still uses the Node HTTP and WebSocket event loop, worker callbacks, command effects, external integrations, terminal previews, provider I/O, live audio and browser capture. These are remaining migration work. They have no established requirement to run in Node.
+- The office process still uses Node for private HTTP and event delivery, WebSockets on standalone and remote ingress, worker callbacks, command effects, external integrations, terminal previews, provider I/O, live audio and browser capture. These are remaining migration work. They have no established requirement to run in Node.
 - The shared MCP server uses its JavaScript SDK for JSON-RPC, streaming and tool registration. Rust controls the office-owned configuration file, request identity, content negotiation and redaction. Whiteboard rendering uses Playwright for browser isolation, resource interception, socket blocking and tiled captures. The [Rust Playwright binding](https://github.com/padamson/playwright-rust) also ships a Node driver. Playwright documents [lower fidelity with CDP](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp). A direct browser protocol implementation would have to preserve and test those restrictions independently. User-authored Whiteboard projects may also request npm.
 - The original Fish voice provider runs in Rust on Mac. A user-modified or third-party voice provider may explicitly request a Node script through its provider manifest. Preserving that executable interface requires a JavaScript runtime for those specific scripts.
 - Source and CI builds use npm, Vite and TypeScript for the shared UI and engine. Windows development uses `node-pty`. The Mac package excludes it. A remote worker can use the portable hook on its own machine without installing a Mac binary.

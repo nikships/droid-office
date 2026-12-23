@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import { fork } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -18,19 +19,11 @@ export function parseLabel(text: string): WorkerTask {
   }
   return labelValue(value);
 }
+const labels = new Engine('labels');
 export function labelValue(value: unknown): WorkerTask {
-  const v = value as Partial<WorkerTask> | null;
-  const line = (s: unknown, max: number) =>
-    typeof s === 'string'
-      ? s
-          .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
-          .trim()
-          .slice(0, max)
-      : '';
-  const name = line(v?.name, 60);
-  const summary = line(v?.summary, 140);
-  if (!name || !summary) throw new LabelModelError('The label model did not return a subject and summary.');
-  return { name, summary, generated: true };
+  const task = labels.call<WorkerTask | null>('label', value);
+  if (!task) throw new LabelModelError('The label model did not return a subject and summary.');
+  return task;
 }
 export function labelEnvironment(base: NodeJS.ProcessEnv, home: string, key: string): Record<string, string> {
   const env: Record<string, string> = {};

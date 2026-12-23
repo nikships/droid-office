@@ -246,6 +246,11 @@ fn built_office_dashboard_tray_and_host_update() {
     // Same isolation as the checkout smoke in release.yml. Do not inherit the
     // developer's credentials, projects, services, or browser installation.
     let tmp = tempdir().unwrap();
+    // Make the disposable office itself a project so its dashboard has a
+    // floor, even when the machine running the test has no projects.
+    let state = tmp.path().join("office/.droid-office");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("local-floor.json"), "{}").unwrap();
     let mut office = Office::smoke(tmp.path()).unwrap();
     let port = office.port;
     let snapshot = status(port).expect("missing /api/status");
@@ -270,10 +275,16 @@ fn built_office_dashboard_tray_and_host_update() {
     );
     ws.headers_mut()
         .insert("origin", HeaderValue::from_str(&base).unwrap());
-    let (mut client, _) = tungstenite::connect(ws).unwrap();
+    ws.headers_mut().insert(
+        "sec-websocket-extensions",
+        HeaderValue::from_static("permessage-deflate"),
+    );
+    let (mut client, response) = tungstenite::connect(ws).unwrap();
+    assert_eq!(response.headers()["upgrade"], "websocket");
+    assert!(response.headers().get("sec-websocket-extensions").is_none());
     if let tungstenite::stream::MaybeTlsStream::Plain(socket) = client.get_mut() {
         socket
-            .set_read_timeout(Some(Duration::from_secs(4)))
+            .set_read_timeout(Some(Duration::from_secs(15)))
             .unwrap();
     }
     let welcome = (0..8)
@@ -285,7 +296,102 @@ fn built_office_dashboard_tray_and_host_update() {
         .expect("missing dashboard welcome");
     assert_eq!(welcome["localOwner"], true);
     assert!(welcome["floors"].is_array());
+    use tungstenite::Message;
+    client
+        .send(Message::Ping(b"probe".to_vec().into()))
+        .unwrap();
+    assert!(
+        (0..32).any(
+            |_| matches!(client.read().unwrap(),Message::Pong(data) if data.as_ref()==b"probe")
+        )
+    );
+    let mut exchange = |input: Value, expected: &str| -> Value {
+        client.send(Message::text(input.to_string())).unwrap();
+        for _ in 0..80 {
+            let message = client.read().unwrap();
+            if let Message::Text(msg) = message {
+                let row: Value = serde_json::from_str(&msg).unwrap();
+                if row["t"] == expected {
+                    return row;
+                }
+            }
+        }
+        panic!("missing {expected}");
+    };
+    let spawned = exchange(
+        json!({"t":"worker.spawn","kind":"shell","deskId":"auto","requestId":"smoke"}),
+        "action.result",
+    );
+    assert_eq!(spawned["ok"], true, "{spawned}");
+    let worker = spawned["workerId"].as_str().unwrap();
+    let snapshot = exchange(
+        json!({"t":"worker.attach","workerId":worker}),
+        "term.snapshot",
+    );
+    assert_eq!(snapshot["format"], "ghostty-v1");
+    // A terminal echo of the submitted command must not pass this check.
+    client
+        .send(Message::text(
+            json!({"t":"term.input","workerId":worker,"data":"printf 'native-%s\\n' channel\r"})
+                .to_string(),
+        ))
+        .unwrap();
+    let mut output = String::new();
+    for _ in 0..80 {
+        if let Message::Text(msg) = client.read().unwrap() {
+            let row: Value = serde_json::from_str(&msg).unwrap();
+            if row["t"] == "term.data" && row["workerId"] == worker {
+                output.push_str(row["data"].as_str().unwrap());
+                if output.contains("native-channel") {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(output.contains("native-channel"));
     client.close(None).unwrap();
+    // The native listener forwards a complete message to the call session.
+    // This isolated office must return the no-credentials response. The
+    // answer and close code exercise both directions of the Unix channel.
+    let mut voice = format!("ws://127.0.0.1:{port}/ws/voice")
+        .into_client_request()
+        .unwrap();
+    voice
+        .headers_mut()
+        .insert("origin", HeaderValue::from_str(&base).unwrap());
+    let connect_call = || {
+        let (mut call, _) = tungstenite::connect(voice.clone()).unwrap();
+        if let tungstenite::stream::MaybeTlsStream::Plain(socket) = call.get_mut() {
+            socket
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+        }
+        call
+    };
+    let mut call = connect_call();
+    call.send(Message::text(r#"{"t":"start"}"#)).unwrap();
+    let mut ended = false;
+    for _ in 0..12 {
+        match call.read().unwrap() {
+            Message::Text(message) => {
+                let row: Value = serde_json::from_str(&message).unwrap();
+                if row["t"] == "ended" {
+                    ended = true;
+                }
+            }
+            Message::Close(Some(reason)) => {
+                assert_eq!(u16::from(reason.code), 1000);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(ended);
+    for (len, code) in [(1, 1003), (256 * 1024 + 1, 1009)] {
+        let mut call = connect_call();
+        call.send(Message::Binary(vec![0; len].into())).unwrap();
+        assert!((0..8).any(|_|matches!(call.read().unwrap(),Message::Close(Some(reason)) if u16::from(reason.code)==code)));
+    }
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
             .proxy(None)

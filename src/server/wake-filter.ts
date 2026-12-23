@@ -1,12 +1,13 @@
-import { emptyWakeFilterTelemetry, isWakeTraffic, WAKE_TRAFFIC, type WakeFilterTelemetry, type WakeTraffic } from '../shared/gemini-decisions.js';
+import { Engine } from './rust-engine.js';
+import { emptyWakeFilterTelemetry, type WakeFilterTelemetry, type WakeTraffic } from '../shared/gemini-decisions.js';
 import { callGeminiDecisions, type DecisionAnswer, type DecisionQuestion, type FetchLike, type GeminiDecisionsStore, redactGeminiSecrets } from './gemini-decisions.js';
 export type WakeChannel = 'team_report' | 'done' | 'lead_notify' | 'team_note' | 'visit_tell';
 const WAKE_TIMEOUT_MS = 2500;
-export const BLOCK_TRAFFIC_MIN = 0.85;
-export const BLOCK_CHATTER_MIN = 0.88;
-const QUIET_MIN = 0.5;
-const SIBLING_NOTICE_MIN = 0.6;
-export const CHATTER_WINDOW_MS = 5 * 60_000;
+const policy = new Engine('mission', { kind: 'wake' });
+const config = policy.call<{ traffic: number; chatter: number; window: number }>('config');
+export const BLOCK_TRAFFIC_MIN = config.traffic;
+export const BLOCK_CHATTER_MIN = config.chatter;
+export const CHATTER_WINDOW_MS = config.window;
 const MAX_SIBLING_QUESTIONS = 12;
 const MAX_TEAMMATES = 14;
 const MAX_INPUT_CHARS = 14_000;
@@ -41,10 +42,7 @@ export type WakeGate = { active(): boolean; decide(packet: WakePacket): Promise<
 export type ChatterStats = { routine: number; total: number; sinceLastMs?: number };
 export type WakeGuard = { forced?: WakeTraffic; reason?: string; blockable: boolean; noBlock: string[] };
 const ACTIVE = new Set(['working', 'starting']);
-const UNBLOCKABLE_KINDS = new Set(['question', 'blocker', 'test', 'ask', 'handoff', 'reply']);
 export const isActiveTeammate = (t: Pick<WakeTeammate, 'status'>): boolean => ACTIVE.has(t.status);
-const turnEnding = (p: WakePacket): boolean => p.channel === 'done' || (p.channel === 'team_report' && !p.message.progress);
-const hasArtifacts = (m: WakeMessage): boolean => Boolean(m.prUrl || (m.pushedSha && m.pushedSha !== m.previousSha) || (m.commits ?? 0) > 0 || (m.images ?? 0) > 0 || (m.conflicts ?? 0) > 0);
 const SUBSTANCE: [string, RegExp][] = [
   ['question mark', /\?/],
   ['link', /\bhttps?:\/\//i],
@@ -65,30 +63,8 @@ export const pullRequestsOf = (m: Pick<WakeMessage, 'text' | 'prUrl'>): string[]
 export const asksForAction = (text: string): boolean => ASKS_FOR_ACTION.test(text);
 export const substanceSignals = (text: string): string[] => SUBSTANCE.filter(([, re]) => re.test(text)).map(([name]) => name);
 export function wakeGuard(p: WakePacket): WakeGuard {
-  const m = p.message;
-  const noBlock: string[] = [];
-  let forced: WakeTraffic | undefined;
-  let reason: string | undefined;
-  if (m.question) [forced, reason] = ['wake_immediately', 'question'];
-  else if (m.kind && UNBLOCKABLE_KINDS.has(m.kind) && p.channel !== 'visit_tell') [forced, reason] = ['wake_immediately', `kind ${m.kind}`];
-  else if (m.urgent && p.channel !== 'visit_tell') [forced, reason] = ['wake_immediately', 'urgent'];
-  else if (m.resultStatus === 'failed' || m.resultStatus === 'blocked') [forced, reason] = ['wake_immediately', `result ${m.resultStatus}`];
-  else if ((m.conflicts ?? 0) > 0) [forced, reason] = ['wake_immediately', 'merge conflicts'];
-  else if (p.channel !== 'visit_tell' && asksForAction(m.text)) [forced, reason] = ['wake_immediately', 'asks for action'];
-  else if ((p.channel === 'lead_notify' || (p.channel === 'team_report' && m.progress)) && pullRequestsOf(m).some((pr) => !m.previousPrs?.includes(pr))) [forced, reason] = ['wake_immediately', 'new pull request'];
-  else if (turnEnding(p) && !p.teammates.some(isActiveTeammate)) [forced, reason] = ['wake_immediately', 'last active teammate finished'];
-  if (m.question) noBlock.push('question');
-  if (m.kind && UNBLOCKABLE_KINDS.has(m.kind)) noBlock.push(`kind ${m.kind}`);
-  if (m.urgent) noBlock.push('urgent');
-  if (p.channel === 'team_report' || p.channel === 'done') noBlock.push(`${p.channel} always records`);
-  if (p.channel === 'lead_notify' && m.kind !== 'update') noBlock.push('lead_notify beyond update');
-  if (p.channel === 'visit_tell' && m.kind !== 'tell') noBlock.push('visit beyond tell');
-  if (p.channel === 'team_note' && m.areasChanged) noBlock.push('team_note declares areas');
-  if (hasArtifacts(m)) noBlock.push('artifacts');
-  const signals = substanceSignals(m.text);
-  if (signals.length) noBlock.push(...signals);
-  if (m.text.trim().length > 600) noBlock.push('long message');
-  return { ...(forced ? { forced, reason } : {}), blockable: noBlock.length === 0, noBlock };
+  const { text, ...message } = p.message;
+  return policy.call('guard', { channel: p.channel, message, active: p.teammates.filter(isActiveTeammate).length, asks: asksForAction(text), prs: pullRequestsOf(p.message), signals: substanceSignals(text), length: text.trim().length });
 }
 const clip = (s: string | undefined, n: number): string => {
   const flat = (s ?? '').replace(/\s+/g, ' ').trim();
@@ -210,61 +186,21 @@ export function siblingAddressed(p: WakePacket, s: WakeTeammate): boolean {
   const mine = (p.message.areas ?? []).map(areaKey).filter((a) => a.length >= 3);
   return mine.some((m) => theirs.some((t) => m.startsWith(t) || t.startsWith(m)));
 }
-function trafficProbs(ans: DecisionAnswer | undefined): { choice?: WakeTraffic; probs: Partial<Record<WakeTraffic, number>> } {
-  if (ans?.type !== 'choice' || !isWakeTraffic(ans.choice)) return { probs: {} };
-  const choice = ans.choice;
-  const probs: Partial<Record<WakeTraffic, number>> = {};
-  for (const k of WAKE_TRAFFIC) if (ans.probabilities[k] !== undefined) probs[k] = ans.probabilities[k];
-  if (probs[choice] === undefined) probs[choice] = ans.confidence;
-  return { choice, probs };
-}
 export function coachText(p: WakePacket): string {
   const to = p.channel === 'team_note' ? 'your siblings' : p.lead.name;
   return `Noise gate: this read as status chatter with no concrete findings, so it was not delivered to ${to}. Stay heads-down on your task, and send it again once you have concrete outcomes (files, test results, commits or PRs), a blocker, or a question.`;
 }
 export function resolveWakeAnswers(p: WakePacket, guard: WakeGuard, answers: Record<string, DecisionAnswer>, siblingKeys: [string, WakeTeammate][] = []): WakeVerdict {
-  const { choice, probs } = trafficProbs(answers.traffic);
-  const chatterAns = answers.pure_chatter;
-  const pureChatter = chatterAns?.type === 'noul' ? chatterAns.noul : undefined;
-  const activeOthers = p.teammates.filter(isActiveTeammate).length;
-  const ending = turnEnding(p);
-  const base = { source: 'model' as const, probabilities: probs, ...(pureChatter !== undefined ? { pureChatter } : {}) };
-  let traffic: WakeTraffic = 'wake_immediately';
-  let reason = choice ? `model chose ${choice}` : 'no traffic answer';
-  if (guard.forced) void ((traffic = guard.forced), (reason = `guard: ${guard.reason}`));
-  else if (choice === 'block_and_coach' && guard.blockable && (probs.block_and_coach ?? 0) >= BLOCK_TRAFFIC_MIN && (pureChatter ?? 0) >= BLOCK_CHATTER_MIN)
-    void ((traffic = 'block_and_coach'), (reason = 'dual high-confidence chatter lock'));
-  else if (choice && choice !== 'wake_immediately') {
-    const quiet = choice === 'block_and_coach' ? (probs.block_and_coach ?? 0) + (probs.record_silently ?? 0) : (probs[choice] ?? 0);
-    if (quiet < QUIET_MIN) reason = `${choice} below ${QUIET_MIN}`;
-    else if (p.channel === 'team_note' && choice === 'hold_for_batch') reason = 'note held means relevant siblings hear it now';
-    else if (choice === 'hold_for_batch' || ending)
-      if ((p.channel === 'team_report' || p.channel === 'done') && activeOthers > 0) [traffic, reason] = ['hold_for_batch', `${choice} held for ${activeOthers} active teammates`];
-      else if (!ending) [traffic, reason] = ['record_silently', `${choice} mid-turn`];
-      else reason = `${choice} without active teammates`;
-    else {
-      void ((traffic = 'record_silently'), (reason = choice === 'block_and_coach' ? 'block downgraded under guardrails' : 'routine update'));
-    }
-  }
-  if (p.channel === 'visit_tell' && traffic !== 'block_and_coach' && traffic !== 'wake_immediately') [traffic, reason] = ['wake_immediately', 'visit tells deliver unless blocked as chatter'];
-  const verdict: WakeVerdict = { ...base, traffic, reason, ...(guard.forced ? { source: 'guard' as const } : {}) };
-  if (traffic === 'block_and_coach') verdict.coach = coachText(p);
-  if (p.channel === 'team_note') {
-    const siblings = p.siblings ?? [];
-    const addressed = siblings.filter((s) => siblingAddressed(p, s)).map((s) => s.id);
-    if (traffic === 'record_silently' || traffic === 'block_and_coach') verdict.notify = traffic === 'block_and_coach' ? [] : addressed;
-    else if (siblingKeys.length === siblings.length) {
-      const relevant = new Set(
-        siblingKeys
-          .filter(([key]) => {
-            const a = answers[key];
-            return a?.type !== 'noul' || a.noul >= SIBLING_NOTICE_MIN;
-          })
-          .map(([, s]) => s.id),
-      );
-      verdict.notify = siblings.filter((s) => relevant.has(s.id) || addressed.includes(s.id)).map((s) => s.id);
-    }
-  }
+  const verdict = policy.call<WakeVerdict>('resolve', {
+    channel: p.channel,
+    message: { progress: p.message.progress },
+    guard,
+    answers,
+    active: p.teammates.filter(isActiveTeammate).length,
+    siblings: p.siblings?.map((s) => ({ id: s.id, addressed: siblingAddressed(p, s) })),
+    keys: siblingKeys.map(([key, s]) => ({ key, id: s.id })),
+  });
+  if (verdict.traffic === 'block_and_coach') verdict.coach = coachText(p);
   return verdict;
 }
 export type WakeFilterOptions = {
@@ -275,12 +211,8 @@ export type WakeFilterOptions = {
   onChange?: () => void;
   onDecision?: (packet: WakePacket, verdict: WakeVerdict) => void;
 };
-type ChatterEntry = { at: number; routine: boolean };
 export class WakeFilter implements WakeGate {
-  private readonly chatter = new Map<string, ChatterEntry[]>();
-  private readonly lastSha = new Map<string, string>();
-  private readonly announcedPrs = new Map<string, Set<string>>();
-  private stats: WakeFilterTelemetry = emptyWakeFilterTelemetry();
+  private readonly state = new Engine('mission', { kind: 'wake', stats: emptyWakeFilterTelemetry() });
   constructor(private readonly opts: WakeFilterOptions) {}
   private now(): number {
     return (this.opts.now ?? Date.now)();
@@ -290,28 +222,25 @@ export class WakeFilter implements WakeGate {
     return s.wakeFilterOn() && s.connected() && !s.rejected();
   }
   telemetry(): WakeFilterTelemetry {
-    return { ...this.stats };
+    return this.state.call('stats');
   }
-  chatterOf(senderId: string): ChatterStats {
-    const now = this.now();
-    const entries = (this.chatter.get(senderId) ?? []).filter((e) => now - e.at <= CHATTER_WINDOW_MS);
-    const last = entries.at(-1);
-    return { routine: entries.filter((e) => e.routine).length, total: entries.length, ...(last ? { sinceLastMs: now - last.at } : {}) };
+  chatterOf(sender: string): ChatterStats {
+    return this.state.call('chatter', { sender, now: this.now() });
   }
-  previousSha(senderId: string): string | undefined {
-    return this.lastSha.get(senderId);
+  private history(sender: string): Pick<WakeMessage, 'previousSha' | 'previousPrs'> {
+    return this.state.call('history', { sender });
+  }
+  previousSha(sender: string): string | undefined {
+    return this.history(sender).previousSha;
   }
   async decide(packet: WakePacket): Promise<WakeVerdict> {
     if (!this.active()) return { traffic: 'wake_immediately', source: 'bypass', reason: 'noise gate off' };
     const apiKey = this.opts.store.apiKey();
     if (!apiKey) return { traffic: 'wake_immediately', source: 'bypass', reason: 'no key' };
-    const sender = packet.sender.id;
-    const prs = this.announcedPrs.get(sender);
-    const message = {
-      ...packet.message,
-      ...(packet.message.previousSha === undefined && this.lastSha.has(sender) ? { previousSha: this.lastSha.get(sender) } : {}),
-      ...(packet.message.previousPrs === undefined && prs?.size ? { previousPrs: [...prs] } : {}),
-    };
+    const history = this.history(packet.sender.id);
+    const message = { ...packet.message };
+    message.previousSha ??= history.previousSha;
+    message.previousPrs ??= history.previousPrs;
     const p: WakePacket = { ...packet, message };
     const guard = wakeGuard(p);
     let verdict: WakeVerdict;
@@ -324,31 +253,18 @@ export class WakeFilter implements WakeGate {
         error: err instanceof Error ? err.message : 'failed',
       }));
       if (!res.ok || res.blockedReason) {
-        void ((this.stats.failedOpen += 1), (this.stats.lastAt = this.now()), this.opts.onChange?.());
+        this.state.call('failure', { now: this.now() });
+        this.opts.onChange?.();
         void ((verdict = { traffic: 'wake_immediately', source: 'fail_open', reason: res.ok ? `skipped (${res.blockedReason})` : redactGeminiSecrets(res.error, [apiKey]).slice(0, 160) }), this.opts.onDecision?.(p, verdict));
         return verdict;
       }
-      void ((this.stats.inputTokens += res.inputTokens), (verdict = { ...resolveWakeAnswers(p, guard, res.answers, siblingKeys), latencyMs: res.latencyMs, inputTokens: res.inputTokens }));
-      this.stats.lastLatencyMs = res.latencyMs;
+      verdict = { ...resolveWakeAnswers(p, guard, res.answers, siblingKeys), latencyMs: res.latencyMs, inputTokens: res.inputTokens };
     }
     return this.count(p, verdict, guard), this.opts.onDecision?.(p, verdict), verdict;
   }
   private count(p: WakePacket, v: WakeVerdict, guard: WakeGuard): void {
-    const s = this.stats;
-    s.evaluated += 1;
-    if (v.traffic === 'wake_immediately') s.woken += 1;
-    else if (v.traffic === 'hold_for_batch') s.held += 1;
-    else if (v.traffic === 'record_silently') s.silent += 1;
-    else s.blocked += 1;
-    if (p.channel === 'team_note' && v.notify) s.siblingFiltered += Math.max(0, (p.siblings?.length ?? 0) - v.notify.length);
-    s.lastAt = this.now();
-    const m = p.message;
-    const routine = !guard.forced && !pullRequestsOf(m).length && !(m.commits ?? 0) && !(m.pushedSha && m.pushedSha !== m.previousSha);
-    const list = (this.chatter.get(p.sender.id) ?? []).filter((e) => s.lastAt! - e.at <= CHATTER_WINDOW_MS);
-    void (list.push({ at: s.lastAt, routine }), this.chatter.set(p.sender.id, list.slice(-50)));
-    if (m.pushedSha) this.lastSha.set(p.sender.id, m.pushedSha);
-    const prs = pullRequestsOf(m);
-    if (prs.length) this.announcedPrs.set(p.sender.id, new Set([...(this.announcedPrs.get(p.sender.id) ?? []), ...prs].slice(-20)));
+    const { pushedSha, previousSha, commits } = p.message;
+    this.state.call('record', { sender: p.sender.id, now: this.now(), channel: p.channel, verdict: v, siblings: p.siblings?.length, forced: guard.forced, prs: pullRequestsOf(p.message), message: { pushedSha, previousSha, commits } });
     this.opts.onChange?.();
   }
 }

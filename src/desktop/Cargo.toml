@@ -25,9 +25,10 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "fs", "sync", "macros"] }
 percent-encoding = "2"
-tokio-util = { version = "0.7", features = ["io"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio-util = { version = "0.7", features = ["io", "codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tungstenite = "0.28"
+tokio-tungstenite = { version = "0.28", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -36,9 +37,10 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "fs", "sync", "macros"] }
 percent-encoding = "2"
-tokio-util = { version = "0.7", features = ["io"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio-util = { version = "0.7", features = ["io", "codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tungstenite = "0.28"
+tokio-tungstenite = { version = "0.28", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 block2 = "0.6"

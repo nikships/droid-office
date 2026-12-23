@@ -4,8 +4,13 @@ use serde_json::Value;
 
 pub mod access;
 pub mod building;
+pub mod catalog;
 pub mod dispatch;
 pub mod factory_sdk;
+pub mod floor;
+pub mod labels;
+pub mod mission;
+pub mod telemetry;
 pub mod thread;
 pub mod voice;
 pub mod whiteboard;
@@ -17,6 +22,11 @@ pub enum Engine {
     Voice(Box<voice::Voice>),
     Whiteboard(Box<whiteboard::Whiteboard>),
     Thread(Box<thread::Thread>),
+    Catalog(Box<catalog::Catalog>),
+    Labels(Box<labels::Labels>),
+    Floor(Box<floor::Floor>),
+    Telemetry(Box<telemetry::Telemetry>),
+    Mission(Box<mission::Mission>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -33,6 +43,13 @@ impl Engine {
                 .map(Box::new)
                 .map(Self::Whiteboard),
             "thread" => thread::Thread::new(init).map(Box::new).map(Self::Thread),
+            "catalog" => catalog::Catalog::new(init).map(Box::new).map(Self::Catalog),
+            "labels" => labels::Labels::new(init).map(Box::new).map(Self::Labels),
+            "floor" => floor::Floor::new(init).map(Box::new).map(Self::Floor),
+            "telemetry" => telemetry::Telemetry::new(init)
+                .map(Box::new)
+                .map(Self::Telemetry),
+            "mission" => mission::Mission::new(init).map(Box::new).map(Self::Mission),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -47,6 +64,11 @@ impl Engine {
             Self::Voice(service) => service.call(action, payload),
             Self::Whiteboard(service) => service.call(action, payload),
             Self::Thread(service) => service.call(action, payload),
+            Self::Catalog(service) => service.call(action, payload),
+            Self::Labels(service) => service.call(action, payload),
+            Self::Floor(service) => service.call(action, payload),
+            Self::Telemetry(service) => service.call(action, payload),
+            Self::Mission(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }

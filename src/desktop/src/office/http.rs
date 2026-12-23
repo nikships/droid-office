@@ -1,7 +1,8 @@
 //! The desktop app owns the loopback port. Serve the signed dashboard and its
-//! assets here. Forward stateful requests and full-duplex terminal / voice
-//! streams to the shared office engine on a private, per-start Unix socket.
+//! assets here. The private socket carries stateful HTTP requests and
+//! framed office events. Only the Rust host handles WebSocket frames.
 //! Its existing device, origin, guest and Tailscale policies stay authoritative.
+use super::stream;
 use futures_util::TryStreamExt;
 use http_body_util::{BodyExt, Full, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
@@ -27,13 +28,12 @@ use std::{
 };
 use tempfile::TempDir;
 use tokio::{
-    io::copy_bidirectional,
     net::UnixStream,
     sync::{Semaphore, oneshot},
 };
 use tokio_util::io::ReaderStream;
 
-type Failure = Box<dyn Error + Send + Sync>;
+pub(super) type Failure = Box<dyn Error + Send + Sync>;
 type Body = UnsyncBoxBody<Bytes, Failure>;
 pub(super) struct Listener {
     directory: TempDir,
@@ -282,25 +282,41 @@ async fn forward(mut req: Request<Incoming>, path: &Path) -> Result<Response<Bod
     tokio::spawn(async move {
         let _ = conn.with_upgrades().await;
     });
-    let upgrade = req
-        .headers()
-        .get(header::UPGRADE)
-        .is_some_and(|h| h.as_bytes().eq_ignore_ascii_case(b"websocket"));
-    let client_upgrade = upgrade.then(|| hyper::upgrade::on(&mut req));
-    // Use one private connection per request. Never pool authenticated streams
-    // or trust forwarding headers to identify local vs. remote users.
+    let upgrade = if req.headers().contains_key(header::UPGRADE) {
+        let Some(handshake) = stream::handshake(&req) else {
+            return Ok(empty(StatusCode::BAD_REQUEST));
+        };
+        let voice = req.uri().path() == "/ws/voice";
+        Some((hyper::upgrade::on(&mut req), handshake, voice))
+    } else {
+        None
+    };
+    // Each upgrade has its own authenticated ingress. The engine cannot use
+    // client headers to opt into this channel on a standalone server.
     let mut response = sender.send_request(req).await?;
     if response.status() == StatusCode::SWITCHING_PROTOCOLS {
-        let Some(client_upgrade) = client_upgrade else {
+        let Some((client_upgrade, handshake, voice)) = upgrade else {
             return Ok(empty(StatusCode::BAD_GATEWAY));
         };
+        if response
+            .headers()
+            .get(header::UPGRADE)
+            .and_then(|v| v.to_str().ok())
+            != Some(stream::CHANNEL)
+        {
+            return Ok(empty(StatusCode::BAD_GATEWAY));
+        }
         let engine_upgrade = hyper::upgrade::on(&mut response);
         tokio::spawn(async move {
             if let Ok((client, engine)) = tokio::try_join!(client_upgrade, engine_upgrade) {
-                let _ =
-                    copy_bidirectional(&mut TokioIo::new(client), &mut TokioIo::new(engine)).await;
+                let _ = stream::pump(client, engine, voice).await;
             }
         });
+        return Ok(handshake.map(|()| {
+            Full::new(Bytes::new())
+                .map_err(|never| match never {})
+                .boxed_unsync()
+        }));
     }
     Ok(response.map(|b| b.map_err(Failure::from).boxed_unsync()))
 }
