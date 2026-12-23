@@ -1,5 +1,6 @@
 //! Admission, routing, flow control and per-connection request history.
 //! The caller holds the actual sockets and supplies only current observations.
+mod board;
 mod commands;
 mod hire;
 mod host;
@@ -49,6 +50,7 @@ impl Dispatch {
             s if s.starts_with("host.") => return self.host.call(&s[5..], &p),
             s if s.starts_with("mcp.") => return mcp::call(&s[4..], &p),
             s if s.starts_with("command.") => return commands::plan(&s[8..], &p),
+            "board" => board::plan(&p),
             "hire" => hire::plan(&p),
             "checkHire" => hire::check(&p),
             "http" => http::route(&p),

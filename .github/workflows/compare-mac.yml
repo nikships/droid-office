@@ -1,0 +1,54 @@
+name: Mac comparison
+
+on:
+  pull_request:
+    branches: [chore/remove-3d-office]
+    paths:
+      - '.github/workflows/compare-mac.yml'
+      - 'tests/mac-comparison/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-comparison-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  paired:
+    if: github.event.pull_request.number == 709 && github.head_ref == 'feat/rust-mac-companion' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      REVISION: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 01af60e4e4e74978cea0b872063104a6e23ddde0
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            candidate/package-lock.json
+            baseline/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install the measurement tools and test fixtures
+        run: |
+          rustup default stable
+          cd candidate/tests/mac-comparison
+          python3 -m pip install -r requirements.txt
+          python3 -m unittest test_sample
+          python3 test_worker.py
+      - name: Verify both ad hoc signed apps can run the same workload
+        run: |
+          python3 -u candidate/tests/mac-comparison/compare.py baseline candidate "$RUNNER_TEMP/comparison" --validate

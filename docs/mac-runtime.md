@@ -41,8 +41,8 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - Hire and resume validation, team event journals, delivery decisions, remote worker credentials, inbox receipts and MCP identity checks
 - Transcript ingestion, bounded per-client subscriptions, live revision tracking, snapshots and incremental changes compatible with the dashboard, bounded paging, cursor ownership, child sessions, workspace caches, linked images, narration, record projection and privacy filtering, voice profiles, playback state, transcript parsing and provider output validation
 - Model and skill projections, hidden models and prompts, label preferences and credentials, label scheduling, cancellation, retry and session checks
-- Chat history and presence, floor activity, visits, worktree setup revision checks, limit recovery, wake filtering, remote delivery and telemetry storage and privacy
-- Whiteboard asset containment, size limits, build inputs, markup references and output validation. Native storage publishes blobs before the board manifest, retains leased snapshots for range reads and verifies existing capability links. The renderer schedules work, manages the disk cache, limits captures and handles preview capabilities, expiry, HTML templates and mark layout
+- Chat history and presence, floor activity, visits, worktree setup revision checks, limit recovery and approval guards, wake filtering, remote routing, inbox cursors, delivery and telemetry storage and privacy
+- Whiteboard asset containment, size limits, build scheduling, installation and publication state, link watchers, markup references and output validation. Native storage publishes blobs before the board manifest, retains leased snapshots for range reads and verifies existing capability links. The renderer schedules work, manages the disk cache, limits captures and handles preview capabilities, expiry, HTML templates and mark layout
 - Terminal attachment, resizing, hook responses, answers, steering, boot and exit actions, queue edits and rollback, frame recovery, scheduling and guarded submissions after a screen change
 - Live voice playback and audio framing, replay cache, provider subprocess management, cancellation and rewrite requests. Rust also prepares, redacts and sends Grok webhooks
 - Team status and wait decisions, review and handoff policy, Git inspection, integration, conflict reporting and output limits
@@ -55,7 +55,7 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - Saved session indexing, model lookup and search in bounded transcript windows, including file identity checks and a background projection cache
 - Image uploads and storage, cache limits, file signatures, containment and response checks. The binding accepts binary buffers directly
 - Jira and Gemini Decisions request construction, responses and bounded HTTPS using platform trust. Injected transports, explicit cancellation and Node-specific proxy or certificate settings still use a bounded fetch adapter
-- GitHub and GitLab issue, pull request and pipeline polling, paging and projections. Rust calls the provider CLIs directly with bounded output and deadlines
+- Board command validation and delivery, GitHub and GitLab issue, pull request and pipeline polling, paging and projections. Rust calls the provider CLIs directly with bounded output and deadlines
 - Bundled skills and subagent setup, verified downloads, sign-in terminal input and progress, and Droid installation
 - MCP team waits, event and question handling, owner and Whiteboard action planning, card and mark operations, read tracking, permissions, response formatting and visibility
 - MCP Streamable HTTP framing, discovery and legacy initialization, JSON-RPC validation, progress, cancellation scope, tool visibility, remote admission, endpoint state and retries

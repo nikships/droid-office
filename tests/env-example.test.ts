@@ -5,8 +5,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = /\.(?:[cm]?[jt]s|tsx)$/;
-const SKIP = new Set(['node_modules', 'dist']);
+// Runtime settings can be consumed by Rust without a JavaScript reader.
+const SOURCE = /\.(?:[cm]?[jt]s|tsx|rs)$/;
+const SKIP = new Set(['node_modules', 'dist', 'target']);
 const INTERNAL = new Set([
   'DROID_OFFICE_FACTORY_SDK_KEY',
   'DROID_OFFICE_HOST_SOCKET',

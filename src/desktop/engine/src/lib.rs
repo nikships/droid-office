@@ -23,12 +23,15 @@ pub mod ingress;
 pub mod label_runner;
 pub mod labels;
 pub mod launch;
+pub mod links;
 pub mod mcp;
 pub mod mission;
 pub mod provider;
 #[cfg(unix)]
 pub mod pty_client;
 pub mod receipt;
+pub mod recovery;
+pub mod remote;
 pub mod renderer;
 pub mod screen;
 pub mod setup;
@@ -73,6 +76,9 @@ pub enum Engine {
     Events(Box<events::Events>),
     Watch(Box<watch::Watch>),
     Launch(Box<launch::Launch>),
+    Links(Box<links::Links>),
+    Recovery(Box<recovery::Recovery>),
+    Remote(Box<remote::Remote>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -126,6 +132,11 @@ impl Engine {
             "events" => events::Events::new(init).map(Box::new).map(Self::Events),
             "watch" => watch::Watch::new(init).map(Box::new).map(Self::Watch),
             "launch" => launch::Launch::new(init).map(Box::new).map(Self::Launch),
+            "links" => links::Links::new(init).map(Box::new).map(Self::Links),
+            "recovery" => recovery::Recovery::new(init)
+                .map(Box::new)
+                .map(Self::Recovery),
+            "remote" => remote::Remote::new(init).map(Box::new).map(Self::Remote),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -171,6 +182,9 @@ impl Engine {
             Self::Events(service) => service.call(action, payload),
             Self::Watch(service) => service.call(action, payload),
             Self::Launch(service) => service.call(action, payload),
+            Self::Links(service) => service.call(action, payload),
+            Self::Recovery(service) => service.call(action, payload),
+            Self::Remote(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }

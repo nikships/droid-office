@@ -1,22 +1,9 @@
 import { Engine } from './rust-engine.js';
 import type { Menu } from '../shared/asks.js';
-import { factoryModelTier, type FactoryModelTier } from '../shared/factory-limits.js';
+import { FACTORY_CORE_MODELS, type FactoryModelTier } from '../shared/factory-limits.js';
 import type { FactoryState } from '../shared/factory.js';
-import {
-  DEFAULT_LIMIT_AUTO_CONTINUE,
-  canResumeTier,
-  captureLimitSnapshot,
-  earliestExhaustedReset,
-  hasActiveFactoryLimits,
-  parseUsageLimitScreen,
-  type LimitAutoContinueSettings,
-  type LimitAutoContinueState,
-  type LimitSnapshot,
-  type WorkerLimitPause,
-} from '../shared/limit-auto-continue.js';
+import { DEFAULT_LIMIT_AUTO_CONTINUE, type LimitAutoContinueSettings, type LimitAutoContinueState, type WorkerLimitPause } from '../shared/limit-auto-continue.js';
 import type { AgentEffort, WorkerInfo } from '../shared/protocol.js';
-import { durationWords } from '../shared/subscriptions.js';
-import { modelOnScreen, readLiveScreen } from '../shared/thread-live.js';
 export class LimitAutoContinuePreferences {
   private engine: Engine;
   constructor(
@@ -55,18 +42,7 @@ export type LimitWorkerManager = {
   answerMenu(id: string, menu: Menu, choice: number): Promise<string | undefined>;
   setLimitPause(id: string, pause: WorkerLimitPause | undefined, activity?: string, meta?: { hitAt?: number; restoreEffort?: AgentEffort }): void;
 };
-type Pause = {
-  ticket: number;
-  reason: WorkerLimitPause['reason'];
-  hitTier: FactoryModelTier;
-  pausedModel: string;
-  coreModel: string;
-  restoreModel?: string;
-  restoreEffort?: AgentEffort;
-  hitAt: number;
-  parsedResetAt?: number;
-  snapshot?: LimitSnapshot;
-};
+type Pause = { ticket: number };
 type InspectEffect = { clear?: boolean; cancel?: boolean; escape?: boolean; answer?: number; pause?: Pause; entered?: boolean };
 type Evaluation = { clear?: boolean; show?: boolean; tier?: FactoryModelTier; target?: { id: string; effort?: AgentEffort } };
 type ManagerEntry = { floorId: string | null; manager: LimitWorkerManager };
@@ -84,9 +60,9 @@ export type LimitCoordinatorOptions = {
 };
 export class LimitAutoContinueCoordinator {
   private managers = new Map<string, { floorId: string | null; manager: LimitWorkerManager }>();
-  private engine = new Engine('mission', { kind: 'limits' });
+  private engine = new Engine('recovery', { kind: 'limits', core: [...FACTORY_CORE_MODELS] });
   private resetTimer?: ReturnType<typeof setTimeout>;
-  private resetTimerTarget?: number;
+
   private stopped = false;
   private now: () => number;
   constructor(private opts: LimitCoordinatorOptions) {
@@ -105,7 +81,7 @@ export class LimitAutoContinueCoordinator {
     this.stopped = true;
     clearTimeout(this.resetTimer);
     this.resetTimer = undefined;
-    this.resetTimerTarget = undefined;
+    this.engine.call('stop');
   }
   hasPausedWorkers(): boolean {
     return this.opts.settings().on && this.engine.call<boolean>('paused');
@@ -114,7 +90,7 @@ export class LimitAutoContinueCoordinator {
   private model(id: string | undefined) {
     if (!id) return;
     const custom = this.opts.isCustomModel(id);
-    return { id, custom, tier: custom ? undefined : factoryModelTier({ id }) };
+    return { id, custom };
   }
   private observation(key: string, info: WorkerInfo) {
     return {
@@ -180,34 +156,33 @@ export class LimitAutoContinueCoordinator {
     this.engine.call('retain', { key, ids });
     this.evaluateAll();
   }
-  private screenModelId(rows: readonly string[] | undefined) {
-    const shown = rows?.length ? readLiveScreen(rows).model : undefined;
-    return shown ? this.opts.modelIdByName(modelOnScreen(shown).name) : undefined;
+  private screen(snap: LimitManagedWorker) {
+    const seen = this.engine.call<{ model?: string; hit?: unknown }>('screen', { rows: snap.screenRows, activeTool: snap.hasActiveTool });
+    return { model: seen.model ? this.opts.modelIdByName(seen.model) : undefined, hit: seen.hit };
   }
-  private resets(factory: FactoryState, now: number) {
-    return { standard: earliestExhaustedReset(factory, 'standard', now), core: earliestExhaustedReset(factory, 'core', now) };
+  private factory() {
+    const { connection, limits } = this.opts.factory();
+    return { connection: { connected: connection.connected, rejected: connection.rejected }, limits };
   }
   private inspectWorker(key: string, { floorId, manager }: ManagerEntry, snap: LimitManagedWorker) {
     const { info, menu } = snap;
     const observed = this.observation(key, info);
-    const { now, id } = observed;
+    const { id } = observed;
     const settings = this.opts.settings();
-    const hit = snap.hasActiveTool ? undefined : parseUsageLimitScreen(snap.screenRows);
-    const factory = this.opts.factory();
+    const { hit, model } = this.screen(snap);
     const effect = this.engine.call<InspectEffect | null>('inspect', {
       ...observed,
       settings,
       enabled: manager.canResume?.(id),
-      screen: this.model(this.screenModelId(snap.screenRows)),
+      screen: this.model(model),
       hit,
       menu: !!menu,
-      choice: menu?.choices.find((c) => /switch to droid core/i.test(c.label))?.number,
+      choices: menu?.choices,
       pause: info.limitPause,
       restore: this.model(info.limitPause?.restoreModel),
       savedEffort: snap.limitPauseRestoreEffort,
       savedAt: snap.limitPauseHitAt,
-      snapshot: hit || info.limitPause || settings.droidCoreFallback === 'block' ? captureLimitSnapshot(factory, now) : undefined,
-      ...(hit?.kind === 'standard_menu' ? this.resets(factory, now) : {}),
+      factory: this.factory(),
     });
     if (!effect) return;
     if (effect.clear) manager.setLimitPause(id, undefined);
@@ -231,46 +206,29 @@ export class LimitAutoContinueCoordinator {
     this.scheduleResetTimer();
   }
   private publish(manager: LimitWorkerManager, info: WorkerInfo, paused: Pause, notice?: { floorId: string | null }) {
-    const settings = this.opts.settings();
-    const now = this.now();
-    const resetsAt = earliestExhaustedReset(this.opts.factory(), paused.hitTier, now) ?? paused.parsedResetAt;
-    const tierLabel = paused.hitTier === 'core' ? 'Droid Core' : 'Standard';
-    const blocked = paused.reason === 'core_blocked';
-    const resetText = resetsAt && resetsAt > now ? ` (resets in ${durationWords(resetsAt - now)})` : '';
-    const activity = blocked ? (settings.on ? 'Blocked Droid Core fallback · waiting for Standard' : 'Blocked Droid Core fallback') : settings.on ? `Waiting for ${tierLabel} limit${resetText}` : `Hit ${tierLabel} usage limit${resetText}`;
-    manager.setLimitPause(info.id, { tier: paused.hitTier, reason: paused.reason, autoContinue: settings.on, ...(resetsAt != null ? { resetsAt } : {}), ...(paused.restoreModel ? { restoreModel: paused.restoreModel } : {}) }, activity, {
-      hitAt: paused.hitAt,
-      restoreEffort: paused.restoreEffort ?? undefined,
+    const plan = this.engine.call<{ state: WorkerLimitPause; activity: string; meta: { hitAt: number; restoreEffort?: AgentEffort }; toast?: string }>('publish', {
+      pause: paused,
+      name: info.name,
+      settings: this.opts.settings(),
+      now: this.now(),
+      factory: this.factory(),
     });
-    if (!notice) return;
-    if (blocked) {
-      const msg = settings.on ? `⏸️ Blocked ${info.name} from dropping down to Droid Core; waiting for Standard limits to restore` : `⏸️ Blocked ${info.name} from dropping down to Droid Core`;
-      this.opts.toast(notice.floorId, msg, 'warn', info.id);
-    } else if (settings.on) {
-      const hint = resetsAt ? ` (resets in ${durationWords(Math.max(60_000, resetsAt - now))})` : '';
-      this.opts.toast(notice.floorId, `⏳ ${info.name} hit ${tierLabel} usage limit${hint}; waiting to auto-continue`, 'warn', info.id);
-    }
+    manager.setLimitPause(info.id, plan.state, plan.activity, plan.meta);
+    if (notice && plan.toast) this.opts.toast(notice.floorId, plan.toast, 'warn', info.id);
   }
-
   private readiness(key: string, manager: LimitWorkerManager, snap: LimitManagedWorker, paused: Pause) {
     const { info } = snap;
-    const now = this.now();
-    const factory = this.opts.factory();
-    const available = (tier: FactoryModelTier, modelId: string) =>
-      canResumeTier({ tier, modelId, factory, hitAt: paused.hitAt, parsedResetAt: paused.hitTier === tier ? (paused.parsedResetAt ?? undefined) : undefined, snapshot: paused.snapshot ?? undefined, now });
     return {
       key,
       id: info.id,
-      now,
+      now: this.now(),
       ticket: paused.ticket,
       status: info.status,
       enabled: manager.canResume?.(info.id),
       settings: this.opts.settings(),
       asking: !!info.ask,
-      current: this.model(this.screenModelId(snap.screenRows) ?? info.activeModel ?? info.model),
-      active: hasActiveFactoryLimits(factory),
-      standard: available('standard', paused.restoreModel ?? paused.pausedModel),
-      core: available('core', paused.coreModel),
+      current: this.model(this.screen(snap).model ?? info.activeModel ?? info.model),
+      factory: this.factory(),
     };
   }
   private evaluateAll() {
@@ -308,7 +266,13 @@ export class LimitAutoContinueCoordinator {
         switchedToName = name;
       }
       if (this.stopped || !this.engine.call<boolean>('valid', ref)) return;
-      const effect = this.engine.call<{ clear?: boolean; send?: 'resume' | 'prompt' } | null>('confirm', { ...this.readiness(key, manager, snap, paused), tier, switched: !!target, target: target?.id });
+      // Re-read mutable worker state after the asynchronous switch.
+      const fresh = target ? manager.listSnapshots().find((s) => s.info.id === info.id) : snap;
+      if (!fresh) {
+        this.engine.call('cancel', ref);
+        return;
+      }
+      const effect = this.engine.call<{ clear?: boolean; send?: 'resume' | 'prompt' } | null>('confirm', { ...this.readiness(key, manager, fresh, paused), tier, switched: !!target, target: target?.id });
       if (!effect) return;
       manager.setLimitPause(info.id, undefined);
       if (!effect.send) return;
@@ -332,19 +296,20 @@ export class LimitAutoContinueCoordinator {
   }
   private scheduleResetTimer() {
     if (this.stopped) return;
-    const now = this.now();
-    const plan = this.engine.call<{ fireAt: number; delay: number } | null>('timer', { settings: this.opts.settings(), now, ...this.resets(this.opts.factory(), now) });
-    if (plan && this.resetTimerTarget !== undefined && Math.abs(this.resetTimerTarget - plan.fireAt) < 1000) return;
+    const plan = this.engine.call<{ keep: true } | { fireAt: number; delay: number } | null>('timer', { settings: this.opts.settings(), now: this.now(), factory: this.factory() });
+    if (plan && 'keep' in plan) return;
     clearTimeout(this.resetTimer);
-    this.resetTimerTarget = plan?.fireAt;
     if (!plan) {
       this.resetTimer = undefined;
       return;
     }
     this.resetTimer = setTimeout(() => {
+      if (!this.engine.call<boolean>('timerFired', plan.fireAt)) return;
       this.resetTimer = undefined;
-      this.resetTimerTarget = undefined;
-      if (!this.stopped) void this.opts.recheckLimits(true).finally(() => this.evaluateAll());
+      void this.opts.recheckLimits(true).then(
+        () => this.evaluateAll(),
+        () => this.evaluateAll(),
+      );
     }, plan.delay);
     this.resetTimer.unref?.();
   }
