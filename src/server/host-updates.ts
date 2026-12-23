@@ -1,69 +1,59 @@
-import { randomUUID } from 'node:crypto';
-import type { HostUpdateCommand, HostUpdateResponse, HostUpdateState } from '../shared/host-update.js';
-import { isHostUpdateState } from '../shared/host-update-state.js';
+import { Engine } from './rust-engine.js';
+import type { HostUpdateCommand, HostUpdateRequest, HostUpdateState } from '../shared/host-update.js';
 type Channel = Pick<NodeJS.Process, 'on' | 'off' | 'send' | 'connected'>;
-const UNAVAILABLE: HostUpdateState = {
-  supported: false,
-  currentVersion: '',
-  phase: 'unavailable',
-  title: 'Host updates unavailable',
-  detail: 'The office must be started by the packaged Mac app to update its host remotely.',
-  busy: false,
-  canInstall: false,
-};
+type Answer = { state: HostUpdateState } | { error: string };
+type Completion = { id: string } & Answer;
+const dispatch = new Engine('dispatch');
 export function hostUpdateCommand(value: unknown): HostUpdateCommand | undefined {
-  if (!value || typeof value !== 'object') return;
-  const c = value as Record<string, unknown>;
-  if (c.action === 'check') return { action: 'check' };
-  if (c.action === 'install' && typeof c.version === 'string' && c.version.length > 0 && c.version.length <= 100) return { action: 'install', version: c.version };
+  return dispatch.call<HostUpdateCommand | null>('update', value) ?? undefined;
 }
 export class HostUpdates {
-  private closed = false;
-  private pending = new Map<string, { resolve: (state: HostUpdateState) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly controller = new Engine('dispatch');
+  private readonly pending = new Map<string, { resolve: (state: HostUpdateState) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   constructor(
     private readonly channel: Channel = process,
     private readonly timeoutMs = 5000,
   ) {
-    void (channel.on('message', this.message), channel.on('disconnect', this.disconnected));
+    channel.on('message', this.message);
+    channel.on('disconnect', this.disconnected);
   }
-  request(command: HostUpdateCommand): Promise<HostUpdateState> {
-    if (this.closed) return Promise.reject(new Error('The host updater disconnected.'));
-    if (!this.channel.send || !this.channel.connected) return command.action === 'status' ? Promise.resolve(UNAVAILABLE) : Promise.reject(new Error(UNAVAILABLE.detail));
-    if (this.pending.size >= 32) return Promise.reject(new Error('Too many host update requests. Try again.'));
+  async request(command: HostUpdateCommand): Promise<HostUpdateState> {
+    const result = this.controller.call<Answer | { request: HostUpdateRequest }>('host.request', { command, connected: !!this.channel.send && this.channel.connected });
+    if ('error' in result) throw new Error(result.error);
+    if ('state' in result) return result.state;
+    const { id } = result.request;
     return new Promise((resolve, reject) => {
-      const id = randomUUID();
-      const fail = (error: Error) => {
-        const pending = this.pending.get(id);
-        if (!pending) return;
-        void (clearTimeout(pending.timer), this.pending.delete(id), reject(error));
-      };
-      const timer = setTimeout(() => fail(new Error('The host updater did not answer. Try again.')), this.timeoutMs);
+      const fail = (error?: Error) => this.complete(this.controller.call('host.fail', { id, error: error?.message }));
+      const timer = setTimeout(fail, this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this.channel.send!({ t: 'host.update', id, command }, (err: Error | null) => {
-          if (err) fail(err);
+        this.channel.send!(result.request, (error: Error | null) => {
+          if (error) fail(error);
         });
-      } catch (err) {
-        fail(err as Error);
+      } catch (error) {
+        fail(error as Error);
       }
     });
   }
   dispose() {
-    if (this.closed) return;
-    void ((this.closed = true), this.channel.off('message', this.message), this.channel.off('disconnect', this.disconnected), this.disconnected());
+    this.channel.off('message', this.message);
+    this.channel.off('disconnect', this.disconnected);
+    this.disconnect('host.close');
   }
-  private message = (value: unknown) => {
-    if (!value || typeof value !== 'object') return;
-    const response = value as HostUpdateResponse;
-    if (response.t !== 'host.update.result' || typeof response.id !== 'string') return;
-    const pending = this.pending.get(response.id);
+  private message = (value: unknown) => this.complete(this.controller.call('host.message', value));
+  private complete(result: Completion | null) {
+    if (!result) return;
+    const pending = this.pending.get(result.id);
     if (!pending) return;
-    void (this.pending.delete(response.id), clearTimeout(pending.timer));
-    if (isHostUpdateState(response.state)) pending.resolve(response.state);
-    else pending.reject(new Error(response.error || 'The host updater sent no status.'));
-  };
-  private disconnected = () => {
-    for (const pending of this.pending.values()) void (clearTimeout(pending.timer), pending.reject(new Error('The host updater disconnected.')));
+    this.pending.delete(result.id);
+    clearTimeout(pending.timer);
+    if ('error' in result) pending.reject(new Error(result.error));
+    else pending.resolve(result.state);
+  }
+  private disconnected = () => this.disconnect('host.disconnect');
+  private disconnect(action: string) {
+    const { error } = this.controller.call<{ error: string }>(action);
+    for (const pending of this.pending.values()) void (clearTimeout(pending.timer), pending.reject(new Error(error)));
     this.pending.clear();
-  };
+  }
 }

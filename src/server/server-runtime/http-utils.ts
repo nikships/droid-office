@@ -1,9 +1,7 @@
 import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { PROMPT_IMAGES_MAX, PROMPT_IMAGE_ID } from '../../shared/drops.js';
-import type { Config } from '../config.js';
 import type { Floor } from '../floor.js';
-import { isLocalRequest, loopbackHost } from '../lan.js';
 import { cardResponse, type CardResponse } from '../whiteboard.js';
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 export const repoOf = (v: unknown) => str(v, 64) || undefined;
@@ -39,16 +37,7 @@ export async function readJsonObj(req: http.IncomingMessage, limit: number): Pro
     return undefined;
   }
 }
-export function sameOrigin(req: http.IncomingMessage, cfg: Config): boolean {
-  const origin = req.headers.origin;
-  const host = (cfg.trustProxy && (req.headers['x-forwarded-host'] as string)) || req.headers.host;
-  try {
-    return !!origin && new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-export const statusRequest = (req: http.IncomingMessage): boolean => isLocalRequest(req) && loopbackHost(req.headers.host) && !req.headers.origin;
+export { sameOrigin, statusRequest } from '../lan.js';
 export const refuseUpgrade = (socket: Duplex, status = 401) => void void (socket.write(`HTTP/1.1 ${status} ${status === 403 ? 'Forbidden' : 'Unauthorized'}\r\nConnection: close\r\n\r\n`), socket.destroy());
 export function send(res: http.ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   void (res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }), res.end(JSON.stringify(body)));

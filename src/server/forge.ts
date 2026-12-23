@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import type { GhCloseReason, GhComment, GhIssue, GhIssueDetail, GhLabel, GhMergeMethod, GhPullDetail, GhPull, GhRepoInfo, GhState } from '../shared/protocol.js';
 import type { Forge } from '../shared/floors.js';
 export type PullRef = { number: number; url: string };
@@ -79,15 +80,11 @@ export class NoBoard implements Board {
 }
 export type BoardListener<T> = (s: GhState<T>) => void;
 export class Relabels {
-  private changed = new Map<string, { labels: GhLabel[]; at: number }>();
+  private readonly state = new Engine('board');
   set(kind: 'issue' | 'pull', n: number, labels: GhLabel[], at = Date.now()) {
-    this.changed.set(`${kind}:${n}`, { labels, at });
+    this.state.call('set', { kind, n, labels, now: at });
   }
   apply<T extends GhIssue | GhPull>(kind: 'issue' | 'pull', items: T[], asked: number): T[] {
-    return items.map((it) => {
-      const key = `${kind}:${it.number}`;
-      const r = this.changed.get(key);
-      return !r ? it : r.at < asked ? (this.changed.delete(key), it) : { ...it, labels: r.labels };
-    });
+    return this.state.call('apply', { kind, items, asked });
   }
 }

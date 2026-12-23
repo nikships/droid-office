@@ -71,3 +71,34 @@ test('a binary checkpoint followed by a live VT suffix preserves grid, scrollbac
     void (host.dispose(), ghost.dispose());
   }
 });
+test('Rust office preview and browser Ghostty agree on restored history, styled graphemes and live deltas', async (t) => {
+  const { ServerTerminal } = await import('../src/server/screen.js');
+  const { snapshotScreen } = await import('../src/server/screen-frame.js');
+  const native = new ServerTerminal({ cols: 24, rows: 3, scrollback: 4 });
+  const browser = new OfficeGhosttyCore(module, { scrollbackLines: 4 });
+  t.after(() => {
+    native.dispose();
+    browser.dispose();
+  });
+  native.write('discard\r\n\x1b[31molder\x1b[0m\r\nnext\r\n\x1b[1;3;4;9;53;38;2;1;2;3m漢字e\u0301\x1b[0m\r\n\x1b]8;;https://example.org\x07link\x1b]8;;\x07');
+  browser.init(30, 5);
+  browser.restore(Buffer.from(native.checkpoint().data, 'base64'));
+  const last: string[] = [];
+  for (const wire of ['', '\r\nnext👩‍💻', '\x1b[?1049h\x1b[HALT', '\x1b[?1049l']) {
+    if (wire) {
+      native.write(wire);
+      browser.writeString(wire);
+    }
+    assert.ok(snapshotScreen(native, last));
+    assert.equal(snapshotScreen(native, last), null);
+    const core = native.core;
+    assert.deepEqual(core.getCursor(), browser.getCursor());
+    assert.equal(core.getScrollbackCount(), browser.getScrollbackCount());
+    for (let i = -browser.getScrollbackCount(); i < browser.getRows(); i++) {
+      assert.deepEqual(i < 0 ? core.getScrollbackRowMetadata?.(-i - 1) : core.getRowMetadata?.(i), i < 0 ? browser.getScrollbackRowMetadata(-i - 1) : browser.getRowMetadata(i));
+      for (let col = 0; col < browser.getCols(); col++) {
+        assert.deepEqual(i < 0 ? core.getScrollbackCell(-i - 1, col) : core.getCell(i, col), i < 0 ? browser.getScrollbackCell(-i - 1, col) : browser.getCell(i, col));
+      }
+    }
+  }
+});

@@ -1,3 +1,4 @@
+import type { TeamJournal } from './journal.js';
 import type { BenchmarkModel } from '../../shared/benchmarks.js';
 import type { FactoryState } from '../../shared/factory.js';
 import type { WakeTraffic } from '../../shared/gemini-decisions.js';
@@ -227,9 +228,8 @@ export type TeamRuntimeContext = {
   readonly workers: TeamWorkers;
   readonly opts: TeamOptions;
   readonly now: () => number;
-  log: TeamEvent[];
-  readonly nudged: Map<string, number>;
-  readonly finishChecks: Map<string, FinishCheck>;
+  readonly log: TeamEvent[];
+  readonly journal: TeamJournal;
   readonly timers: Map<string, NodeJS.Timeout>;
   readonly known: Map<string, KnownWorker>;
   readonly watched: Map<string, Set<string>>;
@@ -241,7 +241,6 @@ export type TeamRuntimeContext = {
   readonly notes: Map<string, TeamNote>;
   readonly subagents: Map<string, SubagentRecord>;
   readonly holdTimers: Map<string, NodeJS.Timeout>;
-  readonly pendingGates: Set<number>;
   persist(): void;
   emit(signal: TeamSignal): void;
   push(e: Omit<TeamEvent, 'seq' | 'at' | 'gate'>, gated?: boolean): TeamEvent;

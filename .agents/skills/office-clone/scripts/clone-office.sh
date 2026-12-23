@@ -10,7 +10,7 @@
 #
 # Prints the folder and writes two files into it:
 #   start.sh             starts this checkout's built office (dist/) on the copy, on 127.0.0.1
-#   local-storage.json   the Mac app's droid-office.* localStorage
+#   local-storage.json   optional Chromium droid-office.* localStorage
 #
 # Left out or disarmed on purpose, because a started office acts on them:
 #   workers.json, cloud-workers.json, guests.json  a started office resumes every saved worker, so a
@@ -190,10 +190,10 @@ if [[ -f "$REAL_HOME/.factory/settings.json" ]]; then cp "$REAL_HOME/.factory/se
 } >"$DEST/start.sh"
 chmod 700 "$DEST/start.sh"
 
-# The app's window keeps its storage in the persist:office-companion partition.
+# Seed browser tests where a Chromium profile is present. The signed app uses isolated WebKit storage.
 APP_STORAGE="$APP_DATA/Partitions/office-companion/Local Storage/leveldb"
 if [[ "$FRESH" == false && -d "$APP_STORAGE" ]]; then
-  echo "==> the Mac app's browser settings -> $DEST/local-storage.json"
+  echo "==> Chromium browser settings -> $DEST/local-storage.json"
   if out=$("$(dirname "$0")/export-local-storage.sh" "$APP_STORAGE" "$DEST/local-storage.json" 2>&1); then
     echo "    $out"
   else

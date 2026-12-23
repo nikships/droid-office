@@ -1,13 +1,21 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { spawn as spawnProcess } from 'node:child_process';
-import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { native } from './rust-engine.js';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as pty from '@lydell/node-pty';
+import { createRequire } from 'node:module';
 import type { TerminalCheckpoint } from '../shared/terminal-snapshot.js';
-export const PTY_PROTOCOL = 7;
+export const PTY_PROTOCOL = 9;
+const here = fileURLToPath(import.meta.url);
+const directory = path.dirname(here);
+const packaged = path.basename(path.dirname(process.execPath)) === 'Helpers' && path.basename(path.dirname(path.dirname(process.execPath))) === 'Contents';
+export function hostExecutable() {
+  if (packaged) return path.join(path.dirname(process.execPath), 'office-pty');
+  const target = path.resolve(directory, here.endsWith('.ts') ? '../desktop/target' : '../../../src/desktop/target');
+  const release = path.join(target, 'release/office-pty');
+  return existsSync(release) ? release : path.join(target, 'debug/office-pty');
+}
 export const SCROLLBACK = 3000;
 export type SpawnOpts = { file: string; args: string[]; cwd: string; env: Record<string, string>; cols: number; rows: number; prelude?: string };
 export type PtyExit = { exitCode: number; error?: string; lost?: boolean };
@@ -38,27 +46,16 @@ export type FromHost =
   | { t: 'data'; id: string; data: string }
   | { t: 'resized'; id: string; cols: number; rows: number }
   | { t: 'exit'; id: string; exitCode: number; error?: string };
-export function readMessages(sock: net.Socket, onMsg: (msg: any) => void) {
-  sock.setEncoding('utf8');
-  let buf = '';
-  sock.on('data', (chunk: string) => {
-    buf += chunk;
-    let start = 0;
-    let nl: number;
-    while ((nl = buf.indexOf('\n', start)) >= 0) {
-      const line = buf.slice(start, nl);
-      start = nl + 1;
-      if (!line) continue;
-      let msg: unknown;
-      try {
-        msg = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      onMsg(msg);
-    }
-    buf = buf.slice(start);
-  });
+
+type Link = { send(message: string): void; close(stop: boolean): void };
+type LinkMessage = FromHost | { t: 'disconnected'; error?: string };
+type TerminalBindings = {
+  TerminalLink: new (options: string, receive: (message: string) => void) => Link;
+  terminalSocket(dataDir: string, tmpDir: string): string;
+};
+function openLink(dataDir: string | undefined, receive: (message: LinkMessage) => void): Link {
+  const config = { dataDir, directory, executable: hostExecutable(), tmpDir: os.tmpdir(), version: PTY_PROTOCOL };
+  return new (native<TerminalBindings>().TerminalLink)(JSON.stringify(config), (line) => receive(JSON.parse(line)));
 }
 class RemotePty implements Pty {
   pid = 0;
@@ -68,17 +65,17 @@ class RemotePty implements Pty {
   private held: ({ t: 'data'; data: string } | { t: 'resized'; cols: number; rows: number })[] = [];
   private exited?: PtyExit;
   constructor(
-    readonly id: string,
+    readonly id: string | undefined,
     private send: (msg: ToHost) => void,
   ) {}
   write(data: string) {
-    this.send({ t: 'write', id: this.id, data });
+    this.send({ t: 'write', id: this.id ?? LOCAL, data });
   }
   resize(cols: number, rows: number) {
-    this.send({ t: 'resize', id: this.id, cols, rows });
+    this.send({ t: 'resize', id: this.id ?? LOCAL, cols, rows });
   }
   kill() {
-    this.send({ t: 'kill', id: this.id });
+    this.send({ t: 'kill', id: this.id ?? LOCAL });
   }
   onResize(cb: (cols: number, rows: number) => void) {
     this.resizeCbs.push(cb);
@@ -102,70 +99,112 @@ class RemotePty implements Pty {
     else for (const cb of this.resizeCbs) cb(cols, rows);
   }
   emitExit(e: PtyExit) {
+    if (this.exited) return;
     this.exited = e;
     for (const cb of this.exitCbs) cb(e);
   }
 }
+const LOCAL = 'local';
+// Sign-in and unhosted workers live only as long as their caller. Their
+// private channel has no filesystem socket, checkpoint subprocess or token.
+export function localPty(opts: SpawnOpts): Pty {
+  if (process.platform === 'win32') {
+    const pty = createRequire(import.meta.url)('@lydell/node-pty') as { spawn(file: string, args: string[], options: object): Pty };
+    return pty.spawn(opts.file, opts.args, { name: 'xterm-256color', cols: opts.cols, rows: opts.rows, cwd: opts.cwd, env: opts.env });
+  }
+
+  const proc = new RemotePty(undefined, (message) => link.send(JSON.stringify(message)));
+  const link = openLink(undefined, (msg) => {
+    switch (msg.t) {
+      case 'spawned':
+        proc.pid = msg.pid;
+        break;
+      case 'data':
+        proc.emitData(msg.data);
+        break;
+      case 'resized':
+        proc.emitResize(msg.cols, msg.rows);
+        break;
+      case 'exit':
+        link.close(false);
+        proc.emitExit({ exitCode: msg.exitCode, error: msg.error });
+        break;
+      case 'disconnected':
+        link.close(false);
+        proc.emitExit({ exitCode: -1, error: msg.error ?? 'The terminal helper stopped' });
+    }
+  });
+  link.send(JSON.stringify({ t: 'spawn', id: LOCAL, opts }));
+  return proc;
+}
+
 export function ptySocketPath(dataDir: string): string {
-  const inData = path.join(dataDir, 'pty.sock');
-  if (Buffer.byteLength(inData) < 100) return inData;
-  const hash = createHash('sha256').update(dataDir).digest('hex').slice(0, 16);
-  return path.join(os.tmpdir(), `droid-office-${hash}.sock`);
+  return native<TerminalBindings>().terminalSocket(dataDir, os.tmpdir());
 }
 export class PtyHost {
-  private sock: net.Socket | null = null;
+  private link?: Link;
+  private ready = false;
+  private connecting?: Promise<boolean>;
+  private drained: Promise<void> = Promise.resolve();
   private ptys = new Map<string, RemotePty>();
   private attaching = new Map<string, (msg: FromHost | undefined) => void>();
   private unclaimed = new Set<string>();
   private leaving = false;
-  private stopping = false;
-  private spawnedPid: number | undefined;
-  private socketPath: string;
-  private infoPath: string;
+
   constructor(
     private dataDir: string,
     private onLost: () => void,
-  ) {
-    void ((this.infoPath = path.join(dataDir, 'pty-host.json')), (this.socketPath = ptySocketPath(dataDir)));
-  }
+  ) {}
   get hosted(): boolean {
-    return this.sock !== null;
+    return this.ready;
   }
   async connect(): Promise<boolean> {
     if (process.platform === 'win32' || this.leaving) return false;
-    try {
-      let found = await this.hello();
-      if (found && found.version !== PTY_PROTOCOL) void (await new Promise<void>((resolve) => void (found!.sock.once('close', () => resolve()), found!.sock.end(frame({ t: 'stop' })), setTimeout(resolve, 5000))), (found = undefined));
-      if (!found && !this.leaving) {
-        this.startHost();
-        const deadline = Date.now() + 10_000;
-        let waitMs = 10;
-        while (!found && !this.leaving && Date.now() < deadline) {
-          void (await new Promise((r) => setTimeout(r, waitMs)), (waitMs = Math.min(100, waitMs * 2)));
-          if (!this.leaving) found = await this.hello();
+    if (this.ready) return true;
+    if (this.connecting) return this.connecting;
+    this.connecting = new Promise<boolean>((resolve, reject) => {
+      let drained!: () => void;
+      const done = new Promise<void>((finish) => {
+        drained = finish;
+      });
+      const link = openLink(this.dataDir, (msg) => {
+        if (msg.t === 'disconnected') {
+          drained();
+          link.close(false);
+          this.link = undefined;
+          const wasReady = this.ready;
+          this.ready = false;
+          if (!wasReady) {
+            if (this.leaving) resolve(false);
+            else reject(new Error(msg.error ?? 'Terminal disconnected during startup'));
+          } else this.onClose();
+          return;
         }
-      }
-      if (!found) return false;
-      if (this.leaving) {
-        if (this.stopping) found.sock.end(frame({ t: 'stop' }));
-        else found.sock.end();
-        return false;
-      }
-      this.spawnedPid = undefined;
-      const { sock, sessions } = found;
-      return (this.sock = sock), (this.unclaimed = new Set(sessions)), readMessages(sock, (msg) => this.onMessage(msg as FromHost)), sock.on('close', () => this.onClose(sock)), true;
-    } catch {
-      return false;
-    }
+        if (msg.t === 'ready') {
+          if (this.leaving) return resolve(false);
+          this.ready = true;
+          this.unclaimed = new Set(msg.sessions);
+          resolve(true);
+        } else if (!this.leaving) this.onMessage(msg);
+      });
+      this.link = link;
+      this.drained = done;
+    }).finally(() => {
+      this.connecting = undefined;
+    });
+    return this.connecting;
   }
   spawn(opts: SpawnOpts): Pty {
-    if (!this.sock) return pty.spawn(opts.file, opts.args, { name: 'xterm-256color', cols: opts.cols, rows: opts.rows, cwd: opts.cwd, env: opts.env });
+    if (!this.ready) {
+      if (packaged) throw new Error('The terminal host is disconnected');
+      return localPty(opts);
+    }
     const id = randomBytes(8).toString('hex');
     const p = new RemotePty(id, (m) => this.send(m));
     return this.ptys.set(id, p), this.send({ t: 'spawn', id, opts }), p;
   }
   async attach(id: string): Promise<Adopted | undefined> {
-    if (!this.sock || !this.unclaimed.delete(id)) return undefined;
+    if (!this.ready || !this.unclaimed.delete(id)) return undefined;
     const p = new RemotePty(id, (m) => this.send(m));
     this.ptys.set(id, p);
     const msg = await new Promise<FromHost | undefined>((resolve) => {
@@ -178,26 +217,19 @@ export class PtyHost {
     for (const id of this.unclaimed) this.send({ t: 'kill', id });
     this.unclaimed.clear();
   }
+
   detach() {
-    void ((this.leaving = true), this.sock?.end());
+    this.leaving = true;
+    this.link?.close(false);
+    return this.drained;
   }
   stop() {
-    void ((this.leaving = true), (this.stopping = true));
-    if (this.sock) {
-      this.sock.end(frame({ t: 'stop' }));
-      return;
-    }
-    if (this.spawnedPid) {
-      try {
-        process.kill(this.spawnedPid, 'SIGTERM');
-      } catch {
-        // already exited
-      }
-      this.spawnedPid = undefined;
-    }
+    this.leaving = true;
+    this.link?.close(true);
+    return this.drained;
   }
   private send(msg: ToHost) {
-    if (this.sock && !this.sock.destroyed) this.sock.write(frame(msg));
+    if (!this.leaving) this.link?.send(JSON.stringify(msg));
   }
   private onMessage(msg: FromHost) {
     switch (msg.t) {
@@ -224,9 +256,7 @@ export class PtyHost {
       }
     }
   }
-  private onClose(sock: net.Socket) {
-    if (this.sock !== sock) return;
-    this.sock = null;
+  private onClose() {
     for (const resolve of this.attaching.values()) resolve(undefined);
     this.attaching.clear();
     if (this.leaving) return;
@@ -234,44 +264,4 @@ export class PtyHost {
     void (this.ptys.clear(), this.onLost());
     for (const p of lost) p.emitExit({ exitCode: -1, lost: true });
   }
-  private hello(): Promise<{ sock: net.Socket; version: number; sessions: string[] } | undefined> {
-    let token: string;
-    try {
-      token = JSON.parse(readFileSync(this.infoPath, 'utf8')).token;
-    } catch {
-      return Promise.resolve(undefined);
-    }
-    return new Promise((resolve) => {
-      const sock = net.createConnection(this.socketPath);
-      let settled = false;
-      const done = (v?: { sock: net.Socket; version: number; sessions: string[] }) => {
-        if (settled) return;
-        void ((settled = true), clearTimeout(timer), sock.removeAllListeners('data'));
-        if (!v) sock.destroy();
-        resolve(v);
-      };
-      const timer = setTimeout(() => done(), 3000);
-      void (sock.on('error', () => done()), sock.on('close', () => done()), sock.on('connect', () => sock.write(frame({ t: 'hello', token }))));
-      readMessages(sock, (msg: FromHost) => {
-        if (msg.t === 'ready') done({ sock, version: msg.version, sessions: Array.isArray(msg.sessions) ? msg.sessions : [] });
-      });
-    });
-  }
-  private startHost() {
-    writeFileSync(this.infoPath, JSON.stringify({ token: randomBytes(24).toString('hex') }), { mode: 0o600 });
-    const here = fileURLToPath(import.meta.url);
-    const script = path.join(path.dirname(here), `ptyhost${path.extname(here)}`);
-    const flags = process.execArgv.filter((a) => !/^--(inspect|debug)/.test(a));
-    const log = openSync(path.join(this.dataDir, 'pty-host.log'), 'w', 0o600);
-    try {
-      const { NODE_V8_COVERAGE: _coverage, ...env } = process.env;
-      const child = spawnProcess(process.execPath, [...flags, script, this.socketPath, this.infoPath], { detached: true, stdio: ['ignore', 'ignore', log], env, cwd: path.dirname(here) });
-      void ((this.spawnedPid = child.pid), child.unref());
-    } finally {
-      closeSync(log);
-    }
-  }
-}
-function frame(msg: ToHost): string {
-  return `${JSON.stringify(msg)}\n`;
 }

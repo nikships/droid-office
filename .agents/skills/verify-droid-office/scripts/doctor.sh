@@ -45,13 +45,22 @@ if [[ "$fresh" == stale ]]; then warn "dist/ is older than src/ at $head: npm ru
 
 if [[ "$(uname)" == Darwin ]]; then
   chip=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
-  electron=$(cd "$CHECKOUT" && node -p "require('electron')" 2>/dev/null)
-  if [[ "$chip" != Apple* ]]; then
-    warn "native Mac app unavailable: $chip is not Apple silicon (drive headless)"
-  elif [[ -z "$electron" || ! -x "$electron" ]]; then
-    warn "native Mac app unavailable: no Electron binary (run npm ci with install scripts allowed)"
+  if [[ "$chip" != Apple* || "$(uname -r | cut -d. -f1)" -lt 23 ]]; then
+    warn "native checks need Apple silicon and macOS 14 or newer"
+  elif (cd "$CHECKOUT" && node --input-type=module -e '
+    import { signedExecutable } from "./.agents/skills/office-clone/scripts/office-app.mjs";
+    import { checkDesktop } from "./.agents/skills/office-clone/scripts/office-desktop.mjs";
+    try {
+      signedExecutable(process.cwd());
+      await checkDesktop();
+    } catch (error) {
+      console.log("warn  " + error.message);
+      process.exit(1);
+    }
+  '); then
+    ok "signed Mac app and Accessibility available for drive.sh ... --native (screenshots also need Screen Recording)"
   else
-    ok "native Mac app available: drive.sh ... --native"
+    warn "native checks unavailable: use a separate headless run for page checks"
   fi
 fi
 

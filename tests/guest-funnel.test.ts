@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSyn
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
+import { acceptSession } from '../src/server/server-runtime/desktop-stream.js';
 import { GUEST_FUNNEL_FILE, GuestFunnel } from '../src/server/guest-funnel.js';
 import { TailnetHttps } from '../src/server/tailnet-https.js';
 import { FUNNEL_PORTS, planFunnel, planServe, TailscaleCli, tailscaleSelf, useTailscaleBinary, type ServeRoute } from '../src/server/tailscale.js';
@@ -148,7 +149,7 @@ test('missing Tailscale and Funnel approval are actionable, and a lock never run
 test('turning sharing off closes open guest WebSockets immediately, even while the CLI is slow', async (t) => {
   const wss = new WebSocketServer({ noServer: true });
   const cli = new FunnelCli();
-  const { funnel, file } = rig(t, cli, { upgrade: (req, socket, head) => wss.handleUpgrade(req, socket, head, () => undefined) });
+  const { funnel, file } = rig(t, cli, { upgrade: (req, socket, head) => acceptSession(req, socket, head, wss, () => undefined) });
   void (t.after(() => wss.close()), await funnel.set(true));
   const { backendPort } = JSON.parse(readFileSync(file, 'utf8'));
   const ws = new WebSocket(`ws://127.0.0.1:${backendPort}/ws`, { headers: { host: DNS }, origin: `https://${DNS}` });

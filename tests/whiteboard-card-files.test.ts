@@ -5,13 +5,13 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { MAX_CARD_BYTES, MAX_FLOOR_BYTES, MAX_HTML_BYTES, OWNER_AUTHOR, canEditLinkedMarkdown, findCard, type Author, type Op } from '../src/shared/whiteboard.js';
 import { buttonTarget } from '../src/shared/whiteboard-ping.js';
 import type { WorkerInfo } from '../src/shared/protocol.js';
+import { Engine } from '../src/server/rust-engine.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
 import { cardFolder, ensureCardFolder, floorCardBases, isCardFilePath } from '../src/server/whiteboard/card-files.js';
 import { createWhiteboardRuntime } from '../src/server/server-runtime/whiteboard.js';
@@ -54,18 +54,30 @@ async function waitFor(check: () => boolean, ms = 4000) {
 }
 const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+// Observe completed native reads, injecting saves before the link settles.
+// Do not replace the contents, checks or descriptor used by the engine.
+function observeReads(after: (path: string) => void) {
+  const call = Engine.prototype.callBytes;
+  Engine.prototype.callBytes = function <T>(action: string, payload: unknown, bytes?: Buffer): { meta: T; bytes: Buffer } {
+    const result = call.call(this, action, payload, bytes);
+    const file = (payload as { file?: string } | null)?.file;
+    if (action === 'read' && file && result.bytes.length) after(fs.realpathSync(file));
+    return { meta: result.meta as T, bytes: result.bytes };
+  };
+  return () => {
+    Engine.prototype.callBytes = call;
+  };
+}
 async function readsUnder(dir: string, fn: () => Promise<void>): Promise<string[]> {
-  const real = fs.readFileSync;
   const seen: string[] = [];
-  fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-    if (typeof file === 'string' && file.startsWith(dir)) seen.push(file);
-    return (real as (...a: unknown[]) => unknown)(file, ...rest);
-  }) as typeof fs.readFileSync;
-  syncBuiltinESMExports();
+  const root = fs.realpathSync(dir);
+  const restore = observeReads((file) => {
+    if (file.startsWith(root + path.sep)) seen.push(file);
+  });
   try {
     await fn();
   } finally {
-    void ((fs.readFileSync = real), syncBuiltinESMExports());
+    restore();
   }
   return seen;
 }
@@ -288,37 +300,30 @@ test('render options survive a file edit, a restart, and a link that breaks and 
   void (assert.deepEqual(card().link?.render, render), assert.match(again.serve(again.cardCap('img'), '')!.body.toString(), /Hero/));
 });
 function afterFirstRead(file: string, after: () => void, fn: () => void) {
-  const real = fs.readFileSync;
+  const expected = fs.realpathSync(file);
   let done = false;
-  fs.readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
-    const out = (real as (...a: unknown[]) => unknown)(f, ...rest);
-    if (!done && f === file) void ((done = true), after());
-    return out;
-  }) as typeof fs.readFileSync;
-  syncBuiltinESMExports();
+  const restore = observeReads((f) => {
+    if (!done && f === expected) void ((done = true), after());
+  });
   try {
     fn();
   } finally {
-    void ((fs.readFileSync = real), syncBuiltinESMExports());
+    restore();
   }
   assert.ok(done, 'the file was read');
 }
 async function afterFirstMiss(file: string, after: () => void, fn: () => void) {
-  const real = fs.statSync;
+  const call = Engine.prototype.call;
   let done = false;
-  fs.statSync = ((f: fs.PathLike, ...rest: unknown[]) => {
-    try {
-      return (real as (...a: unknown[]) => unknown)(f, ...rest);
-    } catch (e) {
-      if (!done && f === file) void ((done = true), after());
-      throw e;
-    }
-  }) as typeof fs.statSync;
-  syncBuiltinESMExports();
+  Engine.prototype.call = function <T>(action: string, payload?: unknown): T {
+    const result = call.call(this, action, payload);
+    if (!done && action === 'markdown' && (result as { watch?: string[] }).watch?.includes(file)) void ((done = true), after());
+    return result as T;
+  };
   try {
     void (fn(), await waitFor(() => done));
   } finally {
-    void ((fs.statSync = real), syncBuiltinESMExports());
+    Engine.prototype.call = call;
   }
 }
 test('a link settles only on what it read: a save during the first read and a picture that appears just after a read are both picked up', async (t) => {

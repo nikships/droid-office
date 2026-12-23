@@ -1,5 +1,4 @@
-import { stat, readFile } from 'node:fs/promises';
-import path from 'node:path';
+import { Engine, execute } from './rust-engine.js';
 import type { WorkerAsk, WorkerStatus } from '../shared/protocol.js';
 import {
   effortId,
@@ -44,16 +43,11 @@ const COMPACTING = /compacting/i;
 const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 const object = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const leaf = (name = '') => name.split(/[.:/]/).at(-1)?.toLowerCase() ?? '';
+const thread = new Engine('thread');
 export function readSessionSettings(raw: unknown): ThreadSessionSettings {
-  const s = object(raw);
-  const out: ThreadSessionSettings = {};
-  for (const key of ['model', 'reasoningEffort', 'interactionMode', 'autonomyLevel', 'autonomyMode'] as const) {
-    const value = str(s[key]);
-    if (value) out[key] = value;
-  }
-  return out;
+  return thread.call('settings', raw);
 }
-type SettingsCache = { file: string; checkedAt: number; mtimeMs: number; value?: ThreadSessionSettings };
+type SettingsCache = { file: string; checkedAt: number; stamp?: string; value?: ThreadSessionSettings };
 type WorkerLive = { sessionId?: string; rev: number; digest?: string; working: ThreadLiveWorking; phaseSince: number; stream?: { key: string; since: number }; settings?: SettingsCache };
 export type ThreadLiveResult = { live: ThreadLive; changed: boolean };
 export class ThreadLiveTracker {
@@ -175,18 +169,11 @@ export class ThreadLiveTracker {
   }
   private async settings(state: WorkerLive, file: string | undefined, now: number): Promise<ThreadSessionSettings | undefined> {
     if (!file || !state.sessionId) return undefined;
-    const target = path.join(path.dirname(file), `${state.sessionId}.settings.json`);
-    const cache = state.settings?.file === target ? state.settings : (state.settings = { file: target, checkedAt: 0, mtimeMs: -1 });
+    const cache: SettingsCache = state.settings?.file === file ? state.settings : (state.settings = { file, checkedAt: 0 });
     if (now - cache.checkedAt < SETTINGS_RECHECK_MS) return cache.value;
     cache.checkedAt = now;
-    const info = await stat(target).catch(() => undefined);
-    if (!info) return cache.value;
-    if (info.mtimeMs === cache.mtimeMs) return cache.value;
-    try {
-      void ((cache.value = readSessionSettings(JSON.parse(await readFile(target, 'utf8')))), (cache.mtimeMs = info.mtimeMs));
-    } catch {
-      // Droid rewrites the file in place: a half-written one is read again next time.
-    }
+    const next = await execute<{ stamp: string; value: ThreadSessionSettings } | null>('thread', {}, 'live', { file, sessionId: state.sessionId, stamp: cache.stamp });
+    if (next) Object.assign(cache, next);
     return cache.value;
   }
 }

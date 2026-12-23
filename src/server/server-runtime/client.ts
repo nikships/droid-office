@@ -1,4 +1,5 @@
-import type { WebSocket } from 'ws';
+import type { Engine } from '../rust-engine.js';
+import type { SessionSocket } from './desktop-stream.js';
 import type { ServerMsg } from '../../shared/protocol.js';
 import type { PhoneSizes } from '../phone-sizes.js';
 import type { GuestGrant } from '../guest-links.js';
@@ -10,7 +11,7 @@ export type Client = {
   openedAt?: number;
   ownPage?: boolean;
   localOwner?: boolean;
-  ws: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'ping' | 'terminate'>;
+  ws: Pick<SessionSocket, 'readyState' | 'bufferedAmount' | 'send' | 'close' | 'ping' | 'terminate'>;
   floor: string | null;
   peer: { name: string };
   attached: Set<string>;
@@ -20,7 +21,7 @@ export type Client = {
   phoneSizes?: PhoneSizes;
   dashboard: boolean;
   quickCall?: boolean;
-  requests: Set<string>;
+  dispatch?: Engine;
   boards: Map<string, string>;
   guest?: GuestGrant;
   lastWarning?: string;

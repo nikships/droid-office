@@ -440,3 +440,38 @@ for (const published of [false, true])
     assert.equal(state.prBase, published ? lead.branch : 'main'));
     void (assert.equal(await changes.pullRequest('sub', 'Subtask', 'A task', 'test'), undefined), assert.deepEqual(bases, [published ? lead.branch : 'main']));
   });
+
+test('checkout creation and discard reject traversal, redirected paths and unrelated folders', async (t) => {
+  const f = fixture(t);
+  const trees = new Worktrees(f.dir);
+  assert.match(String(trees.create('../escape', undefined, f.dir, 'checkout', 'unexpected')), /invalid worktree name/);
+  assert.equal(trees.branchState('unexpected'), 'gone');
+  const office = path.join(f.dir, '.droid-office');
+  const worktrees = path.join(office, 'worktrees');
+  mkdirSync(office);
+  symlinkSync(path.join(f.root, 'github'), worktrees, 'junction');
+  assert.match(String(trees.create('redirected')), /symlink/);
+  assert.equal(trees.branchState('office/redirected'), 'gone');
+  unlinkSync(worktrees);
+  const pathName = path.join('.droid-office', 'worktrees', 'unrelated');
+  const folder = path.join(f.dir, pathName);
+  mkdirSync(folder, { recursive: true });
+  const edits = path.join(folder, 'keep.txt');
+  writeFileSync(edits, 'keep');
+  const result = await trees.sendHome({ path: pathName, branch: 'main' }, 'all');
+  assert.ok(result.error);
+  assert.equal(readFileSync(edits, 'utf8'), 'keep');
+  assert.equal(trees.currentBranch(), 'main');
+});
+test('clean removal retains a pre-existing branch switched to after creation', async (t) => {
+  const f = fixture(t);
+  f.git('branch', 'existing');
+  const trees = new Worktrees(f.dir);
+  const made = trees.createOwned('owned');
+  if (typeof made === 'string') throw new Error(made);
+  execFileSync('git', ['switch', '-q', 'existing'], { cwd: path.join(f.dir, made.path) });
+  const cleanup = await trees.removeClean(made, false, f.dir, made.ownership);
+  assert.match(cleanup.note!, /kept pre-existing branch existing/);
+  assert.equal(trees.branchState('existing'), 'here');
+  assert.equal(existsSync(path.join(f.dir, made.path)), false);
+});

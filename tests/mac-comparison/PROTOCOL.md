@@ -1,0 +1,12 @@
+# Six-worker PTY fixture
+
+Use a fresh isolated HOME for each run. Never run against an existing Factory profile. Python 3.9 or newer and a real PTY are required.
+
+1. Set HOME to the isolated directory and DROID_OFFICE_AGENT to the absolute executable path of worker.py. Use that same environment for the app. Do not pass real credentials. Before starting the app, run `worker.py --seed /absolute/path/to/floor` once. It prints a JSON array of six resume IDs and creates six local session JSONL files. The fixture refuses the user's real home and existing files.
+2. Send one worker.spawn for each ID with kind agent, a free deskId, and resumeSessionId. Leave out the prompt, worktree and model. A new hire without a saved session invokes the actual daemon. This fixture does not emulate login or provisioning.
+3. Wait for OFFICE_READY on all six PTYs after successful SessionStart. Send each a single ASCII line `OFFICE_START <count> <unix-millis>\r` with the same positive decimal count (max 99999999) and future start time, allowing at least three seconds for delivery and UserPromptSubmit. Use raw terminal input. The fixture takes one wall-to-monotonic clock reading per start, then schedules at 100 ms intervals. Late starts catch up.
+4. From the scheduled time each PTY emits exactly count records. A record starts with `OFFICE_DATA `, an eight-digit 1-based zero-padded sequence, and one space. The next 1001 bytes are the first 1001 ASCII bytes of repeated `0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-`. Each record ends CRLF, for 1024 bytes total. Reassemble the byte stream before counting lines. Terminal output postprocessing and local input echo are off. After every tenth record the session JSONL gets one assistant text message `OFFICE_THREAD <sequence>` with the same padded sequence. There is one new user turn per start.
+5. Send `OFFICE_PING <nonce>\r` while idle or active. Nonces are 1–128 printable non-space ASCII characters. Expect `OFFICE_PONG <nonce>\r\n`. PONG and other control lines are separate from the data records.
+6. After the last record and successful Stop hook, expect `OFFICE_DONE <count>\r\n` on each PTY. The workers remain idle and accept another start, ping, or `OFFICE_EXIT\r`. Use a fresh isolated HOME for matched comparisons so initial transcripts have equal history.
+
+The only HTTP requests are direct loopback hook posts to the port supplied by the office. The fixture never contacts Factory. Run `python3 test_worker.py` for a functional check against a temporary loopback HTTP server and one PTY.

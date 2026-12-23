@@ -1,7 +1,8 @@
+import { Engine } from '../rust-engine.js';
 import { z } from 'zod';
 import { MESSAGE_DELIVERY, MESSAGE_REPLY } from '../../shared/prompts.js';
-import { teamBoardText, type TeamBoardMember, type TeamMember } from '../team.js';
-import { cardFolder, ensureCardFolder } from '../whiteboard/card-files.js';
+import { teamBoardText, type TeamBoardMember } from '../team.js';
+import { ensureCardFolder } from '../whiteboard/card-files.js';
 import { floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
 import { hasOwnerAccess } from './owner.js';
@@ -11,48 +12,36 @@ import { registerAlias, registerInspection, registerStatus } from './team/inspec
 import { registerModelsList, registerTeamModels } from './team/models.js';
 import { registerReporting } from './team/reporting.js';
 import { attachImagesSchema, changesState, readOnly, reply, teamCommands, text, worker } from './team/shared.js';
+const events = new Engine('events');
+type Identity = { text: string; data: Record<string, unknown> };
 function buildingWhoami(deps: OfficeMcpDeps, caller: OfficeMcpCaller) {
-  const s = caller.settings;
-  const floors = deps.remote?.floors() ?? [];
-  const teams = floors.map((f) => ({ floor: f.id, name: f.def.name, subagents: f.workers.list().filter((w) => w.lead === caller.worker.id).length })).filter((t) => t.subagents);
-  const subagents = teams.reduce((n, t) => n + t.subagents, 0);
-  const owner = hasOwnerAccess(caller, deps.owner);
-  const kind = caller.worker.remote ? 'external' : 'orchestrator';
-  const grokBot = Boolean(caller.worker.remote && deps.remote?.store.isGrokBot(caller.worker.id));
-  const linkBase = mcpDeepLinkBase(deps);
-  const identity = {
-    you: { id: caller.worker.id, name: caller.worker.name, role: subagents ? 'lead' : 'worker', building: kind },
-    room: 'Mission Control',
-    floor: null,
-    deepLink: workerDeepLink(caller.worker.id, undefined, linkBase),
-    ...(caller.cwd ? { cwd: caller.cwd, cardFolder: cardFolder(caller.cwd, caller.worker.id) } : {}),
-    canHire: true,
-    subagents,
+  const { id, name, remote } = caller.worker;
+  const teams = (deps.remote?.floors() ?? []).map((f) => ({ floor: f.id, name: f.def.name, subagents: f.workers.list().filter((w) => w.lead === id).length }));
+  const identity = events.call<Identity>('command.identity', {
+    building: true,
+    id,
+    name,
     teams,
-    worktree: s.worktree,
-    wakeLead: (!caller.worker.remote && s.wakeLead) || grokBot,
-    ...(grokBot ? { grokBot: true } : {}),
-    canVisit: false,
-    ownerAccess: owner,
-  };
-  return officeResult(
-    [
-      `${caller.worker.name} (${caller.worker.id}), ${kind === 'external' ? (grokBot ? 'a Grok Bot' : 'an external bot') : "the office's Orchestrator"} in Mission Control: no floor or desk.`,
-      ...(caller.cwd ? [`Working folder: ${caller.cwd} (scratch space, not a checkout).`, `Card folder: ${ensureCardFolder(caller.cwd, caller.worker.id)} (write Whiteboard card files here; git ignores it).`] : []),
-      `May hire: yes, on any open floor, with no team size limit. Subagents: ${subagents}${teams.length ? ` (${teams.map((t) => `${t.subagents} on ${t.name}`).join(', ')})` : ''}.`,
-      caller.worker.remote
-        ? grokBot
-          ? 'Wake webhook: on (subagent reports, questions, terminal blockers and lead_notify push JSON to your webhook and remain in office_inbox until acknowledged).'
-          : 'Wake notes: none; poll office_inbox or team_wait.'
-        : `Wake notes: ${s.wakeLead ? 'on' : 'off'}.`,
-      'May visit: no.',
-      ...(owner ? ['Owner access: yes. Focused office_* tools act across the building as the owner does. Use team_* for your subagents.'] : []),
-    ].join('\n'),
-    identity,
-  );
+    remote: !!remote,
+    grokBot: !!remote && !!deps.remote?.store.isGrokBot(id),
+    ownerAccess: hasOwnerAccess(caller, deps.owner),
+    worktree: caller.settings.worktree,
+    wakeLead: caller.settings.wakeLead,
+    cwd: caller.cwd,
+    cardFolder: caller.cwd ? ensureCardFolder(caller.cwd, id) : undefined,
+    deepLink: workerDeepLink(id, undefined, mcpDeepLinkBase(deps)),
+  });
+  return officeResult(identity.text, identity.data);
 }
 export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   const { command, replyFor } = teamCommands(deps);
+  const execute = async (action: 'send' | 'watch' | 'dismiss' | 'switch_model', args: Record<string, unknown>, caller: OfficeMcpCaller) => {
+    const request = events.call<string | { action: string; worker?: string; floor?: string; [key: string]: unknown }>('command.plan', { action, args, building: caller.building });
+    if (typeof request === 'string') return officeError(request);
+    const result = await command(caller, request);
+    const describe = (body: Record<string, unknown>) => events.call<string>(`command.${action}`, { body, watch: args.watch });
+    return action === 'dismiss' ? reply(result, describe) : replyFor(caller, result, describe);
+  };
   server.tool(
     {
       name: 'team_board',
@@ -71,12 +60,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: changesState,
     },
     officeAccess.subagent,
-    async (args, caller) =>
-      reply(await ownFloor(caller).team.handle(caller.worker, { action: 'note', ...args }), (body) => {
-        if (body.blocked) return String(body.coach ?? 'Not shared: the noise gate read this as chatter.');
-        if (body.traffic === 'record_silently') return 'Posted on the team board without interrupting working siblings (the noise gate read it as a routine update).';
-        return 'Shared with your siblings.';
-      }),
+    async (args, caller) => reply(await ownFloor(caller).team.handle(caller.worker, { action: 'note', ...args }), (body) => events.call('command.note', { body })),
   );
   registerIntegration(server, deps);
   server.tool(
@@ -93,26 +77,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: changesState,
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      if ([args.worker !== undefined, args.workers !== undefined, args.all === true].filter(Boolean).length !== 1) return officeError('Choose exactly one of worker, workers, or all: true.');
-      return replyFor(caller, await command(caller, { action: 'watch', ...args }), (body) => {
-        const results = (body.results as Array<Record<string, unknown>> | undefined) ?? [];
-        if (!results.length) return String(body.note ?? (args.watch === false ? 'Stopped watching.' : 'No workers matched.'));
-        const lines = results
-          .map((r) => {
-            const label = `${r.name ?? r.id}${r.floor ? ` (${r.floor})` : ''}`;
-            if (r.error) return `${label}: ${r.error}`;
-            if (r.note) return `${label}: ${r.note}`;
-            const w = r.worker as TeamMember | undefined;
-            return r.watching === false
-              ? `${label}: stopped watching`
-              : `${label}: watching${w ? ` (${w.status}${w.cwd ? `, ${w.cwd}` : ''}${w.branch ? ` on ${w.branch}` : ''}${w.pr ? `, PR ${w.pr.url}` : ''}${w.warnings?.length ? `; Warning: ${w.warnings.join('; ')}` : ''})` : ''}`;
-          })
-          .join('\n');
-        return lines;
-      });
-    },
+    (args, caller) => execute('watch', args, caller),
   );
   registerStatus(server, deps);
   server.tool(
@@ -131,15 +96,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: changesState,
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      if ([args.worker !== undefined, args.workers !== undefined, args.all === true].filter(Boolean).length !== 1) return officeError('Choose exactly one of worker, workers, or all: true.');
-      return replyFor(caller, await command(caller, { action: 'send', ...args }), (body) =>
-        body.results
-          ? (body.results as Record<string, unknown>[]).map((r) => `${r.name ?? r.id}${r.floor ? ` (${r.floor})` : ''}: ${r.error ?? r.delivery}${r.warning ? ` — Warning: ${r.warning}` : ''}`).join('\n')
-          : `${(body.worker as TeamMember).name}: ${body.delivery}${body.warning ? `\nWarning: ${body.warning}` : ''}`,
-      );
-    },
+    (args, caller) => execute('send', args, caller),
   );
   server.tool(
     {
@@ -154,20 +111,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: { ...changesState, title: 'Change Model' },
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      return replyFor(caller, await command(caller, { action: 'switch_model', ...args }), (body) => {
-        const model = body.model as { id: string; name: string };
-        const others = body.otherMatches as { id: string; name: string }[] | undefined;
-        const name = (body.worker as TeamMember).name;
-        return [
-          body.applied === 'now'
-            ? `${name} now runs ${model.name} (${model.id})${body.effort ? ` at ${body.effort} effort` : ''}.`
-            : `${name} is asleep: it launches on ${model.name} (${model.id})${body.effort ? ` at ${body.effort} effort` : ''} when it next wakes.`,
-          ...(others?.length ? [`Other matches: ${others.map((m) => `${m.name} (${m.id})`).join(', ')}. Pass one of those ids to pick it instead.`] : []),
-        ].join('\n');
-      });
-    },
+    (args, caller) => execute('switch_model', args, caller),
   );
   server.tool(
     {
@@ -182,11 +126,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       annotations: { ...changesState, destructiveHint: true },
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      if (args.keepBranch === false && !args.pruneWorktree) return officeError('keepBranch: false requires pruneWorktree: true.');
-      return reply(await command(caller, { action: 'dismiss', ...args, pruneWorktree: args.pruneWorktree ?? false }), (body) => `Sent ${body.name} home.${body.note ? ` ${body.note}.` : ''}`);
-    },
+    (args, caller) => execute('dismiss', args, caller),
   );
   void (registerModelsList(server, deps), registerInspection(server, deps));
   server.tool(
@@ -205,31 +145,21 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const leadPush = Boolean(caller.worker.lead && deps.remote?.store.isGrokBot(caller.worker.lead));
       const linkBase = mcpDeepLinkBase(deps);
       const folder = caller.cwd && !caller.worker.ssh ? ensureCardFolder(caller.cwd, caller.worker.id) : undefined;
-      const identity = {
-        ...body,
+      const lead = caller.worker.lead ? (floor.workers.get(caller.worker.lead)?.name ?? deps.remote?.store.identity(caller.worker.lead)?.name ?? caller.worker.lead) : undefined;
+      const identity = events.call<Identity>('command.identity', {
+        id: caller.worker.id,
+        name: caller.worker.name,
+        body,
         floor: { id: floor.id, name: floor.name },
         deepLink: workerDeepLink(caller.worker.id, floor.id, linkBase),
         floorDeepLink: floorDeepLink(floor.id, linkBase),
         cwd: caller.cwd,
-        ...(folder ? { cardFolder: folder } : {}),
-        canVisit: !visitRefusal,
-        ...(visitRefusal ? { visitRefusal } : {}),
-        ...(leadPush ? { leadPush: true } : {}),
-        ownerAccess: false,
-      };
-      const lead = caller.worker.lead ? (floor.workers.get(caller.worker.lead)?.name ?? deps.remote?.store.identity(caller.worker.lead)?.name ?? caller.worker.lead) : undefined;
-      return officeResult(
-        [
-          `${caller.worker.name} (${caller.worker.id}), ${floor.name}, ${lead ? `subagent of ${lead}` : 'independent worker'}.`,
-          `Working folder: ${caller.cwd}`,
-          ...(folder ? [`Card folder: ${folder} (write Whiteboard card files here; git ignores it).`] : []),
-          `May hire: ${body.canHire ? 'yes' : 'no'}. Subagents: ${body.subagents ?? 0}${typeof body.max === 'number' ? `/${body.max}` : ', no limit'}. Wake the lead: ${body.wakeLead ? 'on' : 'off'}.`,
-          ...(leadPush ? [`Grok Bot lead: ${lead} (webhook enabled).`] : []),
-          ...(typeof body.why === 'string' ? [body.why] : []),
-          `May visit: ${visitRefusal ? `no. ${visitRefusal}` : 'yes'}.`,
-        ].join('\n'),
-        identity,
-      );
+        cardFolder: folder,
+        visitRefusal,
+        leadPush,
+        lead,
+      });
+      return officeResult(identity.text, identity.data);
     },
   );
   void (registerTeamModels(server, deps), registerHire(server, deps), registerAlias(server, deps), registerReporting(server, deps));

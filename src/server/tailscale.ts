@@ -1,73 +1,30 @@
-import { execFile } from 'node:child_process';
-import { isTailscaleIPv4 } from './lan.js';
+import { Engine, execute } from './rust-engine.js';
+const policy = new Engine('access', { kind: 'policy' });
 export type TailscaleSelf = { dnsName?: string; ips: string[]; login?: string };
 const TAILSCALE_BINARIES = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
 let binaries: readonly string[] = TAILSCALE_BINARIES;
 export const useTailscaleBinary = (bin: string | undefined): void => void (binaries = bin ? [bin] : TAILSCALE_BINARIES);
-export function parseTailscaleStatus(json: unknown): TailscaleSelf | undefined {
-  if (!json || typeof json !== 'object') return undefined;
-  const status = json as {
-    BackendState?: unknown;
-    Self?: { DNSName?: unknown; TailscaleIPs?: unknown; UserID?: unknown; Tags?: unknown };
-    User?: Record<string, { LoginName?: unknown } | undefined> | null;
-    CurrentTailnet?: { MagicDNSEnabled?: unknown } | null;
-  };
-  if (status.BackendState !== undefined && status.BackendState !== 'Running') return undefined;
-  const self = status.Self;
-  if (!self || typeof self !== 'object') return undefined;
-  const ips = Array.isArray(self.TailscaleIPs) ? self.TailscaleIPs.filter((ip): ip is string => typeof ip === 'string' && isTailscaleIPv4(ip)) : [];
-  const magic = status.CurrentTailnet?.MagicDNSEnabled !== false;
-  const name = typeof self.DNSName === 'string' ? self.DNSName.trim().replace(/\.$/, '').toLowerCase() : '';
-  const dnsName = magic && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) ? name : undefined;
-  if (!dnsName && !ips.length) return undefined;
-  const tagged = Array.isArray(self.Tags) && self.Tags.length > 0;
-  const login = !tagged && self.UserID !== undefined ? status.User?.[String(self.UserID)]?.LoginName : undefined;
-  return { ...(dnsName ? { dnsName } : {}), ips, ...(typeof login === 'string' && login ? { login } : {}) };
+export function parseTailscaleStatus(status: unknown): TailscaleSelf | undefined {
+  return policy.call<TailscaleSelf | null>('tailscaleStatus', { status }) ?? undefined;
 }
 export type ServeRoute = { port: number; proxy?: string; funnel: boolean };
-function parseServeStatus(json: unknown, dnsName: string): ServeRoute[] {
-  if (!json || typeof json !== 'object') return [];
-  const status = json as { TCP?: Record<string, unknown> | null; Web?: Record<string, { Handlers?: Record<string, { Proxy?: unknown } | undefined> } | undefined> | null; AllowFunnel?: Record<string, unknown> | null };
-  const ports = new Set<number>();
-  for (const key of Object.keys(status.TCP ?? {})) if (/^\d+$/.test(key)) ports.add(Number(key));
-  for (const key of Object.keys(status.Web ?? {})) if (key.startsWith(`${dnsName}:`) && /:\d+$/.test(key)) ports.add(Number(key.slice(dnsName.length + 1)));
-  return [...ports]
-    .sort((a, b) => a - b)
-    .map((port) => {
-      const proxy = status.Web?.[`${dnsName}:${port}`]?.Handlers?.['/']?.Proxy;
-      return { port, ...(typeof proxy === 'string' ? { proxy } : {}), funnel: status.AllowFunnel?.[`${dnsName}:${port}`] === true };
-    });
+function parseServeStatus(status: unknown, dnsName: string): ServeRoute[] {
+  return policy.call('serveStatus', { status, dnsName });
 }
-const SERVE_PORTS = [8443, 8444, 8445, 8446, 8447, 8448, 8449, 10443];
 let serveWork: Promise<unknown> = Promise.resolve();
 export function withServeLock<T>(task: () => Promise<T>): Promise<T> {
   const run = serveWork.then(task);
   return (serveWork = run.catch(() => undefined)), run;
 }
-export const planServe = (routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): { port: number; existing: boolean } | undefined =>
-  planPort(routes, target, SERVE_PORTS, preferred, previousTarget, () => true);
+type Plan = { port: number; existing: boolean };
+export const planServe = (routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): Plan | undefined => policy.call<Plan | null>('plan', { routes, target, preferred, previousTarget }) ?? undefined;
 export const FUNNEL_PORTS = [443, 8443, 10000];
-export const planFunnel = (routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): { port: number; existing: boolean } | undefined =>
-  planPort(routes, target, FUNNEL_PORTS, preferred && FUNNEL_PORTS.includes(preferred) ? preferred : undefined, previousTarget, (r) => r.funnel);
-function planPort(routes: readonly ServeRoute[], target: string, ports: readonly number[], preferred: number | undefined, previousTarget: string | undefined, complete: (r: ServeRoute) => boolean) {
-  const ours = routes.find((r) => r.proxy === target);
-  if (ours) return { port: ours.port, existing: complete(ours) };
-  const taken = new Map(routes.map((r) => [r.port, r]));
-  if (preferred !== undefined && previousTarget && taken.get(preferred)?.proxy === previousTarget) return { port: preferred, existing: false };
-  const port = [preferred, ...ports].find((p) => p !== undefined && !taken.has(p));
-  return port === undefined ? undefined : { port, existing: false };
-}
+export const planFunnel = (routes: readonly ServeRoute[], target: string, preferred?: number, previousTarget?: string): Plan | undefined =>
+  policy.call<Plan | null>('plan', { routes, target, preferred, previousTarget, funnel: true }) ?? undefined;
 export type CliRun = (bin: string, args: string[], timeoutMs: number) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
-const runCli: CliRun = (bin, args, timeoutMs) =>
-  new Promise((resolve) => void execFile(bin, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) })));
+const runCli: CliRun = (bin, args, timeoutMs) => execute('access', { kind: 'policy' }, 'tailscaleCli', { bin, args, timeoutMs });
 export function serveFailure(output: string): { message: string; fixUrl?: string } {
-  const fixUrl = /https:\/\/login\.tailscale\.com\/\S+/.exec(output)?.[0];
-  const lines = output
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !/^Warning: client version/.test(l) && !l.startsWith('https://'));
-  const message = lines.slice(0, 2).join(' ') || 'Tailscale Serve refused the mapping.';
-  return fixUrl ? { message, fixUrl } : { message };
+  return policy.call('serveFailure', { output });
 }
 export class TailscaleCli {
   private bin?: string;
@@ -117,17 +74,15 @@ export class TailscaleCli {
     return !this.bin ? false : (await this.run(this.bin, ['funnel', '--yes', `--https=${port}`, 'off'], 10_000)).ok;
   }
 }
-const statusFrom = (bin: string, timeoutMs: number): Promise<TailscaleSelf | undefined> =>
-  new Promise((resolve) => {
-    execFile(bin, ['status', '--json'], { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      if (err) return resolve(undefined);
-      try {
-        resolve(parseTailscaleStatus(JSON.parse(stdout)));
-      } catch {
-        resolve(undefined);
-      }
-    });
-  });
+async function statusFrom(bin: string, timeoutMs: number) {
+  const result = await runCli(bin, ['status', '--json'], timeoutMs);
+  if (result.ok) {
+    try {
+      return parseTailscaleStatus(JSON.parse(result.stdout));
+    } catch {}
+  }
+  return undefined;
+}
 export async function tailscaleSelf(bins: readonly string[] = binaries, timeoutMs = 2000): Promise<TailscaleSelf | undefined> {
   for (const bin of bins) {
     const self = await statusFrom(bin, timeoutMs);

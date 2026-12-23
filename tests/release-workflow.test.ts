@@ -111,6 +111,8 @@ test('publishing accepts unaffected skipped jobs but requires a successful app b
 });
 test('the app-card template and vendored packages ship in the Mac app and are checked with the office build; the smoke script reruns everything', () => {
   void (assert.deepEqual(checksFor(['templates/whiteboard-app/src/App.tsx']), { ...none, node: true, mac: true }),
+  assert.deepEqual(checksFor(['src/desktop/Cargo.lock']), { ...none, node: true, mac: true }),
+  assert.deepEqual(checksFor(['src/desktop/src/pty/checkpoint.rs']), { ...none, node: true, mac: true }),
   assert.deepEqual(checksFor(['vendor/wterm-dom/dist/gpu-renderer.js']), { ...none, node: true, mac: true }),
   assert.deepEqual(checksFor(['.github/scripts/app-card-smoke.mjs']), all));
   for (const path of ["'templates/**'", "'vendor/**'", "'.github/scripts/app-card-smoke.mjs'"]) assert.equal(workflow.split(`- ${path}`).length - 1, 2, `${path} in push and pull_request paths`);

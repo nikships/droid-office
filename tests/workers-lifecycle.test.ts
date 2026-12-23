@@ -330,7 +330,7 @@ test('a worker restored from before subscriptions keeps its names, maps its last
   t.after(() => workers.shutdown());
   const info = workers.get('legacy-1');
   void (assert.ok(info), assert.equal(info.createdBy, 'Old Teammate'), assert.equal(info.lastInputAt, 4242), assert.equal(info.open, false), assert.equal(workers.get('legacy-2')?.lastInputAt, undefined));
-  void (assert.deepEqual([...(workers as unknown as { subscribers: Map<string, Set<string>> }).subscribers.keys()], []), workers.detachAll('ghost-connection'), assert.equal(workers.get('legacy-1')?.open, false));
+  void (assert.deepEqual((workers as unknown as { terminal: { subscriberIds(id: string): string[] } }).terminal.subscriberIds('legacy-1'), []), workers.detachAll('ghost-connection'), assert.equal(workers.get('legacy-1')?.open, false));
   void (assert.ok(workers.attach('legacy-1', 'conn-a')), assert.equal(workers.get('legacy-1')?.open, true), workers.detachAll('conn-a'), assert.equal(workers.get('legacy-1')?.open, false));
   void (assert.equal(workers.resume('legacy-1'), undefined),
   await waitFor(
@@ -672,13 +672,24 @@ test('the hook command subscribes every event, says its version, and refuses Tas
   const first = await settingsOf('desk-1');
   const events = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SubagentStop', 'PreCompact'];
   assert.deepEqual(Object.keys(first.settings.hooks).sort(), [...events].sort(), 'only the events the office acts on');
+  const received: string[] = [];
+  const server = http.createServer((req, res) => {
+    req.resume();
+    received.push(req.url ?? '');
+    res.end('{}');
+  });
+  void (await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)), t.after(() => server.close()));
+  const env = { DROID_OFFICE_WORKER_ID: 'w1', DROID_OFFICE_HOOK_TOKEN: 'tok', DROID_OFFICE_HOOK_URL: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
   for (const event of events) {
     const office = first.settings.hooks[event]?.find((e) => !e.matcher);
-    assert.match(office?.hooks[0].command ?? '', new RegExp(`event=${event}&v=${HOOK_VERSION}`), event);
+    assert.ok(office);
+    const result = await runHook(office.hooks[0].command, JSON.stringify({ hook_event_name: event }), env);
+    assert.equal(result.code, 0);
+    assert.equal(received.shift(), `/hooks/droid?worker=w1&event=${event}&v=${HOOK_VERSION}`);
   }
   const refusal = first.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task');
   assert.ok(refusal, 'a PreToolUse Task deny hook');
-  const decision = JSON.parse((await runHook(refusal.hooks[0].command, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Task' }), {})).stdout);
+  const decision = JSON.parse((await runHook(refusal.hooks[0].command, '', {})).stdout);
   void (assert.equal(decision.hookSpecificOutput.hookEventName, 'PreToolUse'), assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny'));
   void (assert.match(decision.hookSpecificOutput.permissionDecisionReason, /team_hire/), assert.deepEqual(first.args.slice(0, 3), ['resume', 'prov-1', '--settings']));
   void (assert.equal(provisioned[0].denyTask, true, 'denyTask defaults to true during provisioning'), (deny = false));
@@ -692,9 +703,9 @@ test('the hook command subscribes every event, says its version, and refuses Tas
 });
 function runHook(command: string, body: string, env: Record<string, string>, args: string[] = []): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve) => {
-    const child = spawn(args.length ? command : 'sh', args.length ? args : ['-c', command], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(args.length ? command : 'sh', args.length ? args : ['-c', command], { env: { ...process.env, ...env }, stdio: [body ? 'pipe' : 'ignore', 'pipe', 'ignore'] });
     let stdout = '';
-    void (child.stdout.setEncoding('utf8'), child.stdout.on('data', (c) => (stdout += c)), child.on('close', (code) => resolve({ code, stdout })), child.stdin.end(body));
+    void (child.stdout!.setEncoding('utf8'), child.stdout!.on('data', (c) => (stdout += c)), child.on('close', (code) => resolve({ code, stdout })), child.stdin?.end(body));
   });
 }
 test('a hook prints what the office answers, and keeps what it cannot deliver in a capped spool', async (t) => {
@@ -761,7 +772,8 @@ test('a hook prints what the office answers, and keeps what it cannot deliver in
   ),
   assert.equal(statSync(spool).mode & 0o777, 0o600));
   const big = JSON.stringify({ hook_event_name: 'PostToolUse', session_id: 'big', pad: 'x'.repeat(200 * 1024) });
-  for (let i = 0; i < 3; i++) await runHook(process.execPath, big, env, [script, 'PostToolUse', 'spool']);
+  const postTool = settings.hooks.PostToolUse[0].hooks[0].command;
+  for (let i = 0; i < 3; i++) await runHook(postTool, big, env);
   const kept = rows();
   void (assert.ok(statSync(spool).size <= SPOOL_MAX_BYTES), assert.equal(kept.length, 2, 'two of the big ones fit'), assert.ok(kept.every((r) => r.payload.session_id === 'big')));
 });

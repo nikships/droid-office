@@ -81,7 +81,7 @@ The [iOS companion](ios/README.md) runs the same Office, Workers, Board and Me s
 
 ## For developers
 
-Run the source to modify or contribute. You need **Node.js 20+**, npm and the tools above; macOS builds also need Xcode Command Line Tools.
+Run the source to modify or contribute. Install **Node.js 20+**, npm and the tools above. macOS and Linux also need **stable Rust** (via rustup). Mac builds require Xcode Command Line Tools on Apple silicon.
 
 ```bash
 git clone https://github.com/nikships/droid-office.git

@@ -1,3 +1,4 @@
+import { requestSignal } from './request-signal';
 import { PROMPT_IMAGE_TYPES } from '../shared/drops';
 import { CHAT_ATTACHMENT_PATH, CHAT_BATCH_BYTES, CHAT_BATCH_MAX, CHAT_FILE_BYTES, CHAT_LIMITS_TEXT, CHAT_MESSAGES_MAX, CHAT_TEXT_MAX, type ChatMessage, type ChatOwnerProfile, type ChatPerson } from '../shared/floor-chat';
 import type { ServerMsg } from '../shared/protocol';
@@ -233,7 +234,7 @@ export function dashboardChat(net: Net, workspace: HTMLElement, guest: boolean) 
         const formData = new FormData();
         for (const { file } of draft) formData.append('file', file);
         upload = new AbortController();
-        const signal = AbortSignal.any([upload.signal, AbortSignal.timeout(60_000)]);
+        const signal = requestSignal(upload.signal, 60_000);
         const response = await fetch(withToken(`${CHAT_ATTACHMENT_PATH}?${new URLSearchParams({ floor: room })}`), { method: 'POST', body: formData, signal });
         const data = (await response.json()) as { id?: string; error?: string };
         if (!response.ok || !data.id) throw new Error(data.error ?? 'Could not upload the attachments. Try sending again.');

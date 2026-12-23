@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { Engine, execute } from '../rust-engine.js';
 import { constants, createWriteStream } from 'node:fs';
 import { access, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,11 +9,16 @@ import { pipeline } from 'node:stream/promises';
 import { ghRunner, latestGitHubRelease, type GhRunner } from '../github-releases.js';
 const DROIDPROXY_REPO = 'nikships/droidproxy';
 export const DROIDPROXY_BUNDLE_ID = 'com.droidproxy.app';
-const DROIDPROXY_TEAM = 'NW6B3R27LQ';
 export const APP_NAME = 'DroidProxy.app';
 const ZIP = 'DroidProxy-arm64.zip';
-const DOWNLOAD_PREFIX = `https://github.com/${DROIDPROXY_REPO}/releases/download/`;
-const DOWNLOAD_HOSTS = new Set(['github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
+const policy = new Engine('usage');
+function check<T>(op: string, payload: unknown): T {
+  try {
+    return policy.call<T>(`install.${op}`, payload);
+  } catch (e) {
+    throw new InstallError((e as Error).message);
+  }
+}
 export type RunResult = { code: number; stdout: string; stderr: string };
 export type Runner = (cmd: string, args: string[], opts?: { timeoutMs?: number }) => Promise<RunResult>;
 export const runCommand: Runner = (cmd, args, opts = {}) =>
@@ -38,21 +43,12 @@ export async function latestRelease(gh: GhRunner = ghRunner): Promise<Release> {
   } catch (err) {
     throw new InstallError(`Couldn't read DroidProxy's newest release with gh (${(err as Error)?.message ?? err})`);
   }
-  const tag = typeof json.tag_name === 'string' ? json.tag_name : '';
-  const version = tag.replace(/^v/i, '');
-  if (!/^\d+(\.\d+)*$/.test(version)) throw new InstallError("GitHub's newest DroidProxy release has no version the office understands");
-  const asset = (name: string) => {
-    const url = json.assets?.find((a) => a?.name === name)?.browser_download_url;
-    if (typeof url !== 'string' || !url.startsWith(DOWNLOAD_PREFIX)) throw new InstallError(`DroidProxy ${version} has no ${name} on GitHub`);
-    return url;
-  };
-  return { version, zip: asset(ZIP), sha256: asset(`${ZIP}.sha256`) };
+  return check<Release>('release', json);
 }
 async function download(fetchImpl: typeof fetch, url: string, timeoutMs: number): Promise<Response> {
   let at = url;
   for (let hop = 0; hop < 5; hop++) {
-    const u = new URL(at);
-    if (u.protocol !== 'https:' || !DOWNLOAD_HOSTS.has(u.hostname)) throw new InstallError(`Refused to download DroidProxy from ${u.protocol}//${u.hostname}`);
+    at = check<string>('trusted', { url: at });
     let res: Response;
     try {
       res = await fetchImpl(at, { redirect: 'manual', headers: { 'user-agent': 'droid-office' }, signal: AbortSignal.timeout(timeoutMs) });
@@ -71,8 +67,7 @@ async function download(fetchImpl: typeof fetch, url: string, timeoutMs: number)
   throw new InstallError('GitHub redirected the download too many times');
 }
 export function parseSha(text: string): string | undefined {
-  const word = text.trim().split(/\s+/)[0]?.toLowerCase();
-  return word && /^[0-9a-f]{64}$/.test(word) ? word : undefined;
+  return check<string | null>('sha', { sha: text }) ?? undefined;
 }
 const bundleCache = new WeakMap<Runner, Map<string, { stamp: string; value: { id: string; version: string | null } | undefined }>>();
 export async function readBundle(run: Runner, app: string): Promise<{ id: string; version: string | null } | undefined> {
@@ -101,14 +96,14 @@ export async function readBundle(run: Runner, app: string): Promise<{ id: string
 }
 async function verifyApp(run: Runner, app: string): Promise<string | undefined> {
   const bundle = await readBundle(run, app);
-  if (bundle?.id !== DROIDPROXY_BUNDLE_ID) return `The download isn't DroidProxy (its bundle id is ${bundle?.id ?? 'missing'})`;
-  const sig = await run('codesign', ['--verify', '--deep', '--strict', app], { timeoutMs: 120_000 });
-  if (sig.code !== 0) return "The download's code signature doesn't verify (codesign --verify --deep --strict)";
-  const who = await run('codesign', ['-dv', app], { timeoutMs: 30_000 });
-  const team = /^TeamIdentifier=(\S+)/m.exec(`${who.stderr}\n${who.stdout}`)?.[1];
-  if (team !== DROIDPROXY_TEAM) return `The download is signed by team ${team ?? 'unknown'}, not DroidProxy's (${DROIDPROXY_TEAM})`;
-  const gate = await run('spctl', ['-a', '-t', 'exec', '-vv', app], { timeoutMs: 60_000 });
-  return gate.code !== 0 || !/source=Notarized Developer ID/.test(`${gate.stderr}\n${gate.stdout}`) ? "The download isn't notarized by Apple (spctl -a -t exec)" : undefined;
+  try {
+    check('verify', { stage: 'bundle', id: bundle?.id });
+    check('verify', { stage: 'signature', ...(await run('codesign', ['--verify', '--deep', '--strict', app], { timeoutMs: 120_000 })) });
+    check('verify', { stage: 'team', ...(await run('codesign', ['-dv', app], { timeoutMs: 30_000 })) });
+    check('verify', { stage: 'notary', ...(await run('spctl', ['-a', '-t', 'exec', '-vv', app], { timeoutMs: 60_000 })) });
+  } catch (err) {
+    return (err as Error).message;
+  }
 }
 async function writable(dir: string): Promise<boolean> {
   try {
@@ -134,13 +129,12 @@ export async function installProxy(opts: InstallOptions): Promise<{ path: string
     const zip = path.join(work, ZIP);
     const res = await download(fetchImpl, release.zip, 10 * 60_000);
     const total = Number(res.headers.get('content-length')) || 0;
-    const hash = createHash('sha256');
     let got = 0;
     let shown = -1;
     const body = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream<Uint8Array>);
     const tally = async function* (src: AsyncIterable<Buffer>) {
       for await (const chunk of src) {
-        void (hash.update(chunk), (got += chunk.length));
+        got += chunk.length;
         const step = total ? Math.floor(Math.min(1, got / total) * 50) : -1;
         if (step !== shown && total) void ((shown = step), opts.progress?.(step / 50));
         yield chunk;
@@ -151,7 +145,7 @@ export async function installProxy(opts: InstallOptions): Promise<{ path: string
     } catch (err) {
       throw new InstallError(`The DroidProxy download broke off (${(err as Error)?.message ?? err})`);
     }
-    if (hash.digest('hex') !== want) throw new InstallError(`The DroidProxy download doesn't match its published SHA-256: the office deleted it`);
+    if (!(await execute<boolean>('usage', {}, 'install.digest', { path: zip, expected: want }))) throw new InstallError(`The DroidProxy download doesn't match its published SHA-256: the office deleted it`);
     const unpacked = path.join(work, 'app');
     const ditto = await run('ditto', ['-x', '-k', zip, unpacked], { timeoutMs: 120_000 });
     if (ditto.code !== 0) throw new InstallError(`The DroidProxy download wouldn't unpack (ditto: ${ditto.stderr.trim().slice(0, 200) || ditto.code})`);

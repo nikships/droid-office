@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import type { Browser } from 'playwright-core';
 import type { WhiteboardRendererStatus } from '../shared/protocol.js';
 import { sameKey, type CardRenders, type PinnedCard, type RenderImage, type RenderKey, type RenderOutcome, type WhiteboardRenderer } from './whiteboard.js';
@@ -23,20 +24,21 @@ import {
   type WhiteboardRenderers,
 } from './whiteboard-render/types.js';
 export { CANVAS_MARGIN, THUMB_WIDTH, canvasPlan, capRenderMediaRange, type Capture, type CaptureOptions, type FloorHooks, type RenderEngineOptions, type WhiteboardRenderers };
+const projection = new Engine('whiteboard');
 const DEBOUNCE_MS = 400;
-const CONCURRENCY = 2;
-const MAX_QUEUE = 512;
 const RENDER_TIMEOUT_MS = 45_000;
 const SETTLE_MS = 10_000;
 type Job = { floor: FloorRenderer; slot: Slot };
 export class RenderEngine implements WhiteboardRenderers {
   private readonly floors = new Set<FloorRenderer>();
-  private readonly queue: Job[] = [];
-  private active = 0;
+  private readonly scheduler: Engine;
+  private readonly jobs = new Map<number, Job>();
+  private nextToken = 0;
   private closed = false;
   private readonly now: () => number;
   private readonly lifecycle: BrowserLifecycle;
   constructor(private readonly opts: RenderEngineOptions = {}) {
+    this.scheduler = new Engine('renderer', { concurrency: opts.concurrency, maxQueue: opts.maxQueue });
     void ((this.now = opts.now ?? Date.now), (this.lifecycle = new BrowserLifecycle(opts, this.now, () => this.retryWaiting())));
   }
   floor(floorId: string, hooks: FloorHooks = {}): FloorRenderer {
@@ -49,19 +51,23 @@ export class RenderEngine implements WhiteboardRenderers {
   async close(): Promise<void> {
     void ((this.closed = true), this.lifecycle.clearIdleClose());
     for (const f of [...this.floors]) f.stop();
-    void ((this.queue.length = 0), await this.lifecycle.close());
+    this.scheduler.call('close');
+    this.jobs.clear();
+    await this.lifecycle.close();
   }
   private scheduleIdleClose() {
-    this.lifecycle.scheduleIdleClose(() => this.active === 0 && this.queue.length === 0);
+    this.lifecycle.scheduleIdleClose(() => this.scheduler.call<boolean>('idle'));
   }
   dropFloor(f: FloorRenderer) {
     this.floors.delete(f);
-    for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].floor === f) this.queue.splice(i, 1);
   }
-  dequeue(f: FloorRenderer, slot: Slot) {
-    const i = this.queue.findIndex((j) => j.floor === f && j.slot === slot);
-    if (i >= 0) this.queue.splice(i, 1);
-    slot.queued = false;
+  register(floor: FloorRenderer, slot: Slot) {
+    slot.token = ++this.nextToken;
+    this.jobs.set(slot.token, { floor, slot });
+  }
+  dequeue(slot: Slot) {
+    this.scheduler.call('dequeue', slot.token);
+    this.jobs.delete(slot.token);
   }
   changed(f: FloorRenderer, slot: Slot, key: RenderKey, pin: () => PinnedCard | undefined) {
     void ((slot.wanted = key), (slot.pin = pin), clearTimeout(slot.timer), (slot.timer = undefined));
@@ -70,7 +76,7 @@ export class RenderEngine implements WhiteboardRenderers {
   }
   async renderRead(f: FloorRenderer, slot: Slot, pin: PinnedCard, timeoutMs: number): Promise<RenderOutcome> {
     if (slot.image && sameKey(slot.image.key, pin.key)) return { ok: true, image: slot.image };
-    void (this.lifecycle.clearIdleClose(), this.active++);
+    void (this.lifecycle.clearIdleClose(), this.scheduler.call('beginRead'));
     const start = this.now();
     try {
       try {
@@ -81,36 +87,32 @@ export class RenderEngine implements WhiteboardRenderers {
       }
       return await this.run(f, slot, pin, Math.max(1000, timeoutMs - (this.now() - start)));
     } finally {
-      void (this.active--, this.scheduleIdleClose());
+      void (this.scheduler.call('endRead'), this.pump(), this.scheduleIdleClose());
     }
   }
   private enqueue(f: FloorRenderer, slot: Slot) {
     if (this.closed || f.stopped || f.slot(slot.id, false) !== slot) return;
     this.lifecycle.clearIdleClose();
-    if (slot.running) {
-      slot.dirty = true;
-      return;
-    }
-    if (slot.queued) return;
-    void ((slot.queued = true), this.queue.push({ floor: f, slot }));
-    const max = this.opts.maxQueue ?? MAX_QUEUE;
-    while (this.queue.length > max) {
-      const old = this.queue.shift()!;
-      old.slot.queued = false;
-      old.slot.error = { message: `The renderer had more than ${max} cards waiting, so this one was skipped; it renders again on its next change.`, at: this.now(), rev: old.slot.image?.rev ?? 0 };
-      old.floor.hooks.onRendered?.(old.slot.id);
+    const skipped = this.scheduler.call<{ skipped: number; message: string } | null>('enqueue', slot.token);
+    if (skipped) {
+      const old = this.jobs.get(skipped.skipped);
+      if (old) {
+        old.slot.error = { message: skipped.message, at: this.now(), rev: old.slot.image?.rev ?? 0 };
+        old.floor.hooks.onRendered?.(old.slot.id);
+      }
     }
     this.pump();
   }
   private pump() {
-    const max = this.opts.concurrency ?? CONCURRENCY;
-    while (!this.closed && this.active < max && this.queue.length) {
-      const job = this.queue.shift()!;
-      void ((job.slot.queued = false), void this.background(job));
+    while (!this.closed) {
+      const token = this.scheduler.call<number | null>('next');
+      if (token === null) return;
+      const job = this.jobs.get(token);
+      if (job) void this.background(job);
+      else this.scheduler.call('finish', token);
     }
   }
   private async background({ floor: f, slot }: Job) {
-    void (this.active++, (slot.running = true));
     let pin: PinnedCard | undefined;
     try {
       let unavailable: string | undefined;
@@ -128,8 +130,8 @@ export class RenderEngine implements WhiteboardRenderers {
     } catch (err) {
       if (pin) this.settle(f, slot, pin, { ok: false, error: errorText(err) });
     } finally {
-      void (pin?.release(), this.active--, (slot.running = false));
-      if (slot.dirty) void ((slot.dirty = false), this.enqueue(f, slot));
+      pin?.release();
+      if (this.scheduler.call<boolean>('finish', slot.token)) this.enqueue(f, slot);
       void (this.pump(), this.scheduleIdleClose());
     }
   }
@@ -153,26 +155,11 @@ export class RenderEngine implements WhiteboardRenderers {
       return ac.abort(), this.settle(f, slot, pin, { ok: false, error: `The card couldn't be rendered: ${errorText(err)}` });
     }
     if (cap === TIMEOUT) return ac.abort(), this.settle(f, slot, pin, { ok: false, error: `The card didn't finish rendering within ${seconds(timeoutMs)} (its page kept loading or running scripts). The last good image is kept.` });
-    const image: RenderImage = {
-      key: pin.key,
-      rev: pin.rev,
-      at: this.now(),
-      width: cap.width,
-      height: cap.height,
-      tiles: cap.tiles,
-      tileHeight: cap.tileHeight,
-      ...(cap.capped ? { capped: cap.capped } : {}),
-      ...(cap.thumb ? { thumb: cap.thumb } : {}),
-      ...(cap.origin && (cap.origin.x || cap.origin.y) ? { origin: cap.origin } : {}),
-      ...(cap.scale !== undefined && cap.scale !== 1 ? { scale: cap.scale } : {}),
-      marks: cap.marks,
-    };
+    const { tiles, thumb, ...captureInfo } = cap;
+    const live = [...pin.card.threads, ...pin.card.stickies, ...pin.card.pictures].map(({ id, detached }) => ({ id, detached }));
+    const { meta, differ } = projection.call<{ meta: Omit<RenderImage, 'tiles' | 'thumb'>; differ: Capture['verdicts'] }>('render.image', { key: pin.key, rev: pin.rev, at: this.now(), capture: captureInfo, live });
+    const image: RenderImage = { ...meta, tiles, ...(thumb ? { thumb } : {}) };
     const out = this.settle(f, slot, pin, { ok: true, image });
-    const live = (id: string) => [...pin.card.threads, ...pin.card.stickies, ...pin.card.pictures].find((m) => m.id === id);
-    const differ = cap.verdicts.filter((v) => {
-      const m = live(v.id);
-      return !!m && !!m.detached !== v.detached;
-    });
     if (differ.length && !f.stopped)
       try {
         f.hooks.resolveMarks?.(pin.card.id, pin.key, differ);
@@ -183,14 +170,13 @@ export class RenderEngine implements WhiteboardRenderers {
   }
   private settle(f: FloorRenderer, slot: Slot, pin: PinnedCard, out: RenderOutcome): RenderOutcome {
     if (this.closed || f.stopped || f.slot(slot.id, false) !== slot) return out;
+    const decision = this.scheduler.call<{ accept: boolean; clearError: boolean }>('settle', { success: out.ok, rev: pin.rev, image: slot.image?.rev, error: slot.error?.rev });
+    if (!decision.accept) return out;
     if (out.ok) {
-      if (slot.image && slot.image.rev >= out.image.rev) return out;
       slot.image = out.image;
-      if (slot.error && slot.error.rev <= out.image.rev) slot.error = undefined;
+      if (decision.clearError) slot.error = undefined;
       f.persist(out.image);
     } else {
-      if (slot.image && slot.image.rev >= pin.rev) return out;
-      if (slot.error && slot.error.rev > pin.rev) return out;
       slot.error = { message: out.error, at: this.now(), rev: pin.rev };
     }
     try {
@@ -243,7 +229,7 @@ export class FloorRenderer implements WhiteboardRenderer {
   }
   private dropSlot(cardId: string, deleteDisk: boolean): void {
     const s = this.cards.get(cardId);
-    if (s) void (clearTimeout(s.timer), this.engine.dequeue(this, s), this.cards.delete(cardId));
+    if (s) void (clearTimeout(s.timer), this.engine.dequeue(s), this.cards.delete(cardId));
     if (deleteDisk && this.hooks.cacheDir) deleteCachedRender(this.hooks.cacheDir, cardId);
   }
   stop(): void {
@@ -255,7 +241,7 @@ export class FloorRenderer implements WhiteboardRenderer {
     let s = this.cards.get(cardId);
     if (!s && make) {
       const cached = this.hooks.cacheDir ? readCachedRender(this.hooks.cacheDir, cardId) : undefined;
-      void ((s = { id: cardId, ...(cached ? { image: cached } : {}), queued: false, running: false, dirty: false }), this.cards.set(cardId, s));
+      void ((s = { id: cardId, ...(cached ? { image: cached } : {}), token: 0 }), this.cards.set(cardId, s), this.engine.register(this, s));
     }
     return s;
   }

@@ -14,7 +14,8 @@ pw.txt
 .env.*
 !.env.example
 
-# Built native addons (npm run build:native).
+# Rust host and helper apps (npm run build:desktop).
+src/desktop/target/
 native/*/build
 __pycache__/
 *.pyc

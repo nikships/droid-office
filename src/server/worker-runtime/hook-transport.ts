@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { Engine } from '../rust-engine.js';
 import path from 'node:path';
 import type { Worker } from './state.js';
 export const HOOK_VERSION = 2;
@@ -7,11 +7,9 @@ export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'P
 export const SPOOL_MAX_BYTES = 512 * 1024;
 const SPOOL_DIR = 'hook-spool';
 export const SPOOL_RECHECK_MS = 5000;
+const hooks = new Engine('terminal');
 export function safeEq(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let r = 0;
-  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return r === 0;
+  return hooks.call<boolean>('spool.equal', { a, b });
 }
 type SpoolContext = { get(id: string): Worker | undefined; workers(): Iterable<Worker>; accept(worker: Worker, event: string, payload: unknown, from: { at: number }): string | undefined };
 export class WorkerHookSpool {
@@ -23,32 +21,8 @@ export class WorkerHookSpool {
     return path.join(this.dataDir, SPOOL_DIR, `${id}.jsonl`);
   }
   replay(w: Worker) {
-    const file = this.file(w.info.id);
-    const taken = `${file}.replay`;
-    try {
-      renameSync(file, taken);
-    } catch {
-      return;
-    }
-    let text = '';
-    try {
-      text = readFileSync(taken, 'utf8');
-    } catch {
-      // gone again: nothing to replay
-    } finally {
-      rmSync(taken, { force: true });
-    }
-    const since = w.hookAt;
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      let row: { event?: unknown; at?: unknown; token?: unknown; payload?: unknown };
-      try {
-        row = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (typeof row.event !== 'string' || typeof row.at !== 'number' || row.at < since) continue;
-      if (typeof row.token !== 'string' || !safeEq(row.token, w.hookToken)) continue;
+    const rows = hooks.call<{ event: string; at: number; payload?: unknown }[]>('spool.read', { dir: path.join(this.dataDir, SPOOL_DIR), id: w.info.id, token: w.hookToken, since: w.hookAt });
+    for (const row of rows) {
       if (this.context.get(w.info.id) !== w || !w.pty) return;
       this.context.accept(w, row.event, row.payload, { at: row.at });
     }
@@ -58,16 +32,7 @@ export class WorkerHookSpool {
   }
   prune() {
     const dir = path.join(this.dataDir, SPOOL_DIR);
-    let names: string[] = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return;
-    }
-    for (const name of names) {
-      const id = name.slice(0, name.indexOf('.'));
-      if (!this.context.get(id) || name !== `${id}.jsonl`) rmSync(path.join(dir, name), { force: true });
-    }
+    hooks.call('spool.prune', { dir, ids: Array.from(this.context.workers(), (w) => w.info.id) });
   }
 }
 export function hookScript(): string {

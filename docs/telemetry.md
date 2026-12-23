@@ -89,7 +89,7 @@ Review repeated failures, hidden tools and validation errors. Separate cancelled
 
 ## Event reference (v1)
 
-Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construction, process `boot`, `src` (`server`, `ws`, `mcp`, `ui`, `desktop`), `surface` (`office`, `dashboard`, `mac-companion`, `android`, `agent`, `guest`), `type` and `d`. Optional top-level fields are connection `cid`, action `aid`, request `rid`, `worker`, `floor` and Factory `sessionId`. The server stamps time, identity and boot on receipt. Browser batches flush before correlated sends or after 16 events or 200 ms. Disconnection can discard an unsent batch. Native mobile sessions use the phone surface `android`, including the shared iOS client. Only web and Electron owner pages collect UI events. Guests contribute server-side sessions and actions only.
+Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construction, process `boot`, `src` (`server`, `ws`, `mcp`, `ui`, `desktop`), `surface` (`office`, `dashboard`, `mac-companion`, `android`, `agent`, `guest`), `type` and `d`. Optional top-level fields are connection `cid`, action `aid`, request `rid`, `worker`, `floor` and Factory `sessionId`. The server stamps time, identity and boot on receipt. Browser batches flush before correlated sends or after 16 events or 200 ms. Disconnection can discard an unsent batch. Native mobile sessions use the phone surface `android`, including the shared iOS client. Only web and Mac owner pages collect UI events. Guests contribute server-side sessions and actions only.
 
 | Type | Fields in `d` (when applicable) |
 | --- | --- |

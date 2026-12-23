@@ -36,7 +36,7 @@ import { read, remember } from './dashboard/storage';
 import { createWorkspace, ordered } from './dashboard/workspace';
 import { createVoiceCall } from './voice/call';
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
-const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /Electron\//.test(navigator.userAgent);
+const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /DroidOffice\//.test(navigator.userAgent);
 const connection = createDashboardConnection(paint, () => workspace.scopeChanged(), followLink, currentPane);
 const { net, live, status, navigation, guestToken } = connection;
 let showingWorkers = false;
@@ -304,7 +304,17 @@ const paints = new VisiblePaint(
   (callback) => requestAnimationFrame(callback),
   (frame) => cancelAnimationFrame(frame),
 );
+function updateLink(up: boolean) {
+  const down = status.authorized && !net.up;
+  const state = up ? 'up' : down ? 'down' : 'wait';
+  if (linkDot.dataset.state === state) return;
+  const label = up ? 'Connected' : down ? 'Disconnected' : 'Connecting';
+  void ((linkDot.dataset.state = state), linkDot.setAttribute('aria-label', label), (linkDot.title = label));
+}
 function paint() {
+  // A covered WebKit window still authenticates and receives a welcome.
+  // Keep connection state accurate while the rest of the UI defers painting.
+  if (document.hidden) updateLink(live());
   paints.now();
 }
 function paintNow() {
@@ -319,8 +329,7 @@ function paintNow() {
   void (floorNav.controls(up, showingWorkers), sidebar.updateControls(up), layoutMenu.hideChoices(!!abilities.worker), paintGuestBadge(), (board.disabled = !up || !here));
   void ((subscriptions.disabled = settingsBtn.disabled = !up), (layoutMenu.el.hidden = !authorized || showingWorkers));
   if (!abilities.building) showingWorkers = false;
-  const link = up ? 'Connected' : authorized && !net.up ? 'Disconnected' : 'Connecting';
-  void ((linkDot.dataset.state = up ? 'up' : authorized && !net.up ? 'down' : 'wait'), linkDot.setAttribute('aria-label', link), (linkDot.title = link), content.classList.toggle('dash-stale', !up));
+  void (updateLink(up), content.classList.toggle('dash-stale', !up));
   void ((side.inert = !sidebar.sideOpen || !abilities.roster), content.classList.toggle('side-closed', side.inert));
   const nobody = floorClosed() || (workerAbsent() && !workspace.pinnedLast);
   void ((content.hidden = !authorized || showingWorkers || nobody), chat.available(!content.hidden && !workerAbsent()), (buildingView.el.hidden = !authorized || !showingWorkers));

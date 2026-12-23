@@ -17,7 +17,7 @@ import {
   type GuestScopeGrant,
   type GuestSendContext,
   type GuestWorld,
-} from '../src/shared/guest-policy.js';
+} from '../src/server/guest-policy.js';
 import { guestAuditDetail, guestName } from '../src/server/server-runtime/guest-gate.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import { readMenu } from '../src/shared/asks.js';

@@ -431,11 +431,17 @@ test('detects a growing rewrite rather than appending new data onto stale entrie
 });
 test('unchanged polls do not parse again, and concurrent polls deduplicate the refresh', async (t) => {
   const { reader, source, file } = await rig(t, [text('a', 'First')]);
-  const original = Reflect.get(reader, 'record').bind(reader);
-  let records = 0;
-  void (Reflect.set(reader, 'record', (...args: unknown[]) => (records++, original(...args))), await Promise.all(Array.from({ length: 10 }, () => reader.read(source))));
-  void (assert.equal(records, 2, 'one session header and one message, not ten complete reparses'), await Promise.all(Array.from({ length: 10 }, () => reader.read(source))), assert.equal(records, 2));
-  void (await appendFile(file, lines(text('b', 'Second'))), await Promise.all(Array.from({ length: 10 }, () => reader.read(source))), assert.equal(records, 3, 'an append parses only its new complete record'));
+  // Count native parses, including the session header. Re-reading a snapshot
+  // must not cross the JSONL decoder a second time.
+  const parsed = () => [...Reflect.get(reader, 'sessions').values()][0].parsed;
+  const poll = () => Promise.all(Array.from({ length: 10 }, () => reader.read(source)));
+  await poll();
+  assert.equal(parsed(), 2, 'one session header and one message, not ten complete reparses');
+  await poll();
+  assert.equal(parsed(), 2);
+  await appendFile(file, lines(text('b', 'Second')));
+  await poll();
+  assert.equal(parsed(), 3, 'an append parses only its new complete record');
 });
 test('keeps sessions/cwds isolated, validates identity and bounds the LRU', async (t) => {
   const { reader, source, file, root } = await rig(t, [text('a', 'Session one')], { sessions: 2, entries: 100, bytes: 100_000 });
@@ -507,7 +513,7 @@ test('bounds field/response/cache sizes and skips oversized complete records wit
   void (assert.equal(next.entries.at(-1)?.text, 'After oversized'), assert.ok(next.entries.some((entry) => entry.kind === 'notice' && entry.text?.includes('too large'))));
   await appendFile(file, 'x'.repeat(4 * 1024 * 1024 + 10));
   const incomplete = await reader.read(source);
-  void (assert.equal(incomplete.entries.at(-1)?.text, 'After oversized'), assert.ok(cache.pending.length <= 4 * 1024 * 1024), await appendFile(file, `\n${lines(text('resumed', 'After partial oversized'))}`));
+  void (assert.equal(incomplete.entries.at(-1)?.text, 'After oversized'), assert.ok(cache.pendingBytes <= 4 * 1024 * 1024), await appendFile(file, `\n${lines(text('resumed', 'After partial oversized'))}`));
   assert.equal((await reader.read(source)).entries.at(-1)?.text, 'After partial oversized');
 });
 test('response budget trims older entries without breaking the next cursor', async (t) => {

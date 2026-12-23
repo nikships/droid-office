@@ -1,23 +1,21 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { Engine } from './rust-engine.js';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { bindGateway, gatewayPort, stopGateway } from './gateway-ingress.js';
 import path from 'node:path';
-import { isLoopback } from './lan.js';
+import { isGateway, isLoopback } from './lan.js';
 import { handleOfficeImages, parseImageRoute } from './office-images.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpDeps } from './office-mcp/index.js';
 import type { RemoteOffice } from './remote-office.js';
 import type { GrokBotInput } from './remote-workers.js';
 import type { GrokWebhookResult } from './grok-webhook.js';
-import { planServe, TailscaleCli, withServeLock } from './tailscale.js';
-import type { RemoteMcpBot, RemoteMcpConnection, RemoteMcpState, RemoteMcpStatus } from '../shared/remote-mcp.js';
+import { TailscaleCli, withServeLock } from './tailscale.js';
+import type { RemoteMcpBot, RemoteMcpConnection, RemoteMcpState } from '../shared/remote-mcp.js';
 export const REMOTE_MCP_FILE = 'remote-mcp.json';
-const BACKEND_PORT = 4611;
-const RETRY_MS = 30_000;
 export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; remoteTransport: NonNullable<OfficeMcpDeps['remoteTransport']> }) {
   const images = deps.images ?? deps.remote.images;
   const mcp = createOfficeMcp({ ...deps, images });
   const server = createServer(async (req, res) => {
-    if (!isLoopback(req.socket.remoteAddress)) {
+    if (!isGateway(req) && !isLoopback(req.socket.remoteAddress)) {
       res.writeHead(404).end();
       return;
     }
@@ -58,51 +56,35 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
   });
   return (server.requestTimeout = 60_000), (server.headersTimeout = 10_000), server;
 }
-type Saved = { on: boolean; backendPort?: number; httpsPort?: number };
-const port = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 65536 ? (v as number) : undefined);
-function readSaved(file: string): Saved {
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort) };
-  } catch {
-    return { on: true };
-  }
-}
-const remoteMcpUrl = (hostname: string, httpsPort: number): string => `https://${hostname}${httpsPort === 443 ? '' : `:${httpsPort}`}${OFFICE_MCP_PATH}`;
+type Plan = { error: string } | { port: number; existing: boolean; target: string; funnel: boolean };
+type Transport = { hostname?: string; httpsPort?: number; owner?: string | null };
 export type RemoteMcpOptions = { dataDir: string; office: RemoteOffice; mcp: Omit<OfficeMcpDeps, 'remote' | 'remoteTransport'>; cli?: TailscaleCli; backendPort?: number; retryMs?: number; log?(line: string): void };
 export class RemoteMcp {
-  private saved: Saved;
+  private readonly engine: Engine;
   private server?: Server;
-  private status: RemoteMcpStatus = 'off';
-  private reason?: string;
-  private fixUrl?: string;
-  private hostname?: string;
-  private owner?: string;
-  private httpsPort?: number;
   private work: Promise<unknown> = Promise.resolve();
   private retry?: NodeJS.Timeout;
-  private triedAt = 0;
-  private closed = false;
   private readonly cli: TailscaleCli;
-  private readonly file: string;
   constructor(private readonly opts: RemoteMcpOptions) {
-    void ((this.file = path.join(opts.dataDir, REMOTE_MCP_FILE)), (this.cli = opts.cli ?? new TailscaleCli()), (this.saved = readSaved(this.file)), this.opts.office.setImageOrigin(() => this.origin()));
+    this.cli = opts.cli ?? new TailscaleCli();
+    this.engine = new Engine('mcp', { kind: 'remote', file: path.join(opts.dataDir, REMOTE_MCP_FILE), backendPort: opts.backendPort, retryMs: opts.retryMs });
+    this.opts.office.setImageOrigin(() => this.origin());
   }
   origin(): string | undefined {
-    return this.status !== 'serving' || !this.hostname || !this.httpsPort ? undefined : `https://${this.hostname}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}`;
+    return this.engine.call<string | null>('origin') ?? undefined;
   }
   start(): Promise<RemoteMcpState> {
-    return this.saved.on ? this.queue(() => this.enable()) : Promise.resolve(this.state());
+    return this.engine.call<boolean>('enabled') ? this.queue(() => this.enable()) : Promise.resolve(this.state());
   }
   set(on: boolean): Promise<RemoteMcpState> {
-    return this.save({ ...this.saved, on }), this.queue(() => (on ? this.enable() : this.disable()));
+    this.engine.call('toggle', on);
+    return this.queue(() => (on ? this.enable() : this.disable()));
   }
   refresh(): Promise<RemoteMcpState> {
-    if (this.fixUrl) {
-      if (Date.now() - this.triedAt >= (this.opts.retryMs ?? RETRY_MS)) void this.start();
-      return Promise.resolve(this.state());
-    }
-    return this.start();
+    const next = this.engine.call<'start' | 'background' | 'skip'>('refresh', Date.now());
+    if (next === 'start') return this.start();
+    if (next === 'background') void this.start();
+    return Promise.resolve(this.state());
   }
   add(name: string, grokBot?: GrokBotInput): RemoteMcpState {
     return this.opts.office.add(name, grokBot), this.state();
@@ -126,15 +108,19 @@ export class RemoteMcp {
   revokeKey(id: string, key: string): RemoteMcpState {
     return this.opts.office.store.revokeKey(id, key), this.state();
   }
+  private transport(): Transport {
+    return this.engine.call('transport');
+  }
   dnsName(): string | undefined {
-    return this.hostname;
+    return this.transport().hostname;
   }
   state(): RemoteMcpState {
-    const url = this.status === 'serving' && this.hostname && this.httpsPort ? remoteMcpUrl(this.hostname, this.httpsPort) : undefined;
+    const state = this.engine.call<Omit<RemoteMcpState, 'bots'>>('state');
+    const { url } = state;
     const bots = this.opts.office.store.list().map((r): RemoteMcpBot => {
       const worker = this.opts.office.store.identity(r.id);
       const connection = (key?: string): RemoteMcpConnection | undefined => {
-        const token = this.opts.office.store.token(r.id, key);
+        const token = url && this.opts.office.store.token(r.id, key);
         return url && token ? { url, headers: { Authorization: `Bearer ${token}`, [OFFICE_MCP_WORKER_HEADER]: r.id } } : undefined;
       };
       const main = connection();
@@ -153,10 +139,12 @@ export class RemoteMcp {
         }),
       };
     });
-    return { on: this.saved.on, status: this.status, ...(url ? { url } : {}), ...(this.reason ? { reason: this.reason } : {}), ...(this.fixUrl ? { fixUrl: this.fixUrl } : {}), bots };
+    return { ...state, bots };
   }
   stop() {
-    void ((this.closed = true), clearTimeout(this.retry), this.closeListener());
+    this.engine.call('stop');
+    clearTimeout(this.retry);
+    this.closeListener();
   }
   private queue(task: () => Promise<void>): Promise<RemoteMcpState> {
     const run = this.work.then(() => withServeLock(task));
@@ -170,71 +158,54 @@ export class RemoteMcp {
   }
   private async enable() {
     clearTimeout(this.retry);
-    if (this.closed || !this.saved.on) return;
-    this.triedAt = Date.now();
-    if (this.status !== 'serving') this.status = 'starting';
-    const backend = await this.listen();
+    const ports = this.engine.call<number[] | null>('begin', Date.now());
+    if (!ports) return;
+    const backend = await this.listen(ports);
+    if (!this.engine.call<boolean>('enabled')) return this.closeListener();
     const self = await this.cli.self();
-    if (!self?.dnsName) return this.unavailable('Tailscale isn’t running on this computer, or MagicDNS is off. This turns on by itself once it is.');
-    const routes = await this.cli.routes(self.dnsName);
-    if (!routes) return this.unavailable('Tailscale didn’t say what it serves. Update Tailscale, then turn this off and on.');
-    const target = `http://127.0.0.1:${backend}`;
-    const previous = this.saved.backendPort !== undefined && this.saved.backendPort !== backend ? `http://127.0.0.1:${this.saved.backendPort}` : undefined;
-    const plan = planServe(routes, target, this.saved.httpsPort, previous);
-    if (!plan) return this.unavailable('Something else already serves every HTTPS port the office tries on your tailnet.');
+    const hostname = self?.dnsName;
+    const routes = hostname ? await this.cli.routes(hostname) : undefined;
+    const plan = this.engine.call<Plan | null>('plan', { backend, hostname, routes });
+    if (!plan) return;
+    if ('error' in plan) return this.unavailable(plan.error);
     if (!plan.existing) {
-      const done = await this.cli.serve(plan.port, target);
+      const done = await this.cli.serve(plan.port, plan.target);
       if (!done.ok) return this.unavailable(done.message, done.fixUrl);
-      this.log(`  🔌  External workers’ MCP is on your tailnet: ${remoteMcpUrl(self.dnsName, plan.port)}`);
     }
-    if (this.closed) return;
-    void ((this.hostname = self.dnsName), (this.owner = self.login), (this.httpsPort = plan.port), (this.status = 'serving'));
-    void ((this.reason = routes.find((r) => r.port === plan.port)?.funnel ? 'Funnel is on for this port. The office refuses every request that comes through it.' : undefined), (this.fixUrl = undefined));
-    this.save({ ...this.saved, backendPort: backend, httpsPort: plan.port });
+    const url = this.engine.call<string | null>('ready', { hostname, owner: self?.login, backend, port: plan.port, funnel: plan.funnel });
+    if (url && !plan.existing) this.log(`  🔌  External workers’ MCP is on your tailnet: ${url}`);
   }
   private async disable() {
     clearTimeout(this.retry);
-    const backend = this.server?.listening ? (this.server.address() as AddressInfo).port : undefined;
-    const ports = new Set([this.httpsPort, this.saved.httpsPort].filter((p) => p !== undefined));
-    void ((this.status = 'off'), (this.reason = this.fixUrl = this.hostname = this.owner = this.httpsPort = undefined), this.closeListener());
+    const backend = this.server?.listening ? gatewayPort(this.server) : undefined;
+    const livePort = this.engine.call<number | null>('disable');
+    this.closeListener();
     const self = await this.cli.self();
     if (!self?.dnsName) return;
-    const targets = new Set([backend, this.saved.backendPort].filter((p) => p !== undefined).map((p) => `http://127.0.0.1:${p}`));
-    for (const r of (await this.cli.routes(self.dnsName)) ?? []) if (ports.has(r.port) && r.proxy && targets.has(r.proxy)) await this.cli.unserve(r.port);
+    const routes = await this.cli.routes(self.dnsName);
+    const ports = this.engine.call<number[]>('remove', { backend, livePort, routes });
+    for (const port of ports) await this.cli.unserve(port);
   }
   private unavailable(reason: string, fixUrl?: string) {
-    void ((this.status = 'unavailable'), (this.reason = reason), (this.fixUrl = fixUrl), (this.hostname = this.owner = this.httpsPort = undefined), clearTimeout(this.retry));
-    const wait = (this.opts.retryMs ?? RETRY_MS) * (fixUrl ? 10 : 1);
-    if (!this.closed && this.saved.on) this.retry = setTimeout(() => void this.start(), wait).unref();
+    clearTimeout(this.retry);
+    const wait = this.engine.call<number | null>('unavailable', { reason, fixUrl });
+    if (wait !== null) this.retry = setTimeout(() => void this.start(), wait).unref();
   }
-  private async listen(): Promise<number> {
-    if (this.server?.listening) return (this.server.address() as AddressInfo).port;
+  private async listen(ports: number[]): Promise<number> {
+    if (this.server?.listening) return gatewayPort(this.server);
     const server = remoteMcpListener({
       ...this.opts.mcp,
       remote: this.opts.office,
       images: this.opts.mcp.images ?? this.opts.office.images,
-      remoteTransport: { hostname: () => this.hostname, httpsPort: () => this.httpsPort, owner: () => this.owner },
+      remoteTransport: { hostname: () => this.dnsName(), httpsPort: () => this.transport().httpsPort, owner: () => this.transport().owner ?? undefined },
     });
-    const first = this.saved.backendPort ?? this.opts.backendPort ?? BACKEND_PORT;
-    for (const p of first ? [first, 0] : [0])
-      try {
-        void (await new Promise<void>((resolve, reject) => void (server.once('error', reject), server.listen(p, '127.0.0.1', () => void (server.off('error', reject), resolve())))), (this.server = server));
-        return (server.address() as AddressInfo).port;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE' || p === 0) throw err;
-      }
-    throw new Error('No free port for the external workers’ MCP');
+    await bindGateway(server, 'mcp', ports);
+    this.server = server;
+    return gatewayPort(server);
   }
   private closeListener() {
+    if (this.server) stopGateway(this.server);
     void (this.server?.closeAllConnections(), this.server?.close(), (this.server = undefined));
-  }
-  private save(next: Saved) {
-    this.saved = next;
-    try {
-      writeFileSync(this.file, `${JSON.stringify(next)}\n`, { mode: 0o600 });
-    } catch {
-      // the office still runs; the setting just won't survive a restart
-    }
   }
   private log(line: string) {
     (this.opts.log ?? console.log)(line);

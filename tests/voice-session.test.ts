@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { VoiceCalls, type VoiceOffice } from '../src/server/voice-session.js';
+import { Engine } from '../src/server/rust-engine.js';
 import type { VoiceServerMessage } from '../src/shared/voice-wire.js';
 import type { NarrationMessage } from '../src/server/voice-transcript.js';
 
@@ -255,4 +256,21 @@ test('a temporary audio cache failure does not block the next sentence', async (
   assert.equal(played.sentenceIndex, 1);
   assert.equal(Buffer.from(played.data, 'base64').toString(), 'Cache recovered.');
   r.send({ t: 'end' });
+});
+
+test('a pending native frame never holds a borrow on the call during stop-speaking', async () => {
+  const call = new Engine('calls');
+  const media = call.voiceMedia();
+  call.call('command', { message: { t: 'start' } });
+  call.call('begin', { now: 0, enabled: true });
+  call.call('ready', { startedAt: 0 });
+  const [job] = call.call<{ token: number }[]>('enqueue', { id: 'race', text: 'Hello.' });
+  const [action] = call.call<{ token: number; key: { generationId: string } }[]>('rewritten', { token: job.token, lines: ['Hello.'] });
+  const pending = media.frame(JSON.stringify({ ...action.key, meta: { format: 'mp3', sampleRate: 44100 } }), Buffer.from('bytes')).catch(() => null);
+  const [reset] = call.call<{ op: string }[]>('command', { message: { t: 'stop-speaking', generationId: action.key.generationId } });
+  assert.equal(reset.op, 'reset');
+  // The disk write may finish before cancellation, but either outcome expires.
+  const raw = await pending;
+  assert.deepEqual(call.call('frame', { token: action.token, ...(raw ? { sent: JSON.parse(raw).sent } : { failed: true }) }), []);
+  call.call('stop');
 });

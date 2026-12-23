@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import path from 'node:path';
+import { Engine } from './rust-engine.js';
 import { normalizeDeepLinkBase, questionDeepLink, workerDeepLink } from '../shared/deep-links.js';
 import type { WorkerInfo } from '../shared/protocol.js';
 import { buildGrokWebhookPayload, buildTeamWebhookItem, sendGrokWebhook, webhookWorkerFromMember, type GrokWebhookItem, type GrokWebhookResult } from './grok-webhook.js';
@@ -21,14 +20,15 @@ export type RemoteFloor = {
   visits: Pick<Visits, 'handle' | 'onWorkerGone' | 'cannotVisit'>;
   whiteboard: WhiteboardStore;
 };
+const remote = new Engine('remote');
+const floorInfo = (f: { id: string; def: { name: string }; dir: string }) => ({ id: f.id, name: f.def.name, dir: f.dir });
+type RemoteSummary = { id: string; name: string; cwd: string; subagents: number; unreadTeam: number };
+type InboxMessage = { id: string; floor?: string; at: number; kind: string; text: string; acked?: boolean; images?: OfficeImageRef[] };
+type TeamCall = { floor: string; args: Record<string, unknown> & { worker?: string }; name?: string; failed?: never } | { failed: { id: string; error: string } };
+type Plan = { reply: TeamReply } | { mode: string; calls: TeamCall[]; floors?: string[]; parallel?: boolean; watch?: boolean };
 export function floorNamed<F extends { id: string; def: { name: string }; dir: string }>(floors: readonly F[], ref: string): F | string {
-  const want = ref.trim();
-  const exact = floors.find((f) => f.id === want) ?? floors.find((f) => path.isAbsolute(want) && path.resolve(f.dir) === path.resolve(want));
-  if (exact) return exact;
-  const named = floors.filter((f) => f.def.name.toLowerCase() === want.toLowerCase());
-  if (named.length === 1) return named[0];
-  if (named.length) return `Several open floors are called ${want}. Use the floor id: ${named.map((f) => f.id).join(', ')}.`;
-  return `No open floor ${want}. office_floors lists them: ${floors.map((f) => `${f.def.name} (${f.id})`).join(', ') || 'none open'}.`;
+  const result = remote.call<{ id: string } | { error: string }>('floor', { ref, floors: floors.map(floorInfo) });
+  return 'error' in result ? result.error : floors.find((f) => f.id === result.id)!;
 }
 export type RemoteOfficeOptions = {
   fetchImpl?: typeof fetch;
@@ -41,14 +41,14 @@ export type RemoteOfficeOptions = {
 };
 type PendingPush = { type: 'team'; id: string; floor: RemoteFloor; event: TeamEvent } | { type: 'inbox'; id: string; message: RemoteMessage } | { type: 'direct'; id: string; item: GrokWebhookItem };
 const WEBHOOK_DELAY_MS = 1500;
-const PUSHED_HISTORY_MAX = 1000;
+
 export class RemoteOffice {
   private readonly unsubs = new Map<RemoteFloor, () => void>();
-  private readonly pending = new Map<string, Map<string, PendingPush>>();
+  private readonly queue = new Engine('remote');
+  // The native queue owns ordering and lifetime. Keep the live floor handles here.
+  private readonly handles = new Map<number, PendingPush>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly inFlight = new Map<string, Promise<GrokWebhookResult | undefined>>();
-  private readonly pushedIds = new Set<string>();
-  private readonly webhookDeliveries = new Map<string, { leadId: string; ackIds: string[] }>();
   readonly images: OfficeImageStore;
   private stopped = false;
   constructor(
@@ -75,8 +75,8 @@ export class RemoteOffice {
       this.unsubs.set(
         floor,
         floor.team.subscribe((signal) => {
-          if (signal.type === 'event') this.onTeamEvent(floor, signal.event);
-          else if (signal.type === 'gate') this.onTeamGate(floor, signal.event, signal.traffic);
+          if (signal.type === 'event') this.teamPush(floor, signal.event);
+          else if (signal.type === 'gate') this.teamPush(floor, signal.event, signal.traffic);
         }),
       );
     }
@@ -86,7 +86,9 @@ export class RemoteOffice {
     for (const unsub of this.unsubs.values()) unsub();
     this.unsubs.clear();
     for (const timer of this.timers.values()) clearTimeout(timer);
-    void (this.timers.clear(), this.pending.clear());
+    this.timers.clear();
+    this.queue.call('stop');
+    this.handles.clear();
   }
   add(name: string, grokBot?: GrokBotInput) {
     const added = this.store.add(name, grokBot);
@@ -113,7 +115,7 @@ export class RemoteOffice {
     if (event) {
       const floor = this.floors().find((f) => f.id === floorId);
       const id = `team:${floorId}:${event.seq}`;
-      if (floor && !this.pushedIds.has(id)) this.queuePush(leadId, { type: 'team', id, floor, event });
+      if (floor) this.queuePush(leadId, { type: 'team', id, floor, event });
       if (event.gate) return undefined;
     }
     return this.flushLeadPush(leadId);
@@ -130,79 +132,39 @@ export class RemoteOffice {
     const floor = this.floors().find((f) => f.id === caller.floor.id);
     const member = floor?.team.roster(leadId).find((m) => m.id === caller.worker.id);
     const sha = input.pushedSha ?? (input.kind === 'test' ? undefined : await pushedSha(caller.floor.dir, caller.worker));
-    const prUrl = input.prUrl ?? caller.worker.pr?.url ?? /https:\/\/(?:github\.com|gitlab\.com)\/[^\s)<>]+\/(?:pull|merge_requests)\/\d+/.exec(input.text)?.[0];
-    const imageRefs = this.images.withUrls(input.images);
-    let ackId: string | undefined;
-    if (input.kind !== 'test') {
-      const formatted = [
-        `${caller.worker.name}: ${input.kind}`,
-        input.text,
-        ...(input.options?.length ? [`Options: ${input.options.map((o, i) => `${i + 1}. ${o}`).join(' | ')}`] : []),
-        ...(prUrl ? [`PR: ${prUrl}`] : []),
-        ...(sha ? [`Commit: ${sha}`] : []),
-        ...formatImageLines(imageRefs),
-      ].join('\n');
-      const enqueued = this.store.enqueueMessage(leadId, formatted.slice(0, 24_000), caller.floor.id, input.images);
-      if (enqueued.message) ackId = enqueued.message.id;
-    }
-    const id = ackId ?? `test-${randomBytes(8).toString('hex')}`;
-    const ackNote = ackId ? " Acknowledge only this item's ackId once handled." : '';
-    const linkBase = normalizeDeepLinkBase(this.opts.deepLinkBase?.());
-    const workerSnapshot = webhookWorkerFromMember(member, caller.worker);
-    if (workerSnapshot && linkBase) workerSnapshot.deepLink = workerDeepLink(caller.worker.id, caller.floor.id, linkBase);
-    let deepLink: string | undefined;
-    if (linkBase && input.kind !== 'test') deepLink = input.kind === 'question' ? questionDeepLink(caller.worker.id, caller.floor.id, undefined, linkBase) : workerDeepLink(caller.worker.id, caller.floor.id, linkBase);
-    const item: GrokWebhookItem = {
-      id,
-      ...(ackId ? { ackId } : {}),
+    const images = this.images.withUrls(input.images);
+    const { data, message } = this.queue.call<{ data: Partial<GrokWebhookItem>; message?: string }>('notify', {
       kind: input.kind,
+      name: caller.worker.name,
+      text: input.text,
+      options: input.options,
+      prUrl: input.prUrl ?? caller.worker.pr?.url,
+      pushedSha: sha,
+      images,
+      lines: formatImageLines(images),
+    });
+    const ackId = message ? this.store.enqueueMessage(leadId, message, caller.floor.id, input.images).message?.id : undefined;
+    const base = normalizeDeepLinkBase(this.opts.deepLinkBase?.());
+    const item = this.queue.call<GrokWebhookItem>('item', {
+      data,
+      ackId,
       at: new Date(now).toISOString(),
       floor: { id: caller.floor.id, name: caller.floor.name, cwd: caller.floor.dir },
-      worker: workerSnapshot,
-      ...(deepLink ? { deepLink } : {}),
-      text: input.text,
-      ...(input.options?.length ? { options: [...input.options] } : {}),
-      ...(prUrl ? { prUrl } : {}),
-      ...(sha ? { pushedSha: sha } : {}),
-      ...(imageRefs ? { images: imageRefs } : {}),
-      actionHint:
-        input.kind === 'test'
-          ? 'Connectivity verification ping from Droid Office; no action or acknowledgment required.'
-          : input.kind === 'question'
-            ? `Send an answer to this worker on this floor.${ackNote}`
-            : `Check this worker's status or send guidance on this floor if needed.${ackNote}`,
-    };
-    this.queuePush(leadId, { type: 'direct', id, item });
-    if (input.quiet && ackId) return { ok: true, ackId, ...(imageRefs ? { images: imageRefs } : {}), lead: lead.name, deferred: true };
-    const receipt = await this.flushLeadPush(leadId);
-    return {
-      ok: Boolean(receipt?.ok),
-      ...(receipt?.status !== undefined ? { status: receipt.status } : {}),
-      ...(receipt?.error ? { error: receipt.error } : {}),
-      ...(ackId ? { ackId } : {}),
-      ...(imageRefs ? { images: imageRefs } : {}),
-      lead: lead.name,
-    };
+      worker: webhookWorkerFromMember(member, caller.worker),
+      workerLink: base ? workerDeepLink(caller.worker.id, caller.floor.id, base) : undefined,
+      questionLink: base ? questionDeepLink(caller.worker.id, caller.floor.id, undefined, base) : undefined,
+    });
+    this.queuePush(leadId, { type: 'direct', id: item.id, item });
+    const result = input.quiet && ackId ? undefined : await this.flushLeadPush(leadId);
+    return this.queue.call('receipt', { quiet: input.quiet, ackId, images, lead: lead.name, result });
   }
   async testWebhook(id: string, note = 'Connectivity test from Droid Office Settings.'): Promise<GrokWebhookResult> {
     const bot = this.store.identity(id);
     const target = this.store.grokWebhook(id);
     if (!bot || !target) throw new Error('Configure a Grok Bot webhook on this bot first');
     const now = (this.opts.now ?? Date.now)();
-    const payload = buildGrokWebhookPayload(
-      { id: bot.id, name: bot.name },
-      [
-        {
-          id: `test-${randomBytes(8).toString('hex')}`,
-          kind: 'test',
-          at: new Date(now).toISOString(),
-          text: `${note}\nPlease reply to the owner confirming you received this test ping and report all non-secret details you received.`,
-          actionHint:
-            'Reply to the owner to acknowledge this connectivity test. Include all non-secret payload details: event, test flag, source, version, summary, lead id and name, sentAt, and every item field (including id, kind, at, text and actionHint). Include any request id or other non-secret request metadata you received; say when a request id is absent rather than inventing one. Never include Authorization headers, webhook keys, tokens or other secrets. This is a test, not a worker task; do not acknowledge it via office_inbox.',
-        },
-      ],
-      now,
-    );
+    const item = this.queue.call<GrokWebhookItem>('test', { note, at: new Date(now).toISOString() });
+    const payload = buildGrokWebhookPayload({ id: bot.id, name: bot.name }, [item], now);
     const result = await sendGrokWebhook(target, payload, { fetchImpl: this.opts.fetchImpl, timeoutMs: this.opts.webhookTimeoutMs });
     return this.store.recordDelivery(id, { at: now, ok: result.ok, ...(result.status !== undefined ? { status: result.status } : {}), event: 'test', ...(result.error ? { error: result.error } : {}) }), result;
   }
@@ -219,34 +181,19 @@ export class RemoteOffice {
       next
     );
   }
-  private onTeamGate(floor: RemoteFloor, event: TeamEvent, traffic: WakeTraffic) {
+  private teamPush(floor: RemoteFloor, event: TeamEvent, traffic?: WakeTraffic) {
     if (this.stopped || !this.store.isGrokBot(event.lead)) return;
-    if (event.kind === 'done') {
-      const member = floor.team.roster(event.lead).find((m) => m.id === event.worker);
-      if (member && (member.openQuestion !== undefined || member.awaitingJob)) return;
-    }
-    const id = `team:${floor.id}:${event.seq}`;
-    if (this.pushedIds.has(id)) return;
-    this.queuePush(event.lead, { type: 'team', id, floor, event });
-    if (traffic === 'wake_immediately') this.scheduleFlush(event.lead);
+    const member = event.kind === 'done' ? floor.team.roster(event.lead).find((m) => m.id === event.worker) : undefined;
+    const waiting = !!member && (member.openQuestion !== undefined || !!member.awaitingJob);
+    this.queuePush(event.lead, { type: 'team', id: `team:${floor.id}:${event.seq}`, floor, event }, { source: traffic ? 'gate' : 'event', traffic, waiting, gated: !!event.gate });
   }
-  private onTeamEvent(floor: RemoteFloor, event: TeamEvent) {
-    if (this.stopped || !this.store.isGrokBot(event.lead)) return;
-    if (event.gate) return;
-    if (event.kind === 'done') {
-      const member = floor.team.roster(event.lead).find((m) => m.id === event.worker);
-      if (member && (member.openQuestion !== undefined || member.awaitingJob)) return;
-    }
-    const id = `team:${floor.id}:${event.seq}`;
-    if (this.pushedIds.has(id)) return;
-    void (this.queuePush(event.lead, { type: 'team', id, floor, event }), this.scheduleFlush(event.lead));
-  }
-  private queuePush(leadId: string, entry: PendingPush) {
-    let map = this.pending.get(leadId);
-    if (!map) void ((map = new Map()), this.pending.set(leadId, map));
-    const existing = map.get(entry.id);
-    if (!existing) map.set(entry.id, entry);
+  private queuePush(lead: string, entry: PendingPush, gate?: { source: 'gate' | 'event'; traffic?: WakeTraffic; waiting: boolean; gated: boolean }) {
+    const result = this.queue.call<{ token: number; schedule: boolean } | null>('queue', { lead, id: entry.id, kind: entry.type, source: 'manual', ...gate });
+    if (!result) return;
+    const existing = this.handles.get(result.token);
+    if (!existing) this.handles.set(result.token, entry);
     else if (existing.type === 'team' && entry.type === 'team') existing.event = entry.event;
+    if (result.schedule) this.scheduleFlush(lead);
   }
   private scheduleFlush(leadId: string) {
     if (this.stopped || this.timers.has(leadId)) return;
@@ -257,38 +204,25 @@ export class RemoteOffice {
   private clearLeadQueue(leadId: string) {
     const timer = this.timers.get(leadId);
     if (timer) clearTimeout(timer);
-    void (this.timers.delete(leadId), this.pending.delete(leadId));
-    for (const [deliveryId, rec] of this.webhookDeliveries) if (rec.leadId === leadId) this.webhookDeliveries.delete(deliveryId);
+    this.timers.delete(leadId);
+    for (const token of this.queue.call<number[]>('clear', { lead: leadId })) this.handles.delete(token);
   }
-  deliveryAckIds(leadId: string, deliveryId: string): string[] | undefined {
-    const found = this.webhookDeliveries.get(deliveryId);
-    return found?.leadId === leadId ? [...found.ackIds] : undefined;
+  deliveryAckIds(lead: string, id: string): string[] | undefined {
+    return this.queue.call<string[] | null>('lookup', { lead, id }) ?? undefined;
   }
   private async deliverPending(leadId: string): Promise<GrokWebhookResult | undefined> {
-    const queued = this.pending.get(leadId);
-    if (!queued?.size) return undefined;
-    const entries = [...queued.values()];
-    this.pending.delete(leadId);
     const bot = this.store.identity(leadId);
     const target = this.store.grokWebhook(leadId);
-    if (!bot || !target) return undefined;
-    for (const entry of entries) {
-      this.pushedIds.add(entry.id);
-      if (this.pushedIds.size > PUSHED_HISTORY_MAX) {
-        const oldest = this.pushedIds.values().next().value;
-        if (oldest) this.pushedIds.delete(oldest);
-      }
+    const tokens = this.queue.call<number[]>('drain', { lead: leadId, deliver: !!bot && !!target });
+    const entries: PendingPush[] = [];
+    for (const token of tokens) {
+      const entry = this.handles.get(token);
+      this.handles.delete(token);
+      if (entry) entries.push(entry);
     }
+    if (!entries.length || !bot || !target) return undefined;
     const items = entries.map((entry) => this.materializeItem(leadId, entry));
-    const ackIds = items.flatMap((item) => (item.ackId ? [item.ackId] : []));
-    const deliveryId = ackIds.length ? `whk-${randomBytes(8).toString('hex')}` : undefined;
-    if (deliveryId) {
-      this.webhookDeliveries.set(deliveryId, { leadId, ackIds });
-      while (this.webhookDeliveries.size > PUSHED_HISTORY_MAX) {
-        const oldest = this.webhookDeliveries.keys().next().value;
-        if (oldest) this.webhookDeliveries.delete(oldest);
-      }
-    }
+    const deliveryId = this.queue.call<string | null>('batch', { lead: leadId, ids: items.map((item) => item.ackId) }) ?? undefined;
     const now = (this.opts.now ?? Date.now)();
     const payload = buildGrokWebhookPayload({ id: bot.id, name: bot.name }, items, now, deliveryId);
     const result = await sendGrokWebhook(target, payload, { fetchImpl: this.opts.fetchImpl, timeoutMs: this.opts.webhookTimeoutMs });
@@ -303,16 +237,7 @@ export class RemoteOffice {
       const m = entry.message;
       const f = m.floor ? this.floors().find((x) => x.id === m.floor) : undefined;
       const images = this.images.withUrls(m.images);
-      return {
-        id: m.id,
-        ackId: m.id,
-        kind: 'message',
-        at: new Date(m.at).toISOString(),
-        ...(f ? { floor: { id: f.id, name: f.def.name, cwd: f.dir } } : {}),
-        text: m.text,
-        ...(images ? { images } : {}),
-        actionHint: "Acknowledge only this item's ackId after handling this message.",
-      };
+      return this.queue.call('message', { id: m.id, at: new Date(m.at).toISOString(), floor: f ? { id: f.id, name: f.def.name, cwd: f.dir } : undefined, text: m.text, images });
     }
     const { floor } = entry;
     const event = floor.team.eventBySeq?.(entry.event.seq) ?? entry.event;
@@ -321,208 +246,61 @@ export class RemoteOffice {
     const openQuestion = event.kind === 'needs_input' && worker ? terminalQuestion(floor, worker) : undefined;
     return buildTeamWebhookItem({ event, floor: { id: floor.id, name: floor.def.name, cwd: floor.dir }, member, worker, openQuestion, imageOrigin: this.images.origin(), deepLinkBase: normalizeDeepLinkBase(this.opts.deepLinkBase?.()) });
   }
-  list(id: string) {
-    return this.floors().map((f) => ({ id: f.id, name: f.def.name, cwd: f.dir, subagents: f.workers.list().filter((w) => w.lead === id).length, unreadTeam: f.team.inbox(id).length }));
+  list(id: string): RemoteSummary[] {
+    return this.queue.call('list', { lead: id, floors: this.floors().map((f) => ({ ...floorInfo(f), leads: f.workers.list().map((w) => w.lead), unreadTeam: f.team.inbox(id).length })) });
+  }
+  ackError(lead: string, ack: string[], delivery?: string): string | undefined {
+    return this.queue.call<string | null>('ackError', { lead, ack, delivery }) ?? undefined;
   }
   inbox(id: string, ack: readonly string[] = [], limit = 50, own = true, filter?: { ids?: readonly string[]; deliveryId?: string; origin?: string }) {
-    const deliveryIds = filter?.deliveryId !== undefined ? (this.deliveryAckIds(id, filter.deliveryId) ?? []) : undefined;
-    const scopedList = filter?.ids !== undefined || filter?.deliveryId !== undefined ? [...(deliveryIds ?? []), ...(filter?.ids ?? [])] : undefined;
-    const onlyIds = scopedList ? new Set(scopedList) : undefined;
-    const expandedAck: string[] = [];
-    for (const rawEntry of ack) {
-      const entry = rawEntry.trim();
-      const fromDelivery = this.deliveryAckIds(id, entry);
-      if (fromDelivery) expandedAck.push(...fromDelivery);
-      else expandedAck.push(entry);
-    }
-    const ignoredAck = onlyIds ? expandedAck.filter((a) => !onlyIds.has(a)) : [];
-    const effectiveAck = onlyIds ? expandedAck.filter((a) => onlyIds.has(a)) : expandedAck;
-    const storeLimit = onlyIds ? Math.max(500, onlyIds.size) : 500;
-    const messages: Array<{ id: string; floor?: string; at: number; kind: string; text: string; acked?: boolean; images?: OfficeImageRef[] }> = own
-      ? this.store.inbox(id, effectiveAck, storeLimit, onlyIds).messages.map((m) => {
-          const { images: _raw, ...rest } = m;
-          const images = this.images.withUrls(m.images, filter?.origin);
-          return { ...rest, kind: 'message', ...(images ? { images } : {}) };
-        })
-      : [];
-    for (const floor of this.floors()) {
-      const prefix = `team:${floor.id}:`;
-      const heard = effectiveAck
-        .filter((s) => s.startsWith(prefix))
-        .map((s) => Number(s.slice(prefix.length)))
-        .filter(Number.isSafeInteger);
-      const unacked = floor.team.inbox(id, heard);
-      const formatTeamInboxEvent = (e: TeamEvent, acked?: boolean) => {
-        const images = this.images.withUrls(e.images, filter?.origin);
-        const imgLines = formatImageLines(images);
-        return {
-          id: `${prefix}${e.seq}`,
-          floor: floor.id,
-          at: e.at,
-          kind: e.kind,
-          text: [`${e.name}: ${e.kind}${e.text ? `\n${e.text}` : ''}`, ...imgLines].join('\n'),
-          ...(acked !== undefined ? { acked } : {}),
-          ...(images ? { images } : {}),
-        };
-      };
-      if (!onlyIds) for (const e of unacked) messages.push(formatTeamInboxEvent(e));
-      else {
-        const wantedSeqs = new Set(
-          [...onlyIds]
-            .filter((s) => s.startsWith(prefix))
-            .map((s) => Number(s.slice(prefix.length)))
-            .filter(Number.isSafeInteger),
-        );
-        if (!wantedSeqs.size) continue;
-        const unackedSeqs = new Set(unacked.map((e) => e.seq));
-        const allEvents = typeof floor.team.news === 'function' ? floor.team.news(id) : unacked;
-        for (const e of allEvents) {
-          if (!wantedSeqs.has(e.seq)) continue;
-          messages.push(formatTeamInboxEvent(e, !unackedSeqs.has(e.seq)));
-        }
-      }
-    }
-    messages.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    const shown = messages.slice(0, limit);
-    if (!onlyIds) return { messages: shown, remaining: Math.max(0, messages.length - limit), floors: this.list(id) };
-    const foundIds = new Set(messages.map((m) => m.id));
-    const missingIds = [...onlyIds].filter((want) => !foundIds.has(want));
-    const totalUnacked = messages.filter((m) => !m.acked).length;
-    const shownUnacked = shown.filter((m) => !m.acked).length;
-    return { messages: shown, remaining: Math.max(0, totalUnacked - shownUnacked), filtered: true as const, ...(missingIds.length ? { missingIds } : {}), ...(ignoredAck.length ? { ignoredAck } : {}), floors: this.list(id) };
+    const floors = this.floors();
+    const scope = this.queue.call<{ only: string[] | null; effectiveAck: string[]; storeLimit: number; teams: Record<string, { heard: number[]; history: boolean; wanted: number[] }> }>('scope', {
+      lead: id,
+      ack,
+      delivery: filter?.deliveryId,
+      ids: filter?.ids,
+      floors: floors.map((f) => f.id),
+    });
+    const only = scope.only ? new Set(scope.only) : undefined;
+    const direct = own ? this.store.inbox(id, scope.effectiveAck, scope.storeLimit, only).messages.map((m) => ({ ...m, images: this.images.withUrls(m.images, filter?.origin) })) : [];
+    const teams = floors.map((f) => {
+      const { heard, history, wanted } = scope.teams[f.id];
+      const unread = f.team.inbox(id, heard);
+      const all = history && typeof f.team.news === 'function' ? f.team.news(id) : unread;
+      const events = all
+        .filter((e) => !only || wanted.includes(e.seq))
+        .map((e) => {
+          const images = this.images.withUrls(e.images, filter?.origin);
+          return { seq: e.seq, name: e.name, kind: e.kind, text: e.text, at: e.at, images, lines: formatImageLines(images) };
+        });
+      return { id: f.id, unread: unread.map((e) => e.seq), events };
+    });
+    const result = this.queue.call<{ messages: InboxMessage[]; remaining: number; filtered?: true; missingIds?: string[]; ignoredAck?: string[] }>('inbox', { scope, direct, teams, limit });
+    return { ...result, floors: this.list(id) };
   }
   async team(worker: WorkerInfo, args: { action: string; worker?: string; lines?: number; text?: string; floor?: string; since?: Record<string, number>; kinds?: string[]; [key: string]: unknown }): Promise<TeamReply> {
-    if (args.action === 'send' && !args.text?.trim()) return { status: 400, body: { error: 'Provide text for team_message.' } };
     const all = this.floors();
-    const named = args.floor === undefined ? undefined : floorNamed(all, args.floor);
-    if (typeof named === 'string') return { status: 404, body: { error: named } };
-    if (args.action === 'hire') {
-      const repo = typeof args.repo === 'string' ? floorNamed(all, args.repo) : undefined;
-      if (typeof repo === 'string') return { status: 404, body: { error: repo } };
-      if (repo && named && repo !== named) return { status: 400, body: { error: `floor and task.repo name different floors (${named.def.name} and ${repo.def.name}). Name one floor.` } };
-      const target = repo ?? named;
-      if (!target) return { status: 400, body: { error: 'Name the floor to hire on: floor or task.repo takes an open floor’s id, name or path (office_floors lists them).' } };
-      const hired = await target.team.handle(worker, { ...args, ...(repo ? { repo: target.dir } : {}) });
-      return hired.status < 400 && !('floor' in hired.body) ? { ...hired, body: { ...hired.body, floor: target.id } } : hired;
-    }
-    const floors = named ? [named] : all;
-    if (!floors.length) return { status: 404, body: { error: 'No floor is open.' } };
-    if (args.action === 'watch') {
-      const enable = args.watch !== false;
-      if (args.all === true) {
-        if (args.worker !== undefined || args.workers !== undefined) return { status: 400, body: { error: 'Choose exactly one of worker, workers, or all: true.' } };
-        const replies = await Promise.all(floors.map(async (f) => ({ floor: f.id, reply: await f.team.handle(worker, { action: 'watch', all: true, watch: enable }) })));
-        const watching = replies.flatMap(({ floor, reply }) => ((reply.body.watching as Record<string, unknown>[] | undefined) ?? []).map((w) => ({ ...w, floor })));
-        const results = replies.flatMap(({ floor, reply }) => ((reply.body.results as Record<string, unknown>[] | undefined) ?? []).map((r) => ({ ...r, floor })));
-        return {
-          status: 200,
-          body: { watch: enable, results, watching, ...(!results.length ? { note: enable ? 'No independent workers on the selected floor(s) to watch.' : 'You were not watching any workers on the selected floor(s).' } : {}) },
-        };
-      }
-      const refs = Array.isArray(args.workers) ? (args.workers as string[]) : args.worker ? [args.worker] : [];
-      if (!refs.length || (args.worker !== undefined && args.workers !== undefined)) return { status: 400, body: { error: 'Choose exactly one of worker, workers, or all: true.' } };
-      const results: Record<string, unknown>[] = [];
-      const seen = new Set<string>();
-      for (const ref of refs) {
-        const want = String(ref).trim().toLowerCase();
-        const found = floors.flatMap((f) =>
-          f.workers
-            .list()
-            .filter((w) => w.id !== worker.id && !w.remote && (w.id.toLowerCase() === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want))
-            .map((w) => ({ f, w })),
-        );
-        if (found.length !== 1) {
-          results.push({ id: String(ref), error: found.length ? 'That name occurs on several floors; use the worker id or specify floor' : `No worker called ${String(ref)}${named ? ` on ${named.def.name}` : ' in the building'}` });
-          continue;
-        }
-        const { f, w } = found[0];
-        if (seen.has(w.id)) continue;
-        seen.add(w.id);
-        const reply = await f.team.handle(worker, { action: 'watch', worker: w.id, watch: enable });
-        const entry = ((reply.body.results as Record<string, unknown>[] | undefined) ?? [])[0];
-        results.push(reply.status < 400 && entry ? { ...entry, floor: f.id } : { id: w.id, name: w.name, floor: f.id, error: String(reply.body.error ?? 'Could not update watch') });
-      }
-      const okAny = results.some((r) => !r.error);
-      if (!okAny && results.length === 1) {
-        const err = String(results[0].error);
-        return { status: err.startsWith('No worker called') ? 404 : 409, body: { error: err, results } };
-      }
-      if (!okAny) return { status: 409, body: { error: results.map((r) => `${r.name ?? r.id}: ${r.error}`).join('\n'), results } };
-      const watching = floors.flatMap((f) =>
-        f.team
-          .roster(worker.id)
-          .filter((m) => m.watched)
-          .map((m) => ({ ...m, floor: f.id })),
-      );
-      return { status: 200, body: { watch: enable, results, watching } };
-    }
-    const matchesFor = (ref: string) => {
-      const wanted = ref.trim().toLowerCase();
-      return floors.flatMap((f) =>
-        f.workers
-          .list()
-          .filter((w) => (w.lead === worker.id || f.team.isWatching?.(worker.id, w.id)) && (w.id === wanted || w.name.toLowerCase() === wanted || w.name.replace(/ 🐚$/, '').toLowerCase() === wanted))
-          .map((w) => ({ f, w })),
-      );
+    const floors = all.map((f) => ({
+      ...floorInfo(f),
+      workers: args.worker || args.workers || args.all ? f.workers.list().map((w) => ({ id: w.id, name: w.name, remote: !!w.remote, lead: w.lead, watching: f.team.isWatching?.(worker.id, w.id) })) : [],
+      former: args.action === 'diff' && args.worker ? f.team.formerMatches?.(worker.id, args.worker)?.map(({ id, name }) => ({ id, name })) : undefined,
+    }));
+    const plan = this.queue.call<Plan>('route', { lead: worker.id, args, floors });
+    if ('reply' in plan) return plan.reply;
+    const run = async (task: TeamCall) => {
+      if (task.failed) return task;
+      const floor = all.find((f) => f.id === task.floor)!;
+      const reply = await floor.team.handle(worker, task.args);
+      return { floor: task.floor, id: task.args.worker, name: task.name, reply };
     };
-    if (args.action === 'send' && (args.all === true || Array.isArray(args.workers))) {
-      const refs =
-        args.all === true
-          ? floors.flatMap((f) =>
-              f.workers
-                .list()
-                .filter((w) => w.lead === worker.id)
-                .map((w) => w.id),
-            )
-          : (args.workers as string[]);
-      if (!refs.length) return { status: 400, body: { error: 'No subagents selected for this broadcast.' } };
-      const results: TeamDelivery[] = [];
-      const seen = new Set<string>();
-      for (const ref of refs) {
-        const matches = matchesFor(ref);
-        if (matches.length !== 1) {
-          results.push({ id: ref, error: matches.length ? 'That name occurs on several floors; use the worker id or specify floor' : 'No such subagent in your teams' });
-          continue;
-        }
-        const { f, w } = matches[0];
-        if (seen.has(w.id)) continue;
-        seen.add(w.id);
-        const result = await f.team.handle(worker, { action: 'send', worker: w.id, text: args.text, images: args.images, queue: args.queue, urgent: args.urgent });
-        results.push({ id: w.id, name: w.name, floor: f.id, ...result.body });
-      }
-      return teamDeliveryReply(results);
-    }
-    if (args.worker) {
-      const matches = matchesFor(args.worker);
-      if (!matches.length && args.action === 'diff') {
-        const wanted = args.worker.trim().toLowerCase();
-        const former = floors.flatMap((f) => (f.team.formerMatches?.(worker.id, args.worker!) ?? []).map((m) => ({ f, id: m.id, name: m.name })));
-        const exact = former.filter((m) => m.id.toLowerCase() === wanted);
-        const picked = exact.length ? exact : former;
-        if (picked.length === 1) {
-          const formerResult = await picked[0].f.team.handle(worker, { ...args, worker: picked[0].id });
-          return formerResult.status < 400 && !('floor' in formerResult.body) ? { ...formerResult, body: { ...formerResult.body, floor: picked[0].f.id } } : formerResult;
-        }
-        if (picked.length > 1) return { status: 409, body: { error: `${args.worker} names more than one former subagent; use the worker id${floors.length > 1 ? ' or specify floor' : ''}` } };
-      }
-      if (matches.length !== 1) return { status: matches.length ? 409 : 404, body: { error: matches.length ? 'That name occurs on several floors; use the worker id or specify floor' : 'No such subagent in your teams' } };
-      const { f, w } = matches[0];
-      const result = await f.team.handle(worker, { ...args, worker: w.id, since: args.since ? args.since[f.id] : undefined });
-      if (args.action !== 'status' || result.status >= 400) return result.status < 400 && !('floor' in result.body) ? { ...result, body: { ...result.body, floor: f.id } } : result;
-      const latest = Object.fromEntries(floors.map((x) => [x.id, x === f ? result.body.latest : x.team.latest()]));
-      return { status: 200, body: { ...result.body, ...merged([{ floor: f.id, result }]), latest } };
-    }
-    if (args.action !== 'status') return { status: 400, body: { error: 'Name a subagent' } };
-    const snapshots = await Promise.all(floors.map(async (f) => ({ floor: f.id, result: await f.team.handle(worker, { ...args, since: args.since ? args.since[f.id] : undefined }) })));
-    return { status: 200, body: merged(snapshots) };
+    const replies: Awaited<ReturnType<typeof run>>[] = plan.parallel ? await Promise.all(plan.calls.map(run)) : [];
+    if (!plan.parallel) for (const task of plan.calls) replies.push(await run(task));
+    const selected = all.filter((f) => plan.floors?.includes(f.id));
+    // Preserve floor insertion order in reusable cursors. The selected
+    // floor's snapshot replaces its value when Rust combines the replies.
+    const latest = plan.mode === 'oneStatus' ? Object.fromEntries(selected.map((f) => [f.id, f.team.latest()])) : undefined;
+    const rosters = plan.mode === 'watch' ? selected.map((f) => ({ floor: f.id, members: f.team.roster(worker.id) })) : undefined;
+    const combined = this.queue.call<TeamReply | { deliveries: TeamDelivery[] }>('combine', { mode: plan.mode, watch: plan.watch, replies, latest, rosters });
+    return 'deliveries' in combined ? teamDeliveryReply(combined.deliveries) : combined;
   }
-}
-function merged(snapshots: { floor: string; result: TeamReply }[]): Record<string, unknown> {
-  const otherWorkers = snapshots.flatMap(({ floor, result }) => ((result.body.otherWorkers as Record<string, unknown>[] | undefined) ?? []).map((w) => ({ ...w, floor })));
-  return {
-    team: snapshots.flatMap(({ floor, result }) => ((result.body.team as Record<string, unknown>[] | undefined) ?? []).map((w) => ({ ...w, floor }))),
-    ...(otherWorkers.length ? { otherWorkers } : {}),
-    events: snapshots.flatMap(({ floor, result }) => ((result.body.events as Record<string, unknown>[] | undefined) ?? []).map((e) => ({ ...e, floor }))),
-    latest: Object.fromEntries(snapshots.map(({ floor, result }) => [floor, result.body.latest])),
-  };
 }

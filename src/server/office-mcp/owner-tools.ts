@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
+import { toolPlan } from './native-tools.js';
 import { MESSAGE_DELIVERY } from '../../shared/prompts.js';
 import type { ClientMsg } from '../../shared/protocol.js';
 import { AUTO_DESK } from '../../shared/protocol.js';
@@ -8,7 +8,7 @@ import { formatImageLines, type StoredImageMeta } from '../office-images.js';
 import { mcpDeepLinkBase } from './deep-links.js';
 import type { OfficeMcpDeps, OfficeMcpServer } from './index.js';
 import { officeError } from './index.js';
-import { buildingOnly, findMissionAgent, findWorker, missionControlRefusal, outsideOffice, pickFloor, ownerResult, type OwnerAction, type OwnerOffice } from './owner.js';
+import { buildingOnly, findMissionAgent, findWorker, pickFloor, ownerResult, type OwnerAction, type OwnerOffice } from './owner.js';
 import { cloud, effort, floorRef, id, images, menu, model, PROMPT_TEXT_ERROR, resolvePromptText, resolveWorkerTarget, text, WORKER_TARGET_ERROR, workerTarget } from './owner-schemas.js';
 import { withImageOrigin } from './team-events.js';
 type WireInput<A extends OwnerAction> = Omit<Extract<ClientMsg, { t: A }>, 't' | 'request' | 'requestId' | 'requestFloor' | 'floor'>;
@@ -107,25 +107,22 @@ export const OWNER_TOOLS = [
 export function registerOwnerTools(server: OfficeMcpServer, owner: OwnerOffice, deps?: OfficeMcpDeps): void {
   for (const entry of OWNER_TOOLS)
     server.tool(entry, buildingOnly, async (input, caller, signal) => {
-      const args: Record<string, unknown> = { ...input };
-      const ref = typeof args.floor === 'string' ? args.floor : undefined;
-      delete args.floor;
+      const ref = 'floor' in input && typeof input.floor === 'string' ? input.floor : undefined;
       let floor: string | undefined;
+      let mission = false;
+      let worker: { id: string; name: string; cloud: boolean } | undefined;
       if (entry.scope === 'worker') {
         const target = resolveWorkerTarget(input as { worker?: string; workerId?: string; name?: string })!;
-        void (delete args.worker, delete args.name);
         const found = findWorker(owner.floors(), target, ref);
         if (typeof found === 'string') {
           const building = findMissionAgent(owner, target);
           if (!building) return officeError(found);
-          if (entry.action !== 'thread.read') return officeError(missionControlRefusal(building, entry.name));
-          if (building.worker.id !== ORCHESTRATOR_ID) return officeError(outsideOffice(building, 'conversation'));
-          args.workerId = building.worker.id;
+          mission = true;
+          worker = { id: building.worker.id, name: building.worker.name, cloud: !!building.worker.cloud };
         } else {
-          if (entry.action === 'worker.prompt' && found.worker.cloud && args.urgent === true) return officeError(`${found.worker.name} is a cloud worker: call office_worker_interrupt first, then office_worker_prompt.`);
-          void ((args.workerId = found.worker.id), (floor = found.floor.id));
+          floor = found.floor.id;
+          worker = { id: found.worker.id, name: found.worker.name, cloud: !!found.worker.cloud };
         }
-        if (entry.action === 'worker.prompt') void ((args.prompt = resolvePromptText(input as { prompt?: string; text?: string })!), delete args.text);
       } else {
         const at = ref ?? caller.floor?.id;
         if (!at) return officeError('Name the floor: office_floors lists them.');
@@ -133,10 +130,18 @@ export function registerOwnerTools(server: OfficeMcpServer, owner: OwnerOffice, 
         if (typeof picked === 'string') return officeError(picked);
         floor = picked.floor.id;
       }
-      if (entry.action === 'thread.read') args.request = randomUUID();
-      if (args.urgent === undefined) delete args.urgent;
+      const args = toolPlan<string | ({ t: OwnerAction } & Record<string, unknown>)>('owner.plan', {
+        input,
+        scope: entry.scope,
+        action: entry.action,
+        tool: entry.name,
+        worker,
+        mission,
+        request: entry.action === 'thread.read' ? randomUUID() : undefined,
+      });
+      if (typeof args === 'string') return officeError(args);
       if (signal.aborted) return officeError('Cancelled before taking the action.');
-      const result = await owner.act(caller.worker, { ...args, t: entry.action }, { floor, signal });
+      const result = await owner.act(caller.worker, args, { floor, signal });
       const out = ownerResult(entry.name, result, { floor, linkBase: deps ? mcpDeepLinkBase(deps) : undefined });
       if (!out.isError && entry.action === 'thread.read' && result.reply?.t === 'thread.snapshot' && owner.threadImages) {
         let metas: StoredImageMeta[] = [];

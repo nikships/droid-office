@@ -1,13 +1,10 @@
-import { execFile } from 'node:child_process';
-import { constants, readFileSync } from 'node:fs';
-import { access, mkdir, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
 import type { ClientMsg } from '../../shared/protocol.js';
-import { droidReady, emptySetupState, type SetupState } from '../../shared/setup.js';
+import { emptySetupState, type SetupState } from '../../shared/setup.js';
 import { childEnv, defaultShell } from '../workers.js';
-import { canInstall, droidVersion, installDroid, latestDroid, type Runner, runCommand } from './droid-install.js';
+import { droidVersion, installDroid, latestDroid, type Runner, runCommand } from './droid-install.js';
 import { type DoctorAuth, doctorAuth, type SignIn, startSignIn } from './droid-signin.js';
+import { Engine, execute } from '../rust-engine.js';
 export type SetupMsg = Extract<ClientMsg, { t: 'setup.check' | 'setup.droid.install' | 'setup.droid.signIn' | 'setup.droid.signInCancel' | 'setup.onboarded' }>;
 export type SetupOptions = {
   dataDir: string;
@@ -28,41 +25,12 @@ export type SetupTiming = { latestMs: number; checkMs: number; signInPollMs: num
 const TIMING: SetupTiming = { latestMs: 6 * 3600_000, checkMs: 30 * 60_000, signInPollMs: 3000, signInRecognizeMs: 20_000, signInTimeoutMs: 15 * 60_000 };
 export type Setup = { state(): SetupState; message(who: string, msg: SetupMsg): void; stop(): void };
 export function readSetupFile(dataDir: string): { onboarded: boolean; at?: number } | null {
-  try {
-    const v = JSON.parse(readFileSync(path.join(dataDir, 'setup.json'), 'utf8'));
-    return typeof v?.onboarded === 'boolean' ? { onboarded: v.onboarded, at: typeof v.at === 'number' ? v.at : undefined } : null;
-  } catch {
-    return null;
-  }
-}
-async function writeSetupFile(dataDir: string, onboarded: boolean): Promise<void> {
-  await mkdir(dataDir, { recursive: true });
-  const file = path.join(dataDir, 'setup.json');
-  const tmp = `${file}.${process.pid}.tmp`;
-  void (await writeFile(tmp, `${JSON.stringify({ onboarded, at: Date.now() })}\n`), await rename(tmp, file));
+  return new Engine('setup').call('setup.read', dataDir);
 }
 export function agentFinder(home: string, platform: string): (cmd: string) => Promise<string | null> {
-  const executable = (file: string) =>
-    access(file, constants.X_OK).then(
-      () => file,
-      () => null,
-    );
-  return async (cmd) => {
-    if (cmd.includes('/')) return executable(path.resolve(cmd));
-    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-      const found = dir && (await executable(path.join(dir, cmd)));
-      if (found) return found;
-    }
-    if (platform === 'win32') return null;
-    const shell = await new Promise<string | null>((resolve) => {
-      execFile(defaultShell(), ['-l', '-i', '-c', `command -v '${cmd.replace(/'/g, `'\\''`)}'`], { encoding: 'utf8', timeout: 5000 }, (err, stdout) => {
-        const last = err ? '' : stdout.trim().split('\n').pop();
-        resolve(last?.startsWith('/') ? last : null);
-      });
-    });
-    return shell ? shell : cmd === 'droid' ? executable(path.join(home, '.local', 'bin', 'droid')) : null;
-  };
+  return (cmd) => execute('setup', {}, 'cli.find', { home, platform, cmd, path: process.env.PATH, shell: defaultShell() });
 }
+type Effects = { view?: SetupState; toast?: string; error?: string; agentChanged?: string; login?: string; install?: boolean; version?: string | null };
 export function mountSetup(opts: SetupOptions): Setup {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const home = opts.home ?? os.homedir();
@@ -72,157 +40,125 @@ export function mountSetup(opts: SetupOptions): Setup {
   const env = opts.env ?? childEnv;
   const timing = { ...TIMING, ...opts.timing };
   const find = opts.findAgent ?? agentFinder(home, platform);
-  const file = readSetupFile(opts.dataDir);
-  const state: SetupState = { ...emptySetupState(), onboarded: file?.onboarded ?? false, droid: { ...emptySetupState().droid, busy: 'checking', canInstall: opts.agentCmd === 'droid' && canInstall(platform, arch) } };
+  const setup = new Engine('setup', { mode: 'setup', dataDir: opts.dataDir, agentCmd: opts.agentCmd, platform, arch, defaults: emptySetupState() });
   let stopped = false;
-  let decided = file !== null;
   let installed: string | null = null;
   let checking: Promise<void> | null = null;
   let again = false;
   let signIn: SignIn | null = null;
   let install: AbortController | null = null;
-  const timers: NodeJS.Timeout[] = [];
-  let saving = Promise.resolve();
-  const save = () => {
-    const { onboarded } = state;
-    saving = saving
-      .then(() => {
-        if (!stopped) return writeSetupFile(opts.dataDir, onboarded);
-      })
-      .catch((err) => {
-        if (!stopped) opts.toast(`Couldn't save setup.json: ${(err as Error).message}`, 'error');
-      });
-    return saving;
-  };
-  const send = () => {
-    if (!stopped) opts.broadcast(structuredClone(state));
-  };
-  const applyAuth = (auth: DoctorAuth) => void ((state.droid.signedIn = auth.signedIn), (state.droid.account = auth.account));
-  const settleOnboarded = async () => {
-    if (stopped || decided || (state.droid.path && state.droid.signedIn === null)) return;
-    void ((decided = true), (state.onboarded = droidReady(state)), await save());
+  let login: AbortController | null = null;
+  const lifetime = new AbortController();
+  const apply = (action: string, data: object = {}): Effects => {
+    if (stopped) return {};
+    const result = setup.call<Effects>(`setup.${action}`, { at: Date.now(), ...data });
+    if (result.agentChanged) opts.agentChanged(result.agentChanged);
+    if (result.toast) opts.toast(result.toast);
+    if (result.error) opts.toast(result.error, 'error');
+    if (result.view) opts.broadcast(result.view);
+    return result;
   };
   const look = async (first: boolean) => {
-    const found = (installed && (await find(installed))) || (await find(opts.agentCmd));
+    const file = (installed && (await find(installed))) || (await find(opts.agentCmd));
     if (stopped) return;
-    if (found !== state.droid.path) {
-      state.droid.path = found;
-      if (found && !first) opts.agentChanged(found);
-    }
-    if (!found) void ((state.droid.version = null), (state.droid.signedIn = null), (state.droid.account = null));
-    else {
-      const [version, auth] = await Promise.all([droidVersion(found, run, env()), doctorAuth(found, run, env())]);
-      if (stopped) return;
-      state.droid.version = version;
-      if (state.droid.busy !== 'signing-in') applyAuth(auth);
-    }
-    await settleOnboarded();
+    apply('path', { file, first });
+    if (!file) return;
+    const [version, auth] = await Promise.all([droidVersion(file, run, env()), doctorAuth(file, run, env())]);
+    apply('probe', { version, auth });
   };
-  const check = (opts2: { busy?: boolean; first?: boolean } = {}): Promise<void> => {
-    if (checking) return (again = true), checking;
-    if (opts2.busy && !state.droid.busy) void ((state.droid.busy = 'checking'), send());
+  const check = (first = false) => {
+    if (checking) {
+      again = true;
+      return checking;
+    }
     checking = (async () => {
+      let error: string | undefined;
       try {
         do {
-          void ((again = false), await look(!!opts2.first));
+          again = false;
+          await look(first);
         } while (again && !stopped);
       } catch (err) {
-        state.droid.error = `Couldn't check Droid: ${(err as Error).message}`;
+        error = (err as Error).message;
       } finally {
         checking = null;
-        if (state.droid.busy === 'checking') state.droid.busy = null;
-        send();
+        apply('checked', { error });
       }
     })();
     return checking;
   };
-  const lookLatest = async () => {
-    const latest = await latestDroid(fetchImpl);
-    if (latest && latest !== state.droid.latest) void ((state.droid.latest = latest), send());
+  const lookLatest = async (signal = lifetime.signal) => {
+    const latest = await latestDroid(fetchImpl, signal);
+    apply('latest', { latest });
     return latest;
   };
   const doInstall = async () => {
-    if (state.droid.busy === 'installing' || state.droid.busy === 'signing-in') return;
-    if (!state.droid.canInstall) {
-      state.droid.error =
-        opts.agentCmd === 'droid'
-          ? `Droid Office can't install Droid on ${platform} ${arch}. Install it yourself with: curl -fsSL https://app.factory.ai/cli | sh`
-          : `The office runs ${opts.agentCmd} (--agent), so it doesn't install Droid itself.`;
-      send();
-      return;
-    }
-    void ((state.droid.busy = 'installing'), (state.droid.progress = 0), (state.droid.error = null), send(), (install = new AbortController()));
-    let shown = 0;
+    const plan = apply('install');
+    if (!plan.install || stopped) return;
+    install = new AbortController();
+    let auth: DoctorAuth | undefined;
+    let error: string | undefined;
     try {
-      const version = state.droid.latest ?? (await lookLatest());
+      const version = plan.version ?? (await lookLatest(install.signal));
       if (!version) throw new Error("Couldn't find out Droid's newest release. Check the connection and try again.");
-      const file = await installDroid({
-        version,
-        home,
-        platform,
-        arch,
-        fetchImpl,
-        run,
-        signal: install.signal,
-        onProgress: (p) => {
-          state.droid.progress = p;
-          if (p - shown >= 0.02 || p === 1) void ((shown = p), send());
-        },
-      });
+      const file = await installDroid({ version, home, platform, arch, fetchImpl, run, signal: install.signal, onProgress: (fraction) => apply('progress', { fraction }) });
       if (stopped) return;
-      void ((installed = file), (state.droid.path = file), (state.droid.version = (await droidVersion(file, run, env())) ?? version), opts.agentChanged(file), opts.toast(`Droid ${state.droid.version} installed.`));
-      void (applyAuth(await doctorAuth(file, run, env())), await settleOnboarded());
-      if (checking) void check();
+      installed = file;
+      apply('installed', { file, version: (await droidVersion(file, run, env())) ?? version });
+      if (stopped) return;
+      auth = await doctorAuth(file, run, env());
+      if (checking && !stopped) void check();
     } catch (err) {
-      void ((state.droid.error = (err as Error).message), opts.toast(state.droid.error, 'error'));
+      error = (err as Error).message;
     } finally {
       install = null;
-      if (state.droid.busy === 'installing') state.droid.busy = null;
-      void (delete state.droid.progress, send());
+      apply('installDone', { auth, error });
     }
   };
   const doSignIn = async () => {
-    if (state.droid.busy === 'installing' || state.droid.busy === 'signing-in' || signIn) return;
-    const droid = state.droid.path;
-    if (!droid) {
-      void ((state.droid.error = 'Install Droid first.'), send());
-      return;
+    const droid = apply('login').login;
+    if (!droid || stopped) return;
+    const attempt = new AbortController();
+    login = attempt;
+    try {
+      let last = await doctorAuth(droid, run, env());
+      if (stopped || attempt.signal.aborted) return;
+      if (last.signedIn) {
+        apply('loginDone', { auth: last, quiet: true });
+        return;
+      }
+      signIn = startSignIn({
+        droid,
+        env: env(),
+        pollMs: timing.signInPollMs,
+        recognizeMs: timing.signInRecognizeMs,
+        timeoutMs: timing.signInTimeoutMs,
+        signedIn: async () => ((last = await doctorAuth(droid, run, env())), last.signedIn),
+        onCode: (code, url) => apply('code', { code, url }),
+      });
+      const result = await signIn.done;
+      apply('loginDone', result.ok ? { auth: last } : result);
+    } catch (err) {
+      apply('loginDone', { error: (err as Error).message });
+    } finally {
+      if (login === attempt) {
+        login = null;
+        signIn = null;
+      }
     }
-    void ((state.droid.error = null), (state.droid.busy = 'signing-in'), (state.droid.signIn = { code: null, url: null, since: Date.now() }), send());
-    const auth = await doctorAuth(droid, run, env());
-    if (stopped) return;
-    if (auth.signedIn) {
-      void (applyAuth(auth), (state.droid.busy = null), delete state.droid.signIn, await settleOnboarded(), send());
-      return;
-    }
-    let last = auth;
-    const s = startSignIn({
-      droid,
-      env: env(),
-      pollMs: timing.signInPollMs,
-      recognizeMs: timing.signInRecognizeMs,
-      timeoutMs: timing.signInTimeoutMs,
-      signedIn: async () => ((last = await doctorAuth(droid, run, env())), last.signedIn),
-      onCode: (code, url) => void ((state.droid.signIn = { code, url, since: state.droid.signIn?.since ?? Date.now() }), send()),
-    });
-    signIn = s;
-    const result = await s.done;
-    signIn = null;
-    if (stopped) return;
-    void ((state.droid.busy = null), delete state.droid.signIn);
-    if (result.ok) void (applyAuth(last), opts.toast(last.account ? `Droid is signed in as ${last.account}.` : 'Droid is signed in.'), await settleOnboarded());
-    else if (!result.cancelled) void ((state.droid.error = result.error), opts.toast(result.error, 'error'));
-    send();
   };
-  void (void check({ first: true }), void lookLatest(), timers.push(setInterval(() => void lookLatest(), timing.latestMs)), timers.push(setInterval(() => void check(), timing.checkMs)));
-  for (const t of timers) t.unref();
+  void check(true);
+  void lookLatest();
+  const timers = [setInterval(() => void lookLatest(), timing.latestMs), setInterval(() => void check(), timing.checkMs)];
+  for (const timer of timers) timer.unref();
   return {
-    state: () => state,
+    state: () => setup.call('setup.state'),
     message: (_who, msg) => {
+      if (stopped) return;
       switch (msg.t) {
         case 'setup.check':
-          state.droid.error = null;
-          void check({ busy: true });
+          apply('check');
+          void check();
           void lookLatest();
           break;
         case 'setup.droid.install':
@@ -232,20 +168,24 @@ export function mountSetup(opts: SetupOptions): Setup {
           void doSignIn();
           break;
         case 'setup.droid.signInCancel':
-          signIn?.cancel();
+          if (signIn) signIn.cancel();
+          else if (login) {
+            login.abort();
+            login = null;
+            apply('loginDone', { cancelled: true });
+          }
           break;
         case 'setup.onboarded':
-          state.onboarded = msg.done;
-          decided = true;
-          send();
-          void save();
+          apply('onboarded', { done: msg.done });
           break;
       }
     },
     stop: () => {
       stopped = true;
-      for (const t of timers) clearInterval(t);
-      void (signIn?.cancel(), install?.abort());
+      for (const timer of timers) clearInterval(timer);
+      lifetime.abort();
+      signIn?.cancel();
+      install?.abort();
     },
   };
 }

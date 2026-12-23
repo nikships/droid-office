@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
+import { Engine } from '../rust-engine.js';
 import { z } from 'zod';
-import { canAnswer, menuTakesText, type Menu } from '../../shared/asks.js';
+import { canAnswer, menuTakesText } from '../../shared/asks.js';
 import { permissionLine, questionPresentation } from '../../shared/ask-question.js';
 import { DESK_BY_ID } from '../../shared/layout.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
-import { formatImageLines, withImageOrigin } from '../office-images.js';
-import { settled, TEAM_EVENT_KINDS, type Team, type TeamEvent, type TeamEventKind, type TeamMember, type TeamViews, type WorkerResult } from '../team.js';
+import { formatImageLines, withImageOrigin, type OfficeImageRef } from '../office-images.js';
+import { TEAM_EVENT_KINDS, type Team, type TeamEvent, type TeamEventKind, type TeamMember, type TeamViews, type WorkerResult } from '../team.js';
 import { briefAge, formatForgeLines, formatTaskTag } from '../worker-status.js';
 import type { WorkerManager } from '../workers.js';
 import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
@@ -24,14 +24,8 @@ const WAIT_DEFAULT: (typeof WAIT_FOR)[number][] = ['report', 'question', 'pr', '
 const WAIT_DEFAULT_SEC = 30;
 const WAIT_MAX_SEC = 600;
 export const WAIT_HOLD_MAX_SEC = 90;
-const WAITS_PER_CALLER = 4;
-const BEAT_MS = 15_000;
-const SUMMARY_MAX = 240;
-const COMPACT_SUMMARY_MAX = 160;
-const COMPACT_TASK_MAX = 100;
+const eventsPolicy = new Engine('events');
 const HISTORY_MAX = 20;
-const EVENT_ID = /^team:([a-z0-9-]+):(\d+)$/;
-const ASK_ID = /^ask:([a-z0-9-]+):(.+):([0-9a-f]{12}|permission|terminal)$/;
 export const DETAIL_LEVELS = ['compact', 'full'] as const;
 export type DetailLevel = (typeof DETAIL_LEVELS)[number];
 export const STATUS_INCLUDE_GROUPS = ['tools', 'forge', 'notes', 'paths', 'reports', 'links'] as const;
@@ -47,241 +41,122 @@ export const resolveDetail = (detail?: DetailLevel, verbose?: boolean): DetailLe
 export const includeSet = (detail: DetailLevel, include?: readonly StatusIncludeGroup[]): ReadonlySet<StatusIncludeGroup> => (detail === 'full' ? new Set(STATUS_INCLUDE_GROUPS) : new Set(include ?? []));
 const eventId = (floor: string, seq: number) => `team:${floor}:${seq}`;
 const iso = (at: number) => new Date(at).toISOString();
-function summary(text: string, max = SUMMARY_MAX): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
 export function eventKinds(filters: readonly string[] | undefined): Set<TeamEventKind> | undefined {
   if (!filters) return undefined;
-  const kinds = new Set<TeamEventKind>();
-  for (const f of filters)
-    if (f === 'blocked') kinds.add('needs_input');
-    else if ((TEAM_EVENT_KINDS as string[]).includes(f)) kinds.add(f as TeamEventKind);
-  return kinds;
+  return new Set(eventsPolicy.call<TeamEventKind[]>('kinds', { filters, kinds: TEAM_EVENT_KINDS }));
 }
 export function parseCursor(value: string, own: string | undefined): Map<string, number> | undefined {
-  const cursor = new Map<string, number>();
-  for (const part of value.split(',').map((p) => p.trim())) {
-    const m = EVENT_ID.exec(part);
-    const seq = m ? Number(m[2]) : /^\d+$/.test(part) ? Number(part) : NaN;
-    const floor = m ? m[1] : own;
-    if (!Number.isSafeInteger(seq) || floor === undefined) return undefined;
-    cursor.set(floor, Math.max(seq, cursor.get(floor) ?? 0));
-  }
-  return cursor.size ? cursor : undefined;
+  const entries = eventsPolicy.call<[string, number][] | null>('cursor', { value, own });
+  return entries ? new Map(entries) : undefined;
 }
-export const cursorOf = (latest: Record<string, number>): string =>
-  Object.entries(latest)
-    .map(([floor, seq]) => eventId(floor, seq))
-    .join(',');
+export const cursorOf = (latest: Record<string, number>): string => eventsPolicy.call('cursorOf', latest);
 export { withImageOrigin };
 export type CompactPull = { number: number; state?: NonNullable<TeamMember['prStatus']>['state']; checks?: NonNullable<TeamMember['prStatus']>['checks']; url?: string };
 export type CompactModelAlert = { state: NonNullable<TeamMember['modelStatus']>['state']; summary: string };
-export function compactWorker(m: TeamMember & { terminal?: string; terminalUnavailable?: string }, floor: string, optsOrOrigin?: CompactOptions | string) {
-  const opts: CompactOptions = typeof optsOrOrigin === 'string' ? { imageOrigin: optsOrOrigin } : (optsOrOrigin ?? {});
-  const detail = opts.detail ?? 'compact';
-  const full = detail === 'full';
-  const inc = includeSet(detail, opts.include);
-  const multiFloor = opts.multiFloor ?? false;
-  const reportImages = inc.has('reports') ? withImageOrigin(m.report?.images, opts.imageOrigin) : undefined;
-  const branch = m.worktree?.branch ?? m.branch;
+type Member = TeamMember & { terminal?: string; terminalUnavailable?: string };
+type EventInput = Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'pushedSha' | 'prUrl'>;
+export type CompactWorker = Pick<TeamMember, 'id' | 'name' | 'state'> &
+  Partial<
+    Pick<
+      Member,
+      | 'status'
+      | 'desk'
+      | 'task'
+      | 'plan'
+      | 'activity'
+      | 'watched'
+      | 'awaitingJob'
+      | 'currentTool'
+      | 'lastTool'
+      | 'lastActivityAt'
+      | 'silentForMs'
+      | 'retryingModel'
+      | 'modelError'
+      | 'blockingTool'
+      | 'queuedMessages'
+      | 'areas'
+      | 'note'
+      | 'model'
+      | 'effort'
+      | 'branch'
+      | 'cwd'
+      | 'sharedCheckout'
+      | 'warnings'
+      | 'prStatus'
+      | 'releaseRun'
+      | 'terminal'
+      | 'terminalUnavailable'
+    >
+  > & {
+    floor?: string;
+    doing?: string;
+    taskLabel?: TeamMember['taskLabel'] | { stale: true };
+    modelStatus?: TeamMember['modelStatus'] | CompactModelAlert;
+    queuedCount?: number;
+    worktree?: string;
+    from?: string;
+    pr?: CompactPull;
+    ci?: TeamMember['ci'] | 'failed';
+    lastReportId?: string;
+    lastReportKind?: string;
+    lastReportSummary?: string;
+    resultStatus?: WorkerResult['status'];
+    lastReportAt?: string;
+    lastReportText?: string;
+    images?: OfficeImageRef[];
+    result?: WorkerResult;
+    openQuestionId?: string;
+    deepLink?: string;
+    questionDeepLink?: string;
+  };
+export type CompactEvent = Omit<EventInput, 'seq' | 'at' | 'images'> & { id: string; at: string; floor?: string; summary?: string; images?: OfficeImageRef[]; imageCount?: number; resultStatus?: WorkerResult['status'] };
+export type CompactFloorWorker = Pick<OtherFloorWorker, 'id' | 'name' | 'status' | 'kind' | 'floor'> & Partial<OtherFloorWorker> & { deepLink?: string };
+export function compactWorker(m: Member, floor: string, optsOrOrigin?: CompactOptions | string): CompactWorker {
+  const opts = typeof optsOrOrigin === 'string' ? { imageOrigin: optsOrOrigin } : (optsOrOrigin ?? {});
+  const inc = includeSet(opts.detail ?? 'compact', opts.include);
   const openQuestionId = m.openQuestion !== undefined ? eventId(floor, m.openQuestion) : undefined;
-  let modelStatus: TeamMember['modelStatus'] | CompactModelAlert | undefined;
-  if (full) modelStatus = m.modelStatus;
-  else if (m.modelStatus && m.modelStatus.state !== 'ok') modelStatus = { state: m.modelStatus.state, summary: m.modelStatus.summary };
-  else if (m.retryingModel) modelStatus = { state: 'retrying', summary: m.retryingModel.detail };
-  else if (m.modelError) modelStatus = { state: 'rate_limited', summary: m.modelError };
-  let compactPr: CompactPull | undefined;
-  if (inc.has('forge')) compactPr = m.pr;
-  else if (m.prStatus) compactPr = { number: m.prStatus.number, state: m.prStatus.state, checks: m.prStatus.checks };
-  else if (m.pr) compactPr = { number: m.pr.number, url: m.pr.url };
-  const ciValue: TeamMember['ci'] | 'failed' | undefined = inc.has('forge') ? m.ci : m.ci?.state === 'failure' || m.releaseRun?.state === 'failure' ? 'failed' : undefined;
-  const taskLabel = full ? m.taskLabel : m.taskLabel?.stale ? ({ stale: true } as const) : undefined;
-  return {
-    id: m.id,
-    name: m.name,
-    ...((multiFloor || full) && floor ? { floor } : {}),
-    ...(full ? { desk: m.desk, status: m.status } : {}),
-    state: m.state,
-    ...(m.watched ? { watched: true as const } : {}),
-    ...(m.awaitingJob ? { awaitingJob: true as const } : {}),
-    ...(m.task ? { task: full ? m.task : summary(m.task, COMPACT_TASK_MAX) } : {}),
-    ...(taskLabel ? { taskLabel } : {}),
-    ...(m.plan ? { plan: { done: m.plan.done, total: m.plan.total, ...(full && m.plan.current ? { current: m.plan.current } : {}) } } : {}),
-    ...(inc.has('tools') && m.activity ? { doing: m.activity } : {}),
-    ...(inc.has('tools') && m.currentTool ? { currentTool: m.currentTool } : {}),
-    ...(inc.has('tools') && m.lastTool ? { lastTool: m.lastTool } : {}),
-    ...(inc.has('tools') && m.lastActivityAt ? { lastActivityAt: m.lastActivityAt, silentForMs: m.silentForMs } : {}),
-    ...(full && m.retryingModel ? { retryingModel: m.retryingModel } : {}),
-    ...(full && m.modelError ? { modelError: m.modelError } : {}),
-    ...(modelStatus ? { modelStatus } : {}),
-    ...(m.blockingTool ? { blockingTool: m.blockingTool } : {}),
-    ...(m.queuedMessages?.count ? { queuedCount: m.queuedMessages.count } : {}),
-    ...(full && m.queuedMessages?.count ? { queuedMessages: m.queuedMessages } : {}),
-    ...(inc.has('notes') && m.areas?.length ? { areas: [...m.areas] } : {}),
-    ...(inc.has('notes') && m.note ? { note: { text: summary(m.note.text), at: m.note.at } } : {}),
-    ...(full && m.model ? { model: m.model } : {}),
-    ...(full && m.effort ? { effort: m.effort } : {}),
-    ...(branch ? { branch } : {}),
-    ...(inc.has('paths') && m.cwd ? { cwd: m.cwd } : {}),
-    ...(inc.has('paths') && m.worktree ? { worktree: m.worktree.path, ...(m.worktree.from ? { from: m.worktree.from } : {}) } : {}),
-    ...(m.sharedCheckout ? { sharedCheckout: true as const } : {}),
-    ...(m.warnings?.length ? { warnings: [...m.warnings] } : {}),
-    ...(compactPr ? { pr: compactPr } : {}),
-    ...(inc.has('forge') && m.prStatus ? { prStatus: m.prStatus } : {}),
-    ...(ciValue ? { ci: ciValue } : {}),
-    ...(inc.has('forge') && m.releaseRun ? { releaseRun: m.releaseRun } : {}),
-    ...(m.report
-      ? {
-          lastReportId: eventId(floor, m.report.seq),
-          lastReportKind: m.report.question ? 'question' : m.report.progress ? 'progress' : 'report',
-          lastReportSummary: summary(m.report.result?.summary ?? m.report.text, full ? SUMMARY_MAX : COMPACT_SUMMARY_MAX),
-          ...(m.report.result && m.report.result.status !== 'ok' ? { resultStatus: m.report.result.status } : {}),
-          ...(inc.has('reports') ? { lastReportAt: iso(m.report.at) } : {}),
-          ...(inc.has('reports') && m.report.text ? { lastReportText: m.report.text } : {}),
-          ...(reportImages ? { images: reportImages } : {}),
-          ...(inc.has('reports') && m.report.result ? { result: m.report.result } : {}),
-        }
-      : {}),
-    ...(openQuestionId !== undefined ? { openQuestionId } : {}),
-    ...(inc.has('links')
-      ? {
-          deepLink: workerDeepLink(m.id, floor || undefined, opts.linkBase),
-          ...(m.status === 'needs_input' || m.state === 'blocked_on_question' ? { questionDeepLink: questionDeepLink(m.id, floor || undefined, openQuestionId, opts.linkBase) } : {}),
-        }
-      : {}),
-    ...(m.terminal !== undefined ? { terminal: m.terminal } : {}),
-    ...(m.terminalUnavailable ? { terminalUnavailable: m.terminalUnavailable } : {}),
-  };
+  return eventsPolicy.call('project.worker', {
+    member: m,
+    floor,
+    detail: opts.detail,
+    include: opts.include,
+    multiFloor: opts.multiFloor,
+    images: inc.has('reports') ? withImageOrigin(m.report?.images, opts.imageOrigin) : undefined,
+    lastReportAt: inc.has('reports') && m.report ? iso(m.report.at) : undefined,
+    deepLink: inc.has('links') ? workerDeepLink(m.id, floor || undefined, opts.linkBase) : undefined,
+    questionDeepLink: inc.has('links') ? questionDeepLink(m.id, floor || undefined, openQuestionId, opts.linkBase) : undefined,
+  });
 }
-export function compactEvent(
-  e: Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'pushedSha' | 'prUrl'>,
-  floor: string,
-  optsOrVerbose: CompactOptions | boolean = false,
-  imageOrigin?: string,
-) {
+export function compactEvent(e: EventInput, floor: string, optsOrVerbose: CompactOptions | boolean = false, imageOrigin?: string): CompactEvent {
   const opts: CompactOptions = typeof optsOrVerbose === 'boolean' ? { detail: optsOrVerbose ? 'full' : 'compact', multiFloor: true, imageOrigin } : optsOrVerbose;
-  const detail = opts.detail ?? 'compact';
-  const full = detail === 'full';
-  const inc = includeSet(detail, opts.include);
-  const multiFloor = opts.multiFloor ?? false;
-  const images = inc.has('reports') ? withImageOrigin(e.images, opts.imageOrigin ?? imageOrigin) : undefined;
-  return {
-    id: eventId(floor, e.seq),
-    kind: e.kind,
-    worker: e.worker,
-    name: e.name,
-    ...((multiFloor || full) && floor ? { floor } : {}),
-    at: iso(e.at),
-    ...(e.text ? { summary: summary(e.text, full ? SUMMARY_MAX : COMPACT_SUMMARY_MAX), ...(full || inc.has('reports') ? { text: e.text } : {}) } : {}),
-    ...(e.options?.length ? { options: e.options } : {}),
-    ...(e.progress ? { progress: true as const } : {}),
-    ...(e.watched ? { watched: true as const } : {}),
-    ...(inc.has('reports') && e.pushedSha ? { pushedSha: e.pushedSha } : {}),
-    ...(inc.has('reports') && e.prUrl ? { prUrl: e.prUrl } : {}),
-    ...(inc.has('reports') && images ? { images } : {}),
-    ...(inc.has('reports') && e.result ? { result: e.result } : {}),
-    ...(!inc.has('reports') && e.result && e.result.status !== 'ok' ? { resultStatus: e.result.status } : {}),
-    ...(!inc.has('reports') && e.images?.length ? { imageCount: e.images.length } : {}),
-  };
+  const images = includeSet(opts.detail ?? 'compact', opts.include).has('reports') ? withImageOrigin(e.images, opts.imageOrigin ?? imageOrigin) : undefined;
+  return eventsPolicy.call('project.event', { event: e, at: iso(e.at), floor, images, detail: opts.detail, include: opts.include, multiFloor: opts.multiFloor });
 }
-export function compactFloorWorker(o: OtherFloorWorker, defaultFloorId: string | undefined, opts?: CompactOptions) {
-  const detail = opts?.detail ?? 'compact';
-  const full = detail === 'full';
-  const inc = includeSet(detail, opts?.include);
-  const floorId = o.floor || defaultFloorId || undefined;
-  return {
-    id: o.id,
-    name: o.name,
-    floor: o.floor,
-    ...(full && o.floorName ? { floorName: o.floorName } : {}),
-    kind: o.kind,
-    status: o.status,
-    ...(full && o.task ? { task: o.task } : {}),
-    ...(full && o.doing ? { doing: o.doing } : {}),
-    ...(inc.has('paths') && o.cwd ? { cwd: o.cwd } : {}),
-    ...(o.branch ? { branch: o.branch } : {}),
-    ...(o.sharedCheckout ? { sharedCheckout: true as const } : {}),
-    ...((full || inc.has('forge')) && o.pr ? { pr: o.pr } : {}),
-    ...(o.lead ? { lead: o.lead } : {}),
-    ...(o.warnings?.length ? { warnings: [...o.warnings] } : {}),
-    ...(inc.has('links') ? { deepLink: workerDeepLink(o.id, floorId, opts?.linkBase) } : {}),
-  };
+export function compactFloorWorker(worker: OtherFloorWorker, defaultFloorId: string | undefined, opts?: CompactOptions): CompactFloorWorker {
+  const links = includeSet(opts?.detail ?? 'compact', opts?.include).has('links');
+  return eventsPolicy.call('project.floor', { worker, detail: opts?.detail, include: opts?.include, deepLink: links ? workerDeepLink(worker.id, worker.floor || defaultFloorId || undefined, opts?.linkBase) : undefined });
 }
-export type CompactWorker = ReturnType<typeof compactWorker>;
-export type CompactEvent = ReturnType<typeof compactEvent>;
-export type CompactFloorWorker = ReturnType<typeof compactFloorWorker>;
 export function compactFloorWorkersText(workers: readonly CompactFloorWorker[]): string[] {
-  if (!workers.length) return [];
-  return [
-    'Other workers on floor:',
-    ...workers.map((w) => {
-      const parts = [
-        `${w.name} (${w.id})`,
-        w.status,
-        ...(w.lead ? [`lead:${w.lead.name}`] : []),
-        ...(w.branch ? [w.branch] : []),
-        ...(w.sharedCheckout ? ['shared'] : []),
-        ...(w.cwd ? [w.cwd] : []),
-        ...(w.pr ? [`PR#${w.pr.number}`] : []),
-        ...(w.warnings?.length ? [`Warning: ${w.warnings.join('; ')}`] : []),
-      ];
-      return `- ${parts.join(' ')}`;
-    }),
-  ];
+  return eventsPolicy.call('project.floorText', workers);
 }
 export function resultDetailLines(result: WorkerResult | undefined): string[] {
-  const lines: string[] = [];
-  if (result) {
-    const a = result.artifacts;
-    const parts = [
-      ...(a?.prUrl ? [`PR ${a.prUrl}`] : a?.prNumber !== undefined ? [`PR #${a.prNumber}`] : []),
-      ...(a?.mergeCommit ? [`merge ${a.mergeCommit.slice(0, 12)}`] : []),
-      ...(a?.commits?.length ? [`commits: ${a.commits.map((c) => c.slice(0, 12)).join(', ')}`] : []),
-      ...(a?.files?.length ? [`files (${a.files.length}): ${a.files.slice(0, 8).join(', ')}${a.files.length > 8 ? '…' : ''}`] : []),
-    ];
-    lines.push(`Result (${result.status}): ${result.summary}${parts.length ? ` [${parts.join('; ')}]` : ''}`);
-    if (result.remaining?.length) lines.push(`Remaining: ${result.remaining.join('; ')}`);
-    if (result.conflicts?.length) lines.push(`Conflicts (${result.conflicts.length}): ${result.conflicts.map((c) => c.path).join(', ')}`);
-  }
-  return lines;
+  return eventsPolicy.call('project.result', result);
 }
 export function compactWorkerText(w: CompactWorker): string {
-  const ciObj = typeof w.ci === 'object' ? w.ci : undefined;
-  const forgeLines = formatForgeLines({ pr: w.prStatus, ci: ciObj, releaseRun: w.releaseRun });
-  const queueBrief = w.queuedMessages ? formatQueueBrief(w.queuedMessages) : undefined;
-  const staleTag = w.taskLabel && 'source' in w.taskLabel ? formatTaskTag(w.taskLabel) : w.taskLabel?.stale ? ' [stale label]' : '';
-  const prBrief = !forgeLines.length && w.pr ? `PR#${w.pr.number}${w.pr.state ? `(${w.pr.state}${w.pr.checks ? `,${w.pr.checks}` : ''})` : ''}` : undefined;
-  const parts: string[] = [
-    `${w.name} (${w.id})${w.watched ? ' [watching]' : ''} ${w.state}${w.awaitingJob ? ' (not finished: awaiting job)' : ''}`,
-    ...(w.plan ? [`[${w.plan.done}/${w.plan.total}${w.plan.current ? `: ${w.plan.current}` : ''}]`] : []),
-    ...(w.task ? [`${w.task}${staleTag}`] : []),
-    ...(w.branch ? [w.branch] : []),
-    ...(forgeLines.length ? forgeLines : prBrief ? [prBrief] : []),
-    ...(w.ci === 'failed' ? ['CI:failed'] : []),
-    ...(w.modelStatus && w.modelStatus.state !== 'ok' ? [`${w.modelStatus.state === 'cooldown' ? 'Model cooldown' : 'Model alert'}: ${w.modelStatus.summary}`] : []),
-    ...(w.retryingModel && w.modelStatus?.state !== 'retrying' ? [`Retrying: ${w.retryingModel.detail}`] : []),
-    ...(w.modelError && w.modelStatus?.state !== 'rate_limited' ? [`Model error: ${w.modelError}`] : []),
-    ...(w.currentTool ? [`Tool: ${w.currentTool.summary} (${briefAge(w.currentTool.runningForMs)})`] : []),
-    ...(w.doing && !w.currentTool ? [`Doing: ${w.doing}`] : []),
-    ...(w.blockingTool ? [`Blocking: ${formatBlockingSummary(w.blockingTool)}`] : []),
-    ...(w.silentForMs !== undefined && w.silentForMs >= 30_000 ? [`Last hook ${briefAge(w.silentForMs)} ago`] : []),
-    ...(queueBrief ? [queueBrief] : w.queuedCount ? [`Queued (${w.queuedCount})`] : []),
-    ...(w.areas?.length ? [`Areas: ${w.areas.join(', ')}`] : []),
-    ...(w.note ? [`Note: ${w.note.text}`] : []),
-    ...(w.worktree ? [`Worktree: ${w.worktree}${w.from ? ` from ${w.from}` : ''}`] : w.cwd ? [`Dir: ${w.cwd}${w.sharedCheckout ? ' (shared)' : ''}`] : w.sharedCheckout ? ['(shared checkout)'] : []),
-    ...(w.warnings?.length ? [`Warning: ${w.warnings.join('; ')}`] : []),
-    ...(w.lastReportId ? [`Last ${w.lastReportKind}${w.resultStatus ? ` (${w.resultStatus})` : ''} [${w.lastReportId}]: ${w.lastReportSummary}`] : []),
-    ...(w.images?.length ? [`Images: ${w.images.map((img) => `${img.id}${img.url ? ` (${img.url})` : ''}`).join(', ')}`] : []),
-  ];
-  const line = parts.join(' | ');
-  return w.terminal !== undefined ? `${line}\nTerminal:\n${w.terminal || '(empty)'}` : w.terminalUnavailable ? `${line}\n${w.terminalUnavailable}` : line;
+  const forge = formatForgeLines({ pr: w.prStatus, ci: typeof w.ci === 'object' ? w.ci : undefined, releaseRun: w.releaseRun });
+  const tag = w.taskLabel && 'source' in w.taskLabel ? formatTaskTag(w.taskLabel) : w.taskLabel?.stale ? ' [stale label]' : '';
+  return eventsPolicy.call('project.workerText', {
+    worker: w,
+    forge,
+    tag,
+    queue: w.queuedMessages ? formatQueueBrief(w.queuedMessages) : undefined,
+    blocking: w.blockingTool ? formatBlockingSummary(w.blockingTool) : undefined,
+    running: w.currentTool ? briefAge(w.currentTool.runningForMs) : undefined,
+    silent: w.silentForMs !== undefined ? briefAge(w.silentForMs) : undefined,
+  });
 }
 export function compactEventText(e: CompactEvent): string {
-  const status = e.result?.status ?? e.resultStatus;
-  const statusTag = status && status !== 'ok' && !e.progress && e.kind !== 'question' ? ` [${status}]` : '';
-  const imagesTag = e.images?.length ? ` [images: ${e.images.map((img) => `${img.id}${img.url ? ` ${img.url}` : ''}`).join(', ')}]` : e.imageCount ? ` [images: ${e.imageCount}]` : '';
-  return `[${e.id}] ${e.progress ? 'progress (not finished)' : e.kind} ${e.name}${e.summary ? `: ${e.summary}` : ''}${statusTag}${imagesTag}`;
+  return eventsPolicy.call('project.eventText', e);
 }
 function teamScopes(caller: OfficeMcpCaller, deps: OfficeMcpDeps, floor?: string): TeamScope[] | string {
   if (caller.building && deps.remote) {
@@ -295,21 +170,17 @@ function teamScopes(caller: OfficeMcpCaller, deps: OfficeMcpDeps, floor?: string
 }
 function watchedWorkers(scopes: TeamScope[], lead: string, names: readonly string[] | undefined): Set<string> | string | undefined {
   if (!names?.length) return undefined;
-  const ids = new Set<string>();
-  for (const name of names) {
-    const want = name.trim().toLowerCase();
-    const found = scopes.flatMap((s) => s.workers.list().filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want)));
-    if (found.length !== 1) return found.length ? `${name} names subagents on several floors: use the worker id` : `No subagent or watched worker called ${name} in your team`;
-    ids.add(found[0].id);
-  }
-  return ids;
+  const workers = scopes.flatMap((s) =>
+    s.workers
+      .list()
+      .filter((w) => w.lead === lead || s.team.isWatching?.(lead, w.id))
+      .map(({ id, name }) => ({ id, name })),
+  );
+  const result = eventsPolicy.call<string | string[]>('watched', { names, workers });
+  return typeof result === 'string' ? result : new Set(result);
 }
 const deskLabel = (w: WorkerInfo) => DESK_BY_ID.get(w.deskId)?.label ?? w.deskId;
 const desk = (w: WorkerInfo | undefined) => (w ? { desk: deskLabel(w) } : {});
-function menuHash(menu: Menu): string {
-  const shape = { q: menu.question ?? '', m: !!menu.multiSelect, f: menu.freeText, c: menu.choices.map((c) => [c.number, c.label, c.description ?? '']), ...(menu.review ? { review: menu.review } : {}) };
-  return createHash('sha256').update(JSON.stringify(shape)).digest('hex').slice(0, 12);
-}
 export type QuestionOption = { id: string; label: string; description?: string; selected?: boolean };
 export type OpenQuestion = {
   id: string;
@@ -328,69 +199,35 @@ export type OpenQuestion = {
 };
 export function terminalQuestion(scope: TeamScope, w: WorkerInfo): OpenQuestion | undefined {
   if (w.status !== 'needs_input' || w.kind !== 'agent' || w.cloud) return undefined;
-  const base = { worker: w.id, name: w.name, floor: scope.id, desk: deskLabel(w), ...(w.waitingSince ? { at: iso(w.waitingSince) } : {}) };
-  const atDesk = `Someone has to answer it at ${w.name}'s desk: tell whoever asked you.`;
-  if (w.ask?.kind === 'permission')
-    return { ...base, id: `ask:${scope.id}:${w.id}:permission`, kind: 'permission', question: permissionLine(w.ask), options: [], multiSelect: false, takesText: false, answerable: false, why: `A permission prompt. ${atDesk}` };
-  const lines = scope.workers.screenLines?.(w.id);
-  const menu = w.ask?.kind === 'question' && canAnswer(w, lines) ? scope.workers.screenMenu?.(w.id) : undefined;
-  if (!menu || !scope.workers.write)
-    return {
-      ...base,
-      id: `ask:${scope.id}:${w.id}:terminal`,
-      kind: 'terminal',
-      question: w.activity ?? 'Waiting for input in its terminal',
-      options: [],
-      multiSelect: false,
-      takesText: false,
-      answerable: false,
-      why: w.ask?.kind === 'question' ? `Its menu is not on screen yet: list questions again in a moment. ${atDesk}` : atDesk,
-    };
-  const shown = questionPresentation(menu, [], w.ask);
-  return {
-    ...base,
-    id: `ask:${scope.id}:${w.id}:${menuHash(menu)}`,
-    kind: 'terminal',
-    question: menu.review ? `${shown.question}\n${menu.review.join('\n')}` : shown.question,
-    options: shown.choices.map((c) => ({ id: String(c.number), label: c.label, ...(c.description ? { description: c.description } : {}), ...(c.selected !== undefined ? { selected: c.selected } : {}) })),
-    multiSelect: !!menu.multiSelect,
-    takesText: menuTakesText(menu),
-    answerable: true,
-  };
+  const permission = w.ask?.kind === 'permission';
+  const menu = !permission && w.ask?.kind === 'question' && scope.workers.write && canAnswer(w, scope.workers.screenLines?.(w.id)) ? scope.workers.screenMenu?.(w.id) : undefined;
+  return eventsPolicy.call('question.terminal', {
+    worker: w.id,
+    name: w.name,
+    floor: scope.id,
+    desk: deskLabel(w),
+    at: w.waitingSince ? iso(w.waitingSince) : undefined,
+    activity: w.activity,
+    ask: w.ask?.kind,
+    permission: w.ask?.kind === 'permission' ? permissionLine(w.ask) : undefined,
+    menu,
+    shown: menu ? questionPresentation(menu, [], w.ask) : undefined,
+    takesText: menu ? menuTakesText(menu) : undefined,
+  });
 }
 const openQuestions = (scopes: TeamScope[], lead: string, watched?: ReadonlySet<string>): OpenQuestion[] =>
   scopes.flatMap((s) => {
     const asked = s.team
       .questions(lead)
       .filter((e) => !watched || watched.has(e.worker))
-      .map(
-        (e): OpenQuestion => ({
-          id: eventId(s.id, e.seq),
-          kind: 'team',
-          worker: e.worker,
-          name: e.name,
-          floor: s.id,
-          ...desk(s.workers.get(e.worker)),
-          at: iso(e.at),
-          question: e.text ?? '',
-          options: (e.options ?? []).map((label, i) => ({ id: String(i + 1), label })),
-          multiSelect: false,
-          takesText: true,
-          answerable: true,
-        }),
-      );
+      .map((e) => eventsPolicy.call<OpenQuestion>('question.team', { floor: s.id, seq: e.seq, worker: e.worker, name: e.name, ...desk(s.workers.get(e.worker)), at: iso(e.at), text: e.text, options: e.options }));
     const terminal = s.workers
       .list()
       .filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id)))
       .flatMap((w) => terminalQuestion(s, w) ?? []);
     return [...asked, ...terminal];
   });
-const questionText = (q: OpenQuestion): string =>
-  [
-    `[${q.id}] ${q.name} (${q.kind}${q.at ? `, ${q.at}` : ''}): ${q.question}`,
-    ...q.options.map((o) => `  ${o.id}. ${o.label}${o.description ? ` (${o.description})` : ''}${o.selected ? ' [selected]' : ''}`),
-    ...(q.answerable ? [] : [`  Not answerable here: ${q.why}`]),
-  ].join('\n');
+const questionText = (q: OpenQuestion): string => eventsPolicy.call('question.text', q);
 function compactQuestion(q: OpenQuestion, opts: { full: boolean; links: boolean; linkBase?: string }): OpenQuestion & { deepLink?: string } {
   const { desk: _desk, at: _at, ...core } = q;
   return { ...core, ...(opts.full && q.desk ? { desk: q.desk } : {}), ...(opts.full && q.at ? { at: q.at } : {}), ...(opts.links ? { deepLink: questionDeepLink(q.worker, q.floor || undefined, q.id, opts.linkBase) } : {}) };
@@ -436,7 +273,7 @@ const cursorArg = z.string().trim().min(1).max(4000).describe('Cursor or team:<f
 export const floorArg = z.string().trim().min(1).max(4096).optional().describe('Building agents only (floor workers omit): floor id, name, or path.');
 const mayWait: OfficeMcpAccess = (c) => officeAccess.team(c) ?? (c.worker.remote || !c.settings.wakeLead ? undefined : 'Wake the lead is on, so a wake note tells you when your team has news: end your turn instead of waiting.');
 export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
-  const waiting = new Map<string, number>();
+  const waiting = new Engine('events');
   server.tool(
     {
       name: 'team_wait',
@@ -485,51 +322,55 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (typeof watched === 'string') return officeError(watched);
       const since = args.since === undefined ? undefined : parseCursor(args.since, caller.floor?.id);
       if (args.since !== undefined && !since) return officeError('since takes a cursor from an earlier team status or team_wait, or one team:<floor>:<seq> event id.');
-      const open = waiting.get(lead) ?? 0;
-      if (open >= WAITS_PER_CALLER) return officeError(`You already have ${open} team_wait calls open: let one return before starting another.`);
-      waiting.set(lead, open + 1);
+      const team = () =>
+        scopes.flatMap((s) =>
+          s.workers
+            .list()
+            .filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id)))
+            .map((w) => ({ id: w.id, kind: w.kind, status: w.status, cloud: !!w.cloud, askKind: w.ask?.kind, waitingSince: w.waitingSince, questions: w.ask?.kind === 'question' ? w.ask.questions : undefined })),
+        );
+      const until = args.until ?? WAIT_DEFAULT;
+      const requestedSec = args.timeoutSec ?? WAIT_DEFAULT_SEC;
+      const wait = waiting.call<{ error: string } | { id: number; holdMs: number; capped: boolean }>('wait.open', {
+        lead,
+        until,
+        team: team(),
+        requestedMs: requestedSec * 1000,
+        overrideMs: deps.waitHoldMaxMs,
+        maxMs: WAIT_HOLD_MAX_SEC * 1000,
+      });
+      if ('error' in wait) return officeError(wait.error);
+      const { id } = wait;
       try {
-        const until = new Set(args.until ?? WAIT_DEFAULT);
-        const kinds = eventKinds([...until]);
+        const kinds = eventKinds(until);
         const after = new Map(scopes.map((s) => [s.id, since?.has(s.id) ? since.get(s.id)! : caller.worker.remote ? s.team.latest() : undefined]));
         const news = () => scopes.flatMap((s) => s.team.news(lead, { after: after.get(s.id), unread: after.get(s.id) === undefined, kinds, workers: watched }).map((e) => ({ e, floor: s.id })));
-        const reasonOf = (events: Matched['events']) => (events[0].e.kind === 'needs_input' && !until.has('needs_input') ? 'blocked' : events[0].e.kind);
-        const team = () => scopes.flatMap((s) => s.workers.list().filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id))));
-        const asks = () => team().flatMap((w) => (w.status === 'needs_input' && w.kind === 'agent' && !w.cloud && w.ask?.kind === 'question' ? [`${w.id}:${w.waitingSince ?? 0}:${JSON.stringify(w.ask.questions)}`] : []));
-        const askedBefore = new Set(asks());
-        let busy = !team().every(settled);
-        const requestedSec = args.timeoutSec ?? WAIT_DEFAULT_SEC;
-        const requestedMs = requestedSec * 1000;
-        const overrideMs = deps.waitHoldMaxMs;
-        const maxHoldMs = overrideMs !== undefined && Number.isFinite(overrideMs) && overrideMs > 0 ? overrideMs : WAIT_HOLD_MAX_SEC * 1000;
-        const holdMs = Math.min(requestedMs, maxHoldMs);
-        const capped = requestedMs > holdMs;
-        const started = Date.now();
+        const reasonOf = (events: Matched['events']) => waiting.call<string | null>('wait.check', events.length ? { id, event: events[0].e.kind } : { id, team: team() });
+        const started = performance.now();
         const outcome = await waitFor(scopes, {
           signal,
           progress,
-          timeoutMs: holdMs,
+          tick: () => waiting.call<Tick>('wait.tick', { id, elapsed: Math.floor(performance.now() - started) }),
           check: () => {
             const events = news();
-            if (events.length) return { reason: reasonOf(events), events };
-            if (until.has('question') && asks().some((q) => !askedBefore.has(q))) return { reason: 'question', events: [] };
-            if (until.has('idle'))
-              if (!team().every(settled)) busy = true;
-              else if (busy) return { reason: 'idle', events: [] };
-            return undefined;
+            const reason = reasonOf(events);
+            return reason ? { reason, events } : undefined;
           },
         });
         if (signal.aborted) return officeError('Wait cancelled.');
         const found = news();
-        const cursor = cursorOf(Object.fromEntries(scopes.map((s) => [s.id, s.team.latest()])));
-        const matched = !!outcome || found.length > 0;
-        const reason = outcome?.reason ?? (found.length ? reasonOf(found) : 'timeout');
-        if (!caller.worker.remote)
-          for (const s of scopes)
-            s.team.markSeen(
-              lead,
-              found.filter((x) => x.floor === s.id).map((x) => x.e.seq),
-            );
+        const reason = outcome?.reason ?? (found.length ? reasonOf(found) : null);
+        const floors = scopes.map((s) => s.id);
+        const latest = Object.fromEntries(scopes.map((s) => [s.id, s.team.latest()]));
+        const result = waiting.call<{ headline: string; body: { matched: boolean; reason: string; capped?: true; cursor: string }; seen: Record<string, number[]> }>('wait.finish', {
+          id,
+          reason,
+          floors,
+          latest,
+          remote: !!caller.worker.remote,
+          events: found.map(({ e, floor }) => ({ floor, seq: e.seq })),
+        });
+        for (const scope of scopes) if (Object.hasOwn(result.seen, scope.id)) scope.team.markSeen(lead, result.seen[scope.id]);
         const detail = resolveDetail(args.detail, args.verbose);
         const full = detail === 'full';
         const inc = includeSet(detail, args.include);
@@ -548,33 +389,19 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
                 .map((m) => compactWorker(m, s.id, compactOpts)),
             )
           : undefined;
-        const body = {
-          matched,
-          reason,
-          waitedMs: Date.now() - started,
-          ...(capped && !matched ? { capped: true } : {}),
-          ...(events !== undefined ? { events } : {}),
-          ...(questions !== undefined ? { questions } : {}),
-          ...(workers !== undefined ? { workers } : {}),
-          cursor,
-        };
-        let headline = `Nothing matched within ${requestedSec} s.`;
-        if (matched) headline = `Matched ${reason}.`;
-        else if (capped) headline = `Nothing matched within ${Math.max(1, Math.round(holdMs / 1000))} s (capped from ${requestedSec} s to stay under MCP client timeouts; call team_wait again with since set to Cursor to keep waiting).`;
+        const body = { ...result.body, waitedMs: Math.floor(performance.now() - started), ...(events ? { events } : {}), ...(questions ? { questions } : {}), ...(workers ? { workers } : {}) };
         return officeResult(
           [
-            headline,
+            result.headline,
             ...(events ? events.map(compactEventText) : []),
             ...(questions?.length ? [`Questions waiting on you:\n${questions.map(questionText).join('\n')}`] : []),
             ...(workers ? (workers.length ? workers.map(compactWorkerText) : ['You have no subagents.']) : []),
-            `Cursor: ${cursor}`,
+            `Cursor: ${body.cursor}`,
           ].join('\n'),
           body,
         );
       } finally {
-        const left = (waiting.get(lead) ?? 1) - 1;
-        if (left > 0) waiting.set(lead, left);
-        else waiting.delete(lead);
+        waiting.call('wait.close', { id });
       }
     },
   );
@@ -595,20 +422,16 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const wanted = args.id === undefined ? undefined : parseCursor(args.id, caller.floor?.id);
       if (args.id !== undefined && (wanted?.size !== 1 || args.id.includes(','))) return officeError('id takes one event id, such as team:<floor>:<seq> from lastReportId.');
       const [floor, seq] = wanted ? [...wanted][0] : [];
-      let found = scopes.flatMap((s) =>
-        s.team
-          .reports(lead, args.worker)
-          .filter((e) => seq === undefined || (s.id === floor && e.seq === seq))
-          .map((e) => ({ e, floor: s.id })),
+      const found = scopes.flatMap((s) => s.team.reports(lead, args.worker).map((e) => ({ e, floor: s.id })));
+      const onTeam = scopes.flatMap((s) =>
+        s.workers
+          .list()
+          .filter((w) => w.lead === lead || s.team.isWatching?.(lead, w.id))
+          .map((w) => w.id),
       );
-      if (!args.id && new Set(found.map((x) => x.e.worker)).size > 1) {
-        const onTeam = new Set(scopes.flatMap((s) => s.workers.list().flatMap((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id) ? [w.id] : []))));
-        const current = found.filter((x) => onTeam.has(x.e.worker));
-        if (new Set(current.map((x) => x.e.worker)).size !== 1) return officeError(`${args.worker} names more than one subagent: use the worker id${scopes.length > 1 ? ' or floor' : ''}.`);
-        found = current;
-      }
-      const pick = found.at(-1);
-      if (!pick) return officeError(args.id ? `No report or question ${args.id} from your subagents.` : `${args.worker} has not reported or asked anything you can still read.`);
+      const index = eventsPolicy.call<number | string>('report', { id: args.id, worker: args.worker, floor, seq, multi: scopes.length > 1, onTeam, reports: found.map(({ e, floor }) => ({ floor, seq: e.seq, worker: e.worker })) });
+      if (typeof index === 'string') return officeError(index);
+      const pick = found[index];
       const imageOrigin = caller.remoteOrigin ?? (deps.images ?? deps.remote?.images)?.origin();
       const history = scopes.flatMap((s) => s.team.reports(lead, pick.e.worker).map((e) => compactEvent(e, s.id, false, imageOrigin))).slice(-HISTORY_MAX);
       const report = compactEvent(pick.e, pick.floor, true, imageOrigin);
@@ -659,40 +482,28 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     },
     officeAccess.team,
     async (args, caller, signal) => {
-      if (args.optionId !== undefined && args.optionIds !== undefined) return officeError('Give optionId for one option or optionIds for a multi-select, not both.');
-      if (args.optionId === undefined && args.optionIds === undefined && args.text === undefined) return officeError('Give optionId, optionIds or text.');
+      const target = eventsPolicy.call<string | { floor: string; seq: number } | { floor: string; worker: string }>('question.route', { args });
+      if (typeof target === 'string') return officeError(target);
       const scopes = teamScopes(caller, deps);
       if (typeof scopes === 'string') return officeError(scopes);
       const lead = caller.worker.id;
       const done = (name: string, worker: string) => officeResult(`Answered ${name}'s question.`, { answered: true, questionId: args.questionId, worker });
-      const team = parseCursor(args.questionId, caller.floor?.id);
-      if (args.questionId.startsWith('team:') && !args.questionId.includes(',') && team?.size === 1) {
-        const [floor, seq] = [...team][0];
-        const scope = scopes.find((s) => s.id === floor);
-        const asked = scope?.team.questions(lead).find((e) => e.seq === seq);
-        if (!scope || !asked) return officeError('That question is no longer open: it was answered, or the subagent moved on. questions_list shows what is.');
-        if (args.optionIds !== undefined) return officeError('A team question takes one optionId or text.');
-        const option = args.optionId === undefined ? undefined : asked.options?.[Number(args.optionId) - 1];
-        if (args.optionId !== undefined && !option) return officeError(`${args.optionId} is not one of this question's options.`);
-        const text = [option, args.text].filter(Boolean).join('\n\n');
-        const result = await scope.team.handle(caller.worker, { action: 'send', worker: asked.worker, text });
+      const scope = scopes.find((s) => s.id === target.floor);
+      if ('seq' in target) {
+        const asked = scope?.team.questions(lead).find((e) => e.seq === target.seq);
+        const effect = eventsPolicy.call<string | { action: 'send'; worker: string; text: string }>('question.teamAnswer', { args, asked: asked && { worker: asked.worker, options: asked.options } });
+        if (typeof effect === 'string') return officeError(effect);
+        if (!scope || !asked) return officeError('That question is no longer open.');
+        const result = await scope.team.handle(caller.worker, effect);
         return result.status >= 400 ? officeError(typeof result.body.error === 'string' ? result.body.error : 'The answer could not be sent.') : done(asked.name, asked.worker);
       }
-      const ask = ASK_ID.exec(args.questionId);
-      const scope = ask ? scopes.find((s) => s.id === ask[1]) : undefined;
-      const w = ask && scope?.workers.get(ask[2]);
-      if (!ask || !scope || !w || (w.lead !== lead && !(caller.building && scope.team.isWatching?.(lead, w.id)))) return officeError('No question with that id is waiting on you. questions_list shows the open ones.');
-      const now = terminalQuestion(scope, w);
-      if (now?.kind === 'permission') return officeError(now.why ?? 'Only the person at its desk can answer a permission prompt.');
-      if (!now?.answerable || now.id !== args.questionId) return officeError('The question changed or was already answered, so nothing was sent. questions_list shows the current one.');
-      if (args.optionId !== undefined && args.text !== undefined) return officeError('A terminal question takes optionId or text, not both: text alone types your own answer, and a multi-select takes optionIds with text.');
-      const shown = scope.workers.screenMenu?.(w.id);
-      if (!shown || menuHash(shown) !== args.questionId.slice(args.questionId.lastIndexOf(':') + 1)) return officeError('The question changed or was already answered, so nothing was sent.');
-      const number = (id: string) => (/^\d+$/.test(id) ? Number(id) : NaN);
-      const reply = args.optionId !== undefined ? { choice: number(args.optionId) } : { ...(args.optionIds !== undefined ? { choices: args.optionIds.map(number) } : {}), ...(args.text !== undefined ? { text: args.text } : {}) };
-      if (reply.choice !== undefined && !shown.choices.some((c) => c.number === reply.choice)) return officeError(`${args.optionId} is not one of this question's options.`);
-      const unknown = args.optionIds?.find((id) => !shown.choices.some((c) => c.number === number(id)));
-      if (unknown !== undefined) return officeError(`${unknown} is not one of this question's options.`);
+      const w = scope?.workers.get(target.worker);
+      const authorized = !!w && (w.lead === lead || !!(caller.building && scope?.team.isWatching?.(lead, w.id)));
+      const now = authorized && scope && w ? terminalQuestion(scope, w) : undefined;
+      const shown = now?.answerable && scope && w ? scope.workers.screenMenu?.(w.id) : undefined;
+      const reply = eventsPolicy.call<string | { choice?: number; choices?: number[]; text?: string }>('question.terminalAnswer', { args, authorized, now, shown });
+      if (typeof reply === 'string') return officeError(reply);
+      if (!scope || !w || !shown) return officeError('The question changed or was already answered, so nothing was sent.');
       const error = await deps.answers.answer(w.id, shown, reply, {
         worker: () => scope.workers.get(w.id),
         lines: () => scope.workers.screenLines?.(w.id),
@@ -705,25 +516,60 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   );
 }
 type Matched = { reason: string; events: { e: TeamEvent; floor: string }[] };
-function waitFor(scopes: TeamScope[], opts: { check(): Matched | undefined; timeoutMs: number; signal: AbortSignal; progress: OfficeProgress }): Promise<Matched | undefined> {
+type Tick = { done?: boolean; delay: number; progress?: number };
+// The planner chooses the next deadline. Only the live event loop owns
+// listener references, cancellation and the single timeout handle.
+function waitFor(scopes: TeamScope[], opts: { check(): Matched | undefined; tick(): Tick; signal: AbortSignal; progress: OfficeProgress }): Promise<Matched | undefined> {
   const first = opts.check();
   if (first || opts.signal.aborted) return Promise.resolve(first);
-  return new Promise((resolve) => {
-    const started = Date.now();
-    let unsubscribe: (() => void)[] = [];
-    const finish = (value: Matched | undefined) => {
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    let timer: NodeJS.Timeout | undefined;
+    const unsubscribe: (() => void)[] = [];
+    const finish = (value?: Matched, error?: unknown) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      opts.signal.removeEventListener('abort', aborted);
       for (const off of unsubscribe) off();
-      void ((unsubscribe = []), clearTimeout(timer), clearInterval(beat), opts.signal.removeEventListener('abort', aborted), resolve(value));
+      if (error) reject(error);
+      else resolve(value);
     };
-    const aborted = () => finish(undefined);
-    const timer = setTimeout(() => finish(undefined), opts.timeoutMs);
-    const beat = setInterval(() => opts.progress(Math.round((Date.now() - started) / 1000), 'Waiting for your team'), BEAT_MS);
-    void (opts.signal.addEventListener('abort', aborted, { once: true }),
-    (unsubscribe = scopes.map((s) =>
-      s.team.subscribe(() => {
+    const aborted = () => finish();
+    const schedule = () => {
+      if (finished) return;
+      try {
+        const tick = opts.tick();
+        if (tick.done) return finish();
+        if (tick.progress !== undefined) opts.progress(tick.progress, 'Waiting for your team');
+        if (!finished) timer = setTimeout(schedule, tick.delay);
+      } catch (err) {
+        finish(undefined, err);
+      }
+    };
+    const check = () => {
+      if (finished) return;
+      try {
         const found = opts.check();
         if (found) finish(found);
-      }),
-    )));
+      } catch (err) {
+        finish(undefined, err);
+      }
+    };
+    opts.signal.addEventListener('abort', aborted, { once: true });
+    try {
+      for (const scope of scopes) {
+        const off = scope.team.subscribe(check);
+        if (finished) {
+          off();
+          return;
+        }
+        unsubscribe.push(off);
+      }
+      if (opts.signal.aborted) return finish();
+      schedule();
+    } catch (err) {
+      finish(undefined, err);
+    }
   });
 }

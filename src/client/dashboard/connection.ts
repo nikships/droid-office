@@ -1,3 +1,4 @@
+import { requestSignal } from '../request-signal';
 import { BROWSER_KEY, DASHBOARD_FLOOR_KEY, browserCredential, forgetBrowserCredential, saveBrowserCredential, type BrowserCredential } from '../browser-session';
 import {
   clearGuestOrigin,
@@ -103,7 +104,7 @@ export function createDashboardConnection(paint: () => void, scopeChanged: () =>
       }
       let response: Response;
       try {
-        response = await fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+        response = await fetch(withToken('/api/mobile/hello?client=dashboard'), { cache: 'no-store', credentials: 'same-origin', signal: requestSignal(signal, 8000) });
       } catch (error) {
         if (!signal.aborted && !status.authorized) void ((gate = 'unreachable'), paint());
         throw error;
@@ -148,7 +149,7 @@ export function createDashboardConnection(paint: () => void, scopeChanged: () =>
     if (Date.now() < guestWaitUntil) throw unreachable('Waiting before asking again');
     let response: Response;
     try {
-      response = await fetch('/api/guest/hello', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      response = await fetch('/api/guest/hello', { cache: 'no-store', credentials: 'omit', signal: requestSignal(signal, 8000) });
     } catch {
       if (signal.aborted) throw new Error('Access check cancelled');
       throw unreachable('Office unavailable');
@@ -164,7 +165,7 @@ export function createDashboardConnection(paint: () => void, scopeChanged: () =>
   async function tokenlessProbe(signal: AbortSignal): Promise<GuestUnavailableReason | 'offline' | 'other'> {
     let response: Response;
     try {
-      response = await fetch('/api/guest/hello', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      response = await fetch('/api/guest/hello', { cache: 'no-store', credentials: 'omit', signal: requestSignal(signal, 8000) });
     } catch {
       if (signal.aborted) throw new Error('Access check cancelled');
       return 'offline';

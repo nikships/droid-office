@@ -1,39 +1,35 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { Engine } from './rust-engine.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DROP_MAX_BYTES, PROMPT_IMAGE_ID, PROMPT_IMAGES_MAX } from '../shared/drops.js';
 import type { Card, FileRef } from '../shared/whiteboard.js';
 import type { ThreadEntry, ThreadImage } from '../shared/worker-thread.js';
-import { dropName, type DropStore, pictureExt, pictureType } from './drops.js';
+import { dropName, type DropStore } from './drops.js';
 import { sendResponse } from './office-mcp/node-http.js';
-import { DROP_IMAGE_ID, imageSize } from './thread-images.js';
+import { DROP_IMAGE_ID } from './thread-images.js';
 import type { WhiteboardStore } from './whiteboard.js';
-import { cardFolderAt, cardFolderName, officePlace } from './whiteboard/card-files.js';
+import { cardFolderName } from './whiteboard/card-files.js';
 import type { CardOut } from './whiteboard-agent.js';
 export const OFFICE_IMAGES_PATH = '/office/images';
-const OFFICE_IMAGES_DIR = 'images';
+const limits = { limit: DROP_MAX_BYTES, maxImages: PROMPT_IMAGES_MAX };
+const policy = new Engine('images', limits);
 const OFFICE_MCP_WORKER_HEADER = 'x-droid-office-worker-id';
-const MAX_STORED_IMAGES = 500;
-const MAX_STORED_BYTES = 512 * 1024 * 1024;
 export const UPLOAD_WIRE_MAX = Math.ceil((DROP_MAX_BYTES * 4) / 3) + 128 * 1024;
 export type OfficeImageKind = 'attachment' | 'content' | 'picture' | 'render' | 'thread';
 export type StoredImageMeta = { id: string; name: string; mimeType: ThreadImage['type']; bytes: number; width?: number; height?: number; cardId?: string; ref?: string; kind?: OfficeImageKind };
 export type OfficeImageRef = StoredImageMeta & { url?: string };
 export type StoredOfficeImage = StoredImageMeta & { body: Buffer; ext: string; file: string };
 export type OfficeImageStoreOptions = { origin?: () => string | undefined; maxCount?: number; maxBytes?: number };
-const IMAGE_KINDS = new Set<string>(['attachment', 'content', 'picture', 'render', 'thread']);
-const IMAGE_MIMES = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-const FORBIDDEN_SEGMENTS = new Set(['.git', '.ssh', '.gnupg', '.aws']);
 function normalizeOrigin(origin: string | undefined): string | undefined {
   const trimmed = origin?.trim().replace(/\/+$/, '');
   return trimmed ? trimmed : undefined;
 }
-function canonicalImageName(rawName: string | undefined, mimeType: ThreadImage['type'], ext: string): string {
-  const safe = dropName(rawName?.trim() || 'image', mimeType);
-  const stem = safe.replace(/\.[^.]*$/, '') || 'image';
-  return `${stem}${ext}`;
+// Share Unicode filename normalization with drops. The native store verifies
+// the resulting stem and chooses an extension from the image signature.
+function imageStem(raw?: string): string | undefined {
+  const name = raw?.trim();
+  return name ? dropName(name, 'image/png').replace(/\.[^.]*$/, '') || 'image' : undefined;
 }
 function safeHeaderFilename(raw: string): string {
   let out = '';
@@ -52,35 +48,12 @@ export function withImageOrigin(list: readonly StoredImageMeta[] | undefined, or
     return { ...rest, ...(base && validId ? { url: `${base}${OFFICE_IMAGES_PATH}/${rest.id}` } : {}) };
   });
 }
-function safeRealpath(target: string): string | undefined {
-  try {
-    return realpathSync(target);
-  } catch {
-    return undefined;
-  }
-}
-const isWithinRoot = (realFile: string, realRoot: string | undefined): boolean => (!realRoot ? false : realFile === realRoot || realFile.startsWith(realRoot + path.sep));
-function forbiddenWorkerFileReason(realFile: string, workerId: string): string | undefined {
-  const parts = realFile.split(path.sep).filter(Boolean);
-  for (const seg of parts) if (FORBIDDEN_SEGMENTS.has(seg)) return `Refusing to read image inside ${seg}.`;
-  const place = officePlace(parts);
-  if (place.in === 'work') return undefined;
-  if (place.in === 'state') {
-    const sub2 = place.rest[0];
-    const allowedDrop = place.sub === 'drops' && sub2 === workerId;
-    const allowedBlob = place.sub === 'whiteboard' && sub2 === 'blobs';
-    const allowedCard = cardFolderAt(place) === cardFolderName(workerId);
-    if (allowedDrop || allowedBlob || allowedCard) return undefined;
-  }
-  return 'Refusing to read internal .droid-office state files.';
-}
 export class OfficeImageStore {
-  private readonly dir: string;
+  private readonly state: Engine;
   private originFn?: () => string | undefined;
-  private readonly maxCount: number;
-  private readonly maxBytes: number;
   constructor(dataDir: string, opts: OfficeImageStoreOptions = {}) {
-    void ((this.dir = path.join(dataDir, OFFICE_IMAGES_DIR)), (this.originFn = opts.origin), (this.maxCount = opts.maxCount ?? MAX_STORED_IMAGES), (this.maxBytes = opts.maxBytes ?? MAX_STORED_BYTES));
+    this.state = new Engine('images', { ...limits, dataDir, maxCount: opts.maxCount, maxBytes: opts.maxBytes });
+    this.originFn = opts.origin;
   }
   setOrigin(origin: (() => string | undefined) | undefined): void {
     this.originFn = origin;
@@ -102,119 +75,21 @@ export class OfficeImageStore {
     return !list?.length ? undefined : list.map((item) => this.withUrl(item, originOverride));
   }
   put(body: Buffer, rawName?: string, extra?: Pick<StoredImageMeta, 'cardId' | 'ref' | 'kind'>): { ok: true; image: StoredImageMeta } | { ok: false; status: number; error: string; code: string } {
-    if (!body.length) return { ok: false, status: 400, error: 'Empty image upload.', code: 'bad_argument' };
-    if (body.length > DROP_MAX_BYTES) return { ok: false, status: 413, error: `Image exceeds the ${DROP_MAX_BYTES / 1024 / 1024} MB limit.`, code: 'too_large' };
-    const mimeType = pictureType(body);
-    const ext = pictureExt(body);
-    if (!mimeType || !ext) return { ok: false, status: 415, error: 'Only PNG, JPEG, GIF and WebP images are supported.', code: 'unsupported_media_type' };
-    const id = createHash('sha256').update(body).digest('hex').slice(0, 16);
-    const entryDir = path.join(this.dir, id);
-    const name = canonicalImageName(rawName, mimeType, ext);
-    const dims = imageSize(body, mimeType);
-    const existing = this.get(id);
-    if (existing) {
-      const now = new Date();
-      try {
-        void (utimesSync(existing.file, now, now), utimesSync(entryDir, now, now));
-      } catch {
-        // best-effort touch
-      }
-      return {
-        ok: true,
-        image: {
-          id,
-          name: rawName?.trim() ? name : existing.name,
-          mimeType,
-          bytes: existing.bytes,
-          ...(dims ? dims : {}),
-          ...(extra?.cardId ? { cardId: extra.cardId } : {}),
-          ...(extra?.ref ? { ref: extra.ref } : {}),
-          ...(extra?.kind ? { kind: extra.kind } : {}),
-        },
-      };
-    }
-    mkdirSync(entryDir, { recursive: true, mode: 0o700 });
-    const dest = path.join(entryDir, name);
-    const tmp = `${dest}.${randomBytes(6).toString('hex')}.tmp`;
-    try {
-      void (writeFileSync(tmp, body, { mode: 0o600 }), renameSync(tmp, dest));
-    } finally {
-      rmSync(tmp, { force: true });
-    }
-    this.prune(id);
-    return { ok: true, image: { id, name, mimeType, bytes: body.length, ...(dims ? dims : {}), ...(extra?.cardId ? { cardId: extra.cardId } : {}), ...(extra?.ref ? { ref: extra.ref } : {}), ...(extra?.kind ? { kind: extra.kind } : {}) } };
+    return this.state.callBytes<ReturnType<OfficeImageStore['put']>>('put', { ...extra, stem: imageStem(rawName) }, body).meta;
   }
   get(id: string): StoredOfficeImage | undefined {
-    if (!PROMPT_IMAGE_ID.test(id)) return undefined;
-    const entryDir = path.join(this.dir, id);
-    try {
-      const names = readdirSync(entryDir);
-      for (const name of names) {
-        if (name.endsWith('.tmp')) continue;
-        const file = path.join(entryDir, name);
-        const st = lstatSync(file);
-        if (!st.isFile() || st.isSymbolicLink() || st.size <= 0 || st.size > DROP_MAX_BYTES) continue;
-        const body = readFileSync(file);
-        const mimeType = pictureType(body);
-        const ext = pictureExt(body);
-        if (!mimeType || !ext) continue;
-        return { id, name, mimeType, bytes: body.length, ...imageSize(body, mimeType), body, ext, file };
-      }
-    } catch {
-      return undefined;
-    }
-    return undefined;
+    const { meta, bytes } = this.state.callBytes<Omit<StoredOfficeImage, 'body'> | null>('get', id);
+    return meta ? { ...meta, body: bytes } : undefined;
   }
   has(id: string): boolean {
-    return Boolean(this.get(id));
-  }
-  private prune(keepId: string): void {
-    let entries: Array<{ id: string; dir: string; mtimeMs: number; size: number }> = [];
-    try {
-      for (const id of readdirSync(this.dir)) {
-        if (!PROMPT_IMAGE_ID.test(id)) continue;
-        const dir = path.join(this.dir, id);
-        let mtimeMs = 0;
-        let size = 0;
-        try {
-          const st = lstatSync(dir);
-          if (!st.isDirectory() || st.isSymbolicLink()) continue;
-          mtimeMs = st.mtimeMs;
-          for (const child of readdirSync(dir)) {
-            const cst = lstatSync(path.join(dir, child));
-            if (cst.isFile()) {
-              size += cst.size;
-              if (cst.mtimeMs > mtimeMs) mtimeMs = cst.mtimeMs;
-            }
-          }
-          entries.push({ id, dir, mtimeMs, size });
-        } catch {
-          // concurrent cleanup
-        }
-      }
-    } catch {
-      return;
-    }
-    let totalBytes = entries.reduce((sum, e) => sum + e.size, 0);
-    if (entries.length <= this.maxCount && totalBytes <= this.maxBytes) return;
-    entries = entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    let remaining = entries.length;
-    for (const entry of entries) {
-      if (remaining <= this.maxCount && totalBytes <= this.maxBytes) break;
-      if (entry.id === keepId) continue;
-      try {
-        void (rmSync(entry.dir, { recursive: true, force: true }), remaining--, (totalBytes -= entry.size));
-      } catch {
-        // already removed
-      }
-    }
+    return this.state.call('has', id);
   }
   collectCardImages(whiteboard: WhiteboardStore, card: CardOut | Card, opts?: { pngTiles?: readonly string[]; pngRev?: number }): StoredImageMeta[] {
     const out: StoredImageMeta[] = [];
     const seen = new Set<string>();
     const addBlob = (hash: string, rawName: string, kind: OfficeImageKind, ref: string) => {
       const bytes = whiteboard.readBlob(hash);
-      if (!bytes || !pictureType(bytes)) return;
+      if (!bytes) return;
       const stored = this.put(bytes, rawName, { cardId: card.id, kind, ref });
       if (!stored.ok) return;
       const dedupeKey = `${stored.image.id}:${kind}:${ref}`;
@@ -269,7 +144,7 @@ export class OfficeImageStore {
       if (seenIds.has(key)) return;
       void (seenIds.add(key), out.push(meta));
     };
-    const allowedRoots = [safeRealpath(opts.cwd), safeRealpath(opts.floorDir), safeRealpath(os.tmpdir())].filter((r): r is string => Boolean(r));
+    const roots = [opts.cwd, opts.floorDir, os.tmpdir()];
     const boardCards = opts.whiteboard?.board.cards ?? [];
     const cardMap = new Map(boardCards.map((c) => [c.id, c]));
     for (const raw of opts.explicit ?? []) {
@@ -277,17 +152,9 @@ export class OfficeImageStore {
       if (!item) continue;
       if (out.length >= PROMPT_IMAGES_MAX) return { ok: false, error: `At most ${PROMPT_IMAGES_MAX} images can be attached at once.` };
       if (PROMPT_IMAGE_ID.test(item)) {
-        const existing = this.get(item);
+        const existing = this.state.call<StoredImageMeta | null>('stored', item);
         if (existing) {
-          pushUnique({
-            id: existing.id,
-            name: existing.name,
-            mimeType: existing.mimeType,
-            bytes: existing.bytes,
-            ...(existing.width ? { width: existing.width } : {}),
-            ...(existing.height ? { height: existing.height } : {}),
-            kind: 'attachment',
-          });
+          pushUnique(existing);
           continue;
         }
         const staged = opts.drops?.stagedPicture(item);
@@ -306,89 +173,32 @@ export class OfficeImageStore {
         for (const img of cardImgs) pushUnique(img);
         continue;
       }
-      const abs = path.resolve(opts.cwd, item);
-      if (!existsSync(abs)) return { ok: false, error: `Image file not found: ${item}` };
-      let preStat: ReturnType<typeof statSync>;
-      try {
-        preStat = statSync(abs);
-      } catch {
-        return { ok: false, error: `Cannot read image file: ${item}` };
-      }
-      if (!preStat.isFile()) return { ok: false, error: `Not a regular file: ${item}` };
-      if (preStat.size <= 0) return { ok: false, error: `Image file is empty: ${item}` };
-      if (preStat.size > DROP_MAX_BYTES) return { ok: false, error: `Image file exceeds ${DROP_MAX_BYTES / 1024 / 1024} MB: ${item}` };
-      const real = safeRealpath(abs);
-      if (!real || !allowedRoots.some((root) => isWithinRoot(real, root))) {
-        return {
-          ok: false,
-          error: `Image path must stay inside your working folder, floor repository, or the Office daemon's temp directory: ${item}. On macOS, /tmp may be a different directory. Copy the image into a non-hidden folder such as artifacts/ in your working folder and retry with the new path.`,
-        };
-      }
-      const forbidden = forbiddenWorkerFileReason(real, opts.workerId);
-      if (forbidden) return { ok: false, error: `${forbidden} (${item})` };
-      let body: Buffer;
-      let fd: number | undefined;
-      try {
-        const flags = fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0);
-        fd = openSync(real, flags);
-        const fst = fstatSync(fd);
-        if (!fst.isFile() || fst.dev !== preStat.dev || fst.ino !== preStat.ino) return { ok: false, error: `Cannot read image file: ${item}` };
-        if (fst.size <= 0) return { ok: false, error: `Image file is empty: ${item}` };
-        if (fst.size > DROP_MAX_BYTES) return { ok: false, error: `Image file exceeds ${DROP_MAX_BYTES / 1024 / 1024} MB: ${item}` };
-        body = readFileSync(fd);
-      } catch {
-        return { ok: false, error: `Cannot read image file: ${item}` };
-      } finally {
-        if (fd !== undefined) {
-          try {
-            closeSync(fd);
-          } catch {
-            // already closed
-          }
-        }
-      }
-      const stored = this.put(body, path.basename(abs), { kind: 'attachment' });
-      if (!stored.ok) return { ok: false, error: `${stored.error} (${item})` };
-      pushUnique(stored.image);
+      const file = path.resolve(opts.cwd, item);
+      const result = this.state.call<{ ok: true; image: StoredImageMeta } | { ok: false; error: string }>('ingest', {
+        path: file,
+        item,
+        roots,
+        worker: opts.workerId,
+        card: cardFolderName(opts.workerId),
+        stem: imageStem(path.basename(file)),
+      });
+      if (!result.ok) return result;
+      pushUnique(result.image);
     }
-    if (opts.text && opts.whiteboard && out.length < PROMPT_IMAGES_MAX)
-      for (const card of boardCards) {
+    if (opts.text && opts.whiteboard && out.length < PROMPT_IMAGES_MAX) {
+      const mentioned = this.state.call<string[]>('mentions', { text: opts.text, ids: boardCards.map((c) => c.id) });
+      for (const id of mentioned) {
         if (out.length >= PROMPT_IMAGES_MAX) break;
-        const escaped = card.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (!new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(opts.text)) continue;
-        for (const img of this.collectCardImages(opts.whiteboard, card)) pushUnique(img);
+        const card = cardMap.get(id);
+        if (card) for (const image of this.collectCardImages(opts.whiteboard, card)) pushUnique(image);
       }
+    }
     return { ok: true, images: out };
   }
 }
 export function restoreStoredImages(raw: unknown): StoredImageMeta[] | undefined {
-  if (!Array.isArray(raw) || !raw.length) return undefined;
-  const out: StoredImageMeta[] = [];
-  for (const entry of raw.slice(0, PROMPT_IMAGES_MAX)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const x = entry as Record<string, unknown>;
-    if (typeof x.id !== 'string' || !PROMPT_IMAGE_ID.test(x.id)) continue;
-    if (typeof x.name !== 'string' || !x.name || x.name.length > 256) continue;
-    if (typeof x.mimeType !== 'string' || !IMAGE_MIMES.has(x.mimeType)) continue;
-    if (typeof x.bytes !== 'number' || !Number.isSafeInteger(x.bytes) || x.bytes <= 0 || x.bytes > DROP_MAX_BYTES) continue;
-    const width = typeof x.width === 'number' && Number.isSafeInteger(x.width) && x.width > 0 ? x.width : undefined;
-    const height = typeof x.height === 'number' && Number.isSafeInteger(x.height) && x.height > 0 ? x.height : undefined;
-    const cardId = typeof x.cardId === 'string' && x.cardId.length <= 64 ? x.cardId : undefined;
-    const ref = typeof x.ref === 'string' && x.ref.length <= 256 ? x.ref : undefined;
-    const kind = typeof x.kind === 'string' && IMAGE_KINDS.has(x.kind) ? (x.kind as OfficeImageKind) : undefined;
-    out.push({
-      id: x.id,
-      name: x.name,
-      mimeType: x.mimeType as ThreadImage['type'],
-      bytes: x.bytes,
-      ...(width ? { width } : {}),
-      ...(height ? { height } : {}),
-      ...(cardId ? { cardId } : {}),
-      ...(ref ? { ref } : {}),
-      ...(kind ? { kind } : {}),
-    });
-  }
-  return out.length ? out : undefined;
+  if (!Array.isArray(raw) || !raw.length) return;
+  return policy.call<StoredImageMeta[] | null>('restore', raw.slice(0, PROMPT_IMAGES_MAX)) ?? undefined;
 }
 export function formatImageLines(images: readonly OfficeImageRef[] | undefined, indent = ''): string[] {
   if (!images?.length) return [];
@@ -404,16 +214,7 @@ export function formatImageLines(images: readonly OfficeImageRef[] | undefined, 
 }
 export type ParsedImageRoute = { kind: 'collection' } | { kind: 'item'; id: string } | { kind: 'invalid_item' };
 export function parseImageRoute(pathname: string): ParsedImageRoute | undefined {
-  if (pathname === OFFICE_IMAGES_PATH || pathname === `${OFFICE_IMAGES_PATH}/`) return { kind: 'collection' };
-  if (!pathname.startsWith(`${OFFICE_IMAGES_PATH}/`)) return undefined;
-  const tail = pathname.slice(OFFICE_IMAGES_PATH.length + 1);
-  let decoded = tail;
-  try {
-    decoded = decodeURIComponent(tail);
-  } catch {
-    return { kind: 'invalid_item' };
-  }
-  return PROMPT_IMAGE_ID.test(decoded) ? { kind: 'item', id: decoded } : { kind: 'invalid_item' };
+  return policy.call<ParsedImageRoute | null>('route', pathname) ?? undefined;
 }
 function headerOnlyRequest(req: IncomingMessage): Request {
   const headers = new Headers();
@@ -476,21 +277,8 @@ async function decodeUploadPayload(rawBody: Buffer, contentType: string, fallbac
       return { ok: false, status: 400, error: 'Malformed multipart/form-data image upload.', code: 'bad_argument' };
     }
   if (media === 'application/json') {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawBody.toString('utf8'));
-    } catch {
-      return { ok: false, status: 400, error: 'Invalid JSON upload body.', code: 'bad_argument' };
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, status: 400, error: 'JSON upload expects an object with base64 "data" (and optional "name").', code: 'bad_argument' };
-    const obj = parsed as Record<string, unknown>;
-    const rawData = typeof obj.data === 'string' ? obj.data.trim() : '';
-    if (!rawData) return { ok: false, status: 400, error: 'JSON upload requires a non-empty base64 "data" string.', code: 'bad_argument' };
-    const stripped = rawData.startsWith('data:') ? rawData.slice(rawData.indexOf(',') + 1).replace(/\s+/g, '') : rawData.replace(/\s+/g, '');
-    if (!stripped || stripped.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)) return { ok: false, status: 400, error: 'Invalid base64 image data.', code: 'bad_argument' };
-    const bytes = Buffer.from(stripped, 'base64');
-    const jsonName = typeof obj.name === 'string' ? obj.name : fallbackName;
-    return { ok: true, bytes, name: jsonName };
+    const { meta, bytes } = policy.callBytes<{ ok: true; name?: string } | { ok: false; status: number; error: string; code: string }>('decode', { name: fallbackName }, rawBody);
+    return meta.ok ? { ...meta, bytes } : meta;
   }
   return { ok: true, bytes: rawBody, name: fallbackName };
 }

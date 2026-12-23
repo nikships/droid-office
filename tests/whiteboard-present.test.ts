@@ -19,7 +19,7 @@ import { cleanSettings, Subagents } from '../src/server/subagents.js';
 import { Team, type TeamWorkers } from '../src/server/team.js';
 import { Visits } from '../src/server/visits.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
-import { GUEST_INBOUND, GUEST_OUTBOUND, guestOutbound } from '../src/shared/guest-policy.js';
+import { GUEST_INBOUND, GUEST_OUTBOUND, guestOutbound } from '../src/server/guest-policy.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
 import { SUBAGENT_DEFAULTS, type PresentPlacement, type ServerMsg, type WorkerInfo } from '../src/shared/protocol.js';
 const fakeClient = (overrides: Partial<WsClient> & { id: string }): WsClient => ({
@@ -30,7 +30,6 @@ const fakeClient = (overrides: Partial<WsClient> & { id: string }): WsClient => 
   stale: new Set(),
   isAlive: true,
   dashboard: false,
-  requests: new Set(),
   boards: new Map(),
   ...overrides,
 });

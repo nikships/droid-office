@@ -3,13 +3,13 @@ name: Release
 # App changes that land on main are built, tested and published as a GitHub release marked Latest.
 # Only affected platforms are rebuilt; unchanged platform assets retain their original versions
 # on the new release so both apps' existing Latest-release update feeds keep working.
-# The Mac app updates through electron-updater, which reads latest-mac.yml. Every release gets a new
+# The Mac app uses its Rust updater to read latest-mac.yml. Every release gets a new
 # version, package.json's major.minor plus the number of commits on main (v0.1.68, v0.1.69, ...),
 # so the app always sees it as newer; bump package.json for a new minor.
 #
 # PRs use their diff; pushes also include changes since the last published release, so a failed
 # release cannot leave a platform's reused asset behind. An unknown baseline rebuilds everything.
-# PRs compile and test, but never version, package, sign or upload release artifacts.
+# PRs build an ad hoc signed smoke-test app. Only main can sign or publish releases.
 # Test/docs-only changes publish nothing. Manual runs check everything, releasing only on main.
 #
 # Temporary while the Mini is offline: revert the hosted-runner commit to restore local handoff.
@@ -39,7 +39,6 @@ on:
       - '.oxlintrc.json'
       - '.env.example'
       - '.gitignore'
-      - 'electron-builder.yml'
       - 'build/**'
       - 'native/**'
       - 'android/**'
@@ -77,7 +76,6 @@ on:
       - '.oxlintrc.json'
       - '.env.example'
       - '.gitignore'
-      - 'electron-builder.yml'
       - 'build/**'
       - 'native/**'
       - 'android/**'
@@ -135,9 +133,6 @@ jobs:
     if: needs.changes.outputs.node == 'true'
     runs-on: macos-26
     timeout-minutes: 20
-    env:
-      # Electron is only for the Mac app, which the mac job builds.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v7
 
@@ -149,6 +144,9 @@ jobs:
 
       - name: Check the runner's toolchain
         run: .github/scripts/runner-toolchain.sh node
+
+      - name: Select stable Rust
+        run: rustup default stable
 
       - name: Install and build
         run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client and the server
@@ -232,8 +230,6 @@ jobs:
     if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -283,24 +279,37 @@ jobs:
           fi
           security default-keychain
 
-      - name: Install and build
+      - name: Select stable Rust
+        run: |
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - name: Install and build the dashboard, server, Rust host and Quick Send
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Test the Rust host and the real Node child channel
+        working-directory: src/desktop
         env:
-          # PRs compile the Node-API window addon without downloading the unused Electron runtime.
-          ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ env.PUBLISHING != 'true' && '1' || '' }}
-        run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client, the server, the app's main process and its native code
+          MACOSX_DEPLOYMENT_TARGET: '14.0'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+          cargo test --workspace --locked
+
+      - name: Check the staged engine outside the checkout
+        run: src/desktop/target/release/office-package --check-runtime
 
       - name: Check the native code was built for the Mac app
         run: |
-          node="native/occlusion/build/Release/occlusion.node"
-          test -f "$node"
-          lipo -archs "$node" | grep -qx arm64
+          host="src/desktop/target/release/droid-office"
+          lipo -archs "$host" | grep -qx arm64
           quick="native/quick-send/build/Droid Quick Send.app"
           lipo -archs "$quick/Contents/MacOS/Droid Quick Send" | grep -qx arm64
           test -f "$quick/Contents/Resources/Rotor.svg"
           test -f "$quick/Contents/Resources/Lifted.png"
           codesign --verify --strict "$quick"
           # Built for macOS 14, the app's floor (minos in LC_BUILD_VERSION).
-          vtool -show-build "$node" | tee vtool.log
+          vtool -show-build "$host" | tee vtool.log
           grep -Eq 'minos 14\.0' vtool.log
 
       - name: Set the release version
@@ -321,8 +330,6 @@ jobs:
           security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' > "$RUNNER_TEMP/keychain-list"
           cat "$RUNNER_TEMP/keychain-default" "$RUNNER_TEMP/keychain-list"
 
-      # electron-builder's own keychain for CSC_LINK fails on macOS 26 (set-key-partition-list can't
-      # unlock it), so the certificate goes into a keychain made here, which it then finds by name.
       - name: Import the Developer ID certificate
         if: env.PUBLISHING == 'true'
         env:
@@ -354,14 +361,18 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx electron-builder --mac --arm64 --publish never
+        run: src/desktop/target/release/office-package
 
-      # The macOS 14 floor for electron-updater, which compares it with the Darwin version (23 is macOS 14),
+      # No publishing credentials or release artifacts on pull requests.
+      - name: Assemble an ad hoc signed test bundle
+        if: env.PUBLISHING != 'true'
+        run: src/desktop/target/release/office-package --check
+
+      # The macOS 14 floor for existing installs, which compare it with the Darwin version (23 is macOS 14),
       # so a Mac on macOS 13 or earlier is never offered a build that refuses to open there.
       - name: Require macOS 14 in the update metadata
         if: env.PUBLISHING == 'true'
         run: |
-          grep -q '^minimumSystemVersion:' release/latest-mac.yml || echo 'minimumSystemVersion: 23.0.0' >> release/latest-mac.yml
           grep -qx 'minimumSystemVersion: 23.0.0' release/latest-mac.yml
           app="release/mac-arm64/Droid Office.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = 14.0
@@ -369,7 +380,6 @@ jobs:
       # From a copy outside the checkout: run in place, the app's Node would also find packages in
       # the checkout's node_modules (dev dependencies included) and pass with a package it doesn't ship.
       - name: Copy the app out of the checkout
-        if: env.PUBLISHING == 'true'
         run: |
           dir="$RUNNER_TEMP/packaged"
           d="$RUNNER_TEMP"
@@ -381,34 +391,44 @@ jobs:
           mkdir -p "$dir"
           ditto "release/mac-arm64/Droid Office.app" "$dir/Droid Office.app"
 
-      # The app's own main process, with no window: the macOS 14 and Apple silicon gates, the window addon loading
-      # from the bundle, then exit 0. A fresh user-data folder keeps it off any other instance's lock and settings, and
-      # the browser folder is the runner's, so the app never touches the owner's own Chromium.
-      - name: Check the app's startup gates
-        if: env.PUBLISHING == 'true'
+      - name: Check Apple silicon and macOS gates, Node and isolated WebKit startup
         timeout-minutes: 2
         env:
           DROID_OFFICE_BROWSERS_PATH: ~/Library/Caches/droid-office/ci-browsers
         run: |
           app="$RUNNER_TEMP/packaged/Droid Office.app"
           bin="$app/Contents/MacOS/Droid Office"
-          # This check opens no windows. AppKit can block on talagentd before Electron is ready.
           "$bin" --startup-check --user-data-dir="$RUNNER_TEMP/startup-check" -ApplePersistence NO | tee startup-check.log
           grep -q '^startup-check ok' startup-check.log
-          grep -q '"occlusion":\["OcclusionWatcher"\]' startup-check.log
-          test -f "$app/Contents/Resources/app/native/occlusion/build/Release/occlusion.node"
+          grep -q '"webkit":true' startup-check.log
 
-      # On the Helper binary, as src/desktop/runtime.ts runs it, so this is the signed binary the app uses.
-      - name: Start the office on the app's own Electron
-        if: env.PUBLISHING == 'true'
+      - name: Test packaged Rust terminals and checkpoint compatibility
+        timeout-minutes: 3
+        run: |
+          app="$RUNNER_TEMP/packaged/Droid Office.app"
+          # The shared test client resolves the PTY beside its own Node executable.
+          # The detached helper gets an empty environment and no external codec.
+          "$app/Contents/Helpers/node" --import tsx --test tests/ptyhost-checkpoint.test.ts
+
+      - name: Launch the packaged app with its own Rust listener and a fresh office
+        timeout-minutes: 3
+        run: |
+          bin="$RUNNER_TEMP/packaged/Droid Office.app/Contents/MacOS/Droid Office"
+          "$bin" --startup-check --check-office --user-data-dir="$RUNNER_TEMP/owned-check" | tee owned-check.log
+          grep -q '"rustListener":true' owned-check.log
+          grep -q '"dashboard":true' owned-check.log
+
+      - name: Attach the native Rust window to a separately started office
+        timeout-minutes: 3
         env:
           DROID_OFFICE_REMOTE_MCP: 'off'
           DROID_OFFICE_TAILNET_HTTPS: 'off'
         run: |
           app="$RUNNER_TEMP/packaged/Droid Office.app"
-          # A free port: more than one job can be running on this Mac at once.
+          export HOME="$RUNNER_TEMP/packaged-home"
+          mkdir -p "$HOME" "$RUNNER_TEMP/live-check"
           port="$(node "$GITHUB_WORKSPACE/.github/scripts/free-port.mjs")"
-          ELECTRON_RUN_AS_NODE=1 "$app/Contents/Frameworks/Droid Office Helper.app/Contents/MacOS/Droid Office Helper" "$app/Contents/Resources/app/bin/droid-office.js" \
+          "$app/Contents/Helpers/node" "$app/Contents/Resources/app/bin/droid-office.js" \
             --home "$RUNNER_TEMP/office" --host 127.0.0.1 --port "$port" > office.log 2>&1 &
           office=$!
           trap 'kill -INT "$office" 2>/dev/null || true' EXIT
@@ -421,15 +441,18 @@ jobs:
           [ "$code" = 200 ] || { echo "the app's office didn't answer (last status: $code)"; exit 1; }
           home=$(curl -sL -o /dev/null -w '%{http_code} %{url_effective}' "http://127.0.0.1:$port/" || true)
           [ "$home" = "200 http://127.0.0.1:$port/dashboard" ] || { echo "/ didn't lead to the app's office page (got: $home)"; exit 1; }
+          printf '{"port":%s}\n' "$port" > "$RUNNER_TEMP/live-check/settings.json"
+          "$app/Contents/MacOS/Droid Office" --startup-check --user-data-dir="$RUNNER_TEMP/live-check" | tee live-check.log
+          grep -q '"dashboard":true' live-check.log
           kill -INT "$office"
-          grep -qx "version: ${{ steps.version.outputs.version }}" release/latest-mac.yml
+          trap - EXIT
 
       # An app card from the shipped template: the packaged template, and the node and npm lookup from the app.
       - name: Build an app card from the app
         if: env.PUBLISHING == 'true'
         run: |
           app="release/mac-arm64/Droid Office.app"
-          ELECTRON_RUN_AS_NODE=1 "$app/Contents/Frameworks/Droid Office Helper.app/Contents/MacOS/Droid Office Helper" \
+          "$app/Contents/Helpers/node" \
             "$GITHUB_WORKSPACE/.github/scripts/app-card-smoke.mjs" "$app/Contents/Resources/app"
 
       - name: Check the signature and notarize the disk image
@@ -448,12 +471,14 @@ jobs:
           codesign -dvv "$quick" 2>&1 | tee quick-send-signature.log
           grep -q 'TeamIdentifier=NW6B3R27LQ' quick-send-signature.log
           grep -q 'flags=0x10000(runtime)' quick-send-signature.log
-          # The window addon is its own signed Mach-O: Developer ID, hardened runtime, the app's team.
-          node="$app/Contents/Resources/app/native/occlusion/build/Release/occlusion.node"
-          codesign --verify --strict --verbose=2 "$node"
-          codesign -dvv "$node" 2>&1 | tee occlusion-signature.log
-          grep -q 'TeamIdentifier=NW6B3R27LQ' occlusion-signature.log
-          grep -q 'flags=0x10000(runtime)' occlusion-signature.log
+          codesign --verify -R='anchor apple generic and identifier "com.nikships.droid-office" and certificate leaf[subject.OU] = "NW6B3R27LQ" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
+          test ! -d "$app/Contents/Resources/app/node_modules/@lydell/node-pty"
+          for file in "$app/Contents/Helpers/office-engine.node" "$app/Contents/Helpers/office-pty" "$app/Contents/Helpers/office-worker" "$app/Contents/Helpers/node"; do
+            codesign --verify --strict "$file"
+            codesign -dvv "$file" 2>&1 | tee native-signature.log
+            grep -q 'TeamIdentifier=NW6B3R27LQ' native-signature.log
+            grep -q 'flags=0x10000(runtime)' native-signature.log
+          done
           usage="$app/Contents/Resources/app/node_modules/@ccusage/ccusage-darwin-arm64/bin/ccusage"
           codesign --verify --strict "$usage"
           codesign -dvv "$usage" 2>&1 | tee ccusage-signature.log
@@ -462,7 +487,7 @@ jobs:
           CCUSAGE_TELEMETRY_DISABLED=1 "$usage" --version
           spctl --assess --type execute -vv "$app" 2>&1 | tee spctl.log
           grep -q 'source=Notarized Developer ID' spctl.log
-          # electron-builder notarizes the app inside; the disk image around it gets its own ticket.
+          # The packager notarizes the app inside; the disk image around it gets its own ticket.
           dmg="release/Droid-Office-${{ steps.version.outputs.version }}-arm64.dmg"
           xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
           xcrun stapler staple "$dmg"
@@ -481,7 +506,6 @@ jobs:
           path: |
             release/*.dmg
             release/*.zip
-            release/*.blockmap
             release/latest-mac.yml
 
       # Runs on a failure or a cancellation too, so the owner's Mac never keeps a signing keychain as
@@ -689,10 +713,9 @@ jobs:
           fi
           if [ "$MAC_CHANGED" != true ]; then
             gh release download "$latest" --dir assets \
-              --pattern '*.dmg' --pattern '*.zip' --pattern '*.blockmap' --pattern 'latest-mac.yml'
+              --pattern '*.dmg' --pattern '*.zip' --pattern 'latest-mac.yml'
           else
             grep -qx "version: ${{ needs.changes.outputs.version }}" assets/latest-mac.yml
-            compgen -G 'assets/*.blockmap' > /dev/null
           fi
           if [ "$ANDROID_CHANGED" != true ]; then
             gh release download "$latest" --dir assets --pattern '*.apk'

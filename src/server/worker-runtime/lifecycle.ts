@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { policy } from './policy.js';
+import { Engine } from '../rust-engine.js';
 import path from 'node:path';
 import type { AgentEffort, WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import type { WorkerLimitPause } from '../../shared/limit-auto-continue.js';
@@ -15,6 +16,7 @@ import { truncate } from './activity.js';
 import { ensureCardFolder } from '../whiteboard/card-files.js';
 import { CARRY_ON_PROMPT, type WorkerEvents } from './contracts.js';
 import { lostMessage, clockWork } from './clock-and-banners.js';
+const runtime = new Engine('terminal');
 type LifecycleDependencies = {
   readonly adopt: (
     w: Worker,
@@ -60,11 +62,10 @@ type LifecycleDependencies = {
   readonly replaySpools: () => void;
   readonly scrollback: ScrollbackStore;
   readonly spool: WorkerHookSpool;
-  readonly subscribers: Map<string, Set<string>>;
+  readonly removeTerminal: (id: string) => void;
   readonly syncBranches: () => Promise<void>;
   readonly trees: Worktrees;
   readonly treesOf: (info: WorkerInfo, landed?: string | undefined, landedRepos?: Record<string, string | undefined> | undefined) => { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string | undefined }[];
-  readonly viewers: Map<string, Set<string>>;
   readonly workers: Map<string, Worker>;
 };
 export function createLifecycle(ctx: LifecycleDependencies) {
@@ -86,7 +87,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
             void (ctx.adopt(w, adopted, saved), ctx.spool.replay(w), ctx.delivery.flushOutbox(w));
           }
         // A process that didn't make it: its spooled hooks are about a turn that's over.
-        else rmSync(ctx.spool.file(w.info.id), { force: true });
+        else runtime.call('live.runtime.cleanup', { dir: ctx.dataDir, id: w.info.id, strict: true });
       }),
     );
     void ((spoolTimer = setTimeout(() => ctx.replaySpools(), SPOOL_RECHECK_MS)), spoolTimer.unref());
@@ -98,98 +99,104 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     if (ctx.buildingIdentity(id)) return prompt ? ctx.prompt(id, prompt) : 'A building agent is not started from a floor';
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
-    if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (w.pty || w.sshPreparing || w.provisioning) return 'Worker is already running';
+    const plan = policy.call<{ error?: string; brief: boolean; carry: boolean }>('resume', {
+      kind: w.info.kind,
+      ssh: !!w.info.ssh,
+      attached: !!w.pty,
+      preparing: w.sshPreparing,
+      provisioning: w.provisioning,
+      session: w.info.sessionId,
+      interrupted: w.interrupted,
+      prompt: !!prompt,
+      pictures: !!images?.length,
+    });
+    if (plan.error) return plan.error;
     const modelError = w.info.kind === 'agent' ? ctx.modelGate(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (ctx.checkLost(w, true)) return lostMessage(w.info);
     void (delete w.info.limitPause, delete w.limitPauseHitAt, delete w.limitPauseRestoreEffort);
     void (clockWork(w.info, 'starting'), (w.info.status = 'starting'), (w.info.exitCode = undefined));
     const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt;
-    const first = w.info.sessionId ? text : ctx.briefed(w, text);
+    const first = plan.brief ? ctx.briefed(w, text) : text;
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) void ((w.info.activity = truncate(shown, 80)), ctx.notePrompt(w, shown));
-    const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
-    return (w.interrupted = false), ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId), undefined;
+    return (w.interrupted = false), ctx.launch(w, plan.carry ? CARRY_ON_PROMPT : first, w.info.sessionId), undefined;
   }
-  function halt(id: string): boolean {
-    const w = ctx.workers.get(id);
-    const proc = w?.pty;
-    if (!w || (!proc && !w.provisioning)) return false;
+  // Invalidating the process identity precedes kill: synchronous onExit must
+  // never resume a worker which has already been detached from its floor.
+  function detach(w: Worker, retire: boolean) {
+    const proc = w.pty;
+    const patch = runtime.call<Partial<Worker> | null>('live.runtime.stop', { retire, attached: !!proc, provisioning: w.provisioning, attempt: w.provisionAttempt });
+    if (!patch) return false;
+    if (retire) void (ctx.workers.delete(w.info.id), ctx.removeTerminal(w.info.id));
+    Object.assign(w, patch);
     w.pty = undefined;
-    if (w.provisioning) void ((w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
-    w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
-    void (w.inFlight.clear(), w.activeTool.clear(), (w.sentQueue = []), (w.queued = 0));
+    w.inFlight.clear();
+    clearTimeout(w.outboxTimer);
+    w.outboxTimer = undefined;
+    if (!retire) {
+      w.launchPrompt = undefined;
+      w.activeTool.clear();
+    }
     try {
       proc?.kill();
     } catch {
-      // already gone
+      /* already gone */
     }
+    return true;
+  }
+  function halt(id: string): boolean {
+    const w = ctx.workers.get(id);
+    if (!w || !detach(w, false)) return false;
     return clockWork(w.info, 'exited'), (w.info.status = 'exited'), (w.info.acked = true), (w.currentTool = undefined), (w.completedTool = undefined), delete w.info.ask, ctx.emitUpdate(w), ctx.persist(), true;
+  }
+  function retire(w: Worker, forgetOnly: boolean) {
+    const { id, kind, repos, model, effort } = w.info;
+    detach(w, true);
+    w.term?.dispose();
+    ctx.scrollback.remove(id);
+    ctx.drops.remove(id);
+    if (forgetOnly || kind === 'agent') runtime.call('live.runtime.cleanup', { dir: ctx.dataDir, id, plan: !!w.setupPlan, overlay: !forgetOnly, settings: model !== undefined || effort !== undefined, strict: forgetOnly });
+    ctx.events.remove(id, repos, kind);
   }
   function forget(id: string): boolean {
     const w = ctx.workers.get(id);
     if (!w) return false;
-    void (ctx.workers.delete(id), ctx.subscribers.delete(id), ctx.viewers.delete(id));
-    const proc = w.pty;
-    void ((w.pty = undefined), (w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    void (w.inFlight.clear(), clearTimeout(w.outboxTimer));
-    try {
-      proc?.kill();
-    } catch {
-      // already gone
-    }
-    if (w.setupPlan) rmSync(w.setupPlan, { force: true });
-    return w.term?.dispose(), ctx.scrollback.remove(id), ctx.drops.remove(id), rmSync(ctx.spool.file(id), { force: true }), ctx.events.remove(id, w.info.repos, w.info.kind), ctx.persist(), true;
+    retire(w, true);
+    ctx.persist();
+    return true;
   }
   function wakeAll() {
-    for (const w of ctx.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+    for (const w of ctx.workers.values()) if (policy.call<boolean>('wake', { attached: !!w.pty, preparing: w.sshPreparing, provisioning: w.provisioning, remote: w.info.remote }) && !ctx.asleep(w.info)) resume(w.info.id);
   }
   async function dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);
     if (!w) return { error: 'Worker is no longer on this floor' };
     if (!pruneWorktree) return kill(id, 'keep');
-    if (!w.info.worktree) return { error: 'Refusing to prune the main checkout; this worker has no worktree' };
+    const check = (snapshot: unknown) => runtime.call<{ error: string } | null>('live.runtime.prune', snapshot);
+    let refusal = check({ worktree: !!w.info.worktree });
+    if (refusal) return refusal;
     const trees = ctx.treesOf(w.info);
     for (const t of trees) {
       const abs = t.ref.path && path.resolve(t.dir, t.ref.path);
-      if (!abs || !ctx.trees.owns(abs)) return { error: 'Refusing to prune a worktree outside the owning office' };
-      const state = await t.trees.inspect(t.ref);
-      if (!state.exists || state.error || state.dirty) return { error: 'Refusing to prune an unavailable or dirty worktree; commit changes or keep it' };
+      refusal = check({ owned: !!abs && ctx.trees.owns(abs) });
+      if (refusal) return refusal;
+      refusal = check({ state: await t.trees.inspect(t.ref) });
+      if (refusal) return refusal;
     }
-    if (ctx.workers.get(id) !== w) return { error: 'Worker changed during cleanup checks; read status before retrying' };
+    refusal = check({ current: ctx.workers.get(id) === w });
+    if (refusal) return refusal;
     // A busy worker is stopped first; removeClean re-checks after it stops, and git refuses to remove a worktree it changed meanwhile.
     await kill(id, 'keep');
     const results = [];
     for (const t of trees) results.push(await t.trees.removeClean(t.ref, keepBranch, ctx.dir, w.worktreeOwnership?.[t.dir]));
-    const errors = results.flatMap((r) => (r.error ? [r.error] : []));
-    return errors.length ? { error: `Worker dismissed, but worktree cleanup refused: ${errors.join('; ')}` } : { note: results.map((r) => r.note).join('; ') };
+    return runtime.call('live.runtime.dispose', { results });
   }
   async function kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);
     if (!w) return {};
-    void (ctx.workers.delete(id), ctx.subscribers.delete(id), ctx.viewers.delete(id));
-    const proc = w.pty;
-    void ((w.pty = undefined), (w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
-    for (const entry of w.inFlight) clearTimeout(entry.timer);
-    void (w.inFlight.clear(), clearTimeout(w.outboxTimer));
-    try {
-      proc?.kill();
-    } catch {
-      // already gone
-    }
-    void (w.term?.dispose(), ctx.scrollback.remove(id), ctx.drops.remove(id));
-    if (w.info.kind === 'agent')
-      try {
-        void (rmSync(path.join(ctx.dataDir, `system-${id}.md`), { force: true }), rmSync(ctx.spool.file(id), { force: true }));
-        if (w.setupPlan) rmSync(w.setupPlan, { force: true });
-        if (w.info.model !== undefined || w.info.effort !== undefined) rmSync(path.join(ctx.dataDir, `droid-${id}.json`), { force: true });
-      } catch {
-        // a leftover overlay is harmless: the next launch rewrites it
-      }
-    ctx.events.remove(id, w.info.repos, w.info.kind);
+    retire(w, false);
     for (const sub of ctx.workers.values()) {
       if (sub.info.lead !== id) continue;
       void (delete sub.info.lead, ctx.emitUpdate(sub));
@@ -197,16 +204,18 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     ctx.persist();
     if (!w.info.worktree) return {};
     const wt = await ctx.current(w.info.worktree);
-    const name = w.info.name;
-    if (w.info.repos?.length) return ctx.clearRepos(w.info, cleanup, landed, landedRepos);
-    if (!cleanup) {
+    const request = { name: w.info.name, branch: wt.branch, repos: !!w.info.repos?.length, cleanup };
+    type Decision = { note: string } | { action: 'inspect' | 'repos' } | { action: 'remove'; cleanup: 'all' | 'worktree' };
+    let plan = runtime.call<Decision>('live.runtime.dispose', request);
+    if ('action' in plan && plan.action === 'inspect') {
       const work = describeWork(await ctx.trees.inspect(wt, landed));
-      if (work) return { note: `Kept ${name}'s worktree and branch ${wt.branch} — it has ${work}` };
-      cleanup = 'all';
+      plan = runtime.call('live.runtime.dispose', { ...request, inspected: true, work });
     }
-    if (cleanup === 'keep') return { note: `Kept ${name}'s worktree and branch ${wt.branch}` };
-    const sent = await ctx.trees.sendHome(wt, cleanup);
-    return sent.error ? { error: `Couldn't delete ${name}'s worktree: ${sent.error}` } : { note: `Deleted ${name}'s ${sent.note}` };
+    if ('note' in plan) return plan;
+    if (plan.action === 'repos') return ctx.clearRepos(w.info, cleanup, landed, landedRepos);
+    if (plan.action !== 'remove') return { error: 'Could not determine worktree cleanup policy' };
+    const sent = await ctx.trees.sendHome(wt, plan.cleanup);
+    return runtime.call('live.runtime.dispose', { ...request, sent });
   }
   return { start, resume, halt, forget, wakeAll, dismissTeam, kill, stopRecoveryTimer: () => clearTimeout(spoolTimer) };
 }
@@ -214,9 +223,10 @@ export function stopWorkerTerminals(workers: Iterable<Worker>, keep: boolean, sa
   for (const w of workers) {
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     void (w.inFlight.clear(), clearTimeout(w.outboxTimer));
-    if (w.unsaved) saveScrollback(w);
-    if (keep && w.pty?.id) continue;
-    if (keep && midTurn(w)) w.interrupted = true;
+    const stop = runtime.call<{ save: boolean; kill: boolean; interrupt: boolean }>('live.runtime.shutdown', { keep, persistent: !!w.pty?.id, midTurn: midTurn(w), unsaved: w.unsaved });
+    if (stop.save) saveScrollback(w);
+    if (!stop.kill) continue;
+    if (stop.interrupt) w.interrupted = true;
     try {
       w.pty?.kill();
     } catch {
@@ -224,18 +234,18 @@ export function stopWorkerTerminals(workers: Iterable<Worker>, keep: boolean, sa
     }
   }
 }
-const SCREEN_INTERVAL_MS = 250;
-const WATCH_MS = 10_000;
-const SCREEN_CHECK_MS = 1000;
-const SAVE_SCROLLBACK_MS = 15_000;
 export function startWorkerTimers(workers: ReadonlyMap<string, Worker>, terminal: { flushScreens(): void; saveScrollback(w: Worker): void }, watchFolder: (w: Worker) => void, reconcile: () => void) {
-  const screen = setInterval(terminal.flushScreens, SCREEN_INTERVAL_MS);
-  const watch = setInterval(() => {
-    for (const w of workers.values()) watchFolder(w);
-  }, WATCH_MS);
-  const status = setInterval(reconcile, SCREEN_CHECK_MS);
-  const save = setInterval(() => {
-    for (const w of workers.values()) if (w.unsaved) terminal.saveScrollback(w);
-  }, SAVE_SCROLLBACK_MS);
-  return () => void (clearInterval(screen), clearInterval(watch), clearInterval(status), clearInterval(save));
+  const scheduler = new Engine('terminal');
+  const { interval } = scheduler.call<{ interval: number }>('live.runtime.init');
+  const timer = setInterval(() => {
+    const { due } = scheduler.call<{ due: ('screen' | 'watch' | 'status' | 'save')[] }>('live.runtime.tick');
+    for (const task of due) {
+      if (task === 'screen') terminal.flushScreens();
+      else if (task === 'status') reconcile();
+      else if (task === 'watch') {
+        for (const w of workers.values()) watchFolder(w);
+      } else for (const w of workers.values()) if (w.unsaved) terminal.saveScrollback(w);
+    }
+  }, interval);
+  return () => clearInterval(timer);
 }

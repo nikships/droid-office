@@ -106,3 +106,34 @@ test('nothing listening, or no answer in time, is told apart', async (t) => {
   await assert.rejects(slow.models(), (e: ControlError) => e.kind === 'timeout' && e.message === "DroidProxy didn't answer in 5 s");
   void (await assert.rejects(slow.factoryModels(), (e: ControlError) => e.message === "DroidProxy didn't answer in 15 s"), writeControl(home, { api: 1, port: 8317 }), assert.equal(await down.file(), undefined));
 });
+
+test('the native transport retries a rotated local token once and never follows a control redirect', async (t) => {
+  const home = tempDir(t, 'control-rotation');
+  const next = 'c'.repeat(64);
+  const other = await fakeProxy(t, () => ({ status: 200, body: {} }));
+  let first = true;
+  const proxy = await fakeProxy(t, () => {
+    if (first) {
+      first = false;
+      writeControl(home, { ...CONTROL_FILE, port: proxy.port, token: next });
+      return { status: 401, body: {} };
+    }
+    return { status: 200, body: { api: 1 } };
+  });
+  writeControl(home, { ...CONTROL_FILE, port: proxy.port });
+  const client = controlClient({ home });
+  assert.equal((await client.status()).api, 1);
+  assert.deepEqual(
+    proxy.seen.map((r) => r.headers.authorization),
+    [`Bearer ${TOKEN}`, `Bearer ${next}`],
+  );
+  const redirect = http.createServer((_, res) => {
+    res.writeHead(307, { location: `http://127.0.0.1:${other.port}/stolen` });
+    res.end();
+  });
+  await new Promise<void>((resolve) => redirect.listen(0, '127.0.0.1', resolve));
+  t.after(() => redirect.close());
+  writeControl(home, { ...CONTROL_FILE, port: (redirect.address() as AddressInfo).port });
+  await assert.rejects(client.status(), (e: ControlError) => !e.message.includes(TOKEN));
+  assert.equal(other.seen.length, 0);
+});

@@ -4,7 +4,8 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { AutonomyLevel, createWebSocketDaemonClient, type DaemonClient, DroidInteractionMode, LOCAL_MACHINE_ID, MachineType, type ReasoningEffort, SDK_VERSION } from '@factory/droid-sdk';
+import type { DaemonClient, ReasoningEffort } from '@factory/droid-sdk';
+import { localClient, authenticateLocal, initializeLocal } from './factory/sdk/clients.js';
 import type { AgentEffort } from '../shared/protocol.js';
 import { childEnv, resolveAgent } from './worker-runtime/process.js';
 const RESERVED_DAEMON_PORTS = new Set([37643, 41723]);
@@ -397,23 +398,7 @@ export class LocalDaemon implements SessionProvisioner {
     const cwd = path.resolve(options.cwd);
     const token = this.requireToken();
     const mcpServers = includeMcp ? buildOfficeMcpServers(options.mcp) : undefined;
-    const disabledToolIds = options.denyTask ? ['Task'] : undefined;
-    const append = options.workerSystemPrompt?.trim() ? options.workerSystemPrompt : undefined;
-    const result = await client.initializeSession({
-      machineId: LOCAL_MACHINE_ID,
-      cwd,
-      token,
-      skipPermissionsUnsafe: true,
-      interactionMode: DroidInteractionMode.Auto,
-      autonomyLevel: AutonomyLevel.High,
-      disableInactivityTimeout: true,
-      ...(options.modelId ? { modelId: options.modelId } : {}),
-      ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort as ReasoningEffort } : {}),
-      ...(options.title ? { title: options.title } : {}),
-      ...(mcpServers ? { mcpServers } : {}),
-      ...(disabledToolIds ? { disabledToolIds } : {}),
-      ...(append ? { systemPrompt: { type: 'preset', preset: 'droid', append } } : {}),
-    });
+    const result = await initializeLocal(client, token, { ...options, cwd }, mcpServers);
     const handoffEnv = this.activeAuth?.kind === 'api-key' && this.activeAuth.source === 'office' ? { FACTORY_API_KEY: this.activeAuth.apiKey } : undefined;
     return { sessionId: result.sessionId, settings: record(result.settings), session: record(result.session), ...(handoffEnv ? { env: handoffEnv } : {}) };
   }
@@ -452,14 +437,7 @@ export class LocalDaemon implements SessionProvisioner {
   }
   private makeClient(auth: LocalDaemonAuth): LocalDaemonSdkClient {
     if (this.opts.createClient) return this.opts.createClient(auth);
-    return createWebSocketDaemonClient({
-      machineType: MachineType.Local,
-      getCredential: async () => (auth.kind === 'api-key' ? { apiKey: auth.apiKey } : { token: auth.token }),
-      ...(auth.kind === 'workos' && auth.activeOrganizationId ? { getActiveOrganizationId: async () => auth.activeOrganizationId ?? null } : {}),
-      clientSurface: 'sdk',
-      requestTimeout: this.opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
-      transportConfig: { maxConnectRetries: 0, initialRetryDelayMs: 0, maxRetryDelayMs: 0, connectionTimeoutMs: Math.min(10_000, this.opts.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS) },
-    });
+    return localClient(auth, this.opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, this.opts.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
   }
   private async startOrAttach(droidPath: string, auth: LocalDaemonAuth): Promise<void> {
     this.closeClient();
@@ -540,11 +518,7 @@ export class LocalDaemon implements SessionProvisioner {
     this.wireClientHandlers(client);
     try {
       await client.connect(`ws://127.0.0.1:${daemon.port}`);
-      await client.authenticate({
-        ...(auth.kind === 'api-key' ? { apiKey: auth.apiKey } : { token: auth.token, ...(auth.kind === 'workos' && auth.activeOrganizationId ? { activeOrganizationId: auth.activeOrganizationId } : {}) }),
-        caller: 'sdk',
-        metadata: { sdk: { language: 'typescript', version: SDK_VERSION } },
-      });
+      await authenticateLocal(client, auth);
       void ((this.client = client), (this.activeDaemon = daemon), (this.activeAuth = auth));
     } catch (err) {
       try {

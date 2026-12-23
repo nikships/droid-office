@@ -60,7 +60,8 @@ if [[ -d /opt/droid-office/.git ]]; then
 else
   quiet git clone --depth 1 --branch "$APP_REF" "$APP_REPO" /opt/droid-office
 fi
-(cd /opt/droid-office && quiet npm install --no-audit --no-fund)
+step "Building Droid Office with stable Rust and Node.js"
+quiet bash /opt/droid-office/deploy/build-office.sh
 
 step "Installing Chromium for the Whiteboard"
 BROWSERS="$(node /opt/droid-office/bin/droid-office.js browser path 2>/dev/null)" || BROWSERS=""

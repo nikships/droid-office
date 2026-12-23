@@ -1,109 +1,14 @@
-import {
-  SUBSCRIPTION_MODEL_PREFIX,
-  availabilityWords,
-  isSubscriptionProvider,
-  providerName,
-  type ModelAvailability,
-  type SubscriptionAccount,
-  type SubscriptionConnectKind,
-  type SubscriptionProvider,
-  type SubscriptionProviderKey,
-  type UsageWindow,
-} from '../../shared/subscriptions.js';
-import type { RawConnecting, RawModels, RawStatus, RawUsage } from './control.js';
-type UsageAccount = NonNullable<RawUsage['accounts']>[number];
-function usageStamp(u: UsageAccount | undefined, usage: RawUsage | undefined): { usageUpdatedAt?: number } {
-  const at = time(u?.as_of) ?? time(usage?.generated_at);
-  return u && at !== null ? { usageUpdatedAt: at } : {};
-}
-const time = (iso: string | null | undefined): number | null => {
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : null;
-};
-const clampPercent = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : undefined);
-export function usageWindows(u: UsageAccount | undefined): UsageWindow[] {
-  const out: UsageWindow[] = [];
-  for (const w of u?.windows ?? []) {
-    if (!w || typeof w.name !== 'string') continue;
-    const used = clampPercent(w.used_percent) ?? (clampPercent(w.remaining_percent) !== undefined ? 100 - (clampPercent(w.remaining_percent) as number) : undefined);
-    if (used === undefined) continue;
-    out.push({ name: w.name, usedPercent: used, resetsAt: time(w.resets_at) });
-  }
-  return out;
-}
-function usageOf(usage: RawUsage | undefined, provider: string, id: string, label: string): UsageAccount | undefined {
-  const mine = (usage?.accounts ?? []).filter((a) => a?.provider === provider);
-  return mine.find((a) => a.id === id) ?? mine.find((a) => !!a.account && !!label && a.account.toLowerCase() === label.toLowerCase());
-}
-const connecting = (c: RawConnecting | null | undefined, now: number): SubscriptionProvider['connecting'] =>
-  !c ? undefined : { since: time(c.started_at) ?? now, ...(c.user_code ? { code: c.user_code } : {}), ...(c.verification_uri ? { url: c.verification_uri } : {}), ...(c.error ? { error: c.error } : {}) };
-const CONNECT_KINDS: readonly string[] = ['browser', 'device', 'app'];
-export function mapProviders(status: RawStatus, usage: RawUsage | undefined, now: number): SubscriptionProvider[] {
-  const out: SubscriptionProvider[] = [];
-  for (const p of status.providers ?? []) {
-    if (!p || !isSubscriptionProvider(p.key)) continue;
-    const accounts: SubscriptionAccount[] = [];
-    for (const a of p.accounts ?? []) {
-      if (!a || typeof a.id !== 'string') continue;
-      const label = typeof a.label === 'string' && a.label ? a.label : a.id;
-      const u = usageOf(usage, p.key, a.id, label);
-      accounts.push({ id: a.id, label, expired: a.expired === true, disabled: a.disabled === true, windows: usageWindows(u), ...usageStamp(u, usage), ...(u?.error ? { usageError: u.error } : {}) });
-    }
-    const c = connecting(p.connecting, now);
-    out.push({
-      key: p.key,
-      name: typeof p.name === 'string' && p.name ? p.name : p.key,
-      enabled: p.enabled !== false,
-      connect: (CONNECT_KINDS.includes(String(p.connect)) ? p.connect : 'app') as SubscriptionConnectKind,
-      accounts,
-      ...(c ? { connecting: c } : {}),
-    });
-  }
-  return out;
-}
-export function providersFromUsage(usage: RawUsage | undefined): SubscriptionProvider[] {
-  const by = new Map<string, SubscriptionProvider>();
-  for (const a of usage?.accounts ?? []) {
-    if (!a || !isSubscriptionProvider(a.provider)) continue;
-    let p = by.get(a.provider);
-    if (!p) void ((p = { key: a.provider, name: providerName(a.provider), enabled: true, connect: 'app', accounts: [] }), by.set(a.provider, p));
-    const id = a.id ?? a.account ?? `${a.provider}-${p.accounts.length + 1}`;
-    p.accounts.push({ id, label: a.account || id, expired: false, disabled: false, windows: usageWindows(a), ...usageStamp(a, usage), ...(a.error ? { usageError: a.error } : {}) });
-  }
-  return [...by.values()];
-}
-export function mapAvailability(models: RawModels): Record<string, ModelAvailability> {
-  const out: Record<string, ModelAvailability> = {};
-  for (const m of models.models ?? []) {
-    if (!m || typeof m.id !== 'string' || !m.id.startsWith(SUBSCRIPTION_MODEL_PREFIX)) continue;
-    const a = m.availability;
-    if (!a || typeof a !== 'object') continue;
-    switch (a.state) {
-      case 'ok':
-        out[m.id] = { state: 'ok' };
-        break;
-      case 'exhausted':
-        out[m.id] = { state: 'exhausted', until: time(a.until), window: typeof a.window === 'string' && a.window ? a.window : 'usage', ...(a.account ? { account: a.account } : {}) };
-        break;
-      case 'signed-out':
-      case 'disabled':
-        if (isSubscriptionProvider(m.provider)) out[m.id] = { state: a.state, provider: m.provider };
-        break;
-    }
-  }
-  return out;
-}
-export function modelProviders(models: RawModels): Record<string, SubscriptionProviderKey> {
-  const out: Record<string, SubscriptionProviderKey> = {};
-  for (const m of models.models ?? []) if (m && typeof m.id === 'string' && isSubscriptionProvider(m.provider)) out[m.id] = m.provider;
-  return out;
-}
-export function modelNames(models: RawModels | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const m of models?.models ?? []) if (m && typeof m.id === 'string' && typeof m.name === 'string' && m.name) out[m.id] = stripPrefix(m.name);
-  return out;
-}
+import { SUBSCRIPTION_MODEL_PREFIX, availabilityWords, type ModelAvailability, type SubscriptionProvider, type SubscriptionProviderKey, type UsageWindow } from '../../shared/subscriptions.js';
+import type { RawModels, RawStatus, RawUsage } from './control.js';
+import { Engine } from '../rust-engine.js';
+const engine = new Engine('usage');
+export const usageWindows = (u: NonNullable<RawUsage['accounts']>[number] | undefined): UsageWindow[] => engine.call('windows', u);
+export const mapProviders = (status: RawStatus, usage: RawUsage | undefined, now: number): SubscriptionProvider[] => engine.call('providers', { status, usage, at: now });
+export const providersFromUsage = (usage: RawUsage | undefined): SubscriptionProvider[] => engine.call('legacy', usage);
+type Models = { availability: Record<string, ModelAvailability>; providers: Record<string, SubscriptionProviderKey>; names: Record<string, string> };
+export const mapAvailability = (models: RawModels) => engine.call<Models>('models', models).availability;
+export const modelProviders = (models: RawModels) => engine.call<Models>('models', models).providers;
+export const modelNames = (models: RawModels | undefined) => engine.call<Models>('models', models).names;
 export function stripPrefix(name: string): string {
   return name.replace(/^DroidProxy:\s*/i, '');
 }

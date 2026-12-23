@@ -1,0 +1,35 @@
+[package]
+name = "office-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.3"
+hmac = "0.12"
+libc = "0.2"
+qrcode = { version = "0.14", default-features = false }
+rcgen = "0.14"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+socket2 = { version = "0.6", features = ["all"] }
+subtle = "2"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+unicode-segmentation = "1"
+url = "2"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch", "simd"] }
+
+[target.'cfg(unix)'.dependencies]
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+tokio = { version = "1", features = ["rt", "net", "io-util", "time", "fs", "sync", "macros"] }
+tokio-util = { version = "0.7", features = ["io", "codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tungstenite = "0.28"
+tokio-tungstenite = { version = "0.28", default-features = false }

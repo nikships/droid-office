@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { Engine } from '../rust-engine.js';
 import type { AsyncLocalStorage } from 'node:async_hooks';
 import { WebSocket } from 'ws';
 import { OWNER_REPLIES, type OwnerOffice, type OwnerReply } from '../office-mcp/owner.js';
@@ -16,9 +16,8 @@ import { buildWorkerInspection, inspectTerminalRetry } from '../worker-status.js
 import { ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
 import { isSubscriptionModel } from '../../shared/subscriptions.js';
 import { factoryModelTier } from '../../shared/factory-limits.js';
-import type { ClientMsg, ServerMsg, WorkerInfo } from '../../shared/protocol.js';
+import type { ClientMsg, WorkerInfo } from '../../shared/protocol.js';
 import type { Client } from './client.js';
-const OWNER_ACTION_WAIT_MS = 30_000;
 type OwnerContext = {
   floors: Map<string, Floor>;
   orchestrator: Orchestrator;
@@ -131,57 +130,43 @@ export const createOwnerOffice = ({
       if (fallback && !fallback.startsWith('custom:')) msg = { ...msg, model: fallback };
     }
     return new Promise<OwnerReply>((resolve) => {
-      const notes: string[] = [];
-      const expects = OWNER_REPLIES[msg.t];
-      const requestId = randomBytes(8).toString('hex');
-      let receipt: { error?: string; workerId?: string } | undefined;
-      let reply: ServerMsg | undefined;
-      let settled = false;
-      let ready = false;
-      const onAbort = () => finish(true);
-      const complete = () => !!receipt && (!!receipt.error || !expects || !!reply);
-      const finish = (timedOut = false) => {
-        if (settled) return;
-        const pending = timedOut && !complete();
-        void ((settled = true), clearTimeout(timer), opts.signal?.removeEventListener('abort', onAbort));
-        const refused = receipt?.error ?? (reply && 'error' in reply && typeof reply.error === 'string' ? reply.error : undefined);
-        const unconfirmed = !refused && !pending && !reply && !notes.length && client.owner?.unconfirmed;
-        resolve({ ...(refused ? { error: refused } : {}), ...(pending ? { pending } : {}), ...(unconfirmed ? { unconfirmed } : {}), ...(receipt?.workerId ? { workerId: receipt.workerId } : {}), notes, ...(reply ? { reply } : {}) });
-      };
-      const check = () => {
-        if (ready || !complete()) return;
-        void ((ready = true), setImmediate(() => finish()));
-      };
-      const timer = setTimeout(() => finish(true), OWNER_ACTION_WAIT_MS);
+      const request = new Engine('owner', { expect: OWNER_REPLIES[msg.t] });
       const workerId = typeof msg.workerId === 'string' ? msg.workerId : undefined;
       const worksOn = workerId ? (workerFloor(workerId) ?? floors.get(cloud.find(workerId)?.floor.id ?? '')) : undefined;
       const home = [...floors.values()].find((f) => f.workers.get(by.id));
+      const { id, requestId, floor, timeout } = request.call<{ id: string; requestId: string; floor: string | null; timeout: number }>('client', {
+        target: worksOn?.id,
+        selected: opts.floor,
+        requested: typeof msg.floor === 'string' && floors.has(msg.floor) ? msg.floor : undefined,
+        home: home?.id,
+      });
+      const onAbort = () => finish(true);
+      const finish = (timedOut = false) => {
+        const result = request.call<OwnerReply | null>('finish', { timeout: timedOut, unconfirmed: client.owner?.unconfirmed });
+        if (!result) return;
+        void (clearTimeout(timer), opts.signal?.removeEventListener('abort', onAbort), resolve(result));
+      };
+      const timer = setTimeout(onAbort, timeout);
       const client: Client = {
-        id: `mcp-${requestId}`,
+        id,
         ws: {
           readyState: WebSocket.OPEN,
           bufferedAmount: 0,
           send: (json: string) => {
-            const m = JSON.parse(json) as ServerMsg;
-            if (m.t === 'action.result' && m.requestId === requestId) receipt = { ...(m.error ? { error: m.error } : {}), ...(m.workerId ? { workerId: m.workerId } : {}) };
-            else if (m.t === 'toast') {
-              if (settled) return;
-              notes.push(m.text);
-              if (m.level !== 'info') client.owner!.refused ??= m.text;
-            } else if (m.t === expects) reply = m;
-            check();
+            const effect = request.call<{ refused?: string; ready?: boolean } | null>('message', JSON.parse(json));
+            if (effect?.refused) client.owner!.refused ??= effect.refused;
+            if (effect?.ready) setImmediate(() => finish());
           },
           close() {},
           ping() {},
           terminate() {},
         },
-        floor: worksOn?.id ?? opts.floor ?? (typeof msg.floor === 'string' && floors.has(msg.floor) ? msg.floor : undefined) ?? home?.id ?? null,
+        floor,
         peer: { name: by.name },
         attached: new Set(workerId ? [workerId] : []),
         stale: new Set(),
         isAlive: true,
         dashboard: true,
-        requests: new Set(),
         boards: new Map(),
         owner: {},
       };
@@ -189,7 +174,7 @@ export const createOwnerOffice = ({
       void (opts.signal?.addEventListener('abort', onAbort, { once: true }),
       acting.run(
         (text) => {
-          if (!settled) notes.push(text);
+          request.call('note', text);
         },
         () => handleMessage(client, { ...msg, requestId } as unknown as ClientMsg),
       ));

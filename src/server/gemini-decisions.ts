@@ -1,244 +1,68 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-import { fingerprintGeminiKey, GEMINI_DECISIONS_MODEL, isValidGeminiApiKey } from '../shared/gemini-decisions.js';
-const GEMINI_DECISIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
-const DEFAULT_TIMEOUT_MS = 12_000;
-const MAX_RESPONSE_BYTES = 256 * 1024;
-const ERROR_MAX = 220;
-const QUESTION_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+import { GEMINI_DECISIONS_MODEL } from '../shared/gemini-decisions.js';
+import { Engine } from './rust-engine.js';
+import { requestProvider } from './provider-http.js';
+const api = new Engine('provider', { kind: 'api' });
 export type DecisionQuestion = { type: 'noul'; instructions: string; criteria?: { true_description: string; false_description: string } } | { type: 'choice'; instructions: string; criteria: Record<string, string> };
 export type DecisionAnswer = { type: 'noul'; noul: number; confidence: number } | { type: 'choice'; choice: string; probabilities: Record<string, number>; confidence: number };
 export type GeminiDecisionResult = { ok: true; answers: Record<string, DecisionAnswer>; blockedReason?: string; inputTokens: number; latencyMs: number };
 export type GeminiDecisionFailure = { ok: false; status: number; error: string; keyRejected?: boolean };
 export type GeminiDecisionResponse = GeminiDecisionResult | GeminiDecisionFailure;
 export type FetchLike = typeof fetch;
-export function redactGeminiSecrets(text: string, extraSecrets: readonly (string | undefined)[] = []): string {
-  const variants = [...new Set(extraSecrets.flatMap((s) => (s ? [s, encodeURIComponent(s)] : [])))].sort((a, b) => b.length - a.length);
-  const pattern = variants.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  let out = pattern ? text.replace(new RegExp(pattern, 'g'), '[redacted]') : text;
-  void ((out = out.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')), (out = out.replace(/(x-goog-api-key\s*[:=]\s*)\S+/gi, '$1[redacted]')), (out = out.replace(/\bAIza[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, '[redacted]')));
-  void ((out = out.replace(/\b(?:fk|sk|rk)-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, '[redacted]')), (out = out.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}(?![A-Za-z0-9_])/g, '[redacted]')));
-  void ((out = out.replace(/\bgithub_pat_[A-Za-z0-9_]{20,}(?![A-Za-z0-9_])/g, '[redacted]')), (out = out.replace(/\bglpat-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, '[redacted]')));
-  return (out = out.replace(/\blin_api_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, '[redacted]')), (out = out.replace(/\bcrsr_[A-Za-z0-9_-]{12,}(?![A-Za-z0-9_-])/g, '[redacted]')), out;
-}
-const cleanError = (text: string, apiKey?: string): string => redactGeminiSecrets(text, [apiKey]).replace(/\s+/g, ' ').trim().slice(0, ERROR_MAX);
-async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
-  const contentLength = Number(res.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) throw new Error('Gemini response exceeded size limit.');
-  const reader = res.body?.getReader();
-  if (!reader) {
-    const text = await res.text();
-    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('Gemini response exceeded size limit.');
-    return text;
-  }
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        total += value.byteLength;
-        if (total > maxBytes) {
-          await reader.cancel().catch(() => {});
-          throw new Error('Gemini response exceeded size limit.');
-        }
-        chunks.push(value);
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-function parseAnswer(raw: unknown): DecisionAnswer | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const a = raw as Record<string, unknown>;
-  const confidence = typeof a.confidence === 'number' && Number.isFinite(a.confidence) ? Math.max(0, Math.min(1, a.confidence)) : 0;
-  if (a.type === 'noul' && typeof a.noul === 'number' && Number.isFinite(a.noul)) return { type: 'noul', noul: Math.max(0, Math.min(1, a.noul)), confidence };
-  if (a.type === 'choice' && typeof a.choice === 'string') {
-    const probs: Record<string, number> = {};
-    if (a.probabilities && typeof a.probabilities === 'object') for (const [k, v] of Object.entries(a.probabilities as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v)) probs[k] = Math.max(0, Math.min(1, v));
-    return { type: 'choice', choice: a.choice, probabilities: probs, confidence };
-  }
-  return null;
-}
 export type CallGeminiDecisionsInit = { apiKey: string; input: string; questions: Record<string, DecisionQuestion>; fetchImpl?: FetchLike; timeoutMs?: number; signal?: AbortSignal; now?: () => number };
+export function redactGeminiSecrets(text: string, extraSecrets: readonly (string | undefined)[] = []): string {
+  return api.call('gemini.redact', { text, secrets: extraSecrets });
+}
 export async function callGeminiDecisions(init: CallGeminiDecisionsInit): Promise<GeminiDecisionResponse> {
-  const { apiKey, input, questions, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, signal, now = Date.now } = init;
-  if (signal?.aborted) return { ok: false, status: 0, error: 'Cancelled.' };
-  const keys = Object.keys(questions);
-  if (keys.length < 1 || keys.length > 1000) return { ok: false, status: 400, error: 'Gemini Decisions requires between 1 and 1,000 questions per request.' };
-  for (const k of keys) if (!QUESTION_KEY_RE.test(k)) return { ok: false, status: 400, error: `Invalid Gemini Decisions question key: ${k.slice(0, 32)}` };
-  const controller = new AbortController();
-  const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  timer.unref?.();
-  const startedAt = now();
-  try {
-    const res = await fetchImpl(GEMINI_DECISIONS_ENDPOINT, {
-      method: 'POST',
-      redirect: 'error',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ model: GEMINI_DECISIONS_MODEL, input, questions }),
-      signal: controller.signal,
-    });
-    const latencyMs = Math.max(0, now() - startedAt);
-    const rawText = await readBoundedText(res, MAX_RESPONSE_BYTES);
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      const json = JSON.parse(rawText) as unknown;
-      if (json && typeof json === 'object' && !Array.isArray(json)) parsed = json as Record<string, unknown>;
-    } catch {
-      parsed = null;
-    }
-    if (!res.ok) {
-      const errObj = parsed?.error && typeof parsed.error === 'object' ? (parsed.error as Record<string, unknown>) : undefined;
-      const rawMsg = typeof errObj?.message === 'string' ? errObj.message : `HTTP ${res.status}`;
-      const statusStr = typeof errObj?.status === 'string' ? errObj.status : '';
-      const keyRejected = res.status === 401 || res.status === 403 || /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(`${statusStr} ${rawMsg}`);
-      return { ok: false, status: res.status, error: cleanError(rawMsg, apiKey) || `HTTP ${res.status}`, ...(keyRejected ? { keyRejected: true } : {}) };
-    }
-    if (!parsed) return { ok: false, status: 502, error: 'Gemini Decisions returned malformed JSON.' };
-    const feedback = (parsed.prompt_feedback ?? parsed.promptFeedback) as Record<string, unknown> | undefined;
-    const blockReason = typeof feedback?.block_reason === 'string' ? feedback.block_reason : typeof feedback?.blockReason === 'string' ? feedback.blockReason : undefined;
-    const usage = (parsed.usage ?? parsed.usage_metadata ?? parsed.usageMetadata) as Record<string, unknown> | undefined;
-    const promptTokens =
-      typeof usage?.total_input_tokens === 'number'
-        ? usage.total_input_tokens
-        : typeof usage?.totalInputTokens === 'number'
-          ? usage.totalInputTokens
-          : typeof usage?.prompt_token_count === 'number'
-            ? usage.prompt_token_count
-            : typeof usage?.promptTokenCount === 'number'
-              ? usage.promptTokenCount
-              : typeof usage?.total_tokens === 'number'
-                ? usage.total_tokens
-                : 0;
-    const answers: Record<string, DecisionAnswer> = {};
-    if (parsed.answers && typeof parsed.answers === 'object')
-      for (const [k, v] of Object.entries(parsed.answers as Record<string, unknown>)) {
-        const ans = parseAnswer(v);
-        if (ans) answers[k] = ans;
-      }
-    return { ok: true, answers, ...(blockReason ? { blockedReason: cleanError(blockReason, apiKey) } : {}), inputTokens: Math.max(0, Math.floor(promptTokens)), latencyMs };
-  } catch (err) {
-    if (signal?.aborted) return { ok: false, status: 0, error: 'Cancelled.' };
-    const msg = err instanceof Error ? err.message : 'Request failed';
-    const timedOut = controller.signal.aborted;
-    return { ok: false, status: 0, error: timedOut ? 'Gemini Decisions timed out.' : cleanError(msg, apiKey) || 'Could not reach Gemini Decisions.' };
-  } finally {
-    void (clearTimeout(timer), signal?.removeEventListener('abort', onAbort));
-  }
+  if (init.signal?.aborted) return { ok: false, status: 0, error: 'Cancelled.' };
+  const { apiKey, input, questions, timeoutMs = 12000 } = init;
+  return requestProvider('gemini', { apiKey, input, questions, timeoutMs, model: GEMINI_DECISIONS_MODEL }, init);
 }
 export async function probeGeminiKey(
   apiKey: string,
   opts: { fetchImpl?: FetchLike; timeoutMs?: number; signal?: AbortSignal; now?: () => number } = {},
 ): Promise<{ ok: true; latencyMs: number } | { ok: false; error: string; keyRejected?: boolean }> {
   const res = await callGeminiDecisions({ apiKey, input: 'Connection check: the service is ready.', questions: { ready: { type: 'noul', instructions: 'Does the connection check say the service is ready?' } }, ...opts });
-  if (!res.ok) return { ok: false, error: res.error, keyRejected: res.keyRejected };
-  if (res.blockedReason || !res.answers.ready) return { ok: false, error: res.blockedReason ? `Blocked by safety filter (${res.blockedReason}).` : 'Gemini Decisions returned no answer.' };
-  return { ok: true, latencyMs: res.latencyMs };
+  return api.call('gemini.probe', res);
 }
-type PersistedGeminiData = { apiKey?: string; wakeFilterOn?: boolean; at?: number; by?: string; checkedAt?: number; rejected?: string };
 export class GeminiDecisionsStore {
-  private readonly file: string;
-  private savedKey?: string;
-  private wakeFilter = true;
-  private connectedAt?: number;
-  private connectedBy?: string;
-  private lastCheckedAt?: number;
-  private rejectedReason?: string;
+  private readonly state: Engine;
   constructor(dataDir: string) {
-    this.file = path.join(dataDir, 'gemini.json');
-    try {
-      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as PersistedGeminiData | null;
-      if (raw && typeof raw === 'object') {
-        if (isValidGeminiApiKey(raw.apiKey)) this.savedKey = raw.apiKey.trim();
-        if (typeof raw.wakeFilterOn === 'boolean') this.wakeFilter = raw.wakeFilterOn;
-        if (typeof raw.at === 'number' && Number.isFinite(raw.at)) this.connectedAt = raw.at;
-        if (typeof raw.by === 'string' && raw.by) this.connectedBy = raw.by;
-        if (typeof raw.checkedAt === 'number' && Number.isFinite(raw.checkedAt)) this.lastCheckedAt = raw.checkedAt;
-        if (typeof raw.rejected === 'string' && raw.rejected) this.rejectedReason = raw.rejected;
-      }
-    } catch {
-      // Fresh office or unreadable file uses clean defaults.
-    }
+    this.state = new Engine('provider', { kind: 'gemini', dir: dataDir });
   }
-  apiKey(): string | undefined {
-    return this.savedKey;
+  private read<T>(action: string, payload?: unknown) {
+    return this.state.call<T | null>(`gemini.${action}`, payload) ?? undefined;
   }
-  connected(): boolean {
-    return Boolean(this.savedKey);
+  apiKey() {
+    return this.read<string>('apiKey');
   }
-  wakeFilterOn(): boolean {
-    return this.wakeFilter;
+  connected() {
+    return this.state.call<boolean>('gemini.connected');
   }
-  fingerprint(): string | undefined {
-    return this.savedKey ? fingerprintGeminiKey(this.savedKey) : undefined;
+  wakeFilterOn() {
+    return this.state.call<boolean>('gemini.wakeFilterOn');
   }
-  at(): number | undefined {
-    return this.connectedAt;
+  fingerprint() {
+    return this.read<string>('fingerprint');
   }
-  checkedAt(): number | undefined {
-    return this.lastCheckedAt;
+  at() {
+    return this.read<number>('at');
   }
-  rejected(): string | undefined {
-    return this.rejectedReason;
+  checkedAt() {
+    return this.read<number>('checkedAt');
   }
-  saveKey(key: string, by: string, now: number): string | undefined {
-    if (!isValidGeminiApiKey(key)) return 'Enter a valid Gemini API key.';
-    const trimmed = key.trim();
-    const prev = this.snapshot();
-    void ((this.savedKey = trimmed), (this.connectedAt = now), (this.connectedBy = by), (this.lastCheckedAt = now), (this.rejectedReason = undefined));
-    const err = this.persist();
-    if (err) this.restore(prev);
-    return err;
+  rejected() {
+    return this.read<string>('rejected');
   }
-  markChecked(now: number, rejected?: string): void {
-    void ((this.lastCheckedAt = now), (this.rejectedReason = rejected));
-    if (this.savedKey) void this.persist();
+  saveKey(key: string, by: string, now: number) {
+    return this.read<string>('save', { key, by, now });
   }
-  setWakeFilterOn(on: boolean): string | undefined {
-    if (this.wakeFilter === on) return undefined;
-    const prev = this.wakeFilter;
-    this.wakeFilter = on;
-    const err = this.persist();
-    if (err) this.wakeFilter = prev;
-    return err;
+  markChecked(now: number, rejected?: string) {
+    this.read('checked', { now, rejected });
   }
-  disconnect(): string | undefined {
-    const prev = this.snapshot();
-    void ((this.savedKey = undefined), (this.connectedAt = undefined), (this.connectedBy = undefined), (this.lastCheckedAt = undefined), (this.rejectedReason = undefined));
-    const err = this.persist();
-    if (err) this.restore(prev);
-    return err;
+  setWakeFilterOn(on: boolean) {
+    return this.read<string>('toggle', on);
   }
-  private snapshot(): PersistedGeminiData {
-    return { apiKey: this.savedKey, wakeFilterOn: this.wakeFilter, at: this.connectedAt, by: this.connectedBy, checkedAt: this.lastCheckedAt, rejected: this.rejectedReason };
-  }
-  private restore(s: PersistedGeminiData): void {
-    void ((this.savedKey = s.apiKey), (this.wakeFilter = s.wakeFilterOn ?? true), (this.connectedAt = s.at), (this.connectedBy = s.by), (this.lastCheckedAt = s.checkedAt), (this.rejectedReason = s.rejected));
-  }
-  private persist(): string | undefined {
-    const temp = `${this.file}.${randomUUID()}.tmp`;
-    const disk: PersistedGeminiData = {
-      wakeFilterOn: this.wakeFilter,
-      ...(this.savedKey ? { apiKey: this.savedKey } : {}),
-      ...(this.connectedAt !== undefined ? { at: this.connectedAt } : {}),
-      ...(this.connectedBy ? { by: this.connectedBy } : {}),
-      ...(this.lastCheckedAt !== undefined ? { checkedAt: this.lastCheckedAt } : {}),
-      ...(this.rejectedReason ? { rejected: this.rejectedReason } : {}),
-    };
-    try {
-      return mkdirSync(path.dirname(this.file), { recursive: true }), writeFileSync(temp, JSON.stringify(disk, null, 2), { mode: 0o600, flag: 'wx' }), renameSync(temp, this.file), undefined;
-    } catch {
-      try {
-        unlinkSync(temp);
-      } catch {}
-      return 'Could not save Gemini settings to disk.';
-    }
+  disconnect() {
+    return this.read<string>('disconnect');
   }
 }

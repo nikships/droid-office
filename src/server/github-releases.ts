@@ -1,31 +1,29 @@
 import { homedir } from 'node:os';
 import { gh } from './github.js';
+import { Engine, execute } from './rust-engine.js';
 export const ANDROID_RELEASE_REPO = 'nikships/droid-office';
 export type GhRunner = (args: string[]) => Promise<string>;
 export const ghRunner: GhRunner = (args) => gh(args, homedir(), 20_000);
 export type GitHubRelease = { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string; browser_download_url: string; size: number; digest: string | null; state: string }[] };
-const RELEASE_JQ = '{tag_name, draft, prerelease, assets: [.assets[] | {name, browser_download_url, size, digest, state}]}';
+const planner = new Engine('forge');
 export async function latestGitHubRelease(repo: string, run: GhRunner = ghRunner): Promise<GitHubRelease> {
-  const out = await run(['api', `repos/${repo}/releases/latest`, '--jq', RELEASE_JQ]);
-  let release: unknown;
-  try {
-    release = JSON.parse(out);
-  } catch {
-    release = undefined;
-  }
-  if (!release || typeof release !== 'object' || Array.isArray(release)) throw new Error(`gh answered something other than ${repo}'s latest release`);
-  return release as GitHubRelease;
+  if (run === ghRunner) return execute('forge', { dir: homedir(), forge: 'github' }, 'release', { repo });
+  const out = await run(planner.call('release.args', { repo }));
+  return planner.call('release.parse', { repo, out });
 }
-export function cachedLatestRelease(repo: string, run: GhRunner = ghRunner, now: () => number = Date.now, ttlMs = 60_000) {
-  let kept: { at: number; release: GitHubRelease } | undefined;
+export function cachedLatestRelease(repo: string, run: GhRunner = ghRunner, now: () => number = Date.now, ttlMs = 60000) {
+  const cache = new Engine('forge');
   let inflight: Promise<GitHubRelease> | undefined;
   return (): Promise<GitHubRelease> => {
-    if (kept && now() - kept.at < ttlMs) return Promise.resolve(kept.release);
-    return (
-      (inflight ??= latestGitHubRelease(repo, run)
-        .then((release) => ((kept = { at: now(), release }), release))
-        .finally(() => void (inflight = undefined))),
-      inflight
-    );
+    const kept = cache.call<GitHubRelease | null>('release.get', { now: now(), ttl: ttlMs });
+    if (kept) return Promise.resolve(kept);
+    return (inflight ??= latestGitHubRelease(repo, run)
+      .then((release) => {
+        cache.call('release.save', { release, now: now() });
+        return release;
+      })
+      .finally(() => {
+        inflight = undefined;
+      }));
   };
 }

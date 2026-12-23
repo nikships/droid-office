@@ -2,7 +2,7 @@ import { writeFakeNode } from './helpers/fake-node.js';
 import './helpers/neutral-shell.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
@@ -17,6 +17,7 @@ import { Store } from '../src/client/state.js';
 import { leaveFloorTerminals, startServer } from '../src/server/server.js';
 import { readTelemetry, type TelemetryEvent } from '../src/server/telemetry/store.js';
 import { HOOK_VERSION } from '../src/server/workers.js';
+import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { DevicesStore } from '../src/server/devices.js';
 import { OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER } from '../src/server/office-mcp/index.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
@@ -426,12 +427,32 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   assert.ok(events.some((e) => e.worker === agent && e.sessionId === `session-${agent}`));
   assert.doesNotMatch(JSON.stringify(events), /private-/);
 });
-test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { skip: process.platform !== 'darwin' }, async (t) => {
+test('a covered companion reports the authenticated connection before its first visible paint', { skip: !browserStatus().installed, timeout: 60_000 }, async (t) => {
+  const o = await office(t);
+  t.after(closeBrowser);
+  const context = await newIsolatedContext(await launchBrowser());
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    Reflect.deleteProperty(AbortSignal, 'any');
+  });
+  const received = page
+    .waitForEvent('websocket', { predicate: (socket) => new URL(socket.url()).pathname === '/ws' })
+    .then((socket) => socket.waitForEvent('framereceived', { predicate: (frame) => JSON.parse(String(frame.payload)).t === 'welcome' }));
+  await page.goto(`${o.base}/dashboard`);
+  await received;
+  const link = page.locator('.dash-link[data-state=up]');
+  await link.waitFor({ state: 'attached', timeout: 10_000 });
+  assert.equal(await page.evaluate(() => document.hidden), true);
+  assert.equal(await link.getAttribute('aria-label'), 'Connected');
+  await context.close();
+});
+test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { timeout: 180_000, skip: process.platform === 'win32' }, async (t) => {
   const o = await missionOffice(t);
   const owner = await ownerWindow(t, o.base);
   const run = promisify(execFile);
-  const binary = path.join(o.dir, 'quick-send');
-  await run('swiftc', ['native/quick-send/Office.swift', 'tests/helpers/quick-send.swift', '-o', binary]);
+  await run('cargo', ['build', '--locked', '--quiet', '--manifest-path', 'src/desktop/Cargo.toml', '--example', 'quick-send-probe']);
+  const binary = path.resolve(process.env.CARGO_TARGET_DIR ?? 'src/desktop/target', 'debug', 'examples', 'quick-send-probe');
   const send = async (prompt: string, ...images: string[]) => (await run(binary, [new URL(o.base).port, prompt, ...images])).stdout.trim();
   const png = 'src/client/public/icons/icon-192.png';
   const jpg = 'android/docs/unpaired.jpg';
@@ -666,11 +687,26 @@ test('hidden models sync to every device and new connections, with invalid chang
   assert.equal((await desktop.wait('action.result', (m) => m.requestId === 'invalid-native')).ok, false);
   void (desktop.ws.send(JSON.stringify({ t: 'models.hide', id: 'two words', hidden: true, requestId: 'invalid-model' })), await desktop.wait('toast', (m) => m.text.includes('valid model')));
   assert.equal((await desktop.wait('action.result', (m) => m.requestId === 'invalid-model')).ok, false);
-  const temporary = path.join(dir, '.droid-office/hidden-models.json.tmp');
-  void (mkdirSync(temporary), desktop.send({ t: 'models.hide', id: null, hidden: false, requestId: 'failed-save' }));
-  const failed = await desktop.wait('action.result', (m) => m.requestId === 'failed-save');
-  void (assert.equal(failed.ok, false), assert.match(failed.error ?? '', /Could not save/), rmSync(temporary, { recursive: true }));
-  void (assert.deepEqual(JSON.parse(readFileSync(path.join(dir, '.droid-office/hidden-models.json'), 'utf8')), { hideNative: true, ids: ['gpt-6.1-sol'] }), desktop.send({ t: 'models.hide', id: null, hidden: false }));
+  // Block the destination itself. The native atomic writer chooses a
+  // private random staging name, so a fixed .tmp sibling cannot fail it.
+  const destination = path.join(dir, '.droid-office/hidden-models.json');
+  const saved = `${destination}.saved`;
+  renameSync(destination, saved);
+  mkdirSync(destination);
+  try {
+    desktop.send({ t: 'models.hide', id: null, hidden: false, requestId: 'failed-save' });
+    const failed = await desktop.wait('action.result', (m) => m.requestId === 'failed-save');
+    assert.equal(failed.ok, false);
+    assert.match(failed.error ?? '', /Could not save/);
+    const afterFailure = await socket(t, base, '').wait('welcome');
+    assert.deepEqual(afterFailure.hiddenModels, ['gpt-6.1-sol']);
+    assert.equal(afterFailure.hideNativeModels, true);
+  } finally {
+    rmdirSync(destination);
+    renameSync(saved, destination);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(destination, 'utf8')), { hideNative: true, ids: ['gpt-6.1-sol'] });
+  desktop.send({ t: 'models.hide', id: null, hidden: false });
   for (const client of [desktop, web, phone]) await client.wait('models.hidden', (m) => m.ids.length === 0 && m.hideNative === false);
 });
 test('host update routes require office access and same-origin writes, with clear source-host fallback', async (t) => {

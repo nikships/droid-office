@@ -67,6 +67,22 @@ async function initStub(t: { after(fn: () => void): void }, apps: AppBuildOption
   const out = await s.store.apps.init({ card: 'c1', title: 'Planner', folder: s.cards, author: PIXEL });
   return { ...s, app: out.dir };
 }
+test('a late filesystem verification does not retry a failed build with unchanged sources', async (t) => {
+  const { root, checkout, cards } = dirs(t);
+  const stub = stubTemplate(root);
+  const store = open(checkout, { templateDir: () => stub.dir, toolchain: stub.toolchain, debounceMs: 10 }, { linkDebounceMs: 500 });
+  t.after(() => store.stop());
+  const { dir } = await store.apps.init({ card: 'c1', title: 'Planner', folder: cards, author: PIXEL });
+  await waitFor(() => state(store) === 'ok');
+  writeFileSync(path.join(dir, 'build.sh'), 'exit 2\n');
+  await waitFor(() => state(store) === 'failed');
+  const failed = store.board.rev;
+  await sleep(600);
+  await store.apps.idle();
+  assert.equal(builds(dir), 2);
+  assert.equal(store.board.rev, failed);
+  assert.match(page(store), /v1/);
+});
 test('engines ranges: the pinned Vite range and the usual comparators', () => {
   const vite = '^20.19.0 || >=22.12.0';
   void (assert.equal(satisfiesRange('20.19.0', vite), true), assert.equal(satisfiesRange('20.18.9', vite), false), assert.equal(satisfiesRange('21.7.0', vite), false));

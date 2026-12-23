@@ -176,3 +176,27 @@ test('worker persistence restores SSH metadata and its hosted PTY claim', (t) =>
   const saved = restored.get(info.id)!;
   void (assert.deepEqual(saved.info.ssh, info.ssh), assert.equal(saved.info.sessionId, 'remote-session'), assert.equal(saved.saved?.ptyId, 'pty-remote'), assert.equal(saved.hookToken, 'saved-hook-token'));
 });
+test('the production SSH stager passes both secrets on stdin and does not surface echoed CLI input', async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), 'office-ssh-transport-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const agent = path.join(home, 'droid');
+  const req = { ...request(), agentPath: agent };
+  const cli = `#!/bin/sh
+[ "$#" = 5 ] && [ "$1 $2 $3 $4" = 'computer ssh orb --' ] || exit 2
+export HOME="\${0%/*}"
+printf '%s' "$5" > "$HOME/remote-command"
+`;
+  writeFileSync(agent, `${cli}exec /bin/sh -c "$5"\n`, { mode: 0o700 });
+  const result = await prepareSshLaunch(req);
+  const file = path.join(home, '.droid-office', 'workers', req.workerId, 'auth.sh');
+  const staged = readFileSync(file, 'utf8');
+  assert.ok(staged.includes(req.apiKey!));
+  assert.ok(staged.includes(req.hookToken));
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  for (const text of [result.args.join(' '), readFileSync(path.join(home, 'remote-command'), 'utf8')]) {
+    assert.ok(!text.includes(req.apiKey!));
+    assert.ok(!text.includes(req.hookToken));
+  }
+  writeFileSync(agent, `${cli}cat >&2\nexit 1\n`);
+  await assert.rejects(prepareSshLaunch(req), (e: Error) => e.message.includes('Could not prepare') && !e.message.includes(req.apiKey!) && !e.message.includes(req.hookToken));
+});

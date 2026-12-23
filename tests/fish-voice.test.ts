@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { bundledFish, synthVoice, VoiceProviders } from '../src/server/voice-providers.js';
 
 const synth = fileURLToPath(new URL('../src/server/voice-providers/fish/synth', import.meta.url));
 const fresh = 'b8db8869b560486dae07625b67a2faf2';
@@ -60,4 +61,24 @@ test('Fish saves and reuses a model ID, recreates a missing one, and falls back 
   assert.deepEqual(JSON.parse(readFileSync(cache, 'utf8')), { id: fresh, visibility: 'public' });
   rmSync(cache);
   assert.deepEqual(speak('offline'), ['create:private:tts:fast:test.mp3', 'tts:inline']);
+});
+
+test('Fish respects edits to the installed provider and keeps custom synthesis isolated', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'office-fish-edit-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const providers = new VoiceProviders(root);
+  const fish = await providers.get('fish');
+  assert.ok(fish);
+  assert.equal(await bundledFish(fish), true);
+  assert.equal(await bundledFish({ ...fish, id: 'custom' }), false);
+  const manifest = path.join(fish.dir, 'provider.json');
+  const original = readFileSync(manifest);
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original.toString()), name: 'My Fish' }));
+  assert.equal(await bundledFish(fish), false);
+  writeFileSync(manifest, original);
+  writeFileSync(path.join(fish.dir, 'synth'), `const fs = require('node:fs'); fs.writeFileSync(process.argv[3], 'ID3' + process.argv[2] + ' ' + fs.readFileSync(0, 'utf8'));`);
+  assert.equal(await bundledFish(fish), false);
+  await providers.initialize();
+  const { audio } = await synthVoice({ ...fish, ready: true }, 'custom', 'My own sentence.', new AbortController().signal);
+  assert.equal(audio.toString(), 'ID3custom My own sentence.');
 });

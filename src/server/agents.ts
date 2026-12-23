@@ -1,6 +1,8 @@
+import { Engine } from './rust-engine.js';
 import { isAgentEffort } from '../shared/protocol.js';
 export const DROID_MODEL_MAX = 256;
-export const isValidDroidModel = (value: unknown): value is string => (typeof value !== 'string' || value.length === 0 || value.length > DROID_MODEL_MAX ? false : /[\s\p{Cc}\p{Cf}]/u.test(value) ? false : true);
+const catalog = new Engine('catalog');
+export const isValidDroidModel = (value: unknown): value is string => typeof value === 'string' && catalog.call<boolean>('valid', value);
 export const validateWorkerModel = (kind: 'agent' | 'shell', model: unknown): string | undefined =>
   model === undefined ? undefined : kind === 'shell' ? 'Shell workers do not have an agent model' : isValidDroidModel(model) ? undefined : 'Invalid Droid model (expected a model id without whitespace)';
 export const validateWorkerEffort = (kind: 'agent' | 'shell', effort: unknown): string | undefined =>

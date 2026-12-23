@@ -1,14 +1,14 @@
-import { existsSync, writeFileSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
+import { Engine, execute } from '../rust-engine.js';
 import path from 'node:path';
 import type { WorkerInfo, WorkerRepo } from '../../shared/protocol.js';
-import { WORKSPACE_FILES, WORKTREES_DIR, Worktrees, describeWork, workspaceOf, type WorktreeCleanup, type WorktreeRef, type WorktreeStart, type WorktreeState } from '../worktrees.js';
+import { Worktrees, describeWork, type WorktreeCleanup, type WorktreeRef, type WorktreeStart, type WorktreeState } from '../worktrees.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { setupStep, writePlan, type SetupStep } from '../worktree-setup.js';
 import { readHeadBranch } from '../floor-watch.js';
 import type { Worker } from './state.js';
 import type { RepoSource, WorkerEvents } from './contracts.js';
 import { originRepo } from './pr-workflow.js';
-import { clearCardFolders } from '../whiteboard/card-files.js';
+const launch = new Engine('launch');
 type Worktree = NonNullable<WorkerInfo['worktree']>;
 type WorkspaceDependencies = {
   readonly cwd: (info: WorkerInfo) => string;
@@ -27,12 +27,15 @@ type WorkspaceDependencies = {
 export function createWorkspace(ctx: WorkspaceDependencies) {
   function planSetup(id: string, wt: Worktree, others: WorkerRepo[] | undefined, source?: WorkerInfo): string | undefined {
     try {
-      if (!ctx.setupScript || !existsSync(ctx.setupScript)) throw new Error('The setup script is unavailable. Restart the office to recreate it.');
-      const many = !!others?.length;
-      const steps = [
-        setupStep(source?.worktree ? path.join(ctx.dir, source.worktree.path) : ctx.dir, path.join(ctx.dir, wt.path), ctx.dataDir, many ? path.basename(wt.path) : undefined),
-        ...(others ?? []).map((r, i) => setupStep(source?.repos?.[i] ? path.join(ctx.dir, source.repos[i].path) : r.dir, path.join(ctx.dir, r.path), path.join(r.dir, '.droid-office'), r.name)),
-      ].filter((s): s is SetupStep => !!s);
+      const plans = launch.call<{ root: string; dir: string; dataDir: string; label?: string }[]>('workspace.plan', {
+        script: ctx.setupScript,
+        dir: ctx.dir,
+        dataDir: ctx.dataDir,
+        wt,
+        others,
+        source: source && { worktree: source.worktree, repos: source.repos },
+      });
+      const steps = plans.map((p) => setupStep(p.root, p.dir, p.dataDir, p.label)).filter((s): s is SetupStep => !!s);
       return steps.length ? writePlan(ctx.dataDir, id, steps) : undefined;
     } catch (err) {
       ctx.events.toast(`Worktree setup could not start: ${(err as Error).message} The worker will start without setup.`, 'warn', id);
@@ -40,74 +43,27 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
     }
   }
   function makeWorkspace(slug: string, repos: RepoSource[], start: WorktreeStart = 'checkout'): { worktree: NonNullable<WorkerInfo['worktree']>; repos: WorkerRepo[]; notes: string[] } | string {
-    const seen = new Map<string, string>();
-    const own = ctx.trees.commonDir();
-    if (!own) return "This floor's project isn't a git checkout";
-    seen.set(own, "this floor's project");
-    for (const r of repos) {
-      const common = new Worktrees(r.dir).commonDir();
-      if (!common) return `${r.name} isn't a git checkout`;
-      const twin = seen.get(common);
-      if (twin) return `${r.name} is the same repository as ${twin}`;
-      seen.set(common, r.name);
-    }
-    const names = workspaceNames([ctx.dir, ...repos.map((r) => r.dir)]);
-    const made: { trees: Worktrees; ref: WorktreeRef }[] = [];
-    const fail = (why: string) => (
-      void (async () => {
-        for (const m of made.reverse()) await m.trees.sendHome(m.ref, 'all');
-        clearWorkspace(path.join(ctx.dir, WORKTREES_DIR, slug));
-      })(),
-      why
-    );
-    const first = ctx.trees.create(slug, names[0], ctx.dir, start);
-    if (typeof first === 'string') return fail(first);
-    const { note, ...primary } = first;
-    const notes = note ? [`${names[0]} ${note}`] : [];
-    made.push({ trees: ctx.trees, ref: primary });
-    const others: WorkerRepo[] = [];
-    for (const [i, r] of repos.entries()) {
-      const trees = new Worktrees(r.dir);
-      const wt = trees.create(slug, names[i + 1], ctx.dir, typeof start === 'object' ? 'checkout' : start);
-      if (typeof wt === 'string') return fail(`${r.name}: ${wt}`);
-      if (wt.note) notes.push(`${names[i + 1]} ${wt.note}`);
-      made.push({ trees, ref: { ...wt, path: path.relative(r.dir, path.join(ctx.dir, wt.path)) } });
-      others.push({ floor: r.floor, name: names[i + 1], repo: r.repo, dir: r.dir, path: wt.path, branch: wt.branch, base: wt.base, from: wt.from });
-    }
+    const made = launch.call<{ worktree: Worktree; repos: WorkerRepo[]; notes: string[] } | string>('workspace.create', { slug, repos, start, dir: ctx.dir });
+    if (typeof made === 'string') return made;
     try {
       writeBrief(
-        primary,
-        repos.map((r, i) => ({ name: names[i + 1], project: r.repo ?? r.name, from: others[i].from })),
+        made.worktree,
+        made.repos.map((r, i) => ({ name: r.name, project: repos[i].repo ?? repos[i].name, from: r.from })),
       );
-    } catch (err) {
-      return fail(`Could not write the workspace's brief: ${(err as Error).message}`);
+    } catch (error) {
+      const failed = launch.call<string>('workspace.failed', { dir: ctx.dir, ...made });
+      return `Could not write the workspace's brief: ${(error as Error).message}${failed ? `; incomplete workspace cleanup: ${failed}` : ''}`;
     }
-    return { worktree: primary, repos: others, notes };
+    return made;
   }
   function writeBrief(primary: { path: string; branch: string; from?: string }, others: { name: string; project: string; from?: string }[]) {
-    const home = originRepo(ctx.dir) ?? path.basename(ctx.dir);
-    const line = (folder: string, project: string, from?: string, extra = '') => `- \`${folder}/\`: ${project}${from ? `, cut from ${from}` : ''}${extra}`;
-    const brief = officePrompt(ctx.prompts, 'worker.repos', {
-      branch: primary.branch,
-      home,
-      repos: [line(path.basename(primary.path), home, primary.from, " (this floor's project)"), ...others.map((o) => line(o.name, o.project, o.from))].join('\n'),
-    });
-    for (const file of WORKSPACE_FILES) writeFileSync(path.join(ctx.dir, path.dirname(primary.path), file), `${brief.trim()}\n`);
+    const vars = launch.call<{ branch: string; home: string; repos: string }>('workspace.brief', { dir: ctx.dir, home: originRepo(ctx.dir), primary, others });
+    const brief = officePrompt(ctx.prompts, 'worker.repos', vars);
+    launch.call('workspace.write', { dir: ctx.dir, primary, brief });
   }
   async function clearRepos(info: WorkerInfo, cleanup: WorktreeCleanup | undefined, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
-    const trees = treesOf(info, landed, landedRepos);
-    const { name } = info;
-    const branch = info.worktree!.branch;
-    const where = trees.map((t) => t.name).join(', ');
-    if (!cleanup) {
-      const held = (await Promise.all(trees.map(async (t) => ({ name: t.name, work: describeWork(await t.trees.inspect(t.ref, t.landed)) })))).filter((t) => t.work);
-      if (held.length) return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where} — ${held.map((t) => `${t.name} has ${t.work}`).join('; ')}` };
-      cleanup = 'all';
-    }
-    if (cleanup === 'keep') return { note: `Kept ${name}'s worktrees and branch ${branch} in ${where}` };
-    const sent = await Promise.all(trees.map(async (t) => ({ name: t.name, ...(await t.trees.sendHome(t.ref, cleanup)) })));
-    const errors = sent.filter((t) => t.error).map((t) => `${t.name}: ${t.error}`);
-    return errors.length ? { error: `Couldn't delete all of ${name}'s worktrees: ${errors.join('; ')}` } : (clearWorkspace(path.join(ctx.dir, workspaceOf(info)!)), { note: reposHomeNote(name, branch, where, sent) });
+    const trees = treesOf(info, landed, landedRepos).map(({ name, dir, ref, landed }) => ({ name, dir, ref, landed }));
+    return execute('launch', {}, 'workspace.clearRepos', { dir: ctx.dir, name: info.name, primary: info.worktree, cleanup, trees });
   }
   function treesOf(info: WorkerInfo, landed?: string, landedRepos?: Record<string, string | undefined>): { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string }[] {
     const wt = info.worktree!;
@@ -128,9 +84,7 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
     if (!w || !info?.worktree) return undefined;
     if (!info.repos?.length) return await syncBranch(w), ctx.trees.inspect(info.worktree);
     const repos = await Promise.all(treesOf(info).map(async (t) => ({ name: t.name, state: await t.trees.inspect(t.ref) })));
-    const sum = (k: 'dirty' | 'ahead' | 'unpushed') => repos.reduce((n, r) => n + r.state[k], 0);
-    const errors = repos.filter((r) => r.state.error).map((r) => `${r.name}: ${r.state.error}`);
-    return { exists: repos.every((r) => r.state.exists), dirty: sum('dirty'), ahead: sum('ahead'), unpushed: sum('unpushed'), error: errors.length ? errors.join('; ') : undefined, repos };
+    return launch.call('workspace.inspect', repos);
   }
   async function syncBranches(): Promise<void> {
     if (!ctx.plain) {
@@ -152,14 +106,9 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
   }
   function checkLost(w: Worker, recheck = false): boolean {
     const { info } = w;
-    if (!info.worktree || (existsSync(path.join(ctx.dir, info.worktree.path)) && !info.repos?.some((r) => !existsSync(path.join(ctx.dir, r.path))))) {
-      if (info.lost) void ((info.lost = undefined), ctx.emitUpdate(w));
-      return false;
-    }
-    if (info.lost && !recheck) return true;
-    const branch = ctx.trees.branchState(info.worktree.branch);
-    if (branch !== info.lost?.branch) void ((info.lost = { branch }), ctx.emitUpdate(w));
-    return true;
+    const branch = launch.call<NonNullable<WorkerInfo['lost']>['branch'] | null>('workspace.lost', { dir: ctx.dir, wt: info.worktree, repos: info.repos, lost: info.lost, recheck });
+    if ((branch ?? undefined) !== info.lost?.branch) void ((info.lost = branch ? { branch } : undefined), ctx.emitUpdate(w));
+    return !!branch;
   }
   function watchFolder(w: Worker) {
     if (!w.info.worktree) return;
@@ -169,31 +118,11 @@ export function createWorkspace(ctx: WorkspaceDependencies) {
   return { planSetup, makeWorkspace, writeBrief, clearRepos, treesOf, holdsWork, inspectWorktree, syncBranches, syncBranch, current, checkLost, watchFolder };
 }
 export function reposHomeNote(name: string, branch: string, where: string, sent: { name: string; note?: string }[]): string {
-  const notes = sent.map((t) => t.note);
-  if (notes.every((n) => n === `worktree and branch ${branch}`)) return `Deleted ${name}'s worktrees and branch ${branch} in ${where}`;
-  if (notes.every((n) => n === `worktree and kept branch ${branch}`)) return `Deleted ${name}'s worktrees in ${where} and kept branch ${branch}`;
-  return `Deleted ${name}'s worktrees in ${where}: ${sent.map((t) => `${t.name} ${t.note}`).join('; ')}`;
+  return launch.call('workspace.note', { name, branch, where, sent });
 }
 export function workspaceNames(dirs: string[]): string[] {
-  const used = new Set<string>();
-  return dirs.map((dir) => {
-    let base =
-      path
-        .basename(path.resolve(dir))
-        .replace(/[^\w.-]+/g, '-')
-        .replace(/^[.-]+/, '') || 'project';
-    if (WORKSPACE_FILES.has(base)) base = `${base}-repo`;
-    let name = base;
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}-${n}`;
-    return used.add(name.toLowerCase()), name;
-  });
+  return launch.call('workspace.names', dirs);
 }
 export function clearWorkspace(abs: string) {
-  clearCardFolders(abs);
-  try {
-    for (const name of readdirSync(abs)) if (WORKSPACE_FILES.has(name)) unlinkSync(path.join(abs, name));
-    rmdirSync(abs);
-  } catch {
-    // already gone, or something else is in it: it stays
-  }
+  launch.call('workspace.clear', abs);
 }
