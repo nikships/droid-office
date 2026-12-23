@@ -402,6 +402,14 @@ jobs:
           grep -q '^startup-check ok' startup-check.log
           grep -q '"webkit":true' startup-check.log
 
+      - name: Test packaged Rust terminals and checkpoint compatibility
+        timeout-minutes: 3
+        run: |
+          app="$RUNNER_TEMP/packaged/Droid Office.app"
+          # The shared test client resolves the PTY beside its own Node executable.
+          # The detached helper gets an empty environment and no external codec.
+          "$app/Contents/Helpers/node" --import tsx --test tests/ptyhost-checkpoint.test.ts
+
       - name: Launch the packaged app with its own Rust listener and a fresh office
         timeout-minutes: 3
         run: |

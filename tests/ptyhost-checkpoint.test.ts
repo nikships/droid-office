@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { runInNewContext } from 'node:vm';
-import { fileURLToPath } from 'node:url';
-import { applyOperation } from '../src/server/pty-codec.js';
+import { applyOperation } from './helpers/pty-codec.js';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -11,20 +9,15 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { PtyHost, type Pty, ptySocketPath } from '../src/server/ptys.js';
+import { hostExecutable, PtyHost, type Pty, ptySocketPath } from '../src/server/ptys.js';
 import { TERMINAL_CHECKPOINT_FORMAT } from '../src/shared/terminal-snapshot.js';
 import { VtScanner } from '../src/shared/vt-scanner.js';
-const bundle = fileURLToPath(new URL('../dist/server/server/pty-checkpoint.bundle.js', import.meta.url));
 function nativeCodec(input = '') {
-  const release = fileURLToPath(new URL('../src/desktop/target/release/office-pty', import.meta.url));
-  const executable = existsSync(release) ? release : fileURLToPath(new URL('../src/desktop/target/debug/office-pty', import.meta.url));
-  return execFileSync(executable, ['--checkpoint', bundle], { encoding: 'utf8', input, timeout: 15_000, env: {} }).trimEnd().split('\n');
+  return execFileSync(hostExecutable(), ['--checkpoint'], { encoding: 'utf8', input, timeout: 15_000, maxBuffer: 16 * 1024 * 1024, env: {} })
+    .trimEnd()
+    .split('\n');
 }
-test('the standalone codec matches shared Ghostty/Kitty checkpoint bytes and replies without Node or DOM globals', async () => {
-  const source = `${await readFile(bundle, 'utf8')}\n;OfficeCheckpoint`;
-  assert.equal(runInNewContext(source, { WebAssembly: undefined }).ready(), false);
-  const codec = runInNewContext(source, {});
-  assert.equal(codec.ready(), true);
+test('the Rust PTY matches shared Ghostty/Kitty checkpoint bytes and replies without a JavaScript engine', { skip: process.platform === 'win32' }, () => {
   const lines = [
     { t: 'open', cols: 32, rows: 5, prelude: 'prompt 😀\r\n' },
     { t: 'data', data: '\x1b]0;終端 🧭\x07\x1b[6n\x1b_Ga=T,f=24,s=1,v=1,i=12;AQID\x1b\\' },
@@ -39,15 +32,24 @@ test('the standalone codec matches shared Ghostty/Kitty checkpoint bytes and rep
   assert.match(JSON.parse(expected[1]).reply, /\x1b\[\d+;\d+R/);
   assert.equal(JSON.parse(expected[4]).title, '終端 🧭');
   assert.ok(JSON.parse(expected[6]).snapshot.graphics);
-  assert.deepEqual(
-    lines.map((line) => codec.applyOperation(line)),
-    expected,
-  );
-  if (process.platform === 'darwin') {
-    const output = nativeCodec(`${lines.join('\n')}\n`);
-    if (output[0] === 'no-wasm') assert.deepEqual(output, ['no-wasm']);
-    else assert.deepEqual(output, ['ready', ...expected]);
-  }
+  assert.deepEqual(nativeCodec(`${lines.join('\n')}\n`), expected);
+});
+
+test('detached checkpoints preserve partial Kitty uploads, graphics anchors and terminal replies in order', { skip: process.platform === 'win32' }, () => {
+  const parts = [
+    '\x1b[14t\x1b[16t\x1b[18t\x1b[>q\x1b]10;?\x07\x1b]11;?\x07\x1b[?996n',
+    '\x1b_Ga=T,f=24,s=1,v=1,i=41,p=1,m=1;AQ\x1b\\',
+    '\x1b_Gm=0;ID\x1b',
+    '\\after image\r\n\x1b[?1049h',
+    '\x1b[?1049l\x1b_Ga=p,i=41,p=2,c=3,r=2,X=4,Y=6,z=-2;\x1b\\',
+    '\x1b[H\x1b[0J\x1b[2;5r',
+    '\x1b[?69h\x1b[?69l\x1b[r\x1b_Ga=d,d=I,i=41;\x1b\\',
+    '\x1b[?2026h\x1b[?2004h\x1b[?2026l\x1b]133;A\x07\x1bc',
+  ];
+  const lines = [{ t: 'open', cols: 48, rows: 6, prelude: 'saved\r\n\x1b[6n' }, ...parts.flatMap((data) => [{ t: 'data', data }, { t: 'checkpoint' }]), { t: 'close' }].map((op) => JSON.stringify({ ...op, id: 'graphics' }));
+  const expected = lines.map(applyOperation);
+  assert.match(JSON.parse(expected[1]).reply, /\x1b\[4;216;864t/);
+  assert.deepEqual(nativeCodec(`${lines.join('\n')}\n`), expected);
 });
 function collect(pty: Pty, consume?: (data: string) => void) {
   let output = '';
@@ -86,11 +88,6 @@ test('an office restart adopts the same PTY with both screens and split control 
     rows: 6,
   });
   void (assert.ok(pty.id), await collect(pty)('\x1b[38;2;'));
-  if (process.platform === 'darwin') {
-    const [capability] = nativeCodec();
-    assert.ok(capability === 'ready' || capability === 'no-wasm');
-    assert.match(await readFile(join(dir, 'pty-host.log'), 'utf8'), capability === 'ready' ? /JavaScriptCore checkpoint engine ready/ : /JavaScriptCore WebAssembly unavailable, using Node/);
-  }
   const pid = pty.pid;
   void (assert.ok(pid > 0), host.detach(), (host = new PtyHost(dir, () => {})), assert.equal(await host.connect(), true));
   const adopted = await host.attach(pty.id);

@@ -19,7 +19,18 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         if kind.is_dir() {
             copy_tree(&item.path(), &dest)?;
         } else if kind.is_file() {
-            if !name.as_bytes().ends_with(b".map") && name != "ptyhost.js" {
+            if !name.as_bytes().ends_with(b".map")
+                && !matches!(
+                    name.to_str(),
+                    Some(
+                        "ptyhost.js"
+                            | "pty-checkpoint.bundle.js"
+                            | "pty-checkpoint.js"
+                            | "pty-platform.js"
+                            | "pty-codec.js"
+                    )
+                )
+            {
                 fs::copy(item.path(), dest)?;
             }
         } else {
@@ -65,8 +76,7 @@ pub fn stage(dir: &Path) -> io::Result<()> {
     for file in [
         "bin/droid-office.js",
         "dist/server/server/cli.js",
-        "dist/server/server/pty-checkpoint.bundle.js",
-        "dist/server/server/pty-checkpoint.js",
+        "dist/public/terminal/ghostty-vt.wasm",
         "dist/public",
         "dist/templates/whiteboard-app",
     ] {

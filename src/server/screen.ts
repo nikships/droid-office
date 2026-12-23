@@ -1,11 +1,12 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CellData, TerminalCore, TerminalPosition, TerminalRowMetadata, TerminalThemeColors, TrackedTerminalPosition } from '@wterm/core';
 import { KITTY_CELL_PX_H, KITTY_CELL_PX_W, KittyGraphicsStore, type KittyCheckpointPlacement, type KittyGraphicsCheckpoint, type KittyPlaceRequest } from '../shared/kitty.js';
 import { OfficeGhosttyCore } from '../shared/office-ghostty/index.js';
 import { TERMINAL_CHECKPOINT_FORMAT, type TerminalCheckpoint } from '../shared/terminal-snapshot.js';
 import { VtScanner } from '../shared/vt-scanner.js';
-import { decodeBytes, encodeBytes, loadGhosttyModule } from './pty-platform.js';
-export { loadGhosttyModule };
-export const SCROLLBACK = 3000;
+import { SCROLLBACK } from './ptys.js';
 export const SERVER_CELL_PX_W = KITTY_CELL_PX_W;
 export const SERVER_CELL_PX_H = KITTY_CELL_PX_H;
 const GRAPHICS_HANDLE_LIMIT = 60;
@@ -41,6 +42,14 @@ const SERVER_THEME_COLORS: TerminalThemeColors = {
   cursor: 0xee6018,
   palette: [0x282a36, 0xff5c7a, 0x7cf29a, 0xffd166, 0x6cb6ff, 0xd69cff, 0x72ddf7, 0xe6e6f0, 0x6c7086, 0xff8fa3, 0xa6f4b8, 0xffe29a, 0x9ccfff, 0xe5c1ff, 0xa5ecfb, 0xffffff],
 };
+let compiledWasm: WebAssembly.Module | undefined;
+function resolveGhosttyWasmPath(): string {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [path.resolve(dir, '../../public/terminal/ghostty-vt.wasm'), path.resolve(dir, '../client/public/terminal/ghostty-vt.wasm')];
+  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  throw new Error(`ghostty-vt.wasm not found (checked ${candidates.join(', ')})`);
+}
+export const loadGhosttyModule = (): WebAssembly.Module => (compiledWasm ??= new WebAssembly.Module(readFileSync(resolveGhosttyWasmPath())));
 export type KittyRowAnchor = { readonly line: number; readonly isDisposed: boolean; dispose(): void };
 export type DirectKittyPlacement = {
   imageId: number;
@@ -297,7 +306,7 @@ export class ServerTerminal {
   checkpoint(): TerminalCheckpoint {
     this.prunePlacements();
     const bytes = this.core.checkpoint();
-    const data = encodeBytes(bytes);
+    const data = Buffer.from(bytes).toString('base64');
     const continuation = this.scanner.checkpoint();
     const graphics = this.checkpointGraphics();
     return { format: TERMINAL_CHECKPOINT_FORMAT, data, ...(graphics !== undefined ? { graphics } : {}), ...(continuation !== undefined ? { continuation } : {}), cols: this.core.getCols(), rows: this.core.getRows() };
@@ -305,7 +314,7 @@ export class ServerTerminal {
   restore(snapshot: TerminalCheckpoint): void {
     if (this.disposed) return;
     if (snapshot.format !== TERMINAL_CHECKPOINT_FORMAT) throw new Error(`Unsupported terminal checkpoint format: ${String((snapshot as { format?: unknown }).format)}`);
-    const bytes = decodeBytes(snapshot.data);
+    const bytes = new Uint8Array(Buffer.from(snapshot.data, 'base64'));
     void (this.core.restore(bytes, snapshot), this.discardResponses(), this.resetSidecars(), this.scanner.reset(), this.scanner.restore(snapshot.continuation), this.restoreGraphics(snapshot.graphics));
     void (this.kitty.imageGeneration++, this.pollTitle(), this.onWriteParsedCb?.());
   }

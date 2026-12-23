@@ -7,17 +7,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { TerminalCheckpoint } from '../shared/terminal-snapshot.js';
-export const PTY_PROTOCOL = 8;
+export const PTY_PROTOCOL = 9;
 const here = fileURLToPath(import.meta.url);
 const directory = path.dirname(here);
 const packaged = path.basename(path.dirname(process.execPath)) === 'Helpers' && path.basename(path.dirname(path.dirname(process.execPath))) === 'Contents';
-function hostExecutable() {
+export function hostExecutable() {
   if (packaged) return path.join(path.dirname(process.execPath), 'office-pty');
   const target = path.resolve(directory, here.endsWith('.ts') ? '../desktop/target' : '../../../src/desktop/target');
   const release = path.join(target, 'release/office-pty');
   return existsSync(release) ? release : path.join(target, 'debug/office-pty');
 }
-export { SCROLLBACK } from './screen.js';
+export const SCROLLBACK = 3000;
 export type SpawnOpts = { file: string; args: string[]; cwd: string; env: Record<string, string>; cols: number; rows: number; prelude?: string };
 export type PtyExit = { exitCode: number; error?: string; lost?: boolean };
 export type Pty = {
@@ -322,11 +322,9 @@ export class PtyHost {
     });
   }
   private startHost() {
-    const script = path.join(directory, `pty-checkpoint${path.extname(here)}`);
-    const flags = here.endsWith('.ts') ? ['--import', 'tsx'] : [];
     const log = openSync(path.join(this.dataDir, 'pty-host.log'), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
     try {
-      const child = spawnProcess(hostExecutable(), [this.socketPath, this.infoPath, process.execPath, ...flags, script], { detached: true, stdio: ['ignore', 'ignore', log], env: {}, cwd: directory });
+      const child = spawnProcess(hostExecutable(), [this.socketPath, this.infoPath], { detached: true, stdio: ['ignore', 'ignore', log], env: {}, cwd: directory });
       this.spawnedPid = child.pid;
       child.once('error', (error) => console.error('office-pty:', error.message));
       child.once('exit', () => {

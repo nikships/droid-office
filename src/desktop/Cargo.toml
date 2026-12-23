@@ -10,7 +10,8 @@ sha2 = "0.10"
 base64 = "0.22"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch", "simd"] }
 tempfile = "3"
 ureq = { version = "3", default-features = false }
 url = "2"

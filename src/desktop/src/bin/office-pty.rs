@@ -4,12 +4,15 @@
 mod checkpoint;
 #[path = "../pty/connection.rs"]
 mod connection;
-#[cfg(target_os = "macos")]
-#[path = "../pty/jsc.rs"]
-mod jsc;
+#[path = "../pty/ghostty.rs"]
+mod ghostty;
+#[path = "../pty/kitty.rs"]
+mod kitty;
+#[path = "../pty/scanner.rs"]
+mod scanner;
 #[path = "../pty/terminal.rs"]
 mod terminal;
-use checkpoint::Engine;
+
 use connection::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -30,7 +33,7 @@ use std::{
     time::{Duration, Instant},
 };
 use terminal::{Spawn, Terminal};
-const VERSION: u8 = 8;
+const VERSION: u8 = 9;
 const UNCLAIMED: Duration = Duration::from_secs(30);
 const ORPHAN: Duration = Duration::from_secs(30 * 60);
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -60,7 +63,6 @@ fn matches_token(a: &str, b: &str) -> bool {
 
 struct Host {
     token: Option<String>,
-    engine: Engine,
     peers: BTreeMap<i32, Connection>,
     owner: Option<i32>,
     sessions: BTreeMap<String, Terminal>,
@@ -115,10 +117,9 @@ impl Host {
                 if self.sessions.contains_key(&id) {
                     return Ok(());
                 }
-                match Terminal::spawn(&opts) {
+                match Terminal::spawn(&opts, self.token.is_some()) {
                     Ok(session) => {
                         let pid = session.pid();
-                        self.engine.apply(json!({"t":"open","id":id,"cols":opts.cols,"rows":opts.rows,"prelude":opts.prelude}))?;
                         let message = json!({"t":"spawned","id":id,"pid":pid});
                         self.sessions.insert(id, session);
                         self.send(message);
@@ -129,11 +130,25 @@ impl Host {
                 }
             }
             Request::Attach { id } => {
-                if let Some(session) = self.sessions.get_mut(&id) {
-                    let state = self.engine.apply(json!({"t":"checkpoint","id":id}))?;
-                    session.attached = true;
-                    let frame = json!({"t":"attached","id":id,"pid":session.pid(),"cols":session.cols,"rows":session.rows,"title":state["title"],"snapshot":state["snapshot"]});
-                    self.send(frame);
+                if let Some(session) = self.sessions.get_mut(&id)
+                    && let Some(screen) = &mut session.screen
+                {
+                    match screen.checkpoint() {
+                        Ok(mut frame) => {
+                            session.attached = true;
+                            frame["t"] = "attached".into();
+                            frame["id"] = id.into();
+                            frame["pid"] = session.pid().into();
+                            frame["cols"] = session.cols.into();
+                            frame["rows"] = session.rows.into();
+                            self.send(frame);
+                        }
+                        Err(error) => {
+                            eprintln!("Terminal checkpoint failed: {error}");
+                            session.hangup();
+                            self.send(json!({"t":"gone","id":id}));
+                        }
+                    }
                 } else {
                     self.send(json!({"t":"gone","id":id}));
                 }
@@ -149,10 +164,10 @@ impl Host {
                 if let Some(session) = self.sessions.get_mut(&id)
                     && session.resize(cols, rows).is_ok()
                 {
-                    let result = self
-                        .engine
-                        .apply(json!({"t":"resize","id":id,"cols":cols,"rows":rows}))?;
-                    respond(session, &result);
+                    if let Some(screen) = &mut session.screen {
+                        let reply = screen.resize(cols, rows);
+                        respond(session, reply);
+                    }
                     if session.attached {
                         self.send(json!({"t":"resized","id":id,"cols":cols,"rows":rows}));
                     }
@@ -209,9 +224,11 @@ impl Host {
                 let session = self.sessions.get_mut(id).unwrap();
                 match session.read() {
                     Ok(Some(data)) if !data.is_empty() => {
-                        let result = self.engine.apply(json!({"t":"data","id":id,"data":data}))?;
-                        if exit.is_none() {
-                            respond(session, &result);
+                        if exit.is_none()
+                            && let Some(screen) = &mut session.screen
+                        {
+                            let reply = screen.write(&data);
+                            respond(session, reply);
                         }
                         if session.attached {
                             self.send(json!({"t":"data","id":id,"data":data}));
@@ -236,11 +253,6 @@ impl Host {
             let session = self.sessions.remove(id).unwrap();
             if session.attached {
                 self.send(json!({"t":"exit","id":id,"exitCode":exit.code().unwrap_or(0)}));
-            }
-            if self.sessions.is_empty() {
-                self.engine.idle();
-            } else {
-                self.engine.apply(json!({"t":"close","id":id}))?;
             }
         }
         Ok(())
@@ -307,12 +319,20 @@ impl Host {
         }
     }
 }
-fn respond(session: &mut Terminal, result: &Value) {
-    if let Some(data) = result["reply"].as_str()
-        && !data.is_empty()
-        && session.write(data).is_err()
-    {
-        session.hangup();
+// A failed terminal must not terminate other workers on the floor.
+fn respond(session: &mut Terminal, reply: io::Result<String>) {
+    match reply {
+        Ok(response) if response.is_empty() => (),
+        Ok(response) => {
+            if session.write(&response).is_err() {
+                session.hangup();
+            }
+        }
+        Err(error) => {
+            eprintln!("Terminal state update failed: {error}");
+            session.screen = None;
+            session.hangup();
+        }
     }
 }
 
@@ -343,12 +363,8 @@ fn main() -> io::Result<()> {
         argv.next()
             .ok_or_else(|| io::Error::other("missing socket"))?,
     );
-    #[cfg(target_os = "macos")]
     if socket == Path::new("--checkpoint") {
-        let bundle = argv
-            .next()
-            .ok_or_else(|| io::Error::other("missing JSCore bundle"))?;
-        return jsc::run(Path::new(&bundle));
+        return checkpoint::verify();
     }
     // SAFETY: installed before serving. The handler only sets an atomic flag.
     unsafe {
@@ -364,10 +380,6 @@ fn main() -> io::Result<()> {
         argv.next()
             .ok_or_else(|| io::Error::other("missing token path"))?,
     );
-    let adapter: Vec<_> = argv.collect();
-    if adapter.len() < 2 {
-        return Err(io::Error::other("missing checkpoint codec"));
-    }
     // Serialize concurrent launch attempts. A loser must never unlink the live
     // socket or replace its token, including at the abbreviated /tmp path.
     let lock = OpenOptions::new()
@@ -399,7 +411,6 @@ fn main() -> io::Result<()> {
     let token = publish_token(&info)?;
     Host {
         token: Some(token),
-        engine: Engine::new(adapter),
         peers: BTreeMap::new(),
         owner: None,
         sessions: BTreeMap::new(),
@@ -430,7 +441,6 @@ fn local() -> io::Result<()> {
     };
     Host {
         token: None,
-        engine: Engine::new(Vec::new()),
         peers: BTreeMap::from([(3, Connection::new(socket)?)]),
         owner: Some(3),
         sessions: BTreeMap::new(),

@@ -23,7 +23,7 @@
     "dev": "concurrently -k \"vite\" \"tsx watch src/server/cli.ts --port 4600\"",
     "build": "npm run build:client && npm run build:server && npm run build:desktop",
     "build:client": "vite build",
-    "build:server": "tsc -p tsconfig.server.json && node dist/server/server/whiteboard-app-template.js && cp -R src/server/voice-providers dist/server/server/ && node build/pty-checkpoint.mjs",
+    "build:server": "tsc -p tsconfig.server.json && node dist/server/server/whiteboard-app-template.js && cp -R src/server/voice-providers dist/server/server/",
     "build:desktop": "node native/build.mjs",
     "build:website": "npm run build --workspace website",
     "dev:website": "npm run dev --workspace website",

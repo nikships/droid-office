@@ -16,4 +16,4 @@ RUSTUP_TOOLCHAIN=stable npm ci --include=dev --no-audit --no-fund
 for helper in office-pty office-worker; do
   test -x "src/desktop/target/release/$helper" || { echo "Missing Linux helper: $helper" >&2; exit 1; }
 done
-test -f dist/server/server/pty-checkpoint.js || { echo "Missing terminal checkpoint adapter" >&2; exit 1; }
+test -f dist/public/terminal/ghostty-vt.wasm || { echo "Missing Ghostty WASM" >&2; exit 1; }

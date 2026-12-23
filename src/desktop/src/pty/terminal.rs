@@ -76,6 +76,8 @@ fn pair(cols: u16, rows: u16) -> io::Result<(File, File)> {
 }
 
 pub struct Terminal {
+    // One-shot terminals are mirrored by their live caller and cannot be adopted.
+    pub screen: Option<crate::checkpoint::Screen>,
     master: File,
     child: Child,
     pub attached: bool,
@@ -87,8 +89,17 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    pub fn spawn(opts: &Spawn) -> io::Result<Self> {
+    pub fn spawn(opts: &Spawn, detachable: bool) -> io::Result<Self> {
         let (master, slave) = pair(opts.cols, opts.rows)?;
+        let screen = if detachable {
+            Some(crate::checkpoint::Screen::new(
+                opts.cols,
+                opts.rows,
+                opts.prelude.as_deref(),
+            )?)
+        } else {
+            None
+        };
         let mut cmd = Command::new(&opts.file);
         cmd.args(&opts.args)
             .current_dir(&opts.cwd)
@@ -112,6 +123,7 @@ impl Terminal {
             });
         }
         Ok(Self {
+            screen,
             master,
             child: cmd.spawn()?,
             attached: true,

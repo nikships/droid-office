@@ -1,4 +1,4 @@
-import { ServerTerminal, setTerminalResponder } from './screen.js';
+import { ServerTerminal, setTerminalResponder } from '../../src/server/screen.js';
 type Operation = { t: 'open'; id: string; cols: number; rows: number; prelude?: string } | { t: 'data'; id: string; data: string } | { t: 'resize'; id: string; cols: number; rows: number } | { t: 'checkpoint' | 'close'; id: string };
 const terminals = new Map<string, ServerTerminal>();
 let reply = '';
