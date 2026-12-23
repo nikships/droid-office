@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { policy as turns } from './policy.js';
 import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { inputQuestions, permissionLine } from '../../shared/ask-question.js';
 import { toolRefresh, type ToolRefresh } from '../hook-refresh.js';
@@ -41,7 +42,6 @@ type HookContext = {
 };
 type BackgroundCheck = 'stop' | 'idle_prompt' | 'screen';
 export const STOP_GRACE_MS = 1200;
-const CANCEL_MS = 3000;
 const COMPACTING = 'Compacting its conversation';
 export const ASK_TOOLS = new Set<unknown>(['AskUser', 'AskUserQuestion', 'request_user_input']);
 export class WorkerHooks {
@@ -58,16 +58,25 @@ export class WorkerHooks {
     if (!HOOK_EVENTS.includes(event)) return undefined;
     const session = report.session_id;
     const caller = typeof report.calling_session_id === 'string' && report.calling_session_id ? report.calling_session_id : undefined;
-    if (w.hiredSession && w.pendingFork) {
-      if (event !== 'SessionStart' || caller || report.source === 'compact' || session === w.pendingFork.sessionId) return undefined;
-    } else if (w.hiredSession && (w.info.status === 'starting' || w.bootBlocked) && session !== w.info.sessionId) return undefined;
-    if (event === 'SessionStart' && caller) {
+    const route = turns.call<{ child: boolean; sub: boolean } | null>('hook', {
+      event,
+      session,
+      caller,
+      current: w.info.sessionId,
+      source: report.source,
+      hired: w.hiredSession,
+      fork: w.pendingFork?.sessionId,
+      status: w.info.status,
+      blocked: w.bootBlocked,
+      knownCaller: caller && w.subSessions.has(caller),
+      knownSub: w.subSessions.has(session),
+    });
+    if (!route) return undefined;
+    if (route.child) {
       w.info.sessionId ??= caller;
-      if (caller !== w.info.sessionId && !w.subSessions.has(caller)) return undefined;
       w.subSessions.add(session);
     }
-    const sub = w.subSessions.has(session);
-    if (!sub && event !== 'SessionStart' && w.info.sessionId && session !== w.info.sessionId) return undefined;
+    const sub = route.sub;
     const live = 'version' in from;
     if (live) w.hookVersion = from.version;
     void ((w.hookAt = live ? Date.now() : from.at), (w.stopAt = undefined));
@@ -143,20 +152,29 @@ export class WorkerHooks {
     return !notes.length ? undefined : JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: officeSays(notes.join('\n\n')) } });
   }
   private stopped(w: Worker, report: Record<string, unknown>, replies: boolean): string | undefined {
-    if (w.queued > 0 && w.term && readDroidQueue(screenRows(w.term))?.length === 0) void ((w.queued = 0), (w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued')));
-    if (w.queued > 0) {
-      w.queued--;
+    const decision = turns.call<{ cleared: boolean; queued: number; advance: boolean; remind: boolean; settle: boolean }>('stop', {
+      queued: w.queued,
+      empty: w.queued > 0 && w.term && readDroidQueue(screenRows(w.term))?.length === 0,
+      cancelAt: w.cancelAt,
+      replies,
+      status: w.info.status,
+      bootBlocked: w.bootBlocked,
+      stopActive: report.stop_hook_active,
+      now: Date.now(),
+    });
+    w.queued = decision.queued;
+    if (decision.cleared) w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued');
+    if (decision.advance) {
       const qi = w.sentQueue.findIndex((s) => s.group === 'queued');
       if (qi >= 0) w.sentQueue.splice(qi, 1);
       return this.context.nextTurn(w.info), undefined;
     }
-    const cancelled = w.cancelAt !== undefined && Date.now() - w.cancelAt < CANCEL_MS;
-    if (replies && !cancelled && report.stop_hook_active !== true && (w.info.status === 'working' || w.info.status === 'needs_input')) {
+    if (decision.remind) {
       const reminder = this.context.beforeStop(w.info);
       const notes = [...this.context.delivery.takeOutbox(w), ...(reminder ? [reminder] : [])];
       if (notes.length) return this.context.trace?.(w, { event: 'stop', outcome: 'blocked', notes: notes.length, ...(reminder ? { reminder: true } : {}) }), JSON.stringify({ decision: 'block', reason: officeSays(notes.join('\n\n')) });
     }
-    if (w.info.status !== 'working' && (w.info.status !== 'needs_input' || w.bootBlocked)) return undefined;
+    if (!decision.settle) return undefined;
     const at = Date.now();
     return (w.stopAt = at), setTimeout(() => this.settleStop(w, at), STOP_GRACE_MS).unref(), undefined;
   }

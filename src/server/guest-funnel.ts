@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type RequestListener } from 'node:h
 import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import path from 'node:path';
-import { isLoopback, markGuest } from './lan.js';
+import { acceptsIngress, markGuest } from './lan.js';
 import { FUNNEL_PORTS, planFunnel, TailscaleCli, withServeLock } from './tailscale.js';
 import type { GuestTransportState } from '../shared/guest-links.js';
 export const GUEST_FUNNEL_FILE = 'guest-funnel.json';
@@ -11,9 +11,10 @@ type Saved = { office?: string; backendPort?: number; httpsPort?: number; publis
 export type GuestFunnelOptions = { dataDir: string; request: RequestListener; upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void; cli?: TailscaleCli; retryMs?: number; onState?: () => void; locked?: string };
 export function guestBackendListener(opts: Pick<GuestFunnelOptions, 'request' | 'upgrade'> & { origin(): string | undefined }) {
   const accepts = (req: IncomingMessage) => {
-    const origin = opts.origin();
-    if (!origin || !isLoopback(req.socket.remoteAddress)) return false;
-    return req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin) ? false : (markGuest(req), delete req.headers['x-forwarded-host'], true);
+    if (!acceptsIngress(req, 'guest', opts.origin())) return false;
+    markGuest(req);
+    delete req.headers['x-forwarded-host'];
+    return true;
   };
   const server = createServer((req, res) => {
     if (!accepts(req)) return void res.writeHead(403, { 'cache-control': 'no-store' }).end();

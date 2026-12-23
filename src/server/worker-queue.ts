@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import { CLEAR_DROID_QUEUE, DELETE_DROID_QUEUE_ITEM, DROID_QUEUE_DOWN, DROID_QUEUE_UP, REVIEW_DROID_QUEUE, readDroidPending, showsAs, type DroidPendingGroup, type DroidPendingSnapshot } from '../shared/droid-queue.js';
 import { QUEUE_GRACE_MS } from '../shared/thread-queue.js';
 import type { WorkerStatus } from '../shared/protocol.js';
@@ -9,32 +10,14 @@ export type BlockingToolState = { tool: string; command?: string; runningForMs: 
 export type ActiveToolCall = { tool: string; input: unknown; startedAt: number };
 export type SentPendingMessage = { id: number; text: string; group: DroidPendingGroup; at: number; seen?: number };
 export const BLOCKING_TOOL_MS = 15_000;
-const WATCH_COMMAND_RE =
-  /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^\n;|&]*--watch\b)|\bglab\s+ci\s+(?:status|trace)\b[^\n;|&]*--(?:wait|live)\b|\bkubectl\s+(?:wait\b|logs\b[^\n;|&]*-f\b|rollout\s+status\b)|\bdocker\s+(?:compose\s+)?logs\b[^\n;|&]*-f\b|\btail\s+(?:-[^\n;|&]*f\b|--follow\b)|(?:^|[;&|]\s*)watch\s+\S|(?:^|[;&|]\s*)sleep\s+(?:[5-9]|\d{2,})(?:\.\d+)?\b|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|watch)\b/;
+const engine = new Engine('workers', { kind: 'turns' });
 function clipOneLine(text: string, max = 120): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
-function extractToolCommand(tool: string, input: unknown): string | undefined {
-  if (tool !== 'Execute' && tool !== 'Bash') return undefined;
-  if (!input || typeof input !== 'object') return undefined;
-  const obj = input as Record<string, unknown>;
-  const raw = typeof obj.command === 'string' ? obj.command : typeof obj.cmd === 'string' ? obj.cmd : undefined;
-  return !raw?.trim() ? undefined : clipOneLine(raw, 120);
-}
-const isWatchCommand = (command: string | undefined): boolean => !!command && WATCH_COMMAND_RE.test(command);
 export function detectBlockingTool(status: WorkerStatus, activeTools: ReadonlyMap<string, ActiveToolCall>, now = Date.now()): BlockingToolState | undefined {
   if (status !== 'working' || !activeTools.size) return undefined;
-  let picked: BlockingToolState | undefined;
-  for (const call of activeTools.values()) {
-    const runningForMs = Math.max(0, now - call.startedAt);
-    const command = extractToolCommand(call.tool, call.input);
-    const watch = (call.tool === 'Execute' || call.tool === 'Bash') && isWatchCommand(command);
-    if (!watch && runningForMs < BLOCKING_TOOL_MS) continue;
-    const candidate: BlockingToolState = { tool: call.tool, ...(command ? { command } : {}), runningForMs, reason: watch ? 'watch_command' : 'long_running' };
-    if (!picked || (candidate.reason === 'watch_command' && picked.reason !== 'watch_command') || candidate.runningForMs > picked.runningForMs) picked = candidate;
-  }
-  return picked;
+  return engine.call<BlockingToolState | null>('blocking', { calls: [...activeTools.values()], now, blockingMs: BLOCKING_TOOL_MS }) ?? undefined;
 }
 export function formatDurationShort(ms: number): string {
   const secs = Math.max(1, Math.round(ms / 1000));
@@ -62,67 +45,10 @@ export type BuildQueueInput = { outbox: readonly string[]; sent: readonly SentPe
 export type ResolvedQueueItem = QueuedMessageItem & { outboxIndex?: number; droidIndex?: number; sentId?: number; inFlightIndex?: number };
 export type ResolvedWorkerQueue = WorkerQueueState & { items: QueuedMessageItem[]; resolved: ResolvedQueueItem[]; keptSent: SentPendingMessage[]; droid?: DroidPendingSnapshot };
 export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue {
-  const now = input.now ?? Date.now();
   const droid = input.rows ? readDroidPending(input.rows) : undefined;
-  const resolved: ResolvedQueueItem[] = [];
-  const clonedSent: SentPendingMessage[] = input.sent.map((it) => ({ ...it }));
-  for (let i = 0; i < input.outbox.length; i++) resolved.push({ index: resolved.length + 1, text: input.outbox[i], preview: false, moreLines: 0, source: 'outbox', delivery: 'next_step', outboxIndex: i });
-  const inFlightTexts = new Set(input.inFlight.map((f) => f.text));
-  let keptSent = clonedSent;
-  if (droid) {
-    const used = new Set<SentPendingMessage>();
-    const matchedByRow = new Array<SentPendingMessage | undefined>(droid.items.length);
-    for (let d = 0; d < droid.items.length; d++) {
-      const row = droid.items[d];
-      const exactGroup = clonedSent.find((it) => !used.has(it) && it.group === row.group && showsAs(row, it.text));
-      if (exactGroup) void (used.add(exactGroup), (matchedByRow[d] = exactGroup));
-    }
-    const unmatchedRows = droid.items.map((row, d) => ({ row, d })).filter(({ d }) => !matchedByRow[d]);
-    for (const { row, d } of unmatchedRows) {
-      const candidates = clonedSent.filter((it) => (used.has(it) ? false : (it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0) ? false : showsAs(row, it.text)));
-      if (candidates.length !== 1) continue;
-      const candidate = candidates[0];
-      const matchingRows = unmatchedRows.filter((u) => showsAs(u.row, candidate.text));
-      if (matchingRows.length !== 1) continue;
-      void (used.add(candidate), (matchedByRow[d] = candidate));
-    }
-    for (let d = 0; d < droid.items.length; d++) {
-      const row = droid.items[d];
-      const matched = matchedByRow[d];
-      if (matched) void ((matched.seen = now), (matched.group = row.group));
-      resolved.push({
-        index: resolved.length + 1,
-        text: matched ? matched.text : row.text,
-        preview: matched ? false : row.cut || row.more > 0,
-        moreLines: matched ? 0 : row.more,
-        source: 'droid',
-        delivery: row.group === 'queued' ? 'after_turn' : 'steering',
-        droidIndex: d,
-        ...(matched ? { sentId: matched.id } : {}),
-      });
-    }
-    keptSent = clonedSent.filter((it) => {
-      if (used.has(it) || inFlightTexts.has(it.text)) return true;
-      return (it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0) ? true : it.seen === undefined && now - it.at < QUEUE_GRACE_MS;
-    });
-    for (const it of keptSent) {
-      if (used.has(it) || inFlightTexts.has(it.text)) continue;
-      if ((it.group === 'steering' && droid.moreSteering > 0) || (it.group === 'queued' && droid.moreQueued > 0)) continue;
-      resolved.push({ index: resolved.length + 1, text: it.text, preview: false, moreLines: 0, source: 'droid', delivery: it.group === 'queued' ? 'after_turn' : 'steering', sentId: it.id });
-    }
-  } else
-    for (const it of keptSent) {
-      if (inFlightTexts.has(it.text)) continue;
-      resolved.push({ index: resolved.length + 1, text: it.text, preview: false, moreLines: 0, source: 'droid', delivery: it.group === 'queued' ? 'after_turn' : 'steering', sentId: it.id });
-    }
-  for (let f = 0; f < input.inFlight.length; f++) {
-    const item = input.inFlight[f];
-    resolved.push({ index: resolved.length + 1, text: item.text, preview: false, moreLines: 0, source: 'droid', delivery: item.queued ? 'after_turn' : 'steering', inFlightIndex: f });
-  }
-  const moreSteering = droid?.moreSteering ?? 0;
-  const moreQueued = droid?.moreQueued ?? 0;
-  const items: QueuedMessageItem[] = resolved.map(({ index, text, preview, moreLines, source, delivery }) => ({ index, text, preview, moreLines, source, delivery }));
-  return { count: items.length + moreSteering + moreQueued, items, moreSteering, moreQueued, resolved, keptSent, droid };
+  const { outbox, sent, inFlight } = input;
+  const state = engine.call<ResolvedWorkerQueue>('queue', { outbox, sent, inFlight, droid, now: input.now ?? Date.now(), grace: QUEUE_GRACE_MS });
+  return { ...state, droid };
 }
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 export type QueueDriveTarget = { group: DroidPendingGroup; text: string };

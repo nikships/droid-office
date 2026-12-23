@@ -35,7 +35,7 @@
     "desktop": "npm run build && src/desktop/target/release/droid-office",
     "package:mac": "npm run build && src/desktop/target/release/office-package",
     "prepare": "node .husky/install.mjs && npm run build",
-    "test:desktop": "cargo test --manifest-path src/desktop/Cargo.toml --locked"
+    "test:desktop": "cargo test --manifest-path src/desktop/Cargo.toml --workspace --locked"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,mts,cts}": [

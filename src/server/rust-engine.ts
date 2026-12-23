@@ -1,0 +1,31 @@
+// The shared event loop keeps references to live sockets, SDK objects and
+// callbacks. Pass only protocol data to the independent Rust services.
+import { createRequire } from 'node:module';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+type Service = { call(action: string, payload: string): string };
+type Bindings = {
+  Service: new (name: string, init: string) => Service;
+  execute(name: string, init: string, action: string, payload: string): Promise<string>;
+};
+const helpers = dirname(process.execPath);
+const here = fileURLToPath(import.meta.url);
+const packaged = basename(helpers) === 'Helpers' && basename(dirname(helpers)) === 'Contents';
+const folder = packaged ? helpers : resolve(dirname(here), here.endsWith('.ts') ? '../../native/engine/build' : '../../../native/engine/build');
+const bindings = createRequire(import.meta.url)(join(folder, 'office-engine.node')) as Bindings;
+const encode = (data: unknown) => JSON.stringify(data ?? null);
+
+export class Engine {
+  private readonly service: Service;
+  constructor(name: string, init?: unknown) {
+    this.service = new bindings.Service(name, encode(init));
+  }
+  call<T>(action: string, payload?: unknown): T {
+    return JSON.parse(this.service.call(action, encode(payload))) as T;
+  }
+}
+
+export async function execute<T>(name: string, init: unknown, action: string, payload?: unknown): Promise<T> {
+  return JSON.parse(await bindings.execute(name, encode(init), action, encode(payload))) as T;
+}

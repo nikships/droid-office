@@ -1,14 +1,19 @@
+import { Engine } from '../rust-engine.js';
 import { WebSocket } from 'ws';
 import type { Floor } from '../floor.js';
 import type { DevicesStore } from '../devices.js';
 import type { WorkerManager } from '../workers.js';
 import type { ServerMsg } from '../../shared/protocol.js';
-import { guestOutbound, type GuestNamed, type GuestSendContext } from '../../shared/guest-policy.js';
+import { guestOutbound, type GuestNamed, type GuestSendContext } from '../guest-policy.js';
 import type { Client } from './client.js';
 import { guestWorld } from './guest-gate.js';
 const SLOW_CLIENT_BYTES = 8 * 1024 * 1024;
-const DROP_BYTES = 4 * 1024 * 1024;
+function observation(c: Client) {
+  return { id: c.id, open: c.ws.readyState === WebSocket.OPEN, queued: c.ws.bufferedAmount, floor: c.floor, guest: !!c.guest };
+}
+type Recipients = { send: number[]; stale: number[]; dropped: boolean };
 export function createClientTransport({ clients, floors, sent }: { clients: Map<string, Client>; floors: Map<string, Floor>; sent?(client: Client, message: ServerMsg): void }) {
+  const protocol = new Engine('dispatch');
   const world = guestWorld(floors);
   const frameFor = (c: Client, msg: ServerMsg, ctx: Omit<GuestSendContext, 'here'>, shared: () => string): string | undefined => {
     if (!c.guest) return shared();
@@ -21,30 +26,28 @@ export function createClientTransport({ clients, floors, sent }: { clients: Map<
     const json = frameFor(c, msg, { via: 'direct' }, () => JSON.stringify(msg));
     if (json) void (sendFrame(c, json), sent?.(c, msg));
   };
-  const fanout = (msg: ServerMsg, match: (c: Client) => boolean, ctx: Omit<GuestSendContext, 'here'>, droppable: boolean): boolean => {
+  const fanout = (msg: ServerMsg, ctx: Omit<GuestSendContext, 'here'>, droppable: boolean, except?: string): boolean => {
     let json: string | undefined;
     const shared = () => (json ??= JSON.stringify(msg));
-    let dropped = false;
-    for (const c of clients.values()) {
-      if (!match(c) || c.ws.readyState !== WebSocket.OPEN) continue;
-      if (droppable && c.ws.bufferedAmount > DROP_BYTES) {
-        dropped = true;
-        continue;
-      }
+    const all = [...clients.values()];
+    const { send, dropped } = protocol.call<Recipients>('delivery', { via: ctx.via, floor: ctx.floor, except, droppable, clients: all.map(observation) });
+    for (const i of send) {
+      const c = all[i];
       const frame = frameFor(c, msg, ctx, shared);
       if (frame) void (sendFrame(c, frame), sent?.(c, msg));
     }
     return dropped;
   };
-  const broadcast = (msg: ServerMsg, except?: string, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, (c) => c.id !== except, { via: 'all', ...(about ? { about } : {}) }, droppable);
-  const toFloor = (floor: Floor, msg: ServerMsg, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, (c) => c.floor === floor.id, { via: 'floor', floor: floor.id, ...(about ? { about } : {}) }, droppable);
+  const broadcast = (msg: ServerMsg, except?: string, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, { via: 'all', ...(about ? { about } : {}) }, droppable, except);
+  const toFloor = (floor: Floor, msg: ServerMsg, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, { via: 'floor', floor: floor.id, ...(about ? { about } : {}) }, droppable);
   const termEvent = (event: Extract<ServerMsg, { t: 'term.data' | 'term.geometry' }>, connectionIds: string[]) => {
-    const json = JSON.stringify(event);
-    for (const id of connectionIds) {
-      const c = clients.get(id);
-      if (!c || c.guest || c.ws.readyState !== WebSocket.OPEN) continue;
-      if (c.stale.has(event.workerId) || c.ws.bufferedAmount > SLOW_CLIENT_BYTES) c.stale.add(event.workerId);
-      else sendFrame(c, json);
+    const all = connectionIds.map((id) => clients.get(id)).filter((c): c is Client => !!c);
+    if (!all.length) return;
+    const { send, stale } = protocol.call<Recipients>('delivery', { via: 'terminal', clients: all.map((c) => ({ ...observation(c), stale: c.stale.has(event.workerId) })) });
+    for (const i of stale) all[i].stale.add(event.workerId);
+    if (send.length) {
+      const json = JSON.stringify(event);
+      for (const i of send) sendFrame(all[i], json);
     }
   };
   const termData = (workerId: string, data: string, ids: string[]) => termEvent({ t: 'term.data', workerId, data }, ids);
@@ -58,8 +61,10 @@ export function createClientTransport({ clients, floors, sent }: { clients: Map<
     const msg = { t: 'screen', workerId, ...frame, full: true } satisfies ServerMsg;
     let json: string | undefined;
     const shared = () => (json ??= JSON.stringify(msg));
-    for (const c of clients.values()) {
-      if (c.floor === floor.id || c.ws.readyState !== WebSocket.OPEN || c.ws.bufferedAmount > DROP_BYTES) continue;
+    const all = [...clients.values()];
+    const { send } = protocol.call<Recipients>('delivery', { via: 'away', floor: floor.id, droppable: true, clients: all.map(observation) });
+    for (const i of send) {
+      const c = all[i];
       const out = frameFor(c, msg, { via: 'floor', floor: floor.id }, shared);
       if (out) c.ws.send(out);
     }

@@ -1,0 +1,19 @@
+[package]
+name = "office-bindings"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+office-engine = { path = "../engine" }
+serde_json = { version = "1", features = ["preserve_order"] }
+napi = { version = "3", features = ["napi8"] }
+napi-derive = "3"
+
+[build-dependencies]
+napi-build = "2"

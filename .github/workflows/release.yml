@@ -292,9 +292,9 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
         run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+          cargo test --workspace --locked
 
       - name: Check the staged engine outside the checkout
         run: src/desktop/target/release/office-package --check-runtime
@@ -473,7 +473,7 @@ jobs:
           grep -q 'flags=0x10000(runtime)' quick-send-signature.log
           codesign --verify -R='anchor apple generic and identifier "com.nikships.droid-office" and certificate leaf[subject.OU] = "NW6B3R27LQ" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
           test ! -d "$app/Contents/Resources/app/node_modules/@lydell/node-pty"
-          for file in "$app/Contents/Helpers/office-pty" "$app/Contents/Helpers/office-worker" "$app/Contents/Helpers/node"; do
+          for file in "$app/Contents/Helpers/office-engine.node" "$app/Contents/Helpers/office-pty" "$app/Contents/Helpers/office-worker" "$app/Contents/Helpers/node"; do
             codesign --verify --strict "$file"
             codesign -dvv "$file" 2>&1 | tee native-signature.log
             grep -q 'TeamIdentifier=NW6B3R27LQ' native-signature.log

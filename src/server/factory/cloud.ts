@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { DroidIdleActivity } from '@factory/droid-sdk';
+import { backgroundActivity } from './sdk/clients.js';
 import type { Menu } from '../../shared/asks.js';
 import { cloudScreen } from '../../shared/cloud-screen.js';
 import * as fc from '../../shared/factory-cloud.js';
@@ -215,7 +215,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const found = this.session(id);
     if (!found || typeof state !== 'string') return;
     const { floor, info } = found;
-    const background = state === 'idle' && activity === DroidIdleActivity.AwaitingBackgroundWork;
+    const background = state === 'idle' && activity === backgroundActivity;
     if (!background && state !== 'waiting_for_tool_confirmation') this.clearAsk(id);
     const turn = floor.cloud.turn(info.id);
     if (state === 'idle' && !background) {

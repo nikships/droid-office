@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomBytes } from 'node:crypto';
+import { Engine } from '../rust-engine.js';
 import { createReadStream, existsSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -36,7 +36,7 @@ import { HostUpdates } from '../host-updates.js';
 import { HotReload, sourceAppDir } from '../hot-reload.js';
 import { ImageProxy } from '../image-proxy.js';
 import { JiraOffice } from '../jira.js';
-import { bearerToken, hostHeader, isGuestRequest, isLocalRequest, lanAllowed, lanIPv4s, lanTokenOk, loopbackHost, markDesktop, mintLanToken, reboundLoopback, tailscaleIPv4s } from '../lan.js';
+import { isGuestRequest, lanIPv4s, markDesktop, mintLanToken, ownerPage, tailscaleIPv4s } from '../lan.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
 import { LimitAutoContinueCoordinator, LimitAutoContinuePreferences } from '../limit-auto-continue.js';
 import { LocalDaemon } from '../local-daemon.js';
@@ -78,16 +78,15 @@ import { MAX_REPOS, resolveAgent, syncDroidProfile, type RepoSource, type Worker
 import { pairingLink, type PairedDevice, type PairingState } from '../../shared/devices.js';
 import { splitImages } from '../../shared/drops.js';
 import { factoryModelGate, factoryModelTier } from '../../shared/factory-limits.js';
-import { forgeWords, landingFloor } from '../../shared/floors.js';
+import { forgeWords } from '../../shared/floors.js';
 import { GUEST_WS_PROTOCOL, guestFloorIds } from '../../shared/guest-links.js';
-import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../../shared/guest-policy.js';
+import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../guest-policy.js';
 import { nextFreeSeat } from '../../shared/layout.js';
 import { normalizeLimitAutoContinueSettings } from '../../shared/limit-auto-continue.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../../shared/mission-control.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
-import { VOICE_CALL_PATH } from '../../shared/voice-wire.js';
 import { VOICE_LOCAL_MODELS, type VoiceLocalModel } from '../../shared/voice-settings.js';
 import { droidReady } from '../../shared/setup.js';
 import { OFF_FLOOR } from '../../shared/off-floor.js';
@@ -925,17 +924,8 @@ export async function startServer(cfg: Config) {
     void (limitAutoContinue?.detachManager(floor.id), floors.delete(floor.id), floorActivity.forget(floor.id), whiteboardPresent.dropFloor(floor.id), remoteOffice.syncWatches(), floor.shutdown(), floorsChanged(), missionChanged());
   };
   const staticFiles = createStaticFiles(hotReload);
-  const access = (req: http.IncomingMessage, url: URL): { ok: boolean; device?: PairedDevice; header?: boolean; unpaired?: boolean; rebound?: boolean } => {
-    if (isGuestRequest(req)) return { ok: false };
-    const header = bearerToken(req);
-    const token = header ?? url.searchParams.get('d');
-    if (token) {
-      const device = devices.verify(token);
-      return device ? { ok: true, device, header: header !== undefined } : { ok: false, unpaired: true };
-    }
-    return reboundLoopback(req) && !lanTokenOk(url.searchParams.get('t'), lanToken) ? { ok: false, rebound: true } : { ok: lanAllowed(req, url, lanToken) };
-  };
-  const ownPage = (req: http.IncomingMessage) => isLocalRequest(req) && loopbackHost(hostHeader(req)) && !bearerToken(req) && (sameOrigin(req, cfg) || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin'));
+  const access = (req: http.IncomingMessage, url: URL) => devices.access(req, url, lanToken);
+  const ownPage = (req: http.IncomingMessage) => ownerPage(req, cfg);
   const officeCard = () => ({ name: machineName(), version });
   const pairingState = async (): Promise<PairingState> => {
     const port = (server.address() as AddressInfo | null)?.port ?? cfg.port;
@@ -1124,29 +1114,47 @@ export async function startServer(cfg: Config) {
       floorsChanged();
     }
   };
+  const protocol = new Engine('dispatch');
   const onConnection = (ws: WebSocket, url: URL, localPage: boolean, device?: PairedDevice, guest?: GuestGrant) => {
-    const id = randomBytes(5).toString('hex');
     const wanted = url.searchParams.get('floor');
-    const arrival: Arrival = guest ? { floor: guestLanding(guest, wanted)?.id ?? null } : landingFloor(wanted, [...floors.keys()]);
+    const { id, arrival, ownPage, localOwner, surface, peer, phone, dashboard, quickCall } = protocol.call<{
+      id: string;
+      arrival: Arrival;
+      ownPage: boolean;
+      localOwner: boolean;
+      surface: Client['surface'];
+      peer: Client['peer'];
+      phone: boolean;
+      dashboard: boolean;
+      quickCall: boolean;
+    }>('connect', {
+      wanted,
+      floors: [...floors.keys()],
+      guest: !!guest,
+      guestFloor: guest ? (guestLanding(guest, wanted)?.id ?? null) : undefined,
+      guestName: guest && guestName(guest),
+      device,
+      ownPage: localPage,
+      client: url.searchParams.get('client'),
+      mac: url.searchParams.get('mac') === '1',
+      name: url.searchParams.get('name'),
+    });
     const floor = arrival.floor ? floors.get(arrival.floor) : undefined;
-    const dashboard = !!guest || url.searchParams.get('client') === 'dashboard' || device?.kind === 'browser';
-    const mac = url.searchParams.get('mac') === '1';
     const client: Client = {
       id,
       ws,
-      ownPage: localPage && !guest,
-      localOwner: localPage && !device && !guest,
+      ownPage,
+      localOwner,
       openedAt: Date.now(),
-      surface: guest ? 'guest' : device && device.kind !== 'browser' ? 'android' : mac ? 'mac-companion' : dashboard ? 'dashboard' : 'office',
+      surface,
       floor: arrival.floor,
       attached: new Set(),
       stale: new Set(),
       isAlive: true,
-      peer: { name: guest ? guestName(guest) : str(url.searchParams.get('name'), 24).trim() || `Guest ${id.slice(0, 3)}` },
-      ...(device ? { device: device.id, ...(device.kind !== 'browser' ? { phoneSizes: new PhoneSizes() } : {}) } : {}),
+      peer,
+      ...(device ? { device: device.id, ...(phone ? { phoneSizes: new PhoneSizes() } : {}) } : {}),
       dashboard,
-      ...(url.searchParams.get('client') === 'quick-call' ? { quickCall: true } : {}),
-      requests: new Set(),
+      ...(quickCall ? { quickCall: true } : {}),
       boards: new Map(),
       ...(guest ? { guest } : {}),
     };
@@ -1170,13 +1178,8 @@ export async function startServer(cfg: Config) {
     }
     ws.on('message', (raw) => {
       if (ws.readyState !== WebSocket.OPEN) return;
-      let msg: ClientMsg;
-      try {
-        msg = JSON.parse(raw.toString());
-      } catch {
-        return;
-      }
-      if (msg && typeof msg === 'object') telemetry.action(client, msg, (finish) => handleMessage(client, msg, finish));
+      const msg = protocol.call<ClientMsg | null>('decode', raw.toString());
+      if (msg) telemetry.action(client, msg, (finish) => handleMessage(client, msg, finish));
     });
     ws.on('close', (code, reason) => {
       telemetry.session(client, 'close', code, reason.toString());
@@ -1204,27 +1207,27 @@ export async function startServer(cfg: Config) {
     } catch {
       return socket.destroy();
     }
-    const voice = url.pathname === VOICE_CALL_PATH;
-    if (url.pathname !== '/ws' && !voice) return refuseUpgrade(socket);
-    if (isGuestRequest(req)) {
-      if (voice) return refuseUpgrade(socket);
+    const guest = isGuestRequest(req);
+    const gate = access(req, url);
+    const localPage = ownPage(req);
+    const route = protocol.call<{ kind: 'office' | 'voice' | 'refuse' | 'guest'; dashboard: boolean; status?: number }>('upgrade', {
+      path: url.pathname,
+      guest,
+      gate,
+      ownPage: localPage,
+      client: url.searchParams.get('client'),
+      companion: companion.on,
+      sameOrigin: sameOrigin(req, cfg),
+      protocols: req.headers['sec-websocket-protocol'],
+    });
+    if (route.kind === 'refuse') return refuseUpgrade(socket, route.status);
+    if (route.kind === 'guest') {
       const verdict = guestLinks.authenticate(req, url);
       return verdict.ok ? wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, false, undefined, verdict.grant)) : refuseUpgrade(socket);
     }
-    if (
-      String(req.headers['sec-websocket-protocol'] ?? '')
-        .split(',')
-        .some((p) => p.trim() === GUEST_WS_PROTOCOL)
-    )
-      return refuseUpgrade(socket);
-    const gate = access(req, url);
-    if (gate.rebound) return refuseUpgrade(socket, 403);
-    if (!gate.ok || (!(gate.device && gate.header) && !sameOrigin(req, cfg))) return refuseUpgrade(socket);
-    const dashboard = gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard';
-    if (!companion.on && dashboard && !ownPage(req)) return refuseUpgrade(socket);
     if (gate.device) devices.seen(gate.device.id);
-    if (voice) return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard, local: ownPage(req) }));
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ownPage(req), gate.device));
+    if (route.kind === 'voice') return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard: route.dashboard, local: localPage }));
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, localPage, gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
     if (finish) c.lastWarning = undefined;
@@ -1244,7 +1247,21 @@ export async function startServer(cfg: Config) {
     }
     const ask = msg.t === 'worker.answer' ? workerInfo(msg.workerId)?.ask : undefined;
     const who = c.peer.name;
-    const requestId = str(msg.requestId, 64);
+    const asked = (msg as { workerId?: unknown }).workerId;
+    const askedId = typeof asked === 'string' && asked !== ORCHESTRATOR_ID ? asked : undefined;
+    const remote = askedId ? cloud.find(askedId) : undefined;
+    const targetFloor = askedId ? (workerFloor(askedId)?.id ?? (remote ? remote.floor.id : undefined)) : undefined;
+    const admission = (c.dispatch ??= new Engine('dispatch')).call<{ requestId: string; error?: string; close?: boolean; target: 'cloud' | 'office' | 'orchestrator' }>('admit', {
+      requestId: msg.requestId,
+      type: msg.t,
+      worker: asked,
+      targetFloor,
+      floor: c.floor,
+      requestFloor: msg.requestFloor,
+      knownFloor: !!msg.requestFloor && floors.has(msg.requestFloor),
+      cloud: !!remote,
+    });
+    const { requestId } = admission;
     let finished = false;
     let pending = false;
     let auditHeld = false;
@@ -1267,22 +1284,10 @@ export async function startServer(cfg: Config) {
       if (c.owner && !c.owner.refused) c.owner.unconfirmed = true;
       done(c.owner ? c.owner.refused : 'This action was not confirmed. Check the office before trying again; it was not replayed.');
     };
-    if (requestId) {
-      if (c.requests.has(requestId)) return done('That action was already received. It was not sent again.');
-      c.requests.add(requestId);
-      if (c.requests.size > 4096) return done('Too many actions on this connection. Reconnect to continue.'), c.ws.close(1012, 'Reconnect to continue');
-    }
-    const asked = (msg as { workerId?: unknown }).workerId;
-    const crossFloor = (msg.t === 'worker.answer' || msg.t === 'worker.fork' || msg.t === 'worker.kill') && typeof asked === 'string' && asked !== ORCHESTRATOR_ID;
-    const targetFloor = typeof asked === 'string' && asked !== ORCHESTRATOR_ID ? (workerFloor(asked) ?? floors.get(cloud.find(asked)?.floor.id ?? '')) : undefined;
-    if (crossFloor) {
-      if (msg.requestFloor) {
-        if (!floors.has(msg.requestFloor)) return done('The active floor changed. Nothing was sent.');
-        if (targetFloor && msg.requestFloor !== targetFloor.id) return done('That worker is not on that floor. Nothing was sent.');
-      } else if (requestId && targetFloor && targetFloor.id !== c.floor) return done('That worker is not on the active floor. Nothing was sent.');
-    } else {
-      if (msg.requestFloor && msg.requestFloor !== c.floor) return done('The active floor changed. Nothing was sent.');
-      if (requestId && targetFloor && targetFloor.id !== c.floor) return done('That worker is not on the active floor. Nothing was sent.');
+    if (admission.error) {
+      done(admission.error);
+      if (admission.close) c.ws.close(1012, 'Reconnect to continue');
+      return;
     }
     const here = () => {
       const f = floorOf(c);
@@ -1290,12 +1295,11 @@ export async function startServer(cfg: Config) {
       return f;
     };
     const doAnswer = (wid: string, mgr: WorkerManager, m: Extract<ClientMsg, { t: 'worker.answer' }>, live: () => boolean) => {
-      const [hasChoice, hasChoices, hasText] = [typeof m.choice === 'number', Array.isArray(m.choices), typeof m.text === 'string'];
-      if (m.choices !== undefined && !hasChoices) return done('Send checkbox selections as numbered choices.');
-      if (hasChoice ? hasChoices || hasText : !hasChoices && !hasText) return done('Send one choice, a checkbox selection, or a typed answer.');
+      const answer = protocol.call<{ error: string } | { answer: Parameters<typeof answers.answer>[2] }>('answer', m);
+      if ('error' in answer) return done(answer.error);
       defer();
       void answers
-        .answer(wid, m.menu, hasChoice ? { choice: m.choice } : { ...(hasChoices ? { choices: m.choices } : {}), ...(hasText ? { text: str(m.text, 20000) } : {}) }, {
+        .answer(wid, m.menu, answer.answer, {
           worker: () => mgr.get(wid),
           lines: () => mgr.screenLines(wid),
           menu: () => mgr.screenMenu(wid),
@@ -1309,29 +1313,12 @@ export async function startServer(cfg: Config) {
     };
     const doQueue = (target: { wid: string; workers: WorkerManager } | undefined, m: Extract<ClientMsg, { t: 'worker.queue' }>) => {
       if (!target) return done('No such worker');
-      const { action } = m;
-      if (action !== 'promote' && action !== 'delete' && action !== 'clear') return stop('Unknown queue action.');
-      const rawIndex = typeof m.index === 'number' && Number.isSafeInteger(m.index) && m.index > 0 ? m.index : undefined;
-      const text = str(m.text, 20000) || undefined;
-      const group = m.group === 'steering' || m.group === 'queued' ? m.group : undefined;
       const items = target.workers.queueState(target.wid)?.items ?? [];
-      let index: number | undefined;
-      if (action !== 'clear') {
-        const delivery = group === 'queued' ? 'after_turn' : group === 'steering' ? 'steering' : undefined;
-        const pool = delivery ? items.filter((i) => i.source === 'droid' && i.delivery === delivery) : items;
-        let selected = rawIndex !== undefined ? (delivery ? pool[rawIndex - 1] : items.find((i) => i.index === rawIndex)) : undefined;
-        if (text) {
-          const match = (s: string) => s === text || splitImages(s)?.text === text;
-          if (!selected && rawIndex === undefined) {
-            const matches = pool.filter((i) => match(i.text));
-            if (matches.length === 1) selected = matches[0];
-          }
-          if (!selected || !match(selected.text)) return stop('That queued message changed. Read the queue again.');
-        }
-        if (delivery && (!selected || selected.delivery !== delivery)) return stop('That queued message changed groups. Read the queue again.');
-        index = selected?.index ?? (delivery ? undefined : rawIndex);
-        if (index === undefined) return stop('Choose a queued message first.');
-      }
+      const { error, action, index } = protocol.call<{ error?: string; action: 'clear' | 'promote' | 'delete'; index?: number }>('queue', {
+        message: m,
+        items: items.map(({ source, delivery, index, text }) => ({ source, delivery, index, text, withoutImages: m.text ? splitImages(text)?.text : undefined })),
+      });
+      if (error) return stop(error);
       defer();
       void (async () => {
         const r = action === 'promote' ? await target.workers.promoteQueue(target.wid, { index }) : await target.workers.clearQueue(target.wid, action === 'delete' ? index : undefined);
@@ -1406,7 +1393,7 @@ export async function startServer(cfg: Config) {
       const err = blocked !== undefined && said === blocked ? GUEST_ORCHESTRATOR_BLOCKED : said;
       void (orchestrator.workers.unstage(images), warn(c, err), done(err, ORCHESTRATOR_ID));
     };
-    if (asked === ORCHESTRATOR_ID && /^(worker|term|thread|changes)\./.test(msg.t)) {
+    if (admission.target === 'orchestrator') {
       const orch = orchestrator.workers;
       const target = orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, name: orch.get(ORCHESTRATOR_ID)!.name, workers: orch } : undefined;
       switch (msg.t) {
@@ -1473,7 +1460,7 @@ export async function startServer(cfg: Config) {
           return done('The Orchestrator works from Mission Control: it has no desk, worktree or changes of its own.');
       }
     }
-    const cloudie = typeof asked === 'string' && /^(worker|term|changes)\./.test(msg.t) ? cloud.find(asked) : undefined;
+    const cloudie = admission.target === 'cloud' ? remote : undefined;
     if (cloudie) {
       const floor = floors.get(cloudie.floor.id);
       return cloud.message(msg as Parameters<typeof cloud.message>[0], { who, client: c.id, warn: (text) => warn(c, text), done, takeIssue: (n) => floor && takeIssue(c, floor, n) });

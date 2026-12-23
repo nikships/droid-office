@@ -19,7 +19,7 @@ npm run desktop      # builds, then runs the Mac app from the checkout (it doesn
 npm run package:mac  # Developer ID signed Mac app, DMG and update ZIP
 ```
 
-Install stable Rust via rustup on macOS or Linux. On an Apple silicon Mac use Xcode Command Line Tools and the self-contained arm64 distribution of Node.js. Run `npm run package:mac -- --check` for an ad hoc signed test app at `release/mac-arm64/Droid Office.app`. Release packaging requires the project’s Developer ID. With `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, the packager also notarizes the app. See [Mac runtime and validation](../mac-runtime.md).
+Install stable Rust via rustup. The server loads the native office engine on startup. Run `npm run build:desktop` after editing `src/desktop/engine`, `src/desktop/bindings` or `src/shared/guest-rules.json`, then restart the office. On an Apple silicon Mac use Xcode Command Line Tools and the self-contained arm64 distribution of Node.js. Run `npm run package:mac -- --check` for an ad hoc signed test app at `release/mac-arm64/Droid Office.app`. Release packaging requires the project’s Developer ID. With `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, the packager also notarizes the app. See [Mac runtime and validation](../mac-runtime.md).
 
 
 A worktree the office cuts of this repository sets itself up from [`.droid-office.json`](../../.droid-office.json): it copies `android/local.properties` from the checkout when there is one and runs `npm ci`.

@@ -22,6 +22,7 @@ const IDENTITY: &str = "Developer ID Application: Nikhil Anand (NW6B3R27LQ)";
 const APP: &str = "Droid Office.app";
 const QUICK: &str = "Droid Quick Send.app";
 const HELPERS: [&str; 2] = ["office-pty", "office-worker"];
+const BINDINGS: &str = "native/engine/build/office-engine.node";
 
 fn run(command: &mut Command) -> io::Result<()> {
     // Credentials are only needed for notarytool. Don't inherit them in
@@ -176,6 +177,7 @@ fn assemble(work: &Path, app: &Path, version: &str, check: bool) -> io::Result<(
         .arg(Path::new("native/quick-send/build").join(QUICK))
         .arg(&quick))?;
     fs::copy(node_binary()?, &node)?;
+    fs::copy(BINDINGS, helpers.join("office-engine.node"))?;
     runtime::stage(&runtime)?;
     icon(work, &resources)?;
     runtime::stamp(&resources)?;
@@ -195,6 +197,7 @@ fn assemble(work: &Path, app: &Path, version: &str, check: bool) -> io::Result<(
     for name in HELPERS {
         sign(&helpers.join(name), None, check)?;
     }
+    sign(&helpers.join("office-engine.node"), None, check)?;
     sign(&node, Some("build/entitlements.mac.plist"), check)?;
     sign(&quick, Some("native/quick-send/entitlements.plist"), check)?;
     sign(app, None, check)?;
@@ -283,6 +286,33 @@ fn place_bundle(work: &tempfile::TempDir, app: &Path, destination: &Path) -> io:
     Ok(())
 }
 
+// Exercise the actual private SDK bridge from Rust with the staged production
+// dependencies. No credentials or installed Droid are needed for a disconnect.
+fn check_bridge(runtime: &Path, home: &Path) -> io::Result<()> {
+    use office_engine::factory_sdk::{FactorySdk, Frame, Operation};
+    use std::time::Duration;
+    let output = Command::new("node")
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .args(["-p", "process.execPath"])
+        .output()?;
+    let executable = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+    let mut client = FactorySdk::start(
+        Path::new(executable.trim()),
+        &runtime.join("dist/server/server/factory/sdk/sidecar.js"),
+        home,
+        &home.join("unused-droid"),
+        None,
+    )?;
+    let request = client.request(Operation::LocalDisconnect, serde_json::json!({}))?;
+    match client.receive(Duration::from_secs(10))? {
+        Some(Frame::Reply { id, result: Ok(_) }) if id == request => Ok(()),
+        _ => Err(io::Error::other(
+            "Factory SDK did not acknowledge the native bridge",
+        )),
+    }
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let version = version()?;
@@ -297,7 +327,11 @@ fn main() -> io::Result<()> {
             let work = tempfile::tempdir()?;
             let runtime = work.path().join("app");
             runtime::stage(&runtime)?;
+            let bindings = runtime.join(BINDINGS);
+            fs::create_dir_all(bindings.parent().unwrap())?;
+            fs::copy(BINDINGS, bindings)?;
             runtime::stamp(&runtime)?;
+            check_bridge(&runtime, work.path())?;
             // The CLI imports the complete engine before parsing --help. Launch
             // outside the checkout, without global modules or inherited flags.
             return run(Command::new("node")

@@ -6,6 +6,7 @@ publish = false
 default-run = "droid-office"
 
 [dependencies]
+office-engine = { path = "engine" }
 sha2 = "0.10"
 base64 = "0.22"
 libc = "0.2"
@@ -48,3 +49,8 @@ objc2-user-notifications = "0.3"
 objc2-web-kit = "0.3"
 objc2-quartz-core = "0.3"
 objc2-core-graphics = "0.3"
+
+[workspace]
+members = ["engine", "bindings"]
+default-members = [".", "engine"]
+resolver = "3"

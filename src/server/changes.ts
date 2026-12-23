@@ -1,17 +1,11 @@
-import { execFile } from 'node:child_process';
-import { readFile, realpath, stat } from 'node:fs/promises';
-import path from 'node:path';
-import { changedImageType, type ChangedFile, type ChangeStatus, type ChangesState } from '../shared/protocol.js';
+import { execute } from './rust-engine.js';
+import { changedImageType, type ChangesState } from '../shared/protocol.js';
 import { githubPulls } from './github.js';
 import type { PullHost } from './forge.js';
 import { Worktrees } from './worktrees.js';
 import { checkoutDirty, choosePullBase, pushBranch } from './open-pull.js';
 const POLL_MS = 10_000;
 const UNHOOKED_POLL_MS = 2000;
-const MAX_FILES = 400;
-const MAX_DIFF = 200_000;
-const MAX_COUNT_BYTES = 8 * 1024 * 1024;
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export type ChangesTarget = {
   name: string;
   cwd: string;
@@ -25,127 +19,10 @@ export type ChangesTarget = {
 };
 export type ChangesEvents = { state(state: ChangesState, clients: string[]): void; toast(text: string, level: 'info' | 'warn' | 'error', workerId?: string): void; refreshGitHub(): void };
 type Watch = { workerId: string; repo?: string; clients: Set<string>; timer?: NodeJS.Timeout; polling: boolean; again?: boolean; last?: ChangesState; lastKey?: string; busy?: string };
-class GitError extends Error {}
-type Result = { out: string; err: string; code: number };
-const run = (cmd: string, args: string[], cwd: string, timeout = 30_000): Promise<Result> =>
-  new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout, stderr) => {
-      if (!err) return resolve({ out: stdout, err: stderr, code: 0 });
-      const e = err as NodeJS.ErrnoException & { code?: number | string; killed?: boolean };
-      if (typeof e.code === 'number') return resolve({ out: stdout, err: stderr, code: e.code });
-      if (e.code === 'ENOENT') return reject(new GitError(`${cmd} is not installed on the server`));
-      if (e.killed) return reject(new GitError(`${cmd} ${args[0]} took more than ${Math.round(timeout / 1000)}s and was stopped`));
-      reject(new GitError(String(e.message || err)));
-    });
-  });
-const runBytes = (cmd: string, args: string[], cwd: string, maxBytes: number, timeout = 30_000): Promise<Buffer> =>
-  new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, encoding: 'buffer', maxBuffer: maxBytes, timeout, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (err, stdout, stderr) => {
-      if (!err) return resolve(stdout);
-      const e = err as NodeJS.ErrnoException & { code?: number | string; killed?: boolean };
-      if (typeof e.code === 'number') return reject(new GitError(reason({ out: '', err: stderr.toString('utf8'), code: e.code }, `${cmd} ${args[0]} failed`)));
-      if (e.code === 'ENOENT') return reject(new GitError(`${cmd} is not installed on the server`));
-      if (e.killed) return reject(new GitError(`${cmd} ${args[0]} took more than ${Math.round(timeout / 1000)}s and was stopped`));
-      reject(new GitError(String(e.message || err)));
-    });
-  });
-function reason(r: Result, fallback: string): string {
-  const lines = r.err
-    .trim()
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const line = lines.find((l) => /^(fatal|error):/i.test(l)) ?? lines[lines.length - 1];
-  return line ? line.replace(/^(fatal|error):\s*/i, '') : fallback;
-}
-async function git(args: string[], cwd: string, timeout?: number): Promise<string> {
-  const r = await run('git', args, cwd, timeout);
-  if (r.code !== 0) throw new GitError(reason(r, `git ${args[0]} failed`));
-  return r.out.replace(/\n$/, '');
-}
-async function gitMaybe(args: string[], cwd: string): Promise<string | undefined> {
-  try {
-    return await git(args, cwd);
-  } catch {
-    return undefined;
-  }
-}
-function fields(out: string): string[] {
-  const f = out.split('\0');
-  if (f[f.length - 1] === '') f.pop();
-  return f;
-}
-async function diffFiles(cwd: string, ref?: string): Promise<Map<string, ChangedFile>> {
-  const refs = ref ? [ref] : [];
-  const [names, numstat] = await Promise.all([git(['diff', '--name-status', '-M', '-z', ...refs], cwd), git(['diff', '--numstat', '-M', '-z', ...refs], cwd)]);
-  const files = new Map<string, ChangedFile>();
-  const ns = fields(names);
-  for (let i = 0; i < ns.length; ) {
-    const kind = ns[i++][0];
-    const renamed = kind === 'R' || kind === 'C';
-    const from = renamed ? ns[i++] : undefined;
-    const p = ns[i++];
-    if (p === undefined) break;
-    const status: ChangeStatus = renamed ? 'R' : kind === 'A' || kind === 'D' || kind === 'T' ? kind : 'M';
-    files.set(p, { path: p, from, status, additions: 0, deletions: 0, binary: false, uncommitted: false, sig: '' });
-  }
-  const st = fields(numstat);
-  for (let i = 0; i < st.length; ) {
-    const [a, d, ...name] = st[i++].split('\t');
-    const p0 = name.join('\t');
-    const p = p0 === '' ? st[(i += 2) - 1] : p0;
-    const f = p === undefined ? undefined : files.get(p);
-    if (!f) continue;
-    if (a === '-') f.binary = true;
-    else void ((f.additions = Number(a) || 0), (f.deletions = Number(d) || 0));
-  }
-  return files;
-}
-function dirtyFiles(status: string): Map<string, ChangedFile> {
-  const files = new Map<string, ChangedFile>();
-  const sf = fields(status);
-  for (let i = 0; i < sf.length; ) {
-    const rec = sf[i++];
-    const xy = rec.slice(0, 2);
-    const p = rec.slice(3);
-    const renamed = /[RC]/.test(xy);
-    const from = renamed ? sf[i++] : undefined;
-    const kind: ChangeStatus = xy === '??' ? '?' : renamed ? 'R' : xy.includes('D') ? 'D' : xy.includes('A') ? 'A' : xy.includes('T') ? 'T' : 'M';
-    files.set(p, { path: p, from, status: kind, additions: 0, deletions: 0, binary: false, uncommitted: true, sig: '' });
-  }
-  return files;
-}
-async function countLines(file: string): Promise<{ lines: number; binary: boolean }> {
-  try {
-    const s = await stat(file);
-    if (!s.isFile() || s.size > MAX_COUNT_BYTES) return { lines: 0, binary: false };
-    const buf = await readFile(file);
-    if (buf.subarray(0, 8000).includes(0)) return { lines: 0, binary: true };
-    let n = 0;
-    for (let i = 0; i < buf.length; i++) if (buf[i] === 10) n++;
-    if (buf.length && buf[buf.length - 1] !== 10) n++;
-    return { lines: n, binary: false };
-  } catch {
-    return { lines: 0, binary: false };
-  }
-}
-export async function insideCheckout(cwd: string, file: string): Promise<string | undefined> {
-  try {
-    const root = await realpath(cwd);
-    const abs = await realpath(path.resolve(root, file));
-    const rel = path.relative(root, abs);
-    return !rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? undefined : abs;
-  } catch {
-    return undefined;
-  }
-}
-async function signature(file: string): Promise<string> {
-  try {
-    const s = await stat(file);
-    return `${s.size}:${Math.round(s.mtimeMs)}`;
-  } catch {
-    return '';
-  }
+const task = <T>(action: string, payload: unknown) => execute<T>('building', {}, action, payload);
+type Snapshot = Pick<ChangesState, 'base' | 'ahead' | 'subject' | 'files' | 'more'> & { branch: string };
+export async function insideCheckout(cwd: string, path: string): Promise<string | undefined> {
+  return (await task<string | null>('changes.inside', { cwd, path })) ?? undefined;
 }
 const watchKey = (workerId: string, repo?: string) => (repo ? `${workerId} ${repo}` : workerId);
 const openedKey = (repo: string | undefined, branch: string) => `${repo ?? ''}\n${branch}`;
@@ -183,71 +60,46 @@ export class Changes {
   stop() {
     for (const key of [...this.watches.keys()]) this.drop(key);
   }
-  async diff(workerId: string, filePath: string, repo?: string): Promise<{ diff: string; truncated: boolean } | string> {
+  private checkout(t: ChangesTarget) {
+    const baseBranch = t.baseBranch === undefined ? this.baseBranch : t.baseBranch === 'HEAD' ? undefined : (t.baseBranch ?? undefined);
+    return { cwd: t.cwd, baseBranch, worktreeBase: t.worktreeBase };
+  }
+  async diff(workerId: string, path: string, repo?: string): Promise<{ diff: string; truncated: boolean } | string> {
     const t = this.target(workerId, repo);
     if (!t) return 'No such worker';
-    const file = await this.changedFile(workerId, repo, t, filePath);
-    if (typeof file === 'string') return file;
     try {
-      let out: string;
-      if (file.status === '?') {
-        const r = await run('git', ['diff', '--no-index', '--', '/dev/null', file.path], t.cwd);
-        if (r.code > 1) throw new GitError(reason(r, 'git diff failed'));
-        out = r.out;
-      } else out = (await this.comparison(t, file)).diff;
-      const truncated = out.length > MAX_DIFF;
-      return { diff: truncated ? out.slice(0, MAX_DIFF) : out, truncated };
+      return await task('changes.diff', { ...this.checkout(t), path });
     } catch (err) {
       return (err as Error).message;
     }
   }
-  async file(workerId: string, filePath: string, side: 'old' | 'new', repo?: string): Promise<{ type: string; body: Buffer } | { status: number; error: string }> {
-    if (!changedImageType(filePath)) return { status: 415, error: 'Only pictures can be previewed' };
+  async file(workerId: string, path: string, side: 'old' | 'new', repo?: string): Promise<{ type: string; body: Buffer } | { status: number; error: string }> {
+    if (!changedImageType(path)) return { status: 415, error: 'Only pictures can be previewed' };
     const t = this.target(workerId, repo);
     if (!t) return { status: 404, error: 'No such worker' };
-    const file = await this.changedFile(workerId, repo, t, filePath);
-    if (typeof file === 'string') return { status: 404, error: file };
-    const name = side === 'old' ? (file.from ?? file.path) : file.path;
-    const type = changedImageType(name);
-    if (!type) return { status: 415, error: 'Only pictures can be previewed' };
     try {
-      if (side === 'new') {
-        if (file.status === 'D') return { status: 404, error: 'That file was deleted' };
-        const abs = await insideCheckout(t.cwd, name);
-        if (!abs) return { status: 404, error: 'That file is not in the checkout' };
-        const s = await stat(abs);
-        if (!s.isFile()) return { status: 404, error: 'That is not a file' };
-        return s.size > MAX_IMAGE_BYTES ? { status: 413, error: `That picture is over ${MAX_IMAGE_BYTES / 1024 / 1024} MB` } : { type, body: await readFile(abs) };
-      }
-      if (file.status === '?' || file.status === 'A') return { status: 404, error: 'That file is new' };
-      const object = `${(await this.comparison(t, file)).commit ?? ''}:${name}`;
-      const size = Number(await git(['cat-file', '-s', object], t.cwd));
-      return size > MAX_IMAGE_BYTES ? { status: 413, error: `That picture is over ${MAX_IMAGE_BYTES / 1024 / 1024} MB` } : { type, body: await runBytes('git', ['cat-file', 'blob', object], t.cwd, MAX_IMAGE_BYTES + 1) };
+      const result = await task<{ type: string; body: string } | { status: number; error: string }>('changes.image', { ...this.checkout(t), path, side });
+      return 'error' in result ? result : { type: result.type, body: Buffer.from(result.body, 'base64') };
     } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 404, error: 'That file is gone' } : { status: 500, error: (err as Error).message };
+      return { status: 500, error: (err as Error).message };
     }
   }
   async commit(workerId: string, message: string, who: string, repo?: string): Promise<string | undefined> {
     const msg = message.trim();
     if (!msg) return 'The commit needs a message';
     return this.action(workerId, repo, 'Committing…', async (t) => {
-      void (await git(['add', '-A'], t.cwd), await git(['commit', '-q', '-m', msg], t.cwd, 120_000));
+      await task('changes.commit', { cwd: t.cwd, message: msg });
       const subject = msg.split('\n')[0];
       this.events.toast(`${who} committed “${subject.length > 60 ? `${subject.slice(0, 59)}…` : subject}” at ${t.name}'s desk`, 'info', workerId);
     });
   }
   async discard(workerId: string, filePath: string | undefined, who: string, repo?: string): Promise<string | undefined> {
     return this.action(workerId, repo, 'Discarding…', async (t, w) => {
-      if (filePath !== undefined) {
-        const dirty = dirtyFiles(await git(['status', '--porcelain=v1', '-z', '-uall'], t.cwd));
-        const file = dirty.get(filePath) ?? [...dirty.values()].find((f) => f.from === filePath);
-        if (!file) return 'That file has no uncommitted changes';
-        if (file.status === '?' && (await gitMaybe(['cat-file', '-e', `HEAD:${file.path}`], t.cwd)) === undefined) await git(['clean', '-f', '--', file.path], t.cwd);
-        else await git(['restore', '--source=HEAD', '--staged', '--worktree', '--', ...(file.from ? [file.from] : []), file.path], t.cwd);
-        this.events.toast(`${who} discarded the changes to ${path.basename(file.path)} at ${t.name}'s desk`, 'info', workerId);
+      const name = await task<string | null>('changes.discard', { cwd: t.cwd, path: filePath, all: filePath === undefined });
+      if (name !== null) {
+        this.events.toast(`${who} discarded the changes to ${name} at ${t.name}'s desk`, 'info', workerId);
       } else {
         const n = w.last?.files.filter((f) => f.uncommitted).length ?? 0;
-        void (await git(['reset', '-q', '--hard'], t.cwd), await git(['clean', '-fd'], t.cwd));
         this.events.toast(`${who} discarded ${n ? `${n} uncommitted change${n > 1 ? 's' : ''}` : 'the uncommitted changes'} at ${t.name}'s desk`, 'info', workerId);
       }
       return undefined;
@@ -287,18 +139,6 @@ export class Changes {
     if (!w) void ((w = { workerId, repo, clients: new Set(), polling: false }), this.watches.set(key, w));
     return w;
   }
-  private async changedFile(workerId: string, repo: string | undefined, t: ChangesTarget, filePath: string): Promise<ChangedFile | string> {
-    const state = await this.compute({ workerId, repo }, t);
-    return state.files.find((f) => f.path === filePath) ?? state.error ?? 'That file has no changes';
-  }
-  private async comparison(t: ChangesTarget, file: ChangedFile): Promise<{ diff: string; commit?: string }> {
-    const base = await this.baseCommit(t);
-    for (const commit of file.uncommitted ? [base.commit, 'HEAD', undefined] : [base.commit]) {
-      const diff = await git(['diff', '-M', ...(commit ? [commit] : []), '--', ...(file.from ? [file.from] : []), file.path], t.cwd);
-      if (diff || !file.uncommitted || commit === undefined) return { diff, commit };
-    }
-    return { diff: '', commit: base.commit };
-  }
   private async action(workerId: string, repo: string | undefined, label: string, fn: (t: ChangesTarget, w: Watch) => Promise<string | undefined>): Promise<string | undefined> {
     const t = this.target(workerId, repo);
     if (!t) return 'No such worker';
@@ -311,7 +151,7 @@ export class Changes {
     try {
       error = await fn(t, w);
     } catch (err) {
-      error = err instanceof GitError ? err.message : String((err as Error).message ?? err);
+      error = String((err as Error).message ?? err);
     }
     void ((w.busy = undefined), (w.lastKey = undefined), await this.poll(key, true));
     if (!w.clients.size) this.drop(key);
@@ -341,68 +181,21 @@ export class Changes {
     w.last = state;
     if (w.clients.size) this.events.state(state, [...w.clients]);
   }
-  private async baseCommit(t: ChangesTarget): Promise<{ commit: string; label: string; branch?: string; prBase?: string }> {
-    const head = await git(['rev-parse', '--verify', '--quiet', 'HEAD'], t.cwd).catch(() => {
-      throw new GitError('No commits yet');
-    });
-    const branch = (await gitMaybe(['rev-parse', '--abbrev-ref', 'HEAD'], t.cwd)) || 'HEAD';
-    const onBranch = branch !== 'HEAD';
-    const baseBranch = t.baseBranch === undefined ? this.baseBranch : t.baseBranch === 'HEAD' ? undefined : (t.baseBranch ?? undefined);
-    let refs: string[] = [];
-    let label = 'HEAD';
-    if (baseBranch && branch !== baseBranch && (await gitMaybe(['rev-parse', '--verify', '--quiet', `refs/heads/${baseBranch}`], t.cwd))) {
-      const remote = `refs/remotes/origin/${baseBranch}`;
-      void ((refs = (await gitMaybe(['rev-parse', '--verify', '--quiet', remote], t.cwd)) ? [baseBranch, remote] : [baseBranch]), (label = baseBranch));
-    } else if (t.worktreeBase && branch !== baseBranch) void ((refs = [t.worktreeBase]), (label = t.worktreeBase.slice(0, 7)));
-    else {
-      const up = await gitMaybe(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], t.cwd);
-      if (up) void ((refs = [up]), (label = up));
-    }
-    const commit = (refs.length && (await gitMaybe(['merge-base', 'HEAD', ...refs], t.cwd))) || head;
-    const trees = new Worktrees(t.cwd);
-    const named = (b: string | null | undefined) => (b && b !== 'HEAD' ? b : undefined);
-    const configured = t.openPull ? undefined : this.baseBranch;
-    const prBase = onBranch && branch !== baseBranch ? await choosePullBase(trees, branch, { from: named(t.baseBranch), configured, current: named(t.prBaseFallback), defaultBranch: trees.defaultBranch() }) : undefined;
-    return { commit, label, branch: onBranch ? branch : undefined, prBase };
-  }
   private async compute({ workerId, repo }: { workerId: string; repo?: string }, t: ChangesTarget): Promise<ChangesState> {
     try {
-      const base = await this.baseCommit(t);
-      const [files, status] = await Promise.all([diffFiles(t.cwd, base.commit), git(['status', '--porcelain=v1', '-z', '-uall'], t.cwd)]);
-      const dirty = dirtyFiles(status);
-      const missing = [...dirty.values()].filter((f) => f.status !== '?' && !files.has(f.path));
-      for (const ref of ['HEAD', undefined]) {
-        if (!missing.length) break;
-        const fallback = await diffFiles(t.cwd, ref);
-        for (let i = missing.length - 1; i >= 0; i--) {
-          const f = fallback.get(missing[i].path);
-          if (f) void (files.set(f.path, f), missing.splice(i, 1));
-        }
+      const checkout = this.checkout(t);
+      const state = await task<Snapshot>('changes.state', checkout);
+      const { branch } = state;
+      const named = (b: string | null | undefined) => (b && b !== 'HEAD' ? b : undefined);
+      let prBase: string | undefined;
+      if (named(branch) && branch !== checkout.baseBranch) {
+        const trees = new Worktrees(t.cwd);
+        prBase = await choosePullBase(trees, branch, { from: named(t.baseBranch), configured: t.openPull ? undefined : this.baseBranch, current: named(t.prBaseFallback), defaultBranch: trees.defaultBranch() });
       }
-      for (const f of dirty.values()) {
-        if (f.status === '?' || !files.has(f.path)) files.set(f.path, f);
-        files.get(f.path)!.uncommitted = true;
-        const old = f.from === undefined ? undefined : files.get(f.from);
-        if (old) old.uncommitted = true;
-      }
-      const all = [...files.values()].sort((a, b) => Number(b.uncommitted) - Number(a.uncommitted) || a.path.localeCompare(b.path));
-      const list = all.slice(0, MAX_FILES);
-      await Promise.all(
-        list.map(async (f) => {
-          const abs = path.join(t.cwd, f.path);
-          if (f.status === '?') {
-            const { lines, binary } = await countLines(abs);
-            void ((f.additions = lines), (f.binary = binary));
-          }
-          f.sig = f.status === 'D' ? '' : await signature(abs);
-        }),
-      );
-      const ahead = Number(await gitMaybe(['rev-list', '--count', `${base.commit}..HEAD`], t.cwd)) || 0;
-      const subject = ahead ? await gitMaybe(['log', '-1', '--format=%s'], t.cwd) : undefined;
-      const pr = base.branch ? (this.opened.get(openedKey(repo, base.branch)) ?? (t.openPull ?? this.openPull)(base.branch)) : undefined;
-      return { workerId, ...(repo ? { repo } : {}), dir: t.rel, branch: base.branch ?? 'HEAD', base: base.label, ahead, subject, files: list, more: all.length - list.length, prBase: base.prBase, pr, at: Date.now() };
+      const pr = named(branch) ? (this.opened.get(openedKey(repo, branch)) ?? (t.openPull ?? this.openPull)(branch)) : undefined;
+      return { workerId, ...(repo ? { repo } : {}), dir: t.rel, ...state, prBase, pr, at: Date.now() };
     } catch (err) {
-      return errorState({ workerId, repo }, t.rel, err instanceof GitError ? err.message : String((err as Error).message ?? err));
+      return errorState({ workerId, repo }, t.rel, String((err as Error).message ?? err));
     }
   }
 }

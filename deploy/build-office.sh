@@ -13,6 +13,7 @@ fi
 # The npm prepare hook builds the dashboard, server, and Linux Rust helpers.
 # Check the artifacts before restarting a running office.
 RUSTUP_TOOLCHAIN=stable npm ci --include=dev --no-audit --no-fund
+test -f native/engine/build/office-engine.node || { echo "Missing Rust office engine" >&2; exit 1; }
 for helper in office-pty office-worker; do
   test -x "src/desktop/target/release/$helper" || { echo "Missing Linux helper: $helper" >&2; exit 1; }
 done

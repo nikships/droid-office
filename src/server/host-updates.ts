@@ -1,3 +1,4 @@
+import { Engine } from './rust-engine.js';
 import { randomUUID } from 'node:crypto';
 import type { HostUpdateCommand, HostUpdateResponse, HostUpdateState } from '../shared/host-update.js';
 import { isHostUpdateState } from '../shared/host-update-state.js';
@@ -11,11 +12,9 @@ const UNAVAILABLE: HostUpdateState = {
   busy: false,
   canInstall: false,
 };
+const dispatch = new Engine('dispatch');
 export function hostUpdateCommand(value: unknown): HostUpdateCommand | undefined {
-  if (!value || typeof value !== 'object') return;
-  const c = value as Record<string, unknown>;
-  if (c.action === 'check') return { action: 'check' };
-  if (c.action === 'install' && typeof c.version === 'string' && c.version.length > 0 && c.version.length <= 100) return { action: 'install', version: c.version };
+  return dispatch.call<HostUpdateCommand | null>('update', value) ?? undefined;
 }
 export class HostUpdates {
   private closed = false;

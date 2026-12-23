@@ -76,6 +76,7 @@ pub fn stage(dir: &Path) -> io::Result<()> {
     for file in [
         "bin/droid-office.js",
         "dist/server/server/cli.js",
+        "dist/server/server/factory/sdk/sidecar.js",
         "dist/public/terminal/ghostty-vt.wasm",
         "dist/public",
         "dist/templates/whiteboard-app",

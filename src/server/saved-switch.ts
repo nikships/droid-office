@@ -1,40 +1,23 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { Engine } from './rust-engine.js';
 export type SwitchState = { on: boolean; by?: string; at?: number };
 export class SavedSwitch {
-  private saved?: Required<SwitchState>;
-  private path: string;
+  private readonly service: Engine;
   constructor(
     dataDir: string,
     file: string,
-    private fallback: boolean,
+    fallback: boolean,
     private onState: (state: SwitchState) => void,
   ) {
-    void ((this.path = path.join(dataDir, file)), this.restore());
+    this.service = new Engine('dispatch', { dataDir, file, fallback });
   }
   get on(): boolean {
-    return this.saved?.on ?? this.fallback;
+    return this.service.call('on');
   }
   state(): SwitchState {
-    return this.saved ? { ...this.saved } : { on: this.fallback };
+    return this.service.call('get');
   }
   set(on: boolean, by: string) {
-    void ((this.saved = { on, by, at: Date.now() }), this.persist(), this.onState(this.state()));
-  }
-  private restore() {
-    try {
-      const s = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<SwitchState>;
-      if (typeof s.on === 'boolean') this.saved = { on: s.on, by: typeof s.by === 'string' ? s.by : 'someone', at: typeof s.at === 'number' ? s.at : 0 };
-    } catch {
-      // never set: the default
-    }
-  }
-  private persist() {
-    try {
-      writeFileSync(this.path, JSON.stringify(this.saved ?? {}, null, 2), { mode: 0o600 });
-    } catch {
-      // disk issues shouldn't take the office down
-    }
+    this.onState(this.service.call('set', { on, by }));
   }
 }
 export class FreshMain extends SavedSwitch {

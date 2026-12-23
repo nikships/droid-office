@@ -28,7 +28,7 @@ function connection(id: string, floor = 'a') {
       terminated++;
     },
   };
-  const client: Client = { id, ws, floor, peer: { name: id }, attached: new Set(), stale: new Set(), isAlive: true, dashboard: false, requests: new Set(), boards: new Map() };
+  const client: Client = { id, ws, floor, peer: { name: id }, attached: new Set(), stale: new Set(), isAlive: true, dashboard: false, boards: new Map() };
   return { client, ws, sent, pings: () => pings, terminated: () => terminated };
 }
 test('transport preserves floor routing, exclusions and exact droppable buffer threshold', () => {

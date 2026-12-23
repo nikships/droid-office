@@ -1,6 +1,7 @@
+import { policy } from './policy.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { withImages } from '../../shared/drops.js';
-import { CTRL_ENTER, wantsCsiEnter } from '../../shared/csi-enter.js';
+import { CTRL_ENTER } from '../../shared/csi-enter.js';
 import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
 import { withoutReminders } from '../../shared/prompts.js';
 import { clearDroidPendingAll, driveDroidQueueItem, resolveWorkerQueue, type QueuedMessageItem, type ResolvedQueueItem, type WorkerQueueState } from '../worker-queue.js';
@@ -22,7 +23,6 @@ type DeliveryContext = {
   resume(id: string, text: string): string | undefined;
   drops: Pick<DropStore, 'adopt'>;
 };
-const NOTICE_TYPING_MS = 5000;
 export class WorkerDelivery {
   constructor(private context: DeliveryContext) {}
   cancelTurn(id: string): boolean {
@@ -36,14 +36,26 @@ export class WorkerDelivery {
   private isAsking(w: Worker): boolean {
     return w.info.status === 'needs_input' || (!!w.term && w.info.kind === 'agent' && readDroidScreen(screenRows(w.term)) === 'asking');
   }
+  private promptError(w: Worker, urgent: boolean, avoidMenu = false) {
+    return policy.call<string | null>('prompt', {
+      name: w.info.name,
+      attached: !!w.pty,
+      status: w.info.status,
+      activity: w.info.activity,
+      urgent,
+      rewind: !!w.rewind,
+      changing: this.context.changing(w.info.id),
+      avoidMenu,
+      asking: avoidMenu && this.isAsking(w),
+    });
+  }
   prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean }): string | undefined {
     const { avoidMenu = false, internal = false } = options ?? {};
     const w = this.context.get(id);
     if (!w) return 'No such worker';
+    const error = this.promptError(w, false, avoidMenu);
+    if (error) return error;
     if (!w.pty) return 'Worker is not running';
-    if (w.rewind) return `${w.info.name} is rewinding its conversation`;
-    if (this.context.changing(id)) return `${w.info.name} is changing a setting. Try again in a moment.`;
-    if (avoidMenu && this.isAsking(w)) return `${w.info.name} is waiting on an answer in its own terminal. Nothing was sent.`;
     const typed = text.replace(/\r\n?/g, '\n').trim();
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     if (!clean) return 'Empty prompt';
@@ -55,9 +67,12 @@ export class WorkerDelivery {
     const question = side ? sideQuestion(clean) : undefined;
     if (question) this.typeIn(w, question, '\r', false, undefined, avoidMenu);
     else {
-      const ctrlEnter = queue && wantsCsiEnter(w.info.kind);
-      const queuedTurn = ctrlEnter && w.info.status === 'working';
-      const pendingGroup = w.info.kind === 'agent' && w.info.status === 'working' && w.backgroundAt === undefined ? (queuedTurn ? 'queued' : 'steering') : undefined;
+      const { ctrlEnter, queuedTurn, pendingGroup } = policy.call<{ ctrlEnter: boolean; queuedTurn: boolean; pendingGroup?: 'queued' | 'steering' }>('submit', {
+        kind: w.info.kind,
+        status: w.info.status,
+        queue,
+        background: w.backgroundAt !== undefined,
+      });
       if (queuedTurn) w.queued++;
       const submit = ctrlEnter ? CTRL_ENTER : '\r';
       if (side) void (w.pty.write('\x1b'), setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup, avoidMenu), 150));
@@ -113,10 +128,8 @@ export class WorkerDelivery {
   async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker' };
-    if (w.rewind) return { error: `${w.info.name} is rewinding its conversation` };
-    if (this.context.changing(id)) return { error: `${w.info.name} is changing a setting. Try again in a moment.` };
-    if (w.info.status === 'starting') return { error: `${w.info.name} is still starting up: try again in a few seconds` };
-    if (w.info.status === 'needs_input') return { error: `${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there` };
+    const refusal = this.promptError(w, true);
+    if (refusal) return { error: refusal };
     if (!w.pty) {
       const typed = text.replace(/\r\n?/g, '\n').trim();
       const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
@@ -223,18 +236,9 @@ export class WorkerDelivery {
     if (w.info.status === 'needs_input') return failWithPending(`${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there`);
     const current = this.resolvedQueue(w);
     if (!current.resolved.length) return failWithPending(`${w.info.name} has no queued messages to promote`, []);
-    let targets: ResolvedQueueItem[];
-    if (opts.index !== undefined) {
-      const picked = current.resolved[opts.index - 1];
-      if (!picked) return failWithPending(`No queued message #${opts.index} on ${w.info.name} (queue has ${current.resolved.length})`, []);
-      targets = [picked];
-    } else if (opts.all) {
-      targets = opts.urgent ? [...current.resolved] : current.resolved.filter((it) => it.delivery === 'after_turn' || (it.source === 'outbox' && w.info.status !== 'working'));
-      if (!targets.length) targets = [...current.resolved];
-    } else {
-      const firstAfterTurn = current.resolved.find((it) => it.delivery === 'after_turn');
-      targets = [firstAfterTurn ?? current.resolved[0]];
-    }
+    const selected = policy.call<number[]>('promote', { items: current.resolved.map(({ source, delivery }) => ({ source, delivery })), status: w.info.status, ...opts });
+    if (!selected.length) return failWithPending(`No queued message #${opts.index} on ${w.info.name} (queue has ${current.resolved.length})`, []);
+    const targets = selected.map((i) => current.resolved[i]);
     const plainItems = targets.map(({ index: i, text, preview, moreLines, source, delivery }) => ({ index: i, text, preview, moreLines, source, delivery }));
     const targetTexts = targets.map((t) => t.text);
     if (opts.urgent) {
@@ -349,7 +353,19 @@ export class WorkerDelivery {
     const w = this.context.get(id);
     const typed = text.replace(/\r\n?/g, '\n').trim();
     // A worker held only by background work has ended its turn: no next step would carry the notice.
-    if (!w?.pty || (!typed && !images?.length) || w.info.kind !== 'agent' || w.info.status !== 'working' || w.backgroundAt !== undefined || w.bootBlocked || w.hookVersion < HOOK_VERSION) return false;
+    if (
+      !w ||
+      !policy.call<boolean>('notice', {
+        kind: w.info.kind,
+        status: w.info.status,
+        attached: !!w.pty,
+        content: !!typed || !!images?.length,
+        background: w.backgroundAt !== undefined,
+        blocked: w.bootBlocked,
+        supported: w.hookVersion >= HOOK_VERSION,
+      })
+    )
+      return false;
     const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
     return !clean ? false : (w.outbox.push(clean), this.context.persist(), true);
   }
@@ -367,13 +383,18 @@ export class WorkerDelivery {
   }
   flushOutbox(w: Worker) {
     void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
-    if (!w.outbox.length || w.launchPrompt || this.context.closing() || this.context.get(w.info.id) !== w || !w.pty) return;
-    if (w.rewind || this.context.changing(w.info.id)) {
-      void ((w.outboxTimer = setTimeout(() => this.flushOutbox(w), 250)), w.outboxTimer.unref());
-      return;
-    }
-    if (w.info.status !== 'done' && w.info.status !== 'idle') return;
-    const wait = (w.info.lastInputAt ?? 0) + NOTICE_TYPING_MS - Date.now();
+    const wait = policy.call<number | null>('flush', {
+      waiting: !!w.outbox.length,
+      launch: !!w.launchPrompt,
+      current: !this.context.closing() && this.context.get(w.info.id) === w,
+      attached: !!w.pty,
+      rewind: !!w.rewind,
+      changing: this.context.changing(w.info.id),
+      status: w.info.status,
+      lastInputAt: w.info.lastInputAt,
+      now: Date.now(),
+    });
+    if (wait === null) return;
     if (wait > 0) {
       void ((w.outboxTimer = setTimeout(() => this.flushOutbox(w), wait)), w.outboxTimer.unref());
       return;

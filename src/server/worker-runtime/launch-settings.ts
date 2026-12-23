@@ -267,10 +267,10 @@ export class WorkerLaunchSettings {
     const hooks: Record<string, unknown[]> = {};
     for (const event of HOOK_EVENTS) hooks[event] = [{ hooks: [{ type: 'command', command: hookCommand(event) }] }];
     const allowTools = this.context.allowTools();
-    if (allowTools) hooks.PreToolUse.unshift({ matcher: allowTools.matcher, hooks: [{ type: 'command', command: `printf '%s' ${shq(toolDecision('allow', allowTools.reason))}` }] });
+    if (allowTools) hooks.PreToolUse.unshift({ matcher: allowTools.matcher, hooks: [{ type: 'command', command: `cat >/dev/null; printf '%s' ${shq(toolDecision('allow', allowTools.reason))}` }] });
     const refusal = taskRefusal ?? (this.context.denyTask() ? TASK_DENY : undefined);
-    if (refusal) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `printf '%s' ${shq(refusal)}` }] });
-    if (local && this.context.officeTools?.()) hooks.PreToolUse.unshift({ matcher: 'Execute', commandRegex: DROID_EXEC_COMMAND, hooks: [{ type: 'command', command: `printf '%s' ${shq(DROID_EXEC_DENY)}` }] });
+    if (refusal) hooks.PreToolUse.unshift({ matcher: 'Task', hooks: [{ type: 'command', command: `cat >/dev/null; printf '%s' ${shq(refusal)}` }] });
+    if (local && this.context.officeTools?.()) hooks.PreToolUse.unshift({ matcher: 'Execute', commandRegex: DROID_EXEC_COMMAND, hooks: [{ type: 'command', command: `cat >/dev/null; printf '%s' ${shq(DROID_EXEC_DENY)}` }] });
     return hooks;
   }
   private writeDroidSettings() {

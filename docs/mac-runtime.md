@@ -1,6 +1,6 @@
 # Mac runtime and validation
 
-The Apple silicon app targets macOS 14 and newer. The window, menu bar, notifications, Quick Send and Quick Call, PTY supervisor, local worker hooks, update installer and packager are Rust executables. The app still bundles Node for the shared office engine. This is an incomplete migration to a Rust-only runtime.
+The Apple silicon app targets macOS 14 and newer. The window, menu bar, notifications, Quick Send and Quick Call, PTY supervisor, local worker hooks, update installer and packager are Rust executables. The office engine now includes a native Rust library. The package still needs Node outside the approved Factory SDK boundary, so the runtime migration remains incomplete.
 
 ## What runs where
 
@@ -10,7 +10,8 @@ The Apple silicon app targets macOS 14 and newer. The window, menu bar, notifica
 | `Contents/Helpers/Droid Quick Send.app` | Text and image delivery with acknowledgment checks, activation, dedicated Quick Call panel and typed call page |
 | `Contents/Helpers/office-pty` | Unix PTY descriptors and child process groups, resize and termination, private sign-in terminals, authenticated detached sessions and checkpoint ordering |
 | `Contents/Helpers/office-worker` | Local worker hook delivery, refusal responses, durable spool, worktree setup execution and the bundled Fish voice synthesizer |
-| `Contents/Helpers/node` | Shared office engine, including dynamic routes, protocol handlers, integrations and domain state |
+| `Contents/Helpers/office-engine.node` | Rust service library for floor and worker persistence, access control, guest redaction, routing, orchestration and settings |
+| `Contents/Helpers/node` | Shared server event loop, live connections, SDK integrations, remaining application logic and asynchronous effects |
 | `office-package` | Build-time assembly, icons, nested signatures, ZIP digest and feed, DMG, optional notarization and stapling |
 
 When the app starts an office, Rust binds the selected loopback port and serves the bundled dashboard. It streams dynamic HTTP requests and WebSocket upgrades to a Unix socket in a private, per-launch directory. The engine applies the existing Host, origin, device and guest checks. The host marks local connections by the actual socket, never by an HTTP header. The update protocol uses a separate inherited descriptor. An office started independently keeps its listener and lifecycle.
@@ -21,10 +22,24 @@ The dashboard and call page use the shared client code in WebKit. They do not lo
 
 The detached PTY runs the same pinned Ghostty WebAssembly module as the browser in the Rust `wasmi` interpreter. Rust owns the escape sequence scanner, Kitty graphics store, tracked placements, query responses and checkpoint generation. The helper has no JavaScript engine or fallback and embeds the WASM at build time. The server still mirrors terminal output for screen previews. CI compares the signed helper’s checkpoints and replies against this mirror and tests live shell reattachment.
 
+## Native services
+
+The shared server loads the signed `office-engine.node` from Helpers. In a checkout, `npm run build:desktop` compiles it into `native/engine/build`. Restart after rebuilding. The server requires the library on both paths. There is no fallback to older TypeScript policy. Independent offices must use the matching build.
+
+The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bindings` handles Node-API conversion and background work. Each office owns its services, each connection has its own request history, and a background operation never borrows state or sockets from the event loop. The server supplies socket facts and current worker observations, runs the I/O requested by Rust, and forwards SDK events. The native service owns these decisions.
+
+- Floor registry, order, aliases, project discovery, cloning, cleanup safety, workspace containment and change inspection
+- Worker records, restart and launch decisions, queue editing, capacity, turn transitions, orchestrator settings and prompt attribution
+- LAN, device, guest and Tailscale validation, credential persistence, guest scopes, request admission and outbound filtering
+- HTTP routing and owner gates, pairing and update commands, WebSocket admission and targeting, backpressure, terminal size restoration, tray summaries and companion preferences
+
+The SDK entry points in `src/server/factory/sdk` retain the official Factory APIs for daemon sessions, live cloud events, model and skill discovery, and isolated labels. The server uses these adapters in process where it already runs Node. Rust callers use `factory_sdk::FactorySdk` over inherited pipes with bounded requests and replies. The private entry point does not listen on a network port. The package check opens and disconnects this bridge outside the checkout without a Factory account. Tests with fake providers cover events and cancellation. Those checks cannot establish live account compatibility.
+
 ## Remaining Node dependencies
 
-- The current Factory SDK entry point imports Node APIs. The shared MCP server uses its JavaScript SDK and the whiteboard renderer drives sandboxed Chromium through Playwright. Removing Node for those exact integrations requires replacing the SDK clients or providing independent protocol adapters. User-authored whiteboard projects may additionally require their own npm toolchain.
-- The shared engine still implements floor and worker state, pairing, Tailscale and guest sessions, dynamic APIs, WebSocket message dispatch, orchestration, voice and board operations. Their implementation language is a migration gap. No intrinsic Node requirement has been established for those responsibilities. Eliminating the sidecar requires moving these services and persistence to Rust and validating the same web and phone protocols.
+- Factory's supported Node SDK is the agreed exception. Its cloud and daemon clients and the isolated label helper stay behind the SDK adapters.
+- The office process still uses the Node HTTP and WebSocket event loop, worker callbacks, team coordination, command effects, external integrations, terminal previews, voice and Whiteboard operations. These are remaining migration work. They have no established requirement to run in Node.
+- The shared MCP server uses its JavaScript SDK. Whiteboard rendering uses Playwright for browser isolation, resource interception, socket blocking and tiled captures. Community Rust Playwright bindings also ship a Node driver. A direct browser protocol implementation would have to preserve and test those restrictions independently. User-authored Whiteboard projects may also request npm.
 - The original Fish voice provider runs in Rust on Mac. A user-modified or third-party voice provider may explicitly request a Node script through its provider manifest. Preserving that executable interface requires a JavaScript runtime for those specific scripts.
 - Source and CI builds use npm, Vite and TypeScript for the shared UI and engine. Windows development uses `node-pty`. The Mac package excludes it. A remote worker can use the portable hook on its own machine without installing a Mac binary.
 
@@ -38,8 +53,8 @@ npm run lint
 npm run typecheck
 npm run test:coverage
 npm run test:desktop
-cargo fmt --manifest-path src/desktop/Cargo.toml --check
-cargo clippy --manifest-path src/desktop/Cargo.toml --locked --all-targets -- -D warnings
+cargo fmt --manifest-path src/desktop/Cargo.toml --all --check
+cargo clippy --manifest-path src/desktop/Cargo.toml --workspace --locked --all-targets -- -D warnings
 cargo run --manifest-path src/desktop/Cargo.toml --locked --bin office-package -- --check-runtime
 ```
 

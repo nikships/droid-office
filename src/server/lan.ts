@@ -1,55 +1,62 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
-export const mintLanToken = (): string => randomBytes(24).toString('base64url');
-export const isLoopback = (ip: string | undefined): boolean => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-// Only sockets accepted directly by the private desktop listener qualify.
-// The separate Tailscale and guest transports always keep their remote gates.
+import { Engine } from './rust-engine.js';
+const policy = new Engine('access', { kind: 'policy' });
+export const mintLanToken = (): string => policy.call('mint');
+export const isLoopback = (remote: string | undefined): boolean => policy.call('loopback', { remote });
+// Keep provenance attached to the actual transport object. Forwarded headers
+// cannot set these flags, even on sockets accepted by the desktop listener.
 const desktop = new WeakSet<IncomingMessage['socket']>();
 export const markDesktop = (socket: IncomingMessage['socket']): void => void desktop.add(socket);
 const proxied = new WeakSet<IncomingMessage>();
 export const markProxied = (req: IncomingMessage): void => void proxied.add(req);
 const guests = new WeakSet<IncomingMessage>();
-export const markGuest = (req: IncomingMessage): void => void void (proxied.add(req), guests.add(req));
+export const markGuest = (req: IncomingMessage): void => void (proxied.add(req), guests.add(req));
 export const isGuestRequest = (req: IncomingMessage): boolean => guests.has(req);
-export const isLocalRequest = (req: IncomingMessage): boolean => !proxied.has(req) && (desktop.has(req.socket) || isLoopback(req.socket.remoteAddress));
 export function hostHeader(req: IncomingMessage): string | undefined {
   const host = req.headers.host;
   return typeof host === 'string' ? host : undefined;
 }
-export const reboundLoopback = (req: IncomingMessage): boolean => isLocalRequest(req) && !loopbackHost(hostHeader(req));
-export function loopbackHost(host: string | undefined): boolean {
-  if (!host) return false;
-  const m = /^(\[[^\]]+\]|[^:]+)(?::\d{1,5})?$/.exec(host.trim().toLowerCase());
-  const name = m?.[1];
-  return name === 'localhost' || name === '[::1]' || (!!name && /^127(?:\.\d{1,3}){3}$/.test(name));
+export function requestFacts(req: IncomingMessage, cfg?: { trustProxy?: boolean }) {
+  return {
+    desktop: desktop.has(req.socket),
+    proxied: proxied.has(req),
+    guest: guests.has(req),
+    remote: req.socket?.remoteAddress,
+    host: hostHeader(req),
+    origin: req.headers.origin,
+    authorization: req.headers.authorization,
+    site: req.headers['sec-fetch-site'],
+    trustProxy: cfg?.trustProxy,
+    forwardedHost: req.headers['x-forwarded-host'],
+  };
 }
-export function lanTokenOk(candidate: string | null | undefined, token: string): boolean {
-  if (!candidate) return false;
-  const a = createHash('sha256').update(candidate).digest();
-  const b = createHash('sha256').update(token).digest();
-  return timingSafeEqual(a, b);
+export const isLocalRequest = (req: IncomingMessage): boolean => policy.call('local', requestFacts(req));
+export const reboundLoopback = (req: IncomingMessage): boolean => policy.call('rebound', requestFacts(req));
+export const loopbackHost = (host: string | undefined): boolean => policy.call('localHost', { host });
+export const lanTokenOk = (candidate: string | null | undefined, token: string): boolean => policy.call('tokenOk', { candidate, token });
+export const lanAllowed = (req: IncomingMessage, url: URL, token: string): boolean => policy.call('allowed', { ...requestFacts(req), candidate: url.searchParams.get('t'), token });
+export const ownerPage = (req: IncomingMessage, cfg: { trustProxy?: boolean }): boolean => policy.call('ownerPage', requestFacts(req, cfg));
+export const sameOrigin = (req: IncomingMessage, cfg: { trustProxy?: boolean }): boolean => policy.call('sameOrigin', requestFacts(req, cfg));
+export const statusRequest = (req: IncomingMessage): boolean => policy.call('statusRequest', requestFacts(req));
+export const bearerToken = (req: IncomingMessage): string | undefined => policy.call<string | null>('bearer', { authorization: req.headers.authorization }) ?? undefined;
+export const isTailscaleIPv4 = (address: string): boolean => policy.call('tailnet', { address });
+function addresses(tailscale: boolean): string[] {
+  const interfaces = Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list ?? []).map(({ address, family, internal }) => ({ name, address, family, internal })));
+  return policy.call('addresses', { interfaces, tailscale });
 }
-export const lanAllowed = (req: IncomingMessage, url: URL, token: string): boolean => (guests.has(req) ? false : isLocalRequest(req) && loopbackHost(hostHeader(req)) ? true : lanTokenOk(url.searchParams.get('t'), token));
-export function bearerToken(req: IncomingMessage): string | undefined {
-  const m = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '');
-  return m?.[1];
+export const lanIPv4s = (): string[] => addresses(false);
+export const tailscaleIPv4s = (): string[] => addresses(true);
+
+export function acceptsIngress(req: IncomingMessage, transport: 'serve' | 'guest', expected: string | undefined, owner?: string): boolean {
+  return policy.call('ingress', {
+    transport,
+    expected,
+    owner,
+    remote: req.socket.remoteAddress,
+    host: hostHeader(req),
+    origin: req.headers.origin,
+    login: req.headers['tailscale-user-login'],
+    funnel: 'tailscale-funnel-request' in req.headers,
+  });
 }
-export function isTailscaleIPv4(ip: string): boolean {
-  const m = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(ip);
-  return !!m && Number(m[1]) >= 64 && Number(m[1]) <= 127;
-}
-function externalIPv4s(): { name: string; address: string }[] {
-  const out: { name: string; address: string }[] = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces())) for (const ni of list ?? []) if (ni.family === 'IPv4' && !ni.internal) out.push({ name, address: ni.address });
-  return out;
-}
-export const lanIPv4s = (): string[] =>
-  externalIPv4s()
-    .filter((i) => !isTailscaleIPv4(i.address))
-    .sort((a, b) => Number(b.name === 'en0') - Number(a.name === 'en0'))
-    .map((i) => i.address);
-export const tailscaleIPv4s = (): string[] =>
-  externalIPv4s()
-    .filter((i) => isTailscaleIPv4(i.address))
-    .map((i) => i.address);

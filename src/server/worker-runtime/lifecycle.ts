@@ -1,3 +1,4 @@
+import { policy } from './policy.js';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentEffort, WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
@@ -98,19 +99,28 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     if (ctx.buildingIdentity(id)) return prompt ? ctx.prompt(id, prompt) : 'A building agent is not started from a floor';
     const w = ctx.workers.get(id);
     if (!w) return 'No such worker';
-    if (w.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
-    if (w.pty || w.sshPreparing || w.provisioning) return 'Worker is already running';
+    const plan = policy.call<{ error?: string; brief: boolean; carry: boolean }>('resume', {
+      kind: w.info.kind,
+      ssh: !!w.info.ssh,
+      attached: !!w.pty,
+      preparing: w.sshPreparing,
+      provisioning: w.provisioning,
+      session: w.info.sessionId,
+      interrupted: w.interrupted,
+      prompt: !!prompt,
+      pictures: !!images?.length,
+    });
+    if (plan.error) return plan.error;
     const modelError = w.info.kind === 'agent' ? ctx.modelGate(w.info.activeModel ?? w.info.model) : undefined;
     if (modelError) return modelError;
     if (ctx.checkLost(w, true)) return lostMessage(w.info);
     void (delete w.info.limitPause, delete w.limitPauseHitAt, delete w.limitPauseRestoreEffort);
     void (clockWork(w.info, 'starting'), (w.info.status = 'starting'), (w.info.exitCode = undefined));
     const text = images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt;
-    const first = w.info.sessionId ? text : ctx.briefed(w, text);
+    const first = plan.brief ? ctx.briefed(w, text) : text;
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) void ((w.info.activity = truncate(shown, 80)), ctx.notePrompt(w, shown));
-    const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
-    return (w.interrupted = false), ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId), undefined;
+    return (w.interrupted = false), ctx.launch(w, plan.carry ? CARRY_ON_PROMPT : first, w.info.sessionId), undefined;
   }
   function halt(id: string): boolean {
     const w = ctx.workers.get(id);
@@ -145,7 +155,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     return w.term?.dispose(), ctx.scrollback.remove(id), ctx.drops.remove(id), rmSync(ctx.spool.file(id), { force: true }), ctx.events.remove(id, w.info.repos, w.info.kind), ctx.persist(), true;
   }
   function wakeAll() {
-    for (const w of ctx.workers.values()) if (!w.pty && !w.sshPreparing && !w.provisioning && !w.info.remote && !ctx.asleep(w.info)) resume(w.info.id);
+    for (const w of ctx.workers.values()) if (policy.call<boolean>('wake', { attached: !!w.pty, preparing: w.sshPreparing, provisioning: w.provisioning, remote: w.info.remote }) && !ctx.asleep(w.info)) resume(w.info.id);
   }
   async function dismissTeam(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);

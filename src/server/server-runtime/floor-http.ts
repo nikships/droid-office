@@ -1,3 +1,4 @@
+import { Engine } from '../rust-engine.js';
 import type http from 'node:http';
 import path from 'node:path';
 import type { Floor } from '../floor.js';
@@ -13,10 +14,8 @@ import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, str } from './http-utils.js';
-const FLOOR_EXACT = new Set([CHAT_ATTACHMENT_PATH, '/api/term/drop', '/api/term/paths', '/api/term/path/open', '/api/term/file', '/api/prompt/image', '/api/changes/file']);
-const FLOOR_GET = new Set(['/api/thread/image', '/api/thread/files', '/api/thread/file', '/api/jira/ticket']);
-export const isFloorHttpPath = (p: string, method: string | undefined): boolean =>
-  FLOOR_EXACT.has(p) || p.startsWith('/api/factory/') || p.startsWith('/api/whiteboard/') || (method === 'GET' && (FLOOR_GET.has(p) || p.startsWith('/api/gh/')));
+const dispatch = new Engine('dispatch');
+export const isFloorHttpPath = (path: string, method: string | undefined): boolean => dispatch.call('floorPath', { path, method });
 type FloorHttpContext = {
   floors: Map<string, Floor>;
   orchestrator: Orchestrator;

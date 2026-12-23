@@ -1,4 +1,4 @@
-import { createWebSocketDaemonClient, DroidIdleActivity, MachineType, SDK_VERSION } from '@factory/droid-sdk';
+import { cloudClient, authenticateCloud, backgroundActivity } from './sdk/clients.js';
 import type { AnswerSessionElicitationResponse } from '@factory/droid-sdk/api';
 import { FactoryError, type FactoryApi } from './api.js';
 import { cloudAsk, type CloudAsk } from './cloud-ask.js';
@@ -64,17 +64,6 @@ const recordIssued = (loading: Loading, req: string, tools: string[]) =>
     const prev = loading.issued.get(t);
     if (prev && prev !== req) loading.resolved.add(prev);
     loading.issued.set(t, req);
-  });
-const daemon = (c: CloudStreamComputer, key: string, refresh: () => Promise<Identity | null>): CloudStreamClient =>
-  createWebSocketDaemonClient({
-    machineType: MachineType.Computer,
-    computerId: c.id,
-    providerType: c.providerType,
-    getCredential: async () => ({ apiKey: key }),
-    ...(c.computerIdentity ? { trustedIdentity: { pin: c.computerIdentity, refresh } } : {}),
-    clientSurface: 'sdk',
-    requestTimeout: 25_000,
-    transportConfig: { maxConnectRetries: 0, initialRetryDelayMs: 0, maxRetryDelayMs: 0, connectionTimeoutMs: 15_000 },
   });
 export class CloudStream {
   private connections = new Map<string, Connection>();
@@ -221,7 +210,7 @@ export class CloudStream {
       if (n.newState !== 'idle') c.inactive.delete(id);
     }
     const state = n.type === 'droid_working_state_changed' && typeof n.newState === 'string';
-    const background = n.newState === 'idle' && n.activity === DroidIdleActivity.AwaitingBackgroundWork;
+    const background = n.newState === 'idle' && n.activity === backgroundActivity;
     const stopped = n.type === 'agent_turn_completed' && n.reason !== 'completed';
     const ended = n.type === 'session_closed' || stopped || (state && !background && n.newState !== 'waiting_for_tool_confirmation');
     const blockers = c.blockers.get(id);
@@ -253,12 +242,12 @@ export class CloudStream {
       if (!c.client) {
         const computer = await this.computer(c.id);
         if (!this.current(c, key)) return;
-        const client = (this.opts.client ?? daemon)(computer, key, async () => (await this.computer(c.id)).computerIdentity ?? null);
+        const client = (this.opts.client ?? cloudClient)(computer, key, async () => (await this.computer(c.id)).computerIdentity ?? null);
         c.client = client;
         const failed = () => this.current(c, key, client) && this.failed(c);
         void (client.onConnectionClose(failed), client.onConnectionError(failed), client.onTransportMessage((raw) => this.current(c, key, client) && this.handleMessage(c, raw)), await client.connect(computer.relayClientUrl));
         if (!this.current(c, key, client)) return;
-        await client.authenticate({ apiKey: key, caller: 'sdk', metadata: { sdk: { language: 'typescript', version: SDK_VERSION } } });
+        await authenticateCloud(client, key);
         if (!this.current(c, key, client)) return;
         c.ready = true;
       }

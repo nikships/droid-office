@@ -1,3 +1,4 @@
+import { policy } from './policy.js';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { AgentChoice, AgentEffort, TeamBadge, WorkerInfo, WorkerKind, WorkerRepo } from '../../shared/protocol.js';
@@ -17,7 +18,6 @@ import { newWorker, type Worker } from './state.js';
 import { truncate } from './activity.js';
 import type { RepoSource, WorkerEvents, WorkerHolds } from './contracts.js';
 import { NAMES, COLORS, DEFAULT_COLS, DEFAULT_ROWS, MAX_REPOS } from './contracts.js';
-const PLAIN_FLOOR = 'This floor is a plain folder, not a git checkout';
 type SeatingDependencies = {
   readonly buildingIdentity: (id: string) => WorkerInfo | undefined;
   readonly capacity: Capacity | undefined;
@@ -70,12 +70,10 @@ export function createSeating(ctx: SeatingDependencies) {
     resumeSessionId?: string,
     forkSessionId?: string,
   ): WorkerInfo | string {
-    if (ctx.closing()) return 'The office is closing';
-    if (resumeSessionId !== undefined && forkSessionId !== undefined) return 'Choose either resume or fork, not both';
+    const request = { kind, ssh: !!ssh, worktree, repositories: repos.length, lead: lead !== undefined, from: from !== undefined, branch: branch !== undefined };
+    const denied = policy.call<string | null>('admit', { ...request, closing: ctx.closing(), resume: resumeSessionId, fork: forkSessionId, pictures: !!images?.length });
+    if (denied) return denied;
     const savedSessionId = resumeSessionId ?? forkSessionId;
-    if (savedSessionId !== undefined && (!savedSessionId || kind !== 'agent' || ssh || lead !== undefined)) return 'Only a local standalone Droid can resume or fork a saved session';
-    if (ssh && (kind !== 'agent' || worktree || repos.length || lead !== undefined || from !== undefined || branch !== undefined)) return 'An SSH worker uses one existing remote folder, without worktrees or subagents';
-    if (ssh && images?.length) return 'Pictures are not available to SSH workers yet: send text, or paste the picture on the remote computer';
     const picked = kind === 'agent' && model === undefined ? ctx.officeDefault() : undefined;
     if (picked) void ((model = picked.model), (effort ??= picked.effort));
     const modelError = validateWorkerModel(kind, model);
@@ -85,25 +83,15 @@ export function createSeating(ctx: SeatingDependencies) {
     const gated = kind === 'agent' ? ctx.modelGate(model) : undefined;
     if (gated) return gated;
     const seat = DESK_BY_ID.get(deskId);
-    if (!seat) return 'Unknown desk';
-    if (ctx.localDeskOccupied(deskId)) return `That ${seat.beanbag ? 'bean bag' : 'desk'} is taken`;
-    if (ctx.plain && worktree) return `${PLAIN_FLOOR}, so workers can't have worktrees`;
-    if (repos.length && (kind !== 'agent' || !worktree)) return 'Only a worker in its own worktree can work in other repositories too';
-    if (repos.length > MAX_REPOS) return `A worker can take on at most ${MAX_REPOS} other repositories`;
+    const boss = lead === undefined ? undefined : (ctx.get(lead) ?? ctx.buildingIdentity(lead));
+    const error = policy.call<string | null>('seat', { ...request, exists: !!seat, beanbag: seat?.beanbag, occupied: seat && ctx.localDeskOccupied(deskId), plain: ctx.plain, maximum: MAX_REPOS, boss: !!boss, nested: !!boss?.lead });
+    if (error) return error;
     const fresh = !ctx.plain && ctx.freshBase();
     let start: WorktreeStart = fresh ? 'main' : 'checkout';
-    if (from !== undefined && (lead === undefined || !worktree)) return 'Only a subagent in its own worktree starts from a branch its lead picks';
-    if (branch !== undefined && (lead === undefined || !worktree || repos.length)) return 'A named branch requires a subagent with one fresh worktree';
-    if (lead !== undefined) {
-      const boss = ctx.get(lead) ?? ctx.buildingIdentity(lead);
-      if (!boss) return 'Its lead has left';
-      if (boss.lead) return "A subagent can't hire subagents of its own";
-      if (kind !== 'agent') return 'A subagent is an agent at a desk or a bean bag';
-      if (worktree) {
-        const at = ctx.leadStart(boss, from);
-        if (typeof at === 'string') return at;
-        start = at;
-      }
+    if (boss && worktree) {
+      const at = ctx.leadStart(boss, from);
+      if (typeof at === 'string') return at;
+      start = at;
     }
     const full = ctx.capacity?.full();
     if (full) return full;

@@ -1,3 +1,4 @@
+import { policy } from './policy.js';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,10 +55,22 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     const term = ctx.newTerm(w);
     if (prelude) term.write(prelude);
     const shell = defaultShell();
-    const isShell = info.kind === 'shell';
+    const cwd = ctx.cwd(info);
+    const {
+      shell: isShell,
+      provision: provisionFresh,
+      args: sessionArgs,
+    } = policy.call<{ shell: boolean; provision: boolean; args: string[] }>('launch', {
+      kind: info.kind,
+      session: resumeSessionId,
+      ssh: !!info.ssh,
+      fork: w.pendingFork?.sessionId,
+      hired: w.hiredSession,
+      cwd,
+      provisioner: !!ctx.sessionProvisioner(),
+    });
     const command = workerCommand(info);
     const commandPath = isShell ? undefined : ctx.agentPath();
-    const provisionFresh = !isShell && !info.ssh && !resumeSessionId && !w.pendingFork && !!ctx.sessionProvisioner();
     const args = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : enforcedAgentArgs(ctx.agentArgs);
     let system: string | undefined;
     let systemText: string | undefined;
@@ -75,10 +88,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         ctx.startFailed(w, (err as Error).message);
         return;
       }
-      if (resumeSessionId) {
-        if (w.hiredSession) args.push('--cwd', ctx.cwd(info));
-        args.push('--resume', resumeSessionId);
-      } else if (w.pendingFork && !info.ssh) args.push('--cwd', ctx.cwd(info), '--fork', w.pendingFork.sessionId);
+      args.push(...sessionArgs);
     }
     const first = w.pendingFork?.prompt ?? prompt;
     void ((w.launchPrompt = !isShell && first ? { text: first, at: Date.now() } : undefined), (w.hookToken = randomBytes(16).toString('hex')), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
@@ -87,7 +97,6 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     void (w.inFlight.clear(), (w.asking = undefined), (w.hookVersion = 0), (w.outbox = []), (w.queued = 0), (w.sentQueue = []), delete info.ask);
     const env = childEnv();
     Object.assign(env, { TERM: 'xterm-256color', COLORTERM: 'truecolor', DROID_OFFICE_WORKER_ID: info.id, DROID_OFFICE_HOOK_URL: ctx.hook.url, DROID_OFFICE_HOOK_TOKEN: w.hookToken });
-    const cwd = ctx.cwd(info);
     if (!isShell && !info.ssh) ensureCardFolder(cwd, info.id);
     if (info.repos?.length) env.GIT_CEILING_DIRECTORIES = [path.dirname(cwd), env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
     // A plain folder can sit inside someone else's checkout: git run in it must not find that one.

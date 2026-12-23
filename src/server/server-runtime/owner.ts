@@ -181,7 +181,6 @@ export const createOwnerOffice = ({
         stale: new Set(),
         isAlive: true,
         dashboard: true,
-        requests: new Set(),
         boards: new Map(),
         owner: {},
       };

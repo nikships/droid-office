@@ -1,3 +1,4 @@
+import type { Engine } from '../rust-engine.js';
 import type { WebSocket } from 'ws';
 import type { ServerMsg } from '../../shared/protocol.js';
 import type { PhoneSizes } from '../phone-sizes.js';
@@ -20,7 +21,7 @@ export type Client = {
   phoneSizes?: PhoneSizes;
   dashboard: boolean;
   quickCall?: boolean;
-  requests: Set<string>;
+  dispatch?: Engine;
   boards: Map<string, string>;
   guest?: GuestGrant;
   lastWarning?: string;

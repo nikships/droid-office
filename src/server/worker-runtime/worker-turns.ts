@@ -1,7 +1,7 @@
 import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import { countCtrlEnterInputs, isCancelInput, isClearQueueInput } from '../../shared/kitty.js';
 import { fallbackTask } from '../tasks.js';
-import { todosFinished } from '../../shared/todos.js';
+import { policy as turns } from './policy.js';
 import type { DroidSessionReader } from '../droid-session.js';
 import { SCREEN_SETTLE_MS, readDroidScreen, screenStatus, type DroidScreen } from '../droid-screen.js';
 import { readLiveScreen } from '../../shared/thread-live.js';
@@ -13,7 +13,16 @@ import { truncate } from './activity.js';
 import type { WorkerEvents } from './contracts.js';
 import { CARRY_ON_PROMPT } from './contracts.js';
 import { LAUNCH_PROMPT_FALLBACK_MS } from './clock-and-banners.js';
-const TYPED_REFRESH_MS = 15_000;
+type Transition = {
+  acked: boolean;
+  rested: boolean;
+  waitingSince?: number;
+  leftNeedsInputAt?: number;
+  clearTool: boolean;
+  clearAsk: boolean;
+  clearQueue: boolean;
+  clearTodos: boolean;
+};
 const SETUP_OUTPUT_MAX = 3000;
 type WorkerTurnsDependencies = {
   readonly cwd: (info: WorkerInfo) => string;
@@ -38,15 +47,12 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []));
     if (isCancelInput(data)) w.cancelAt = Date.now();
     if (data !== '\x1b') ctx.onManualInput?.(w.info);
-    let changed = typed(w);
-    if (w.info.status === 'needs_input' && w.info.acked === false) void ((w.info.acked = true), (changed = true));
-    if (changed) ctx.emitUpdate(w);
-    return true;
-  }
-  function typed(w: Worker): boolean {
     const now = Date.now();
-    const last = w.info.lastInputAt;
-    return last !== undefined && now - last < TYPED_REFRESH_MS ? false : ((w.info.lastInputAt = now), true);
+    const { typed, ack } = turns.call<{ typed: boolean; ack: boolean }>('input', { status: w.info.status, acked: w.info.acked, lastInputAt: w.info.lastInputAt, now });
+    if (typed) w.info.lastInputAt = now;
+    if (ack) w.info.acked = true;
+    if (typed || ack) ctx.emitUpdate(w);
+    return true;
   }
   function setupHook(w: Worker, report: Record<string, unknown>): boolean {
     const { info } = w;
@@ -123,18 +129,19 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     w.info.task = fallbackTask(prompt);
   }
   function setStatus(w: Worker, status: WorkerStatus) {
-    if (w.info.status === status) return;
-    if (w.info.status === 'needs_input') w.leftNeedsInputAt = Date.now();
+    const effect = turns.call<Transition | null>('transition', { status: w.info.status, next: status, todos: w.info.todos, open: w.info.open, now: Date.now() });
+    if (!effect) return;
     w.info.status = status;
-    if (status !== 'working') void ((w.stopAt = undefined), (w.backgroundAt = undefined), (w.currentTool = undefined));
-    if (status !== 'needs_input') void ((w.asking = undefined), delete w.info.ask);
-    if (status !== 'working' && status !== 'needs_input') void ((w.info.action = undefined), w.activeTool.clear(), (w.queued = 0), (w.sentQueue = []));
-    if ((status === 'done' || status === 'idle') && w.info.todos && todosFinished(w.info.todos)) void (delete w.info.todos, delete w.todoSteps);
-    if (status === 'done' || status === 'needs_input') void ((w.info.acked = status === 'done' && w.info.open), (w.info.waitingSince = Date.now()));
-    else w.info.acked = true;
+    w.info.acked = effect.acked;
+    if (effect.waitingSince !== undefined) w.info.waitingSince = effect.waitingSince;
+    if (effect.leftNeedsInputAt !== undefined) w.leftNeedsInputAt = effect.leftNeedsInputAt;
+    if (effect.clearTool) void ((w.stopAt = undefined), (w.backgroundAt = undefined), (w.currentTool = undefined));
+    if (effect.clearAsk) void ((w.asking = undefined), delete w.info.ask);
+    if (effect.clearQueue) void ((w.info.action = undefined), w.activeTool.clear(), (w.queued = 0), (w.sentQueue = []));
+    if (effect.clearTodos) void (delete w.info.todos, delete w.todoSteps);
     ctx.emitUpdate(w);
     if (w.pty?.id) ctx.persist();
-    if (status === 'done' || status === 'idle') {
+    if (effect.rested) {
       void ctx.syncBranch(w);
       if (w.outbox.length) ctx.delivery.flushOutbox(w);
     }
