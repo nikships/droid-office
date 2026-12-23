@@ -1,10 +1,6 @@
-import { Engine } from './rust-engine.js';
-import path from 'node:path';
-import { gitlabParts, type Forge } from '../shared/floors.js';
+import { Engine, execute } from './rust-engine.js';
+import type { Forge } from '../shared/floors.js';
 import { NO_PIPELINES, type PipelineDetail, type PipelineJob, type PipelineRun, type PipelinesState, type PipelineWorkflow, type WorkflowInput } from '../shared/pipelines.js';
-import { gh } from './github.js';
-import { gitlabApi, glab } from './gitlab.js';
-const RUNS = 30;
 const policy = new Engine('board');
 const intervals = policy.call<{ tick: number; afterAction: number }>('intervals');
 type Result = { state: PipelinesState; finished: { run: PipelineRun; ours: boolean }[] };
@@ -120,105 +116,38 @@ type Json = Record<string, any>;
 export const jobCount = (jobs: PipelineJob[]): PipelineRun['jobs'] => policy.call('ci.jobCount', jobs);
 export const githubRun = (run: Json): PipelineRun => policy.call('ci.githubRun', run);
 export const githubJob = (job: Json): PipelineJob => policy.call('ci.githubJob', job);
-class GitHubActions implements PipelineForge {
-  readonly forge = 'github' as const;
-  constructor(private dir: string) {}
-  private api(route: string, args: string[] = []) {
-    return gh(['api', ...args, route], this.dir, 45_000);
-  }
-  async runs(): Promise<PipelineRun[]> {
-    const out = JSON.parse(await this.api(`repos/{owner}/{repo}/actions/runs?per_page=${RUNS}`));
-    return (out.workflow_runs ?? []).map(githubRun);
-  }
-  async jobs(id: number): Promise<PipelineJob[]> {
-    const out = JSON.parse(await this.api(`repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100&filter=latest`));
-    return (out.jobs ?? []).map(githubJob);
-  }
-  async workflows(): Promise<PipelineWorkflow[]> {
-    const out = JSON.parse(await this.api('repos/{owner}/{repo}/actions/workflows?per_page=100'));
-    const list = (out.workflows ?? []).filter((w: Json) => typeof w.path === 'string' && w.path.startsWith('.github/workflows/'));
-    return Promise.all(
-      list.map(async (w: Json): Promise<PipelineWorkflow> => {
-        const file = String(w.path);
-        const yaml = await this.workflowFile(file);
-        const { manual, inputs } = yaml === undefined ? { manual: false, inputs: [] } : workflowDispatch(yaml);
-        return { id: path.posix.basename(file), name: String(w.name ?? file), path: file, manual, inputs, active: w.state === 'active' };
-      }),
-    );
-  }
-  private async workflowFile(file: string): Promise<string | undefined> {
-    const local = policy.call<string | null>('workflowFile', { dir: this.dir, file });
-    if (local !== null) return local;
-    try {
-      const b64 = await this.api(`repos/{owner}/{repo}/contents/${file.split('/').map(encodeURIComponent).join('/')}`, ['--jq', '.content']);
-      return Buffer.from(b64.replace(/\s+/g, ''), 'base64').toString('utf8');
-    } catch {
-      return undefined;
-    }
-  }
-  async defaultBranch(): Promise<string | undefined> {
-    return (await gh(['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'], this.dir)).trim() || undefined;
-  }
-  async rerun(run: PipelineRun, failedOnly: boolean): Promise<void> {
-    await gh(['run', 'rerun', String(run.id), ...(failedOnly ? ['--failed'] : [])], this.dir);
-  }
-  async cancel(run: PipelineRun): Promise<void> {
-    await gh(['run', 'cancel', String(run.id)], this.dir);
-  }
-  async run(wf: PipelineWorkflow, ref: string, inputs: Record<string, string>): Promise<void> {
-    const fields = wf.inputs.filter((i) => inputs[i.name] !== undefined && inputs[i.name] !== '').flatMap((i) => ['-f', `${i.name}=${inputs[i.name]}`]);
-    await gh(['workflow', 'run', wf.id, '--ref', ref, ...fields], this.dir, 60_000);
-  }
-}
-const PIPELINE_FIELDS = 'id iid status source ref sha name createdAt startedAt finishedAt updatedAt path user { username } commit { title }';
 export const gitlabPipeline = (pipeline: Json, host: string): PipelineRun => policy.call('ci.gitlabPipeline', { pipeline, host });
 export const gitlabJob = (job: Json): PipelineJob => policy.call('ci.gitlabJob', job);
-function stageOrder(jobs: PipelineJob[]): PipelineJob[] {
-  return policy.call('ci.stageOrder', jobs);
-}
-class GitLabPipelines implements PipelineForge {
-  readonly forge = 'gitlab' as const;
-  private host: string;
-  private path: string;
-  private id: string;
-  private projectUrl: string;
+
+class NativePipelines implements PipelineForge {
   constructor(
     private dir: string,
-    repo: string,
-  ) {
-    const { host, path } = gitlabParts(repo);
-    void ((this.host = host), (this.path = path), (this.id = encodeURIComponent(path)), (this.projectUrl = `https://${host}/${path}`));
+    readonly forge: Forge,
+    private repo?: string,
+  ) {}
+  private request<T>(action: string, data?: unknown): Promise<T> {
+    return execute('forge', { dir: this.dir, forge: this.forge, repo: this.repo }, `ci.${action}`, data);
   }
-  private api(route: string, args: string[] = []) {
-    return gitlabApi(this.host, this.dir, route, args, 45_000);
+  runs(): Promise<PipelineRun[]> {
+    return this.request('runs');
   }
-  async runs(): Promise<PipelineRun[]> {
-    const query = `query($path: ID!, $first: Int!) { project(fullPath: $path) { pipelines(first: $first) { nodes { ${PIPELINE_FIELDS} } } } }`;
-    const res = JSON.parse(await this.api('graphql', ['-f', `query=${query}`, '-f', `path=${this.path}`, '-F', `first=${RUNS}`]));
-    if (res.errors?.length) throw new Error(res.errors.map((e: Json) => e.message).join('; '));
-    if (!res.data?.project) throw new Error("glab can't find this project on GitLab (check the remote and access)");
-    return (res.data.project.pipelines?.nodes ?? []).map((p: Json) => gitlabPipeline(p, this.host));
+  jobs(n: number): Promise<PipelineJob[]> {
+    return this.request('jobs', { n });
   }
-  async jobs(id: number): Promise<PipelineJob[]> {
-    const out = JSON.parse(await this.api(`projects/${this.id}/pipelines/${id}/jobs?per_page=100&include_retried=false`));
-    return stageOrder((Array.isArray(out) ? out : []).map(gitlabJob));
-  }
-  async workflows(): Promise<PipelineWorkflow[]> {
-    return [{ id: 'pipeline', name: 'Pipeline', path: '.gitlab-ci.yml', manual: true, inputs: [], active: true }];
+  workflows(): Promise<PipelineWorkflow[]> {
+    return this.request('workflows');
   }
   async defaultBranch(): Promise<string | undefined> {
-    return String(JSON.parse(await this.api(`projects/${this.id}`)).default_branch ?? '') || undefined;
+    return (await this.request<string | null>('default')) ?? undefined;
   }
-  async rerun(run: PipelineRun, failedOnly: boolean): Promise<void> {
-    if (failedOnly) await this.api(`projects/${this.id}/pipelines/${run.id}/retry`, ['--method', 'POST']);
-    else await this.api(`projects/${this.id}/pipeline`, ['--method', 'POST', '-f', `ref=${run.branch}`]);
+  async rerun(run: PipelineRun, failedOnly: boolean) {
+    await this.request('rerun', { n: run.id, branch: run.branch, failedOnly });
   }
-  async cancel(run: PipelineRun): Promise<void> {
-    await this.api(`projects/${this.id}/pipelines/${run.id}/cancel`, ['--method', 'POST']);
+  async cancel(run: PipelineRun) {
+    await this.request('cancel', { n: run.id });
   }
-  async run(_wf: PipelineWorkflow, ref: string, inputs: Record<string, string>): Promise<void> {
-    const vars = Object.entries(inputs).filter(([k, v]) => /^\w{1,255}$/.test(k) && v !== '');
-    await glab(['ci', 'run', '--repo', this.projectUrl, '--branch', ref, ...vars.flatMap(([k, v]) => ['--variables', `${k}:${v}`])], this.dir, 60_000);
+  async run(workflow: PipelineWorkflow, ref: string, inputs: Record<string, string>) {
+    await this.request('run', { workflow, ref, inputs });
   }
 }
 const NO_RUNS = 'This floor is a plain folder, not a git checkout, so it has no pipelines';
@@ -247,7 +176,7 @@ class NoPipelines implements PipelineForge {
   }
 }
 export const floorPipelines = (dir: string, forge: Forge, repo: string | undefined, events: PipelineEvents, plain = false): Pipelines =>
-  new Pipelines(plain ? new NoPipelines(forge) : forge === 'gitlab' && repo ? new GitLabPipelines(dir, repo) : new GitHubActions(dir), events);
+  new Pipelines(plain ? new NoPipelines(forge) : new NativePipelines(dir, forge === 'gitlab' && repo ? 'gitlab' : 'github', repo), events);
 type Yaml = string | Yaml[] | { [key: string]: Yaml } | null;
 export function parseYaml(src: string): Yaml {
   return policy.call('yaml', src);

@@ -37,7 +37,7 @@ pub(super) fn upgrade(p: &Value) -> Value {
     json!({"kind":if voice{"voice"}else{"office"},"dashboard":dashboard})
 }
 
-pub(super) fn connect(p: &Value) -> Result<Value, String> {
+pub(super) fn connect(p: &Value, landing: Option<&str>) -> Result<Value, String> {
     let mut random = [0u8; 5];
     getrandom::fill(&mut random).map_err(|e| e.to_string())?;
     let id = random
@@ -63,7 +63,7 @@ pub(super) fn connect(p: &Value) -> Result<Value, String> {
     let floors = list(&p["floors"]);
     let wanted = &p["wanted"];
     let arrival = if guest {
-        json!({"floor":p["guestFloor"]})
+        json!({"floor":landing})
     } else if wanted == "@roof" || floors.contains(wanted) {
         json!({"floor":wanted})
     } else {

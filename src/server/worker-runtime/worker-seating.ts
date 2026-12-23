@@ -1,6 +1,5 @@
 import { policy } from './policy.js';
-import { randomBytes } from 'node:crypto';
-import path from 'node:path';
+import { Engine } from '../rust-engine.js';
 import type { AgentChoice, AgentEffort, TeamBadge, WorkerInfo, WorkerKind, WorkerRepo } from '../../shared/protocol.js';
 import type { SshWorker } from '../../shared/factory-cloud.js';
 import { leadBadge, memberBadge } from '../../shared/team.js';
@@ -13,9 +12,7 @@ import type { Forge } from '../../shared/floors.js';
 import { validateWorkerEffort, validateWorkerModel } from '../agents.js';
 import type { DropStore } from '../drops.js';
 import type { Capacity } from '../machine.js';
-import { pickUniqueWorkerName } from '../floor-watch.js';
 import { newWorker, type Worker } from './state.js';
-import { truncate } from './activity.js';
 import type { RepoSource, WorkerEvents, WorkerHolds } from './contracts.js';
 import { NAMES, COLORS, DEFAULT_COLS, DEFAULT_ROWS, MAX_REPOS } from './contracts.js';
 type SeatingDependencies = {
@@ -52,6 +49,9 @@ type SeatingDependencies = {
   readonly treesOf: (info: WorkerInfo, landed?: string | undefined, landedRepos?: Record<string, string | undefined> | undefined) => { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string | undefined }[];
   readonly workers: Map<string, Worker>;
 };
+const native = new Engine('launch');
+type Seated = { info: WorkerInfo; shown: string; text?: string; hired?: boolean; pendingFork?: Worker['pendingFork'] };
+const seatWorker = (opts: object) => native.call<Seated>('seat.worker', { ...opts, colors: COLORS, cols: DEFAULT_COLS, rows: DEFAULT_ROWS, now: Date.now() });
 export function createSeating(ctx: SeatingDependencies) {
   function spawn(
     deskId: string,
@@ -73,7 +73,6 @@ export function createSeating(ctx: SeatingDependencies) {
     const request = { kind, ssh: !!ssh, worktree, repositories: repos.length, lead: lead !== undefined, from: from !== undefined, branch: branch !== undefined };
     const denied = policy.call<string | null>('admit', { ...request, closing: ctx.closing(), resume: resumeSessionId, fork: forkSessionId, pictures: !!images?.length });
     if (denied) return denied;
-    const savedSessionId = resumeSessionId ?? forkSessionId;
     const picked = kind === 'agent' && model === undefined ? ctx.officeDefault() : undefined;
     if (picked) void ((model = picked.model), (effort ??= picked.effort));
     const modelError = validateWorkerModel(kind, model);
@@ -86,8 +85,23 @@ export function createSeating(ctx: SeatingDependencies) {
     const boss = lead === undefined ? undefined : (ctx.get(lead) ?? ctx.buildingIdentity(lead));
     const error = policy.call<string | null>('seat', { ...request, exists: !!seat, beanbag: seat?.beanbag, occupied: seat && ctx.localDeskOccupied(deskId), plain: ctx.plain, maximum: MAX_REPOS, boss: !!boss, nested: !!boss?.lead });
     if (error) return error;
-    const fresh = !ctx.plain && ctx.freshBase();
-    let start: WorktreeStart = fresh ? 'main' : 'checkout';
+    const holds = ctx.holds();
+    const {
+      id,
+      name,
+      slug,
+      freshen,
+      start: base,
+    } = native.call<{ id: string; name: string; slug: string; freshen: boolean; start: WorktreeStart }>('seat.plan', {
+      ...request,
+      plain: ctx.plain,
+      fresh: !ctx.plain && ctx.freshBase(),
+      names: NAMES,
+      here: [...[...ctx.workers.values()].map((w) => w.info.name), ...(holds?.names() ?? [])],
+      live: [...(holds?.liveNamesElsewhere?.() ?? [])],
+      all: [...(holds?.allNamesElsewhere?.() ?? [])],
+    });
+    let start = base;
     if (boss && worktree) {
       const at = ctx.leadStart(boss, from);
       if (typeof at === 'string') return at;
@@ -95,15 +109,11 @@ export function createSeating(ctx: SeatingDependencies) {
     }
     const full = ctx.capacity?.full();
     if (full) return full;
-    const sameFloorNames = [...ctx.workers.values()].map((w) => w.info.name).concat([...(ctx.holds()?.names() ?? [])]);
-    const name = pickUniqueWorkerName(NAMES, sameFloorNames, ctx.holds()?.liveNamesElsewhere?.() ?? [], ctx.holds()?.allNamesElsewhere?.() ?? []);
-    const id = randomBytes(6).toString('hex');
     let wt: WorkerInfo['worktree'];
     let others: WorkerRepo[] | undefined;
     let primaryOwnership: ReturnType<Worktrees['ownership']> | undefined;
-    if (!worktree && fresh && kind === 'agent' && lead === undefined && !ssh) ctx.freshenCheckout(name);
+    if (freshen) ctx.freshenCheckout(name);
     if (worktree) {
-      const slug = `${name.toLowerCase()}-${id.slice(0, 4)}`;
       const made = repos.length ? ctx.makeWorkspace(slug, repos, start) : ctx.trees.createOwned(slug, undefined, ctx.dir, start, branch);
       if (typeof made === 'string') return made;
       if ('repos' in made) {
@@ -117,40 +127,22 @@ export function createSeating(ctx: SeatingDependencies) {
     }
     const team = lead !== undefined ? formTeam(lead) : undefined;
     const text = kind === 'agent' && images?.length ? withImages(prompt ?? '', ctx.drops.adopt(id, images)) : prompt?.trim();
-    const shown = prompt?.trim() || (text ? 'See the attached images' : undefined);
-    const info: WorkerInfo = {
-      id,
-      kind,
-      model,
-      effort,
-      deskId,
-      name: kind === 'shell' ? `${name} 🐚` : name,
-      color: kind === 'shell' ? '#8d99ae' : COLORS[Math.floor(Math.random() * COLORS.length)],
-      status: 'starting',
-      acked: true,
-      createdBy: by,
-      createdAt: Date.now(),
-      prompt: kind === 'shell' ? undefined : shown,
-      ...(resumeSessionId ? { sessionId: resumeSessionId } : {}),
-      worktree: wt,
-      repos: others,
-      ...(ssh ? { ssh } : {}),
-      cols: DEFAULT_COLS,
-      rows: DEFAULT_ROWS,
-      open: false,
-      activity: shown && kind !== 'shell' ? truncate(shown, 80) : prompt ? truncate(prompt, 80) : undefined,
-      ...(lead !== undefined ? { lead } : {}),
-      ...(team ? { team: memberBadge(team) } : {}),
-    };
+    const {
+      info,
+      shown,
+      hired,
+      pendingFork,
+      text: initial,
+    } = seatWorker({ id, kind, model, effort, deskId, name, by, prompt, text, sessionId: resumeSessionId, fork: forkSessionId, worktree: wt, repos: others, ssh, lead, team: team ? memberBadge(team) : undefined });
     const w = newWorker(info);
-    if (savedSessionId) w.hiredSession = true;
-    if (forkSessionId) w.pendingFork = { sessionId: forkSessionId, prompt: text || undefined };
-    ctx.notePrompt(w, shown ?? '');
+    if (hired) w.hiredSession = true;
+    if (pendingFork) w.pendingFork = pendingFork;
+    ctx.notePrompt(w, shown);
     if (info.worktree)
       w.worktreeOwnership =
         primaryOwnership && !others?.length ? { [ctx.dir]: primaryOwnership } : Object.fromEntries(ctx.treesOf(info).map((t) => [t.dir, t.dir === ctx.dir && primaryOwnership ? primaryOwnership : t.trees.ownership(t.ref.branch)]));
     if (wt) w.setupPlan = ctx.planSetup(id, wt, others);
-    return ctx.workers.set(id, w), ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), resumeSessionId), ctx.persist(), info;
+    return ctx.workers.set(id, w), ctx.launch(w, briefed(w, initial), resumeSessionId), ctx.persist(), info;
   }
   function formTeam(leadId: string): TeamBadge | undefined {
     const lead = ctx.workers.get(leadId);
@@ -171,44 +163,21 @@ export function createSeating(ctx: SeatingDependencies) {
     if (!prompt) return prompt;
     const lead = w.info.lead ? (ctx.get(w.info.lead) ?? ctx.buildingIdentity(w.info.lead)) : undefined;
     if (!lead) return prompt;
-    const wt = w.info.worktree;
-    const where = wt
-      ? `Your session starts in your own git worktree, ${path.join(ctx.dir, wt.path)}, on the branch ${wt.branch} made for this task from ${wt.from ?? wt.base.slice(0, 7)}.`
-      : ctx.plain
-        ? "Your session starts in the floor's folder, which isn't a git checkout and which other people and workers use too: don't undo or overwrite anyone else's files."
-        : "Your session starts in the project's main checkout, which other people and workers use too: don't switch branches, stash, reset or commit in it unless your task says to.";
+    const where = native.call<string>('seat.location', { dir: ctx.dir, wt: w.info.worktree, plain: ctx.plain });
     const template = ctx.prompts?.text('subagent.brief') ?? PROMPTS['subagent.brief'].text;
     const brief = officePrompt(ctx.prompts, 'subagent.brief', { name: w.info.name, lead: lead.name, where, ...forgeVars(ctx.forge), ...workerMessageVars(prompt) });
-    const taskBrief = placeholders(template).includes('text') ? brief : `${brief}\n\n${prompt}`;
-    const context = ctx.subagentContext(w.info);
-    return context ? `${taskBrief}\n\n${context}` : taskBrief;
+    return native.call('seat.brief', { brief, prompt, hasTask: placeholders(template).includes('text'), context: ctx.subagentContext(w.info) });
   }
   function spawnDeskless(id: string, name: string, color: string, by: string, prompt: string | undefined, model?: string, effort?: AgentEffort, images?: readonly string[]): WorkerInfo | string {
-    if (ctx.closing()) return 'The office is closing';
-    if (ctx.workers.has(id)) return 'Already started';
+    const denied = native.call<string | null>('seat.deskless', { closing: ctx.closing(), exists: ctx.workers.has(id) });
+    if (denied) return denied;
     const modelError = validateWorkerModel('agent', model) ?? validateWorkerEffort('agent', effort) ?? ctx.modelGate(model);
     if (modelError) return modelError;
     const typed = (prompt ?? '').replace(/\r\n?/g, '\n').trim();
     const text = images?.length ? withImages(typed, ctx.drops.adopt(id, images)) : typed;
     if (!text && prompt !== undefined) return 'Empty prompt';
     const shown = text ? withoutReminders(typed) || 'See the attached images' : undefined;
-    const info: WorkerInfo = {
-      id,
-      kind: 'agent',
-      model,
-      effort,
-      deskId: '',
-      name,
-      color,
-      status: 'starting',
-      acked: true,
-      createdBy: by,
-      createdAt: Date.now(),
-      cols: DEFAULT_COLS,
-      rows: DEFAULT_ROWS,
-      open: false,
-      ...(shown ? { prompt: shown, activity: truncate(shown, 80) } : {}),
-    };
+    const { info } = seatWorker({ id, kind: 'agent', model, effort, deskId: '', name, color, by, prompt: shown, text });
     const w = newWorker(info);
     if (shown) ctx.notePrompt(w, shown);
     return ctx.workers.set(id, w), ctx.launch(w, text || undefined, undefined), ctx.persist(), info;

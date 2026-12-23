@@ -4,6 +4,7 @@ mod audit;
 mod devices;
 mod gateway;
 mod guests;
+pub(crate) use guests::{floor_ids, scope};
 mod http;
 mod network;
 mod pair;

@@ -38,7 +38,7 @@ pub(crate) fn run(
     limit: usize,
     tail: bool,
 ) -> io::Result<std::process::Output> {
-    capture(cmd, timeout, limit, tail, false)
+    capture(cmd, timeout, limit, tail, false, Stdio::null())
 }
 
 // Read-only Git inspection returns a bounded prefix, even when closing the
@@ -49,7 +49,18 @@ pub(crate) fn prefix(
     timeout: Duration,
     limit: usize,
 ) -> io::Result<std::process::Output> {
-    capture(cmd, timeout, limit, false, true)
+    capture(cmd, timeout, limit, false, true, Stdio::null())
+}
+
+// Let the SSH transport stream a private, anonymous file to the CLI.
+// Neither credentials nor uploaded bytes belong in process arguments.
+pub(crate) fn run_input(
+    cmd: &mut Command,
+    timeout: Duration,
+    limit: usize,
+    input: std::fs::File,
+) -> io::Result<std::process::Output> {
+    capture(cmd, timeout, limit, false, false, Stdio::from(input))
 }
 
 fn capture(
@@ -58,6 +69,7 @@ fn capture(
     limit: usize,
     tail: bool,
     prefix: bool,
+    input: Stdio,
 ) -> io::Result<std::process::Output> {
     #[cfg(unix)]
     {
@@ -65,7 +77,7 @@ fn capture(
         cmd.process_group(0);
     }
     let mut child = cmd
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;

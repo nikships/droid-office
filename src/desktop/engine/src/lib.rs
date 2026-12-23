@@ -8,17 +8,21 @@ pub mod building;
 pub mod catalog;
 pub mod channel;
 pub mod checkout;
+mod command;
 pub mod dispatch;
+pub mod events;
 pub mod factory;
 pub mod factory_relay;
 pub mod factory_sdk;
 pub mod floor;
+pub mod forge;
 pub mod grok;
 pub mod images;
 #[cfg(unix)]
 pub mod ingress;
 pub mod label_runner;
 pub mod labels;
+pub mod launch;
 pub mod mcp;
 pub mod mission;
 pub mod provider;
@@ -35,6 +39,7 @@ pub mod thread;
 pub mod tools;
 pub mod usage;
 pub mod voice;
+pub mod watch;
 pub mod whiteboard;
 pub mod workers;
 pub enum Engine {
@@ -64,6 +69,10 @@ pub enum Engine {
     Setup(Box<setup::Setup>),
     Checkout(Box<checkout::Checkout>),
     Tools(tools::Tools),
+    Forge(Box<forge::Forge>),
+    Events(Box<events::Events>),
+    Watch(Box<watch::Watch>),
+    Launch(Box<launch::Launch>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -113,6 +122,10 @@ impl Engine {
                 .map(Box::new)
                 .map(Self::Checkout),
             "tools" => tools::Tools::new(init).map(Self::Tools),
+            "forge" => forge::Forge::new(init).map(Box::new).map(Self::Forge),
+            "events" => events::Events::new(init).map(Box::new).map(Self::Events),
+            "watch" => watch::Watch::new(init).map(Box::new).map(Self::Watch),
+            "launch" => launch::Launch::new(init).map(Box::new).map(Self::Launch),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -154,6 +167,10 @@ impl Engine {
             Self::Setup(service) => service.call(action, payload),
             Self::Checkout(service) => service.call(action, payload),
             Self::Tools(service) => service.call(action, payload),
+            Self::Forge(service) => service.call(action, payload),
+            Self::Events(service) => service.call(action, payload),
+            Self::Watch(service) => service.call(action, payload),
+            Self::Launch(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }

@@ -5,6 +5,7 @@ mod hire;
 mod host;
 mod http;
 mod mcp;
+mod office;
 mod state;
 mod websocket;
 use serde_json::{Value, json};
@@ -14,6 +15,7 @@ use std::collections::HashSet;
 pub struct Dispatch {
     requests: HashSet<String>,
     host: host::Host,
+    office: office::Office,
     state: state::State,
 }
 
@@ -54,7 +56,8 @@ impl Dispatch {
             "floorPath" => json!(http::floor_path(text(&p["path"]), text(&p["method"]))),
             "update" => http::update(&p),
             "upgrade" => websocket::upgrade(&p),
-            "connect" => websocket::connect(&p)?,
+            "connect" => return self.office.connect(&p),
+            s if s.starts_with("office.") => return self.office.call(&s[7..], p),
             "decode" => serde_json::from_str::<Value>(text(&p))
                 .ok()
                 .filter(|m| m["t"].is_string())

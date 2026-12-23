@@ -1,6 +1,5 @@
 //! Floor-local coordination journal. A message can be read, delivered to a
 //! lead, and checked at Stop independently. Keep these cursors separate.
-mod events;
 mod git;
 mod policy;
 use super::{Value, json, read_json, rows, text, write_json};
@@ -21,7 +20,6 @@ struct FinishCheck {
 }
 
 pub struct Team {
-    waits: events::Waits,
     file: PathBuf,
     max: usize,
     seq: i64,
@@ -92,7 +90,6 @@ fn pull_state(p: &Value) -> Value {
 impl Team {
     pub fn new(init: Value) -> Self {
         Self {
-            waits: events::Waits::default(),
             file: PathBuf::from(text(&init["file"])),
             max: init["max"].as_u64().unwrap_or(400).clamp(1, 400) as usize,
             seq: 0,
@@ -110,9 +107,6 @@ impl Team {
             "handoffOwner" | "hireRefs" | "watch" | "cannotHire" | "hire" | "merge" | "pr"
             | "dismiss" | "diff" | "send" | "siblings" | "nudge" | "report" => {
                 policy::plan(action, &p)
-            }
-            "cursor" | "kinds" | "wait.open" | "wait.check" | "wait.close" | "menuHash" => {
-                self.waits.call(action, &p)?
             }
             "read" => read_json(&self.file),
             "restore" => {

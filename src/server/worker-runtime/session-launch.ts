@@ -1,8 +1,5 @@
 import { Engine } from '../rust-engine.js';
 import { policy } from './policy.js';
-import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { prepareSshLaunch } from './remote-ssh.js';
 import type { Worktrees } from '../worktrees.js';
@@ -13,7 +10,7 @@ import { interactiveShell } from '../shell-integration.js';
 import type { Worker } from './state.js';
 import { ensureCardFolder } from '../whiteboard/card-files.js';
 import { type WorkerLaunchSettings, enforcedAgentArgs } from './launch-settings.js';
-import { childEnv, defaultShell, setupLine, WIN, shellRun, shq, workerHelper } from './process.js';
+import { defaultShell, WIN, workerHelper } from './process.js';
 import type { SessionProvisioner } from '../local-daemon.js';
 import type { HookEnv } from './contracts.js';
 import { clockWork, RESTORED_NOTE } from './clock-and-banners.js';
@@ -43,6 +40,7 @@ type SessionLaunchDependencies = {
   readonly trees: Worktrees;
   readonly workers: Map<string, Worker>;
 };
+const native = new Engine('launch');
 const terminal = new Engine('terminal');
 export function createSessionLaunch(ctx: SessionLaunchDependencies) {
   function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) {
@@ -53,7 +51,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     }
     const restarted = !w.term;
     const before = w.term ? terminalTail(w.term, SCROLLBACK) : ctx.scrollback.load(info.id);
-    const prelude = before ? `${before}\r\n${restarted ? RESTORED_NOTE : ''}` : undefined;
+    const prelude = native.call<string | null>('command.prelude', { before, restored: restarted ? RESTORED_NOTE : undefined }) ?? undefined;
     const term = ctx.newTerm(w);
     if (prelude) term.write(prelude);
     const shell = defaultShell();
@@ -102,16 +100,12 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
       first: w.pendingFork?.prompt ?? prompt,
       now: Date.now(),
     });
-    void ((w.launchPrompt = launchPrompt), (w.hookToken = randomBytes(16).toString('hex')), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
+    const { token, env } = native.call<{ token: string; env: Record<string, string> }>('command.environment', { id: info.id, url: ctx.hook.url, cwd, many: !!info.repos?.length, ceiling: ctx.trees.ceiling });
+    void ((w.launchPrompt = launchPrompt), (w.hookToken = token), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
     void ((w.completedTool = undefined), w.activeTool.clear());
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     void (w.inFlight.clear(), (w.asking = undefined), (w.hookVersion = 0), (w.outbox = []), (w.queued = 0), (w.sentQueue = []), delete info.ask);
-    const env = childEnv();
-    Object.assign(env, { TERM: 'xterm-256color', COLORTERM: 'truecolor', DROID_OFFICE_WORKER_ID: info.id, DROID_OFFICE_HOOK_URL: ctx.hook.url, DROID_OFFICE_HOOK_TOKEN: w.hookToken });
     if (!isShell && !info.ssh) ensureCardFolder(cwd, info.id);
-    if (info.repos?.length) env.GIT_CEILING_DIRECTORIES = [path.dirname(cwd), env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
-    // A plain folder can sit inside someone else's checkout: git run in it must not find that one.
-    else if (ctx.trees.ceiling) env.GIT_CEILING_DIRECTORIES = [ctx.trees.ceiling, env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(path.delimiter);
     if (info.ssh) {
       startSsh(w, args, { cwd, env, prelude }, system);
       return;
@@ -136,17 +130,22 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     const launch = isShell ? interactiveShell(shell, args, ctx.shellIntegration()) : { file: commandPath ?? command, args };
     let proc: Pty;
     try {
-      if (plan && ctx.setupScript) {
-        const line = setupLine({ node: workerHelper() ? undefined : process.execPath, script: ctx.setupScript, plan, ...launch, quoteFile: isShell || !!commandPath, cmd: WIN && !process.env.SHELL });
-        w.settingUp = true;
-        if (!isShell) info.activity = 'Setting up its worktree';
-        proc = ctx.host.spawn({ file: shell, args: shellRun(line), ...where });
-      } else if (isShell) proc = ctx.host.spawn({ ...launch, ...where });
-      else if (commandPath) proc = ctx.host.spawn({ file: commandPath, args, ...where });
-      else {
-        const line = ['exec', command, ...args].map((a, i) => (i < 2 ? a : shq(a))).join(' ');
-        proc = ctx.host.spawn({ file: shell, args: shellRun(line), ...where });
-      }
+      const {
+        file,
+        args: argv,
+        settingUp,
+      } = native.call<{ file: string; args: string[]; settingUp: boolean }>('command.spawn', {
+        ...launch,
+        isShell,
+        shell,
+        commandPath,
+        script: ctx.setupScript,
+        plan,
+        node: plan && ctx.setupScript && !workerHelper() ? process.execPath : undefined,
+      });
+      w.settingUp = settingUp;
+      if (settingUp && !isShell) info.activity = 'Setting up its worktree';
+      proc = ctx.host.spawn({ file, args: argv, ...where });
     } catch (err) {
       w.settingUp = false;
       ctx.startFailed(w, (err as Error).message);
@@ -165,7 +164,8 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     if (!provisioner || w.provisioning) return;
     const attempt = (w.provisionAttempt ?? 0) + 1;
     void ((w.provisionAttempt = attempt), (w.provisioning = true), ctx.emitUpdate(w), ctx.persist());
-    void provisioner.provisionSession({ cwd: opts.cwd, modelId: info.model, reasoningEffort: info.effort, title: info.task?.name || info.name, workerSystemPrompt: opts.systemPrompt, denyTask: ctx.denyTask() ?? true }).then(
+    const options = native.call<{ cwd: string; title: string; denyTask: boolean }>('command.provision', { cwd: opts.cwd, name: info.name, task: info.task?.name, denyTask: ctx.denyTask() });
+    void provisioner.provisionSession({ ...options, modelId: info.model, reasoningEffort: info.effort, workerSystemPrompt: opts.systemPrompt }).then(
       (provisioned) => {
         if (w.provisionAttempt !== attempt) return;
         w.provisioning = false;
@@ -196,14 +196,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     const target = info.ssh!;
     if (w.sshPreparing) return;
     void ((w.sshPreparing = true), (info.activity = `Preparing SSH on ${target.computerName}`), ctx.emitUpdate(w));
-    let systemText = '';
-    if (systemFile)
-      try {
-        systemText = readFileSync(systemFile, 'utf8');
-      } catch {
-        systemText = '';
-      }
-    const systemPrompt = `${systemText}\n\nYou are running on Factory computer ${target.computerName} through Droid Office's SSH transport. Your working directory and Git credentials are on that computer. Do not use paths from the office machine. You cannot hire subagents or use office-managed worktrees in this mode.`;
+    const systemPrompt = native.call<string>('ssh.prompt', { systemFile, target });
     void prepareSshLaunch({
       target,
       workerId: info.id,

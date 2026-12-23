@@ -3,7 +3,7 @@
 use super::{HashMap, HashSet, Value, json, rows, text};
 use sha2::{Digest, Sha256};
 
-fn parse_cursor(p: &Value) -> Option<Value> {
+pub(super) fn parse_cursor(p: &Value) -> Option<Value> {
     let mut cursor = serde_json::Map::<String, Value>::new();
     for part in text(&p["value"]).split(',').map(str::trim) {
         let (floor, digits) = if let Some(named) = part.strip_prefix("team:") {
@@ -37,7 +37,7 @@ fn parse_cursor(p: &Value) -> Option<Value> {
     ))
 }
 
-fn menu_hash(p: &Value) -> Value {
+pub(super) fn menu_hash(p: &Value) -> Value {
     // Hash the immutable question shape, not pointer position or selections.
     // Keep insertion order identical to the original JSON.stringify contract.
     let choices: Vec<_> = rows(&p["choices"])
@@ -78,13 +78,65 @@ fn asks(team: &Value) -> impl Iterator<Item = String> + '_ {
             .to_string()
         })
 }
+const BEAT_MS: u64 = 15_000;
 struct Wait {
+    hold_ms: u64,
+    next_beat: u64,
+    requested_ms: u64,
     lead: String,
     until: HashSet<String>,
     busy: bool,
     asked: HashSet<String>,
 }
 impl Wait {
+    // Elapsed time comes from the event loop's monotonic clock. Each live
+    // wait has at most one timer. A stall never causes a burst of progress.
+    fn tick(&mut self, p: &Value) -> Value {
+        let elapsed = super::num(p, "elapsed");
+        if elapsed >= self.hold_ms {
+            return json!({"done":true});
+        }
+        let mut out = json!({});
+        if elapsed >= self.next_beat {
+            self.next_beat = elapsed.saturating_add(BEAT_MS);
+            out["progress"] = json!((elapsed + 500) / 1000);
+        }
+        out["delay"] = json!(self.hold_ms.min(self.next_beat) - elapsed);
+        out
+    }
+    fn finish(&self, p: &Value) -> Value {
+        let requested = self.requested_ms / 1000;
+        let capped = self.requested_ms > self.hold_ms;
+        let reason = p["reason"].as_str().unwrap_or("timeout");
+        let matched = reason != "timeout";
+        let headline = if matched {
+            format!("Matched {reason}.")
+        } else if capped {
+            format!(
+                "Nothing matched within {} s (capped from {requested} s to stay under MCP client timeouts; call team_wait again with since set to Cursor to keep waiting).",
+                ((self.hold_ms + 500) / 1000).max(1)
+            )
+        } else {
+            format!("Nothing matched within {requested} s.")
+        };
+        let mut seen = serde_json::Map::new();
+        if p["remote"] != true {
+            for floor in rows(&p["floors"]) {
+                let ids: Vec<_> = rows(&p["events"])
+                    .iter()
+                    .filter(|e| e["floor"] == *floor)
+                    .map(|e| &e["seq"])
+                    .collect();
+                seen.insert(text(floor).to_owned(), json!(ids));
+            }
+        }
+        let mut body =
+            json!({"matched":matched,"reason":reason,"cursor":super::cursor(&p["latest"])});
+        if capped && !matched {
+            body["capped"] = json!(true)
+        }
+        json!({"body":body,"headline":headline,"seen":seen})
+    }
     fn check(&mut self, p: &Value) -> Value {
         if let Some(kind) = p["event"].as_str() {
             return json!(
@@ -142,10 +194,18 @@ impl Waits {
                         json!({"error":format!("You already have {count} team_wait calls open: let one return before starting another.")}),
                     );
                 }
+                let requested = p["requestedMs"].as_f64().unwrap_or(30000.0);
+                let limit = p["overrideMs"]
+                    .as_f64()
+                    .filter(|n| *n > 0.0)
+                    .unwrap_or_else(|| p["maxMs"].as_f64().unwrap_or(90000.0));
                 self.next += 1;
                 self.active.insert(
                     self.next,
                     Wait {
+                        hold_ms: requested.min(limit) as u64,
+                        requested_ms: requested as u64,
+                        next_beat: BEAT_MS,
                         lead: lead.into(),
                         until: rows(&p["until"])
                             .iter()
@@ -155,12 +215,18 @@ impl Waits {
                         busy: busy(&p["team"]),
                     },
                 );
-                let requested = p["requestedMs"].as_f64().unwrap_or(30000.0);
-                let limit = p["overrideMs"]
-                    .as_f64()
-                    .filter(|n| *n > 0.0)
-                    .unwrap_or_else(|| p["maxMs"].as_f64().unwrap_or(90000.0));
                 json!({"id":self.next,"holdMs":requested.min(limit),"capped":requested>limit})
+            }
+            "wait.tick" | "wait.finish" => {
+                let wait = self
+                    .active
+                    .get_mut(&super::num(p, "id"))
+                    .ok_or("unknown team wait")?;
+                if action == "wait.tick" {
+                    wait.tick(p)
+                } else {
+                    wait.finish(p)
+                }
             }
             "wait.check" => self
                 .active

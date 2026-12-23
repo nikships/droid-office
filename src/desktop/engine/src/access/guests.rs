@@ -38,7 +38,7 @@ pub(super) fn clip(s: &str, max: usize) -> String {
         })
         .collect()
 }
-pub(super) fn floor_ids(p: &Value, stored: bool) -> Vec<String> {
+pub(crate) fn floor_ids(p: &Value, stored: bool) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut ids = vec![];
     if let Some(values) = p["floorIds"].as_array() {
@@ -60,7 +60,7 @@ pub(super) fn floor_ids(p: &Value, stored: bool) -> Vec<String> {
     }
     ids
 }
-pub(super) fn scope(preset: &str) -> Option<&'static str> {
+pub(crate) fn scope(preset: &str) -> Option<&'static str> {
     match preset {
         "view-floor" | "edit-floor" => Some("floor"),
         "view-office" | "edit-office" => Some("office"),

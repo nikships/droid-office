@@ -83,8 +83,8 @@ import type { PairedDevice, PairingState } from '../../shared/devices.js';
 import { splitImages } from '../../shared/drops.js';
 import { factoryModelGate, factoryModelTier } from '../factory/limits.js';
 import { forgeWords } from '../../shared/floors.js';
-import { GUEST_WS_PROTOCOL, guestFloorIds } from '../../shared/guest-links.js';
-import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../guest-policy.js';
+import { GUEST_WS_PROTOCOL } from '../../shared/guest-links.js';
+import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, type GuestNamed } from '../guest-policy.js';
 import { nextFreeSeat } from '../../shared/layout.js';
 import { normalizeLimitAutoContinueSettings } from '../../shared/limit-auto-continue.js';
 import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } from '../../shared/mission-control.js';
@@ -213,6 +213,8 @@ export async function startServer(cfg: Config) {
   const companion = new WebCompanion(cfg.dataDir);
   const hostUpdates = new HostUpdates();
   const clients = new Map<string, Client>();
+  const protocol = new Engine('dispatch');
+  const publish = (topic: 'floors' | 'missionControl' | 'workerLabels' | 'subscriptions', state: unknown, force = false) => protocol.call<boolean>('office.publish', { topic, state, force });
   const floors = new Map<string, Floor>();
   let closed = false;
   const transport = createClientTransport({ clients, floors, sent: (c, msg) => telemetry.out(c, msg) });
@@ -235,12 +237,11 @@ export async function startServer(cfg: Config) {
     },
   });
   let guestLinksTimer: NodeJS.Timeout | undefined;
-  let guestAuditChanged = false;
   const guestLinksChanged = (audit = false) => {
-    guestAuditChanged ||= audit;
+    protocol.call('office.guests', audit);
     guestLinksTimer ??= setTimeout(() => {
-      const withAudit = guestAuditChanged;
-      void ((guestLinksTimer = undefined), (guestAuditChanged = false), broadcast({ t: 'guestLinks.changed', ...(withAudit ? { audit: true } : {}) }));
+      guestLinksTimer = undefined;
+      broadcast(protocol.call<Extract<ServerMsg, { t: 'guestLinks.changed' }>>('office.guestMessage'));
     }, 250).unref();
   };
   guestLinks.onChange(() => guestLinksChanged());
@@ -285,14 +286,11 @@ export async function startServer(cfg: Config) {
         { ...f.info(), ...floorActivity.info(f.id), ...(building.isLocal(f.id) ? { local: true } : {}), ...(building.isHome(f.id) ? { home: true } : {}) }
       ),
     );
-  let floorsSent = '';
   let floorsTimer: NodeJS.Timeout | undefined;
   const publishFloors = () => {
     void (clearTimeout(floorsTimer), (floorsTimer = undefined));
     const list = floorInfos();
-    const json = JSON.stringify(list);
-    if (json === floorsSent) return;
-    void ((floorsSent = json), broadcast({ t: 'floors', floors: list }));
+    if (publish('floors', list)) broadcast({ t: 'floors', floors: list });
   };
   const floorsChanged = () => void (floorsTimer ??= setTimeout(publishFloors, 250));
   const remoteWorkers = new RemoteWorkers(cfg.dataDir, () => missionChanged());
@@ -395,14 +393,12 @@ export async function startServer(cfg: Config) {
       }),
     };
   };
-  let missionSent = '';
   let missionTimer: NodeJS.Timeout | undefined;
   const missionChanged = () => {
     missionTimer ??= setTimeout(() => {
       missionTimer = undefined;
       const state = missionState();
-      const json = JSON.stringify(state);
-      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged());
+      if (publish('missionControl', state)) void (broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged());
     }, 150);
   };
   const officeMcpFloor = (id: string) => {
@@ -584,16 +580,20 @@ export async function startServer(cfg: Config) {
     },
   });
   attachLimitManager(ORCHESTRATOR_ID, null, orchestrator.workers);
-  const holds = new Set<string>();
-  const computerInUse = (cid: string) => [...floors.values()].flatMap((f) => f.everyone()).find((w) => w.ssh?.computerId === cid || w.cloud?.computerId === cid);
-  const computerConflict = (cid: string) => {
-    const existing = computerInUse(cid);
-    return existing ? `${existing.name} already uses ${existing.ssh?.computerName ?? existing.cloud?.computerName ?? cid}: one worker per computer` : undefined;
-  };
-  const claimComputer = (cid: string) => {
-    const clash = computerConflict(cid);
-    return clash ? clash : holds.has(cid) ? 'That computer already has a worker being prepared' : (holds.add(cid), undefined);
-  };
+  const computerConflict = (id: string, claim = false) =>
+    protocol.call<string | null>(claim ? 'office.claim' : 'office.conflict', {
+      id,
+      workers: [...floors.values()].flatMap((f) =>
+        f
+          .everyone()
+          .filter((w) => w.ssh || w.cloud)
+          .map((w) => ({
+            name: w.name,
+            ssh: w.ssh && { computerId: w.ssh.computerId, computerName: w.ssh.computerName },
+            cloud: w.cloud && { computerId: w.cloud.computerId, computerName: w.cloud.computerName },
+          })),
+      ),
+    });
   threadWatches = new ThreadWatchHub({
     workerThreads,
     resolveWorker: (workerId) => {
@@ -630,7 +630,6 @@ export async function startServer(cfg: Config) {
     endpointApiKey: (s) => (sameEndpointOrigin(labelPreferences.get().baseUrl, s.baseUrl) ? labelPreferences.apiKey() : undefined),
     system: () => officePrompt(prompts, 'office.namer'),
   });
-  let workerLabelsSent = '';
   const workerLabels = new WorkerLabels({
     settings: () => labelPreferences.get(),
     workers: () =>
@@ -656,8 +655,7 @@ export async function startServer(cfg: Config) {
     read: (source) => labelThreads.readTextWithStamp(source),
     generate: (input, settings, signal) => labelModel.generate(input, settings, signal),
     changed: (state) => {
-      const next = JSON.stringify(state);
-      if (next !== workerLabelsSent) void ((workerLabelsSent = next), broadcast({ t: 'workerLabels', state }));
+      if (publish('workerLabels', state)) broadcast({ t: 'workerLabels', state });
     },
   });
   const gemini = new GeminiConnection({
@@ -679,14 +677,12 @@ export async function startServer(cfg: Config) {
       void (orchestrator.workers.setAgentPath(file), missionChanged());
     },
   });
-  let subscriptionsSent = '';
   const subscriptions = mountSubscriptions({
     dataDir: cfg.dataDir,
     toast: toastAll,
     modelsChanged: () => (syncDroidSettings(), droidModels.forget(), missionChanged()),
     broadcast: (state) => {
-      const next = JSON.stringify(state);
-      if (next !== subscriptionsSent) void ((subscriptionsSent = next), broadcast({ t: 'subscriptions', state }), missionChanged());
+      if (publish('subscriptions', state)) void (broadcast({ t: 'subscriptions', state }), missionChanged());
     },
     busyModels: () =>
       allWorkers()
@@ -844,7 +840,10 @@ export async function startServer(cfg: Config) {
         if (w.status === 'needs_input') broadcastOffFloorScreen(floor, w.id);
       }
       if (floor.board.pulls.items.length) broadcast({ t: 'building.pulls', floor: floor.id, pulls: floor.board.pulls.items });
-      for (const c of clients.values()) if (c.guest && c.guest.session.scope !== 'office' && c.floor === null && guestFloorIds(c.guest).includes(floor.id)) goToFloor(c, floor);
+      for (const id of protocol.call<string[]>('office.open', floor.id)) {
+        const c = clients.get(id);
+        if (c) enterFloor(c, floor);
+      }
       return floor;
     } catch (err) {
       return console.error(`droid-office: couldn't open the ${def.name} floor: ${(err as Error).message}`), undefined;
@@ -891,8 +890,7 @@ export async function startServer(cfg: Config) {
     if (was) void (was.chat.leave(c), was.workers.detachAll(c.id), was.cloud.detachAll(c.id), was.changes.unwatchAll(c.id));
     void (threadWatches.unwatchClient(c.id, true), leaveFloorTerminals(c));
   };
-  const goToFloor = (c: Client, floor: Floor) => {
-    if (c.floor === floor.id) return;
+  const enterFloor = (c: Client, floor: Floor) => {
     leave(c);
     void ((c.floor = floor.id), sendTo(c, { t: 'floor.enter', arrival: { floor: floor.id }, ...floorView(floor) }));
     void (screensOf(c, floor), whiteboard.sendBoard(c, floor), joinChat(c, floor), floor.arrived(!c.guest));
@@ -900,30 +898,20 @@ export async function startServer(cfg: Config) {
     floorsChanged();
   };
   const toLobby = (c: Client) => void (leave(c), (c.floor = null), sendTo(c, { t: 'floor.enter', arrival: { floor: null }, ...floorView(undefined) }));
+  const directory = () => ({ floors: [...floors.keys()], names: Object.fromEntries([...floors.values()].map((f) => [f.id, f.def.name])) });
   const closeFloor = (floor: Floor, who: string) => {
-    const { name } = floor.def;
-    const next = [...floors.values()].find((f) => f !== floor);
     const list = floorInfos().filter((f) => f.id !== floor.id);
-    void ((floorsSent = JSON.stringify(list)), broadcast({ t: 'floors', floors: list }));
-    for (const c of clients.values()) {
-      if (c.guest && c.guest.session.scope !== 'office') {
-        if (c.floor === floor.id) {
-          const other =
-            c.guest.session.scope === 'floor'
-              ? guestFloorIds(c.guest)
-                  .map((id) => (id !== floor.id ? floors.get(id) : undefined))
-                  .find((f): f is Floor => !!f)
-              : undefined;
-          if (other) void (goToFloor(c, other), sendTo(c, { t: 'toast', text: `This floor closed, so you moved to ${other.def.name}.`, level: 'warn' }));
-          else void (toLobby(c), sendTo(c, { t: 'toast', text: 'This floor is no longer shared.', level: 'warn' }));
-        }
-        continue;
-      }
-      if (c.floor === floor.id) {
-        if (next) goToFloor(c, next);
+    void (publish('floors', list, true), broadcast({ t: 'floors', floors: list }));
+    const updates = protocol.call<{ id: string; floor?: string | null; text: string; level: 'warn' | 'info' }[]>('office.close', { ...directory(), floor: floor.id, name: floor.def.name, who });
+    for (const { id, floor: destination, text, level } of updates) {
+      const c = clients.get(id);
+      if (!c) continue;
+      if (destination !== undefined) {
+        const next = destination ? floors.get(destination) : undefined;
+        if (next) enterFloor(c, next);
         else toLobby(c);
-        sendTo(c, { t: 'toast', text: next ? `${who} took ${name} off the building, so you moved to ${next.def.name}` : `${who} took ${name}, the last floor, off the building`, level: 'warn' });
-      } else sendTo(c, { t: 'toast', text: `${who} took ${name} off the building`, level: 'info' });
+      }
+      sendTo(c, { t: 'toast', text, level });
     }
     for (const w of floor.everyone()) threadWatches.unwatchWorker(w.id);
     void (limitAutoContinue?.detachManager(floor.id), floors.delete(floor.id), floorActivity.forget(floor.id), whiteboardPresent.dropFloor(floor.id), remoteOffice.syncWatches(), floor.shutdown(), floorsChanged(), missionChanged());
@@ -1063,20 +1051,12 @@ export async function startServer(cfg: Config) {
       ...(client.guest ? { guest: client.guest.session } : {}),
       ...(arrival.floor === OFF_FLOOR ? offFloorView() : floorView(floor)),
     });
-  const guestLanding = (grant: GuestGrant, wanted: string | null): Floor | undefined => {
-    if (grant.session.scope === 'worker') return grant.floorId ? floors.get(grant.floorId) : undefined;
-    if (grant.session.scope === 'floor') {
-      const allowed = guestFloorIds(grant);
-      return wanted && allowed.includes(wanted) && floors.has(wanted) ? floors.get(wanted) : allowed.map((id) => floors.get(id)).find(Boolean);
-    }
-    return (wanted ? floors.get(wanted) : undefined) ?? floors.values().next().value;
-  };
   const resyncGuest = (client: Client, nextGrant: GuestGrant) => {
-    const prevFloor = client.floor;
+    const update = protocol.call<{ floor: string | null; moved: boolean; notice?: string } | null>('office.resync', { ...directory(), id: client.id, grant: nextGrant });
+    if (!update) return;
+    const { moved, notice } = update;
     client.guest = nextGrant;
-    const keepFloor = prevFloor !== null && floors.has(prevFloor) && guestSeesFloor(nextGrant, prevFloor) ? floors.get(prevFloor) : undefined;
-    const targetFloor = keepFloor ?? guestLanding(nextGrant, null);
-    const moved = prevFloor !== (targetFloor?.id ?? null);
+    const targetFloor = update.floor ? floors.get(update.floor) : undefined;
     if (moved) void (leave(client), (client.floor = targetFloor?.id ?? null));
     else {
       void (targetFloor?.changes.unwatchAll(client.id), threadWatches.unwatchClient(client.id, true));
@@ -1085,11 +1065,10 @@ export async function startServer(cfg: Config) {
     void (sendWelcome(client, targetFloor, { floor: targetFloor?.id ?? null }), screensOf(client, targetFloor));
     if (targetFloor) void (whiteboard.sendBoard(client, targetFloor), joinChat(client, targetFloor));
     if (moved) {
-      if (prevFloor !== null && !keepFloor) sendTo(client, { t: 'toast', text: targetFloor ? `Access for this link was updated, so you moved to ${targetFloor.def.name}.` : 'This floor is no longer shared.', level: 'warn' });
+      if (notice) sendTo(client, { t: 'toast', text: notice, level: 'warn' });
       floorsChanged();
     }
   };
-  const protocol = new Engine('dispatch');
   const onConnection = (ws: SessionSocket, url: URL, localPage: boolean, device?: PairedDevice, guest?: GuestGrant) => {
     const wanted = url.searchParams.get('floor');
     const { id, arrival, ownPage, localOwner, surface, peer, phone, dashboard, quickCall } = protocol.call<{
@@ -1106,7 +1085,7 @@ export async function startServer(cfg: Config) {
       wanted,
       floors: [...floors.keys()],
       guest: !!guest,
-      guestFloor: guest ? (guestLanding(guest, wanted)?.id ?? null) : undefined,
+      grant: guest,
       guestName: guest && guestName(guest),
       device,
       ownPage: localPage,
@@ -1158,7 +1137,7 @@ export async function startServer(cfg: Config) {
     });
     ws.on('close', (code, reason) => {
       telemetry.session(client, 'close', code, reason.toString());
-      void (clients.delete(id), floorOf(client)?.chat.leave(client), unregisterGuest?.());
+      void (protocol.call('office.drop', id), clients.delete(id), floorOf(client)?.chat.leave(client), unregisterGuest?.());
       for (const r of client.phoneSizes?.restores((wid) => workersOf(wid)?.targetSize(wid)) ?? []) workersOf(r.workerId)?.resize(r.workerId, r.size.cols, r.size.rows);
       orchestrator.workers.detachAll(id);
       for (const f of floors.values()) void (f.workers.detachAll(id), f.cloud.detachAll(id), f.changes.unwatchAll(id));
@@ -1471,7 +1450,7 @@ export async function startServer(cfg: Config) {
         if (plan.mode === 'ssh' && msg.ssh) {
           const ssh = msg.ssh;
           if (!wanted || (wanted === AUTO_DESK && !floor.workers.pickSeat(nextFreeSeat))) return refuse('Every desk and bean bag on this floor is taken');
-          const conflict = computerId ? claimComputer(computerId) : undefined;
+          const conflict = computerId ? computerConflict(computerId, true) : undefined;
           if (conflict) return refuse(conflict);
           defer();
           void cloud
@@ -1492,7 +1471,7 @@ export async function startServer(cfg: Config) {
               void (toastFloor(floor, `${who} hired ${r.name} on ${target.computerName} over SSH`, 'info', r.id), done(undefined, r.id));
             }, refuse)
             .finally(() => {
-              if (computerId) holds.delete(computerId);
+              if (computerId) protocol.call('office.release', computerId);
             });
           break;
         }
@@ -1500,14 +1479,14 @@ export async function startServer(cfg: Config) {
           const where = msg.cloud;
           const deskId = wanted === AUTO_DESK ? floor.workers.pickSeat(nextFreeSeat)?.id : wanted;
           if (!deskId) return refuse('Every desk and bean bag on this floor is taken');
-          const conflict = computerId ? claimComputer(computerId) : undefined;
+          const conflict = computerId ? computerConflict(computerId, true) : undefined;
           if (conflict) return refuse(conflict);
           defer();
           void cloud
             .hire({ floor: floor.id, deskId, computerId: computerId || undefined, environmentId: where.environmentId, cwd: where.cwd, prompt: msg.prompt, model, effort, images }, who)
             .then((r) => (typeof r === 'string' ? refuse(r) : done(undefined, r.id)))
             .finally(() => {
-              if (computerId) holds.delete(computerId);
+              if (computerId) protocol.call('office.release', computerId);
             });
           break;
         }
@@ -1785,7 +1764,8 @@ export async function startServer(cfg: Config) {
         if (!floor) warn(c, 'No such floor');
         else {
           if (!c.guest) floorActivity.visited(floor.id);
-          void (goToFloor(c, floor), floorsChanged());
+          if (protocol.call<boolean>('office.go', { id: c.id, floor: floor.id })) enterFloor(c, floor);
+          floorsChanged();
         }
         break;
       }
