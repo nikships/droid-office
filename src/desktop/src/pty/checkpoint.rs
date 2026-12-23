@@ -1,7 +1,7 @@
 //! The detached terminal owns a complete Ghostty state, including unfinished
 //! escape sequences and the Kitty resources held outside the WASM module.
 //! Keep the checkpoint wire shape in sync with src/server/screen.ts.
-use crate::{
+use super::{
     ghostty::Ghostty,
     kitty::{Effect, Kitty},
     scanner::{Event, Scanner},
@@ -64,6 +64,73 @@ impl Screen {
             screen.write(data)?;
         }
         Ok(screen)
+    }
+
+    pub(super) fn core(&mut self) -> &mut Ghostty {
+        &mut self.display.core
+    }
+
+    pub(super) fn restore(snapshot: &Value, limit: u32) -> io::Result<Self> {
+        if snapshot["format"] != "ghostty-v1" {
+            return Err(io::Error::other("Unsupported terminal checkpoint format"));
+        }
+        let dim = |k: &str| {
+            snapshot[k]
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .filter(|n| *n != 0)
+                .ok_or_else(|| io::Error::other("Invalid checkpoint dimensions"))
+        };
+        let (cols, rows) = (dim("cols")?, dim("rows")?);
+        let data = STANDARD
+            .decode(snapshot["data"].as_str().unwrap_or_default())
+            .map_err(io::Error::other)?;
+        let mut screen = Self::new(cols, rows, None)?;
+        let d = &mut screen.display;
+        d.core.restore(&data, limit, true)?;
+        screen.scanner.restore(&snapshot["continuation"])?;
+        if let Some(raw) = snapshot["graphics"].as_str()
+            && let Ok(v) = serde_json::from_str::<Value>(raw)
+        {
+            d.kitty.restore(&v["store"]);
+            d.region = v["region"] == true;
+            d.horizontal_margins = v["horizontalMargins"] == true;
+            let alt = d.core.alt()?;
+            if alt {
+                d.saved_history = v["normalHistory"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok());
+            }
+            if let Some(placements) = v["placements"].as_array() {
+                for p in placements.iter().take(MAX_ANCHORS) {
+                    let Some(row) = p["row"].as_u64().and_then(|n| u32::try_from(n).ok()) else {
+                        continue;
+                    };
+                    if !p["imageId"].as_i64().is_some_and(|i| d.kitty.contains(i)) {
+                        continue;
+                    }
+                    let anchor = if alt {
+                        if d.saved_history.is_none() {
+                            continue;
+                        }
+                        Anchor::Saved(row)
+                    } else if let Some(handle) = d.core.track(row)? {
+                        Anchor::Live(handle)
+                    } else {
+                        continue;
+                    };
+                    d.placements.push(Placement {
+                        anchor,
+                        fields: p.clone(),
+                    });
+                }
+            }
+        }
+        Ok(screen)
+    }
+    pub(super) fn graphics(&mut self) -> io::Result<Option<String>> {
+        self.display.prune()?;
+        self.display.graphics()
     }
 
     pub fn write(&mut self, input: &str) -> io::Result<String> {

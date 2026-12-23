@@ -1,3 +1,4 @@
+import type { FactoryCatalogue } from './factory/sdk/catalogue.js';
 import { Engine } from './rust-engine.js';
 import { homedir } from 'node:os';
 import type { DroidSlashCommand } from '../shared/slash-commands.js';
@@ -13,10 +14,10 @@ export const listDroidCommands: DroidCommandLister = async (command, cwd) => {
   if (commands === undefined && skills === undefined) throw new Error('droid refused to list its commands');
   return parseDroidCommands(commands, skills);
 };
-export type DroidCommandCatalogueOptions = { command?: string | (() => string); lister?: DroidCommandLister; now?: () => number };
+export type DroidCommandCatalogueOptions = { bridge?: FactoryCatalogue; command?: string | (() => string); lister?: DroidCommandLister; now?: () => number };
 export type DroidCommandCatalogue = { get(cwd?: string): Promise<DroidSlashCommand[]>; forget(): void };
 export function createDroidCommandCatalogue(options: DroidCommandCatalogueOptions = {}): DroidCommandCatalogue {
-  const { command = 'droid', lister = listDroidCommands, now = Date.now } = options;
+  const { command = 'droid', lister = options.bridge?.commands.bind(options.bridge) ?? listDroidCommands, now = Date.now } = options;
   const cached = new Map<string, { commands: DroidSlashCommand[]; expiresAt: number }>();
   const pending = new Map<string, Promise<DroidSlashCommand[]>>();
   let generation = 0;

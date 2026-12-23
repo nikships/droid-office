@@ -2,7 +2,7 @@ import { writeFakeNode } from './helpers/fake-node.js';
 import './helpers/neutral-shell.js';
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
@@ -687,11 +687,26 @@ test('hidden models sync to every device and new connections, with invalid chang
   assert.equal((await desktop.wait('action.result', (m) => m.requestId === 'invalid-native')).ok, false);
   void (desktop.ws.send(JSON.stringify({ t: 'models.hide', id: 'two words', hidden: true, requestId: 'invalid-model' })), await desktop.wait('toast', (m) => m.text.includes('valid model')));
   assert.equal((await desktop.wait('action.result', (m) => m.requestId === 'invalid-model')).ok, false);
-  const temporary = path.join(dir, '.droid-office/hidden-models.json.tmp');
-  void (mkdirSync(temporary), desktop.send({ t: 'models.hide', id: null, hidden: false, requestId: 'failed-save' }));
-  const failed = await desktop.wait('action.result', (m) => m.requestId === 'failed-save');
-  void (assert.equal(failed.ok, false), assert.match(failed.error ?? '', /Could not save/), rmSync(temporary, { recursive: true }));
-  void (assert.deepEqual(JSON.parse(readFileSync(path.join(dir, '.droid-office/hidden-models.json'), 'utf8')), { hideNative: true, ids: ['gpt-6.1-sol'] }), desktop.send({ t: 'models.hide', id: null, hidden: false }));
+  // Block the destination itself. The native atomic writer chooses a
+  // private random staging name, so a fixed .tmp sibling cannot fail it.
+  const destination = path.join(dir, '.droid-office/hidden-models.json');
+  const saved = `${destination}.saved`;
+  renameSync(destination, saved);
+  mkdirSync(destination);
+  try {
+    desktop.send({ t: 'models.hide', id: null, hidden: false, requestId: 'failed-save' });
+    const failed = await desktop.wait('action.result', (m) => m.requestId === 'failed-save');
+    assert.equal(failed.ok, false);
+    assert.match(failed.error ?? '', /Could not save/);
+    const afterFailure = await socket(t, base, '').wait('welcome');
+    assert.deepEqual(afterFailure.hiddenModels, ['gpt-6.1-sol']);
+    assert.equal(afterFailure.hideNativeModels, true);
+  } finally {
+    rmdirSync(destination);
+    renameSync(saved, destination);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(destination, 'utf8')), { hideNative: true, ids: ['gpt-6.1-sol'] });
+  desktop.send({ t: 'models.hide', id: null, hidden: false });
   for (const client of [desktop, web, phone]) await client.wait('models.hidden', (m) => m.ids.length === 0 && m.hideNative === false);
 });
 test('host update routes require office access and same-origin writes, with clear source-host fallback', async (t) => {

@@ -1,15 +1,8 @@
 //! Detached, single-owner PTY supervisor. The office may go away and return
 //! while the children, their terminals and exact screen checkpoints stay live.
-#[path = "../pty/checkpoint.rs"]
-mod checkpoint;
+use office_engine::screen::checkpoint;
 #[path = "../pty/connection.rs"]
 mod connection;
-#[path = "../pty/ghostty.rs"]
-mod ghostty;
-#[path = "../pty/kitty.rs"]
-mod kitty;
-#[path = "../pty/scanner.rs"]
-mod scanner;
 #[path = "../pty/terminal.rs"]
 mod terminal;
 

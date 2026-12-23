@@ -648,3 +648,85 @@ test('profile creation, absent config and malformed or foreign entries do not cl
   const blocked = path.join(dir, 'file');
   void (writeFileSync(blocked, 'not a folder'), assert.match((await syncOfficeMcpConnection(path.join(blocked, 'mcp.json'), 'http://127.0.0.1:1234', true)) ?? '', /could not/));
 });
+
+test('MCP progress streams before completion and cancellation stays with the authenticated caller', { timeout: 10000 }, async (t) => {
+  const r = await rig(t, false);
+  const aborted: string[] = [];
+  r.office.tool({ name: 'watch_test', description: 'Wait until cancelled', inputSchema: z.object({}) }, officeAccess.worker, async (_, caller, signal, progress) => {
+    progress(7, 'Watching');
+    await once(signal, 'abort');
+    aborted.push(caller.worker.id);
+    return officeResult('Done');
+  });
+  const send = (id: string, body: object) =>
+    fetch(r.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', [OFFICE_MCP_WORKER_HEADER]: id, Authorization: `Bearer ${r.tokens.get(id)}` },
+      body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+    });
+  const request = { id: 'same-id', method: 'tools/call', params: { name: 'watch_test', _meta: { progressToken: 'live' } } };
+  const response = await send('lead', request);
+  const reader = response.body!.getReader();
+  const first = new TextDecoder().decode((await reader.read()).value);
+  assert.match(first, /notifications\/progress/);
+  assert.match(first, /"progressToken":"live"/);
+  const cancel = { method: 'notifications/cancelled', params: { requestId: request.id } };
+  assert.equal((await send('sub', cancel)).status, 202);
+  assert.deepEqual(aborted, []);
+  assert.equal((await send('lead', cancel)).status, 202);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /"id":"same-id"/);
+  assert.equal((await reader.read()).done, true);
+  assert.deepEqual(aborted, ['lead']);
+});
+test('MCP discovery and calls use the modern envelope and reject mismatched names before executing', async (t) => {
+  const r = await rig(t, false);
+  const version = '2026-07-28';
+  let invoked = 0;
+  r.office.tool({ name: 'hello_test', description: 'Say hello', inputSchema: z.object({}) }, officeAccess.worker, () => {
+    invoked += 1;
+    return officeResult('Hello');
+  });
+  const send = (method: string, name?: string) =>
+    fetch(r.url, {
+      method: 'POST',
+      headers: {
+        [OFFICE_MCP_WORKER_HEADER]: 'lead',
+        Authorization: `Bearer ${r.tokens.get('lead')}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Mcp-Protocol-Version': version,
+        'Mcp-Method': method,
+        ...(name ? { 'Mcp-Name': name } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method,
+        params: {
+          ...(name ? { name: 'hello_test' } : {}),
+          _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1.0' }, 'io.modelcontextprotocol/clientCapabilities': {} },
+        },
+      }),
+    });
+  const discovery = await (await send('server/discover')).json();
+  assert.deepEqual(discovery.result.supportedVersions, [version]);
+  assert.equal(discovery.result._meta['io.modelcontextprotocol/serverInfo'].name, 'droid-office');
+  assert.equal((await send('tools/call', 'wrong')).status, 400);
+  assert.equal(invoked, 0);
+  const call = await (await send('tools/call', 'hello_test')).json();
+  assert.equal(call.result.resultType, 'complete');
+  assert.equal(call.result.content[0].text, 'Hello');
+  assert.equal(invoked, 1);
+});
+
+test('the official MCP client can pin discovery without a legacy fallback', async (t) => {
+  const r = await rig(t, false);
+  const client = new Client({ name: 'native-test', version: '1.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  t.after(() => client.close());
+  const headers = { [OFFICE_MCP_WORKER_HEADER]: 'lead', Authorization: `Bearer ${r.tokens.get('lead')}` };
+  await client.connect(new StreamableHTTPClientTransport(r.url, { requestInit: { headers } }));
+  assert.equal(client.getProtocolEra(), 'modern');
+  assert.ok((await client.listTools()).tools.some((tool) => tool.name === 'office_whoami'));
+  const response = await client.callTool({ name: 'office_whoami', arguments: {} });
+  assert.equal(response.structuredContent?.cwd, r.dir);
+});

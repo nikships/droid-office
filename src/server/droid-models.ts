@@ -1,3 +1,4 @@
+import type { FactoryCatalogue } from './factory/sdk/catalogue.js';
 import { Engine } from './rust-engine.js';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,7 @@ export const listDroidModels: DroidModelLister = async (command, cwd) => {
   if (!Array.isArray(models)) throw new Error('droid refused to list its models');
   return models;
 };
-export type DroidCatalogueOptions = { command?: string | (() => string); cwd?: string; settingsPath?: string; lister?: DroidModelLister; now?: () => number };
+export type DroidCatalogueOptions = { bridge?: FactoryCatalogue; command?: string | (() => string); cwd?: string; settingsPath?: string; lister?: DroidModelLister; now?: () => number };
 export type DroidCatalogue = { get(): Promise<DroidModelCatalogue>; peek(): DroidModelCatalogue | undefined; forget(): void };
 export function createDroidModelCatalogue(options: DroidCatalogueOptions = {}): DroidCatalogue {
   const { command = 'droid', cwd = homedir(), settingsPath = DROID_SETTINGS_PATH, lister = listDroidModels, now = Date.now } = options;
@@ -52,7 +53,9 @@ export function createDroidModelCatalogue(options: DroidCatalogueOptions = {}): 
     const settings = catalog.call<DroidModelCatalogue>('settings', { path: settingsPath, refresh: true });
     let list: unknown[];
     try {
-      list = await lister(typeof command === 'function' ? command() : command, cwd);
+      const droid = typeof command === 'function' ? command() : command;
+      if (options.bridge) return await options.bridge.models(droid, cwd, settings);
+      list = await lister(droid, cwd);
     } catch {
       return settings;
     }

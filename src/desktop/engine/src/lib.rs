@@ -3,13 +3,17 @@
 use serde_json::Value;
 
 pub mod access;
+pub mod board;
 pub mod building;
 pub mod catalog;
 pub mod dispatch;
 pub mod factory_sdk;
 pub mod floor;
+pub mod images;
 pub mod labels;
+pub mod mcp;
 pub mod mission;
+pub mod screen;
 pub mod telemetry;
 pub mod thread;
 pub mod voice;
@@ -27,6 +31,10 @@ pub enum Engine {
     Floor(Box<floor::Floor>),
     Telemetry(Box<telemetry::Telemetry>),
     Mission(Box<mission::Mission>),
+    Images(Box<images::Images>),
+    Screen(Option<Box<screen::Screen>>),
+    Board(Box<board::Board>),
+    Mcp(Box<mcp::Mcp>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -50,6 +58,13 @@ impl Engine {
                 .map(Box::new)
                 .map(Self::Telemetry),
             "mission" => mission::Mission::new(init).map(Box::new).map(Self::Mission),
+            "images" => images::Images::new(init).map(Box::new).map(Self::Images),
+            "screen" => screen::Screen::new(init)
+                .map(Box::new)
+                .map(Some)
+                .map(Self::Screen),
+            "board" => board::Board::new(init).map(Box::new).map(Self::Board),
+            "mcp" => mcp::Mcp::new(init).map(Box::new).map(Self::Mcp),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -69,7 +84,32 @@ impl Engine {
             Self::Floor(service) => service.call(action, payload),
             Self::Telemetry(service) => service.call(action, payload),
             Self::Mission(service) => service.call(action, payload),
+            Self::Images(service) => service.call(action, payload),
+            Self::Screen(service) if action == "dispose" => {
+                *service = None;
+                Ok(Value::Null)
+            }
+            Self::Screen(service) => service
+                .as_mut()
+                .ok_or("Disposed screen")?
+                .call(action, payload),
+            Self::Board(service) => service.call(action, payload),
+            Self::Mcp(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
+        }
+    }
+}
+
+impl Engine {
+    pub fn call_bytes(
+        &mut self,
+        action: &str,
+        payload: Value,
+        data: &[u8],
+    ) -> Result<(Value, Vec<u8>), String> {
+        match self {
+            Self::Images(service) => service.call_bytes(action, payload, data),
+            _ => Err(format!("Unsupported binary operation {action}")),
         }
     }
 }

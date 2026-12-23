@@ -77,6 +77,36 @@ impl Scanner {
         }))
     }
 
+    pub(super) fn restore(&mut self, v: &Value) -> io::Result<()> {
+        let Some(seq) = v["sequence"].as_str() else {
+            return Ok(());
+        };
+        if v["oversized"] != true {
+            // Reconstruct only unfinished control sequences. Never replay
+            // completed commands or text from an untrusted continuation.
+            let mut next = Self::default();
+            next.write(seq, |_| Ok(()))?;
+            if next.sequence == seq {
+                *self = next;
+            }
+            return Ok(());
+        }
+        self.state = match v["state"].as_str() {
+            Some("esc") => State::Esc,
+            Some("csi") => State::Csi,
+            Some("dcs") => State::Dcs,
+            Some("osc") => State::Osc,
+            Some("apc") => State::Apc,
+            Some("opaque") => State::Opaque,
+            _ => return Ok(()),
+        };
+        self.oversized = true;
+        self.st_pending = v["stPending"] == true;
+        self.kitty_limit =
+            (v["kittyLimit"].as_u64().unwrap_or_default() as usize).min(MAX_KITTY_APC_BODY + 4);
+        Ok(())
+    }
+
     fn reset(&mut self) {
         // Reuse the buffer for frequent short CSI sequences, release large images.
         let mut sequence = std::mem::take(&mut self.sequence);

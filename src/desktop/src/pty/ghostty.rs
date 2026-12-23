@@ -1,6 +1,8 @@
 //! Headless subset of shared/office-ghostty/{abi,core}.ts. The compiled
 //! module is shared, but each PTY owns its own memory, callbacks and handles.
 use std::{io, sync::OnceLock};
+#[path = "../../engine/src/screen/grid.rs"]
+pub(super) mod grid;
 use wasmi::{Caller, Engine, Func, Instance, Memory, Module, Ref, Store, WasmParams, WasmResults};
 
 const VT: &[u8] = include_bytes!("../../../client/public/terminal/ghostty-vt.wasm");
@@ -133,6 +135,7 @@ pub struct Ghostty {
     instance: Instance,
     memory: Memory,
     term: u32,
+    limit: u32,
     render: u32,
     scratch: u32,
     title: String,
@@ -164,6 +167,7 @@ impl Ghostty {
             instance,
             memory,
             term: 0,
+            limit: HISTORY,
             render: 0,
             scratch: 0,
             title: String::new(),
@@ -180,6 +184,11 @@ impl Ghostty {
             (0, vt.scratch, u32::from(cols), u32::from(rows)),
         )?;
         vt.term = vt.word(0)?;
+        vt.configure()?;
+        Ok(vt)
+    }
+    fn configure(&mut self) -> io::Result<()> {
+        let vt = self;
         vt.option(Opt::ContinuationBytes, 1024 * 1024)?;
         vt.scrollback()?;
         vt.callbacks()?;
@@ -195,8 +204,7 @@ impl Ghostty {
         for (index, color) in PALETTE.iter().enumerate() {
             vt.put(index * 3, &color.to_be_bytes()[1..])?;
         }
-        vt.set(Opt::Palette, vt.scratch)?;
-        Ok(vt)
+        vt.set(Opt::Palette, vt.scratch)
     }
 
     fn callbacks(&mut self) -> io::Result<()> {
@@ -286,7 +294,10 @@ impl Ghostty {
     }
     fn scrollback(&mut self) -> io::Result<()> {
         self.option(Opt::ScrollbackBytes, u32::MAX)?;
-        self.option(Opt::ScrollbackLines, HISTORY + self.headroom())
+        self.option(
+            Opt::ScrollbackLines,
+            self.limit.saturating_add(self.headroom()),
+        )
     }
     fn sync_mode(&mut self) -> io::Result<bool> {
         self.put(0, &SYNC.to_le_bytes())?;
@@ -384,7 +395,7 @@ impl Ghostty {
         self.word(0)
     }
     pub fn history(&mut self) -> io::Result<u32> {
-        Ok(self.physical()?.min(HISTORY))
+        Ok(self.physical()?.min(self.limit))
     }
     pub fn cursor(&mut self) -> io::Result<(u32, u32)> {
         self.ok("ghostty_render_state_update", (self.render, self.term))?;
@@ -401,14 +412,15 @@ impl Ghostty {
     }
     pub fn track(&mut self, row: u32) -> io::Result<Option<u32>> {
         let phys = self.physical()?;
-        if self.tracked.len() >= 64 || row >= phys.min(HISTORY) + u32::from(self.store.data().rows)
+        if self.tracked.len() >= 64
+            || row >= phys.min(self.limit) + u32::from(self.store.data().rows)
         {
             return Ok(None);
         }
         self.tracked_alt = self.alt()?;
         self.put(0, &[0; 24])?;
         self.put(0, &SCREEN.to_le_bytes())?;
-        self.put(12, &(row + phys.saturating_sub(HISTORY)).to_le_bytes())?;
+        self.put(12, &(row + phys.saturating_sub(self.limit)).to_le_bytes())?;
         let rc: i32 = self.call(
             "ghostty_terminal_grid_ref_track",
             (self.term, self.scratch, self.scratch + 32),
@@ -438,7 +450,7 @@ impl Ghostty {
             return Ok(());
         }
         let clear = reset || self.tracked_alt != self.alt()?;
-        let hidden = self.physical()?.saturating_sub(HISTORY);
+        let hidden = self.physical()?.saturating_sub(self.limit);
         for index in (0..self.tracked.len()).rev() {
             let ptr = self.tracked[index].1;
             if clear || self.line(ptr, hidden)?.is_none() {
@@ -452,7 +464,7 @@ impl Ghostty {
         let Some(&(_, ptr)) = self.tracked.iter().find(|(id, _)| *id == handle) else {
             return Ok(None);
         };
-        let hidden = self.physical()?.saturating_sub(HISTORY);
+        let hidden = self.physical()?.saturating_sub(self.limit);
         self.line(ptr, hidden)
     }
     pub fn release(&mut self, handle: u32) -> io::Result<()> {

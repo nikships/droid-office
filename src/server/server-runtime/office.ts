@@ -1,3 +1,4 @@
+import { FactoryCatalogue } from '../factory/sdk/catalogue.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Engine } from '../rust-engine.js';
 import { createReadStream, existsSync, readFileSync, statSync, type Stats } from 'node:fs';
@@ -247,8 +248,9 @@ export async function startServer(cfg: Config) {
   const workerThreads = new WorkerThreadReader();
   const threadLive = new ThreadLiveTracker();
   let agentPath = resolveAgent(cfg.agentCmd);
-  const droidModels = createDroidModelCatalogue({ command: () => agentPath ?? cfg.agentCmd, cwd: cfg.dir });
-  const droidCommands = createDroidCommandCatalogue({ command: () => agentPath ?? cfg.agentCmd });
+  const bridge = cfg.hostSocket ? new FactoryCatalogue(cfg.dataDir) : undefined;
+  const droidModels = createDroidModelCatalogue({ bridge, command: () => agentPath ?? cfg.agentCmd, cwd: cfg.dir });
+  const droidCommands = createDroidCommandCatalogue({ bridge, command: () => agentPath ?? cfg.agentCmd });
   const hiddenModels = new HiddenModels(cfg.dataDir);
   const acting = new AsyncLocalStorage<(text: string) => void>();
   const toastAll = (text: string, level: ToastLevel = 'info') => void (acting.getStore()?.(text), broadcast({ t: 'toast', text, level }));

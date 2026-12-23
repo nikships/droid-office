@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type Service = { call(action: string, payload: string): string };
+type Service = { call(action: string, payload: string): string; callBytes(action: string, payload: string, bytes?: Buffer): { meta: string; bytes: Buffer } };
 type Bindings = {
+  SessionIndex: new (init: string) => { query(action: string, payload: string): Promise<string> };
   Service: new (name: string, init: string) => Service;
   execute(name: string, init: string, action: string, payload: string): Promise<string>;
 };
@@ -21,6 +22,10 @@ export class Engine {
   constructor(name: string, init?: unknown) {
     this.service = new bindings.Service(name, encode(init));
   }
+  callBytes<T>(action: string, payload: unknown, bytes?: Buffer): { meta: T; bytes: Buffer } {
+    const result = this.service.callBytes(action, encode(payload), bytes);
+    return { meta: JSON.parse(result.meta) as T, bytes: result.bytes };
+  }
   call<T>(action: string, payload?: unknown): T {
     return JSON.parse(this.service.call(action, encode(payload))) as T;
   }
@@ -28,4 +33,14 @@ export class Engine {
 
 export async function execute<T>(name: string, init: unknown, action: string, payload?: unknown): Promise<T> {
   return JSON.parse(await bindings.execute(name, encode(init), action, encode(payload))) as T;
+}
+
+export class SessionIndex {
+  private readonly index: InstanceType<Bindings['SessionIndex']>;
+  constructor(init: unknown) {
+    this.index = new bindings.SessionIndex(encode(init));
+  }
+  async query<T>(action: string, payload: unknown): Promise<T> {
+    return JSON.parse(await this.index.query(action, encode(payload))) as T;
+  }
 }

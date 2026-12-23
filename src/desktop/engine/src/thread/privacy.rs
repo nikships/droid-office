@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 pub(super) const FIELD: usize = 12000;
 pub(super) const IMAGE: &str = "[Image attachment]";
 
-fn reminders(raw: &str, owner: bool) -> String {
+pub(super) fn reminders(raw: &str, owner: bool) -> String {
     static OPEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)<system-(reminder|notification)\b[^>]*>").unwrap());
     static ESC: LazyLock<Regex> = LazyLock::new(|| {

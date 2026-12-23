@@ -1,5 +1,6 @@
+import { Engine } from './rust-engine.js';
 import { execFile } from 'node:child_process';
-import type { GhCheck, GhCloseReason, GhComment, GhIssue, GhIssueDetail, GhLabel, GhMergeMethod, GhPull, GhPullDetail, GhRepoInfo, GhReviewComment, GhState } from '../shared/protocol.js';
+import type { GhCloseReason, GhComment, GhIssue, GhIssueDetail, GhLabel, GhMergeMethod, GhPull, GhPullDetail, GhRepoInfo, GhState } from '../shared/protocol.js';
 import { BoardList } from './board-list.js';
 import type { Board, PullHost, PullRef } from './forge.js';
 function friendly(raw: string): string {
@@ -17,50 +18,16 @@ export const gh = (args: string[], cwd: string, timeout = 30_000): Promise<strin
       } else resolve(stdout);
     });
   });
-const labels = (raw: any[]): GhLabel[] => (raw ?? []).map((l) => ({ name: String(l.name), color: `#${l.color ?? '888888'}` }));
-function checksOf(rollup: any[]): GhPull['checks'] {
-  if (!rollup?.length) return 'none';
-  let pending = false;
-  for (const c of rollup) {
-    const concl = String(c.conclusion ?? c.state ?? '').toUpperCase();
-    const status = String(c.status ?? '').toUpperCase();
-    if (['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(concl)) return 'fail';
-    if (status && status !== 'COMPLETED') pending = true;
-    if (concl === 'PENDING' || concl === 'EXPECTED') pending = true;
-  }
-  return pending ? 'pending' : 'pass';
-}
-const FAILED = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'];
-function checkOf(c: any): GhCheck {
-  const concl = String(c.conclusion ?? c.state ?? '').toUpperCase();
-  const status = String(c.status ?? '').toUpperCase();
-  let state: GhCheck['state'] = 'pass';
-  if (FAILED.includes(concl)) state = 'fail';
-  else if ((status && status !== 'COMPLETED') || !concl || concl === 'PENDING' || concl === 'EXPECTED') state = 'pending';
-  else if (['SKIPPED', 'NEUTRAL', 'STALE'].includes(concl)) state = 'skip';
-  const name = String(c.name ?? c.context ?? 'check');
-  const duration = Date.parse(c.completedAt) - Date.parse(c.startedAt);
-  return {
-    name,
-    workflow: c.workflowName || undefined,
-    state,
-    result: concl || status,
-    durationMs: state !== 'skip' && status === 'COMPLETED' && duration >= 0 ? duration : undefined,
-    url: c.detailsUrl || c.targetUrl || undefined,
-  };
-}
-const commentsOf = (raw: any[]): GhComment[] => (raw ?? []).map((c: any) => ({ id: String(c.id), author: c.author?.login ?? 'ghost', body: String(c.body ?? ''), createdAt: c.createdAt ?? c.submittedAt ?? '', url: c.url, state: c.state }));
+const provider = new Engine('board');
+const labels = (rows: unknown[]): GhLabel[] => provider.call('provider.labels', { rows });
+const commentsOf = (raw: unknown[]): GhComment[] => provider.call('provider.comments', raw);
 export class MergeWatch {
-  private open?: Set<number>;
-  private told = new Set<number>();
+  private readonly state = new Engine('board');
   announced(n: number) {
-    this.told.add(n);
+    this.state.call('announced', n);
   }
   look(pulls: GhPull[]): GhPull[] {
-    const open = this.open;
-    const merged = open ? pulls.filter((p) => p.state === 'MERGED' && open.has(p.number) && !this.told.has(p.number)) : [];
-    for (const p of pulls) if (p.state === 'MERGED') this.told.delete(p.number);
-    return (this.open = new Set(pulls.filter((p) => p.state === 'OPEN').map((p) => p.number))), merged;
+    return this.state.call('merged', pulls);
   }
 }
 export const githubPulls: PullHost = {
@@ -120,9 +87,7 @@ export class GitHub implements Board {
   }
   repoInfo(): Promise<GhRepoInfo> {
     this.repo ??= gh(['repo', 'view', '--json', 'nameWithOwner,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed'], this.dir).then((out) => {
-      const r = JSON.parse(out);
-      const methods = (['squash', 'merge', 'rebase'] as const).filter((m) => r[{ squash: 'squashMergeAllowed', merge: 'mergeCommitAllowed', rebase: 'rebaseMergeAllowed' }[m]]);
-      return { nameWithOwner: String(r.nameWithOwner), methods: methods.length ? methods : ['squash', 'merge', 'rebase'] };
+      return provider.call<GhRepoInfo>('provider.repo', { row: JSON.parse(out) });
     });
     return this.repo.catch(() => (this.repo = undefined)), this.repo;
   }
@@ -138,48 +103,22 @@ export class GitHub implements Board {
       this.repoInfo(),
       this.viewer(),
     ]);
-    const p = JSON.parse(view);
-    const reviewComments: GhReviewComment[] = lines
-      .split('\n')
-      .filter((l) => l.trim())
-      .map((l) => JSON.parse(l))
-      .map((c: any) => ({
-        id: c.id,
-        replyTo: c.in_reply_to_id ?? undefined,
-        author: c.user ?? 'ghost',
-        body: String(c.body ?? ''),
-        createdAt: c.created_at,
-        url: c.html_url,
-        path: c.path,
-        line: c.line ?? null,
-        side: c.side === 'LEFT' ? 'LEFT' : 'RIGHT',
-      }));
-    return {
-      number: p.number,
-      body: String(p.body ?? ''),
-      state: p.state,
-      isDraft: !!p.isDraft,
-      reviewDecision: p.reviewDecision ?? '',
-      headRefName: p.headRefName,
-      baseRefName: p.baseRefName,
-      mergeable: p.mergeable ?? 'UNKNOWN',
-      mergeStateStatus: p.mergeStateStatus ?? 'UNKNOWN',
-      commits: (p.commits ?? []).length,
-      comments: commentsOf(p.comments),
-      reviews: commentsOf(p.reviews).filter((r) => r.body.trim() || r.state !== 'COMMENTED'),
-      reviewComments,
-      checks: (p.statusCheckRollup ?? []).map(checkOf),
+    return provider.call('provider.pullDetail', {
+      row: JSON.parse(view),
+      lines: lines
+        .split('\n')
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l)),
       repo,
       viewer,
-    };
+    });
   }
   pullDiff(n: number): Promise<string> {
     return gh(['pr', 'diff', String(n), '--color', 'never'], this.dir, 60_000);
   }
   async issueDetail(n: number): Promise<GhIssueDetail> {
     const [view, viewer] = await Promise.all([gh(['issue', 'view', String(n), '--json', 'number,state,body,comments'], this.dir), this.viewer()]);
-    const i = JSON.parse(view);
-    return { number: i.number, state: i.state, body: String(i.body ?? ''), comments: commentsOf(i.comments), viewer };
+    return provider.call('provider.issueDetail', { row: JSON.parse(view), viewer });
   }
   async comment(kind: 'issue' | 'pull', n: number, body: string): Promise<{ comment?: GhComment; error?: string }> {
     let comment: GhComment;
@@ -234,19 +173,7 @@ export class GitHub implements Board {
   private async fetchIssues(): Promise<GhIssue[]> {
     const fields = 'number,title,state,url,author,labels,assignees,createdAt,updatedAt,body,comments';
     const [open, closed] = await Promise.all([gh(['issue', 'list', '--state', 'open', '--limit', '300', '--json', fields], this.dir), gh(['issue', 'list', '--state', 'closed', '--limit', '40', '--json', fields], this.dir)]);
-    return [...JSON.parse(open), ...JSON.parse(closed)].map((i: any) => ({
-      number: i.number,
-      title: i.title,
-      state: i.state,
-      url: i.url,
-      author: i.author?.login ?? '',
-      labels: labels(i.labels),
-      assignees: (i.assignees ?? []).map((a: any) => a.login),
-      createdAt: i.createdAt,
-      updatedAt: i.updatedAt,
-      body: String(i.body ?? '').slice(0, 4000),
-      comments: Array.isArray(i.comments) ? i.comments.length : Number(i.comments ?? 0),
-    }));
+    return provider.call('provider.issues', { rows: [...JSON.parse(open), ...JSON.parse(closed)] });
   }
   private async fetchPulls(): Promise<GhPull[]> {
     const fields = 'number,title,state,isDraft,url,author,labels,reviewDecision,headRefName,headRefOid,baseRefName,createdAt,updatedAt,additions,deletions,statusCheckRollup,body,closingIssuesReferences';
@@ -255,36 +182,17 @@ export class GitHub implements Board {
       gh(['pr', 'list', '--state', 'merged', '--limit', '30', '--json', fields], this.dir),
       gh(['pr', 'list', '--state', 'closed', '--limit', '40', '--json', fields], this.dir),
     ]);
-    const seen = new Set<number>();
-    const all = [...JSON.parse(open), ...JSON.parse(merged), ...JSON.parse(closed)].filter((p: any) => !seen.has(p.number) && seen.add(p.number));
-    return all.map((p: any) => ({
-      number: p.number,
-      title: p.title,
-      state: p.state,
-      isDraft: !!p.isDraft,
-      url: p.url,
-      author: p.author?.login ?? '',
-      labels: labels(p.labels),
-      reviewDecision: p.reviewDecision ?? '',
-      headRefName: p.headRefName,
-      headRefOid: typeof p.headRefOid === 'string' ? p.headRefOid : undefined,
-      baseRefName: p.baseRefName,
-      createdAt: p.createdAt,
-      updatedAt: p.updatedAt,
-      additions: p.additions ?? 0,
-      deletions: p.deletions ?? 0,
-      checks: checksOf(p.statusCheckRollup),
-      body: String(p.body ?? '').slice(0, 4000),
-      closes: (p.closingIssuesReferences ?? []).map((r: any) => Number(r.number)).filter((n: number) => Number.isInteger(n) && n > 0),
-    }));
+    return provider.call('provider.pulls', { rows: [...JSON.parse(open), ...JSON.parse(merged), ...JSON.parse(closed)] });
   }
   private fetchLabels(): Promise<GhLabel[]> {
     return gh(['api', 'repos/{owner}/{repo}/labels?per_page=100', '--paginate', '--jq', '.[] | {name, color, description}'], this.dir).then((out) =>
-      out
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => JSON.parse(l))
-        .map((l: any) => ({ name: String(l.name), color: `#${l.color ?? '888888'}`, description: l.description || undefined })),
+      provider.call<GhLabel[]>('provider.labels', {
+        rows: out
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((l) => JSON.parse(l)),
+        description: true,
+      }),
     );
   }
   private async changeLabels(_kind: 'issue' | 'pull', n: number, add: string[], remove: string[]): Promise<GhLabel[]> {

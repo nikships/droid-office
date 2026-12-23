@@ -70,3 +70,83 @@ pub fn execute(
         payload,
     })
 }
+
+// Keep large binary bodies out of the JSON bridge. The input is borrowed only
+// during this synchronous call. Node takes ownership of the returned vector.
+use napi::bindgen_prelude::{Buffer, BufferSlice};
+#[napi(object)]
+pub struct ByteReply {
+    pub meta: String,
+    pub bytes: Buffer,
+}
+
+#[napi]
+impl Service {
+    #[napi]
+    pub fn call_bytes(
+        &mut self,
+        action: String,
+        payload: String,
+        bytes: Option<BufferSlice<'_>>,
+    ) -> Result<ByteReply> {
+        let (meta, body) = self
+            .0
+            .call_bytes(
+                &action,
+                decode(&payload)?,
+                bytes.as_deref().unwrap_or_default(),
+            )
+            .map_err(Error::from_reason)?;
+        Ok(ByteReply {
+            meta: meta.to_string(),
+            bytes: body.into(),
+        })
+    }
+}
+
+// Per-office history can be large. Retain the projection cache between
+// queries, but never hold a borrow of the JS object across a worker callback.
+use office_engine::thread::history::History;
+use std::sync::{Arc, Mutex};
+#[napi]
+pub struct SessionIndex(Arc<Mutex<History>>);
+pub struct Search {
+    index: Arc<Mutex<History>>,
+    action: String,
+    payload: String,
+}
+#[napi]
+impl SessionIndex {
+    #[napi(constructor)]
+    pub fn new(init: String) -> Result<Self> {
+        Ok(Self(Arc::new(Mutex::new(
+            History::new(decode(&init)?).map_err(Error::from_reason)?,
+        ))))
+    }
+    #[napi]
+    pub fn query(&self, action: String, payload: String) -> AsyncTask<Search> {
+        AsyncTask::new(Search {
+            index: self.0.clone(),
+            action,
+            payload,
+        })
+    }
+}
+impl Task for Search {
+    type Output = String;
+    type JsValue = String;
+    fn compute(&mut self) -> Result<String> {
+        let payload = decode(&self.payload)?;
+        let mut history = self
+            .index
+            .lock()
+            .map_err(|_| Error::from_reason("Session index unavailable"))?;
+        history
+            .call(&self.action, payload)
+            .map(|v| v.to_string())
+            .map_err(Error::from_reason)
+    }
+    fn resolve(&mut self, _: Env, result: String) -> Result<String> {
+        Ok(result)
+    }
+}

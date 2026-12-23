@@ -1,6 +1,6 @@
 //! Kitty graphics APCs, matching src/shared/kitty/{graphics-wire,graphics-store}.ts.
 //! Payloads stay encoded. Only the client decodes images, including animations.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -27,19 +27,19 @@ pub enum Effect {
     },
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Frame {
     format: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    compression: Option<&'static str>,
+    compression: Option<String>,
     width: i64,
     height: i64,
     delay_ms: i64,
     data: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Image {
     id: i64,
@@ -47,7 +47,7 @@ struct Image {
     number: Option<i64>,
     format: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    compression: Option<&'static str>,
+    compression: Option<String>,
     width: i64,
     height: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,7 +107,7 @@ impl Image {
 // Only m and q on continuation chunks override the original parameters.
 // Keep the first chunk's keys (including unknown controls) in wire order so
 // a browser can resume the same pending transmission from the checkpoint.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Pending {
     params: Value,
     keys: Vec<String>,
@@ -215,6 +215,29 @@ impl Kitty {
         self.pending = None;
     }
 
+    pub(super) fn restore(&mut self, v: &Value) {
+        *self = Self::default();
+        if let Some(n) = v["nextAutoId"].as_i64() {
+            self.next_auto_id = n;
+        }
+        if let Some(images) = v["images"].as_array() {
+            for item in images.iter().rev().take(MAX_IMAGES).rev() {
+                if let Ok(image) = serde_json::from_value::<Image>(item.clone())
+                    && image.frames.len() <= MAX_FRAMES
+                    && image.bytes() <= MAX_STORE
+                {
+                    self.images.push(image);
+                }
+            }
+            if let Some(last) = self.images.last() {
+                self.evict(last.id);
+            }
+        }
+        self.pending = serde_json::from_value::<Pending>(v["pending"].clone())
+            .ok()
+            .filter(|p| p.params.is_object() && p.data.len() <= MAX_PAYLOAD);
+    }
+
     pub fn checkpoint(&self) -> Option<Value> {
         if self.images.is_empty() && self.pending.is_none() && self.next_auto_id == FIRST_AUTO_ID {
             return None;
@@ -287,7 +310,7 @@ impl Kitty {
         let action = p["a"].as_str().unwrap_or("t");
         let direct = matches!(p["t"].as_str(), None | Some("" | "d"));
         let format = p["f"].as_i64().unwrap_or(32);
-        let compression = (p["o"] == "z").then_some("z");
+        let compression = (p["o"] == "z").then(|| "z".to_owned());
         let fail = |reason: &str| (reply(&p, reason), Effect::None);
         match action {
             "d" => (String::new(), self.delete(&p)),

@@ -1,6 +1,7 @@
+import { Engine } from './rust-engine.js';
 import { execFile, execFileSync } from 'node:child_process';
 import { gitlabParts } from '../shared/floors.js';
-import type { GhCheck, GhCloseReason, GhComment, GhIssue, GhIssueDetail, GhLabel, GhMergeMethod, GhPull, GhPullDetail, GhRepoInfo, GhReviewComment } from '../shared/protocol.js';
+import type { GhCloseReason, GhComment, GhIssue, GhIssueDetail, GhLabel, GhMergeMethod, GhPull, GhPullDetail, GhRepoInfo, GhReviewComment } from '../shared/protocol.js';
 import { BoardList } from './board-list.js';
 import type { Board, BoardListener, PullRef } from './forge.js';
 const PROJECT_NOT_FOUND = "glab can't find this project on GitLab (check the remote and access)";
@@ -49,112 +50,16 @@ const ISSUE_FIELDS = 'iid title state webUrl createdAt updatedAt description use
 const MR_FIELDS =
   'iid title state draft webUrl createdAt updatedAt description sourceBranch targetBranch diffHeadSha author { username } labels { nodes { title color } } approvedBy { nodes { username } } approvalsLeft reviewers { nodes { mergeRequestInteraction { reviewState } } } diffStatsSummary { additions deletions } headPipeline { status }';
 type Node = Record<string, any>;
-const colorOf = (c: unknown): string => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c : '#888888');
-const labelsOf = (raw: any): GhLabel[] => (raw?.nodes ?? []).map((l: any) => ({ name: String(l.title), color: colorOf(l.color) }));
-const issueState = (s: string): string => (s === 'closed' ? 'CLOSED' : 'OPEN');
-const mrState = (s: string): string => (s === 'merged' ? 'MERGED' : s === 'closed' ? 'CLOSED' : 'OPEN');
-function reviewDecision(mr: Node): string {
-  const states: string[] = (mr.reviewers?.nodes ?? []).map((r: any) => r.mergeRequestInteraction?.reviewState ?? '');
-  return states.includes('REQUESTED_CHANGES') ? 'CHANGES_REQUESTED' : (mr.approvedBy?.nodes ?? []).length && !(mr.approvalsLeft > 0) ? 'APPROVED' : mr.approvalsLeft > 0 ? 'REVIEW_REQUIRED' : '';
-}
-function pipelineChecks(status: string | undefined): GhPull['checks'] {
-  return !status ? 'none' : status === 'SUCCESS' ? 'pass' : status === 'FAILED' || status === 'CANCELED' || status === 'CANCELING' ? 'fail' : status === 'SKIPPED' ? 'none' : 'pending';
-}
-function jobCheck(job: any, host: string): GhCheck {
-  const s = String(job.status ?? '');
-  let state: GhCheck['state'] = 'pending';
-  if (s === 'SUCCESS') state = 'pass';
-  else if (s === 'FAILED') state = job.allowFailure ? 'skip' : 'fail';
-  else if (s === 'CANCELED') state = 'fail';
-  else if (s === 'SKIPPED' || s === 'MANUAL') state = 'skip';
-  const stage = job.stage?.name;
-  return { name: stage ? `${stage} / ${job.name}` : String(job.name), state, url: job.webPath ? `https://${host}${job.webPath}` : undefined };
-}
-const CLOSING = /\b(?:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\b:?((?:[\s,]+(?:and\s+)?(?:#\d+|https?:\/\/\S+?\/-\/(?:issues|work_items)\/\d+))+)/gi;
+const provider = new Engine('board');
 export function closesOf(body: string, projectUrl: string): number[] {
-  const out = new Set<number>();
-  const base = projectUrl.toLowerCase().replace(/\/+$/, '');
-  for (const m of body.matchAll(CLOSING))
-    for (const ref of m[1].matchAll(/#(\d+)|(https?:\/\/\S+?)\/-\/(?:issues|work_items)\/(\d+)/gi))
-      if (ref[1]) out.add(Number(ref[1]));
-      else if (ref[2].toLowerCase() === base) out.add(Number(ref[3]));
-  return [...out].filter((n) => Number.isInteger(n) && n > 0);
+  return provider.call('provider.closes', { body, project: projectUrl });
 }
 export function mergeState(detailed: string, conflicts: boolean): { mergeable: string; mergeStateStatus: string; blocked?: string } {
-  if (conflicts || detailed === 'CONFLICT') return { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' };
-  switch (detailed) {
-    case 'MERGEABLE':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' };
-    case 'NEED_REBASE':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BEHIND' };
-    case 'DRAFT_STATUS':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'DRAFT' };
-    case 'CI_MUST_PASS':
-    case 'CI_STILL_RUNNING':
-    case 'NOT_APPROVED':
-    case 'REQUESTED_CHANGES':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED' };
-    case 'DISCUSSIONS_NOT_RESOLVED':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'every thread must be resolved' };
-    case 'COMMITS_STATUS':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'the source branch has no commits or is missing' };
-    case 'BLOCKED_STATUS':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'it depends on another merge request' };
-    case 'EXTERNAL_STATUS_CHECKS':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'external status checks must pass' };
-    case 'JIRA_ASSOCIATION':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'its title or description must name a Jira issue' };
-    case 'TITLE_NOT_MATCHING':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: "its title doesn't match the project's rule" };
-    case 'LOCKED_PATHS':
-    case 'LOCKED_LFS_FILES':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'it changes locked files' };
-    case 'MERGE_TIME':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: "it's scheduled to merge later" };
-    case 'SECURITY_POLICIES_VIOLATIONS':
-    case 'SECURITY_POLICY_PIPELINE_CHECK':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', blocked: 'a security policy is not met' };
-    case 'NOT_OPEN':
-      return { mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' };
-    default:
-      return { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' };
-  }
+  return provider.call('provider.merge', { detailed, conflicts });
 }
 type RestNote = { id: number; body?: string; system?: boolean; created_at?: string; author?: { username?: string }; position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null } | null };
 export function splitDiscussions(discussions: { notes?: RestNote[] }[], itemUrl: string): { comments: GhComment[]; reviews: GhComment[]; reviewComments: GhReviewComment[] } {
-  const comments: GhComment[] = [];
-  const reviews: GhComment[] = [];
-  const reviewComments: GhReviewComment[] = [];
-  for (const d of discussions) {
-    const notes = d.notes ?? [];
-    const first = notes.find((n) => !n.system);
-    for (const n of notes) {
-      const author = n.author?.username ?? 'ghost';
-      const createdAt = n.created_at ?? '';
-      const url = `${itemUrl}#note_${n.id}`;
-      if (n.system) {
-        const body = String(n.body ?? '');
-        const state = /^approved this merge request/i.test(body) ? 'APPROVED' : /^requested changes/i.test(body) ? 'CHANGES_REQUESTED' : undefined;
-        if (state) reviews.push({ id: String(n.id), author, body: '', createdAt, url, state });
-        continue;
-      }
-      if (n.position && (n.position.new_path || n.position.old_path)) {
-        const onNew = n.position.new_line != null;
-        reviewComments.push({
-          id: n.id,
-          replyTo: first && first.id !== n.id ? first.id : undefined,
-          author,
-          body: String(n.body ?? ''),
-          createdAt,
-          url,
-          path: String(n.position.new_path ?? n.position.old_path),
-          line: (onNew ? n.position.new_line : n.position.old_line) ?? null,
-          side: onNew ? 'RIGHT' : 'LEFT',
-        });
-      } else comments.push({ id: String(n.id), author, body: String(n.body ?? ''), createdAt, url });
-    }
-  }
-  return { comments, reviews, reviewComments };
+  return provider.call('provider.discussions', { discussions, url: itemUrl });
 }
 function pages<T>(out: string): T[] {
   const trimmed = out.trim();
@@ -245,10 +150,7 @@ export class GitLab implements Board {
   }
   private projectInfo(): Promise<GhRepoInfo & { squashAlways: boolean }> {
     this.info ??= this.api(`projects/${this.id}`).then((out) => {
-      const p = JSON.parse(out);
-      const squash = String(p.squash_option ?? 'default_off');
-      const methods: GhMergeMethod[] = squash === 'always' ? ['squash'] : squash === 'never' ? ['merge'] : squash === 'default_on' ? ['squash', 'merge'] : ['merge', 'squash'];
-      return { nameWithOwner: String(p.path_with_namespace ?? this.path), methods, squashAlways: squash === 'always' };
+      return provider.call<GhRepoInfo & { squashAlways: boolean }>('provider.repo', { forge: 'gitlab', row: JSON.parse(out), path: this.path });
     });
     return this.info.catch(() => (this.info = undefined)), this.info;
   }
@@ -268,25 +170,7 @@ export class GitLab implements Board {
     ]);
     const mr = project.mergeRequest;
     if (!mr) throw new Error(`There's no merge request !${n} in ${this.path}`);
-    const state = mrState(mr.state);
-    const { mergeable, mergeStateStatus, blocked } = mergeState(String(mr.detailedMergeStatus ?? ''), mr.conflicts === true);
-    return {
-      number: Number(mr.iid),
-      body: String(mr.description ?? ''),
-      state,
-      isDraft: !!mr.draft,
-      reviewDecision: reviewDecision(mr),
-      headRefName: mr.sourceBranch,
-      baseRefName: mr.targetBranch,
-      mergeable,
-      mergeStateStatus,
-      blocked,
-      commits: Number(mr.commitCount ?? 0),
-      ...splitDiscussions(discussions, this.itemUrl('pull', n)),
-      checks: (mr.headPipeline?.jobs?.nodes ?? []).map((j: any) => jobCheck(j, this.host)),
-      repo,
-      viewer,
-    };
+    return provider.call('provider.pullDetail', { forge: 'gitlab', row: mr, url: this.itemUrl('pull', n), host: this.host, discussions, repo, viewer });
   }
   pullDiff(n: number): Promise<string> {
     return glab(['mr', 'diff', String(n), '--repo', this.projectUrl, '--raw'], this.dir, 60_000);
@@ -297,14 +181,7 @@ export class GitLab implements Board {
       this.api(`projects/${this.id}/issues/${n}/notes?sort=asc&order_by=created_at&per_page=100`, ['--paginate'], 60_000).then((out) => pages<RestNote>(out)),
       this.viewer(),
     ]);
-    const url = this.itemUrl('issue', n);
-    return {
-      number: Number(issue.iid),
-      state: issueState(issue.state),
-      body: String(issue.description ?? ''),
-      comments: notes.filter((c) => !c.system).map((c) => ({ id: String(c.id), author: c.author?.username ?? 'ghost', body: String(c.body ?? ''), createdAt: c.created_at ?? '', url: `${url}#note_${c.id}` })),
-      viewer,
-    };
+    return provider.call('provider.issueDetail', { forge: 'gitlab', row: issue, url: this.itemUrl('issue', n), notes, viewer });
   }
   private notesPath(kind: 'issue' | 'pull', n: number) {
     return `projects/${this.id}/${kind === 'issue' ? 'issues' : 'merge_requests'}/${n}/notes`;
@@ -366,9 +243,7 @@ export class GitLab implements Board {
     return (saved.labels ?? []).map((name) => ({ name: String(name), color: known.get(name) ?? '#888888' }));
   }
   private fetchLabels(): Promise<GhLabel[]> {
-    return this.api(`projects/${this.id}/labels?per_page=100`, ['--paginate'], 60_000).then((out) =>
-      pages<{ name?: string; color?: string; description?: string | null }>(out).map((l) => ({ name: String(l.name), color: colorOf(l.color), description: l.description || undefined })),
-    );
+    return this.api(`projects/${this.id}/labels?per_page=100`, ['--paginate'], 60_000).then((out) => provider.call<GhLabel[]>('provider.labels', { forge: 'gitlab', rows: pages(out), description: true }));
   }
   async createPull(cwd: string, head: string, base: string | undefined, title: string, body: string): Promise<PullRef> {
     const args = ['mr', 'create', '--repo', this.projectUrl, '--head', this.projectUrl, '--source-branch', head, '--title', title, `--description=${body}`, '--yes'];
@@ -393,44 +268,10 @@ export class GitLab implements Board {
   }
   private async fetchIssues(): Promise<GhIssue[]> {
     const [open, closed] = await Promise.all([this.list('issues', 'opened', 'CREATED_DESC', 300), this.list('issues', 'closed', 'UPDATED_DESC', 40)]);
-    return [...open, ...closed].map((i) => ({
-      number: Number(i.iid),
-      title: String(i.title),
-      state: issueState(i.state),
-      url: String(i.webUrl),
-      author: i.author?.username ?? '',
-      labels: labelsOf(i.labels),
-      assignees: (i.assignees?.nodes ?? []).map((a: any) => String(a.username)),
-      createdAt: i.createdAt,
-      updatedAt: i.updatedAt,
-      body: String(i.description ?? '').slice(0, 4000),
-      comments: Number(i.userNotesCount ?? 0),
-    }));
+    return provider.call('provider.issues', { forge: 'gitlab', rows: [...open, ...closed] });
   }
   private async fetchPulls(): Promise<GhPull[]> {
     const [open, merged, closed] = await Promise.all([this.list('mergeRequests', 'opened', 'CREATED_DESC', 150), this.list('mergeRequests', 'merged', 'MERGED_AT_DESC', 30), this.list('mergeRequests', 'closed', 'UPDATED_DESC', 40)]);
-    return [...open, ...merged, ...closed].map((p) => {
-      const body = String(p.description ?? '');
-      return {
-        number: Number(p.iid),
-        title: String(p.title),
-        state: mrState(p.state),
-        isDraft: !!p.draft,
-        url: String(p.webUrl),
-        author: p.author?.username ?? '',
-        labels: labelsOf(p.labels),
-        reviewDecision: reviewDecision(p),
-        headRefName: p.sourceBranch,
-        headRefOid: typeof p.diffHeadSha === 'string' ? p.diffHeadSha : undefined,
-        baseRefName: p.targetBranch,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-        additions: Number(p.diffStatsSummary?.additions ?? 0),
-        deletions: Number(p.diffStatsSummary?.deletions ?? 0),
-        checks: pipelineChecks(p.headPipeline?.status),
-        body: body.slice(0, 4000),
-        closes: closesOf(body, this.projectUrl),
-      };
-    });
+    return provider.call('provider.pulls', { forge: 'gitlab', project: this.projectUrl, rows: [...open, ...merged, ...closed] });
   }
 }

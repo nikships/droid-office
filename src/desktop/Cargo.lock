@@ -224,7 +224,6 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
- "wasmi",
 ]
 
 [[package]]
@@ -1045,7 +1044,9 @@ dependencies = [
  "subtle",
  "tempfile",
  "time",
+ "unicode-segmentation",
  "url",
+ "wasmi",
 ]
 
 [[package]]

@@ -85,6 +85,7 @@ pub fn stage(dir: &Path) -> io::Result<()> {
     }
     for excluded in [
         "node_modules/@lydell/node-pty",
+        "node_modules/@modelcontextprotocol/server",
         "node_modules/typescript",
         "node_modules/vite",
         "node_modules/electron",

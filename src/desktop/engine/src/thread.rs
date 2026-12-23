@@ -1,5 +1,6 @@
 //! Stateful Factory JSONL projection. One reader owns one bounded window.
 //! Source offsets remain in the transport for image reads and file watches.
+pub mod history;
 mod privacy;
 mod records;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};

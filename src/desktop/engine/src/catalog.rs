@@ -16,7 +16,7 @@ pub(crate) fn text(v: &Value) -> &str {
 pub(crate) fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
-fn short(s: &str, max: usize) -> &str {
+pub(crate) fn short(s: &str, max: usize) -> &str {
     let mut n = 0;
     for (i, c) in s.char_indices() {
         n += c.len_utf16();
@@ -37,7 +37,7 @@ pub(crate) fn model_id(value: &Value) -> Option<&str> {
         .as_str()
         .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 256 && !INVALID.is_match(s))
 }
-fn effort(v: &Value) -> bool {
+pub(crate) fn effort(v: &Value) -> bool {
     matches!(text(v), "low" | "medium" | "high" | "xhigh" | "max")
 }
 fn choices(items: &Value, labels: bool) -> Value {
@@ -230,6 +230,57 @@ pub(crate) fn save(path: &Path, value: &Value) -> io::Result<()> {
     file.persist(path)?;
     Ok(())
 }
+// The Rust caller owns the CLI and folder selection. The only payload
+// returned to dashboard code is a whitelisted projection, never raw SDK rows.
+struct Bridge {
+    node: PathBuf,
+    entry: PathBuf,
+    data_dir: PathBuf,
+}
+impl Bridge {
+    fn query(&self, p: &Value) -> Result<Value, String> {
+        use crate::factory_sdk::{FactorySdk, Frame, Operation};
+        use std::time::Duration;
+        let lists = match text(&p["kind"]) {
+            "models" => json!(["models"]),
+            "commands" => json!(["commands", "skills"]),
+            _ => return Err("Unknown discovery request".into()),
+        };
+        let droid = Path::new(text(&p["command"]));
+        let cwd = Path::new(text(&p["cwd"]));
+        if !droid.is_absolute() || !cwd.is_absolute() {
+            return Err("Droid discovery needs a resolved path".into());
+        }
+        let mut sdk = FactorySdk::start(&self.node, &self.entry, &self.data_dir, droid, None)
+            .map_err(|_| "Could not start Factory discovery")?;
+        let request = sdk
+            .request(Operation::Discover, json!({"cwd":cwd,"lists":lists}))
+            .map_err(|_| "Could not send discovery request")?;
+        let reply = sdk
+            .receive(Duration::from_secs(25))
+            .map_err(|_| "Factory discovery disconnected")?;
+        let Some(Frame::Reply {
+            id,
+            result: Ok(rows),
+        }) = reply
+        else {
+            return Err("Factory discovery failed".into());
+        };
+        if id != request || !rows.is_array() {
+            return Err("Invalid Factory discovery reply".into());
+        }
+        if p["kind"] == "models" {
+            if !rows[0]["models"].is_array() {
+                return Err("Droid refused to list models".into());
+            }
+            return Ok(merge(&p["settings"], &rows[0]["models"]));
+        }
+        if rows[0].is_null() && rows[1].is_null() {
+            return Err("Droid refused to list commands".into());
+        }
+        Ok(commands(&json!({"commands":rows[0],"skills":rows[1]})))
+    }
+}
 const MAX_HIDDEN: usize = 2000;
 #[derive(PartialEq)]
 struct Stamp {
@@ -256,6 +307,7 @@ pub struct Catalog {
     native: bool,
     file: PathBuf,
     agent: Value,
+    bridge: Option<Bridge>,
 }
 fn valid_choice(choice: &Value) -> Option<&'static str> {
     if choice.get("model").is_some_and(|v| model_id(v).is_none()) {
@@ -270,6 +322,14 @@ impl Catalog {
     pub fn new(init: Value) -> Result<Self, String> {
         let mut out = Self::default();
         if let Some(dir) = init["dataDir"].as_str() {
+            if let (Some(node), Some(entry)) = (init["node"].as_str(), init["entry"].as_str()) {
+                out.bridge = Some(Bridge {
+                    node: node.into(),
+                    entry: entry.into(),
+                    data_dir: dir.into(),
+                });
+                return Ok(out);
+            }
             match text(&init["kind"]) {
                 "hidden" => {
                     out.file = Path::new(dir).join("hidden-models.json");
@@ -381,6 +441,8 @@ impl Catalog {
     }
     pub fn call(&mut self, action: &str, p: Value) -> Result<Value, String> {
         Ok(match action {
+            "discover" => return self.bridge.as_ref().ok_or("No Factory bridge")?.query(&p),
+            "sessionModel" => crate::thread::history::model::project(&p).unwrap_or_default(),
             "valid" => json!(model_id(&p).is_some()),
             "commands" => commands(&p),
             "models" => json!(models(&p["list"], p["includeDisabled"] == true)),

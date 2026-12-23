@@ -16,4 +16,6 @@ socket2 = { version = "0.6", features = ["all"] }
 subtle = "2"
 tempfile = "3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
+unicode-segmentation = "1"
 url = "2"
+wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch", "simd"] }
