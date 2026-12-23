@@ -7,22 +7,24 @@ git clone https://github.com/nikships/droid-office.git
 cd droid-office
 npm ci               # also builds, and installs the pre-commit hook
 npm run dev          # Vite on :5173, server on :4600
-npm run build        # vite (client) + tsc (server and desktop app) + the native modules (macOS only)
+npm run build        # Vite dashboard, shared server, Rust helpers and Mac app
 npm run lint         # Oxlint + Biome policy and formatting checks, fails on any warning
 npm run format       # Biome: rewrite the files in the house format
-npm run typecheck    # npm-locked Bun: all five TypeScript projects
-npm test             # parallel Node test suite
+npm run typecheck    # npm-locked Bun: server, client and website
+npm test             # shared engine and browser tests
+npm run test:desktop # Rust tests, including a built server and dashboard smoke test
 npm run test:coverage  # parallel Node test suite with coverage floors (runs in CI; needs Node 22.8+)
 node bin/droid-office.js /path/to/project
 npm run desktop      # builds, then runs the Mac app from the checkout (it doesn't update itself)
-npm run package:mac  # builds release/Droid Office.app, a dmg and a zip; signs with your Developer ID if the keychain has it
+npm run package:mac  # Developer ID signed Mac app, DMG and update ZIP
 ```
 
-`npm run package:mac` notarizes the app too when `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` are set; `CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:mac -- -c.mac.identity=null` builds it unsigned. electron-builder's settings are in [`electron-builder.yml`](../../electron-builder.yml), and the icon and entitlements in [`build/`](../../build).
+Install stable Rust via rustup on macOS or Linux. On an Apple silicon Mac use Xcode Command Line Tools and the self-contained arm64 distribution of Node.js. Run `npm run package:mac -- --check` for an ad hoc signed test app at `release/mac-arm64/Droid Office.app`. Release packaging requires the project’s Developer ID. With `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`, the packager also notarizes the app. See [Mac runtime and validation](../mac-runtime.md).
+
 
 A worktree the office cuts of this repository sets itself up from [`.droid-office.json`](../../.droid-office.json): it copies `android/local.properties` from the checkout when there is one and runs `npm ci`.
 
-**Amp orbs.** [`.agents/setup`](../../.agents/setup) uses the orb's Node.js and npm, installs the locked dependencies for the office and website, builds the office, and caches the pinned Chromium used by the Whiteboard renderer. Amp can reuse an exact snapshot without running setup. When updating an older snapshot, setup reuses its npm dependencies if the lockfile, package manifests, Node.js and npm are unchanged, but rebuilds the current checkout. Waking a paused orb does not reinstall anything. Android SDK and Gradle setup is separate (see [Android development](../../android/AGENTS.md)); Mac packaging still needs macOS.
+**Amp orbs.** [`.agents/setup`](../../.agents/setup) uses the orb's Node.js, npm and stable Rust, installs the locked dependencies for the office and website, builds the office, and caches the pinned Chromium used by the Whiteboard renderer. Amp can reuse an exact snapshot without running setup. When updating an older snapshot, setup reuses its npm dependencies if the lockfile, package manifests, Node.js and npm are unchanged, but rebuilds the current checkout. Waking a paused orb does not reinstall anything. Android SDK and Gradle setup is separate (see [Android development](../../android/AGENTS.md)); Mac packaging still needs macOS.
 
 **Lint and format.** [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) runs the correctness rules in [`.oxlintrc.json`](../../.oxlintrc.json). Its categories do not map one-to-one to Biome's recommended preset, so [Biome](https://biomejs.dev) deliberately remains a compatibility check for the existing recommended lint policy, including suspicious, complexity and style rules. This is not yet an Oxlint-only lint gate. Both CI and pre-commit run both linters; CI also checks formatting. [`biome.jsonc`](../../biome.jsonc) keeps two-space indents, single quotes, semicolons, trailing commas and 240-column lines. `npm run format` fixes the formatting.
 
@@ -60,11 +62,11 @@ On each instance, checkout removes untracked and ignored files and resets tracke
 
 A fork can change the workflow, including its runner labels. The repository's fork pull-request approval setting (**Settings → Actions → General**) controls which runs need approval. Review workflow changes before approving a run: an approved or exempt run can target the Mac Mini.
 
-Pull requests run only the checks affected by their paths: the office build, lint, typecheck and checkout startup smoke test; the website build and checks; Mac source and native module compilation; Android app and core JVM tests and lint; and the shared Kotlin library build for iPhone with its common tests on an iOS simulator. The iOS check needs Xcode and an installed iOS simulator runtime (`xcodebuild -downloadPlatform iOS` on the Mac Mini). They never set release versions, download Electron, package an unsigned Mac app, build a release APK or upload release artifacts. Website lint and typecheck run only once when the repository-wide Node checks also run. Only the change-detection job fetches git history to compare the complete change and count commits for release versions. New pushes to a PR cancel its older run.
+Pull requests run only the checks affected by their paths: the office build, lint, typecheck and checkout startup smoke test; the website build and checks; Rust formatting, Clippy, tests and a packaged WebKit smoke test; Android app and core JVM tests and lint; and the shared Kotlin library build for iPhone with its common tests on an iOS simulator. The iOS check needs Xcode and an installed iOS simulator runtime (`xcodebuild -downloadPlatform iOS` on the Mac Mini). Pull requests use an ad hoc signature for isolated Mac checks and never set release versions, build a release APK or upload artifacts. Website lint and typecheck run only once when the repository-wide Node checks also run. Only the change-detection job fetches git history to compare the complete change and count commits for release versions. New pushes to a PR cancel its older run.
 
 The Node job caches the pinned Chromium headless shell with GitHub Actions on hosted runners. Mac Mini PRs install it in the runner's temporary folder so different PR revisions cannot replace or prune the browser used by another job. Main and manual runs reuse the Mini's persistent browser folder. On both types of runner, the job launches Chromium with the sandbox enabled and renders a page. A failed render or a smoke check that exceeds one minute fails the job.
 
-On `main`, the affected platforms also build release artifacts. The Mac job signs the app with the Developer ID from the repository's secrets (`MAC_CERTS`, `CERT_PASSWORD`), notarizes the app and its disk image with Apple (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`), starts the office on the app's own Electron from a copy outside the checkout (so it can load only the packages the app ships), and checks that the native module (`occlusion.node`, built for arm64 and macOS 14) is bundled and signed under the hardened runtime with the app's Developer ID. The app's startup check loads the module and tests its macOS 14 and Apple silicon gates (`--startup-check`). The release's `latest-mac.yml` carries `minimumSystemVersion: 23.0.0`, so Macs on macOS 13 or earlier are not offered it. The Android job builds the signed companion APK.
+On `main`, the affected platforms also build release artifacts. The Mac job signs the app with the Developer ID from the repository's secrets (`MAC_CERTS`, `CERT_PASSWORD`), notarizes the app and its disk image with Apple (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`), starts a copy outside the checkout, checks the Rust host and helpers, verifies the developer signatures and runs the isolated WebKit startup check. The release's `latest-mac.yml` carries `minimumSystemVersion: 23.0.0`, so Macs on macOS 13 or earlier are not offered it. The Android job builds the signed companion APK.
 
 Only once all affected checks and builds pass does the release go up, marked Latest, with the dmg, zip, update metadata and companion APK. Unchanged platforms retain their existing signed assets and versions, so both installed apps can keep reading Latest. Test/docs-only changes publish nothing. A manual workflow run checks every platform, but builds and publishes release artifacts only when run on `main`. A release is named after `package.json`'s major.minor and the number of commits on `main` (`v0.1.68`), so every release is a new version the app updates to; bump `package.json` to start a new minor version.
 

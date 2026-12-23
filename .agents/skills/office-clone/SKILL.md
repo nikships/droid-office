@@ -1,6 +1,6 @@
 ---
 name: office-clone
-description: Clone the owner's installed Droid Office and drive this checkout's build against it (`office-run.mjs`, headless browser or isolated native Electron/AX) without touching `:4600`. Use for running-office checks, bug repros, and PR screenshots.
+description: Clone the owner's installed Droid Office and drive this checkout's build against it (`office-run.mjs`, headless browser or isolated signed Mac app with Accessibility) without touching `:4600`. Use for running-office checks, bug repros, and PR screenshots.
 ---
 
 # Testing on a clone of the owner's office
@@ -22,7 +22,7 @@ Source resolution order: `--office DIR`, `$DROID_OFFICE_HOME`, `officeDir` in `~
 | Office config (`factory.json`, `jira.json`, `floors.json`, `orchestrator.json` settings, prompts, subagent settings, theme, paired devices) | `<office>/.droid-office/` |
 | The three smallest Git project floors as local clones keeping the real `origin` (all if fewer than three) | ranked by estimated tracked bytes from the local Git index, then floor ID |
 | Per-floor state (Whiteboard, team) and Home floor state | `<floor>/.droid-office/`, `~/.droid-office/` |
-| Mac app browser settings (theme, workspace layout, Thread and terminal settings, active floor) | `localStorage` LevelDB of the app's `office-companion` partition (`uv`) |
+| Browser settings from a Chromium profile, when present | `localStorage` LevelDB of the app's `office-companion` partition (`uv`). WKWebView storage is separate and is not exported. |
 | Droid settings (custom and DroidProxy models, defaults, favorites), never Droid's login or DroidProxy's control file | `~/.factory/settings.json` → `$T/home` |
 
 Other floors retain their office state without a Git checkout. Use a checked-out floor for repository or worker tests. Home does not count toward the three.
@@ -33,7 +33,7 @@ Clones omit `telemetry.json` and `telemetry/`. Enable recording in the clone's S
 
 **No installed office (`--fresh`):** mutually exclusive with `--office`; creates an office whose one project floor is a local clone of this checkout, with default browser settings (`DROID_OFFICE_BROWSERS_PATH` overrides the browser cache). Prefer a real owner clone whenever one exists.
 
-Done when `clone-office.sh` exits `0` and prints `$T` containing `start.sh` and `local-storage.json`.
+Done when `clone-office.sh` exits `0` and prints `$T` containing `start.sh`. If `local-storage.json` is absent, the browser uses default settings.
 
 ## 2. Start
 
@@ -85,10 +85,11 @@ export default async ({ page, js, click, shot, sleep, waitFor, reload, log, url,
 
 The steps in [`verify-droid-office`](../verify-droid-office/SKILL.md)'s `scripts/steps/` are working examples; `shell-journey.mjs` there exports hiring, typing into and dismissing a Shell.
 
-### Native Electron runs
+### Native Mac runs
 
-- **`--source /absolute/path/to/built-checkout`**: launches that checkout's Electron app on an isolated profile inside `--out` (the clone server must serve the matching build). Attaches only to the clone page, uses the native window's geometry instead of `--size`, and kills only the app it launched. Use it for what the Mac app adds: its menus, title bar, window behavior and links.
-- **`--desktop` (with `--source`)**: adds the PID-scoped `desktop` AX helper (`agent-desktop` on macOS with Accessibility granted) for native menus, sheets, alerts and window stills, exporting its trace on cleanup without touching the owner's app or stealing focus. Read [`references/native-desktop.md`](references/native-desktop.md) first; keep checks of the page itself on Playwright.
+Use `--source /absolute/path/to/built-checkout` with a Developer ID signed Rust build in `release/mac-arm64/Droid Office.app`. The runner verifies the bundle, creates a fresh profile under `--out`, checks the app attached to the clone port and scopes `agent-desktop` to that PID. It quits only that process. Read [the native guide](references/native-desktop.md) for permissions and sample steps.
+
+Native steps receive `{ desktop, sleep, log, url, out }`. The `--desktop` helper is automatic with `--source`. Without steps, the runner saves the visible window as `office.png`. Inspect that image before claiming dashboard readiness. WKWebView uses an ephemeral store for these runs and has no CDP connection for Playwright. Run page and localStorage checks separately without `--source`.
 
 ## 4. Real-account boundaries
 

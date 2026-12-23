@@ -7,7 +7,8 @@
 //
 //   node .agents/skills/office-clone/scripts/office-run.mjs <clone-dir> [steps.mjs] [--out DIR] [--size 1440x900] [--timeout 120] [--source BUILT_CHECKOUT] [--desktop]
 //
-// A steps file exports a default async function that gets the helpers below:
+// --source uses signed macOS + Accessibility, with { desktop, sleep, log, out, url } only.
+// A browser steps file exports a default async function that gets the helpers below:
 //
 //   export default async ({ page, js, click, shot, sleep, waitFor, reload, log }) => {
 //     await click('[data-tel="settings.open"]');      // the first match, or the first whose text fits
@@ -19,11 +20,11 @@
 // Exit code 1 when the office never got ready, the page crashed or a step threw.
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkDesktop, createDesktop } from './office-desktop.mjs';
-import { headlessShell, nativeClonePage, runnerOptions, runnerUrl } from './office-run-options.mjs';
+import { headlessShell, runnerOptions, runnerUrl } from './office-run-options.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
@@ -34,14 +35,17 @@ if (opts.help || !cloneDir) {
   console.log(
     readFileSync(new URL(import.meta.url), 'utf8')
       .split('\n')
-      .slice(1, 19)
+      .slice(1, 20)
       .map((l) => l.replace(/^\/\/ ?/, ''))
       .join('\n'),
   );
   process.exit(opts.help ? 0 : 1);
 }
 // Fail before opening a native window if the optional CLI or permission is missing.
-if (opts.desktop) await checkDesktop();
+if (opts.source) {
+  if (process.platform !== 'darwin') throw new Error('office-run: --source requires macOS, a signed app and agent-desktop');
+  await checkDesktop();
+}
 const clone = path.resolve(cloneDir);
 const start = path.join(clone, 'start.sh');
 if (!existsSync(start)) {
@@ -49,7 +53,7 @@ if (!existsSync(start)) {
   process.exit(1);
 }
 const port = Number(/--port (\d+)/.exec(readFileSync(start, 'utf8'))?.[1]);
-if (!port || port === 4600) {
+if (!port || port > 65535 || port === 4600) {
   console.error(`office-run: refusing port ${port || '?'}: this only drives a clone, never the owner's own office`);
   process.exit(1);
 }
@@ -76,40 +80,29 @@ if (stepsFile) {
   }
 }
 
-const exe = headlessShell();
+const exe = opts.source ? undefined : headlessShell();
 if (!exe && !opts.source) {
   console.error('office-run: no headless shell found: run `node bin/droid-office.js browser install` from the repository root');
   process.exit(1);
 }
 try {
-  const r = await fetch(url);
+  const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
 } catch (err) {
   console.error(`office-run: nothing answers on ${url} (${err.message}): start the clone with ${start} (fireAndForget) after npm run build`);
   process.exit(1);
 }
 
-const { chromium } = await import(pathToFileURL(path.join(repo, 'node_modules/playwright-core/index.mjs')).href);
-const storage = path.join(clone, 'local-storage.json');
-let settings;
-try {
-  settings = existsSync(storage) ? JSON.parse(readFileSync(storage, 'utf8')) : undefined;
-  if (!settings) console.warn('office-run: no local-storage.json in the clone: the office opens with default browser settings');
-} catch (err) {
-  console.warn(`office-run: can't read ${storage} (${err.message}): the office opens with default browser settings`);
-}
-
 // Native source mode keeps the app's real window and display size.
 let running;
 let browser;
 let desktop;
-let closing = false;
+let closing;
 let launching = true;
 let requestedExit;
 const launchAbort = new AbortController();
-const closeAndExit = async (code) => {
-  if (closing) return;
-  closing = true;
+const closeAndExit = (code) => (closing ??= cleanup(code));
+async function cleanup(code) {
   if (desktop) {
     try {
       await desktop.close();
@@ -122,7 +115,7 @@ const closeAndExit = async (code) => {
   running?.quit();
   if (browser) await browser.close().catch(() => undefined);
   process.exit(code);
-};
+}
 const interrupt = (code) => {
   requestedExit = code;
   launchAbort.abort();
@@ -132,30 +125,50 @@ const interrupt = (code) => {
 process.once('SIGINT', () => interrupt(130));
 process.once('SIGTERM', () => interrupt(143));
 if (opts.source) {
-  const socket = createServer();
-  await new Promise((resolve, reject) => {
-    socket.once('error', reject);
-    socket.listen(0, '127.0.0.1', resolve);
-  });
-  const debugPort = socket.address().port;
-  await new Promise((resolve) => socket.close(resolve));
-  const { launchApp } = await import('./office-app.mjs');
-  running = await launchApp({ source: opts.source, clone, port, userData: mkdtempSync(path.join(out, 'profile-')), debugPort, log: path.join(out, 'app.log'), signal: launchAbort.signal });
+  // WKWebView has no Chrome DevTools Protocol. Native evidence comes only from
+  // the signed app's own window. Keep browser storage and page helpers separate.
+  let code = 0;
   try {
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
+    const { launchApp } = await import('./office-app.mjs');
+    running = await launchApp({ source: opts.source, clone, port, userData: mkdtempSync(path.join(out, 'profile-')), log: path.join(out, 'app.log'), signal: launchAbort.signal, timeout: opts.timeout });
+    desktop = await createDesktop({ pid: running.pid, out });
+    launching = false;
+    launchAbort.signal.throwIfAborted();
+    const deadline = Date.now() + opts.timeout * 1000;
+    while (!(await desktop.windows()).some((window) => window.visible)) {
+      running.assertAlive();
+      if (Date.now() >= deadline) throw new Error('no visible native clone window');
+      await sleep(200);
+    }
+    console.log(`office-run: native PID ${running.pid} attached to ${url} (AX only)`);
+    if (steps) await steps({ desktop, sleep, log: console.log, out, url });
+    else await desktop.shot('office');
+    running.assertAlive();
   } catch (error) {
-    running.quit();
-    throw error;
+    console.error(`office-run: native check failed: ${error.message}`);
+    if (desktop && !requestedExit) await desktop.shot('failure').catch(() => undefined);
+    code = 1;
   }
-} else {
-  browser = await chromium.launch({ executablePath: exe, headless: true });
+  await closeAndExit(requestedExit ?? code);
 }
+
+const { chromium } = await import(pathToFileURL(path.join(repo, 'node_modules/playwright-core/index.mjs')).href);
+const storage = path.join(clone, 'local-storage.json');
+let settings;
+try {
+  settings = existsSync(storage) ? JSON.parse(readFileSync(storage, 'utf8')) : undefined;
+  if (!settings) console.warn('office-run: no local-storage.json in the clone: the office opens with default browser settings');
+} catch (err) {
+  console.warn(`office-run: can't read ${storage} (${err.message}): the office opens with default browser settings`);
+}
+
+browser = await chromium.launch({ executablePath: exe, headless: true });
 launching = false;
 if (requestedExit !== undefined) await closeAndExit(requestedExit);
 let context;
 let page;
 try {
-  context = running ? browser.contexts()[0] : await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
   // Once per tab, before the office's own code: a reload mid-run keeps what the run changed.
   if (settings)
     await context.addInitScript((d) => {
@@ -163,8 +176,7 @@ try {
       for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v);
       sessionStorage.setItem('office-run.loaded', '1');
     }, settings);
-  page = running ? context.pages().find((p) => nativeClonePage(p.url(), port)) : await context.newPage();
-  if (!page) throw new Error('the native app has no clone page');
+  page = await context.newPage();
 } catch (err) {
   console.error(`office-run: couldn't open a page: ${err.message}`);
   await closeAndExit(1);
@@ -185,7 +197,6 @@ page.on('dialog', (d) => {
   d.accept().catch((err) => problems.push(`dialog: ${err.message}`));
 });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The top bar's link dot says "up" once the workspace is authorized, connected and on its floor. */
 const ready = () => page.waitForFunction(() => document.querySelector('.dash-link')?.dataset.state === 'up', undefined, { timeout: opts.timeout * 1000 });
 const helpers = {
@@ -228,10 +239,6 @@ try {
     workers: document.querySelectorAll('button.dash-row-open[data-worker]:not([data-worker="orchestrator"])').length,
   }));
   console.log(`office-run: ready on ${url} (floor ${seen.floor}, ${seen.workers} workers)`);
-  if (opts.desktop) {
-    desktop = await createDesktop({ pid: running.pid, out });
-    helpers.desktop = desktop;
-  }
   if (steps) await steps(helpers);
   else await helpers.shot('office');
 } catch (err) {

@@ -28,6 +28,10 @@ const [{ renderUnicodeCompact }, { loadConfig, ensureSelfSigned }, { startServer
   import('./stop-signals.js'),
 ]);
 const cfg = loadConfig(argv);
+if (process.connected && process.env.DROID_OFFICE_HOST_SOCKET) {
+  cfg.hostSocket = process.env.DROID_OFFICE_HOST_SOCKET;
+  delete process.env.DROID_OFFICE_HOST_SOCKET;
+}
 cfg.homeFloor = os.homedir();
 cfg.skillsDir = FACTORY_SKILLS_DIR;
 cfg.renders = true;
@@ -49,6 +53,12 @@ try {
   process.exit(1);
 }
 onStopSignals((keep) => office.shutdown(keep));
+// The Rust listener and its private socket go away together on a host crash.
+// Preserve detached terminals and don't leave an unreachable domain process.
+if (cfg.hostSocket) {
+  if (process.connected) process.once('disconnect', () => process.kill(process.pid, 'SIGTERM'));
+  else process.kill(process.pid, 'SIGTERM');
+}
 process.on('unhandledRejection', (err) => console.error('droid-office: unhandled rejection', err));
 const scheme = cfg.tls ? 'https' : 'http';
 const localUrl = `${scheme}://localhost:${cfg.port}`;

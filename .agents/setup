@@ -9,9 +9,11 @@ if ! command -v rsync >/dev/null; then
   time sudo -n apt-get install -y --no-install-recommends rsync
 fi
 
-# The orb already provides Node.js, npm and agent-browser. It needs the
-# Electron package but not the desktop runtime.
-export ELECTRON_SKIP_BINARY_DOWNLOAD=1
+# npm's prepare step builds the Rust PTY host and worker helper on Linux.
+if ! command -v cargo >/dev/null; then
+  echo 'Orb setup: install stable Rust with rustup before building Droid Office.' >&2
+  exit 1
+fi
 node_version=$(node --version)
 npm_version=$(npm --version)
 echo "Orb setup: Node.js $node_version, npm $npm_version"

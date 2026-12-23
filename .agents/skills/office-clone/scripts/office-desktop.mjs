@@ -1,4 +1,4 @@
-// Native accessibility for the Mac app's window, scoped to the runner's own Electron PID.
+// Native accessibility for the Mac app's window, scoped to the runner's own Rust app PID.
 // No app-name guessing, physical input, automatic retries or app lifecycle commands.
 import { execFile } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -26,7 +26,7 @@ export async function desktopCommand(args, env = process.env) {
 
 export async function checkDesktop(run = desktopCommand) {
   const status = await run(['status']);
-  if (status.platform !== 'macos') throw new Error('--desktop currently requires macOS');
+  if (status.platform !== 'macos') throw new Error('native runs require macOS');
   if (status.permissions?.accessibility?.state !== 'granted') throw new Error('agent-desktop needs Accessibility permission; run agent-desktop permissions --guide');
   return status;
 }

@@ -35,7 +35,7 @@ import { WorkerDelivery } from './worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
-import { childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent } from './worker-runtime/process.js';
+import { childEnv, defaultShell, setupLine, setupFailedNote, resolveAgent, workerHelper } from './worker-runtime/process.js';
 import type { SessionProvisioner } from './local-daemon.js';
 import { WorkerStateStore } from './worker-runtime/persistence.js';
 import { createPullRequests } from './worker-runtime/pr-workflow.js';
@@ -54,7 +54,7 @@ export { DEFAULT_COLS, DEFAULT_ROWS, NAMES, COLORS, MAX_REPOS, CARRY_ON_PROMPT, 
 export { workspaceNames } from './worker-runtime/workspace.js';
 export { relatedBlock, withRelated } from './worker-runtime/pr-workflow.js';
 export { clockWork } from './worker-runtime/clock-and-banners.js';
-export { STOP_GRACE_MS, HOOK_VERSION, SPOOL_MAX_BYTES, childEnv, runAsNode, defaultShell, setupLine, setupFailedNote, resolveAgent, enforcedAgentArgs, syncDroidProfile, trustedRoots };
+export { STOP_GRACE_MS, HOOK_VERSION, SPOOL_MAX_BYTES, childEnv, defaultShell, setupLine, setupFailedNote, resolveAgent, enforcedAgentArgs, syncDroidProfile, trustedRoots };
 export class WorkerManager {
   private workers = new Map<string, Worker>();
   private subscribers = new Map<string, Set<string>>();
@@ -149,7 +149,7 @@ export class WorkerManager {
     void (rmSync(path.join(dataDir, 'bin', 'office-queue'), { force: true }), rmSync(path.join(dataDir, 'bin', 'office-queue.cmd'), { force: true }));
     rmSync(path.join(dataDir, 'bin', 'team'), { recursive: true, force: true });
     try {
-      this.setupScript = writeSetupScript(dataDir);
+      this.setupScript = workerHelper() ?? writeSetupScript(dataDir);
     } catch (err) {
       console.warn(`droid-office: could not write the worktree setup script: ${(err as Error).message}`);
     }

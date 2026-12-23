@@ -21,7 +21,7 @@ Run the checks below locally before pushing. CI runs the full Node suite with co
 - [ ] `npm run typecheck`
 - [ ] `npm run test:coverage` (or `npm test` during iteration)
 - [ ] Start the built office from the checkout (smoke test: `/dashboard` answers 200 and `/` redirects to it)
-- [ ] When the Mac job runs, package the app and start the office on its own Electron (smoke test: `/dashboard` answers 200 and `/` redirects to it)
+- [ ] When the Mac job runs, check Rust formatting, Clippy and tests, run `office-package --check-runtime`, and verify WebKit connects to both an app-owned and a separate office with `--startup-check`
 
 `release.yml` runs only on pull requests that touch a path in its `pull_request.paths` filter.
 

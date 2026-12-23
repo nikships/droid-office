@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import * as pty from '@lydell/node-pty';
+import { localPty, type Pty } from '../ptys.js';
 import { screenBuffer } from '../history.js';
 import { ServerTerminal } from '../screen.js';
 import type { Runner } from './droid-install.js';
@@ -55,7 +55,7 @@ export function startSignIn(o: SignInOptions): SignIn {
     const t = setTimeout(() => void (timers.delete(t), fn()), ms);
     timers.add(t);
   };
-  let proc: pty.IPty | null = null;
+  let proc: Pty | null = null;
   let exited = false;
   let ended = false;
   let pressed = false;
@@ -73,7 +73,7 @@ export function startSignIn(o: SignInOptions): SignIn {
   const fail = (error: string) => end({ ok: false, cancelled: false, error });
   const cancel = () => end({ ok: false, cancelled: true, error: 'Cancelled' });
   try {
-    proc = pty.spawn(o.droid, [], { name: 'xterm-256color', cols, rows, cwd: dir, env: { ...o.env, PATH: [bin, o.env.PATH].filter(Boolean).join(path.delimiter), BROWSER: path.join(bin, 'open') } });
+    proc = localPty({ file: o.droid, args: [], cols, rows, cwd: dir, env: { ...o.env, PATH: [bin, o.env.PATH].filter(Boolean).join(path.delimiter), BROWSER: path.join(bin, 'open') } });
   } catch (err) {
     return fail(`Couldn't start Droid's sign-in: ${(err as Error).message}`), { cancel, done };
   }
@@ -97,9 +97,10 @@ export function startSignIn(o: SignInOptions): SignIn {
   proc.onData((d) => {
     if (!ended) void (term.write(d), look());
   });
-  proc.onExit(() => {
+  proc.onExit(({ error }) => {
     exited = true;
     if (ended) return;
+    if (error) return fail(`Couldn't start Droid's sign-in: ${error}`);
     void o
       .signedIn()
       .catch(() => null)
@@ -107,24 +108,11 @@ export function startSignIn(o: SignInOptions): SignIn {
   });
   return (tick = setInterval(look, 250)), later(() => !pressed && fail(UNRECOGNIZED), recognizeMs), later(() => fail(TIMED_OUT), timeoutMs), { cancel, done };
 }
-function kill(p: pty.IPty): Promise<void> {
+function kill(p: Pty): Promise<void> {
   return new Promise((resolve) => {
-    let hard: NodeJS.Timeout | undefined;
-    const listener = p.onExit(() => void (clearTimeout(hard), resolve()));
-    try {
-      p.kill('SIGTERM');
-    } catch {
-      void (listener.dispose(), resolve());
-      return;
-    }
-    hard = setTimeout(() => {
-      try {
-        p.kill('SIGKILL');
-      } catch {
-        // already gone
-      }
-    }, 2000);
-    hard.unref();
+    // The Rust helper sends TERM, escalates to KILL and reaps the worker.
+    p.onExit(() => resolve());
+    p.kill();
   });
 }
 function screenText(term: ServerTerminal): string {

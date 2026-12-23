@@ -1,7 +1,8 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, existsSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { workerMessageVars } from '../../shared/prompts.js';
 const SCRUB_ENV = new Set(['NO_COLOR', 'FORCE_COLOR', 'VSCODE_INJECTION', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'ELECTRON_RUN_AS_NODE']);
 const SCRUB_PREFIXES = ['NEBULA_', 'DROID_OFFICE_'];
@@ -11,15 +12,31 @@ export function childEnv(): Record<string, string> {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !scrubbed(k)) env[k] = v;
   return env;
 }
-export const runAsNode = (versions: NodeJS.ProcessVersions = process.versions): { sh: string; cmd: string } => (versions.electron ? { sh: 'ELECTRON_RUN_AS_NODE=1 ', cmd: 'set "ELECTRON_RUN_AS_NODE=1" & ' } : { sh: '', cmd: '' });
 export const WIN = process.platform === 'win32';
 export const defaultShell = (): string => process.env.SHELL || (WIN ? process.env.COMSPEC || 'cmd.exe' : '/bin/bash');
-export function setupLine(o: { node: string; script: string; plan: string; file: string; quoteFile: boolean; args: string[]; cmd: boolean; asNode?: { sh: string; cmd: string } }): string {
-  const node = o.asNode ?? runAsNode();
+// A normal checkout may use the portable scripts. In the app, both binaries
+// ship together and a broken installation must fail visibly.
+export function workerHelper(): string | undefined {
+  const bin = path.dirname(process.execPath);
+  const packaged = path.basename(bin) === 'Helpers' && path.basename(path.dirname(bin)) === 'Contents';
+  let file: string;
+  if (packaged) file = path.join(bin, 'office-worker');
+  else if (process.env.DROID_OFFICE_WORKER_HELPER) file = path.resolve(process.env.DROID_OFFICE_WORKER_HELPER);
+  else {
+    const here = fileURLToPath(import.meta.url);
+    const target = path.resolve(path.dirname(here), here.endsWith('.ts') ? '../../desktop/target' : '../../../../src/desktop/target');
+    const built = ['release', 'debug'].map((profile) => path.join(target, profile, 'office-worker')).find((candidate) => existsSync(candidate));
+    if (!built) return;
+    file = built;
+  }
+  accessSync(file, constants.X_OK);
+  return file;
+}
+export function setupLine(o: { node?: string; script: string; plan: string; file: string; quoteFile: boolean; args: string[]; cmd: boolean }): string {
   const q = o.cmd ? cmdq : shq;
-  const setup = `${q(o.node)} ${q(o.script)} ${q(o.plan)}`;
+  const setup = o.node ? `${q(o.node)} ${q(o.script)} ${q(o.plan)}` : `${q(o.script)} setup ${q(o.plan)}`;
   const run = [o.quoteFile ? q(o.file) : o.file, ...o.args.map(q)].join(' ');
-  return o.cmd ? `${node.cmd}${setup} & ${run}` : `${node.sh}${setup}; exec ${run}`;
+  return o.cmd ? `${setup} & ${run}` : `${setup}; exec ${run}`;
 }
 export function setupFailedNote(what: string, output = ''): string {
   const note = `Droid Office notice: worktree setup failed\n${what}\nDependencies may be missing. Retry setup if your task needs them.`;

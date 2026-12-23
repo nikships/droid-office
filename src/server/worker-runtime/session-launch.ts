@@ -11,7 +11,7 @@ import { interactiveShell } from '../shell-integration.js';
 import type { Worker } from './state.js';
 import { ensureCardFolder } from '../whiteboard/card-files.js';
 import { type WorkerLaunchSettings, enforcedAgentArgs } from './launch-settings.js';
-import { childEnv, defaultShell, setupLine, WIN, shellRun, shq } from './process.js';
+import { childEnv, defaultShell, setupLine, WIN, shellRun, shq, workerHelper } from './process.js';
 import type { SessionProvisioner } from '../local-daemon.js';
 import type { HookEnv } from './contracts.js';
 import { clockWork, RESTORED_NOTE } from './clock-and-banners.js';
@@ -117,7 +117,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     let proc: Pty;
     try {
       if (plan && ctx.setupScript) {
-        const line = setupLine({ node: process.execPath, script: ctx.setupScript, plan, ...launch, quoteFile: isShell || !!commandPath, cmd: WIN && !process.env.SHELL });
+        const line = setupLine({ node: workerHelper() ? undefined : process.execPath, script: ctx.setupScript, plan, ...launch, quoteFile: isShell || !!commandPath, cmd: WIN && !process.env.SHELL });
         w.settingUp = true;
         if (!isShell) info.activity = 'Setting up its worktree';
         proc = ctx.host.spawn({ file: shell, args: shellRun(line), ...where });

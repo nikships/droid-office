@@ -426,12 +426,12 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   assert.ok(events.some((e) => e.worker === agent && e.sessionId === `session-${agent}`));
   assert.doesNotMatch(JSON.stringify(events), /private-/);
 });
-test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { skip: process.platform !== 'darwin' }, async (t) => {
+test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { timeout: 180_000, skip: process.platform === 'win32' }, async (t) => {
   const o = await missionOffice(t);
   const owner = await ownerWindow(t, o.base);
   const run = promisify(execFile);
-  const binary = path.join(o.dir, 'quick-send');
-  await run('swiftc', ['native/quick-send/Office.swift', 'tests/helpers/quick-send.swift', '-o', binary]);
+  await run('cargo', ['build', '--locked', '--quiet', '--manifest-path', 'src/desktop/Cargo.toml', '--example', 'quick-send-probe']);
+  const binary = path.resolve(process.env.CARGO_TARGET_DIR ?? 'src/desktop/target', 'debug', 'examples', 'quick-send-probe');
   const send = async (prompt: string, ...images: string[]) => (await run(binary, [new URL(o.base).port, prompt, ...images])).stdout.trim();
   const png = 'src/client/public/icons/icon-192.png';
   const jpg = 'android/docs/unpaired.jpg';

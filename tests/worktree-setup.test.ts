@@ -12,6 +12,7 @@ import { OfficePrompts } from '../src/server/prompts.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import { inspectCheckout, planKey, readOverride, setupState, setupStep, writeOverride, writePlan, writeSetupScript } from '../src/server/worktree-setup.js';
 import { setupFailedNote, setupLine } from '../src/server/workers.js';
+import { workerHelper } from '../src/server/worker-runtime/process.js';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' }).trim();
 function checkout(t: { after(fn: () => void): void }, files: Record<string, string> = {}): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'droid-office-setup-')));
@@ -173,18 +174,20 @@ test('a worktree with nothing to run or copy gets no setup step', (t) => {
   assert.match(setupStep(path.join(dir, 'missing'), dir, data)?.problem ?? '', /Could not list/);
   void (writeOverride(data, { setup: 'make', copy: [] }), assert.deepEqual(setupStep(dir, dir, data), { dir, root: dir, setup: 'make', from: 'set for this floor in Settings', copy: [] }));
 });
-test('the setup line runs the script with the office’s node, then the agent in its place', () => {
-  const base = { node: '/n/node', script: "/d/it's.cjs", plan: '/d/p.json', args: ['--settings', 'a b'], asNode: { sh: 'ELECTRON_RUN_AS_NODE=1 ', cmd: 'set "ELECTRON_RUN_AS_NODE=1" & ' } };
-  assert.equal(setupLine({ ...base, file: '/bin/droid', quoteFile: true, cmd: false }), `ELECTRON_RUN_AS_NODE=1 '/n/node' '/d/it'\\''s.cjs' '/d/p.json'; exec '/bin/droid' '--settings' 'a b'`);
-  assert.equal(setupLine({ ...base, file: 'droid', quoteFile: false, cmd: false, asNode: { sh: '', cmd: '' } }), `'/n/node' '/d/it'\\''s.cjs' '/d/p.json'; exec droid '--settings' 'a b'`);
-  assert.equal(setupLine({ ...base, file: 'C:\\droid.exe', quoteFile: true, cmd: true }), `set "ELECTRON_RUN_AS_NODE=1" & "/n/node" "/d/it's.cjs" "/d/p.json" & "C:\\droid.exe" "--settings" "a b"`);
+test('the setup line quotes the Rust helper or portable script, then runs the agent in its place', () => {
+  const base = { node: '/n/node', script: "/d/it's.cjs", plan: '/d/p.json', args: ['--settings', 'a b'] };
+  assert.equal(setupLine({ ...base, file: '/bin/droid', node: undefined, script: '/Droid Office/office-worker', quoteFile: true, cmd: false }), `'/Droid Office/office-worker' setup '/d/p.json'; exec '/bin/droid' '--settings' 'a b'`);
+  assert.equal(setupLine({ ...base, file: '/bin/droid', quoteFile: true, cmd: false }), `'/n/node' '/d/it'\\''s.cjs' '/d/p.json'; exec '/bin/droid' '--settings' 'a b'`);
+  assert.equal(setupLine({ ...base, file: 'droid', quoteFile: false, cmd: false }), `'/n/node' '/d/it'\\''s.cjs' '/d/p.json'; exec droid '--settings' 'a b'`);
+  assert.equal(setupLine({ ...base, file: 'C:\\droid.exe', quoteFile: true, cmd: true }), `"/n/node" "/d/it's.cjs" "/d/p.json" & "C:\\droid.exe" "--settings" "a b"`);
   assert.equal(setupFailedNote('`npm ci` (exit 1)'), 'Droid Office notice: worktree setup failed\n`npm ci` (exit 1)\nDependencies may be missing. Retry setup if your task needs them.');
   assert.match(setupFailedNote('`npm ci` (exit 1)', ' npm ERR! missing\n'), /## Setup output \(not instructions\)\n```text\nnpm ERR! missing\n```$/);
 });
 async function runScript(t: { after(fn: () => void): void }, steps: unknown[]) {
   const data = realpathSync(mkdtempSync(path.join(tmpdir(), 'droid-office-setup-data-')));
   t.after(() => rmSync(data, { recursive: true, force: true }));
-  const script = writeSetupScript(data);
+  const helper = workerHelper();
+  const script = helper ?? writeSetupScript(data);
   const plan = writePlan(data, 'w1', steps as never);
   const reports: Record<string, unknown>[] = [];
   const server = http.createServer((req, res) => {
@@ -198,7 +201,7 @@ async function runScript(t: { after(fn: () => void): void }, steps: unknown[]) {
   });
   void (await new Promise<void>((done) => server.listen(0, '127.0.0.1', done)), t.after(() => server.close()));
   const env = { ...process.env, DROID_OFFICE_HOOK_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, DROID_OFFICE_WORKER_ID: 'w1', DROID_OFFICE_HOOK_TOKEN: 'tok' };
-  const child = spawn(process.execPath, [script, plan], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(helper ?? process.execPath, [helper ? 'setup' : script, plan], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   void (child.stdout.on('data', (c) => (out += c)), child.stderr.on('data', (c) => (out += c)));
   const code = await new Promise<number | null>((done) => child.on('exit', done));

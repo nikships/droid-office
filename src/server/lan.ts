@@ -3,12 +3,16 @@ import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 export const mintLanToken = (): string => randomBytes(24).toString('base64url');
 export const isLoopback = (ip: string | undefined): boolean => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+// Only sockets accepted directly by the private desktop listener qualify.
+// The separate Tailscale and guest transports always keep their remote gates.
+const desktop = new WeakSet<IncomingMessage['socket']>();
+export const markDesktop = (socket: IncomingMessage['socket']): void => void desktop.add(socket);
 const proxied = new WeakSet<IncomingMessage>();
 export const markProxied = (req: IncomingMessage): void => void proxied.add(req);
 const guests = new WeakSet<IncomingMessage>();
 export const markGuest = (req: IncomingMessage): void => void void (proxied.add(req), guests.add(req));
 export const isGuestRequest = (req: IncomingMessage): boolean => guests.has(req);
-export const isLocalRequest = (req: IncomingMessage): boolean => !proxied.has(req) && isLoopback(req.socket.remoteAddress);
+export const isLocalRequest = (req: IncomingMessage): boolean => !proxied.has(req) && (desktop.has(req.socket) || isLoopback(req.socket.remoteAddress));
 export function hostHeader(req: IncomingMessage): string | undefined {
   const host = req.headers.host;
   return typeof host === 'string' ? host : undefined;

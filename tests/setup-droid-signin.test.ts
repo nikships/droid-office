@@ -129,3 +129,27 @@ test('Droid exiting by itself counts as signed in only when doctor says so', asy
   const ok = startSignIn({ droid: g.droid, env: g.env, tmpRoot: g.dir, pollMs: 60_000, signedIn: async () => existsSync(path.join(g.dir, 'keys.txt')), onCode: () => {} });
   assert.deepEqual(await ok.done, { ok: true });
 });
+
+for (const mode of ['ignore-term', 'late-write']) {
+  test(`sign-in cancellation waits for the PTY process before removing its workspace (${mode})`, { skip: process.platform === 'win32', timeout: 15_000 }, async (t) => {
+    const f = fakeDroid(t, mode);
+    let waiting = false;
+    const signIn = startSignIn({
+      droid: f.droid,
+      env: f.env,
+      tmpRoot: f.dir,
+      signedIn: async () => false,
+      onCode: () => {
+        waiting = true;
+      },
+    });
+    t.after(() => signIn.cancel());
+    await until(() => waiting);
+    signIn.cancel();
+    assert.deepEqual(await signIn.done, { ok: false, cancelled: true, error: 'Cancelled' });
+    const pid = Number(readFileSync(path.join(f.dir, 'pid'), 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    if (mode === 'late-write') assert.equal(readFileSync(path.join(f.dir, 'killed'), 'utf8'), 'TERM');
+    assert.ok(!readdirSync(f.dir).some((name) => name.startsWith('droid-office-signin-')));
+  });
+}

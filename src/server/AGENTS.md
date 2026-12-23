@@ -7,4 +7,4 @@
 
 ## PTY host
 
-`ptyhost.ts` runs detached so worker terminals survive server restarts, and a newer server replaces a running host only when `PTY_PROTOCOL` (`ptys.ts`) changes. Bump `PTY_PROTOCOL` in the same change whenever editing code the host executes: `ptyhost.ts`, `screen.ts`, or `ptyhost.ts`'s imports from `ptys.ts` (`SCROLLBACK`, `readMessages`, `SpawnOpts`, `ToHost`, `FromHost`); server-only edits in `ptys.ts` need no bump.
+The Rust `office-pty` executable runs detached so worker terminals survive server restarts. Bump `PTY_PROTOCOL` in `ptys.ts` and `VERSION` in `src/desktop/src/bin/office-pty.rs` together when changing the host, its wire format, or its `pty-checkpoint.ts` / `screen.ts` engine. A mismatched host is replaced and its sessions are lost. Server-only edits in `ptys.ts` need no bump.

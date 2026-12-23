@@ -105,7 +105,7 @@ test('Droid workers launch with their own hook overlay and resume the correct se
   assert.equal(existsSync(systemFile), false, 'an independent worker has no system prompt: the floor rule arrives at SessionStart');
   void (assert.equal(first.args.at(-1), '--from-test'), assert.equal(first.env.workerId, worker.id), assert.ok(first.env.hookToken));
   const settings = JSON.parse(readFileSync(path.join(f.data, 'droid-hooks.json'), 'utf8'));
-  void (assert.match(settings.hooks.SessionStart[0].hooks[0].command, /\/hooks\/droid/), assert.ok(!settings.hooks.PermissionRequest, 'Droid only receives supported hook events'));
+  void (assert.match(settings.hooks.SessionStart[0].hooks[0].command, /SessionStart/), assert.ok(!settings.hooks.PermissionRequest, 'Droid only receives supported hook events'));
   const hook = (event: string, data: Record<string, unknown> = {}, token = first.env.hookToken!) => workers.hookReply(worker.id, token, event, { session_id: 'droid-1', hook_event_name: event, ...data }) !== undefined;
   void (assert.equal(hook('SessionStart', { source: 'startup' }, 'wrong-token'), false), await new Promise((resolve) => setTimeout(resolve, 200)));
   void (assert.deepEqual(pastedInto(f, first), [], 'nothing is typed before droid can take it'), assert.equal(hook('SessionStart', { source: 'startup' }), true), assert.equal(workers.get(worker.id)?.status, 'idle'));
@@ -298,8 +298,8 @@ test('Droid workers pin their model and effort in a per-worker settings overlay,
   void (assert.deepEqual(launch.args.slice(0, 2), ['--settings', overlayPath]), assert.ok(launch.args.includes('--from-test'), 'the office’s own --agent-args still go through'));
   const overlay = JSON.parse(readFileSync(overlayPath, 'utf8'));
   void (assert.equal(overlay.sessionDefaultSettings.model, 'custom:droidproxy:gpt-6-sol'), assert.equal(overlay.sessionDefaultSettings.reasoningEffort, 'high'));
-  assert.match(overlay.hooks.SessionStart[0].hooks[0].command, /\/hooks\/droid/);
   const shared = JSON.parse(readFileSync(path.join(f.data, 'droid-hooks.json'), 'utf8'));
+  assert.deepEqual(overlay.hooks, shared.hooks, 'a model override preserves every office hook');
   void (assert.deepEqual(shared.sessionDefaultSettings, { interactionMode: 'auto', autonomyLevel: 'high' }), assert.equal(shared.subagentAutonomyLevel, 'high'), workers.shutdown());
   const restored = manager(f, []);
   void (t.after(() => restored.shutdown()), await restored.start(), assert.equal(restored.get(worker.id)?.model, 'custom:droidproxy:gpt-6-sol'), assert.equal(restored.get(worker.id)?.effort, 'high'));

@@ -36,7 +36,7 @@ import { HostUpdates } from '../host-updates.js';
 import { HotReload, sourceAppDir } from '../hot-reload.js';
 import { ImageProxy } from '../image-proxy.js';
 import { JiraOffice } from '../jira.js';
-import { bearerToken, hostHeader, isGuestRequest, isLocalRequest, lanAllowed, lanIPv4s, lanTokenOk, loopbackHost, mintLanToken, reboundLoopback, tailscaleIPv4s } from '../lan.js';
+import { bearerToken, hostHeader, isGuestRequest, isLocalRequest, lanAllowed, lanIPv4s, lanTokenOk, loopbackHost, markDesktop, mintLanToken, reboundLoopback, tailscaleIPv4s } from '../lan.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
 import { LimitAutoContinueCoordinator, LimitAutoContinuePreferences } from '../limit-auto-continue.js';
 import { LocalDaemon } from '../local-daemon.js';
@@ -2268,7 +2268,13 @@ export async function startServer(cfg: Config) {
     isCustomModel: (id) => Boolean((droidModels.peek() ?? readDroidModels()).models.find((m) => m.id === id)?.custom || readDroidModels().models.find((m) => m.id === id)?.custom),
   });
   const stopClientTimers = transport.startTimers(attachTerminal, devices);
-  await new Promise<void>((resolve, reject) => void (server.once('error', reject), server.listen(cfg.port, '127.0.0.1', () => resolve())));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    if (cfg.hostSocket) {
+      server.on('connection', markDesktop);
+      server.listen(cfg.hostSocket, () => resolve());
+    } else server.listen(cfg.port, '127.0.0.1', () => resolve());
+  });
   memoryChecks.setMode(subagents.settings.memoryChecks ?? 'off');
   try {
     process.send?.({ t: 'office.listening', port: (server.address() as AddressInfo | null)?.port ?? cfg.port });

@@ -7,7 +7,6 @@ import type { WorkerTask } from '../shared/protocol.js';
 import { LABEL_TEXT_CHARS, parseLabelEndpointUrl, type WorkerLabelSettings } from '../shared/worker-labels.js';
 import { DROID_SETTINGS_PATH } from './droid-models.js';
 import type { LabelRequest, LabelReply } from './worker-label-droid.js';
-import { runAsNode } from './worker-runtime/process.js';
 export type LabelInput = { text: string; previousSubject?: string };
 export class LabelModelError extends Error {}
 export function parseLabel(text: string): WorkerTask {
@@ -216,7 +215,7 @@ export class WorkerLabelModel {
       const child = fork(new URL(`./worker-label-droid${ext}`, import.meta.url), {
         cwd: home,
         detached: process.platform !== 'win32',
-        env: { ...labelEnvironment(process.env, home, key), ...(runAsNode().sh ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+        env: labelEnvironment(process.env, home, key),
         execArgv: ext === '.ts' ? ['--import', import.meta.resolve('tsx')] : [],
         stdio: 'ignore',
       });

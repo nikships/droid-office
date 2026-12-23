@@ -5,14 +5,14 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as pty from '@lydell/node-pty';
+import { localPty } from '../src/server/ptys.js';
 import { interactiveShell } from '../src/server/shell-integration.js';
 const zsh = '/bin/zsh';
 const mark = /\x1b\]133;([^\x07]*)\x07/g;
 const marks = (text: string) => [...text.matchAll(mark)].map((m) => m[1]);
 async function session(home: string, wrapped: boolean | ReturnType<typeof interactiveShell>, commands: string[], extra: Record<string, string> = {}) {
   const { file, args } = typeof wrapped === 'boolean' ? interactiveShell(zsh, ['-l'], wrapped) : wrapped;
-  const proc = pty.spawn(file, args, { cwd: home, cols: 100, rows: 24, env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'xterm-256color', LANG: 'C', ...extra } });
+  const proc = localPty({ file, args, cwd: home, cols: 100, rows: 24, env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'xterm-256color', LANG: 'C', ...extra } });
   let chunk = '';
   const prompts: string[] = [];
   return new Promise<string[]>((resolve, reject) => {
@@ -45,6 +45,9 @@ test('an incomplete integration bundle starts the native zsh with its normal sta
 test('a compiled-only user .zshenv loads in both native and wrapped login shells', { skip: !existsSync(zsh) }, async (t) => {
   const home = await mkdtemp(path.join(tmpdir(), 'office-compiled-zsh-'));
   t.after(() => rm(home, { recursive: true, force: true }));
+  // Some distributions launch zsh-newuser-install when only a .zwc exists.
+  // Keep .zshenv compiled-only while opting out of the first-run wizard.
+  await writeFile(path.join(home, '.zshrc'), '');
   const source = path.join(home, '.zshenv');
   void (await writeFile(source, 'export STARTUP_MARKER=compiled-only\n'), execFileSync(zsh, ['-fc', 'zcompile .zshenv'], { cwd: home, env: { HOME: home } }), await rm(source));
   for (const wrapped of [false, true]) {

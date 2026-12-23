@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { VoiceProviderInfo } from '../shared/voice-settings.js';
 import type { VoiceWordTiming } from '../shared/voice-wire.js';
-import { runAsNode } from './worker-runtime/process.js';
+import { workerHelper } from './worker-runtime/process.js';
 
 const ASSETS = fileURLToPath(new URL('./voice-providers/fish/', import.meta.url));
 export const VOICE_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -123,6 +123,19 @@ async function readWords(file: string): Promise<VoiceWordTiming[] | undefined> {
   }
 }
 
+/** The office installs these files only if absent. An owner can edit either
+ * one after installation, including between two sentences in the same call. */
+export async function bundledFish(provider: VoiceProvider): Promise<boolean> {
+  if (provider.id !== 'fish' || provider.runtime !== 'node') return false;
+  for (const name of ['provider.json', 'synth']) {
+    const file = path.join(provider.dir, name);
+    const shipped = await readFile(path.join(ASSETS, name));
+    const info = await regular(file);
+    if (info.size !== shipped.length || !shipped.equals(await readFile(file))) return false;
+  }
+  return true;
+}
+
 /** The provider sees text over stdin, never on the process command line. It can only report back through the audio file and word sidecar. */
 export async function synthVoice(provider: VoiceProvider, voice: string, text: string, cancelled: AbortSignal): Promise<SynthesizedVoice> {
   if (!provider.ready) throw new Error('Set up this voice provider before using it.');
@@ -131,12 +144,16 @@ export async function synthVoice(provider: VoiceProvider, voice: string, text: s
   const out = path.join(dir, `sentence.${provider.format}`);
   args.push(out);
   const script = path.join(provider.dir, 'synth');
-  const node = provider.runtime === 'node';
   const signal = AbortSignal.any([cancelled, AbortSignal.timeout(60_000)]);
   try {
+    const helper = process.platform === 'darwin' && (await bundledFish(provider)) ? workerHelper() : undefined;
+    const node = !helper && provider.runtime === 'node';
+    const command = helper ?? (node ? process.execPath : script);
+    if (helper) args.unshift('synth');
+    else if (node) args.unshift(script);
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(node ? process.execPath : script, node ? [script, ...args] : args, {
+      const child = spawn(command, args, {
         cwd: provider.dir,
         detached: process.platform !== 'win32',
         stdio: ['pipe', 'ignore', 'ignore'],
@@ -144,7 +161,6 @@ export async function synthVoice(provider: VoiceProvider, voice: string, text: s
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           TMPDIR: process.env.TMPDIR,
-          ...(node && runAsNode().sh ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         },
       });
       const stop = () => {

@@ -1,14 +1,23 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn as spawnProcess } from 'node:child_process';
-import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, lstatSync, openSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as pty from '@lydell/node-pty';
+import { createRequire } from 'node:module';
 import type { TerminalCheckpoint } from '../shared/terminal-snapshot.js';
-export const PTY_PROTOCOL = 7;
-export const SCROLLBACK = 3000;
+export const PTY_PROTOCOL = 8;
+const here = fileURLToPath(import.meta.url);
+const directory = path.dirname(here);
+const packaged = path.basename(path.dirname(process.execPath)) === 'Helpers' && path.basename(path.dirname(path.dirname(process.execPath))) === 'Contents';
+function hostExecutable() {
+  if (packaged) return path.join(path.dirname(process.execPath), 'office-pty');
+  const target = path.resolve(directory, here.endsWith('.ts') ? '../desktop/target' : '../../../src/desktop/target');
+  const release = path.join(target, 'release/office-pty');
+  return existsSync(release) ? release : path.join(target, 'debug/office-pty');
+}
+export { SCROLLBACK } from './screen.js';
 export type SpawnOpts = { file: string; args: string[]; cwd: string; env: Record<string, string>; cols: number; rows: number; prelude?: string };
 export type PtyExit = { exitCode: number; error?: string; lost?: boolean };
 export type Pty = {
@@ -68,17 +77,17 @@ class RemotePty implements Pty {
   private held: ({ t: 'data'; data: string } | { t: 'resized'; cols: number; rows: number })[] = [];
   private exited?: PtyExit;
   constructor(
-    readonly id: string,
+    readonly id: string | undefined,
     private send: (msg: ToHost) => void,
   ) {}
   write(data: string) {
-    this.send({ t: 'write', id: this.id, data });
+    this.send({ t: 'write', id: this.id ?? LOCAL, data });
   }
   resize(cols: number, rows: number) {
-    this.send({ t: 'resize', id: this.id, cols, rows });
+    this.send({ t: 'resize', id: this.id ?? LOCAL, cols, rows });
   }
   kill() {
-    this.send({ t: 'kill', id: this.id });
+    this.send({ t: 'kill', id: this.id ?? LOCAL });
   }
   onResize(cb: (cols: number, rows: number) => void) {
     this.resizeCbs.push(cb);
@@ -102,10 +111,50 @@ class RemotePty implements Pty {
     else for (const cb of this.resizeCbs) cb(cols, rows);
   }
   emitExit(e: PtyExit) {
+    if (this.exited) return;
     this.exited = e;
     for (const cb of this.exitCbs) cb(e);
   }
 }
+const LOCAL = 'local';
+// Sign-in and unhosted workers live only as long as their caller. Their
+// private channel has no filesystem socket, checkpoint subprocess or token.
+export function localPty(opts: SpawnOpts): Pty {
+  if (process.platform === 'win32') {
+    const pty = createRequire(import.meta.url)('@lydell/node-pty') as { spawn(file: string, args: string[], options: object): Pty };
+    return pty.spawn(opts.file, opts.args, { name: 'xterm-256color', cols: opts.cols, rows: opts.rows, cwd: opts.cwd, env: opts.env });
+  }
+  const child = spawnProcess(hostExecutable(), ['--local'], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: {} });
+  const send = (msg: ToHost) => {
+    if (child.connected)
+      child.send(msg, (error) => {
+        if (error) child.kill();
+      });
+  };
+  const proc = new RemotePty(undefined, send);
+  child.on('message', (msg: FromHost) => {
+    switch (msg.t) {
+      case 'spawned':
+        proc.pid = msg.pid;
+        break;
+      case 'data':
+        proc.emitData(msg.data);
+        break;
+      case 'resized':
+        proc.emitResize(msg.cols, msg.rows);
+        break;
+      case 'exit':
+        if (child.connected) child.disconnect();
+        proc.emitExit({ exitCode: msg.exitCode, error: msg.error });
+        break;
+    }
+  });
+  child.on('error', (error) => proc.emitExit({ exitCode: -1, error: error.message }));
+  child.on('close', () => proc.emitExit({ exitCode: -1, error: 'The terminal helper stopped' }));
+  send({ t: 'spawn', id: LOCAL, opts });
+  return proc;
+}
+
 export function ptySocketPath(dataDir: string): string {
   const inData = path.join(dataDir, 'pty.sock');
   if (Buffer.byteLength(inData) < 100) return inData;
@@ -137,6 +186,9 @@ export class PtyHost {
       let found = await this.hello();
       if (found && found.version !== PTY_PROTOCOL) void (await new Promise<void>((resolve) => void (found!.sock.once('close', () => resolve()), found!.sock.end(frame({ t: 'stop' })), setTimeout(resolve, 5000))), (found = undefined));
       if (!found && !this.leaving) {
+        if (!existsSync(hostExecutable())) {
+          throw new Error('Missing office-pty. Run npm run build:desktop to build the Rust helpers.');
+        }
         this.startHost();
         const deadline = Date.now() + 10_000;
         let waitMs = 10;
@@ -145,7 +197,11 @@ export class PtyHost {
           if (!this.leaving) found = await this.hello();
         }
       }
-      if (!found) return false;
+      if (!found || found.version !== PTY_PROTOCOL) {
+        found?.sock.destroy();
+        if (!this.leaving) throw new Error(`Cannot connect to office-pty protocol ${PTY_PROTOCOL}. See ${path.join(this.dataDir, 'pty-host.log')}`);
+        return false;
+      }
       if (this.leaving) {
         if (this.stopping) found.sock.end(frame({ t: 'stop' }));
         else found.sock.end();
@@ -154,12 +210,16 @@ export class PtyHost {
       this.spawnedPid = undefined;
       const { sock, sessions } = found;
       return (this.sock = sock), (this.unclaimed = new Set(sessions)), readMessages(sock, (msg) => this.onMessage(msg as FromHost)), sock.on('close', () => this.onClose(sock)), true;
-    } catch {
-      return false;
+    } catch (error) {
+      if (this.leaving) return false;
+      throw error;
     }
   }
   spawn(opts: SpawnOpts): Pty {
-    if (!this.sock) return pty.spawn(opts.file, opts.args, { name: 'xterm-256color', cols: opts.cols, rows: opts.rows, cwd: opts.cwd, env: opts.env });
+    if (!this.sock) {
+      if (packaged) throw new Error('The terminal host is disconnected');
+      return localPty(opts);
+    }
     const id = randomBytes(8).toString('hex');
     const p = new RemotePty(id, (m) => this.send(m));
     return this.ptys.set(id, p), this.send({ t: 'spawn', id, opts }), p;
@@ -237,6 +297,10 @@ export class PtyHost {
   private hello(): Promise<{ sock: net.Socket; version: number; sessions: string[] } | undefined> {
     let token: string;
     try {
+      const socket = lstatSync(this.socketPath);
+      if (!socket.isSocket() || socket.uid !== process.getuid?.()) return Promise.resolve(undefined);
+      const info = lstatSync(this.infoPath);
+      if (!info.isFile() || info.uid !== socket.uid || (info.mode & 0o077) !== 0) throw new Error('Unsafe terminal host token file');
       token = JSON.parse(readFileSync(this.infoPath, 'utf8')).token;
     } catch {
       return Promise.resolve(undefined);
@@ -258,15 +322,17 @@ export class PtyHost {
     });
   }
   private startHost() {
-    writeFileSync(this.infoPath, JSON.stringify({ token: randomBytes(24).toString('hex') }), { mode: 0o600 });
-    const here = fileURLToPath(import.meta.url);
-    const script = path.join(path.dirname(here), `ptyhost${path.extname(here)}`);
-    const flags = process.execArgv.filter((a) => !/^--(inspect|debug)/.test(a));
-    const log = openSync(path.join(this.dataDir, 'pty-host.log'), 'w', 0o600);
+    const script = path.join(directory, `pty-checkpoint${path.extname(here)}`);
+    const flags = here.endsWith('.ts') ? ['--import', 'tsx'] : [];
+    const log = openSync(path.join(this.dataDir, 'pty-host.log'), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
     try {
-      const { NODE_V8_COVERAGE: _coverage, ...env } = process.env;
-      const child = spawnProcess(process.execPath, [...flags, script, this.socketPath, this.infoPath], { detached: true, stdio: ['ignore', 'ignore', log], env, cwd: path.dirname(here) });
-      void ((this.spawnedPid = child.pid), child.unref());
+      const child = spawnProcess(hostExecutable(), [this.socketPath, this.infoPath, process.execPath, ...flags, script], { detached: true, stdio: ['ignore', 'ignore', log], env: {}, cwd: directory });
+      this.spawnedPid = child.pid;
+      child.once('error', (error) => console.error('office-pty:', error.message));
+      child.once('exit', () => {
+        if (this.spawnedPid === child.pid) this.spawnedPid = undefined;
+      });
+      child.unref();
     } finally {
       closeSync(log);
     }

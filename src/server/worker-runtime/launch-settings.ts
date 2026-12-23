@@ -5,7 +5,7 @@ import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
-import { runAsNode, shq } from './process.js';
+import { shq, workerHelper } from './process.js';
 const ENFORCED_SESSION_DEFAULTS = { interactionMode: 'auto', autonomyLevel: 'high' } as const;
 const ENFORCED_SUBAGENT_AUTONOMY = 'high';
 const WIN_DRIVES = Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`);
@@ -238,10 +238,18 @@ export class WorkerLaunchSettings {
     void ((this.droidSettingsPath = path.join(dataDir, 'droid-hooks.json')), this.writeHookSettings());
   }
   private writeHookSettings() {
+    const spool = path.join(this.dataDir, 'hook-spool');
     const nodeHook = path.join(this.dataDir, 'hook.cjs');
-    void (mkdirSync(path.join(this.dataDir, 'hook-spool'), { recursive: true, mode: 0o700 }), writeFileSync(nodeHook, hookScript(), { mode: 0o600 }));
-    const node = `${runAsNode().sh}${shq(process.execPath)} ${shq(nodeHook)}`;
-    void ((this.hookCommand = (event) => this.hookCommandFor(node, event)), this.writeDroidSettings());
+    // floorIdentity uses this file's timestamp, and running sessions may
+    // already have loaded a command that references it.
+    void (mkdirSync(spool, { recursive: true, mode: 0o700 }), writeFileSync(nodeHook, hookScript(), { mode: 0o600 }));
+    const helper = workerHelper();
+    if (helper) this.hookCommand = (event) => `${shq(helper)} hook ${shq(spool)} ${shq(event)} v=${HOOK_VERSION}`;
+    else {
+      const node = `${shq(process.execPath)} ${shq(nodeHook)}`;
+      this.hookCommand = (event) => this.hookCommandFor(node, event);
+    }
+    this.writeDroidSettings();
   }
   private hookCommand: (event: string) => string = () => 'true';
   private hookCommandFor(node: string, event: string): string {

@@ -36,7 +36,7 @@ import { read, remember } from './dashboard/storage';
 import { createWorkspace, ordered } from './dashboard/workspace';
 import { createVoiceCall } from './voice/call';
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
-const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /Electron\//.test(navigator.userAgent);
+const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /DroidOffice\//.test(navigator.userAgent);
 const connection = createDashboardConnection(paint, () => workspace.scopeChanged(), followLink, currentPane);
 const { net, live, status, navigation, guestToken } = connection;
 let showingWorkers = false;

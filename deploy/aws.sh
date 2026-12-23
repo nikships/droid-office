@@ -309,7 +309,7 @@ cmd_update() {
     ref=$(git -C /opt/droid-office rev-parse --abbrev-ref HEAD)
     git -C /opt/droid-office fetch --depth 1 origin "$ref" -q && git -C /opt/droid-office reset --hard FETCH_HEAD -q
     echo "   at $(git -C /opt/droid-office log -1 --format="%h %s")"
-    (cd /opt/droid-office && npm install --no-audit --no-fund --loglevel=error >/dev/null)
+    bash /opt/droid-office/deploy/build-office.sh
     if [ "$(systemctl show --property=KillMode --value droid-office)" != process ]; then
       sudo mkdir -p /etc/systemd/system/droid-office.service.d
       printf "[Service]\nKillMode=process\n" | sudo tee /etc/systemd/system/droid-office.service.d/keep-workers.conf >/dev/null

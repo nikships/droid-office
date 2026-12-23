@@ -67,7 +67,7 @@ export class Net {
       if (t) q.set('t', t);
     }
     q.set('client', this.options.client);
-    if (/Electron\//.test(navigator.userAgent)) q.set('mac', '1');
+    if (/DroidOffice\//.test(navigator.userAgent)) q.set('mac', '1');
     if (this.connectedBefore) q.set('reconnect', '1');
     const protocols = this.options.protocols?.();
     const url = `${proto}://${location.host}/ws?${q}`;

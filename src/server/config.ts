@@ -23,6 +23,8 @@ export type Config = {
   agentArgs: string[];
   tls?: { cert: string; key: string };
   trustProxy: boolean;
+  /** Private Unix socket created for the Rust host. Never set by HTTP headers. */
+  hostSocket?: string;
   maxWorkers?: number;
 };
 const HELP = `droid-office — an office where you hire Droid workers at desks and work in their live terminals

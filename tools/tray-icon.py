@@ -2,12 +2,11 @@
 
     uv run --with pillow python tools/tray-icon.py
 
-Writes src/desktop/tray-icon.ts: the glyph at 18 pt (@1x and @2x) in the office's orange for a running
+Writes src/desktop/{running,stopped}.png: the glyph at 18 pt (@2x) in the office's orange for a running
 office, and the same orange dimmed for an office that isn't running. Never a template image: DroidProxy's
 icon is the same glyph in the menu bar's own colour. Commit what it writes.
 """
 
-import base64
 import io
 from pathlib import Path
 
@@ -15,7 +14,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "build" / "icon.png"
-OUT = ROOT / "src" / "desktop" / "tray-icon.ts"
+OUT = ROOT / "src" / "desktop"
 ORANGE = (0xEF, 0x6F, 0x2E)
 # How much of the glyph's opacity a stopped office keeps.
 DIMMED = 0.4
@@ -37,7 +36,7 @@ def glyph_mask() -> Image.Image:
     return mask.crop((cx - side // 2, cy - side // 2, cx + side // 2, cy + side // 2))
 
 
-def render(mask: Image.Image, scale: int, opacity: float) -> str:
+def render(mask: Image.Image, scale: int, opacity: float) -> bytes:
     size, glyph = POINTS * scale, GLYPH_POINTS * scale
     alpha = mask.resize((glyph, glyph), Image.LANCZOS).point(lambda v: round(v * opacity))
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -47,28 +46,13 @@ def render(mask: Image.Image, scale: int, opacity: float) -> str:
     image.paste(fill, (offset, offset))
     out = io.BytesIO()
     image.save(out, "PNG", optimize=True)
-    return base64.b64encode(out.getvalue()).decode("ascii")
+    return out.getvalue()
 
 
 def main() -> None:
     mask = glyph_mask()
-    icons = {
-        "running": {scale: render(mask, scale, 1.0) for scale in (1, 2)},
-        "stopped": {scale: render(mask, scale, DIMMED) for scale in (1, 2)},
-    }
-    lines = [
-        "// Written by tools/tray-icon.py from build/icon.png; run it again rather than editing this file.",
-        "",
-        "/** The menu bar icon, base64 PNGs at 18 pt: orange for a running office, dimmed orange for one that isn't. */",
-        "export const TRAY_ICON = {",
-    ]
-    for state, scales in icons.items():
-        lines.append(f"  {state}: {{")
-        for scale, data in scales.items():
-            lines.append(f"    x{scale}: '{data}',")
-        lines.append("  },")
-    lines.append("} as const;")
-    OUT.write_text("\n".join(lines) + "\n")
+    for state, opacity in (("running", 1.0), ("stopped", DIMMED)):
+        (OUT / f"{state}.png").write_bytes(render(mask, 2, opacity))
 
 
 if __name__ == "__main__":

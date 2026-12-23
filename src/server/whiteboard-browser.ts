@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { Browser, BrowserContext, BrowserContextOptions } from 'playwright-core';
-import { runAsNode } from './workers.js';
 const SHELL = 'chromium-headless-shell';
 const INSTALL_ARGS = ['install', '--only-shell', 'chromium'];
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
@@ -115,8 +114,7 @@ function downloadName(line: string): string {
 }
 const runInstall = (folder: string, emit: (p: InstallProgress) => void): Promise<void> =>
   new Promise((resolve, reject) => {
-    const asNode = runAsNode().sh ? { ELECTRON_RUN_AS_NODE: '1' } : {};
-    const child = spawn(process.execPath, [playwrightCli(), ...INSTALL_ARGS], { env: { ...process.env, ...asNode, PLAYWRIGHT_BROWSERS_PATH: folder }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [playwrightCli(), ...INSTALL_ARGS], { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: folder }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let tail = '';
     let pending = '';
     let what = 'Chromium';

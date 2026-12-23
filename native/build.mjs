@@ -1,27 +1,14 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const addon = path.join(root, 'native', 'occlusion');
-const output = path.join(addon, 'build', 'Release', 'occlusion.node');
-if (process.platform !== 'darwin') void (console.log(`native: skipped the Mac app's native code (macOS only; this is ${process.platform})`), process.exit(0));
-const gyp = path.join(root, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js');
-if (!existsSync(gyp)) void (console.error('native: node-gyp is missing; run npm ci'), process.exit(1));
-const run = spawnSync(process.execPath, [gyp, 'rebuild', '--arch=arm64', '--directory', addon], { cwd: root, stdio: 'inherit' });
-if (run.status !== 0 || !existsSync(output)) void (console.error(`native: building the window occlusion addon failed${run.status === null ? ` (${run.signal})` : ''}`), process.exit(run.status || 1));
-console.log(`native: built ${path.relative(root, output)}`);
-
-const quick = path.join(root, 'native', 'quick-send');
-const bundle = 'build/Droid Quick Send.app';
-const contents = `${bundle}/Contents`;
-const iconset = 'build/QuickSend.iconset';
-for (const dir of [`${contents}/MacOS`, `${contents}/Resources`, iconset]) mkdirSync(path.join(quick, dir), { recursive: true });
-copyFileSync(path.join(quick, 'Info.plist'), path.join(quick, contents, 'Info.plist'));
-copyFileSync(path.join(root, 'skills', 'whiteboard-guide', 'assets', 'rotor-white.svg'), path.join(quick, contents, 'Resources', 'Rotor.svg'));
-const build = (tool, args) => execFileSync(tool, args, { cwd: quick, stdio: 'inherit' });
-build('swiftc', ['-O', '-target', 'arm64-apple-macos14', 'main.swift', 'Office.swift', 'QuickCall.swift', '-o', `${contents}/MacOS/Droid Quick Send`]);
-build('swift', ['icon.swift', `${contents}/Resources`, iconset]);
-build('iconutil', ['-c', 'icns', iconset, '-o', `${contents}/Resources/QuickSend.icns`]);
-// The checkout launches this bundle directly. The release packager signs it again with Developer ID.
-build('codesign', ['--force', '--sign', '-', '--options', 'runtime', '--entitlements', 'entitlements.plist', bundle]);
+const mac = process.platform === 'darwin';
+if (!mac && process.platform !== 'linux') process.exit(0);
+if (mac && process.arch !== 'arm64') throw new Error('Build Droid Office on an Apple silicon Mac with arm64 Node.js.');
+const binaries = mac ? [] : ['--bin', 'office-pty', '--bin', 'office-worker'];
+execFileSync('cargo', ['build', '--release', '--locked', ...binaries], {
+  cwd: path.join(root, 'src/desktop'),
+  stdio: 'inherit',
+  env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '14.0' },
+});
+if (mac) execFileSync(path.join(root, 'src/desktop/target/release/office-package'), ['--quick-send'], { cwd: root, stdio: 'inherit' });
