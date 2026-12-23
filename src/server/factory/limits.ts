@@ -1,45 +1,31 @@
-import { emptyLimits, type FactoryLimitsState, type FactoryLimitWindows } from '../../shared/factory-limits.js';
+import type { FactoryState } from '../../shared/factory.js';
+import { Engine } from '../rust-engine.js';
+import { emptyLimits, factoryModelTier, factoryOverageWords, type FactoryLimitsState, type FactoryModelTier, type FactoryModelAvailability } from '../../shared/factory-limits.js';
 import type { FactoryApi } from './api.js';
 import { HttpError, SliceFeature, badRequest, type FactoryRoute, type FeatureHost } from './feature.js';
 export const LIMITS_RECHECK_MS = 10_000;
 export type LimitsOptions = { hostedWorkers?: () => boolean; now?: () => number; onLimits?: (limits: FactoryLimitsState) => void };
-const obj = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Factory returned unreadable billing limits.');
-  return v as Record<string, unknown>;
-};
-const winOf = (raw: Record<string, unknown>, key: string) => {
-  const { usedPercent, windowEnd, secondsRemaining } = obj(raw[key]);
-  if (typeof usedPercent !== 'number' || !Number.isFinite(usedPercent) || usedPercent < 0) throw new Error('Factory returned unreadable billing windows.');
-  if (windowEnd !== null && (typeof windowEnd !== 'string' || !Number.isFinite(Date.parse(windowEnd)))) throw new Error('Factory returned unreadable billing windows.');
-  if (secondsRemaining !== null && (typeof secondsRemaining !== 'number' || !Number.isFinite(secondsRemaining) || secondsRemaining < 0)) throw new Error('Factory returned unreadable billing windows.');
-  return { usedPercent, windowEnd, secondsRemaining };
-};
-const windowsOf = (v: unknown): FactoryLimitWindows | undefined => {
-  if (v === undefined || v === null) return undefined;
-  const raw = obj(v);
-  return { fiveHour: winOf(raw, 'fiveHour'), weekly: winOf(raw, 'weekly'), monthly: winOf(raw, 'monthly') };
-};
+
+export * from '../../shared/factory-limits.js';
+const engine = new Engine('factory');
+type Model = Parameters<typeof factoryModelTier>[0];
+function decision(factory: FactoryState, model: Model, now: number) {
+  const { connection, limits } = factory;
+  return { connected: connection.connected, rejected: !!connection.rejected, limits, tier: factoryModelTier(model), hint: limits ? factoryOverageWords(limits) : '', now };
+}
+export function factoryModelAvailability(factory: FactoryState, model: Model, now: number): FactoryModelAvailability | undefined {
+  return engine.call<FactoryModelAvailability | null>('limits.availability', decision(factory, model, now)) ?? undefined;
+}
+export function factoryModelGate(factory: FactoryState, model: Model, now: number): string | undefined {
+  return engine.call<string | null>('limits.gate', decision(factory, model, now)) ?? undefined;
+}
+export function factoryWindows(limits: FactoryLimitsState, tier: FactoryModelTier): { name: string; usedPercent: number; resetsAt: number | null }[] {
+  return engine.call('limits.windows', { limits, tier });
+}
 export function limitsOf(v: unknown, now: number): FactoryLimitsState {
-  const raw = obj(v);
-  if (typeof raw.usesTokenRateLimitsBilling !== 'boolean' || typeof raw.hasActiveSubscription !== 'boolean') throw new Error('Factory returned unreadable billing limits.');
-  const limits = obj(raw.limits ?? {});
-  const standard = windowsOf(limits.standard);
-  const core = windowsOf(limits.core);
-  const pref = raw.overagePreference;
-  const bal = raw.extraUsageBalanceCents;
-  if (pref !== undefined && pref !== null && pref !== 'droidCore' && pref !== 'extraUsage') throw new Error('Factory returned an unknown overage preference.');
-  if (bal !== undefined && bal !== null && (typeof bal !== 'number' || !Number.isFinite(bal) || bal < 0)) throw new Error('Factory returned unreadable billing limits.');
-  return {
-    usesTokenRateLimitsBilling: raw.usesTokenRateLimitsBilling,
-    hasActiveSubscription: raw.hasActiveSubscription,
-    limits: { ...(standard ? { standard } : {}), ...(core ? { core } : {}) },
-    overagePreference: pref ?? null,
-    canManageOverage: raw.canManageOverage === true,
-    extraUsageBalanceCents: bal ?? 0,
-    extraUsageAllowed: raw.extraUsageAllowed === true,
-    fetchedAt: now,
-    error: null,
-  };
+  // JSON normally turns NaN and Infinity into null, a valid billing value.
+  const raw = v === undefined ? null : JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'number' && !Number.isFinite(x) ? 'invalid' : x)));
+  return engine.call('limits.read', { raw, now });
 }
 export class LimitsFeature extends SliceFeature<'limits'> {
   readonly interval = 60_000;
@@ -51,10 +37,10 @@ export class LimitsFeature extends SliceFeature<'limits'> {
       method: 'POST',
       path: '/overage',
       handle: async ({ api, json }) => {
-        if (this.slice.error || this.slice.fetchedAt === null || !this.slice.canManageOverage) throw new HttpError(403, 'Only a Factory organization owner or manager can change overage preferences.');
+        if (!engine.call<boolean>('limits.manage', this.slice)) throw new HttpError(403, 'Only a Factory organization owner or manager can change overage preferences.');
         const pref = (await json<{ overagePreference?: unknown } | null>())?.overagePreference;
-        if (pref !== 'droidCore' && pref !== 'extraUsage') throw badRequest('overagePreference must be droidCore or extraUsage');
-        return await api.setOveragePreference(pref), this.host.pollSoon(), { ok: true };
+        if (!engine.call<boolean>('limits.preference', pref)) throw badRequest('overagePreference must be droidCore or extraUsage');
+        return await api.setOveragePreference(pref as 'droidCore' | 'extraUsage'), this.host.pollSoon(), { ok: true };
       },
     },
   ];

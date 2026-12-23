@@ -46,9 +46,7 @@ export type Slot = {
   wanted?: RenderKey;
   pin?: () => PinnedCard | undefined;
   timer?: NodeJS.Timeout;
-  queued: boolean;
-  running: boolean;
-  dirty: boolean;
+  token: number;
 };
 export type Draw = { id: string; kind: 'thread' | 'sticky' | 'picture'; x: number; y: number; w: number; h: number; detached: boolean; color?: string; text?: string; src?: string; n?: number; resolved?: boolean };
 export type CanvasPlan = { x: number; y: number; w: number; h: number; scale: number; marks: (Draw & { id: string })[] };

@@ -1,46 +1,16 @@
+import { Engine } from '../rust-engine.js';
 import path from 'node:path';
 import type { Card, LinkRender } from '../../shared/whiteboard.js';
 import { stripFrontmatter } from '../../shared/whiteboard/markdown-parser.js';
 export type ExportPlan = { files: { rel: string; hash: string }[]; target: string; dir: boolean; entry?: string; render?: LinkRender; notes: string[] };
-const MEDIA = /^(?:image|video|poster)\.[a-z0-9]+$/i;
+const checkout = new Engine('store');
 export function exportPlan(card: Card, readText: (hash: string) => string | undefined): ExportPlan | string {
-  if (card.kind === 'canvas') return `Card "${card.id}" is a canvas: there is no file to check out. Add marks to it instead.`;
-  const content = card.content;
-  if (!content) return `Card "${card.id}" has no content to check out.`;
-  const files = Object.entries(content.files);
-  const format = content.format as string | undefined;
-  if (format === 'markdown') {
-    const doc = content.files['document.md'];
-    if (!doc) return `Card "${card.id}" lost its Markdown source, so there is nothing editable to export.`;
-    return {
-      files: files.filter(([rel]) => rel !== 'index.html').map(([rel, ref]) => ({ rel, hash: ref.hash })),
-      target: 'document.md',
-      dir: false,
-      notes: markdownHints(readText(content.files['index.html']?.hash ?? '') ?? '', readText(doc.hash) ?? ''),
-    };
+  const plan = checkout.call<ExportPlan | string>('files.export', { kind: card.kind, id: card.id, content: card.content, link: card.link });
+  if (typeof plan !== 'string' && card.content?.format === 'markdown') {
+    const files = card.content.files;
+    plan.notes = markdownHints(readText(files['index.html']?.hash ?? '') ?? '', readText(files['document.md'].hash) ?? '');
   }
-  if (format === 'image' || format === 'video') {
-    const media = files.filter(([rel]) => MEDIA.test(rel) && rel.startsWith(`${format}.`));
-    if (!media.length) return `Card "${card.id}" lost its ${format} file, so there is nothing to export.`;
-    const poster = format === 'video' ? files.find(([rel]) => /^poster\./i.test(rel)) : undefined;
-    const kept = card.link?.render ?? {};
-    const { poster: _old, ...rest } = kept;
-    const render: LinkRender = { ...rest, ...(poster ? { poster: poster[0] } : {}) };
-    return {
-      files: [...media, ...(poster ? [poster] : [])].map(([rel, ref]) => ({ rel, hash: ref.hash })),
-      target: media[0][0],
-      dir: false,
-      ...(Object.keys(render).length ? { render } : {}),
-      notes: card.link ? [] : [`This ${format} card's caption and theme live only in its generated page, which can't be exported. Pass caption or theme on card.linkTo to set them again.`],
-    };
-  }
-  return {
-    files: files.map(([rel, ref]) => ({ rel, hash: ref.hash })),
-    target: '',
-    dir: true,
-    entry: content.entry,
-    notes: format === 'app' ? ["This app card's source wasn't kept: the export is its stored build, as a plain folder card."] : [],
-  };
+  return plan;
 }
 function markdownHints(page: string, markdown: string): string[] {
   const notes: string[] = [];
@@ -66,7 +36,7 @@ function decode(s: string): string {
   return s.replace(/&(amp|quot|#39|lt|gt);/g, (_all, e: string) => ({ amp: '&', quot: '"', '#39': "'", lt: '<', gt: '>' })[e] ?? '');
 }
 export function exportName(taken: (name: string) => boolean, cardId: string): string {
-  const base = cardId.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'card';
+  const base = checkout.call<string>('files.exportName', cardId);
   if (!taken(base)) return base;
   for (let n = 2; ; n++) if (!taken(`${base}-${n}`)) return `${base}-${n}`;
 }

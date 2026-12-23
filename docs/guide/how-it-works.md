@@ -81,7 +81,8 @@
 - **Worker prompts and message sources.** Default startup briefs keep office instructions separate from the assigned task. Independent workers coordinate only as needed for their task, not through routine roster checks or task announcements; the office never automatically announces other workers to them. Visit messages and a `team` message name the sender as a worker, not the owner, and separate a fenced **Worker message** from **Office guidance**. The fence grows to contain any backticks in the original message. A subagent's initial brief similarly separates office instructions from its lead's task. `team` status distinguishes worker reports/questions from office-observed status and reply directions. Team nudges, restart recovery and Whiteboard pings identify themselves as **Droid Office notices**; setup failures label command output as output, not instructions. Delivery timing, permissions, queues and wake-up settings are unchanged. Saved custom templates remain in use, with raw `text` and an optional `fence` placeholder; older subagent briefs without `text` still have the lead's task appended. Defaults reach running workers on their next applicable message or startup/resume, not as an unsolicited update.
 
 ```
-browser ──HTTPS/WSS──▶ droid-office (Node)
+Mac WebKit ──HTTP/WS─▶ Rust loopback listener ──private socket─┐
+browser ──HTTPS/WSS──▶ office server (Node adapters and Rust engine) ◀─┘
                          ├─ office-pty ─▶ droid (one PTY per worker)
                          │    └─ Ghostty VT core ─▶ screen previews + live checkpoints
                          ├─ loopback-only hook server ◀── Droid hooks (per-worker token)
@@ -90,6 +91,8 @@ browser ──HTTPS/WSS──▶ droid-office (Node)
                          │    └─ headless Chromium (playwright-core) ─▶ card PNGs and thumbnails
                          └─ /api/image ─▶ fetches web pictures for the phone apps (cached)
 ```
+
+The [Mac runtime guide](../mac-runtime.md) maps the app and helpers to the shared server. Rust validates commands, controls worker and terminal state and persists the office. The Node adapters connect live requests, SDK objects and callbacks to those services. The shared dashboard uses the same HTTP and WebSocket protocol on every path.
 
 - **Worker state at shutdown.** `WorkerManager.shutdown()` saves its final `workers.json` snapshot once. Repeating shutdown does nothing, and late task-naming or terminal callbacks from a stopped manager cannot overwrite the next manager's saved state. Departed workers stay removed, and newly formed teams survive a restart.
 

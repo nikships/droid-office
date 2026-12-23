@@ -150,3 +150,35 @@ impl Task for Search {
         Ok(result)
     }
 }
+
+// A range read owns only its requested span. Execute the seek and read on the
+// worker pool, then transfer the resulting Vec directly to the JS buffer.
+pub struct ByteOperation {
+    name: String,
+    action: String,
+    payload: String,
+}
+impl Task for ByteOperation {
+    type Output = (Value, Vec<u8>);
+    type JsValue = ByteReply;
+    fn compute(&mut self) -> Result<Self::Output> {
+        Engine::new(&self.name, Value::Null)
+            .map_err(Error::from_reason)?
+            .call_bytes(&self.action, decode(&self.payload)?, &[])
+            .map_err(Error::from_reason)
+    }
+    fn resolve(&mut self, _: Env, (meta, body): Self::Output) -> Result<ByteReply> {
+        Ok(ByteReply {
+            meta: meta.to_string(),
+            bytes: body.into(),
+        })
+    }
+}
+#[napi]
+pub fn execute_bytes(name: String, action: String, payload: String) -> AsyncTask<ByteOperation> {
+    AsyncTask::new(ByteOperation {
+        name,
+        action,
+        payload,
+    })
+}

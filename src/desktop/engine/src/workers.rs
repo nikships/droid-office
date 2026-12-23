@@ -3,6 +3,7 @@ mod capacity;
 mod dispatch;
 mod orchestrator;
 mod persistence;
+mod profile;
 mod queue;
 mod remote;
 mod submissions;
@@ -19,6 +20,7 @@ pub enum Workers {
     Store(persistence::Store),
     Orchestrator(orchestrator::Orchestrator),
     Submissions(submissions::Submissions),
+    Profile,
     Turns,
 }
 
@@ -31,6 +33,7 @@ impl Workers {
             "store" => Self::Store(persistence::Store::new(init)),
             "orchestrator" => Self::Orchestrator(orchestrator::Orchestrator::new(init)),
             "submissions" => Self::Submissions(submissions::Submissions::new(init)),
+            "profile" => Self::Profile,
             "turns" => Self::Turns,
             other => return Err(format!("unknown worker engine: {other}")),
         })
@@ -43,6 +46,7 @@ impl Workers {
             Self::Team(state) => state.call(action, payload),
             Self::Capacity(state) => state.call(action, payload),
             Self::Store(state) => state.call(action, payload),
+            Self::Profile => profile::call(action, payload),
             Self::Turns => turns::call(action, payload),
         }
     }

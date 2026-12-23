@@ -91,6 +91,9 @@ pub(super) fn plan(p: &Value) -> Value {
     };
     let mut out = json!({"mode":mode,"kind":if agent{"agent"}else{"shell"},"worktree":worktree,
         "desk":clip(text(&m["deskId"]),32),"repos":repos,"prepare":if worktree{"worktree"}else if agent{"base"}else{"direct"}});
+    if agent && let Some(n) = super::commands::issue(m) {
+        out["issue"] = n.into();
+    }
     if let Some(id) = saved {
         out["savedSessionId"] = id.clone();
     }

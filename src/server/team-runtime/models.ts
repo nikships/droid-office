@@ -1,4 +1,4 @@
-import { factoryModelAvailability } from '../../shared/factory-limits.js';
+import { factoryModelAvailability } from '../factory/limits.js';
 import { AGENT_EFFORTS, isAgentEffort, type AgentChoice, type SubagentModel, type WorkerInfo } from '../../shared/protocol.js';
 import { availabilityWords, cannotRun, durationWords, type ModelAvailability } from '../../shared/subscriptions.js';
 import type { DroidModelCatalogue, DroidModelOption } from '../droid-models.js';

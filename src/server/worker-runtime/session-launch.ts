@@ -1,3 +1,4 @@
+import { Engine } from '../rust-engine.js';
 import { policy } from './policy.js';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -42,6 +43,7 @@ type SessionLaunchDependencies = {
   readonly trees: Worktrees;
   readonly workers: Map<string, Worker>;
 };
+const terminal = new Engine('terminal');
 export function createSessionLaunch(ctx: SessionLaunchDependencies) {
   function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) {
     const { info } = w;
@@ -71,7 +73,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     });
     const command = workerCommand(info);
     const commandPath = isShell ? undefined : ctx.agentPath();
-    const args = isShell ? (WIN && !process.env.SHELL ? [] : ['-l']) : enforcedAgentArgs(ctx.agentArgs);
+    const baseArgs = isShell ? [] : enforcedAgentArgs(ctx.agentArgs);
     let system: string | undefined;
     let systemText: string | undefined;
     let settingsPath: string | undefined;
@@ -81,17 +83,26 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         if (provisionFresh) void ((settingsPath = ctx.settings.droidSettings(info)), (systemText = ctx.settings.systemPromptText(info)));
         else {
           system = ctx.settings.systemPromptFile(info);
-          if (info.ssh) args.unshift('--auto', 'high');
-          else args.unshift('--settings', ctx.settings.droidSettings(info), ...(system ? ['--append-system-prompt-file', system] : []), '--auto', 'high');
+          if (!info.ssh) settingsPath = ctx.settings.droidSettings(info);
         }
       } catch (err) {
         ctx.startFailed(w, (err as Error).message);
         return;
       }
-      args.push(...sessionArgs);
     }
-    const first = w.pendingFork?.prompt ?? prompt;
-    void ((w.launchPrompt = !isShell && first ? { text: first, at: Date.now() } : undefined), (w.hookToken = randomBytes(16).toString('hex')), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
+    const { args, prompt: launchPrompt } = terminal.call<{ args: string[]; prompt?: Worker['launchPrompt'] }>('effect.launch', {
+      shell: isShell,
+      login: !WIN || !!process.env.SHELL,
+      ssh: !!info.ssh,
+      provision: provisionFresh,
+      args: baseArgs,
+      settings: settingsPath,
+      system,
+      session: sessionArgs,
+      first: w.pendingFork?.prompt ?? prompt,
+      now: Date.now(),
+    });
+    void ((w.launchPrompt = launchPrompt), (w.hookToken = randomBytes(16).toString('hex')), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
     void ((w.completedTool = undefined), w.activeTool.clear());
     for (const entry of w.inFlight) clearTimeout(entry.timer);
     void (w.inFlight.clear(), (w.asking = undefined), (w.hookVersion = 0), (w.outbox = []), (w.queued = 0), (w.sentQueue = []), delete info.ask);
@@ -160,7 +171,7 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
         w.provisioning = false;
         if (ctx.workers.get(info.id) !== w || ctx.closing() || !w.term) return;
         info.sessionId = provisioned.sessionId;
-        const args = ['resume', provisioned.sessionId, '--settings', opts.settingsPath, ...enforcedAgentArgs(ctx.agentArgs)];
+        const { args } = terminal.call<{ args: string[] }>('effect.launch', { provisioned: provisioned.sessionId, settings: opts.settingsPath, args: enforcedAgentArgs(ctx.agentArgs) });
         spawnLocalPty(w, w.term, {
           cwd: opts.cwd,
           env: provisioned.env ? { ...opts.env, ...provisioned.env } : opts.env,

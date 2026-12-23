@@ -41,29 +41,7 @@ import {
   type RenderStatus,
   type WhiteboardRenderer,
 } from './whiteboard/render-contract.js';
-import {
-  blobPath,
-  blobSize,
-  checkBatchFiles,
-  cleanupTempFiles,
-  collectUnusedBlobs,
-  commitBoard,
-  issueSignedEpoch,
-  loadOrCreateKey,
-  loadSavedBoard,
-  macText,
-  nextOpRecord,
-  readBlobFile,
-  readBlobRange,
-  statBlob,
-  verifyEpochIssued,
-  writeBlobs,
-  type ApplyOutcome,
-  type ApplySource,
-  type CrashPoint,
-  type Lease,
-  type OpRecord,
-} from './whiteboard/storage.js';
+import { Storage, readBlobRange, statBlob, type ApplyOutcome, type ApplySource, type CrashPoint } from './whiteboard/storage.js';
 export {
   CARD_HEADERS,
   CARD_ROUTE,
@@ -108,12 +86,8 @@ export type WhiteboardOptions = {
 export class WhiteboardStore {
   readonly dir: string;
   private readonly blobDir: string;
-  private readonly file: string;
-  private readonly secret: Buffer;
+  private readonly storage = new Storage();
   private current: Board;
-  private record: OpRecord;
-  private readonly leases = new Map<number, Lease>();
-  private leaseSeq = 0;
   private readonly snapshots = new Map<string, PinnedCard>();
   private caps = new Map<string, string>();
   private readonly linkWatcher: LinkWatcher;
@@ -125,10 +99,12 @@ export class WhiteboardStore {
     checkout: string,
     private readonly opts: WhiteboardOptions = {},
   ) {
-    void ((this.dir = path.join(checkout, '.droid-office', 'whiteboard')), (this.blobDir = path.join(this.dir, 'blobs')), (this.file = path.join(this.dir, 'board.json')), (this.now = opts.now ?? Date.now));
-    void ((this.renderer = opts.renderer ?? new NoRenderer()), mkdirSync(this.blobDir, { recursive: true, mode: 0o700 }), (this.secret = loadOrCreateKey(this.dir)));
-    const saved = loadSavedBoard(this.file);
-    void ((this.current = saved.board), (this.record = saved.record), this.indexCaps(), cleanupTempFiles(this.file, this.blobDir), collectUnusedBlobs(this.blobDir, this.current, this.leases, this.now()));
+    this.dir = path.join(checkout, '.droid-office', 'whiteboard');
+    this.blobDir = path.join(this.dir, 'blobs');
+    this.now = opts.now ?? Date.now;
+    this.renderer = opts.renderer ?? new NoRenderer();
+    this.current = this.storage.load(this.dir, this.now(), opts);
+    this.indexCaps();
     this.apps = new AppBuilds({ getBoard: () => this.current, applyOffice: (ops, actor, blobs) => this.applyOffice(ops, actor, blobs) }, { now: this.now, ...opts.apps });
     this.linkWatcher = new LinkWatcher({
       getBoard: () => this.current,
@@ -164,10 +140,10 @@ export class WhiteboardStore {
     return !changed.length ? undefined : this.applyOffice([{ op: 'marks.resolve', card: cardId, marks: changed }]);
   }
   issueEpoch(): string {
-    return issueSignedEpoch(this.secret, this.now());
+    return this.storage.epoch(this.now());
   }
   cardCap(cardId: string): string {
-    return `k${macText(this.secret, `card:${cardId}`).slice(0, 40)}`;
+    return this.storage.cap(cardId);
   }
   allCaps(): Record<string, string> {
     return Object.fromEntries(this.current.cards.map((c) => [c.id, this.cardCap(c.id)]));
@@ -196,9 +172,9 @@ export class WhiteboardStore {
       (h) => this.readBlob(h),
       opts,
       (h, start, length) => readBlobRange(this.blobDir, h, start, length),
-      (h) => ((leaseId = this.lease([h]).id), statBlob(this.blobDir, h)),
+      (h) => ((leaseId = this.storage.lease([h]).id), statBlob(this.blobDir, h)),
     ).finally(() => {
-      if (leaseId !== undefined) this.leases.delete(leaseId);
+      if (leaseId !== undefined) this.storage.release(leaseId);
     });
   }
   cardFile(cardId: string, hash: string): { ref: FileRef; body: Buffer } | undefined {
@@ -216,7 +192,7 @@ export class WhiteboardStore {
     if (!card) return undefined;
     const frozen: Card = JSON.parse(JSON.stringify(card));
     const files = frozen.content?.files ?? {};
-    const lease = this.lease([...Object.values(files), ...frozen.pictures.map((p) => p.file)].map((f) => f.hash));
+    const lease = this.storage.lease([...Object.values(files), ...frozen.pictures.map((p) => p.file)].map((f) => f.hash));
     const cap = `s${randomBytes(24).toString('base64url')}`;
     let released = false;
     const pinned: PinnedCard = {
@@ -229,26 +205,19 @@ export class WhiteboardStore {
       blob: (hash) => (lease.hashes.includes(hash) ? this.readBlob(hash) : undefined),
       release: () => {
         if (released) return;
-        void ((released = true), this.snapshots.delete(cap), this.leases.delete(lease.id));
+        void ((released = true), this.snapshots.delete(cap), this.storage.release(lease.id));
       },
     };
     return this.snapshots.set(cap, pinned), pinned;
   }
-  private lease(hashes: string[], until?: number): Lease & { id: number } {
-    const id = ++this.leaseSeq;
-    const l = { hashes, ...(until ? { until } : {}) };
-    return this.leases.set(id, l), { ...l, id };
-  }
   stage(bytes: Buffer, mime: string): FileRef {
     const ref = fileRef(bytes, mime);
-    return writeBlobs(this.blobDir, new Map([[ref.hash, bytes]])), this.lease([ref.hash], this.now() + STAGE_TTL_MS), ref;
+    return this.storage.write(new Map([[ref.hash, bytes]])), this.storage.lease([ref.hash], this.now() + STAGE_TTL_MS), ref;
   }
   apply(env: OpEnvelope, actor: Author, source: Exclude<ApplySource, 'office'>): ApplyOutcome {
-    const issued = verifyEpochIssued(this.secret, env.epoch);
-    if (issued === undefined) return { kind: 'rejected', reason: 'expired' };
-    const known = Object.hasOwn(this.record.epochs, env.epoch) ? this.record.epochs[env.epoch] : undefined;
-    if (known && env.seq <= known.seq) return { kind: 'ack', rev: known.rev, duplicate: true };
-    if (!known && issued <= this.record.horizon) return { kind: 'rejected', reason: 'expired' };
+    const verified = this.storage.verify(env.epoch, env.seq);
+    if ('kind' in verified) return verified;
+    const { issued } = verified;
     if (!Array.isArray(env.ops)) return invalidOutcome(-1, undefined, 'The envelope needs a list of operations');
     for (let i = 0; i < env.ops.length; i++) {
       const op = env.ops[i] as unknown;
@@ -280,15 +249,15 @@ export class WhiteboardStore {
   }
   private commitBatch(ops: Op[], actor: Author, blobs: Map<string, Buffer>, origin?: { epoch: string; seq: number; issued: number }, linked?: ReadonlyMap<string, InitialLinkState>): ApplyOutcome {
     if (this.stopped) return { kind: 'rejected', reason: 'expired' };
-    const bad = checkBatchFiles(ops, blobs, (h) => blobSize(this.blobDir, h));
+    const bad = this.storage.check(ops, blobs);
     if (bad) return { kind: 'rejected', reason: 'invalid', error: bad };
     const now = this.now();
     const rev = this.current.rev + 1;
     const result = applyOps(this.current, ops, actor, rev, now);
     if (!result.ok) return { kind: 'rejected', reason: 'invalid', error: result.error };
-    const record = nextOpRecord(this.record, now, this.opts, origin && { ...origin, rev });
     const before = this.current;
-    void (commitBoard({ dir: this.dir, blobDir: this.blobDir, file: this.file }, result.board, record, blobs, this.opts.crash), (this.current = result.board), (this.record = record));
+    this.storage.commit(result.board, now, origin && { ...origin, rev }, blobs, this.opts.crash);
+    this.current = result.board;
     const fresh = result.board.cards.filter((c) => !findCard(before, c.id)).map((c) => c.id);
     if (fresh.length || result.board.cards.length !== before.cards.length) this.indexCaps();
     this.opts.onPatch?.({ rev, at: now, actor, ops }, { ...(origin ? { origin: { epoch: origin.epoch, seq: origin.seq } } : {}), caps: Object.fromEntries(fresh.map((id) => [id, this.cardCap(id)])) });
@@ -310,7 +279,7 @@ export class WhiteboardStore {
     }
     for (const card of before.cards) if (!findCard(this.current, card.id)) this.renderer.forget(card.id);
     if (!ops.every((o) => o.op === 'prune')) this.prune();
-    collectUnusedBlobs(this.blobDir, this.current, this.leases, this.now());
+    this.storage.collect(this.now());
   }
   prune() {
     const readers = this.opts.readers?.();
@@ -319,10 +288,10 @@ export class WhiteboardStore {
     this.applyOffice([readers ? { op: 'prune', readers } : { op: 'prune' }]);
   }
   readBlob(hash: string): Buffer | undefined {
-    return readBlobFile(this.blobDir, hash);
+    return this.storage.read(hash);
   }
   blobFile(hash: string): string {
-    return blobPath(this.blobDir, hash);
+    return path.join(this.blobDir, hash);
   }
   checkout(cardId: string, opts: { folder: string; actor: Author }): CheckoutOutcome {
     const card = findCard(this.current, cardId);
@@ -338,22 +307,16 @@ export class WhiteboardStore {
       mkdirSync(opts.folder, { recursive: true });
       const name = exportName((n) => existsSync(path.join(opts.folder, n)), cardId);
       const dest = path.join(opts.folder, name);
-      const staging = path.join(opts.folder, `.${name}.${randomBytes(4).toString('hex')}.tmp`);
       try {
-        for (const f of plan.files) {
-          const body = pinned.blob(f.hash);
-          if (!body) throw new Error(`the stored file ${f.rel} is missing`);
-          const abs = path.join(staging, ...f.rel.split('/'));
-          void (mkdirSync(path.dirname(abs), { recursive: true }), writeFileSync(abs, body));
-        }
+        const staging = this.storage.checkout(opts.folder, name, plan.files);
         if (plan.dir) {
           const kept = new Set(Object.keys(loadPackage(staging, plan.entry).content.files));
           const dropped = plan.files.map((f) => f.rel).filter((rel) => !kept.has(rel));
           if (dropped.length) throw new CheckoutRefusal(`Checkout would drop files a folder card can't follow (${dropped.slice(0, 20).join(', ')}${dropped.length > 20 ? ', …' : ''}). The card is unchanged.`);
         }
-        renameSync(staging, dest);
+        this.storage.publish();
       } catch (e) {
-        return rmSync(staging, { recursive: true, force: true }), { ok: false, error: e instanceof CheckoutRefusal || e instanceof LoadError ? e.message : `Checkout couldn't write the export: ${(e as Error).message}` };
+        return this.storage.discard(), { ok: false, error: e instanceof CheckoutRefusal || e instanceof LoadError ? e.message : `Checkout couldn't write the export: ${(e as Error).message}` };
       }
       const target = plan.target ? path.join(dest, ...plan.target.split('/')) : dest;
       const now = findCard(this.current, cardId);
@@ -397,7 +360,7 @@ export class WhiteboardStore {
       const loaded = loadMarkdownFile(staged, card.title);
       void ((ops = [{ op: 'card.content', card: card.id, content: loaded.content, viaLink: true }]), (blobs = loaded.blobs));
       const bad =
-        checkBatchFiles(ops, blobs, (h) => blobs.get(h)?.length ?? blobSize(this.blobDir, h)) ??
+        this.storage.check(ops, blobs) ??
         (() => {
           const tried = applyOps(this.current, ops, OWNER_AUTHOR, this.current.rev + 1, this.now());
           return tried.ok ? undefined : tried.error;

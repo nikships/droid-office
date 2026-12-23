@@ -1,4 +1,5 @@
-import { lstatSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { Engine } from '../rust-engine.js';
+import { statSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { findCard, jsonEqual, type Author, type Board, type CardLink, type Op } from '../../shared/whiteboard.js';
 import { appSignature } from '../whiteboard-apps.js';
@@ -6,74 +7,30 @@ import { LoadError, loadLinkedFile, loadPackage, type Loaded } from '../whiteboa
 import type { ApplyOutcome } from './storage.js';
 const LINK_FALLBACK_POLL_MS = 10_000;
 const LINK_DEBOUNCE_MS = 150;
-type WatchFilter = { kind: 'names'; names: Set<string> } | { kind: 'dir'; app: boolean } | { kind: 'all' };
+type WatchFilter = { kind: 'names'; names: string[] } | { kind: 'dir'; app: boolean } | { kind: 'all' };
 type PathWatch = { watcher: FSWatcher; ino: bigint; recursive: boolean; filter: WatchFilter };
 type LinkWatch = { card: string; link: CardLink; files: string[]; sig: string; watchers: Map<string, PathWatch>; watchComplete: boolean; timer?: NodeJS.Timeout; verifyTimer?: NodeJS.Timeout; force?: boolean };
 export type InitialLinkState = { files: string[]; sig: string };
 export type LinkWatcherHost = { getBoard(): Board; applyOffice(ops: Op[], actor?: Author, blobs?: Map<string, Buffer>): ApplyOutcome; linkPollMs?: number; linkDebounceMs?: number; appChanged?(card: string, force: boolean): void };
 export const watchedFiles = (loaded: Pick<Loaded, 'files' | 'watch'>): string[] => [...new Set([...loaded.files, ...(loaded.watch ?? [])])];
-function ignoresDirEvent(filename: string, app: boolean): boolean {
-  const parts = filename.replace(/\\/g, '/').split('/').filter(Boolean);
-  if (!parts.length) return false;
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-    if (part === 'node_modules') return true;
-    if (app && i === 0 && part === 'dist') return true;
-    if (part.startsWith('.')) {
-      const env = app && i === 0 && (part === '.env' || part.startsWith('.env.'));
-      if (!env) return true;
-    }
-  }
-  return false;
+const filesPolicy = new Engine('store');
+function ignoresDirEvent(name: string, app: boolean): boolean {
+  return filesPolicy.call('files.ignored', { name, app });
 }
 function matchesFilter(filter: WatchFilter, filename: string | Buffer | null): boolean {
   if (!filename) return true;
   const name = typeof filename === 'string' ? filename : filename.toString('utf8');
   if (!name) return true;
-  if (filter.kind === 'names') return filter.names.has(name);
+  if (filter.kind === 'names') return filter.names.includes(name);
   if (filter.kind === 'dir') return !ignoresDirEvent(name, filter.app);
   return true;
 }
 export function signatureFor(link: CardLink, files: string[]): string {
   if (link.app) return appSignature(link.path, 'poll');
-  const parts: string[] = [];
-  const stat = (f: string) => {
-    try {
-      const s = statSync(f, { bigint: true });
-      return `${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.ino}`;
-    } catch {
-      return '-';
-    }
-  };
-  if (link.dir) {
-    const walk = (d: string) => {
-      let names: string[];
-      try {
-        names = readdirSync(d).sort();
-      } catch {
-        parts.push(`${d}:-`);
-        return;
-      }
-      for (const n of names) {
-        if (n.startsWith('.') || n === 'node_modules') continue;
-        const f = path.join(d, n);
-        parts.push(`${f}:${stat(f)}`);
-        try {
-          if (lstatSync(f).isDirectory()) walk(f);
-        } catch {
-          // gone meanwhile
-        }
-      }
-    };
-    walk(link.path);
-  } else for (const f of [...files].sort()) parts.push(`${f}:${stat(f)}`);
-  return parts.join('|');
+  return filesPolicy.call('files.signature', { path: link.path, dir: !!link.dir, files });
 }
 export function settledSignature(link: CardLink, known: readonly string[], before: string, read: readonly string[]): string {
-  if (link.dir) return before;
-  const want = new Set(known);
-  const got = new Set(read);
-  return want.size === got.size && [...got].every((f) => want.has(f)) ? before : '';
+  return filesPolicy.call('files.settled', { dir: !!link.dir, known, before, read });
 }
 export class LinkWatcher {
   private readonly links = new Map<string, LinkWatch>();
@@ -216,30 +173,9 @@ export class LinkWatcher {
     if (!w.sig || this.signature(w) !== w.sig) this.schedule(w);
   }
   private rewatch(w: LinkWatch): void {
-    const want = new Map<string, { recursive: boolean; filter: WatchFilter }>();
-    const requiredDirs = new Set<string>();
-    if (w.link.dir) {
-      const parent = path.dirname(w.link.path);
-      if (parent !== w.link.path) {
-        want.set(parent, { recursive: false, filter: { kind: 'names', names: new Set([path.basename(w.link.path)]) } });
-        requiredDirs.add(parent);
-      }
-      want.set(w.link.path, { recursive: true, filter: { kind: 'dir', app: Boolean(w.link.app) } });
-      for (const f of w.files.slice(0, 32)) if (f !== w.link.path && f !== parent) want.set(f, { recursive: false, filter: { kind: 'all' } });
-    } else {
-      const dirNames = new Map<string, Set<string>>();
-      for (const f of w.files) {
-        const dir = path.dirname(f);
-        let names = dirNames.get(dir);
-        if (!names) void ((names = new Set()), dirNames.set(dir, names));
-        names.add(path.basename(f));
-      }
-      for (const [dir, names] of dirNames) {
-        want.set(dir, { recursive: false, filter: { kind: 'names', names } });
-        requiredDirs.add(dir);
-      }
-      for (const f of w.files.slice(0, 32)) if (!want.has(f)) want.set(f, { recursive: false, filter: { kind: 'all' } });
-    }
+    const plan = filesPolicy.call<{ required: string[]; want: Record<string, { recursive: boolean; filter: WatchFilter }> }>('files.watches', { path: w.link.path, dir: !!w.link.dir, app: !!w.link.app, files: w.files });
+    const want = new Map(Object.entries(plan.want));
+    const requiredDirs = plan.required;
     for (const [target, cur] of w.watchers) if (want.get(target)?.recursive !== cur.recursive) void (cur.watcher.close(), w.watchers.delete(target));
     let added = false;
     let dirExists = false;

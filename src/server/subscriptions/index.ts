@@ -1,14 +1,12 @@
-import { readFile } from 'node:fs/promises';
+import { Engine, execute } from '../rust-engine.js';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { ClientMsg } from '../../shared/protocol.js';
 import {
   cannotRun,
   emptySubscriptionsState,
-  isSubscriptionModel,
   isSubscriptionProvider,
   modelAvailability,
-  modelUsage,
   providerName,
   type ModelAvailability,
   type ModelUsage,
@@ -18,8 +16,8 @@ import {
   type SubscriptionsState,
   type UsagePace,
 } from '../../shared/subscriptions.js';
-import { ControlError, controlClient, type RawProvider, type RawStatus, type RawUsage } from './control.js';
-import { fallbackName, hireRefusal, mapAvailability, mapProviders, modelNames, modelProviders, providersFromUsage, stripPrefix } from './map.js';
+import { ControlError, controlClient } from './control.js';
+import { hireRefusal } from './map.js';
 import { UsagePaceTracker } from './pace.js';
 import type { GhRunner } from '../github-releases.js';
 import { APP_NAME, DROIDPROXY_BUNDLE_ID, InstallError, installProxy, latestRelease, readBundle, runCommand, type AppDirs, type Runner } from './proxy-install.js';
@@ -55,31 +53,12 @@ export type Subscriptions = {
   busy(): boolean;
   stop(): void;
 };
-const POLL_RUNNING_MS = 60_000;
 const RECHECK_MIN_MS = 15_000;
-const POLL_USAGE_MS = 5 * 60_000;
-const POLL_FAST_MS = 2000;
-const POLL_DOWN_MS = 30_000;
 const RELEASE_EVERY_MS = 6 * 60 * 60_000;
-const STALE_MS = 5 * 60_000;
 const START_WAIT_MS = 30_000;
-const AUTO_MODELS_EVERY_MS = 10 * 60_000;
 const OBSERVE_MS = 10_000;
 const message = (err: unknown) => (err instanceof ControlError || err instanceof InstallError ? err.message : String((err as Error)?.message ?? err));
-async function settingsModels(home: string): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  try {
-    const raw = JSON.parse(await readFile(path.join(home, '.factory', 'settings.json'), 'utf8')) as { customModels?: unknown };
-    for (const m of Array.isArray(raw.customModels) ? raw.customModels : []) {
-      const id = (m as { id?: unknown })?.id;
-      const name = (m as { displayName?: unknown })?.displayName;
-      if (typeof id === 'string' && isSubscriptionModel(id)) out.set(id, typeof name === 'string' && name ? stripPrefix(name) : fallbackName(id));
-    }
-  } catch {
-    // no settings, or not JSON: no DroidProxy models
-  }
-  return out;
-}
+type PollPatch = { proxy: Partial<ProxyState>; state: Partial<SubscriptionsState>; started?: boolean; sample?: 'clear' | 'read'; apply?: boolean };
 export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
   const now = opts.now ?? Date.now;
   const timers: SubscriptionsTimers = opts.timers ?? { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) };
@@ -91,7 +70,8 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
   const state: SubscriptionsState = emptySubscriptionsState();
   const pace = new UsagePaceTracker(path.join(opts.dataDir, 'usage-pace.json'));
   const providerPaceCache = new Map<SubscriptionProviderKey, { provider: SubscriptionProvider; at: number; rev: number; pace: UsagePace | undefined }>();
-  const canSamplePace = () => (state.proxy.phase === 'running' || state.proxy.phase === 'outdated') && (state.checkedAt === null || now() - state.checkedAt <= STALE_MS);
+  const engine = new Engine('usage');
+  const canSamplePace = () => engine.call<boolean>('poll.sampling', { phase: state.proxy.phase, checkedAt: state.checkedAt, at: now() });
   const readBusyModels = (): string[] => {
     try {
       return canSamplePace() ? (opts.busyModels?.() ?? []) : [];
@@ -115,19 +95,11 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
   const stopInterval = timers.clearInterval ?? ((h) => clearInterval(h as NodeJS.Timeout));
   const observeTimer = supported && opts.busyModels ? startInterval(observeBusy, OBSERVE_MS) : undefined;
   if (supported) state.proxy = { phase: 'missing', version: null, latest: null, path: null, error: null };
-  let judgedAt = 0;
-  let names: Record<string, string> = {};
-  let served: string[] = [];
-  let lastStatus: RawStatus | undefined;
-  let lastUsage: RawUsage | undefined;
-  let nextUsageAt = Number.NEGATIVE_INFINITY;
-  let errorFromLook = false;
   let droidHasModels = false;
   let startingSince: number | null = null;
   let lastStartAt = Number.NEGATIVE_INFINITY;
   let installing: Promise<string | undefined> | null = null;
   let applying: Promise<void> | null = null;
-  let autoAppliedAt = Number.NEGATIVE_INFINITY;
   const connects = new Set<SubscriptionProviderKey>();
   let inflight: Promise<void> | null = null;
   let calling = 0;
@@ -143,7 +115,7 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
       calling--;
     }
   };
-  const fresh = () => now() - judgedAt <= STALE_MS;
+  const fresh = () => engine.call<boolean>('poll.fresh', { at: now() });
   const view = (): SubscriptionsState => (fresh() ? state : { ...state, availability: {} });
   const publish = () => {
     if (!stopped) opts.broadcast(view());
@@ -153,8 +125,7 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
     if (patch.progress === undefined && 'progress' in patch) delete next.progress;
     state.proxy = next;
   };
-  const setAvailability = (a: Record<string, ModelAvailability>) => void ((state.availability = a), (judgedAt = now()));
-  const fail = (text: string, level: 'warn' | 'error' = 'error') => void (setProxy({ error: text }), (errorFromLook = false), publish(), opts.toast(text, level));
+  const fail = (text: string, level: 'warn' | 'error' = 'error') => void (setProxy({ error: text }), engine.call('poll.error', { look: false }), publish(), opts.toast(text, level));
   const findApp = async (): Promise<{ path: string; version: string | null } | undefined> => {
     for (const dir of [dirs.system, dirs.user]) {
       const p = path.join(dir, APP_NAME);
@@ -163,66 +134,38 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
     }
     return undefined;
   };
-  const down = (ids: Iterable<string>, installed: boolean) => Object.fromEntries([...new Set(ids)].map((id) => [id, { state: 'proxy-down', installed } as ModelAvailability]));
   const lookOnce = async () => {
     observeBusy();
-    const inSettings = await settingsModels(home);
-    void ((droidHasModels = inSettings.size > 0), (names = { ...Object.fromEntries(inSettings), ...names }));
+    const names = await execute<Record<string, string>>('usage', {}, 'poll.settings', { home });
+    droidHasModels = Object.keys(names).length > 0;
     const app = await findApp();
-    if (!app) {
-      void (setProxy({ phase: installing ? 'installing' : 'missing', version: null, path: null }), (state.providers = []), (state.models = null), pace.sample([], now()), setAvailability(down(inSettings.keys(), false)));
-      return;
-    }
-    setProxy({ path: app.path, version: app.version });
-    const usageDue = now() >= nextUsageAt;
-    if (usageDue) nextUsageAt = now() + POLL_USAGE_MS;
-    const [status, models, usage] = await Promise.allSettled([control.status(), control.models(), usageDue ? control.usage() : Promise.resolve(undefined)]);
-    if (usage.status === 'fulfilled' && usage.value) lastUsage = usage.value;
-    const keep = (phase: ProxyState['phase']) => (installing ? 'installing' : phase);
-    if (status.status === 'fulfilled') {
-      const prev = lastStatus;
-      void ((lastStatus = status.value), (startingSince = null), setProxy({ phase: keep('running'), ...(errorFromLook ? { error: null } : {}) }), (errorFromLook = false));
-      state.providers = mapProviders(status.value, lastUsage, now());
-      const f = status.value.factory;
-      state.models = f ? { installed: Number(f.installed) || 0, available: Number(f.available) || 0, stale: f.stale === true } : null;
-      if (models.status === 'fulfilled') {
-        void (setAvailability(mapAvailability(models.value)), (state.modelProviders = modelProviders(models.value)), (names = { ...names, ...modelNames(models.value) }));
-        served = (models.value.models ?? []).map((m) => m?.id).filter((id): id is string => typeof id === 'string');
+    const due = engine.call<boolean>('poll.begin', { at: now(), names, installed: !!app });
+    const results: Record<string, unknown> = {};
+    if (app) {
+      setProxy({ path: app.path, version: app.version });
+      const [status, models, usage] = await Promise.allSettled([control.status(), control.models(), due ? control.usage() : Promise.resolve(undefined)]);
+      if (status.status === 'fulfilled') results.status = status.value;
+      else {
+        results.kind = status.reason instanceof ControlError ? status.reason.kind : undefined;
+        results.error = message(status.reason);
       }
-      void ((state.checkedAt = now()), observeBusy(), pace.sample(state.providers, now()), maybeApplyModels(prev, status.value));
-      return;
+      if (models.status === 'fulfilled') results.models = models.value;
+      if (usage.status === 'fulfilled') results.usage = usage.value;
+      else if (usage.reason instanceof ControlError) results.usageError = usage.reason.kind;
     }
-    const err = status.reason as ControlError;
-    const portAnswered =
-      err?.kind === 'no-api' || (usage.status === 'fulfilled' && usage.value !== undefined) || (usage.status === 'rejected' && usage.reason instanceof ControlError && usage.reason.kind !== 'refused' && usage.reason.kind !== 'timeout');
-    const previouslyOutdated = state.proxy.phase === 'outdated' && !usageDue;
-    const notRunning = err?.kind === 'refused' || ((err?.kind === 'no-file' || err?.kind === 'no-api') && !portAnswered && !previouslyOutdated);
-    if (notRunning) {
-      const waiting = startingSince !== null && now() - startingSince < START_WAIT_MS;
-      if (startingSince !== null && !waiting) void ((startingSince = null), setProxy({ error: "DroidProxy didn't start: open it from Applications to see why" }), (errorFromLook = true));
-      setProxy({ phase: keep(waiting ? 'starting' : 'stopped') });
-      if (!waiting) pace.sample([], now());
-      setAvailability(down([...served, ...inSettings.keys()], true));
-      return;
-    }
-    if (err?.kind === 'no-file' || err?.kind === 'no-api') {
-      if (startingSince !== null && now() - startingSince < START_WAIT_MS && err.kind === 'no-file') {
-        setProxy({ phase: keep('starting') });
-        return;
-      }
-      void ((startingSince = null), (lastStatus = undefined), setProxy({ phase: keep('outdated'), ...(errorFromLook ? { error: null } : {}) }), (errorFromLook = false), (state.providers = providersFromUsage(lastUsage)));
-      void ((state.checkedAt = now()), observeBusy(), pace.sample(state.providers, now()), (state.models = null), setAvailability({}));
-      return;
-    }
-    if (state.proxy.phase !== 'running' && state.proxy.phase !== 'outdated') setProxy({ phase: keep('running') });
-    void (setProxy({ error: message(err) }), (errorFromLook = true));
+    const patch = engine.call<PollPatch>('poll.end', { ...results, at: now(), due, installed: !!app, installing: !!installing, phase: state.proxy.phase, since: startingSince });
+    Object.assign(state, patch.state);
+    setProxy(patch.proxy);
+    if (patch.started) startingSince = null;
+    if (patch.sample === 'read') observeBusy();
+    if (patch.sample) pace.sample(patch.sample === 'read' ? state.providers : [], now());
+    if (patch.apply && !applying) void applyModels(false);
   };
   const connectInFlight = () => connects.size > 0 || state.providers.some((p) => p.connecting && !p.connecting.error);
   const schedule = () => {
     void (timers.clearTimeout(pollTimer), (pollTimer = undefined));
     if (stopped || !supported || installing) return;
-    const phase = state.proxy.phase;
-    const ms = connectInFlight() || phase === 'starting' ? POLL_FAST_MS : phase === 'running' || phase === 'outdated' ? POLL_RUNNING_MS : POLL_DOWN_MS;
+    const ms = engine.call<number>('poll.delay', { phase: state.proxy.phase, connecting: connectInFlight() });
     pollTimer = timers.setTimeout(() => void look(), ms);
   };
   const look = async (): Promise<void> => {
@@ -232,7 +175,7 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
       try {
         await lookOnce();
       } catch (err) {
-        void (setProxy({ error: message(err) }), (errorFromLook = true));
+        void (setProxy({ error: message(err) }), engine.call('poll.error', { look: true }));
       }
     })();
     try {
@@ -253,18 +196,10 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
       // GitHub can't be reached: the newest release stays what it was
     }
   };
-  const usableRaw = (p: RawProvider | undefined) => !!p?.accounts?.some((a) => !a.expired && !a.disabled);
-  function maybeApplyModels(prev: RawStatus | undefined, status: RawStatus) {
-    if (applying) return;
-    const first = !!prev && (status.providers ?? []).some((p) => usableRaw(p) && !usableRaw(prev.providers?.find((q) => q.key === p.key)));
-    const f = status.factory;
-    const missing = !!f && (Number(f.installed) || 0) === 0 && (Number(f.available) || 0) > 0;
-    if (first || (missing && now() - autoAppliedAt > AUTO_MODELS_EVERY_MS)) void applyModels(false);
-  }
   const applyModels = (asked: boolean): Promise<void> => {
     if (applying) return applying;
     applying = (async () => {
-      autoAppliedAt = now();
+      engine.call('poll.applied', { at: now() });
       try {
         const r = await control.factoryModels();
         opts.modelsChanged();
@@ -439,10 +374,11 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
     message: (_who, msg) => void void handle(msg).catch((err) => fail(message(err))),
     availability,
     usage: (model, at) => {
-      const u = modelUsage(state, model, at);
+      const key = model ? state.modelProviders?.[model] : undefined;
+      const provider = state.providers.find((p) => p.key === key);
+      if (!provider) return undefined;
+      const u = engine.call<ModelUsage | null>('usage', { provider, model, at }) ?? undefined;
       if (!u?.windows.length) return u;
-      const provider = state.providers.find((p) => p.key === u.provider);
-      if (!provider) return u;
       const own = pace.estimate(provider, model, at);
       const cached = providerPaceCache.get(provider.key);
       let all: UsagePace | undefined;
@@ -452,14 +388,13 @@ export function mountSubscriptions(opts: SubscriptionsOptions): Subscriptions {
     },
     async recheck(minAgeMs = RECHECK_MIN_MS) {
       if (!supported || stopped || installing) return;
-      if (state.proxy.phase !== 'running' && state.proxy.phase !== 'outdated') return;
-      if (state.checkedAt !== null && now() - state.checkedAt < minAgeMs) return;
+      if (!engine.call<boolean>('poll.recheck', { phase: state.proxy.phase, checkedAt: state.checkedAt, min: minAgeMs, at: now() })) return;
       await look();
     },
     gate(model) {
       const a = availability(model);
       if (!a || !model) return undefined;
-      if (cannotRun(a)) return `${hireRefusal(names[model] ?? fallbackName(model), a, now())} Pick another model.`;
+      if (cannotRun(a)) return `${hireRefusal(engine.call<string>('poll.name', { id: model }), a, now())} Pick another model.`;
       if (a.state === 'proxy-down' && a.installed) startForHire();
       return undefined;
     },

@@ -57,8 +57,6 @@ export { clockWork } from './worker-runtime/clock-and-banners.js';
 export { STOP_GRACE_MS, HOOK_VERSION, SPOOL_MAX_BYTES, childEnv, defaultShell, setupLine, setupFailedNote, resolveAgent, enforcedAgentArgs, syncDroidProfile, trustedRoots };
 export class WorkerManager {
   private workers = new Map<string, Worker>();
-  private subscribers = new Map<string, Set<string>>();
-  private viewers = new Map<string, Set<string>>();
   private state: WorkerStateStore;
   private trees: Worktrees;
   private agentPath: string | null = null;
@@ -294,11 +292,10 @@ export class WorkerManager {
       replaySpools: (...args) => this.replaySpools(...args),
       scrollback: this.scrollback,
       spool: this.spool,
-      subscribers: this.subscribers,
+      removeTerminal: (id) => this.terminal.remove(id),
       syncBranches: (...args) => this.syncBranches(...args),
       trees: this.trees,
       treesOf: (...args) => this.workspace.treesOf(...args),
-      viewers: this.viewers,
     });
     this.terminal = createTerminal({
       ...workerState,
@@ -310,9 +307,7 @@ export class WorkerManager {
       resume: (...args) => this.resume(...args),
       scrollback: this.scrollback,
       setStatus: (...args) => this.turns.setStatus(...args),
-      subscribers: this.subscribers,
       syncBranch: (...args) => this.workspace.syncBranch(...args),
-      viewers: this.viewers,
     });
     this.sessionLaunch = createSessionLaunch({
       ...workerState,

@@ -89,3 +89,29 @@ test('no active subscription blocks only hosted models, and missing Core data is
   void ((factory.limits.hasActiveSubscription = true), delete factory.limits.limits.core, assert.equal(factoryModelAvailability(factory, core, NOW), undefined));
   assert.equal(factoryModelGate(factory, standard, NOW), undefined);
 });
+test('Rust admission and the dashboard agree on tier, earliest resets, overage and missing account states', async () => {
+  const server = await import('../src/server/factory/limits.js');
+  const f = account();
+  const verify = () => {
+    for (const model of [core, standard, { id: 'custom:local' }, { id: 'gpt-6.1', custom: true }]) {
+      assert.deepEqual(server.factoryModelAvailability(f, model, NOW), factoryModelAvailability(f, model, NOW));
+      assert.equal(server.factoryModelGate(f, model, NOW), factoryModelGate(f, model, NOW));
+    }
+  };
+  verify();
+  f.limits.limits.standard!.weekly.usedPercent = 101;
+  f.limits.limits.standard!.monthly.usedPercent = 100;
+  f.limits.limits.core!.fiveHour.usedPercent = 100;
+  verify();
+  f.limits.limits.standard!.fiveHour = { usedPercent: 100, windowEnd: null, secondsRemaining: 5 };
+  verify();
+  f.limits.overagePreference = 'extraUsage';
+  f.limits.extraUsageBalanceCents = 15;
+  verify();
+  f.limits.extraUsageAllowed = false;
+  verify();
+  f.limits.hasActiveSubscription = false;
+  verify();
+  f.connection.rejected = '401';
+  verify();
+});

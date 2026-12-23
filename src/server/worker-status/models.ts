@@ -14,7 +14,7 @@ import {
 } from '../../shared/subscriptions.js';
 import type { TeamModel } from '../team.js';
 import type { FactoryState } from '../../shared/factory.js';
-import { factoryLimitsActive, factoryModelAvailability, factoryModelTier, factoryOverageWords, factoryWindows, type FactoryLimitsState } from '../../shared/factory-limits.js';
+import { factoryLimitsActive, factoryModelAvailability, factoryModelTier, factoryOverageWords, factoryWindows, type FactoryLimitsState } from '../factory/limits.js';
 import { iso } from './text.js';
 import type { WorkerModelCooldown, WorkerQuotaWindow, WorkerRetryStatus } from './types.js';
 export type ProviderQuotaSummary = {

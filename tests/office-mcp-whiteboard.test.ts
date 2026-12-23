@@ -252,13 +252,15 @@ test('a card ping previews the latest unread comment and never broadens a stale 
 test('a card ping can read just new feedback without loading the page or clearing other cards', async (t) => {
   const r = await rig(t);
   const card = (await r.card()).card as string;
-  const other = (await r.card()).card as string;
+  // A Markdown title change schedules a second commit to regenerate the
+  // linked page. Keep the unrelated edit at one revision during the read.
+  const other = (await r.card('Unrelated')).card as string;
   const anchor = { kind: 'point', point: { x: 10, y: 20 } } as const;
   r.owner(
     { op: 'comment.add', card, thread: 't1', message: 'm1', anchor, text: 'Old comment' },
     { op: 'sticky.add', card, id: 'note', anchor, text: 'Old note' },
     { op: 'state.set', card, path: ['fields', 'old'], value: 'old field' },
-    { op: 'card.title', card: other, title: 'Unrelated' },
+    { op: 'state.set', card: other, path: ['fields', 'other'], value: 'Unrelated' },
   );
   await r.ok('whiteboard_read', { cards: [card] });
   r.owner({ op: 'comment.reply', card, thread: 't1', message: 'm2', text: 'What changed?' }, { op: 'state.set', card, path: ['fields', 'decision'], value: false });
@@ -266,7 +268,9 @@ test('a card ping can read just new feedback without loading the page or clearin
   const args = { cards: [card], feedbackOnly: true };
   const result = await r.call('whiteboard_read', args);
   void (assert.match(textOf(result), /What changed\?/), assert.doesNotMatch(textOf(result), /Old comment|Old note|old field|Unrelated|HTML:|Page:|Files:/));
-  const [feedback] = readOf(result.structuredContent).cards;
+  const snapshot = readOf(result.structuredContent);
+  assert.equal(snapshot.rev, rev);
+  const [feedback] = snapshot.cards;
   void (assert.equal(feedback.content, undefined),
   assert.deepEqual(feedback.state, { fields: { decision: false } }),
   assert.deepEqual(

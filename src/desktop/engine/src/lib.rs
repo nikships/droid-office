@@ -7,15 +7,20 @@ pub mod board;
 pub mod building;
 pub mod catalog;
 pub mod dispatch;
+pub mod factory;
 pub mod factory_sdk;
 pub mod floor;
 pub mod images;
 pub mod labels;
 pub mod mcp;
 pub mod mission;
+pub mod renderer;
 pub mod screen;
+pub mod store;
 pub mod telemetry;
+pub mod terminal;
 pub mod thread;
+pub mod usage;
 pub mod voice;
 pub mod whiteboard;
 pub mod workers;
@@ -35,6 +40,11 @@ pub enum Engine {
     Screen(Option<Box<screen::Screen>>),
     Board(Box<board::Board>),
     Mcp(Box<mcp::Mcp>),
+    Renderer(Box<renderer::Renderer>),
+    Usage(Box<usage::Usage>),
+    Terminal(Box<terminal::Terminal>),
+    Factory(Box<factory::Factory>),
+    Store(Box<store::Store>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -65,6 +75,15 @@ impl Engine {
                 .map(Self::Screen),
             "board" => board::Board::new(init).map(Box::new).map(Self::Board),
             "mcp" => mcp::Mcp::new(init).map(Box::new).map(Self::Mcp),
+            "renderer" => renderer::Renderer::new(init)
+                .map(Box::new)
+                .map(Self::Renderer),
+            "usage" => usage::Usage::new(init).map(Box::new).map(Self::Usage),
+            "terminal" => terminal::Terminal::new(init)
+                .map(Box::new)
+                .map(Self::Terminal),
+            "factory" => factory::Factory::new(init).map(Box::new).map(Self::Factory),
+            "store" => store::Store::new(init).map(Box::new).map(Self::Store),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -95,6 +114,11 @@ impl Engine {
                 .call(action, payload),
             Self::Board(service) => service.call(action, payload),
             Self::Mcp(service) => service.call(action, payload),
+            Self::Renderer(service) => service.call(action, payload),
+            Self::Usage(service) => service.call(action, payload),
+            Self::Terminal(service) => service.call(action, payload),
+            Self::Factory(service) => service.call(action, payload),
+            Self::Store(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }
@@ -108,7 +132,9 @@ impl Engine {
         data: &[u8],
     ) -> Result<(Value, Vec<u8>), String> {
         match self {
+            Self::Store(service) => service.call_bytes(action, payload, data),
             Self::Images(service) => service.call_bytes(action, payload, data),
+            Self::Renderer(service) => service.call_bytes(action, payload, data),
             _ => Err(format!("Unsupported binary operation {action}")),
         }
     }

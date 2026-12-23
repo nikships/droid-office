@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 base64 = "0.22"
 getrandom = "0.3"
+hmac = "0.12"
 libc = "0.2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -18,4 +19,5 @@ tempfile = "3"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 unicode-segmentation = "1"
 url = "2"
+ureq = { version = "3", default-features = false }
 wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "auto-dispatch", "simd"] }

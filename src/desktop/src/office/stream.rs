@@ -10,7 +10,7 @@ use hyper::{
 };
 use hyper_util::rt::TokioIo;
 use std::{collections::HashSet, time::Duration};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
 use tokio_util::codec::{FramedRead, LengthDelimitedCodec};
 use tungstenite::{
@@ -91,6 +91,32 @@ async fn event<W: tokio::io::AsyncWrite + Unpin>(
     writer.write_all(data).await
 }
 
+// A length violation is detected before the payload has been read. Dropping
+// a TCP stream with bytes still arriving can reset the connection on macOS
+// and discard the close frame. Send FIN, then discard a bounded amount of
+// in-flight data without decoding, buffering a full frame or accepting work.
+async fn reject_oversized<S: AsyncRead + AsyncWrite + Unpin>(
+    mut wire: WebSocketStream<S>,
+    limit: usize,
+) -> Result<(), super::http::Failure> {
+    tokio::time::timeout(
+        WRITE_TIMEOUT,
+        wire.close(Some(CloseFrame {
+            code: 1009.into(),
+            reason: "Message too large".into(),
+        })),
+    )
+    .await??;
+    let mut stream = wire.into_inner();
+    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+        stream.shutdown().await?;
+        let mut discard = stream.take((limit * 2) as u64);
+        tokio::io::copy(&mut discard, &mut tokio::io::sink()).await
+    })
+    .await;
+    Ok(())
+}
+
 pub(super) async fn pump(
     client: Upgraded,
     engine: Upgraded,
@@ -118,8 +144,8 @@ pub(super) async fn pump(
                 let request=match request{
                     Ok(message)=>message,
                     Err(tungstenite::Error::Capacity(_))=>{
-                        let _=tokio::time::timeout(WRITE_TIMEOUT,wire.close(Some(CloseFrame{code:1009.into(),reason:"Message too large".into()}))).await;
-                        break;
+                        drop((messages,writer));
+                        return reject_oversized(wire, limit).await;
                     }
                     Err(e)=>return Err(e.into()),
                 };
@@ -156,6 +182,27 @@ pub(super) async fn pump(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn oversized_voice_frame_still_gets_its_close_when_the_writer_is_backpressured() {
+        tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(async {
+            // Never fit even a small fraction of the payload into this pipe.
+            let (read,write)=tokio::io::duplex(1024);
+            let limit=256*1024;
+            let mut server=WebSocketStream::from_raw_socket(read,Role::Server,Some(
+                WebSocketConfig::default().max_frame_size(Some(limit))
+            )).await;
+            let mut peer=WebSocketStream::from_raw_socket(write,Role::Client,None).await;
+            let receive=async {
+                assert!(matches!(server.next().await,Some(Err(tungstenite::Error::Capacity(_)))));
+                reject_oversized(server,limit).await.unwrap();
+            };
+            let send=async move {
+                peer.send(Message::Binary(vec![0;limit+1].into())).await.unwrap();
+                assert!(matches!(peer.next().await,Some(Ok(Message::Close(Some(reason)))) if u16::from(reason.code)==1009));
+            };
+            tokio::join!(receive,send);
+        });
+    }
     #[test]
     fn negotiate_only_valid_unique_protocols() {
         let mut r = Request::builder()

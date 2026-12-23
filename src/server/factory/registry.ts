@@ -1,30 +1,24 @@
+import { Engine } from '../rust-engine.js';
 import { emptyFactoryState, type FactoryConnection, type FactoryFeatureId, type FactoryState } from '../../shared/factory.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { HttpError, badRequest, httpErrorOf, keyRejected, matchPath, notConnected, type FactoryFeature, type FactoryRoute, type FeatureHost } from './feature.js';
 const TICK_MS = 1000;
-const STAGGER_MS = 1500;
+
 const BROADCAST_MS = 250;
 export const HEARTBEAT_MS = 60_000;
 export const MAX_BACKOFF_MS = 15 * 60_000;
-const RATE_LIMIT_MS = 60_000;
+
 const BODY_MAX = 256 * 1024;
 export type FactoryLink = { connection(): FactoryConnection; client(): FactoryApi | undefined; rejected(err: FactoryError): void };
 export type RegistryOptions = { link: FactoryLink; broadcast(state: FactoryState): void; toast(text: string, level?: 'info' | 'warn' | 'error'): void; now?: () => number; broadcastMs?: number };
 export type FactoryHttpReply = { status: number; body: unknown };
-type Run = { feature: FactoryFeature; running: boolean; lastAt: number; firstAt: number; backoffUntil: number; failures: number; forced: boolean; pending?: Promise<void> };
+type Run = { feature: FactoryFeature; pending?: Promise<void> };
 export const sameness = (state: FactoryState): string => JSON.stringify(state, (key, value) => (key === 'fetchedAt' ? !!value : value));
 export class FactoryRegistry {
   private runs = new Map<FactoryFeatureId, Run>();
-  private watchers = new Map<FactoryFeatureId, Set<string>>();
+  private readonly engine = new Engine('factory');
   private timer?: ReturnType<typeof setInterval>;
   private flushTimer?: ReturnType<typeof setTimeout>;
-  private generation = 0;
-  private replaced = 0;
-  private wasActive = false;
-  private wasConnected = false;
-  private sent?: string;
-  private sentAt = 0;
-  private stale = false;
   private now: () => number;
   constructor(private opts: RegistryOptions) {
     this.now = opts.now ?? Date.now;
@@ -32,8 +26,9 @@ export class FactoryRegistry {
   register<K extends FactoryFeatureId>(make: (host: FeatureHost) => FactoryFeature<K>): FactoryFeature<K> {
     let feature: FactoryFeature<K> | undefined;
     feature = make({ changed: () => this.changed(), pollSoon: () => feature && this.refresh(feature.key), api: () => this.opts.link.client(), toast: (text, level) => this.opts.toast(text, level) });
-    if (this.runs.has(feature.key)) throw new Error(`Factory feature ${feature.key} is registered twice`);
-    return this.runs.set(feature.key, { feature, running: false, lastAt: 0, firstAt: 0, backoffUntil: 0, failures: 0, forced: false }), feature;
+    this.engine.call('registry.register', { key: feature.key, interval: feature.interval, fast: feature.fastInterval });
+    this.runs.set(feature.key, { feature });
+    return feature;
   }
   feature = <K extends FactoryFeatureId>(key: K): FactoryFeature<K> | undefined => this.runs.get(key)?.feature as FactoryFeature<K> | undefined;
   state(): FactoryState {
@@ -50,8 +45,7 @@ export class FactoryRegistry {
     const state = this.state();
     const same = sameness(state);
     const now = this.now();
-    if (same === this.sent && now - this.sentAt < HEARTBEAT_MS) return void (this.stale = true);
-    void ((this.sent = same), (this.sentAt = now), (this.stale = false), this.opts.broadcast(state));
+    if (this.engine.call<boolean>('registry.publish', { same, now })) this.opts.broadcast(state);
   }
   start() {
     if (this.timer) return;
@@ -62,91 +56,74 @@ export class FactoryRegistry {
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.timer = this.flushTimer = undefined;
   }
-  connectionChanged() {
-    const conn = this.opts.link.connection();
-    const active = !!this.opts.link.client();
-    const fresh = active && !this.wasActive;
-    if (this.wasConnected && !conn.connected) for (const run of this.runs.values()) run.feature.reset();
-    if (fresh || !active) {
-      this.generation++;
-      const now = this.now();
-      let i = 0;
-      for (const run of this.runs.values()) Object.assign(run, { lastAt: 0, firstAt: now + i++ * STAGGER_MS, backoffUntil: 0, failures: 0, forced: false });
-    }
-    void ((this.wasActive = active), (this.wasConnected = conn.connected), this.changed());
+  connectionChanged(replaced = false) {
+    const { fresh, reset } = this.engine.call<{ fresh: boolean; reset: boolean }>('registry.connect', { replaced, active: !!this.opts.link.client(), connected: this.opts.link.connection().connected, now: this.now() });
+    if (reset) for (const run of this.runs.values()) run.feature.reset();
+    this.changed();
     if (fresh) void this.tick();
   }
   keyReplaced() {
-    this.replaced++;
-    for (const run of this.runs.values()) run.feature.reset();
-    void ((this.wasActive = false), this.connectionChanged());
+    this.connectionChanged(true);
   }
   refresh(key?: FactoryFeatureId) {
-    for (const run of this.runs.values()) if (!key || run.feature.key === key) run.forced = true;
+    this.engine.call('registry.force', { key });
     void this.tick();
   }
   async recheck(key: FactoryFeatureId): Promise<void> {
     const run = this.runs.get(key);
-    if (!run || this.now() < run.backoffUntil) return;
+    if (!run || !this.engine.call<boolean>('registry.recheck', { key, now: this.now() })) return;
     if (run.pending) return run.pending;
     const api = this.opts.link.client();
     if (api) await this.startPoll(run, api);
   }
   watch(client: string, key: FactoryFeatureId, on: boolean) {
-    let set = this.watchers.get(key);
-    if (on) {
-      if (!set) this.watchers.set(key, (set = new Set()));
-      void (set.add(client), void this.tick());
-    } else set?.delete(client);
+    this.engine.call('registry.watch', { client, key, on });
+    if (on) void this.tick();
   }
-  drop = (client: string) => {
-    for (const set of this.watchers.values()) set.delete(client);
-  };
-  watched = (key: FactoryFeatureId): boolean => (this.watchers.get(key)?.size ?? 0) > 0;
-  intervalOf = (key: FactoryFeatureId): number => {
-    const f = this.runs.get(key)?.feature;
-    return !f ? 0 : this.watched(key) || f.busy?.() ? f.fastInterval : f.interval;
-  };
+  drop = (client: string): void => this.engine.call('registry.drop', { client });
+  watched = (key: FactoryFeatureId): boolean => this.engine.call('registry.watched', { key });
+  intervalOf = (key: FactoryFeatureId): number => this.engine.call('registry.interval', { key, busy: this.runs.get(key)?.feature.busy?.() });
   async tick(): Promise<void> {
     const now = this.now();
-    if (this.stale && !this.flushTimer && now - this.sentAt >= HEARTBEAT_MS) this.flush();
+    if (!this.flushTimer && this.engine.call<boolean>('registry.heartbeat', { now })) this.flush();
     const api = this.opts.link.client();
     if (!api) return;
     const started: Promise<void>[] = [];
-    for (const run of this.runs.values())
-      if (!run.running && (run.forced || (run.lastAt === 0 ? now >= run.firstAt : now >= Math.max(run.lastAt + this.intervalOf(run.feature.key), run.backoffUntil)))) started.push(this.startPoll(run, api));
+    for (const [key, run] of this.runs) if (!run.pending && this.engine.call<boolean>('registry.due', { key, now, busy: run.feature.busy?.() })) started.push(this.startPoll(run, api));
     await Promise.all(started);
   }
   private startPoll(run: Run, api: FactoryApi): Promise<void> {
     if (run.pending) return run.pending;
-    const pending = this.poll(run, api).finally(() => (run.pending === pending && (run.pending = undefined), run.forced && void this.tick()));
-    return (run.pending = pending);
+    const key = run.feature.key;
+    this.engine.call('registry.start', { key });
+    const pending = this.poll(run, api).finally(() => {
+      if (run.pending === pending) run.pending = undefined;
+      if (this.engine.call<boolean>('registry.forced', { key })) void this.tick();
+    });
+    run.pending = pending;
+    return pending;
   }
-  private async poll(run: Run, api: FactoryApi) {
-    const gen = this.generation;
-    const rep = this.replaced;
-    void ((run.running = true), (run.forced = false));
+  private async poll({ feature }: Run, api: FactoryApi) {
     let error: unknown;
     try {
-      await run.feature.poll(api);
+      await feature.poll(api);
     } catch (err) {
       error = err;
     }
-    run.running = false;
-    if (gen !== this.generation) return void ((!this.opts.link.connection().connected || rep !== this.replaced) && run.feature.reset());
-    const now = this.now();
-    run.lastAt = now;
-    if (error === undefined) return void ((run.failures = 0), (run.backoffUntil = 0));
-    run.failures++;
-    const e = error instanceof Error ? error : new Error(String(error));
-    run.feature.failed(e);
-    if (e instanceof FactoryError && e.status === 401) this.opts.link.rejected(e);
-    const interval = this.intervalOf(run.feature.key);
-    run.backoffUntil =
-      now +
-      (e instanceof FactoryError && e.status === 429
-        ? Math.min(MAX_BACKOFF_MS, Math.max((e.retryAfter ?? 0) * 1000, RATE_LIMIT_MS * 2 ** (run.failures - 1)))
-        : Math.min(Math.max(MAX_BACKOFF_MS, interval), interval * 2 ** (run.failures - 1)));
+    const failed = error instanceof FactoryError ? error : undefined;
+    const result = this.engine.call<string>('registry.finish', {
+      key: feature.key,
+      now: this.now(),
+      connected: this.opts.link.connection().connected,
+      busy: feature.busy?.(),
+      failed: error !== undefined,
+      status: failed?.status,
+      retry: failed?.retryAfter,
+    });
+    if (result === 'reset') feature.reset();
+    if (result !== 'current' || error === undefined) return;
+    feature.failed(error instanceof Error ? error : new Error(String(error)));
+    if (failed?.status === 401) this.opts.link.rejected(failed);
   }
   async http(method: string, rest: string, query: URLSearchParams, body: (limit: number) => Promise<string>, opts: { trusted: boolean; by?: string }): Promise<FactoryHttpReply> {
     const [, key = '', ...tail] = rest.split('/');

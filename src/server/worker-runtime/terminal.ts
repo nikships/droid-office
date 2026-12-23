@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { Engine } from '../rust-engine.js';
 import type { WorkerAsk, WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
 import type { TerminalSnapshot } from '../../shared/terminal-snapshot.js';
 import { readDroidQueue } from '../../shared/droid-queue.js';
@@ -9,12 +9,12 @@ import { ServerTerminal, setTerminalResponder } from '../screen.js';
 import { snapshotScreen, type ScreenFrame } from '../screen-frame.js';
 import { readScreenMenu } from '../../shared/asks.js';
 import { midTurn, screenRows, type Worker } from './state.js';
-import { truncate } from './activity.js';
+
 import { emptyComposer, MEMORY_REMINDER, watchReplies, type MemoryChecks } from './memory.js';
 import { readDroidScreen } from '../droid-screen.js';
 import { readSideChat } from '../../shared/thread-live.js';
 import type { WorkerEvents } from './contracts.js';
-import { offlineBanner, clamp, BOOT_BLOCKED, BOOT_BLOCKED_MS } from './clock-and-banners.js';
+import { offlineBanner, BOOT_BLOCKED, BOOT_BLOCKED_MS } from './clock-and-banners.js';
 const KEYFRAME_MS = 8000;
 type TerminalDependencies = {
   readonly memoryChecks: () => MemoryChecks | undefined;
@@ -27,63 +27,57 @@ type TerminalDependencies = {
   readonly resume: (id: string, prompt?: string | undefined, images?: readonly string[] | undefined) => string | undefined;
   readonly scrollback: ScrollbackStore;
   readonly setStatus: (w: Worker, status: WorkerStatus) => void;
-  readonly subscribers: Map<string, Set<string>>;
+
   readonly syncBranch: (w: Worker) => Promise<void>;
-  readonly viewers: Map<string, Set<string>>;
+
   readonly workers: Map<string, Worker>;
 };
 export function createTerminal(ctx: TerminalDependencies) {
-  function open(id: string, clientId: string, watch = true): boolean {
+  const engine = new Engine('terminal');
+  function subscribe(w: Worker, client: string, watch: boolean, stream: boolean) {
+    const { shared, open, ack } = engine.call<{ shared: boolean; open: boolean; ack: boolean }>(stream ? 'live.attach' : 'live.open', { id: w.info.id, client, watch, status: w.info.status });
+    if ((open && !w.info.open) || (ack && !w.info.acked)) {
+      w.info.open = open;
+      if (ack) w.info.acked = true;
+      ctx.emitUpdate(w);
+    }
+    return shared;
+  }
+  function open(id: string, client: string, watch = true): boolean {
     const w = ctx.workers.get(id);
-    return !w ? false : (unsubscribeStream(id, clientId), !watch ? true : (addViewer(id, clientId), acknowledgeOpen(w), true));
-  }
-  function attach(id: string, clientId: string, watch = true): TerminalSnapshot | undefined {
-    const w = ctx.workers.get(id);
-    if (!w) return undefined;
-    let subs = ctx.subscribers.get(id);
-    if (!subs) void ((subs = new Set()), ctx.subscribers.set(id, subs));
-    const shared = [...subs].some((cid) => cid !== clientId);
-    subs.add(clientId);
-    if (watch) void (addViewer(id, clientId), acknowledgeOpen(w));
-    return w.snapshot ? { ...w.snapshot(), shared } : { format: 'text', data: offlineBanner(w.info), cols: w.info.cols, rows: w.info.rows, shared };
-  }
-  function addViewer(id: string, clientId: string) {
-    let seen = ctx.viewers.get(id);
-    if (!seen) void ((seen = new Set()), ctx.viewers.set(id, seen));
-    seen.add(clientId);
-  }
-  function acknowledgeOpen(w: Worker) {
-    let changed = syncOpen(w);
-    if (!w.info.acked && w.info.status !== 'needs_input') void ((w.info.acked = true), (changed = true));
-    if (changed) ctx.emitUpdate(w);
-  }
-  function detach(id: string, clientId: string) {
-    const w = ctx.workers.get(id);
-    if (!w) return;
-    if (unsubscribe(id, clientId) && syncOpen(w)) ctx.emitUpdate(w);
-  }
-  function detachAll(clientId: string) {
-    for (const w of ctx.workers.values()) if (unsubscribe(w.info.id, clientId) && syncOpen(w)) ctx.emitUpdate(w);
-  }
-  function unsubscribeStream(id: string, clientId: string): boolean {
-    const subs = ctx.subscribers.get(id);
-    if (!subs?.delete(clientId)) return false;
-    if (!subs.size) ctx.subscribers.delete(id);
+    if (!w) return false;
+    subscribe(w, client, watch, false);
     return true;
   }
-  function unsubscribe(id: string, clientId: string): boolean {
-    const hadStream = unsubscribeStream(id, clientId);
-    const seen = ctx.viewers.get(id);
-    const hadViewer = !!seen?.delete(clientId);
-    if (seen && !seen.size) ctx.viewers.delete(id);
-    return hadStream || hadViewer;
+  function attach(id: string, client: string, watch = true): TerminalSnapshot | undefined {
+    const w = ctx.workers.get(id);
+    if (!w) return undefined;
+    const shared = subscribe(w, client, watch, true);
+    return w.snapshot ? { ...w.snapshot(), shared } : { format: 'text', data: offlineBanner(w.info), cols: w.info.cols, rows: w.info.rows, shared };
+  }
+  function detach(id: string | undefined, client: string) {
+    const changes = engine.call<{ id: string; open: boolean }[]>('live.detach', { id, client });
+    for (const change of changes) {
+      const w = ctx.workers.get(change.id);
+      if (w && w.info.open !== change.open) {
+        w.info.open = change.open;
+        ctx.emitUpdate(w);
+      }
+    }
+  }
+  function detachAll(client: string) {
+    detach(undefined, client);
+  }
+  function remove(id: string) {
+    engine.call('live.remove', { id });
   }
   function resize(id: string, cols: number, rows: number) {
     const w = ctx.workers.get(id);
-    if (!w?.term || (!w.pty && !w.sshPreparing && !w.provisioning)) return;
-    void ((cols = clamp(Math.floor(cols), 20, 400)), (rows = clamp(Math.floor(rows), 5, 200)));
+    if (!w?.term) return;
     const cur = w.requestedSize ?? w.info;
-    if (cols === cur.cols && rows === cur.rows) return;
+    const size = engine.call<{ cols: number; rows: number } | null>('live.resize', { cols, rows, current: { cols: cur.cols, rows: cur.rows }, attached: !!w.pty, preparing: !!w.sshPreparing || !!w.provisioning });
+    if (!size) return;
+    ({ cols, rows } = size);
     if (!w.pty) {
       commitSize(w, w.term, cols, rows);
       return;
@@ -99,8 +93,8 @@ export function createTerminal(ctx: TerminalDependencies) {
   function commitSize(w: Worker, term: ServerTerminal, cols: number, rows: number) {
     const { info } = w;
     void ((info.cols = cols), (info.rows = rows), term.resize(cols, rows), (w.screenDirty = true), (w.lastLines = []));
-    const subs = ctx.subscribers.get(info.id);
-    if (subs?.size) ctx.events.resize?.(info.id, cols, rows, [...subs]);
+    const subs = subscriberIds(info.id);
+    if (subs.length) ctx.events.resize?.(info.id, cols, rows, subs);
     ctx.emitUpdate(w);
   }
   function adopt(w: Worker, adopted: Adopted, saved: NonNullable<Worker['saved']>) {
@@ -142,10 +136,24 @@ export function createTerminal(ctx: TerminalDependencies) {
     let steeredAt: number | undefined;
     const epoch = () => w.inputEpoch ?? 0;
     const steer = () => {
-      if (w.rewind || w.bootBlocked || w.inFlight.size || w.queued || w.asking || info.status === 'needs_input' || steeredAt === epoch()) return;
       const rows = screenRows(term);
-      const status = readDroidScreen(rows);
-      if (!emptyComposer(rows) || readSideChat(rows) || !status || status === 'asking' || readDroidQueue(rows)?.some((item) => item.text.startsWith('Droid Office notice:'))) return;
+      if (
+        !engine.call<boolean>('live.steer', {
+          rewind: !!w.rewind,
+          boot: !!w.bootBlocked,
+          inFlight: !!w.inFlight.size,
+          queued: !!w.queued,
+          asking: !!w.asking,
+          status: info.status,
+          steeredAt,
+          epoch: epoch(),
+          empty: emptyComposer(rows),
+          side: !!readSideChat(rows),
+          screen: readDroidScreen(rows),
+          queue: readDroidQueue(rows),
+        })
+      )
+        return;
       // A reminder can elicit another blocked reply even while a tool is running.
       if (!ctx.steer(info.id, MEMORY_REMINDER)) steeredAt = epoch();
     };
@@ -170,18 +178,25 @@ export function createTerminal(ctx: TerminalDependencies) {
       replies?.dispose();
       if (w.pty !== proc || ctx.workers.get(info.id) !== w) return;
       w.pty = undefined;
-      if (error) {
-        startFailed(w, error);
-        return;
-      }
-      if (lost && !ctx.closing()) {
-        if (midTurn(w)) w.interrupted = true;
+      const exit = engine.call<{ action: 'failed' } | { action: 'resume'; interrupt: boolean } | { action: 'exit'; message: string }>('live.exit', {
+        error,
+        lost,
+        closing: ctx.closing(),
+        midTurn: midTurn(w),
+        name: info.name,
+        kind: info.kind,
+        session: !!info.sessionId,
+        code: exitCode,
+      });
+      if (exit.action === 'failed') return startFailed(w, error!);
+      if (exit.action === 'resume') {
+        if (exit.interrupt) w.interrupted = true;
         ctx.resume(info.id);
         return;
       }
-      void ((info.exitCode = exitCode), (info.status = 'exited'));
-      const hint = info.kind === 'shell' ? ' — press R to restart' : info.sessionId ? ' — press R to resume' : '';
-      const msg = `\r\n\x1b[2m[${info.name} exited with code ${exitCode}${hint}]\x1b[0m\r\n`;
+      info.exitCode = exitCode;
+      info.status = 'exited';
+      const msg = exit.message;
       term.write(msg);
       const targets = subscriberIds(info.id);
       if (targets.length) ctx.events.data(info.id, msg, targets);
@@ -189,22 +204,20 @@ export function createTerminal(ctx: TerminalDependencies) {
     });
     const check = () => {
       if (info.status !== 'starting' || w.pty !== proc) return;
-      const left = w.settingUp ? BOOT_BLOCKED_MS : (w.setupDoneAt ?? 0) + BOOT_BLOCKED_MS - Date.now();
-      if (left > 0) return void setTimeout(check, Math.min(left, 3000)).unref();
-      if (info.kind === 'agent') void ((w.bootBlocked = true), (info.activity = BOOT_BLOCKED), ctx.setStatus(w, 'needs_input'), bootAsk(w));
+      const boot = engine.call<{ wait?: number; blocked?: boolean }>('live.boot', { setup: !!w.settingUp, doneAt: w.setupDoneAt, limit: BOOT_BLOCKED_MS, now: Date.now(), kind: info.kind });
+      if (boot.wait) return void setTimeout(check, boot.wait).unref();
+      if (boot.blocked) void ((w.bootBlocked = true), (info.activity = BOOT_BLOCKED), ctx.setStatus(w, 'needs_input'), bootAsk(w));
       else ctx.setStatus(w, 'idle');
     };
     setTimeout(check, BOOT_BLOCKED_MS).unref();
   }
   function bootAsk(w: Worker) {
     if (!w.bootBlocked || w.info.status !== 'needs_input') return;
-    const menu = screenMenu(w.info.id);
-    const question = menu?.question?.trim();
-    const ask: WorkerAsk | undefined =
-      menu?.choices.length && !menu.multiSelect ? { kind: 'question', questions: [{ question: question || 'Droid asks before it starts', options: menu.choices.map((c) => c.label), multiSelect: false }] } : undefined;
-    if (isDeepStrictEqual(ask, w.info.ask)) return;
-    if (ask) void ((w.info.ask = ask), (w.info.activity = question ? `Droid asks: ${truncate(question, 60)}` : 'Droid asks something before it starts'));
-    else void (delete w.info.ask, (w.info.activity = BOOT_BLOCKED));
+    const next = engine.call<{ ask: WorkerAsk | null; activity: string } | null>('live.bootAsk', { menu: screenMenu(w.info.id), previous: w.info.ask, blocked: BOOT_BLOCKED });
+    if (!next) return;
+    if (next.ask) w.info.ask = next.ask;
+    else delete w.info.ask;
+    w.info.activity = next.activity;
     ctx.emitUpdate(w);
   }
   function startFailed(w: Worker, message: string) {
@@ -216,11 +229,7 @@ export function createTerminal(ctx: TerminalDependencies) {
     void ((w.screenDirty = true), (w.unsaved = true), ctx.events.toast(`Could not start ${what}: ${message}`, 'error'), ctx.emitUpdate(w));
   }
   function subscriberIds(id: string): string[] {
-    return [...(ctx.subscribers.get(id) ?? [])];
-  }
-  function syncOpen(w: Worker): boolean {
-    const open = (ctx.viewers.get(w.info.id)?.size ?? 0) > 0;
-    return w.info.open === open ? false : ((w.info.open = open), true);
+    return engine.call('live.subscribers', { id });
   }
   function runtime(id: string): WorkerRuntimeSnapshot | undefined {
     const w = ctx.workers.get(id);
@@ -281,5 +290,5 @@ export function createTerminal(ctx: TerminalDependencies) {
     if (!w.term) return;
     void ((w.unsaved = false), ctx.scrollback.save(w.info.id, terminalTail(w.term, SCROLLBACK)));
   }
-  return { open, attach, detach, detachAll, resize, adopt, newTerm, follow, startFailed, runtime, screenLines, screenMenu, fullScreen, fullScreens, flushScreens, saveScrollback };
+  return { remove, subscriberIds, open, attach, detach, detachAll, resize, adopt, newTerm, follow, startFailed, runtime, screenLines, screenMenu, fullScreen, fullScreens, flushScreens, saveScrollback };
 }

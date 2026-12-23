@@ -36,7 +36,11 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - Thread record projection and privacy filtering, voice profiles, playback state, transcript parsing and provider output validation
 - Model and skill projections, hidden models and prompts, label preferences and credentials, label scheduling, cancellation, retry and session checks
 - Chat history and presence, floor activity, visits, worktree setup revision checks, limit recovery, wake filtering, remote delivery and telemetry storage and privacy
-- Whiteboard asset containment, size limits, build inputs, markup references and output validation
+- Whiteboard asset containment, size limits, build inputs, markup references and output validation. Native storage publishes blobs before the board manifest, retains leased snapshots for range reads and verifies existing capability links. The renderer schedules work, manages the disk cache and enforces capture limits
+- Terminal attachment and resizing, hook responses, answers, steering, boot and exit actions, queue navigation and guarded submissions after a screen change
+- Local Droid profile merging, model and effort overrides, SSH projection without local hook commands or credentials, and argument filtering
+- Subscription and benchmark projections, retry and polling policy, usage estimates and the local DroidProxy control client
+- Factory account state, credential persistence, capability probes, quota windows and model gates. The server ignores probes that return after an account change
 - Saved session indexing, model lookup and search in bounded transcript windows, including file identity checks and a background projection cache
 - Image uploads and storage, cache limits, file signatures, containment and response checks. The binding accepts binary buffers directly
 - GitHub and GitLab issue, pull request and pipeline state and projections. The existing CLI adapters execute provider calls

@@ -1,7 +1,7 @@
 import { policy } from './policy.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { withImages } from '../../shared/drops.js';
-import { CTRL_ENTER } from '../../shared/csi-enter.js';
+import { Engine } from '../rust-engine.js';
 import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
 import { withoutReminders } from '../../shared/prompts.js';
 import { clearDroidPendingAll, driveDroidQueueItem, resolveWorkerQueue, type QueuedMessageItem, type ResolvedQueueItem, type WorkerQueueState } from '../worker-queue.js';
@@ -23,11 +23,28 @@ type DeliveryContext = {
   resume(id: string, text: string): string | undefined;
   drops: Pick<DropStore, 'adopt'>;
 };
+const terminal = new Engine('terminal');
+type Submit = { keys: string; hold?: boolean; queued?: number; sent?: Worker['sentQueue'][number]; trim?: number };
+type Interrupt = { active: boolean; interrupt: boolean; deadline: number };
 export class WorkerDelivery {
+  private queueIO(w: Worker) {
+    const { term, pty } = w;
+    return {
+      current: () => !!pty && !!term && w.pty === pty && w.term === term && this.context.get(w.info.id) === w && !this.context.closing(),
+      write: (d: string) => pty?.write(d),
+      rows: () => (term ? screenRows(term) : undefined),
+    };
+  }
+  private queueGuard(w: Worker) {
+    return terminal.call<string | null>('effect.queueGuard', { kind: w.info.kind, name: w.info.name, remote: !!w.info.cloud || !!w.info.remote });
+  }
   constructor(private context: DeliveryContext) {}
   cancelTurn(id: string): boolean {
     const w = this.context.get(id);
-    return !w?.pty || !w.term || w.info.kind !== 'agent' || w.info.status !== 'working' ? false : readDroidScreen(screenRows(w.term)) !== 'busy' ? false : (w.pty.write('\x1b'), (w.cancelAt = Date.now()), true);
+    if (!w?.pty || !terminal.call<boolean>('effect.cancel', { attached: true, kind: w.info.kind, status: w.info.status, screen: this.turnScreen(id) })) return false;
+    w.pty.write('\x1b');
+    w.cancelAt = Date.now();
+    return true;
   }
   turnScreen(id: string): DroidScreen | undefined {
     const w = this.context.get(id);
@@ -65,42 +82,66 @@ export class WorkerDelivery {
     }
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w.term)) : undefined;
     const question = side ? sideQuestion(clean) : undefined;
-    if (question) this.typeIn(w, question, '\r', false, undefined, avoidMenu);
-    else {
-      const { ctrlEnter, queuedTurn, pendingGroup } = policy.call<{ ctrlEnter: boolean; queuedTurn: boolean; pendingGroup?: 'queued' | 'steering' }>('submit', {
-        kind: w.info.kind,
-        status: w.info.status,
-        queue,
-        background: w.backgroundAt !== undefined,
-      });
-      if (queuedTurn) w.queued++;
-      const submit = ctrlEnter ? CTRL_ENTER : '\r';
-      if (side) void (w.pty.write('\x1b'), setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup, avoidMenu), 150));
-      else this.typeIn(w, clean, submit, queuedTurn, pendingGroup, avoidMenu);
-    }
+    const plan = terminal.call<{ body: string; escape: boolean; submit: string; queuedTurn: boolean; pendingGroup?: 'queued' | 'steering' }>('effect.prepare', {
+      kind: w.info.kind,
+      status: w.info.status,
+      queue,
+      background: w.backgroundAt !== undefined,
+      side: !!side,
+      question,
+      body: clean,
+    });
+    if (plan.queuedTurn) w.queued++;
+    const proc = w.pty;
+    const paste = () => {
+      if (w.pty === proc && this.context.get(id) === w) this.typeIn(w, plan.body, plan.submit, plan.queuedTurn, plan.pendingGroup, avoidMenu);
+    };
+    if (plan.escape) {
+      proc.write('\x1b');
+      setTimeout(paste, 150);
+    } else paste();
     const shown = withoutReminders(typed) || 'See the attached images';
     return (w.info.activity = truncate(shown, 80)), this.context.notePrompt(w, shown), (w.info.lastInputAt = Date.now()), this.context.update(w), undefined;
   }
   private typeIn(w: Worker, text: string, submit = '\r', queued = false, pendingGroup?: 'steering' | 'queued', avoidMenu = false) {
-    w.pty?.write(`\x1b[200~${text}\x1b[201~`);
+    const proc = w.pty;
+    if (!proc) return;
+    const paste = terminal.call<{ keys: string; delay: number }>('effect.paste', { text });
+    proc.write(paste.keys);
     const entry = {
       text,
       submit,
       queued,
       timer: setTimeout(() => {
         w.inFlight.delete(entry);
-        if (avoidMenu && this.isAsking(w)) {
-          if (entry.queued && w.queued > 0) w.queued--;
-          // Clear the pasted draft instead of submitting a menu that opened during the 120 ms delay, and hold the message for after it closes.
-          void (w.pty?.write('\x15'), w.outbox.push(entry.text), this.context.persist());
+        const effect = terminal.call<Submit | null>('effect.submit', {
+          current: this.context.get(w.info.id) === w && w.pty === proc && !this.context.closing(),
+          asking: avoidMenu && this.isAsking(w),
+          pending: entry.queued,
+          queued: w.queued,
+          group: pendingGroup,
+          status: w.info.status,
+          text: entry.text,
+          submit: entry.submit,
+          seq: w.sentQueueSeq,
+          length: w.sentQueue.length,
+          now: Date.now(),
+        });
+        if (!effect) return;
+        if (effect.hold) {
+          w.queued = effect.queued!;
+          proc.write(effect.keys);
+          w.outbox.push(entry.text);
+          this.context.persist();
           return;
         }
-        if (pendingGroup && w.info.status === 'working') {
-          w.sentQueue.push({ id: ++w.sentQueueSeq, text: entry.text, group: pendingGroup, at: Date.now() });
-          if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
+        if (effect.sent) {
+          w.sentQueueSeq = effect.sent.id;
+          w.sentQueue.push(effect.sent);
+          if (effect.trim) w.sentQueue.splice(0, effect.trim);
         }
-        w.pty?.write(entry.submit);
-      }, 120),
+        proc.write(effect.keys);
+      }, paste.delay),
     };
     w.inFlight.add(entry);
   }
@@ -135,23 +176,28 @@ export class WorkerDelivery {
       const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
       return !clean ? { error: 'Empty prompt' } : { error: this.context.resume(id, clean) };
     }
-    let interrupted = false;
-    if (w.info.kind === 'agent' && w.info.status === 'working') {
-      void (this.cancelInFlightQueued(w), (interrupted = this.cancelTurn(id)));
-      if (!interrupted && w.activeTool.size > 0 && this.context.get(id)?.info.status !== 'needs_input') {
-        const screen = w.term ? readDroidScreen(screenRows(w.term)) : undefined;
-        if (screen !== 'idle' && screen !== 'asking' && this.turnScreen(id) !== 'asking') void (w.pty.write('\x1b'), (w.cancelAt = Date.now()), (interrupted = true));
-      }
+    const proc = w.pty;
+    const plan = terminal.call<Interrupt>('effect.interrupt', { kind: w.info.kind, status: w.info.status, screen: this.turnScreen(id), activeTool: !!w.activeTool.size, now: Date.now() });
+    const interrupted = plan.interrupt;
+    if (plan.active) {
+      this.cancelInFlightQueued(w);
       if (interrupted) {
-        const deadline = Date.now() + 1200;
-        while (Date.now() < deadline) {
-          if (!w.pty || w.info.status !== 'working') break;
-          const screen = this.turnScreen(id);
-          if (screen === 'idle' || screen === 'asking') break;
-          await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        }
+        proc.write('\x1b');
+        w.cancelAt = Date.now();
       }
-      if (this.turnScreen(id) === 'asking' || this.context.get(id)?.info.status === 'needs_input') return { error: `${w.info.name} opened an interactive prompt while stopping; check its terminal before sending` };
+      for (;;) {
+        const effect = terminal.call<{ wait?: number; error?: string }>('effect.interrupted', {
+          name: w.info.name,
+          current: this.context.get(id) === w && w.pty === proc,
+          status: w.info.status,
+          screen: this.turnScreen(id),
+          now: Date.now(),
+          deadline: interrupted ? plan.deadline : undefined,
+        });
+        if (effect.error) return { error: effect.error };
+        if (!effect.wait) break;
+        await new Promise<void>((resolve) => setTimeout(resolve, effect.wait));
+      }
     }
     const error = this.prompt(id, text, images, false);
     return { ...(error ? { error } : {}), ...(interrupted ? { interrupted: true } : {}) };
@@ -160,8 +206,8 @@ export class WorkerDelivery {
     const empty: WorkerQueueState = { count: 0, items: [], moreSteering: 0, moreQueued: 0 };
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker', cleared: [], remaining: empty };
-    if (w.info.kind === 'shell') return { error: `${w.info.name} is a shell: shells have no Droid message queue`, cleared: [], remaining: empty };
-    if (w.info.cloud || w.info.remote) return { error: `${w.info.name} runs remotely and has no local message queue`, cleared: [], remaining: empty };
+    const guard = this.queueGuard(w);
+    if (guard) return { error: guard, cleared: [], remaining: empty };
     const current = this.resolvedQueue(w);
     if (index !== undefined) {
       if (!current.resolved.length) return { error: `${w.info.name} has no queued messages to clear`, cleared: [], remaining: this.queueState(id) ?? empty };
@@ -175,7 +221,7 @@ export class WorkerDelivery {
     const cleared = [...current.items];
     this.cancelInFlightQueued(w);
     if (this.takeOutbox(w).length) this.context.persist();
-    if (w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w.term) : undefined) });
+    if (w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
     return (w.queued = 0), (w.sentQueue = []), { cleared, remaining: this.queueState(id) ?? empty };
   }
   private async deleteSingleQueueItem(w: Worker, item: ResolvedQueueItem, droidTotal: number): Promise<string | undefined> {
@@ -195,7 +241,7 @@ export class WorkerDelivery {
       return undefined;
     }
     if (item.droidIndex !== undefined && w.pty && w.term) {
-      const ok = await driveDroidQueueItem({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w.term) : undefined) }, item.droidIndex, droidTotal, 'delete', {
+      const ok = await driveDroidQueueItem(this.queueIO(w), item.droidIndex, droidTotal, 'delete', {
         group: item.delivery === 'after_turn' ? 'queued' : 'steering',
         text: item.text,
       });
@@ -205,7 +251,7 @@ export class WorkerDelivery {
     if (item.sentId !== undefined) {
       const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
       if (pos >= 0) w.sentQueue.splice(pos, 1);
-      if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w.term) : undefined) });
+      if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
     }
     return undefined;
   }
@@ -216,37 +262,29 @@ export class WorkerDelivery {
     const empty: WorkerQueueState = { count: 0, items: [], moreSteering: 0, moreQueued: 0 };
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker', promoted: [], stillPending: false, remaining: empty };
-    if (w.info.kind === 'shell') return { error: `${w.info.name} is a shell: shells have no Droid message queue`, promoted: [], stillPending: false, remaining: empty };
-    if (w.info.cloud || w.info.remote) return { error: `${w.info.name} runs remotely and has no local message queue`, promoted: [], stillPending: false, remaining: empty };
-    const slotLabel = (d: QueuedMessageItem['delivery']) => (d === 'after_turn' ? 'after turn' : d === 'steering' ? 'mid-turn steer' : 'next step');
-    const failWithPending = (baseError: string, targetTexts?: readonly string[]) => {
+    const guard = this.queueGuard(w);
+    if (guard) return { error: guard, promoted: [], stillPending: false, remaining: empty };
+    const failWithPending = (error: string, targets?: readonly string[]) => {
       const remaining = this.queueState(id) ?? empty;
-      const matched = targetTexts?.length ? remaining.items.filter((it) => targetTexts.some((t) => it.text === t || showsAs({ text: it.text, cut: it.preview, more: it.moreLines }, t))) : remaining.items;
-      const stillPending = targetTexts?.length ? matched.length > 0 || (remaining.moreQueued + remaining.moreSteering > 0 && w.queued > 0) : remaining.count > 0;
-      let suffix: string;
-      if (stillPending)
-        if (matched.length === 1) suffix = `Message is still pending in queue (#${matched[0].index} [${slotLabel(matched[0].delivery)}]; ${remaining.count} pending).`;
-        else if (matched.length > 1) suffix = `${matched.length} targeted messages are still pending in queue (${remaining.count} pending).`;
-        else suffix = `Queue still has ${remaining.count} pending message${remaining.count === 1 ? '' : 's'}.`;
-      else if (remaining.count > 0) suffix = `Targeted message is no longer pending in queue (${remaining.count} other message${remaining.count === 1 ? '' : 's'} pending).`;
-      else suffix = 'No messages are pending in the queue.';
-      return { error: `${baseError.replace(/\.$/, '')}. ${suffix}`, promoted: [], stillPending, remaining };
+      const result = terminal.call<{ error: string; stillPending: boolean }>('queue.failure', { remaining, targets, queued: w.queued, error });
+      return { ...result, promoted: [], remaining };
     };
-    if (w.info.status === 'starting') return failWithPending(`${w.info.name} is still starting up: try again in a few seconds`);
-    if (w.info.status === 'needs_input') return failWithPending(`${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there`);
     const current = this.resolvedQueue(w);
-    if (!current.resolved.length) return failWithPending(`${w.info.name} has no queued messages to promote`, []);
-    const selected = policy.call<number[]>('promote', { items: current.resolved.map(({ source, delivery }) => ({ source, delivery })), status: w.info.status, ...opts });
-    if (!selected.length) return failWithPending(`No queued message #${opts.index} on ${w.info.name} (queue has ${current.resolved.length})`, []);
-    const targets = selected.map((i) => current.resolved[i]);
-    const plainItems = targets.map(({ index: i, text, preview, moreLines, source, delivery }) => ({ index: i, text, preview, moreLines, source, delivery }));
+    const plan = terminal.call<{ error: string; targets?: string[] } | { selected: number[]; urgent?: string }>('queue.plan', {
+      items: current.items,
+      name: w.info.name,
+      status: w.info.status,
+      activity: w.info.activity,
+      all: opts.all,
+      index: opts.index,
+      urgent: opts.urgent,
+    });
+    if ('error' in plan) return failWithPending(plan.error, plan.targets);
+    const targets = plan.selected.map((i) => current.resolved[i]);
+    const plainItems = plan.selected.map((i) => current.items[i]);
     const targetTexts = targets.map((t) => t.text);
-    if (opts.urgent) {
-      const previewTarget = targets.find((t) => t.preview);
-      if (previewTarget)
-        return failWithPending(`Queued message #${previewTarget.index} was typed directly in the terminal and only its truncated preview is visible; promote without urgent first or re-send full text with urgent: true`, targetTexts);
-      const joined = targetTexts.join('\n\n');
-      if (!joined.trim()) return failWithPending('Empty prompt', targetTexts);
+    if (plan.urgent) {
+      const joined = plan.urgent;
       let droidCount = current.droid?.items.length ?? 0;
       const removedTexts: string[] = [];
       for (const item of [...targets].reverse()) {
@@ -265,23 +303,32 @@ export class WorkerDelivery {
     const initialInFlight = [...w.inFlight].filter((f) => f.queued);
     let delivery: 'steering' | 'next_step' | 'sent' | 'already_delivered' = 'steering';
     for (const item of targets) {
-      if (item.source === 'outbox') {
-        if (w.info.status === 'done' || w.info.status === 'idle') {
-          const outIdx = item.outboxIndex !== undefined && item.outboxIndex >= 0 && item.outboxIndex < w.outbox.length && w.outbox[item.outboxIndex] === item.text ? item.outboxIndex : w.outbox.indexOf(item.text);
-          if (outIdx >= 0) w.outbox.splice(outIdx, 1);
-          if (!w.outbox.length) void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
-          this.context.persist();
-          const err = this.prompt(id, item.text, undefined, false);
-          if (err) {
-            const restoreIdx = outIdx >= 0 && outIdx <= w.outbox.length ? outIdx : w.outbox.length;
-            return w.outbox.splice(restoreIdx, 0, item.text), this.context.persist(), failWithPending(err, targetTexts);
-          }
-          delivery = 'sent';
-        } else delivery = 'next_step';
+      const effect = terminal.call<{ action: 'hold' | 'notice' | 'skip' } | { action: 'drive' | 'send' | 'submit'; index: number }>('queue.promote', {
+        item,
+        status: w.info.status,
+        attached: !!w.pty && !!w.term,
+        outbox: item.source === 'outbox' ? w.outbox : undefined,
+      });
+      if (effect.action === 'skip') continue;
+      if (effect.action === 'hold') {
+        delivery = 'next_step';
         continue;
       }
-      if (item.inFlightIndex !== undefined) {
-        const entry = initialInFlight[item.inFlightIndex];
+      if (effect.action === 'send') {
+        const outIdx = effect.index;
+        if (outIdx >= 0) w.outbox.splice(outIdx, 1);
+        if (!w.outbox.length) void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
+        this.context.persist();
+        const err = this.prompt(id, item.text, undefined, false);
+        if (err) {
+          const restoreIdx = outIdx >= 0 && outIdx <= w.outbox.length ? outIdx : w.outbox.length;
+          return w.outbox.splice(restoreIdx, 0, item.text), this.context.persist(), failWithPending(err, targetTexts);
+        }
+        delivery = 'sent';
+        continue;
+      }
+      if (effect.action === 'submit') {
+        const entry = initialInFlight[effect.index];
         if (entry && w.inFlight.has(entry)) {
           void (clearTimeout(entry.timer), w.inFlight.delete(entry));
           if (w.queued > 0) w.queued--;
@@ -290,52 +337,62 @@ export class WorkerDelivery {
         delivery = 'steering';
         continue;
       }
-      if (item.delivery === 'after_turn')
-        if (item.droidIndex !== undefined && w.pty && w.term) {
-          const queuedBefore = w.queued;
-          const statusBefore = w.info.status;
-          const ok = await driveDroidQueueItem({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w.term) : undefined) }, item.droidIndex, current.droid?.items.length ?? 1, 'promote', { group: 'queued', text: item.text });
-          if (!ok) {
-            const drainedByHook = w.queued < queuedBefore;
-            const afterRows = w.term ? screenRows(w.term) : undefined;
-            const afterPending = afterRows ? readDroidPending(afterRows) : undefined;
-            const afterScreen = afterRows ? readDroidScreen(afterRows) : undefined;
-            const turnEndedCleanly = statusBefore === 'working' && (w.info.status === 'done' || w.info.status === 'idle' || afterScreen === 'idle');
-            const goneFromScreen = afterPending !== undefined && !afterPending.reviewActive && !afterPending.items.some((r) => showsAs(r, item.text)) && afterPending.moreQueued === 0;
-            if ((drainedByHook || turnEndedCleanly) && goneFromScreen && !w.outbox.includes(item.text)) {
-              if (turnEndedCleanly && !drainedByHook && w.queued > 0) w.queued--;
-              if (item.sentId !== undefined) {
-                const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-                if (pos >= 0) w.sentQueue.splice(pos, 1);
-              }
-              delivery = 'already_delivered';
-              continue;
-            }
+      if (effect.action === 'drive') {
+        const queuedBefore = w.queued;
+        const statusBefore = w.info.status;
+        const ok = await driveDroidQueueItem(this.queueIO(w), effect.index, current.droid?.items.length ?? 1, 'promote', { group: 'queued', text: item.text });
+        if (!ok) {
+          const afterRows = w.term ? screenRows(w.term) : undefined;
+          const afterPending = afterRows ? readDroidPending(afterRows) : undefined;
+          const afterScreen = afterRows ? readDroidScreen(afterRows) : undefined;
+          const recovery = terminal.call<{ delivered?: boolean; decrement?: boolean; refresh?: boolean; restore?: boolean }>('effect.recover', {
+            before: queuedBefore,
+            queued: w.queued,
+            wasWorking: statusBefore === 'working',
+            status: w.info.status,
+            screen: afterScreen,
+            present: !!afterPending,
+            review: !!afterPending?.reviewActive,
+            matches: afterPending?.items.some((r) => showsAs(r, item.text)),
+            more: afterPending?.moreQueued,
+            held: w.outbox.includes(item.text),
+            sent: item.sentId !== undefined,
+            preview: item.preview,
+          });
+          if (recovery.delivered) {
+            if (recovery.decrement && w.queued > 0) w.queued--;
             if (item.sentId !== undefined) {
-              const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
-              if (sentEntry && w.info.status === 'working' && w.queued >= queuedBefore) void ((sentEntry.seen = undefined), (sentEntry.at = Date.now()));
-            } else if (!item.preview && afterPending === undefined && w.info.status === 'working') w.sentQueue.push({ id: ++w.sentQueueSeq, text: item.text, group: 'queued', at: Date.now() });
-            return failWithPending(`Droid queue review did not open on ${w.info.name}; check its terminal before retrying`, targetTexts);
+              const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
+              if (pos >= 0) w.sentQueue.splice(pos, 1);
+            }
+            delivery = 'already_delivered';
+            continue;
           }
-          if (w.queued > 0) w.queued--;
           if (item.sentId !== undefined) {
             const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
-            if (sentEntry) sentEntry.group = 'steering';
-          }
-        } else {
-          if (this.notice(id, item.text)) delivery = 'next_step';
-          else {
-            const err = this.prompt(id, item.text, undefined, false);
-            if (err) return failWithPending(err, targetTexts);
-            delivery = w.info.status === 'working' ? 'steering' : 'sent';
-          }
-          if (w.queued > 0) w.queued--;
-          if (item.sentId !== undefined) {
-            const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-            if (pos >= 0) w.sentQueue.splice(pos, 1);
-            if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w.term) : undefined) });
-          }
+            if (sentEntry && recovery.refresh) void ((sentEntry.seen = undefined), (sentEntry.at = Date.now()));
+          } else if (recovery.restore) w.sentQueue.push({ id: ++w.sentQueueSeq, text: item.text, group: 'queued', at: Date.now() });
+          return failWithPending(`Droid queue review did not open on ${w.info.name}; check its terminal before retrying`, targetTexts);
         }
+        if (w.queued > 0) w.queued--;
+        if (item.sentId !== undefined) {
+          const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
+          if (sentEntry) sentEntry.group = 'steering';
+        }
+      } else {
+        if (this.notice(id, item.text)) delivery = 'next_step';
+        else {
+          const err = this.prompt(id, item.text, undefined, false);
+          if (err) return failWithPending(err, targetTexts);
+          delivery = w.info.status === 'working' ? 'steering' : 'sent';
+        }
+        if (w.queued > 0) w.queued--;
+        if (item.sentId !== undefined) {
+          const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
+          if (pos >= 0) w.sentQueue.splice(pos, 1);
+          if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll(this.queueIO(w));
+        }
+      }
     }
     return { promoted: plainItems, delivery, stillPending: false, remaining: this.queueState(id) ?? empty };
   }

@@ -330,7 +330,7 @@ test('a worker restored from before subscriptions keeps its names, maps its last
   t.after(() => workers.shutdown());
   const info = workers.get('legacy-1');
   void (assert.ok(info), assert.equal(info.createdBy, 'Old Teammate'), assert.equal(info.lastInputAt, 4242), assert.equal(info.open, false), assert.equal(workers.get('legacy-2')?.lastInputAt, undefined));
-  void (assert.deepEqual([...(workers as unknown as { subscribers: Map<string, Set<string>> }).subscribers.keys()], []), workers.detachAll('ghost-connection'), assert.equal(workers.get('legacy-1')?.open, false));
+  void (assert.deepEqual((workers as unknown as { terminal: { subscriberIds(id: string): string[] } }).terminal.subscriberIds('legacy-1'), []), workers.detachAll('ghost-connection'), assert.equal(workers.get('legacy-1')?.open, false));
   void (assert.ok(workers.attach('legacy-1', 'conn-a')), assert.equal(workers.get('legacy-1')?.open, true), workers.detachAll('conn-a'), assert.equal(workers.get('legacy-1')?.open, false));
   void (assert.equal(workers.resume('legacy-1'), undefined),
   await waitFor(

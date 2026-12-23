@@ -1,3 +1,4 @@
+import { Engine } from '../rust-engine.js';
 import { randomBytes } from 'node:crypto';
 import type { Browser, BrowserContext, Frame, Page } from 'playwright-core';
 import { CANONICAL_WIDTH } from '../../shared/whiteboard.js';
@@ -6,6 +7,7 @@ import type { PinnedCard } from '../whiteboard.js';
 import { FRAME_FONTS, FRAME_HEIGHT_OF_PAGE, FRAME_QUIET_FOR, FRAME_TWO_FRAMES, FRAME_WATCH, answer, harnessPage } from './harness.js';
 import { canvasPlan, drawn, drawsFor, locate } from './marks.js';
 import { DOM_QUIET_MS, FRAME_HEIGHT, HARNESS_HOST, HARNESS_ORIGIN, LONG_REQUEST_MS, NET_QUIET_MS, THUMB_SOURCE, THUMB_WIDTH, TIMEOUT, sleep, within, type Capture, type CaptureOptions, type Draw, type HarnessWindow } from './types.js';
+const geometry = new Engine('renderer');
 export async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptions): Promise<Capture> {
   const canvas = pin.card.kind === 'canvas' || !pin.card.content;
   const plan = canvas ? canvasPlan(pin.card) : undefined;
@@ -49,12 +51,14 @@ export async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptio
     }
     aborted(o.signal);
     const scale = plan?.scale ?? 1;
-    const bottom = Math.max(height, ...marks.map((m) => m.y + m.h));
-    const total = Math.ceil(bottom * scale);
-    const cap = o.tileHeight * o.maxTiles;
-    const covered = Math.min(total, cap);
-    const count = Math.max(1, Math.ceil(covered / o.tileHeight));
-    await page.evaluate(([m, pad]) => (globalThis as unknown as HarnessWindow).__wb.draw(m as Draw[], pad as number), [marks, count * o.tileHeight] as const);
+    const {
+      count,
+      covered,
+      pad,
+      height: contentHeight,
+      capped,
+    } = geometry.call<{ count: number; covered: number; pad: number; height: number; capped?: { capPx: number } }>('tiles', { height, scale, marks: marks.map(({ y, h }) => ({ y, h })), tileHeight: o.tileHeight, maxTiles: o.maxTiles });
+    await page.evaluate(([m, pad]) => (globalThis as unknown as HarnessWindow).__wb.draw(m as Draw[], pad as number), [marks, pad] as const);
     await within(
       page.evaluate(() => (globalThis as unknown as HarnessWindow).__wb.images()),
       5000,
@@ -75,10 +79,10 @@ export async function capture(browser: Browser, pin: PinnedCard, o: CaptureOptio
     }
     return {
       width: plan ? plan.w : CANONICAL_WIDTH,
-      height: plan ? plan.h : Math.ceil(bottom),
+      height: plan ? plan.h : contentHeight,
       tiles,
       tileHeight: o.tileHeight,
-      ...(total > cap ? { capped: { capPx: plan ? Math.floor(cap / scale) : cap } } : {}),
+      ...(capped ? { capped } : {}),
       ...(thumb ? { thumb } : {}),
       ...(plan ? { origin: { x: plan.x, y: plan.y }, scale } : {}),
       marks: marks.map((m) => drawn(m, plan)),

@@ -61,11 +61,10 @@ type LifecycleDependencies = {
   readonly replaySpools: () => void;
   readonly scrollback: ScrollbackStore;
   readonly spool: WorkerHookSpool;
-  readonly subscribers: Map<string, Set<string>>;
+  readonly removeTerminal: (id: string) => void;
   readonly syncBranches: () => Promise<void>;
   readonly trees: Worktrees;
   readonly treesOf: (info: WorkerInfo, landed?: string | undefined, landedRepos?: Record<string, string | undefined> | undefined) => { name: string; dir: string; trees: Worktrees; ref: WorktreeRef; landed?: string | undefined }[];
-  readonly viewers: Map<string, Set<string>>;
   readonly workers: Map<string, Worker>;
 };
 export function createLifecycle(ctx: LifecycleDependencies) {
@@ -141,7 +140,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
   function forget(id: string): boolean {
     const w = ctx.workers.get(id);
     if (!w) return false;
-    void (ctx.workers.delete(id), ctx.subscribers.delete(id), ctx.viewers.delete(id));
+    void (ctx.workers.delete(id), ctx.removeTerminal(id));
     const proc = w.pty;
     void ((w.pty = undefined), (w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
     for (const entry of w.inFlight) clearTimeout(entry.timer);
@@ -180,7 +179,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
   async function kill(id: string, cleanup?: WorktreeCleanup, landed?: string, landedRepos?: Record<string, string | undefined>): Promise<{ note?: string; error?: string }> {
     const w = ctx.workers.get(id);
     if (!w) return {};
-    void (ctx.workers.delete(id), ctx.subscribers.delete(id), ctx.viewers.delete(id));
+    void (ctx.workers.delete(id), ctx.removeTerminal(id));
     const proc = w.pty;
     void ((w.pty = undefined), (w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
     for (const entry of w.inFlight) clearTimeout(entry.timer);

@@ -1,5 +1,5 @@
 import { Engine } from './rust-engine.js';
-import { CLEAR_DROID_QUEUE, DELETE_DROID_QUEUE_ITEM, DROID_QUEUE_DOWN, DROID_QUEUE_UP, REVIEW_DROID_QUEUE, readDroidPending, showsAs, type DroidPendingGroup, type DroidPendingSnapshot } from '../shared/droid-queue.js';
+import { readDroidPending, type DroidPendingGroup, type DroidPendingSnapshot } from '../shared/droid-queue.js';
 import { QUEUE_GRACE_MS } from '../shared/thread-queue.js';
 import type { WorkerStatus } from '../shared/protocol.js';
 export type QueuedMessageDelivery = 'next_step' | 'steering' | 'after_turn';
@@ -11,10 +11,7 @@ export type ActiveToolCall = { tool: string; input: unknown; startedAt: number }
 export type SentPendingMessage = { id: number; text: string; group: DroidPendingGroup; at: number; seen?: number };
 export const BLOCKING_TOOL_MS = 15_000;
 const engine = new Engine('workers', { kind: 'turns' });
-function clipOneLine(text: string, max = 120): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
-}
+const terminal = new Engine('terminal');
 export function detectBlockingTool(status: WorkerStatus, activeTools: ReadonlyMap<string, ActiveToolCall>, now = Date.now()): BlockingToolState | undefined {
   if (status !== 'working' || !activeTools.size) return undefined;
   return engine.call<BlockingToolState | null>('blocking', { calls: [...activeTools.values()], now, blockingMs: BLOCKING_TOOL_MS }) ?? undefined;
@@ -33,13 +30,7 @@ export function formatBlockingSummary(b: BlockingToolState): string {
 export const formatBlockingSteerWarning = (name: string, b: BlockingToolState): string =>
   `${name} is inside a blocking command (${formatBlockingSummary(b)}) — steers wait until this tool call finishes. Pass urgent: true (or call office_worker_interrupt) to interrupt it now.`;
 export function formatQueueBrief(queue: WorkerQueueState): string | undefined {
-  if (!queue.count) return undefined;
-  const previews = queue.items.slice(0, 3).map((item) => {
-    const tag = item.delivery === 'after_turn' ? 'after turn' : item.delivery === 'steering' ? 'steering' : 'next step';
-    return `#${item.index} [${tag}] "${clipOneLine(item.text, 60)}"`;
-  });
-  const extra = queue.count - previews.length;
-  return `Queued (${queue.count}): ${previews.join('; ')}${extra > 0 ? ` (+${extra} more)` : ''}`;
+  return terminal.call<string | null>('queue.brief', queue) ?? undefined;
 }
 export type BuildQueueInput = { outbox: readonly string[]; sent: readonly SentPendingMessage[]; inFlight: readonly { text: string; queued: boolean }[]; rows?: readonly string[]; now?: number };
 export type ResolvedQueueItem = QueuedMessageItem & { outboxIndex?: number; droidIndex?: number; sentId?: number; inFlightIndex?: number };
@@ -52,57 +43,24 @@ export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue 
 }
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 export type QueueDriveTarget = { group: DroidPendingGroup; text: string };
-export async function driveDroidQueueItem(io: { write(data: string): void; rows(): readonly string[] | undefined }, droidIndex: number, totalOnScreen: number, action: 'promote' | 'delete', target?: QueueDriveTarget): Promise<boolean> {
-  const before = io.rows();
-  const snap = before ? readDroidPending(before) : undefined;
-  const wasActive = snap?.reviewActive === true;
-  let reviewSnap = wasActive ? snap : undefined;
-  if (!reviewSnap) {
-    io.write(REVIEW_DROID_QUEUE);
-    for (let attempt = 0; attempt < 20 && !reviewSnap; attempt++) {
-      await pause(20);
-      const cur = io.rows();
-      const parsed = cur ? readDroidPending(cur) : undefined;
-      if (parsed?.reviewActive) reviewSnap = parsed;
-    }
-    if (!reviewSnap) return false;
+type QueueIO = { write(data: string): void; rows(): readonly string[] | undefined; current?(): boolean };
+type QueueStep = { write?: string; delay?: number; done?: boolean };
+async function drive(io: QueueIO, command: object) {
+  const driver = new Engine('terminal');
+  let initial: object | undefined = command;
+  for (;;) {
+    if (io.current && !io.current()) return false;
+    const lines = io.rows();
+    const step = driver.call<QueueStep>('queue.step', { ...initial, snapshot: lines ? readDroidPending(lines) : undefined });
+    initial = undefined;
+    if (step.write) io.write(step.write);
+    if (step.delay) await pause(step.delay);
+    if (step.done !== undefined) return step.done;
   }
-  if (wasActive) {
-    const rewind = Math.max(reviewSnap.items.length, totalOnScreen) - 1;
-    for (let step = 0; step < rewind; step++) void (io.write(DROID_QUEUE_UP), await pause(10));
-  }
-  let navIndex = droidIndex;
-  if (target) {
-    const atIndex = reviewSnap.items[navIndex];
-    if (!atIndex || atIndex.group !== target.group || !showsAs(atIndex, target.text)) {
-      const found = reviewSnap.items.findIndex((it) => it.group === target.group && showsAs(it, target.text));
-      if (found < 0) return io.write(REVIEW_DROID_QUEUE), await pause(20), false;
-      navIndex = found;
-    }
-  } else if (navIndex >= reviewSnap.items.length) return io.write(REVIEW_DROID_QUEUE), await pause(20), false;
-  for (let step = 0; step < navIndex; step++) void (io.write(DROID_QUEUE_DOWN), await pause(15));
-  if (action === 'promote') {
-    io.write('\r');
-    for (let attempt = 0; attempt < 15; attempt++) {
-      await pause(20);
-      const cur = io.rows();
-      const after = cur ? readDroidPending(cur) : undefined;
-      if (!after?.reviewActive) return true;
-    }
-    return io.write(REVIEW_DROID_QUEUE), await pause(20), false;
-  }
-  const effectiveTotal = Math.max(totalOnScreen, reviewSnap.items.length);
-  void (io.write(DELETE_DROID_QUEUE_ITEM), await pause(25));
-  if (effectiveTotal > 1) {
-    const after = io.rows();
-    if (!after || readDroidPending(after)?.reviewActive !== false) void (io.write(REVIEW_DROID_QUEUE), await pause(15));
-  }
-  return true;
 }
-export async function clearDroidPendingAll(io: { write(data: string): void; rows(): readonly string[] | undefined }): Promise<boolean> {
-  const rows = io.rows();
-  const snap = rows ? readDroidPending(rows) : undefined;
-  if (!snap || (!snap.items.length && !snap.moreQueued && !snap.moreSteering)) return false;
-  if (snap.reviewActive) void (io.write(REVIEW_DROID_QUEUE), await pause(20));
-  return io.write('\x15'), await pause(15), io.write(CLEAR_DROID_QUEUE), await pause(25), true;
+export function driveDroidQueueItem(io: QueueIO, droidIndex: number, totalOnScreen: number, action: 'promote' | 'delete', target?: QueueDriveTarget): Promise<boolean> {
+  return drive(io, { index: droidIndex, total: totalOnScreen, action, target });
+}
+export function clearDroidPendingAll(io: QueueIO): Promise<boolean> {
+  return drive(io, { action: 'clear' });
 }

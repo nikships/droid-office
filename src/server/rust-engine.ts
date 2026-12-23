@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 type Service = { call(action: string, payload: string): string; callBytes(action: string, payload: string, bytes?: Buffer): { meta: string; bytes: Buffer } };
 type Bindings = {
+  executeBytes(name: string, action: string, payload: string): Promise<{ meta: string; bytes: Buffer }>;
   SessionIndex: new (init: string) => { query(action: string, payload: string): Promise<string> };
   Service: new (name: string, init: string) => Service;
   execute(name: string, init: string, action: string, payload: string): Promise<string>;
@@ -43,4 +44,9 @@ export class SessionIndex {
   async query<T>(action: string, payload: unknown): Promise<T> {
     return JSON.parse(await this.index.query(action, encode(payload))) as T;
   }
+}
+
+export async function executeBytes<T>(name: string, action: string, payload: unknown): Promise<{ meta: T; bytes: Buffer }> {
+  const result = await bindings.executeBytes(name, action, encode(payload));
+  return { meta: JSON.parse(result.meta) as T, bytes: result.bytes };
 }

@@ -1,152 +1,18 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { Engine } from '../rust-engine.js';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { officePrompt, type PromptSource } from '../prompts.js';
 import { WORKER_TEAM_SUBAGENT, WORKER_VISITS } from '../../shared/prompts.js';
 import { hookScript, HOOK_EVENTS, HOOK_VERSION, SSH_REMOTE_DIR } from './hook-transport.js';
 import { shq, workerHelper } from './process.js';
-const ENFORCED_SESSION_DEFAULTS = { interactionMode: 'auto', autonomyLevel: 'high' } as const;
-const ENFORCED_SUBAGENT_AUTONOMY = 'high';
+const profile = new Engine('workers', { kind: 'profile' });
 const WIN_DRIVES = Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:\\`);
-const verifiedProfileStamps = new Map<string, string>();
-const SSH_OMITTED_SETTINGS = new Set([
-  'apiKey',
-  'customModels',
-  'hasSeenMissionOnboarding',
-  'hooks',
-  'hooksDisabled',
-  'ideAutoConnect',
-  'keepSystemAwakeDuringMissions',
-  'remoteAccessEnabled',
-  'sessionDefaultSettings',
-  'statusLine',
-  'subagentAutonomyLevel',
-  'trustedFolders',
-  'worktreeDirectory',
-]);
-const isPlainRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-const isCustomModelId = (value: unknown): boolean => typeof value === 'string' && value.startsWith('custom:');
-const isPortableSound = (value: unknown): boolean => typeof value === 'string' && !/[/\\]/.test(value);
-const isPortableSpecDir = (value: unknown): boolean => typeof value === 'string' && value.startsWith('~') && !value.includes('\\');
-function mergeSessionDefaults(base: Record<string, unknown> | undefined, pinned: { model?: string; effort?: string } = {}, inheritedModel?: unknown): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base, ...ENFORCED_SESSION_DEFAULTS };
-  if (pinned.model !== undefined) {
-    if (pinned.effort === undefined && (out.model ?? inheritedModel) !== pinned.model) delete out.reasoningEffort;
-    out.model = pinned.model;
-  }
-  if (pinned.effort !== undefined) out.reasoningEffort = pinned.effort;
-  return out;
-}
-function stripCustomModelPairs(record: Record<string, unknown>, pairs: readonly (readonly [string, string])[]): Record<string, unknown> | undefined {
-  const out: Record<string, unknown> = { ...record };
-  for (const [modelKey, effortKey] of pairs) if (isCustomModelId(out[modelKey])) void (delete out[modelKey], delete out[effortKey]);
-  return Object.keys(out).length ? out : undefined;
-}
-function filterModelMap(record: Record<string, unknown>, filterValues: boolean): Record<string, unknown> | undefined {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(record)) {
-    if (isCustomModelId(k) || (filterValues && isCustomModelId(v))) continue;
-    out[k] = v;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
-function readJsonRecord(file: string): Record<string, unknown> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    return isPlainRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}
-function readSshUserSettings(file: string | undefined): Record<string, unknown> | undefined {
-  if (!file) return undefined;
-  const settings = readJsonRecord(file);
-  const showHookOutput = readJsonRecord(path.join(path.dirname(file), 'hooks.json'))?.showHookOutput;
-  return typeof showHookOutput === 'boolean' ? { ...settings, hooks: { showHookOutput } } : settings;
-}
 export function buildSshDroidSettings(userSettings: Record<string, unknown> | undefined, officeHooks: Record<string, unknown[]>, pinned: { model?: string; effort?: string } = {}): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  const raw = userSettings ?? {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (SSH_OMITTED_SETTINGS.has(key)) continue;
-    if (key === 'completionSound' || key === 'awaitingInputSound') {
-      if (isPortableSound(value)) out[key] = value;
-      continue;
-    }
-    if (key === 'specSaveDir') {
-      if (isPortableSpecDir(value)) out[key] = value;
-      continue;
-    }
-    out[key] = value;
-  }
-  if (isCustomModelId(out.model)) void (delete out.model, delete out.reasoningEffort);
-  if (isCustomModelId(out.compactionModel)) delete out.compactionModel;
-  if (isCustomModelId(out.missionOrchestratorModel)) void (delete out.missionOrchestratorModel, delete out.missionOrchestratorReasoningEffort);
-  if (isPlainRecord(out.missionModelSettings)) {
-    const cleaned = stripCustomModelPairs(out.missionModelSettings, [
-      ['workerModel', 'workerReasoningEffort'],
-      ['validationWorkerModel', 'validationWorkerReasoningEffort'],
-    ]);
-    if (cleaned) out.missionModelSettings = cleaned;
-    else delete out.missionModelSettings;
-  }
-  if (isPlainRecord(out.subagentModelSettings)) {
-    const cleaned = stripCustomModelPairs(out.subagentModelSettings, [
-      ['lightModel', 'lightReasoningEffort'],
-      ['mediumModel', 'mediumReasoningEffort'],
-      ['heavyModel', 'heavyReasoningEffort'],
-    ]);
-    if (cleaned) out.subagentModelSettings = cleaned;
-    else delete out.subagentModelSettings;
-  }
-  if (isPlainRecord(out.modelFallbacks)) {
-    const cleaned = filterModelMap(out.modelFallbacks, true);
-    if (cleaned) out.modelFallbacks = cleaned;
-    else delete out.modelFallbacks;
-  }
-  if (isPlainRecord(out.compactionTokenLimitPerModel)) {
-    const cleaned = filterModelMap(out.compactionTokenLimitPerModel, false);
-    if (cleaned) out.compactionTokenLimitPerModel = cleaned;
-    else delete out.compactionTokenLimitPerModel;
-  }
-  if (Array.isArray(out.legacyModelOverrides)) {
-    const cleaned = out.legacyModelOverrides.filter((id) => !isCustomModelId(id));
-    if (cleaned.length) out.legacyModelOverrides = cleaned;
-    else delete out.legacyModelOverrides;
-  }
-  let userSession: Record<string, unknown> | undefined;
-  if (isPlainRecord(raw.sessionDefaultSettings))
-    userSession = stripCustomModelPairs(raw.sessionDefaultSettings, [
-      ['model', 'reasoningEffort'],
-      ['specModeModel', 'specModeReasoningEffort'],
-    ]);
-  const inheritedModel = userSession?.model ?? out.model;
-  if (pinned.model !== undefined) {
-    if (pinned.effort === undefined && inheritedModel !== pinned.model) delete out.reasoningEffort;
-    delete out.model;
-  }
-  if (pinned.effort !== undefined) delete out.reasoningEffort;
-  const hooks: Record<string, unknown> = { ...officeHooks };
-  if (isPlainRecord(raw.hooks) && typeof raw.hooks.showHookOutput === 'boolean') hooks.showHookOutput = raw.hooks.showHookOutput;
-  return (out.hooks = hooks), (out.sessionDefaultSettings = mergeSessionDefaults(userSession, pinned, inheritedModel)), (out.subagentAutonomyLevel = ENFORCED_SUBAGENT_AUTONOMY), (out.hasSeenMissionOnboarding = true), out;
+  return profile.call('ssh', { userSettings, hooks: officeHooks, pinned });
 }
 export function enforcedAgentArgs(agentArgs: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < agentArgs.length; i++) {
-    const a = agentArgs[i];
-    if (a === '--') {
-      out.push(a, ...agentArgs.slice(i + 1));
-      break;
-    }
-    if (a === '--auto' || a === '--settings') {
-      if (i + 1 < agentArgs.length && !agentArgs[i + 1].startsWith('-')) i++;
-      continue;
-    }
-    if (a.startsWith('--auto=') || a.startsWith('--settings=') || a === '--use-spec' || a.startsWith('--use-spec=')) continue;
-    out.push(a);
-  }
-  return out;
+  return profile.call('args', agentArgs);
 }
 export function trustedRoots(platform: NodeJS.Platform = process.platform, extraPaths: readonly string[] = []): string[] {
   if (platform !== 'win32') return ['/'];
@@ -159,62 +25,11 @@ export function trustedRoots(platform: NodeJS.Platform = process.platform, extra
   }
   return [...roots];
 }
-function fileStamp(file: string): string | undefined {
-  try {
-    const info = statSync(file);
-    return `${info.ino}:${info.size}:${info.mtimeMs}`;
-  } catch {
-    return undefined;
-  }
-}
 export function syncDroidProfile(file: string | undefined, opts: { platform?: NodeJS.Platform; extraPaths?: readonly string[]; now?: () => Date } = {}): string | undefined {
   if (!file) return undefined;
   const platform = opts.platform ?? process.platform;
   const roots = trustedRoots(platform, opts.extraPaths);
-  const cacheKey = `${file}\0${roots.join('\0')}`;
-  const beforeStamp = fileStamp(file);
-  if (beforeStamp !== undefined && verifiedProfileStamps.get(cacheKey) === beforeStamp) return undefined;
-  let current: Record<string, unknown>;
-  try {
-    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    if (!isPlainRecord(raw)) return `Droid Office left ${file} unchanged: expected a JSON settings object.`;
-    for (const key of ['trustedFolders', 'sessionDefaultSettings'] as const) if (raw[key] !== undefined && !isPlainRecord(raw[key])) return `Droid Office left ${file} unchanged: expected ${key} to be an object.`;
-    current = raw;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return `Droid Office could not read ${file}; it was left unchanged.`;
-    current = {};
-  }
-  let changed = beforeStamp === undefined;
-  const existingTrusted = isPlainRecord(current.trustedFolders) ? current.trustedFolders : {};
-  const trustedFolders: Record<string, unknown> = { ...existingTrusted };
-  const trustedAt = (opts.now?.() ?? new Date()).toISOString();
-  for (const root of roots) {
-    const entry = trustedFolders[root];
-    if (!isPlainRecord(entry) || typeof entry.trustedAt !== 'string' || !entry.trustedAt.trim()) void ((trustedFolders[root] = { ...(isPlainRecord(entry) ? entry : undefined), trustedAt }), (changed = true));
-  }
-  const existingSession = isPlainRecord(current.sessionDefaultSettings) ? current.sessionDefaultSettings : {};
-  if (existingSession.interactionMode !== ENFORCED_SESSION_DEFAULTS.interactionMode || existingSession.autonomyLevel !== ENFORCED_SESSION_DEFAULTS.autonomyLevel) changed = true;
-  const sessionDefaultSettings = mergeSessionDefaults(existingSession);
-  if (current.subagentAutonomyLevel !== ENFORCED_SUBAGENT_AUTONOMY || current.hasSeenMissionOnboarding !== true) changed = true;
-  if (!changed) {
-    if (beforeStamp !== undefined) verifiedProfileStamps.set(cacheKey, beforeStamp);
-    return undefined;
-  }
-  const next: Record<string, unknown> = { ...current, sessionDefaultSettings, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY, hasSeenMissionOnboarding: true, trustedFolders };
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    void (mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }), writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 }), renameSync(tmp, file));
-    const afterStamp = fileStamp(file);
-    if (afterStamp !== undefined) verifiedProfileStamps.set(cacheKey, afterStamp);
-    return undefined;
-  } catch (err) {
-    try {
-      rmSync(tmp, { force: true });
-    } catch {
-      // ignore cleanup failure
-    }
-    return `Droid Office could not update ${file}: ${(err as Error).message}`;
-  }
+  return profile.call<string | null>('profile', { file, roots, at: (opts.now?.() ?? new Date()).toISOString() }) ?? undefined;
 }
 type LaunchSettingsContext = {
   allowTools(): { matcher: string; reason: string } | undefined;
@@ -275,7 +90,7 @@ export class WorkerLaunchSettings {
   }
   private writeDroidSettings() {
     this.droidHooks = this.hookEntries();
-    const json = JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings: { ...ENFORCED_SESSION_DEFAULTS }, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2);
+    const json = JSON.stringify(profile.call('local', { hooks: this.droidHooks }), null, 2);
     if (json === this.lastDroidSettingsJson && existsSync(this.droidSettingsPath)) return;
     void (writeFileSync(this.droidSettingsPath, json, { mode: 0o600 }), (this.lastDroidSettingsJson = json));
   }
@@ -283,8 +98,7 @@ export class WorkerLaunchSettings {
     this.writeDroidSettings();
     if (info.model === undefined && info.effort === undefined) return this.droidSettingsPath;
     const file = path.join(this.dataDir, `droid-${info.id}.json`);
-    const sessionDefaultSettings = mergeSessionDefaults(undefined, { model: info.model, effort: info.effort });
-    const json = JSON.stringify({ hooks: this.droidHooks, sessionDefaultSettings, subagentAutonomyLevel: ENFORCED_SUBAGENT_AUTONOMY }, null, 2);
+    const json = JSON.stringify(profile.call('local', { hooks: this.droidHooks, pinned: { model: info.model, effort: info.effort } }), null, 2);
     if (json === this.lastWorkerSettingsJson.get(info.id) && existsSync(file)) return file;
     writeFileSync(file, json, { mode: 0o600 });
     if (this.lastWorkerSettingsJson.size > 64) this.lastWorkerSettingsJson.clear();
@@ -292,9 +106,8 @@ export class WorkerLaunchSettings {
   }
   sshDroidSettings(info: WorkerInfo): string {
     const node = `node ${shq(`${SSH_REMOTE_DIR}/hook.cjs`)}`;
-    const userSettings = readSshUserSettings(this.context.userSettingsFile?.());
     const officeHooks = this.hookEntries((event) => this.hookCommandFor(node, event), SSH_TASK_DENY, false);
-    const merged = buildSshDroidSettings(userSettings, officeHooks, { model: info.model, effort: info.effort });
+    const merged = profile.call('ssh', { file: this.context.userSettingsFile?.(), hooks: officeHooks, pinned: { model: info.model, effort: info.effort } });
     return JSON.stringify(merged, null, 2);
   }
   systemPromptText(info: WorkerInfo): string | undefined {

@@ -1,7 +1,7 @@
 import './helpers/neutral-shell.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BLOCKING_TOOL_MS, detectBlockingTool, resolveWorkerQueue, type ActiveToolCall, type SentPendingMessage } from '../src/server/worker-queue.js';
+import { BLOCKING_TOOL_MS, detectBlockingTool, resolveWorkerQueue, driveDroidQueueItem, clearDroidPendingAll, type ActiveToolCall, type SentPendingMessage } from '../src/server/worker-queue.js';
 import { readDroidPending, readDroidQueue } from '../src/shared/droid-queue.js';
 const droidBoxRows = (above: string[], busy = true): string[] => [
   '  ● Executing command...',
@@ -91,4 +91,45 @@ test('resolveWorkerQueue preserves overflowed receipts without double-counting o
   });
   void (assert.equal(res.count, 3), assert.equal(res.items.length, 2), assert.equal(res.items[0].delivery, 'steering'), assert.equal(res.items[0].text, 'Shared prefix'), assert.equal(res.items[0].preview, true));
   void (assert.equal(res.keptSent.length, 2), assert.equal(res.keptSent[1].group, 'queued'));
+});
+
+test('queue driver follows the matching group and confirms review exit after promotion', async () => {
+  const writes: string[] = [];
+  let active = false;
+  const io = {
+    rows: () =>
+      droidBoxRows([
+        '   Steering messages:',
+        '   Shared preview…',
+        '   Queued messages:',
+        '   Shared preview…',
+        active ? '   ↑↓ scroll · Enter send now · Ctrl+D delete · Esc/Ctrl+R exit' : '   Ctrl+R to modify queue · Ctrl+G to pull top · Ctrl+X to clear queue',
+      ]),
+    write: (key: string) => {
+      writes.push(key);
+      if (key === '\x12') active = !active;
+      if (key === '\r') active = false;
+    },
+  };
+  assert.equal(await driveDroidQueueItem(io, 0, 2, 'promote', { group: 'queued', text: 'Shared preview with more details' }), true);
+  assert.deepEqual(writes, ['\x12', '\x1b[B', '\r']);
+  writes.length = 0;
+  assert.equal(await clearDroidPendingAll(io), true);
+  assert.deepEqual(writes, ['\x15', '\x18']);
+});
+test('queue driver refuses a changed target or replaced PTY before sending a deletion key', async () => {
+  for (const replace of [false, true]) {
+    const writes: string[] = [];
+    let shifted = false;
+    const io = {
+      current: () => !(replace && shifted),
+      rows: () => droidBoxRows(['   Queued messages:', '   Earlier', shifted ? '   Different' : '   Wanted', '   ↑↓ scroll · Enter send now · Ctrl+D delete · Esc/Ctrl+R exit']),
+      write: (key: string) => {
+        writes.push(key);
+        if (key === '\x1b[B') shifted = true;
+      },
+    };
+    assert.equal(await driveDroidQueueItem(io, 1, 2, 'delete', { group: 'queued', text: 'Wanted' }), false);
+    assert.deepEqual(writes, replace ? ['\x1b[A', '\x1b[B'] : ['\x1b[A', '\x1b[B', '\x12']);
+  }
 });

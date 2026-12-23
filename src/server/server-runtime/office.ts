@@ -1,3 +1,4 @@
+import { commands } from './commands.js';
 import { FactoryCatalogue } from '../factory/sdk/catalogue.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Engine } from '../rust-engine.js';
@@ -79,7 +80,7 @@ import { WorkerThreadReader } from '../worker-thread.js';
 import { MAX_REPOS, resolveAgent, syncDroidProfile, type RepoSource, type WorkerManager } from '../workers.js';
 import { pairingLink, type PairedDevice, type PairingState } from '../../shared/devices.js';
 import { splitImages } from '../../shared/drops.js';
-import { factoryModelGate, factoryModelTier } from '../../shared/factory-limits.js';
+import { factoryModelGate, factoryModelTier } from '../factory/limits.js';
 import { forgeWords } from '../../shared/floors.js';
 import { GUEST_WS_PROTOCOL, guestFloorIds } from '../../shared/guest-links.js';
 import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../guest-policy.js';
@@ -100,7 +101,7 @@ import type { Client, ToastLevel } from './client.js';
 import { createFloorHttp } from './floor-http.js';
 import { createGuestGate, guestName } from './guest-gate.js';
 import { createGuestHttp } from './guest-http.js';
-import { imageIds, num, refuseUpgrade, repoOf, sameOrigin, send, str } from './http-utils.js';
+import { num, refuseUpgrade, sameOrigin, send, str } from './http-utils.js';
 import { createHttpHandler } from './http.js';
 import { createOwnerOffice } from './owner.js';
 import { createClientTransport } from './transport.js';
@@ -109,13 +110,11 @@ import { createWhiteboardRuntime } from './whiteboard.js';
 const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
-const CLEANUPS = new Set(['keep', 'worktree', 'all']);
 const MIME: Record<string, string> = Object.fromEntries(
   '.html=text/html; charset=utf-8|.js=text/javascript; charset=utf-8|.css=text/css; charset=utf-8|.svg=image/svg+xml|.png=image/png|.jpg=image/jpeg|.webp=image/webp|.ico=image/x-icon|.json=application/json|.webmanifest=application/manifest+json|.woff2=font/woff2|.wasm=application/wasm|.gltf=model/gltf+json|.mp3=audio/mpeg|.ogg=audio/ogg'
     .split('|')
     .map((e) => e.split('=')),
 );
-const issueNumber = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : undefined);
 function negotiateEncoding(req?: http.IncomingMessage): 'br' | 'gzip' | null {
   if (!req || req.method === 'HEAD') return null;
   const accept = Array.isArray(req.headers['accept-encoding']) ? req.headers['accept-encoding'].join(',') : (req.headers['accept-encoding'] ?? '');
@@ -1338,17 +1337,10 @@ export async function startServer(cfg: Config) {
       })();
     };
     const doRewind = (target: { wid: string; name: string; workers: WorkerManager } | undefined, m: Extract<ClientMsg, { t: 'worker.rewind' }>) => {
-      const entryId = str(m.entryId, 180);
-      const files = Array.isArray(m.files)
-        ? m.files
-            .slice(0, 200)
-            .map((f) => str(f, 1000))
-            .filter(Boolean)
-        : [];
-      const restore = m.restore === 'files' ? 'files' : m.restore === 'choose' ? { files } : 'conversation';
+      const { entryId, restore, workerId } = commands.rewind(m);
       const reply = (ok: boolean, error?: string, text?: string, note?: string) => {
         const sessionId = target?.workers.threadSession(target.wid)?.sessionId;
-        sendTo(c, { t: 'worker.rewound', workerId: target?.wid ?? str(m.workerId, 32), entryId, ok, ...(sessionId ? { sessionId } : {}), ...(text ? { text } : {}), ...(error ? { error } : {}), ...(note ? { note } : {}) });
+        sendTo(c, { t: 'worker.rewound', workerId: target?.wid ?? workerId, entryId, ok, ...(sessionId ? { sessionId } : {}), ...(text ? { text } : {}), ...(error ? { error } : {}), ...(note ? { note } : {}) });
       };
       if (!target || !entryId) return reply(false, 'No such worker or conversation entry.'), stop('No such worker or conversation entry.');
       const source = target.workers.threadSession(target.wid);
@@ -1372,10 +1364,9 @@ export async function startServer(cfg: Config) {
     };
     const doSetting = (target: { wid: string; workers: WorkerManager } | undefined, m: Extract<ClientMsg, { t: 'worker.setting' }>) => {
       if (!target) return done('No such worker');
-      const value = str(m.value, 120);
-      const effort = str(m.effort, 40) || undefined;
-      let want: DroidSetting | undefined = m.setting === 'effort' && /^[a-z]{2,16}$/.test(value) ? { setting: 'effort', value } : undefined;
-      if (!want && (m.setting !== 'model' || !value)) return stop('Choose a reasoning effort or model.');
+      const { value, effort, setting, error } = commands.setting(m);
+      if (error) return stop(error);
+      let want: DroidSetting | undefined = setting === 'effort' ? { setting, value } : undefined;
       defer();
       void (async () => {
         if (!want) {
@@ -1383,8 +1374,8 @@ export async function startServer(cfg: Config) {
           if (!name) return refuse('That model is not one Droid offers here.');
           want = { setting: 'model', name, ...(effort ? { effort } : {}) };
         }
-        const error = await target.workers.setting(target.wid, want, m.setting === 'model' ? value : undefined);
-        if (!error && m.setting === 'model') {
+        const error = await target.workers.setting(target.wid, want, setting === 'model' ? value : undefined);
+        if (!error && setting === 'model') {
           const info = target.workers.get(target.wid);
           const managerKey = info ? (info.id === ORCHESTRATOR_ID ? ORCHESTRATOR_ID : workerFloor(info.id)?.id) : undefined;
           if (info && managerKey) limitAutoContinue?.onManualModelSwitch(managerKey, info, value, isAgentEffort(effort) ? effort : undefined);
@@ -1398,10 +1389,10 @@ export async function startServer(cfg: Config) {
       return error ? refuse(error) : done(undefined, target.wid);
     };
     const promptOrchestrator = (m: { prompt: string; images?: string[]; queue?: boolean }) => {
-      const images = imageIds(m.images);
+      const { images, text, queue } = commands.prompt(m, undefined, true);
       const at = floorOf(c);
       const blocked = c.guest ? orchestrator.blocked()?.why : undefined;
-      const said = orchestrator.prompt(str(m.prompt, 20000), images, m.queue === true, at && { name: at.def.name, dir: at.dir });
+      const said = orchestrator.prompt(text, images, queue, at && { name: at.def.name, dir: at.dir });
       const err = blocked !== undefined && said === blocked ? GUEST_ORCHESTRATOR_BLOCKED : said;
       void (orchestrator.workers.unstage(images), warn(c, err), done(err, ORCHESTRATOR_ID));
     };
@@ -1410,7 +1401,7 @@ export async function startServer(cfg: Config) {
       const target = orch.get(ORCHESTRATOR_ID) ? { wid: ORCHESTRATOR_ID, name: orch.get(ORCHESTRATOR_ID)!.name, workers: orch } : undefined;
       switch (msg.t) {
         case 'worker.attach': {
-          if (msg.stream === false || c.guest)
+          if (!commands.terminal(msg, false, !!c.guest).stream)
             return !orch.open(ORCHESTRATOR_ID, c.id, !c.guest) ? done('The Orchestrator has no terminal yet. Send it a prompt first.') : (c.attached.add(ORCHESTRATOR_ID), c.stale.delete(ORCHESTRATOR_ID), done());
           const snap = orch.attach(ORCHESTRATOR_ID, c.id, !c.guest);
           return !snap ? done('The Orchestrator has no terminal yet. Send it a prompt first.') : (c.attached.add(ORCHESTRATOR_ID), sendTo(c, { t: 'term.snapshot', workerId: ORCHESTRATOR_ID, ...snap }), done());
@@ -1425,26 +1416,29 @@ export async function startServer(cfg: Config) {
           return done(orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.');
         case 'worker.answer':
           return doAnswer(ORCHESTRATOR_ID, orch, msg, () => c.ws.readyState === WebSocket.OPEN);
-        case 'term.input':
-          if (!c.attached.has(ORCHESTRATOR_ID)) return done('Open the Orchestrator first. Nothing was typed.');
-          return done(orch.write(ORCHESTRATOR_ID, str(msg.data, 64 * 1024)) ? undefined : 'The Orchestrator is not running. Nothing was typed.');
+        case 'term.input': {
+          const input = commands.terminal(msg, c.attached.has(ORCHESTRATOR_ID));
+          if (input.error) return done(input.error);
+          return done(orch.write(ORCHESTRATOR_ID, input.data) ? undefined : input.stopped);
+        }
         case 'term.resize': {
+          const { resize, cols, rows } = commands.terminal(msg, c.attached.has(ORCHESTRATOR_ID));
           const before = orch.targetSize(ORCHESTRATOR_ID);
-          if (c.attached.has(ORCHESTRATOR_ID) && before) {
+          if (resize && before) {
             const size = { cols: before.cols, rows: before.rows };
-            orch.resize(ORCHESTRATOR_ID, num(msg.cols), num(msg.rows));
+            orch.resize(ORCHESTRATOR_ID, cols, rows);
             const after = orch.targetSize(ORCHESTRATOR_ID);
             if (after) c.phoneSizes?.resized(ORCHESTRATOR_ID, size, after);
           }
           return unanswered();
         }
         case 'thread.read': {
-          const [request, before, child, have] = [str(msg.request, 128), typeof msg.before === 'number' ? msg.before : undefined, str(msg.child, 160) || undefined, str(msg.have, 64) || undefined];
+          const { request, before, child, have, error } = commands.thread(msg);
           const reply = { t: 'thread.snapshot' as const, workerId: ORCHESTRATOR_ID, request, ...(before !== undefined ? { before } : {}), ...(child ? { child } : {}) };
           const none = (error: string) => sendTo(c, { ...reply, entries: [], hasMore: false, error });
           const source = orch.threadSession(ORCHESTRATOR_ID);
           const busy = orch.threadBusy(ORCHESTRATOR_ID);
-          if (msg.before !== undefined && (before === undefined || !Number.isSafeInteger(before) || before < 0)) none('Invalid conversation page.');
+          if (error) none(error);
           else if (!source) none('The Orchestrator has no conversation yet.');
           else
             void (async () => {
@@ -1456,10 +1450,12 @@ export async function startServer(cfg: Config) {
             })();
           return unanswered();
         }
-        case 'thread.watch':
-          if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-          threadWatches.watch(c.id, ORCHESTRATOR_ID, msg.on, str(msg.child, 160) || undefined, { have: str(msg.have, 64) || undefined });
+        case 'thread.watch': {
+          const { on, child, have, error } = commands.thread(msg);
+          if (error) return stop(error);
+          threadWatches.watch(c.id, ORCHESTRATOR_ID, on, child, { have });
           return done(undefined, ORCHESTRATOR_ID);
+        }
         case 'worker.queue':
           return doQueue(target, msg);
         case 'worker.rewind':
@@ -1482,7 +1478,7 @@ export async function startServer(cfg: Config) {
     };
     switch (msg.t) {
       case 'worker.spawn': {
-        const images = imageIds(msg.images);
+        const images = commands.images(msg.images);
         const floor = here();
         if (!floor) break;
         const { resumeSessionId, forkSessionId } = msg;
@@ -1501,6 +1497,7 @@ export async function startServer(cfg: Config) {
               repos: RepoSource[];
               computerId: string;
               savedSessionId?: string;
+              issue?: number;
             }
         >('hire', {
           message: msg,
@@ -1579,7 +1576,7 @@ export async function startServer(cfg: Config) {
           const r = floor.workers.spawn(deskId, who, prompt, plan.worktree, kind, model, effort, repos, undefined, images, undefined, undefined, undefined, resumeSessionId, forkSessionId);
           floor.workers.unstage(images);
           if (typeof r === 'string') return refuse(r);
-          const issue = kind === 'agent' ? issueNumber(msg.issue) : undefined;
+          const { issue } = plan;
           const across = repos.length ? ` across ${[floor.def.name, ...repos.map((x) => x.name)].join(' + ')}` : '';
           void (toastFloor(floor, kind === 'shell' ? `${who} opened a shell at a desk` : `${who} hired ${r.name}${issue ? ` for issue #${issue}` : r.prompt ? ' with a task' : ''}${across}`, 'info', r.id), done(undefined, r.id));
           if (issue) takeIssue(c, floor, issue);
@@ -1631,7 +1628,8 @@ export async function startServer(cfg: Config) {
         if (!w) return done('No such worker');
         if ((msg.requestFloor ?? c.floor) !== w.floor.id) return refuse('Open that worker’s floor before sending it home');
         const { floor, info } = w;
-        const cleanup = floor.team.sendingHome(info.id, 'owner', () => floor.workers.kill(info.id, CLEANUPS.has(String(msg.cleanup)) ? msg.cleanup : undefined));
+        const request = commands.terminal(msg, false);
+        const cleanup = floor.team.sendingHome(info.id, 'owner', () => floor.workers.kill(info.id, request.cleanup));
         void (toastFloor(floor, `${who} sent ${info.name} home`, 'info', undefined, [info]), defer());
         const releaseSsh = async () => {
           const e = info.ssh ? await cloud.releaseSsh(info.ssh).catch((err: unknown) => (err instanceof Error ? err.message : String(err))) : undefined;
@@ -1657,8 +1655,8 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'worker.attach': {
-        const wid = str(msg.workerId, 32);
-        if (msg.stream === false || c.guest) {
+        const { workerId: wid, stream } = commands.terminal(msg, false, !!c.guest);
+        if (!stream) {
           if (workersOf(wid)?.open(wid, c.id, !c.guest)) void (c.attached.add(wid), c.stale.delete(wid));
           break;
         }
@@ -1673,27 +1671,27 @@ export async function startServer(cfg: Config) {
       }
       case 'worker.prompt': {
         const w = worker(msg.workerId);
-        const images = imageIds(msg.images);
-        if (msg.queue === true && msg.urgent === true) {
+        const prompt = commands.prompt(msg, w?.info.status);
+        const { images } = prompt;
+        if (prompt.error) {
           w?.floor.workers.unstage(images);
-          const err = 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.';
-          return warn(c, err), done(err, w?.wid);
+          return warn(c, prompt.error), done(prompt.error, w?.wid);
         }
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
           void ((target?.floor ?? fallbackFloor)?.workers.unstage(images), warn(c, err));
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
           done(err, target?.wid ?? w?.wid);
-          const issue = target?.info.kind === 'agent' ? issueNumber(msg.issue) : undefined;
+          const issue = target?.info.kind === 'agent' ? prompt.issue : undefined;
           if (target && !err && issue) void (toastFloor(target.floor, `${who} handed issue #${issue} to ${target.info.name}`, 'info', target.info.id), takeIssue(c, target.floor, issue));
         };
-        if (msg.urgent === true) {
+        if (prompt.urgent) {
           if (!w) {
             finishPrompt(undefined, 'No such worker');
             break;
           }
           const { wid, floor: origFloor } = w;
           defer();
-          void origFloor.workers.urgentPrompt(wid, str(msg.prompt, 20000), images).then(
+          void origFloor.workers.urgentPrompt(wid, prompt.text, images).then(
             (res) => {
               const fresh = worker(wid);
               if (!fresh) return finishPrompt(undefined, res.error ?? 'That worker is no longer on this floor', undefined, origFloor);
@@ -1703,8 +1701,8 @@ export async function startServer(cfg: Config) {
           );
           break;
         }
-        const blocking = w && msg.queue !== true && w.info.status === 'working' ? w.floor.workers.blockingTool(w.wid) : undefined;
-        finishPrompt(w, w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true) : 'No such worker', blocking && w ? formatBlockingSteerWarning(w.info.name, blocking) : undefined);
+        const blocking = w && prompt.checkBlocking ? w.floor.workers.blockingTool(w.wid) : undefined;
+        finishPrompt(w, w ? w.floor.workers.prompt(w.wid, prompt.text, images, prompt.queue) : 'No such worker', blocking && w ? formatBlockingSteerWarning(w.info.name, blocking) : undefined);
         break;
       }
       case 'worker.answer': {
@@ -1743,14 +1741,14 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'thread.read': {
-        const [workerId, request, before, child, have] = [str(msg.workerId, 32), str(msg.request, 128), typeof msg.before === 'number' ? msg.before : undefined, str(msg.child, 160) || undefined, str(msg.have, 64) || undefined];
+        const { workerId, request, before, child, have, error } = commands.thread(msg);
         const cloudOwner = cloud.find(workerId);
         const floor = workerFloor(workerId) ?? (cloudOwner ? floors.get(cloudOwner.floor.id) : undefined) ?? floorOf(c);
         const source = floor?.workers.threadSession(workerId);
         const reply = { t: 'thread.snapshot' as const, workerId, request, ...(before !== undefined ? { before } : {}), ...(child ? { child } : {}) };
         const none = (error: string) => sendTo(c, { ...reply, entries: [], hasMore: false, error });
-        if (msg.before !== undefined && (before === undefined || !Number.isSafeInteger(before) || before < 0)) {
-          none('Invalid conversation page.');
+        if (error) {
+          none(error);
           break;
         }
         const remote = !child && floor && cloudOwner?.floor.id === floor.id ? cloud.thread(workerId, before) : undefined;
@@ -1779,9 +1777,9 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'thread.watch': {
-        if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-        const workerId = str(msg.workerId, 32);
-        if (workerId) threadWatches.watch(c.id, workerId, msg.on, str(msg.child, 160) || undefined, { have: str(msg.have, 64) || undefined });
+        const { workerId, on, child, have, error } = commands.thread(msg);
+        if (error) return stop(error);
+        if (workerId) threadWatches.watch(c.id, workerId, on, child, { have });
         done(undefined, workerId || undefined);
         break;
       }
@@ -1811,15 +1809,17 @@ export async function startServer(cfg: Config) {
         return w.info.kind !== 'agent' ? done(`${w.info.name} is a shell: there is no turn to stop`) : done(w.floor.workers.write(w.wid, '\u001b') ? undefined : `${w.info.name} is not running. Nothing was stopped.`);
       }
       case 'term.input': {
-        const f = c.attached.has(msg.workerId) ? workerFloor(msg.workerId) : undefined;
-        done(!f ? 'Open this worker first. Nothing was typed.' : f.workers.write(msg.workerId, str(msg.data, 64 * 1024)) ? undefined : 'This worker is not running. Nothing was typed.');
+        const f = workerFloor(msg.workerId);
+        const input = commands.terminal(msg, !!f && c.attached.has(msg.workerId));
+        done(input.error ?? (f?.workers.write(msg.workerId, input.data) ? undefined : input.stopped));
         break;
       }
       case 'term.resize': {
-        const w = c.attached.has(msg.workerId) ? worker(msg.workerId) : undefined;
+        const { resize, cols, rows } = commands.terminal(msg, c.attached.has(msg.workerId));
+        const w = resize ? worker(msg.workerId) : undefined;
         if (!w) break;
         const before = w.floor.workers.targetSize(w.wid) ?? { cols: w.info.cols, rows: w.info.rows };
-        w.floor.workers.resize(w.wid, num(msg.cols), num(msg.rows));
+        w.floor.workers.resize(w.wid, cols, rows);
         const after = w.floor.workers.targetSize(w.wid);
         if (after) c.phoneSizes?.resized(w.wid, before, after);
         break;
@@ -1834,8 +1834,9 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'floor.reorder': {
-        if (typeof msg.floor !== 'string' || msg.floor.length > 64 || (msg.before !== null && (typeof msg.before !== 'string' || msg.before.length > 64))) return stop('Invalid floor order');
-        const error = building.reorder(msg.floor, msg.before);
+        const order = commands.floor(msg);
+        if (order.error) return stop(order.error);
+        const error = building.reorder(order.floor, order.before);
         if (error) return stop(error);
         for (const def of building.list()) {
           const f = floors.get(def.id);
@@ -1851,7 +1852,7 @@ export async function startServer(cfg: Config) {
         );
         break;
       case 'floor.folders': {
-        const [request, dir] = [str(msg.request, 80), msg.dir === undefined ? undefined : str(msg.dir, 1024)];
+        const { request, dir } = commands.floor(msg);
         void building.folders(dir).then(
           (l) => sendTo(c, { t: 'floor.folders', request, ...l }),
           (e: Error) => sendTo(c, { t: 'floor.folders', request, dir: dir ?? '', shown: dir ?? '', git: false, folders: [], error: `Couldn't list folders: ${e.message}` }),
@@ -1859,7 +1860,7 @@ export async function startServer(cfg: Config) {
         break;
       }
       case 'floor.add': {
-        const dir = str(msg.dir, 1024);
+        const { dir } = commands.floor(msg);
         const finishAdd = (r: FloorDef | string, cloned: boolean) => {
           if (isClosed()) return;
           if (typeof r === 'string') return sendTo(c, { t: 'floor.added', dir, error: r }), done(r);
@@ -1882,15 +1883,15 @@ export async function startServer(cfg: Config) {
       case 'floor.remove': {
         const id = str(msg.floor, 64);
         const floor = floors.get(id);
-        if (!floor || msg.addedAt !== floor.def.addedAt) return stop('That floor has changed. Reopen the floor list and try again.');
-        if (floor.cloud.hiring) return stop('Wait for the cloud worker hire to finish before removing this floor.');
+        const check = commands.floor(msg, { present: !!floor, addedAt: floor?.def.addedAt, hiring: !!floor?.cloud.hiring });
+        if (check.error || !floor) return stop(check.error ?? 'No such floor');
         const removed = building.remove(id, who, () => closeFloor(floor, who), floor.openedIdentity);
         if (typeof removed === 'string') return stop(removed);
         void (console.log(`  ${who} took the ${removed.name} floor off the building (${removed.dir} stays where it is)`), done());
         break;
       }
       case 'floor.projectsDir': {
-        const err = building.setProjectsDir(str(msg.dir, 1024), who);
+        const err = building.setProjectsDir(commands.floor(msg).dir, who);
         if (err) return stop(err);
         const state = building.projectsDirState();
         void (broadcast({ t: 'projectsDir', state }), toastAll(state.custom ? `📁 ${who} moved the workspace folder to ${state.dir}` : `📁 ${who} put the workspace folder back to ${state.dir}`), done());
@@ -1935,16 +1936,16 @@ export async function startServer(cfg: Config) {
         break;
       case 'changes.watch': {
         const w = worker(msg.workerId);
-        if (w) w.floor.changes.watch(w.wid, c.id, repoOf(msg.repo));
+        if (w) w.floor.changes.watch(w.wid, c.id, commands.change(msg).repo);
         break;
       }
       case 'changes.unwatch': {
-        const wid = str(msg.workerId, 32);
-        for (const f of floors.values()) f.changes.unwatch(wid, c.id, repoOf(msg.repo));
+        const { workerId, repo } = commands.change(msg);
+        for (const f of floors.values()) f.changes.unwatch(workerId, c.id, repo);
         break;
       }
       case 'changes.diff': {
-        const [workerId, file, repo] = [str(msg.workerId, 32), str(msg.path, 4096), repoOf(msg.repo)];
+        const { workerId, path: file = '', repo } = commands.change(msg);
         const floor = workerFloor(workerId);
         if (!floor) {
           sendTo(c, { t: 'changes.diff', workerId, repo, path: file, diff: '', truncated: false, error: 'No such worker' });
@@ -1960,14 +1961,10 @@ export async function startServer(cfg: Config) {
       case 'changes.pr': {
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
-        const repo = repoOf(msg.repo);
+        const { repo, message, path: file, title, body } = commands.change(msg);
         defer();
         const change =
-          msg.t === 'changes.commit'
-            ? w.floor.changes.commit(w.wid, str(msg.message, 5000), who, repo)
-            : msg.t === 'changes.discard'
-              ? w.floor.changes.discard(w.wid, typeof msg.path === 'string' ? str(msg.path, 4096) : undefined, who, repo)
-              : w.floor.changes.pullRequest(w.wid, str(msg.title, 300), str(msg.body, 20000), who, repo);
+          msg.t === 'changes.commit' ? w.floor.changes.commit(w.wid, message, who, repo) : msg.t === 'changes.discard' ? w.floor.changes.discard(w.wid, file, who, repo) : w.floor.changes.pullRequest(w.wid, title, body, who, repo);
         void change.then(
           (err) => (err ? refuse(err) : done(undefined, w.wid)),
           (e: unknown) => refuse(e instanceof Error ? e.message : 'The office could not confirm the change.'),
