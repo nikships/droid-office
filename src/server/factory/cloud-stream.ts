@@ -18,7 +18,7 @@ export type CloudStreamClient = {
   onConnectionClose(handler: (code: number, reason: string) => void): unknown;
   onConnectionError(handler: (error: Error) => void): void;
   disconnect(): void;
-  sendAskUserResponse(requestId: string, result: { sessionId: string; answers: { index: number; question: string; answer: string }[] }): void;
+  sendAskUserResponse(requestId: string, result: { sessionId: string; answers: { index: number; question: string; answer: string }[] }): void | Promise<void>;
 };
 export type CloudStreamOptions = {
   api(): FactoryApi | undefined;
@@ -107,8 +107,10 @@ export class CloudStream {
     if (!api || !key || key !== this.opts.key()) throw new Error('The office is not connected to Factory.');
     const client = this.ready(sessionId, requestId);
     let outcome: 'sent' | 'stale' = 'sent';
-    if (client) client.sendAskUserResponse(requestId, { sessionId, answers });
-    else
+    if (client) {
+      const sent = client.sendAskUserResponse(requestId, { sessionId, answers });
+      if (sent) await sent;
+    } else
       try {
         const result = await api.post<AnswerSessionElicitationResponse>(`/sessions/${encodeURIComponent(sessionId)}/elicitations/${encodeURIComponent(requestId)}`, { answers }, { timeoutMs: 25_000 });
         if (result?.requestId !== requestId) throw new Error('Factory did not confirm the answer to this question.');
@@ -242,7 +244,12 @@ export class CloudStream {
       if (!c.client) {
         const computer = await this.computer(c.id);
         if (!this.current(c, key)) return;
-        const client = (this.opts.client ?? cloudClient)(computer, key, async () => (await this.computer(c.id)).computerIdentity ?? null);
+        const client = (this.opts.client ?? cloudClient)(computer, key, async () => {
+          if (!this.current(c, key)) throw new Error('Factory connection changed');
+          const fresh = await this.computer(c.id);
+          if (!this.current(c, key)) throw new Error('Factory connection changed');
+          return fresh.computerIdentity ?? null;
+        });
         c.client = client;
         const failed = () => this.current(c, key, client) && this.failed(c);
         void (client.onConnectionClose(failed), client.onConnectionError(failed), client.onTransportMessage((raw) => this.current(c, key, client) && this.handleMessage(c, raw)), await client.connect(computer.relayClientUrl));

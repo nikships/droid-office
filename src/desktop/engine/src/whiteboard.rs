@@ -19,9 +19,15 @@ macro_rules! pattern {
 mod apps;
 mod assets;
 mod markup;
+mod media;
+pub mod process;
 mod toolchain;
 
-pub struct Whiteboard;
+#[derive(Default)]
+pub struct Whiteboard {
+    job: apps::Job,
+    blobs: std::collections::HashMap<String, Vec<u8>>,
+}
 fn text<'a>(p: &'a Value, key: &str) -> Result<&'a str, String> {
     p[key].as_str().ok_or_else(|| format!("Missing {key}"))
 }
@@ -52,14 +58,45 @@ fn unique() -> Result<String, String> {
 }
 impl Whiteboard {
     pub fn new(_: Value) -> Result<Self, String> {
-        Ok(Self)
+        Ok(Self::default())
     }
     pub fn call(&mut self, action: &str, p: Value) -> Result<Value, String> {
+        if let Some(name) = action.strip_prefix("job.") {
+            return self.job.call(name, &p);
+        }
         match action {
+            "page" | "folder" | "markdown" => assets::load(action, &p, &mut self.blobs),
+            "loadPicture" | "loadImage" | "loadVideo" => media::load(action, &p, &mut self.blobs),
             "html" | "css" => Ok(markup::refs(action, text(&p, "input")?)),
-            "version" | "range" | "cleanLog" => toolchain::call(action, &p),
-            "asset" | "package" => assets::call(action, &p),
+            "version" | "range" | "cleanLog" | "errorLine" | "vite" => toolchain::call(action, &p),
             _ => apps::call(action, &p),
+        }
+    }
+}
+
+impl Whiteboard {
+    pub fn call_bytes(
+        &mut self,
+        action: &str,
+        p: Value,
+        data: &[u8],
+    ) -> Result<(Value, Vec<u8>), String> {
+        match action {
+            "picture" | "image" | "video" | "dimensions" | "svgSize" => {
+                Ok((media::inspect(action, &p, data), vec![]))
+            }
+            "blob" => Ok((
+                Value::Null,
+                self.blobs
+                    .remove(text(&p, "hash")?)
+                    .ok_or("Missing card file")?,
+            )),
+            "read" => Ok((Value::Null, assets::read(&p)?)),
+            "fileRef" => Ok((
+                json!({"size":data.len(),"mime":text(&p,"mime")?,"hash":format!("{:x}",Sha256::digest(data))}),
+                vec![],
+            )),
+            _ => Err(format!("Unknown card binary action {action}")),
         }
     }
 }
@@ -72,7 +109,7 @@ mod tests {
     fn output_is_isolated_per_generation() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        let mut wb = Whiteboard;
+        let mut wb = Whiteboard::default();
         let first = wb.call("prepare", json!({"dir":dir,"gen":1})).unwrap();
         let old = dir.join(first.as_str().unwrap());
         fs::create_dir_all(&old).unwrap();
@@ -102,13 +139,9 @@ mod tests {
         fs::write(&source, "unchanged").unwrap();
         let marker = dir.join(".office-installed");
         symlink(&source, &marker).unwrap();
-        let mut wb = Whiteboard;
-        let checked = wb
-            .call(
-                "asset",
-                json!({"root":dir,"file":marker,"limit":1024,"what":"file"}),
-            )
-            .unwrap();
+        let mut wb = Whiteboard::default();
+        let checked = assets::read(&json!({"root":dir,"file":marker,"limit":1024,"what":"file"}))
+            .unwrap_err();
         assert_eq!(checked, "a link to a file outside the folder");
         wb.call("mark", json!({"dir":dir,"lock":"new"})).unwrap();
         assert_eq!(fs::read_to_string(marker).unwrap(), "new");

@@ -8,12 +8,15 @@ pub mod building;
 pub mod catalog;
 pub mod dispatch;
 pub mod factory;
+pub mod factory_relay;
 pub mod factory_sdk;
 pub mod floor;
 pub mod images;
 pub mod labels;
 pub mod mcp;
 pub mod mission;
+#[cfg(unix)]
+pub mod pty_client;
 pub mod renderer;
 pub mod screen;
 pub mod store;
@@ -132,6 +135,7 @@ impl Engine {
         data: &[u8],
     ) -> Result<(Value, Vec<u8>), String> {
         match self {
+            Self::Whiteboard(service) => service.call_bytes(action, payload, data),
             Self::Store(service) => service.call_bytes(action, payload, data),
             Self::Images(service) => service.call_bytes(action, payload, data),
             Self::Renderer(service) => service.call_bytes(action, payload, data),

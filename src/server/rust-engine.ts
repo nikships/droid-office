@@ -16,6 +16,9 @@ const here = fileURLToPath(import.meta.url);
 const packaged = basename(helpers) === 'Helpers' && basename(dirname(helpers)) === 'Contents';
 const folder = packaged ? helpers : resolve(dirname(here), here.endsWith('.ts') ? '../../native/engine/build' : '../../../native/engine/build');
 const bindings = createRequire(import.meta.url)(join(folder, 'office-engine.node')) as Bindings;
+export function native<T>(): T {
+  return bindings as T;
+}
 const encode = (data: unknown) => JSON.stringify(data ?? null);
 
 export class Engine {

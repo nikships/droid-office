@@ -1,12 +1,11 @@
 import { PROMPT_IMAGE_ID, PROMPT_IMAGES_MAX } from '../../shared/drops.js';
 import { FINISH_HIRES, workerMessageVars } from '../../shared/prompts.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
-import { isAsleep } from '../../shared/status.js';
 import { restoreStoredImages } from '../office-images.js';
 import { officePrompt } from '../prompts.js';
 import { pushedSha } from '../team-inspect.js';
 import { isActiveTeammate, type WakeLeadView, type WakePacket, type WakeTeammate, type WakeVerdict } from '../wake-filter.js';
-import { formatBlockingSteerWarning, type BlockingToolState } from '../worker-queue.js';
+import { formatBlockingSteerWarning } from '../worker-queue.js';
 import { clip, newsWords, no, noteAreas, ok, str, teamDeliveryReply } from './formatting.js';
 import { buildWorkerResult, cloneWorkerResult, parseWorkerResult, prNumberFromUrl } from './results.js';
 import { HOLD_MAX_MS, OPTION_MAX, OPTIONS_MAX, TASK_MAX, TYPING_MS, type TeamDelivery, type TeamEvent, type TeamReply, type TeamRuntimeContext } from './types.js';
@@ -114,7 +113,8 @@ export function nudgeLead(ctx: TeamRuntimeContext, leadId: string): void {
   const lead = ctx.workers.get(leadId);
   if (lead?.kind !== 'agent' || lead.remote) return;
   const background = lead.status === 'working' && Boolean(ctx.workers.awaitingBackground?.(leadId));
-  if (lead.status !== 'done' && lead.status !== 'idle' && !background) {
+  const plan = ctx.journal.read<'held' | 'retry' | 'deliver'>('nudge', { state: lead.status, background, at: lead.lastInputAt, now: ctx.now(), typing: TYPING_MS });
+  if (plan === 'held') {
     // The next resting transition schedules this nudge again, so record what is waiting on it.
     const held = unnudged(ctx, leadId).length;
     if (held) ctx.opts.trace?.(leadId, { event: 'nudge', outcome: 'held', reason: `lead ${lead.status}`, news: held });
@@ -123,7 +123,7 @@ export function nudgeLead(ctx: TeamRuntimeContext, leadId: string): void {
   const news = unnudged(ctx, leadId);
   const check = finishCheck(ctx, lead, 'rest');
   if (!news.length && !check) return;
-  if (lead.lastInputAt !== undefined && ctx.now() - lead.lastInputAt < TYPING_MS) {
+  if (plan === 'retry') {
     ctx.scheduleNudge(leadId);
     return;
   }
@@ -155,10 +155,16 @@ export async function handleNote(ctx: TeamRuntimeContext, w: WorkerInfo, b: Reco
   const previous = ctx.notes.get(w.id);
   const areas = b.areas === undefined ? (previous?.areas ?? []) : noteAreas(b.areas);
   const areasChanged = b.areas !== undefined && areas.join('\n') !== (previous?.areas ?? []).join('\n');
-  const candidates = () => ctx.teamOf(lead).filter((s) => s.id !== w.id && s.status === 'working' && !ctx.spoke.has(s.id));
+  // Take a fresh snapshot after the asynchronous gate, as workers may have stopped or spoken.
+  const candidates = (allow?: readonly string[]) =>
+    ctx.journal.read<{ notify: string[]; skipped: string[] }>('siblings', {
+      sender: w.id,
+      allow,
+      team: ctx.teamOf(lead).map((s) => ({ id: s.id, status: s.status, spoke: ctx.spoke.has(s.id) })),
+    });
   let verdict: WakeVerdict | undefined;
-  if (candidates().length && gateOn(ctx)) {
-    const ids = new Set(candidates().map((s) => s.id));
+  const ids = new Set(candidates().notify);
+  if (ids.size && gateOn(ctx)) {
     const packet = wakePacket(ctx, 'team_note', lead, w, { text, areas, areasChanged });
     void ((packet.siblings = packet.teammates.filter((t) => ids.has(t.id))), (verdict = await decideWake(ctx, packet)));
   }
@@ -166,12 +172,8 @@ export async function handleNote(ctx: TeamRuntimeContext, w: WorkerInfo, b: Reco
   void (ctx.notes.set(w.id, { text, areas, at: ctx.now() }), ctx.persist());
   const vars = workerMessageVars(`${text}${areas.length ? `\nAreas: ${areas.join(', ')}` : ''}`);
   const message = `Droid Office delivery: sibling note from ${w.name} (${w.id}), a worker, not the lead or owner.\n\n## Worker message\n${vars.fence}text\n${vars.text}\n${vars.fence}\n\n## Office guidance\nShared findings, not a new assignment.`;
-  const allow = verdict?.notify ? new Set(verdict.notify) : undefined;
-  const notified: string[] = [];
-  const skipped: string[] = [];
-  for (const sibling of candidates())
-    if (allow && !allow.has(sibling.id)) skipped.push(sibling.id);
-    else if (ctx.workers.notice?.(sibling.id, message)) notified.push(sibling.id);
+  const { notify, skipped } = candidates(verdict?.notify);
+  const notified = notify.filter((id) => ctx.workers.notice?.(id, message));
   const gated = verdict && verdict.source !== 'bypass' ? { traffic: verdict.traffic, ...(skipped.length ? { skipped } : {}) } : {};
   return ok({ note: ctx.notes.get(w.id), notified, ...gated });
 }
@@ -200,39 +202,37 @@ export async function handleSend(ctx: TeamRuntimeContext, lead: WorkerInfo, b: R
   }
   const w = ctx.resolve(lead, b.worker);
   if (typeof w === 'string') return no(404, w);
-  if (w.lead !== lead.id && !ctx.canControlWatched(lead))
-    return no(403, `${w.name} is an independent floor worker: floor peers can watch and inspect it, while only a building agent can message it directly. To reach ${w.name}, use visit_message if Visits are on for you, or ask the owner.`);
-  if (w.status === 'starting') return no(409, `${w.name} is still starting up: try again in a few seconds`);
-  if (w.status === 'needs_input') return no(409, `${w.name} is waiting on an answer in its own terminal (${w.activity ?? 'a prompt'}): someone has to answer it there, so tell the person`);
+  const route = ctx.journal.read<TeamReply | 'interrupt' | 'resume' | 'notice' | 'prompt'>('send', {
+    name: w.name,
+    mine: w.lead === lead.id,
+    control: ctx.canControlWatched(lead),
+    state: w.status,
+    activity: w.activity,
+    urgent: b.urgent,
+  });
+  if (typeof route !== 'string') return route;
   const message = officePrompt(ctx.opts.prompts, 'subagent.message', { from: lead.name, ...workerMessageVars(text) });
-  const asleep = isAsleep(w.status);
-  const urgent = b.urgent === true;
   let err: string | undefined;
   let delivery: string;
-  let blockingTool: BlockingToolState | undefined;
-  let warning: string | undefined;
-  if (urgent)
-    if (w.status === 'working')
-      if (ctx.workers.urgentPrompt) {
-        const res = await ctx.workers.urgentPrompt(w.id, message, images);
-        void ((err = res.error), (delivery = res.interrupted ? 'interrupted' : 'sent'));
-      } else {
-        const cancelled = Boolean(ctx.workers.cancelTurn?.(w.id));
-        void ((err = ctx.workers.prompt(w.id, message, false, images)), (delivery = cancelled ? 'interrupted' : 'sent'));
-      }
-    else if (asleep) void ((err = ctx.workers.resume(w.id, message, images)), (delivery = 'resumed'));
-    else {
-      void ((err = ctx.workers.prompt(w.id, message, false, images)), (delivery = 'sent'));
+  const blockingTool = route === 'notice' ? ctx.workers.blockingTool?.(w.id, ctx.now()) : undefined;
+  const warning = blockingTool ? formatBlockingSteerWarning(w.name, blockingTool) : undefined;
+  if (route === 'interrupt') {
+    if (ctx.workers.urgentPrompt) {
+      const res = await ctx.workers.urgentPrompt(w.id, message, images);
+      err = res.error;
+      delivery = res.interrupted ? 'interrupted' : 'sent';
+    } else {
+      const cancelled = ctx.workers.cancelTurn?.(w.id);
+      err = ctx.workers.prompt(w.id, message, false, images);
+      delivery = cancelled ? 'interrupted' : 'sent';
     }
+  } else if (route === 'resume') {
+    err = ctx.workers.resume(w.id, message, images);
+    delivery = 'resumed';
+  } else if (route === 'notice' && ctx.workers.notice?.(w.id, message, images)) delivery = 'next_step';
   else {
-    blockingTool = w.status === 'working' ? ctx.workers.blockingTool?.(w.id, ctx.now()) : undefined;
-    if (blockingTool) warning = formatBlockingSteerWarning(w.name, blockingTool);
-    const noticed = w.status === 'working' && ctx.workers.notice?.(w.id, message, images);
-    if (noticed) delivery = 'next_step';
-    else if (asleep) void ((err = ctx.workers.resume(w.id, message, images)), (delivery = 'resumed'));
-    else {
-      void ((err = ctx.workers.prompt(w.id, message, false, images)), (delivery = 'sent'));
-    }
+    err = ctx.workers.prompt(w.id, message, false, images);
+    delivery = 'sent';
   }
   if (err) return no(409, `${w.name}: ${err}`);
   ctx.nextTurn(w.id);
@@ -244,13 +244,11 @@ export async function handleReport(ctx: TeamRuntimeContext, w: WorkerInfo, b: Re
   ctx.rememberSubagent(w);
   const text = str(b.text, TASK_MAX).trim();
   if (!text) return no(400, 'Provide text for team_report');
-  if (b.pushedSha !== undefined && (typeof b.pushedSha !== 'string' || !/^[0-9a-f]{40,64}$/.test(b.pushedSha))) return no(400, 'pushedSha takes a full hexadecimal commit SHA.');
-  if (b.prUrl !== undefined && (typeof b.prUrl !== 'string' || b.prUrl.length > 2000 || !URL.canParse(b.prUrl))) return no(400, 'prUrl takes a valid URL of at most 2000 characters.');
-  const question = b.question === true;
-  if (b.options !== undefined && !question) return no(400, 'options are only for a question: add question: true, or leave options out of a report.');
-  if (b.progress !== undefined && typeof b.progress !== 'boolean') return no(400, 'progress takes true or false.');
-  const progress = b.progress === true;
-  if (progress && question) return no(400, 'A question already ends your turn waiting on an answer: leave progress out, or send the progress report separately.');
+  const plan = ctx.journal.read<TeamReply | { question: boolean; progress: boolean; resultStatus: 'blocked' | 'partial' | 'ok' }>('report', {
+    args: { pushedSha: b.pushedSha, prUrl: b.prUrl, question: b.question, progress: b.progress, options: b.options },
+  });
+  if ('status' in plan) return plan;
+  const { question, progress } = plan;
   const parsedResult = b.result === undefined ? undefined : parseWorkerResult(b.result);
   if (typeof parsedResult === 'string') return no(400, parsedResult);
   const options =
@@ -264,7 +262,7 @@ export async function handleReport(ctx: TeamRuntimeContext, w: WorkerInfo, b: Re
   const prUrl = typeof b.prUrl === 'string' ? b.prUrl : (parsedResult?.artifacts?.prUrl ?? w.pr?.url ?? /https:\/\/(?:github\.com|gitlab\.com)\/[^\s)<>]+\/(?:pull|merge_requests)\/\d+/.exec(text)?.[0]);
   const resultPrUrl = parsedResult?.artifacts?.prUrl ?? prUrl;
   const prNumber = parsedResult?.artifacts?.prNumber ?? prNumberFromUrl(resultPrUrl) ?? (!resultPrUrl || resultPrUrl === w.pr?.url ? w.pr?.number : undefined);
-  const result = buildWorkerResult(parsedResult, { status: question ? 'blocked' : progress ? 'partial' : 'ok', summary: clip(text, 240), prUrl: resultPrUrl, prNumber, sha });
+  const result = buildWorkerResult(parsedResult, { status: plan.resultStatus, summary: clip(text, 240), prUrl: resultPrUrl, prNumber, sha });
   const images = restoreStoredImages(b.images);
   const provenance = { ...(sha ? { pushedSha: sha } : {}), ...(prUrl ? { prUrl } : {}), ...(images ? { images } : {}) };
   const gating = !question && gateOn(ctx);

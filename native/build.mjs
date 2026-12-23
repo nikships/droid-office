@@ -12,7 +12,10 @@ const build = (...args) =>
     stdio: 'inherit',
     env: { ...process.env, MACOSX_DEPLOYMENT_TARGET: '14.0' },
   });
-build('-p', 'office-bindings');
+// Build the helper and the binding in the same Cargo invocation so the
+// engine is compiled once with the workspace's unified feature set.
+if (mac || process.platform === 'linux') build('-p', 'office-bindings', '-p', 'droid-office');
+else build('-p', 'office-bindings');
 const extension = mac ? 'liboffice_bindings.dylib' : process.platform === 'win32' ? 'office_bindings.dll' : 'liboffice_bindings.so';
 const target = path.join(root, 'native/engine/build');
 mkdirSync(target, { recursive: true });
@@ -21,6 +24,5 @@ const temp = path.join(target, `office-engine.${process.pid}.tmp`);
 copyFileSync(path.join(root, 'src/desktop/target/release', extension), temp);
 renameSync(temp, path.join(target, 'office-engine.node'));
 if (mac) {
-  build('-p', 'droid-office');
   execFileSync(path.join(root, 'src/desktop/target/release/office-package'), ['--quick-send'], { cwd: root, stdio: 'inherit' });
-} else if (process.platform === 'linux') build('-p', 'droid-office', '--bin', 'office-pty', '--bin', 'office-worker');
+}

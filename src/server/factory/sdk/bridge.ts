@@ -9,7 +9,7 @@ import { FactoryApi } from '../api.js';
 import { CloudStream, type CloudStreamSource } from '../cloud-stream.js';
 import { askDroid, DROID_LIST } from './discovery.js';
 
-type SessionHost = Pick<LocalDaemon, 'initializeSession' | 'provisionSession' | 'closeSession' | 'ensureFolderTrusted' | 'disconnect'>;
+type SessionHost = Pick<LocalDaemon, 'initializeSession' | 'provisionSession' | 'closeSession' | 'ensureFolderTrusted' | 'disconnect'> & Partial<Pick<LocalDaemon, 'prewarm' | 'stop'>>;
 type StreamHost = Pick<CloudStream, 'start' | 'stop' | 'sync' | 'workingState' | 'healthy' | 'answer' | 'threadLive'>;
 type Providers = {
   local: (options: ConstructorParameters<typeof LocalDaemon>[0]) => SessionHost;
@@ -50,6 +50,7 @@ function answer(v: unknown) {
 export class FactoryBridge {
   private readonly controller = new AbortController();
   private local?: SessionHost;
+  private managed = false;
   private stream?: StreamHost;
   private sources: CloudStreamSource[] = [];
   private droid?: string;
@@ -67,7 +68,9 @@ export class FactoryBridge {
       const droid = absolute(p.droid);
       const dataDir = absolute(p.dataDir);
       const key = p.apiKey === undefined ? undefined : string(p.apiKey);
-      this.local = this.providers.local({ dataDir, agentCmd: droid, apiKey: () => key });
+      this.managed = p.managed === true;
+      const home = this.managed ? absolute(p.home) : undefined;
+      this.local = this.providers.local({ dataDir, agentCmd: droid, apiKey: () => key, ...(home ? { home } : {}) });
       this.key = key;
       this.droid = droid;
       return;
@@ -80,13 +83,21 @@ export class FactoryBridge {
         const methods = p.lists.map((name: unknown) => (name === 'commands' || name === 'models' || name === 'skills' ? DROID_LIST[name] : invalid()));
         return askDroid(droid, absolute(p.cwd), methods, undefined, signal);
       }
+      case 'local.prewarm':
+        if (!local.prewarm) return invalid();
+        return local.prewarm(p.folder === undefined ? undefined : absolute(p.folder));
+      case 'local.stop':
+        if (!this.managed || !local.stop) return invalid();
+        return local.stop();
       case 'local.trust':
         return local.ensureFolderTrusted(absolute(p.cwd));
       case 'local.initialize':
       case 'local.provision': {
         const options = sessionOptions(p);
-        const { sessionId, settings, session } = await (method === 'local.initialize' ? local.initializeSession(options) : local.provisionSession(options));
-        // The parent supplied its own key. Never send back the launch environment.
+        const { sessionId, settings, session, env } = await (method === 'local.initialize' ? local.initializeSession(options) : local.provisionSession(options));
+        // Managed launch only needs an ID. SDK settings/session can carry
+        // sensitive metadata. Tell the office when to use its own fallback.
+        if (this.managed) return { sessionId, officeKey: !!key && env?.FACTORY_API_KEY === key };
         return { sessionId, settings, session };
       }
       case 'local.close':

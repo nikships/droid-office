@@ -5,6 +5,7 @@ mod effects;
 mod hooks;
 mod live;
 mod queue;
+mod spool;
 mod status;
 use serde_json::{Value, json};
 type Reply = Result<Value, String>;
@@ -30,6 +31,7 @@ impl Terminal {
     }
     pub fn call(&mut self, action: &str, p: Value) -> Reply {
         match action {
+            s if s.starts_with("spool.") => spool::call(&s[6..], &p),
             s if s.starts_with("queue.") => self.queue.call(&s[6..], p),
             s if s.starts_with("hook.") => hooks::call(&s[5..], p),
             "inspect" => Ok(status::inspect(&p)),

@@ -42,6 +42,7 @@ import { JiraOffice } from '../jira.js';
 import { isGuestRequest, lanIPv4s, markDesktop, requestFacts, mintLanToken, ownerPage, tailscaleIPv4s } from '../lan.js';
 import { LeaveOnMerge } from '../leave-on-merge.js';
 import { LimitAutoContinueCoordinator, LimitAutoContinuePreferences } from '../limit-auto-continue.js';
+import { ManagedLocalDaemon } from '../factory/sdk/local.js';
 import { LocalDaemon } from '../local-daemon.js';
 import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from '../machine.js';
 import { createOfficeMcp, syncOfficeMcpConnection } from '../office-mcp/index.js';
@@ -541,6 +542,7 @@ export async function startServer(cfg: Config) {
     },
     onLimits: () => limitAutoContinue?.onLimitsUpdated(),
     cloud: {
+      sdkRelay: !!cfg.hostSocket,
       floors: () =>
         [...floors.values()].map((f) => ({ id: f.id, name: f.def.name, repo: f.def.repo, branch: () => (f.plain ? undefined : f.workers.baseBranch), cloud: f.cloud, unstage: (ids: readonly string[]) => f.workers.unstage(ids) })),
       agentArgs: cfg.agentArgs,
@@ -700,7 +702,8 @@ export async function startServer(cfg: Config) {
     (state) => broadcast({ t: 'machine', state }),
   );
   machine.start();
-  const localDaemon = cfg.skillsDir ? new LocalDaemon({ dataDir: cfg.dataDir, agentCmd: () => agentPath ?? cfg.agentCmd, apiKey: () => factory.office.key(), home: path.dirname(path.dirname(cfg.skillsDir)) }) : undefined;
+  const daemonOptions = cfg.skillsDir ? { dataDir: cfg.dataDir, agentCmd: () => agentPath ?? cfg.agentCmd, apiKey: () => factory.office.key(), home: path.dirname(path.dirname(cfg.skillsDir)) } : undefined;
+  const localDaemon = daemonOptions && (cfg.hostSocket ? new ManagedLocalDaemon(daemonOptions) : new LocalDaemon(daemonOptions));
   void ((orchestrator.workers.sessionProvisioner = localDaemon), (orchestrator.workers.officeMcpOn = () => subagents.settings.officeMcp));
   orchestrator.workers.denyTask = () => subagents.settings.denyTask && subagents.settings.on && subagents.settings.officeMcp;
   orchestrator.workers.memoryChecks = memoryChecks;
@@ -2293,15 +2296,14 @@ export async function startServer(cfg: Config) {
     const labelsStopped = workerLabels.stop();
     void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens());
     void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)), machine.stop(), factory.stop(), gemini.stop(), setup.stop(), subscriptions.stop(), benchmarks.stop(), limitAutoContinue?.stop());
-    for (const f of floors.values()) f.shutdown(keep);
-    void (floorActivity.flush(), orchestrator.shutdown(keep));
-    if (localDaemon)
-      if (keep) localDaemon.disconnect();
-      else localDaemon.stop();
+    const terminals = [...floors.values()].map((f) => f.shutdown(keep));
+    floorActivity.flush();
+    terminals.push(orchestrator.shutdown(keep));
+    const daemonStopped = keep ? localDaemon?.disconnect() : localDaemon?.stop();
     void (clearTimeout(missionTimer), clearTimeout(wakeTelemetryTimer), void renderer?.close());
     for (const c of clients.values()) c.ws.close();
     void (server.close(), hookServer.close(), remoteOffice.stop(), remoteMcp?.stop(), httpsGateway.stop(), clearTimeout(guestLinksTimer), guestLinks.stop(), guestAudit.stop());
-    return Promise.all([labelsStopped, guestFunnel.stop(), telemetry.stop()]).then(() => undefined);
+    return Promise.all([...terminals, daemonStopped, labelsStopped, guestFunnel.stop(), telemetry.stop()]).then(() => undefined);
   };
   return {
     server,

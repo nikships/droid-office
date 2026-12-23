@@ -533,6 +533,7 @@ export class Floor {
   }
   shutdown(keep = false) {
     void (clearInterval(this.timer), clearTimeout(this.landedTimer), this.boardSoon.cancel(), this.pipelinesSoon.cancel(), this.board.stop(), this.pipelines.stop(), this.team.stop(), this.visits.stop());
-    void (this.changes.stop(), this.whiteboard.stop(), this.cloud.stop(), this.workers.shutdown(keep));
+    void (this.changes.stop(), this.whiteboard.stop(), this.cloud.stop());
+    return this.workers.shutdown(keep);
   }
 }

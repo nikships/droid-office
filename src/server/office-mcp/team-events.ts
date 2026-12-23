@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto';
+import { Engine } from '../rust-engine.js';
 import { z } from 'zod';
 import { canAnswer, menuTakesText, type Menu } from '../../shared/asks.js';
 import { permissionLine, questionPresentation } from '../../shared/ask-question.js';
 import { DESK_BY_ID } from '../../shared/layout.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { formatImageLines, withImageOrigin } from '../office-images.js';
-import { settled, TEAM_EVENT_KINDS, type Team, type TeamEvent, type TeamEventKind, type TeamMember, type TeamViews, type WorkerResult } from '../team.js';
+import { TEAM_EVENT_KINDS, type Team, type TeamEvent, type TeamEventKind, type TeamMember, type TeamViews, type WorkerResult } from '../team.js';
 import { briefAge, formatForgeLines, formatTaskTag } from '../worker-status.js';
 import type { WorkerManager } from '../workers.js';
 import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
@@ -24,13 +24,12 @@ const WAIT_DEFAULT: (typeof WAIT_FOR)[number][] = ['report', 'question', 'pr', '
 const WAIT_DEFAULT_SEC = 30;
 const WAIT_MAX_SEC = 600;
 export const WAIT_HOLD_MAX_SEC = 90;
-const WAITS_PER_CALLER = 4;
+const eventsPolicy = new Engine('workers', { kind: 'team' });
 const BEAT_MS = 15_000;
 const SUMMARY_MAX = 240;
 const COMPACT_SUMMARY_MAX = 160;
 const COMPACT_TASK_MAX = 100;
 const HISTORY_MAX = 20;
-const EVENT_ID = /^team:([a-z0-9-]+):(\d+)$/;
 const ASK_ID = /^ask:([a-z0-9-]+):(.+):([0-9a-f]{12}|permission|terminal)$/;
 export const DETAIL_LEVELS = ['compact', 'full'] as const;
 export type DetailLevel = (typeof DETAIL_LEVELS)[number];
@@ -53,22 +52,11 @@ function summary(text: string, max = SUMMARY_MAX): string {
 }
 export function eventKinds(filters: readonly string[] | undefined): Set<TeamEventKind> | undefined {
   if (!filters) return undefined;
-  const kinds = new Set<TeamEventKind>();
-  for (const f of filters)
-    if (f === 'blocked') kinds.add('needs_input');
-    else if ((TEAM_EVENT_KINDS as string[]).includes(f)) kinds.add(f as TeamEventKind);
-  return kinds;
+  return new Set(eventsPolicy.call<TeamEventKind[]>('kinds', { filters, kinds: TEAM_EVENT_KINDS }));
 }
 export function parseCursor(value: string, own: string | undefined): Map<string, number> | undefined {
-  const cursor = new Map<string, number>();
-  for (const part of value.split(',').map((p) => p.trim())) {
-    const m = EVENT_ID.exec(part);
-    const seq = m ? Number(m[2]) : /^\d+$/.test(part) ? Number(part) : NaN;
-    const floor = m ? m[1] : own;
-    if (!Number.isSafeInteger(seq) || floor === undefined) return undefined;
-    cursor.set(floor, Math.max(seq, cursor.get(floor) ?? 0));
-  }
-  return cursor.size ? cursor : undefined;
+  const entries = eventsPolicy.call<[string, number][] | null>('cursor', { value, own });
+  return entries ? new Map(entries) : undefined;
 }
 export const cursorOf = (latest: Record<string, number>): string =>
   Object.entries(latest)
@@ -307,8 +295,7 @@ function watchedWorkers(scopes: TeamScope[], lead: string, names: readonly strin
 const deskLabel = (w: WorkerInfo) => DESK_BY_ID.get(w.deskId)?.label ?? w.deskId;
 const desk = (w: WorkerInfo | undefined) => (w ? { desk: deskLabel(w) } : {});
 function menuHash(menu: Menu): string {
-  const shape = { q: menu.question ?? '', m: !!menu.multiSelect, f: menu.freeText, c: menu.choices.map((c) => [c.number, c.label, c.description ?? '']), ...(menu.review ? { review: menu.review } : {}) };
-  return createHash('sha256').update(JSON.stringify(shape)).digest('hex').slice(0, 12);
+  return eventsPolicy.call<string>('menuHash', menu);
 }
 export type QuestionOption = { id: string; label: string; description?: string; selected?: boolean };
 export type OpenQuestion = {
@@ -436,7 +423,7 @@ const cursorArg = z.string().trim().min(1).max(4000).describe('Cursor or team:<f
 export const floorArg = z.string().trim().min(1).max(4096).optional().describe('Building agents only (floor workers omit): floor id, name, or path.');
 const mayWait: OfficeMcpAccess = (c) => officeAccess.team(c) ?? (c.worker.remote || !c.settings.wakeLead ? undefined : 'Wake the lead is on, so a wake note tells you when your team has news: end your turn instead of waiting.');
 export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
-  const waiting = new Map<string, number>();
+  const waiting = new Engine('workers', { kind: 'team' });
   server.tool(
     {
       name: 'team_wait',
@@ -485,25 +472,30 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       if (typeof watched === 'string') return officeError(watched);
       const since = args.since === undefined ? undefined : parseCursor(args.since, caller.floor?.id);
       if (args.since !== undefined && !since) return officeError('since takes a cursor from an earlier team status or team_wait, or one team:<floor>:<seq> event id.');
-      const open = waiting.get(lead) ?? 0;
-      if (open >= WAITS_PER_CALLER) return officeError(`You already have ${open} team_wait calls open: let one return before starting another.`);
-      waiting.set(lead, open + 1);
+      const team = () =>
+        scopes.flatMap((s) =>
+          s.workers
+            .list()
+            .filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id)))
+            .map((w) => ({ id: w.id, kind: w.kind, status: w.status, cloud: !!w.cloud, askKind: w.ask?.kind, waitingSince: w.waitingSince, questions: w.ask?.kind === 'question' ? w.ask.questions : undefined })),
+        );
+      const until = args.until ?? WAIT_DEFAULT;
+      const requestedSec = args.timeoutSec ?? WAIT_DEFAULT_SEC;
+      const wait = waiting.call<{ error: string } | { id: number; holdMs: number; capped: boolean }>('wait.open', {
+        lead,
+        until,
+        team: team(),
+        requestedMs: requestedSec * 1000,
+        overrideMs: deps.waitHoldMaxMs,
+        maxMs: WAIT_HOLD_MAX_SEC * 1000,
+      });
+      if ('error' in wait) return officeError(wait.error);
+      const { id, holdMs, capped } = wait;
       try {
-        const until = new Set(args.until ?? WAIT_DEFAULT);
-        const kinds = eventKinds([...until]);
+        const kinds = eventKinds(until);
         const after = new Map(scopes.map((s) => [s.id, since?.has(s.id) ? since.get(s.id)! : caller.worker.remote ? s.team.latest() : undefined]));
         const news = () => scopes.flatMap((s) => s.team.news(lead, { after: after.get(s.id), unread: after.get(s.id) === undefined, kinds, workers: watched }).map((e) => ({ e, floor: s.id })));
-        const reasonOf = (events: Matched['events']) => (events[0].e.kind === 'needs_input' && !until.has('needs_input') ? 'blocked' : events[0].e.kind);
-        const team = () => scopes.flatMap((s) => s.workers.list().filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id))));
-        const asks = () => team().flatMap((w) => (w.status === 'needs_input' && w.kind === 'agent' && !w.cloud && w.ask?.kind === 'question' ? [`${w.id}:${w.waitingSince ?? 0}:${JSON.stringify(w.ask.questions)}`] : []));
-        const askedBefore = new Set(asks());
-        let busy = !team().every(settled);
-        const requestedSec = args.timeoutSec ?? WAIT_DEFAULT_SEC;
-        const requestedMs = requestedSec * 1000;
-        const overrideMs = deps.waitHoldMaxMs;
-        const maxHoldMs = overrideMs !== undefined && Number.isFinite(overrideMs) && overrideMs > 0 ? overrideMs : WAIT_HOLD_MAX_SEC * 1000;
-        const holdMs = Math.min(requestedMs, maxHoldMs);
-        const capped = requestedMs > holdMs;
+        const reasonOf = (events: Matched['events']) => waiting.call<string | null>('wait.check', events.length ? { id, event: events[0].e.kind } : { id, team: team() });
         const started = Date.now();
         const outcome = await waitFor(scopes, {
           signal,
@@ -511,19 +503,15 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           timeoutMs: holdMs,
           check: () => {
             const events = news();
-            if (events.length) return { reason: reasonOf(events), events };
-            if (until.has('question') && asks().some((q) => !askedBefore.has(q))) return { reason: 'question', events: [] };
-            if (until.has('idle'))
-              if (!team().every(settled)) busy = true;
-              else if (busy) return { reason: 'idle', events: [] };
-            return undefined;
+            const reason = reasonOf(events);
+            return reason ? { reason, events } : undefined;
           },
         });
         if (signal.aborted) return officeError('Wait cancelled.');
         const found = news();
         const cursor = cursorOf(Object.fromEntries(scopes.map((s) => [s.id, s.team.latest()])));
         const matched = !!outcome || found.length > 0;
-        const reason = outcome?.reason ?? (found.length ? reasonOf(found) : 'timeout');
+        const reason = outcome?.reason ?? (found.length ? reasonOf(found) : null) ?? 'timeout';
         if (!caller.worker.remote)
           for (const s of scopes)
             s.team.markSeen(
@@ -572,9 +560,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           body,
         );
       } finally {
-        const left = (waiting.get(lead) ?? 1) - 1;
-        if (left > 0) waiting.set(lead, left);
-        else waiting.delete(lead);
+        waiting.call('wait.close', { id });
       }
     },
   );

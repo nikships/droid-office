@@ -9,6 +9,10 @@ globalThis.console = new Console(
     },
   }),
 );
+// Remove the launch-only fallback before loading SDK code or spawning
+// children. FACTORY_API_KEY retains its normal priority over WorkOS login.
+let officeKey = process.env.DROID_OFFICE_FACTORY_SDK_KEY;
+delete process.env.DROID_OFFICE_FACTORY_SDK_KEY;
 const { FactoryBridge } = await import('./bridge.js');
 const MAX_FRAME = 8 * 1024 * 1024;
 const MAX_PENDING = 32;
@@ -39,6 +43,10 @@ function dispatch(line: string) {
   const message = JSON.parse(line) as { id: number; method: string; params?: unknown };
   const { id, method } = message;
   if (!Number.isSafeInteger(id) || id <= 0 || active.has(id) || active.size >= MAX_PENDING || typeof method !== 'string') return void close();
+  if (method === 'open' && officeKey) {
+    message.params = { ...(message.params as Record<string, unknown>), apiKey: officeKey };
+    officeKey = undefined;
+  }
   const job = bridge
     .call(method, message.params ?? {})
     .then(

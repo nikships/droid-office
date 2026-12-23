@@ -89,7 +89,7 @@ export class Orchestrator {
     return this.workers.start();
   }
   shutdown(keep = false) {
-    this.workers.shutdown(keep);
+    return this.workers.shutdown(keep);
   }
   get info(): WorkerInfo | undefined {
     return this.workers.get(ORCHESTRATOR_ID);

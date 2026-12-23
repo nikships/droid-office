@@ -684,8 +684,7 @@ export class WorkerManager {
     if (this.closing) return;
     void ((this.closing = true), (this.stopping = !keep), this.stopTimers(), this.lifecycle.stopRecoveryTimer());
     void (stopWorkerTerminals(this.workers.values(), keep, this.terminal.saveScrollback), this.persist(true));
-    if (keep) this.host.detach();
-    else this.host.stop();
+    return keep ? this.host.detach() : this.host.stop();
   }
   private cwd(info: WorkerInfo): string {
     const rel = workspaceOf(info);

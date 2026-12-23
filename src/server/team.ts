@@ -273,8 +273,7 @@ export class Team {
     return this.news(lead, { kinds: new Set(['question']) }).filter((e) => !e.answered && (this.workers.get(e.worker)?.lead === lead || this.isWatching(lead, e.worker)));
   }
   reports(lead: string, ref?: string): TeamEvent[] {
-    const want = ref?.trim().toLowerCase();
-    return this.news(lead, { kinds: new Set(['report', 'question']) }).filter((e) => !want || e.worker === want || e.name.toLowerCase() === want || e.name.replace(/ 🐚$/, '').toLowerCase() === want);
+    return this.journal.read<TeamEvent[]>('reports', { lead, ref });
   }
   roster(lead: string): TeamMember[] {
     const safety = this.opts.git ? analyzeCheckoutSafety([this.floorTreeContext()]) : undefined;
@@ -353,14 +352,16 @@ export class Team {
     }
   }
   cannotHire(w: WorkerInfo): string | undefined {
-    if (w.lead) {
-      const boss = this.workers.get(w.lead)?.name ?? 'your lead';
-      return `You're a subagent of ${boss}, and subagents can't hire their own: do your task yourself, or ask ${boss} with team_report and question: true`;
-    }
-    if (w.ssh) return 'SSH workers cannot hire office subagents: do the focused task itself in the remote checkout, or ask the owner to hire a local worker';
-    if (isBuildingAgent(w)) return undefined;
-    const s = this.opts.settings();
-    return !s.on ? 'Subagents are turned off in this office (⚙️ Settings → Subagents & visits)' : w.kind !== 'agent' ? 'Only agents hire subagents' : undefined;
+    return (
+      this.journal.read<string | null>('cannotHire', {
+        subagent: !!w.lead,
+        boss: w.lead ? this.workers.get(w.lead)?.name : undefined,
+        ssh: !!w.ssh,
+        building: isBuildingAgent(w),
+        on: this.opts.settings().on,
+        kind: w.kind,
+      }) ?? undefined
+    );
   }
   private whoami(w: WorkerInfo): Record<string, unknown> {
     const s = this.opts.settings();
@@ -441,21 +442,10 @@ export class Team {
   private canControlWatched(lead: WorkerInfo): boolean {
     return isBuildingAgent(lead) || Boolean(this.workers.buildingAgent?.(lead.id));
   }
-  private remoteStatusNews(lead: string, kinds?: ReadonlySet<TeamEventKind>): TeamEvent[] {
-    const { events, changed } = this.journal.change<{ events: TeamEvent[]; changed: boolean }>('remoteNews', { lead, kinds: kinds && [...kinds] });
-    if (changed) this.persist();
-    return events;
-  }
   private statusNews(lead: WorkerInfo, since: number | undefined, kinds: ReadonlySet<TeamEventKind> | undefined) {
-    if (lead.remote) return since === undefined ? this.remoteStatusNews(lead.id, kinds) : this.news(lead.id, { after: since, kinds });
-    const news = this.news(lead.id, since === undefined ? { unread: true, kinds } : { after: since, kinds });
-    return (
-      this.markSeen(
-        lead.id,
-        news.map((e) => e.seq),
-      ),
-      news.map(formatStatusEvent)
-    );
+    const { events, changed } = this.journal.change<{ events: TeamEvent[]; changed: boolean }>('statusNews', { lead: lead.id, remote: lead.remote, after: since, kinds: kinds && [...kinds] });
+    if (changed) this.persist();
+    return lead.remote ? events : events.map(formatStatusEvent);
   }
   private push(e: Omit<TeamEvent, 'seq' | 'at' | 'gate'>, gated = false): TeamEvent {
     const event = this.journal.change<TeamEvent>('push', { event: e, gated, owner: this.known.get(e.worker)?.lead, now: this.now() });

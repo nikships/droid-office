@@ -1,5 +1,6 @@
 //! Server-side Factory policy. The transport retains SDK handles and in-flight
 //! promises. This service owns scheduling, account state and billing decisions.
+mod cloud;
 mod connection;
 mod limits;
 mod registry;
@@ -13,17 +14,20 @@ fn list(p: &Value) -> &[Value] {
 type Reply = Result<Value, String>;
 pub struct Factory {
     registry: registry::Registry,
+    cloud: cloud::Cloud,
     connection: connection::Connection,
 }
 impl Factory {
     pub fn new(init: Value) -> Result<Self, String> {
         Ok(Self {
             registry: registry::Registry::default(),
+            cloud: cloud::Cloud::new(&init),
             connection: connection::Connection::new(&init),
         })
     }
     pub fn call(&mut self, action: &str, p: Value) -> Reply {
         match action.split_once('.') {
+            Some(("cloud", a)) => self.cloud.call(a, &p),
             Some(("limits", a)) => limits::call(a, &p),
             Some(("registry", a)) => self.registry.call(a, &p),
             Some(("connection", a)) => self.connection.call(a, &p),

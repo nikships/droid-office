@@ -1,5 +1,8 @@
 //! Floor-local coordination journal. A message can be read, delivered to a
 //! lead, and checked at Stop independently. Keep these cursors separate.
+mod events;
+mod git;
+mod policy;
 use super::{Value, json, read_json, rows, text, write_json};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,6 +21,7 @@ struct FinishCheck {
 }
 
 pub struct Team {
+    waits: events::Waits,
     file: PathBuf,
     max: usize,
     seq: i64,
@@ -88,6 +92,7 @@ fn pull_state(p: &Value) -> Value {
 impl Team {
     pub fn new(init: Value) -> Self {
         Self {
+            waits: events::Waits::default(),
             file: PathBuf::from(text(&init["file"])),
             max: init["max"].as_u64().unwrap_or(400).clamp(1, 400) as usize,
             seq: 0,
@@ -101,6 +106,14 @@ impl Team {
     pub fn call(&mut self, action: &str, mut p: Value) -> Result<Value, String> {
         let lead = text(&p["lead"]);
         Ok(match action {
+            a if a.starts_with("git.") => git::call(action, &p)?,
+            "handoffOwner" | "hireRefs" | "watch" | "cannotHire" | "hire" | "merge" | "pr"
+            | "dismiss" | "diff" | "send" | "siblings" | "nudge" | "report" => {
+                policy::plan(action, &p)
+            }
+            "cursor" | "kinds" | "wait.open" | "wait.check" | "wait.close" | "menuHash" => {
+                self.waits.call(action, &p)?
+            }
             "read" => read_json(&self.file),
             "restore" => {
                 self.log = rows(&p["events"]).to_vec();
@@ -142,7 +155,30 @@ impl Team {
                     .cloned()
                     .collect(),
             ),
-            "remoteNews" => self.remote_news(&p),
+            "statusNews" => self.status_news(p),
+            "reports" => {
+                let query = text(&p["ref"]).trim().to_lowercase();
+                Value::Array(
+                    self.log
+                        .iter()
+                        .filter(|e| {
+                            if e["lead"] != lead
+                                || !matches!(text(&e["kind"]), "question" | "report")
+                            {
+                                return false;
+                            }
+                            let name = text(&e["name"]);
+                            query.is_empty()
+                                || e["worker"] == query
+                                || name.to_lowercase() == query
+                                || name
+                                    .strip_suffix(" 🐚")
+                                    .is_some_and(|s| s.to_lowercase() == query)
+                        })
+                        .cloned()
+                        .collect(),
+                )
+            }
             "seen" => {
                 let ids: HashSet<_> = rows(&p["ids"]).iter().filter_map(Value::as_i64).collect();
                 let mut changed = false;
@@ -238,6 +274,30 @@ impl Team {
             "pull" => pull_state(&p),
             _ => return Err(format!("unknown team action: {action}")),
         })
+    }
+
+    // Local status implicitly reads only returned events. Remote status has a
+    // separate high-water mark and explicit remote replay never mutates either.
+    fn status_news(&mut self, mut p: Value) -> Value {
+        let remote = p["remote"] == true;
+        let implicit = p["after"].is_null();
+        if remote && implicit {
+            return self.remote_news(&p);
+        }
+        p["unread"] = json!(implicit);
+        let mut events = Vec::new();
+        let mut changed = false;
+        for e in &mut self.log {
+            if !matches_news(e, &p) {
+                continue;
+            }
+            events.push(e.clone());
+            if !remote && e["seen"] != true {
+                e["seen"] = json!(true);
+                changed = true
+            }
+        }
+        json!({"events":events,"changed":changed})
     }
 
     fn remote_news(&mut self, p: &Value) -> Value {
@@ -417,18 +477,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = json!({"file":dir.path().join("team.json")});
         let mut team = Team::new(config.clone());
-        team.call("remoteNews", json!({"lead":"lead"})).unwrap();
+        team.call("statusNews", json!({"remote":true,"lead":"lead"}))
+            .unwrap();
         push(&mut team, "question", false);
         push(&mut team, "report", false);
         let reports = team
-            .call("remoteNews", json!({"lead":"lead","kinds":["report"]}))
+            .call(
+                "statusNews",
+                json!({"remote":true,"lead":"lead","kinds":["report"]}),
+            )
             .unwrap();
         assert_eq!(reports["events"][0]["seq"], 2);
         team.call("save", json!({})).unwrap();
         let mut restored = Team::new(config);
         restored.call("restore", read_json(&team.file)).unwrap();
         assert_eq!(
-            restored.call("remoteNews", json!({"lead":"lead"})).unwrap()["events"][0]["seq"],
+            restored
+                .call("statusNews", json!({"remote":true,"lead":"lead"}))
+                .unwrap()["events"][0]["seq"],
             1
         );
         assert_eq!(restored.checks["hire"].wait.as_deref(), Some("question"));

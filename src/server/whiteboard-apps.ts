@@ -1,6 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { runGroup, runProcess, type RunResult } from './whiteboard/native.js';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { ORCHESTRATOR_ID } from '../shared/mission-control.js';
 import { escapeHtml, slugify } from '../shared/whiteboard/artifact-shared.js';
@@ -21,7 +20,7 @@ export const APP_MARKER = '.office-installed';
 export const APP_FILES = ['src/App.tsx', 'src/app.css', 'src/whiteboard.ts', 'index.html', 'AGENTS.md'];
 export const APP_STRAY_GRACE_MS = 2000;
 const TOOLCHAIN_TTL_MS = 30_000;
-const OUTPUT_KEEP = 64 * 1024;
+
 export class AppError extends Error {}
 export function appTemplateDir(): string | undefined {
   const app = sourceAppDir();
@@ -34,13 +33,7 @@ export function satisfiesRange(version: string, range: string): boolean {
   return engine.call('range', { version, range });
 }
 export function viteNodeRange(templateDir: string): string | undefined {
-  try {
-    const lock = JSON.parse(readFileSync(path.join(templateDir, TEMPLATE_LOCK), 'utf8')) as { packages?: Record<string, { engines?: { node?: unknown } }> };
-    const range = lock.packages?.['node_modules/vite']?.engines?.node;
-    return typeof range === 'string' ? range : undefined;
-  } catch {
-    return undefined;
-  }
+  return engine.call<string | null>('vite', { template: templateDir }) ?? undefined;
 }
 export function buildEnv(node: string, npm: string, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...env };
@@ -49,41 +42,14 @@ export function buildEnv(node: string, npm: string, env: NodeJS.ProcessEnv = pro
   for (const d of [path.dirname(node), path.dirname(npm), ...(env.PATH ?? '').split(path.delimiter)]) if (d) dirs.add(d);
   return (out.PATH = [...dirs].join(path.delimiter)), out;
 }
-const capture = (cmd: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs = 15_000): Promise<{ code: number | null; out: string }> =>
-  new Promise((resolve) => {
-    let out = '';
-    let child: ChildProcess;
-    try {
-      child = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      resolve({ code: null, out: (e as Error).message });
-      return;
-    }
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    void (child.stdout?.on('data', (b: Buffer) => (out += b.toString('utf8'))), child.stderr?.on('data', (b: Buffer) => (out += b.toString('utf8'))));
-    void (child.on('error', (e) => void (clearTimeout(timer), resolve({ code: null, out: e.message }))), child.on('close', (code) => void (clearTimeout(timer), resolve({ code, out }))));
-  });
 export async function findToolchain(templateDir: string, resolve: (cmd: string) => string | null = resolveCommand): Promise<ToolchainResult> {
   const range = viteNodeRange(templateDir) ?? '>=20.19.0';
   const node = resolve('node');
-  if (!node) return { ok: false, reason: `App cards need Node.js ${range} and npm, and the office can't find \`node\` on its PATH or the login shell's. Install Node.js (https://nodejs.org) and try again.` };
-  const npm = resolve('npm');
-  if (!npm) return { ok: false, reason: `App cards need npm, and the office can't find \`npm\` on its PATH or the login shell's (node is ${node}). Install npm with Node.js (https://nodejs.org) and try again.` };
-  const env = buildEnv(node, npm);
-  const v = await capture(node, ['-v'], env);
-  const nodeVersion = v.out.trim().replace(/^v/, '');
-  if (v.code !== 0 || !engine.call<boolean>('version', { version: nodeVersion })) return { ok: false, reason: `${node} -v failed: ${v.out.trim().slice(0, 300) || `exit ${v.code}`}` };
-  if (!satisfiesRange(nodeVersion, range)) return { ok: false, reason: `App cards build with Vite, which needs Node.js ${range}; ${node} is v${nodeVersion}. Install a newer Node.js and try again.` };
-  const n = await capture(npm, ['version', '--json'], env);
-  let npmNode: unknown;
-  try {
-    npmNode = (JSON.parse(n.out) as { node?: unknown }).node;
-  } catch {
-    // reported below
-  }
-  if (n.code !== 0 || typeof npmNode !== 'string') return { ok: false, reason: `\`${npm} version --json\` failed: ${n.out.trim().slice(0, 300) || `exit ${n.code}`}` };
-  if (npmNode !== nodeVersion) return { ok: false, reason: `${npm} runs on Node.js v${npmNode}, not the v${nodeVersion} at ${node}. Put one Node.js install first on your PATH and try again.` };
-  return { ok: true, tools: { node, npm, nodeVersion, env } };
+  const npm = node ? resolve('npm') : null;
+  const env = node && npm ? buildEnv(node, npm) : undefined;
+  const probe = await runProcess({ task: 'probe', range, node, npm, env });
+  if (!node || !npm || !env || probe.code !== 0) return { ok: false, reason: probe.error ?? 'Toolchain check failed' };
+  return { ok: true, tools: { node, npm, nodeVersion: probe.output, env } };
 }
 export function appSignature(dir: string, mode: 'build' | 'poll' = 'build'): string {
   return engine.call('signature', { dir, mode });
@@ -101,49 +67,7 @@ export function cleanLog(raw: string, max = MAX_BUILD_LOG): string {
   return engine.call('cleanLog', { raw, max });
 }
 export function firstErrorLine(log: string): string {
-  const lines = log.split('\n').map((l) => l.trim());
-  return (lines.find((l) => /\berror\b|\bERR!|✘|failed/i.test(l)) ?? lines.find(Boolean) ?? '').slice(0, 300);
-}
-type RunResult = { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; output: string; error?: string };
-const runGroup = (cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, onKill: (kill: () => void) => void): Promise<RunResult> =>
-  new Promise((resolve) => {
-    let output = '';
-    let timedOut = false;
-    const keep = (b: Buffer) => {
-      output += b.toString('utf8');
-      if (output.length > OUTPUT_KEEP * 2) output = output.slice(-OUTPUT_KEEP);
-    };
-    let child: ChildProcess;
-    try {
-      child = spawn(cmd, args, { cwd, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (e) {
-      resolve({ code: null, signal: null, timedOut, output, error: (e as Error).message });
-      return;
-    }
-    let closed = false;
-    const kill = () => {
-      if (!closed) killGroup(child);
-    };
-    onKill(kill);
-    const timer = setTimeout(() => void ((timedOut = true), kill()), timeoutMs);
-    timer.unref?.();
-    let grace: NodeJS.Timeout | undefined;
-    void (child.stdout?.on('data', keep), child.stderr?.on('data', keep));
-    let spawnError: string | undefined;
-    void (child.on('error', (e) => (spawnError = e.message)), child.on('exit', () => void ((grace = setTimeout(kill, APP_STRAY_GRACE_MS)), grace.unref?.())));
-    child.on('close', (code, signal) => void ((closed = true), clearTimeout(timer), clearTimeout(grace), resolve({ code, signal, timedOut, output, ...(spawnError ? { error: spawnError } : {}) })));
-  });
-export function killGroup(child: ChildProcess): void {
-  try {
-    if (child.pid && process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL');
-    else child.kill('SIGKILL');
-  } catch {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // gone already
-    }
-  }
+  return engine.call('errorLine', { log });
 }
 export class JobLimit {
   private active = 0;
@@ -180,7 +104,7 @@ export type AppBuildOptions = {
   now?: () => number;
 };
 type Job = { gen: number; cancelled: boolean; kill?: () => void };
-type Slot = { timer?: NodeJS.Timeout; job?: Job; rerun: boolean; force: boolean; seen?: string; path: string; author: string; failing: boolean };
+type Slot = { timer?: NodeJS.Timeout; job?: Job; policy: Engine; path: string; author: string };
 const authorKey = (a: Author) => (a.kind === 'owner' ? 'owner' : `w:${a.id}`);
 export type InitApp = { card: string; title: string; folder: string; name?: string; author: Author };
 export function initName(title: string, name?: string): string {
@@ -296,7 +220,12 @@ export class AppBuilds {
   private slot(cardId: string, link: CardLink): Slot {
     let s = this.slots.get(cardId);
     if (s && (s.path !== link.path || s.author !== authorKey(link.author))) void (this.cancel(cardId), (s = undefined));
-    if (!s) void ((s = { rerun: false, force: false, path: link.path, author: authorKey(link.author), failing: link.app?.build?.state === 'failed' }), this.slots.set(cardId, s));
+    if (!s) {
+      const policy = new Engine('whiteboard');
+      policy.call('job.init', { failed: link.app?.build?.state === 'failed' });
+      s = { policy, path: link.path, author: authorKey(link.author) };
+      this.slots.set(cardId, s);
+    }
     return s;
   }
   changed(cardId: string, force = false, delay = this.opts.debounceMs ?? APP_DEBOUNCE_MS): void {
@@ -304,11 +233,7 @@ export class AppBuilds {
     const link = this.appLink(cardId);
     if (!link) return;
     const s = this.slot(cardId, link);
-    if (force) s.force = true;
-    if (s.job) {
-      s.rerun = true;
-      return;
-    }
+    if (!s.policy.call<boolean>('job.changed', { force })) return;
     void (clearTimeout(s.timer), (s.timer = setTimeout(() => void ((s.timer = undefined), this.track(this.settle(cardId, s).catch((e: unknown) => this.crashed(cardId, s, e)))), delay)), s.timer.unref?.());
   }
   private track(p: Promise<void>) {
@@ -329,20 +254,18 @@ export class AppBuilds {
     if (this.slots.get(cardId) !== s || s.job) return;
     const link = this.appLink(cardId);
     if (!link) return;
-    const sig = appSignature(link.path);
-    if (!s.force && sig === s.seen) return;
-    void ((s.force = false), await this.runJob(cardId, s));
+    if (s.policy.call<boolean>('job.settle', { dir: link.path })) await this.runJob(cardId, s);
   }
   private async runJob(cardId: string, s: Slot): Promise<void> {
     const job: Job = { gen: ++this.gen, cancelled: false };
-    void ((s.job = job), (s.rerun = false));
+    s.job = job;
     const release = await (this.opts.limit ?? appJobLimit).acquire();
     try {
       if (!job.cancelled && !this.stopped) await this.work(cardId, s, job);
     } finally {
       release();
       if (s.job === job) s.job = undefined;
-      if (s.rerun && !job.cancelled && !this.stopped && this.slots.get(cardId) === s) void ((s.rerun = false), this.changed(cardId));
+      if (s.policy.call<boolean>('job.finish') && !job.cancelled && !this.stopped && this.slots.get(cardId) === s) this.changed(cardId);
     }
   }
   private live(cardId: string, s: Slot, job: Job): CardLink | undefined {
@@ -361,28 +284,14 @@ export class AppBuilds {
     let link = this.live(cardId, s, job);
     if (!link) return;
     const dir = link.path;
-    if (!this.enabled) {
-      if (link.app?.build?.state !== 'off') this.setBuild(cardId, link, 'off');
+    const plan = s.policy.call<{ state: 'idle' | 'ok' | 'broken' | 'off'; reason?: string } | { state: 'run'; first: boolean; sig: string }>('job.plan', { dir, link, enabled: this.enabled });
+    if (plan.state !== 'run') {
+      if (plan.state === 'off') this.setBuild(cardId, link, 'off');
+      if (plan.state === 'ok') this.setBuild(cardId, link, 'ok', undefined, { status: 'ok', reason: undefined });
+      if (plan.state === 'broken') this.host.applyOffice([{ op: 'card.link', card: cardId, link: { ...link, status: 'broken', reason: plan.reason } }], link.author);
       return;
     }
-    let st: ReturnType<typeof statSync> | undefined;
-    try {
-      st = statSync(dir);
-    } catch {
-      // the folder is gone (a pruned worktree): the card keeps its last build
-    }
-    if (!st?.isDirectory()) {
-      const reason = `${dir} doesn't exist`;
-      if (link.status !== 'broken' || link.reason !== reason) this.host.applyOffice([{ op: 'card.link', card: cardId, link: { ...link, status: 'broken', reason } }], link.author);
-      return;
-    }
-    const sig = appSignature(dir);
-    s.seen = sig;
-    const first = !link.app?.builtSig;
-    if (sig === link.app?.builtSig) {
-      if (link.app.build?.state !== 'ok' || link.status !== 'ok') this.setBuild(cardId, link, 'ok', undefined, { status: 'ok', reason: undefined });
-      return;
-    }
+    const { sig, first } = plan;
     const tc = await this.toolchain();
     link = this.live(cardId, s, job);
     if (!link) return;
@@ -443,7 +352,7 @@ export class AppBuilds {
         loaded.blobs,
       );
       if (done.kind !== 'ack') return this.fail(cardId, s, link, first, `The build can't go on the card: ${done.reason === 'invalid' ? done.error.reason : done.reason}`, r.output);
-      s.failing = false;
+      s.policy.call('job.success');
       if (first) this.opts.onFirstBuild?.(cardId, true);
     } finally {
       engine.call('cleanup', { dir, rel });
@@ -451,8 +360,8 @@ export class AppBuilds {
   }
   private fail(cardId: string, s: Slot, link: CardLink, first: boolean, why: string, output = ''): void {
     const log = cleanLog(`${why}\n\n${output}`);
-    const streak = s.failing;
-    void ((s.failing = true), this.setBuild(cardId, link, 'failed', log, { status: 'ok', reason: undefined }));
+    const streak = s.policy.call<boolean>('job.failed');
+    this.setBuild(cardId, link, 'failed', log, { status: 'ok', reason: undefined });
     const dropped = first ? this.opts.onFirstBuild?.(cardId, false) === true : false;
     if (streak || !this.opts.notice || (link.author.kind === 'worker' && link.author.id === ORCHESTRATOR_ID)) return;
     const card = findCard(this.host.getBoard(), cardId);
@@ -507,75 +416,16 @@ function outcome(what: string, r: RunResult, timeoutMs: number): string {
 }
 const canCowClone = (): boolean => process.platform === 'darwin' || process.platform === 'linux';
 const templateCachePrimes = new Map<string, Promise<string | undefined>>();
-function hasWarmCache(entryDir: string, lock: string): boolean {
-  try {
-    return existsSync(path.join(entryDir, 'node_modules')) && readFileSync(path.join(entryDir, APP_MARKER), 'utf8').trim() === lock;
-  } catch {
-    return false;
-  }
-}
-function ensureTemplateCache(cacheDir: string, lock: string, templateDir: string, tools: Pick<Toolchain, 'npm' | 'env'>, timeoutMs: number): Promise<string | undefined> {
-  const entryDir = path.join(cacheDir, lock);
-  if (hasWarmCache(entryDir, lock)) return Promise.resolve(path.join(entryDir, 'node_modules'));
+function ensureTemplateCache(cacheDir: string, lock: string, template: string, tools: Pick<Toolchain, 'npm' | 'env'>, timeoutMs: number): Promise<string | undefined> {
   const key = `${path.resolve(cacheDir)}\0${lock}`;
   const inflight = templateCachePrimes.get(key);
   if (inflight) return inflight;
-  const work = (async (): Promise<string | undefined> => {
-    const stage = path.join(cacheDir, `.stage-${randomBytes(6).toString('hex')}`);
-    try {
-      mkdirSync(cacheDir, { recursive: true });
-      if (hasWarmCache(entryDir, lock)) return path.join(entryDir, 'node_modules');
-      engine.call('init', { template: templateDir, dir: stage, title: 'Whiteboard' });
-      const r = await runGroup(tools.npm, ['ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'], stage, tools.env, timeoutMs, () => {});
-      if (r.timedOut || r.code !== 0 || r.signal) {
-        rmSync(stage, { recursive: true, force: true });
-        return undefined;
-      }
-      engine.call('mark', { dir: stage, lock });
-      if (!hasWarmCache(entryDir, lock)) {
-        rmSync(entryDir, { recursive: true, force: true });
-        renameSync(stage, entryDir);
-      } else rmSync(stage, { recursive: true, force: true });
-      for (const name of readdirSync(cacheDir)) if (name !== lock && !name.startsWith('.stage-')) rmSync(path.join(cacheDir, name), { recursive: true, force: true });
-      return path.join(entryDir, 'node_modules');
-    } catch {
-      rmSync(stage, { recursive: true, force: true });
-      return undefined;
-    }
-  })().finally(() => {
-    if (templateCachePrimes.get(key) === work) templateCachePrimes.delete(key);
-  });
-  return templateCachePrimes.set(key, work), work;
+  const work = runProcess({ task: 'prime', cacheDir, lock, template, npm: tools.npm, env: tools.env, timeoutMs })
+    .then((r) => (r.code === 0 ? r.output : undefined))
+    .finally(() => templateCachePrimes.delete(key));
+  templateCachePrimes.set(key, work);
+  return work;
 }
 async function cloneNodeModules(src: string, dst: string): Promise<boolean> {
-  const args = process.platform === 'darwin' ? ['-cRp', src] : process.platform === 'linux' ? ['--reflink=always', '-a', src] : undefined;
-  if (!args) return false;
-  const stage = path.join(path.dirname(dst), `.node_modules-clone-${randomBytes(6).toString('hex')}`);
-  const ok = await new Promise<boolean>((resolve) => {
-    let child: ChildProcess;
-    try {
-      child = spawn('cp', [...args, stage], { stdio: 'ignore' });
-    } catch {
-      resolve(false);
-      return;
-    }
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // already exited
-      }
-      resolve(false);
-    }, 60_000);
-    timer.unref?.();
-    void (child.on('error', () => void (clearTimeout(timer), resolve(false))), child.on('close', (code, signal) => void (clearTimeout(timer), resolve(code === 0 && !signal))));
-  });
-  if (!ok) return rmSync(stage, { recursive: true, force: true }), false;
-  try {
-    rmSync(dst, { recursive: true, force: true });
-    renameSync(stage, dst);
-    return true;
-  } catch {
-    return rmSync(stage, { recursive: true, force: true }), false;
-  }
+  return (await runProcess({ task: 'clone', src, dst })).code === 0;
 }

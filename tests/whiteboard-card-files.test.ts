@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import type http from 'node:http';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -55,30 +54,18 @@ async function waitFor(check: () => boolean, ms = 4000) {
 }
 const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
 const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
-// Asset reads use a verified descriptor. Observe successful reads through
-// that descriptor without substituting the inspection or filesystem data.
+// Observe completed native reads, injecting saves before the link settles.
+// Do not replace the contents, checks or descriptor used by the engine.
 function observeReads(after: (path: string) => void) {
-  const { openSync, readSync, closeSync } = fs;
-  const paths = new Map<number, string>();
-  fs.openSync = (file, flags, mode) => {
-    const fd = openSync(file, flags, mode);
-    if (typeof file === 'string') paths.set(fd, file);
-    return fd;
+  const call = Engine.prototype.callBytes;
+  Engine.prototype.callBytes = function <T>(action: string, payload: unknown, bytes?: Buffer): { meta: T; bytes: Buffer } {
+    const result = call.call(this, action, payload, bytes);
+    const file = (payload as { file?: string } | null)?.file;
+    if (action === 'read' && file && result.bytes.length) after(fs.realpathSync(file));
+    return { meta: result.meta as T, bytes: result.bytes };
   };
-  fs.readSync = ((fd: number, ...args: unknown[]) => {
-    const count = (readSync as (...a: unknown[]) => number)(fd, ...args);
-    const file = paths.get(fd);
-    if (file && count) after(file);
-    return count;
-  }) as typeof readSync;
-  fs.closeSync = (fd) => {
-    paths.delete(fd);
-    closeSync(fd);
-  };
-  syncBuiltinESMExports();
   return () => {
-    Object.assign(fs, { openSync, readSync, closeSync });
-    syncBuiltinESMExports();
+    Engine.prototype.callBytes = call;
   };
 }
 async function readsUnder(dir: string, fn: () => Promise<void>): Promise<string[]> {
@@ -330,7 +317,7 @@ async function afterFirstMiss(file: string, after: () => void, fn: () => void) {
   let done = false;
   Engine.prototype.call = function <T>(action: string, payload?: unknown): T {
     const result = call.call(this, action, payload);
-    if (!done && action === 'asset' && (payload as { file: string }).file === file && result === 'not found') void ((done = true), after());
+    if (!done && action === 'markdown' && (result as { watch?: string[] }).watch?.includes(file)) void ((done = true), after());
     return result as T;
   };
   try {

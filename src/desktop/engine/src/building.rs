@@ -20,7 +20,7 @@ mod changes;
 mod cleanup;
 mod clone;
 mod http;
-mod process;
+pub(crate) mod process;
 mod repos;
 mod terminal;
 mod workspace;

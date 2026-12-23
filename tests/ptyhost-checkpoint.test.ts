@@ -181,3 +181,17 @@ test('an unauthenticated peer cannot evict the office, and detached PTYs still a
   await until(() => !existsSync(socket));
   assert.throws(() => process.kill(pty.pid, 0), { code: 'ESRCH' });
 });
+
+test('a simultaneous PTY startup shares one owner and shutdown drains the native channel', { skip: process.platform === 'win32', timeout: 15_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'office-pty-connect-'));
+  const host = new PtyHost(dir, () => assert.fail('a concurrent connect must not evict the first owner'));
+  t.after(async () => {
+    await host.stop();
+    await rm(dir, { force: true, recursive: true });
+  });
+  assert.deepEqual(await Promise.all([host.connect(), host.connect()]), [true, true]);
+  assert.equal(host.hosted, true);
+  await host.stop();
+  assert.equal(host.hosted, false);
+  assert.equal(await host.connect(), false);
+});

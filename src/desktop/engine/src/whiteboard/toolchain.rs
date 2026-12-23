@@ -58,6 +58,24 @@ fn clean(raw: &str, max: usize) -> String {
     text[start..].into()
 }
 pub(super) fn call(action: &str, p: &Value) -> Result<Value, String> {
+    if action == "errorLine" {
+        let mut lines = text(p, "log")?.split('\n').map(str::trim);
+        let first = lines
+            .clone()
+            .find(|line| pattern!(r"(?i)\berror\b|\bERR!|✘|failed").is_match(line))
+            .or_else(|| lines.find(|line| !line.is_empty()))
+            .unwrap_or_default();
+        return Ok(json!(summary(first)));
+    }
+    if action == "vite" {
+        let data = fs::read(path(p, "template")?.join("template-lock.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .unwrap_or_default();
+        return Ok(json!(
+            data["packages"]["node_modules/vite"]["engines"]["node"].as_str()
+        ));
+    }
     if action == "cleanLog" {
         return Ok(json!(clean(
             text(p, "raw")?,
@@ -74,4 +92,59 @@ pub(super) fn call(action: &str, p: &Value) -> Result<Value, String> {
     Ok(json!(text(p, "range")?.split("||").any(|set| {
         set.split_whitespace().all(|part| accepts(v, part))
     })))
+}
+fn summary(s: &str) -> String {
+    let mut n = 0;
+    s.chars()
+        .take_while(|ch| {
+            n += ch.len_utf16();
+            n <= 300
+        })
+        .collect()
+}
+
+pub(super) fn probe(token: &process::Cancellation, p: &Value) -> Result<Value, String> {
+    let range = text(p, "range")?;
+    let node=p["node"].as_str().ok_or_else(||format!("App cards need Node.js {range} and npm, and the office can't find `node` on its PATH or the login shell's. Install Node.js (https://nodejs.org) and try again."))?;
+    let npm=p["npm"].as_str().ok_or_else(||format!("App cards need npm, and the office can't find `npm` on its PATH or the login shell's (node is {node}). Install npm with Node.js (https://nodejs.org) and try again."))?;
+    let capture = |cmd: &str, args: &[&str]| {
+        let result = token.run(&json!({"cmd":cmd,"args":args,"env":p["env"],"timeoutMs":15000}));
+        let output = result["error"]
+            .as_str()
+            .or_else(|| result["output"].as_str())
+            .unwrap_or_default()
+            .trim();
+        let reason = if output.is_empty() {
+            format!("exit {}", result["code"])
+        } else {
+            summary(output)
+        };
+        (
+            result["code"] == 0 && result["timedOut"] == false,
+            output.to_owned(),
+            reason,
+        )
+    };
+    let (ok, v, reason) = capture(node, &["-v"]);
+    let version = v.strip_prefix('v').unwrap_or(&v);
+    if !ok || parse(version).is_none() {
+        return Err(format!("{node} -v failed: {reason}"));
+    }
+    if call("range", &json!({"range":range,"version":version}))? != true {
+        return Err(format!(
+            "App cards build with Vite, which needs Node.js {range}; {node} is v{version}. Install a newer Node.js and try again."
+        ));
+    }
+    let (ok, v, reason) = capture(npm, &["version", "--json"]);
+    let parsed = serde_json::from_str::<Value>(&v).unwrap_or_default();
+    let npm_node = parsed["node"]
+        .as_str()
+        .filter(|_| ok)
+        .ok_or_else(|| format!("`{npm} version --json` failed: {reason}"))?;
+    if npm_node != version {
+        return Err(format!(
+            "{npm} runs on Node.js v{npm_node}, not the v{version} at {node}. Put one Node.js install first on your PATH and try again."
+        ));
+    }
+    Ok(json!({"code":0,"output":version}))
 }

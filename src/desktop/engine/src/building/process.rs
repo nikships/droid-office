@@ -32,11 +32,32 @@ fn pump(
     })
 }
 
-pub(super) fn run(
+pub(crate) fn run(
     cmd: &mut Command,
     timeout: Duration,
     limit: usize,
     tail: bool,
+) -> io::Result<std::process::Output> {
+    capture(cmd, timeout, limit, tail, false)
+}
+
+// Read-only Git inspection returns a bounded prefix, even when closing the
+// stdout pipe early caused Git to exit with SIGPIPE. Other callers retain
+// strict overflow handling.
+pub(crate) fn prefix(
+    cmd: &mut Command,
+    timeout: Duration,
+    limit: usize,
+) -> io::Result<std::process::Output> {
+    capture(cmd, timeout, limit, false, true)
+}
+
+fn capture(
+    cmd: &mut Command,
+    timeout: Duration,
+    limit: usize,
+    tail: bool,
+    prefix: bool,
 ) -> io::Result<std::process::Output> {
     #[cfg(unix)]
     {
@@ -67,7 +88,7 @@ pub(super) fn run(
                 let mut buf = buf
                     .lock()
                     .map_err(|_| io::Error::other("Could not read command output"))?;
-                if buf.len() > limit {
+                if !prefix && buf.len() > limit {
                     return Err(io::Error::other("Command output exceeded its limit"));
                 }
                 Ok(std::mem::take(&mut *buf))

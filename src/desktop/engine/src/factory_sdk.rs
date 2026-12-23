@@ -13,12 +13,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod local;
+
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 const MAX_PENDING: usize = 32;
 
 #[derive(Clone, Copy)]
 pub enum Operation {
     Discover,
+    LocalPrewarm,
+    LocalStop,
     LocalTrust,
     LocalInitialize,
     LocalProvision,
@@ -35,6 +39,8 @@ impl Operation {
     fn method(self) -> &'static str {
         match self {
             Self::Discover => "discover",
+            Self::LocalPrewarm => "local.prewarm",
+            Self::LocalStop => "local.stop",
             Self::LocalTrust => "local.trust",
             Self::LocalInitialize => "local.initialize",
             Self::LocalProvision => "local.provision",
@@ -94,7 +100,32 @@ impl FactorySdk {
                 "Expected absolute Factory SDK paths",
             ));
         }
-        let mut child = Command::new(node)
+        let mut sdk = Self::spawn(node, entry, api_key, |_| {})?;
+        let config = json!({"dataDir":data_dir,"droid":droid});
+        let open = sdk.send("open", config)?;
+        match sdk.receive(Duration::from_secs(20))? {
+            Some(Frame::Reply { id, result: Ok(_) }) if id == open => Ok(sdk),
+            None => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Factory SDK startup timed out",
+            )),
+            _ => Err(invalid()),
+        }
+    }
+
+    fn spawn(
+        node: &Path,
+        entry: &Path,
+        api_key: Option<&str>,
+        configure: impl FnOnce(&mut Command),
+    ) -> io::Result<Self> {
+        let mut command = Command::new(node);
+        configure(&mut command);
+        command.env_remove("DROID_OFFICE_FACTORY_SDK_KEY");
+        if let Some(key) = api_key {
+            command.env("DROID_OFFICE_FACTORY_SDK_KEY", key);
+        }
+        let mut child = command
             .arg("--")
             .arg(entry)
             .env_remove("NODE_OPTIONS")
@@ -111,7 +142,7 @@ impl FactorySdk {
         let reader = child.stdout.take().expect("piped stdout");
         let (sender, writes) = mpsc::sync_channel::<Vec<u8>>(4);
         let (reads, receiver) = mpsc::sync_channel(8);
-        let mut sdk = Self {
+        let sdk = Self {
             child,
             sender: Some(sender),
             receiver: Some(receiver),
@@ -137,21 +168,8 @@ impl FactorySdk {
                     }
                 }
             })?;
-        let mut config = json!({"dataDir":data_dir,"droid":droid});
-        if let Some(key) = api_key {
-            config["apiKey"] = json!(key);
-        }
-        let open = sdk.send("open", config)?;
-        match sdk.receive(Duration::from_secs(20))? {
-            Some(Frame::Reply { id, result: Ok(_) }) if id == open => Ok(sdk),
-            None => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Factory SDK startup timed out",
-            )),
-            _ => Err(invalid()),
-        }
+        Ok(sdk)
     }
-
     /// Returns an ID immediately. A full queue reports WouldBlock so that a
     /// producer never deadlocks against a consumer waiting to drain live events.
     pub fn request(&mut self, op: Operation, params: Value) -> io::Result<u64> {

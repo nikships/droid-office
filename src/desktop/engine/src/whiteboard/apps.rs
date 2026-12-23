@@ -313,3 +313,156 @@ pub(super) fn call(action: &str, p: &Value) -> Result<Value, String> {
         _ => return Err(format!("Unknown Whiteboard service action {action}")),
     })
 }
+
+// Only pristine template lockfiles can use the shared, read-only clone source.
+// Publish from a sibling so a failed install cannot look like a warm cache.
+fn warm(entry: &Path, lock: &str) -> bool {
+    regular(entry)
+        && regular(&entry.join("node_modules"))
+        && entry
+            .join(MARKER)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+        && fs::read_to_string(entry.join(MARKER)).is_ok_and(|m| m.trim() == lock)
+}
+fn run(token: &process::Cancellation, p: &Value) -> Result<(), String> {
+    let result = token.run(p);
+    if result["code"] == 0 && result["timedOut"] == false {
+        Ok(())
+    } else {
+        Err("Command failed".into())
+    }
+}
+pub(super) fn prime(token: &process::Cancellation, p: &Value) -> Result<PathBuf, String> {
+    let cache = path(p, "cacheDir")?;
+    let template = path(p, "template")?;
+    let lock = text(p, "lock")?;
+    if !pattern!(r"^[0-9a-f]{64}$").is_match(lock)
+        || digest(&template.join(TEMPLATE_LOCK)).as_deref() != Some(lock)
+    {
+        return Err("Template lock changed".into());
+    }
+    let entry = cache.join(lock);
+    let modules = entry.join("node_modules");
+    if warm(&entry, lock) {
+        return Ok(modules);
+    }
+    fs::create_dir_all(cache).map_err(err)?;
+    let root = tempfile::Builder::new()
+        .prefix(".stage-")
+        .tempdir_in(cache)
+        .map_err(err)?;
+    let stage = root.path().join("template");
+    init(template, &stage, "Whiteboard").map_err(err)?;
+    run(
+        token,
+        &json!({"cmd":p["npm"],"args":["ci","--include=dev","--prefer-offline","--no-audit","--no-fund"],"cwd":stage,"env":p["env"],"timeoutMs":p["timeoutMs"]}),
+    )?;
+    mark(&stage, lock).map_err(err)?;
+    if !warm(&stage, lock) {
+        return Err("Cache installation incomplete".into());
+    }
+    if !warm(&entry, lock) {
+        remove_tree(&entry).map_err(err)?;
+        fs::rename(stage, &entry).map_err(err)?;
+    }
+    for name in names(cache).map_err(err)? {
+        if name != lock && pattern!(r"^[0-9a-f]{64}$").is_match(&name) {
+            remove_tree(&cache.join(name)).map_err(err)?;
+        }
+    }
+    Ok(modules)
+}
+
+pub(super) fn clone_modules(token: &process::Cancellation, p: &Value) -> Result<(), String> {
+    let src = path(p, "src")?;
+    let dst = path(p, "dst")?;
+    if !regular(src) || dst.file_name() != Some(std::ffi::OsStr::new("node_modules")) {
+        return Err("Invalid template cache".into());
+    }
+    let parent = dst.parent().ok_or("Invalid build folder")?;
+    let root = tempfile::Builder::new()
+        .prefix(".node_modules-clone-")
+        .tempdir_in(parent)
+        .map_err(err)?;
+    let stage = root.path().join("node_modules");
+    let args = if cfg!(target_os = "macos") {
+        json!(["-cRp", src, stage])
+    } else if cfg!(target_os = "linux") {
+        json!(["--reflink=always", "-a", src, stage])
+    } else {
+        return Err("Cannot clone".into());
+    };
+    run(token, &json!({"cmd":"cp","args":args,"timeoutMs":60000}))?;
+    if !regular(&stage) {
+        return Err("Missing template clone".into());
+    }
+    remove_tree(dst).map_err(err)?;
+    fs::rename(stage, dst).map_err(err)
+}
+#[derive(Default)]
+pub(super) struct Job {
+    busy: bool,
+    rerun: bool,
+    force: bool,
+    seen: Option<String>,
+    failing: bool,
+}
+impl Job {
+    pub(super) fn call(&mut self, action: &str, p: &Value) -> Result<Value, String> {
+        Ok(match action {
+            "changed" => {
+                self.force |= p["force"] == true;
+                self.rerun = self.busy;
+                json!(!self.busy)
+            }
+            "settle" => {
+                let sig = signature(path(p, "dir")?, true);
+                if self.busy || (!self.force && self.seen.as_ref() == Some(&sig)) {
+                    return Ok(json!(false));
+                }
+                self.busy = true;
+                self.force = false;
+                self.rerun = false;
+                json!(true)
+            }
+            "finish" => {
+                self.busy = false;
+                json!(std::mem::take(&mut self.rerun))
+            }
+            "failed" => json!(std::mem::replace(&mut self.failing, true)),
+            "init" => {
+                self.failing = p["failed"] == true;
+                Value::Null
+            }
+            "success" => {
+                self.failing = false;
+                Value::Null
+            }
+            "plan" => {
+                let dir = path(p, "dir")?;
+                let link = &p["link"];
+                let state = &link["app"]["build"]["state"];
+                if p["enabled"] != true {
+                    return Ok(json!({"state":if state=="off"{"idle"}else{"off"}}));
+                }
+                if !dir.is_dir() {
+                    let reason = format!("{} doesn't exist", dir.display());
+                    return Ok(
+                        json!({"state":if link["status"]=="broken"&&link["reason"]==reason{"idle"}else{"broken"},"reason":reason}),
+                    );
+                }
+                let sig = signature(dir, true);
+                self.seen = Some(sig.clone());
+                let built = &link["app"]["builtSig"];
+                if built == &sig {
+                    return Ok(
+                        json!({"state":if state=="ok" && link["status"]=="ok"{"idle"}else{"ok"}}),
+                    );
+                }
+                json!({"state":"run","first":built.as_str().is_none_or(str::is_empty),"sig":sig})
+            }
+            _ => return Err(format!("Unknown app job action {action}")),
+        })
+    }
+}
