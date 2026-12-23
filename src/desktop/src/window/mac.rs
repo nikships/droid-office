@@ -133,6 +133,13 @@ impl State {
     }
 
     fn failed(&self, web: &WKWebView, error: &NSError) {
+        if self.checking.get() {
+            eprintln!(
+                "Startup navigation failed ({} {})",
+                error.domain(),
+                error.code()
+            );
+        }
         // Navigation cancelled by WebKit or by the policy delegate.
         if self.closed.get() || self.port.get() == 0 || matches!(error.code(), -999 | 102) {
             return;
@@ -288,6 +295,9 @@ define_class!(
                     Route::Deny => false,
                 }
             };
+            if !allow && self.ivars().checking.get() {
+                eprintln!("Startup navigation rejected by destination policy");
+            }
             done.call((if allow {
                 WKNavigationActionPolicy::Allow
             } else {
@@ -314,6 +324,12 @@ define_class!(
             let allow = unsafe { !response.isForMainFrame() }
                 || route(&url, port, false) == Route::Dashboard
                 || (port == 0 && url == "about:blank");
+            if self.ivars().checking.get() && unsafe { response.isForMainFrame() } {
+                let status = unsafe { response.response() }
+                    .downcast_ref::<objc2_foundation::NSHTTPURLResponse>()
+                    .map(|r| r.statusCode());
+                eprintln!("Startup main frame HTTP {status:?}, allowed={allow}");
+            }
             done.call((if allow {
                 WKNavigationResponsePolicy::Allow
             } else {
@@ -345,7 +361,11 @@ define_class!(
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn crashed(&self, web: &WKWebView) {
             let state = self.ivars();
-            if state.closed.get() || state.checking.get() || state.port.get() == 0 {
+            if state.checking.get() {
+                eprintln!("Startup WebKit content process terminated");
+                return;
+            }
+            if state.closed.get() || state.port.get() == 0 {
                 return;
             }
             send(Event::RendererError(
@@ -540,7 +560,7 @@ impl Window {
     /// Without a port, test only the bundled startup page. A live smoke
     /// test must be visible: the dashboard suspends paint in hidden documents.
     pub fn startup_check(mtm: MainThreadMarker, port: Option<u16>) -> Result<(), String> {
-        use objc2_foundation::{NSDate, NSRunLoop};
+        use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
         // Startup checks drive the run loop manually and never enter NSApplication.run().
         let app = NSApplication::sharedApplication(mtm);
         if port.is_some() {
@@ -553,37 +573,103 @@ impl Window {
         if let Some(port) = port {
             app.activate();
             window.show();
+            state.window.orderFrontRegardless();
+            // Collect error categories and source positions only. A failed page may
+            // contain credentials or private office data in URLs and error text.
+            unsafe {
+                let probe = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(
+                    WKUserScript::alloc(mtm),
+                    &NSString::from_str(
+                        r#"(() => {
+                        const info = window.__officeSmoke = { assetErrors: 0, rejections: 0, line: 0, column: 0 };
+                        addEventListener('error', e => {
+                            if (e.target?.tagName === 'SCRIPT') info.assetErrors++;
+                            if (e.lineno && !info.line) {
+                                info.line = e.lineno;
+                                info.column = e.colno;
+                            }
+                        }, true);
+                        addEventListener('unhandledrejection', () => info.rejections++);
+                    })()"#,
+                    ),
+                    WKUserScriptInjectionTime::AtDocumentStart,
+                    true,
+                );
+                window
+                    .web
+                    .configuration()
+                    .userContentController()
+                    .addUserScript(&probe);
+            }
             window.load(port, "");
         } else {
             window.message("Starting Droid Office…", "");
         }
         let ready = Rc::new(Cell::new(false));
         let pending = Rc::new(Cell::new(false));
+        let diagnostics = Rc::new(RefCell::new("No dashboard probe completed".to_owned()));
         let completion = {
+            let diagnostics = diagnostics.clone();
             let ready = ready.clone();
             let pending = pending.clone();
             RcBlock::new(
                 move |value: *mut objc2::runtime::AnyObject, error: *mut NSError| {
                     // WebKit owns the nullable JavaScript result for this callback.
-                    if error.is_null()
-                        && let Some(status) =
-                            unsafe { value.as_ref() }.and_then(|v| v.downcast_ref::<NSString>())
-                        && status.to_string() == "up"
+                    if let Some(error) = unsafe { error.as_ref() } {
+                        diagnostics.replace(format!(
+                            "Probe failed ({} {})",
+                            error.domain(),
+                            error.code()
+                        ));
+                    } else if let Some(status) =
+                        unsafe { value.as_ref() }.and_then(|v| v.downcast_ref::<NSString>())
+                        && status.len() <= 1024
                     {
-                        ready.set(true);
+                        let status = status.to_string();
+                        if status == "up" {
+                            ready.set(true);
+                        } else {
+                            diagnostics.replace(smoke_diagnostics(&status));
+                        }
                     }
                     pending.set(false);
                 },
             )
         };
         let script = NSString::from_str(
-            "document.querySelector('.dash-link[data-state=up]')?.dataset.state",
+            r#"(() => {
+            if (document.querySelector('.dash-link[data-state=up]')) return 'up';
+            const link = document.querySelector('.dash-link');
+            return JSON.stringify({
+                ...window.__officeSmoke,
+                hidden: document.hidden,
+                nativeHidden: Object.getOwnPropertyDescriptor(Document.prototype, 'hidden').get.call(document),
+                mounted: !!link,
+                painted: !!link?.dataset.state,
+                disconnected: link?.dataset.state === 'down',
+                hello: performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/mobile/hello').length
+            });
+        })()"#,
         );
         let started = Instant::now();
         let timeout = Duration::from_secs(if port.is_some() { 30 } else { 15 });
-        let run_loop = NSRunLoop::currentRunLoop();
         while started.elapsed() < timeout && !state.closed.get() {
-            run_loop.runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1));
+            // NSRunLoop alone misses queued AppKit events, including visibility
+            // changes that resume dashboard painting. Dispatch like NSApplication.run.
+            let slice = Instant::now();
+            let deadline = NSDate::dateWithTimeIntervalSinceNow(0.1);
+            while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                NSEventMask::Any,
+                Some(&deadline),
+                unsafe { NSDefaultRunLoopMode },
+                true,
+            ) {
+                app.sendEvent(&event);
+                if slice.elapsed() >= Duration::from_millis(100) {
+                    break;
+                }
+            }
+            app.updateWindows();
             window.tick();
             if unsafe { window.web.isLoading() } {
                 continue;
@@ -607,7 +693,16 @@ impl Window {
         }
         Err(match port {
             Some(port) => {
-                format!("The dashboard at localhost:{port} did not report a live connection")
+                format!(
+                    "The dashboard at localhost:{port} did not report a live connection (dashboard={}, loading={}, visible={}, covered={:?}, active={}, pending={}). {}",
+                    state.dashboard(&window.web),
+                    unsafe { window.web.isLoading() },
+                    state.window.isVisible(),
+                    state.occluded.get(),
+                    app.isActive(),
+                    pending.get(),
+                    diagnostics.borrow()
+                )
             }
             None => "WebKit did not finish loading the startup page".into(),
         })

@@ -1,3 +1,4 @@
+import { requestSignal } from '../request-signal';
 import type { HostUpdateCommand, HostUpdateState } from '../../shared/host-update';
 import { isHostUpdateState } from '../../shared/host-update-state';
 import { withToken } from '../token';
@@ -37,7 +38,7 @@ export function openHostUpdate() {
         method: command.action === 'status' ? 'GET' : 'POST',
         ...(command.action === 'status' ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(command) }),
         cache: 'no-store',
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
+        signal: requestSignal(abort.signal, 8000),
       });
       if (res.status === 404) throw new Error('This office is too old for remote host updates. Update it on the Mac first.');
       const result: unknown = await res.json().catch(() => undefined);

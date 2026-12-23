@@ -180,10 +180,45 @@ impl Recovery {
     }
 }
 
+// Keep probe output safe to log even if the page returns arbitrary strings.
+fn smoke_diagnostics(json: &str) -> String {
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Snapshot {
+        hidden: bool,
+        native_hidden: bool,
+        mounted: bool,
+        painted: bool,
+        disconnected: bool,
+        hello: u32,
+        asset_errors: u32,
+        rejections: u32,
+        line: u32,
+        column: u32,
+    }
+    serde_json::from_str::<Snapshot>(json)
+        .ok()
+        .and_then(|snapshot| serde_json::to_string(&snapshot).ok())
+        .unwrap_or_else(|| "Invalid dashboard probe result".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn smoke_probe_does_not_log_page_strings() {
+        let result = smoke_diagnostics(
+            r#"{"hidden":false,"nativeHidden":false,"mounted":true,"painted":false,"disconnected":false,"hello":1,"assetErrors":0,"rejections":0,"line":57,"column":2,"message":"secret"}"#,
+        );
+        assert!(result.contains(r#""line":57"#));
+        assert!(!result.contains("secret"));
+        assert_eq!(
+            smoke_diagnostics("secret"),
+            "Invalid dashboard probe result"
+        );
+    }
 
     #[test]
     fn notification_targets_never_change_path_or_origin() {

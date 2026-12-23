@@ -17,6 +17,7 @@ import { Store } from '../src/client/state.js';
 import { leaveFloorTerminals, startServer } from '../src/server/server.js';
 import { readTelemetry, type TelemetryEvent } from '../src/server/telemetry/store.js';
 import { HOOK_VERSION } from '../src/server/workers.js';
+import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { DevicesStore } from '../src/server/devices.js';
 import { OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER } from '../src/server/office-mcp/index.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
@@ -425,6 +426,26 @@ test('only Shell terminals retain input and commands; unbound, refused and queue
   assert.ok(events.some((e) => e.rid === 'hire' && e.worker === agent && e.d.length === 12));
   assert.ok(events.some((e) => e.worker === agent && e.sessionId === `session-${agent}`));
   assert.doesNotMatch(JSON.stringify(events), /private-/);
+});
+test('a covered companion reports the authenticated connection before its first visible paint', { skip: !browserStatus().installed, timeout: 60_000 }, async (t) => {
+  const o = await office(t);
+  t.after(closeBrowser);
+  const context = await newIsolatedContext(await launchBrowser());
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    Reflect.deleteProperty(AbortSignal, 'any');
+  });
+  const received = page
+    .waitForEvent('websocket', { predicate: (socket) => new URL(socket.url()).pathname === '/ws' })
+    .then((socket) => socket.waitForEvent('framereceived', { predicate: (frame) => JSON.parse(String(frame.payload)).t === 'welcome' }));
+  await page.goto(`${o.base}/dashboard`);
+  await received;
+  const link = page.locator('.dash-link[data-state=up]');
+  await link.waitFor({ state: 'attached', timeout: 10_000 });
+  assert.equal(await page.evaluate(() => document.hidden), true);
+  assert.equal(await link.getAttribute('aria-label'), 'Connected');
+  await context.close();
 });
 test('Mac Quick Send reports refusals and sends a building-wide prompt only once', { timeout: 180_000, skip: process.platform === 'win32' }, async (t) => {
   const o = await missionOffice(t);
