@@ -5,10 +5,10 @@ import { GUEST_CLOSE_DISABLED, GUEST_CLOSE_ENDED, type GuestAuditAction, type Gu
 import { GUEST_REFUSED, guestAdmit, guestPolicy, guestFacts, repoFloors, type GuestAdmitted, type GuestWorld } from '../guest-policy.js';
 import type { ClientMsg, WorkerInfo } from '../../shared/protocol.js';
 import type { Client, SendTo } from './client.js';
-export function guestWorld(floors: Map<string, Floor>): GuestWorld {
+export function guestWorld(floors: Map<string, Floor>, lookup: (floor: Floor, id: string) => WorkerInfo | undefined = (f, id) => f.workers.get(id) ?? f.cloud.get(id)): GuestWorld {
   const find = (workerId: string) => {
     for (const f of floors.values()) {
-      const w = f.workers.get(workerId) ?? f.cloud.get(workerId);
+      const w = lookup(f, workerId);
       if (w) return { floor: f.id, w };
     }
     return undefined;

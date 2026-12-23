@@ -59,7 +59,7 @@ type OwnerRoute = Refused | { route: 'audit' } | { route: 'state' } | { route: '
 type OwnerDecision = Refused | { route: 'toggle'; enabled: boolean } | { route: 'create' };
 export function createGuestHttp(ctx: GuestHttpContext) {
   const { guestLinks, guestAudit, floors, orchestrator, workersOf, availableDroidModels, droidCommands, floorRequest, serveFile, publicFile } = ctx;
-  const world = guestWorld(floors);
+  const world = guestWorld(floors, (f, id) => f.everyone().find((w) => w.id === id));
   const floorOfWorker = (workerId: string): Floor | undefined => {
     for (const f of floors.values()) if (f.everyone().some((w) => w.id === workerId)) return f;
     return undefined;

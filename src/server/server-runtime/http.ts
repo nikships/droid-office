@@ -177,7 +177,7 @@ export function createHttpHandler(ctx: HttpContext) {
         client: params.get('client'),
         sameOrigin: same,
         origin: !!req.headers.origin,
-        ownPage: ownPage(req),
+        ownPage: gate.ok && (ownPage?.(req) ?? false),
         statusRequest: statusRequest(req),
         companion: companion.on,
         remote: !!remote,
