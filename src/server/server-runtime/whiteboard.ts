@@ -1,28 +1,17 @@
+import { Engine } from '../rust-engine.js';
 import type http from 'node:http';
 import type { Floor } from '../floor.js';
 import { officePrompt, type OfficePrompts } from '../prompts.js';
-import type { ClientMsg } from '../../shared/protocol.js';
+import type { ClientMsg, ServerMsg } from '../../shared/protocol.js';
 import { workerMessageVars } from '../../shared/prompts.js';
-import { MAX_ASSET_BYTES, MAX_HTML_BYTES, OWNER_AUTHOR, PINGED_KEY, findCard, parseEnvelope, pinged, readPoint, type Author, type Card, type Message } from '../../shared/whiteboard.js';
+import { MAX_ASSET_BYTES, MAX_HTML_BYTES, OWNER_AUTHOR, PINGED_KEY, findCard, parseEnvelope, pinged, readPoint, type Author } from '../../shared/whiteboard.js';
 import { floorCardBases } from '../whiteboard/card-files.js';
 import { pingEligibility } from '../../shared/whiteboard-ping.js';
 import { renderInfo, renderStatus } from '../whiteboard.js';
 import { deliverPress, freshPresses, type ButtonPress } from '../whiteboard-buttons.js';
 import type { Client, SendTo } from './client.js';
 import { readBytes, readUpload, send, sendSandboxed, serveCardFrom, str } from './http-utils.js';
-function pingPreview(card: Card, since: number) {
-  let latest: { thread: string; resolved: boolean; message: Message } | undefined;
-  for (const thread of card.threads)
-    for (const message of thread.messages) {
-      if (message.author.kind !== 'owner' || message.stamp.author.kind !== 'owner' || message.stamp.rev <= since) continue;
-      if (!latest || message.stamp.rev >= latest.message.stamp.rev) latest = { thread: thread.id, resolved: thread.resolved, message };
-    }
-  const line = (text: string) => text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
-  const title = `Title: ${line(card.title)}`;
-  if (!latest) return title;
-  const body = Array.from(line(latest.message.text));
-  return `${title}\nLatest unread comment (${latest.thread}/${latest.message.id}${latest.resolved ? ', resolved' : ''}): ${body.slice(0, 400).join('')}${body.length > 400 ? '…' : ''}`;
-}
+const canvas = new Engine('canvas');
 export function createWhiteboardRuntime({
   floors,
   cardBases,
@@ -132,14 +121,10 @@ export function createWhiteboardRuntime({
     } catch (err) {
       return console.error(`droid-office: the ${floor.def.name} Whiteboard couldn't be saved:`, err), reject(`The Whiteboard couldn't be saved: ${(err as Error).message}`);
     }
-    const head = { epoch: env.epoch, seq: env.seq };
-    if (out.kind === 'ack') {
-      void (settle(out.duplicate ? 'Already applied' : undefined), sendTo(c, { t: 'whiteboard', floor: floor.id, update: { kind: 'ack', ...head, rev: out.rev } }));
-      if (!out.duplicate) pressButtons(c, floor, presses);
-    } else {
-      settle(out.reason === 'expired' ? 'Expired' : out.error.message);
-      sendTo(c, { t: 'whiteboard', floor: floor.id, update: out.reason === 'expired' ? { kind: 'rejected', ...head, reason: 'expired' } : { kind: 'rejected', ...head, reason: 'invalid', error: out.error } });
-    }
+    const result = canvas.call<{ press: boolean; error: string | null; msg: ServerMsg }>('ack', { epoch: env.epoch, seq: env.seq, floor: floor.id, out });
+    settle(result.error ?? undefined);
+    sendTo(c, result.msg);
+    if (result.press) pressButtons(c, floor, presses);
   };
   const pingWorker = (c: Client, msg: Extract<ClientMsg, { t: 'whiteboard.ping' }>, settle: (error?: string) => void = () => {}) => {
     const id = str(msg.worker, 32);
@@ -160,7 +145,7 @@ export function createWhiteboardRuntime({
       const board = floor.whiteboard.board;
       const card = msg.card?.floor === floor.id && findCard(board, msg.card.id);
       if (!card) return reply(false, { error: 'That card is no longer on this worker’s Whiteboard.' });
-      text = officePrompt(prompts, 'whiteboard.cardPing', { card: card.id, ...workerMessageVars(pingPreview(card, readPoint(board, id, card.id))) });
+      text = officePrompt(prompts, 'whiteboard.cardPing', { card: card.id, ...workerMessageVars(canvas.call<string>('preview', { title: card.title, threads: card.threads, since: readPoint(board, id, card.id) })) });
     }
     const err = can.how === 'resume' ? floor.workers.resume(id, text) : can.how === 'queue' && floor.workers.notice(id, text) ? undefined : floor.workers.prompt(id, text, [], can.how === 'queue');
     return err ? reply(false, { error: `${info.name}: ${err}` }) : reply(true, { how: can.how });

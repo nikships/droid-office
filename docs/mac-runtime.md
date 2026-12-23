@@ -2,6 +2,8 @@
 
 The Apple silicon app targets macOS 14 and newer. The window, menu bar, notifications, Quick Send and Quick Call, PTY supervisor, local worker hooks, update installer and packager are Rust executables. The office engine now includes a native Rust library. The package still needs Node outside the approved Factory SDK boundary, so the runtime migration remains incomplete.
 
+For a separate checkout and an isolated interactive window, see [Trying the Rust Mac companion](mac-handoff.md).
+
 ## What runs where
 
 | Component | Responsibility |
@@ -34,20 +36,21 @@ The shared server loads the signed `office-engine.node` from Helpers. In a check
 
 The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bindings` handles Node-API conversion and background work. Each office owns its services, each connection has its own request history, and a background operation never borrows state or sockets from the event loop. The server supplies socket facts and current worker observations, runs the I/O requested by Rust, and forwards SDK events. The native service owns these decisions.
 
+- CLI options and environment, shutdown policy, local TLS certificate generation, startup text and pairing QR codes
 - Floor registry, order, aliases, project discovery, cloning, cleanup safety, workspace containment, checkout and branch creation, forking, Git fetch and change inspection. Worktree cleanup requires matching Git registration
 - Worker records, launch plans, seating, computer reservations, workspace setup and cleanup, command discovery, restart decisions, queue editing, capacity, turn transitions, orchestrator settings, submission history, prompt attribution and blocking decisions
 - LAN, device, guest and Tailscale validation, credential persistence, guest scopes, request admission and outbound filtering
-- HTTP routing and owner gates, pairing, join links and refusal pages, update command tracking, once-only replies and audits, WebSocket admission and targeting, backpressure, terminal size restoration, tray summaries and companion preferences
+- HTTP routing, owner gates, device, guest and floor response plans, pairing, join links and refusal pages, update command tracking, once-only replies and audits, WebSocket admission and targeting, backpressure, terminal size restoration, tray summaries and companion preferences
 - Hire and resume validation, team event journals, delivery decisions, remote worker credentials, inbox receipts and MCP identity checks
 - Transcript ingestion, bounded per-client subscriptions, live revision tracking, snapshots and incremental changes compatible with the dashboard, bounded paging, cursor ownership, child sessions, workspace caches, linked images, narration, record projection and privacy filtering, voice profiles, playback state, transcript parsing and provider output validation
 - Model and skill projections, hidden models and prompts, label preferences and credentials, label scheduling, cancellation, retry and session checks
 - Chat history and presence, floor activity, visits, worktree setup revision checks, limit recovery and approval guards, wake filtering, remote routing, inbox cursors, delivery and telemetry storage and privacy
 - Whiteboard asset containment, size limits, build scheduling, installation and publication state, link watchers, markup references and output validation. Native storage publishes blobs before the board manifest, retains leased snapshots for range reads and verifies existing capability links. The renderer schedules work, manages the disk cache, limits captures and handles preview capabilities, expiry, HTML templates and mark layout
 - Terminal attachment, resizing, hook responses, answers, steering, boot and exit actions, queue edits and rollback, frame recovery, scheduling and guarded submissions after a screen change
-- Live voice playback and audio framing, replay cache, provider subprocess management, cancellation and rewrite requests. Rust also prepares, redacts and sends Grok webhooks
+- Voice call scheduling, provider selection, transcript cursors, interruption handling, live playback and audio framing, replay cache, provider subprocess management, cancellation and rewrite requests. Rust also prepares, redacts and sends Grok webhooks
 - Team status and wait decisions, review and handoff policy, Git inspection, integration, conflict reporting and output limits
 - Factory cloud worker state, reservation and startup, turn revisions, question reconciliation, rollback after failed delivery and polling after stream loss
-- Whiteboard binary assets and media validation, file and folder publication, app build supervision, cancellation, output limits and cache management. User-authored Vite projects run their own Node tooling
+- Whiteboard checkout, presentation receipts, Markdown links, binary assets and media validation, file and folder publication, app build supervision, cancellation, output limits and cache management. User-authored Vite projects run their own Node tooling
 - Hook token checks and replay of pending worker events. The reader uses the same directory lock as the helper and skips a busy writer
 - Local Droid profile merging, model and effort overrides, SSH projection without local hook commands or credentials, and argument filtering
 - Subscription and benchmark projections, retry and polling policy, usage estimates and the local DroidProxy control client
@@ -57,7 +60,7 @@ The Rust crate in `src/desktop/engine` is independent of Node. `src/desktop/bind
 - Jira and Gemini Decisions request construction, responses and bounded HTTPS using platform trust. Injected transports, explicit cancellation and Node-specific proxy or certificate settings still use a bounded fetch adapter
 - Board command validation and delivery, GitHub and GitLab issue, pull request and pipeline polling, paging and projections. Rust calls the provider CLIs directly with bounded output and deadlines
 - Bundled skills and subagent setup, verified downloads, sign-in terminal input and progress, and Droid installation
-- MCP team waits, event and question handling, owner and Whiteboard action planning, card and mark operations, read tracking, permissions, response formatting and visibility
+- MCP team waits, typed owner responses and deadlines, event and question handling, owner and Whiteboard action planning, card and mark operations, read tracking, permissions, response formatting and visibility
 - MCP Streamable HTTP framing, discovery and legacy initialization, JSON-RPC validation, progress, cancellation scope, tool visibility, remote admission, endpoint state and retries
 
 The SDK entry points in `src/server/factory/sdk` retain the official Factory APIs for daemon sessions, live cloud events, model and skill discovery, and isolated labels. The app-owned office uses the Rust `FactorySdk` caller to discover models, commands and skills over bounded inherited pipes. At most two discovery processes run concurrently. The Rust reader projects only public fields before returning results. The private entry point has no network listener. Standalone offices still use the same SDK adapters in process. The Mac office runs a dedicated local SDK adapter. Rust controls the lifetime of the child and restarts it when the Droid executable or credentials change. Session provisioning returns only a session ID and a flag indicating whether the launching terminal needs the office's fallback key. A separate cloud adapter serves all active sessions for each connected Factory computer. Rust checks relay URLs, pins, request ordering and frame sizes. Rust also launches isolated label jobs, with bounded output, cancellation, filtered credentials and private temporary homes. Tests exercise the compiled bridge with a fake Droid and verify session lifecycle, stream delivery and cancellation with test providers. These checks cannot establish live account compatibility.

@@ -1,45 +1,46 @@
 import os from 'node:os';
-import path from 'node:path';
-const argv = process.argv.slice(2);
-if (argv[0] === 'prune') {
+import { Engine } from './rust-engine.js';
+const runtime = new Engine('runtime');
+const { name, args: argv } = runtime.call<{ name: string; args: string[] }>('command', process.argv.slice(2));
+if (name === 'prune') {
   const { prune } = await import('./prune.js');
-  process.exit(await prune(argv.slice(1)));
+  process.exit(await prune(argv));
 }
-if (argv[0] === 'setup') {
+if (name === 'setup') {
   const { setupCommand } = await import('./setup.js');
-  process.exit(await setupCommand(argv.slice(1)));
+  process.exit(await setupCommand(argv));
 }
-if (argv[0] === 'browser') {
+if (name === 'browser') {
   const { browserCommand } = await import('./whiteboard-browser.js');
-  process.exit(await browserCommand(argv.slice(1)));
+  process.exit(await browserCommand(argv));
 }
-if (argv[0] === 'telemetry') {
+if (name === 'telemetry') {
   const { telemetryCommand } = await import('./telemetry-cli.js');
-  process.exit(await telemetryCommand(argv.slice(1)));
+  process.exit(await telemetryCommand(argv));
 }
-const [{ renderUnicodeCompact }, { loadConfig, ensureSelfSigned }, { startServer }, { tildify }, { FACTORY_SKILLS_DIR }, { COMPANION_PATH }, { enforcedAgentArgs }, { onStopSignals }] = await Promise.all([
-  import('uqr'),
-  import('./config.js'),
+const { loadConfig, ensureSelfSigned } = await import('./config.js');
+const cfg = loadConfig(argv);
+const [{ startServer }, { FACTORY_SKILLS_DIR }, { COMPANION_PATH }, { enforcedAgentArgs }, { onStopSignals }] = await Promise.all([
   import('./server.js'),
-  import('./building.js'),
   import('./subagents.js'),
   import('../shared/devices.js'),
   import('./workers.js'),
   import('./stop-signals.js'),
 ]);
-const cfg = loadConfig(argv);
-if (process.connected && process.env.DROID_OFFICE_HOST_SOCKET) {
-  cfg.hostSocket = process.env.DROID_OFFICE_HOST_SOCKET;
-  delete process.env.DROID_OFFICE_HOST_SOCKET;
-}
-cfg.homeFloor = os.homedir();
-cfg.skillsDir = FACTORY_SKILLS_DIR;
-cfg.renders = true;
-cfg.remoteMcp = !/^(0|off|false|no)$/i.test(process.env.DROID_OFFICE_REMOTE_MCP?.trim() ?? '');
-cfg.tailnetHttps = !/^(0|off|false|no)$/i.test(process.env.DROID_OFFICE_TAILNET_HTTPS?.trim() ?? '');
-cfg.guestSharing = !/^(0|off|false|no)$/i.test(process.env.DROID_OFFICE_GUEST_SHARING?.trim() ?? '');
+const { options, welcome: showWelcome } = runtime.call<{ options: Partial<typeof cfg>; welcome: boolean }>('startup', {
+  connected: !!process.connected,
+  socket: process.env.DROID_OFFICE_HOST_SOCKET,
+  home: os.homedir(),
+  skillsDir: FACTORY_SKILLS_DIR,
+  remoteMcp: process.env.DROID_OFFICE_REMOTE_MCP,
+  tailnetHttps: process.env.DROID_OFFICE_TAILNET_HTTPS,
+  guestSharing: process.env.DROID_OFFICE_GUEST_SHARING,
+  project: cfg.project,
+});
+Object.assign(cfg, options);
+if (cfg.hostSocket) delete process.env.DROID_OFFICE_HOST_SOCKET;
 await ensureSelfSigned(cfg);
-if (!cfg.project) {
+if (showWelcome) {
   const { interactive, welcome } = await import('./setup.js');
   if (interactive()) await welcome(cfg);
 }
@@ -48,8 +49,7 @@ try {
   office = await startServer(cfg);
 } catch (err) {
   const e = err as NodeJS.ErrnoException;
-  if (e.code === 'EADDRINUSE') console.error(`droid-office: port ${cfg.port} is already in use (try --port)`);
-  else console.error(`droid-office: ${e.message}`);
+  console.error(runtime.call<string>('error', { code: e.code, port: cfg.port, message: e.message }));
   process.exit(1);
 }
 onStopSignals((keep) => office.shutdown(keep));
@@ -60,32 +60,23 @@ if (cfg.hostSocket) {
   else process.kill(process.pid, 'SIGTERM');
 }
 process.on('unhandledRejection', (err) => console.error('droid-office: unhandled rejection', err));
-const scheme = cfg.tls ? 'https' : 'http';
-const localUrl = `${scheme}://localhost:${cfg.port}`;
-const agent = office.resolvedAgent;
-function floorsLine() {
-  const floors = office.floors();
-  const where = `checkouts are looked for in ${tildify(office.projectsDir())}`;
-  if (!floors.length) return `no floors yet: add a project from the office (${where})`;
-  return `${floors.length} floor${floors.length === 1 ? '' : 's'}: ${floors.map((f) => f.def.name).join(', ')} (${where})`;
-}
-const local = cfg.project && office.floors().some((f) => path.resolve(f.def.dir) === cfg.project);
-console.log(`
-  🏢  droid-office is open${local ? ` for ${cfg.project}` : ''}
-
-  ${floorsLine()}
-
-  ${localUrl}${COMPANION_PATH}
-${office.companion() ? '\n  🌐  Links for other computers: ⚙️ Settings → Phone & web → Web companion\n' : ''}
-  agent: ${[agent ?? `${cfg.agentCmd} (via login shell)`, '--auto', 'high', ...enforcedAgentArgs(cfg.agentArgs)].join(' ')}`);
+console.log(
+  runtime.call<string>('banner', {
+    floors: office.floors().map(({ def }) => ({ name: def.name, dir: def.dir })),
+    home: os.homedir(),
+    cwd: process.cwd(),
+    projectsDir: office.projectsDir(),
+    project: cfg.project,
+    port: cfg.port,
+    tls: !!cfg.tls,
+    path: COMPANION_PATH,
+    companion: !!office.companion(),
+    resolved: office.resolvedAgent,
+    agent: cfg.agentCmd,
+    args: enforcedAgentArgs(cfg.agentArgs),
+  }),
+);
 await office.httpsReady;
 const pairing = await office.pairing().catch(() => undefined);
-if (pairing?.link) {
-  const origin = pairing.addresses[0].url;
-  console.log(`
-  🔒 Remote access uses Tailscale HTTPS only. Sign both devices in to the same tailnet.
-  Web companion: ${origin}${COMPANION_PATH}?t=${office.lanToken}
-  Droid Office for Android: scan this pairing code, or open ⚙️ Settings → Phone & web.
-`);
-  console.log(renderUnicodeCompact(pairing.link, { border: 1 }).replace(/^/gm, '  '));
-} else console.log(`\n  Remote access: ${pairing?.reason ?? 'Tailscale HTTPS is not ready.'}`);
+const lines = runtime.call<string[]>('pairing', { link: pairing?.link, reason: pairing?.reason, origin: pairing?.addresses[0]?.url, path: COMPANION_PATH, token: pairing?.link ? office.lanToken : undefined });
+for (const line of lines) console.log(line);

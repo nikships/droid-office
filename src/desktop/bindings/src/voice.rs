@@ -42,6 +42,7 @@ impl Drop for VoiceJob {
     }
 }
 
+use super::Service;
 use napi::{
     Env, Task,
     bindgen_prelude::{AsyncTask, Buffer},
@@ -49,23 +50,27 @@ use napi::{
 use office_engine::voice::Media;
 use serde_json::Value;
 #[napi]
-#[derive(Default)]
 pub struct VoiceMedia(Media);
+
+#[napi]
+impl Service {
+    // An AsyncTask holds a borrow until the promise settles. Borrow a
+    // separate handle to the same cache so interruptions can mutate Calls.
+    #[napi]
+    pub fn voice_media(&self) -> Result<VoiceMedia> {
+        let office_engine::Engine::Calls(call) = &self.0 else {
+            return Err(Error::from_reason("No voice call attached."));
+        };
+        Ok(VoiceMedia(call.media()))
+    }
+}
 #[napi]
 impl VoiceMedia {
-    #[napi(constructor)]
-    pub fn new() -> Self {
-        Self(Media::default())
-    }
-    #[napi]
-    pub fn call(&self, action: String, payload: String) -> Result<String> {
-        self.0
-            .call(&action, super::decode(&payload)?)
-            .map(|v| v.to_string())
-            .map_err(Error::from_reason)
-    }
     #[napi]
     pub fn frame(&self, payload: String, bytes: Option<Buffer>) -> Result<AsyncTask<AudioFrame>> {
+        if bytes.as_ref().is_some_and(|b| b.len() > 16 * 1024 * 1024) {
+            return Err(Error::from_reason("Audio frame too large."));
+        }
         Ok(AsyncTask::new(AudioFrame {
             media: self.0.clone(),
             input: super::decode(&payload)?,

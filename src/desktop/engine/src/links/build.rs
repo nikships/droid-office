@@ -134,9 +134,15 @@ impl Build {
         if install != true {
             return self.compile(p);
         }
-        if let Err(e) = fs::remove_file(dir.join(".office-installed"))
+        let marker = dir.join(".office-installed");
+        if let Err(e) = fs::remove_file(&marker)
             && e.kind() != io::ErrorKind::NotFound
         {
+            // unlink returns EPERM for a directory on Darwin and EISDIR on
+            // Linux. Diagnose the entry itself without following symlinks.
+            if marker.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                return Err("The install marker .office-installed is a directory.".into());
+            }
             return Err(e.to_string());
         }
         self.lock = self

@@ -226,12 +226,16 @@ def main():
     print("METADATA", json.dumps(metadata), flush=True)
     (out / "metadata.json").write_text(json.dumps(metadata, indent=2))
     with tempfile.TemporaryDirectory(prefix="DroidBench-", dir="/Applications") as d:
-        apps = {arm: mac.build(root, Path(d), arm) for arm, root in roots.items()}
-        os.environ["DROID_OFFICE_AGENT"] = str(FIXTURE)
-        if args.validate:
-            for arm in apps:
+        apps = {}
+        for arm, root in roots.items():
+            apps[arm] = mac.build(root, Path(d), arm)
+            if args.validate:
+                os.environ["DROID_OFFICE_AGENT"] = str(FIXTURE)
                 trial(arm, apps[arm], out, 0, idle=1, active=3, validate=True)
+                del os.environ["DROID_OFFICE_AGENT"]
+        if args.validate:
             return
+        os.environ["DROID_OFFICE_AGENT"] = str(FIXTURE)
         # All trials share one runner and neither app runs during the other's trial.
         rows = []
         for n in range(1, 5):

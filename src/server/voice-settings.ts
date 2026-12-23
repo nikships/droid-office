@@ -1,9 +1,10 @@
 import { Engine } from './rust-engine.js';
 import path from 'node:path';
-import { defaultVoiceNarrationSettings, VOICE_PROFILES, type VoiceLocalModel, type VoiceNarrationSettings, type VoiceProfile } from '../shared/voice-settings.js';
+import { defaultVoiceNarrationSettings, VOICE_PROFILES, VOICE_LOCAL_MODELS, type VoiceLocalModel, type VoiceNarrationSettings, type VoiceProfile } from '../shared/voice-settings.js';
 import { parseLabelEndpointUrl } from '../shared/worker-labels.js';
-import { type VoiceProviders, synthVoice } from './voice-providers.js';
-import type { VoiceRewriteEndpoint } from './voice-rewrite.js';
+import { type VoiceProvider, type VoiceProviders, synthVoice } from './voice-providers.js';
+import type { VoiceOffice } from './voice-session.js';
+import type { VoiceRewrite, VoiceRewriteEndpoint } from './voice-rewrite.js';
 
 const defaults = { profiles: VOICE_PROFILES, defaults: defaultVoiceNarrationSettings() };
 const engine = new Engine('voice', defaults);
@@ -57,19 +58,34 @@ export function readRewriteEndpoint(root: string, modelId: string, openRouterKey
   return 'error' in url ? {} : { ...config, url: url.completionsUrl };
 }
 
-const LOCAL_MODEL = {
-  kokoro: 'Kokoro (mlx-community/Kokoro-82M-bf16; neutral stock voices)',
-  'drama-3': 'Drama 3 (mlx-community/fish-audio-drama-3-4bit; reference clips; may not synthesize in real time)',
-} satisfies Record<VoiceLocalModel, string>;
-
+const calls = new Engine('calls');
 export function voiceProviderSetupTask(root: string, description: string, local?: VoiceLocalModel) {
-  const target = local ? `Install the optional Apple Silicon local MLX-Audio model ${LOCAL_MODEL[local]}. Use the provider ID ${local}.` : `Set up a voice provider or model with the owner. Requested setup: ${JSON.stringify(description)}`;
-  return [
-    target,
-    `Work in your own worktree. Do not modify its shared checkout or commit credentials or provider files. The office-wide provider directory is ${root}.`,
-    'Talk with the owner to determine the model, voices, tag/SSML support and how they want to supply the key. Ask them to put any credential in a mode 0600 file in the provider directory; do not ask them to paste it into chat or print a key in terminal output. Never read other provider credentials.',
-    'Install a private directory named with a lowercase letters, numbers and hyphens identifier starting with a letter. Write provider.json with id (same as the directory name), name, format (mp3 or wav), integer sampleRate, and boolean wordTimestamps. Write notes.md with concise speech markup rules.',
-    'Write an executable synth script. Its arguments are voice ID and the absolute output filename, and it reads UTF-8 text to speak from standard input. The working directory is the provider directory. It must write one complete audio file at the requested path. For wordTimestamps, also write <output>.words.json with an ordered array of {text,startMs,endMs} for fully spoken words, with times relative to audio start. Include no secrets in synth output or diagnostics.',
-    'Run the synth script locally with a short test phrase and verify the audio is playable. Tell the owner the provider ID and a usable voice ID, and ask them to listen using Try voice in Settings \u2192 Voice. Fix failures with the owner before reporting completion.',
-  ].join('\n\n');
+  return calls.call<string>('provider.setup', { root, description, local });
+}
+
+export async function voiceCallConfig(store: VoiceSettingsStore, providers: VoiceProviders, rewrite: VoiceRewrite): ReturnType<VoiceOffice['config']> {
+  const settings = store.get();
+  const selected = selectedVoiceProfile(settings);
+  const config = calls.call<{ error: string } | { profile: VoiceProfile; provider: VoiceProvider; model: string }>('provider.config', {
+    selected,
+    provider: selected ? await providers.get(selected.provider) : undefined,
+    model: settings.rewriteModel,
+  });
+  if ('error' in config) return config;
+  const { profile, provider, model } = config;
+  return {
+    rewrite: (message, cancel) => rewrite(message, profile, model, cancel),
+    synth: async (text, cancel) => ({ ...(await synthVoice(provider, profile.voice, text, cancel)), format: provider.format, sampleRate: provider.sampleRate }),
+  };
+}
+
+const host = { platform: process.platform, arch: process.arch };
+export async function voiceProviderChoices(source: VoiceProviders) {
+  const providers = await source.list();
+  const localModels = calls.call<VoiceLocalModel[]>('provider.models', { ...host, models: VOICE_LOCAL_MODELS, providers });
+  return { providers, localModels };
+}
+
+export function voiceSetupFloor(ready: boolean, local: VoiceLocalModel | undefined, current: string | undefined, floors: Iterable<{ id: string; plain?: boolean }>) {
+  return calls.call<{ floorId: string } | { error: string }>('provider.floor', { ...host, ready, local, current, floors: Array.from(floors, ({ id, plain }) => ({ id, plain })) });
 }

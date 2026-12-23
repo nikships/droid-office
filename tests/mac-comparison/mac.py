@@ -67,6 +67,9 @@ def build(root: Path, outdir: Path, variant: str) -> Path:
     # Both packages' prepare scripts already build the UI, server and native code.
     run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
     if variant == "electron":
+        # electron-builder skips even ad hoc signing on PRs. This isolated
+        # job receives no signing secrets and explicitly selects identity "-".
+        env.update(CSC_FOR_PULL_REQUEST="true", CSC_IDENTITY_AUTO_DISCOVERY="false")
         # Use the checkout's pinned builder and all original signing entitlements.
         # Request only a directory, without release archives or notarization.
         run(
@@ -89,7 +92,7 @@ def build(root: Path, outdir: Path, variant: str) -> Path:
     if info["CFBundleIdentifier"] != IDENTIFIER:
         raise RuntimeError("Unexpected bundle identifier")
     binary = contents / "MacOS" / info["CFBundleExecutable"]
-    run("/usr/bin/lipo", "-verify_arch", "arm64", binary)
+    run("/usr/bin/lipo", binary, "-verify_arch", "arm64")
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", dest)
     signature = subprocess.check_output(
         ["/usr/bin/codesign", "-dv", "--verbose=4", dest], stderr=subprocess.STDOUT

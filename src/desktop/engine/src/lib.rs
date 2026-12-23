@@ -3,8 +3,11 @@
 use serde_json::Value;
 
 pub mod access;
+pub mod api;
 pub mod board;
 pub mod building;
+pub mod calls;
+pub mod canvas;
 pub mod catalog;
 pub mod channel;
 pub mod checkout;
@@ -26,6 +29,7 @@ pub mod launch;
 pub mod links;
 pub mod mcp;
 pub mod mission;
+pub mod owner;
 pub mod provider;
 #[cfg(unix)]
 pub mod pty_client;
@@ -33,6 +37,7 @@ pub mod receipt;
 pub mod recovery;
 pub mod remote;
 pub mod renderer;
+pub mod runtime;
 pub mod screen;
 pub mod setup;
 pub mod store;
@@ -79,6 +84,11 @@ pub enum Engine {
     Links(Box<links::Links>),
     Recovery(Box<recovery::Recovery>),
     Remote(Box<remote::Remote>),
+    Owner(Box<owner::Owner>),
+    Canvas(Box<canvas::Canvas>),
+    Runtime(Box<runtime::Runtime>),
+    Calls(Box<calls::Calls>),
+    Api(Box<api::Api>),
     Dispatch(Box<dispatch::Dispatch>),
 }
 
@@ -137,6 +147,11 @@ impl Engine {
                 .map(Box::new)
                 .map(Self::Recovery),
             "remote" => remote::Remote::new(init).map(Box::new).map(Self::Remote),
+            "owner" => owner::Owner::new(init).map(Box::new).map(Self::Owner),
+            "canvas" => canvas::Canvas::new(init).map(Box::new).map(Self::Canvas),
+            "runtime" => runtime::Runtime::new(init).map(Box::new).map(Self::Runtime),
+            "calls" => calls::Calls::new(init).map(Box::new).map(Self::Calls),
+            "api" => api::Api::new(init).map(Box::new).map(Self::Api),
             "dispatch" => dispatch::Dispatch::new(init)
                 .map(Box::new)
                 .map(Self::Dispatch),
@@ -185,6 +200,11 @@ impl Engine {
             Self::Links(service) => service.call(action, payload),
             Self::Recovery(service) => service.call(action, payload),
             Self::Remote(service) => service.call(action, payload),
+            Self::Owner(service) => service.call(action, payload),
+            Self::Canvas(service) => service.call(action, payload),
+            Self::Runtime(service) => service.call(action, payload),
+            Self::Calls(service) => service.call(action, payload),
+            Self::Api(service) => service.call(action, payload),
             Self::Dispatch(service) => service.call(action, payload),
         }
     }

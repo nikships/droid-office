@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import type http from 'node:http';
 import type { Config } from '../config.js';
 import { serveDeepLinkBounce } from '../deep-links.js';
-import { Engine } from '../rust-engine.js';
+import { api, answer, respond, serveModels, type Reply } from './api.js';
 import type { HostUpdateCommand } from '../../shared/host-update.js';
 import type { PairedDevice, PairingState } from '../../shared/devices.js';
 import type { ChatOwnerProfile } from '../../shared/floor-chat.js';
@@ -97,8 +97,7 @@ type PublicRoute =
   | { kind: 'card'; rest: string }
   | { kind: 'open'; scheme: 'http' | 'https' }
   | { kind: 'dashboard'; index: boolean }
-  | { kind: 'gate' | 'pairGate' };
-const protocol = new Engine('dispatch');
+  | { kind: 'gate' | 'pairGate'; lookup?: 'remote' | 'sessions' | 'commands' };
 export function createHttpHandler(ctx: HttpContext) {
   const {
     cfg,
@@ -140,20 +139,20 @@ export function createHttpHandler(ctx: HttpContext) {
     else res.writeHead(404).end();
   };
   return async (req: http.IncomingMessage, res: http.ServerResponse) => {
-    if (isGuestRequest(req)) return send(res, 404, { error: 'Not found' });
+    if (isGuestRequest(req)) return answer(res, 'missing');
     try {
       let url: URL;
       let p: string;
       try {
         void ((url = new URL(req.url ?? '/', 'http://x')), (p = decodeURIComponent(url.pathname)));
       } catch {
-        return send(res, 400, { error: 'Bad request' });
+        return answer(res, 'bad');
       }
       const request = { path: p, rawPath: url.pathname, method: req.method, local: isLocalRequest(req), rebound: reboundLoopback(req), tls: !!cfg.tls };
-      const page = protocol.call<PublicRoute>('http', request);
+      const page = api.call<PublicRoute>('http', request);
       switch (page.kind) {
         case 'redirect':
-          return void res.writeHead(302, { location: page.location + url.search, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
+          return void res.writeHead(302, api.call<Record<string, string>>('redirect', { location: page.location, search: url.search })).end();
         case 'static':
           return servePublic(res, req, p, page.cache);
         case 'card':
@@ -162,7 +161,7 @@ export function createHttpHandler(ctx: HttpContext) {
           return serveDeepLinkBounce(req, res, req.url ?? p, page.scheme, deepLinkBase());
         case 'dashboard': {
           const file = publicFile('/dashboard.html');
-          if (!file) return send(res, 503, { error: 'Companion bundle missing. Rebuild or update Droid Office.' });
+          if (!file) return answer(res, 'bundleMissing');
           return page.index ? serveIndex(res, req) : serveFile(res, file, false, req);
         }
       }
@@ -170,8 +169,8 @@ export function createHttpHandler(ctx: HttpContext) {
       const gate: ReturnType<typeof access> = pairing ? { ok: false } : access(req, url);
       const same = sameOrigin(req, cfg);
       const params = url.searchParams;
-      const remote = p === '/api/remote-mcp' && gate.ok ? ctx.remoteMcp() : undefined;
-      const plan = protocol.call<(Effect | { kind: 'read'; limit: number; route: string }) & { seen?: string }>('http', {
+      const remote = page.lookup === 'remote' && gate.ok ? ctx.remoteMcp() : undefined;
+      const plan = api.call<(Effect | { kind: 'read'; limit: number; route: string }) & { seen?: string }>('http', {
         ...request,
         gate,
         client: params.get('client'),
@@ -182,17 +181,17 @@ export function createHttpHandler(ctx: HttpContext) {
         companion: companion.on,
         remote: !!remote,
         ...(pairing ? { allowed: lanAllowed(req, url, lanToken), tokenOk: lanTokenOk(params.get('t'), lanToken) } : {}),
-        ...(p === '/api/hire/sessions' || p === '/api/agents/droid/commands'
+        ...(page.lookup === 'sessions' || page.lookup === 'commands'
           ? {
               query: Object.fromEntries(['worker', 'floor', 'offset', 'limit', 'library', 'scope', 'cwd', 'q', 'crew'].map((k) => [k, params.get(k)])),
-              dir: gate.ok && p === '/api/hire/sessions' ? floors.get(params.get('floor') ?? '')?.dir : undefined,
+              dir: gate.ok && page.lookup === 'sessions' ? floors.get(params.get('floor') ?? '')?.dir : undefined,
             }
           : {}),
       });
       if (plan.seen) devices.seen(plan.seen);
       const effect: Effect =
         plan.kind === 'read'
-          ? protocol.call('body', {
+          ? api.call('body', {
               route: plan.route,
               raw: await readBody(req, plan.limit).catch(() => null),
               sameOrigin: same,
@@ -203,30 +202,34 @@ export function createHttpHandler(ctx: HttpContext) {
           : plan;
       switch (effect.kind) {
         case 'send':
-          return send(res, effect.status, effect.body, effect.headers);
+          return respond(res, effect);
         case 'refuse':
           return refuseHttp(res, effect.api, effect.unpaired);
         case 'pair': {
           const reply = devices.issue(effect.device, !!effect.browser, officeCard());
-          if (reply.name) void (console.log(`  📱 ${reply.name} paired with the office`), toastAll(`📱 ${reply.name} paired with the office`));
-          return send(res, reply.status, reply.body);
+          const message = api.call<string | null>('paired', reply.name);
+          if (message) {
+            console.log('  ' + message);
+            toastAll(message);
+          }
+          return respond(res, reply);
         }
         case 'update':
           try {
             return send(res, 200, await hostUpdates.request(effect.command));
           } catch (err) {
-            return send(res, 409, { error: (err as Error).message });
+            return answer(res, 'conflict', (err as Error).message);
           }
         case 'hello':
-          return send(res, 200, { ok: true, office: officeCard(), ...(gate.device ? { deviceId: gate.device.id } : {}) });
+          return answer(res, 'hello', { office: officeCard(), deviceId: gate.device?.id });
         case 'release':
           try {
             return send(res, 200, await androidRelease());
           } catch (err) {
-            return send(res, 502, { error: `The office couldn't read the newest release from GitHub: ${(err as Error).message}` });
+            return answer(res, 'releaseFailed', (err as Error).message);
           }
         case 'unpair':
-          return forgetDevice(effect.id), send(res, 200, { ok: true });
+          return forgetDevice(effect.id), answer(res, 'unpaired');
         case 'pairing':
           return send(res, 200, await pairingState());
         case 'companion':
@@ -235,8 +238,10 @@ export function createHttpHandler(ctx: HttpContext) {
         case 'https':
           await ctx.tailnetHttps().set(effect.on);
           return send(res, 200, await pairingState());
-        case 'forget':
-          return forgetDevice(effect.id) ? send(res, 200, await pairingState()) : send(res, 404, { error: 'No such phone' });
+        case 'forget': {
+          const refused = api.call<Reply | null>('forgot', forgetDevice(effect.id));
+          return refused ? respond(res, refused) : send(res, 200, await pairingState());
+        }
         case 'guest':
           return await guestOwnerRequest(req, res, p, url, effect.manage);
         case 'profile':
@@ -259,7 +264,8 @@ export function createHttpHandler(ctx: HttpContext) {
                 return send(res, 200, remote!.setGrokBot(id, grokBot ?? null));
               case 'test-webhook': {
                 const { state, result } = await remote!.testWebhook(id);
-                return result.ok ? send(res, 200, state) : send(res, 502, { error: result.error ?? 'Webhook test failed', state });
+                const failure = api.call<{ status: number; body: { error: string } } | null>('webhook', result.ok ? { ok: true } : { ok: false, error: result.error });
+                return failure ? send(res, failure.status, { ...failure.body, state }) : send(res, 200, state);
               }
               case 'rotate':
                 return send(res, 200, remote!.rotate(id));
@@ -273,7 +279,7 @@ export function createHttpHandler(ctx: HttpContext) {
                 throw new Error('Invalid bot action');
             }
           } catch (err) {
-            return send(res, 409, { error: (err as Error).message });
+            return answer(res, 'conflict', (err as Error).message);
           }
         }
         case 'status': {
@@ -294,25 +300,26 @@ export function createHttpHandler(ctx: HttpContext) {
           return send(res, 200, await voice.providers());
         case 'voiceChange': {
           const result = voice.change(effect.data);
-          return send(res, 'error' in result ? 400 : 200, result);
+          return send(res, api.call<number>('voiceStatus', 'error' in result), result);
         }
         case 'voiceTest': {
           const cancel = new AbortController();
           res.once('close', () => cancel.abort());
           const result = await voice.test(effect.data, cancel.signal);
-          return cancel.signal.aborted ? undefined : send(res, 'error' in result ? 400 : 200, result);
+          return cancel.signal.aborted ? undefined : send(res, api.call<number>('voiceStatus', 'error' in result), result);
         }
         case 'voiceSetup': {
           const result = await voice.setup(effect.description, gate.device?.id, effect.model);
-          return send(res, 'error' in result ? 400 : 200, result);
+          return send(res, api.call<number>('voiceStatus', 'error' in result), result);
         }
         case 'script':
-          return res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }), res.end(reloadScript);
+          return res.writeHead(200, api.call<Record<string, string>>('script')), res.end(reloadScript);
         case 'reloadState':
           return send(res, 200, hotReload.state());
         case 'reload': {
           const error = effect.enabled === null ? hotReload.rebuild() : await hotReload.setEnabled(effect.enabled);
-          return error ? send(res, 400, { error }) : send(res, 200, hotReload.state());
+          const refusal = api.call<Reply | null>('reload', error);
+          return refusal ? respond(res, refusal) : send(res, 200, hotReload.state());
         }
         case 'sessions': {
           const { dir, library, crew, q, recent, offset, limit } = effect;
@@ -320,27 +327,30 @@ export function createHttpHandler(ctx: HttpContext) {
           // The CLI records physical paths even when a floor was opened through a symlink.
           const dirs = library ? [...floors.values()] : [{ dir }];
           const paths = new Map(await Promise.all(dirs.map(async ({ dir }) => [dir, await realpath(dir).catch(() => dir)] as const)));
-          const physical = paths.get(dir);
           const workers = new Map<string, WorkerInfo>();
           for (const f of floors.values()) for (const worker of f.workers.list()) if (worker.sessionId && !worker.remote) workers.set(worker.sessionId, worker);
           const alias = cwd && effect.resolve ? paths.get(cwd) : undefined;
           const page = await hireSessions.list({ cwd, alias, q, offset, limit, recent, library, crew, workers });
-          for (const folder of page.folders ?? []) if (folder.cwd === dir || folder.cwd === physical) folder.onFloor = true;
-          if (physical !== dir) page.sessions = page.sessions.map((s) => (s.cwd === physical ? { ...s, onFloor: true } : s));
-          const aliases = Object.fromEntries([...paths].filter(([dir, path]) => dir !== path).map(([dir, path]) => [path, dir]));
-          return send(res, 200, library ? { ...page, aliases } : page);
+          const info = api.call<{ folders: number[]; sessions: number[]; aliases?: Record<string, string> }>('aliases', {
+            dir,
+            library,
+            paths: [...paths],
+            folders: page.folders?.map((f) => f.cwd),
+            sessions: page.sessions.map((s) => s.cwd),
+          });
+          for (const i of info.folders) page.folders![i].onFloor = true;
+          if (info.sessions.length) {
+            const local = new Set(info.sessions);
+            page.sessions = page.sessions.map((s, i) => (local.has(i) ? { ...s, onFloor: true } : s));
+          }
+          return send(res, 200, info.aliases ? { ...page, aliases: info.aliases } : page);
         }
         case 'models':
-          try {
-            const { models, defaultModel, defaultReasoningEffort } = await availableDroidModels();
-            return send(res, 200, { models, defaultModel, defaultReasoningEffort });
-          } catch {
-            return send(res, 502, { error: 'Could not load Droid models' });
-          }
+          return await serveModels(res, availableDroidModels);
         case 'commands': {
           const { worker: workerId, hasWorker, floor } = effect;
           const folder = hasWorker ? (workerId === ORCHESTRATOR_ID ? orchestrator.cwd : workerId ? workersOf(workerId)?.agentFolder(workerId) : undefined) : floors.get(floor)?.dir;
-          return !folder ? send(res, 404, { error: hasWorker ? 'No such worker' : 'No such floor' }) : send(res, 200, { commands: await droidCommands.get(folder) });
+          return !folder ? answer(res, hasWorker ? 'workerMissing' : 'floorMissing') : send(res, 200, { commands: await droidCommands.get(folder) });
         }
         case 'image': {
           const r = await images.get(params.get('url') ?? '');
@@ -364,7 +374,7 @@ export function createHttpHandler(ctx: HttpContext) {
       }
     } catch (err) {
       console.error(err);
-      if (!res.headersSent) send(res, 500, { error: 'Internal error' });
+      if (!res.headersSent) answer(res, 'internal');
     }
   };
 }

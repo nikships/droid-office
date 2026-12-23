@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type Service = { call(action: string, payload: string): string; callBytes(action: string, payload: string, bytes?: Buffer): { meta: string; bytes: Buffer } };
+type Service = { voiceMedia(): { frame(payload: string, bytes?: Buffer): Promise<string> }; call(action: string, payload: string): string; callBytes(action: string, payload: string, bytes?: Buffer): { meta: string; bytes: Buffer } };
 type Bindings = {
   executeBytes(name: string, action: string, payload: string): Promise<{ meta: string; bytes: Buffer }>;
   SessionIndex: new (init: string) => { query(action: string, payload: string): Promise<string> };
@@ -25,6 +25,9 @@ export class Engine {
   private readonly service: Service;
   constructor(name: string, init?: unknown) {
     this.service = new bindings.Service(name, encode(init));
+  }
+  voiceMedia() {
+    return this.service.voiceMedia();
   }
   callBytes<T>(action: string, payload: unknown, bytes?: Buffer): { meta: T; bytes: Buffer } {
     const result = this.service.callBytes(action, encode(payload), bytes);

@@ -63,10 +63,10 @@ import { TailscaleWatch, useTailscaleBinary } from '../tailscale.js';
 import { Telemetry } from '../telemetry.js';
 import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
-import { VoiceProviders, synthVoice } from '../voice-providers.js';
+import { VoiceProviders } from '../voice-providers.js';
 import { voiceRewriter } from '../voice-rewrite.js';
 import { VoiceCalls } from '../voice-session.js';
-import { VoiceSettingsStore, readRewriteEndpoint, selectedVoiceProfile, testVoicePhrase, voiceProviderSetupTask } from '../voice-settings.js';
+import { VoiceSettingsStore, readRewriteEndpoint, voiceCallConfig, voiceProviderChoices, voiceSetupFloor, testVoicePhrase, voiceProviderSetupTask } from '../voice-settings.js';
 import { VoiceTranscript } from '../voice-transcript.js';
 import { officeVersion } from '../version.js';
 import { WakeFilter } from '../wake-filter.js';
@@ -91,7 +91,7 @@ import { ORCHESTRATOR_ID, type MissionControlState, type OrchestratorSettings } 
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, AGENT_EFFORTS, isAgentEffort, type AgentEffort, type Arrival, type ClientMsg, type ServerMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
-import { VOICE_LOCAL_MODELS, type VoiceLocalModel } from '../../shared/voice-settings.js';
+import type { VoiceLocalModel } from '../../shared/voice-settings.js';
 import { droidReady } from '../../shared/setup.js';
 import { OFF_FLOOR } from '../../shared/off-floor.js';
 import { isAsleep } from '../../shared/status.js';
@@ -430,18 +430,7 @@ export async function startServer(cfg: Config) {
     return at;
   };
   const voiceSessions = new VoiceCalls({
-    config: async () => {
-      const saved = voiceSettings.get();
-      const selected = selectedVoiceProfile(saved);
-      if (!selected) return { error: 'Choose a voice profile in Settings → Voice.' };
-      const provider = await voiceProviders.get(selected.provider);
-      if (!provider?.ready) return { error: 'Set up the selected voice provider in Settings → Voice to make a call.' };
-      const profile = { ...selected, providerNotes: [provider.notes, selected.providerNotes].filter(Boolean).join('\n\n') };
-      return {
-        rewrite: (message, cancel) => voiceRewrite(message, profile, saved.rewriteModel, cancel),
-        synth: async (text, cancel) => ({ ...(await synthVoice(provider, profile.voice, text, cancel)), format: provider.format, sampleRate: provider.sampleRate }),
-      };
-    },
+    config: () => voiceCallConfig(voiceSettings, voiceProviders, voiceRewrite),
     mission: missionState,
     turn: () => orchestrator.callTurn(),
     interrupt: () => orchestrator.interrupt(),
@@ -461,10 +450,9 @@ export async function startServer(cfg: Config) {
       ),
   });
   const voiceSetup = async (description: string, device?: string, local?: VoiceLocalModel) => {
-    if (!droidReady(setup.state())) return { error: 'Install and sign in to Droid from Settings → Connections before hiring a setup worker.' };
-    if (local && (process.platform !== 'darwin' || process.arch !== 'arm64')) return { error: 'Local voice models need a Mac with Apple silicon.' };
-    const current = voiceFloor(device);
-    const floor = current && !current.plain ? current : [...floors.values()].find((floor) => !floor.plain);
+    const target = voiceSetupFloor(droidReady(setup.state()), local, voiceFloor(device)?.id, floors.values());
+    if ('error' in target) return target;
+    const floor = floors.get(target.floorId);
     if (!floor) return { error: 'Open a git project floor where the setup worker can use its own worktree.' };
     if (!floor.workers.pickSeat(nextFreeSeat)) return { error: 'Every desk and bean bag on this floor is taken.' };
     await voiceProviders.initialize();
@@ -980,11 +968,7 @@ export async function startServer(cfg: Config) {
         const error = voiceSettings.change(value);
         return error ? { error } : voiceState();
       },
-      providers: async () => {
-        const providers = await voiceProviders.list();
-        const localModels = process.platform === 'darwin' && process.arch === 'arm64' ? VOICE_LOCAL_MODELS.map((model) => model.id).filter((id) => !providers.some((provider) => provider.id === id && provider.ready)) : [];
-        return { providers, localModels };
-      },
+      providers: () => voiceProviderChoices(voiceProviders),
       setup: voiceSetup,
       test: (value, signal) => testVoicePhrase(voiceSettings, voiceProviders, value, signal),
     },

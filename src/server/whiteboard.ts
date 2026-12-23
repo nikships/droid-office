@@ -1,27 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { Engine } from './rust-engine.js';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import {
-  MAX_HTML_BYTES,
-  OWNER,
-  OWNER_AUTHOR,
-  applyOps,
-  findCard,
-  isServerOnly,
-  jsonEqual,
-  pruneTombstones,
-  type Author,
-  type Board,
-  type BoardPatch,
-  type Card,
-  type FileRef,
-  type Op,
-  type OpEnvelope,
-  type ReaderId,
-} from '../shared/whiteboard.js';
+import { MAX_HTML_BYTES, OWNER, OWNER_AUTHOR, applyOps, findCard, jsonEqual, pruneTombstones, type Author, type Board, type BoardPatch, type Card, type FileRef, type Op, type OpEnvelope, type ReaderId } from '../shared/whiteboard.js';
 import { AppBuilds, type AppBuildOptions } from './whiteboard-apps.js';
 import { LoadError, fileRef, loadMarkdownFile, loadPackage } from './whiteboard-assets.js';
-import { cardRootOf } from './whiteboard/card-files.js';
 import { exportName, exportPlan, isInside } from './whiteboard/checkout.js';
 import { ExpandError, expandAgentOps, invalidOutcome, type LoadSpec } from './whiteboard/expand.js';
 import { CARD_HEADERS, CARD_ROUTE, CARD_SANDBOX, byteRange, cardResponse, encodePath, injectSdk, respondCard, type CardRequest, type CardResponse } from './whiteboard/http.js';
@@ -83,13 +65,15 @@ export type WhiteboardOptions = {
   apps?: AppBuildOptions;
   crash?: (point: CrashPoint) => void;
 };
+type PostCommit = { fresh: string[]; removed: string[]; changed: string[]; links: boolean; apps: boolean; recheck: string[]; prune: boolean };
+const projection = ({ cards }: Board) => cards.map((c) => ({ id: c.id, key: renderKey(c), title: c.title, format: c.content?.format, linked: !!c.link }));
 export class WhiteboardStore {
+  private readonly canvas = new Engine('canvas');
   readonly dir: string;
   private readonly blobDir: string;
   private readonly storage = new Storage();
   private current: Board;
   private readonly snapshots = new Map<string, PinnedCard>();
-  private caps = new Map<string, string>();
   private readonly linkWatcher: LinkWatcher;
   readonly apps: AppBuilds;
   private stopped = false;
@@ -131,13 +115,9 @@ export class WhiteboardStore {
   resolveMarks(cardId: string, key: RenderKey, marks: { id: string; detached: boolean }[]): ApplyOutcome | undefined {
     if (this.stopped) return undefined;
     const card = findCard(this.current, cardId);
-    if (!card || !sameKey(renderKey(card, key.width), key)) return undefined;
-    const all = [...card.threads, ...card.stickies, ...card.pictures];
-    const changed = marks.filter((m) => {
-      const mark = all.find((x) => x.id === m.id);
-      return !!mark && !!mark.detached !== m.detached;
-    });
-    return !changed.length ? undefined : this.applyOffice([{ op: 'marks.resolve', card: cardId, marks: changed }]);
+    if (!card) return;
+    const op = this.canvas.call<Op | null>('marks', { current: renderKey(card, key.width), key, resolved: marks, marks: [...card.threads, ...card.stickies, ...card.pictures].map((m) => ({ id: m.id, detached: m.detached })) });
+    return op ? this.applyOffice([op]) : undefined;
   }
   issueEpoch(): string {
     return this.storage.epoch(this.now());
@@ -146,7 +126,7 @@ export class WhiteboardStore {
     return this.storage.cap(cardId);
   }
   allCaps(): Record<string, string> {
-    return Object.fromEntries(this.current.cards.map((c) => [c.id, this.cardCap(c.id)]));
+    return this.canvas.call('allCaps');
   }
   serve(cap: string, rel: string, opts: CardRequest = {}): CardResponse | undefined {
     const held = this.held(cap);
@@ -159,7 +139,7 @@ export class WhiteboardStore {
   private held(cap: string): { content: Card['content'] } | undefined {
     const pinned = this.snapshots.get(cap);
     if (pinned) return { content: pinned.card.content };
-    const id = this.caps.get(cap);
+    const id = this.canvas.call<string | null>('held', cap);
     if (!id) return undefined;
     const card = findCard(this.current, id);
     return !card ? undefined : { content: card.content };
@@ -185,7 +165,7 @@ export class WhiteboardStore {
     return ref && body ? { ref, body } : undefined;
   }
   private indexCaps() {
-    this.caps = new Map(this.current.cards.map((c) => [this.cardCap(c.id), c.id]));
+    this.canvas.call('index', Object.fromEntries(this.current.cards.map((c) => [c.id, this.cardCap(c.id)])));
   }
   pin(cardId: string, board: Board = this.current): PinnedCard | undefined {
     const card = findCard(board, cardId);
@@ -193,7 +173,7 @@ export class WhiteboardStore {
     const frozen: Card = JSON.parse(JSON.stringify(card));
     const files = frozen.content?.files ?? {};
     const lease = this.storage.lease([...Object.values(files), ...frozen.pictures.map((p) => p.file)].map((f) => f.hash));
-    const cap = `s${randomBytes(24).toString('base64url')}`;
+    const cap = this.canvas.call<string>('cap');
     let released = false;
     const pinned: PinnedCard = {
       card: frozen,
@@ -218,11 +198,11 @@ export class WhiteboardStore {
     const verified = this.storage.verify(env.epoch, env.seq);
     if ('kind' in verified) return verified;
     const { issued } = verified;
-    if (!Array.isArray(env.ops)) return invalidOutcome(-1, undefined, 'The envelope needs a list of operations');
-    for (let i = 0; i < env.ops.length; i++) {
-      const op = env.ops[i] as unknown;
-      if (op && typeof op === 'object' && !Array.isArray(op) && isServerOnly(op as Op)) return invalidOutcome(i, (op as Op).op, "only the office itself makes this change (it's how links, pruning and dismissed workers are kept)");
-    }
+    const blocked = this.canvas.call<{ index: number; op?: string; reason: string } | null>(
+      'guard',
+      Array.isArray(env.ops) ? env.ops.map((o) => ({ op: typeof o?.op === 'string' ? o.op : undefined, viaLink: !!(o?.op === 'card.content' && o.viaLink) })) : null,
+    );
+    if (blocked) return invalidOutcome(blocked.index, blocked.op, blocked.reason);
     if (source !== 'agent') return this.commitBatch(env.ops, actor, new Map(), { epoch: env.epoch, seq: env.seq, issued });
     let expanded: ReturnType<typeof expandAgentOps>;
     try {
@@ -256,29 +236,24 @@ export class WhiteboardStore {
     const result = applyOps(this.current, ops, actor, rev, now);
     if (!result.ok) return { kind: 'rejected', reason: 'invalid', error: result.error };
     const before = this.current;
+    const post = this.canvas.call<PostCommit>('post', { before: projection(before), after: projection(result.board), ops: ops.map((o) => ({ op: o.op, card: 'card' in o ? o.card : undefined })) });
     this.storage.commit(result.board, now, origin && { ...origin, rev }, blobs, this.opts.crash);
     this.current = result.board;
-    const fresh = result.board.cards.filter((c) => !findCard(before, c.id)).map((c) => c.id);
+    const { fresh } = post;
     if (fresh.length || result.board.cards.length !== before.cards.length) this.indexCaps();
     this.opts.onPatch?.({ rev, at: now, actor, ops }, { ...(origin ? { origin: { epoch: origin.epoch, seq: origin.seq } } : {}), caps: Object.fromEntries(fresh.map((id) => [id, this.cardCap(id)])) });
-    return this.afterCommit(before, ops, linked), { kind: 'ack', rev };
+    return this.afterCommit(post, linked), { kind: 'ack', rev };
   }
-  private afterCommit(before: Board, ops: Op[], linked?: ReadonlyMap<string, InitialLinkState>) {
-    if (ops.some((o) => o.op === 'card.link' || o.op === 'card.rm' || o.op === 'card.create')) this.linkWatcher.sync(false, linked);
-    for (const o of ops) {
-      if (o.op !== 'card.title') continue;
-      const card = findCard(this.current, o.card);
-      const format = card?.content?.format;
-      if (card?.link && (format === 'markdown' || format === 'image' || format === 'video') && findCard(before, o.card)?.title !== card.title) this.linkWatcher.recheck(card.id);
+  private afterCommit(post: PostCommit, linked?: ReadonlyMap<string, InitialLinkState>) {
+    if (post.links) this.linkWatcher.sync(false, linked);
+    for (const id of post.recheck) this.linkWatcher.recheck(id);
+    if (post.apps) this.apps.sync();
+    for (const id of post.changed) {
+      const card = findCard(this.current, id);
+      if (card) this.renderer.changed(id, renderKey(card), () => this.pin(id));
     }
-    if (ops.some((o) => o.op === 'card.link' || o.op === 'card.rm')) this.apps.sync();
-    for (const card of this.current.cards) {
-      const was = findCard(before, card.id);
-      if (was && was.revs.content === card.revs.content && was.revs.state === card.revs.state && was.revs.marks === card.revs.marks) continue;
-      this.renderer.changed(card.id, renderKey(card), () => this.pin(card.id));
-    }
-    for (const card of before.cards) if (!findCard(this.current, card.id)) this.renderer.forget(card.id);
-    if (!ops.every((o) => o.op === 'prune')) this.prune();
+    for (const id of post.removed) this.renderer.forget(id);
+    if (post.prune) this.prune();
     this.storage.collect(this.now());
   }
   prune() {
@@ -297,33 +272,39 @@ export class WhiteboardStore {
     const card = findCard(this.current, cardId);
     if (!card) return { ok: false, error: `No card "${cardId}" on this board. whiteboard_read lists cards.` };
     const link = card.link;
-    const mine = link?.author.kind === 'worker' && opts.actor.kind === 'worker' && link.author.id === opts.actor.id;
-    if (link?.status === 'ok' && (isInside(link.path, opts.folder) || mine)) return { ok: true, path: link.path, noop: true, notes: [] };
+    const existing = this.canvas.call<CheckoutOutcome | null>('checkout.existing', { link, actor: opts.actor, inside: link && isInside(link.path, opts.folder) });
+    if (existing) return existing;
     const pinned = this.pin(cardId);
     if (!pinned) return { ok: false, error: `No card "${cardId}" on this board.` };
     try {
       const plan = exportPlan(pinned.card, (h) => pinned.blob(h)?.toString('utf8'));
       if (typeof plan === 'string') return { ok: false, error: plan };
-      mkdirSync(opts.folder, { recursive: true });
       const name = exportName((n) => existsSync(path.join(opts.folder, n)), cardId);
       const dest = path.join(opts.folder, name);
       try {
         const staging = this.storage.checkout(opts.folder, name, plan.files);
         if (plan.dir) {
-          const kept = new Set(Object.keys(loadPackage(staging, plan.entry).content.files));
-          const dropped = plan.files.map((f) => f.rel).filter((rel) => !kept.has(rel));
-          if (dropped.length) throw new CheckoutRefusal(`Checkout would drop files a folder card can't follow (${dropped.slice(0, 20).join(', ')}${dropped.length > 20 ? ', …' : ''}). The card is unchanged.`);
+          const kept = Object.keys(loadPackage(staging, plan.entry).content.files);
+          const refusal = this.canvas.call<string | null>('checkout.validate', { kept, files: plan.files.map((f) => f.rel) });
+          if (refusal) throw new CheckoutRefusal(refusal);
         }
         this.storage.publish();
       } catch (e) {
         return this.storage.discard(), { ok: false, error: e instanceof CheckoutRefusal || e instanceof LoadError ? e.message : `Checkout couldn't write the export: ${(e as Error).message}` };
       }
-      const target = plan.target ? path.join(dest, ...plan.target.split('/')) : dest;
-      const now = findCard(this.current, cardId);
-      if (!now || now.revs.content !== pinned.card.revs.content || !jsonEqual(now.link ?? null, pinned.card.link ?? null))
-        return rmSync(dest, { recursive: true, force: true }), { ok: false, error: `Card "${cardId}" changed while it was being exported. Read it and check it out again.` };
-      const render = plan.render && { ...plan.render, ...(plan.render.poster ? { poster: path.join(dest, plan.render.poster) } : {}) };
-      const op = { op: 'card.linkTo', card: cardId, path: target, ...(plan.dir ? { dir: true, entry: plan.entry } : {}), ...render } as unknown as Op;
+      const version = (c?: Card) => c && { content: c.revs.content, link: c.link };
+      const result = this.canvas.call<{ error: string } | { op: Op; target: string }>('checkout.link', {
+        card: cardId,
+        dest,
+        target: plan.target,
+        dir: plan.dir,
+        entry: plan.entry,
+        render: plan.render,
+        current: version(findCard(this.current, cardId)),
+        pinned: version(pinned.card),
+      });
+      if ('error' in result) return rmSync(dest, { recursive: true, force: true }), { ok: false, error: result.error };
+      const { op, target } = result;
       const out = this.apply({ epoch: this.issueEpoch(), seq: 1, ops: [op] }, opts.actor, 'agent');
       if (out.kind !== 'ack') return rmSync(dest, { recursive: true, force: true }), { ok: false, error: out.reason === 'invalid' ? out.error.message : 'The batch expired. Try again.' };
       return { ok: true, path: target, rev: out.rev, notes: plan.notes };
@@ -334,50 +315,39 @@ export class WhiteboardStore {
   writeLinkedMarkdown(req: { card: string; baseLink: { path: string; author: Author }; baseHash: string; markdown: string }, bases: readonly string[]): LinkedMarkdownOutcome {
     const card = findCard(this.current, req.card);
     const link = card?.link;
-    if (!card || !link) return { status: 404, error: 'That card no longer follows a file.' };
-    if (link.path !== req.baseLink.path || !jsonEqual(link.author, req.baseLink.author)) return { status: 409, error: 'The card was linked to another file since you opened it.', stale: true };
-    if (link.status !== 'ok') return { status: 409, error: `The card's link is broken: ${link.reason ?? 'its file is gone'}.` };
-    if (link.dir || card.content?.format !== 'markdown') return { status: 400, error: 'Only a card that follows a Markdown file can be edited here.' };
-    const file = cardRootOf(link.path, bases)?.real;
-    if (!file) return { status: 403, error: "This card follows a file outside a card folder; edit it in the worker's checkout." };
-    let st: ReturnType<typeof lstatSync>;
-    try {
-      st = lstatSync(file);
-    } catch {
-      return { status: 409, error: 'The file is gone.' };
-    }
-    if (!st.isFile()) return { status: 400, error: 'The card follows something that is not a regular file.' };
-    const bytes = Buffer.from(req.markdown, 'utf8');
-    if (!req.markdown.trim()) return { status: 400, error: 'The Markdown is empty.' };
-    if (bytes.length > MAX_HTML_BYTES) return { status: 413, error: `The Markdown is over the ${MAX_HTML_BYTES / 1024 / 1024} MB a card takes.` };
-    const onDisk = () => createHash('sha256').update(readFileSync(file)).digest('hex');
-    if (onDisk() !== req.baseHash) return { status: 409, error: 'The file changed since you opened it.', stale: true };
-    const staged = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.tmp`);
+    const start = this.canvas.call<{ staged: string } | LinkedMarkdownOutcome>('markdown.stage', {
+      req,
+      link,
+      file: link && path.resolve(link.path),
+      format: card?.content?.format,
+      bases: bases.map((b) => path.resolve(b)),
+      max: MAX_HTML_BYTES,
+    });
+    if (!('staged' in start)) return start;
     let ops: Op[];
     let blobs: Map<string, Buffer>;
     try {
-      writeFileSync(staged, bytes);
-      const loaded = loadMarkdownFile(staged, card.title);
-      void ((ops = [{ op: 'card.content', card: card.id, content: loaded.content, viaLink: true }]), (blobs = loaded.blobs));
+      const loaded = loadMarkdownFile(start.staged, card!.title);
+      ops = [{ op: 'card.content', card: req.card, content: loaded.content, viaLink: true }];
+      blobs = loaded.blobs;
       const bad =
         this.storage.check(ops, blobs) ??
         (() => {
           const tried = applyOps(this.current, ops, OWNER_AUTHOR, this.current.rev + 1, this.now());
           return tried.ok ? undefined : tried.error;
         })();
-      if (bad) throw new CheckoutRefusal(`The card can't take this text: ${bad.reason}`);
-      if (onDisk() !== req.baseHash) throw new CheckoutRefusal('The file changed since you opened it.');
-      renameSync(staged, file);
+      if (bad) return { status: 409, error: `The card can't take this text: ${bad.reason}` };
+      const rejected = this.canvas.call<LinkedMarkdownOutcome | null>('markdown.publish');
+      if (rejected) return rejected;
     } catch (e) {
-      rmSync(staged, { force: true });
-      if (e instanceof CheckoutRefusal) return { status: 409, error: e.message, ...(e.message.startsWith('The file changed') ? { stale: true } : {}) };
       return { status: 400, error: e instanceof LoadError ? e.message : `The file couldn't be saved: ${(e as Error).message}` };
+    } finally {
+      this.canvas.call('markdown.discard');
     }
     try {
-      const out = this.applyOffice(ops, OWNER_AUTHOR, blobs);
-      return out.kind === 'ack' ? { status: 200, rev: out.rev } : { status: 500, error: 'The file was saved, but the board refused the change; the card picks the file up by itself.', saved: true };
+      return this.canvas.call('markdown.result', this.applyOffice(ops, OWNER_AUTHOR, blobs));
     } catch (e) {
-      return { status: 500, error: `The file was saved, but the board save isn't confirmed (${(e as Error).message}); the card picks the file up by itself.`, saved: true };
+      return this.canvas.call('markdown.result', { error: (e as Error).message });
     }
   }
 }

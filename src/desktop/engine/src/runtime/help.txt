@@ -1,0 +1,65 @@
+droid-office — an office where you hire Droid workers at desks and work in their live terminals
+
+Usage:
+  droid-office [options]
+  droid-office [dir] [options]
+  droid-office setup [--projects <dir>] [--project <repo>]...
+  droid-office prune [dir] [--dry-run] [--force]
+  droid-office browser <install|status|path|apparmor-profile>
+  droid-office telemetry <status|tail|around|trace|mcp|clicks|errors> [options]
+
+Runs the office. Every project is a floor of the building: open the office in a
+browser and add one of the git checkouts you already have in your workspace
+folder. The office uses it where it is. Workers, terminals and boards on a floor
+all belong to that checkout.
+
+The first time it starts in a terminal with no floors, it walks you through
+which folder your projects are in and which of them to open first.
+
+Started from anywhere, the office keeps its data in --home. Given a [dir] (or
+started in a project where an office already ran), it keeps its data in
+<dir>/.droid-office as it always has, and that project starts out as a floor
+(it can be removed like any other).
+
+Commands:
+  telemetry               Read local usage and diagnostics (see telemetry --help).
+                          Off unless enabled in Settings → Office & floors.
+                          DROID_OFFICE_TELEMETRY=on or off overrides Settings.
+  setup                   Pick the folder your projects are in and which of them
+                          are floors: a walkthrough in a terminal, or just
+                          --projects / --project for scripts (see setup --help)
+  prune                   Remove leftover worker worktrees (.droid-office/worktrees/)
+                          and their office/* branches. Anything with uncommitted
+                          changes or unpushed commits is kept unless --force is given.
+  browser                 The Chromium the Whiteboard renders cards with. "browser
+                          install" downloads it (about 100 MB, no admin rights) into
+                          one shared folder (env DROID_OFFICE_BROWSERS_PATH moves it;
+                          default <your cache folder>/droid-office/browsers)
+
+Options:
+      --home <dir>        Where the office keeps its data when no [dir] is given
+                          (default ~/droid-office, env DROID_OFFICE_HOME)
+      --projects <dir>    The workspace folder: where the office looks for your
+                          existing git checkouts to offer as floors. Default a
+                          code folder in your home folder (~/Workspace, ~/code,
+                          ~/repos…), else the home folder. Env
+                          DROID_OFFICE_PROJECTS. Also settable from ⚙️ Settings
+                          in the office
+  -p, --port <n>          Port to listen on (default 4600, env PORT)
+  -H, --host <addr>       Legacy option; the local listener always binds 127.0.0.1.
+                          Remote access uses Tailscale HTTPS only.
+      --agent <cmd>       The Droid command (default "droid", env DROID_OFFICE_AGENT)
+      --agent-args <str>  Extra args for Droid, e.g. "--disable-builtin-skills"
+      --tls-cert <file>   Serve HTTPS with this certificate (PEM)
+      --tls-key <file>    ...and this private key (PEM)
+      --self-signed       Serve HTTPS with a generated self-signed certificate
+      --trust-proxy       Trust X-Forwarded-* headers on the local listener
+      --max-workers <n>   Run at most this many workers at once, across every
+                          floor (env DROID_OFFICE_MAX_WORKERS). Hiring past it
+                          is refused. It can be lowered from ⚙️
+                          Settings, but not raised past this
+      --tailscale-bin <file>
+                          Run only this tailscale executable (an absolute path),
+                          never one on PATH or an installed Tailscale. For
+                          testing against a stub CLI (env DROID_OFFICE_TAILSCALE_BIN)
+  -h, --help              Show this help
