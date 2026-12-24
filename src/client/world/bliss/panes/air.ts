@@ -11,16 +11,31 @@ const BOX = [46, 64, 46] as const;
 export function buildAir(light: PaneLight, soft: boolean) {
   const random = seeded(88);
   const uniforms = Object.fromEntries(Object.entries(light).map(([key, value]) => [key, { value }]));
-  const fade = { value: 1 };
+  const lifted = { value: 0 };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(900, 48, 32),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       transparent: true,
-      uniforms: { ...uniforms, fade },
+      uniforms: { ...uniforms, lifted },
       vertexShader: 'varying vec3 v; void main() { vec4 w = modelMatrix * vec4(position, 1.0); v = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 v; uniform vec3 sun, sunColor, zenith, ground, haze; uniform float hazeSun, fade; ${AIR} void main() { gl_FragColor = vec4(air(normalize(v)), fade); }`,
+      fragmentShader: /* glsl */ `
+varying vec3 v;
+uniform vec3 sun, sunColor, zenith, ground, haze;
+uniform float hazeSun, lifted;
+${AIR}
+void main() {
+  vec3 d = normalize(v);
+  vec4 c = vec4(air(d), 1.0);
+  if (lifted > 0.0) {
+    // It goes up like a blind, first over the place where the last window was, with the daylight bright along its edge.
+    float high = asin(clamp(d.y, -1.0, 1.0)) / 1.5708, edge = lifted * 1.3 - 0.13 - 0.16 * (0.5 + 0.5 * d.z / max(length(d.xz), 1e-3));
+    c.rgb += vec3(0.75, 0.92, 1.0) * exp(-max(high - edge, 0.0) * 22.0) * 1.6;
+    c.a = smoothstep(edge - 0.012, edge + 0.012, high);
+  }
+  gl_FragColor = c;
+}`,
     }),
   );
   dome.renderOrder = 1;
@@ -34,6 +49,8 @@ export function buildAir(light: PaneLight, soft: boolean) {
     here: { value: new THREE.Vector3() },
     /** How far the paper has fallen, and how much of it is about. */
     fallen: { value: 0 },
+    /** How far a draught has carried it, towards +z. */
+    blown: { value: 0 },
     much: { value: 1 },
     gusts: { value: Array.from({ length: GUSTS }, () => new THREE.Vector4(0, 0, 0, -1)) },
   };
@@ -44,7 +61,7 @@ export function buildAir(light: PaneLight, soft: boolean) {
       uniforms: { ...uniforms, ...wind },
       vertexShader: /* glsl */ `
 attribute vec4 seed;
-uniform float time, fallen, much;
+uniform float time, fallen, much, blown;
 uniform vec3 here;
 uniform vec4 gusts[${GUSTS}];
 varying vec3 vWorld, vN;
@@ -59,6 +76,7 @@ void main() {
   // The same few hundred sheets are always the ones round the owner, and each falls at a speed of its own.
   vec3 c = seed.xyz * box + vec3(sin(t * 0.9 + seed.x * 30.0), 0.0, cos(t * 0.7 + seed.y * 30.0)) * 1.4;
   c.y -= fallen * (0.42 + 0.4 * seed.w);
+  c.z += blown * (0.6 + 0.8 * seed.w);
   c = here + mod(c - here, box) - box * 0.5;
   float spin = t * 3.4 + seed.z * 40.0;
   for (int i = 0; i < ${GUSTS}; i++) {
@@ -109,15 +127,16 @@ void main() {
   return {
     dome,
     loose,
-    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `fade` how much of the canyon's own sky is left. */
-    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, faded: number, gusts: readonly { at: THREE.Vector3; age: number }[]) {
+    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `up` how far the canyon's own sky has been drawn up, and `blown` how far a draught has taken the paper. */
+    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, up: number, gusts: readonly { at: THREE.Vector3; age: number }[], blown: number) {
       dome.position.copy(eye);
-      dome.visible = faded > 0.001;
-      fade.value = faded;
+      dome.visible = up < 1;
+      lifted.value = up;
       loose.visible = much > 0.001;
       wind.time.value = cue.time;
       wind.here.value.copy(eye);
       wind.fallen.value = fallen;
+      wind.blown.value = blown;
       wind.much.value = much;
       wind.gusts.value.forEach((slot, i) => {
         const gust = gusts[i];

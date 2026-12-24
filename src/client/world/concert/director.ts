@@ -316,7 +316,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         .normalize()
         .setY(1.1),
     );
-    Object.assign(doing, { pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+    Object.assign(doing, { ready: !!act.prompt?.(cue, owner), pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
   }
 
   function cast(cue: Cue): Scene<K> {
@@ -459,6 +459,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         if (fits) {
           joined ??= join(where, home, now);
           body.shift(joined.to, joined.turn, joined.scale);
+          // Nobody is thrown across the office by whatever they were riding.
+          if (leaving?.held) body.place(body.pos);
           home.owner.trail.bring(where.owner.trail, joined.to, joined.turn, joined.scale);
           yaw += joined.turn;
         } else {
@@ -481,9 +483,12 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       owner.deeds.rewind(now.time);
       owner.trail.rewind(now.time);
       watch(owner, body);
-      if (leaving?.held && home === leaving.from) body.hold(leaving.held);
+      const waits = home === leaving?.from ? leaving.held : null;
+      if (waits) body.hold(waits);
       else if (dt > 0 && !leaving) act.play?.(now, owner, dt);
-      body.step(dt, { ...input, yaw }, act.venue(now, owner));
+      const venue = act.venue(now, owner);
+      // A track would carry them on, and the office is coming to where they were.
+      body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
       watch(owner, body);
       owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);

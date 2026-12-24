@@ -18,10 +18,12 @@ export type Break = {
   size?: number;
   /** Share of gravity left to them. */
   weight?: number;
+  /** The height of whatever stops them. They fall for ever unless given. */
+  floor?: number;
   color: THREE.Color;
   seed?: number;
 };
-const SLOTS = 6;
+const SLOTS = 8;
 const EACH = 150;
 
 /** Sheets of glass that have just been gone through: clear pieces that turn over and flash in the light. The newest few are drawn. */
@@ -67,8 +69,8 @@ export function buildShards(light: Pick<PaneLight, 'sun' | 'sunColor' | 'zenith'
   piece.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   piece.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
   piece.setAttribute('dice', new THREE.InstancedBufferAttribute(new Float32Array(SLOTS * EACH * 4).map(random), 4));
-  const slots = Array.from({ length: SLOTS }, () => ({ at: new THREE.Vector4(0, 0, 0, -1), way: new THREE.Vector4(), turn: new THREE.Vector4(0, 0, 0, 1), sheet: new THREE.Vector4(), tint: new THREE.Vector4() }));
-  const list = (key: keyof (typeof slots)[number]) => ({ value: slots.map((slot) => slot[key]) });
+  const slots = Array.from({ length: SLOTS }, () => ({ at: new THREE.Vector4(0, 0, 0, -1), way: new THREE.Vector4(), turn: new THREE.Vector4(0, 0, 0, 1), sheet: new THREE.Vector4(), tint: new THREE.Vector4(), floor: -1e6 }));
+  const list = (key: Exclude<keyof (typeof slots)[number], 'floor'>) => ({ value: slots.map((slot) => slot[key]) });
   const uniforms: Record<string, THREE.IUniform> = {
     ...Object.fromEntries((['sun', 'sunColor', 'zenith', 'ground', 'haze', 'fog', 'hazeSun'] as const).map((key) => [key, { value: light[key] }])),
     at: list('at'),
@@ -76,6 +78,7 @@ export function buildShards(light: Pick<PaneLight, 'sun' | 'sunColor' | 'zenith'
     turn: list('turn'),
     sheet: list('sheet'),
     tint: list('tint'),
+    floors: { value: slots.map(({ floor }) => floor) },
   };
   const mesh = new THREE.InstancedMesh(
     piece,
@@ -88,6 +91,7 @@ attribute vec4 dice;
 attribute float edge;
 /** Middle and age; speed and size; which way it faced; half its size, force and weight; colour and seed. */
 uniform vec4 at[${SLOTS}], way[${SLOTS}], turn[${SLOTS}], sheet[${SLOTS}], tint[${SLOTS}];
+uniform float floors[${SLOTS}];
 varying vec3 vWorld, vN, vTint;
 varying float vEdge, vShow;
 vec3 spun(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -104,6 +108,9 @@ void main() {
   vec3 c = vec3(q * sheet[s].xy, 0.0) + out_ * sheet[s].z * gone * (0.4 + d.w);
   c = at[s].xyz + way[s].xyz * age + spun(turn[s], c);
   c.y -= 9.0 * sheet[s].w * age * age;
+  // Off the ground again, less far and further out.
+  float under = floors[s] - c.y;
+  if (under > 0.0) { c.y = floors[s] + 0.04 + 0.42 * under * exp(-under * 0.42); c.xz += (d.xy - 0.5) * min(under, 5.0) * 0.8; }
   float a = (d.x * 13.0 - 6.0) * age + d.y * 6.28 * min(age * 8.0, 1.0), b = (d.z * 15.0 - 7.0) * age;
   mat3 X = mat3(1, 0, 0, 0, cos(a), sin(a), 0, -sin(a), cos(a)), Y = mat3(cos(b), 0, -sin(b), 0, 1, 0, sin(b), 0, cos(b));
   mat3 T = Y * X;
@@ -148,6 +155,7 @@ void main() {
         slot.turn.set(one.turn.x, one.turn.y, one.turn.z, one.turn.w);
         slot.sheet.set(one.half[0], one.half[1], one.force ?? 6, one.weight ?? 1);
         slot.tint.set(one.color.r, one.color.g, one.color.b, one.seed ?? 0);
+        uniforms.floors.value[i] = one.floor ?? -1e6;
       });
     },
     dispose() {

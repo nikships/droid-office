@@ -353,7 +353,7 @@ export function lift(owner: Owner, street: Street, time: number, dt: number) {
   const string = street.string ?? deeds.note('string', time, at, owner.ahead);
   const [now, before] = [ride(time), ride(time - dt)];
   const steer = 7 * ease(time, AT.tonight, 0.8);
-  spot.set(at.x + body.asked.x * steer * dt, string.at.y + now.up, at.z - (now.along - before.along) + body.asked.z * steer * dt);
+  spot.set(at.x + body.wish.way.x * steer * dt, string.at.y + now.up, at.z - (now.along - before.along) + body.wish.way.z * steer * dt);
   spot.x = mix(spot.x, min(30, max(-30, spot.x)), 1 - exp(-3 * dt));
   body.hold(spot, 1);
 }

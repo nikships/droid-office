@@ -18,10 +18,30 @@ export type Input = {
 export const STILL: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
 
 /**
- * Something the body just did, for its sound, its hands and the crowd. A landing and a launch are as strong as they are
- * fast, in the owner's own sizes a second: 6 comes down from an ordinary jump, 20 from high up.
+ * Something the body just did, for its sound, its hands and the crowd. A landing, a bounce and a launch are as strong as
+ * they are fast, in the owner's own sizes a second: 6 comes down from an ordinary jump, 20 from high up.
  */
-export type BodyCue = { kind: 'step' | 'jump' | 'land' | 'launch' | 'bump'; strength: number };
+export type BodyCue = { kind: 'step' | 'jump' | 'land' | 'launch' | 'bounce' | 'bump'; strength: number };
+
+/** How quickly the legs get to the speed they are asked for, and how quickly they stop, each second. */
+const START = 13;
+const STOP = 15;
+/** What steering in the air can add to their speed in a second, in owner sizes a second. */
+const STEER = 26;
+/** Seconds a jump can be asked for too soon, before the feet are down, and too late, after they ran off an edge. */
+const EARLY = 0.13;
+const LATE = 0.1;
+/** Seconds after touching a wall in which a jump kicks away from it, and how often without coming down. */
+const KICK = 0.18;
+const KICKS = 2;
+/** Faster than this into a wall, in owner sizes a second, and they come back off it. Nobody runs that fast. */
+const THROWN = 9;
+/** Landing faster than this is felt: they roll on out of it, or have to straighten up. */
+const HARD = 11;
+/** How quickly a ride takes hold of somebody who was not on it yet, each second, and from how many sizes away. Further off it is a cut. */
+const CATCH = 11;
+const REACH = 24;
+const ROLL = 0.62;
 
 const FLY = 9;
 const DASH = 16;
@@ -36,7 +56,7 @@ const HEAVE = 1.4;
 const DIP = 0.1;
 /** Radians the view tips when somebody in the air steers sideways. */
 const TIP = 0.075;
-const { clamp } = THREE.MathUtils;
+const { clamp, lerp } = THREE.MathUtils;
 const settle = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
 
 /** The owner, during a show: the same legs as in the office, on whatever ground the place has. */
@@ -50,10 +70,11 @@ export class Body {
   grounded = true;
   moving = false;
   running = false;
-  /** What the owner's hands ask for, also while something carries the body: a ride decides for itself what to make of it. */
-  readonly wish = { ahead: 0, right: 0, jump: false };
-  /** Which way the legs are being asked to go, at most 1 long, even while something carries the body: a ride can be steered by it. */
-  readonly asked = new THREE.Vector3();
+  /**
+   * What the owner's hands ask for, also while something carries the body: a ride decides for itself what to make of it.
+   * `way` is where the legs would go in the place's own axes, at most 1 long.
+   */
+  readonly wish = { ahead: 0, right: 0, run: false, jump: false, way: new THREE.Vector3() };
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
@@ -75,10 +96,42 @@ export class Body {
   footing: Footing = 'floor';
   mode: NonNullable<Venue['mode']> = 'walk';
 
+  /** 0 to 1, how far down they are on their heels, sliding. */
+  sliding = 0;
+
   private rise = 0;
+  /** Metres a second over the ground that the legs make. Only on foot. */
+  private readonly legs = new THREE.Vector3();
+  /** What is left over from a throw, a shove or a jump. In the air it is all there is. */
   private readonly push = new THREE.Vector3();
+  /** What the floor under them does. */
+  private readonly floor = new THREE.Vector3();
+  /** What the floor did that they jumped off. In the air they steer against that, or they would drop behind a train at once. */
+  private readonly left = new THREE.Vector3();
   private readonly glide = new THREE.Vector3();
+  private readonly wall = { x: 0, z: 0, ago: Infinity };
+  private touched: Solid | null = null;
+  private pressing = false;
+  /** Seconds since the jump key went down, until something came of it. */
+  private asked = Infinity;
+  /** They left the ground by a jump of their own, or by running off an edge, and not because something threw them. */
+  private leapt = false;
+  private slipped = false;
+  private kicks = 0;
+  private steep = 0;
+  private climb = 0;
+  /** How much of a hard landing is still in the legs. */
+  private heavy = 0;
+  /** Seconds into a roll. */
+  private rolled = Infinity;
+  private rollSide = 1;
+  private facing = 0;
+  private turn = 0;
+  private bumped = -Infinity;
   private readonly holding = new THREE.Vector3();
+  /** How far from the ride they were when it took hold of them, and how long ago that was. */
+  private readonly short = new THREE.Vector3();
+  private caught = Infinity;
   private grip = 0;
   private held = false;
   private under = Number.NaN;
@@ -114,9 +167,17 @@ export class Body {
     this.yaw = yaw;
     this.size = size;
     this.rise = this.air = this.smooth = this.bob = this.knock = this.lift = this.grip = 0;
+    this.sliding = this.kicks = this.steep = this.climb = this.heavy = this.turn = 0;
+    this.asked = this.rolled = this.wall.ago = Infinity;
+    this.leapt = this.slipped = false;
+    this.facing = yaw;
     this.under = Number.NaN;
     this.held = false;
+    this.caught = Infinity;
     this.grounded = true;
+    this.legs.set(0, 0, 0);
+    this.floor.set(0, 0, 0);
+    this.left.set(0, 0, 0);
     this.push.set(0, 0, 0);
     this.glide.set(0, 0, 0);
     this.velocity.set(0, 0, 0);
@@ -130,8 +191,13 @@ export class Body {
     this.safe.applyMatrix4(to);
     this.holding.applyMatrix4(to);
     this.yaw += turn;
-    for (const speed of [this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
+    this.facing += turn;
+    this.wall.ago = Infinity;
+    // The next place has its own ride, and they are never quite where it starts.
+    this.caught = Infinity;
+    for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
+    this.climb *= scale;
     this.smooth *= scale;
     this.size *= scale;
     this.under = Number.NaN;
@@ -140,10 +206,11 @@ export class Body {
   /** Throws the body, whatever it was doing. Metres a second. */
   launch(x: number, y: number, z: number) {
     const calm = this.soft ? 0.45 : 1;
+    this.leave();
     this.push.set(x, 0, z).multiplyScalar(calm);
     this.glide.set(x, y, z).multiplyScalar(calm);
     this.rise = y * Math.sqrt(calm);
-    this.grounded = false;
+    this.kicks = 0;
     this.held = false;
     this.under = Number.NaN;
     this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) / this.size });
@@ -176,34 +243,48 @@ export class Body {
     this.pitch = input.pitch;
     if (dt <= 0) return;
     this.clock += dt;
-    this.mode = venue.mode ?? 'walk';
+    const mode = venue.mode ?? 'walk';
+    if (mode !== this.mode && this.mode === 'walk') {
+      this.push.add(this.legs);
+      this.legs.set(0, 0, 0);
+      this.glide.copy(this.push).setY(this.rise);
+    }
+    this.mode = mode;
+    this.asked = input.jump && !this.pressing ? 0 : this.asked + dt;
+    this.pressing = input.jump;
+    this.wall.ago += dt;
     const size = venue.size ?? 1;
     this.size = size;
     this.before.copy(this.pos);
     const wanted = Math.hypot(input.ahead, input.right);
     this.wish.ahead = input.ahead;
     this.wish.right = input.right;
+    this.wish.run = input.run;
     this.wish.jump = input.jump;
     this.moving = wanted > 0;
     this.running = this.moving && input.run;
     const [s, c, share] = [Math.sin(this.yaw), Math.cos(this.yaw), 1 / Math.max(1, wanted)];
-    this.asked.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
+    this.wish.way.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
     if (this.grip > 0) this.ride(dt);
     else {
       if (this.held) {
         // Off the ride with whatever speed it had.
         this.held = false;
+        this.leave();
         this.push.set(this.velocity.x, 0, this.velocity.z);
         this.glide.copy(this.velocity);
         this.rise = this.velocity.y;
-        this.grounded = false;
       }
       if (this.mode === 'fly') this.fly(dt, input, venue, wanted);
-      else if (this.mode === 'fall') this.fall(dt, input, venue, wanted);
-      else this.walk(dt, input, venue, wanted);
+      else if (this.mode === 'fall') this.fall(dt, input, venue);
+      else this.walk(dt, input, venue);
     }
     this.fence(dt, venue);
-    venue.keep?.(this.pos);
+    if (venue.keep) {
+      const { x, z } = this.pos;
+      venue.keep(this.pos);
+      if (!this.held) this.stop(x - this.pos.x, z - this.pos.z);
+    }
     if (this.pos.y < this.safe.y - LOST * size && venue.ground(this.pos.x, this.pos.z, this.pos.y) === -Infinity && this.mode === 'walk') this.rescue();
     if (!this.grounded) this.on = null;
     else this.footing = this.on?.footing ?? venue.footing ?? 'floor';
@@ -220,30 +301,79 @@ export class Body {
     this.pos.copy(this.safe).y += 2.2 * this.size;
     this.before.copy(this.pos);
     this.rise = 0;
+    this.legs.set(0, 0, 0);
     this.push.set(0, 0, 0);
   }
 
   private ride(dt: number) {
-    const k = this.grip >= 1 && this.held ? 1 : settle(dt, 4 + 14 * this.grip);
     this.carried.sub(this.pos);
-    this.pos.lerp(this.holding, k);
+    if (this.grip < 1) {
+      this.caught = Infinity;
+      this.pos.lerp(this.holding, settle(dt, 4 + 14 * this.grip));
+    } else {
+      if (!this.held || this.caught === Infinity) {
+        this.short.subVectors(this.pos, this.holding);
+        if (this.short.length() > REACH * this.size) this.short.set(0, 0, 0);
+        this.caught = 0;
+      }
+      this.caught += dt;
+      const k = CATCH * this.caught;
+      this.pos.copy(this.holding).addScaledVector(this.short, (1 + k) * Math.exp(-k));
+    }
     this.carried.add(this.pos);
     this.held = true;
     this.grounded = false;
+    this.legs.set(0, 0, 0);
     this.rise = 0;
     this.under = Number.NaN;
   }
 
-  private walk(dt: number, input: Input, venue: Venue, wanted: number) {
+  /** Off the ground, with the speed of the legs and of whatever they stood on. */
+  private leave(how: 'jump' | 'edge' | 'thrown' = 'thrown') {
+    if (this.grounded) this.push.add(this.legs).add(this.floor);
+    this.left.copy(how === 'thrown' ? NOWHERE : this.floor);
+    this.legs.set(0, 0, 0);
+    this.floor.set(0, 0, 0);
+    this.grounded = false;
+    this.leapt = how === 'jump';
+    this.slipped = how === 'edge';
+    this.lift = this.climb = 0;
+  }
+
+  /** Takes away the speed that goes a certain way, because there is something there. Says how much it was. */
+  private stop(x: number, z: number, back = 0): number {
+    const far = Math.hypot(x, z);
+    if (far < 1e-9 * this.size) return 0;
+    const [nx, nz] = [x / far, z / far];
+    const own = Math.max(0, this.legs.x * nx + this.legs.z * nz);
+    const thrown = Math.max(0, this.push.x * nx + this.push.z * nz);
+    this.legs.x -= nx * own;
+    this.legs.z -= nz * own;
+    this.push.x -= nx * (thrown + back * (own + thrown));
+    this.push.z -= nz * (thrown + back * (own + thrown));
+    return own + thrown;
+  }
+
+  /** Up against something, by this many metres a second. */
+  private meet(x: number, z: number, solid: Solid | null) {
+    const lost = Math.hypot(x, z);
+    if (lost < 0.05 * this.size) return;
+    const into = Math.max(0, ((this.legs.x + this.push.x) * x + (this.legs.z + this.push.z) * z) / lost) / this.size;
+    const back = solid && !this.grounded ? (solid.bounce ?? (into > THROWN ? 0.35 : 0)) * (this.soft ? 0.5 : 1) : 0;
+    this.stop(x, z, back);
+    if (!solid || into <= 0) return;
+    Object.assign(this.wall, { x: -x / lost, z: -z / lost, ago: 0 });
+    if (into < 5.5 || this.clock - this.bumped < 0.3) return;
+    this.bumped = this.clock;
+    this.cues.push(solid.bounce && back ? { kind: 'bounce', strength: into } : { kind: 'bump', strength: Math.min(1.2, into / 13) });
+    if (into > THROWN) this.shake(Math.min(0.5, into / 60));
+  }
+
+  private walk(dt: number, input: Input, venue: Venue) {
     const { size } = this;
     const gravity = GRAVITY * (venue.gravity ?? 1) * size;
-    const pace = wanted ? ((input.run ? RUN : WALK) * (venue.pace ?? 1) * size) / Math.max(1, wanted) : 0;
-    const s = Math.sin(this.yaw);
-    const c = Math.cos(this.yaw);
-    this.push.multiplyScalar(Math.exp(-dt * (this.grounded ? 7 : 0.3)));
-    if (this.push.lengthSq() < 1e-4) this.push.set(0, 0, 0);
-    let vx = (input.right * c - input.ahead * s) * pace + this.push.x + (venue.drift?.x ?? 0);
-    let vz = (-input.right * s - input.ahead * c) * pace + this.push.z + (venue.drift?.z ?? 0);
+    const top = (input.run ? RUN : WALK) * (venue.pace ?? 1) * size;
+    const slick = clamp((this.on ? (this.on.slick ?? venue.slick) : venue.slick) ?? 0, 0, 1);
 
     // Ground that comes up under the feet lifts them, and throws them when it stops.
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
@@ -253,67 +383,182 @@ export class Body {
       // A smooth crest slows down faster than a body can long before it falls away, and the feet leave it there.
       if (this.lift > 3 * size && speed < this.lift - gravity * dt * 1.5) {
         this.rise = Math.min(this.lift, 26 * size) * (this.soft ? 0.5 : 1);
-        this.grounded = false;
+        this.leave();
         this.cues.push({ kind: 'launch', strength: this.rise / size });
-        this.lift = 0;
-      } else if (here > this.pos.y - 1e-4) {
+      } else if (here > this.pos.y - 1e-4 * size) {
         this.lift = speed;
         this.pos.y = here;
       }
     }
-    if (this.grounded && this.on?.moves) {
-      vx += this.on.moves.x;
-      vz += this.on.moves.z;
-      this.carried.addScaledVector(this.on.moves, dt);
-    }
-
+    if (this.grounded) this.tread(dt, top, slick, gravity, venue);
+    else this.steer(dt, top);
+    const { x, z } = this.pos;
+    const vx = this.legs.x + this.push.x + this.floor.x + (venue.drift?.x ?? 0);
+    const vz = this.legs.z + this.push.z + this.floor.z + (venue.drift?.z ?? 0);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (0.22 * size))));
+    this.touched = null;
     for (let i = 0; i < steps; i++) this.advance((vx * dt) / steps, (vz * dt) / steps, venue);
+    this.meet(vx - (this.pos.x - x) / dt, vz - (this.pos.z - z) / dt, this.touched);
 
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot);
     const ground = this.foot.y;
-    if (this.grounded && input.jump) {
-      this.rise = JUMP_V * Math.sqrt(size) * (venue.jump ?? 1) + Math.max(0, Math.min(this.lift, 12 * size)) * 0.6;
-      this.grounded = false;
-      this.cues.push({ kind: 'jump', strength: 1 });
-    } else if (this.grounded && ground < this.pos.y && this.pos.y - ground <= (STEP + 0.05) * size) {
+    if (!this.jump(venue) && this.grounded && ground < this.pos.y && this.pos.y - ground <= (STEP + 0.05) * size) {
       const down = this.pos.y - ground;
       if (down > 0.06 * size) this.smooth += down;
       this.pos.y = ground;
       this.rise = 0;
     }
-    if (!this.grounded || ground < this.pos.y - 1e-3) {
-      this.pos.y += this.rise * dt - 0.5 * gravity * dt * dt;
-      this.rise -= gravity * dt;
+    if (this.grounded) this.follow(dt, slick, gravity, Math.hypot(this.pos.x - x, this.pos.z - z));
+    if (!this.grounded || ground < this.pos.y - 1e-3 * size) {
+      // Letting go of the key on the way up makes it a small jump.
+      const pull = gravity * (this.leapt && this.rise > 0 && !input.jump ? 2 : 1);
+      this.pos.y += this.rise * dt - 0.5 * pull * dt * dt;
+      this.rise = Math.max(this.rise - pull * dt, -1.3 * TERMINAL * size);
       const low = overhead(venue, this.pos.x, this.pos.z, this.before.y, size);
       if (this.pos.y + HEIGHT * size > low && this.rise > 0) {
         this.pos.y = low - HEIGHT * size;
         this.rise = 0;
         this.cues.push({ kind: 'bump', strength: 1 });
       }
-      if (this.pos.y > ground + 0.02 * size) this.grounded = false;
+      if (this.grounded && this.pos.y > ground + 0.02 * size) this.leave('edge');
     }
-    this.land(ground);
+    this.land(ground, venue);
     // The ground under where it now stands, so next frame's lift is the ground's own and not the slope's.
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
     this.under = this.foot.y;
-    const walking = this.moving && this.grounded;
+    const pace = this.legs.length() / size;
+    const walking = this.moving && this.grounded && this.sliding < 0.5 && pace > 0.5;
     const was = Math.floor(this.stride / Math.PI);
-    this.stride += walking ? dt * (input.run ? 14 : 11) : 0;
+    this.stride += walking ? dt * (5 + 1.2 * Math.min(pace, 9)) : 0;
     if (walking && Math.floor(this.stride / Math.PI) !== was) this.cues.push({ kind: 'step', strength: input.run ? 1 : 0.6 });
   }
 
-  private land(ground: number) {
+  /** What the legs and the floor make of a frame on foot. */
+  private tread(dt: number, top: number, slick: number, gravity: number, venue: Venue) {
+    const { way } = this.wish;
+    const dry = 1 - 0.94 * slick;
+    // Uphill is a little slower, down a little faster, and a hard landing has to be stood up from.
+    aim.copy(way).multiplyScalar(top * clamp(1 - 0.2 * this.steep, 0.82, 1.12) * (1 - this.heavy));
+    this.legs.lerp(aim, settle(dt, (this.moving ? START : STOP) * dry));
+    this.push.multiplyScalar(Math.exp(-dt * lerp(7, 0.25, slick)));
+    if (slick > 0) {
+      const { x, y, z } = this.pos;
+      const e = 0.25 * this.size;
+      const gx = (venue.ground(x + e, z, y) - venue.ground(x - e, z, y)) / (2 * e);
+      const gz = (venue.ground(x, z + e, y) - venue.ground(x, z - e, y)) / (2 * e);
+      const pull = (gravity * slick * dt) / (1 + gx * gx + gz * gz);
+      if (Number.isFinite(pull) && !this.on) {
+        this.push.x -= gx * pull;
+        this.push.z -= gz * pull;
+      }
+    } else if (this.push.lengthSq() < 1e-4 * this.size * this.size) this.push.set(0, 0, 0);
+    this.flow(this.on);
+    this.carried.addScaledVector(this.floor, dt);
+  }
+
+  /** How fast the floor goes that they stand on. */
+  private flow(on: Solid | null) {
+    this.floor.set(0, 0, 0);
+    if (!on) return;
+    const { moves, turns = 0 } = on;
+    if (moves) this.floor.set(moves.x, 0, moves.z);
+    this.floor.x += turns * (this.pos.z - on.z);
+    this.floor.z -= turns * (this.pos.x - on.x);
+  }
+
+  /** Steering in the air bends the way they go and slows it, and never makes them faster than they could run. */
+  private steer(dt: number, top: number) {
+    const { push, left } = this;
+    const { way } = this.wish;
+    push.sub(left).multiplyScalar(Math.exp(-dt * (this.leapt && !this.moving ? 2.2 : 0.3)));
+    if (this.moving) {
+      const share = way.length();
+      const [nx, nz] = [way.x / share, way.z / share];
+      const along = push.x * nx + push.z * nz;
+      const across = Math.exp(-dt * 2.5);
+      const more = along < top * share ? Math.min(top * share - along, STEER * this.size * dt) : 0;
+      push.set((push.x - nx * along) * across + nx * (along + more), 0, (push.z - nz * along) * across + nz * (along + more));
+    }
+    push.add(left);
+  }
+
+  /** Whether they jump now: off the ground, off an edge they have only just run over, or off a wall. */
+  private jump(venue: Venue): boolean {
+    const { size, wall } = this;
+    const up = JUMP_V * size * (venue.jump ?? 1);
+    const late = this.slipped && this.air < LATE && this.asked < LATE;
+    if (this.grounded ? this.pressing || this.asked < EARLY : late) {
+      const lifted = Math.max(0, Math.min(this.lift, 12 * size)) * 0.6;
+      this.leave('jump');
+      this.rise = up + lifted;
+    } else if (!this.grounded && wall.ago < KICK && this.asked < EARLY && this.kicks < KICKS) {
+      this.stop(-wall.x, -wall.z);
+      this.push.x += wall.x * 4.8 * size;
+      this.push.z += wall.z * 4.8 * size;
+      this.rise = Math.max(this.rise, Math.min(up, JUMP_V * size) * (0.92 - 0.17 * this.kicks));
+      this.leapt = true;
+      this.kicks++;
+      wall.ago = Infinity;
+    } else return false;
+    this.asked = Infinity;
+    this.cues.push({ kind: 'jump', strength: 1 });
+    return true;
+  }
+
+  /** How steep the way is under the feet, and off the lip of a slide. */
+  private follow(dt: number, slick: number, gravity: number, gone: number) {
+    const climb = (this.pos.y - this.before.y) / dt;
+    if (slick > 0.3 && this.climb > 2.5 * this.size && climb < this.climb - Math.max(3 * gravity * dt, this.size)) {
+      const { climb: rise } = this;
+      this.leave();
+      this.rise = rise;
+      this.cues.push({ kind: 'launch', strength: rise / this.size });
+      return;
+    }
+    this.climb = climb;
+    this.steep += ((gone > 0.5 * this.size * dt ? clamp((climb * dt) / gone, -1, 1) : 0) - this.steep) * settle(dt, 10);
+  }
+
+  /** Down onto something, unless they are still above it. `skimming` was down there already. */
+  private land(ground: number, venue: Venue, skimming = this.grounded) {
     if (this.pos.y > ground) return;
-    const hit = -this.rise / this.size;
-    if (!this.grounded) {
+    const { size } = this;
+    const hit = -this.rise / size;
+    if (!skimming) {
+      const spring = (this.foot.on ? this.foot.on.bounce : venue.bounce) ?? 0;
+      const back = hit * spring * (this.soft ? 0.5 : 1);
+      if (back > 2) {
+        const up = this.pressing ? Math.max(back, JUMP_V) * 1.18 : back;
+        this.pos.y = ground;
+        this.rise = Math.min(up, 26) * size;
+        this.glide.y = this.rise;
+        this.leapt = this.slipped = false;
+        this.kicks = 0;
+        this.asked = Infinity;
+        this.cues.push({ kind: 'bounce', strength: hit });
+        return;
+      }
       this.cues.push({ kind: 'land', strength: hit });
       if (hit > 3 && !this.soft) this.dip.velocity -= Math.min(2.2, hit * DIP);
+      if (hit > HARD && !this.soft) {
+        if (this.moving || this.push.length() > 3 * size) {
+          this.rolled = 0;
+          this.rollSide = this.push.x * Math.cos(this.yaw) - this.push.z * Math.sin(this.yaw) < 0 ? 1 : -1;
+        } else this.heavy = Math.min(0.8, 0.25 + (hit - HARD) / 16);
+      }
+      if (this.mode === 'walk') {
+        // As much of it as legs can run stays in the legs. The rest is a skid.
+        this.flow(this.foot.on);
+        this.push.sub(this.floor);
+        this.legs.copy(this.push).clampLength(0, RUN * (venue.pace ?? 1) * size);
+        this.push.sub(this.legs);
+      }
     }
     // Somebody put down inside a hill comes up through it, and not in one frame.
-    if (this.grounded) this.smooth -= Math.min(1.2 * this.size, ground - this.pos.y);
+    if (this.grounded) this.smooth -= Math.min(1.2 * size, ground - this.pos.y);
     this.pos.y = ground;
     this.rise = 0;
+    this.kicks = 0;
     this.grounded = true;
     this.on = this.foot.on;
     this.safe.copy(this.pos);
@@ -325,7 +570,7 @@ export class Body {
     const free = (x: number, z: number) => {
       under(venue, x, z, this.pos.y, size, this.foot);
       if (this.foot.y === -Infinity) return venue.edge === 'fall';
-      return this.foot.y - this.pos.y <= STEP * size + 1e-3;
+      return this.foot.y - this.pos.y <= (STEP + 1e-3) * size;
     };
     const { x, z } = this.pos;
     let [nx, nz] = [x + dx, z + dz];
@@ -335,6 +580,7 @@ export class Body {
       else [nx, nz] = [x, z];
     }
     const out = clear(venue, nx, nz, this.pos.y, HEIGHT * size, size);
+    if (out.on) this.touched = out.on;
     if (!out.touched || free(out.x, out.z)) {
       nx = out.x;
       nz = out.z;
@@ -344,56 +590,70 @@ export class Body {
     if (!this.grounded) return;
     under(venue, nx, nz, this.pos.y, size, this.foot);
     const up = this.foot.y - this.pos.y;
-    if (up <= 0 || up > STEP * size + 1e-3) return;
+    if (up <= 0 || up > (STEP + 1e-3) * size) return;
     // A slope is followed as it is; a stair is climbed smoothly.
     if (up > 0.06 * size) this.smooth -= up;
     this.pos.y = this.foot.y;
   }
 
   private fly(dt: number, input: Input, venue: Venue, wanted: number) {
-    const top = (input.run ? DASH : FLY) * (venue.pace ?? 1) * this.size;
+    const steep = input.ahead > 0 ? -Math.sin(this.pitch) : 0;
+    const top = (input.run ? DASH : FLY) * (venue.pace ?? 1) * this.size * (1 + (steep > 0 ? 0.8 : 0.25) * steep);
     const s = Math.sin(this.yaw);
     const c = Math.cos(this.yaw);
     const level = Math.cos(this.pitch);
     const k = wanted ? top / Math.max(1, wanted) : 0;
     aim.set(input.right * c - input.ahead * s * level, input.ahead * Math.sin(this.pitch), -input.right * s - input.ahead * c * level).multiplyScalar(k);
     aim.y += (Number(input.jump) - Number(input.down)) * top * 0.7;
-    this.glide.lerp(aim, settle(dt, wanted || input.jump || input.down ? 2.6 : 1.1));
-    this.rise = this.glide.y;
-    this.push.set(this.glide.x, 0, this.glide.z);
-    this.float(dt, this.glide, venue);
+    const { glide } = this;
+    const [was, want] = [glide.length(), aim.length()];
+    glide.lerp(aim, settle(dt, want > 0 ? 2.6 : 1.1));
+    if (want > 0 && was > want) {
+      // Speed won in a dive lasts a while once they level out, as long as they carry on the same way.
+      const now = glide.length();
+      const kept = want + (was - want) * Math.exp(-0.8 * dt);
+      const same = Math.max(0, glide.dot(aim) / Math.max(1e-9, now * want));
+      glide.setLength(lerp(now, Math.max(now, kept), same));
+    }
+    this.float(dt, glide, venue);
   }
 
-  private fall(dt: number, input: Input, venue: Venue, wanted: number) {
+  private fall(dt: number, input: Input, venue: Venue) {
     const gravity = GRAVITY * (venue.gravity ?? 1) * this.size;
-    const s = Math.sin(this.yaw);
-    const c = Math.cos(this.yaw);
-    const k = wanted ? (SLIP * (input.run ? 1.6 : 1) * (venue.pace ?? 1) * this.size) / Math.max(1, wanted) : 0;
-    aim.set((input.right * c - input.ahead * s) * k, 0, (-input.right * s - input.ahead * c) * k);
-    this.push.lerp(aim, settle(dt, 2.2));
-    const limit = TERMINAL * this.size * Math.sqrt(venue.gravity ?? 1);
-    this.rise = Math.max(this.rise - gravity * dt, this.rise < -limit ? this.rise * Math.exp(-dt * 2) : -limit);
+    // Arms in and head first, or spread out flat.
+    const [drop, across] = input.run ? [1.35, 1.25] : input.jump ? [0.55, 1.15] : [1, 1];
+    aim.copy(this.wish.way).multiplyScalar(SLIP * across * (venue.pace ?? 1) * this.size);
+    this.push.lerp(aim, settle(dt, 2.4));
+    const limit = TERMINAL * this.size * Math.sqrt(venue.gravity ?? 1) * drop;
+    this.rise = Math.max(this.rise - gravity * drop * dt, this.rise < -limit ? Math.min(-limit, this.rise * Math.exp(-dt * 2)) : -limit);
     this.glide.set(this.push.x, this.rise, this.push.z);
     this.float(dt, this.glide, venue);
   }
 
   /** Through the air at a speed, round what is solid and down onto what is under it. */
   private float(dt: number, speed: THREE.Vector3, venue: Venue) {
-    const drift = venue.drift;
+    const { drift } = venue;
+    const { size } = this;
+    this.rise = speed.y;
+    this.push.set(speed.x, 0, speed.z);
     this.pos.addScaledVector(speed, dt);
     if (drift) {
       this.pos.addScaledVector(drift, dt);
       this.carried.addScaledVector(drift, dt);
     }
-    const out = clear(venue, this.pos.x, this.pos.z, this.pos.y, HEIGHT * this.size, this.size);
+    const { x, z } = this.pos;
+    const out = clear(venue, x, z, this.pos.y, HEIGHT * size, size);
     this.pos.x = out.x;
     this.pos.z = out.z;
+    const skimming = this.grounded;
     this.grounded = false;
     this.under = Number.NaN;
+    this.meet((x - out.x) / dt, (z - out.z) / dt, out.on);
     const [low, high] = venue.between ?? [-Infinity, Infinity];
     this.pos.y = clamp(this.pos.y, low, high);
-    under(venue, this.pos.x, this.pos.z, Math.max(this.pos.y, this.before.y), this.size, this.foot);
-    if (this.pos.y <= this.foot.y) this.land(this.foot.y);
+    under(venue, this.pos.x, this.pos.z, Math.max(this.pos.y, this.before.y), size, this.foot);
+    if (this.pos.y <= this.foot.y) this.land(this.foot.y, venue, skimming);
+    speed.set(this.push.x, this.rise, this.push.z);
   }
 
   private fence(dt: number, venue: Venue) {
@@ -407,6 +667,7 @@ export class Body {
     const before = Math.hypot(this.before.x - bounds.x, this.before.z - bounds.z);
     const to = Math.max(bounds.radius, before - WALK * 1.5 * this.size * dt);
     if (away <= to) return;
+    this.stop(dx, dz);
     const x = bounds.x + (dx / away) * to;
     const z = bounds.z + (dz / away) * to;
     // Never up against a wall and into it: there they simply stop.
@@ -416,17 +677,33 @@ export class Body {
     this.pos.z = stopped ? this.before.z : z;
   }
 
-  private sway(dt: number, input: Input, { lens = LENS, tip = this.mode === 'walk' ? 0 : TIP }: Venue) {
-    const walking = this.moving && this.grounded && this.mode === 'walk';
-    this.bob += ((walking ? Math.abs(Math.sin(this.stride)) * 0.035 : 0) - this.bob) * settle(dt, 18);
+  private sway(dt: number, input: Input, venue: Venue) {
+    const { lens = LENS, tip = this.mode === 'walk' ? 0 : TIP } = venue;
+    const calm = this.soft ? 0 : 1;
+    const fast = this.velocity.length() / this.size;
+    const pace = this.legs.length() / this.size;
+    const walking = this.grounded && this.mode === 'walk' && this.sliding < 0.5;
+    this.bob += ((walking ? calm * Math.abs(Math.sin(this.stride)) * 0.035 * Math.min(1, pace / WALK) : 0) - this.bob) * settle(dt, 18);
     this.smooth *= Math.exp(-dt * 16);
     this.dip.step(0, dt);
     this.knock *= Math.exp(-dt * 5);
-    const fast = this.velocity.length() / this.size;
-    const calm = this.soft ? 0 : 1;
-    this.widen += (calm * clamp((fast - 9) * 0.34, 0, 12) - this.widen) * settle(dt, 3);
+    this.heavy *= Math.exp(-dt * 3.5);
+    this.rolled += dt;
+    const slick = (this.on ? (this.on.slick ?? venue.slick) : venue.slick) ?? 0;
+    this.sliding += ((this.grounded && slick > 0.3 && fast > 2.5 ? 1 : 0) - this.sliding) * settle(dt, 7);
+    this.widen += (calm * (clamp((fast - 5) * 0.9, 0, 3) + clamp((fast - 9) * 0.34, 0, 12)) - this.widen) * settle(dt, 3);
     this.lens += (lens - this.lens) * (this.lens ? settle(dt, 4) : 1);
-    this.bank += (calm * -input.right * tip - this.bank) * settle(dt, 3.5);
+    const turned = Math.atan2(Math.sin(this.yaw - this.facing), Math.cos(this.yaw - this.facing)) / dt;
+    this.facing = this.yaw;
+    this.turn += (clamp(turned, -4, 4) - this.turn) * settle(dt, 9);
+    // They lean into a turn: a hint of it running, properly in the air.
+    const lean = this.mode === 'fly' && !this.grounded ? 0.065 * Math.min(1, fast / FLY) : 0.011 * Math.min(1.5, fast / RUN);
+    this.bank += (calm * (this.held ? 0 : this.turn * lean - input.right * tip) - this.bank) * settle(dt, 3.5);
+  }
+
+  /** How far through a roll, as something that goes from 0 up to 1 and back. */
+  private get curled() {
+    return this.rolled < ROLL ? Math.sin((Math.PI * this.rolled) / ROLL) : 0;
   }
 
   /** Where the eyes are, and what they do besides look. */
@@ -434,15 +711,22 @@ export class Body {
     this.eye(camera.position);
     const t = this.clock;
     const a = this.knock * 0.012;
-    camera.rotation.set(this.pitch + a * (Math.sin(t * 61) + 0.6 * Math.sin(t * 113 + 1)), this.yaw + a * (Math.sin(t * 73 + 2) + 0.6 * Math.sin(t * 137)), this.bank + a * 0.8 * Math.sin(t * 97 + 3), 'YXZ');
+    const { curled } = this;
+    camera.rotation.set(
+      clamp(this.pitch - 0.26 * curled, -1.56, 1.56) + a * (Math.sin(t * 61) + 0.6 * Math.sin(t * 113 + 1)),
+      this.yaw + a * (Math.sin(t * 73 + 2) + 0.6 * Math.sin(t * 137)),
+      this.bank + 0.15 * this.rollSide * curled + a * 0.8 * Math.sin(t * 97 + 3),
+      'YXZ',
+    );
     // Vertical at 16:10, and wider below that so a narrow window still shows the sides.
     const tall = Math.tan(THREE.MathUtils.degToRad((this.lens || LENS) + this.widen) / 2) * Math.max(1, 1.2 / camera.aspect);
     camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tall));
   }
 
   eye(out: THREE.Vector3): THREE.Vector3 {
-    return out.set(this.pos.x, this.pos.y + (EYE_HEIGHT + this.bob + this.dip.value) * this.size + this.smooth, this.pos.z);
+    return out.set(this.pos.x, this.pos.y + (EYE_HEIGHT + this.bob + this.dip.value - 0.6 * this.curled - 0.45 * this.sliding * (1 - this.curled)) * this.size + this.smooth, this.pos.z);
   }
 }
 const UP = new THREE.Vector3(0, 1, 0);
 const aim = new THREE.Vector3();
+const NOWHERE = new THREE.Vector3();
