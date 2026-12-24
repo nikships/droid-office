@@ -104,8 +104,8 @@ void main() {
             i,
             own.x + out * (0.15 + (1.4 + 5.5 * throws) * age),
             Math.max(WATER - 0.3, WATER + (3.2 + 8.5 * dice[d + 3] * (1 - 0.5 * throws)) * age - 9 * age * age),
-            own.z - (born - own.from) * own.speed - (8 + 30 * dice[d + 4]) * (1 - Math.exp(-age * 2.2)) * 0.45,
-            (0.018 + 0.05 * dice[d + 5] ** 3) * ramp(age, 0, 0.06) * (1 - ramp(age, SPRAYED - 0.3, SPRAYED)),
+            own.z - (born - own.from) * own.speed - own.speed * (0.2 + 0.78 * dice[d + 4]) * (1 - Math.exp(-age * 1.5)) * 0.66,
+            (0.024 + 0.085 * dice[d + 5] ** 3) * ramp(age, 0, 0.06) * (1 - ramp(age, SPRAYED - 0.3, SPRAYED)),
           );
           continue;
         }
@@ -115,7 +115,8 @@ void main() {
         const spread = 0.05 + wide;
         off.set((dice[d + 2] - 0.5) * 2, (dice[d + 3] - 0.5) * 2, (dice[d + 4] - 0.5) * 2);
         const length = off.length();
-        off.multiplyScalar((length > 0.01 ? Math.max(length, 0.16) / length : 1) * spread);
+        // Thickest close by.
+        off.multiplyScalar((length > 0.01 ? Math.max(length, 0.16) / length : 1) * spread * (0.3 + 0.5 * length));
         at.x += own.x + off.x * 15;
         at.y += lifted + 1.4 + off.y * 11 + 0.3 * Math.sin(time * 0.8 + dice[d] * 40) - 21.5 * fell * fell;
         at.z += off.z * 17;
@@ -130,7 +131,7 @@ void main() {
         top.set(at.x - owner.at.x, at.y - owner.at.y - 0.95, at.z - owner.at.z);
         const near = top.length();
         if (near < 1.6) at.addScaledVector(top, (0.75 * (1 - near / 1.6)) / Math.max(near, 0.2));
-        place.setXYZW(i, at.x, at.y, at.z, (0.02 + 0.14 * dice[d + 5] ** 4) * ramp(age, 0, 0.4) * (0.45 + 0.55 * wide));
+        place.setXYZW(i, at.x, at.y, at.z, (0.03 + 0.2 * dice[d + 5] ** 4) * ramp(age, 0, 0.4) * (0.45 + 0.55 * wide));
       }
       place.needsUpdate = true;
     },

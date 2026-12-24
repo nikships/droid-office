@@ -35,6 +35,8 @@ const ABREAST = [
 const AHEAD = { x: 1.7, early: 0.085, size: 1.25 } as const;
 /** Everything that falls at the end falls at this many metres a second squared. */
 const PULL = 42;
+/** Metres above the seat that hands take hold of the ropes. */
+const HANDS = 1.2;
 /** How deep a foot has to go to leave a wake. */
 const WET = WATER + 0.62;
 const { lerp } = THREE.MathUtils;
@@ -68,10 +70,13 @@ export const happy: MakeAct = async (kit) => {
   const drops = buildDrops(dusk.sky, arc, soft);
   const tries = buildTries(dusk.sky);
   canal.unmirrored([drops.mesh, tries.line, canopy]);
-  const above = new THREE.HemisphereLight('#7f86e6', '#ff9d62', 1.7);
+  const above = new THREE.HemisphereLight('#a7a4f2', '#ffa06a', 2.7);
+  // What the owner sees of anybody is the side away from the sun.
+  const behind = new THREE.DirectionalLight('#b9a8ff', 1.3);
+  behind.position.set(0.4, 0.5, 1).multiplyScalar(100);
   const sun = new THREE.DirectionalLight('#ff9656', 2.6);
   sun.position.copy(SUNSET).multiplyScalar(100);
-  scene.add(dusk.dome, bank.mesh, canopy, canal.group, skyline.mesh, people.mesh, ropes.ropes, ropes.seats, drops.mesh, tries.line, above, sun);
+  scene.add(dusk.dome, bank.mesh, canopy, canal.group, skyline.mesh, people.mesh, ropes.ropes, ropes.seats, drops.mesh, tries.line, above, behind, sun);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const spot = new THREE.Vector3();
@@ -112,6 +117,8 @@ export const happy: MakeAct = async (kit) => {
   const hang = (out: Hung, feet: THREE.Vector3, across: number, along: number, size: number, time: number, loose: number) => {
     out.at.set(feet.x, feet.y - 0.02, feet.z - SEAT.ahead * size);
     out.top.set(across, ANCHOR.y, ANCHOR.z + along);
+    // However the ropes lean, they go through the hands of somebody standing up straight.
+    out.at.z -= ((out.top.z - out.at.z) / (out.top.y - out.at.y)) * HANDS * 0.85 * size;
     out.size = size;
     out.slack = ramp(time, T.silence - 0.15, T.silence + 0.7);
     out.loose = loose;
@@ -135,11 +142,12 @@ export const happy: MakeAct = async (kit) => {
     arrive: () => ({ at: new THREE.Vector3(START.x, bankAt(START.x, START.z), START.z) }),
     focus({ time }, out, owner) {
       const stand = tries.standOf(owner, time);
-      out.set(stand.x, bankAt(START.x, START.z) + 2, stand.z);
+      out.set(stand.x, bankAt(START.x, START.z) + 1.9, stand.z);
       if (time < T.scoop) return out;
       // Down the avenue, then up between the towers with them, then all of it from above.
       out.lerp(there.set(0, 34, -300), ramp(time, T.scoop, T.drop));
-      return out.lerp(there.set(-30, 52, -420), ramp(time, T.water, T.silence));
+      out.lerp(there.set(-30, 52, -420), ramp(time, T.water, T.silence));
+      return out.lerp(there.set(-4, 0, -262), ramp(time, T.falls, T.end));
     },
     wide: ({ time }) => (time < T.scoop ? 5 : 0),
     squad({ time }, owner) {
@@ -242,7 +250,7 @@ export const happy: MakeAct = async (kit) => {
       seatAt(arc, owner.deeds, time, soft, spot);
       const { at, top: end } = hang(own, spot, 0, 0, 1, time, 0);
       const up = there.subVectors(end, at).normalize();
-      return { grip: 'steer', at: at.clone().addScaledVector(up, 1.22), yaw: 0, apart: SEAT.half * 2, roll: 0 };
+      return { grip: 'steer', at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 + 0.1, roll: 0 };
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
@@ -304,7 +312,7 @@ export const happy: MakeAct = async (kit) => {
         touch,
       });
 
-      riders.update(cue, owner, deeds.last('call')?.time ?? -Infinity, (i, at) => ropes.set(i, at));
+      riders.update(cue, owner, deeds.last('call')?.time ?? -Infinity, lift(deeds, time, soft), (i, at) => ropes.set(i, at));
       ropes.commit(time);
 
       const skims = skimsOf(owner);

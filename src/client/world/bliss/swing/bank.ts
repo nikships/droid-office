@@ -4,7 +4,7 @@ import { AIR, SUNSET } from './dusk';
 import { DECK, START } from './arc';
 
 /** Cloud has filled the park to the brim and spills out over its edge. Metres. */
-const PARK = { x: 0, z: 36, wide: 122, deep: 114 } as const;
+const PARK = { x: 0, z: 36, wide: 122, deep: 126 } as const;
 /** Heaps of heaps: how far apart each size of billow is, and how high. */
 const HEAPS = [
   { apart: 19, high: 5.4 },
@@ -33,7 +33,7 @@ function crown(x: number, z: number, seed: number) {
 /** The mound with no billows on it. */
 function mound(x: number, z: number) {
   const q = Math.sqrt(Math.hypot(((x - PARK.x) / PARK.wide) ** 2, ((z - PARK.z) / PARK.deep) ** 2));
-  return DECK * (1 - smoothstep(q, 0.9, 1.05));
+  return DECK * (1 - smoothstep(q, 0.9, 1));
 }
 /** Height of the cloud. It lies quieter where the owner stands. */
 export function bankAt(x: number, z: number): number {

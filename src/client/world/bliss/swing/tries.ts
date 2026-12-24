@@ -19,8 +19,8 @@ const FIRST: Stand = { ...START, yaw: 0 };
 /** What each one is drawn round: its own point (x, z) that lands on the owner, when, and for how long it travels. */
 const PLACED = [
   { at: T.trophy - 0.62, own: [0, 4.7], over: 0.4 },
-  { at: T.house - 0.2, own: [0.25, -2], over: 0.35 },
-  { at: T.chart - 0.12, own: [-0.2, 3.9], over: 0.25 },
+  { at: T.house - 0.36, own: [0.25, 6.2], over: 0.34 },
+  { at: T.chart - 0.12, own: [0, 5.4], over: 0.25 },
 ] as const;
 const KNOCKS: readonly Knock[] = [49, 50].flatMap((bar) => [0.25, 0.75].map((beat) => ({ at: timeOfBar(bar + beat), force: 0.4 })));
 
@@ -55,10 +55,9 @@ export function buildTries(sky: { tDusk: THREE.IUniform }) {
   const silver = buildSilver(AROUND, sky);
   const shapes = happiness();
   const think = train(shapes.line, [
-    { to: shapes.trophy, start: T.trophy - 0.5, land: T.trophy + 0.05, from: 0.5, spread: 0.5 },
-    { to: shapes.trophyGone, start: T.trophy + 0.32, land: T.house - 0.06, spread: 0.1, spring: 0.02 },
-    { to: shapes.house, start: T.house - 0.06, land: T.house + 0.24, from: 0.45, spread: 0.5 },
-    { to: shapes.chart, start: T.chart - 0.12, land: T.chart + 0.16, from: 0.4, spread: 0.5 },
+    { to: shapes.trophy, start: T.trophy - 0.62, land: T.trophy - 0.06, from: 0.5, spread: 0.5 },
+    { to: shapes.house, start: T.house - 0.36, land: T.house, from: 0.45, spread: 0.4, spring: 0.04 },
+    { to: shapes.chart, start: T.chart - 0.12, land: T.chart + 0.12, from: 0.4, spread: 0.4, spring: 0.04 },
   ]);
   const heightAt = floor();
   const feet = new THREE.Vector3();
@@ -91,7 +90,7 @@ export function buildTries(sky: { tDusk: THREE.IUniform }) {
       );
       think(places, time, soft, pluck);
       silver.glint.fromArray(glint);
-      const deep = BIG * (1 + (DEEP - 1) * ramp(time, T.house - 0.2, T.house + 0.1));
+      const deep = BIG * (1 + (DEEP - 1) * ramp(time, T.house - 0.36, T.house - 0.06));
       for (let i = 0; i < POINTS; i++) {
         places[i * 3] *= BIG;
         places[i * 3 + 1] = GAUGE + (places[i * 3 + 1] - GAUGE) * BIG;
@@ -102,7 +101,7 @@ export function buildTries(sky: { tDusk: THREE.IUniform }) {
       feet.copy(owner.at).y -= heightAt(owner.at.x, owner.at.z);
       settle(places, stand, { ...owner, at: feet }, cue, nervous, 1);
 
-      const turning = (time - T.scoop) / (T.drop - T.scoop);
+      const turning = (time - T.scoop - 0.08) / (T.drop - T.scoop - 0.08);
       if (turning > 0) {
         up.subVectors(seat.top, seat.at).normalize();
         right.set(1, 0, 0).addScaledVector(up, -up.x).normalize();
