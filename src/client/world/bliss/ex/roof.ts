@@ -5,7 +5,7 @@ import { block, enamel, lathe, tube, workshop } from './solids';
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The seat's top. */
 export const SEAT = 0.36;
-export const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
+const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
 /** Where the water tank stands: behind them, on the slope, which its legs go down to. */
 const TANK = { x: -1.4, z: 3 } as const;
 /** Along the edge of what it stands on, for whoever wants to sit up there and see: where, and which way their legs dangle. */

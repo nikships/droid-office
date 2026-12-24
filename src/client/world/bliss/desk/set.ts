@@ -5,11 +5,10 @@ import { buildMonitor } from './monitor';
 import { moulded } from './shell';
 
 /** The desk ends here on the right. Everything on the act's timeline runs towards it. */
-export const EDGE = 10.4;
+const EDGE = 10.4;
 const FRONT = 8.6;
 const LAMP = new THREE.Vector3(7.4, 0, -2.6);
 export const BULB = LAMP.clone().add(new THREE.Vector3(-2.2, 6.4, 1.05));
-export const POOL = LAMP.clone().add(new THREE.Vector3(-2.9, 0, 1.9));
 
 /** Red light through frosted gel: a hot spot under the nose that dies away towards the heel. */
 function ember() {
@@ -292,4 +291,3 @@ export function buildSet(parts: Parts, soft: boolean) {
     grain,
   };
 }
-export type DeskSet = ReturnType<typeof buildSet>;

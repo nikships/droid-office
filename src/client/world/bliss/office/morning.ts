@@ -56,7 +56,7 @@ function lidOf(set: OfficeSet) {
 }
 
 /** What the owner has set off by standing where they stand. */
-export type Woken = {
+type Woken = {
   /** Where the first light ran from. */
   from: THREE.Vector3;
   /** Whom everybody looks at. */
