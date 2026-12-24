@@ -4,7 +4,8 @@ import { borrowSet, type Lamp } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
-import { aboard, ADRIFT, daylight, ROAD, STOPPED } from '../colony/voyage';
+import { buildSpray } from '../colony/spray';
+import { aboard, ADRIFT, daylight, LAKE, ploughed, ROAD, sailed, skims, STOPPED } from '../colony/voyage';
 import { walls } from '../office/shell';
 import { ramp, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
@@ -23,7 +24,8 @@ export const unfold: MakeAct = async (kit) => {
   const gone = walls(set);
   const shift = new Shift(set, undefined, host.workers);
   const guests = new THREE.Group();
-  guests.add(shift.droids.group);
+  const spray = buildSpray(colony.noise);
+  guests.add(shift.droids.group, spray.group);
   // The office has its own lights, and a different number of them would mean compiling every one of its materials again.
   const lamps: THREE.Object3D[] = [];
   colony.group.traverse((node) => {
@@ -74,9 +76,15 @@ export const unfold: MakeAct = async (kit) => {
         for (const node of gone) if (node.visible) lease.hide(node);
         for (const lamp of lamps) lease.hide(lamp);
         if (scene.background) lease.set(scene, 'background', null);
-        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], afloat: afloat.copy(aboard(time, soft, ship)).invert() });
+        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
         set.mood({ overhead: 1, rows: 0, air: light.setRGB(0.42, 0.33, 0.22), bulbs: 0.8, glow: 1, unlit: 1, daylight: 0 });
         set.light([], glow);
+        const wave = skims(time);
+        spray.group.visible = wave > 0.01;
+        spray.uniforms.time.value = time;
+        spray.uniforms.speed.value = sailed(time).speed;
+        spray.uniforms.power.value = wave * (soft ? 0.5 : 0.82 + 0.24 * cue.kick);
+        spray.uniforms.water.value = -ship.elements[13];
         shift.show(eyes, () => ({ gaze: { yaw: 0, pitch: 0 }, lid: 1 }));
       });
     },
@@ -84,7 +92,7 @@ export const unfold: MakeAct = async (kit) => {
     dispose() {
       set.dispose();
       colony.group.removeFromParent();
-      release(guests);
+      release(guests, new Set([colony.noise]));
     },
   };
 };

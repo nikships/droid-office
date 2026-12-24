@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLOOR } from '../../../../shared/layout';
 import type { Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import type { Colony, ColonyLight } from '../colony';
@@ -61,6 +62,19 @@ export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.M
   place.set(RAFT.x, y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
   return out.compose(place, turn.setFromEuler(lean), ONE);
 }
+
+/** The lake it skims, on the flat. */
+export const LAKE = { x: 0, z: 101, half: [43, 62] } as const;
+const TOUCHES = timeOfBar(15.6);
+/** What the hull does to the wheat: it can't stand where the deck is, nor behind it once it is on the ground. */
+export function ploughed(time: number) {
+  if (height(time) > 4) return undefined;
+  const z = RAFT.z - sailed(time).gone;
+  const [bow, stern] = [z + FLOOR.minX, z + FLOOR.maxX];
+  return { x: RAFT.x, half: FLOOR.maxZ + 0.2, from: bow - 0.3, to: time < TOUCHES ? stern + 0.3 : RAFT.z - sailed(TOUCHES).gone + FLOOR.maxX };
+}
+/** How hard it hits the water, 0 to 1. */
+export const skims = (time: number) => ramp(time, timeOfBar(13.85), timeOfBar(14.05)) * (1 - ramp(time, timeOfBar(14.75), timeOfBar(14.95)));
 
 /** The road beside the raft once it has stopped, in the deck's metres. */
 export const ROAD = -ASHORE.y;
