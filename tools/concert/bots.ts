@@ -22,7 +22,7 @@ export function bot(name: string, seed = 1): Bot {
   const random = () => ((n = (n * 48271) % 2147483647), n / 2147483647);
   const still = (yaw: number, pitch: number): Input => ({ ahead: 0, right: 0, run: false, jump: false, down: false, yaw, pitch });
   const watch = ({ here: { act, owner }, cue }: Seen, dt: number, looking: { yaw: number; pitch: number }) => {
-    act.focus(cue, point);
+    act.focus(cue, point, owner);
     const flat = Math.hypot(point.x - owner.eye.x, point.z - owner.eye.z);
     // Quick on the first frame, then no faster than a neck.
     const most = clock <= dt + 1e-6 ? 9 : 3.2 * dt;

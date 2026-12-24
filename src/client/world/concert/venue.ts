@@ -7,6 +7,9 @@ export const LENS = 60;
 /** The office's own camera, so that walking out of the last place changes nothing. */
 const OFFICE_LENS = 55;
 
+/** What the ground is made of, for the sound of it. */
+export type Footing = 'floor' | 'metal' | 'glass' | 'sand' | 'grass' | 'water' | 'soft';
+
 /** Something in the way: a box, turned by `yaw`, or a round post. Its top can be stood on. */
 export type Solid = {
   x: number;
@@ -20,6 +23,8 @@ export type Solid = {
   yaw?: number;
   /** Metres a second it is travelling. Whoever stands on it goes along. */
   moves?: THREE.Vector3;
+  /** The place's own unless given. */
+  footing?: Footing;
 };
 
 /**
@@ -30,6 +35,8 @@ export type Venue = {
   /** Height of the ground under a point, given the height of the feet. -Infinity over nothing. */
   ground(x: number, z: number, y: number): number;
   solids?: readonly Solid[];
+  /** What the ground is made of, where the owner is now. Left out, a hard floor. */
+  footing?: Footing;
   /**
    * 'walk' is the office's own walking. 'fly' steers through the air towards wherever the owner looks. 'fall' drops,
    * and steers across. Left out, 'walk'.
@@ -53,6 +60,8 @@ export type Venue = {
   size?: number;
   /** The last word on where the body is, for a shape no circle fits: a pipe, a track, the inside of a ball. */
   keep?(at: THREE.Vector3): void;
+  /** Radians the view tips as the owner leans left or right. A little in the air and nothing on foot, unless given. */
+  tip?: number;
   /** Vertical field of view in degrees at 16:10. */
   lens?: number;
   /** Nearest and furthest the camera draws, in metres. */

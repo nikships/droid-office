@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { AROUND, PERIOD, RIVERS, seeded, smooth, toRiver, toWindow, WINDOW, type Random } from './survey';
 
 export type Spot = { s: number; z: number; size: number; turn: number; tint: number };
@@ -271,7 +272,7 @@ export function paintSurvey(anisotropy: number): Survey {
 }
 
 /** Four tiling octaves of value noise: red is broad, alpha is fine. */
-export function noiseTexture(size = 256): THREE.DataTexture {
+export async function noiseTexture(size = 256): Promise<THREE.DataTexture> {
   const random = seeded(77);
   const octave = (cells: number) => {
     const lattice = Float32Array.from({ length: cells * cells }, random);
@@ -285,11 +286,13 @@ export function noiseTexture(size = 256): THREE.DataTexture {
   };
   const [a, b, c, d, e] = [6, 13, 29, 61, 127].map(octave);
   const pixels = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++)
+  for (let y = 0; y < size; y++) {
+    await breathe();
     for (let x = 0; x < size; x++) {
       const [p, q, r, s, t] = [a(x, y), b(x, y), c(x, y), d(x, y), e(x, y)];
       pixels.set([255 * (p * 0.6 + q * 0.28 + r * 0.12), 255 * (q * 0.6 + r * 0.4), 255 * (r * 0.5 + s * 0.5), 255 * (s * 0.4 + t * 0.6)], (y * size + x) * 4);
     }
+  }
   const texture = new THREE.DataTexture(pixels, size, size);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -300,7 +303,7 @@ export function noiseTexture(size = 256): THREE.DataTexture {
 }
 
 /** Four cumulus in a row. Red is how much sun reaches the puff, green is how thick it is, alpha is its body. */
-export function cloudTexture(tile = 256): THREE.DataTexture {
+export async function cloudTexture(tile = 256): Promise<THREE.DataTexture> {
   const random = seeded(9);
   const width = tile * 4;
   const pixels = new Uint8Array(width * tile * 4);
@@ -329,13 +332,15 @@ export function cloudTexture(tile = 256): THREE.DataTexture {
       const x = (i / 14 - 0.5) * 1.35;
       return { x, y: -0.3 + (0.44 - x * x * 0.9) * random() * 1.3, r: (0.2 + 0.24 * random()) * (1.1 - Math.abs(x) * 0.7) };
     });
-    for (let y = 0; y < tile; y++)
+    for (let y = 0; y < tile; y++) {
+      await breathe();
       for (let x = 0; x < tile; x++) {
         const [u, v] = [(x / tile) * 2 - 1, (y / tile) * 2 - 1];
         let body = 0;
         for (const p of puffs) body += Math.max(0, 1 - ((u - p.x) ** 2 + (v - p.y) ** 2) / p.r ** 2) ** 2;
         heights[y * tile + x] = 1 - Math.exp(-body * 1.5) - 0.34 * (1 - billow(u * 3.1 + n * 17 + 20, v * 3.1 + 20));
       }
+    }
     const at = (x: number, y: number) => heights[Math.max(0, Math.min(tile - 1, y)) * tile + Math.max(0, Math.min(tile - 1, x))];
     for (let y = 0; y < tile; y++)
       for (let x = 0; x < tile; x++) {

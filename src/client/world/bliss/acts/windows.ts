@@ -181,7 +181,7 @@ export const windows: MakeAct = async (kit) => {
       wind: 0.5,
       clouds: 0.62,
       grown: time > T.last ? 1 : 0,
-      sprout: { at: seedAt, radius: green },
+      sprouts: [{ at: seedAt, radius: green }],
       touches: time < T.last ? [{ at: seedAt, radius: 0.05, age }] : [],
       stood: walker.mesh.visible ? tread : undefined,
       shadow: time < T.last ? undefined : shade,

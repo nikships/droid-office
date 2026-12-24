@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { PALETTE } from '../act';
 import { sung, type Cue } from '../score';
 import { clamp01, mix, pop, seeded } from '../stage/kit';
-import type { Assets } from './assets';
-import { flurry } from './flurry';
-import { newTurn, splice } from './materials';
-import { after, cos, ease, max, PI, ring, sin } from './motion';
-import type { Monument } from './monument';
-import { Troupe } from './troupe';
+import type { Assets } from '../monuments/assets';
+import { flurry } from '../monuments/flurry';
+import { newTurn, splice } from '../monuments/materials';
+import { after, cos, ease, max, PI, ring, sin } from '../monuments/motion';
+import { Troupe } from '../monuments/troupe';
+import type { Owner } from '../../concert/owner';
+import { PARADISE, ROSES } from './shape';
+import { local, type Frame } from './plan';
 
 const BOWERS = 4;
 const HIDING = new THREE.Vector3(5.2, 0, 7.6);
@@ -34,9 +36,12 @@ const FEAR = "The Pope's";
 const FATHER = 'Father, you had';
 
 /** "The Pope's afraid of paradise": the gates were never locked. */
-export function buildParadise({ quarry, droid, model, shape }: Assets): Monument {
+export function buildParadise({ quarry, droid, model, shape }: Assets) {
+  const outer = new THREE.Group();
   const group = new THREE.Group();
   group.name = 'paradise';
+  group.scale.setScalar(PARADISE.scale);
+  outer.add(group);
   const turn = newTurn(24);
   turn.turn.value = 1;
   const stone = quarry.stone(turn, { scale: 1.2, light: '#ecdcc0' });
@@ -167,13 +172,58 @@ export function buildParadise({ quarry, droid, model, shape }: Assets): Monument
   const grip = new THREE.Matrix4().makeRotationX(0.5).setPosition(0.24, 0.42, 0.2);
   const shine = glow.material as THREE.ShaderMaterial;
 
-  type State = { up: number; shake: number; calm: number; walk: number; open: number; flip: number; bloom: number; petals: number };
+  // The big ones are three roses deep, so they are full from close to, and the wheat side has leaves under them.
+  const LAYERS = [
+    { size: 1.5, y: 0.03, tall: 1.5, turn: 0, color: '#ff9c8c' },
+    { size: 1.14, y: 0.12, tall: 1.9, turn: 0.9, color: '#ff6a5e' },
+    { size: 0.76, y: 0.22, tall: 2.3, turn: 2.1, color: '#e8323a' },
+    { size: 0.4, y: 0.34, tall: 2.4, turn: 0.4, color: '#ffc861' },
+  ];
+  const big = new THREE.InstancedMesh(shape('paradise', 'Rose'), petals, ROSES.length * LAYERS.length);
+  const under = new THREE.InstancedMesh(shape('paradise', 'Sprig'), leaves, ROSES.length * 9);
+  for (const mesh of [big, under]) {
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    outer.add(mesh);
+  }
+  const dye = new THREE.Color();
+  for (let i = 0; i < ROSES.length; i++) for (const [n, { color }] of LAYERS.entries()) big.setColorAt(i * LAYERS.length + n, dye.set(color));
+  const petal = new THREE.Matrix4();
+  const stretch = new THREE.Vector3();
+  const touched = new THREE.Vector3();
+  const splay = new THREE.Euler(1.32, 0, 0, 'YXZ');
+  function roses({ time, kick }: Cue, owner: Owner, frame: Frame, grown: number) {
+    const bounces = owner.deeds.all('bounce').slice(-6);
+    for (const [i, { x, z }] of ROSES.entries()) {
+      let squash = 0;
+      for (const { at: where, time: when } of bounces) {
+        local(frame, touched.copy(where));
+        if (Math.hypot(touched.x - x, touched.z - z) < PARADISE.rose + 0.2) squash += ring(time, when - 0.03, 17, 4.2);
+      }
+      const up = pop(clamp01(grown * 1.7 - i * 0.045));
+      for (const [n, layer] of LAYERS.entries()) {
+        const wide = Math.max(1e-3, layer.size * up * (1 + 0.22 * squash + 0.03 * kick));
+        petal.makeRotationY(layer.turn + i * 1.7).scale(stretch.set(wide, Math.max(1e-3, up * layer.size * layer.tall * (1 - 0.6 * squash)), wide));
+        big.setMatrixAt(i * LAYERS.length + n, petal.setPosition(x, layer.y * up * (1 - 0.7 * squash), z));
+      }
+      for (let n = 0; n < 9; n++) {
+        const angle = (n / 9) * PI * 2 + i;
+        splay.y = angle;
+        petal.makeRotationFromEuler(splay).scale(stretch.setScalar(Math.max(1e-3, up * 0.62)));
+        under.setMatrixAt(i * 9 + n, petal.setPosition(x + sin(angle) * 0.8, 0.05, z + cos(angle) * 0.8));
+      }
+    }
+    big.instanceMatrix.needsUpdate = under.instanceMatrix.needsUpdate = true;
+  }
+
+  type State = { up: number; shake: number; calm: number; walk: number; open: number; flip: number; bloom: number; petals: number; shine: number };
   function show(cue: Cue, s: State) {
     for (const [i, gate] of gates.entries()) gate.rotation.y = (i ? -1 : 1) * s.open * 1.42;
     plate.rotation.y = s.flip * PI;
     sign.rotation.z = 0.05 * sin(cue.time * 2) + 0.2 * sin(s.flip * PI);
     bloom.value = mix(0.62, 1, s.bloom);
-    shine.uniforms.uGlow.value = 0.55 * s.open;
+    shine.uniforms.uGlow.value = 0.55 * s.open * s.shine;
+    glow.visible = s.open * s.shine > 0.01;
     fall.set(s.petals);
     const step = s.walk * 16;
     const hop = Math.abs(sin(step * PI * 0.5)) * (s.walk > 0 && s.walk < 1 ? 1 : 0);
@@ -218,13 +268,15 @@ export function buildParadise({ quarry, droid, model, shape }: Assets): Monument
   }
 
   return {
-    group,
-    play(cue) {
+    group: outer,
+    show(cue: Cue, owner: Owner, frame: Frame, since: number) {
       const { time } = cue;
       // Up to look; down again when he hears where he is; up as far as the eyes.
       const look = pop(after(time, at.pope - 0.25, 0.3)) - 0.85 * ease(time, at.afraid + 0.05, 0.16) + 0.62 * ease(time, at.fear + 0.1, 0.5) + 0.23 * ease(time, at.father, 0.4);
       const wide = after(time, at.open - 0.42, 1.15);
+      roses(cue, owner, frame, after(time, since + 0.25, 1));
       show(cue, {
+        shine: 1 - ease(time, at.open + 0.9, 1.2),
         up: max(0, look),
         shake: ease(time, at.afraid, 0.1) * (1 - ease(time, at.father, 0.5)),
         calm: ease(time, at.had, 0.4),
@@ -234,9 +286,6 @@ export function buildParadise({ quarry, droid, model, shape }: Assets): Monument
         bloom: ease(time, at.open - 0.4, 0.9),
         petals: time - at.open + 0.35,
       });
-    },
-    pose(k, cue) {
-      show(cue, { up: mix(0.45, 1, k), shake: 1 - k, calm: k, walk: 0, open: pop(k), flip: clamp01(k * 2), bloom: k, petals: k > 0 ? cue.time % 9 : -1 });
     },
     dispose() {
       troupe.dispose();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import atlasUrl from './rooms.webp?url';
 
 /** Rows of the atlas that tools/bliss/rooms.py bakes: how deep each room is for a height of 1, the colour of the light that leaves it, and what its title bar says. */
@@ -112,7 +113,10 @@ async function load() {
   // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
   for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
   const texels = new Uint8Array(data.buffer);
-  ROOMS.forEach((_, room) => flatten(texels, room));
+  for (const room of ROOMS.keys()) {
+    await breathe();
+    flatten(texels, room);
+  }
   const rooms = new THREE.DataArrayTexture(texels, TILE, TILE, LAYERS * ROOMS.length);
   rooms.format = THREE.RGBAFormat;
   rooms.colorSpace = THREE.SRGBColorSpace;

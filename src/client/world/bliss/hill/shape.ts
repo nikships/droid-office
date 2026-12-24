@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 
 const smooth = (a: number, b: number, x: number) => {
   const k = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -57,14 +58,15 @@ function steps(fine: number, reach: number, end: number, growth: number): number
 const HOME = 60;
 const WEDGES = 12;
 /** The whole country in pieces that share their vertices, so what is behind the camera is never drawn. */
-export function landGeometry(): THREE.BufferGeometry[] {
+export async function landGeometry(): Promise<THREE.BufferGeometry[]> {
   const line = steps(1.2, 72, 3700, 1.052);
   const n = line.length;
   const position = new Float32Array(n * n * 3);
   const normal = new Float32Array(n * n * 3);
   const up = new THREE.Vector3();
   let k = 0;
-  for (const z of line)
+  for (const z of line) {
+    await breathe();
     for (const x of line) {
       const e = Math.max(0.4, Math.hypot(x, z) * 0.006);
       position.set([x, heightAt(x, z), z], k);
@@ -72,9 +74,11 @@ export function landGeometry(): THREE.BufferGeometry[] {
       normal.set([up.x, up.y, up.z], k);
       k += 3;
     }
+  }
   const pieces = Array.from({ length: WEDGES + 1 }, () => ({ index: [] as number[], box: new THREE.Box3() }));
   const corner = new THREE.Vector3();
-  for (let j = 0; j < n - 1; j++)
+  for (let j = 0; j < n - 1; j++) {
+    await breathe();
     for (let i = 0; i < n - 1; i++) {
       const a = j * n + i;
       const [x, z] = [(line[i] + line[i + 1]) / 2, (line[j] + line[j + 1]) / 2];
@@ -83,6 +87,7 @@ export function landGeometry(): THREE.BufferGeometry[] {
       index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
       for (const v of [a, a + 1, a + n, a + n + 1]) box.expandByPoint(corner.fromArray(position, v * 3));
     }
+  }
   const [places, normals] = [new THREE.BufferAttribute(position, 3), new THREE.BufferAttribute(normal, 3)];
   return pieces.map(({ index, box }) => {
     const geometry = new THREE.BufferGeometry();
@@ -99,15 +104,21 @@ export function landGeometry(): THREE.BufferGeometry[] {
 export const PLOT = 460;
 const TEXELS = 768;
 /** Height in red and the ground's lean in green and blue, for the blades' roots. */
-export function heightTexture(): THREE.DataTexture {
+export async function heightTexture(): Promise<THREE.DataTexture> {
   const n = TEXELS;
   const y = new Float32Array(n * n);
   const at = (i: number) => ((i + 0.5) / n - 0.5) * PLOT;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) y[j * n + i] = heightAt(at(i), at(j));
+  for (let j = 0; j < n; j++) {
+    await breathe();
+    for (let i = 0; i < n; i++) y[j * n + i] = heightAt(at(i), at(j));
+  }
   const data = new Float32Array(n * n * 4);
   const read = (i: number, j: number) => y[Math.max(0, Math.min(n - 1, j)) * n + Math.max(0, Math.min(n - 1, i))];
   const step = (2 * PLOT) / n;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data.set([read(i, j), (read(i - 1, j) - read(i + 1, j)) / step, (read(i, j - 1) - read(i, j + 1)) / step, 1], (j * n + i) * 4);
+  for (let j = 0; j < n; j++) {
+    await breathe();
+    for (let i = 0; i < n; i++) data.set([read(i, j), (read(i - 1, j) - read(i + 1, j)) / step, (read(i, j - 1) - read(i, j + 1)) / step, 1], (j * n + i) * 4);
+  }
   const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.FloatType);
   texture.minFilter = texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
@@ -122,7 +133,7 @@ export function quickHeight(texture: THREE.DataTexture): (x: number, z: number) 
 }
 
 /** Tiling noise. Red is broad fBm, green finer, blue speckle and alpha long streaks along x. All centred near 0.5. */
-export function noiseTexture(size = 512): THREE.DataTexture {
+export async function noiseTexture(size = 512): Promise<THREE.DataTexture> {
   const hash = (x: number, y: number, s: number) => {
     let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1274126177);
     h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -146,12 +157,14 @@ export function noiseTexture(size = 512): THREE.DataTexture {
     return sum / total;
   };
   const data = new Uint8Array(size * size * 4);
-  for (let j = 0; j < size; j++)
+  for (let j = 0; j < size; j++) {
+    await breathe();
     for (let i = 0; i < size; i++) {
       const [u, v] = [i / size, j / size];
       const spread = (x: number) => Math.max(0, Math.min(255, Math.round((0.5 + (x - 0.5) * 1.5) * 255)));
       data.set([spread(fbm(u, v, 4, 4, 5, 11)), spread(fbm(u, v, 9, 9, 5, 37)), spread(fbm(u, v, 48, 48, 3, 71)), spread(fbm(u, v, 6, 60, 3, 93))], (j * size + i) * 4);
     }
+  }
   const texture = new THREE.DataTexture(data, size, size);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;

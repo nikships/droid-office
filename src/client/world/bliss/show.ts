@@ -1,5 +1,9 @@
+import * as THREE from 'three';
 import type { Host } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
+import { atOnce } from '../concert/turns';
+import { readyGrain } from '../whitepill/monuments/materials';
+import { PALETTE, type Kit } from './act';
 import { accept } from './acts/accept';
 import { bliss } from './acts/bliss';
 import { city } from './acts/city';
@@ -15,11 +19,15 @@ import { saver } from './acts/saver';
 import { shutdown } from './acts/shutdown';
 import { windows } from './acts/windows';
 import { yellowstone } from './acts/yellowstone';
-import { PALETTE, type Kit } from './act';
+import { buildHeavens } from './city/heavens';
 import { buildCrowd, unorange } from './crowd';
+import { buildSpring } from './desk/spring';
 import { buildEx } from './ex';
 import { buildHill } from './hill';
+import { cloudAtlas } from './hill/clouds';
+import { bakeClouds } from './office/clouds';
 import { buildPerformer } from './performer';
+import { cloudscape } from './saver/gloss';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
 import { buildThrown } from './throw';
 
@@ -48,7 +56,7 @@ const PRODUCTION: Production<Kit> = {
   throwable: buildThrown,
   squad: { tint: unorange, trim: PALETTE.silver },
   async kit(host, soft) {
-    const hill = buildHill(soft);
+    const hill = await buildHill(soft);
     const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
     const kit: Kit = { host, soft, hill, performer, double, ex, crowd: buildCrowd(host.workers, hill.heightAt, soft) };
     return {
@@ -57,6 +65,21 @@ const PRODUCTION: Production<Kit> = {
         for (const part of [hill, performer, double, ex, kit.crowd]) part.dispose();
       },
     };
+  },
+  async paints({ host: { renderer }, hill, soft }, paint) {
+    await readyGrain();
+    await paint(() => {
+      // An atlas marches itself once only, so the hill's own can't be the one that practises.
+      const atlas = cloudAtlas();
+      atOnce(atlas.make(renderer));
+      atlas.dispose();
+      bakeClouds(renderer).dispose();
+      cloudscape(renderer).dispose();
+      buildHeavens(renderer, {}).dispose();
+      buildSpring(renderer, new THREE.Texture()).dispose();
+    });
+    await hill.bake(renderer);
+    await paint(() => hill.reflections(renderer, cueAt(0, soft), { hour: 1 }, new THREE.Vector3(0, 12, 0)).dispose());
   },
   reset({ performer, double, ex, hill, crowd }) {
     for (const { group } of [performer, double, ex, hill, crowd]) {

@@ -20,6 +20,13 @@ export class Pen {
     const n = this.path.length;
     return [this.path[n - 3], this.path[n - 2], this.path[n - 1]];
   }
+  /** Metres drawn so far. */
+  get length(): number {
+    const { path } = this;
+    let sum = 0;
+    for (let i = 3; i < path.length; i += 3) sum += Math.hypot(path[i] - path[i - 3], path[i + 1] - path[i - 2], path[i + 2] - path[i - 1]);
+    return sum;
+  }
   /** Remember this place. Its index along the finished wire comes back in `marks`. */
   mark() {
     this.marks.push(this.path.length);

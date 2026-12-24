@@ -62,7 +62,8 @@ void shell(vec3 skin) {
   vGlow = kind == 2 ? vec4(1.0, 0.3, 0.05, 1.0) : kind == 3 ? vec4(0.62, 0.85, 1.0, 1.0) : kind == 4 ? vec4(skin * 1.4, 1.0) : vec4(0.0);
 }`;
 
-export function droidMaterial(air: Atmosphere, uniforms: Record<string, THREE.IUniform>, head: string, main: string): THREE.ShaderMaterial {
+/** `lit` is how much of its own colour it gives off, for sweets that must stay clean in their own shade. */
+export function droidMaterial(air: Atmosphere, uniforms: Record<string, THREE.IUniform>, head: string, main: string, lit = 0): THREE.ShaderMaterial {
   return material(
     air,
     uniforms,
@@ -70,7 +71,7 @@ export function droidMaterial(air: Atmosphere, uniforms: Record<string, THREE.IU
     /* glsl */ `varying vec3 vN, vP, vShell; varying vec4 vGlow;
 void main() {
   vec3 toEye = cameraPosition - vP;
-  vec3 c = mix(candy(vShell, normalize(vN), normalize(toEye), 0.0), vGlow.rgb, vGlow.a);
+  vec3 c = mix(candy(vShell, normalize(vN), normalize(toEye), 0.0) + vShell * ${lit.toFixed(2)}, vGlow.rgb, vGlow.a);
   gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`,
   );

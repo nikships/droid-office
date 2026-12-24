@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { CIPHER, ROTOR_I } from './enigma';
 import { ACROSS, BOOK, CLOUDS, DOWN, FACET, FORMS, type FormName, LAUNDRY, makeForms, NUMERALS, ROTOR, WEEK } from './forms';
 import { GLYPHS, glyphChunk, type Lettering } from './glyphs';
@@ -10,7 +11,7 @@ const W = ACROSS + 1;
 const H = DOWN + 1;
 const HINGES = 8;
 
-function bake() {
+async function bake() {
   const forms = makeForms();
   const places = new Float32Array(W * H * 4 * FORMS.length);
   const normals = new Uint16Array(W * H * 4 * FORMS.length);
@@ -21,14 +22,17 @@ function bake() {
   for (const [layer, name] of FORMS.entries()) {
     const place = forms[name];
     const base = layer * W * H * 4;
-    for (let j = 0; j < H; j++)
+    for (let j = 0; j < H; j++) {
+      await breathe();
       for (let i = 0; i < W; i++) {
         const o = base + (j * W + i) * 4;
         places[o + 3] = place(i, j, p) ?? 0;
         p.toArray(places, o);
       }
+    }
     const span = (a: number, b: number, out: THREE.Vector3) => out.set(places[a] - places[b], places[a + 1] - places[b + 1], places[a + 2] - places[b + 2]);
-    for (let j = 0; j < H; j++)
+    for (let j = 0; j < H; j++) {
+      await breathe();
       for (let i = 0; i < W; i++) {
         const o = base + (j * W + i) * 4;
         span(i < ACROSS ? o + 4 : o, i ? o - 4 : o, du);
@@ -38,6 +42,7 @@ function bake() {
         normals[o + 1] = half(p.y);
         normals[o + 2] = half(p.z);
       }
+    }
   }
   const pack = (data: Float32Array | Uint16Array, type: THREE.TextureDataType) => {
     const texture = new THREE.DataArrayTexture(data as Float32Array<ArrayBuffer>, W, H, FORMS.length);
@@ -280,10 +285,10 @@ vec4 ink(int form, vec2 cell, inout vec3 glow) {
 }`;
 
 export type Lamps = { shade: number; open: number };
-export type Sheet = ReturnType<typeof makeSheet>;
+export type Sheet = Awaited<ReturnType<typeof makeSheet>>;
 
-export function makeSheet(letters: Lettering) {
-  const { places, normals } = bake();
+export async function makeSheet(letters: Lettering) {
+  const { places, normals } = await bake();
   const light = paperLight();
   const fibre = washi();
   const hinges = Array.from({ length: HINGES * 2 }, () => new THREE.Matrix4());
