@@ -52,6 +52,9 @@ export const ON = {
   end: timeOfBar(66.5),
 } as const;
 
+/** The car is on its way over the wall from here, and whatever stands where it will drive gets out of its way. */
+export const CALLED = ON.drive - 0.55;
+
 /** The bedside table comes up while they are still on their way up themselves. */
 export const CLOCK = ON.being - 0.25;
 

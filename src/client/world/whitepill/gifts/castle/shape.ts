@@ -5,7 +5,7 @@ import { inFlight } from '../../../concert/thrown';
 import type { Solid } from '../../../concert/venue';
 import { ease } from '../../monuments/motion';
 import { clamp01, seeded } from '../../stage/kit';
-import { ON } from '../times';
+import { CALLED, ON } from '../times';
 
 const { sin, cos, PI, hypot, min, floor } = Math;
 
@@ -124,8 +124,10 @@ export function built(owner: Owner, time: number): Keep {
 
 /** How much of a tower stands: whatever is in the way of the road goes back into the floor. */
 export function stands(at: { x: number; z: number; radius: number }, time: number, road: ((x: number, z: number) => number) | null): number {
-  if (!road || time < ON.drive) return 1;
-  return road(at.x, at.z) < at.radius + 2.4 ? 1 - ease(time, ON.drive, 0.7) : 1;
+  if (!road || time < CALLED) return 1;
+  // The road still moves with them until they are in the car, and by then nothing may be left halfway.
+  const between = 0.5 * (1 - ease(time, CALLED, ON.aboard - CALLED)) + 0.001;
+  return 1 - ease(time, CALLED, 0.6) * (1 - ease(road(at.x, at.z), at.radius + 2.4, between));
 }
 
 /** How high a tower or an arch has been stacked, over the floor. */

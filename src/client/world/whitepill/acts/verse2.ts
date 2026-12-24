@@ -13,7 +13,7 @@ import { buildPeople } from '../gifts/people';
 import { built, CASTLE, floorAt, knocks, masonry, paving, risen, ROOF, TOP } from '../gifts/castle/shape';
 import { beside, boarded, carAt, frame, kerb, roadAt, ROAD, travel } from '../gifts/ride/shape';
 import { CAR } from '../gifts/ride/car';
-import { CLOCK, ON } from '../gifts/times';
+import { CALLED, CLOCK, ON } from '../gifts/times';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
@@ -91,7 +91,7 @@ export const verse2: MakeAct = async (kit) => {
       if (inside(time)) {
         const floor = floorAt(owner, time, soft);
         base.ground = (x, z) => paving(floor, x, z);
-        base.solids = masonry(built(owner, time), risen(time, soft), time, time > ON.drive ? clearOfRoad(owner) : null);
+        base.solids = masonry(built(owner, time), risen(time, soft), time, time > CALLED ? clearOfRoad(owner) : null);
         base.bounds = { x: 0, z: 0, radius: CASTLE.radius - 1.4 };
         base.footing = time > ON.courses[0] ? 'floor' : 'grass';
         base.gravity = mix(0.22, 1, ease(time, ON.start, 0.8));
