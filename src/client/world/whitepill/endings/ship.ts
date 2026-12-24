@@ -193,7 +193,7 @@ async function stencil() {
     if ('OCSUR'.includes(letter)) ctx.clearRect(x + (advances[i] - gap) * (letter === 'R' ? 0.4 : 0.5) - 7, 0, 14, height);
     x += advances[i];
   }
-  return distanceTexture(distances(ctx), width, height, 24);
+  return distanceTexture(await distances(ctx), width, height, 24);
 }
 
 /** The drone ship, the booster that lands on it, its fire and the steam. The deck's middle is the group's origin at sea level. */

@@ -51,7 +51,7 @@ const PRODUCTION: Production<Kit> = {
   shadows: true,
   throwable: buildThrown,
   async kit(host, soft) {
-    const hill = buildHill(soft);
+    const hill = await buildHill(soft);
     const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
     const kit: Kit = { host, soft, hill, performer, double, ex, crowd: buildCrowd(host.workers, hill.heightAt, soft) };
     return {

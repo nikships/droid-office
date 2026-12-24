@@ -45,7 +45,7 @@ const PRODUCTION: Production<Kit> = {
   end: 123,
   throwable: buildThrown,
   async kit(host, soft) {
-    const kit: Kit = { host, soft, colony: buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
+    const kit: Kit = { host, soft, colony: await buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
     return {
       ...kit,
       dispose() {

@@ -58,17 +58,17 @@ export const WALLPAPER = { position: new THREE.Vector3(4, 6.2, 68), target: new 
 /** How far the wave of a touch has run after `age` seconds: a walking pace at first, then as fast as the wind. */
 export const waveReach = (age: number) => 2.2 * age + 7.5 * age * age;
 
-export function buildHill(soft: boolean): Hill {
+export async function buildHill(soft: boolean): Promise<Hill> {
   const group = new THREE.Group();
-  const height = heightTexture();
-  const noise = noiseTexture();
+  const height = await heightTexture();
+  const noise = await noiseTexture();
   const u = lightUniforms(noise, height);
   const sun = new THREE.DirectionalLight('#fff', 1);
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   const fill = new THREE.HemisphereLight('#fff', '#fff', 1);
-  const land = buildLand(u);
+  const land = await buildLand(u);
   const sky = buildSky(u);
   const { group: grass, tread } = buildGrass(u, quickHeight(height));
   // Whichever of these is drawn first finds the shadow map ready for the rest.

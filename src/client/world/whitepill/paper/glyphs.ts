@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 
 const FAR = 1e20;
 const COLUMNS = 8;
@@ -35,7 +36,7 @@ function transform(grid: Float64Array, offset: number, stride: number, length: n
 }
 
 /** Signed distance to the outline of whatever a canvas draws, in pixels, positive inside. */
-export function distances(ctx: CanvasRenderingContext2D): Float32Array {
+export async function distances(ctx: CanvasRenderingContext2D): Promise<Float32Array> {
   const { width: w, height: h } = ctx.canvas;
   const { data } = ctx.getImageData(0, 0, w, h);
   const outer = new Float64Array(w * h);
@@ -50,8 +51,14 @@ export function distances(ctx: CanvasRenderingContext2D): Float32Array {
   const v = new Int32Array(size);
   const z = new Float64Array(size + 1);
   for (const grid of [outer, inner]) {
-    for (let x = 0; x < w; x++) transform(grid, x, w, h, f, v, z);
-    for (let y = 0; y < h; y++) transform(grid, y * w, 1, w, f, v, z);
+    for (let x = 0; x < w; x++) {
+      if (x % 32 === 0) await breathe();
+      transform(grid, x, w, h, f, v, z);
+    }
+    for (let y = 0; y < h; y++) {
+      if (y % 32 === 0) await breathe();
+      transform(grid, y * w, 1, w, f, v, z);
+    }
   }
   return Float32Array.from(outer, (d, i) => Math.sqrt(inner[i]) - Math.sqrt(d));
 }
@@ -92,7 +99,7 @@ export async function lettering(): Promise<Lettering> {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   for (const [i, glyph] of [...GLYPHS].entries()) ctx.fillText(glyph, ((i % COLUMNS) + 0.5) * CELL, (Math.floor(i / COLUMNS) + 0.85) * CELL);
-  const texture = distanceTexture(distances(ctx), canvas.width, canvas.height, REACH);
+  const texture = distanceTexture(await distances(ctx), canvas.width, canvas.height, REACH);
   return { texture, dispose: () => texture.dispose() };
 }
 
