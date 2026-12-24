@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Owner } from '../../concert/owner';
+import type { Arrival } from '../../concert/seam';
 import type { Colony, ColonyLight } from '../colony';
 import { cueAt, ramp, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
@@ -14,9 +16,9 @@ const PACE = (
     [12, 22],
     [13.5, 34],
     [15, 30],
-    [16, 22],
-    [16.2, 17],
-    [16.45, 0],
+    [15.5, 15],
+    [15.75, 13],
+    [16.1, 0],
   ] as const
 ).map(([bar, speed]) => ({ time: timeOfBar(bar), speed }));
 
@@ -40,7 +42,7 @@ export const RAFT = { x: 0, y: HIGH, z: ASHORE.z + sailed(Number.POSITIVE_INFINI
 const SKIM = 1.1;
 const height = (time: number) => {
   const dive = clamp01((time - timeOfBar(12)) / (timeOfBar(14) - timeOfBar(12)));
-  return mix(mix(HIGH, SKIM, dive ** 3 * (dive * (dive * 6 - 15) + 10)), ASHORE.y, ramp(time, timeOfBar(15.75), timeOfBar(16.1)));
+  return mix(mix(HIGH, SKIM, dive ** 3 * (dive * (dive * 6 - 15) + 10)), ASHORE.y, ramp(time, timeOfBar(15.4), timeOfBar(15.75)));
 };
 
 const place = new THREE.Vector3();
@@ -51,7 +53,7 @@ const ONE = new THREE.Vector3(1, 1, 1);
 export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.Matrix4 {
   const { gone, speed } = sailed(time);
   const y = height(time);
-  const riding = soft ? 0 : ramp(time, timeOfBar(9), timeOfBar(10)) * (1 - ramp(time, timeOfBar(15.75), timeOfBar(16.2)));
+  const riding = soft ? 0 : ramp(time, timeOfBar(9), timeOfBar(10)) * (1 - ramp(time, timeOfBar(15.4), timeOfBar(15.75)));
   const climb = (height(time + 0.05) - height(time - 0.05)) / 0.1;
   // Its bow is the office's west, so it pitches about z and rolls about x.
   lean.z = riding * (0.3 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062));
@@ -59,6 +61,17 @@ export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.M
   place.set(RAFT.x, y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
   return out.compose(place, turn.setFromEuler(lean), ONE);
 }
+
+/** The road beside the raft once it has stopped, in the deck's metres. */
+export const ROAD = -ASHORE.y;
+/** It has stopped by then, a little before the next place comes in, so the two can be laid over one another. */
+export const STOPPED = timeOfBar(16.1);
+/** The same spot in the colony for somebody on the deck of the stopped raft. */
+export const landfall = ({ at, yaw }: Pick<Owner, 'at' | 'yaw'>): Arrival => ({
+  at: at.clone().applyMatrix4(aboard(STOPPED, false, new THREE.Matrix4())),
+  yaw: yaw + RAFT.yaw,
+  from: { at: at.clone(), yaw },
+});
 
 /** Share of the office's gravity on board: they are nearer the middle of the drum, where nothing weighs much. */
 export const ADRIFT = 0.33;
