@@ -621,7 +621,7 @@ export const desktop: MakeAct = async (kit) => {
         });
         lit.color.set('#ffd9b0');
         lit.position.copy(landing).y += Math.max(1.4, height);
-        lit.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (soft ? 0.5 : undoing ? 0.3 : 1);
+        lit.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (undoing ? 0.1 : soft ? 0.5 : 1);
       }
       plume.visible = !undone && t > T.touch - 0.12 && t < T.drags + 1;
       if (plume.visible) {
