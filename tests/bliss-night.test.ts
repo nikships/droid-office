@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { BED, blanket, CAUGHT, caught, comesOn, darkness, DESKS, DOOR, door, SET_DOWN, switches, swept, T, takes } from '../src/client/world/bliss/night/way.js';
+import { BED, blanket, BOX, boxAt, carries, CAUGHT, caught, comesOn, darkness, DESKS, DOOR, door, drawn, draws, packs, SET_DOWN, switches, swept, T, takes } from '../src/client/world/bliss/night/way.js';
 import { Body } from '../src/client/world/concert/body.js';
 import { newOwner, watch } from '../src/client/world/concert/owner.js';
 
@@ -32,12 +32,64 @@ test('the blanket goes up in the hands of whoever comes to the bed, and without 
   const near = somebody(BED.x, BED.z + 1.5);
   const away = somebody(0, 10);
   assert.equal(takes(T.sleeps, near), true);
-  assert.equal(takes(T.sleeps, away, true), false);
+  assert.equal(takes(T.sleeps, away), false);
   near.deeds.note('hem', T.sleeps, BED);
   assert.equal(takes(T.sleeps + 0.1, near), false);
   assert.deepEqual([blanket(T.sleeps, near).from, blanket(T.sleeps, near).shared], [T.sleeps, true]);
   const alone = blanket(T.lift, away);
   assert.deepEqual([alone.shared, alone.k], [false, 1]);
+});
+
+test('whoever has come near the bed is taken the last steps, no faster than a run, and has the blanket at the end of them', () => {
+  const still = somebody(SET_DOWN.x, SET_DOWN.z);
+  assert.equal(draws(T.sleeps, still), false, 'nobody is moved who stays where they are');
+  assert.equal(draws(T.sleeps, still, true), true, 'unless they ask');
+  const leaves = somebody(0, 7);
+  leaves.velocity.set(0, 0, 3);
+  assert.equal(draws(T.sleeps, leaves), false, 'nor anybody on their way out');
+  const comes = somebody(-0.5, 7.5);
+  assert.equal(draws(T.macrohard, comes), false, 'the headliner has not looked round yet');
+  assert.equal(draws(T.sleeps, comes), true);
+  comes.deeds.note('drawn', T.sleeps, comes.at);
+  const was = comes.at.clone();
+  const now = new THREE.Vector3();
+  let time = T.sleeps;
+  for (; !takes(time, comes); time += 1 / 120) {
+    assert.ok(time < T.lift - 0.4, 'they get there while there is still time to pull it');
+    drawn(time, comes, now);
+    assert.ok(now.distanceTo(was) * 120 < 7.5, `${(now.distanceTo(was) * 120).toFixed(1)} m/s`);
+    was.copy(now);
+  }
+  assert.ok(Math.hypot(was.x - BED.x, was.z - BED.z) < 1);
+  comes.deeds.note('hem', time, BED);
+  assert.equal(drawn(time, comes, now), null);
+});
+
+test('the box is picked up once, stays in front of them wherever they turn, and falls when the floor goes', () => {
+  const at = new THREE.Vector3();
+  const owner = somebody(BOX.x, BOX.z + 1.2);
+  assert.equal(packs(T.lift, owner), false);
+  assert.equal(packs(T.you, owner), true);
+  boxAt(T.you, owner, at);
+  assert.ok(at.distanceTo(BOX) < 1e-9);
+  owner.deeds.note('box', T.you, BOX);
+  assert.equal(packs(T.you + 0.1, owner), false);
+  for (const yaw of [0, 2, -2.8]) {
+    owner.yaw = yaw;
+    boxAt(T.you + 1, owner, at);
+    const ahead = at.clone().sub(owner.eye);
+    assert.ok(carries(T.you + 1, owner) && ahead.length() < 0.72, `${ahead.length().toFixed(2)} m from the eyes, past which hands let go`);
+    assert.ok(
+      ahead
+        .setY(0)
+        .normalize()
+        .dot(new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))) > 0.999,
+    );
+  }
+  stands(owner, T.you, T.mirror + 1);
+  assert.equal(carries(T.mirror, owner), false);
+  boxAt(T.mirror + 0.5, owner, at);
+  assert.ok(at.y < -1);
 });
 
 test('a lamp goes out as the owner passes, or where they click, and every other one before the floor turns black', () => {

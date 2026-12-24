@@ -159,6 +159,7 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
     update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, storm = 0, night = 0, rainbow = 0, sun = 0, room = 1, glow = 0, touch, pixels }) {
       const dance: Dance<Move> = { move, was, blend, energy, soft: soft || cue.soft };
       const pose = poseAt(cue.time, dance);
+      cubes.whole();
       rig.apply(pose, poseAt(cue.time - LATE, dance), poseAt(cue.time - LATER, dance));
       const voice = sing ? ease(cue.voice, 0.04, 0.6) : 0;
       bone('fan').rotation.z = -Math.PI * 2 * FAN_TURNS * cue.time;

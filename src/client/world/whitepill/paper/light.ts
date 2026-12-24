@@ -124,6 +124,17 @@ vec3 paper(vec3 world, vec3 n, vec3 view, vec2 at, vec3 base, float shut, float 
   c += cool * 0.16 * pow(1.0 - max(dot(n, view), 0.0), 4.0) * shut;
   return c;
 }
+// Pencilled fold lines, as whoever planned all this drew them: dashes for a valley, dots and dashes for a ridge.
+float planned(vec2 p, float every, float soft) {
+  float line = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float a = float(i) * 1.0471976 + 0.26;
+    vec2 q = vec2(cos(a) * p.x + sin(a) * p.y, -sin(a) * p.x + cos(a) * p.y);
+    float dash = i == 1 ? max(step(0.45, fract(q.y / 2.4)), step(abs(fract(q.y / 2.4) - 0.22), 0.05)) : step(0.4, fract(q.y / 1.7));
+    line = max(line, (1.0 - smoothstep(0.035 - soft, 0.05 + soft, abs(fract(q.x / every) - 0.5) * every)) * dash);
+  }
+  return line * (1.0 - smoothstep(0.08, 0.4, soft));
+}
 vec3 airy(vec3 c, vec3 world) {
   vec3 d = world - cameraPosition;
   float far = length(d);
