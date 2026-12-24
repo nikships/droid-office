@@ -133,7 +133,10 @@ export const wake: MakeAct = async (kit) => {
     stood(owner, T.dark, from);
     return Math.hypot(from.x - EYES[0].x, from.z - EYES[0].z) < NEAR ? 1 : 0;
   };
-  const linesFor = (owner: Owner) => lines(stood(owner, T.folding - 0.05, from), EYES[eyeFor(owner)]);
+  const linesFor = (owner: Owner) => {
+    const eye = EYES[eyeFor(owner)];
+    return lines(stood(owner, T.folding - 0.05, from), eye);
+  };
   const cluttered = inTheWay(solids, CARD.height);
   /** Where it came down for everybody who has been here. The search is long and asked for many times a frame, and they stood where they stood. */
   const found = new WeakMap<Owner, { x: number; z: number; yaw: number; eye: number; spot: Stand }>();
