@@ -22,6 +22,8 @@ const PLACED = [
   { at: T.house - 0.36, own: [0.25, 6.2], over: 0.34 },
   { at: T.chart - 0.12, own: [0, 5.4], over: 0.25 },
 ] as const;
+/** The wire comes flying down the avenue to them, its far end last: from where, and seconds from the first of it to the last. */
+const COMES = { from: T.trophy - 1.78, over: 0.95, tail: 0.5, x: 0, y: 22, z: -78 } as const;
 const KNOCKS: readonly Knock[] = [49, 50].flatMap((bar) => [0.25, 0.75].map((beat) => ({ at: timeOfBar(bar + beat), force: 0.4 })));
 
 /** Heights of the cloud round where they stand, looked up instead of worked out for every point of the wire. */
@@ -109,6 +111,13 @@ export function buildTries(sky: { tDusk: THREE.IUniform }) {
       for (let i = 0; i < POINTS; i++) {
         const n = i * 3;
         places[n + 1] += heightAt(places[n], places[n + 2]);
+        const late = 1 - ramp(time - (i / (POINTS - 1)) * COMES.tail, COMES.from, COMES.from + COMES.over);
+        if (late > 0) {
+          const loops = soft ? 0 : 9 * late * (1 - late);
+          places[n] += COMES.x + loops * Math.sin(i * 0.05 + late * 5);
+          places[n + 1] += COMES.y * late * late + loops * (1 + Math.cos(i * 0.05 + late * 5));
+          places[n + 2] += COMES.z * late;
+        }
         if (turning <= 0) continue;
         // The middle of it goes under their feet, and the rest runs up either side of them.
         const out = (i / (POINTS - 1) - 0.5) * LENGTH;

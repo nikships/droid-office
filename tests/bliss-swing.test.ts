@@ -12,7 +12,8 @@ const { buildCrowd } = await import('../src/client/world/bliss/crowd.js');
 const { buildEx } = await import('../src/client/world/bliss/ex.js');
 const { buildHill } = await import('../src/client/world/bliss/hill.js');
 const { buildPerformer } = await import('../src/client/world/bliss/performer.js');
-const { ANCHOR, T, WATER } = await import('../src/client/world/bliss/swing/arc.js');
+const { ANCHOR, buildArc, T, WATER } = await import('../src/client/world/bliss/swing/arc.js');
+const { billows } = await import('../src/client/world/bliss/swing/face.js');
 const { AIRTIME } = await import('../src/client/world/bliss/swing/ride.js');
 
 type Keys = (time: number) => Partial<Input>;
@@ -40,6 +41,23 @@ async function rider(soft: boolean) {
 }
 const at = (frames: readonly Frame[], time: number) => frames.reduce((best, frame) => (Math.abs(frame.time - time) < Math.abs(best.time - time) ? frame : best)).at;
 const crest = (frames: readonly Frame[]) => Math.max(...frames.map((frame) => frame.at.y));
+
+test('nobody on the BLISS swings goes through the side of the cloud they came off', () => {
+  const seat = new THREE.Vector3();
+  const cloud = billows();
+  for (const soft of [false, true]) {
+    const arc = buildArc(soft);
+    for (let time = T.drop; time < T.silence; time += 1 / 120) {
+      arc.at(time, seat);
+      for (const { at: middle, size } of cloud) {
+        // The lanes run this far either side of the owner's own.
+        const across = Math.max(0, Math.abs(middle.x) - 13);
+        const away = Math.hypot(across, middle.y - seat.y - 0.9, middle.z - seat.z) - size;
+        assert.ok(away > 0.5, `${away.toFixed(2)} m from a billow at ${time.toFixed(2)} s`);
+      }
+    }
+  }
+});
 
 for (const soft of [false, true]) {
   const how = soft ? ' in reduced motion' : '';
