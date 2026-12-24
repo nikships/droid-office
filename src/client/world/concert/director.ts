@@ -292,7 +292,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   let winding: { at: number; side: 1 | -1 }[] = [];
   let pitched = { at: -Infinity, side: 1 as 1 | -1 };
   const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
-  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, works: false };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, works: false, only: 0 };
 
   const leaning = new THREE.Vector3();
 
@@ -314,6 +314,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         apart: held.apart ?? 0.36,
         upright: held.upright instanceof THREE.Vector3 ? facing(leaning.copy(held.upright).normalize()) : (held.upright ?? false),
         works: held.works ?? false,
+        only: held.hand ? (held.hand === 'right' ? 1 : -1) : 0,
       });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
