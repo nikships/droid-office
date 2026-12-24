@@ -443,6 +443,10 @@ export const chorus1: MakeAct = (kit) => {
         .lerp(CHEST, curve * up);
       out.lerp(FACE, Math.max(low, down)).multiplyScalar(scale).applyAxisAngle(UP, yaw);
       out.set(out.x + x, out.y + y, out.z + z);
+      // However close they have come, they look high enough to have all of the card in view.
+      const away = Math.max(1, Math.hypot(owner.eye.x - x, owner.eye.z - z));
+      const high = owner.eye.y + away * Math.tan(Math.atan2(GIANT * 1.75 + CARD * 0.56, away) - 0.47);
+      out.y = mix(out.y, Math.max(out.y, high), envelope(cue.time, T.wake - 0.5, T.wake + 0.3, T.fling - 0.1, T.fling + 0.6));
       if (cue.time < T.pill - 0.2) return out;
       // From its face to what it is holding out, and from that to what is inside.
       offer(cue, owner);
