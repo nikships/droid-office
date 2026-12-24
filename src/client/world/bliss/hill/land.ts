@@ -59,10 +59,10 @@ void main() {
   gl_FragColor = vec4(throughAir(lit, vWorld), 1.0);
 }`;
 
-export function buildLand(u: LightUniforms): THREE.Group {
+export async function buildLand(u: LightUniforms): Promise<THREE.Group> {
   const group = new THREE.Group();
   const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms: u });
-  for (const geometry of landGeometry()) {
+  for (const geometry of await landGeometry()) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = 1;
     group.add(mesh);

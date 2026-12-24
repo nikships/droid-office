@@ -19,7 +19,7 @@ const { poseAt } = await import('../src/client/world/whitepill/performer/moves.j
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
 const { buildGraph } = await import('../src/client/world/whitepill/timeline/graph.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],

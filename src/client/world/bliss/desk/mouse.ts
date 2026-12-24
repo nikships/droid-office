@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DeskSet } from './set';
+import type { Fittings } from './set';
 
 const HINGE = new THREE.Vector3(0, 0.5, 0.13);
 /** Where the rider sits, and where its tail grows, seen from the mouse, which looks along +z. */
@@ -37,7 +37,7 @@ export type Gait = {
   wheel?: number;
 };
 /** The mouse, which is a bull. */
-export function buildMouse(set: DeskSet) {
+export function buildMouse(set: Pick<Fittings, 'prop' | 'material'>) {
   const body = set.prop('mouse', ['pearl', 'gel', 'dark', 'led'], () => undefined);
   const [left, right] = (['clickL', 'clickR'] as const).map((name) => {
     const button = set.prop(name, ['pearl'], (o) => o.position.copy(HINGE));
@@ -85,6 +85,8 @@ export function buildMouse(set: DeskSet) {
     /** World position of the root of its tail after `pose`. */
     nose,
     saddle,
+    /** The lamp in its belly. Hide it in a scene that can't afford another light. */
+    glow,
     pose({ at, yaw, rear = 0, roll = 0, fury, flare = 0, wheel: turn = 0, warmth = 0 }: Gait) {
       body.rotation.set(-rear, yaw, roll, 'YXZ');
       body.position.copy(at).sub(heel.copy(HEEL).applyEuler(body.rotation));

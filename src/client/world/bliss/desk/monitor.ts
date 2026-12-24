@@ -67,10 +67,11 @@ export function buildMonitor() {
   };
   let shown = '';
 
-  function show(reply: string, beat: number) {
+  /** `sent` once the reply has left the screen. */
+  function show(reply: string, beat: number, sent = false) {
     const frame = ((Math.floor((beat / 2) * FRAMES) % FRAMES) + FRAMES) % FRAMES;
     const caret = beat - Math.floor(beat) < 0.55;
-    const key = `${reply}|${frame}|${caret}`;
+    const key = `${reply}|${frame}|${caret}|${sent}`;
     if (key === shown) return;
     shown = key;
     g.fillStyle = sky;
@@ -88,14 +89,16 @@ export function buildMonitor() {
     g.font = `700 38px ${face}`;
     g.fillText('welcome back', 58, 118, 262);
     dancer(g, 188, 288, 132, (frame + 0.5) / FRAMES);
-    pane(224, 214, 380, 206);
-    g.fillStyle = '#5c78ad';
-    g.font = `400 24px ${face}`;
-    g.fillText('to: you', 248, 282);
-    g.fillStyle = '#0b2158';
-    g.font = `700 74px ${face}`;
-    g.fillText(reply, 246, 366, 330);
-    if (caret) g.fillRect(252 + Math.min(330, g.measureText(reply).width), 308, 7, 68);
+    if (!sent) {
+      pane(224, 214, 380, 206);
+      g.fillStyle = '#5c78ad';
+      g.font = `400 24px ${face}`;
+      g.fillText('to: you', 248, 282);
+      g.fillStyle = '#0b2158';
+      g.font = `700 74px ${face}`;
+      g.fillText(reply, 246, 366, 330);
+      if (caret) g.fillRect(252 + Math.min(330, g.measureText(reply).width), 308, 7, 68);
+    }
     texture.needsUpdate = true;
   }
   show('', 0);

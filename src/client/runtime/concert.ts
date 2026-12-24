@@ -2,13 +2,15 @@ import type * as THREE from 'three';
 import type { PlayerController } from '../player';
 import { modalOpen, toast } from '../ui/dom';
 import { afterglow, doors, download, pauseMenu, stageHud, type ConcertId, type Programme, type StageHud } from '../ui/concert';
-import type { Host } from '../world/concert/act';
+import type { Host, Sound } from '../world/concert/act';
 import type { Input } from '../world/concert/body';
 import type { Show } from '../world/concert/director';
+import { air, heard } from '../world/concert/heard';
+import type { Footing } from '../world/concert/venue';
 
 export type ConcertHost = {
   /** What the show is built with. Read when the doors open, so it has whoever works here now. */
-  stage(): Host;
+  stage(): Omit<Host, 'sound'>;
   player: PlayerController;
   /** The office's own camera. A place in the live office moves it. */
   camera: THREE.PerspectiveCamera;
@@ -17,6 +19,10 @@ export type ConcertHost = {
   /** Frees their hands and gets them out of their chair. */
   standUp(): void;
   setAudio(audio: HTMLAudioElement | null): void;
+  /** Something they do that can be heard over the song. */
+  sound(kind: Sound, strength?: number, footing?: Footing): void;
+  /** The air going past them, 0 to 1, and which ear is into it. */
+  wind(rush: number, from: number): void;
   /** Leaves something of the show on the jukebox. */
   keepsake(id: ConcertId): void;
   renderWake(): void;
@@ -54,7 +60,9 @@ export function createConcert(host: ConcertHost) {
       ? Promise.all([import('../world/bliss/show'), import('../world/bliss/score')])
       : Promise.all([import('../world/whitepill/show'), import('../world/whitepill/score')]));
     signal.throwIfAborted();
-    const show = await prepareShow(host.stage(), clock, { soft, signal, onProgress });
+    // Nothing is heard of the rehearsal, whatever a place does in it.
+    const sound: Host['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
+    const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
     return { show, setList: RUNNING_ORDER.map(({ title, from }) => ({ title, at: Math.max(0, timeOfBar(from)) })) };
   }
 
@@ -160,6 +168,7 @@ export function createConcert(host: ConcertHost) {
     release();
     if (!home) afterglow();
     host.setAudio(null);
+    host.wind(0, 0);
     if (ended) host.keepsake(programme.id);
     host.changed();
     host.renderWake();
@@ -245,6 +254,12 @@ export function createConcert(host: ConcertHost) {
       input.pitch = player.lookPitch;
       show.step(audio.paused ? 0 : Math.min(dt, 0.1), input, presses);
       presses = 0;
+      if (audio.paused) host.wind(0, 0);
+      else {
+        const { rush, from } = air(show.body);
+        host.wind(rush, from);
+        for (const { kind, strength } of heard(show.body)) host.sound(kind, strength, show.body.footing);
+      }
       player.camYaw = show.body.yaw;
       hud.update(clock.currentTime, show.here.slot.title, show.prompt);
       if (!inOffice(show)) return;

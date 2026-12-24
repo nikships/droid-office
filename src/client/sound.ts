@@ -1,10 +1,13 @@
 import { JUKEBOX } from '../shared/layout';
 import type { GongWhy } from '../shared/protocol';
+import type { Sound } from './world/concert/act';
+import type { Footing } from './world/concert/venue';
 import type { GunCue } from './world/gun-motion';
 import type { HandCue } from './world/hand-life';
 import type { WandCue } from './world/wand-motion';
 import type { AlertKind, Buffers, JukeboxPlay, Listener, Pos, SynthKit, Typist } from './sound/types';
 import { biquad, createPanner, makeBuffers, place, rms } from './sound/utils';
+import { concertSounds, type ConcertSounds } from './sound/concert-sfx';
 import { playAlertTone, playBonk, playGong, playHandCue, playHatch, playPaper, playRung, playThunder, scheduleTyping } from './sound/room-sfx';
 import { playDoze, playFizzle, playGunCue, playGunshot, playHit, playImpact, playSidearmCharge, playSpellHit, playThud, playWandCue, playWandZap } from './sound/sidearm-sfx';
 import { applyJukeboxPlayback, jukeboxBeat, type JukeboxSlots, MUSIC_REF, MUSIC_ROLLOFF, seekJukeboxStream, updateJukeboxSpatial, updateStreamAttenuation } from './sound/jukebox';
@@ -29,6 +32,7 @@ export class OfficeSound {
   private musicVolume = 0.5;
   private musicMuted = false;
   private concert: HTMLAudioElement | null = null;
+  private onStage?: ConcertSounds;
   private music?: JukeboxSlots;
   onMusicError?: (text: string) => void;
   readonly played: Record<string, number> = {};
@@ -231,6 +235,19 @@ export class OfficeSound {
   setConcert(audio: HTMLAudioElement | null) {
     this.concert = audio;
     this.applyMusicVolume();
+  }
+  private stage(): ConcertSounds | undefined {
+    const kit = this.synth();
+    if (kit) this.onStage ??= concertSounds(kit);
+    return this.onStage;
+  }
+  /** Something the owner just did inside a show. */
+  concertCue(kind: Sound, strength?: number, footing?: Footing) {
+    this.stage()?.play(kind, strength, footing);
+  }
+  /** The air going past them, every frame of a show. */
+  concertWind(rush: number, from: number) {
+    this.stage()?.blow(rush, from);
   }
   beat(): number {
     return jukeboxBeat(this.musicSlots());

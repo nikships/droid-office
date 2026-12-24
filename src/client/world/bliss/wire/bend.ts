@@ -1,9 +1,9 @@
 /** The one length of wire, in metres. Every drawing is made of all of it. */
-export const LENGTH = 80;
-export const POINTS = 7200;
+export const LENGTH = 160;
+export const POINTS = 12800;
 export const STEP = LENGTH / (POINTS - 1);
 /** Half the wire's thickness. A line along the floor has its centre this high. */
-export const GAUGE = 0.047;
+export const GAUGE = 0.036;
 
 /** A shape the wire can take: which way it heads at every point along it, and where that leaves it. */
 export type Drawing = {
@@ -16,6 +16,9 @@ export type Drawing = {
 
 const TAU = Math.PI * 2;
 const sums = new Float64Array(POINTS + 1);
+
+/** `Math.hypot` guards against overflow and is several times slower, which shows over thousands of points a frame. */
+export const long = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
 
 /** A moving average, `reach` points to each side. */
 function soften(data: Float32Array | Float64Array, reach: number, passes = 2) {
@@ -101,7 +104,7 @@ function follow(heading: Float32Array, lean: Float32Array, goal: Float32Array, o
       const x = out[i * 3] + drift[0][i];
       const y = Math.max(GAUGE, out[i * 3 + 1] + drift[1][i]);
       const z = out[i * 3 + 2] + drift[2][i];
-      const k = STEP / (Math.hypot(x - px, y - py, z - pz) || STEP);
+      const k = STEP / (long(x - px, y - py, z - pz) || STEP);
       out[i * 3] = out[i * 3 - 3] + (x - px) * k;
       out[i * 3 + 1] = out[i * 3 - 2] + (y - py) * k;
       out[i * 3 + 2] = out[i * 3 - 1] + (z - pz) * k;
@@ -179,15 +182,15 @@ export function wrap(places: Float32Array, across: Float32Array) {
     let tx = places[b] - places[a];
     let ty = places[b + 1] - places[a + 1];
     let tz = places[b + 2] - places[a + 2];
-    const long = Math.hypot(tx, ty, tz) || 1;
-    tx /= long;
-    ty /= long;
-    tz /= long;
+    const length = long(tx, ty, tz) || 1;
+    tx /= length;
+    ty /= length;
+    tz /= length;
     const along = nx * tx + ny * ty + nz * tz;
     nx -= along * tx;
     ny -= along * ty;
     nz -= along * tz;
-    let size = Math.hypot(nx, ny, nz);
+    let size = long(nx, ny, nz);
     if (size < 1e-3) {
       nx = ty;
       ny = -tx;
