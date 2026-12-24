@@ -203,6 +203,10 @@ export class Course {
     const low = part < 1 ? floorAt(whole, x, z) : 0;
     return part > 0 ? lerp(low, floorAt(whole + 1, x, z), part) : low;
   }
+  /** Where somebody stands who has only just come in, before anything has been doubled. */
+  floor(x: number, z: number) {
+    return floorAt(0, x, z);
+  }
   /** Ground for a pair of feet that can see a step coming: it leans up to it from a stride away. */
   footing(x: number, z: number) {
     let high = this.groundAt(x, z);
