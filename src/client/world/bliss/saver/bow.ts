@@ -16,6 +16,10 @@ export function sprung(beat: number): number {
 export const drawn = (beat: number) => THREE.MathUtils.clamp((beat - TIED.open) / 2.1, 0, 1) ** 1.8;
 /** How far each half goes, at a size of 1. */
 export const ASIDE = 258;
+/** Its loops come forward by this much at their far ends, so that whoever flies in is in its arms. */
+export const BEND = 205;
+/** Half its width, at a size of 1. */
+export const REACH = 158;
 /** The upper edge of a loop, for anybody who wants to stand on it. `p` is 0 at the knot and 0.5 at the far end. */
 export function perch({ center, size }: Bow, side: 1 | -1, p: number, beat: number, out: THREE.Vector3): THREE.Vector3 {
   const around = 2 * Math.PI * p;
@@ -23,7 +27,8 @@ export function perch({ center, size }: Bow, side: 1 | -1, p: number, beat: numb
   const puff = sprung(beat);
   const wide = 31 * THREE.MathUtils.lerp(0.2, 1, reach ** 1.35);
   const across = new THREE.Vector3(-side * 0.18, 0.84, 0.5 * Math.cos(around * 0.5)).normalize();
-  out.set(side * 158 * reach * THREE.MathUtils.lerp(0.55, 1, puff), (44 * Math.sin(around) * (0.35 + 0.65 * reach) + 24 * reach) * THREE.MathUtils.lerp(1.5, 1, puff), 6 - 30 * Math.sin(around)).addScaledVector(across, wide);
+  out.set(side * REACH * reach * THREE.MathUtils.lerp(0.55, 1, puff), (44 * Math.sin(around) * (0.35 + 0.65 * reach) + 24 * reach) * THREE.MathUtils.lerp(1.5, 1, puff), 6 - 30 * Math.sin(around)).addScaledVector(across, wide);
+  out.z += BEND * (out.x / REACH) ** 2;
   out.multiplyScalar(size).add(center);
   out.x += side * drawn(beat) * ASIDE * size;
   return out;

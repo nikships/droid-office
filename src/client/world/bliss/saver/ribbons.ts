@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ASIDE, bowOf, drawn, sprung, TIED } from './bow';
+import { ASIDE, BEND, bowOf, drawn, REACH, sprung, TIED } from './bow';
 import { CASCADE, flown, type Lane } from './cascade';
 import { instanced, linear, material, solid, type Atmosphere } from './gloss';
 import { TURNS, type Way } from './way';
@@ -110,7 +110,7 @@ vec4 bow(float u, float s, out vec3 across) {
     float around = 2.0 * PI1 * p;
     float reach = pow(sin(PI1 * p), 0.72);
     across = normalize(vec3(-side * 0.18, 0.84, 0.5 * cos(around * 0.5)));
-    vec3 c = vec3(side * 158.0 * reach, 44.0 * sin(around) * (0.35 + 0.65 * reach) + 24.0 * reach, 30.0 * -sin(around) + 6.0);
+    vec3 c = vec3(side * ${REACH}.0 * reach, 44.0 * sin(around) * (0.35 + 0.65 * reach) + 24.0 * reach, 30.0 * -sin(around) + 6.0);
     c *= vec3(mix(0.55, 1.0, puff), mix(1.5, 1.0, puff), 1.0);
     return vec4(c, mix(0.2, 1.0, pow(reach, 1.35)));
   }
@@ -134,7 +134,10 @@ vec3 laid(float u, out vec3 across, out float wide, out float tied) {
     .map((x) => x.toFixed(2))
     .join(', ')});
   const float SIZE = ${bow.size.toFixed(4)};
-  vec3 there = center + b.xyz * SIZE;
+  // Held out round whoever is coming.
+  float bent = aStrand.w > 0.5 ? 0.0 : b.x / ${REACH}.0;
+  vec3 there = center + (b.xyz + vec3(0.0, 0.0, bent * bent * ${BEND}.0)) * SIZE;
+  out1 = normalize(out1 + vec3(0.0, 0.0, out1.x * 2.0 * bent * ${(BEND / REACH).toFixed(4)}));
   gAlong = clamp(w, 0.0, aStrand.w > 0.5 ? 1.0 : 1.0 - u);
   if (aStrand.w < 0.5) {
     // Drawn aside like a pair of curtains, the hem trailing behind.

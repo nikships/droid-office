@@ -27,6 +27,7 @@ const BOARD = 4.4;
 const AHEAD = 25;
 
 export function deck(air: Atmosphere, way: Way, sound: Soundtrack) {
+  const lift = way.soft ? LIFT * 0.45 : LIFT;
   const uniforms = {
     uTiles: { value: new Float32Array(COLUMNS * ROWS) },
     uDeck: { value: new THREE.Vector4() },
@@ -49,7 +50,7 @@ export function deck(air: Atmosphere, way: Way, sound: Soundtrack) {
       const at = time - LATE - away * RIPPLE - i * 0.016;
       sum += off < 1.5 ? sound.level(at, 0) : 0.35 * sound.level(at, 0) + 0.65 * sound.level(at, off > 1.5 && row % 2 ? 1 : 2);
     }
-    return REST + (LIFT * sum) / 5;
+    return REST + (lift * sum) / 5;
   };
   const board = (beat: number, out: THREE.Vector4) => {
     const calm = way.soft ? 0.5 : 1;
@@ -85,7 +86,7 @@ varying vec3 vN, vP; varying vec4 vTile;
 void main() {
   float top = uTiles[int(aTile.y * ${COLUMNS}.0 + aTile.x + 0.5)];
   vN = normal;
-  vTile = vec4(aTile, clamp((top - ${REST.toFixed(2)}) / ${LIFT.toFixed(2)}, 0.0, 1.0));
+  vTile = vec4(aTile, clamp((top - ${REST.toFixed(2)}) / ${lift.toFixed(2)}, 0.0, 1.0));
   vP = position + vec3((aTile.x - ${(COLUMNS - 1) / 2}.0) * ${TILE.toFixed(1)}, top - 0.7 - aTile.z * 1.62, uDeck.z + (aTile.y - ${(ROWS - 1) / 2}.0) * ${TILE.toFixed(1)});
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,

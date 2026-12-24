@@ -43,13 +43,13 @@ export function stairs(air: Atmosphere, way: Way, workers: readonly { color: str
       x: (column - (ACROSS - 1) / 2) * CARD,
       y: height(z),
       z,
-      born: Math.max(TURNS.edge + 0.1 + row * 0.05, way.when(z) - DEALT) + off * 0.06,
+      born: Math.max(TURNS.edge - 2 + row * 0.12, way.when(z) - DEALT) + off * 0.06,
       color: linear(colors[(column + Math.floor(row / 3)) % colors.length]),
       style: (i * 0.618) % 1,
     };
   });
   const uniforms = { uBeat: { value: 0 }, uKick: { value: 0 }, uGone: { value: 0 }, uHit: { value: Array.from({ length: RINGS }, () => new THREE.Vector4(0, 0, 0, 99)) } };
-  // A card is flicked in from ahead and overhead, turning flat as it comes, and overshoots by a hand's breadth.
+  // A card is thrown in from beside the way, turning over as it comes, and overshoots by a hand's breadth.
   const DEAL = /* glsl */ `
 attribute vec4 aCard; attribute vec4 aSkin; uniform float uBeat, uGone;
 vec4 dealt() {
@@ -58,7 +58,12 @@ vec4 dealt() {
   float in_ = 1.0 - pow(1.0 - k, 3.0);
   float ring = -0.45 * exp(-5.0 * max(x - 0.5, 0.0)) * sin(11.0 * max(x - 0.5, 0.0));
   float gone = smoothstep(0.0, 1.0, uGone * 1.6 - aSkin.w * 0.6);
-  return vec4((1.0 - in_) * vec2(9.0, -16.0) + vec2(ring - 14.0 * gone * gone, 0.0), (1.0 - in_) * 2.4, x <= 0.0 ? 0.0 : min(1.0, x * 6.0) * (1.0 - gone));
+  return vec4(26.0 * (1.0 - in_) + ring - 14.0 * gone * gone, -14.0 * (1.0 - in_), (1.0 - in_) * 7.4, x <= 0.0 ? 0.0 : min(1.0, x * 6.0) * (1.0 - gone));
+}
+// Thrown in from whichever side of the way it is nearer.
+float thrown() {
+  float k = clamp((uBeat - aCard.w) / 0.8, 0.0, 1.0);
+  return (abs(aCard.x) < 0.1 ? sign(aSkin.w - 0.5) : sign(aCard.x)) * 44.0 * pow(1.0 - k, 2.0);
 }`;
   const rows = {
     aCard: [new Float32Array(cards.flatMap(({ x, y, z, born }) => [x, y, z, born])), 4] as const,
@@ -78,7 +83,7 @@ void main() {
   float c = cos(d.z), s = sin(d.z);
   mat3 tilt = mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
   vN = tilt * normal;
-  vP = tilt * position * d.w + aCard.xyz + vec3(0.0, d.x - 0.18, d.y);
+  vP = tilt * position * d.w + aCard.xyz + vec3(thrown(), d.x - 0.18, d.y);
   vSkin = aSkin.rgb;
   vAt = vec4(position.x / ${(CARD / 2).toFixed(2)}, position.z / ${(deep / 2).toFixed(2)}, exp(-2.2 * max(uBeat - aCard.w - 0.4, 0.0)), 0.0);
   gl_Position = d.w <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vP, 1.0);
@@ -126,11 +131,12 @@ void main() {
   dance(p, n, aJoint.x, 0.0, aSkin.w, 1.0);
   mat3 facing = ry(3.14159265 + (aSkin.w - 0.5) * 1.2);
   vN = facing * n;
-  vP = facing * p * ${BEARER.toFixed(2)} * d.w + aCard.xyz + vec3(0.0, d.x - ${(BEARER * HANDS).toFixed(2)}, d.y);
+  vP = facing * p * ${BEARER.toFixed(2)} * d.w + aCard.xyz + vec3(thrown(), d.x - ${(BEARER * HANDS).toFixed(2)}, d.y);
   shell(aSkin.rgb);
   // Set like boiled sugar, in one colour.
   vShell = mix(vShell, aSkin.rgb, 0.72 * smoothstep(0.3, 1.6, uBeat - aCard.w));
   gl_Position = d.w <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vP, 1.0);`,
+          0.3,
         ),
       ),
     );
@@ -148,7 +154,7 @@ void main() {
         if (hit) slot.set(hit.x, hit.z, hit.hard, hit.age);
         else slot.set(0, 0, 0, 99);
       });
-      group.visible = beat > TURNS.edge && uniforms.uGone.value < 1;
+      group.visible = beat > TURNS.edge - 2 && uniforms.uGone.value < 1;
     },
   };
 }

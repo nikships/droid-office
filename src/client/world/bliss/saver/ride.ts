@@ -20,8 +20,10 @@ const LOOSE = 7.5;
 const ROOFS = 12;
 /** Half the width of the cap that throws the owner out of the grass. */
 export const CAP = 2.9;
-/** Where in a beat whoever is still standing is thrown. Before it, a jump is a jump on the kick. */
-const THROWN = 0.1;
+/** Where in a beat whoever the kick has not thrown yet is thrown anyway. Before it, a jump is a jump on the kick. */
+const THROWN = 0.24;
+/** Beats of the street a hop starts on, and the beat it comes down on. The long one is under the headliner's first call. */
+const HOPS = [10, 11, 12, 14, 15, TURNS.edge - 0.04];
 
 /** What the soft ride's launches lose in `Body.launch`, given back: it goes less far, and bounces just the same. */
 const GENTLE = Math.sqrt(0.45);
@@ -43,12 +45,14 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
   const dir = new THREE.Vector3();
   let beat = 0;
   let time = 0;
+  /** When `play` last threw them, to tell its own throws from the ground's. */
+  let mine = 0;
   /** Shares of the office's gravity. A bounce lasts as long in reduced motion and goes half as high. */
   const pull = (now: number) => (now < TURNS.stairs - 0.2 ? (soft ? 1.15 : 2) : soft ? 1.7 : 2.5);
   const ground = (x: number, z: number): number => {
     if (beat < TURNS.thrown) return Math.max(land(x, z), Math.hypot(x, z) < CAP + 0.4 ? way.at(beat, on).y : -Infinity);
     if (beat < TURNS.edge) return deck.height(x, z, beat, time);
-    return stairs.height(z);
+    return beat < TURNS.caught ? stairs.height(z) : -Infinity;
   };
   const venue: Venue = {
     ground: (x, z) => ground(x - shift.x, z - shift.z) + shift.y,
@@ -76,7 +80,7 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       } else if (beat >= TURNS.caught) {
         const k = smoothstep(beat, TURNS.caught, TURNS.caught + 1.5);
         p.sub(on);
-        const room = lerp(WIDE - 1, SATIN - 0.5, k);
+        const room = lerp(Math.hypot(WIDE - 1, 8), SATIN - 0.5, k);
         const flat = Math.hypot(p.x, p.z);
         if (flat > room) void ((p.x *= room / flat), (p.z *= room / flat));
         p.y = clamp(p.y, lerp(-14, 0, k), lerp(16, 2.6, k));
@@ -154,6 +158,7 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       const thrownSince = (from: number) => deeds.log.some(({ kind, time: when }) => kind === 'launch' && when > startOf(from) - 1e-3);
       /** Up at whatever speed brings them down on the ground at a beat. */
       const toss = (lands: number) => {
+        mine = seconds;
         const wait = Math.max(0.12, (lands - now) * BEAT);
         const g = GRAVITY * pull(now);
         const goes = way.at(lands, before).z - way.at(now, on).z;
@@ -179,11 +184,15 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
         return 'caught';
       }
       if (beat >= TURNS.tight && beat - dt / BEAT < TURNS.tight) return 'tight';
-      if (!owner.grounded || phase < THROWN || phase > 0.55) return null;
-      if (beat > TURNS.lands && beat < TURNS.edge - 0.4) {
-        toss(Math.min(TURNS.edge - 0.02, Math.floor(beat) + 2.02));
+      if (seconds < mine) mine = 0;
+      const last = deeds.log[deeds.log.length - 1];
+      // The kick throws as hard as it likes. How long for is the song's business.
+      const heaved = last?.kind === 'launch' && last.time > mine + 1e-6 && last.time > seconds - 2.5 * dt;
+      if (beat > TURNS.lands && beat < TURNS.edge - 0.4 && (heaved || (owner.grounded && phase > THROWN && phase < 0.55))) {
+        toss((HOPS.find((lands) => lands > beat + 0.5) ?? TURNS.edge) + 0.02);
         return 'bounce';
       }
+      if (!owner.grounded || phase < 0.1 || phase > 0.55) return null;
       if (beat > TURNS.stairs && beat < TURNS.caught) {
         toss(Math.floor(beat) + 1.02);
         return 'bounce';

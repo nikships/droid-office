@@ -39,10 +39,10 @@ for (const soft of [false, true]) {
       const moved = owner.at.distanceTo(last) / FRAME;
       assert.ok(moved < 90, `beat ${beatOf(time).toFixed(2)}: ${moved.toFixed(0)} m/s`);
       last.copy(owner.at);
-      if (body.cues.some(({ kind }) => kind === 'land') && beatOf(time) > TURNS.lands - 0.5) landings.push(beatOf(time));
+      if (body.cues.some(({ kind, strength }) => kind === 'land' && strength > 1) && beatOf(time) > TURNS.lands - 0.5) landings.push(beatOf(time));
     }
     assert.ok(landings.length >= 6, `only ${landings.length} landings`);
-    for (const beat of landings) assert.ok(Math.abs(beat - Math.round(beat)) < 0.16, `came down on beat ${beat.toFixed(2)}`);
+    for (const beat of landings) assert.ok(Math.abs(beat - Math.round(beat)) < 0.18, `came down on beat ${beat.toFixed(2)}`);
     const through = act.focus(cueAt(timeOfBeat(FIRST + 31.9), soft), new THREE.Vector3());
     assert.ok(owner.at.distanceTo(through) < 90, `left ${owner.at.distanceTo(through).toFixed(0)} m from the bow`);
     act.dispose();

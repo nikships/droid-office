@@ -8,7 +8,7 @@ import { bowOf, perch, TIED } from './bow';
 import { TURNS, type Way } from './way';
 
 /** Beats of the act on which the first and the last of them leave, and when they have all turned to light. */
-export const CASCADE = { from: TURNS.edge, until: 24 } as const;
+export const CASCADE = { from: TURNS.edge - 2, until: 24 } as const;
 export const SEA = -40;
 const PILES = 4;
 const DEEP = 13;
@@ -44,13 +44,13 @@ function bounces(leaves: number, height: number, beats: readonly number[]): Hop[
 function departures(): number[] {
   const out: number[] = [];
   for (const [from, each] of [
-    [16, 2],
-    [17, 4],
-    [18, 8],
-    [19, 8],
+    [14, 2],
+    [15, 4],
+    [16, 8],
+    [17, 8],
+    [18, 10],
+    [19, 10],
     [20, 10],
-    [21, 10],
-    [22, 10],
   ] as const)
     for (let i = 0; i < each; i++) out.push(from + i / each);
   return out;
@@ -132,7 +132,7 @@ export function cascade(air: Atmosphere, workers: readonly { color: string }[], 
   const copies: Copy[] = [];
   const at = new THREE.Vector3();
   const last = new THREE.Vector3();
-  const lens = Array.from({ length: 41 }, (_, i) => ({ beat: 16 + i * 0.25, at: way.at(16 + i * 0.25, new THREE.Vector3()) }));
+  const lens = Array.from({ length: 49 }, (_, i) => ({ beat: CASCADE.from + i * 0.25, at: way.at(CASCADE.from + i * 0.25, new THREE.Vector3()) }));
   plan.forEach((lane, l) => {
     flown(lane, lane.leaves, last);
     for (let beat = lane.leaves; beat < CASCADE.until + 0.5; beat += 1 / 240) {
@@ -161,8 +161,9 @@ export function cascade(air: Atmosphere, workers: readonly { color: string }[], 
   vP = facing * (p * vec3(1.0 - gone, 1.0, 1.0 - gone) + vec3(0.0, -0.7 * gone * p.y, 0.0)) * ${SIZE.toFixed(2)} * big + aAt.xyz;
   shell(aSkin * (1.0 + 1.6 * exp(-5.0 * max(uBeat - aAt.w, 0.0)) * own));
   // A copy sets like boiled sugar: the longer it hangs there, the more of it is one colour.
-  vShell = mix(vShell, aSkin, 0.7 * own * smoothstep(0.1, 1.6, uBeat - aAt.w));
+  vShell = mix(vShell, aSkin, 0.92 * own * smoothstep(0.1, 1.0, uBeat - aAt.w));
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);`,
+    0.42,
   );
   const tiers = [
     { level: 2, pick: (c: Copy) => c.near < 30 },

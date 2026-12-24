@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import type { Sound } from '../../concert/act';
+import type { Sound, Spot } from '../../concert/act';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import { reflections, seeded } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
 import { cascade } from '../saver/cascade';
+import { confetti } from '../saver/confetti';
 import { deck } from '../saver/deck';
+import { giants } from '../saver/giants';
 import { atmosphere, firmament, type Air } from '../saver/gloss';
 import { hero } from '../saver/hero';
 import { CALLS, meters, type Call } from '../saver/meters';
@@ -15,7 +17,7 @@ import { ride } from '../saver/ride';
 import { soundtrack } from '../saver/sound';
 import { holes, lift, sprouts } from '../saver/sprout';
 import { stairs } from '../saver/stairs';
-import { track } from '../saver/track';
+import { SATIN, track } from '../saver/track';
 import { REACH, tunnel, type Sweet } from '../saver/tunnel';
 import { BEAT, buildWay, TURNS } from '../saver/way';
 import { barAt, ramp, timeOfBar, timeOfBeat, type Cue } from '../score';
@@ -100,7 +102,9 @@ export const saver: MakeAct = (kit) => {
   const cards = cascade(air, host.workers, way);
   const light = ribbons(air, cards.plan, way);
   const satin = track(way, air);
-  scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, sky.mesh, flume.group);
+  const dealers = giants(air, host.workers, way);
+  const paper = confetti(air, way);
+  scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, dealers.group, paper.mesh, sky.mesh, flume.group);
   const env = reflections(host.renderer, { sky: '#1f63dc', horizon: '#a9d8ff', ground: '#2f6fe0', key: '#ffffff' });
   scene.environment = env.texture;
   const key = new THREE.DirectionalLight('#fff1d6', 2.2);
@@ -192,6 +196,17 @@ export const saver: MakeAct = (kit) => {
       if (beat > TURNS.stairs && beat < 22) return 'Space to skip a landing';
       return null;
     },
+    squad(cue, owner) {
+      const beat = beatOf(cue.time);
+      if (beat < TURNS.caught) return null;
+      // Strung out along the ribbon ahead, on its two edges, so the middle of the view stays the bow's.
+      const settled = ramp(beat, TURNS.caught, TURNS.caught + 1.4);
+      return owner.friends.map((_, i): Spot => {
+        const at = way.at(Math.min(beat + 0.32 + 0.2 * i, TURNS.through + 0.9), new THREE.Vector3());
+        at.x += (i % 2 ? 1 : -1) * (SATIN - 0.35);
+        return { at: at.add(shift), yaw: 0, settled, pose: 'fly' };
+      });
+    },
     grip(cue) {
       const beat = beatOf(cue.time);
       if (beat < TURNS.thrown) return 'free';
@@ -244,6 +259,8 @@ export const saver: MakeAct = (kit) => {
       steps.update(beat, cue.kick, landings(owner, cue.time, TURNS.stairs - 0.5));
       light.update(beat, cue.kick);
       satin.update(beat, cue.kick);
+      dealers.update(beat, cue.kick);
+      paper.update(cue.time - startOf(TURNS.tight));
     },
     dispose() {
       scene.remove(kit.performer.group, hill.group);
