@@ -4,8 +4,10 @@ const SIZE = 2048;
 /** Metres each way from the middle that the sun throws shadows over, and how deep it looks. */
 const REACH = 78;
 const DEPTH = 320;
-/** Low and ahead to the left, so that every fold throws a shadow at whoever is walking towards it, and thin paper glows. */
-export const SUN = new THREE.Vector3(-0.44, 0.42, -0.8).normalize();
+/** Over whoever has come in, behind their right shoulder and then their left, so that all that stands up in front of them is lit. In the evening it is ahead of them, and thin paper glows. */
+const RIGHT = new THREE.Vector3(0.52, 0.45, 0.72).normalize();
+const LEFT = new THREE.Vector3(-0.62, 0.36, 0.68).normalize();
+const EVENING = new THREE.Vector3(-0.44, 0.24, -0.86).normalize();
 
 /** The sun of the paper town, and its shadows. Rendered by hand because the office leaves three's shadow maps off. */
 export function paperLight() {
@@ -15,18 +17,28 @@ export function paperLight() {
   const camera = new THREE.OrthographicCamera(-REACH, REACH, REACH, -REACH, 0, DEPTH);
   const casters = new THREE.Scene();
   casters.matrixWorldAutoUpdate = true;
+  const sun = RIGHT.clone();
   const uniforms = {
     tSunDepth: { value: target.depthTexture },
     uSunView: { value: new THREE.Matrix4() },
-    uSun: { value: SUN },
+    uSun: { value: sun },
     /** 0 the middle of the day, 1 the sun on the horizon, 2 the first stars. */
     uDusk: { value: 0 },
   };
   return {
     casters,
     uniforms,
+    sun,
+    /** `over` from one shoulder to the other, by way of the top of the sky, and `down` to the evening. */
+    turn(over: number, down: number) {
+      sun.lerpVectors(RIGHT, LEFT, over);
+      sun.y += 0.5 * Math.sin(over * Math.PI);
+      sun.lerp(EVENING, down);
+      sun.y += 0.5 * Math.sin(down * Math.PI);
+      sun.normalize();
+    },
     render(renderer: THREE.WebGLRenderer, x: number, z: number) {
-      camera.position.copy(SUN).multiplyScalar(DEPTH / 2);
+      camera.position.copy(sun).multiplyScalar(DEPTH / 2);
       camera.position.x += x;
       camera.position.z += z;
       camera.lookAt(x, 0, z);
@@ -98,6 +110,17 @@ vec2 sunlight(vec3 world, vec3 n) {
   for (int i = 0; i < 9; i++) lit += step(p.z - 0.0006, textureLod(tSunDepth, p.xy + vogel(i, 9, turn) * wide, 0.0).r);
   return vec2(mix(lit / 9.0, 1.0, smoothstep(0.42, 0.49, rim)), gap);
 }
+// Paper that has been folded before never lies quite flat again: every scrap of it leans its own way.
+vec2 crumpled(vec2 p) {
+  vec2 lean = vec2(0.0);
+  for (int i = 0; i < 4; i++) {
+    float a = float(i) * 0.93 + 0.4;
+    vec2 d = vec2(cos(a), sin(a));
+    float x = dot(p, d) * (0.31 + 0.17 * float(i)) + 0.7 * sin(dot(p, d.yx) * 0.21 + float(i));
+    lean += d * (abs(fract(x) - 0.5) < 0.25 ? 1.0 : -1.0) * (0.55 + 0.45 * sin(floor(x * 2.0 + 0.5) * 2.4 + float(i)));
+  }
+  return lean * 0.25;
+}
 struct Fibres { float long1; float tooth; };
 // Mulberry fibres as long as a street from far off, and as long as a hand from near by.
 Fibres fibresAt(vec2 at, float far) {
@@ -108,10 +131,12 @@ Fibres fibresAt(vec2 at, float far) {
 vec3 paper(vec3 world, vec3 n, vec3 view, vec2 at, vec3 base, float shut, float thick) {
   float far = length(cameraPosition - world);
   Fibres f = fibresAt(at, far);
-  n = normalize(n + (f.tooth - 0.5) * 0.16 * vec3(0.7, 0.0, 0.6) + f.long1 * 0.05);
+  vec2 lean = crumpled(at) * 0.13 * exp(-far * 0.012);
+  vec3 side = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0), n));
+  n = normalize(n + (f.tooth - 0.5) * 0.16 * vec3(0.7, 0.0, 0.6) + f.long1 * 0.05 + side * lean.x + cross(n, side) * lean.y);
   vec2 sun = sunlight(world, n);
   float dusk = min(1.0, uDusk), night = clamp(uDusk - 1.0, 0.0, 1.0);
-  vec3 warm = mix(vec3(2.05, 1.66, 1.2), vec3(1.7, 0.62, 0.24), dusk) * (1.0 - night);
+  vec3 warm = mix(vec3(1.86, 1.46, 1.02), vec3(1.7, 0.62, 0.24), dusk) * (1.0 - night);
   float face = dot(n, uSun);
   base *= 0.94 + 0.12 * f.tooth - 0.1 * f.long1;
   vec3 c = base * warm * max(face, 0.0) * sun.x;

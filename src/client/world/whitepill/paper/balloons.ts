@@ -4,7 +4,7 @@ import { DARK, paperChunk } from './light';
 import { HALF, SIDE } from './page';
 
 /** The basket: metres from its middle to its sides, and how high they are. Its floor is the origin of the whole balloon. */
-export const BASKET = { half: 1.5, high: 1.04 };
+export const BASKET = { half: 1.5, high: 1.12 };
 /** Metres from the floor of the basket to the mouth of the envelope, and the size of the envelope: its widest is one of these from its middle. */
 const MOUTH = 3.9;
 const SIZE = 8.6;
@@ -219,7 +219,7 @@ export function buildOwn(uniforms: Record<string, THREE.IUniform>, page: THREE.T
   const vertex = /* glsl */ `
 uniform sampler2D tPage; uniform vec3 uNow; uniform vec4 uAt; uniform float uCurl, uUp;
 attribute vec4 aPear;
-varying vec3 vWorld, vFlat; varying vec2 vWhere;
+varying vec3 vWorld, vFlat, vRound; varying vec2 vWhere;
 void main() {
   float a = position.x, s = position.y, along = s * ${TAKEN.toFixed(1)};
   float k = max(uCurl, 0.0005) * ${(Math.PI / TAKEN).toFixed(5)};
@@ -238,6 +238,7 @@ void main() {
   float h = texture2D(tPage, ((at / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).r;
   world.y += h * (1.0 - smoothstep(0.0, 0.3, uCurl)) + 0.05;
   vWorld = world; vFlat = vec3(out1.x * n.x, n.y, out1.y * n.x); vWhere = vec2(a / 6.2831853, s);
+  vRound = vec3(out1.y, 0.0, -out1.x);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
   const mesh = new THREE.Mesh(
@@ -250,9 +251,13 @@ void main() {
 ${paperChunk}
 ${silkChunk}
 uniform float uBurn, uUp, uCurl;
-varying vec3 vWorld, vFlat; varying vec2 vWhere;
+varying vec3 vWorld, vFlat, vRound; varying vec2 vWhere;
 void main() {
-  vec3 view = normalize(cameraPosition - vWorld), n = normalize(vFlat);
+  // Sixteen gores, each of them folded down its middle and across, that fill out when the air is hot.
+  float gore = fract(vWhere.x * 16.0) - 0.5, tuck = abs(fract(vWhere.y * 9.0) - 0.5) * 2.0;
+  vec3 up = normalize(cross(vFlat, vRound));
+  vec3 view = normalize(cameraPosition - vWorld);
+  vec3 n = normalize(normalize(vFlat) + normalize(vRound) * mix(0.42 * sign(gore), 0.9 * gore, uUp) + up * 0.2 * (1.0 - uUp) * sign(fract(vWhere.y * 9.0) - 0.5));
   if (dot(n, view) < 0.0) n = -n;
   vec3 base = silk(vWhere.x, vWhere.y, vec3(0.62, 0.03, 0.025), vec3(0.9, 0.79, 0.58), 8.0);
   // Printed to be cut out: scissors go along the dashes.
@@ -260,7 +265,7 @@ void main() {
   base = mix(base, vec3(0.05, 0.04, 0.05), dash);
   // Creases where each panel was folded.
   float panel = abs(fract(vWhere.x * 16.0) - 0.5) * 2.0;
-  float dent = 1.0 - 0.22 * smoothstep(0.93, 1.0, panel);
+  float dent = 1.0 - 0.3 * smoothstep(0.93, 1.0, panel) - 0.16 * smoothstep(0.95, 1.0, tuck) * (1.0 - uUp) - 0.12 * smoothstep(0.06, 0.0, abs(gore)) * (1.0 - uUp);
   vec3 c = paper(vWorld, n, view, vWhere * vec2(60.0, 27.0), base * dent, 0.9, 0.0);
   c += lantern(base * dent, vWhere.y, uBurn);
   gl_FragColor = vec4(c, 1.0);
@@ -337,12 +342,13 @@ void main() {
       }`,
       fragmentShader: `uniform float uBurn, uTime; varying vec2 vUv2;
       void main() {
-        float y = clamp(vUv2.y / 2.9, 0.0, 1.0);
-        float lick = 0.07 * sin(vUv2.y * 6.0 - uTime * 31.0) * y + 0.04 * sin(vUv2.y * 13.0 - uTime * 47.0);
-        float wide = 0.34 * pow(y + 0.02, 0.35) * pow(1.0 - y, 0.8);
-        float d = abs(vUv2.x + lick) / max(wide, 0.001);
-        float core = exp(-d * d * 3.5) * step(0.0, vUv2.y);
-        vec3 c = mix(vec3(0.35, 0.6, 1.4), vec3(3.2, 1.7, 0.55), smoothstep(0.0, 0.22, y)) * core + vec3(0.9, 0.34, 0.08) * exp(-dot(vUv2 - vec2(0.0, 1.0), vUv2 - vec2(0.0, 1.0)) * 1.6) * 0.5;
+        float y = clamp(vUv2.y / (2.2 + 0.9 * uBurn), 0.0, 1.0);
+        float lick = (0.10 * sin(vUv2.y * 2.6 - uTime * 17.0) + 0.05 * sin(vUv2.y * 5.3 - uTime * 29.0)) * y;
+        float wide = 0.3 * sqrt(y + 0.03) * pow(1.0 - y, 0.9) + 0.01;
+        float d = abs(vUv2.x + lick) / wide;
+        float body = exp(-d * d * 1.6) * smoothstep(-0.05, 0.1, vUv2.y) * smoothstep(1.0, 0.8, y);
+        vec3 c = mix(vec3(0.25, 0.5, 1.5), mix(vec3(4.2, 2.5, 0.9), vec3(2.6, 0.8, 0.14), y), smoothstep(0.03, 0.2, y)) * body;
+        c += vec3(0.8, 0.3, 0.07) * exp(-dot(vUv2 - vec2(0.0, 0.9), vUv2 - vec2(0.0, 0.9)) * 3.2) * 0.5;
         gl_FragColor = vec4(c * uBurn, 1.0);
       }`,
     }),

@@ -87,13 +87,15 @@ export function typeface(): Promise<string> {
   return face;
 }
 
-/** Things out of the wash, each drawn in a square from 0 to 1. They have the places after the last digit. */
-const WASHING: readonly string[] = [
+/** Shapes to be cut out, each drawn in a square from 0 to 1. They have the places after the last digit. */
+const CUTOUTS: readonly string[] = [
   'M.33 .09C.4 .17 .6 .17 .67 .09L.86 .17L.985 .4L.83 .5L.755 .4L.755 .93L.245 .93L.245 .4L.17 .5L.015 .4L.14 .17Z',
   'M.3 .05L.62 .05L.62 .5C.62 .56 .66 .6 .72 .63L.86 .7C.97 .76 .95 .93 .8 .95L.58 .95C.5 .95 .43 .92 .37 .87C.31 .82 .3 .76 .3 .68Z',
+  'M.16 .72A.13 .13 0 0 1 .14 .47A.17 .17 0 0 1 .36 .33A.2 .2 0 0 1 .7 .34A.15 .15 0 0 1 .86 .49A.12 .12 0 0 1 .85 .72Z',
 ];
 export const SHIRT = GLYPHS.length;
 export const SOCK = SHIRT + 1;
+export const CLOUD = SHIRT + 2;
 
 export type Lettering = { texture: THREE.DataTexture; dispose(): void };
 /** One bold capital or digit per cell, as distances, so ink and cut edges stay sharp at any size. */
@@ -107,7 +109,7 @@ export async function lettering(): Promise<Lettering> {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   for (const [i, glyph] of [...GLYPHS].entries()) ctx.fillText(glyph, ((i % COLUMNS) + 0.5) * CELL, (Math.floor(i / COLUMNS) + 0.85) * CELL);
-  for (const [i, outline] of WASHING.entries()) {
+  for (const [i, outline] of CUTOUTS.entries()) {
     const n = GLYPHS.length + i;
     ctx.setTransform(CELL, 0, 0, CELL, (n % COLUMNS) * CELL, Math.floor(n / COLUMNS) * CELL);
     ctx.fill(new Path2D(outline));

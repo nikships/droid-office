@@ -48,10 +48,10 @@ const forms = Object.entries(FORM)
   .join('\n');
 
 /** The page they arrive on, from the bottom line up. It stops where they stand. */
-const LINES = ['LOVE YOU STILL', 'AND YOU ARE HERE', 'AS A FULL STOP', 'NO BIGGER THAN', 'YOU ARE SMALL'];
+const LINES = ['LOVE YOU STILL', 'HERE', 'ARE', 'YOU', 'AND'];
 const text = {
   // For each line, how long it is, and which of its letters is at the owner's left foot.
-  lengths: LINES.flatMap((line, i) => [line.length, i ? Math.floor(line.length / 2) : line.length]),
+  lengths: LINES.flatMap((line, i) => [line.length, i ? line.length / 2 : line.length]),
   letters: LINES.flatMap((line) => Array.from({ length: 16 }, (_, i) => (line[i] && line[i] !== ' ' ? GLYPHS.indexOf(line[i]) : 99))),
 };
 
@@ -79,9 +79,9 @@ vec4 printed(int form, vec2 p, float soft) {
     // Somebody small stands on the full stop at the end of the last line.
     over(c, SKYBLUE, rule((fract((p.y + 1.6) / 9.0) - 0.5) * 9.0, 0.07, soft) * 0.75);
     over(c, RED, rule(p.x + 46.0, 0.12, soft) * 0.85);
-    float row = floor((p.y + 5.2) / 9.0), at = (p.x + 1.6) / 6.1;
+    float row = floor((p.y + 5.2) / 9.0), at = (p.x + (p.y < 3.8 ? 1.6 : 0.0)) / 6.1 + TEXT[int(clamp(floor((p.y + 5.2) / 9.0), 0.0, 4.0)) * 2 + 1];
     if (row >= 0.0 && row < 5.0) {
-      float n = floor(at) + TEXT[int(row) * 2 + 1];
+      float n = floor(at);
       vec2 q = vec2(fract(at), (p.y + 5.2 - row * 9.0) / 9.0 * 1.3 - 0.06);
       if (n >= 0.0 && n < TEXT[int(row) * 2]) {
         int which = LETTERS[int(row) * 16 + int(n)];
@@ -147,9 +147,19 @@ vec4 printed(int form, vec2 p, float soft) {
       over(c, free ? vec3(0.96, 0.88, 0.72) : INK, word(which, vec2(q.x / 5.2 + 0.5, (q.y + 0.75) / 5.2 + 0.5)) * 0.94);
       over(c, INK, (1.0 - step(abs(p.x), ${(DAY.wide - 0.12).toFixed(2)})) * 0.7);
     }
+    // Down in the valley lies the rest of the year, a week to a row.
     if (abs(p.x) > ${(DAY.wide + 1).toFixed(1)}) {
-      vec2 g = abs(fract(p / 7.0) - 0.5) * 7.0;
-      over(c, SKYBLUE, max(rule(g.x - 3.5, 0.06, soft), rule(g.y - 3.5, 0.06, soft)) * 0.6);
+      vec2 cell = floor(p / 6.5), q = fract(p / 6.5);
+      float day = mod(cell.x + 98.0, 7.0), date = mod(day + 7.0 * (cell.y + 40.0), 31.0) + 1.0;
+      bool free = day > 4.5;
+      float edge = max(abs(q.x - 0.5), abs(q.y - 0.5));
+      over(c, free ? vec3(0.74, 0.12, 0.07) : dice(cell) > 0.72 ? vec3(0.86, 0.6, 0.24) : vec3(0.9, 0.83, 0.7), (free ? 0.9 : 0.5) * step(edge, 0.47));
+      float tens = floor(date / 10.0), ones = mod(date, 10.0);
+      vec2 b = (q - vec2(0.5, 0.47)) * 1.75;
+      vec3 number = free ? vec3(0.96, 0.88, 0.72) : BLUE;
+      if (tens > 0.5) { over(c, number, word(26 + int(tens), b + vec2(0.82, 0.5)) * 0.9); over(c, number, word(26 + int(ones), b + vec2(0.24, 0.5)) * 0.9); }
+      else over(c, number, word(26 + int(ones), b + 0.5) * 0.9);
+      over(c, INK, step(0.47, edge) * 0.65);
     }
   } else if (form == FIELD) {
     // Under the day there is another sheet, with the night on it.
@@ -217,7 +227,7 @@ void main() {
   float shut = clamp(1.0 - 0.17 * max(0.0, wide / 8.0 - h), 0.32, 1.0);
   float soft = max(length(fwidth(p)) * 0.6, 0.012);
   float k = texture2D(tPage, ((p / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).g;
-  vec3 base = vec3(0.9, 0.83, 0.7);
+  vec3 base = vec3(0.72, 0.635, 0.49);
   vec4 ink = printed(int(uForms.y + 0.5), p, soft);
   if (k < 1.0) {
     float bc = cos(uBefore.z), bs = sin(uBefore.z);
@@ -227,7 +237,14 @@ void main() {
     float turn = smoothstep(0.3, 0.7, k);
     ink = vec4(mix(was.a > 0.0 ? was.rgb : ink.rgb, ink.a > 0.0 ? ink.rgb : was.rgb, turn), mix(was.a, ink.a, turn));
   }
+  // The mill's mark is thinner than the rest of the sheet. Over it somebody has pencilled how all this is to be folded, and put down a cup.
+  float mill = abs(length(fract(p / 46.0 + 0.5) * 46.0 - 23.0) - 8.0);
+  base *= 1.0 + 0.16 * (1.0 - smoothstep(0.5, 0.8, mill)) + 0.1 * step(0.94, fract(p.x / 3.1)) * smoothstep(0.4, 0.05, soft);
   base = mix(base, ink.rgb, ink.a * 0.92);
+  base = mix(base, vec3(0.16, 0.15, 0.17), 0.62 * planned(p, 11.0, soft));
+  vec2 cup = p - vec2(-21.0, 24.0);
+  float ring = abs(length(cup) - 11.0 - 0.3 * sin(atan(cup.y, cup.x) * 3.0));
+  base = mix(base, base * vec3(0.55, 0.36, 0.2), (0.85 * smoothstep(0.75, 0.55, ring) * smoothstep(-0.6, 0.3, sin(atan(cup.y, cup.x) + 2.0)) + 0.2 * step(length(cup), 11.0)) * step(uForms.y, 5.5));
   for (int i = 0; i < ${STAINS}; i++) {
     vec4 stain = uStains[i];
     if (stain.w <= 0.0) continue;
@@ -239,7 +256,6 @@ void main() {
   }
   base = mix(base, vec3(0.97, 0.92, 0.82), smoothstep(0.05, 0.4, crease) * 0.55);
   base *= 1.0 - 0.35 * smoothstep(0.05, 0.5, -crease);
-  // The mill's own mark, thinner than the paper round it.
   vec3 view = normalize(cameraPosition - vWorld);
   vec3 lit = paper(vWorld, n, view, p, base, shut, 0.0);
   lit += ink.rgb * step(1.0, max(ink.r, ink.g)) * ink.a * 0.5;

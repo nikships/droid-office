@@ -7,10 +7,10 @@ import { look, release, type MakeAct } from '../act';
 import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { buildCards } from '../paper/cards';
 import { CIPHER, PLAIN } from '../paper/enigma';
-import { lettering, SHIRT, SOCK } from '../paper/glyphs';
+import { CLOUD, lettering, SHIRT, SOCK } from '../paper/glyphs';
 import { buildGround, STAINS } from '../paper/ground';
 import { buildLaundry } from '../paper/laundry';
-import { paperLight, skyChunk, SUN } from '../paper/light';
+import { paperLight, skyChunk } from '../paper/light';
 import { DAY, days, FOLDS, FORM, type FormName, gone, LANDINGS, Page, THROWN, toWorld, type Anchor } from '../paper/page';
 import { buildProps } from '../paper/props';
 import { buildProtein } from '../paper/protein';
@@ -20,9 +20,17 @@ import { washi } from '../paper/washi';
 import { TICK, TICKS, W } from '../paper/when';
 import type { Move } from '../performer';
 import { beatAt, envelope, ramp, type Cue } from '../score';
-import { clamp01, mix, reflections, seeded } from '../stage/kit';
+import { clamp01, mix, pop, reflections, seeded } from '../stage/kit';
 
-const TONES = { cream: new THREE.Color('#e9d9b8'), red: new THREE.Color('#a8121a'), blue: new THREE.Color('#17336a'), gold: new THREE.Color('#d99a35'), sky: new THREE.Color('#2f7d96'), ink: new THREE.Color('#16121a') };
+const TONES = {
+  cream: new THREE.Color('#e9d9b8'),
+  straw: new THREE.Color('#cdb48a'),
+  red: new THREE.Color('#a8121a'),
+  blue: new THREE.Color('#17336a'),
+  gold: new THREE.Color('#d99a35'),
+  sky: new THREE.Color('#2f7d96'),
+  ink: new THREE.Color('#16121a'),
+};
 const TINTS = [
   [TONES.cream, TONES.red],
   [TONES.blue, TONES.cream],
@@ -33,7 +41,7 @@ const TINTS = [
 ] as const;
 
 /** The half of the town that stands up and falls on them: metres wide and tall, and how far in front of them it is hinged. The middle letter is a door. */
-const LEAF = { wide: 76, tall: 46, away: 8.7, letters: [31, 14, 31], tallest: [38, 50, 38] } as const;
+const LEAF = { wide: 58, tall: 38, away: 26, letters: [23, 12, 23], tallest: [34, 46, 34] } as const;
 const WORD = 'KID';
 /** Panels round the rotor. */
 const PANELS = { count: 26, radius: 21, wide: 4.1, tall: 6.4 };
@@ -42,8 +50,12 @@ const PIXELS = ['1010111', '1010001', '1110111', '0010100', '0010111'];
 const SCREEN = { across: 11, down: 7, away: 30, size: 2.5 };
 /** The headliner, who folds it all: how big it is, and where from the middle of a fold. */
 const GIANT = { size: 25, u: 40, v: 60 };
+/** It leans in over the end of the week. */
+const WEEKEND = { u: 17, v: 74 };
+/** Where the pencil is drawing. */
+const POINT = { u: -34, v: 78 };
 /** Metres over the sheet that they go through the middle of the protein, and how far off that is. */
-const CORE = { y: 10.6, v: 16 };
+const CORE = { y: 14, v: 17 };
 /** Seconds that a flame lasts, and metres that it lifts them. */
 const FLAME = 0.9;
 const LIFTS = 2.2;
@@ -67,7 +79,7 @@ const WASHING = (() => {
     const side = i % 2 ? 1 : -1;
     const near = i / 15;
     return {
-      u: side * mix(6.5, 17, random()),
+      u: side * mix(8.5, 18, random()),
       v: mix(9, 58, near) + 4 * random(),
       y: mix(6, 17, random()),
       after: 0.035 * i,
@@ -82,16 +94,42 @@ const WASHING = (() => {
 
 /** The others who go up at dusk. From the middle of their basket: metres to the right, up and ahead, how big, and seconds after them that they leave the ground. */
 const NEIGHBOURS = [
-  { u: -13, y: 0.6, v: 12.5, size: 0.74, late: -0.1 },
-  { u: 15.5, y: -2.2, v: 13, size: 0.74, late: 0.05 },
+  { u: -19, y: 0.4, v: 16, size: 0.74, late: -0.1 },
+  { u: 20, y: -2.4, v: 18, size: 0.74, late: 0.05 },
 ] as const;
-const HEADLINER = { u: 3.6, y: 1.7, v: 12.4, size: 0.56 } as const;
+const HEADLINER = { u: 1.9, y: 0.7, v: 6.2, size: 0.3 } as const;
 const FLEET = (() => {
   const random = seeded(167);
   return Array.from({ length: 28 }, (_, i) => {
     const a = (i / 28) * Math.PI * 2 + random() * 0.5;
     const away = mix(38, 260, (i % 7) / 7 + random() * 0.14);
     return { u: Math.sin(a) * away, v: Math.cos(a) * away, y: mix(-4, 34, random() ** 1.5) * (away / 130), size: mix(0.9, 1.3, random()), late: 1.4 * random() - 0.5, turn: random() * 6 };
+  });
+})();
+
+/** What stands up out of the page once it has landed: which letter, metres to the right and ahead, how tall, which way it is turned, and in what colours from the front. */
+const ALPHABET = (() => {
+  const random = seeded(26);
+  const near = [
+    { front: 'A', u: -13, v: 15, tall: 14, turn: 0.35, tones: [TONES.red, TONES.cream, TONES.gold] },
+    { front: 'B', u: 2, v: 23, tall: 15, turn: 0, tones: [TONES.gold, TONES.blue, TONES.cream] },
+    { front: 'C', u: 15, v: 13, tall: 14, turn: -0.45, tones: [TONES.sky, TONES.cream, TONES.red] },
+  ];
+  const rest = [...'DEFGHJLMNPQRSTUVWX'].map((front, i) => {
+    const a = 0.75 + (i / 17) * (Math.PI * 2 - 1.5) + 0.12 * random();
+    const away = mix(17, 40, (i % 3) / 3 + 0.3 * random());
+    const [one, two] = TINTS[i % TINTS.length];
+    return { front, u: Math.sin(a) * away, v: Math.cos(a) * away, tall: mix(8, 14, random()), turn: -a + (random() - 0.5) * 0.6, tones: [one, two] };
+  });
+  return [...near, ...rest];
+})();
+/** Clouds, cut out of two sheets and hung up. */
+const CLOUDS = (() => {
+  const random = seeded(12);
+  return Array.from({ length: 11 }, (_, i) => {
+    const a = (i / 11) * Math.PI * 2 + 0.3 * random();
+    const away = mix(75, 150, random());
+    return { u: Math.sin(a) * away, v: Math.cos(a) * away, y: mix(0.34, 0.75, random()) * away, size: mix(22, 46, random()), turn: -a, sway: random() * 6 };
   });
 })();
 
@@ -223,6 +261,37 @@ export const breakdown: MakeAct = async (kit) => {
       cards.put(pose, [wide, LEAF.tall, 0.2], [TONES.red, TONES.gold, TONES.blue][i], 'cut', { front: letter, tall: LEAF.tallest[i] });
     }
   }
+  /** The page that has fallen on them is out of a pop-up book. The letters lie down again when the numbers have been and gone. */
+  function alphabet(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (time < W.slam || time > W.week + 0.4) return;
+    const anchor = from('book', owner);
+    for (const [i, { front, u, v, tall, turn, tones }] of ALPHABET.entries()) {
+      // The one in the middle makes way for the forty-two.
+      const down = i === 1 ? ramp(time, W.number, W.number + 0.3) : ramp(time, W.week - 0.05, W.week + 0.35);
+      const up = pop((time - W.slam - 0.03 - 0.018 * i) / 0.34) * (1 - down);
+      if (up <= 0.02) continue;
+      for (const [n, tone] of tones.entries()) {
+        const back = n * 1.5;
+        const [s, c] = [Math.sin(turn), Math.cos(turn)];
+        stand(anchor, u - s * back, 0, v + c * back, turn);
+        pose.multiply(spin.makeRotationX(-(1 - up) * 1.5)).multiply(spin.makeTranslation(0, tall * (0.4 + 0.09 * n), 0));
+        cards.put(pose, [tall, tall, 0.3], tone, 'shape', { front, tall: tall * (1 + 0.18 * n) });
+      }
+    }
+  }
+  function clouds(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    const anchor = from('pleats', owner);
+    const away = 90 * ramp(time, W.ever, W.work);
+    for (const { u, v, y, size, turn, sway } of CLOUDS)
+      for (const n of [0, 1]) {
+        const k = 1 + 0.05 * n;
+        stand(anchor, u * k + 3 * n, y * k + away + 1.4 * Math.sin(time * 0.9 + sway + n), v * k, turn);
+        pose.multiply(spin.makeRotationZ(0.05 * Math.sin(time * 0.7 + sway)));
+        cards.put(pose, [size, size, 0.3], n ? TONES.sky : TONES.cream, 'shape', { front: CLOUD });
+      }
+  }
   function screen(cue: Cue, owner: Owner) {
     const { time } = cue;
     if (!during(time, 'bits', 0, 0.5)) return;
@@ -237,7 +306,7 @@ export const breakdown: MakeAct = async (kit) => {
         const out = on ? 4.5 * ramp(time, W.number + 0.15 + wait, W.number + 0.45 + wait) : 0.5 * (0.5 + 0.5 * Math.sin(beatAt(time) * Math.PI * 2 + i * 1.7 + j * 2.3));
         const y = 1.6 + (down - 1 - j) * size - 26 * (1 - up) - 24 * sink;
         stand(anchor, (i - (across - 1) / 2) * size, y, away - out / 2);
-        cards.put(pose, [size * 0.94, size * 0.94, size + out], on ? TONES.red : TONES.cream, 'bit');
+        cards.put(pose, [size * 0.94, size * 0.94, size + out], on ? TONES.red : TONES.straw, 'bit');
       }
   }
   function week(cue: Cue, owner: Owner) {
@@ -277,7 +346,7 @@ export const breakdown: MakeAct = async (kit) => {
     own.update(anchor.x, anchor.z, anchor.yaw, { ground: 0, floor, sides, curl, up, burn, time });
     flame.position.set(anchor.x, floor + 3.1, anchor.z);
     flame.intensity = 26 * burn * up;
-    if (curl > 0.5) {
+    if (up > 0.02) {
       const glow = (i: number) => 0.5 + 0.45 * Math.max(0, Math.sin(time * 1.9 + i * 2.1)) ** 2;
       for (const [i, { u, y, v, size, late }] of [...NEIGHBOURS, { ...HEADLINER, late: 0 }].entries()) fleet.put(toWorld(anchor, u, v, at, y + 0.14 + risen(time - W.work - 0.15 - late)), anchor.yaw + 0.3 * i, size, glow(i));
       for (const [i, { u, v, y, size, late, turn }] of FLEET.entries()) fleet.put(toWorld(anchor, u, v, at, Math.max(0, y) + (0.55 + 0.05 * (i % 6)) * risen(time - W.work + 0.6 - late)), turn + time * 0.06, size, glow(i + 3));
@@ -300,6 +369,18 @@ export const breakdown: MakeAct = async (kit) => {
   }
 
   const stage: Anchor = { x: 0, z: 0, yaw: 0 };
+  /** The pencil hops to wherever the next fold is going to be. */
+  function write({ time, beat }: Cue, owner: Owner) {
+    const i = Math.max(1, page.index);
+    const now = page.anchor(i, owner, anchors[FOLDS[i].form]);
+    const before = page.anchor(Math.max(1, i - 1), owner, stage);
+    const k = i > 1 ? ramp(time, FOLDS[i].at, FOLDS[i].at + 0.45) : 1;
+    toWorld(before, POINT.u, POINT.v, to);
+    toWorld(now, POINT.u, POINT.v, at)
+      .lerp(to, 1 - k)
+      .setY(44 * k * (1 - k));
+    props.write(at, before.yaw + k * Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw)), beat);
+  }
   /** The headliner stands over the far edge of the sheet and folds it. In the end it goes up with everybody else. */
   function giant(cue: Cue, owner: Owner) {
     const { time } = cue;
@@ -308,7 +389,7 @@ export const breakdown: MakeAct = async (kit) => {
       const anchor = from('field', owner);
       const { u, y, v } = HEADLINER;
       toWorld(anchor, u, v, singer.position, y + 0.14 + risen(time - W.work - 0.15) + 0.04);
-      singer.scale.setScalar(1);
+      singer.scale.setScalar(0.9);
       singer.rotation.set(0, bearing(singer.position, owner.at) + Math.PI, 0);
       kit.performer.update(cue, { move: 'reach', was: 'groove', blend: ramp(time, W.over, W.over + 0.6), energy: 0.7, gaze: owner.eye, sing: true });
       return;
@@ -316,8 +397,9 @@ export const breakdown: MakeAct = async (kit) => {
     const i = Math.max(1, page.index);
     const [now, before] = [page.anchor(i, owner, anchors[FOLDS[i].form]), page.anchor(Math.max(1, i - 1), owner, stage)];
     const k = ramp(time, FOLDS[i].at, FOLDS[i].at + 0.5);
-    toWorld(before, GIANT.u, GIANT.v, at);
-    toWorld(now, GIANT.u, GIANT.v, singer.position, -1.5).lerp(at.setY(-1.5), 1 - k);
+    const [then, there] = [i - 1, i].map((n) => (n === FORM.week ? WEEKEND : GIANT));
+    toWorld(before, then.u, then.v, at);
+    toWorld(now, there.u, there.v, singer.position, -1.5).lerp(at.setY(-1.5), 1 - k);
     singer.scale.setScalar(GIANT.size);
     singer.rotation.set(0, bearing(singer.position, to.set(mix(before.x, now.x, k), 0, mix(before.z, now.z, k))) + Math.PI, 0);
     const n = DOES.findLastIndex(([start]) => time >= start);
@@ -330,12 +412,15 @@ export const breakdown: MakeAct = async (kit) => {
     page.pose(time, owner);
     ground.update(time, beat);
     const first = from('pleats', owner);
-    props.place(first.x, first.z, first.yaw);
+    props.lay(first.x, first.z, first.yaw);
+    write(cue, owner);
     protein.update(toWorld(first, 0, CORE.v, to, CORE.y), first.yaw, time, ramp(time, W.start - 0.25, W.flick + 0.05), ramp(time, W.rotor + 0.05, W.rotor + 0.6));
     washing(cue, owner);
     cards.clear();
+    clouds(cue, owner);
     panels(cue, owner);
     leaf(cue, owner);
+    alphabet(cue, owner);
     screen(cue, owner);
     week(cue, owner);
     cards.commit();
@@ -350,7 +435,12 @@ export const breakdown: MakeAct = async (kit) => {
     giant(cue, owner);
     const late = ramp(time, W.ever, W.over) + ramp(time, W.over - 0.2, W.end);
     light.uniforms.uDusk.value = late;
-    sun.position.copy(SUN).multiplyScalar(200).add(singer.position);
+    // A day goes by with every throw, and all the shadows swing round.
+    light.turn(
+      W.hops.reduce((over, hop, i) => mix(over, (i + 1) % 2, ramp(time, hop, hop + 0.42)), 0),
+      ramp(time, W.after, W.over),
+    );
+    sun.position.copy(light.sun).multiplyScalar(200).add(singer.position);
     sun.target.position.copy(singer.position);
     sun.color.setRGB(1, mix(0.8, 0.42, Math.min(1, late)), mix(0.58, 0.2, Math.min(1, late)));
     sun.intensity = 3.2 * (1 - 0.8 * clamp01(late - 1));
@@ -379,11 +469,12 @@ export const breakdown: MakeAct = async (kit) => {
       const anchor = from(form, owner);
       if (time < W.flick + 0.72) return toWorld(from('pleats', owner), 4, mix(40, THROWN + 40, ramp(time, W.flick, W.rotor)), out, mix(13, 5, ramp(time, W.flick, W.rotor)));
       if (time < W.book) return toWorld(anchor, 0, PANELS.radius, out, 4.6);
-      if (time < W.slam) return toWorld(anchor, 0, LEAF.away + 12, out, 11 * (1 - ramp(time, W.tips, W.slam)) + 2);
+      if (time < W.slam) return toWorld(anchor, 0, LEAF.away, out, 13 * ramp(time, W.book, W.kid) * (1 - ramp(time, W.tips, W.slam)) + 2);
       if (time < W.week) return toWorld(anchor, 0, SCREEN.away, out, 9.5);
       if (time < W.ever) return toWorld(anchor, 0, mix(20, 34, ramp(time, W.week, W.ever)), out, 2.4);
       return toWorld(from('field', owner), 1.5, 40, out, 5 + 9 * envelope(time, W.work - 0.2, W.work + 0.1, W.work + 0.3, W.over + 0.2) + floorAt(time, owner));
     },
+    wide: () => 26,
     venue(cue, owner) {
       const { time } = cue;
       page.pose(time, owner);
