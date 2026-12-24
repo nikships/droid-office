@@ -4,7 +4,7 @@ import { drained } from '../concert/rehearsal';
 import { atOnce } from '../concert/turns';
 import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
-import { lightUniforms, MAX_SPROUTS, MAX_TOUCHES, setHour } from './hill/light';
+import { type Indoors, lightUniforms, MAX_SPROUTS, MAX_TOUCHES, setHour, setIndoors } from './hill/light';
 import { heightAt, heightTexture, noiseTexture, quickHeight } from './hill/shape';
 import { buildSky } from './hill/sky';
 import type { Cue } from './score';
@@ -37,6 +37,8 @@ export type Weather = {
   sprouts?: readonly { at: THREE.Vector3; radius: number }[];
   /** Hides the land from the eye outwards, so a place can keep its horizon to itself. `thick` is per metre. The sky has to be covered separately. */
   mist?: { color: THREE.Color; thick: number };
+  /** Takes the daylight off the land and lights it from one great window instead. */
+  indoors?: Indoors;
   /** Cast sun shadows this many metres either side of a point. Call `useShadows` while building the act; meshes still need `castShadow`. */
   shadow?: { at: THREE.Vector3; reach: number };
 };
@@ -110,6 +112,8 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       tread(weather.trodden);
       const { mist, shadow, stood } = weather;
       u.mist.value.set(mist?.color.r ?? 0, mist?.color.g ?? 0, mist?.color.b ?? 0, mist?.thick ?? 0);
+      setIndoors(u, weather.indoors);
+      const day = 1 - 0.94 * (weather.indoors?.dark ?? 0);
       u.stood.value.set(stood?.at.x ?? 0, stood?.at.z ?? 0, stood?.radius ?? 1, stood ? 0.8 : 0);
       const sprouts = (weather.sprouts ?? []).slice(-MAX_SPROUTS);
       u.sprouting.value = sprouts.length;
@@ -129,10 +133,10 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       sun.position.copy(u.sunDir.value).multiplyScalar(300).add(sun.target.position);
       const strong = Math.max(u.sunColor.value.r, u.sunColor.value.g, u.sunColor.value.b, 0.001);
       sun.color.copy(u.sunColor.value).multiplyScalar(1 / strong);
-      sun.intensity = strong * 1.25;
+      sun.intensity = strong * 1.25 * day;
       fill.color.copy(u.fillColor.value);
       fill.groundColor.copy(turf).multiply(pale.copy(u.sunColor.value).multiplyScalar(0.4).add(u.fillColor.value));
-      fill.intensity = 2.6;
+      fill.intensity = 2.6 * (0.1 + 0.9 * day);
       const on = !!shadow && !!shadowing;
       if (sun.castShadow !== on) sun.castShadow = on;
       const camera = sun.shadow.camera;

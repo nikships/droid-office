@@ -41,38 +41,58 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `spawn(cue)` and `arrive(cue, owner)`: where somebody comes in. `spawn` must work for any moment of the place, because the set list and a seek use it. Leave `yaw` out and the place turns so that its `focus` is where the owner already looks.
 - `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, how far a lean tips the view (`tip`), near and far, and what the ground is made of (`footing`). It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
 - `focus(cue, out, owner)`: the thing worth looking at now. A place that builds itself around the owner reads from them where that is. The squad asks for the last second of it too, so it must hold for a `cue` a little in the past. `wide(cue, owner)`, when the thing is big, is how many metres across it is: friends keep all of it clear.
-- `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
+- `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it: `ahead`, `right`, `run`, `jump`, and `way`, where their legs would go in the place's own axes), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
+- `leaves(cue, owner)`: where a ride will have the owner's feet at the moment they cross into the next place. Needed only by a ride that does not go straight on to the end; without it the next place is laid out in the wrong spot and they cross with a jump.
 - `drawn()`: gives back what was borrowed from the live office. `dispose()`: frees everything.
 
 ### Moving
 
-One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs at 7. `size` changes all of that together, so a place built for someone ten centimetres tall is still walked at the right speed for them.
+One metre is one metre, the owner is 1.7 m tall, walks at 4.6 m/s and runs at 7.5. `size` changes all of that together, so a place built for someone ten centimetres tall is still walked at the right speed for them, and a jump is 1.1 of their own sizes high at every size. `jump` and `pace` are shares of it.
+
+What the body does by itself, everywhere:
+
+- **On foot** it gets going within a tenth of a second and slides a hand's breadth to a stop. A jump asked for a moment too early or just past an edge still happens. A tap is a small jump, a held key a whole one, and a key kept down jumps again.
+- **In the air** it keeps its speed. Steering bends the way they go or brakes it, and never takes them past a run, so a `launch` lands where you worked out it would when nobody touches a key. Don't add the running speed on top: pass `velocity.x` and `velocity.z` if you want to keep it. Off a moving floor they steer against that floor.
+- **A wall** takes away the speed into it. Thrown at one faster than a run, they come back off it, and a jump just after touching one kicks away from it, twice before they have to come down.
+- **A landing** from high up is rolled out of when they are going somewhere, and otherwise takes a moment to stand up from.
+- **Flying** (`fly`) steers where they look. A dive is nearly twice as fast, and what it wins lasts a while after levelling out. **Falling** (`fall`) steers across, drops faster with Shift and slower with Space.
+- The view leans into turns and opens with speed, a little. None of that happens in reduced motion, and `soft` places need not think of it.
+
+What a place can do with it:
 
 - Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
-- A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
-- `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
+- A solid with `moves` carries whoever stands on it, one with `turns` takes them round (their eyes stay theirs), and one with `bounce` (0 to 1, the share of the speed it gives back) throws them back up, or back off its side: an awning, a drum, a bumper. Holding jump goes higher. `bounce` on the venue is the ground's own.
+- `slick` (0 to 1), on the venue or on a solid, is how slippery it is. On slick ground a slope takes them down it, they go onto their heels, and a lip at the end throws them off. Only `ground()` slopes: a solid's top is level.
+- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 24 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+`body.cues` and the deeds of the same names say what it did this frame: `step`, `jump`, `land`, `launch`, `bounce`, `bump`. Their sounds play by themselves.
 
 ### Hands
 
-The owner's own hands are the nearest thing in every picture. They follow the body without being asked: loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+
+**On foot they rest at the bottom of the picture and come up for a reason**: the drums, a jump, a fast run, the air going by, or something to press. That last one is `prompt`: while it returns words, the right hand is up and ready, so return them only when a click would do something from here.
+
+Arms have elbows, and no pose covers more than about 12% of the picture, at 16:10 or at 16:9. `shots` prints it for every frame as `arms`, `all` of them and the `sleeves` alone, in percent. If a place's own handle pushes it past that, move the handle out or down.
 
 `grip(cue, owner)` puts them on something:
 
 | Grip | For |
 | --- | --- |
 | `hang` | Both hands on something overhead: a bar, a rope, a glider. |
-| `hold` | A rail, a lap bar, reins, the edge of a basket. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing. |
 | `steer` | A wheel or handlebars. |
 | `push` | Flat hands on something heavy. |
 | `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
 
-Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 

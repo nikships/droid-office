@@ -7,8 +7,8 @@ import type { Cue } from '../score';
 import { haulFrom } from './drag';
 import { taken } from './costar';
 import { topAt } from './ground';
-import { DESK } from './place';
-import { type Tale, was } from './tale';
+import { capAt, CAPS, DESK, KEY_SINK, KEY_TOP } from './place';
+import { floor as stand, type Tale } from './tale';
 import { T } from './times';
 
 /** What the owner looks like from outside: a droid in the colour of their own cuffs. */
@@ -30,6 +30,8 @@ const arms =
     rig.forearmR.rotation.set(-0.5, 0, -0.2);
   };
 
+/** How far a dancer pushes a key down. */
+export const SINK = 0.5 * KEY_SINK;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** The window that has hung: everybody it drags leaves themselves behind, over and over. Then those copies dance. */
@@ -47,6 +49,7 @@ export async function buildHung() {
       node.castShadow = true;
     });
 
+  const trodden = new Float32Array(CAPS.length);
   const matrix = new THREE.Matrix4();
   const [at, along, middle] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   const turn = new THREE.Quaternion();
@@ -55,19 +58,25 @@ export async function buildHung() {
   const eyes = new THREE.Color(1.5, 1.7, 1.8);
 
   /** Pairs hang wherever the box has been, the way they were as it went through. */
-  function hang(owner: Owner, { t }: Tale) {
+  function hang(owner: Owner, { t, undoing }: Tale) {
     const haul = haulFrom(taken(owner));
     const many = Math.min(ALONG, Math.floor(haul.length / APART));
     let shown = 0;
     for (let i = 0; i < many + DOWN; i++) {
       const when = i < many ? haul.when((i + 0.4) / many) : T.drops + (T.binned - T.drops) * ABOVE * ((i - many + 0.6) / DOWN) ** 0.6;
-      if (when > t - 0.03) break;
+      // Run backwards, the ones that have not been left yet fly back into whoever left them.
+      const early = when - t + 0.03;
+      if (early > 0 && !undoing) break;
+      const home = early > 0 ? Math.min(1, early / 0.9) : 0;
+      if (home >= 1) break;
       haul.at(when, at);
       haul.along(Math.min(when, T.drops), along);
       const yaw = Math.atan2(-along.x, -along.z);
       const kick = 16 + (when - T.drags) * 6.4;
       for (const side of [-1, 1]) {
         middle.copy(at).add(p.set(along.z * 0.62 * side, 0.05 * Math.sin(i * 1.7 + side), -along.x * 0.62 * side));
+        if (home) middle.lerp(p.copy(owner.at).setY(owner.at.y + 0.5), home ** 1.5);
+        size.setScalar(1 - home ** 3);
         turn.setFromEuler(euler.set(0.42 + 0.12 * Math.sin(i * 2.1), yaw + 0.25 * Math.sin(i * 1.3 + side), 0.14 * Math.sin(i * 1.9) * side));
         matrix.compose(middle, turn, size);
         if (side > 0) singers.set(i, { matrix, move: 'jump', beat: kick, turn: 0.55 * Math.sin(i * 2.4) });
@@ -75,6 +84,7 @@ export async function buildHung() {
       }
       shown++;
     }
+    size.setScalar(1);
     singers.commit(shown, t, 0.9);
     // Two poses take turns, so each set has half of them.
     owners[0].count = Math.ceil(shown / 2);
@@ -88,25 +98,26 @@ export async function buildHung() {
     marks.key = key;
     marks.list = [];
     for (let n = 0; marks.list.length < EACH * 2 && n < 900; n++) {
-      const r = 3.1 + 1.02 * Math.sqrt(n) * 1.55;
+      const r = 2.5 + 1.12 * Math.sqrt(n);
       const a = n * 2.399963 + 0.7;
       const [x, z] = [from.x + Math.cos(a) * r, from.z + Math.sin(a) * r];
       if (Math.abs(x) > DESK.half[0] - 1 || Math.abs(z) > DESK.half[1] - 1) continue;
       const y = topAt(x, z);
       // Nobody dances half on a key and half off it, or halfway up the monitor.
       if ([-0.5, 0.5].some((d) => Math.abs(topAt(x + d, z) - y) > 0.4 || Math.abs(topAt(x, z + d) - y) > 0.4)) continue;
-      marks.list.push({ at: v(x, y, z), away: r });
+      marks.list.push({ at: v(x, y, z), away: r, key: y === KEY_TOP ? capAt(x, z) : -1 });
     }
     return marks.list;
   }
 
   /** A hundred of them in canon: each a little later than the one inside it. A jump of the owner's runs out through them. */
   function dance(cue: Cue, owner: Owner, story: Tale) {
-    const list = floor(was(owner, story.kept, middle));
+    const list = floor(stand(owner, story, middle));
     const jumps = owner.deeds.log.filter(({ kind, time }) => (kind === 'jump' || kind === 'launch') && time >= T.home);
     let one = 0;
     const counts = [0, 0];
-    for (const [i, { at: mark, away }] of list.entries()) {
+    trodden.fill(0);
+    for (const [i, { at: mark, away, key }] of list.entries()) {
       const since = cue.time - T.home + 0.12 - away * 0.022;
       const pop = since <= 0 ? 0 : cue.soft ? Math.min(1, since * 5) : 1 - Math.exp(-10 * since) * Math.cos(16 * since);
       if (pop <= 0.001) continue;
@@ -122,6 +133,10 @@ export async function buildHung() {
       p.copy(mark).sub(owner.at).setY(0);
       const near = p.length();
       if (near < 1.7) at.addScaledVector(p.divideScalar(Math.max(near, 0.01)), 1.7 - near);
+      if (key >= 0) {
+        trodden[key] = Math.max(trodden[key], (1 - Math.min(1, high / 0.3)) * Math.min(1, pop));
+        at.y -= SINK * trodden[key];
+      }
       at.y += high;
       const yaw = Math.atan2(owner.at.x - at.x, owner.at.z - at.z) + 0.5 * Math.sin(Math.floor(beat / 2) * Math.PI + Math.PI * Math.min(1, f * 3));
       const tilt = 0.12 * Math.sin(beat * Math.PI);
@@ -140,6 +155,8 @@ export async function buildHung() {
 
   return {
     group,
+    /** How hard each key is danced on, 0 to 1. */
+    trodden,
     show(cue: Cue, owner: Owner, story: Tale) {
       group.visible = story.undone || story.t > T.drags;
       if (!group.visible) return;
@@ -163,4 +180,4 @@ export async function buildHung() {
   };
 }
 const p = v(0, 0, 0);
-const marks: { key: string; list: { at: THREE.Vector3; away: number }[] } = { key: '', list: [] };
+const marks: { key: string; list: { at: THREE.Vector3; away: number; key: number }[] } = { key: '', list: [] };

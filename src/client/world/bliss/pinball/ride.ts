@@ -4,18 +4,16 @@ import type { Deed, Owner } from '../../concert/owner';
 import { footprint } from '../../concert/owner';
 import { LENS, type Solid, type Venue } from '../../concert/venue';
 import { BEAT } from '../saver/way';
-import { BALL, clear, DRAIN, FLIP, FORK, LAUNCH, rolled, room, type Branch } from './path';
+import { AHEAD, ASIDE, BALL, clear, DRAIN, FLIP, FORK, LAUNCH, rolled, room, type Branch } from './path';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 /** Where somebody stands who walks into the reading room: across the desk from the reader. */
 export const STAND = new THREE.Vector3(0, 0, -4.5);
+/** Just inside the door, where the ride before this one lets go of them, and how fast they skid in from there. */
+export const STEP_IN = { at: new THREE.Vector3(0, 0, -6.6), slide: 14.5 } as const;
 /** How far they can tuck forward or hang back, and how high they can jump the ball. */
 const TUCK = 1.1;
 const HOP = 0.8;
-/** The ball rolls this far ahead of whoever rides it, where they can see it take every bumper. */
-const AHEAD = 2.5;
-/** They swing this much less than the ball does, so what it hits passes beside them and not through them. */
-const ASIDE = 1.4;
 /** How far their eyes stay from anything solid. */
 const ELBOW = 0.95;
 /** On the two tracks from the fork they sit still: the ball is quick enough there without their help. */
@@ -121,6 +119,11 @@ export function ride(startOf: (beat: number) => number) {
         .add(rolled(beat, spare, branch))
         .addScaledVector(start, 1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
       return clear(out, out.y, BALL);
+    },
+    /** Where their soles will be when the drain has them. */
+    leaves(beat: number, owner: Owner): THREE.Vector3 {
+      settle(beat, owner);
+      return seat(DRAIN, on);
     },
     branch: (beat: number, owner: Owner): Branch => (settle(beat, owner), branch),
     /** How far off the table somebody has jumped the ball. */

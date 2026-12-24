@@ -11,7 +11,14 @@ import { Spring } from './spring';
 export type HandsOn = {
   grip: Grip;
   /** Something real in the place that they are on: midway between the hands from the eyes, right, up and back, on the level. */
-  handle: { at: THREE.Vector3 /** Turned from where the owner looks. */; yaw: number; roll: number; apart: number /** A click moves the thing, and the hands with it. */; works?: boolean } | null;
+  handle: {
+    at: THREE.Vector3 /** Turned from where the owner looks. */;
+    yaw: number;
+    roll: number;
+    apart: number /** A rope for each hand, not a rail across. */;
+    upright?: boolean /** A click moves the thing, and the hands with it. */;
+    works?: boolean;
+  } | null;
   /** What a click just did, and with which hand. */
   did: { kind: 'press' | 'throw'; side: 1 | -1 } | null;
   /** Right, up and back, a second, on the level. */
@@ -23,16 +30,20 @@ export type HandsOn = {
   meets: number;
   cues: readonly BodyCue[];
   kick: number;
+  /** There is something here that a click would work, so a hand is ready for it. */
+  ready?: boolean;
   /** Vertical field of view the place is seen with, in degrees. The hands have their own. */
   lens: number;
 };
 
 const { clamp, degToRad, smoothstep } = THREE.MathUtils;
-const GRIPS = ['fly', 'fall', 'hang', 'hold', 'steer', 'push'] as const;
+/** `free` is what a show makes of the office's own hands: down, and up again only for a reason. */
+const HELD = ['fly', 'fall', 'hang', 'hold', 'steer', 'push'] as const;
+const GRIPS = ['free', ...HELD] as const;
 /** Grips that are on something, so a jolt moves the owner and hardly the hands. */
 const FIRM: ReadonlySet<Grip> = new Set(['hang', 'hold', 'steer', 'push']);
 /** How much of looking up and down the hands stay out of, when the place doesn't say where the thing is. */
-const LEVEL: Record<(typeof GRIPS)[number], number> = { fly: 0.12, fall: 0.2, hang: 0.85, hold: 0.55, steer: 0.55, push: 0.35 };
+const LEVEL: Record<(typeof GRIPS)[number], number> = { free: 0, fly: 0.12, fall: 0.2, hang: 0.85, hold: 0.55, steer: 0.55, push: 0.35 };
 const HANDS_LENS = 55;
 /** Past an arm's length a hand lets go. */
 const ARM = 0.72;
@@ -45,10 +56,10 @@ function put(out: Pose, side: 1 | -1, x: number, y: number, z: number, pitch: nu
   out.turn.setFromEuler(turned.set(pitch, side * yaw, side * tilt));
 }
 
-/** How far the sleeve turns off the hand's own line, down to an elbow below the picture. */
-const ELBOWS: Record<(typeof GRIPS)[number], number> = { fly: 0.1, fall: 0.7, hang: 0, hold: 1, steer: 1, push: 1 };
 const SPREAD = blend(SHAPES.relaxed, SHAPES.open, 0.75, newShape());
-const HOLDS: Record<(typeof GRIPS)[number], HandShape> = { fly: SPREAD, fall: SHAPES.open, hang: SHAPES.rung, hold: SHAPES.rung, steer: SHAPES.rung, push: SHAPES.flat };
+/** Fingers nobody is thinking about. */
+const EASY = blend(SHAPES.relaxed, SHAPES.cup, 0.75, newShape());
+const HOLDS: Record<(typeof GRIPS)[number], HandShape> = { free: EASY, fly: SPREAD, fall: SHAPES.open, hang: SHAPES.rung, hold: SHAPES.rung, steer: SHAPES.rung, push: SHAPES.flat };
 
 const THROW = 0.62;
 const TOSS = {
@@ -63,11 +74,33 @@ const TOSS = {
 
 /** Where a sleeve runs to, below the picture, for the right hand. */
 export const ELBOW_AT = new THREE.Vector3(0.39, -0.46, -0.17);
-const SHOULDER = new THREE.Vector3(0.2, -0.3, 0.06);
+const SHOULDER = new THREE.Vector3(0.21, -0.3, 0.08);
+/** Metres from the wrist to the elbow, and on to the shoulder. Somebody reaching further is drawn with longer arms. */
+export const FOREARM = 0.29;
+export const UPPER_ARM = 0.3;
+/** The way elbows point, for the right arm: down and out, and flared wide on a bar overhead, or they cross the picture. */
+const DOWN = new THREE.Vector3(0.75, -0.66, 0.05);
+const FLARED = new THREE.Vector3(1, 0.7, 0.2);
 
-/** A hand's own pose and how much of it there is. `elbow` is how far its sleeve turns towards `joint`. */
-type Held = Pose & { shape: ReturnType<typeof newShape>; weight: number; elbow: number; joint: THREE.Vector3; throwing: number };
-const newHeld = (): Held => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), shape: newShape(), weight: 0, elbow: 0, joint: new THREE.Vector3(), throwing: -1 });
+/** Where the elbow goes between a wrist and a shoulder. */
+export function bend(wrist: THREE.Vector3, shoulder: THREE.Vector3, pole: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  limb.subVectors(shoulder, wrist);
+  const far = Math.max(1e-4, limb.length());
+  limb.divideScalar(far);
+  const reach = Math.max(1, far / ((FOREARM + UPPER_ARM) * 0.94));
+  const [lower, upper] = [FOREARM * reach, UPPER_ARM * reach];
+  const along = clamp((lower * lower - upper * upper + far * far) / (2 * far), -lower, lower);
+  out.copy(pole).addScaledVector(limb, -pole.dot(limb)).normalize();
+  return out
+    .multiplyScalar(Math.sqrt(Math.max(0, lower * lower - along * along)))
+    .addScaledVector(limb, along)
+    .add(wrist);
+}
+const limb = new THREE.Vector3();
+
+/** A hand's own pose and how much of it there is. */
+type Held = Pose & { shape: ReturnType<typeof newShape>; weight: number; shoulder: THREE.Vector3; pole: THREE.Vector3; throwing: number };
+const newHeld = (): Held => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), shape: newShape(), weight: 0, shoulder: SHOULDER.clone(), pole: DOWN.clone(), throwing: -1 });
 
 const pose: Pose = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
 const level = new THREE.Quaternion();
@@ -93,7 +126,13 @@ export class HandGrips {
   private climb = 0;
   private rush = 0;
   private strain = 0;
-  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, known: 0 };
+  /** How much they are moving to the song, how fast they are running and how far off the ground, eased. */
+  private groove = 0;
+  private haste = 0;
+  private aloft = 0;
+  private ready = 0;
+  private beat = 0;
+  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, known: 0 };
   private showing = false;
 
   /** Whether any of it shows, so an office with no show in it pays nothing. */
@@ -128,14 +167,20 @@ export class HandGrips {
     this.lean = near(this.lean, clamp((speed?.x ?? 0) / 10, -1, 1), 5);
     this.climb = near(this.climb, clamp((speed?.y ?? 0) / 14, -1, 1), 5);
     if (on?.handle) {
-      const { at, yaw, roll, apart } = on.handle;
+      const { at, yaw, roll, apart, upright = false } = on.handle;
       this.near.at.copy(at);
-      Object.assign(this.near, { yaw, roll, apart, known: near(this.near.known, 1, 14) });
+      Object.assign(this.near, { yaw, roll, apart, upright, known: near(this.near.known, 1, 14) });
     } else if (on && FIRM.has(on.grip)) this.near.known = near(this.near.known, 0, 9);
     this.strain = near(this.strain, walking(on), 5);
+    this.haste = near(this.haste, still ? 0 : smoothstep(Math.hypot(speed?.x ?? 0, speed?.z ?? 0), 5.5, 7.5), 5);
+    this.groove = near(this.groove, still ? 0 : (on?.kick ?? 0) * (1 - 0.8 * this.strain), 1.1);
+    this.beat = near(this.beat, still ? 0 : (on?.kick ?? 0), 16);
+    this.aloft = near(this.aloft, still || !on || on.meets === Infinity ? 0 : 1, 6);
+    this.ready = near(this.ready, on?.ready && on.grip === 'free' ? 1 : 0, 7);
 
     if (dt > 0 && speed) {
-      const give = still ? 0 : 1 - 0.7 * firm;
+      // What they are really on moves with the body, so nothing throws them off it.
+      const give = still ? 0 : 1 - (0.7 + 0.3 * this.near.known) * firm;
       const axes = ['x', 'y', 'z'] as const;
       axes.forEach((axis, i) => {
         // Hands have weight: the body changes speed first. A place that teleports them must not fling the arms off.
@@ -156,9 +201,8 @@ export class HandGrips {
   }
 
   private settle(hand: Held, side: 1 | -1, t: number, pitch: number, lens: number, firm: number, stride: number, walking: boolean) {
-    let [total, elbow] = [0, 0];
-    const mix = (share: number, shape: HandShape, bent: number) => {
-      elbow += (bent - elbow) * share;
+    let total = 0;
+    const mix = (share: number, shape: HandShape) => {
       if (share >= 1) {
         hand.at.copy(pose.at);
         hand.turn.copy(pose.turn);
@@ -169,42 +213,83 @@ export class HandGrips {
         blend(hand.shape, shape, share, hand.shape);
       }
     };
-    for (const grip of GRIPS) {
+    // What a hand lets go of, because it is out of reach, it doesn't hold at all.
+    let spare = 0;
+    for (const grip of HELD) {
       let weight = clamp(this.weights[grip].value, 0, 1);
       if (weight < 1e-3) continue;
       this.strike(grip, side, t, stride, walking);
       this.place(grip, side, pitch, lens);
-      if (FIRM.has(grip)) weight *= 1 - smoothstep(pose.at.length(), ARM, ARM + 0.25);
+      if (FIRM.has(grip)) {
+        const kept = weight * (1 - smoothstep(pose.at.length(), ARM, ARM + 0.25));
+        spare += weight - kept;
+        weight = kept;
+      }
       total += weight;
-      if (weight > 0) mix(weight / total, HOLDS[grip], ELBOWS[grip]);
+      if (weight > 0) mix(weight / total, HOLDS[grip]);
+    }
+    const free = clamp(this.weights.free.value + spare, 0, 1);
+    if (free > 1e-3) {
+      this.strike('free', side, t, stride, walking);
+      total += free;
+      mix(free / total, HOLDS.free);
     }
     total = Math.min(1, total);
     const brace = clamp(this.braced.value, 0, 1);
     if (brace > 1e-3) {
       put(pose, side, 0.27, -0.13 - 0.05 * this.brace, -0.47, 0.72, -0.12, -0.3);
       total = 1 - (1 - total) * (1 - brace);
-      mix(brace / total, SHAPES.open, 0.5);
+      mix(brace / total, SHAPES.open);
     }
     hand.weight = total;
-    // An arm that is on something real runs to the shoulder, so it still ends out of sight when the owner looks away.
-    const known = this.near.known * clamp(firm - this.weights.hang.value, 0, 1);
-    hand.elbow = elbow + (1 - elbow) * known;
-    level.setFromAxisAngle(X, -pitch);
-    hand.joint.copy(ELBOW_AT).lerp(shoulder.copy(SHOULDER).applyQuaternion(level), known);
-    hand.joint.x *= side;
+    // Shoulders stay where they are while the head looks up and down. Hands that are on nothing go with the head.
+    level.setFromAxisAngle(X, -pitch * (0.45 + 0.55 * firm));
+    hand.shoulder.copy(SHOULDER).applyQuaternion(level);
+    hand.shoulder.x *= side;
+    hand.pole
+      .copy(DOWN)
+      .lerp(FLARED, clamp(this.weights.hang.value + 0.5 * this.weights.fall.value, 0, 1))
+      .applyQuaternion(level);
+    hand.pole.x *= side;
+  }
+
+  /** Puts an arm's elbow where it goes for a wrist, and says where its shoulder is. */
+  elbow(side: 1 | -1, wrist: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const { shoulder, pole } = side === 1 ? this.right : this.left;
+    bend(wrist, shoulder, pole, out);
+    return shoulder;
   }
 
   /** Where a grip has the right hand, and the mirror of it for the left, on a head that looks level. */
   private strike(grip: (typeof GRIPS)[number], side: 1 | -1, t: number, stride: number, walking: boolean) {
     const { lean, climb, rush, strain } = this;
-    if (grip === 'fly') {
+    if (grip === 'free') {
+      const { haste, groove, aloft, beat } = this;
+      const ready = side === 1 ? this.ready : 0.25 * this.ready;
+      // Arms swing against the legs, and pump when they run.
+      const swing = Math.sin(stride) * side * strain;
+      const drift = Math.sin(t * 0.9 + side) * (1 - strain);
+      // Reasons to be up here: the song, a jump, the air going by, a fast run, something to press.
+      const up = groove * (0.1 + 0.05 * beat) + 0.075 * aloft + 0.05 * rush + 0.02 * haste + 0.075 * ready + swing * (0.012 + 0.05 * haste);
+      put(
+        pose,
+        side,
+        0.262 + 0.03 * aloft - 0.03 * groove - 0.045 * haste * (0.5 + 0.5 * swing) - 0.03 * ready,
+        -0.222 + up + 0.004 * drift,
+        -0.455 - swing * (0.03 + 0.05 * haste) - 0.03 * ready,
+        0.12 + 0.5 * haste + 0.35 * groove + 0.2 * aloft + 0.06 * swing - 0.05 * beat,
+        0.2 + 0.12 * haste,
+        -0.95 + 0.55 * aloft + 0.5 * ready + 0.25 * groove + 0.04 * drift,
+      );
+    } else if (grip === 'fly') {
       const beat = Math.sin(t * 1.35 + side * 0.4);
       // Wings: the arms bank with the turn, ride up in a dive and sweep back as it gets faster.
       put(pose, side, 0.315 + 0.025 * rush, -0.125 - side * lean * 0.08 - 0.05 * climb + 0.012 * beat, -0.5 + 0.05 * rush, 0.34 - 0.3 * climb, 0.1 - 0.15 * rush, 0.16 - side * lean * 0.5 + 0.05 * beat);
     } else if (grip === 'fall') {
       const swim = Math.sin(t * 2.6 + side * 1.1);
       put(pose, side, 0.345 + 0.012 * swim, 0.02 + 0.03 * rush - side * lean * 0.07 + 0.022 * Math.sin(t * 3.3 + side * 2), -0.46, 0.62 + 0.25 * rush + 0.1 * swim, -0.5 - side * lean * 0.2, -0.32 - side * lean * 0.3);
-    } else if (grip === 'hang') put(pose, side, 0.21, 0.24, -0.52, 1.3, 0.3, 0.12);
+    } else if (grip === 'hang') put(pose, side, 0.272, 0.284, -0.57, 1.3, 0.3, 0.12);
+    else if (grip === 'hold' && this.near.upright) put(pose, side, 0.24, -0.12, -0.45, 0.4, 0.12, -1.3);
     else if (grip === 'hold') put(pose, side, 0.18, -0.145, -0.47, 0.12, 0.1, -0.1);
     else if (grip === 'steer') {
       // Ten to two on a wheel, and round with it.
@@ -213,7 +298,7 @@ export class HandGrips {
       put(pose, side, r * Math.cos(high), -0.235 + r * Math.sin(high) * 0.85, -0.46 - 0.05 * Math.sin(high), 0.5, 0.12, -1.25 + 0.75 * Math.sin(high));
     } else {
       const heave = Math.sin(stride) * side * (walking ? 1 : 0);
-      put(pose, side, 0.165, -0.06 - 0.012 * strain, -0.53 + 0.035 * heave - 0.02 * strain, 1.28, 0.08, -0.12);
+      put(pose, side, 0.205, -0.125 - 0.012 * strain, -0.57 + 0.035 * heave - 0.02 * strain, 1.28, 0.08, -0.12);
     }
   }
 
@@ -288,7 +373,7 @@ export class HandGrips {
       group.quaternion.slerp(hand.turn, k);
     }
     group.position.add(this.jolt);
-    return hand.elbow * k;
+    return hand.weight;
   }
 
   shape(side: 1 | -1, base: HandShape, taken: number, out: ReturnType<typeof newShape>): HandShape {
@@ -300,6 +385,5 @@ export class HandGrips {
 }
 const walking = (on: HandsOn | null) => (on ? clamp(Math.hypot(on.speed.x, on.speed.z) / 3, 0, 1) : 0);
 const real = new THREE.Vector3();
-const shoulder = new THREE.Vector3();
 const palm = new THREE.Vector3();
 const aimed = new THREE.Quaternion();

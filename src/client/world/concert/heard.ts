@@ -15,6 +15,7 @@ export function heard({ cues }: Pick<Body, 'cues'>): { kind: Sound; strength: nu
   for (const { kind, strength } of cues) {
     if (kind === 'land') out.push(strength < TOUCH ? { kind: 'step', strength: 0.5 } : { kind, strength: clamp(0.25 + (strength - TOUCH) / 22, 0, 1.2) });
     else if (kind === 'launch') out.push({ kind, strength: clamp(0.3 + strength / 28, 0, 1.2) });
+    else if (kind === 'bounce') out.push({ kind, strength: clamp(0.3 + strength / 20, 0, 1.2) });
     else out.push({ kind, strength });
   }
   return out;

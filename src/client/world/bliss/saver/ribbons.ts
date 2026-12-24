@@ -65,7 +65,7 @@ export function ribbons(air: Atmosphere, plan: readonly Lane[], way: Way) {
   const place = new Float32Array(rowsOf.map(({ k }) => Math.floor(k / FAMILIES) - 4));
   const skins = new Float32Array(rowsOf.flatMap(({ row, knot }) => linear(knot ? '#fff3b0' : plan[row].color)));
 
-  // Undone, the knot turns out to be made of the same stripes as the rest.
+  // Before it is tied and once it is undone, the knot is made of the same stripes as the rest.
   const lining = new Float32Array(rowsOf.flatMap(({ row, s, knot }) => linear(plan[knot ? stripes[Math.round((s * 0.5 + 0.5) * (stripes.length - 1))].i : row].color)));
 
   const mesh = solid(
@@ -167,13 +167,13 @@ void main() {
   flat1 = flat1 * cos(twist) + cross(along, flat1) * sin(twist);
   float beatHere = uBeat - u * 4.0;
   float together = smoothstep(${TURN}.0, ${TURN + 1.4}, uBeat);
-  float half1 = mix(mix(0.8, 0.66, together) * smoothstep(1.5, 9.0, length(cameraPosition - c)), 31.0 * ${bow.size.toFixed(4)} * wide * mix(0.036, mix(0.07, 0.0436, smoothstep(0.0, 0.25, uOpen)), aStrand.w), tied);
+  float half1 = mix(mix(0.8, 0.66, together) * mix(1.0, 0.3, aStrand.w) * smoothstep(1.5, 9.0, length(cameraPosition - c)), 31.0 * ${bow.size.toFixed(4)} * wide * mix(0.036, mix(0.07, 0.0436, smoothstep(0.0, 0.25, uOpen)), aStrand.w), tied);
   vec3 across = normalize(mix(flat1 * (dot(flat1, out1) < 0.0 ? -1.0 : 1.0), out1, tied));
   float lateral = mix(aPlace * 1.3 * together, aStrand.y * 31.0 * ${bow.size.toFixed(4)} * wide, tied);
   vP = c + across * (lateral + position.y * 2.0 * half1);
   float fold = cos(aStrand.y * 15.0) * (1.0 - wide) * (1.0 - aStrand.w) * 0.55 + aStrand.w * (aStrand.y * 0.6 + 1.15 * sin(aStrand.y * 7.5 + 1.3 * sin((u - 0.5) * 6.53)) * (1.0 - smoothstep(0.0, 0.25, uOpen))) + 0.22 * cos(aStrand.y * 6.0 + u * 5.0);
   vN = normalize(cross(along, across) + across * mix(position.y * 0.5, fold, tied));
-  vSkin = mix(aSkin, aLining, smoothstep(0.0, 0.12, uOpen));
+  vSkin = mix(aSkin, aLining, max(smoothstep(0.0, 0.12, uOpen), 1.0 - smoothstep(0.75, 1.0, tied)));
   vAt = vec4(u, position.y * 2.0, tied, aStrand.w);
   gl_Position = uShown <= 0.0 || (aStrand.w > 0.5 && abs(aStrand.y) > 0.05 && tied < 0.02) ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,
