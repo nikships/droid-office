@@ -374,6 +374,7 @@ export function buildTree(soft: boolean) {
     const away = 4.4 + 1.9 * (i % 3);
     const at = beside(metres(T.start, soft) + 4 + Math.cos(angle) * away, Math.sin(angle) * away, 1.2 + 0.9 * ((i * 5) % 4) - 0.6);
     const radius = 0.62 + 0.1 * (i % 3);
+    if (nearest(at).away < radius + 2.1) continue;
     add(at, radius, i % ENDINGS.length);
     signs.push({ at: at.clone().setY(at.y - radius - 0.24), height: 0.2, tile: i % ENDINGS.length, s: leaves[leaves.length - 1].s, away: leaves[leaves.length - 1].away });
   }

@@ -167,7 +167,7 @@ export const timeline: MakeAct = (kit) => {
       kit.performer.update(cue, { move: 'float', was: time < T.light + 0.4 ? 'reach' : 'present', blend: envelope(time, T.light, T.light + 0.5, T.off - 0.2, T.end), energy: 0.8, sing: true, gaze: owner.eye });
 
       glow.position.copy(owner.at).setY(owner.at.y + 0.4);
-      glow.intensity = alight * (90 + 40 * cue.kick);
+      glow.intensity = alight * (38 + 20 * cue.kick);
       grade.hands.setRGB(mix(0.34, 1.25, alight), mix(0.2, 0.86, alight), mix(0.24, 0.46, alight));
       grade.split = soft ? 0 : 4 * envelope(time, T.light - 0.02, T.light, T.light + 0.05, T.light + 0.4);
       grade.exposure = 1 + 0.18 * envelope(time, T.light - 0.02, T.light + 0.02, T.light + 0.05, T.light + 0.5);

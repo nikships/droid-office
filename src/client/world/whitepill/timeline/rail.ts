@@ -122,7 +122,7 @@ export function hopping(time: number, since: number | undefined, soft: boolean):
 }
 /** Feet above or below the line, hop and gap together. */
 export function height(s: number, hop: number): number {
-  const k = min(1, hop / 0.5);
+  const k = min(1, hop / 1.3);
   return hop + dip(s) * (1 - k * k * (3 - 2 * k));
 }
 
