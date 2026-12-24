@@ -32,11 +32,11 @@ vec3 aim(float id, float u, vec3 base) {
   float arrive = mix(1.0 - exp(-7.5 * max(0.0, e - 0.04 * hash1(id * 5.3))), smoothstep(0.0, 1.0, e), uSoft);
   vec3 d = mix(formation(k - 1.0, id, u, base), formation(k, id, u, base), arrive);
   d.xz += 0.05 * vec2(sin(uTime * 0.7 + id), cos(uTime * 0.6 + id * 1.7));
-  return normalize(d);
+  return normalize(mix(normalize(d), normalize(uAimed.xyz - uCenter - base), uAimed.w));
 }
 float hit(float id) {
   float mine = mod(id + floor((uBeat - 1.0) / 2.0), 2.0);
-  return 0.3 + uClap * mix(0.45, 1.25, mine) + uKick * 0.25;
+  return 0.3 + uClap * mix(0.45, 1.25, mine) + uKick * 0.25 + 0.25 * uAimed.w;
 }
 vec3 toneOf(float id) { return uTones[int(mod(id * 3.0 + floor(id / 5.0), 4.0))]; }
 `;

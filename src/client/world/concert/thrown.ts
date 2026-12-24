@@ -5,7 +5,7 @@ import type { Venue } from './venue';
 
 /** How many thrown things can be in the air or still bursting at once. */
 const HANDFUL = 24;
-export type Thrown = { from: THREE.Vector3; velocity: THREE.Vector3; gravity: number; floor: number; at: number; burst: number };
+export type Thrown = { id: number; from: THREE.Vector3; velocity: THREE.Vector3; gravity: number; floor: number; at: number; burst: number };
 /** What a click throws when it has nothing better to do. `burst` is always on a beat. */
 export type Throwable = { group: THREE.Group; show(thrown: readonly Thrown[], time: number): void; dispose(): void };
 
@@ -40,7 +40,7 @@ export function inFlight(deeds: Deeds, cue: Cue, venue: Venue, size: number, bea
     const velocity = new THREE.Vector3(Math.sin(id * 2.4), Math.cos(id * 3.7) * 0.5, Math.cos(id * 1.9)).multiplyScalar(1.1).addScaledVector(toward, THROW);
     velocity.y += 2.4;
     const floor = venue.ground(at.x + toward.x * 6 * size, at.z + toward.z * 6 * size, at.y);
-    thrown.push({ from: at.clone().divideScalar(size), velocity, gravity: 9.8 * (venue.gravity ?? 1), floor: Number.isFinite(floor) ? floor / size : -1e6, at: time, burst: timeOfBeat(burstBeat(beatAt(time))) });
+    thrown.push({ id, from: at.clone().divideScalar(size), velocity, gravity: 9.8 * (venue.gravity ?? 1), floor: Number.isFinite(floor) ? floor / size : -1e6, at: time, burst: timeOfBeat(burstBeat(beatAt(time))) });
   }
   return thrown.slice(-HANDFUL);
 }
