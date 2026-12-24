@@ -19,7 +19,7 @@ const FRAME = 1 / 60;
 const beatOf = (time: number) => (barAt(time) - 29) * 4;
 
 async function ride(soft: boolean) {
-  const hill = buildHill(soft);
+  const hill = await buildHill(soft);
   const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
   const kit = { host, soft, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, soft) };
   return { performer, ...(await visit(saver, kit, soft)) };

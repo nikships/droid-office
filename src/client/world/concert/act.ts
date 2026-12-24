@@ -100,7 +100,7 @@ export type Act = {
   /** What the owner can stand on, swim through and bump into right now. Must not need `update` to have run. */
   venue(cue: Cue, owner: Owner): Venue;
   /** The thing worth looking at right now. Seams bring it to wherever the owner is looking. */
-  focus(cue: Cue, out: THREE.Vector3): THREE.Vector3;
+  focus(cue: Cue, out: THREE.Vector3, owner: Owner): THREE.Vector3;
   /** Runs once a frame while the owner is here, before their body moves: carry them, throw them, note what they set off. */
   play?(cue: Cue, owner: Owner, dt: number): void;
   /** A click. Return false to let them throw something instead. */

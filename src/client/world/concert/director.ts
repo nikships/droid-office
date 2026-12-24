@@ -100,7 +100,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
-    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot), act.squad?.(cue, owner));
+    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot, owner), act.squad?.(cue, owner));
     for (const place of places) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -109,7 +109,17 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     if (into) group.matrix.copy(into);
     else group.matrix.identity();
     group.updateMatrixWorld(true);
-    figures.show(squad.figures, body.eye(eye), act.look.hands, bright.subVectors(act.focus(cue, spot), owner.at).setY(0).normalize().setY(1.1), cue.kick);
+    figures.show(
+      squad.figures,
+      body.eye(eye),
+      act.look.hands,
+      bright
+        .subVectors(act.focus(cue, spot, owner), owner.at)
+        .setY(0)
+        .normalize()
+        .setY(1.1),
+      cue.kick,
+    );
     act.scene.add(group);
   }
 
@@ -161,7 +171,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     const { at, yaw } = arrival;
     owner.deeds.clear();
     owner.trail.clear();
-    body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), sizeIn(place, cue));
+    body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
     owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
     gather(place, cue);
@@ -260,7 +270,13 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36 });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
-    facing(doing.light.subVectors(act.focus(cue, spot), owner.at).setY(0).normalize().setY(1.1));
+    facing(
+      doing.light
+        .subVectors(act.focus(cue, spot, owner), owner.at)
+        .setY(0)
+        .normalize()
+        .setY(1.1),
+    );
     Object.assign(doing, { pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
   }
 
@@ -280,7 +296,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const arrival = to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue);
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    return link(from.owner, arrival, to.act.focus(cue, spot), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, timeOfBar(to.slot.from) - cue.time));
+    return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, timeOfBar(to.slot.from) - cue.time));
   }
   /** Shows a place the body is not in the owner as they would stand in it. */
   function mirror(place: Place<K>) {
