@@ -56,6 +56,29 @@ test('ground that heaves up throws whoever stands on it, and only when it stops'
   assert.ok(body.grounded && body.pos.y === 0);
 });
 
+test('a smooth wave running under the feet throws whoever stands still, and a slow swell only carries them', () => {
+  const ride = (seconds: number) => {
+    const body = new Body();
+    body.place(new THREE.Vector3());
+    const swell = (time: number) => {
+      const e = (time - 0.5 - seconds) / seconds;
+      return 1.8 * Math.max(0, 1 - e * e) ** 2;
+    };
+    let clear = 0;
+    live(
+      body,
+      (time) => ({ ground: () => swell(time) }),
+      0.5 + 2 * seconds + 2,
+      go(),
+      (time) => (clear = Math.max(clear, body.pos.y - swell(time))),
+    );
+    assert.ok(body.grounded && Math.abs(body.pos.y) < 1e-6);
+    return clear;
+  };
+  assert.ok(ride(0.24) > 2, 'a kick has to throw them');
+  assert.ok(ride(2) < 0.05, 'a swell has to hold them');
+});
+
 test('nobody can walk off an edge they were not meant to, and whoever falls out of the world is put back', () => {
   const island: Venue = { ground: (x, z) => (Math.hypot(x, z) < 5 ? 0 : -Infinity) };
   const body = new Body();
