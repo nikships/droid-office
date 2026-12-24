@@ -20,16 +20,21 @@ const sums = new Float64Array(POINTS + 1);
 /** `Math.hypot` guards against overflow and is several times slower, which shows over thousands of points a frame. */
 export const long = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
 
-/** A moving average, `reach` points to each side. */
-function soften(data: Float32Array | Float64Array, reach: number, passes = 2) {
-  const r = Math.round(reach);
+/** A moving average, `reach` points to each side, twice over. */
+function soften(data: Float32Array | Float64Array, reach: number) {
+  const count = data.length;
+  const r = Math.min(Math.round(reach), (count - 1) >> 1);
   if (r < 1) return;
-  for (let pass = 0; pass < passes; pass++) {
-    for (let i = 0; i < POINTS; i++) sums[i + 1] = sums[i] + data[i];
-    for (let i = 0; i < POINTS; i++) {
-      const wide = Math.min(r, i, POINTS - 1 - i);
-      data[i] = (sums[i + wide + 1] - sums[i - wide]) / (2 * wide + 1);
+  const share = 1 / (2 * r + 1);
+  for (let pass = 0; pass < 2; pass++) {
+    let sum = 0;
+    for (let i = 0; i < count; i++) sums[i + 1] = sum += data[i];
+    for (let i = 0; i < r; i++) {
+      const wide = 1 / (2 * i + 1);
+      data[i] = sums[2 * i + 1] * wide;
+      data[count - 1 - i] = (sum - sums[count - 1 - 2 * i]) * wide;
     }
+    for (let i = r; i < count - r; i++) data[i] = (sums[i + r + 1] - sums[i - r]) * share;
   }
 }
 
@@ -70,7 +75,9 @@ export function drawing(path: Float32Array, radius: number): Drawing {
   return drawn;
 }
 
-const drift = [new Float64Array(POINTS), new Float64Array(POINTS), new Float64Array(POINTS)] as const;
+/** How far off the wire is, at one point in every `COARSE`. It is only ever looked at over most of a metre. */
+const COARSE = 4;
+const drift = [0, 1, 2].map(() => new Float64Array(POINTS / COARSE + 1));
 const heads = new Float32Array(POINTS);
 const leans = new Float32Array(POINTS);
 /** How far apart, in metres, the wire is pulled back towards where it ought to be. Shorter than this it bends as it likes. */
@@ -87,33 +94,46 @@ function follow(heading: Float32Array, lean: Float32Array, goal: Float32Array, o
     out[i * 3 + 4] = out[i * 3 + 1] + Math.sin(heading[i]) * flat;
     out[i * 3 + 5] = out[i * 3 + 2] + Math.sin(lean[i]) * STEP;
   }
+  const [ax, ay, az] = drift;
   for (let pass = 0; pass < passes; pass++) {
-    const mean = [0, 0, 0];
+    let [mx, my, mz] = [0, 0, 0];
     for (let axis = 0; axis < 3; axis++) {
       const d = drift[axis];
-      for (let i = 0; i < POINTS; i++) d[i] = goal[i * 3 + axis] - out[i * 3 + axis];
-      soften(d, PULL / STEP / (pass + 1));
+      for (let j = 0; j < d.length; j++) {
+        const n = Math.min(j * COARSE, POINTS - 1) * 3 + axis;
+        d[j] = goal[n] - out[n];
+      }
+      soften(d, PULL / STEP / COARSE / (pass + 1));
     }
-    let px = out[0] + drift[0][0];
-    let py = Math.max(GAUGE, out[1] + drift[1][0]);
-    let pz = out[2] + drift[2][0];
+    let px = out[0] + ax[0];
+    let py = Math.max(GAUGE, out[1] + ay[0]);
+    let pz = out[2] + az[0];
     out[0] = px;
     out[1] = py;
     out[2] = pz;
     for (let i = 1; i < POINTS; i++) {
-      const x = out[i * 3] + drift[0][i];
-      const y = Math.max(GAUGE, out[i * 3 + 1] + drift[1][i]);
-      const z = out[i * 3 + 2] + drift[2][i];
+      const n = i * 3;
+      const j = (i / COARSE) | 0;
+      const t = i / COARSE - j;
+      const x = out[n] + ax[j] + (ax[j + 1] - ax[j]) * t;
+      const y = Math.max(GAUGE, out[n + 1] + ay[j] + (ay[j + 1] - ay[j]) * t);
+      const z = out[n + 2] + az[j] + (az[j + 1] - az[j]) * t;
       const k = STEP / (long(x - px, y - py, z - pz) || STEP);
-      out[i * 3] = out[i * 3 - 3] + (x - px) * k;
-      out[i * 3 + 1] = out[i * 3 - 2] + (y - py) * k;
-      out[i * 3 + 2] = out[i * 3 - 1] + (z - pz) * k;
+      out[n] = out[n - 3] + (x - px) * k;
+      out[n + 1] = out[n - 2] + (y - py) * k;
+      out[n + 2] = out[n - 1] + (z - pz) * k;
       px = x;
       py = y;
       pz = z;
-      for (let axis = 0; axis < 3; axis++) mean[axis] += goal[i * 3 + axis] - out[i * 3 + axis];
+      mx += goal[n] - out[n];
+      my += goal[n + 1] - out[n + 1];
+      mz += goal[n + 2] - out[n + 2];
     }
-    for (let i = 0; i < POINTS; i++) for (let axis = 0; axis < 3; axis++) out[i * 3 + axis] += mean[axis] / POINTS;
+    for (let n = 0; n < out.length; n += 3) {
+      out[n] += mx / POINTS;
+      out[n + 1] += my / POINTS;
+      out[n + 2] += mz / POINTS;
+    }
   }
 }
 
@@ -156,9 +176,11 @@ export function bend(out: Float32Array, { from, to, turn, at, hop = 0, forward =
     busy = Math.max(busy, mid);
     heads[i] = from.heading[i] + turn[i] * k;
     leans[i] = from.lean[i] + (to.lean[i] - from.lean[i]) * k;
-    for (let axis = 0; axis < 3; axis++) goals[i * 3 + axis] = from.places[i * 3 + axis] + (to.places[i * 3 + axis] - from.places[i * 3 + axis]) * k;
-    goals[i * 3 + 1] += mid * hop;
-    goals[i * 3 + 2] += mid * forward;
+    const n = i * 3;
+    const [a, b] = [from.places, to.places];
+    goals[n] = a[n] + (b[n] - a[n]) * k;
+    goals[n + 1] = a[n + 1] + (b[n + 1] - a[n + 1]) * k + mid * hop;
+    goals[n + 2] = a[n + 2] + (b[n + 2] - a[n + 2]) * k + mid * forward;
   }
   if (exact && !pluck) {
     out.set(exact.places);
