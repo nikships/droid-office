@@ -82,3 +82,26 @@ export function topAt(x: number, z: number): number {
   for (const { x: sx, z: sz, half, radius, top } of SOLIDS) if (half ? Math.abs(x - sx) < half[0] && Math.abs(z - sz) < half[1] : Math.hypot(x - sx, z - sz) < radius!) y = Math.max(y, top);
   return y;
 }
+
+/** Four places along the two edges that meet at each corner of the desk, clear of whatever stands there. */
+const CORNERS = [-1, 1].flatMap((sx) =>
+  [-1, 1].map((sz) => {
+    const edge = (at: (along: number) => [x: number, z: number]) => {
+      const free: THREE.Vector3[] = [];
+      for (let along = 4.8; free.length < 2; along += 1.4) {
+        const [x, z] = at(along);
+        const y = topAt(x, z);
+        if (y < 0.8) free.push(new THREE.Vector3(x, y, z));
+      }
+      return free;
+    };
+    const [long, short] = [edge((along) => [sx * (DESK.half[0] - along), sz * (DESK.half[1] - 1)]), edge((along) => [sx * (DESK.half[0] - 1), sz * (DESK.half[1] - along)])];
+    return { sx, sz, places: [long[0], short[0], long[1], short[1]] };
+  }),
+);
+/** How far somebody has backed into a corner, 0 to 1, and where there is room for whoever came along: behind them there is no desk. */
+export function cornered({ x, y, z }: THREE.Vector3): { into: number; places: readonly THREE.Vector3[] } {
+  const { places } = CORNERS.find(({ sx, sz }) => sx === (x < 0 ? -1 : 1) && sz === (z < 0 ? -1 : 1))!;
+  const out = Math.max(DESK.half[0] - Math.abs(x), DESK.half[1] - Math.abs(z));
+  return { into: y > 3 ? 0 : THREE.MathUtils.smoothstep(3.4 - out, 0, 1.2), places };
+}

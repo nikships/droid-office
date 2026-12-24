@@ -1,4 +1,4 @@
-import { ramp, sung, timeOfBar } from '../score';
+import { beatAt, ramp, sung, timeOfBar, timeOfBeat } from '../score';
 
 /** When everything in the second chorus happens, and how high the owner is while it does. */
 export const T = {
@@ -30,6 +30,8 @@ export const T = {
   held: timeOfBar(83) - 0.35,
   end: timeOfBar(83),
 };
+/** When each letter of the name is lit, on every half beat up to its last word, and then the pill round it. */
+export const LETTERS = [...Array.from({ length: 9 }, (_, i) => timeOfBeat(Math.round(beatAt(T.pill) * 2) / 2 - (8 - i) / 2)), T.pill + 0.24];
 /** Seconds from the bang to the top. */
 export const FLIGHT = T.im + 0.19 - T.kick;
 

@@ -63,7 +63,8 @@ export class Macrohard {
   private readonly button: THREE.ShaderMaterial;
   private print?: THREE.Texture;
 
-  constructor(envMap: THREE.Texture) {
+  /** `part` is how far its cables keep clear of the middle at its foot, to the left and to the right. */
+  constructor(envMap: THREE.Texture, part: readonly [left: number, right: number]) {
     const next = seeded(1995);
     const beige = hazed(new THREE.MeshStandardMaterial({ color: '#b9b6a6', roughness: 0.55, metalness: 0.05, envMap, envMapIntensity: 0.22 }), this.clock, 'case');
     const dark = hazed(new THREE.MeshStandardMaterial({ color: '#23262b', roughness: 0.6, envMap, envMapIntensity: 0.2 }), this.clock, 'core');
@@ -167,10 +168,10 @@ export class Macrohard {
     const face = new THREE.Mesh(new THREE.CircleGeometry(1.1, 72), this.button);
     rim.position.set(0, 30, crown.d / 2 - DEEP + 0.14);
     face.position.copy(rim.position);
-    this.group.add(rim, face, this.roots(next));
+    this.group.add(rim, face, this.roots(next, part));
   }
 
-  private roots(next: () => number) {
+  private roots(next: () => number, part: readonly [left: number, right: number]) {
     const tubes: THREE.BufferGeometry[] = [];
     const fittings: THREE.BufferGeometry[] = [];
     const tint = new THREE.Color();
@@ -191,7 +192,7 @@ export class Macrohard {
         // They part around the pool of light and whoever is lying in it.
         const x = x0 + lean * f + wander;
         const z = 0.8 + reach * f;
-        const clear = Math.max(0, 1 - Math.abs(z - 2.6) / 2.6) * (side > 0 ? 3.1 : 2.4);
+        const clear = Math.max(0, 1 - Math.abs(z - 2.6) / 2.6) * (side > 0 ? part[1] : part[0]);
         points.push(new THREE.Vector3(Math.abs(x) < clear ? side * clear : x, 0.05 + 0.12 * (1 - f), z));
       }
       const last = points[points.length - 1];

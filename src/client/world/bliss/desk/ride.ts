@@ -3,7 +3,7 @@ import type { Handle } from '../../concert/act';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Solid } from '../../concert/venue';
 import { beatAt, envelope, ramp } from '../score';
-import { flatAt, lidAt, MARK, STALL } from './ground';
+import { flatAt, lidAt, MARK } from './ground';
 import type { Gait } from './mouse';
 import { BOARD, PEN, ROOF } from './place';
 import type { Tale } from './tale';
@@ -48,18 +48,13 @@ const SKID = { lasts: 0.85, over: ROOF.z - 4.6 } as const;
 /** When it has gone. */
 export const GONE = T.roof + SKID.lasts + 0.75;
 const SPRING = 0.42;
+/** When it is round the end of the keyboard and on its way back, whichever road it took. */
+export const TURNS = lerp(T.rides, T.leaps, 0.6);
 /** How long and wide it is to whoever walks into it, lying still. */
 const HULK = { ahead: 0.15 + 0.9, long: 3.55, wide: 1.95, tall: 2.3 } as const;
 export const ASLEEP: Solid = { x: PEN.heel - HULK.ahead * BOARD.scale, z: PEN.z, half: [HULK.long, HULK.wide], top: HULK.tall };
 /** Whether somebody is in the middle of it, and has to be let out before it can be solid to them. */
 export const amid = ({ x, z, half, top }: Solid, at: THREE.Vector3) => Math.abs(at.x - x) < half![0] + 0.3 && Math.abs(at.z - z) < half![1] + 0.3 && at.y < top - 0.35 && at.y > top - HULK.tall - 0.5;
-/** It throws whoever rode it into the best seat on the monitor. */
-export const bucked = (from: THREE.Vector3, out: THREE.Vector3) => lobbed(from, STALL, 5, out);
-/** The speed that takes somebody from one spot to another, leaving the ground at `up` metres a second. */
-export function lobbed(from: THREE.Vector3, to: THREE.Vector3, up: number, out: THREE.Vector3) {
-  const air = (up + Math.sqrt(up * up + 36 * Math.max(0, from.y - to.y))) / 18;
-  return out.set((to.x - from.x) / air, up, (to.z - from.z) / air);
-}
 
 const [at, ahead] = [v(0, 0, 0), v(0, 0, 0)];
 /** Metres along the road: it takes off hard and keeps a gallop. */
@@ -182,10 +177,10 @@ const HEEL = v(0, 0, -0.9);
 export function onMouse({ at: where, yaw, rear = 0, roll = 0 }: Gait, x: number, y: number, z: number, out: THREE.Vector3) {
   turn.set(-rear, yaw, roll, 'YXZ');
   heel.copy(HEEL).applyEuler(turn);
-  return out.set(x, y, z).applyEuler(turn).sub(heel).addScaledVector(HEEL, 0).multiplyScalar(BOARD.scale).add(where);
+  return out.set(x, y, z).applyEuler(turn).sub(heel).multiplyScalar(BOARD.scale).add(where);
 }
 /** The owner rides behind the headliner. Feet are below the back of it, because they are sitting. */
-export const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
+const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
   onMouse(gait(time, soft), 0, 0.62, -0.62, out);
   out.y -= 0.62;
   return out;

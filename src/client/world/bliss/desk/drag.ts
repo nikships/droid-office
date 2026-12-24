@@ -13,7 +13,7 @@ const LEVEL = 1 / (1 - (IN + OUT) / 2);
 const pull = (u: number) => (u <= 0 ? 0 : u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : u < 1 ? 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT) : 1);
 
 /** One clean line from wherever they stood to the bin, high enough over the desk to see down into it the whole way. */
-export class Haul {
+class Haul {
   readonly road: THREE.CatmullRomCurve3;
   readonly length: number;
   constructor(readonly from: THREE.Vector3) {

@@ -428,4 +428,3 @@ export function buildRocket() {
     },
   };
 }
-export type Rocket = ReturnType<typeof buildRocket>;

@@ -3,6 +3,7 @@ import { seeded } from '../stage/kit';
 import { FLIGHT, T, topOf } from './shot';
 
 const BITS = 1500;
+const EMBERS = 900;
 const STREAKS = 220;
 /** Metres each way round the shot that the air streaks past. */
 const TUNNEL = 26;
@@ -17,7 +18,7 @@ export function buildBlast(soft: boolean) {
     uFoot: { value: new THREE.Vector4() },
     uSpeed: { value: 0 },
     uLamp: { value: new THREE.Color() },
-    uCamera: { value: new THREE.Vector3() },
+    uPixels: { value: 1 },
   };
   const copies = (shape: THREE.BufferGeometry, count: number) => {
     const geometry = new THREE.InstancedBufferGeometry();
@@ -93,19 +94,58 @@ void main() {
       fragmentShader: 'varying float vOn; varying vec2 vAt; void main() { gl_FragColor = vec4(vec3(0.75, 0.82, 1.0) * 0.4 * vOn * (1.0 - vAt.x * vAt.x) * smoothstep(0.0, 0.3, vAt.y) * smoothstep(1.0, 0.5, vAt.y), 1.0); }',
     }),
   );
-  for (const mesh of [bits, streaks]) {
+  // Everything that glowed on the ground under them comes along, winding round them, and is let go at the top.
+  const sparks = new THREE.BufferGeometry();
+  const many = soft ? EMBERS / 3 : EMBERS;
+  sparks.setAttribute('position', new THREE.BufferAttribute(new Float32Array(many * 3), 3));
+  sparks.setAttribute('aDice', new THREE.BufferAttribute(Float32Array.from({ length: many * 4 }, random), 4));
+  const embers = new THREE.Points(
+    sparks,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+uniform float uTime, uPixels; uniform vec4 uFoot;
+attribute vec4 aDice; varying vec3 vTone;
+void main() {
+  float t = uTime - ${T.kick.toFixed(3)};
+  float top = max(0.0, t - ${(FLIGHT * 0.72).toFixed(3)} - 0.25 * aDice.x);
+  float behind = 34.0 * aDice.x * aDice.x - 9.0;
+  float gone = max(0.0, uFoot.w - behind * smoothstep(0.0, 0.5, t));
+  float a = aDice.y * 6.2832 + gone * 0.075 * (0.7 + 0.6 * aDice.w) + 0.6 * t;
+  float r = (1.9 + 7.5 * aDice.z * aDice.z) * (0.55 + 0.45 * smoothstep(0.0, 0.7, t)) + (10.0 + 34.0 * aDice.w) * (1.0 - exp(-1.3 * top));
+  vec3 p = uFoot.xyz + vec3(cos(a) * r, gone + 1.0 + 9.0 * (1.0 - exp(-1.6 * top)) * (aDice.x - 0.2) - 1.1 * top * top, sin(a) * r);
+  vec4 view = viewMatrix * vec4(p, 1.0);
+  float life = step(0.0, t) * (1.0 - smoothstep(1.0, 3.4, top + aDice.y)) * (0.6 + 0.4 * sin(uTime * (9.0 + 9.0 * aDice.z) + aDice.y * 80.0));
+  vTone = mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.82, 0.45), aDice.w) * life * smoothstep(0.7, 2.6, -view.z) * (0.3 + 2.4 * exp(-2.4 * t));
+  gl_Position = life < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * view;
+  gl_PointSize = clamp(uPixels * (0.05 + 0.05 * aDice.z) / -view.z, uPixels * 0.0022, uPixels * 0.016);
+}`,
+      fragmentShader: /* glsl */ `
+varying vec3 vTone;
+void main() {
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  gl_FragColor = vec4(vTone * (smoothstep(0.5, 0.1, r) * 1.7 + 0.6 * pow(max(0.0, 1.0 - r), 2.2)), 1.0);
+}`,
+    }),
+  );
+  for (const mesh of [bits, streaks, embers]) {
     mesh.frustumCulled = false;
     group.add(mesh);
   }
   streaks.renderOrder = 22;
+  embers.renderOrder = 23;
   return {
     group,
     /** `foot` is where they stood, `speed` how fast the air goes past them, and `lamp` whatever is bursting round them. */
-    update(time: number, foot: THREE.Vector3, high: number, speed: number, lamp: THREE.Color) {
+    update(time: number, foot: THREE.Vector3, high: number, speed: number, lamp: THREE.Color, pixels: number) {
       group.visible = time > T.kick && time < T.kick + FLIGHT + 7;
       uniforms.uTime.value = time;
       uniforms.uFoot.value.set(foot.x, foot.y, foot.z, Math.min(high, topOf(soft)));
       uniforms.uSpeed.value = speed;
+      uniforms.uPixels.value = pixels;
       uniforms.uLamp.value.copy(lamp);
     },
   };

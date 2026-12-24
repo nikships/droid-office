@@ -11,12 +11,13 @@ export const PART = { frame: 0, title: 1, close: 2, button: 3, opening: 4, glass
 type Spot = { ax: number; ay: number; ox: number; oy: number };
 type Rect = { left: Spot; right: Spot; top: Spot; bottom: Spot };
 type Corner = { spot: Spot; nx: number; ny: number };
-export type Detail = 'hero' | 'mid' | 'far';
+export type Detail = 'hero' | 'mid' | 'far' | 'card';
 
 const LEVELS = {
   hero: { columns: 28, rows: 32, corner: 7, rings: 5, pieces: 46 },
   mid: { columns: 6, rows: 8, corner: 2, rings: 2, pieces: 18 },
-  far: { columns: 2, rows: 4, corner: 1, rings: 1, pieces: 6 },
+  far: { columns: 2, rows: 3, corner: 1, rings: 1, pieces: 6 },
+  card: { columns: 2, rows: 2, corner: 1, rings: 0, pieces: 6 },
 } as const;
 
 const spot = (ax: number, ay: number, ox: number, oy: number): Spot => ({ ax, ay, ox, oy });
@@ -229,7 +230,7 @@ export async function paneGeometry(detail: Detail, choices: readonly { x: number
   const outer = rect(-1, 0, 1, 0, -1, 0, 1, 0);
   const outline = round(outer, 1.05, 0.5, corner, columns, rows);
   const lip = 0.16;
-  const profile = (
+  const profile: readonly (readonly [number, number, number, number])[] =
     detail === 'hero'
       ? [
           [-border, -0.12, -1, 0],
@@ -249,20 +250,19 @@ export async function paneGeometry(detail: Detail, choices: readonly { x: number
             [0, 0, 0.9, 0.5],
             [0, -depth, 1, -0.2],
           ]
-        : [
-            [-border, lip, 0, 1],
-            [0, lip * 0.5, 0.5, 0.8],
-            [0, -depth, 1, 0],
-          ]
-  ) as readonly (readonly [number, number, number, number])[];
+        : [[-border, lip, 0, 1], [0, lip * 0.5, 0.5, 0.8], ...(detail === 'far' ? ([[0, -depth, 1, 0]] as const) : [])];
   const glassy = detail === 'hero' ? 6 : detail === 'mid' ? 2 : 1;
   b.sweep(outline, profile, (step) => (step >= glassy ? PART.glass : PART.frame));
 
   const hole = rect(-1, border, 1, -border, -1, border, 1, -title);
   b.face(side(hole, 1, 0.02, 1, columns), side(hole, -1, 0.16, 1, columns), -0.1, 1, rows, PART.opening, 1);
-  b.face(side(outer, 1, 1.05, corner, columns), side(outer, -1, 0.5, corner, columns), -depth, -1, rows, PART.glass, 1);
-  cushion(b, rect(-1, border * 0.75, 1, -border * 0.75, 1, -title, 1, -border * 0.75), { width: null, height: title - border * 0.75 }, 0, 0.42, 0.62, PART.title, level, Math.max(columns, 2));
-  if (detail !== 'far')
+  const near = detail === 'hero' || detail === 'mid';
+  // Nobody gets behind the ones far away.
+  if (near) b.face(side(outer, 1, 1.05, corner, columns), side(outer, -1, 0.5, corner, columns), -depth, -1, rows, PART.glass, 1);
+  const bar = rect(-1, border * 0.75, 1, -border * 0.75, 1, -title, 1, -border * 0.75);
+  if (level.rings) cushion(b, bar, { width: null, height: title - border * 0.75 }, 0, 0.42, 0.62, PART.title, level, Math.max(columns, 2));
+  else b.face(side(bar, 1, 0.02, 1, 1), side(bar, -1, 0.02, 1, 1), 0.3, 1, 1, PART.title);
+  if (near)
     for (let i = 0; i < 3; i++) {
       const x = -inset - i * gap;
       const y = -(title + border * 0.6) / 2;
