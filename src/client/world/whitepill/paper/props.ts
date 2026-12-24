@@ -4,6 +4,7 @@ import { DARK, paperChunk } from './light';
 
 const LONG = 190;
 const THICK = 9;
+const FORTH = new THREE.Vector3(0, 0, 1);
 
 /** What was left lying on the page by whoever is using it, at the same scale as a full stop that somebody can stand on: a pencil, and a paper clip. */
 export function buildProps(uniforms: Record<string, THREE.IUniform>) {
@@ -37,19 +38,15 @@ export function buildProps(uniforms: Record<string, THREE.IUniform>) {
     'centripetal',
   );
   const clip = tag(new THREE.TubeGeometry(wire, 260, 1.05, 14), 5);
-  clip.applyMatrix4(new THREE.Matrix4().makeTranslation(66, 24, -46).multiply(new THREE.Matrix4().makeRotationY(-0.7)).multiply(new THREE.Matrix4().makeRotationX(-1.2)));
-  for (const part of pencil) part.applyMatrix4(new THREE.Matrix4().makeTranslation(-66, THICK * 0.8, -30).multiply(new THREE.Matrix4().makeRotationY(Math.PI - 0.1)));
-  const parts = [...pencil, clip];
-  const geometry = mergeGeometries(parts);
-  for (const part of parts) part.dispose();
+  clip.applyMatrix4(new THREE.Matrix4().makeTranslation(-138, 27, -120).multiply(new THREE.Matrix4().makeRotationY(0.5)).multiply(new THREE.Matrix4().makeRotationX(-1.25)));
+  const standing = mergeGeometries(pencil).translate(0, 0, -LONG / 2 - point * 1.3);
+  for (const part of pencil) part.dispose();
   const vertex =
     'attribute float kind; attribute vec3 aOwn; varying vec3 vWorld, vFlat, vPlace; varying float vKind; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; vFlat = mat3(modelMatrix) * normal; vPlace = aOwn; vKind = kind; gl_Position = projectionMatrix * viewMatrix * p; }';
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: vertex,
-      fragmentShader: /* glsl */ `
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: vertex,
+    fragmentShader: /* glsl */ `
 ${paperChunk}
 varying vec3 vWorld, vFlat, vPlace; varying float vKind;
 void main() {
@@ -75,18 +72,31 @@ void main() {
   c += sky(normalize(vec3(off.x, abs(off.y) + 0.02, off.z))) * shine * (0.12 + 0.88 * pow(1.0 - max(dot(n, view), 0.0), 3.0)) * (vKind > 4.5 ? vec3(0.8) : base + 0.2);
   gl_FragColor = vec4(airy(c, vWorld), 1.0);
 }`,
-    }),
-  );
-  const caster = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: DARK }));
-  mesh.frustumCulled = caster.frustumCulled = false;
+  });
+  const dark = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: DARK });
+  const pair = (geometry: THREE.BufferGeometry) => [new THREE.Mesh(geometry, material), new THREE.Mesh(geometry, dark)] as const;
+  const [writer, lying] = [pair(standing), pair(clip)];
+  for (const each of [...writer, ...lying]) each.frustumCulled = false;
+  const turned = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const lean = new THREE.Vector3();
   return {
-    mesh,
-    caster,
-    /** Laid out from where they came in: the pencil down their left side and on into the distance, the clip off to the right. */
-    place(x: number, z: number, yaw: number) {
-      for (const each of [mesh, caster]) {
+    mesh: new THREE.Group().add(writer[0], lying[0]),
+    caster: new THREE.Group().add(writer[1], lying[1]),
+    /** The clip lies to the left of where they came in. */
+    lay(x: number, z: number, yaw: number) {
+      for (const each of lying) {
         each.position.set(x, 0, z);
         each.rotation.y = yaw;
+      }
+    },
+    /** The pencil stands on its point like a tower that nobody is holding, and draws whatever they are in next, a stroke to a beat. */
+    write(at: THREE.Vector3, yaw: number, beat: number) {
+      const stroke = beat * Math.PI;
+      lean.set(0.36 + 0.05 * Math.sin(stroke), -0.88, 0.24 + 0.04 * Math.cos(stroke * 2)).normalize();
+      for (const each of writer) {
+        each.position.set(at.x + 2.6 * Math.sin(stroke), at.y + 0.2, at.z + 1.3 * Math.sin(stroke * 2));
+        each.quaternion.setFromUnitVectors(FORTH, lean).premultiply(turned.setFromAxisAngle(up, yaw));
       }
     },
   };

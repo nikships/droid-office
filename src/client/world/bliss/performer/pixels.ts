@@ -77,7 +77,7 @@ export function buildPixels(body: THREE.Object3D) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.5 });
   // Each cube gives off a little of its own colour, as a pixel does, so the side away from the light is never black.
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.2;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.45;');
   };
   material.customProgramCacheKey = () => 'bliss-cubes';
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, MOST);

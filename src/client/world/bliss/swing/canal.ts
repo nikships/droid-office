@@ -18,13 +18,14 @@ const HAZE = /* glsl */ `
 vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
 
 /** Paving, and streets with the evening's traffic in them. */
-function streets(uniforms: Record<string, THREE.IUniform>) {
+function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
   const outline = new THREE.Shape([new THREE.Vector2(-700, -700), new THREE.Vector2(700, -700), new THREE.Vector2(700, 700), new THREE.Vector2(-700, 700)]);
   const { half, mouth, end } = CANAL;
   // Shapes lie in x and -z.
   outline.holes.push(new THREE.Path([new THREE.Vector2(-half, -mouth), new THREE.Vector2(half, -mouth), new THREE.Vector2(half, -end), new THREE.Vector2(-half, -end)]));
+  if (park) outline.holes.push(new THREE.Path().absarc(0, 0, park, 0, Math.PI * 2, true));
   const mesh = new THREE.Mesh(
-    new THREE.ShapeGeometry(outline).rotateX(-Math.PI / 2).translate(0, WATER + 0.5, 0),
+    new THREE.ShapeGeometry(outline, 48).rotateX(-Math.PI / 2).translate(0, WATER + 0.5, 0),
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: 'varying vec3 vAt; void main() { vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -217,8 +218,8 @@ function lamps(uniforms: Record<string, THREE.IUniform>) {
   return solid;
 }
 
-/** The avenue everybody swings along: water, quays, lamps and the streets behind them. */
-export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean) {
+/** The avenue everybody swings along: water, quays, lamps and the streets behind them. `park` leaves a hole that many metres round its middle. */
+export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park = 0) {
   const uniforms = {
     ...sky,
     uAir: { value: AIR.air },
@@ -248,7 +249,7 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean) {
     kerbs.setMatrixAt(5 + side, m.makeScale(2.2, 0.6, 2.2).setPosition(x, WATER + 6.7, PARK.z));
   }
   kerbs.frustumCulled = false;
-  group.add(streets(uniforms), plane, kerbs, lamps(uniforms), ...railing(uniforms));
+  group.add(streets(uniforms, park), plane, kerbs, lamps(uniforms), ...railing(uniforms));
   return {
     group,
     uniforms,

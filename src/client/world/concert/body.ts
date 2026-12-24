@@ -721,8 +721,11 @@ export class Body {
       this.carried.addScaledVector(drift, dt);
     }
     const { x, z } = this.pos;
-    this.duck(x, z, venue);
-    const out = clear(venue, x, z, this.pos.y, HEIGHT * size, size);
+    // At this speed they are well below a roof one frame after being above it, and still came down on it, not into its side.
+    under(venue, x, z, Math.max(this.pos.y, this.before.y), size, this.foot);
+    const roof = this.foot.on ? this.foot.y : -Infinity;
+    if (roof < this.pos.y) this.duck(x, z, venue);
+    const out = clear(venue, x, z, Math.max(this.pos.y, roof), HEIGHT * size, size);
     this.pos.x = out.x;
     this.pos.z = out.z;
     const skimming = this.grounded;

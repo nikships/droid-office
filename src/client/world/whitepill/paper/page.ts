@@ -11,7 +11,7 @@ export const HALF = ((SIDE - 1) / 2) * CELL;
 
 /** Metres they are thrown, through the middle of the protein, and how far in front of the middle of the basket they stand in it. */
 export const THROWN = 34;
-export const STANDS = 0.5;
+export const STANDS = 0.93;
 
 /** One leaf of an accordion: 1 on the fold and -1 half a period away. */
 const leaf = (x: number) => 1 - 4 * Math.abs(x - Math.floor(x + 0.5));
@@ -158,7 +158,7 @@ export const FOLDS: readonly Fold[] = [
   { form: 'book', at: W.book, takes: 0.5, spread: 110, busy: 2.2 },
   { form: 'bits', at: W.number - 0.05, takes: 0.45, spread: 110, busy: 2 },
   { form: 'week', at: W.week, takes: 0.5, spread: 110, busy: 2 },
-  { form: 'field', at: W.ever + 0.26, takes: 0.7, spread: 60, busy: 3 },
+  { form: 'field', at: W.ever + 0.26, takes: 0.5, spread: 130, busy: 3 },
 ];
 const NAMES = Object.keys(FORMS) as FormName[];
 export const FORM = Object.fromEntries(NAMES.map((name, i) => [name, i])) as Record<FormName, number>;
@@ -222,9 +222,10 @@ export class Page {
   /** Laid out from where they were, but for the two things that come to meet them: what they are thrown at, and what is folded up round them. */
   anchor(i: number, owner: Owner, out: Anchor): Anchor {
     const { form, at } = FOLDS[i];
-    const step = owner.trail.seen(Math.max(at, W.start + 0.02), this.print);
+    // They can look round before the first fold runs in, and none of what is waiting out there may turn with them.
+    if (form === 'plain' || form === 'pleats') return Object.assign(out, { x: 0, z: 0, yaw: 0 });
+    const step = owner.trail.seen(at, this.print);
     Object.assign(out, { x: step?.at.x ?? owner.at.x, z: step?.at.z ?? owner.at.z, yaw: step?.yaw ?? owner.yaw });
-    if (form === 'plain') return Object.assign(out, { x: 0, z: 0, yaw: 0 });
     if (form === 'field') toWorld(out, 0, -STANDS, this.point);
     else if (form === 'rotor') toWorld(this.anchor(FORM.pleats, owner, this.thrown), 0, THROWN, this.point);
     else return out;
