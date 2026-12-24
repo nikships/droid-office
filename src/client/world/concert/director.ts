@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
@@ -333,6 +334,10 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
     appear(standing?: Arrival) {
       where = null;
       stood = standing ? { at: standing.at.clone(), yaw: standing.yaw } : null;
+    },
+    /** One of the office's emotes, for whoever is about to see. */
+    emote(id: EmoteId) {
+      if (where) where.owner.deeds.note('emote', now.time, where.owner.at, where.owner.ahead, 1, id);
     },
     /**
      * One frame of being there. A seam turns the ground under the owner, so take `body.yaw` back afterwards as the yaw

@@ -370,6 +370,7 @@ const world = createWorldInteraction({
   },
   showJukebox,
   renderWake,
+  emoted: (id) => concert.show?.emote(id),
 });
 readCarrying = () => world.carrying;
 const { emoteWheel, emoteKey, hangingKey, reach, putBack } = world;

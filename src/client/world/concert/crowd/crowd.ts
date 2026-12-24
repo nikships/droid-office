@@ -76,11 +76,11 @@ const ESCORT_ROOM = 4.5;
 const FRONT = 46;
 /** Metres, at a 40° lens, within which each level of detail is used, and the most droids it may draw. */
 const DETAIL = [
-  { within: 3.4, most: 6 },
-  { within: 9, most: 32 },
-  { within: 15, most: 90 },
-  { within: 40, most: 400 },
-  { within: 54, most: 900 },
+  { within: 8, most: 22 },
+  { within: 15, most: 70 },
+  { within: 25, most: 170 },
+  { within: 42, most: 450 },
+  { within: 56, most: 1000 },
   { within: Infinity, most: ALL },
 ];
 const CARD = DETAIL.length - 1;
@@ -345,7 +345,7 @@ if (uDaylight > 0.0) {
     usher.add(mesh);
     return mesh;
   };
-  const tiers = droidLods(!!budget).map((geometry, i) => {
+  const tiers = droidLods().map((geometry, i) => {
     const tier = listed(geometry, detail[i].most);
     addMesh(tier.geometry, paint, 0);
     return tier;

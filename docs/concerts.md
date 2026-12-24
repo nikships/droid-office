@@ -109,6 +109,20 @@ They run at the owner's shoulders, a different moment late each, and gather roun
 
 They are a pure function of the cue, the trail, the deeds and the venue, like everything else. `Trail` gives every step a `way` (which way they were going, which a glance to the side doesn't change), `path` (how far on their own feet), `floor`, `stride`, `flying` and `carried` (how far a ride or moving ground took them). Use `trail.when(time, out)` for a moment and `trail.along(path, out)` for a distance. `lately(time, seconds, sample)` averages anything over the last moments of the song: it is how to smooth a value without keeping one between frames.
 
+### The crowd
+
+A crowd (`concert/crowd/`, dressed by each show's own `buildCrowd`) treats the owner as one of them, **as soon as a place passes `owner` to `crowd.update(cue, { …, owner })`**. Nothing else is needed, and without it nobody notices them:
+
+- People keep a shoulder's width away, lean back, and open a lane the way the owner is walking. They make room for the owner's friends too.
+- Those near turn and look. Whoever is looked at from close by waves.
+- A jump is followed by everyone within a few metres, the nearest first. Somebody higher up than any jump is reached for instead.
+- Whoever falls on them gets a landing spot, and a hard landing goes out through the crowd as a ring that knocks people off their feet.
+- An emote is copied a moment later, spreading outward. Dancing or jumping on one spot opens a circle to do it in.
+
+All of it comes from the trail, the deeds and the clock (`regard.ts`), so it survives a seek and looks the same twice. Leave the centre of the owner's path walkable: people step aside, but solids and fences are the venue's. The crowd stands wherever its `ground` says, so give the venue the same height. From inside it, the nearest twenty are the whole office droid and look right at half a metre.
+
+`stepAside(known, at)` does the same sums as the shader for anything else that has to get out of the way.
+
 ### Seams
 
 The seam into a slot runs from `lead` beats before its bar to `tail` beats after it, and the body crosses on the bar line. `ring` swells out of a point, `level` is a plane sweeping up or across, `door` is a rectangle in the world. All three draw both places from the same eyes and let depth decide, so the next place really is behind, under or inside this one. Give the way out a cause in the place being left: a button pressed, a window that closes, a page that turns, water that rises. `cut` is only for two places that already look identical at the moment of the cut. `mix` and `white` are for reduced motion and last resorts.

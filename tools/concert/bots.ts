@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isEmote, type EmoteId } from '../../src/shared/emotes';
 import type { Input } from '../../src/client/world/concert/body';
 import type { Act } from '../../src/client/world/concert/act';
 import type { Owner } from '../../src/client/world/concert/owner';
@@ -6,7 +7,7 @@ import type { Cue } from '../../src/client/world/concert/score';
 
 type Seen = { here: { act: Act; owner: Owner }; cue: Cue };
 /** Decides what a made-up owner does for a frame. */
-export type Bot = (show: Seen, dt: number, looking: { yaw: number; pitch: number }) => { input: Input; presses: number };
+export type Bot = (show: Seen, dt: number, looking: { yaw: number; pitch: number }) => { input: Input; presses: number; emote?: EmoteId };
 
 const point = new THREE.Vector3();
 const turn = (from: number, to: number, most: number) => from + THREE.MathUtils.clamp(Math.atan2(Math.sin(to - from), Math.cos(to - from)), -most, most);
@@ -14,7 +15,7 @@ const turn = (from: number, to: number, most: number) => from + THREE.MathUtils.
 /**
  * `stand` looks at what there is to see. `follow` also walks up to it. `roam` walks and jumps about at random, looking
  * anywhere, and clicks. `spin` turns on the spot. `jump` jumps on the spot. Anything else is a list of keys and seconds,
- * counted from the first frame: `W@0-2.5,Space@1,Click@2`.
+ * counted from the first frame: `W@0-2.5,Space@1,Click@2,dance@3`.
  */
 export function bot(name: string, seed = 1): Bot {
   let clock = 0;
@@ -71,7 +72,13 @@ export function bot(name: string, seed = 1): Bot {
     const input = still(yaw + (down('LookLeft') - down('LookRight')) * dt * 1.6, THREE.MathUtils.clamp(pitch + (down('LookUp') - down('LookDown')) * dt * 1.2, -1.4, 1.4));
     Object.assign(input, { ahead: down('W') - down('S'), right: down('D') - down('A'), run: !!down('Shift'), jump: !!down('Space'), down: !!down('C') });
     let presses = 0;
-    for (const k of keys) if (k.key === 'Click' && !k.done && clock >= k.from) void ((k.done = true), presses++);
-    return { input, presses };
+    let emote: EmoteId | undefined;
+    for (const k of keys) {
+      if (k.done || clock < k.from) continue;
+      if (k.key === 'Click') presses++;
+      else if (isEmote(k.key)) emote = k.key;
+      k.done = true;
+    }
+    return { input, presses, emote };
   };
 }

@@ -146,6 +146,10 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   float crest = pow(max(0.0, cos(atan(seat.x, seat.z) - uBeat * PI / 8.0)), 14.0) * uWave * standing;
   float height = air * (beats > 1.5 ? 0.42 : 0.2) * (0.6 + 0.9 * dice.w) + crest * 0.22;
   height = max(height, withYou * 0.9);
+  vec3 struck = uFloat > 0.0 ? vec3(0.0) : staggered(home, dice.y) * minds;
+  height = max(height, struck.z);
+  // Whoever flies over them is somebody to reach for.
+  float reaching = minds * smoothstep(1.7, 3.2, uMe.y / uRound.y) * (1.0 - smoothstep(4.0, 9.0, span)) * smoothstep(0.15, 0.4, dice.w);
   float dip = crouch * 0.12 + bob * 0.05 + 0.006;
   float swing = sin(PI * b * 0.5 + (seat.x + seat.z) * 0.11 * (1.0 - uGroove)) * (0.35 + 0.65 * dice.y);
   float sway = swing * mix(uSway, 0.45, uGroove) * standing;
@@ -169,10 +173,10 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   float raise = (side < 0.0 ? arms.x : arms.y) * drive;
   // A light goes up in the right hand whatever the rest of the body is doing.
   if (side > 0.0) raise = max(raise, gHold * 0.94);
-  raise = max(raise, max(crest, min(1.0, withYou * 1.5)));
+  raise = max(raise, max(crest, max(min(1.0, withYou * 1.5), reaching)));
   float pump = arms.z * drive * (1.0 - gHold);
   float beatDown = 0.5 + 0.5 * cos(2.0 * PI * b);
-  gRaise = max(vec2(arms.x * drive, max(arms.y * drive, gHold * 0.94)) * (1.0 - 0.3 * pump * beatDown), max(crest, min(1.0, withYou * 1.5)));
+  gRaise = max(vec2(arms.x * drive, max(arms.y * drive, gHold * 0.94)) * (1.0 - 0.3 * pump * beatDown), max(crest, max(min(1.0, withYou * 1.5), reaching)));
   float together = (1.0 - smoothstep(0.05, 0.42, abs(mod(b, 2.0) - 1.0))) * arms.w * drive * (side > 0.0 ? 1.0 - gHold : 1.0);
   float wide = 0.16 + 0.34 * dice.y;
   float shoulder = mix(-0.25 - 0.3 * pulse * uGroove, -2.72 - 0.25 * dice.z + 0.75 * pump * beatDown, raise);
@@ -278,7 +282,7 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
     vec2 apart = feet.xz - uMe.xz;
     float d = max(length(apart), 0.01);
     float crowded = uMe.w > 0.0 ? exp(-pow(d / (1.35 * uMe.w), 4.0)) * (1.0 - uRound.x) : 0.0;
-    tip = apart / d * crowded * 0.2 * uSway + staggered(feet.xz, dice.y) * minds;
+    tip = apart / d * crowded * 0.2 * uSway + struck.xy;
   }
   if (role == 3 || role == 5) yaw = atan(uEye.x - feet.x, uEye.z - feet.z);
   if (role == 2) yaw += uTime * 0.7 * uSway;
