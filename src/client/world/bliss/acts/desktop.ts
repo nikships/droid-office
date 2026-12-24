@@ -438,10 +438,13 @@ export const desktop: MakeAct = async (kit) => {
           const late = Math.max(T.drags - 0.1, t - 0.06 - 0.15 * (i + 1));
           const at = (late < T.drags ? was(owner, late, v(0, 0, 0)) : haulFrom(taken(owner)).at(Math.min(late, T.binned), v(0, 0, 0))).clone();
           const round = [2.5, 3.9, 0.6, 5.6][i];
+          haulFrom(taken(owner)).along(t, away);
           bed.set(BIN.x + Math.sin(round) * 3.3, 0, BIN.z + Math.cos(round) * 3.3).setY(0);
           bed.y = paperAt(bed.x, bed.z);
-          at.x += 1.3 * Math.sin(round);
-          at.z += 1.3 * Math.cos(round);
+          // Behind them, by turns on either side, where they are not in the way of what there is to see.
+          const [side, back] = [i % 2 ? 1.25 : -1.25, 1.1 + 0.5 * i];
+          at.x += -away.z * side - away.x * back;
+          at.z += away.x * side - away.z * back;
           at.lerp(bed, lands);
           spots.push({ at, yaw: lands > 0.5 ? bearing(at, owner.at) : bearing(at, haulFrom(taken(owner)).at(T.drops, spot)), settled: ramp(t, T.drags - 0.1, T.drags + 0.25), pose: lands > 0.9 ? 'stand' : 'fly' });
         }
@@ -667,10 +670,11 @@ export const desktop: MakeAct = async (kit) => {
           at,
           size: 1,
           room: BOTH,
+          front: 3.5,
           toward: pulled(owner, t),
           drawn: boxed(t),
           held: ramp(t, T.drawn, T.drags + 0.1),
-          tow: { much: ramp(t, T.drags, T.drags + 0.3), to: MOUTH },
+          tow: { much: ramp(t, T.drawn - 0.1, T.drags + 0.2), to: MOUTH },
           away: 14 * (1 - ramp(t, T.back - 0.1, T.draws)) ** 2,
           light: 1 - ramp(loose, 0, 0.12),
           gone: 14 * loose ** 1.3,
