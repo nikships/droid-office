@@ -3,6 +3,7 @@ import type { Handle, Spot } from '../../concert/act';
 import { colourful } from '../../concert/crowd/crowd';
 import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
+import { GRAVITY } from '../../../player';
 import { costume, Troupe } from '../../whitepill/monuments/troupe';
 import { openQuarry } from '../../whitepill/monuments/materials';
 import { look, type MakeAct } from '../act';
@@ -41,6 +42,8 @@ const early = (time: number) => THREE.MathUtils.lerp(AHEAD.early, BESIDE.early, 
 const MEET = new THREE.Vector3(0.27, -0.09, -0.78);
 /** Everything that falls at the end falls at this many metres a second squared. */
 const PULL = 42;
+/** Somebody who comes in faster than this, in metres a second, is stood on the cloud over so many seconds, behind the white. */
+const CAUGHT = { speed: 9, over: 0.5 } as const;
 /** Metres above the seat that hands take hold of the ropes. */
 const HANDS = 1.2;
 /** How deep a foot has to go to leave a wake. */
@@ -134,6 +137,11 @@ export const happy: MakeAct = async (kit) => {
     out.pulse = undefined;
     return out;
   };
+  /** Let go of with whatever way the ride had on it, they stop rising exactly when everything starts to fall. */
+  const crests = (deeds: Owner['deeds']) => {
+    const height = (time: number) => seatAt(arc, deeds, time, soft, spot).y + leapt(deeds, time, soft);
+    return Math.max(0.02, (height(T.help) - height(T.help - 0.02)) / 0.02 / (T.falls - T.help) / GRAVITY);
+  };
   const fallen = (time: number) => (PULL / 2) * Math.max(0, time - T.falls) ** 2;
   /** Where a friend has their feet. They go where the owner's weight takes the ride, only not quite as far. */
   const friendAt = (i: number, owner: Owner, time: number, out: THREE.Vector3) => {
@@ -172,16 +180,22 @@ export const happy: MakeAct = async (kit) => {
     },
     venue({ time }, owner) {
       if (time < T.scoop) return Object.assign(venue, { mode: 'walk', gravity: 0.72, drift: undefined, bounds: { x: START.x, z: START.z, radius: 8 }, pace: 1, lens: 64, edge: 'stop', footing: 'soft', ground: bankAt } as const);
-      if (time < T.falls) return Object.assign(venue, { mode: 'fly', gravity: 1, drift: undefined, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.5, lens: time < T.drop ? 66 : 76, footing: 'soft', ground: bankAt } as const);
+      if (time < T.help) return Object.assign(venue, { mode: 'fly', gravity: 1, drift: undefined, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.5, lens: time < T.drop ? 66 : 76, footing: 'soft', ground: bankAt } as const);
       const out = owner.at.z - top.z;
       drift.set(0, 0, -0.4 * out);
-      return Object.assign(venue, { mode: 'fall', gravity: PULL / 18, drift, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.6, lens: 76, ground: bankAt } as const);
+      return Object.assign(venue, { mode: 'fall', gravity: time < T.falls ? crests(owner.deeds) : PULL / GRAVITY, drift, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.6, lens: 76, ground: bankAt } as const);
     },
     play({ time }, owner, dt) {
       const { deeds, body, at, velocity } = owner;
       const now = (moment: number) => time >= moment && time - dt < moment;
       if (time < T.scoop) {
         const speed = Math.hypot(velocity.x, velocity.z);
+        if (!deeds.last('came')) deeds.note('came', time, at, velocity, speed);
+        const came = deeds.last('came');
+        if (came && came.strength > CAUGHT.speed && time - came.time < CAUGHT.over) {
+          body.hold(spot.set(START.x, bankAt(START.x, START.z), START.z));
+          return;
+        }
         const last = deeds.last('strum');
         const where = speed > 0.8 && (!last || time - last.time > 0.14) ? touching(tries.places, owner) : null;
         if (where !== null && (!last || Math.abs(Number(last.what) - where) > 0.0025 || time - last.time > 0.5)) {

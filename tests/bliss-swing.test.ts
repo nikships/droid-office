@@ -86,6 +86,16 @@ for (const soft of [false, true]) {
     assert.ok(pumped < ANCHOR.y - 60);
   });
 
+  test(`somebody on the BLISS swing${how} is at the very top when the beat drops them`, async () => {
+    const ride = await built;
+    const hands: Keys[] = [() => ({}), (time) => ({ ahead: time < T.drop ? -1 : 1 }), (time) => ({ right: 1, jump: time > T.silence && time < T.silence + 0.1 })];
+    for (const keys of hands) {
+      const frames = ride(keys).filter(({ time }) => time > T.help);
+      const { time } = frames.reduce((top, frame) => (frame.at.y > top.at.y ? frame : top));
+      assert.ok(Math.abs(time - T.falls) < 0.05, `the top was ${(time - T.falls).toFixed(2)} s from the beat`);
+    }
+  });
+
   test(`the BLISS swing${how} can be let go of and always has them again`, async () => {
     const ride = await built;
     const sat = ride(() => ({}));
