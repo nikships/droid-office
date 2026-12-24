@@ -62,9 +62,11 @@ export function lane(branch: Branch, from: number = FORK.from + 0.02, until: num
   return out;
 }
 
-/** Where the big jump needs holding up, and how high it is there. */
+/** The big jump has a track up to its highest point, and nothing at all after that. */
+export const CREST = 0.53;
+/** Where it needs holding up, and how high it is there. */
 export function props(): THREE.Vector3[] {
-  return [0.5, 0.7].map((x) => {
+  return [0.32, CREST - 0.03].map((x) => {
     const p = rolled(THREE.MathUtils.lerp(FORK.from, FORK.until, x), new THREE.Vector3(), 'leap');
     return p.setY(p.y - BALL - 0.1);
   });

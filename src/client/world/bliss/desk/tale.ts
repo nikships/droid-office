@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Deed, footprint, type Owner } from '../../concert/owner';
 import { type Cue, ramp } from '../score';
 import { told } from './drag';
+import { KEY_TOP } from './place';
 import { T } from './times';
 
 /** How far back Ctrl+Z reaches: to just before the rocket was seen. */
@@ -10,10 +11,14 @@ const FLOOR = T.looks - 0.2;
 const HASTE = 14;
 const FASTEST = 68;
 const GRAIN = 1 / 60;
-/** Speeding up and slowing down take this much of the way back. */
-const [IN, OUT] = [0.1, 0.26];
+/** Everything hangs in the air between the two keys, only just going backwards, for this much of the way. */
+const HANGS = 0.05;
+const LET_GO = (T.z - T.undo) / (T.home - T.undo);
+/** Speeding up and slowing down take this much of the rest. */
+const [IN, OUT] = [0.12, 0.3];
 const LEVEL = 1 / (1 - (IN + OUT) / 2);
-const eased = (u: number) => (u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT));
+const run = (u: number) => (u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT));
+const eased = (u: number) => (u < LET_GO ? HANGS * (u / LET_GO) ** 1.5 : HANGS + (1 - HANGS) * run((u - LET_GO) / (1 - LET_GO)));
 
 const print = footprint();
 /** Where the owner was at a moment. A stretch they were not here for, after a jump in the song, is taken as told. */
@@ -21,7 +26,7 @@ export function was(owner: Owner, time: number, out: THREE.Vector3): THREE.Vecto
   return owner.trail.when(time, print) ? out.copy(print.at) : told(time, out);
 }
 
-type Way = { key: string /** The moment of the story after each `GRAIN` of effort. */; moments: number[]; until: number };
+type Way = { points?: { key: string; at: THREE.Vector3[] /** Metres from the start of it. */; gone: number[] }; key: string /** The moment of the story after each `GRAIN` of effort. */; moments: number[]; until: number };
 const ways = new WeakMap<object, Way>();
 const [here, next] = [new THREE.Vector3(), new THREE.Vector3()];
 /** The way back, worked out once from the way they came: still moments are skipped through and long ones are run. */
@@ -29,7 +34,7 @@ function wayBack(owner: Owner): Way {
   const key = [0, 1.1, 2.3, 3.4, 5.9].map((ago) => was(owner, T.undo - ago, here).toArray()).join();
   const known = ways.get(owner.trail);
   if (known?.key === key) return known;
-  const budget = T.home - T.undo;
+  const budget = T.home - T.z;
   const spent = [0];
   const at = [T.undo];
   was(owner, T.undo, here);
@@ -48,7 +53,7 @@ function wayBack(owner: Owner): Way {
     const k = spent[n + 1] > spent[n] ? (want - spent[n]) / (spent[n + 1] - spent[n]) : 1;
     moments.push(THREE.MathUtils.lerp(at[n], at[n + 1], Math.min(1, k)));
   }
-  const way = { key, moments, until: at.at(-1)! };
+  const way: Way = { key, moments, until: at.at(-1)! };
   ways.set(owner.trail, way);
   return way;
 }
@@ -75,6 +80,29 @@ export function tale({ time }: Pick<Cue, 'time'>, owner: Owner): Tale {
     return { time, t, undoing: true, undone: false, kept: Infinity, age: (deed) => t - deed.time };
   }
   return { time, t: time, undoing: false, undone: true, kept: until, age: (deed) => (deed.time >= T.home ? time - deed.time : deed.time <= until ? until - deed.time + time - T.home : -1) };
+}
+
+/** The way back as places, evenly by effort, for whatever flies along it with them. */
+export function wayPoints(owner: Owner): { key: string; at: THREE.Vector3[]; gone: number[] } {
+  const way = wayBack(owner);
+  if (!way.points) {
+    const at = way.moments.map((moment) => was(owner, moment, new THREE.Vector3()));
+    const gone = [0];
+    for (let i = 1; i < at.length; i++) gone.push(gone[i - 1] + at[i].distanceTo(at[i - 1]));
+    way.points = { key: way.key, at, gone };
+  }
+  return way.points;
+}
+/** How far along it they are at a moment of the song, 0 to 1. */
+export const backBy = (time: number) => eased(THREE.MathUtils.clamp((time - T.undo) / (T.home - T.undo), 0, 1));
+
+/** Whether they were put back somewhere high, and are thrown from there into the middle of the dancing. */
+export const dropped = (owner: Owner, { kept }: Tale) => was(owner, kept, here).y > 3;
+/** The middle of the dancing: the spot they were put back to, or the keys in front of wherever they are thrown from. */
+export function floor(owner: Owner, story: Tale, out: THREE.Vector3): THREE.Vector3 {
+  const high = dropped(owner, story);
+  out.copy(here);
+  return high ? out.set(THREE.MathUtils.clamp(out.x, -10.5, 4.5), KEY_TOP, 3.4) : out;
 }
 
 /** 0 by day and 1 at three in the morning. The sun comes back up as they come back in. */

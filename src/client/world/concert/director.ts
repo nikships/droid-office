@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { link, newGate, shape, type Link, type Seam } from './seam';
+import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, type Throwable } from './thrown';
@@ -292,7 +292,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   let winding: { at: number; side: 1 | -1 }[] = [];
   let pitched = { at: -Infinity, side: 1 as 1 | -1 };
   const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
-  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, works: false };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, works: false };
 
   /** Turns a direction in the place to right, up and back of the owner. */
   const facing = (v: THREE.Vector3) => v.applyAxisAngle(UP, -body.yaw);
@@ -306,7 +306,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     doing.handle = null;
     if (typeof held === 'object' && held) {
       facing(handle.at.subVectors(held.at, body.eye(eye))).divideScalar(size);
-      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36, works: held.works ?? false });
+      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36, upright: held.upright ?? false, works: held.works ?? false });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
     facing(
@@ -353,7 +353,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     const here = { at: body.pos.clone(), yaw: body.yaw };
     // Somebody already standing in the room it is set in stays right there.
     const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
-    const arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
+    if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
     return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
   }
@@ -457,6 +459,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         if (fits) {
           joined ??= join(where, home, now);
           body.shift(joined.to, joined.turn, joined.scale);
+          // Nobody is thrown across the office by whatever they were riding.
+          if (leaving?.held) body.place(body.pos);
           home.owner.trail.bring(where.owner.trail, joined.to, joined.turn, joined.scale);
           yaw += joined.turn;
         } else {
@@ -479,9 +483,12 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       owner.deeds.rewind(now.time);
       owner.trail.rewind(now.time);
       watch(owner, body);
-      if (leaving?.held && home === leaving.from) body.hold(leaving.held);
+      const waits = home === leaving?.from ? leaving.held : null;
+      if (waits) body.hold(waits);
       else if (dt > 0 && !leaving) act.play?.(now, owner, dt);
-      body.step(dt, { ...input, yaw }, act.venue(now, owner));
+      const venue = act.venue(now, owner);
+      // A track would carry them on, and the office is coming to where they were.
+      body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
       watch(owner, body);
       owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);

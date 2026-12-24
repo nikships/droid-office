@@ -7,8 +7,13 @@ export const SMALL = 0.05;
 const seat = SEATING_BY_ID.get('boss-chair')!;
 /** The middle of the top of the owner's desk, in the metres of the office. */
 export const TOP_AT = new THREE.Vector3(seat.x, seat.y + 0.83, seat.z - 1);
+/** The show's machine faces the open side of the loft, so that its screen is what grows in front of whoever is flown in from there. */
+export const TURNED = Math.PI;
 /** From the metres of somebody that small, with that point as zero, to those of the office. */
-export const toOffice = new THREE.Matrix4().makeTranslation(TOP_AT).scale(new THREE.Vector3(SMALL, SMALL, SMALL));
+export const toOffice = new THREE.Matrix4()
+  .makeTranslation(TOP_AT)
+  .multiply(new THREE.Matrix4().makeRotationY(TURNED))
+  .scale(new THREE.Vector3(SMALL, SMALL, SMALL));
 
 /** Half the width and depth of the desk, how thick its top is and how far down the floor is. */
 export const DESK = { half: [26, 12], thick: 1.6, floor: -0.83 / SMALL, round: 0.4 } as const;

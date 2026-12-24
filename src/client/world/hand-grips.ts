@@ -11,7 +11,14 @@ import { Spring } from './spring';
 export type HandsOn = {
   grip: Grip;
   /** Something real in the place that they are on: midway between the hands from the eyes, right, up and back, on the level. */
-  handle: { at: THREE.Vector3 /** Turned from where the owner looks. */; yaw: number; roll: number; apart: number /** A click moves the thing, and the hands with it. */; works?: boolean } | null;
+  handle: {
+    at: THREE.Vector3 /** Turned from where the owner looks. */;
+    yaw: number;
+    roll: number;
+    apart: number /** A rope for each hand, not a rail across. */;
+    upright?: boolean /** A click moves the thing, and the hands with it. */;
+    works?: boolean;
+  } | null;
   /** What a click just did, and with which hand. */
   did: { kind: 'press' | 'throw'; side: 1 | -1 } | null;
   /** Right, up and back, a second, on the level. */
@@ -125,7 +132,7 @@ export class HandGrips {
   private aloft = 0;
   private ready = 0;
   private beat = 0;
-  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, known: 0 };
+  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, known: 0 };
   private showing = false;
 
   /** Whether any of it shows, so an office with no show in it pays nothing. */
@@ -160,9 +167,9 @@ export class HandGrips {
     this.lean = near(this.lean, clamp((speed?.x ?? 0) / 10, -1, 1), 5);
     this.climb = near(this.climb, clamp((speed?.y ?? 0) / 14, -1, 1), 5);
     if (on?.handle) {
-      const { at, yaw, roll, apart } = on.handle;
+      const { at, yaw, roll, apart, upright = false } = on.handle;
       this.near.at.copy(at);
-      Object.assign(this.near, { yaw, roll, apart, known: near(this.near.known, 1, 14) });
+      Object.assign(this.near, { yaw, roll, apart, upright, known: near(this.near.known, 1, 14) });
     } else if (on && FIRM.has(on.grip)) this.near.known = near(this.near.known, 0, 9);
     this.strain = near(this.strain, walking(on), 5);
     this.haste = near(this.haste, still ? 0 : smoothstep(Math.hypot(speed?.x ?? 0, speed?.z ?? 0), 5.5, 7.5), 5);
@@ -172,7 +179,8 @@ export class HandGrips {
     this.ready = near(this.ready, on?.ready && on.grip === 'free' ? 1 : 0, 7);
 
     if (dt > 0 && speed) {
-      const give = still ? 0 : 1 - 0.7 * firm;
+      // What they are really on moves with the body, so nothing throws them off it.
+      const give = still ? 0 : 1 - (0.7 + 0.3 * this.near.known) * firm;
       const axes = ['x', 'y', 'z'] as const;
       axes.forEach((axis, i) => {
         // Hands have weight: the body changes speed first. A place that teleports them must not fling the arms off.
@@ -281,6 +289,7 @@ export class HandGrips {
       const swim = Math.sin(t * 2.6 + side * 1.1);
       put(pose, side, 0.345 + 0.012 * swim, 0.02 + 0.03 * rush - side * lean * 0.07 + 0.022 * Math.sin(t * 3.3 + side * 2), -0.46, 0.62 + 0.25 * rush + 0.1 * swim, -0.5 - side * lean * 0.2, -0.32 - side * lean * 0.3);
     } else if (grip === 'hang') put(pose, side, 0.272, 0.284, -0.57, 1.3, 0.3, 0.12);
+    else if (grip === 'hold' && this.near.upright) put(pose, side, 0.24, -0.12, -0.45, 0.4, 0.12, -1.3);
     else if (grip === 'hold') put(pose, side, 0.18, -0.145, -0.47, 0.12, 0.1, -0.1);
     else if (grip === 'steer') {
       // Ten to two on a wheel, and round with it.
