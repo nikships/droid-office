@@ -7,6 +7,8 @@ import { DOOR, LAUNCH, opened } from './path';
 
 /** A round reading room, in metres, with the desk in the middle. */
 export const ROOM = { radius: 9, floor: 4.6, floors: 5, bays: 16, eye: 3 } as const;
+/** The doorway they fly in by, across the desk from the reader: how far from the middle of the room, and half its width and height. */
+export const ENTRY = { away: 7.4, half: 4.8, high: 6 } as const;
 const TOP = ROOM.floor * ROOM.floors;
 const ROWS = 6;
 /** The beat on which the page is stamped, and the one on which all the others are. */
@@ -24,8 +26,11 @@ const vec = (v: THREE.Vector3) =>
 
 const INDOORS = /* glsl */ `
 uniform float uBeat, uDay, uLamp, uPage, uOpen;
-/** The way out, behind the desk, slides open to both sides. */
-bool gone(vec3 p) { return p.z < 0.0 && length(p.xz) > 7.5 && abs(p.x) < ${DOOR.half.toFixed(2)} * uOpen && p.y < ${DOOR.high.toFixed(2)}; }
+/** The way out, behind the desk, slides open to both sides. Seen from out of doors there is no wall on the way in. */
+bool gone(vec3 p) {
+  if (p.z > ${ENTRY.away.toFixed(2)} && dot(cameraPosition.xz, cameraPosition.xz) > ${(ROOM.radius ** 2).toFixed(1)}) return true;
+  return p.z < 0.0 && length(p.xz) > 7.5 && abs(p.x) < ${DOOR.half.toFixed(2)} * uOpen && p.y < ${DOOR.high.toFixed(2)};
+}
 /** Lit from inside, so that it is plainly the way to go. */
 vec3 jamb(vec3 p) { return vec3(0.5, 1.6, 0.3) * uOpen * step(p.z, 0.0) * exp(-6.0 * abs(abs(p.x) - ${DOOR.half.toFixed(2)} * uOpen)) * step(p.y, ${(DOOR.high + 0.2).toFixed(2)}); }
 const vec3 SUN = ${vec(SUN)};

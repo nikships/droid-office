@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { Sound, Spot } from '../../concert/act';
 import { footprint, type Owner } from '../../concert/owner';
+import type { Arrival } from '../../concert/seam';
 import { reflections } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
 import type { Performance } from '../performer';
 import { library, STAMPED, TOPS } from '../pinball/library';
 import { BALL, DRAIN, FLIP, FORK, HITS, JACKPOT, LAUNCH, PLAYER, rolled } from '../pinball/path';
-import { flipped, PACK, packed, ride } from '../pinball/ride';
+import { flipped, PACK, packed, ride, STEP_IN } from '../pinball/ride';
 import { stamps } from '../pinball/stamps';
 import { table } from '../pinball/table';
 import { atmosphere, firmament, material, solid, type Air, type Atmosphere } from '../saver/gloss';
@@ -91,7 +92,11 @@ export const accept: MakeAct = (kit) => {
     scene,
     look: grade,
     spawn,
-    arrive: (cue) => (beatOf(cue.time) < LAUNCH ? { at: way.spawn(0, new THREE.Vector3()) } : spawn(cue)),
+    arrive(cue, owner): Arrival {
+      const knot = owner.deeds.last('knot');
+      if (!knot || beatOf(cue.time) > 0.5) return spawn(cue);
+      return { at: STEP_IN.at.clone(), yaw: Math.PI, from: { at: knot.at.clone(), yaw: 0 } };
+    },
     venue: (cue, owner) => way.venue(beatOf(cue.time), owner),
     focus(cue, out) {
       const beat = beatOf(cue.time);
@@ -100,6 +105,10 @@ export const accept: MakeAct = (kit) => {
     play(cue, owner, dt) {
       const beat = beatOf(cue.time);
       const passed = (when: number) => beat >= when && beat - dt / BEAT < when;
+      if (passed(0) && owner.at.z < STEP_IN.at.z + 1.5) {
+        owner.body.shove(0, STEP_IN.slide);
+        host.sound('squeak', 0.5);
+      }
       if (passed(STAMPED.page)) host.sound('thud', 0.6);
       if (passed(LAUNCH)) {
         host.sound('launch', 1);

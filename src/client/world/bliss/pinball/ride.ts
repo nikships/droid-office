@@ -9,6 +9,8 @@ import { BALL, clear, DRAIN, FLIP, FORK, LAUNCH, rolled, room, type Branch } fro
 const { clamp, smoothstep } = THREE.MathUtils;
 /** Where somebody stands who walks into the reading room: across the desk from the reader. */
 export const STAND = new THREE.Vector3(0, 0, -4.5);
+/** Just inside the door, where the ride before this one lets go of them, and how fast they skid in from there. */
+export const STEP_IN = { at: new THREE.Vector3(0, 0, -6.6), slide: 14.5 } as const;
 /** How far they can tuck forward or hang back, and how high they can jump the ball. */
 const TUCK = 1.1;
 const HOP = 0.8;
