@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../concert/crowd/seating';
-import { GALAXY_GLSL } from './heavens';
 import { KERB, lawnAt } from './plan';
 
 /** Two rings of lamps, evenly spaced, so a shader can find the nearest without a loop. */
@@ -42,11 +41,13 @@ float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 `;
 
 type Uniforms = Record<string, THREE.IUniform>;
+/** How far the paving round the lawn goes. The streets start there. */
+export const PAVED = KERB + 12.6;
 
 function floor(uniforms: Uniforms): THREE.Mesh {
   const rings: number[] = [0];
   for (let r = 2; r < KERB; r += 2) rings.push(r);
-  rings.push(KERB - 0.01, KERB, KERB + 6, 700);
+  rings.push(KERB - 0.01, KERB, KERB + 6, PAVED);
   const around = 128;
   const position: number[] = [];
   const index: number[] = [];
@@ -70,8 +71,6 @@ function floor(uniforms: Uniforms): THREE.Mesh {
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
 uniform float uTown, uDusk, uStars, uKick, uTime;
-${GALAXY_GLSL}
-vec3 mirrored(vec3 d) { vec3 way = galaxyAt(d); return way * 0.9 + crowded(d, way, 260.0) * 1.6 + crowded(d.yzx, way * 0.4, 120.0) * 1.2; }
 ${LAMPLIGHT}
 ${LAWN}
 void main() {
@@ -91,26 +90,7 @@ void main() {
     c = mix(vec3(0.15, 0.16, 0.19), vec3(0.19, 0.185, 0.19), hash2(floor(vAt.xz / 1.6))) * (1.0 - 0.6 * joint);
   }
   c *= light;
-  // Up the avenue runs a canal: the windows lie in it until they go out, and then the stars do.
-  float bank = max(abs(vAt.x) - 15.0, vAt.z + ${(KERB + 13).toFixed(1)});
-  if (bank < 0.0) {
-    vec2 w = vAt.xz;
-    float calm = 0.35 + 0.65 * smoothstep(400.0, 40.0, far);
-    vec2 ripple = (vec2(noise2(w * vec2(0.9, 0.35) + uTime * 0.5), noise2(w * vec2(0.8, 0.3) - uTime * 0.4 + 7.0)) - 0.5) * 0.05 + (vec2(noise2(w * 3.1 + uTime), noise2(w * 2.7 - uTime + 3.0)) - 0.5) * 0.018;
-    vec3 back = normalize(reflect(normalize(vAt - cameraPosition), normalize(vec3(ripple.x * calm, 1.0, ripple.y * calm))));
-    vec3 seen = mix(uHigh, uAir, exp(-back.y * 3.2)) + uDusk * vec3(1.0, 0.62, 0.24) * exp(-back.y * 15.0) * 0.4 + mirrored(back) * uStars * 1.15;
-    float t = (sign(back.x) * 27.0 - vAt.x) / (abs(back.x) < 1e-3 ? 1e-3 : back.x);
-    vec2 wall = vec2(vAt.z + back.z * t, back.y * t);
-    float block1 = floor(wall.x / 40.0);
-    float tall = 60.0 + 80.0 * hash2(vec2(block1, sign(back.x)));
-    if (t > 0.0 && wall.y < tall && fract(wall.x / 40.0) > 0.34) {
-      vec2 cell = floor(wall / vec2(3.4, 3.6));
-      vec2 in1 = abs(fract(wall / vec2(3.4, 3.6)) - 0.5);
-      seen = mix(uAir * 0.35, vec3(1.0, 0.66, 0.31) * 0.8, uTown * step(0.12, hash2(cell)) * (1.0 - smoothstep(0.3, 0.42, max(in1.x, in1.y))));
-    }
-    c = mix(vec3(0.006, 0.014, 0.026), seen, 0.35 + 0.6 * pow(1.0 - max(0.0, normalize(cameraPosition - vAt).y), 3.0));
-  } else if (bank < 0.9 && vAt.z < 0.0) c = vec3(0.3, 0.31, 0.35) * light;
-  c = mix(c, uAir * 0.8, bank < 0.0 ? 0.0 : 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0)));
+  c = mix(c, uAir * 0.8, 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0)));
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
