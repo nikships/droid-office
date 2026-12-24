@@ -65,6 +65,8 @@ export async function buildFallers(foot: THREE.Vector3, light: PaneLight, soft: 
   ]);
   const slots = frames.map((_, i) => ({ panes: breaks[i] ? clear : solid, i: breaks.slice(0, i).filter((b) => b === breaks[i]).length }));
   for (const panes of [solid, clear, hoops]) panes.light(light);
+  // They stand in front of everything else there is, so what they hide need not be painted.
+  solid.mesh.renderOrder = -40;
   const group = new THREE.Group();
   group.add(solid.mesh, clear.mesh, hoops.mesh);
 

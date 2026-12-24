@@ -129,12 +129,14 @@ export const windows: MakeAct = async (kit) => {
         .setY(foot.y + height(B(0), soft) + 1.4)
         .clone(),
     }),
-    focus({ time }, out) {
+    focus({ time }, out, owner) {
       const up = height(time, soft);
       const far = ramp(time, B(5), B(7));
       const grass = ramp(time, B(7), LAND);
       out.set(foot.x, foot.y + up + lerp(-5.5, 2, far), foot.z - lerp(12, 32, far));
-      out.lerp(spot.set(foot.x, foot.y + 1, foot.z - 9), grass * (1 - ramp(time, T.last - 0.8, T.last)));
+      out.lerp(spot.set(foot.x, foot.y + 1.6, foot.z - 14), grass * (1 - ramp(time, T.last - 0.8, T.last)));
+      // One green thing on all that ground, for as long as there is only one.
+      if (landed(owner)) out.lerp(bladeAt(owner, tip).setY(foot.y + 0.4), 0.75 * ramp(time, BLADE.at, BLADE.at + 0.4) * (1 - ramp(time, T.grass, T.grass + 0.7)));
       return out.lerp(spot.set(foot.x + 1, foot.y + 5, foot.z - 40), ramp(time, SHUT, SHUT + 0.5));
     },
     venue({ time }, owner) {
@@ -145,7 +147,7 @@ export const windows: MakeAct = async (kit) => {
         return Object.assign(venue, flying, { solids: undefined, keep: (at: THREE.Vector3) => keep(at, k) });
       }
       const solids = time < SHUT + 0.3 ? wall : time < DOWN ? field : giant;
-      return Object.assign(venue, { mode: 'walk', gravity: 1, drift: undefined, keep: undefined, bounds: { x: foot.x, z: foot.z, radius: 80 }, lens: 60, edge: 'stop', solids } as const);
+      return Object.assign(venue, { mode: 'walk', gravity: 1, drift: undefined, keep: undefined, bounds: { x: foot.x, z: foot.z, radius: 80 }, lens: 60, edge: 'stop', solids, footing: time < T.grass ? 'sand' : 'grass' } as const);
     },
     play(cue, owner, dt) {
       const { time } = cue;
@@ -187,7 +189,6 @@ export const windows: MakeAct = async (kit) => {
       if (owner.grounded && !landed(owner) && time > CUSHION.at + 0.1) {
         deeds.note('touchdown', time, at, owner.ahead);
         body.shake(1.3);
-        host.sound('thud', 1);
       }
       for (const { at: moment, hard } of STAMPS)
         if (now(moment)) {
@@ -336,7 +337,7 @@ export const windows: MakeAct = async (kit) => {
             .all('land')
             .filter(({ time: when }) => when > T.grass)
             .slice(-4)
-            .map(({ at, time: when, strength }) => ({ at, radius: 0.5, age: time - when, bright: 0.6 + 0.8 * strength })),
+            .map(({ at, time: when, strength }) => ({ at, radius: 0.5, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
         ];
         const sees = time > T.clears;
         hill.update(cue, {

@@ -3,7 +3,7 @@ import { type Cue, ramp } from '../score';
 
 const TALL = 0.105;
 /** It is as tall as it has to be for somebody standing up to see it. */
-const SIZE = 3.6;
+const SIZE = 5.4;
 const BLADE = /* glsl */ `
 uniform float bow, sway;
 /** Along the blade, how far it has leant over by there. */

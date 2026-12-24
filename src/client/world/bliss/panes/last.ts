@@ -205,6 +205,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
         );
       }
       troupe.commit();
+      troupe.mesh.visible = true;
       troupe.mesh.renderOrder = -29;
       room.add(troupe.mesh);
     },

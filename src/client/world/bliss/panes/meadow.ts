@@ -310,6 +310,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, troupe:
         lids.setMatrixAt(i, m.multiply(hinge));
       });
       troupe.commit();
+      troupe.mesh.visible = true;
       troupe.mesh.renderOrder = 0;
       group.add(troupe.mesh);
       bases.instanceMatrix.needsUpdate = lids.instanceMatrix.needsUpdate = true;

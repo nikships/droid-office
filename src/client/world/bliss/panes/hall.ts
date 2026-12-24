@@ -114,6 +114,8 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
       whole.visible = time < B(6);
       if (!whole.visible) return;
       const hit = time - B(4);
+      // From any higher up, nobody could tell a chair from a spot on the carpet.
+      places.visible = troupe.mesh.visible = time > B(1.6);
       awake.value = smoothstep(hit, -0.02, 0.05) + 0.4 * cue.kick;
       // Once everybody is out it claps shut behind them.
       const shut = smoothstep(time, B(5) + 0.1, B(5) + 0.36);
@@ -121,7 +123,7 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
       frames.update(cue);
       whole.updateMatrixWorld();
       group.worldToLocal(local.copy(eye));
-      if (time > B(5) + 0.4) return;
+      if (!places.visible || time > B(5) + 0.4) return;
       troupe.mesh.position.set(0, 0, 0);
       seats.forEach(({ x, z, side }, i) => {
         const dice = (i * 0.618034) % 1;
