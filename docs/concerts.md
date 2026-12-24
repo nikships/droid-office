@@ -51,12 +51,27 @@ Polish means: contact shadows under everything that touches the ground, secondar
 
 ### Moving
 
-One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs at 7. `size` changes all of that together, so a place built for someone ten centimetres tall is still walked at the right speed for them.
+One metre is one metre, the owner is 1.7 m tall, walks at 4.6 m/s and runs at 7.5. `size` changes all of that together, so a place built for someone ten centimetres tall is still walked at the right speed for them, and a jump is 1.1 of their own sizes high at every size. `jump` and `pace` are shares of it.
+
+What the body does by itself, everywhere:
+
+- **On foot** it gets going within a tenth of a second and slides a hand's breadth to a stop. A jump asked for a moment too early or just past an edge still happens. A tap is a small jump, a held key a whole one, and a key kept down jumps again.
+- **In the air** it keeps its speed. Steering bends the way they go or brakes it, and never takes them past a run, so a `launch` lands where you worked out it would when nobody touches a key. Don't add the running speed on top: pass `velocity.x` and `velocity.z` if you want to keep it. Off a moving floor they steer against that floor.
+- **A wall** takes away the speed into it. Thrown at one faster than a run, they come back off it, and a jump just after touching one kicks away from it, twice before they have to come down.
+- **A landing** from high up is rolled out of when they are going somewhere, and otherwise takes a moment to stand up from.
+- **Flying** (`fly`) steers where they look. A dive is nearly twice as fast, and what it wins lasts a while after levelling out. **Falling** (`fall`) steers across, drops faster with Shift and slower with Space.
+- The view leans into turns and opens with speed, a little. None of that happens in reduced motion, and `soft` places need not think of it.
+
+What a place can do with it:
 
 - Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
-- A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
-- `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
+- A solid with `moves` carries whoever stands on it, one with `turns` takes them round (their eyes stay theirs), and one with `bounce` (0 to 1, the share of the speed it gives back) throws them back up, or back off its side: an awning, a drum, a bumper. Holding jump goes higher. `bounce` on the venue is the ground's own.
+- `slick` (0 to 1), on the venue or on a solid, is how slippery it is. On slick ground a slope takes them down it, they go onto their heels, and a lip at the end throws them off. Only `ground()` slopes: a solid's top is level.
+- `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+`body.cues` and the deeds of the same names say what it did this frame: `step`, `jump`, `land`, `launch`, `bounce`, `bump`. Their sounds play by themselves.
 
 ### Hands
 

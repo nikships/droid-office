@@ -21,8 +21,14 @@ export type Solid = {
   half?: readonly [x: number, z: number];
   radius?: number;
   yaw?: number;
-  /** Metres a second it is travelling. Whoever stands on it goes along. */
+  /** Metres a second it is travelling. Whoever stands on it goes along, and keeps the speed when they jump off. */
   moves?: THREE.Vector3;
+  /** Radians a second it turns about its middle, the way `yaw` counts. Whoever stands on it goes round, and looks where they like. */
+  turns?: number;
+  /** Share of the speed it gives back to whoever lands on it or is thrown against it: an awning, a drum, a bumper. */
+  bounce?: number;
+  /** The place's own unless given. */
+  slick?: number;
   /** The place's own unless given. */
   footing?: Footing;
 };
@@ -37,6 +43,10 @@ export type Venue = {
   solids?: readonly Solid[];
   /** What the ground is made of, where the owner is now. Left out, a hard floor. */
   footing?: Footing;
+  /** How slippery it is, from 0, dry, to 1, a slide: slow to start and to stop on, and a slope takes them down it. */
+  slick?: number;
+  /** Share of the speed the ground gives back to whoever lands on it. Solids say it for themselves. */
+  bounce?: number;
   /**
    * 'walk' is the office's own walking. 'fly' steers through the air towards wherever the owner looks. 'fall' drops,
    * and steers across. Left out, 'walk'.
@@ -103,7 +113,7 @@ export function under(venue: Venue, x: number, z: number, y: number, size: numbe
   out.y = venue.ground(x, z, y);
   out.on = null;
   for (const solid of venue.solids ?? []) {
-    if (solid.top <= out.y || solid.top > y + reach * size + 1e-3) continue;
+    if (solid.top <= out.y || solid.top > y + (reach + 1e-3) * size) continue;
     // A balcony overhead is not a floor coming up.
     if (reach > STEP && (solid.bottom ?? -Infinity) > y + 0.4 * size) continue;
     // Half a foot over the edge still holds.
@@ -114,12 +124,13 @@ export function under(venue: Venue, x: number, z: number, y: number, size: numbe
   return out;
 }
 
-const pushed = { x: 0, z: 0, touched: false };
+const pushed: { x: number; z: number; touched: boolean; on: Solid | null } = { x: 0, z: 0, touched: false, on: null };
 /** Slides a body out of the side of anything it has walked into. */
 export function clear(venue: Venue, x: number, z: number, y: number, height: number, size: number) {
   pushed.x = x;
   pushed.z = z;
   pushed.touched = false;
+  pushed.on = null;
   const room = RADIUS * size;
   // Twice, for the corner where two meet.
   for (let pass = 0; pass < 2; pass++) {
@@ -128,6 +139,7 @@ export function clear(venue: Venue, x: number, z: number, y: number, height: num
       const near = distance(solid, pushed.x, pushed.z);
       if (near >= room) continue;
       pushed.touched = true;
+      pushed.on = solid;
       const out = room - near;
       if (solid.radius !== undefined) {
         const away = Math.hypot(pushed.x - solid.x, pushed.z - solid.z);
