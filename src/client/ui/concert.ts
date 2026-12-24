@@ -80,12 +80,14 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
     h('span', {}, key('G'), 'Emote'),
     h('span', {}, key('Esc'), 'Pause'),
   );
-  const el = h('div.concert', { class: `concert-${programme.id}` }, captions?.el, h('div.concert-dot', { 'aria-hidden': 'true' }), prompt, place, keys);
+  const call = h('div.concert-call', { role: 'status' });
+  const el = h('div.concert', { class: `concert-${programme.id}` }, captions?.el, call, h('div.concert-dot', { 'aria-hidden': 'true' }), prompt, place, keys);
   const app = document.getElementById('app')!;
   app.append(el);
   app.classList.add('in-concert');
   let asked = '';
   let named = '';
+  let called = '';
   const began = performance.now();
   return {
     update(time: number, title: string, wanted: string | null) {
@@ -99,10 +101,21 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
       }
       if (title !== named) {
         named = title;
-        place.replaceChildren(h('span', {}, title));
+        place.replaceChildren(...(title ? [h('span', {}, title)] : []));
       }
       if (keys.isConnected && performance.now() - began > HINT_FOR) keys.remove();
     },
+    /** Workers who started to need the owner since the show began. */
+    wanted(names: readonly string[]) {
+      const text = names.length > 1 ? `${names[0]} and ${names.length - 1} more need you` : names.length ? `${names[0]} needs you` : '';
+      if (text === called) return;
+      called = text;
+      // The last words fade out with the line.
+      if (text) call.replaceChildren(h('span', {}, text), key('N'));
+      call.classList.toggle('on', !!text);
+    },
+    /** The office is coming back, and it has its own things on the glass. */
+    leave: () => void el.classList.add('leaving'),
     toggleWords(on = !!captions?.el.classList.contains('off')) {
       captions?.el.classList.toggle('off', !on);
     },
@@ -118,10 +131,10 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
 export type StageHud = ReturnType<typeof stageHud>;
 
 /** The whole show holds its breath behind this. Closing it is how the song goes on. */
-export function pauseMenu(show: { title: string; at: number; setList: readonly { title: string; at: number }[]; hud: StageHud; jump(index: number): void; leave(): void; closed(): void }) {
-  const { title, at, setList, hud } = show;
+export function pauseMenu(show: { title: string; blocked: boolean; at: number; setList: readonly { title: string; at: number }[]; hud: StageHud; jump(index: number): void; leave(): void; closed(): void }) {
+  const { title, blocked, at, setList, hud } = show;
   const on = setList.findLastIndex((place) => at >= place.at - 0.01);
-  const resume = h('button.btn.primary', { type: 'button', onclick: () => modal.close() }, 'Resume');
+  const resume = h('button.btn.primary', { type: 'button', onclick: () => modal.close() }, blocked ? 'Start the song' : 'Resume');
   const words = hud.words === null ? null : toggle({ id: 'concert-words', label: 'Lyrics', checked: hud.words });
   words?.input.addEventListener('change', () => hud.toggleWords(words.input.checked));
   const rows = setList.map((place, i) =>
@@ -136,18 +149,11 @@ export function pauseMenu(show: { title: string; at: number; setList: readonly {
   const el = h(
     'div.modal.sm.concert-menu',
     { role: 'dialog', 'aria-label': `${title}, paused` },
-    h('header', {}, h('div.titles', {}, h('h2', {}, title), h('p.sub', {}, 'Paused. Pick a place to go straight there.'))),
+    h('header', {}, h('div.titles', {}, h('h2', {}, title), h('p.sub', {}, blocked ? 'Your browser waits for a click before it plays sound.' : 'Paused. Pick a place to go straight there.'))),
     h('div.body.flush', {}, h('div.list.concert-set', {}, ...rows)),
     h('footer', {}, h('span.grow', {}, words), h('button.btn.ghost', { type: 'button', onclick: () => void (show.leave(), modal.close()) }, 'Leave the show'), resume),
   );
   const modal = openModal(el, { doing: `At ${title}`, onClose: show.closed });
   resume.focus({ preventScroll: true });
   rows[on]?.scrollIntoView({ block: 'center' });
-}
-
-/** Lets the room come back slowly after a show that ended, or was left, somewhere else. */
-export function afterglow() {
-  const dark = h('div.concert-afterglow', { 'aria-hidden': 'true' });
-  dark.addEventListener('animationend', () => dark.remove());
-  document.getElementById('app')!.append(dark);
 }

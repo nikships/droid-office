@@ -8,7 +8,7 @@ export const JACKPOT = 13;
 export const FLIP = 15;
 export const DRAIN = 16;
 /** Where the way parts, when it is settled which one the owner is on, and where both come together. */
-export const FORK = { settled: 10.12, from: 10.25, until: 12 } as const;
+export const FORK = { settled: 10.12, from: 10.25, until: 12.15 } as const;
 
 /** Half as wide as the ball, which is a metre and a bit across. */
 export const BALL = 0.55;
@@ -26,7 +26,7 @@ export const PLAYER = { at: new THREE.Vector3(0, -45, 212), scale: 55 } as const
 export const DOOR = { half: 2.3, high: 3.6, opens: 7.1 } as const;
 
 /** How far down the table the two ways from the fork meet again. */
-const MEET = 70;
+const MEET = 72;
 
 /** The ramp up the middle that it takes off from, over the flippers as they shut. */
 export const RAMP = { from: 14.5, high: 4.1, half: 3.2 } as const;
@@ -59,7 +59,7 @@ export const HITS: readonly { beat: number; at: THREE.Vector3; tower?: number }[
 
 /** The two ways on from the fork. */
 export type Branch = 'loop' | 'leap';
-export const LOOP = { radius: 5.9, z: 62, aside: 1.7 } as const;
+export const LOOP = { radius: 5.9, z: 66, aside: 2.4 } as const;
 const LEAP = { high: 9.5, x: 13.5 } as const;
 /** How fast it leaves the ramp upward, and how fast it is falling when the dark takes it, in metres a beat. */
 const RISE = (2 * RAMP.high) / (FLIP - RAMP.from);
@@ -85,10 +85,11 @@ function along(beat: number, out: THREE.Vector3): THREE.Vector3 {
 /** Round the loop: a run in, once round, and a run out. `up` points at its middle. */
 function looped(beat: number, out: THREE.Vector3, up: THREE.Vector3) {
   const { radius, z, aside } = LOOP;
-  const [runIn, runOut] = [10.55, 11.75];
+  const [runIn, runOut] = [10.7, 11.9];
   if (beat < runIn) {
+    // Across to its own side early, before the way out comes down over it.
     const x = (beat - FORK.from) / (runIn - FORK.from);
-    out.set(lerp(2.6, -aside, x * x * (3 - 2 * x)), BALL, lerp(54, z, x));
+    out.set(lerp(2.6, -aside, smoothstep(x, 0, 0.8)), BALL, lerp(54, z, x));
     return;
   }
   if (beat > runOut) {

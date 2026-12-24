@@ -21,6 +21,7 @@ const tones = Object.fromEntries(
 ) as unknown as Record<keyof typeof MOODS, Record<'haze' | 'blaze' | 'pane' | 'key' | 'shade' | 'axis', THREE.Color> & { levels: readonly number[] }>;
 
 export const MAX_CLEARINGS = 14;
+export const MAX_ROAD = 10;
 export type AirUniforms = ReturnType<typeof airUniforms>;
 export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THREE.Texture) {
   return {
@@ -43,6 +44,9 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     cloudiness: { value: 1 },
     pathHalf: { value: 1.5 },
     clearings: { value: Array.from({ length: MAX_CLEARINGS }, () => new THREE.Vector3(0, 0, -1)) },
+    road: { value: Array.from({ length: MAX_ROAD }, () => new THREE.Vector2()) },
+    /** Its half width, 0 for none, and how many points it has. */
+    roadSize: { value: new THREE.Vector2(0, 0) },
     ripple: { value: new THREE.Vector4(0, 0, 0, 0) },
     /** Middle and half sizes. No lake while the third is 0. */
     lake: { value: new THREE.Vector4(0, 0, 0, 0) },
@@ -89,10 +93,12 @@ export function setAir(u: AirUniforms, day: number, gold: number) {
 
 export const AIR_GLSL = /* glsl */ `
 #define MAX_CLEARINGS ${MAX_CLEARINGS}
+#define MAX_ROAD ${MAX_ROAD}
 uniform sampler2D noiseMap, landMap, dataMap, mownMap;
 uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, keyDir, landEye;
 uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
 uniform vec3 clearings[MAX_CLEARINGS];
+uniform vec2 road[MAX_ROAD], roadSize;
 uniform vec4 ripple, mownRect, lake, furrow;
 ${SURVEY_GLSL}
 ${HEAVE_GLSL}
@@ -143,6 +149,21 @@ float mownAt(vec2 p) {
   vec2 cut = textureLod(mownMap, vec2(q.x, 1.0 - q.y), 0.0).rg;
   return smoothstep(0.35, 0.65, cut.r) * smoothstep(0.0, 0.03, mownReveal * 1.04 - cut.g);
 }
+// Metres outside the road alone, and outside everything that is paved, which takes in the clearings. Negative on it.
+float laneAt(vec2 p) {
+  float d = 1e3;
+  for (int i = 1; i < MAX_ROAD; i++) if (float(i) < roadSize.y) {
+    vec2 a = p - road[i - 1], b = road[i] - road[i - 1];
+    d = min(d, length(a - b * clamp(dot(a, b) / max(dot(b, b), 0.01), 0.0, 1.0)));
+  }
+  return d - roadSize.x;
+}
+float roadAt(vec2 p) {
+  if (roadSize.x <= 0.0) return 1e3;
+  float d = laneAt(p);
+  for (int i = 0; i < MAX_CLEARINGS; i++) if (clearings[i].z > 0.0) d = min(d, distance(p, clearings[i].xy) - clearings[i].z);
+  return d;
+}
 // 1 along the edge of the lane and of each clearing, where wild grass grows.
 float borderAt(vec2 p) {
   float e = abs(p.x) - pathHalf + 0.15;
@@ -151,6 +172,10 @@ float borderAt(vec2 p) {
     float d = distance(p, clearings[i].xy) - clearings[i].z;
     if (d < -0.8) k = 0.0;
     k = max(k, exp(-d * d * 3.0));
+  }
+  if (roadSize.x > 0.0) {
+    float d = roadAt(p) - 0.45;
+    k = d < -0.4 ? 0.0 : max(k, exp(-d * d * 3.0));
   }
   return k;
 }
@@ -166,6 +191,7 @@ float furrowAt(vec2 p) {
 float standingAt(vec2 p) {
   float k = pathHalf > 0.0 ? smoothstep(pathHalf, pathHalf + 0.9, abs(p.x)) : 1.0;
   for (int i = 0; i < MAX_CLEARINGS; i++) if (clearings[i].z > 0.0) k *= smoothstep(clearings[i].z, clearings[i].z * 1.04 + 1.2, distance(p, clearings[i].xy));
+  if (roadSize.x > 0.0) k *= smoothstep(0.0, 1.1, laneAt(p));
   return k * (1.0 - furrowAt(p));
 }`;
 

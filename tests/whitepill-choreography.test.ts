@@ -17,9 +17,10 @@ const { Lease } = await import('../src/client/world/concert/office/lease.js');
 const { ACROSS, DOWN, FORMS, makeForms } = await import('../src/client/world/whitepill/paper/forms.js');
 const { poseAt } = await import('../src/client/world/whitepill/performer/moves.js');
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
-const { buildGraph } = await import('../src/client/world/whitepill/timeline/graph.js');
+const rail = await import('../src/client/world/whitepill/timeline/rail.js');
+const { Deeds } = await import('../src/client/world/concert/owner.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],
@@ -225,19 +226,59 @@ test('the keepsakes that return for the finale are light and stand on the ground
   dispose();
 });
 
-test('the one good branch climbs from the trunk, leading its own light', () => {
-  const { curve, pose, group } = buildGraph();
-  let last = -Infinity;
-  for (let k = 0; k <= 1; k += 0.01) {
-    const { y } = curve.getPointAt(k);
-    assert.ok(y > last, `it turns back at ${k}`);
-    last = y;
+test('the one good branch carries whoever is on it to its end on the last note, and never drops, stops or jerks them', () => {
+  const { T, LENGTH, FAST, HIGH, HOP } = rail;
+  // As fast as the line goes, and a hop's own speed on top.
+  const most = FAST + (4 * HIGH) / HOP;
+  assert.ok(Math.abs(rail.metres(T.off, false) - LENGTH) < 1e-6);
+  assert.ok(rail.metres(T.end + 1, true) < LENGTH - 20, 'the slow ride runs out of rail');
+  for (const soft of [false, true])
+    for (const hops of [[], [T.light + 0.2, T.mine - 0.3, T.baby - 0.05], [T.mine, T.mine + 0.66, T.mine + 1.32]]) {
+      const last = new THREE.Vector3();
+      const f = rail.frame();
+      const feet = (time: number) => {
+        const s = rail.metres(time, soft);
+        const at = rail.frameAt(s, f).at.clone();
+        at.y += rail.height(
+          s,
+          rail.hopping(
+            time,
+            hops.findLast((hop) => hop <= time),
+            soft,
+          ),
+        );
+        return at;
+      };
+      last.copy(feet(T.start));
+      for (let time = T.start + 1 / 120; time < T.off; time += 1 / 120) {
+        const at = feet(time);
+        const speed = at.distanceTo(last) * 120;
+        assert.ok(speed > 5 && speed < most, `${speed.toFixed(1)} m/s at ${time.toFixed(2)}`);
+        assert.ok(at.y > rail.frameAt(rail.metres(time, soft), f).at.y - 0.7, `dropped at ${time.toFixed(2)}`);
+        last.copy(at);
+      }
+    }
+});
+
+test('the light on the good branch starts under their boots and always reaches ahead of them', () => {
+  for (const soft of [false, true]) {
+    const { T } = rail;
+    assert.deepEqual(rail.lit(T.light, soft)[0], rail.lit(T.light, soft)[1]);
+    for (let time = T.light + 0.15; time < T.off; time += 0.02) {
+      const [from, to] = rail.lit(time, soft);
+      const s = rail.metres(time, soft);
+      assert.ok(from < s && to > s + 3, `in the dark at ${time.toFixed(2)}`);
+    }
   }
-  const line = group.children.find((item) => item instanceof THREE.Mesh && item.geometry instanceof THREE.TubeGeometry)!;
-  pose(127, 0, 0, 1);
-  assert.equal(line.visible, false);
-  pose(129, 0.5, 0, 1);
-  assert.equal(line.visible, true);
-  const { uFront } = ((line as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-  assert.ok(uFront.value.distanceTo(curve.getPointAt(0.5)) < 1);
+});
+
+test('a lean is the same whichever frames it is asked for, and comes back when they let go', () => {
+  const deeds = new Deeds();
+  const at = new THREE.Vector3();
+  deeds.note('lean', 10, at, at, 1);
+  deeds.note('lean', 11, at, at, 0);
+  assert.equal(rail.leaning(deeds.all('lean'), 9.9), 0);
+  assert.ok(rail.leaning(deeds.all('lean'), 10.9) > 0.95);
+  assert.ok(rail.leaning(deeds.all('lean'), 12) < 0.05);
+  assert.equal(rail.leaning(deeds.all('lean'), 10.5), rail.leaning(deeds.all('lean').slice(0, 1), 10.5));
 });
