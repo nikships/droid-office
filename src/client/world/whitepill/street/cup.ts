@@ -18,6 +18,8 @@ import { ON } from './times';
 const FANS = 14;
 const KITS = ['#ee6018', '#4d7cff', '#ffc861', '#c4141c', '#9fd65a', '#35c6e6', '#ff6399', '#e8e4da'];
 const SISTER = '#ff6399';
+/** Metres every fan keeps from the owner, who runs right through where they stood after the ball. */
+const ROOM = 3;
 const BOARD = { x: 8.6, y: 2.75, z: 1.4, width: 9.8, height: 5.95, scale: 0.55, yaw: -0.42 };
 
 /** 'You watched the World Cup, my sister did the math': a ball ten metres across, and somebody working out where it goes. */
@@ -117,13 +119,22 @@ export function buildCup(assets: Assets, audience: Parameters<typeof buildStadiu
 
       local(cup, feet.copy(owner.at));
       const { run: flee, bearing } = panic(street, cup, owner, time);
+      const parts = kick.mine ? ease(flown, 0, 0.5) : 0;
+      turned(-cup.yaw, way.copy(kick.way).setY(0)).normalize();
       for (const [i, fan] of fans.entries()) {
         const up = ease(time, ON.world - 0.1 + fan.step, 0.25);
         const joy = clamp01(max(ease(scored, 0, 0.25), up * (1 - ease(time, ON.sister, 0.5))));
         const facing = scored > 0 ? Math.atan2(feet.x - fan.x, feet.z - fan.z) : Math.atan2(-fan.x, 6 - fan.z);
         const y = -1.8 * (1 - ease(time, cup.since + fan.step, 0.4));
-        const scared = flee(spot.set(fan.x, y, fan.z), fan.step);
-        const pose: Pose = scared > 0 ? { ...jog(cue.beat * 2 + fan.step, 1), ...PANICKED } : cheer(cue.beat + fan.step, joy);
+        // They open up to let the ball through and the owner after it, and then keep out of the owner's face.
+        const off = fan.x * way.z - fan.z * way.x;
+        const aside = (Math.sign(off) * Math.hypot(off, ROOM) - off) * parts;
+        spot.set(fan.x + way.z * aside, y, fan.z - way.x * aside);
+        const near = Math.hypot(spot.x - feet.x, spot.z - feet.z);
+        const room = Math.hypot(near, ROOM) / max(0.01, near);
+        spot.set(feet.x + (spot.x - feet.x) * room, y, feet.z + (spot.z - feet.z) * room);
+        const scared = flee(spot, fan.step);
+        const pose: Pose = scared > 0 ? { ...jog(cue.beat * 2 + fan.step, 1), ...PANICKED } : parts > 0 && parts < 1 && Math.abs(aside) > 0.5 ? jog(cue.beat * 2 + fan.step, 1) : cheer(cue.beat + fan.step, joy);
         troupe.set(i, { x: spot.x, y, z: spot.z, turn: mix(facing, bearing, scared), size: fan.size, color: KITS[i % KITS.length] }, pose);
       }
       troupe.commit();
