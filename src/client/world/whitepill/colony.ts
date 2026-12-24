@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { breathe } from '../concert/turns';
 import { release } from './act';
-import { airUniforms, buildLights, MAX_CLEARINGS, MAX_ROAD, setAir } from './colony/air';
+import { airUniforms, buildLights, MAX_CLEARINGS, MAX_LAMPS, MAX_ROAD, setAir } from './colony/air';
 import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
@@ -27,6 +27,21 @@ export type Mown = {
   reveal: number;
 };
 
+/** A drawing laid over hill and hull so that it stands upright, undistorted, for whoever is at one point in the air. */
+export type Drawn = {
+  /** Red is where the land is bare. */
+  mask: THREE.Texture;
+  from: THREE.Vector3;
+  /** The way they look to have it in front of them, as the owner's yaw is. */
+  yaw: number;
+  /** In radians, seen from there: half its width, the height of its middle, half its height. */
+  half: readonly [across: number, middle: number, up: number];
+  reveal: number;
+};
+
+/** A light low over the land, for the crops and the ground only: give an act's own models a light of their own beside it. */
+export type Lamp = { at: THREE.Vector3; color: THREE.Color /** Metres. */; reach: number };
+
 export type ColonyLight = {
   /** 0 night, 0.35 dawn or dusk, 1 noon. */
   day: number;
@@ -43,6 +58,10 @@ export type ColonyLight = {
   /** Discs without wheat, for stages and monuments. */
   clear?: readonly { x: number; z: number; radius: number }[];
   mown?: Mown;
+  /** Instead of `mown`. */
+  drawn?: Drawn;
+  /** Up to three. */
+  lamps?: readonly Lamp[];
   /** A lake on the valley floor, `half` its size from the middle. It keeps to the flat, so stay within 48 metres of x = 0. */
   lake?: { x: number; z: number; half: readonly [x: number, z: number] };
   /** A strip of turned earth where nothing stands, `half` its width, between two places along z. */
@@ -110,7 +129,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
         const disc = light.clear?.[i];
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
-      const { mown, ripple, road, shadow, lake, furrow } = light;
+      const { mown, drawn, lamps, ripple, road, shadow, lake, furrow } = light;
       u.lake.value.set(lake?.x ?? 0, lake?.z ?? 0, lake?.half[0] ?? 0, lake?.half[1] ?? 0);
       u.furrow.value.set(furrow?.x ?? 0, furrow?.half ?? 0, furrow?.from ?? 0, furrow?.to ?? 0);
       const points = road?.points.slice(0, MAX_ROAD) ?? [];
@@ -118,7 +137,19 @@ export async function buildColony(soft: boolean): Promise<Colony> {
       u.roadSize.value.set(road?.half ?? 0, points.length);
       setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
-      u.mownMap.value = mown?.mask ?? null;
+      u.mownMap.value = mown?.mask ?? drawn?.mask ?? null;
+      u.drawnSize.value.w = drawn?.reveal ?? 0;
+      if (drawn) {
+        u.drawnFrom.value.set(drawn.from.x, drawn.from.y, drawn.from.z, drawn.yaw);
+        u.drawnSize.value.set(...drawn.half, drawn.reveal);
+      }
+      u.lampsOn.value = lamps?.length ? 1 : 0;
+      for (let i = 0; i < MAX_LAMPS; i++) {
+        const lamp = lamps?.[i];
+        u.lamps.value[i].set(lamp?.at.x ?? 0, lamp?.at.y ?? 0, lamp?.at.z ?? 0, lamp?.reach ?? 0.001);
+        if (lamp) u.lampTint.value[i].copy(lamp.color);
+        else u.lampTint.value[i].setRGB(0, 0, 0);
+      }
       if (mown) u.mownRect.value.set(mown.x, mown.z, mown.width, mown.depth);
       u.ripple.value.set(ripple?.x ?? 0, ripple?.z ?? 0, ripple?.radius ?? 0, (ripple?.strength ?? 0) * (soft ? 0.3 : 1));
       lights.aim(u, shadow?.reach ?? 0, shadow?.x ?? 0, shadow?.y ?? 0, shadow?.z ?? 0);
