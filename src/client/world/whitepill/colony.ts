@@ -13,6 +13,7 @@ import type { Cue } from './score';
 /** Radius of the cylinder. The land at the origin is y = 0 and its axis runs along z at y = RADIUS. */
 export const RADIUS = HULL;
 const FOG = 0.0009;
+const STILL = new THREE.Matrix4();
 
 /** Words or shapes cut into the wheat, over a rectangle on the valley floor. North (−z) is the top of the texture. */
 export type Mown = {
@@ -46,6 +47,8 @@ export type ColonyLight = {
   ripple?: { x: number; z: number; radius: number; strength: number };
   /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
   heave?: Heave;
+  /** Where the colony is in the scene, for a place that sails through it and keeps its own floor still. Everything else here stays in the colony's own metres. Left out, the two are the same. */
+  afloat?: THREE.Matrix4;
   /** Cast sun shadows this many metres either side of `x`, `z`, and `y` for something in the air. Call `useShadows` while building the act. */
   shadow?: { x: number; z: number; reach: number; y?: number };
 };
@@ -86,6 +89,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
     sun: lights.sun,
     fog,
     update(cue, light) {
+      (light.afloat ?? STILL).decompose(group.position, group.quaternion, group.scale);
       setAir(u, light.day, light.gold);
       u.clock.value = cue.time;
       scatter.update(cue.time);

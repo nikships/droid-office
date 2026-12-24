@@ -393,12 +393,14 @@ function showJukebox() {
   );
 }
 const concert = createConcert({
-  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })), sound: () => undefined }),
+  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })) }),
   player,
   camera,
   free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
   checkIn: () => checkIn({ player, sidearm, world, me, stopWalking: navigation.stopWalking }),
   setAudio: (audio) => sound.setConcert(audio),
+  sound: (kind, strength, footing) => sound.concertCue(kind, strength, footing),
+  wind: (rush, from) => sound.concertWind(rush, from),
   keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
   renderWake,
   changed: syncJukebox,
@@ -624,6 +626,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
     fidgets: !modalOpen(),
     resting: frames.resting(),
     armBusy: !!gunMotion.doing || !!wandMotion.doing || shotCharge.held,
+    show: concert.show?.doing,
   });
   if (hands.fidgeting && !wasFidgeting) renderWake();
   for (const cue of handCues) sound.handCue(cue);

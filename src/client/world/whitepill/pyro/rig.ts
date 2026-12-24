@@ -4,6 +4,8 @@ import { LAND_GLSL } from '../crowd/land';
 import { seeded } from '../../concert/crowd/seating';
 
 export const TONES = 4;
+/** How many of the owner's pills the rig can be answering at once. */
+export const ANSWERS = 6;
 /** Shared by every effect; the pyro writes them once a frame. */
 export const rigUniforms = () => ({
   ...HEAVE,
@@ -34,6 +36,12 @@ export const rigUniforms = () => ({
   uConfetti: { value: 0 },
   uFireworks: { value: 0 },
   uBurst: { value: 0 },
+  /** Where each pill burst, and on which beat. */
+  uBurstAt: { value: Array.from({ length: ANSWERS }, () => new THREE.Vector4(0, 0, 0, -1000)) },
+  /** Where its shell opens, and a number to deal its shape from. */
+  uAnswer: { value: Array.from({ length: ANSWERS }, () => new THREE.Vector4()) },
+  /** What every lamp is pointed at, and how firmly. */
+  uAimed: { value: new THREE.Vector4() },
 });
 export type RigUniforms = ReturnType<typeof rigUniforms>;
 
@@ -46,6 +54,7 @@ uniform float uBeams, uLasers, uJets, uConfetti, uFireworks, uBurst;
 uniform vec3 uCenter, uSky, uFired;
 uniform float uSkySpan, uSkyScale;
 uniform vec3 uTones[${TONES}];
+uniform vec4 uBurstAt[${ANSWERS}], uAnswer[${ANSWERS}], uAimed;
 const vec4 GONE = vec4(2.0, 2.0, 2.0, 1.0);
 float hash1(float n) { return fract(sin(n * 127.1 + 11.7) * 43758.5453); }
 vec3 hash3(float n) { return vec3(hash1(n), hash1(n + 41.3), hash1(n + 87.9)); }

@@ -5,12 +5,10 @@ import { atOnce } from '../concert/turns';
 import { readyGrain } from '../whitepill/monuments/materials';
 import { PALETTE, type Kit } from './act';
 import { accept } from './acts/accept';
-import { bin } from './acts/bin';
 import { bliss } from './acts/bliss';
 import { city } from './acts/city';
 import { closing } from './acts/closing';
 import { desktop } from './acts/desktop';
-import { ex } from './acts/ex';
 import { glow } from './acts/glow';
 import { happy } from './acts/happy';
 import { help } from './acts/help';
@@ -35,9 +33,7 @@ import { buildThrown } from './throw';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'logon', title: 'Welcome back', from: 1, make: logon, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'desktop', title: 'Dancing on your desktop', from: 5, make: desktop, seam: 'mix', lead: 2, tail: 1 },
-  { id: 'ex', title: 'Cursor was my ex', from: 9, make: ex, seam: 'mix', lead: 2, tail: 0.5 },
-  { id: 'bin', title: 'Now he’s an arrow', from: 12.5, make: bin, seam: 'mix', lead: 0.75, tail: 0.5 },
+  { id: 'desktop', title: 'Dancing on your desktop', from: 5, make: desktop, seam: 'cut', lead: 0, tail: 0 },
   { id: 'help', title: 'It looks like you’re trying to go outside', from: 17, make: help, seam: 'door', lead: 3, tail: 1 },
   { id: 'windows', title: 'Close all your windows', from: 21, make: windows, seam: 'level', lead: 2, tail: 2 },
   { id: 'saver', title: 'Screen saver', from: 29, make: saver, seam: 'mix', lead: 2, tail: 0.5 },

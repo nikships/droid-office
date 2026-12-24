@@ -222,7 +222,7 @@ void main() {
   vec3 facing = normal;
   vec3 root = instanceMatrix[3].xyz;
   // Whatever is this close has a better model standing in the same spot.
-  if (distance(root, cameraPosition) < nearer) {
+  if (distance(root, landEye) < nearer) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
@@ -242,7 +242,7 @@ void main() {
   vWorld = at; vLocal = position; vLocalN = normal; vLook = look;
   vFacing = normalize(mat3(instanceMatrix) * facing);
   vShade = shadowMatrix * vec4(vWorld + vFacing * 0.08, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(at, 1.0);
 }`;
 const fragment = /* glsl */ `
 varying vec3 vWorld, vLocal, vFacing, vLocalN;
@@ -269,7 +269,7 @@ void main() {
   else if (vLook < 2.5) {
     color = mix(vec3(0.93, 0.80, 0.58), mix(vec3(0.95, 0.62, 0.42), vec3(0.97, 0.9, 0.76), step(0.5, fract(vTint * 7.0))), 0.55 * step(0.35, fract(vTint * 3.0)));
     vec2 wall = abs(vLocalN.x) > 0.5 ? vLocal.zy : vLocal.xy;
-    float reach = distance(vWorld, cameraPosition);
+    float reach = distance(vWorld, landEye);
     float by = 1.0 - smoothstep(12.0, 45.0, reach);
     float upright1 = step(abs(vLocalN.y), 0.5);
     if (by > 0.0) {
@@ -306,7 +306,7 @@ void main() {
     color = mix(vec3(0.62, 0.17, 0.07), vec3(0.80, 0.30, 0.13), vTint);
     float over = abs(fract(vLocal.x * 1.6) - 0.5) * 2.0;
     color *= 0.86 + 0.2 * smoothstep(0.2, 0.5, over);
-    float by = 1.0 - smoothstep(12.0, 45.0, distance(vWorld, cameraPosition));
+    float by = 1.0 - smoothstep(12.0, 45.0, distance(vWorld, landEye));
     if (by > 0.0) {
       // Barrel tiles in courses, no two fired the same.
       vec2 tile = vec2(floor(vLocal.x * 1.6), floor(vLocal.y * 3.2));
@@ -325,7 +325,7 @@ void main() {
     glow = vec3(1.0, 0.62, 0.26) * arch * night * 3.0;
   }
   color = moonlit(color);
-  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 dir = normalize(vWorld - landEye);
   float sun = sunAt(vShade) * cloudShade(vWorld.xz);
   vec3 c = color * lit(n, vWorld, sun) * ao + glow;
   if (vLook < 0.5) c += color * blazeColor * pow(max(-dir.z, 0.0), 3.0) * (0.25 + 0.75 * pow(1.0 - abs(dot(n, dir)), 2.0)) * 0.9;
@@ -345,19 +345,19 @@ void main() {
   float s = sin(clock * 0.004 + kind.z * 0.4), c = cos(clock * 0.004 + kind.z * 0.4);
   vec2 q = mat2(c, s, -s, c) * at.xy;
   at.xy = q + vec2(0.0, HULL);
-  vec3 look = normalize(at - cameraPosition);
+  vec3 look = normalize(at - landEye);
   // Billboards stand on the hull below them, so clouds overhead hang the right way for the land there.
   vec3 side = normalize(cross(look, abs(look.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
   vec3 up = cross(side, look);
   vec3 p = at + (side * position.x * kind.w * 1.75 + up * position.y) * puff.w;
   vWorld = p;
-  float d = distance(at, cameraPosition);
+  float d = distance(at, landEye);
   vFade = smoothstep(puff.w * 0.5, puff.w * 1.7, d) * smoothstep(${HALF_LENGTH.toFixed(1)}, ${(HALF_LENGTH - 200).toFixed(1)}, abs(at.z));
   vUv = vec2((position.x * 0.96 + 0.5 + kind.x) * 0.25, position.y + 0.5);
   // Clouds leave one at a time, each thinning as it goes.
   vFade *= smoothstep(kind.y, kind.y + 0.3, cloudiness * 1.3);
   vSeed = kind.y;
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const cloudFragment = /* glsl */ `
 varying vec2 vUv;
@@ -369,11 +369,11 @@ void main() {
   vec4 t = texture2D(cloudMap, vUv);
   float a = t.a * vFade;
   if (a < 0.01) discard;
-  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 dir = normalize(vWorld - landEye);
   vec3 body = vec3(0.98, 0.93, 0.87);
   vec3 c = body * (shadeColor * 1.5 + axisColor * 0.6 + (keyColor * 0.72 + axisColor * 0.35) * t.r);
   c += blazeColor * pow(max(-dir.z, 0.0), 6.0) * (1.0 - t.g) * 0.8;
-  c = mix(c, airColor(dir), hazeAt(distance(vWorld, cameraPosition)) * 0.9);
+  c = mix(c, airColor(dir), hazeAt(distance(vWorld, landEye)) * 0.9);
   gl_FragColor = vec4(c, a * 0.93);
 }`;
 
@@ -383,6 +383,7 @@ void main() {
  */
 class Grove extends THREE.LOD {
   private readonly models: { mesh: THREE.InstancedMesh; far: number }[];
+  private readonly seen = new THREE.Matrix4();
   constructor(
     private readonly matrices: Float32Array,
     models: readonly { geometry: THREE.BufferGeometry; reach: number; most: number }[],
@@ -398,7 +399,7 @@ class Grove extends THREE.LOD {
     });
   }
   override update(camera: THREE.Camera) {
-    const { elements } = camera.matrixWorld;
+    const { elements } = this.seen.copy(this.matrixWorld).invert().multiply(camera.matrixWorld);
     const [x, y, z] = [elements[12], elements[13], elements[14]];
     const [ax, ay, az] = [-elements[8], -elements[9], -elements[10]];
     const { matrices, models } = this;

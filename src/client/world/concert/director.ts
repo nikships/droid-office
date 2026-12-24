@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { look, type Act, type FilmedAct, type Host, type MakeAct } from './act';
+import type { HandsOn } from '../hand-grips';
+import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
 import { adapt } from './filmed';
 import { lobby } from './lobby';
@@ -10,7 +11,7 @@ import { ramp, type Cue, type Score } from './score';
 import { link, newGate, shape, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
-import { inFlight, toss, type Throwable } from './thrown';
+import { inFlight, RELEASE, toss, type Throwable } from './thrown';
 import { breathe } from './turns';
 
 /** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
@@ -65,6 +66,11 @@ type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress:
 /** Where the owner stands and how they look at it. */
 export type Pose = { at: THREE.Vector3; yaw: number };
 
+const UP = new THREE.Vector3(0, 1, 0);
+/** Two throws closer than this take turns between the hands. */
+const QUICK = 0.5;
+/** Off the ground for longer than any jump, a body is falling, and its arms know. */
+const FALLING = 0.85;
 /** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
 const BACK = 0.25;
 /** Beats between the lights going down in the office and the first note. */
@@ -118,7 +124,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
-    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot), act.squad?.(cue, owner));
+    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot, owner), act.squad?.(cue, owner));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -127,7 +133,17 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     if (into) group.matrix.copy(into);
     else group.matrix.identity();
     group.updateMatrixWorld(true);
-    figures.show(squad.figures, body.eye(eye), act.look.hands, bright.subVectors(act.focus(cue, spot), owner.at).setY(0).normalize().setY(1.1), cue.kick);
+    figures.show(
+      squad.figures,
+      body.eye(eye),
+      act.look.hands,
+      bright
+        .subVectors(act.focus(cue, spot, owner), owner.at)
+        .setY(0)
+        .normalize()
+        .setY(1.1),
+      cue.kick,
+    );
     act.scene.add(group);
   }
 
@@ -179,7 +195,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     const { at, yaw } = arrival;
     owner.deeds.clear();
     owner.trail.clear();
-    body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), sizeIn(place, cue));
+    body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
     owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
     gather(place, cue);
@@ -271,6 +287,36 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const lag = { at: new THREE.Vector3(), left: 0 };
   let now = cueAt(clock.currentTime, soft);
   let scene = cast(now);
+  /** Throws that are still being wound up. */
+  let winding: { at: number; side: 1 | -1 }[] = [];
+  let pitched = { at: -Infinity, side: 1 as 1 | -1 };
+  const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36 };
+
+  /** Turns a direction in the place to right, up and back of the owner. */
+  const facing = (v: THREE.Vector3) => v.applyAxisAngle(UP, -body.yaw);
+  /** What the owner's hands are up to, for whoever draws them. */
+  function handsOn({ act, owner }: Place<K>, cue: Cue) {
+    const { size } = body;
+    const held = act.grip?.(cue, owner);
+    const falling = !body.grounded && (body.mode === 'fall' || (body.mode === 'walk' && body.air > FALLING));
+    const natural: Grip = body.mode === 'fly' && body.flying ? 'fly' : falling && !body.riding ? 'fall' : 'free';
+    doing.grip = typeof held === 'object' && held ? held.grip : (held ?? natural);
+    doing.handle = null;
+    if (typeof held === 'object' && held) {
+      facing(handle.at.subVectors(held.at, body.eye(eye))).divideScalar(size);
+      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36 });
+    }
+    facing(doing.speed.copy(body.velocity)).divideScalar(size);
+    facing(
+      doing.light
+        .subVectors(act.focus(cue, spot, owner), owner.at)
+        .setY(0)
+        .normalize()
+        .setY(1.1),
+    );
+    Object.assign(doing, { pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+  }
 
   function cast(cue: Cue): Scene<K> {
     if (leaving && office) {
@@ -308,7 +354,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
     const arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    return link(from.owner, arrival, to.act.focus(cue, spot), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
   }
   function see(through: THREE.PerspectiveCamera) {
     body.see(through);
@@ -328,6 +374,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     camera,
     /** Light on their hands. */
     hands,
+    /** What they are doing, for `Hands`. */
+    doing: doing as Readonly<HandsOn>,
     dispose,
     see,
     /** The place their body is in. */
@@ -395,6 +443,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       const back = now.time < before - BACK;
       if (!where || back || (home !== where && home !== from && home !== to)) {
         joined = null;
+        winding = [];
+        pitched.at = -Infinity;
         appear(home, now);
         yaw = body.yaw;
       } else if (home !== where) {
@@ -431,10 +481,20 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
+      doing.did = null;
       for (let i = 0; i < presses; i++) {
         owner.deeds.note('press', now.time, owner.at, owner.ahead);
-        if (!act.press?.(now, owner)) toss(owner, now);
+        if (act.press?.(now, owner)) {
+          doing.did ??= { kind: 'press', side: 1 };
+          continue;
+        }
+        pitched = { at: now.time, side: now.time - pitched.at < QUICK ? (-pitched.side as 1 | -1) : 1 };
+        winding.push({ at: now.time + RELEASE, side: pitched.side });
+        doing.did = { kind: 'throw', side: pitched.side };
       }
+      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, side);
+      winding = winding.filter(({ at }) => now.time < at);
+      handsOn(home, now);
       if (scene.to) mirror(scene.from === home ? scene.to : scene.from);
     },
     draw() {
@@ -453,7 +513,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         beyond.rotation.y += inward ? joined.turn : -joined.turn;
         clip(inward ? to : from, now, beyond);
         shape(seam!, progress, from.owner, joined, gate);
-        from.act.gate?.(now, from.owner, progress, gate);
+        if (!leaving) from.act.gate?.(now, from.owner, progress, gate);
       }
       const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
       const over = (place: Place<K>) => (joined && place !== home ? (home === from ? joined.to : joined.back) : null);
