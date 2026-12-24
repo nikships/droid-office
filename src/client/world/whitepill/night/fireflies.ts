@@ -9,6 +9,8 @@ export const ROUND = 7.2;
 export const HIGH = 3;
 /** Metres each way that the loose ones repeat over the field. */
 const TILE = 30;
+/** The same for those that lie dark in the wheat until something wakes them. */
+const BED = 56;
 const GRID = 192;
 /** Handfuls that can be called to the owner's hands, one for each clap and step. */
 export const HANDFULS = 24;
@@ -43,10 +45,10 @@ function sample(draw: (c: CanvasRenderingContext2D) => void, count: number, rand
  * two of them is one read each and a seek lands exactly where playback would.
  */
 export function fireflies(soft: boolean) {
-  const each = soft ? 480 : 860;
+  const each = soft ? 900 : 1300;
   const drawing = each * SIDES;
   const called = HANDFULS * (soft ? 6 : 12);
-  const idle = 420;
+  const idle = soft ? 1100 : 3400;
   const count = drawing + called + idle;
   const random = seeded(214);
   const data = new Float32Array(each * DRAWINGS.length * 4);
@@ -57,7 +59,7 @@ export function fireflies(soft: boolean) {
       const j = Math.floor(random() * (i + 1));
       [spots[i], spots[j]] = [spots[j], spots[i]];
     }
-    spots.forEach(([x, y], i) => data.set([x * 1.85 * size, y * 1.85 * size, (random() - 0.5) * 0.3, 1], (row * each + i) * 4));
+    spots.forEach(([x, y], i) => data.set([x * 2.45 * size, y * 2.45 * size, (random() - 0.5) * 0.3, 1], (row * each + i) * 4));
   });
   const map = new THREE.DataTexture(data, each, DRAWINGS.length, THREE.RGBAFormat, THREE.FloatType);
   map.needsUpdate = true;
@@ -83,6 +85,8 @@ export function fireflies(soft: boolean) {
     uGlow: { value: 1 },
     uPixels: { value: 1 },
     uRing: { value: 1 },
+    /** Rings running out through the wheat: where from, how wide, how bright. */
+    uWaves: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     uFaces: { value: new THREE.Vector2() },
     uMiddle: { value: new THREE.Vector3() },
     uHands: { value: [new THREE.Vector3(), new THREE.Vector3()] },
@@ -97,15 +101,30 @@ export function fireflies(soft: boolean) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
+#define BED ${BED.toFixed(1)}
 attribute vec4 aSeed; attribute vec2 aRole; varying vec3 vColor; varying float vOn;
 uniform sampler2D uMap; uniform float uTime, uFrom, uTo, uK, uGlow, uPixels, uRing; uniform vec3 uColors[2], uMiddle, uHands[2];
-uniform vec2 uFaces; uniform float uCalls[${HANDFULS}];
+uniform vec2 uFaces; uniform vec4 uWaves[2]; uniform float uCalls[${HANDFULS}];
 vec3 loose() {
   vec2 cell = aSeed.xz * ${TILE.toFixed(1)};
   vec2 p = cell + floor((uMiddle.xz - cell) / ${TILE.toFixed(1)} + 0.5) * ${TILE.toFixed(1)};
   float t = uTime * (0.5 + 0.6 * aSeed.w);
   vec3 drift = vec3(sin(t + aSeed.x * 50.0), 0.4 * sin(t * 1.4 + aSeed.y * 50.0), cos(t * 0.9 + aSeed.z * 50.0)) * 0.8;
   return vec3(p.x, uMiddle.y + 0.9 + 2.6 * aSeed.y * aSeed.y, p.y) + drift;
+}
+vec3 abed() {
+  vec2 cell = aSeed.xz * BED;
+  vec2 p = cell + floor((uMiddle.xz - cell) / BED + 0.5) * BED;
+  float t = uTime * (0.4 + 0.5 * aSeed.w);
+  return vec3(p.x + 0.3 * sin(t + aSeed.y * 40.0), uMiddle.y + 0.5 + 0.75 * aSeed.y + 0.1 * sin(t * 1.7 + aSeed.x * 40.0), p.y + 0.3 * cos(t + aSeed.z * 40.0));
+}
+float woken(vec3 p) {
+  float sum = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float behind = uWaves[i].z - distance(p.xz, uWaves[i].xy);
+    sum += uWaves[i].w * (behind > 0.0 ? exp(-behind * 0.42) : exp(behind * 2.0));
+  }
+  return min(1.0, sum);
 }
 vec3 ringed() {
   float a = aSeed.x * 6.2832 + uTime * (1.2 + 5.0 * (1.0 - uRing)) * (0.8 + 0.4 * aSeed.w);
@@ -147,8 +166,11 @@ void main() {
     size *= mix(1.0, 0.22, k);
     vColor = vec3(1.0, 0.72, 0.34);
   } else {
-    p = uTo == -2.0 ? mix(loose(), ringed(), smoothstep(0.0, 1.0, uK * 1.5 - 0.5 * aSeed.x)) : loose();
-    on = dim;
+    vec3 bed = abed();
+    p = uTo == -2.0 ? mix(bed, ringed(), smoothstep(0.0, 1.0, uK * 1.5 - 0.5 * aSeed.x)) : bed;
+    on = max(blink * step(aSeed.w, 0.09), woken(bed));
+    on = uTo == -2.0 ? max(on, uK * step(aSeed.w, 0.6)) : on;
+    size *= 0.8;
   }
   vOn = uGlow * on;
   vec4 view = viewMatrix * vec4(p, 1.0);
@@ -177,9 +199,19 @@ void main() {
     tint: (row: number) => hues[row] ?? loose,
     /**
      * `middle` is on the ground between the two of them, `hands` the owner's own, and `calls` when each handful was
-     * called to them. `ring` is how wide the last ring still is, 1 to 0.
+     * called to them. `waves` run out through the wheat and wake what they pass: x, z, radius, brightness. `ring` is how wide the last ring still is, 1 to 0.
      */
-    update(time: number, { from, to, k, faces }: Flight, middle: THREE.Vector3, hands: readonly [THREE.Vector3, THREE.Vector3], calls: readonly number[], ring: number, glow: number, pixels: number) {
+    update(
+      time: number,
+      { from, to, k, faces }: Flight,
+      middle: THREE.Vector3,
+      hands: readonly [THREE.Vector3, THREE.Vector3],
+      calls: readonly number[],
+      waves: readonly [THREE.Vector4, THREE.Vector4],
+      ring: number,
+      glow: number,
+      pixels: number,
+    ) {
       points.visible = glow > 0.001;
       uniforms.uTime.value = time;
       uniforms.uFrom.value = from;
@@ -189,6 +221,7 @@ void main() {
       uniforms.uMiddle.value.copy(middle);
       for (const [i, hand] of hands.entries()) uniforms.uHands.value[i].copy(hand);
       for (let i = 0; i < HANDFULS; i++) uniforms.uCalls.value[i] = calls[i] ?? 1e9;
+      for (const [i, wave] of waves.entries()) uniforms.uWaves.value[i].copy(wave);
       uniforms.uRing.value = ring;
       uniforms.uGlow.value = glow;
       uniforms.uPixels.value = pixels;

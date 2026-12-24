@@ -16,12 +16,17 @@ function paint(part: 'words' | 'pill' | 'all') {
   canvas.height = PX.height;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
   c.translate(PX.width / 2, PX.height / 2);
-  c.fillStyle = c.strokeStyle = '#fff';
+  c.fillStyle = c.strokeStyle = '#ff0';
   const [w, h] = [PX.width * 0.485, PX.height * 0.47];
   if (part !== 'words') {
     c.lineWidth = 15;
     c.beginPath();
     c.roundRect(-w, -h, 2 * w, 2 * h, h);
+    if (part === 'all') {
+      c.fillStyle = '#0f0';
+      c.fill();
+      c.fillStyle = '#ff0';
+    }
     c.stroke();
   }
   if (part !== 'pill') {
@@ -46,6 +51,18 @@ function ink(canvas: HTMLCanvasElement): number[] {
 
 /** A heart one unit from its middle to either side. */
 const heart = (t: number): [number, number] => [Math.sin(t) ** 3, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t) + 2.5) / 16];
+
+/** That line in even steps: left to itself it bunches up where it turns. */
+const LINE = (() => {
+  const fine = Array.from({ length: 1501 }, (_, i) => heart((i / 1500) * Math.PI * 2));
+  const gone = [0];
+  for (let i = 1; i < fine.length; i++) gone.push(gone[i - 1] + Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]));
+  let at = 0;
+  return Array.from({ length: 720 }, (_, i) => {
+    while (gone[at] < (i / 720) * gone.at(-1)!) at++;
+    return fine[at];
+  });
+})();
 
 export type Sky = {
   /** The top of the shot, and the yaw the words are written for. */
@@ -83,7 +100,7 @@ export function buildAudience(soft: boolean) {
     } else word.set([across, down, 0], i * 3);
     // Most of them draw the line of it, three deep, and the rest are stars inside and out.
     const line = random() < 0.82;
-    const [x, y] = heart(random() * Math.PI * 2);
+    const [x, y] = LINE[Math.floor(random() * LINE.length)];
     const deep = line ? 1 + (random() - 0.5) * 0.1 * (0.4 + random()) : Math.sqrt(random()) * 1.25;
     love.set([x * deep, y * deep, (random() - 0.5) * (line ? 0.14 : 0.8)], i * 3);
     dice.set([random(), random(), random(), line ? 1 : 0.4], i * 4);
@@ -156,7 +173,7 @@ void main() {
   // One in five holds up a red light or a blue one.
   vec3 tone = aDice.y < 0.1 ? vec3(1.0, 0.28, 0.16) : aDice.y < 0.2 ? vec3(0.3, 0.55, 1.0) : mix(vec3(1.0, 0.7, 0.36), vec3(1.0, 0.92, 0.76), max(k * step(0.5, aWord.z), fresh));
   tone = mix(tone, mix(vec3(1.0, 0.24, 0.2), vec3(1.0, 0.6, 0.42), aDice.x), up);
-  vTone = tone * uGlow * lit * twinkle * mix(beat, 1.15, max(go, up)) * (1.0 + 1.6 * fresh) * mix(1.0, aDice.w, up);
+  vTone = tone * uGlow * lit * twinkle * mix(beat, 1.15, max(go, up)) * (1.0 + 1.6 * fresh) * mix(1.0, 0.55 * aDice.w, up);
   vec4 view = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * view;
   float size = mix(1.15, 0.0115 * uHeart.w, up) * (0.7 + 0.6 * aDice.x);
