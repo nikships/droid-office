@@ -114,7 +114,7 @@ test('a ride hears what the owner asks for while it carries them, and goes where
     body.hold(new THREE.Vector3(0, 0, -i * 0.5));
     body.step(DT, { ...go(), right: 1, jump: true }, FLOOR);
   }
-  assert.deepEqual(body.wish, { ahead: go().ahead, right: 1, jump: true });
+  assert.ok(body.wish.right === 1 && body.wish.jump && body.wish.way.distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-9);
   assert.ok(Math.abs(body.pos.x) < 1e-6 && Math.abs(body.pos.y) < 1e-6);
 });
 
