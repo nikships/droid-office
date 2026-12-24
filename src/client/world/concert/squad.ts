@@ -3,7 +3,7 @@ import type { Act, Host, Spot } from './act';
 import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
 import { ramp, type Cue, type Score } from './score';
 import type { Figure } from './squad/figures';
-import { BONES, bones, hold, ROWS, Stance, type Mood } from './squad/moves';
+import { BONES, bones, CLING, hold, pin, ROWS, Stance, type Mood } from './squad/moves';
 import { clear, distance, overhead, under, type Solid, type Venue } from './venue';
 
 const MOST = 4;
@@ -62,7 +62,7 @@ const TRIES = [
   [2, 0.45],
 ] as const;
 /** What they are fastened to stays where it is, whoever looks at them. */
-const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold']);
+const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
 
 const hash = (text: string) => {
@@ -292,7 +292,8 @@ export class Squad {
     let settled = 0;
     if (spot) {
       settled = spot.settled ?? 1;
-      at.lerp(spot.at, settled);
+      const tall = spot.pose === 'cling' ? (spot.size ?? owner.size) : 0;
+      at.lerp(pointed.set(spot.at.x + Math.sin(spot.yaw) * CLING.on * tall, spot.at.y - CLING.up * tall, spot.at.z + Math.cos(spot.yaw) * CLING.on * tall), settled);
       if (settled < 1) this.goRound(side, spot.at, settled, at);
       friend.yaw += wrap(spot.yaw - friend.yaw) * settled;
       friend.size = lerp(size, spot.size ?? owner.size, settled);
@@ -326,6 +327,7 @@ export class Squad {
       ...this.answers(i, cue, owner),
       pose: spot?.pose ?? 'stand',
       posed: settled,
+      tip: spot?.tip,
     };
     hold(this.stance, mood);
     this.stance.add({ dip: sunk });
@@ -334,6 +336,7 @@ export class Squad {
     // They spring up out of the ground rather than appear.
     const risen = friend.present;
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
+    if (spot?.pose === 'cling' && settled > 0) at.add(pin(this.bones, i, spot.at, settled, pointed));
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
