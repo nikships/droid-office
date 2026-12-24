@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { breathe } from '../../concert/turns';
 import { type Cue, ramp, timeOfBar } from '../score';
 import { clamp01, painted } from '../stage/kit';
 import { AIR_GLSL, type AirUniforms } from './air';
@@ -286,11 +287,13 @@ const WHALE = 40;
 const girth = (s: number) => 5.4 * (1 - 0.86 * ramp(s, 0.36, 0.97)) * (0.72 + 0.28 * ramp(s, 0, 0.22));
 
 /** A whale made of cloud: every part is a smooth body with heaps of cumulus standing out of it. */
-function whaleShape() {
+async function whaleShape() {
   const random = seeded(77);
-  const heap = (smooth: THREE.BufferGeometry, lumps: number, size: (p: THREE.Vector3) => number) => {
+  const heap = async (smooth: THREE.BufferGeometry, lumps: number, size: (p: THREE.Vector3) => number) => {
     for (const name of Object.keys(smooth.attributes)) if (name !== 'position') smooth.deleteAttribute(name);
+    await breathe();
     const made = mergeVertices(smooth, 1e-3);
+    await breathe();
     made.computeVertexNormals();
     const [at, normal] = [made.getAttribute('position'), made.getAttribute('normal')];
     const [p, n, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -302,6 +305,7 @@ function whaleShape() {
     const spots: number[] = [];
     const lump = new Float32Array(at.count);
     for (let i = 0; i < at.count; i++) {
+      if (i % 512 === 0) await breathe();
       p.fromBufferAttribute(at, i);
       n.fromBufferAttribute(normal, i);
       let out = 0;
@@ -321,6 +325,7 @@ function whaleShape() {
     made.computeVertexNormals();
     return made;
   };
+  await breathe();
   const body = new THREE.SphereGeometry(1, 150, 110).rotateX(Math.PI / 2);
   const at = body.getAttribute('position');
   for (let i = 0; i < at.count; i++) {
@@ -342,11 +347,10 @@ function whaleShape() {
     }
     return fin;
   };
-  const parts = [
-    heap(body, 420, (p) => (p.y < -1.2 ? 0.5 : p.z < -13 ? 1 : 1.7) * (1 - 0.6 * ramp(p.z, 8, 22))),
-    ...[-1, 1].map((s) => heap(blade(s * 4, -2.4, -6, 11, 2.1, 0.55, 0.16), 60, () => 0.75)),
-    ...[-1, 1].map((s) => heap(blade(s * 0.3, 1.6, 21.6, 7.2, 2.4, 0.5, -0.05), 50, () => 0.7)),
-  ];
+  const parts = [await heap(body, 420, (p) => (p.y < -1.2 ? 0.5 : p.z < -13 ? 1 : 1.7) * (1 - 0.6 * ramp(p.z, 8, 22)))];
+  for (const s of [-1, 1]) parts.push(await heap(blade(s * 4, -2.4, -6, 11, 2.1, 0.55, 0.16), 60, () => 0.75));
+  for (const s of [-1, 1]) parts.push(await heap(blade(s * 0.3, 1.6, 21.6, 7.2, 2.4, 0.5, -0.05), 50, () => 0.7));
+  await breathe();
   const merged = mergeGeometries(parts);
   for (const part of [...parts, body]) part.dispose();
   return merged;
@@ -407,10 +411,10 @@ export const WHALE_SHOWS = { from: timeOfBar(10.75), to: timeOfBar(16.4) } as co
 /** Half the whale's width, its length, and how far its belly hangs under its middle. */
 export const WHALE_SIZE = { half: 5.8, long: WHALE, belly: 5.1 } as const;
 
-function buildWhale(u: AirUniforms) {
+async function buildWhale(u: AirUniforms) {
   const uniforms = { ...u, touched: { value: new THREE.Vector4(0, 0, 0, 9) }, pose: { value: new THREE.Matrix4() }, gaze: { value: 0 } };
   const mesh = new THREE.Mesh(
-    whaleShape(),
+    await whaleShape(),
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: /* glsl */ `
@@ -481,10 +485,10 @@ function buildWhale(u: AirUniforms) {
 }
 
 /** Everything the raft meets on its way across. The group stands in the colony. */
-export function buildWonders(u: AirUniforms) {
+export async function buildWonders(u: AirUniforms) {
   const group = new THREE.Group();
   const falls = buildFalls(u);
-  const whale = buildWhale(u);
+  const whale = await buildWhale(u);
   group.add(...TOWERS.map((it) => buildTower(u, it)), falls.group, whale.mesh);
   return {
     group,

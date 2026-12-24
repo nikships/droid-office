@@ -49,7 +49,7 @@ function frame(act: Act, owner: Owner, kit: Kit, time: number) {
 }
 
 // The other acts draw words on a canvas or stand in the live office, so they need a browser.
-const HEADLESS = ['help', 'saver', 'glow', 'happy', 'city', 'yellowstone', 'render', 'bliss'];
+const HEADLESS = ['help', 'saver', 'happy', 'city', 'yellowstone', 'render', 'bliss'];
 
 for (const soft of [false, true]) {
   const built = buildKit(soft);

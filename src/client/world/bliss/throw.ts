@@ -32,8 +32,7 @@ void main() {
   mat2 roll = mat2(cos(a), sin(a), -sin(a), cos(a));
   vec3 v = vec3(q.x * cos(b), q.y, q.x * sin(b));
   v.xy = roll * v.xy;
-  vec4 view = modelViewMatrix * vec4(p, 1.0);
-  view.xyz += v;
+  vec4 view = facing(p, v * seen(p));
   vAt = position.xy;
   vShade = 0.72 + 0.28 * abs(cos(b));
   gl_Position = uTime < left || at > burst || uTime < at || narrow <= 0.0 ? GONE : projectionMatrix * view;
@@ -67,8 +66,8 @@ void main() {
 void main() {
   int i = int(aSlot + 0.5);
   float after = uTime - uVelocity[i].w;
-  vec4 view = modelViewMatrix * vec4(flight(i, uVelocity[i].w - uFrom[i].w), 1.0);
-  view.xy += position.xy * (0.4 + 0.75 * (1.0 - exp(-9.0 * max(0.0, after))));
+  vec3 p = flight(i, uVelocity[i].w - uFrom[i].w);
+  vec4 view = facing(p, position * seen(p) * (0.4 + 0.75 * (1.0 - exp(-9.0 * max(0.0, after)))));
   vAt = position.xy;
   vGlow = exp(-7.0 * after) * mix(1.7, 0.3, uSoft);
   gl_Position = after < 0.0 || after > 0.7 ? GONE : projectionMatrix * view;
@@ -93,11 +92,12 @@ void main() {
   float h = 2.0 * aDice.y - 1.0, a = aDice.z * 2.0 * PI;
   vec3 dir = vec3(cos(a) * sqrt(1.0 - h * h), h, sin(a) * sqrt(1.0 - h * h));
   float e = (1.0 - exp(-3.2 * t)) / 3.2;
-  vec3 p = flight(i, uVelocity[i].w - uFrom[i].w) + (uVelocity[i].xyz * 0.25 + dir * (2.0 + 5.5 * aDice.x)) * e;
+  vec3 p = flight(i, uVelocity[i].w - uFrom[i].w);
+  float big = seen(p);
+  p += (went * 0.25 + dir * (2.0 + 5.5 * aDice.x) * big) * e;
   p.y = max(p.y - 0.3 * uHow[i].x * t * t, uHow[i].y + 0.03);
   float left = clamp(1.0 - t / life, 0.0, 1.0);
-  vec4 view = modelViewMatrix * vec4(p, 1.0);
-  view.xy += position.xy * (0.022 + 0.03 * aDice.w) * smoothstep(0.0, 0.35, left);
+  vec4 view = facing(p, position * big * (0.022 + 0.03 * aDice.w) * smoothstep(0.0, 0.35, left));
   vAt = position.xy;
   float dye = fract(aDice.z * 7.3);
   vTone = dye < 0.4 ? vec3(0.2, 0.52, 1.0) : dye < 0.65 ? vec3(0.95, 0.98, 1.0) : dye < 0.88 ? vec3(0.45, 0.8, 0.12) : vec3(1.0, 0.82, 0.24);

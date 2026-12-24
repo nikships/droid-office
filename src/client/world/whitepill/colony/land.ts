@@ -122,7 +122,7 @@ void main() {
   float standing = 1.0;
   float cut = 0.0;
   if (valley > 0.0) { standing = standingAt(vWorld.xz); cut = mownAt(vWorld.xz); }
-  float laid = drawnAt(vWorld);
+  vec2 laid = drawnAt(vWorld);
   float crop = wheat * standing * (1.0 - cut);
 
   color *= 0.84 + 0.32 * broad.g;
@@ -180,7 +180,7 @@ void main() {
     color = mix(color, stubble, cut);
     if (mownReveal > 0.0) color *= 1.0 - 0.55 * cut * (1.0 - mownAt(vWorld.xz + keyDir.xz * 1.7));
   }
-  color = mix(color, vec3(0.97, 0.86, 0.62), laid * 0.85);
+  color = mix(color * (1.0 - 0.8 * laid.y), vec3(0.97, 0.86, 0.62), laid.x * 0.85);
   float outside = valley > 0.0 ? roadAt(vWorld.xz) : 1.0;
   if (outside < 0.1) {
     // Setts in rows, in diamonds of two colours, inside a pale kerb with a red line let in beside it.
@@ -315,12 +315,12 @@ void main() {
   c = mix(c, vec3(0.8, 0.95, 1.0), fall * 0.6);
   c *= shadeColor * 1.2 + axisColor + keyColor * 0.55;
   float window = step(0.72, fract(sin(dot(floor(vec2(turn * 420.0, ring * 6.0)), vec2(12.98, 78.2))) * 43758.5)) * step(0.42, k) * step(k, 0.78);
-  c += vec3(1.0, 0.6, 0.24) * window * night * 1.6;
+  c += vec3(1.0, 0.6, 0.24) * window * night * 1.6 * moon * moon;
   c = mix(c, mix(airColor(dir), blazeColor, 0.35), (0.62 - 0.22 * night) * (0.45 + 0.55 * haze));
   float iris = 1.0 - smoothstep(0.33, 0.336, r);
   float petal = smoothstep(0.02, 0.0, abs(fract(turn * 12.0 + r * 1.4) - 0.5) / 12.0 * r);
   vec3 light = mix(blazeColor, vec3(1.0, 0.95, 0.84), exp(-r * r * 16.0) * 0.8) * (1.2 + 1.5 * exp(-r * r * 30.0));
-  light = mix(light, vec3(0.55, 0.6, 1.0) * (0.35 + 1.7 * exp(-r * r * 60.0)), night);
+  light = mix(light, vec3(0.55, 0.6, 1.0) * (0.35 + 1.7 * exp(-r * r * 60.0)) * moon * moon, night);
   c = mix(c, light * (1.0 - petal * 0.35), iris);
   c = mix(c, stone * (shadeColor + axisColor + keyColor), smoothstep(0.012, 0.008, abs(r - 0.345)) * 0.7);
   gl_FragColor = vec4(c, 1.0);
