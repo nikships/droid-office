@@ -3,7 +3,7 @@ import { bearing, type Owner } from '../../concert/owner';
 import type { Spot } from '../../concert/act';
 import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
-import { envelope, ramp, type Cue } from '../score';
+import { envelope, ramp, timeOfBar, type Cue } from '../score';
 import { mix, reflections } from '../stage/kit';
 import { dip, frame, frameAt, GAP, GAPS, height, HOP, hopping, leaning, LENGTH, lit, metres, outward, T } from '../timeline/rail';
 import { buildSparks, type Burst } from '../timeline/sparks';
@@ -11,6 +11,8 @@ import { buildTree } from '../timeline/tree';
 
 /** How long a stumble at the end of a gap can be put right by hopping a little late. */
 const CLOSE = 0.75;
+/** How much of the seam out of here is over when the night comes down past their eyes. */
+const SURFACES = 0.42;
 
 /** The tree of every bad ending, and the one branch of it that turns to gold under their boots and has to be ridden to the end. */
 export const timeline: MakeAct = (kit) => {
@@ -24,6 +26,7 @@ export const timeline: MakeAct = (kit) => {
   const embers = new THREE.HemisphereLight('#2a1c3c', '#a83210', 1.1);
   scene.add(tree.group, sparks.mesh, glow, embers);
   const giant = kit.performer.group;
+  const night = timeOfBar(69);
   const grade = look({ bloom: 0.75, bloomThreshold: 0.95, saturation: 1.1, vignette: 0.34 });
 
   const f = frame();
@@ -101,6 +104,21 @@ export const timeline: MakeAct = (kit) => {
         host.sound('chime', 0.8);
         host.sound('pop', 0.4);
       }
+    },
+    leaves({ time }, { at, velocity }) {
+      if (soft) return to.copy(frameAt(metres(night, soft), f).at);
+      const left = Math.max(0, night - time);
+      return to
+        .copy(at)
+        .addScaledVector(velocity, 0.8 * left)
+        .setY(at.y + 0.8 * velocity.y * left - 9 * venue.gravity! * left * left);
+    },
+    /** They come up out of the crown of the tree, and the night is all there is above it. */
+    gate(_cue, { eye }, progress, gate) {
+      gate.normal.set(0, -1, 0);
+      gate.at.copy(eye).y -= 7 * Math.tan(Math.PI * (THREE.MathUtils.clamp((0.5 * progress) / SURFACES, 0.0001, 0.9999) - 0.5));
+      gate.glow.setRGB(1, 0.62, 0.25).multiplyScalar(0.8 * (1 - progress));
+      gate.width = 0.5;
     },
     /** Two ahead and two behind, on the same line and over the same gaps. */
     squad(cue, owner) {

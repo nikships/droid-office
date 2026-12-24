@@ -74,7 +74,7 @@ function legend(text: string, wide: number, tall: number, size: number, bare = f
 export function buildKey(text: string, width: number) {
   const group = new THREE.Group();
   const plastic = new THREE.MeshPhysicalMaterial({
-    color: '#d3def4',
+    color: '#aab6d2',
     map: legend(text, width, KEY.depth, text.length > 1 ? 0.5 : 0.74),
     roughness: 0.32,
     clearcoat: 0.8,
@@ -105,6 +105,6 @@ export function buildKey(text: string, width: number) {
   // The same cap upside down under the glass.
   const mirror = group.clone();
   mirror.scale.y = -1;
-  return { group, mirror, plastic };
+  return { group, mirror, plastic, skins: [plastic, skirt.material] };
 }
 export type Key = ReturnType<typeof buildKey>;

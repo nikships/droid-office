@@ -79,7 +79,7 @@ export function fittings(parts: Parts) {
   gel.customProgramCacheKey = () => 'bliss-gel';
   const material = {
     gel,
-    pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#d9dde4', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
+    pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#bcc2ce', roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
     dark: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.55 }),
     rubber: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.8, envMapIntensity: 0.5 }),
     glaze: new THREE.MeshPhysicalMaterial({ ...paint, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),

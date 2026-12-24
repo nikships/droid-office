@@ -276,7 +276,8 @@ void main() {
 
       const x = clamp((beat - FALLS) / (LAUNCH - FALLS), 0, 1);
       last.visible = beat > FALLS;
-      last.position.set(under.x, overhead(beat) + 0.05 * HALF * 2 - 1.4 * smoothstep(beat, LAUNCH + 0.05, LAUNCH + 0.15), under.z);
+      // Its foot goes on through the floor: left standing, it is a wall at eye level for whoever was near the door.
+      last.position.set(under.x, overhead(beat) + 0.05 * HALF * 2 - 3.6 * smoothstep(beat, LAUNCH + 0.03, LAUNCH + 0.18), under.z);
       shadow.visible = last.visible && beat < LAUNCH + 0.3;
       shadow.position.set(under.x, 0.03, under.z);
       shadow.scale.setScalar(HALF * 2 * (1 + 0.9 * (1 - x) ** 2));

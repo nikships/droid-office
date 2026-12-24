@@ -16,6 +16,7 @@ import type { createNavigation } from './navigation';
 import type { createHudDock } from './hud-dock';
 import type { createFrameLoop } from './frame-loop';
 import type { createWorldInteraction } from './world-interaction';
+import type { ConcertDriver } from '../concert-automation';
 export type OfficeAutomationHost = {
   store: typeof store;
   office: ReturnType<typeof buildOffice>;
@@ -30,6 +31,7 @@ export type OfficeAutomationHost = {
   hud: Pick<ReturnType<typeof createHudDock>, 'commands' | 'run'>;
   workerScene: Pick<ReturnType<typeof createWorkerScene>, 'workerViews' | 'visitors'>;
   frames: Pick<ReturnType<typeof createFrameLoop>, 'frames' | 'presenterStats' | 'reportStats'>;
+  concert: ConcertDriver;
   renderWake(): void;
 };
 export function mountOfficeAutomation(host: OfficeAutomationHost) {
@@ -102,7 +104,16 @@ export function mountOfficeAutomation(host: OfficeAutomationHost) {
       gunMove: sidearm.drawnArm === 'wand' ? wandMotion.doing : gunMotion.doing,
       sidearm: settings.sidearm,
     }),
-    busy: () => (floorTravel.trip ? 'riding to another floor' : climber.active ? 'on the ladder: interact("E") gets off it' : !store.floor ? 'not on a floor yet: ride the elevator first' : null),
+    busy: () =>
+      host.concert.state().owner
+        ? 'at a concert: concert.leave() ends it'
+        : floorTravel.trip
+          ? 'riding to another floor'
+          : climber.active
+            ? 'on the ladder: interact("E") gets off it'
+            : !store.floor
+              ? 'not on a floor yet: ride the elevator first'
+              : null,
     blocked: (x, z, y) => player.blockedAt(x, z, y),
     centerOf,
     place: (pose) => {
@@ -139,6 +150,7 @@ export function mountOfficeAutomation(host: OfficeAutomationHost) {
         return { id: w.id, name: w.name, deskId: w.deskId, visit: visitors.info(w.id), says: model?.saying ?? null };
       }),
     }),
+    concert: host.concert,
   });
   return ((window as unknown as { office: typeof automation }).office = automation), automation;
 }

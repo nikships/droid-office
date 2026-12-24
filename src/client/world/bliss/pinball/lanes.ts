@@ -39,6 +39,8 @@ export function lane(branch: Branch, from: number = FORK.from + 0.02, until: num
     side.crossVectors(dir, up).normalize();
     up.crossVectors(side, dir).normalize();
     here.addScaledVector(up, -BALL);
+    // Where it runs flat it would lie in the table itself, and the two would flicker.
+    here.y = Math.max(here.y, 0.04);
     PROFILE.forEach(([x, y], k) => {
       at.push(
         ...here
