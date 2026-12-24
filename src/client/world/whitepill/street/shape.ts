@@ -13,7 +13,7 @@ export const BEAT = timeOfBar(20.25) - timeOfBar(20);
 export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
 export const DIGIT = { x: -5.8, radius: 2.2, hop: 14, scale: 0.42 };
 export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half: 4, front: 4 };
-export const PARADISE = { open: 4.3, half: 20, rose: 1.2 };
+export const PARADISE = { open: 4.3, half: 21, rose: 1.2, scale: 0.52 };
 export const BALL = { radius: 5, flight: 1.5, reach: 4.2 };
 export const GOAL = { half: 16, high: 14 };
 export const TALLIES = 87;
@@ -82,6 +82,9 @@ export function treads(time: number): number[] {
 /** When an hour grows its wings. */
 export const leaves = (day: number, hour: number) => ON.fifteen + (STAIR.hours - 1 - hour) * 0.07 + day * 0.05;
 
+/** The goal stays for the flags, until the tall years come up through its mouth. */
+export const goalFolds = (cup: Site) => max(cup.folds, ON.eighty + 1.1);
+
 /** The ball from boot to net: it leaves the way it was kicked, and always comes round to the goal. */
 export function flight(cup: Frame, kick: Kick, time: number, out: THREE.Vector3): THREE.Vector3 {
   const k = clamp01((time - kick.time) / BALL.flight);
@@ -99,6 +102,9 @@ export function flight(cup: Frame, kick: Kick, time: number, out: THREE.Vector3)
     .addScaledVector(mouth, c)
     .addScaledVector(goal, d);
   out.y += b * 9;
+  // Caught by the net, it drops the last metre and settles.
+  const down = time - kick.time - BALL.flight;
+  if (down > 0) out.y = BALL.radius + max(0, 1 - 9 * down * down, 0.5 * sin((down - 0.33) * 9) * exp(-4 * down));
   return out;
 }
 /** The ball before anybody has touched it: down out of the sky on 'World', with one bounce. */
@@ -138,9 +144,10 @@ const spot = new THREE.Vector3();
 /** Everything that can be stood on or walked into. */
 export function rubble(street: Street, time: number, out: Rubble): Rubble {
   out.clear();
+  const left = (folds: number) => (time < folds ? 1 : 1 - ease(time, folds, 0.5));
   for (const site of street.all) {
-    out.stands = time < site.folds ? 1 : 1 - ease(time, site.folds, 0.5);
-    if (out.stands < 0.02) continue;
+    out.stands = left(site.folds);
+    if (out.stands < 0.02 && site.name !== 'cup') continue;
     out.frame = site;
     if (site.name === 'race') for (const side of [-1, 1]) out.box(side * ((GATE.half + GATE.open) / 2), 0, (GATE.half - GATE.open) / 2, 2.2, 17);
     if (site.name === 'years') {
@@ -154,12 +161,18 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
         out.box(side * ((PARADISE.half + PARADISE.open) / 2), 0, (PARADISE.half - PARADISE.open) / 2, 0.9, 10 * up);
         out.box(side * (PARADISE.open - (PARADISE.open / 2) * cos(swing)), -(PARADISE.open / 2) * sin(swing), PARADISE.open / 2, 0.15, 8.5 * up, { yaw: side * swing });
       }
-      if (up > 0.1) for (const rose of ROSES) out.post(rose.x, rose.z, PARADISE.rose, 0.28 * up);
+      for (const rose of ROSES) out.post(rose.x, rose.z, PARADISE.rose, 0.28 * up);
+      for (const side of [-1, 1]) {
+        out.post(side * 2.7, 3.95, 0.8, 0.7 * up);
+        for (const z of [-13, -24, -35, -46]) out.post(side * 4.5, z * PARADISE.scale, 0.3, 4 * up);
+      }
     }
     if (site.name === 'cup') {
       if (street.kick && time > ON.world - 0.05 && time < street.kick.time) out.post(0, 0, 3.7, 9.6);
       out.frame = goalFor(site);
+      out.stands = left(goalFolds(site));
       for (const side of [-1, 1]) out.post(side * GOAL.half, 0, 0.45, GOAL.high);
+      if (street.kick && time > street.kick.time + BALL.flight) out.post(0, -3, 3.7, 9.6);
     }
     if (site.name === 'dominoes') for (const [i, { x, z, height }] of TALLY.entries()) if (time < tips(street.topple, i) && stands(i, time) > 0.5) out.box(x, z, height * 0.25, height * 0.07, height);
     if (site.name === 'clock') out.box(0, -28, 5, 3, 30 * ease(time, site.since, 0.8));

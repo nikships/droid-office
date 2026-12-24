@@ -9,9 +9,11 @@ import { deliver } from '../monuments/assets';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { mix } from '../stage/kit';
+import { buildCup } from '../street/cup';
 import { buildDigit } from '../street/digit';
-import { clearings, FENCE, Rubble, STOPS, survey, world } from '../street/plan';
-import { BALL, boot, fallsIn, flight, lift, nearest, read, ride, rubble, touch, wave, type Street } from '../street/shape';
+import { buildParadise } from '../street/paradise';
+import { clearings, FENCE, goalFor, Rubble, STOPS, survey, world, type Frame } from '../street/plan';
+import { BALL, boot, flight, goalFolds, lift, nearest, read, ride, rubble, touch, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
@@ -19,7 +21,7 @@ import { ON } from '../street/times';
 
 const BLOCKS = 260;
 /** Still plain blocks. */
-const PLAIN = new Set(['paradise', 'cup', 'clock']);
+const PLAIN = new Set(['clock']);
 
 export const verse1: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
@@ -27,27 +29,27 @@ export const verse1: MakeAct = async (kit) => {
   kit.colony.useShadows(kit.host.renderer);
   const grade = look({ exposure: 0.88 });
   const heap = new Rubble();
-  const spot = new THREE.Vector3();
-  const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years']);
+  const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years', 'paradise', 'conjecture']);
   const [start, digit, stair, tallies] = [buildStart(assets), buildDigit(assets), buildStair(assets), buildTallies(assets)];
-  scene.add(start.group, digit.group, stair.group, tallies.group);
-  const TALL = { race: 18, years: 11, dominoes: 8 };
+  const [paradise, cup] = [buildParadise(assets), buildCup(assets)];
+  scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
+  const TALL = { race: 18, years: 11, dominoes: 8, paradise: 13, cup: 15 };
   /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
-  const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number) => {
+  const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
     const site = street.find(name);
-    const down = site && time > site.folds ? ease(time, site.folds, 0.5) : 0;
+    const down = time > folds ? ease(time, folds, 0.5) : 0;
     group.visible = Boolean(site) && down < 1;
     if (!site || !group.visible) return false;
-    group.position.set(site.x, -TALL[name] * down, site.z);
-    group.rotation.y = site.yaw;
+    const { x, z, yaw } = at ? at(site) : site;
+    group.position.set(x, -TALL[name] * down, z);
+    group.rotation.y = yaw;
     return true;
   };
 
   const paint = new THREE.MeshStandardMaterial({ color: '#d9c6a6', roughness: 0.8 });
   const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 1, 2).translate(0, 0.5, 0), paint, BLOCKS);
   const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 24).translate(0, 0.5, 0), paint, BLOCKS);
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL.radius, 32, 24), paint);
-  for (const mesh of [boxes, posts, ball]) {
+  for (const mesh of [boxes, posts]) {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     scene.add(mesh);
@@ -97,7 +99,9 @@ export const verse1: MakeAct = async (kit) => {
     },
     focus(cue, out, owner) {
       const { time } = cue;
-      const stop = read(owner, time).all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
+      const street = read(owner, time);
+      if (street.cup && street.kick && time > street.kick.time && time < ON.eighty - 0.8) return flight(street.cup, street.kick, time, out);
+      const stop = street.all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
       const height = { race: 5, zero: 7, years: 4, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
       if (time > AT.tonight) return out.set(stop.x, 8, stop.z - 110);
       return world(stop, out.set(0, height, stop.name === 'clock' ? -26 : stop.name === 'dominoes' ? -40 : 0));
@@ -148,6 +152,16 @@ export const verse1: MakeAct = async (kit) => {
       digit.show(cue, street);
       if (seat('years', stair.group, street, time)) stair.show(cue, owner, street);
       if (seat('dominoes', tallies.group, street, time)) tallies.show(cue, street);
+      if (seat('paradise', paradise.group, street, time)) {
+        const site = street.find('paradise')!;
+        paradise.show(cue, owner, site, site.since);
+      }
+      seat('cup', cup.near, street, time);
+      const goal = street.cup && goalFolds(street.cup);
+      cup.loose.visible = seat('cup', cup.far, street, time, goal, goalFor);
+      cup.loose.position.y = cup.far.position.y;
+      cup.flags.visible = false;
+      if (street.cup && time < ON.last + 1.6) cup.show(cue, owner, street);
       const { solids } = rubble({ ...street, all: street.all.filter((s) => PLAIN.has(s.name)), zero: null }, time, new Rubble());
       pose(
         boxes,
@@ -157,13 +171,12 @@ export const verse1: MakeAct = async (kit) => {
         posts,
         solids.filter((s) => s.radius !== undefined),
       );
-      const { cup, kick } = street;
-      ball.visible = Boolean(cup) && time > ON.world - 0.9;
-      if (cup && kick) ball.position.copy(time < kick.time ? spot.set(cup.x, fallsIn(time), cup.z) : flight(cup, kick, time, spot));
     },
     dispose() {
       scene.remove(kit.colony.group);
       start.dispose();
+      paradise.dispose();
+      cup.dispose();
       release(scene);
       assets.dispose();
     },

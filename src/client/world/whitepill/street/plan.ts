@@ -19,6 +19,8 @@ type Stop = {
   away: number;
   /** What it covers, in its own metres. */
   covers: readonly Disc[];
+  /** More ground it only wants the wheat off. */
+  clears?: readonly Disc[];
   /** Where it stands for somebody who walks straight on, or who joins the song after it went up. */
   usual: Frame;
   /** Where somebody stands who joins the song at it. */
@@ -32,7 +34,7 @@ export const STOPS: readonly Stop[] = [
   { name: 'race', call: ON.start - 3, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
   { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -5.8, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
-  { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
+  { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
   { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 11, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
   { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, away: 0, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
   { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, covers: [{ x: 0, z: -26, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
@@ -57,7 +59,8 @@ export const local = ({ x, z, yaw }: Frame, p: THREE.Vector3): THREE.Vector3 => 
 /** The same for a direction. */
 export const turned = (yaw: number, v: THREE.Vector3): THREE.Vector3 => v.set(v.x * cos(yaw) + v.z * sin(yaw), v.y, -v.x * sin(yaw) + v.z * cos(yaw));
 
-const covered = (name: StopName, { x, z, yaw }: Frame): Disc[] => stop(name).covers.map((c) => ({ x: x + c.x * cos(yaw) + c.z * sin(yaw), z: z - c.x * sin(yaw) + c.z * cos(yaw), r: c.r }));
+const placed = (discs: readonly Disc[], { x, z, yaw }: Frame): Disc[] => discs.map((c) => ({ x: x + c.x * cos(yaw) + c.z * sin(yaw), z: z - c.x * sin(yaw) + c.z * cos(yaw), r: c.r }));
+const covered = (name: StopName, frame: Frame) => placed(stop(name).covers, frame);
 /** Metres two sites may overlap before the older one makes way. */
 const FOLD = 2.5;
 const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.z));
@@ -138,7 +141,8 @@ export function clearings(all: readonly Site[], time: number, most: number) {
   const found: { x: number; z: number; radius: number }[] = [];
   for (const site of [...all].reverse()) {
     const open = Math.min(1, Math.max(0, (time - site.since) / 0.5));
-    for (const { x, z, r } of covered(site.name, site)) if (found.length < most && open > 0) found.push({ x, z, radius: (r + 1) * open });
+    const { covers, clears = [] } = stop(site.name);
+    for (const { x, z, r } of placed([...clears, ...covers], site)) if (found.length < most && open > 0) found.push({ x, z, radius: (r + 1) * open });
   }
   return found;
 }
