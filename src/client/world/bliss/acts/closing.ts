@@ -149,7 +149,7 @@ void main() {
   function photograph(cue: Cue) {
     const { aspect } = host.camera;
     if (taken === aspect) return;
-    taken = aspect;
+    taken = host.rehearsing ? 0 : aspect;
     view.clearViewOffset();
     view.aspect = aspect;
     const last = { ...cue, time: T.cut, beat: FIRST, bar: 77, kick: 0 };

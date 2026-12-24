@@ -3,15 +3,16 @@ import { droidLods } from '../../concert/crowd/droid';
 import { seeded } from '../../whitepill/stage/kit';
 import { droidMaterial, wardrobe } from './droid';
 import { instanced, linear, material, solid, type Atmosphere } from './gloss';
-import { CITY } from './meters';
-import { BOW, perch } from './bow';
+import { BROAD, limits } from './meters';
+import { bowOf, perch, TIED } from './bow';
+import { TURNS, type Way } from './way';
 
 /** Beats of the act on which the first and the last of them leave, and when they have all turned to light. */
-export const CASCADE = { from: 16, until: 24 } as const;
+export const CASCADE = { from: TURNS.edge - 2, until: 24 } as const;
 export const SEA = -40;
 const PILES = 4;
 const DEEP = 13;
-/** The headliner goes first, then the pack: four piles of thirteen. */
+/** The headliner goes first, then the pack: two piles of thirteen either side of the way out. */
 export const LANES = PILES * DEEP + 1;
 const SIZE = 4.6;
 const RISER = 1.22 * SIZE;
@@ -43,33 +44,36 @@ function bounces(leaves: number, height: number, beats: readonly number[]): Hop[
 function departures(): number[] {
   const out: number[] = [];
   for (const [from, each] of [
-    [16, 2],
-    [17, 4],
-    [18, 8],
-    [19, 8],
+    [14, 2],
+    [15, 4],
+    [16, 8],
+    [17, 8],
+    [18, 10],
+    [19, 10],
     [20, 10],
-    [21, 10],
-    [22, 10],
   ] as const)
     for (let i = 0; i < each; i++) out.push(from + i / each);
   return out;
 }
 
-export function lanes(workers: readonly { color: string }[]): Lane[] {
+export function lanes(workers: readonly { color: string }[], way: Way): Lane[] {
   const random = seeded(52);
   const colors = wardrobe(workers);
+  const { edge } = limits(way);
   const pack = departures().map((leaves, i): Lane => {
     const pile = i % PILES;
+    const side = pile % 2 ? 1 : -1;
     const left = DEEP - 1 - Math.floor(i / PILES);
-    const start = new THREE.Vector3((pile - (PILES - 1) / 2) * 13, left * RISER, CITY.edge + 5);
-    // The golden angle over the half circle in front: neighbours in time never fly side by side.
-    const spread = (((i * 0.618034 + 0.31) % 1) - 0.5) * 2.5;
-    const speed = 30 + 24 * random() + 3.4 * (leaves - CASCADE.from);
+    const start = new THREE.Vector3(side * (pile < 2 ? 19 : 33), left * RISER, edge + 5);
+    // The golden angle over their own side of the sea: neighbours in time never fly side by side, and nobody crosses the way.
+    const spread = side * (0.1 + 1.25 * ((i * 0.618034 + 0.31) % 1) ** 1.3);
+    const speed = (24 + 22 * random() + 2.4 * (leaves - CASCADE.from)) * way.scale;
     const drift = new THREE.Vector3(Math.sin(spread) * speed, 0, -Math.cos(spread) * speed);
     return { leaves, start, drift, hops: bounces(leaves, start.y, HOPS[i % HOPS.length]), color: colors[(i * 5 + pile) % colors.length], style: random(), yaw: Math.atan2(drift.x, drift.z) };
   });
-  const first = new THREE.Vector3(0, 0, CITY.edge + 3);
-  return [{ leaves: CASCADE.from, start: first, drift: new THREE.Vector3(1.5, 0, -27), hops: bounces(CASCADE.from, 0, [2, 2, 2, 1]), color: '#fff04a', style: 0.5, yaw: Math.PI }, ...pack];
+  // Beside the stairs, never over them: a trail is as solid to look at as a wall.
+  const first = new THREE.Vector3(-17, 0, edge + 3);
+  return [{ leaves: CASCADE.from, start: first, drift: new THREE.Vector3(-1.5, 0, -27 * way.scale), hops: bounces(CASCADE.from, 0, [2, 2, 2, 1]), color: '#fff04a', style: 0.5, yaw: Math.PI }, ...pack];
 }
 
 /** Where a lane's droid is, soles down. Exact at any beat after it leaves. */
@@ -90,31 +94,34 @@ function aloft(lane: Lane, beat: number): number {
   return THREE.MathUtils.smoothstep(4 * x * (1 - x), 0, 0.8);
 }
 
-/** The pack comes down on the loops as they are tied, is thrown up when they snap tight, and goes with them when they part. */
-const CROWD = 2.7;
-function cheering(i: number, beat: number, out: THREE.Vector3): { air: number; turn: number } {
-  const side = i % 2 ? 1 : -1;
-  const k = Math.floor(i / 2) / 25;
-  const lands = 26.7 + 1.1 * k;
-  perch(side, 0.06 + 0.42 * k, beat, out);
-  if (beat < lands) {
-    const above = lands - beat;
-    out.y += above > 0.9 ? 900 : 190 * above;
-    return { air: 1, turn: 0 };
+export function cascade(air: Atmosphere, workers: readonly { color: string }[], way: Way) {
+  const bow = bowOf(way);
+  /** Against the size the bow was drawn at, the jumps of whoever stands on it. */
+  const own = bow.size / 1.28;
+  const crowd = 2.7 * own;
+  /** The pack comes down on the loops as they are tied, is thrown up when they snap tight, and goes with them when they part. */
+  function cheering(i: number, beat: number, out: THREE.Vector3): { air: number; turn: number } {
+    const side = i % 2 ? 1 : -1;
+    const k = Math.floor(i / 2) / 25;
+    const lands = 26.7 + 1.1 * k;
+    perch(bow, side, 0.06 + 0.42 * k, beat, out);
+    if (beat < lands) {
+      const above = lands - beat;
+      out.y += own * (above > 0.9 ? 1400 : 190 * above);
+      return { air: 1, turn: 0 };
+    }
+    if (beat < TIED.tight) return { air: 0, turn: 0 };
+    const x = beat - Math.floor(beat);
+    const high = 4 * x * (1 - x);
+    if (beat < TIED.open) out.y += own * high * (beat < TIED.tight + 1 ? 44 : 26);
+    else {
+      const t = beat - TIED.open;
+      out.y += own * (70 * t - 95 * t * t);
+    }
+    return { air: beat < TIED.open ? THREE.MathUtils.smoothstep(high, 0, 0.8) : 1, turn: side * 0.25 };
   }
-  if (beat < BOW.tight) return { air: 0, turn: 0 };
-  const x = beat - Math.floor(beat);
-  const high = 4 * x * (1 - x);
-  if (beat < BOW.open) out.y += high * (beat < BOW.tight + 1 ? 44 : 26);
-  else {
-    const t = beat - BOW.open;
-    out.y += 70 * t - 95 * t * t;
-  }
-  return { air: beat < BOW.open ? THREE.MathUtils.smoothstep(high, 0, 0.8) : 1, turn: side * 0.25 };
-}
-
-export function cascade(air: Atmosphere, workers: readonly { color: string }[], eye: (beat: number, out: THREE.Vector3) => THREE.Vector3) {
-  const plan = lanes(workers);
+  const { near: opens, edge } = limits(way);
+  const plan = lanes(workers, way);
   const group = new THREE.Group();
   const uniforms = { uBeat: { value: 0 }, uKick: { value: 0 }, uGone: { value: 0 } };
   const lods = droidLods();
@@ -125,7 +132,7 @@ export function cascade(air: Atmosphere, workers: readonly { color: string }[], 
   const copies: Copy[] = [];
   const at = new THREE.Vector3();
   const last = new THREE.Vector3();
-  const lens = Array.from({ length: 41 }, (_, i) => ({ beat: 16 + i * 0.25, at: eye(16 + i * 0.25, new THREE.Vector3()) }));
+  const lens = Array.from({ length: 49 }, (_, i) => ({ beat: CASCADE.from + i * 0.25, at: way.at(CASCADE.from + i * 0.25, new THREE.Vector3()) }));
   plan.forEach((lane, l) => {
     flown(lane, lane.leaves, last);
     for (let beat = lane.leaves; beat < CASCADE.until + 0.5; beat += 1 / 240) {
@@ -148,14 +155,15 @@ export function cascade(air: Atmosphere, workers: readonly { color: string }[], 
   dance(p, n, aJoint.x, aAt.w, aPose.x, aPose.y);
   mat3 facing = ry(aPose.z);
   // Below zero it is the size of somebody in the crowd, who is not going anywhere.
-  float own = max(aPose.w, 0.0), big = max(-aPose.w, 1.0);
+  float own = max(aPose.w, 0.0), big = aPose.w < 0.0 ? -aPose.w : 1.0;
   float gone = aPose.w < 0.0 ? 0.0 : smoothstep(0.0, 1.0, uGone * 2.2 - (uBeat - aAt.w) * 0.14);
   vN = facing * n;
   vP = facing * (p * vec3(1.0 - gone, 1.0, 1.0 - gone) + vec3(0.0, -0.7 * gone * p.y, 0.0)) * ${SIZE.toFixed(2)} * big + aAt.xyz;
   shell(aSkin * (1.0 + 1.6 * exp(-5.0 * max(uBeat - aAt.w, 0.0)) * own));
   // A copy sets like boiled sugar: the longer it hangs there, the more of it is one colour.
-  vShell = mix(vShell, aSkin, 0.7 * own * smoothstep(0.1, 1.6, uBeat - aAt.w));
+  vShell = mix(vShell, aSkin, 0.92 * own * smoothstep(0.1, 1.0, uBeat - aAt.w));
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);`,
+    0.42,
   );
   const tiers = [
     { level: 2, pick: (c: Copy) => c.near < 30 },
@@ -210,7 +218,7 @@ void main() {
 
   // The sky's own mirror, and the end of the city standing in it.
   const water = solid(
-    new THREE.PlaneGeometry(3200, 2600).rotateX(-Math.PI / 2).translate(0, SEA, CITY.edge - 1300 + 8),
+    new THREE.PlaneGeometry(3600, 3600).rotateX(-Math.PI / 2).translate(0, SEA, edge),
     material(
       air,
       uniforms,
@@ -227,7 +235,7 @@ void main() {
   float f = 0.06 + 0.94 * pow(1.0 - max(dot(n, v), 0.0), 4.0);
   vec3 c = mix(uNadir * 0.35, heaven(vec3(r.x, abs(r.y), r.z)), f * 0.92);
   // The city's lights, smeared down the water in front of it.
-  float shore = exp(-(${(CITY.edge + 8).toFixed(1)} - q.y) / 95.0) * smoothstep(210.0, 60.0, abs(q.x));
+  float shore = exp(-max(${(edge + 8).toFixed(1)} - q.y, 0.0) / 95.0) * smoothstep(210.0, 60.0, abs(q.x)) * step(q.y, ${(edge + 8).toFixed(1)});
   float bars = smoothstep(-22.0, 22.0, q.x + 30.0 * wave.x);
   c += mix(vec3(0.25, 0.8, 0.12), vec3(0.02, 0.4, 1.0), bars) * shore * (0.22 + 0.2 * uKick) * (0.45 + 0.55 * pow(0.5 + 0.5 * sin(q.x * 0.5712 + wave.x * 40.0), 2.0));
   gl_FragColor = vec4(distant(c, toEye), 1.0);
@@ -235,20 +243,20 @@ void main() {
     ),
   );
   const cliff = solid(
-    new THREE.PlaneGeometry(2 * (CITY.avenue + CITY.columns * CITY.pitch), -SEA).rotateY(Math.PI).translate(0, SEA / 2, CITY.edge),
+    new THREE.BoxGeometry(2 * BROAD, -SEA, opens - edge + 8).translate(0, SEA / 2 - 0.02, (opens + edge) / 2 + 4),
     material(
       air,
       uniforms,
-      'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      /* glsl */ `varying vec3 vP; uniform float uBeat, uKick;
+      'varying vec3 vN, vP; void main() { vN = normal; vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      /* glsl */ `varying vec3 vN, vP; uniform float uBeat, uKick;
 void main() {
   vec3 toEye = cameraPosition - vP;
   vec3 v = normalize(toEye);
-  vec2 cell = vec2(vP.x / 11.0, vP.y / 5.0);
+  vec2 cell = vec2((abs(vN.x) > 0.5 ? vP.z : vP.x) / 11.0, vP.y / 5.0);
   vec2 q = abs(fract(cell) - 0.5);
   vec2 id = floor(cell);
   float seam = max(smoothstep(0.47, 0.485, q.x), smoothstep(0.44, 0.47, q.y));
-  vec3 n = normalize(vec3(-(fract(cell.x) - 0.5) * 0.35, (fract(cell.y) - 0.5) * 0.35, -1.0));
+  vec3 n = normalize(vN + vec3(-(fract(cell.x) - 0.5) * 0.35, (fract(cell.y) - 0.5) * 0.35, 0.0));
   vec3 c = candy(vec3(0.03, 0.14, 0.62), n, v, 0.0);
   // Light spills over the edge and runs down it, a drop per column per beat.
   float falls = fract(-vP.y / 40.0 - uBeat * 0.5 + fract(id.x * 0.618));
@@ -284,7 +292,7 @@ void main() {
         geometry.instanceCount = count(births, beat - Math.max(0, (gone * 2.2 - 1) / 0.14));
         mesh.visible = gone < 1 && geometry.instanceCount > 0;
       }
-      const crowding = beat > BOW.tight - 2;
+      const crowding = beat > TIED.tight - 2;
       actors.visible = gone < 0.5 || crowding;
       const { aAt, aPose } = live.attributes;
       plan.forEach((lane, l) => {
@@ -292,7 +300,7 @@ void main() {
         if (crowding) {
           const { air, turn } = cheering(l - 1, beat, at);
           aAt.setXYZW(l, at.x, at.y, at.z, beat + (l % 2));
-          aPose.setXYZW(l, lane.style, air, Math.PI + turn, -CROWD);
+          aPose.setXYZW(l, lane.style, air, turn, -crowd);
           return;
         }
         const waiting = beat < lane.leaves;

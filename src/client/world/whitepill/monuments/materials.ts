@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atOnce, inTurns } from '../../concert/turns';
 import { PALETTE } from '../act';
 
 type Uniforms = Record<string, THREE.IUniform>;
@@ -29,13 +30,16 @@ const hash = (x: number, y: number, seed: number) => {
   return n - Math.floor(n);
 };
 
+const SIZE = 512;
 /** One tiling texture holds the grain of every stone: slope in xy, height in z, blotches in w. */
-function grain(size = 512): THREE.DataTexture {
+function* cutGrain(): Generator<void, Uint8Array<ArrayBuffer>> {
+  const size = SIZE;
   const height = new Float32Array(size * size);
   const blotch = new Float32Array(size * size);
-  const layer = (into: Float32Array, cells: number, amp: number, seed: number, shape: (n: number) => number = (n) => n, warp = 0) => {
+  const layer = function* (into: Float32Array, cells: number, amp: number, seed: number, shape: (n: number) => number = (n) => n, warp = 0): Generator<void> {
     const lattice = Float32Array.from({ length: cells * cells }, (_, i) => hash(i % cells, Math.floor(i / cells), seed));
     for (let y = 0; y < size; y++) {
+      if (y % 32 === 0) yield;
       for (let x = 0; x < size; x++) {
         // Whole turns across the tile bend the lattice without breaking the repeat.
         const [u, v] = [(x / size) * Math.PI * 2, (y / size) * Math.PI * 2];
@@ -54,20 +58,32 @@ function grain(size = 512): THREE.DataTexture {
       }
     }
   };
-  for (const [i, cells] of [5, 11, 23, 47, 97, 191].entries()) layer(height, cells, 0.5 ** (i * 0.8), i + 1);
+  for (const [i, cells] of [5, 11, 23, 47, 97, 191].entries()) yield* layer(height, cells, 0.5 ** (i * 0.8), i + 1);
   // Travertine pits and hairline cracks.
-  layer(height, 61, -1.1, 21, (n) => Math.max(0, n - 0.74) * 3.4, 0.9);
-  layer(height, 9, -0.3, 33, (n) => Math.max(0, 1 - Math.abs(n - 0.5) * 46), 0.35);
-  for (const [i, cells] of [3, 7, 15, 31].entries()) layer(blotch, cells, 0.5 ** i / 1.9, i + 40);
+  yield* layer(height, 61, -1.1, 21, (n) => Math.max(0, n - 0.74) * 3.4, 0.9);
+  yield* layer(height, 9, -0.3, 33, (n) => Math.max(0, 1 - Math.abs(n - 0.5) * 46), 0.35);
+  for (const [i, cells] of [3, 7, 15, 31].entries()) yield* layer(blotch, cells, 0.5 ** i / 1.9, i + 40);
   const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++)
+  for (let y = 0; y < size; y++) {
+    if (y % 32 === 0) yield;
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
       const dx = height[y * size + ((x + 1) % size)] - height[y * size + ((x + size - 1) % size)];
       const dy = height[((y + 1) % size) * size + x] - height[((y + size - 1) % size) * size + x];
       data.set([128 + 420 * dx, 128 + 420 * dy, 90 * height[i], 255 * blotch[i]].map((v) => Math.max(0, Math.min(255, v))) as [number, number, number, number], i * 4);
     }
-  const map = new THREE.DataTexture(data, size, size);
+  }
+  return data;
+}
+
+let cut: Uint8Array<ArrayBuffer> | null = null;
+/** Cuts the grain ahead of the first quarry, which would otherwise hold up the page for it. */
+export async function readyGrain(): Promise<void> {
+  cut ??= await inTurns(cutGrain());
+}
+function grain(): THREE.DataTexture {
+  cut ??= atOnce(cutGrain());
+  const map = new THREE.DataTexture(cut, SIZE, SIZE);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Walk through a concert without starting an office. --show whitepill (default) or bliss.
+// Walk through a concert without starting an office. --show whitepill (default), bliss, or yard: one of everything a place can use, on plain ground.
 //
 //   node tools/concert/stage.mjs shots --act verse1 --times 31,34.5,40 [--out DIR] [--size 1280x720]
 //   node tools/concert/stage.mjs sheet --act verse1 --from 30 --to 61 --count 16   contact sheet of one walk through it
@@ -13,6 +13,7 @@
 // The owner is a bot: --bot follow (default), stand, roam, spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2".
 // --yaw and --pitch turn a shot away from where the bot looks, in degrees. --lead is how many seconds it lives through
 // before a shot (4). --lyrics shows the words, --soft is reduced motion.
+// --grip fly, fall, hang, hold, steer or push puts the owner's hands in that grip, whatever the place asks for.
 // Name two neighbouring acts (--act help,windows) to see the seam between them. Omit --act to build the whole show.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -42,7 +43,7 @@ const server = await createServer({
 });
 await server.listen();
 const query = new URLSearchParams({ show, dpr: String(opts.dpr ?? 1), bot: String(opts.bot ?? 'follow') });
-for (const key of ['act', 't']) if (opts[key]) query.set(key, String(opts[key]));
+for (const key of ['act', 't', 'grip']) if (opts[key]) query.set(key, String(opts[key]));
 for (const key of ['soft', 'lyrics']) if (opts[key]) query.set(key, '1');
 const address = `http://127.0.0.1:${server.httpServer.address().port}/?${query}`;
 if (command === 'play') {
@@ -132,7 +133,7 @@ try {
           '-t',
           String(to - from),
           '-i',
-          path.join(root, `src/client/audio/${show}.mp3`),
+          path.join(root, `src/client/audio/${show === 'yard' ? 'bliss' : show}.mp3`),
           '-map',
           '0:v',
           '-map',

@@ -70,7 +70,7 @@ function measure(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) {
  */
 export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, options: { picture?: THREE.Texture; choices?: readonly { x: number; width: number }[] } = {}): Promise<Panes> {
   const books = await library();
-  const geometry = paneGeometry(detail, options.choices);
+  const geometry = await paneGeometry(detail, options.choices);
   const material = paneMaterial(
     books,
     options.picture ?? null,

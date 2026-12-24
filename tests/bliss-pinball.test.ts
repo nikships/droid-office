@@ -1,31 +1,43 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { BALL, HITS, JACKPOT, LAUNCH, rolled, ringing, TOWERS } from '../src/client/world/bliss/pinball/path.js';
+import { BALL, DRAIN, FORK, HITS, JACKPOT, LAUNCH, ringing, rolled, room, TOWERS, type Branch } from '../src/client/world/bliss/pinball/path.js';
+import { timeOfBeat } from '../src/client/world/bliss/score.js';
 
-const at = (beat: number) => rolled(beat, new THREE.Vector3());
+const at = (beat: number, branch?: Branch) => rolled(beat, new THREE.Vector3(), branch);
 const STEP = 1 / 128;
+const SECONDS = (timeOfBeat(1) - timeOfBeat(0)) * STEP;
 
-test('the BLISS pinball hits what it is meant to on the beat', () => {
-  for (const { beat, at: where } of HITS) assert.ok(at(beat).distanceTo(where) < 0.01, `beat ${beat}: ${at(beat).toArray()}`);
-  const jackpot = at(JACKPOT);
-  assert.ok(Math.hypot(jackpot.x, jackpot.z) < TOWERS[0].r, 'the ball comes down into the library');
-  assert.ok(jackpot.y > TOWERS[0].h / 2);
+test('the BLISS pinball hits what it is meant to on the beat, wherever the owner leans', () => {
+  for (const { beat, at: where, tower } of HITS) {
+    assert.ok(at(beat).distanceTo(where) < 0.01, `beat ${beat}: ${at(beat).toArray()}`);
+    assert.ok(room(beat) < 0.5, `beat ${beat}: the owner can lean ${room(beat)} m off it`);
+    if (tower === undefined) continue;
+    const { x, z, r } = TOWERS[tower];
+    assert.ok(Math.abs(Math.hypot(where.x - x, where.z - z) - r * 1.16 - BALL) < 0.05, `tower ${tower} is not where the ball is`);
+  }
 });
 
-test('the BLISS pinball rolls without a jump, on top of the table and round its towers', () => {
-  let last = at(LAUNCH);
-  for (let beat = LAUNCH; beat <= JACKPOT; beat += STEP) {
-    const now = at(beat);
-    assert.ok(now.distanceTo(last) < 2.5, `beat ${beat}: jumps ${now.distanceTo(last)}`);
-    if (beat >= HITS[0].beat) assert.ok(now.y >= BALL - 0.01, `beat ${beat}: sinks to ${now.y}`);
-    for (const [i, { x, z, r, h }] of TOWERS.entries()) {
-      // It leaves out of the library's roof and lands back in it.
-      if (!i || now.y > h) continue;
-      assert.ok(Math.hypot(now.x - x, now.z - z) > r, `beat ${beat}: inside tower ${i}`);
+for (const branch of ['loop', 'leap'] as const)
+  test(`the BLISS pinball rolls the ${branch} without a jump, on top of the table and round its towers`, () => {
+    let last = at(LAUNCH, branch);
+    let way: THREE.Vector3 | null = null;
+    for (let beat = LAUNCH + STEP; beat <= DRAIN; beat += STEP) {
+      const now = at(beat, branch);
+      const speed = now.distanceTo(last) / SECONDS;
+      assert.ok(speed < 86, `beat ${beat}: ${speed.toFixed(0)} m/s`);
+      assert.ok(now.y >= BALL - 0.01, `beat ${beat}: sinks to ${now.y}`);
+      for (const [i, { x, z, r, h }] of TOWERS.entries()) if (i && now.y < h + BALL) assert.ok(Math.hypot(now.x - x, now.z - z) > r, `beat ${beat}: inside tower ${i}`);
+      const next = now.clone().sub(last).normalize();
+      if (way) assert.ok(next.angleTo(way) < 0.6, `beat ${beat}: turns ${next.angleTo(way).toFixed(2)} at once`);
+      way = next;
+      last = now;
     }
-    last = now;
-  }
+  });
+
+test('the two ways of the BLISS pinball part and meet in the same places', () => {
+  for (const beat of [FORK.from - 1e-3, FORK.until]) assert.ok(at(beat, 'loop').distanceTo(at(beat, 'leap')) < 0.05);
+  assert.ok(at(11, 'loop').distanceTo(at(11, 'leap')) > 6);
 });
 
 test('a BLISS pinball tower rings when it is hit, and the jackpot rings them all', () => {

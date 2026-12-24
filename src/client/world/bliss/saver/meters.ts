@@ -4,16 +4,22 @@ import { seeded } from '../../whitepill/stage/kit';
 import { droidMaterial, wardrobe } from './droid';
 import { instanced, linear, material, solid, type Atmosphere } from './gloss';
 import { HEARD, type Soundtrack } from './sound';
+import { TURNS, type Way } from './way';
 
-/** The city runs down -z between these, with an avenue along x = 0, and stops at the edge of the world. */
-export const CITY = { near: -152, edge: -606, avenue: 13, pitch: 11, rows: 40, columns: 17 } as const;
-/** The headliner lands or points on these beats, and the street answers: both sides, then its right, then its left. */
-export const CALLS = [
-  { beat: 12, side: 0 },
-  { beat: 13, side: -1 },
-  { beat: 14, side: 1 },
-] as const;
+/** The city runs down -z either side of an avenue along x = 0. */
+export const CITY = { avenue: 13, pitch: 11, columns: 17 } as const;
+/** Half as wide as the city is. */
+export const BROAD = CITY.avenue + CITY.columns * CITY.pitch;
+/** Where it starts, behind the mouth of the flume, and where it stops at the edge of the world. */
+export function limits(way: Way) {
+  const near = way.at(TURNS.out - 0.9, new THREE.Vector3()).z;
+  const edge = way.at(TURNS.edge, new THREE.Vector3()).z - 2;
+  return { near, edge, rows: Math.floor((near - edge - 6) / CITY.pitch) };
+}
+/** Somebody throws the street up: which side of it, on which beat, and from where along it. Side 0 is both. */
 export type Call = { beat: number; side: number; z: number };
+/** The most calls that can still be ringing at once. */
+export const CALLS = 6;
 
 /** Columns either side of the avenue that are built of real glass blocks. */
 const BUILT = 6;
@@ -72,12 +78,12 @@ export function bevelled(w: number, h: number, d: number, r: number): THREE.Buff
 const METER = /* glsl */ `
 ${HEARD}
 uniform float uFull, uUp, uNow;
-// Beat, side and place along the street of each call from the headliner. Side 0 is both.
-uniform vec3 uCalls[${CALLS.length}];
+// Beat, side and place along the street of each call.
+uniform vec3 uCalls[${CALLS}];
 // How far one side of the street has thrown itself up to answer (x), and how far the other holds its breath (y).
 vec2 answer(vec2 at, float late, int row) {
   vec2 heard = vec2(0.0);
-  for (int i = 0; i < ${CALLS.length}; i++) {
+  for (int i = 0; i < ${CALLS}; i++) {
     vec3 c = uCalls[i];
     float age = uNow - c.x - late * ${(130 / 60).toFixed(4)} - abs(at.y - c.z) / 150.0;
     float swell = smoothstep(0.0, 0.14, age) * exp(-(row == 1 ? 1.7 : 2.6) * max(age - 0.3, 0.0));
@@ -104,18 +110,19 @@ vec3 rung(float h, float hue) {
   return mix(a, b, hue);
 }`;
 
-export function meters(air: Atmosphere, sound: Soundtrack, workers: readonly { color: string }[], calls: readonly Call[]) {
+export function meters(air: Atmosphere, sound: Soundtrack, workers: readonly { color: string }[], way: Way) {
   const random = seeded(130);
-  const uniforms = { ...sound.uniforms, uFull: { value: 0 }, uUp: { value: 1 }, uKick: { value: 0 }, uBeat: { value: 0 }, uNow: { value: 0 }, uCalls: { value: calls.map(({ beat, side, z }) => new THREE.Vector3(beat, side, z)) } };
+  const { near: opens, edge, rows: long } = limits(way);
+  const uniforms = { ...sound.uniforms, uFull: { value: 0 }, uUp: { value: 1 }, uKick: { value: 0 }, uBeat: { value: 0 }, uNow: { value: 0 }, uCalls: { value: Array.from({ length: CALLS }, () => new THREE.Vector3(-100, 0, 0)) } };
   type Tower = { x: number; z: number; full: number; share: number; late: number; gain: number; hue: number; column: number };
   const towers: Tower[] = [];
-  for (let row = 0; row < CITY.rows; row++)
+  for (let row = 0; row < long; row++)
     for (let column = 0; column < CITY.columns; column++)
       for (const side of [-1, 1]) {
         const share = (((row * 0.31 + column * 0.17 + (side > 0 ? 0.33 : 0)) % 1) + 1) % 1;
         towers.push({
           x: side * (CITY.avenue + column * CITY.pitch),
-          z: CITY.near - 8 - row * CITY.pitch,
+          z: opens - 8 - row * CITY.pitch,
           full: fullHeight(column),
           share,
           late: column * 0.034,
@@ -268,7 +275,7 @@ ${METER}`,
   cast(4, () => true, riding[1]);
 
   // The floor under them is polished, so each tower stands in a pool of its own light.
-  const ground = new THREE.PlaneGeometry(2 * (CITY.avenue + CITY.columns * CITY.pitch), CITY.near - CITY.edge + 24).rotateX(-Math.PI / 2).translate(0, 0, (CITY.near + CITY.edge) / 2 + 12);
+  const ground = new THREE.PlaneGeometry(2 * BROAD, opens - edge + 8).rotateX(-Math.PI / 2).translate(0, 0, (opens + edge) / 2 + 4);
   group.add(
     solid(
       ground,
@@ -281,11 +288,11 @@ ${METER}
 vec3 pool(vec2 p, vec3 v) {
   float side = p.x < 0.0 ? -1.0 : 1.0;
   float column = max(0.0, floor((abs(p.x) - ${CITY.avenue}.0) / ${CITY.pitch}.0 + 0.5));
-  float row = floor((${CITY.near - 8}.0 - p.y) / ${CITY.pitch}.0 + 0.5);
-  vec2 middle = vec2(side * (${CITY.avenue}.0 + column * ${CITY.pitch}.0), ${CITY.near - 8}.0 - row * ${CITY.pitch}.0);
+  float row = floor((${(opens - 8).toFixed(2)} - p.y) / ${CITY.pitch}.0 + 0.5);
+  vec2 middle = vec2(side * (${CITY.avenue}.0 + column * ${CITY.pitch}.0), ${(opens - 8).toFixed(2)} - row * ${CITY.pitch}.0);
   float share = fract(row * 0.31 + column * 0.17 + (side > 0.0 ? 0.33 : 0.0));
   float hue = mod(floor(row / 4.0) + (side > 0.0 ? 1.0 : 0.0), 2.0);
-  float loud = meter(vec4(share, column * 0.034, 1.0, hue), 0, middle) * step(-0.5, row) * step(row, ${CITY.rows - 1}.5);
+  float loud = meter(vec4(share, column * 0.034, 1.0, hue), 0, middle) * step(-0.5, row) * step(row, ${long - 1}.5);
   vec2 q = max(abs(p - middle) - ${(BLOCK.width / 2).toFixed(1)}, 0.0);
   float d = length(q);
   vec2 cell = abs(p - middle) / 5.5;
@@ -308,15 +315,16 @@ void main() {
   return {
     group,
     /** `up` raises the whole city out of the floor, `full` pins every meter at the top. */
-    update(time: number, beat: number, kick: number, up: number, full: number) {
+    update(time: number, beat: number, kick: number, up: number, full: number, calls: readonly Call[]) {
+      uniforms.uCalls.value.forEach((slot, i) => (calls[i] ? slot.set(calls[i].beat, calls[i].side, calls[i].z) : slot.set(-100, 0, 0)));
       uniforms.uHeard.value = time - sound.start;
       uniforms.uBeat.value = uniforms.uNow.value = beat;
       uniforms.uKick.value = kick;
       uniforms.uUp.value = up;
       uniforms.uFull.value = full;
-      riding[0].visible = beat < 17.6;
+      riding[0].visible = beat < 18.4;
       riding[1].visible = !riding[0].visible;
-      built.visible = beat < 19;
+      built.visible = beat < 19.5;
       painted.visible = !built.visible;
     },
   };

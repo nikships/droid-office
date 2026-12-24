@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { PALETTE } from './act';
+import type { Answer } from './pyro/answer';
 import { buildFire } from './pyro/fire';
 import { buildLight } from './pyro/light';
 import { buildPaper } from './pyro/paper';
 import { buildPills } from './pyro/pills';
-import { rigUniforms, TONES } from './pyro/rig';
-import { beatAt, KICKS, timeOfBeat, type Cue } from './score';
+import { ANSWERS, rigUniforms, TONES } from './pyro/rig';
+import { beatAt, KICKS, ramp, timeOfBeat, type Cue } from './score';
 
 export type Effects = {
   /** Sweeping light beams, 0 to 1. */
@@ -32,6 +33,8 @@ export type Effects = {
   span?: number;
   /** Where `fireworks` and `burst` go up, when that isn't over the lamps. They fill about `span` either side of `center` and 0.6 to 1.4 of it above. */
   sky?: { center: THREE.Vector3; span?: number };
+  /** What the owner has thrown, from `answers`: a shell goes up from each burst, and every lamp swings to where it opens. */
+  answers?: readonly Answer[];
   /** How bright the scene's own light is, 0 night to 1 noon. Paper has to match it. */
   light?: number;
   /** Follow the colony's hills. True unless said otherwise; false is a flat floor. */
@@ -55,7 +58,7 @@ export function buildPyro(soft: boolean): Pyro {
   return {
     group,
     update(cue, effects) {
-      const { beams = 0, lasers = 0, jets = 0, confetti = 0, fireworks = 0, burst = 0, since, colors = WARM, center, span = 24, light = 1, land = true, sky } = effects;
+      const { beams = 0, lasers = 0, jets = 0, confetti = 0, fireworks = 0, burst = 0, since, colors = WARM, center, span = 24, light = 1, land = true, sky, answers = [] } = effects;
       const beat = Math.floor(cue.beat);
       uniforms.uTime.value = cue.time;
       uniforms.uBeat.value = cue.beat;
@@ -82,6 +85,27 @@ export function buildPyro(soft: boolean): Pyro {
       uniforms.uConfetti.value = confetti;
       uniforms.uFireworks.value = fireworks;
       uniforms.uBurst.value = burst;
+      const { uBurstAt, uAnswer, uAimed } = uniforms;
+      for (const slot of uBurstAt.value) slot.w = -1000;
+      uAimed.value.set(0, 0, 0, 0);
+      let pull = 0;
+      let firmest = 0;
+      for (const { id, at, beat: on, spot } of answers) {
+        const slot = id % ANSWERS;
+        // A slot goes to its latest pill once that one has burst.
+        if (cue.beat >= on || uBurstAt.value[slot].w < 0) {
+          uBurstAt.value[slot].set(at.x, at.y, at.z, on);
+          uAnswer.value[slot].set(spot.x, spot.y, spot.z, id * 3.7);
+        }
+        const aim = ramp(cue.beat, on, on + 0.9) * (1 - ramp(cue.beat, on + 2.4, on + 3.6));
+        pull += aim;
+        firmest = Math.max(firmest, aim);
+        uAimed.value.x += spot.x * aim;
+        uAimed.value.y += spot.y * aim;
+        uAimed.value.z += spot.z * aim;
+      }
+      if (pull > 0) uAimed.value.multiplyScalar(1 / pull);
+      uAimed.value.w = firmest * (uniforms.uSoft.value ? 0.4 : 1);
       for (const kind of kinds) kind.show();
     },
     dispose() {

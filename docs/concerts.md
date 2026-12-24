@@ -25,6 +25,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 | `act.ts` | The contract of a place (`Act`), its grade (`Look`), and what it is built with (`Host`). |
 | `director.ts` | Builds and rehearses every place, bills them by bar (`Slot`), carries the owner through seams, draws. |
 | `body.ts`, `venue.ts` | The owner's body and the ground, walls, air and gravity it meets. |
+| `heard.ts` | What the owner's own body sounds like. The sounds themselves are in `src/client/sound/concert-sfx.ts`. |
 | `owner.ts` | What a place may know about the owner: where they are, look and go, what they did (`Deeds`) and the way they came (`Trail`). |
 | `seam.ts`, `post.ts` | How one place becomes the next, in the world, by depth. |
 | `squad.ts`, `squad/` | The owner's own workers, who come along: where they are, how they hold themselves, how they are drawn. |
@@ -38,11 +39,11 @@ Polish means: contact shadows under everything that touches the ground, secondar
 `acts/help.ts` in BLISS is the worked example. A place is a `MakeAct` returning an `Act`:
 
 - `spawn(cue)` and `arrive(cue, owner)`: where somebody comes in. `spawn` must work for any moment of the place, because the set list and a seek use it. Leave `yaw` out and the place turns so that its `focus` is where the owner already looks.
-- `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, near and far. It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
+- `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, near and far, and what the ground is made of (`footing`). It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
 - `focus(cue, out, owner)`: the thing worth looking at now. A place that builds itself around the owner reads from them where that is.
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
-- `grip(cue, owner)`: what their hands do.
+- `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
@@ -56,6 +57,43 @@ One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs 
 - A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+### Hands
+
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+
+`grip(cue, owner)` puts them on something:
+
+| Grip | For |
+| --- | --- |
+| `hang` | Both hands on something overhead: a bar, a rope, a glider. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. |
+| `steer` | A wheel or handlebars. |
+| `push` | Flat hands on something heavy. |
+| `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
+
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+
+`look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
+
+### Sounds
+
+The song is the music. Over it the owner hears only what they do themselves: short, dry sounds that sit just under the recording, through the office's own volume and mute.
+
+**Shoes, jumps, landings, launches, bumps and the wind play by themselves**, from the body. A landing is as loud as it was fast, and the wind rises past 8 of the owner's sizes a second, on foot, in the air or on a ride. Tell the venue what the ground is made of and it sounds like it: `footing` is `floor` (left out), `metal`, `glass`, `sand` (snow and gravel too), `grass`, `water` or `soft` (cloud, cloth, bed). A solid may have its own.
+
+A place adds the rest with `host.sound(kind, strength)`, `strength` from 0 to 1. Call it from `play` and `press`, on the frame it happens, and never from `update`:
+
+| Kind | For |
+| --- | --- |
+| `click`, `press` | A mouse button, a key or switch. A big button that goes down and comes back. |
+| `bounce`, `launch`, `whoosh` | A trampoline or awning. Thrown into the air. Something passing close, or a swing of the arm. |
+| `bump`, `thud` | Walked into something. Something heavy put down. |
+| `pop`, `shatter`, `splash`, `rustle` | A bubble or balloon. Glass, ice, a window. Water. Leaves, paper, cloth. |
+| `chime`, `coin` | Something lit or reached. Something picked up. Both are in tune with both songs, and climb the scale when they follow each other within a second. |
+| `spark`, `squeak` | Electricity, grinding. A rubber duck. |
+
+`step`, `jump` and `land` are there for somebody else's feet. Two of a kind closer than a few hundredths of a second are heard as one, so a hundred things may break at once. Nothing is heard in rehearsal, in the preview tool, or while the song is paused.
 
 ### The squad
 
@@ -101,6 +139,8 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
+- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `tiny` and `giant` (the same at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
+- `--grip hang` puts the owner's hands in a grip in any place.
 - `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
 
 Outside an office the places set in it play in a stand-in built from the same room. Check on a clone that the real one is left as it was found.
