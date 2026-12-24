@@ -12,7 +12,7 @@ import { borrowCargo, CASH, DOWN, OPENS } from '../office/cargo';
 import { CARD } from '../office/card';
 import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
 import { type Bell, bellAt, DEEP, STEPS } from '../office/money';
-import { landing, type Stand } from '../office/places';
+import { inTheWay, landing, type Stand } from '../office/places';
 import { beside, cardSolids, fallen, leaning, pushed, type Tip } from '../office/topple';
 import { LID, WASHER } from '../office/rotary';
 import { PAGE } from '../office/screens';
@@ -130,15 +130,19 @@ export const wake: MakeAct = async (kit) => {
     return Math.hypot(from.x - EYES[0].x, from.z - EYES[0].z) < NEAR ? 1 : 0;
   };
   const linesFor = (owner: Owner) => lines(stood(owner, T.folding - 0.05, from), EYES[eyeFor(owner)]);
-  /** The last search for a landing, which is asked for many times a frame and nearly always from the same spot. */
-  const sought = { x: Number.NaN, z: 0, yaw: 0, eye: 0, spot: { x: 0, z: 0, yaw: 0 } as Stand };
+  const cluttered = inTheWay(solids, CARD.height);
+  /** Where it came down for everybody who has been here. The search is long and asked for many times a frame, and they stood where they stood. */
+  const found = new WeakMap<Owner, { x: number; z: number; yaw: number; eye: number; spot: Stand }>();
   /** Where the card comes down: chosen as it is sung, a moment before it lands. */
   const cardFor = (owner: Owner): Stand => {
     const eye = eyeFor(owner);
     const { x, z } = stood(owner, T.dropped - 0.3, from);
     const yaw = facing(owner, T.dropped - 0.3);
-    if (x !== sought.x || z !== sought.z || yaw !== sought.yaw || eye !== sought.eye) Object.assign(sought, { x, z, yaw, eye, spot: landing(solids, { x, z, yaw }, CARD.width, CARD.height, EYES[eye]) });
-    return sought.spot;
+    const last = found.get(owner);
+    if (last && last.x === x && last.z === z && last.yaw === yaw && last.eye === eye) return last.spot;
+    const spot = landing(cluttered, { x, z, yaw }, CARD.width, EYES[eye]);
+    found.set(owner, { x, z, yaw, eye, spot });
+    return spot;
   };
   /** Who pushed it over, and when. */
   const tipFor = ({ deeds }: Owner): Tip | null => {

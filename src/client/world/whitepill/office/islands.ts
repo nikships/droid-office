@@ -225,6 +225,8 @@ export class Islands {
   private readonly whole: THREE.Object3D[] = [];
   private readonly blocks: { island: number; block: Block & { top: number; bottom: number }; footing?: Solid['footing']; out: Solid }[] = [];
   private readonly havens = new Map<number, Rest>();
+  /** The last answer from `solids`, which is wanted several times a frame. */
+  private readonly asked = { near: new THREE.Vector3(), reach: -1, out: [] as Solid[] };
   private readonly light: THREE.ShaderMaterial;
   private readonly sheen: THREE.ShaderMaterial;
   private readonly mine: { dispose(): void }[] = [];
@@ -415,6 +417,7 @@ export class Islands {
    * twice, because feet are carried at the speed between the two.
    */
   sail(time: number, soft: boolean, cracked: Rest, swung: (time: number, soft: boolean) => Swing) {
+    this.asked.reach = -1;
     const [swing, next] = [swung(time, soft), swung(time + NEXT, soft)];
     for (const [i, island] of ISLANDS.entries()) {
       moved(island, time, soft, this.matrices[i], cracked, swing);
@@ -438,7 +441,11 @@ export class Islands {
 
   /** What there is to stand on and bump into within reach of somebody. */
   solids(near: THREE.Vector3, reach: number): Solid[] {
+    const { asked } = this;
+    if (asked.reach === reach && asked.near.equals(near)) return asked.out;
     const out: Solid[] = [];
+    asked.near.copy(near);
+    Object.assign(asked, { reach, out });
     for (const { island, block, footing, out: solid } of this.blocks) {
       const e = this.matrices[island].elements;
       const dx = e[0] * block.x + e[8] * block.z + e[12] - near.x;
