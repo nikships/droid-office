@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Handle, Spot } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { look, PALETTE, release, type MakeAct } from '../act';
@@ -14,11 +15,11 @@ import { buildDigit } from '../street/digit';
 import { buildFolk } from '../street/folk';
 import { buildParadise } from '../street/paradise';
 import { clearings, FENCE, goalFor, local, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
-import { BALL, boot, CLOCK_Z, flight, goalFolds, lift, nearest, read, ride, rubble, touch, wave, type Street } from '../street/shape';
+import { BALL, boot, CLOCK_Z, flight, goalFolds, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
-import { buildTurn } from '../street/turn';
+import { barAt, BERTHS, buildTurn } from '../street/turn';
 import { ON } from '../street/times';
 
 export const verse1: MakeAct = async (kit) => {
@@ -54,13 +55,23 @@ export const verse1: MakeAct = async (kit) => {
     for (const material of [node.material].flat()) if (material instanceof THREE.MeshStandardMaterial && material.envMap) shiny.add(material);
   });
   const days = new Map([...shiny].map((material) => [material, material.envMapIntensity]));
-  const sickly = new THREE.Color(0.86, 0.98, 0.74);
+  const sickly = new THREE.Color(0.66, 0.98, 0.6);
   const plain = new THREE.Color(1, 1, 1);
   const middle = new THREE.Vector3();
   const spot = new THREE.Vector3();
 
   const land = { ground: null as null | ((x: number, z: number) => number), clock: null as Frame | null };
   const crush = new THREE.Vector3();
+  const bar: Handle = { grip: 'hang', at: new THREE.Vector3(), yaw: 0, apart: 0.34 };
+  const spots: Spot[] = LANDINGS.map(() => ({ at: new THREE.Vector3(), yaw: 0 }));
+  /** The wheat off the office floor. */
+  const floorOf = ({ office }: Street, time: number) =>
+    office && time > AT.absolutely
+      ? [-25, -9, 9, 25].map((x) => {
+          const { x: cx, z: cz } = world(office, spot.set(x, 0, 0));
+          return { x: cx, z: cz, radius: 13 * ease(time, AT.absolutely, 0.6) * (1 - ease(time, AT.tonight + 0.6, 1.5)) };
+        })
+      : [];
   const venue: Venue = {
     ground: (x, z) => land.ground!(x, z),
     solids: heap.solids,
@@ -138,7 +149,32 @@ export const verse1: MakeAct = async (kit) => {
       kit.host.sound('click', 1);
       return true;
     },
-    grip: (cue, owner) => (cue.time > AT.tonight && !owner.deeds.last('let go') ? 'hang' : 'free'),
+    grip(cue, owner) {
+      if (cue.time < AT.tonight - 0.25 || owner.deeds.last('let go')) return null;
+      barAt(owner, bar.at);
+      return bar;
+    },
+    squad(cue, owner) {
+      const { time } = cue;
+      const street = read(owner, time);
+      const stair = street.find('years');
+      const climb = stair ? ease(time, ON.kill - 0.9, 0.9) * (1 - ease(time, ON.pope - 1.4, 0.5)) : 0;
+      if (stair && climb > 0) {
+        const tops = treads(time);
+        for (const [i, [tread, x]] of LANDINGS.entries()) {
+          world(stair, spots[i].at.set(x, tops[tread], STAIR.front - (tread + 0.5) * STAIR.run));
+          Object.assign(spots[i], { yaw: stair.yaw + Math.PI, settled: climb, pose: 'stand' });
+        }
+        return spots;
+      }
+      const hung = ease(time, AT.tonight - 0.1, 0.5);
+      if (hung <= 0) return null;
+      for (const [i, [x, z, y]] of BERTHS.entries()) {
+        spots[i].at.set(owner.at.x + x, Math.max(0, owner.at.y + y * ease(time, AT.tonight, 1.5)), owner.at.z + z);
+        Object.assign(spots[i], { yaw: 0, settled: hung, pose: 'hang' });
+      }
+      return spots;
+    },
     update(cue, owner) {
       scene.add(kit.colony.group);
       const { time } = cue;
@@ -152,7 +188,7 @@ export const verse1: MakeAct = async (kit) => {
         gold: 0.75,
         wind: 0.5 * (1 - doom),
         heave: heave ?? undefined,
-        clear: clearings(street.all, time, MAX_CLEARINGS),
+        clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));

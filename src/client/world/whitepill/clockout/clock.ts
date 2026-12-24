@@ -9,7 +9,8 @@ import { AT, drift } from './times';
 
 export const HOME = new THREE.Vector3(0, 0, -10);
 const FLIP = { at: AT.right - 0.05, length: 0.75 };
-const LIFT = AT.tonight + 0.45;
+/** Early enough to be out of the way of whoever goes under it on a balloon. */
+const LIFT = AT.tonight - 0.12;
 const GRAVITY = 42;
 
 /** The clock's own hour: a minute a beat up to 11:59, round to nine, then a whole shift in one breath. */
@@ -109,7 +110,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
     group,
     skins: Object.values(skins).concat(card.material),
     /** Where the balloons are tied, in the world. */
-    crown: (time: number, into: THREE.Vector3) => into.set(HOME.x, HOME.y + 32 + drift(time - LIFT, 26, 0.75), HOME.z),
+    crown: (time: number, into: THREE.Vector3) => into.set(HOME.x, HOME.y + 32 + drift(time - LIFT, 28, 1.2), HOME.z),
     update(cue: Cue, doom: number, night: number, aim: Aim) {
       const { time, soft } = cue;
       const flip = ease(time, FLIP.at, FLIP.length);
@@ -124,7 +125,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
       const shiver = soft ? 0 : 0.012 * sin(time * 70) * (ease(time, timeOfBar(33.25), 0.8) * (1 - ease(time, AT.absolutely, 0.1)) + ring(time, AT.five, 1, 5) * 8);
       clock.rotation.set(0, soft ? 0 : flip * PI * 2, shiver);
       const jolt = soft ? 0 : ring(time, AT.absolutely, 26, 7) * 0.5 + sin(PI * flip) * 3.2;
-      const risen = drift(time - LIFT, 26, 0.75);
+      const risen = drift(time - LIFT, 28, 1.2);
       clock.position.set(HOME.x, HOME.y + max(0, jolt) + risen, HOME.z);
       if (time > LIFT) clock.rotation.z += 0.045 * sin((time - LIFT) * 1.3) * ease(time, LIFT, 1);
 

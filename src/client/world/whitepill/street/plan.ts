@@ -137,8 +137,8 @@ export function sites(owner: Owner | null, time: number): Site[] {
 }
 
 /** Where the wheat makes way, newest first, as each site is taken. */
-export function clearings(all: readonly Site[], time: number, most: number) {
-  const found: { x: number; z: number; radius: number }[] = [];
+export function clearings(all: readonly Site[], time: number, most: number, first: readonly { x: number; z: number; radius: number }[] = []) {
+  const found = [...first];
   for (const site of [...all].reverse()) {
     const open = Math.min(1, Math.max(0, (time - site.since) / 0.5));
     const { covers, clears = [] } = stop(site.name);

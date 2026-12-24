@@ -13,7 +13,7 @@ import { pop } from '../stage/kit';
 import { local, world, type Frame } from './plan';
 import { aimOf, BUBBLE, CLOCK_Z, OFFICE_Z, type Street } from './shape';
 
-/** The balloons the owner hangs from, about the string's top end, in metres. */
+/** The balloons the owner hangs from, about the knot their strings meet in, in metres. */
 const BUNCH = [
   { at: [0, 5.6, -0.3], full: 1.25 },
   { at: [-1.35, 4.6, -0.5], full: 1 },
@@ -29,6 +29,10 @@ export const BERTHS = [
   [5.4, -10.5, -1.4],
 ] as const;
 const EACH = 2;
+/** Of the bar the owner holds, above the eyes and ahead of them, and of the knot above that. */
+const BAR = { up: 0.32, ahead: 0.54, half: 0.3, knot: 1.15 };
+/** Where the bar is. It stays the way the ride goes, wherever they look. */
+export const barAt = (owner: Owner, out: THREE.Vector3) => out.set(owner.eye.x, owner.eye.y + BAR.up, owner.eye.z - BAR.ahead);
 
 /** 'End of the world? You're absolutely right': everybody runs, the answer lands, and it is only home time. */
 export function buildTurn(assets: Assets, colors: readonly string[]) {
@@ -47,7 +51,20 @@ export function buildTurn(assets: Assets, colors: readonly string[]) {
   tower.add(clock.group, reply.group, office.heralds);
   floor.add(office.group);
   const balloons = buildBalloons(quarry, BUNCH.length + BERTHS.length * EACH);
-  sky.add(...balloons.meshes);
+  const swinging = new THREE.Group();
+  const wood = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, BAR.half * 2, 6, 14).rotateZ(Math.PI / 2), quarry.paint({ color: '#b9733a', roughness: 0.45, clearcoat: 0.5, baked: false }));
+  const cord = quarry.paint({ color: '#e9d5b0', roughness: 0.9, baked: false });
+  swinging.add(wood);
+  for (const side of [-1, 1]) {
+    const length = Math.hypot(BAR.half * 0.92, BAR.knot);
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, length, 6).translate(0, length / 2, 0), cord);
+    rope.position.x = side * BAR.half * 0.92;
+    rope.rotation.z = side * Math.atan2(BAR.half * 0.92, BAR.knot);
+    const whipping = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.009, 8, 16).rotateY(Math.PI / 2), cord);
+    whipping.position.x = rope.position.x;
+    swinging.add(rope, whipping);
+  }
+  sky.add(...balloons.meshes, swinging);
   const embers = flurry(quarry, { shape: 'spark', count: 420, colors: ['#ff5a1c', '#ff2a10', '#ffb04a'], box: [70, 3, 60], size: 0.11, throw: [1.5, 2], fall: -3.4, over: 5, loop: 5, seed: 1159 });
   const cards = flurry(quarry, { shape: 'paper', count: 300, colors: ['#e8dcc0', '#d9c9a4', PALETTE.wheat], box: [46, 3, 24], size: 0.5, throw: [5, 16], fall: 1.4, over: 0.8, seed: 17 });
   floor.add(cards.mesh);
@@ -100,8 +117,13 @@ export function buildTurn(assets: Assets, colors: readonly string[]) {
       swing.clampLength(0, 2.4);
       const gone = street.dropped ? drift(time - street.dropped.time, 9, 1.2) : 0;
       const [s, c] = [sin(site.yaw), Math.cos(site.yaw)];
-      tie.copy(street.dropped?.at ?? owner.at);
-      tie.y += 2.15 + gone;
+      // It comes down to them as it fills, and goes on without them when they let go.
+      if (street.dropped) tie.copy(street.dropped.at).add(at.set(0, owner.eye.y - owner.at.y + BAR.up, -BAR.ahead));
+      else barAt(owner, tie);
+      tie.y += gone + 3 * (1 - ease(time, AT.tonight - 0.9, 0.8));
+      swinging.position.copy(tie);
+      swinging.rotation.set(swing.z * 0.12, 0, -swing.x * 0.12);
+      tie.y += BAR.knot;
       for (const [
         i,
         {

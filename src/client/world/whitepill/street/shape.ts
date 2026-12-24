@@ -248,6 +248,13 @@ export const ROSES = [-1, 1].flatMap((side) =>
 );
 
 const flat = (v: THREE.Vector3) => v.setY(0).normalize();
+/** Where friends stand on the stair: the tread, and how far to one side. */
+export const LANDINGS = [
+  [9, -2.7],
+  [15, 2.7],
+  [22, -2.3],
+  [29, 2.2],
+] as const;
 const has = (deed: Deed | undefined, after: number) => Boolean(deed && deed.time >= after);
 
 /** What the street does to the owner, and what they do to it, this frame. */
