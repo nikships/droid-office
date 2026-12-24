@@ -12,6 +12,7 @@ import { buildFlags, buildGoal } from './goal';
 import { PANICKED, panic } from './panic';
 import { goalFor, local, turned, type Frame } from './plan';
 import { BALL, fallsIn, flight, type Street } from './shape';
+import { buildStadium } from './stadium';
 import { ON } from './times';
 
 const FANS = 14;
@@ -20,7 +21,7 @@ const SISTER = '#ff6399';
 const BOARD = { x: 8.6, y: 2.75, z: 1.4, width: 9.8, height: 5.95, scale: 0.55, yaw: -0.42 };
 
 /** 'You watched the World Cup, my sister did the math': a ball ten metres across, and somebody working out where it goes. */
-export function buildCup(assets: Assets) {
+export function buildCup(assets: Assets, audience: Parameters<typeof buildStadium>[1]) {
   const { quarry, prints, droid, shape } = assets;
   const near = new THREE.Group();
   const far = new THREE.Group();
@@ -28,7 +29,8 @@ export function buildCup(assets: Assets) {
   const ball = football(assets, BALL.radius);
   const goal = buildGoal(quarry);
   const flags = buildFlags(quarry);
-  far.add(goal.group);
+  const stadium = buildStadium(quarry, audience);
+  far.add(goal.group, stadium.group);
   loose.add(ball.mesh);
 
   const oak = quarry.paint({ color: '#a8713c', roughness: 0.55 });
@@ -128,6 +130,7 @@ export function buildCup(assets: Assets) {
 
       local(net, spot.copy(flight(cup, kick, kick.time + BALL.flight, spot)));
       goal.show(after(time, cup.since + 0.1, 0.7), spot.x, spot.y, scored);
+      stadium.show(time - cup.since, scored > 0 ? (kick.mine ? 'owner' : 'sister') : null);
       local(net, feet.copy(owner.at));
       flags.mesh.position.set(net.x, 0, net.z);
       flags.mesh.rotation.y = net.yaw;

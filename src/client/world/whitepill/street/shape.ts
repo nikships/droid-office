@@ -7,7 +7,7 @@ import { AT, drift } from '../clockout/times';
 import { ease } from '../monuments/motion';
 import { timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { furnish, goalFor, local, type Rubble, sites, stop, turned, world, type Frame, type Site, type StopName } from './plan';
+import { FINAL_WHISTLE, furnish, GOAL_AWAY, goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
 import { ON } from './times';
 
 const { sin, cos, abs, min, max, hypot, exp } = Math;
@@ -19,6 +19,10 @@ export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half:
 export const PARADISE = { open: 4.3, half: 21, rose: 1.2, scale: 0.52 };
 export const BALL = { radius: 5, flight: 1.5, reach: 8.2, knocks: 12.5 };
 export const GOAL = { half: 16, high: 14 };
+/** The pitch in the goal's own metres: half its width, its far and near ends, and where the ball comes down. */
+export const PITCH = { half: 21.5, back: -9, near: 75, spot: GOAL_AWAY };
+/** The seats down both sides of it: each a jump above the last. */
+export const TIERS = { count: 7, rise: 0.6, run: 1.25, from: 22.6, near: 67, far: 1 };
 export const TALLIES = 87;
 /** A stall beside the street, its front along +z, and the crates somebody can climb it by. The awning bounces. */
 export const STALL = {
@@ -55,8 +59,8 @@ export const TALLY = (() => {
 
 export type Kick = { time: number; from: THREE.Vector3; way: THREE.Vector3; mine: boolean };
 
-/** Everything in the street the owner has a say in, worked out afresh from the clock and what they have done. */
-export function read(owner: Owner, time: number) {
+/** Everything in the street the owner has a say in, worked out from nothing but the clock and what they have done. */
+function work(owner: Owner, time: number) {
   const all = sites(owner, time);
   // The answer sweeps the street clean on its way through.
   for (const site of all) if (site.name !== 'clock') site.folds = min(site.folds, AT.absolutely + 0.5);
@@ -82,7 +86,7 @@ export function read(owner: Owner, time: number) {
     zero = { x: post.x, z: post.z, yaw: net.yaw };
   }
   // Where it would stand in the way of what comes next it goes down like a lift, looking straight ahead.
-  const leaves = keeps ? goalFolds(cup!) : hop ? Infinity : max(zeroSite?.folds ?? Infinity, ON.face + 0.1);
+  const leaves = keeps ? FINAL_WHISTLE : hop ? Infinity : max(zeroSite?.folds ?? Infinity, ON.face + 0.1);
   const sunk = time < leaves ? 0 : ease(time, leaves, 0.7);
   const kicked = deeds.last('kick');
   let kick: Kick | null = null;
@@ -101,7 +105,15 @@ export function read(owner: Owner, time: number) {
 
   return { all, fittings: furnish(all), find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, sunk, cup, kick, topple, office, stage, string, dropped: deeds.last('let go') };
 }
-export type Street = ReturnType<typeof read>;
+export type Street = ReturnType<typeof work>;
+
+let known: { owner: Owner; time: number; count: number; last: Deed | undefined; street: Street } | null = null;
+/** The street for this instant. A frame asks for it many times over, and it only changes with the clock or a deed. */
+export function read(owner: Owner, time: number): Street {
+  const { log } = owner.deeds;
+  if (known?.owner !== owner || known.time !== time || known.count !== log.length || known.last !== log.at(-1)) known = { owner, time, count: log.length, last: log.at(-1), street: work(owner, time) };
+  return known.street;
+}
 
 /** How far up each tread of the stair is. The hours that leave take their own height with them. */
 export function treads(time: number): number[] {
@@ -118,9 +130,6 @@ export function treads(time: number): number[] {
 }
 /** When an hour grows its wings. */
 export const leaves = (day: number, hour: number) => ON.fifteen + (STAIR.hours - 1 - hour) * 0.07 + day * 0.05;
-
-/** The goal stays for the flags, until the tall years come up through its mouth. */
-export const goalFolds = (cup: Site) => min(max(cup.folds, ON.eighty + 1.1), stop('clock').call - 0.7);
 
 /** The ball from boot to net: it leaves the way it was kicked, and always comes round to the goal. */
 export function flight(cup: Frame, kick: Kick, time: number, out: THREE.Vector3): THREE.Vector3 {
@@ -227,9 +236,11 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
     if (site.name === 'cup') {
       if (street.kick && time > ON.world - 0.05 && time < street.kick.time) out.post(0, 0, 4.4, 9.6);
       out.frame = goalFor(site);
-      out.stands = left(goalFolds(site));
+      out.stands = left(FINAL_WHISTLE);
       for (const side of [-1, 1]) out.post(side * GOAL.half, 0, 0.45, GOAL.high);
       if (street.kick && time > street.kick.time + BALL.flight) out.post(0, -3, 3.7, 9.6);
+      out.stands *= ease(time, site.since + 0.1, 0.7);
+      for (const side of [-1, 1]) for (let t = 0; t < TIERS.count; t++) out.box(side * (TIERS.from + (t + 0.5) * TIERS.run), (TIERS.near + TIERS.far) / 2, TIERS.run / 2, (TIERS.near - TIERS.far) / 2, (t + 1) * TIERS.rise);
     }
     if (site.name === 'dominoes')
       for (const [i, { x, z, height }] of TALLY.entries()) {
