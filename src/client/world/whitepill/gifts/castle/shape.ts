@@ -12,7 +12,7 @@ const { sin, cos, PI, hypot, min, floor } = Math;
 export const CASTLE = { radius: 24, course: 2, flag: 1.2, parapet: 1.25 };
 export const TOP = CASTLE.course * ON.courses.length;
 /** Seconds a course takes. It slows down more gently than a body falls, or it would throw them off. */
-const RISE = 0.45;
+const RISE = 0.48;
 const rise = (t: number) => (t <= 0 ? 0 : t >= RISE ? 1 : 1 - (1 - t / RISE) ** 2);
 
 /** How high the floor of the castle is, where it comes up `late` seconds after the beat. */
@@ -54,7 +54,7 @@ export const lateOf = (i: number, j: number) => LATES[(((i * 73 + j * 151) % 409
 
 /** What the floor looks like right now, wherever the owner is on it. */
 export type Floor = { time: number; soft: boolean; at: THREE.Vector3; keep: Mark; crowned: number };
-export const floorAt = (owner: Owner, time: number, soft: boolean): Floor => ({ time, soft, at: owner.at, keep: markAt(owner, ON.crown), crowned: ease(time, ON.crown, 0.4) });
+export const floorAt = (owner: Owner, time: number, soft: boolean): Floor => ({ time, soft, at: owner.at, keep: markAt(owner, ON.crown), crowned: ease(time, ON.crown, 0.4) * (1 - ease(time, ON.drive, 0.5)) });
 
 /** The floor under a point: level round the owner's feet, and a flight of stones coming up on every side of that. */
 export function paving({ time, soft, at, keep, crowned }: Floor, x: number, z: number): number {
